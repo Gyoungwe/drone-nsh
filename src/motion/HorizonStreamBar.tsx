@@ -1,0 +1,110 @@
+import {
+  Animated,
+  Canvas,
+  createAnimatedValue,
+  effect,
+  reduceMotion,
+  View,
+} from "nsh";
+import { palette } from "../theme";
+import { MOTION_TOKENS } from "./tokens";
+
+export interface HorizonStreamBarProps {
+  /** Whether the luminous stream is actively running. */
+  active?: boolean;
+  /** Determinate progress 0..1; omit for indeterminate sweeping stream. */
+  progress?: number;
+  /** Bar thickness in points (default 2). */
+  height?: number;
+  testID?: string;
+}
+
+/**
+ * 2px restrained luminous stream bar replacing spinners in Quiet Monochrome v2.
+ * Light: emerald (#10B981) -> amber (#F59E0B); Dark: cyan (#38BDF8) -> warm gold (#FCD34D).
+ * Driven natively on the UI thread via `<Canvas>` + `AnimatedValue`.
+ */
+export function HorizonStreamBar(props: HorizonStreamBarProps) {
+  const height = props.height ?? MOTION_TOKENS.stream.height;
+  const sweep = createAnimatedValue(0);
+
+  effect(() => {
+    const isActive = props.active ?? true;
+    const isIndeterminate = props.progress === undefined;
+    if (!isActive || !isIndeterminate || reduceMotion()) {
+      void sweep.stop();
+      sweep.set(0.35);
+      return;
+    }
+    sweep.set(0);
+    const loop = Animated.loop(
+      Animated.timing(sweep, {
+        toValue: 1,
+        duration: MOTION_TOKENS.stream.cycleMs,
+        easing: "easeInOut",
+      }),
+    );
+    loop.start();
+    return () => {
+      loop.stop();
+    };
+  });
+
+  return (
+    <View
+      testID={props.testID}
+      role="progressbar"
+      style={{
+        width: "100%",
+        height,
+        overflow: "hidden",
+      }}
+    >
+      <Canvas
+        style={{ width: "100%", height }}
+        draw={(cx, size) => {
+          const p = palette();
+          const w = size.width;
+          const h = size.height;
+          cx.clearRect(0, 0, w, h);
+
+          // Subtle 1px horizon baseline
+          cx.fillStyle = p.border;
+          cx.fillRect(0, Math.max(0, h - 1), w, 1);
+
+          if (!(props.active ?? true)) return;
+
+          if (props.progress !== undefined) {
+            const clamped = Math.max(0, Math.min(1, props.progress));
+            const fillW = w * clamped;
+            if (fillW <= 0) return;
+            const grad = cx.createLinearGradient(0, 0, fillW, 0);
+            grad.addColorStop(0, p.stream.mid);
+            grad.addColorStop(0.82, p.stream.head);
+            grad.addColorStop(1, p.stream.core);
+            cx.fillStyle = grad;
+            cx.fillRect(0, 0, fillW, h);
+            return;
+          }
+
+          // Indeterminate UI-thread animated luminous comet
+          const segW = Math.max(56, w * 0.34);
+          const travel = w + segW;
+          const startX = Animated.subtract(Animated.multiply(sweep, travel), segW);
+          const midW = segW * 0.65;
+          const headW = segW * 0.28;
+          const coreW = Math.max(6, segW * 0.07);
+
+          cx.fillStyle = p.stream.mid;
+          cx.fillRect(startX, 0, midW, h);
+
+          cx.fillStyle = p.stream.head;
+          cx.fillRect(Animated.add(startX, midW), 0, headW, h);
+
+          cx.fillStyle = p.stream.core;
+          cx.fillRect(Animated.add(startX, midW + headW), 0, coreW, h);
+        }}
+      />
+    </View>
+  );
+}

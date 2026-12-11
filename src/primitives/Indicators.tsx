@@ -1,0 +1,283 @@
+import { Text, View, type JSX } from "nsh";
+import { Button, Toggle, ToggleGroup } from "nsh/base";
+import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+
+export type StatusTone = "ok" | "idle" | "err" | "working" | "warn";
+
+export interface StatusChipProps {
+  tone: StatusTone;
+  children: string;
+  testID?: string;
+}
+
+/**
+ * Zero-Box real-time status indicator: 6px semantic dot + 11pt text.
+ * Strict rule: NEVER wrap in a filled capsule or border box.
+ */
+export function StatusChip(props: StatusChipProps) {
+  const dotColor = (): string => {
+    const p = palette();
+    switch (props.tone) {
+      case "ok":
+        return p.ok;
+      case "working":
+        return p.stream.mid;
+      case "warn":
+        return p.warn;
+      case "err":
+        return p.destructive;
+      default:
+        return p.idle;
+    }
+  };
+
+  return (
+    <View
+      testID={props.testID}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+      }}
+    >
+      <View
+        style={{
+          width: 6,
+          height: 6,
+          borderRadius: RADIUS.pill,
+          backgroundColor: dotColor(),
+        }}
+      />
+      <Text
+        style={{
+          fontSize: 11,
+          color: props.tone === "err" ? palette().destructive : palette().inkMuted,
+        }}
+      >
+        {props.children}
+      </Text>
+    </View>
+  );
+}
+
+export interface FilterPillItem {
+  id: string;
+  label: string;
+  count?: number;
+  active: boolean;
+  disabled?: boolean;
+}
+
+export interface FilterPillGroupProps {
+  mode?: "single" | "multi";
+  items: readonly FilterPillItem[];
+  onToggle: (id: string) => void;
+  ariaLabel: string;
+  testID?: string;
+}
+
+/**
+ * Pill filter group built on `nsh/base` `<ToggleGroup>` + `<Toggle>` (999px pill exclusive).
+ */
+export function FilterPillGroup(props: FilterPillGroupProps) {
+  return (
+    <ToggleGroup
+      axis="horizontal"
+      accessibilityLabel={props.ariaLabel}
+      testID={props.testID}
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: 6,
+      }}
+    >
+      <Each of={props.items} key={(item) => item.id}>
+        {(item) => (
+          <Toggle
+            pressed={item().active}
+            disabled={item().disabled}
+            onChange={() => props.onToggle(item().id)}
+            style={{
+              height: 26,
+              paddingHorizontal: 10,
+              borderRadius: RADIUS.pill,
+              borderWidth: 1,
+              borderColor: item().active ? palette().primary : palette().border,
+              backgroundColor: item().active ? palette().primary : palette().surface,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 5,
+              opacity: item().disabled ? 0.45 : 1,
+            }}
+          >
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: item().active ? "600" : "400",
+                color: item().active ? palette().primaryForeground : palette().inkMuted,
+              }}
+            >
+              {item().label}
+            </Text>
+            <If when={item().count !== undefined}>
+              <Text
+                style={{
+                  fontSize: 10,
+                  fontVariant: [...TYPOGRAPHY.tabularNums],
+                  color: item().active ? palette().primaryForeground : palette().inkSubtle,
+                }}
+              >
+                {String(item().count)}
+              </Text>
+            </If>
+          </Toggle>
+        )}
+      </Each>
+    </ToggleGroup>
+  );
+}
+
+export interface ActionChipProps {
+  label: string;
+  icon?: JSX.Element;
+  trailing?: JSX.Element;
+  caret?: boolean;
+  active?: boolean;
+  disabled?: boolean;
+  onPress?: () => void;
+  testID?: string;
+}
+
+/**
+ * Compact 26pt pill tool/composer chip (999px pill exclusive).
+ */
+export function ActionChip(props: ActionChipProps) {
+  return (
+    <Button
+      disabled={props.disabled}
+      selected={props.active}
+      testID={props.testID}
+      onPress={props.onPress}
+      style={{
+        height: 26,
+        paddingHorizontal: 10,
+        borderRadius: RADIUS.pill,
+        borderWidth: 1,
+        borderColor: props.active ? palette().borderStrong : palette().border,
+        backgroundColor: props.active ? palette().surfaceHover : palette().surface,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 5,
+        opacity: props.disabled ? 0.45 : 1,
+      }}
+    >
+      {props.icon}
+      <Text style={{ fontSize: 11, fontWeight: "500", color: palette().ink }}>{props.label}</Text>
+      {props.trailing}
+      <If when={Boolean(props.caret)}>
+        <Text style={{ fontSize: 9, color: palette().inkSubtle }}>▾</Text>
+      </If>
+    </Button>
+  );
+}
+
+export interface MetaTagProps {
+  tone?: "default" | "accent" | "warn";
+  onPress?: () => void;
+  testID?: string;
+  children: string;
+}
+
+/**
+ * Read-only monospace metadata / wiki-link tag (`RADIUS.tag` = 6px).
+ */
+export function MetaTag(props: MetaTagProps) {
+  const tone = props.tone ?? "default";
+  const borderColor = () => {
+    const p = palette();
+    if (tone === "accent") return p.stream.mid;
+    if (tone === "warn") return p.warn;
+    return p.border;
+  };
+  const textColor = () => {
+    const p = palette();
+    if (tone === "accent") return p.ok;
+    if (tone === "warn") return p.warn;
+    return p.inkMuted;
+  };
+
+  const inner = (
+    <View
+      testID={props.onPress ? undefined : props.testID}
+      style={{
+        borderRadius: RADIUS.tag,
+        borderWidth: 1,
+        borderColor: borderColor(),
+        backgroundColor: palette().surfaceSubtle,
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        alignSelf: "flex-start",
+      }}
+    >
+      <Text
+        style={{
+          fontSize: 11,
+          fontVariant: [...TYPOGRAPHY.tabularNums],
+          color: textColor(),
+        }}
+      >
+        {props.children}
+      </Text>
+    </View>
+  );
+
+  if (props.onPress) {
+    return (
+      <Button testID={props.testID} onPress={props.onPress}>
+        {inner}
+      </Button>
+    );
+  }
+  return inner;
+}
+
+export interface CountBadgeProps {
+  count: number;
+  tone?: "default" | "warn";
+  testID?: string;
+}
+
+/**
+ * Pill numeric badge (`999px` radius + `tabular-nums`).
+ */
+export function CountBadge(props: CountBadgeProps) {
+  const isWarn = props.tone === "warn";
+  return (
+    <View
+      testID={props.testID}
+      style={{
+        minWidth: 18,
+        height: 18,
+        paddingHorizontal: 6,
+        borderRadius: RADIUS.pill,
+        backgroundColor: isWarn ? palette().warnSurface : palette().surfaceSubtle,
+        borderWidth: 1,
+        borderColor: isWarn ? palette().warn : palette().border,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Text
+        style={{
+          fontSize: 10,
+          fontWeight: "600",
+          fontVariant: [...TYPOGRAPHY.tabularNums],
+          color: isWarn ? palette().warn : palette().inkMuted,
+        }}
+      >
+        {String(props.count)}
+      </Text>
+    </View>
+  );
+}

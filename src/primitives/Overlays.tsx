@@ -1,0 +1,263 @@
+import { signal, Text, View, type JSX } from "nsh";
+import {
+  Collapsible,
+  ContextMenu as BaseContextMenu,
+  MenuItem,
+  MenuSeparator,
+  Popover,
+} from "nsh/base";
+import { MOTION_TOKENS } from "../motion";
+import { palette, RADIUS } from "../theme";
+
+export interface PopoverCardProps {
+  open?: boolean;
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  placement?: "top" | "bottom" | "left" | "right";
+  trigger: JSX.Element;
+  testID?: string;
+  children?: JSX.Element;
+}
+
+/**
+ * Floating popover card built on `nsh/base` `<Popover>` (`RADIUS.overlay` = 10px).
+ */
+export function PopoverCard(props: PopoverCardProps) {
+  return (
+    <Popover
+      open={props.open}
+      defaultOpen={props.defaultOpen}
+      placement={props.placement ?? "bottom"}
+      offset={6}
+      testID={props.testID}
+      trigger={props.trigger}
+      onOpenChange={(e) => props.onOpenChange?.(e.open)}
+      popupStyle={{
+        backgroundColor: palette().popover,
+        borderRadius: RADIUS.overlay,
+        borderWidth: 1,
+        borderColor: palette().border,
+        padding: 12,
+        minWidth: 180,
+      }}
+    >
+      {props.children}
+    </Popover>
+  );
+}
+
+export interface ContextMenuItemSpec {
+  id: string;
+  label: string;
+  hint?: string;
+  danger?: boolean;
+  disabled?: boolean;
+  checked?: boolean;
+  onSelect: () => void;
+}
+
+export interface ContextMenuProps {
+  groups: readonly (readonly ContextMenuItemSpec[])[];
+  trigger: JSX.Element;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  testID?: string;
+}
+
+/**
+ * Context menu built on `nsh/base` `<ContextMenu>` + `<MenuItem>` (`RADIUS.overlay` = 10px).
+ */
+export function ContextMenu(props: ContextMenuProps) {
+  return (
+    <BaseContextMenu
+      open={props.open}
+      trigger={props.trigger}
+      testID={props.testID}
+      onOpenChange={(e) => props.onOpenChange?.(e.open)}
+      popupStyle={{
+        backgroundColor: palette().popover,
+        borderRadius: RADIUS.overlay,
+        borderWidth: 1,
+        borderColor: palette().border,
+        padding: 4,
+        minWidth: 180,
+      }}
+    >
+      <Each of={props.groups} key="index">
+        {(group, groupIdx) => (
+          <View>
+            <If when={groupIdx() > 0}>
+              <MenuSeparator
+                style={{
+                  height: 1,
+                  backgroundColor: palette().border,
+                  marginVertical: 4,
+                }}
+              />
+            </If>
+            <Each of={group()} key={(item) => item.id}>
+              {(item) => (
+                <MenuItem
+                  disabled={item().disabled}
+                  destructive={item().danger}
+                  checked={item().checked}
+                  onSelect={item().onSelect}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 7,
+                    borderRadius: RADIUS.tag,
+                    gap: 2,
+                    opacity: item().disabled ? 0.45 : 1,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: "500",
+                      color: item().danger ? palette().destructive : palette().ink,
+                    }}
+                  >
+                    {item().checked ? `✓ ${item().label}` : item().label}
+                  </Text>
+                  <If when={Boolean(item().hint)}>
+                    <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+                      {item().hint}
+                    </Text>
+                  </If>
+                </MenuItem>
+              )}
+            </Each>
+          </View>
+        )}
+      </Each>
+    </BaseContextMenu>
+  );
+}
+
+export interface FoldProps {
+  summary: string;
+  trailing?: JSX.Element;
+  defaultOpen?: boolean;
+  open?: boolean;
+  onToggle?: (open: boolean) => void;
+  testID?: string;
+  children?: JSX.Element;
+}
+
+/**
+ * Native animated disclosure built on `nsh/base` `<Collapsible reveal>` with editorial spring.
+ */
+export function Fold(props: FoldProps) {
+  const internalOpen = signal(props.defaultOpen ?? false);
+  const isOpen = () => (props.open !== undefined ? props.open : internalOpen());
+
+  const toggle = () => {
+    const next = !isOpen();
+    if (props.open === undefined) internalOpen.set(next);
+    props.onToggle?.(next);
+  };
+
+  return (
+    <Collapsible
+      open={isOpen()}
+      reveal={true}
+      revealSpring={MOTION_TOKENS.editorial}
+      testID={props.testID}
+      style={{
+        borderTopWidth: 1,
+        borderTopColor: palette().border,
+        paddingVertical: 8,
+        gap: 8,
+      }}
+      content={<View style={{ paddingTop: 4 }}>{props.children}</View>}
+    >
+      <View
+        role="button"
+        onPress={toggle}
+        accessibilityState={{ expanded: isOpen() }}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+            {isOpen() ? "▾" : "▸"}
+          </Text>
+          <Text style={{ fontSize: 12, fontWeight: "500", color: palette().inkMuted }}>
+            {props.summary}
+          </Text>
+        </View>
+        {props.trailing}
+      </View>
+    </Collapsible>
+  );
+}
+
+export type InlineBannerTone = "info" | "warn" | "err" | "ok";
+
+export interface InlineBannerProps {
+  tone?: InlineBannerTone;
+  title?: string;
+  actions?: JSX.Element;
+  testID?: string;
+  children?: JSX.Element | string;
+}
+
+/**
+ * Quiet inline notification banner (`RADIUS.overlay` = 10px, 1px semantic border, zero shadow).
+ */
+export function InlineBanner(props: InlineBannerProps) {
+  const tone = props.tone ?? "info";
+
+  const colors = () => {
+    const p = palette();
+    switch (tone) {
+      case "ok":
+        return { bg: p.okSurface, border: p.ok, accent: p.ok };
+      case "warn":
+        return { bg: p.warnSurface, border: p.warn, accent: p.warn };
+      case "err":
+        return { bg: p.destructiveSurface, border: p.destructive, accent: p.destructive };
+      default:
+        return { bg: p.infoSurface, border: p.borderStrong, accent: p.info };
+    }
+  };
+
+  return (
+    <View
+      testID={props.testID}
+      role={tone === "err" || tone === "warn" ? "alert" : undefined}
+      style={{
+        borderRadius: RADIUS.overlay,
+        borderWidth: 1,
+        borderColor: colors().border,
+        backgroundColor: colors().bg,
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        flexDirection: "row",
+        alignItems: "flex-start",
+        justifyContent: "space-between",
+        gap: 10,
+      }}
+    >
+      <View style={{ flex: 1, gap: 3 }}>
+        <If when={Boolean(props.title)}>
+          <Text style={{ fontSize: 12, fontWeight: "600", color: colors().accent }}>
+            {props.title}
+          </Text>
+        </If>
+        {typeof props.children === "string" ? (
+          <Text style={{ fontSize: 12, color: palette().ink }}>{props.children}</Text>
+        ) : (
+          props.children
+        )}
+      </View>
+      <If when={Boolean(props.actions)}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>{props.actions}</View>
+      </If>
+    </View>
+  );
+}

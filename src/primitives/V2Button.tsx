@@ -1,0 +1,120 @@
+import { Text, type JSX, type ViewStyle } from "nsh";
+import { Button } from "nsh/base";
+import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+
+export type V2ButtonVariant = "primary" | "secondary" | "ghost" | "destructive" | "link";
+export type V2ButtonSize = "xs" | "sm" | "md" | "touch";
+
+export interface V2ButtonProps {
+  variant?: V2ButtonVariant;
+  size?: V2ButtonSize;
+  disabled?: boolean;
+  busy?: boolean;
+  selected?: boolean;
+  iconOnly?: boolean;
+  accessibilityLabel?: string;
+  testID?: string;
+  onPress?: () => void;
+  children?: JSX.Element | string;
+}
+
+const SIZE_METRICS: Record<V2ButtonSize, { minHeight: number; px: number; fontSize: number }> = {
+  xs: { minHeight: 26, px: 8, fontSize: 11 },
+  sm: { minHeight: 32, px: 12, fontSize: 12 },
+  md: { minHeight: 36, px: 14, fontSize: 13 },
+  touch: { minHeight: TYPOGRAPHY.touchMinHeight, px: 16, fontSize: 14 },
+};
+
+/**
+ * Standard Drone V2 action button built on `nsh/base` `<Button>`.
+ * Strict geometric grammar: ALWAYS `RADIUS.control` (8px), NEVER 999px pill.
+ * Mobile touch targets use `size="touch"` (>= 44pt).
+ */
+export function V2Button(props: V2ButtonProps) {
+  const variant = props.variant ?? "secondary";
+  const size = props.size ?? "md";
+  const metrics = SIZE_METRICS[size];
+
+  const containerStyle = (): ViewStyle => {
+    const p = palette();
+    const base: ViewStyle = {
+      minHeight: metrics.minHeight,
+      paddingHorizontal: props.iconOnly ? Math.round(metrics.px * 0.65) : metrics.px,
+      borderRadius: RADIUS.control,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      opacity: props.disabled ? 0.45 : 1,
+    };
+
+    switch (variant) {
+      case "primary":
+        return { ...base, backgroundColor: p.primary };
+      case "secondary":
+        return {
+          ...base,
+          backgroundColor: p.surface,
+          borderWidth: 1,
+          borderColor: p.borderStrong,
+        };
+      case "ghost":
+        return { ...base, backgroundColor: "transparent" };
+      case "destructive":
+        return {
+          ...base,
+          backgroundColor: p.destructiveSurface,
+          borderWidth: 1,
+          borderColor: p.destructive,
+        };
+      case "link":
+        return {
+          ...base,
+          minHeight: undefined,
+          paddingHorizontal: 2,
+          backgroundColor: "transparent",
+        };
+    }
+  };
+
+  const textColor = (): string => {
+    const p = palette();
+    switch (variant) {
+      case "primary":
+        return p.primaryForeground;
+      case "destructive":
+        return p.destructive;
+      case "link":
+        return p.ink;
+      default:
+        return p.ink;
+    }
+  };
+
+  return (
+    <Button
+      disabled={props.disabled}
+      busy={props.busy}
+      selected={props.selected}
+      accessibilityLabel={props.accessibilityLabel}
+      testID={props.testID}
+      onPress={props.onPress}
+      style={containerStyle()}
+    >
+      {typeof props.children === "string" ? (
+        <Text
+          style={{
+            fontSize: metrics.fontSize,
+            fontWeight: variant === "primary" ? "600" : "500",
+            color: textColor(),
+            textDecorationLine: variant === "link" ? "underline" : "none",
+          }}
+        >
+          {props.children}
+        </Text>
+      ) : (
+        props.children
+      )}
+    </Button>
+  );
+}

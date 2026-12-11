@@ -1,0 +1,335 @@
+import type {
+  AskRequest,
+  BotSquadronMember,
+  ChatMessage,
+  ComputeHost,
+  ComputeJob,
+  DroneSettingsSnapshot,
+  KnowledgeDocument,
+  KnowledgeNode,
+  LiteratureRecord,
+  ModelInfo,
+  PermissionRequest,
+  ProjectSpace,
+  ScheduleEntry,
+  SessionSummary,
+} from "./types";
+
+export const INITIAL_SESSIONS: readonly SessionSummary[] = [
+  {
+    id: "sess-lung-gut-01",
+    title: "肺肠轴单细胞多组学图谱整合（Harmony + scVI）",
+    cwd: "/research/lung-gut-atlas",
+    botId: "bee",
+    updatedAt: Date.now() - 120_000,
+    messageCount: 4,
+    running: false,
+  },
+  {
+    id: "sess-virome-02",
+    title: "宏病毒组 contig 组装与宿主预测核验",
+    cwd: "/research/virome-pipeline",
+    botId: "beetle",
+    updatedAt: Date.now() - 3_600_000,
+    messageCount: 2,
+    running: false,
+  },
+];
+
+export const INITIAL_MESSAGES: Record<string, ChatMessage[]> = {
+  "sess-lung-gut-01": [
+    {
+      id: "msg-u1",
+      role: "user",
+      content: "对比 Harmony 与 scVI 在 12 万个肺泡巨噬细胞与肠上皮细胞批次校正后的 LISI 得分，并给出关键标志基因的方差分解公式。",
+      createdAt: Date.now() - 240_000,
+    },
+    {
+      id: "msg-a1",
+      role: "assistant",
+      botId: "bee",
+      tokens: 1_842,
+      createdAt: Date.now() - 180_000,
+      stage: { phase: "done", label: "已完成批次校正评估，覆盖度与 LISI 指标达标" },
+      content: [
+        "## 批次校正综合评估（124,860 细胞）",
+        "",
+        "在肺肠轴跨组织整合中，我们采用局部逆辛普森指数衡量批次混合度：",
+        "",
+        "$$\\mathrm{iLISI}(x_i) = \\frac{1}{\\sum_{b=1}^{B} p_b(x_i)^2}, \\quad \\mathrm{cLISI}(x_i) \\approx 1.04$$",
+        "",
+        "其中 $p_b(x_i)$ 为第 $i$ 个细胞近邻中来自批次 $b$ 的比例。scVI 在保留稀有 $\\mathrm{IL17A}^+$ 亚群上优于 Harmony。",
+        "",
+        "```python",
+        "import scvi",
+        "scvi.model.SCVI.setup_anndata(adata, batch_key='tissue_batch', layer='counts')",
+        "model = scvi.model.SCVI(adata, n_latent=30, gene_likelihood='nb')",
+        "model.train(max_epochs=250, early_stopping=True)",
+        "```",
+        "",
+        "```r",
+        "library(lisi)",
+        "scores <- compute_lisi(emb_scvi, meta_data, c('tissue_batch', 'cell_type'))",
+        "summary(scores$tissue_batch)",
+        "```",
+      ].join("\n"),
+    },
+  ],
+  "sess-virome-02": [
+    {
+      id: "msg-v1",
+      role: "user",
+      content: "核查 CheckV 输出中完整度 > 90% 的候选噬菌体基因组。",
+      createdAt: Date.now() - 3_650_000,
+    },
+  ],
+};
+
+export const DEMO_ASK_REQUEST: AskRequest = {
+  requestId: "ask-scvi-01",
+  sessionId: "sess-lung-gut-01",
+  title: "确认差异表达校正参数",
+  questions: [
+    {
+      id: "q1",
+      prompt: "单细胞拟批量（pseudobulk）检验采用哪种协变量模型？",
+      options: ["DESeq2 (~ batch + condition)", "edgeR QL (~ tissue + condition)", "MAST (单细胞零膨胀)"],
+    },
+    {
+      id: "q2",
+      prompt: "是否同步导出 Fig. 2B 所需的高分辨率矢量坐标表？",
+      options: ["导出 TSV + SVG 坐标", "仅保存内存摘要"],
+    },
+  ],
+};
+
+export const DEMO_PERMISSION_REQUEST: PermissionRequest = {
+  requestId: "perm-slurm-01",
+  sessionId: "sess-lung-gut-01",
+  action: "sbatch_submit",
+  subject: "提交 4×A100 GPU 作业：scvi_lung_gut_v3.sbatch（预计 38 分钟）",
+  risk: "high",
+  sessionOnly: true,
+  notes: "将写入 /scratch/lung-gut/runs/run_042 并占用集群配额 2.5 GPU·h。",
+};
+
+export const INITIAL_BOTS: readonly BotSquadronMember[] = [
+  {
+    id: "bee",
+    nameZh: "蜜蜂 · 主助手",
+    nameEn: "Bee · Main",
+    role: "科研统筹与实验设计",
+    status: "running",
+    progressText: "正在整合肺肠轴 12 万细胞隐空间与拟批量差异表",
+  },
+  {
+    id: "dragonfly",
+    nameZh: "蜻蜓 · 文献",
+    nameEn: "Dragonfly · Literature",
+    role: "文献检索与引文交叉核验",
+    status: "completed",
+    progressText: "已完成 18 篇关键文献 DOI 与样本量核验",
+    handoffSummary: "Handoff v2: 16 篇通过 Crossref/PubMed 核验，2 篇存在样本量表述偏差已标注。",
+  },
+  {
+    id: "beetle",
+    nameZh: "独角仙 · 分析",
+    nameEn: "Beetle · Analysis",
+    role: "生信脚本与统计建模",
+    status: "blocked",
+    progressText: "等待审批：向 Slurm 队列提交 4×A100 训练脚本",
+  },
+  {
+    id: "mantis",
+    nameZh: "螳螂 · 审核",
+    nameEn: "Mantis · Review",
+    role: "统计学与可复现性审查",
+    status: "completed",
+    progressText: "已完成批次效应敏感性分析复核",
+    handoffSummary: "Handoff v2: 建议在图注补充 biological replicates n=6 与 FDR 校正方法。",
+  },
+  {
+    id: "ant",
+    nameZh: "蚂蚁 · 知识",
+    nameEn: "Ant · Knowledge",
+    role: "知识库归档与双链整理",
+    status: "idle",
+    progressText: "已同步 4 篇实验记录至 Vault",
+  },
+];
+
+export const INITIAL_KNOWLEDGE_TREE: readonly KnowledgeNode[] = [
+  {
+    id: "kn-root-protocols",
+    path: "protocols",
+    title: "实验与分析规程",
+    kind: "folder",
+    children: [
+      {
+        id: "kn-scvi",
+        path: "protocols/scvi-integration.md",
+        title: "scVI 跨组织整合标准参数",
+        kind: "note",
+        tags: ["scRNA-seq", "scVI", "肺肠轴"],
+      },
+      {
+        id: "kn-pseudobulk",
+        path: "protocols/pseudobulk-deseq2.md",
+        title: "拟批量差异表达核查清单",
+        kind: "note",
+        tags: ["DESeq2", "统计审核"],
+      },
+    ],
+  },
+  {
+    id: "kn-root-findings",
+    path: "findings",
+    title: "阶段性结论",
+    kind: "folder",
+    children: [
+      {
+        id: "kn-il17",
+        path: "findings/il17-axis-markers.md",
+        title: "IL17A+ 黏膜迁移亚群标志基因",
+        kind: "note",
+        tags: ["IL17A", "巨噬细胞", "双链"],
+      },
+    ],
+  },
+];
+
+export const INITIAL_KNOWLEDGE_DOCS: Record<string, KnowledgeDocument> = {
+  "protocols/scvi-integration.md": {
+    path: "protocols/scvi-integration.md",
+    title: "scVI 跨组织整合标准参数",
+    updatedAt: Date.now() - 600_000,
+    tags: ["scRNA-seq", "scVI", "肺肠轴"],
+    content: [
+      "# scVI 跨组织整合标准参数",
+      "",
+      "- 隐空间维度：`n_latent = 30`",
+      "- 基因分布假设：`gene_likelihood = 'nb'`",
+      "- 批次键：`tissue_batch`（保留生物学条件 `condition` 不校正）",
+      "- 目标指标：`iLISI >= 2.1`，`cLISI <= 1.08`",
+    ].join("\n"),
+  },
+  "protocols/pseudobulk-deseq2.md": {
+    path: "protocols/pseudobulk-deseq2.md",
+    title: "拟批量差异表达核查清单",
+    updatedAt: Date.now() - 1_200_000,
+    tags: ["DESeq2", "统计审核"],
+    content: "# 拟批量差异表达核查清单\n\n按供体样本聚合原始 counts，严禁将单细胞直接视作独立生物学重复。\n",
+  },
+  "findings/il17-axis-markers.md": {
+    path: "findings/il17-axis-markers.md",
+    title: "IL17A+ 黏膜迁移亚群标志基因",
+    updatedAt: Date.now() - 2_400_000,
+    tags: ["IL17A", "巨噬细胞", "双链"],
+    content: "# IL17A+ 黏膜迁移亚群标志基因\n\n核心上调基因：`CCR6`、`RORC`、`IL23R`、`S100A8`（FDR < 0.01）。\n",
+  },
+};
+
+export const INITIAL_LITERATURE: readonly LiteratureRecord[] = [
+  {
+    id: "lit-001",
+    title: "Probabilistic harmonization and annotation of single-cell transcriptomics data with deep generative models",
+    authors: "Xu C., Lopez R., Mehlman E., Regier J., Jordan M. I., Yosef N.",
+    journal: "Molecular Systems Biology",
+    year: 2021,
+    doi: "10.15252/msb.20209620",
+    verification: "verified",
+    abstractZh: "提出 scANVI 深度生成模型，在跨批次单细胞转录组整合中兼顾批次混合度与稀有细胞类型保真。",
+    abstractEn: "Introduces scANVI, a semi-supervised deep generative model for probabilistic harmonization and annotation of single-cell datasets.",
+    previewKind: "pdf",
+    previewPath: "/vault/papers/xu-2021-scanvi.pdf",
+  },
+  {
+    id: "lit-002",
+    title: "The gut-lung axis in respiratory mucosal immunity and microbial metabolite signaling",
+    authors: "Budden K. F., Gellatly S. L., Wood D. L. A., Cooper M. A., Hansbro P. M.",
+    journal: "Nature Reviews Microbiology",
+    year: 2023,
+    doi: "10.1038/s41579-023-00874-1",
+    verification: "verified",
+    abstractZh: "系统综述肠道菌群短链脂肪酸经体循环调控肺泡巨噬细胞极化与黏膜屏障稳态的机制。",
+    abstractEn: "Reviews how gut-derived short-chain fatty acids regulate alveolar macrophage polarization and pulmonary mucosal homeostasis.",
+    previewKind: "html",
+    previewPath: "drone-html://demo-token/lit-002/summary.html",
+  },
+  {
+    id: "lit-003",
+    title: "Benchmarking atlas-level data integration in single-cell genomics",
+    authors: "Luecken M. D., Büttner M., Chaichoompu K., Danese A., Theis F. J.",
+    journal: "Nature Methods",
+    year: 2022,
+    doi: "10.1038/s41592-021-01336-8",
+    verification: "conflict",
+    abstractZh: "系统评测 16 种单细胞图谱整合算法在批次去除与生物学变异保留之间的权衡（注：本地 BibTeX 页码与 Crossref 存在 1 页偏差）。",
+    abstractEn: "Benchmarks 16 atlas-level single-cell integration methods across batch removal and bio-conservation metrics.",
+    previewKind: "pdf",
+    previewPath: "/vault/papers/luecken-2022-scib.pdf",
+  },
+];
+
+export const INITIAL_PROJECTS: readonly ProjectSpace[] = [
+  { id: "proj-1", name: "肺肠轴单细胞多组学", cwd: "/research/lung-gut-atlas", trusted: true, sessionCount: 6 },
+  { id: "proj-2", name: "宏病毒组组装管线", cwd: "/research/virome-pipeline", trusted: true, sessionCount: 3 },
+];
+
+export const INITIAL_HOSTS: readonly ComputeHost[] = [
+  { id: "host-hpc-01", label: "BioHPC · Slurm GPU", address: "hpc01.lab.edu", scheduler: "slurm", online: true, cpuUsage: 0.64, memUsage: 0.72 },
+  { id: "host-ws-02", label: "Lab Workstation", address: "10.0.4.22", scheduler: "ssh", online: true, cpuUsage: 0.28, memUsage: 0.41 },
+];
+
+export const INITIAL_JOBS: readonly ComputeJob[] = [
+  { id: "job-4821", hostId: "host-hpc-01", name: "scvi_lung_gut_v3", state: "running", progress: 0.68, elapsed: "24m 12s" },
+  { id: "job-4819", hostId: "host-hpc-01", name: "checkv_virome_batch2", state: "succeeded", progress: 1, elapsed: "11m 04s" },
+];
+
+export const INITIAL_SCHEDULES: readonly ScheduleEntry[] = [
+  { id: "sch-1", botId: "dragonfly", title: "每日 pubmed 肺肠轴新文献巡航", rhythm: "每天 08:30", enabled: true, nextRunAt: "明天 08:30", lastOutcome: "pass" },
+  { id: "sch-2", botId: "ant", title: "每周知识库孤立双链整理", rhythm: "每周五 18:00", enabled: true, nextRunAt: "周五 18:00", lastOutcome: "pass" },
+];
+
+export const INITIAL_MODELS: readonly ModelInfo[] = [
+  { provider: "anthropic", id: "claude-opus-4-6", label: "Claude Opus 4.6", contextWindow: 1_000_000 },
+  { provider: "google", id: "gemini-3.5-pro", label: "Gemini 3.5 Pro", contextWindow: 1_000_000 },
+  { provider: "deepseek", id: "deepseek-r1", label: "DeepSeek R1", contextWindow: 128_000 },
+];
+
+export const INITIAL_SETTINGS: DroneSettingsSnapshot = {
+  theme: "system",
+  language: "zh",
+  defaultModel: "anthropic/claude-opus-4-6",
+  autoCompact: true,
+  permissionMode: "default",
+};
+
+/** Generate N synthetic research turns (Markdown + LaTeX + Python/R) for 200-turn stress benchmarking. */
+export function generateStressTurns(count = 200): ChatMessage[] {
+  const turns: ChatMessage[] = [];
+  const baseTs = Date.now() - count * 15_000;
+  for (let i = 0; i < count; i++) {
+    turns.push({
+      id: `stress-u-${i}`,
+      role: "user",
+      createdAt: baseTs + i * 15_000,
+      content: `第 ${i + 1} 轮：请核查亚群 C${i % 12} 在批次 B${i % 4} 下的差异显著性与效应量。`,
+    });
+    turns.push({
+      id: `stress-a-${i}`,
+      role: "assistant",
+      botId: i % 2 === 0 ? "bee" : "beetle",
+      tokens: 320 + (i % 7) * 64,
+      createdAt: baseTs + i * 15_000 + 3_000,
+      content: [
+        `### 亚群 C${i % 12} 检验结果（第 ${i + 1} 轮）`,
+        `效应量 $\\log_2\\mathrm{FC} = ${(1.2 + (i % 9) * 0.15).toFixed(2)}$，校正显著性 $q = 1.4 \\times 10^{-${3 + (i % 5)}}$。`,
+        "```python",
+        `res = de_table.query("cluster == 'C${i % 12}' and padj < 0.01")`,
+        "```",
+      ].join("\n"),
+    });
+  }
+  return turns;
+}
