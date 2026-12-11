@@ -1,0 +1,215 @@
+import { expect, open, test } from "nsh/test";
+import {
+  type FlushedStreamBatch,
+  StreamDeltaBatcher,
+} from "./conversation/stream-buffer";
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("StreamDeltaBatcher coalesces high-frequency chunks in 50ms window and tracks telemetry", async () => {
+  const batches: FlushedStreamBatch[] = [];
+  const batcher = new StreamDeltaBatcher({
+    flushIntervalMs: 50,
+    onFlush: (b) => batches.push(b),
+  });
+
+  // Push 15 rapid token chunks within the same 50ms window
+  for (let i = 0; i < 15; i++) {
+    batcher.push({
+      sessionId: "sess-1",
+      messageId: "msg-1",
+      delta: `tok${i} `,
+    });
+  }
+
+  // Nothing flushed synchronously before the 50ms timer fires
+  expect(batches.length).toBe(0);
+  expect(batcher.getMetrics().pendingBuffers).toBe(1);
+
+  await wait(70);
+
+  expect(batches.length).toBe(1);
+  expect(batches[0]!.chunkCount).toBe(15);
+  expect(batches[0]!.done).toBe(false);
+  expect(batches[0]!.delta).toContain("tok0 tok1 ");
+  expect(batches[0]!.delta).toContain("tok14 ");
+
+  // Pushing `done: true` flushes immediately without waiting 50ms
+  batcher.push({
+    sessionId: "sess-1",
+    messageId: "msg-1",
+    delta: "END",
+    done: true,
+  });
+
+  expect(batches.length).toBe(2);
+  expect(batches[1]!.done).toBe(true);
+  expect(batches[1]!.delta).toBe("END");
+
+  const metrics = batcher.getMetrics();
+  expect(metrics.receivedChunks).toBe(16);
+  expect(metrics.flushedBatches).toBe(2);
+  expect(metrics.avgBatchSize).toBe(8);
+  expect(metrics.maxBatchSize).toBe(15);
+  expect(metrics.pendingBuffers).toBe(0);
+
+  // Dispose cancels any pending timers and blocks further flushes
+  batcher.push({ sessionId: "sess-2", messageId: "msg-2", delta: "orphan" });
+  batcher.dispose();
+  await wait(70);
+  expect(batches.length).toBe(2);
+  expect(batcher.getMetrics().pendingBuffers).toBe(0);
+});
+
+test("ConversationScreen streams responses with 50ms batching and supports abort", async () => {
+  const app = await open("./conversation/__test_harness__.tsx");
+  await wait(40);
+
+  // Initial bioinformatics fixture rendered
+  const initialText = app.texts().join("\n");
+  expect(initialText).toContain("肺肠轴单细胞多组学图谱整合");
+  expect(initialText).toContain("就绪");
+
+  // Send a prompt and verify batched stream completes
+  await app.type("id:conversation-input", "核查 IL17A 亚群批次校正");
+  await app.press("id:composer-send-btn");
+  await wait(220);
+
+  const afterStream = app.texts().join("\n");
+  expect(afterStream).toContain("核查 IL17A 亚群批次校正");
+  expect(afterStream).toContain("IL17A");
+  expect(afterStream).toContain("块 →");
+
+  // Trigger a slow stream and abort it
+  await app.press("id:harness-toggle-slow");
+  await app.type("id:conversation-input", "启动长耗时聚类任务");
+  await app.press("id:composer-send-btn");
+  await wait(70);
+
+  expect(app.texts().join("\n")).toContain("流式生成中");
+  await app.press("id:composer-stop-btn");
+  await wait(40);
+
+  const afterAbort = app.texts().join("\n");
+  expect(afterAbort).toContain("aborts:1");
+  expect(afterAbort).toContain("就绪");
+});
+
+test("InlineAskCard submits structured answers and PermissionApprovalCard resolves approval", async () => {
+  const app = await open("./conversation/__test_harness__.tsx");
+  await wait(40);
+
+  // Select options on InlineAskCard and submit
+  await app.press("DESeq2 (~ batch + condition)");
+  await app.press("导出 TSV + SVG 坐标");
+  await app.press("id:ask-submit-ask-scvi-01");
+  await wait(40);
+
+  expect(app.texts().join("\n")).toContain("已提交答复");
+
+  // Approve high-risk Slurm permission request for session
+  expect(app.texts().join("\n")).toContain("sbatch_submit");
+  await app.press("id:perm-session-perm-slurm-01");
+  await wait(40);
+
+  expect(app.texts().join("\n")).toContain("审批已完成：本会话允许");
+});
+
+test("PendingQueueBar supports up-to-3 queueing, cap warning, recall, remove, and steer", async () => {
+  const app = await open("./conversation/__test_harness__.tsx");
+  await wait(40);
+
+  // Enter slow-stream mode so the session stays running
+  await app.press("id:harness-toggle-slow");
+  await app.type("id:conversation-input", "主任务：全图谱 scVI 训练");
+  await app.press("id:composer-send-btn");
+  await wait(60);
+
+  // Enqueue 3 follow-ups
+  await app.type("id:conversation-input", "排队任务一");
+  await app.press("id:composer-send-btn");
+  await app.type("id:conversation-input", "排队任务二");
+  await app.press("id:composer-send-btn");
+  await app.type("id:conversation-input", "排队任务三");
+  await app.press("id:composer-send-btn");
+  await wait(30);
+
+  const queuedText = app.texts().join("\n");
+  expect(queuedText).toContain("1. 排队任务一");
+  expect(queuedText).toContain("2. 排队任务二");
+  expect(queuedText).toContain("3. 排队任务三");
+  expect(queuedText).toContain("3/3");
+
+  // 4th enqueue hits the max-3 cap and shows warning banner
+  await app.type("id:conversation-input", "超限任务四");
+  await app.press("id:composer-send-btn");
+  await wait(30);
+  expect(app.texts().join("\n")).toContain("队列已满（最多 3 条）");
+
+  // Recall the first queued item — press first "取回编辑"
+  await app.press("取回编辑 >> nth=0");
+  await wait(30);
+  expect(app.texts().join("\n")).toContain("2/3");
+
+  // Remove the next queued item
+  await app.press("移除 >> nth=0");
+  await wait(30);
+  expect(app.texts().join("\n")).toContain("1/3");
+
+  // Steer the remaining item: aborts slow stream and sends immediately
+  await app.press("插话优先 >> nth=0");
+  await wait(220);
+
+  const afterSteer = app.texts().join("\n");
+  expect(afterSteer).toContain("aborts:1");
+  expect(afterSteer).toContain("排队任务三");
+});
+
+test("ConversationScreen shows failure banner with 1-click retry and attachment preview", async () => {
+  const app = await open("./conversation/__test_harness__.tsx");
+  await wait(40);
+
+  // Attach a file chip and click it to trigger onOpenAttachment preview callback
+  await app.press("id:composer-attach-btn");
+  await wait(20);
+  await app.press("id:attachment-chip-att-py");
+  await wait(20);
+  expect(app.texts().join("\n")).toContain("preview:/research/lung-gut-atlas/scripts/run_scvi.py");
+
+  // Simulate send failure -> error banner + Retry -> succeeds
+  await app.press("id:harness-toggle-fail");
+  await app.type("id:conversation-input", "失败重试测试指令");
+  await app.press("id:composer-send-btn");
+  await wait(40);
+
+  const failedText = app.texts().join("\n");
+  expect(failedText).toContain("发送或流式响应失败");
+  expect(failedText).toContain("Simulated network timeout (504)");
+
+  await app.press("id:conv-retry-btn");
+  await wait(220);
+
+  const retriedText = app.texts().join("\n");
+  expect(retriedText).not.toContain("Simulated network timeout (504)");
+  expect(retriedText).toContain("IL17A");
+});
+
+test("ConversationScreen 200-turn stress test loads 400 formula/code messages without errors", async () => {
+  const app = await open("./conversation/__test_harness__.tsx");
+  await wait(40);
+
+  await app.press("id:conv-stress-200-btn");
+  await wait(80);
+
+  const text = app.texts().join("\n");
+  expect(text).toContain("压测 400 条");
+  expect(text).toContain("stress:200:400:");
+
+  // Scroll the virtualized <List> to verify smooth recycling under 400 rows
+  await app.scroll("id:conversation-message-list", -400);
+  await wait(40);
+  await app.scroll("id:conversation-message-list", 400);
+  await wait(40);
+
+  expect(app.texts().join("\n")).toContain("压测 400 条");
+});
