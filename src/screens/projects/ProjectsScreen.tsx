@@ -22,6 +22,20 @@ export interface ProjectsScreenProps {
   testID?: string;
 }
 
+export function validateWorkspacePath(raw: string): { ok: true; normalized: string } | { ok: false; reason: "empty" | "invalid" } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: false, reason: "empty" };
+  if (
+    trimmed.includes("\0") ||
+    !(trimmed.startsWith("/") || trimmed.startsWith("~/")) ||
+    trimmed.split("/").includes("..")
+  ) {
+    return { ok: false, reason: "invalid" };
+  }
+  const normalized = trimmed.length > 1 ? trimmed.replace(/\/+$/, "") : trimmed;
+  return { ok: true, normalized };
+}
+
 /**
  * First-class "Projects" screen:
  * Left project space list | Right project details with Research Goals checklist,
@@ -35,6 +49,14 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
   const editingGoalId = signal<string | null>(null);
   const editingGoalDraft = signal<string>("");
   const notice = signal<{ tone: "ok" | "err"; text: string } | null>(null);
+  let goalSeq = 0;
+
+  effect(() => {
+    void props.client;
+    notice.set(null);
+    editingGoalId.set(null);
+    editingGoalDraft.set("");
+  });
 
   const selectedProject = (): ProjectSpace | null => {
     const id = selectedId();
@@ -65,10 +87,12 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
     patch: { cwd?: string; goals?: readonly ProjectGoal[] },
     successMsg?: string,
   ) => {
+    const activeClient = props.client;
     try {
-      const updated = props.client.ops.updateProject
-        ? await props.client.ops.updateProject(proj.id, patch)
+      const updated = activeClient.ops.updateProject
+        ? await activeClient.ops.updateProject(proj.id, patch)
         : { ...proj, ...patch };
+      if (props.client !== activeClient) return;
       const nextList = props.projects.map((p) => (p.id === proj.id ? updated : p));
       props.onProjectsChange(nextList);
       if (patch.cwd) {
@@ -78,6 +102,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
         notice.set({ tone: "ok", text: successMsg });
       }
     } catch (err) {
+      if (props.client !== activeClient) return;
       notice.set({
         tone: "err",
         text: err instanceof Error ? err.message : String(err),
@@ -88,18 +113,24 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
   const handleMigrateCwd = () => {
     const proj = selectedProject();
     if (!proj) return;
-    const nextPath = cwdDraft().trim();
-    if (!nextPath) {
+    const check = validateWorkspacePath(cwdDraft());
+    if (!check.ok) {
       notice.set({
         tone: "err",
-        text: isZh() ? "工作目录路径不能为空" : "Working directory path cannot be empty",
+        text:
+          check.reason === "empty"
+            ? (isZh() ? "工作目录路径不能为空" : "Working directory path cannot be empty")
+            : (isZh()
+              ? "工作目录须为以 / 或 ~/ 开头的合法路径，且不能包含 .."
+              : "Working directory must start with / or ~/ and cannot contain '..'"),
       });
       return;
     }
+    cwdDraft.set(check.normalized);
     void persistProjectPatch(
       proj,
-      { cwd: nextPath },
-      isZh() ? `工作目录已迁移至 ${nextPath}` : `Working directory migrated to ${nextPath}`,
+      { cwd: check.normalized },
+      isZh() ? `工作目录已迁移至 ${check.normalized}` : `Working directory migrated to ${check.normalized}`,
     );
   };
 
@@ -109,7 +140,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
     if (!proj || !title) return;
     const nextGoals: ProjectGoal[] = [
       ...(proj.goals ?? []),
-      { id: `goal-${Date.now()}`, title, done: false },
+      { id: `goal-${Date.now()}-${++goalSeq}`, title, done: false },
     ];
     newGoalDraft.set("");
     void persistProjectPatch(proj, { goals: nextGoals });

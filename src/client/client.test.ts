@@ -345,3 +345,50 @@ test("createDroneApp driver hot-switch race ignores stale callbacks and preserve
 
   app.dispose();
 });
+
+test("NSH-7 mutations: idempotent proposal acceptance, project cwd session migration, and local extension path validation", async () => {
+  const app = createDroneApp({ kind: "mock", streamChunkDelayMs: 5 });
+  await new Promise((r) => setTimeout(r, 30));
+
+  // 1. Concurrent double-accept of the same proposal writes ONLY ONE MemoryItem
+  const beforeMemCount = app.memoryItems().length;
+  app.resolveMemoryProposal("prop-1", "accept_project");
+  app.resolveMemoryProposal("prop-1", "accept_project");
+  await new Promise((r) => setTimeout(r, 20));
+  expect(app.memoryItems().length).toBe(beforeMemCount + 1);
+  expect(app.memoryProposals().find((p) => p.id === "prop-1")?.status).toBe("accepted");
+
+  // 2. Direct driver resolveProposal is also idempotent on non-pending proposals
+  const dup = await app.client().memory!.resolveProposal("prop-1", "accept_global");
+  expect(dup).toBeNull();
+
+  // 3. Migrating project cwd migrates existing sessions & project memories cleanly
+  const proj = app.projects()[0]!;
+  const oldCwd = proj.cwd;
+  const migratedCwd = `${oldCwd}-migrated`;
+  await app.client().ops.updateProject!(proj.id, { cwd: migratedCwd });
+  const sessionsAfter = await app.client().sessions.list();
+  expect(sessionsAfter.some((s) => s.cwd === migratedCwd)).toBe(true);
+  expect(sessionsAfter.some((s) => s.cwd === oldCwd)).toBe(false);
+
+  // 4. Local extension path validation rejects traversal/relative & duplicates
+  let badExtErr = "";
+  try {
+    await app.client().extensions!.addLocal("../bad/traversal");
+  } catch (err) {
+    badExtErr = err instanceof Error ? err.message : String(err);
+  }
+  expect(badExtErr).toContain("..");
+
+  const added = await app.client().extensions!.addLocal("~/dev/valid-ext/");
+  expect(added.path).toBe("~/dev/valid-ext");
+  let dupExtErr = "";
+  try {
+    await app.client().extensions!.addLocal("~/dev/valid-ext");
+  } catch (err) {
+    dupExtErr = err instanceof Error ? err.message : String(err);
+  }
+  expect(dupExtErr).toContain("already loaded");
+
+  app.dispose();
+});

@@ -318,6 +318,7 @@ export interface DroneClient {
     resolveProposal(
       id: string,
       action: "accept_project" | "accept_global" | "dismiss",
+      projectCwd?: string,
     ): Promise<MemoryItem | null>;
   };
 

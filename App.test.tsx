@@ -109,6 +109,13 @@ test("E2E 3: ProjectsScreen goal editing & cwd migration + KnowledgeScreen Diff 
   await app.press("id:project-goal-add-btn");
   await app.waitUntil(() => app.texts().join("\n").includes("补充空间转录组验证队列"));
 
+  // Invalid path traversal rejected cleanly before migrating to valid path
+  await app.clear("id:project-cwd-input");
+  await app.type("id:project-cwd-input", "/research/../etc");
+  await app.press("id:project-migrate-cwd-btn");
+  await app.waitFor("id:project-notice-banner");
+  expect(app.texts().join("\n")).toContain("..");
+
   await app.clear("id:project-cwd-input");
   await app.type("id:project-cwd-input", "/research/lung-gut-atlas-v2");
   await app.press("id:project-migrate-cwd-btn");
@@ -156,8 +163,12 @@ test("E2E 4: ExtensionsSettingsScreen local extension hot-load, Fast-Brain toggl
   await app.waitFor("id:screen-settings");
   await app.waitFor("id:settings-section-extensions");
 
-  // Verify built-in locked extensions & add a local extension path
+  // Verify built-in locked extensions, reject invalid traversal path, & add valid local extension
   expect(app.texts().join("\n")).toContain("@gyoungwe/drone-harness");
+  await app.type("id:settings-local-ext-input", "../evil-ext");
+  await app.press("id:settings-local-ext-add-btn");
+  await app.waitFor("id:settings-local-ext-error");
+  await app.clear("id:settings-local-ext-input");
   await app.type("id:settings-local-ext-input", "~/dev/spatial-qc-ext");
   await app.press("id:settings-local-ext-add-btn");
   await app.waitUntil(() => app.texts().join("\n").includes("spatial-qc-ext"));

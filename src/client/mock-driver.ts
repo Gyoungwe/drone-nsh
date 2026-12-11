@@ -373,13 +373,24 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         const idx = projects.findIndex((p) => p.id === id);
         if (idx < 0) throw new Error(`Project not found: ${id}`);
         const prev = projects[idx];
+        const nextCwd = patch.cwd !== undefined ? patch.cwd : prev.cwd;
         const next: ProjectSpace = {
           ...prev,
           name: patch.name !== undefined ? patch.name : prev.name,
-          cwd: patch.cwd !== undefined ? patch.cwd : prev.cwd,
+          cwd: nextCwd,
           goals: patch.goals !== undefined ? patch.goals.map((g) => ({ ...g })) : prev.goals,
         };
         projects[idx] = next;
+        if (patch.cwd !== undefined && nextCwd !== prev.cwd) {
+          for (const sess of sessions) {
+            if (sess.cwd === prev.cwd) sess.cwd = nextCwd;
+          }
+          for (const mem of memoryItems) {
+            if (mem.scope === "project" && mem.projectCwd === prev.cwd) {
+              mem.projectCwd = nextCwd;
+            }
+          }
+        }
         return { ...next, goals: next.goals ? next.goals.map((g) => ({ ...g })) : [] };
       },
 
@@ -483,9 +494,9 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return memoryProposals.map((p) => ({ ...p }));
       },
 
-      async resolveProposal(id, action) {
+      async resolveProposal(id, action, projectCwd) {
         const prop = memoryProposals.find((p) => p.id === id);
-        if (!prop) return null;
+        if (!prop || prop.status !== "pending") return null;
         if (action === "dismiss") {
           prop.status = "dismissed";
           return null;
@@ -497,7 +508,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           scope,
           title: prop.title,
           content: prop.summary,
-          projectCwd: scope === "project" ? projects[0]?.cwd : undefined,
+          projectCwd: scope === "project" ? (projectCwd ?? projects[0]?.cwd) : undefined,
           updatedAt: Date.now(),
         };
         memoryItems.unshift(created);
@@ -517,10 +528,21 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       async addLocal(rawPath) {
         const trimmed = rawPath.trim();
         if (!trimmed) throw new Error("Extension path cannot be empty");
-        const label = trimmed.split("/").filter(Boolean).pop() ?? trimmed;
+        if (
+          trimmed.includes("\0") ||
+          !(trimmed.startsWith("/") || trimmed.startsWith("~/")) ||
+          trimmed.split("/").includes("..")
+        ) {
+          throw new Error("Extension path must be an absolute or ~/ path without '..'");
+        }
+        const normalized = trimmed.length > 1 ? trimmed.replace(/\/+$/, "") : trimmed;
+        if (localExtensions.some((e) => e.path === normalized)) {
+          throw new Error(`Extension already loaded: ${normalized}`);
+        }
+        const label = normalized.split("/").filter(Boolean).pop() ?? normalized;
         const entry: LocalExtensionEntry = {
           id: `local-ext-${Date.now()}-${localExtensions.length + 1}`,
-          path: trimmed,
+          path: normalized,
           label,
           enabled: true,
           loadedAt: Date.now(),

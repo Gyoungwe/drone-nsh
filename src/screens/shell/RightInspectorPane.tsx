@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View, type JSX } from "nsh";
+import { effect, Scroll, signal, Text, View, type JSX } from "nsh";
 import { Button, Input } from "nsh/base";
 import type {
   ContextUsageSnapshot,
@@ -83,6 +83,14 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
   const addingMemory = signal(false);
   const memTitleDraft = signal("");
   const memBodyDraft = signal("");
+
+  effect(() => {
+    void props.mode;
+    addingMemory.set(false);
+    editingMemoryId.set(null);
+    memTitleDraft.set("");
+    memBodyDraft.set("");
+  });
 
   const usage = (): ContextUsageSnapshot =>
     props.contextUsage ?? { usedTokens: 0, maxTokens: 200_000, ratio: 0 };

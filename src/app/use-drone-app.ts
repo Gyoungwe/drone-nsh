@@ -133,6 +133,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   let unsubscribeEvents: (() => void) | null = null;
   let connectSeq = 0;
   let artifactPreviewSeq = 0;
+  const resolvingProposalIds = new Set<string>();
 
   const activeProject = (): ProjectSpace | null =>
     projects().find((p) => p.cwd === activeCwd()) ?? projects()[0] ?? null;
@@ -283,6 +284,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       if (!isInitialBoot) {
         artifactPreviewSeq += 1;
         previewArtifact.set(null);
+        knowledgeDiffText.set(null);
+        resolvingProposalIds.clear();
       }
     });
 
@@ -487,8 +490,10 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const selectProjectCwd = (cwd: string) => {
+    const cur = client();
     activeCwd.set(cwd);
-    void refreshWorkspaceFiles(cwd, client());
+    void refreshWorkspaceFiles(cwd, cur);
+    void refreshSessionsList(cur);
   };
 
   const submitFromHome = async (payload: ResearchComposerSubmitPayload) => {
@@ -569,14 +574,18 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       projectCwd: input.scope === "project" ? activeCwd() : undefined,
     };
     if (cur.memory) {
-      void cur.memory.upsert(payload).then((saved) => {
-        memoryItems.update((list) => {
-          const exists = list.some((m) => m.id === saved.id);
-          return exists
-            ? list.map((m) => (m.id === saved.id ? saved : m))
-            : [saved, ...list];
-        });
-      });
+      void cur.memory
+        .upsert(payload)
+        .then((saved) => {
+          if (client() !== cur) return;
+          memoryItems.update((list) => {
+            const exists = list.some((m) => m.id === saved.id);
+            return exists
+              ? list.map((m) => (m.id === saved.id ? saved : m))
+              : [saved, ...list];
+          });
+        })
+        .catch(() => {});
     } else {
       const saved: MemoryItem = {
         id: input.id ?? `mem-${Date.now()}`,
@@ -594,20 +603,31 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     id: string,
     action: "accept_project" | "accept_global" | "dismiss",
   ) => {
+    const target = memoryProposals().find((p) => p.id === id);
+    if (!target || target.status !== "pending" || resolvingProposalIds.has(id)) return;
+
     const cur = client();
     if (cur.memory) {
-      void cur.memory.resolveProposal(id, action).then((created) => {
-        memoryProposals.update((list) =>
-          list.map((p) =>
-            p.id === id
-              ? { ...p, status: action === "dismiss" ? "dismissed" : "accepted" }
-              : p,
-          ),
-        );
-        if (created) {
-          memoryItems.update((list) => [created, ...list]);
-        }
-      });
+      resolvingProposalIds.add(id);
+      void cur.memory
+        .resolveProposal(id, action, activeCwd())
+        .then((created) => {
+          if (client() !== cur) return;
+          memoryProposals.update((list) =>
+            list.map((p) =>
+              p.id === id
+                ? { ...p, status: action === "dismiss" ? "dismissed" : "accepted" }
+                : p,
+            ),
+          );
+          if (created) {
+            memoryItems.update((list) => [created, ...list.filter((m) => m.id !== created.id)]);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          resolvingProposalIds.delete(id);
+        });
     } else {
       memoryProposals.update((list) =>
         list.map((p) =>
@@ -616,6 +636,18 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
             : p,
         ),
       );
+      if (action !== "dismiss") {
+        const scope = action === "accept_project" ? "project" : "global";
+        const created: MemoryItem = {
+          id: `mem-prop-${id}`,
+          scope,
+          title: target.title,
+          content: target.summary,
+          projectCwd: scope === "project" ? activeCwd() : undefined,
+          updatedAt: Date.now(),
+        };
+        memoryItems.update((list) => [created, ...list.filter((m) => m.id !== created.id)]);
+      }
     }
   };
 
@@ -715,12 +747,12 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     selectedModelId.set(modelId);
     const matched = models().find((m) => m.id === modelId);
     const fullId = matched ? `${matched.provider}/${matched.id}` : modelId;
-    void client().settings.patch({ defaultModel: fullId });
+    void client().settings.patch({ defaultModel: fullId }).catch(() => {});
   };
 
   const setFastBrainEnabled = (enabled: boolean) => {
     fastBrainEnabled.set(enabled);
-    void client().settings.patch({ fastBrainEnabled: enabled });
+    void client().settings.patch({ fastBrainEnabled: enabled }).catch(() => {});
   };
 
   const runStressTest = () => {
@@ -742,7 +774,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
   const applyLanguage = (lang: Language) => {
     setLanguage(lang);
-    void client().settings.patch({ language: lang });
+    void client().settings.patch({ language: lang }).catch(() => {});
   };
 
   const toggleLanguage = () => {

@@ -67,6 +67,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
       });
 
     const unsubscribe = client.events.subscribe((event) => {
+      if (cancelled) return;
       if (event.type === "job_updated") {
         const updated = event.job;
         const current = jobs();
@@ -77,9 +78,12 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
             : [updated, ...current],
         );
       } else if (event.type === "permission_resolved") {
-        void client.ops.listBots().then((nextBots) => {
-          if (!cancelled) bots.set(nextBots);
-        });
+        void client.ops
+          .listBots()
+          .then((nextBots) => {
+            if (!cancelled) bots.set(nextBots);
+          })
+          .catch(() => {});
       }
     });
 

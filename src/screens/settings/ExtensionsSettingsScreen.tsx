@@ -68,6 +68,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   const builtinExtensions = signal<BuiltinExtensionInfo[]>([]);
   const localExtensions = signal<LocalExtensionEntry[]>([]);
   const localExtPathDraft = signal<string>("");
+  const localExtError = signal<string | null>(null);
   const mobileLink = signal<MobileLinkStatus | null>(null);
   const testingProvider = signal(false);
   const testResult = signal<ProviderTestResult | null>(null);
@@ -78,6 +79,9 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   effect(() => {
     const client = props.client;
     let cancelled = false;
+    testResult.set(null);
+    testingProvider.set(false);
+    localExtError.set(null);
 
     void Promise.all([
       client.settings.get(),
@@ -122,68 +126,110 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
 
   const handleLanguageChange = (next: Language) => {
     setLanguage(next);
-    void props.client.settings.patch({ language: next });
+    void props.client.settings.patch({ language: next }).catch(() => {});
   };
 
   const handleModelChange = (next: string) => {
     defaultModel.set(next);
     testResult.set(null);
-    void props.client.settings.patch({ defaultModel: next });
+    void props.client.settings.patch({ defaultModel: next }).catch(() => {});
   };
 
   const handleTestProvider = () => {
+    const activeClient = props.client;
     const selected = selectedModelInfo();
     const provider = selected?.provider ?? defaultModel().split("/")[0] ?? "anthropic";
     testingProvider.set(true);
-    void props.client.settings
+    void activeClient.settings
       .testProvider(provider)
-      .then((res) => testResult.set(res))
-      .catch((err: unknown) => {
-        testResult.set({
-          ok: false,
-          latencyMs: 0,
-          message: err instanceof Error ? err.message : String(err),
-        });
+      .then((res) => {
+        if (props.client === activeClient) testResult.set(res);
       })
-      .finally(() => testingProvider.set(false));
+      .catch((err: unknown) => {
+        if (props.client === activeClient) {
+          testResult.set({
+            ok: false,
+            latencyMs: 0,
+            message: err instanceof Error ? err.message : String(err),
+          });
+        }
+      })
+      .finally(() => {
+        if (props.client === activeClient) testingProvider.set(false);
+      });
   };
 
   const handleFastBrainToggle = (checked: boolean) => {
     internalFastBrain.set(checked);
     props.onFastBrainChange?.(checked);
-    void props.client.settings.patch({ fastBrainEnabled: checked });
+    void props.client.settings.patch({ fastBrainEnabled: checked }).catch(() => {});
   };
 
   const handleAddLocalExtension = () => {
-    const path = localExtPathDraft().trim();
-    if (!path) return;
-    localExtPathDraft.set("");
-    if (props.client.extensions) {
-      void props.client.extensions.addLocal(path).then((entry) => {
-        localExtensions.update((list) => [...list, entry]);
-      });
+    const raw = localExtPathDraft().trim();
+    if (!raw) return;
+    if (
+      raw.includes("\0") ||
+      !(raw.startsWith("/") || raw.startsWith("~/")) ||
+      raw.split("/").includes("..")
+    ) {
+      localExtError.set(
+        language() === "zh"
+          ? "扩展路径须以 / 或 ~/ 开头且不能包含 .."
+          : "Extension path must start with / or ~/ and cannot contain '..'",
+      );
+      return;
+    }
+    const normalized = raw.length > 1 ? raw.replace(/\/+$/, "") : raw;
+    if (localExtensions().some((e) => e.path === normalized)) {
+      localExtError.set(
+        language() === "zh"
+          ? `扩展已加载：${normalized}`
+          : `Extension already loaded: ${normalized}`,
+      );
+      return;
+    }
+
+    localExtError.set(null);
+    const activeClient = props.client;
+    if (activeClient.extensions) {
+      void activeClient.extensions
+        .addLocal(normalized)
+        .then((entry) => {
+          if (props.client !== activeClient) return;
+          localExtPathDraft.set("");
+          localExtensions.update((list) =>
+            list.some((e) => e.id === entry.id || e.path === entry.path) ? list : [...list, entry],
+          );
+        })
+        .catch((err: unknown) => {
+          if (props.client === activeClient) {
+            localExtError.set(err instanceof Error ? err.message : String(err));
+          }
+        });
     } else {
-      const label = path.split("/").filter(Boolean).pop() ?? path;
+      localExtPathDraft.set("");
+      const label = normalized.split("/").filter(Boolean).pop() ?? normalized;
       localExtensions.update((list) => [
         ...list,
-        { id: `local-${Date.now()}`, path, label, enabled: true, loadedAt: Date.now() },
+        { id: `local-${Date.now()}`, path: normalized, label, enabled: true, loadedAt: Date.now() },
       ]);
     }
   };
 
   const handleRemoveLocalExtension = (id: string) => {
     localExtensions.update((list) => list.filter((e) => e.id !== id));
-    void props.client.extensions?.removeLocal(id);
+    void props.client.extensions?.removeLocal(id).catch(() => {});
   };
 
   const handleAutoCompactChange = (checked: boolean) => {
     autoCompact.set(checked);
-    void props.client.settings.patch({ autoCompact: checked });
+    void props.client.settings.patch({ autoCompact: checked }).catch(() => {});
   };
 
   const handlePermissionChange = (next: DroneSettingsSnapshot["permissionMode"]) => {
     permissionMode.set(next);
-    void props.client.settings.patch({ permissionMode: next });
+    void props.client.settings.patch({ permissionMode: next }).catch(() => {});
   };
 
   const sectionCardStyle = () => ({
@@ -324,7 +370,10 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
               testID="settings-local-ext-input"
               value={localExtPathDraft()}
               placeholder={settingsT("localExtensionPlaceholder")}
-              onChange={(e) => localExtPathDraft.set(e.value)}
+              onChange={(e) => {
+                localExtPathDraft.set(e.value);
+                if (localExtError()) localExtError.set(null);
+              }}
               onSubmit={handleAddLocalExtension}
               style={{
                 flex: 1,
@@ -349,6 +398,12 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
               {settingsT("localExtensionAdd")}
             </V2Button>
           </View>
+
+          <If when={localExtError() !== null}>
+            <InlineBanner testID="settings-local-ext-error" tone="warn">
+              {localExtError() ?? ""}
+            </InlineBanner>
+          </If>
 
           <If when={localExtensions().length === 0}>
             <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
