@@ -1,6 +1,6 @@
 import { safeArea, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { t } from "../../i18n";
+import { t, type I18nKey } from "../../i18n";
 import { palette, TYPOGRAPHY } from "../../theme";
 import type { ShellRoute } from "./SidebarPane";
 import { shellStr } from "./strings";
@@ -10,23 +10,22 @@ export interface MobileTabBarProps {
   route: ShellRoute;
   /** Switch route. */
   onRouteChange: (route: ShellRoute) => void;
-  /** Open Ops drawer (5th tab in compact bottom bar). */
-  onOpenOpsDrawer?: () => void;
   testID?: string;
 }
 
 const COMPACT_TABS: readonly {
   id: ShellRoute;
-  i18nKey: "nav.home" | "nav.conversation" | "nav.knowledge" | "nav.literature";
+  i18nKey: I18nKey;
 }[] = [
   { id: "home", i18nKey: "nav.home" },
-  { id: "conversation", i18nKey: "nav.conversation" },
+  { id: "projects", i18nKey: "nav.projects" },
   { id: "knowledge", i18nKey: "nav.knowledge" },
   { id: "literature", i18nKey: "nav.literature" },
+  { id: "squadron", i18nKey: "nav.squadron" },
 ];
 
 /**
- * Compact / mobile bottom navigation bar (4 routes + Ops).
+ * Compact / mobile bottom navigation bar.
  * Every touch target strictly enforces `minHeight >= 44pt` (`TYPOGRAPHY.touchMinHeight`).
  */
 export function MobileTabBar(props: MobileTabBarProps) {
@@ -67,6 +66,7 @@ export function MobileTabBar(props: MobileTabBarProps) {
                   fontSize: TYPOGRAPHY.fontSize.xs,
                   fontWeight: isSelected() ? "600" : "400",
                   color: isSelected() ? palette().ink : palette().inkMuted,
+                  numberOfLines: 1,
                 }}
               >
                 {t(tab().i18nKey)}
@@ -75,31 +75,6 @@ export function MobileTabBar(props: MobileTabBarProps) {
           );
         }}
       </Each>
-
-      <Button
-        testID="mobile-tab-ops"
-        accessibilityLabel={shellStr("sidebar.ops")}
-        onPress={() => props.onOpenOpsDrawer?.()}
-        style={{
-          flex: 1,
-          minHeight: TYPOGRAPHY.touchMinHeight,
-          alignItems: "center",
-          justifyContent: "center",
-          borderTopWidth: 2,
-          borderTopColor: "transparent",
-          paddingHorizontal: 4,
-        }}
-      >
-        <Text
-          style={{
-            fontSize: TYPOGRAPHY.fontSize.xs,
-            fontWeight: "500",
-            color: palette().inkMuted,
-          }}
-        >
-          {shellStr("sidebar.ops")}
-        </Text>
-      </Button>
     </View>
   );
 }

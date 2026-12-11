@@ -130,12 +130,69 @@ export interface BotSquadronMember {
   handoffSummary?: string;
 }
 
+export interface ProjectGoal {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
 export interface ProjectSpace {
   id: string;
   name: string;
   cwd: string;
   trusted: boolean;
   sessionCount: number;
+  goals?: readonly ProjectGoal[];
+}
+
+export interface StatusBarItem {
+  readonly id: string;
+  readonly align: "left" | "right";
+  readonly label: string;
+  readonly detail?: string;
+  readonly tone?: "neutral" | "ok" | "working" | "warn" | "err";
+  readonly onPress?: () => void;
+  readonly testID?: string;
+}
+
+export interface AccountQuotaSnapshot {
+  accountName: string;
+  fiveHourRemainingPct: number;
+  sevenDayRemainingPct: number;
+}
+
+export interface MemoryItem {
+  id: string;
+  scope: "project" | "global";
+  title: string;
+  content: string;
+  projectCwd?: string;
+  updatedAt: number;
+}
+
+export interface MemoryProposal {
+  id: string;
+  sourcePath: string;
+  title: string;
+  summary: string;
+  suggestedScope: "project" | "global";
+  status: "pending" | "accepted" | "dismissed";
+}
+
+export interface BuiltinExtensionInfo {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  enabled: boolean;
+}
+
+export interface LocalExtensionEntry {
+  id: string;
+  path: string;
+  label: string;
+  enabled: boolean;
+  loadedAt: number;
 }
 
 export interface ComputeHost {
@@ -175,11 +232,13 @@ export interface ModelInfo {
 }
 
 export interface DroneSettingsSnapshot {
-  theme: "light" | "dark" | "system";
   language: "zh" | "en";
   defaultModel: string;
   autoCompact: boolean;
   permissionMode: "default" | "full";
+  fastBrainEnabled?: boolean;
+  fastBrainModel?: string;
+  fastBrainLatencyMs?: number;
 }
 
 export interface MobileLinkStatus {
@@ -239,10 +298,39 @@ export interface DroneClient {
   readonly ops: {
     listBots(): Promise<BotSquadronMember[]>;
     listProjects(): Promise<ProjectSpace[]>;
+    updateProject?(
+      id: string,
+      patch: { name?: string; cwd?: string; goals?: readonly ProjectGoal[] },
+    ): Promise<ProjectSpace>;
     listHosts(): Promise<ComputeHost[]>;
     listJobs(): Promise<ComputeJob[]>;
     listSchedules(): Promise<ScheduleEntry[]>;
     approveAction(requestId: string, decision: PermissionDecision): Promise<void>;
+  };
+
+  readonly memory?: {
+    list(scope?: "project" | "global", projectCwd?: string): Promise<MemoryItem[]>;
+    upsert(
+      item: Omit<MemoryItem, "id" | "updatedAt"> & { id?: string },
+    ): Promise<MemoryItem>;
+    remove(id: string): Promise<void>;
+    listProposals(): Promise<MemoryProposal[]>;
+    resolveProposal(
+      id: string,
+      action: "accept_project" | "accept_global" | "dismiss",
+    ): Promise<MemoryItem | null>;
+  };
+
+  readonly extensions?: {
+    listBuiltin(): Promise<BuiltinExtensionInfo[]>;
+    listLocal(): Promise<LocalExtensionEntry[]>;
+    addLocal(path: string): Promise<LocalExtensionEntry>;
+    removeLocal(id: string): Promise<void>;
+  };
+
+  readonly statusBar?: {
+    listItems(): Promise<StatusBarItem[]>;
+    quota(): Promise<AccountQuotaSnapshot>;
   };
 
   readonly settings: {

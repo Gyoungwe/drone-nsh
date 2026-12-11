@@ -1,9 +1,12 @@
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { ActionChip, CountBadge, V2Button } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { language } from "../../i18n";
+import { ActionChip, CountBadge, Select, V2Button, type SelectOption } from "../../primitives";
+import { INSECT_COLORS, palette, RADIUS, type InsectId } from "../../theme";
 import { MAX_PENDING_QUEUE } from "./PendingQueueBar";
 import { ct } from "./strings";
+
+const INSECT_ORDER: readonly InsectId[] = ["bee", "dragonfly", "beetle", "mantis", "ant"];
 
 export interface AttachmentChipItem {
   readonly id: string;
@@ -23,6 +26,8 @@ export interface ConversationComposerProps {
   readonly onPreviewAttachment?: (attachment: AttachmentChipItem) => void;
   readonly onSend: () => void;
   readonly onAbort: () => void;
+  readonly selectedBot?: InsectId;
+  readonly onSelectBot?: (botId: InsectId) => void;
   readonly testID?: string;
 }
 
@@ -36,6 +41,12 @@ export function ConversationComposer(props: ConversationComposerProps) {
   const trimmed = () => props.draft.trim();
   const canSubmit = () => trimmed().length > 0 && !isComposing();
   const isQueueFull = () => props.running && props.queueCount >= MAX_PENDING_QUEUE;
+
+  const botOptions = (): SelectOption[] =>
+    INSECT_ORDER.map((id) => ({
+      value: id,
+      label: language() === "zh" ? INSECT_COLORS[id].labelZh : INSECT_COLORS[id].labelEn,
+    }));
 
   return (
     <View
@@ -123,7 +134,29 @@ export function ConversationComposer(props: ConversationComposerProps) {
           gap: 8,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <If when={Boolean(props.selectedBot && props.onSelectBot)}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+              <View
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: RADIUS.pill,
+                  backgroundColor: INSECT_COLORS[props.selectedBot ?? "bee"].fill,
+                  borderWidth: 1,
+                  borderColor: INSECT_COLORS[props.selectedBot ?? "bee"].stroke,
+                }}
+              />
+              <Select
+                testID="conversation-bot-select"
+                label={language() === "zh" ? "昆虫助手" : "Assistant"}
+                size="sm"
+                value={props.selectedBot ?? "bee"}
+                options={botOptions()}
+                onChange={(val) => props.onSelectBot?.(val as InsectId)}
+              />
+            </View>
+          </If>
           <If when={Boolean(props.onAddAttachment)}>
             <ActionChip
               label={ct("conv.attach")}

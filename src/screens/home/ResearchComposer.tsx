@@ -1,10 +1,11 @@
 import { signal, Text, View, type InputRef } from "nsh";
-import { Input } from "nsh/base";
+import { Button, Input } from "nsh/base";
 import type { ModelInfo } from "../../client/types";
 import { language } from "../../i18n";
-import { ActionChip, Select, V2Button, type SelectOption } from "../../primitives";
+import { Select, V2Button, type SelectOption } from "../../primitives";
 import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import {
+  getQuickPromptDesc,
   getQuickPromptLabel,
   getQuickPromptText,
   HOME_QUICK_PROMPTS,
@@ -68,27 +69,28 @@ export function ResearchComposer(props: ResearchComposerProps) {
 
   const canSubmit = () => draft().trim().length > 0 && !props.submitting && !isComposing();
 
-  const commitSubmit = (overrideText?: string) => {
+  const commitSubmit = (overrideText?: string, overrideBot?: InsectId) => {
     if (isComposing()) return;
     const text = (overrideText ?? draft()).trim();
     if (!text || props.submitting) return;
     draft.set("");
     props.onSubmitPrompt({
       text,
-      botId: props.selectedBot,
+      botId: overrideBot ?? props.selectedBot,
       modelId: props.selectedModelId,
     });
   };
 
   const handleQuickPrompt = (item: HomeQuickPrompt) => {
     const prompt = getQuickPromptText(item);
+    props.onSelectBot(item.botId);
     if ((props.quickPromptBehavior ?? "submit") === "fill") {
       draft.set(prompt);
       inputRef?.focus();
       return;
     }
     draft.set(prompt);
-    commitSubmit(prompt);
+    commitSubmit(prompt, item.botId);
   };
 
   const prompts = () => props.quickPrompts ?? HOME_QUICK_PROMPTS;
@@ -228,27 +230,76 @@ export function ResearchComposer(props: ResearchComposerProps) {
         </View>
       </View>
 
-      {/* 4 bioinformatics quick prompt capsules */}
+      {/* 6 structured bioinformatics scenario cards (2x3 quiet hairline grid) */}
       <View
         testID="research-quick-prompts"
         accessibilityLabel={homeStr("home.quickPrompts")}
         style={{
           flexDirection: "row",
           flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "center",
           gap: 8,
         }}
       >
         <Each of={prompts()} key={(item) => item.id}>
-          {(item) => (
-            <ActionChip
-              testID={`quick-prompt-${item().id}`}
-              label={getQuickPromptLabel(item())}
-              disabled={props.submitting}
-              onPress={() => handleQuickPrompt(item())}
-            />
-          )}
+          {(item) => {
+            const insect = () => INSECT_COLORS[item().botId];
+            return (
+              <Button
+                testID={`quick-prompt-${item().id}`}
+                accessibilityLabel={getQuickPromptLabel(item())}
+                disabled={props.submitting}
+                onPress={() => handleQuickPrompt(item())}
+                style={{
+                  width: props.compact ? "100%" : "32%",
+                  flexGrow: 1,
+                  minWidth: props.compact ? undefined : 210,
+                  borderRadius: RADIUS.overlay,
+                  borderWidth: 1,
+                  borderColor: palette().border,
+                  backgroundColor: palette().surface,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  gap: 4,
+                  alignItems: "flex-start",
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <View
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: RADIUS.pill,
+                      backgroundColor: insect().fill,
+                      borderWidth: 1,
+                      borderColor: insect().stroke,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <Text
+                    style={{
+                      fontSize: TYPOGRAPHY.fontSize.sm,
+                      fontWeight: "600",
+                      color: palette().ink,
+                      numberOfLines: 1,
+                    }}
+                  >
+                    {getQuickPromptLabel(item())}
+                  </Text>
+                </View>
+                <Text
+                  style={{
+                    fontSize: TYPOGRAPHY.fontSize.xs,
+                    color: palette().inkSubtle,
+                    lineHeight: 16,
+                    numberOfLines: 1,
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {getQuickPromptDesc(item())}
+                </Text>
+              </Button>
+            );
+          }}
         </Each>
       </View>
     </View>

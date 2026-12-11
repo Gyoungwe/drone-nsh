@@ -7,7 +7,7 @@ import {
 } from "../../client";
 import { language } from "../../i18n";
 import { V2Button } from "../../primitives";
-import { applyDroneTheme, palette, resolvedColorScheme, type InsectId } from "../../theme";
+import { applyDroneTheme, palette, type InsectId } from "../../theme";
 import { CommandPalette, type ScreenId } from "../command";
 import { SettingsSheet } from "../settings";
 import { OpsDrawer, type OpsTabId } from "./OpsDrawer";
@@ -51,7 +51,7 @@ export default function OpsSettingsCmdHarness() {
 
   return (
     <View style={{ flex: 1, backgroundColor: palette().canvas, padding: 16, gap: 10 }}>
-      <Text testID="harness-theme">{`theme:${resolvedColorScheme()}`}</Text>
+      <Text testID="harness-theme">{`theme:${palette().scheme}`}</Text>
       <Text testID="harness-lang">{`lang:${language()}`}</Text>
       <Text testID="harness-screen">{`screen:${activeScreen()}`}</Text>
       <Text testID="harness-bot">{`bot:${activeBot()}`}</Text>

@@ -1,8 +1,7 @@
 import { Text, View } from "nsh";
-import { Button } from "nsh/base";
 import { ActionChip, MetaTag, StatusChip, V2Button } from "../../primitives";
-import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
-import { insectShortName, shellStr } from "./strings";
+import { palette, TYPOGRAPHY } from "../../theme";
+import { shellStr } from "./strings";
 
 export interface TopBarProps {
   /** Compact/mobile layout flag. */
@@ -15,10 +14,10 @@ export interface TopBarProps {
   inspectorOpen: boolean;
   /** Toggle right inspector / mobile inspector sheet. */
   onToggleInspector: () => void;
-  /** Currently active insect bot in the 5-insect squadron bar. */
-  activeBot: InsectId;
-  /** Switch active insect bot. */
-  onSelectBot: (botId: InsectId) => void;
+  /** Whether the active route supports the coplanar right inspector rail. */
+  inspectorSupported?: boolean;
+  /** Optional breadcrumb prefix (e.g. current project or section). */
+  breadcrumbPrefix?: string;
   /** Active session title or current route title. */
   title: string;
   /** Whether the active session is currently running/streaming. */
@@ -28,18 +27,17 @@ export interface TopBarProps {
   testID?: string;
 }
 
-const SQUADRON_ORDER: readonly InsectId[] = ["bee", "dragonfly", "beetle", "mantis", "ant"];
-
 /**
- * Quiet Monochrome v2 coplanar top bar (1px bottom hairline, zero elevation shadow).
- * Hosts left/right rail toggles, 5-insect squadron quick switcher, active session status, and ⌘K hint.
+ * Ultra-slim Quiet Paper Light coplanar top bar (1px bottom hairline, zero elevation shadow).
+ * Left: sidebar toggle + breadcrumb + compact 6px StatusChip.
+ * Right: ⌘K command trigger + right-rail toggle.
  */
 export function TopBar(props: TopBarProps) {
   return (
     <View
       testID={props.testID ?? "workbench-topbar"}
       style={{
-        minHeight: props.compact ? TYPOGRAPHY.touchMinHeight + 4 : 44,
+        minHeight: props.compact ? TYPOGRAPHY.touchMinHeight + 2 : 42,
         paddingHorizontal: props.compact ? 10 : 14,
         backgroundColor: palette().canvas,
         borderBottomWidth: 1,
@@ -50,7 +48,7 @@ export function TopBar(props: TopBarProps) {
         gap: 10,
       }}
     >
-      {/* Left: sidebar toggle + active title & status */}
+      {/* Left: sidebar toggle + breadcrumb + compact status chip */}
       <View
         style={{
           flexDirection: "row",
@@ -70,6 +68,19 @@ export function TopBar(props: TopBarProps) {
         >
           {props.compact ? shellStr("topbar.openSessions") : props.sidebarOpen ? "◧" : "☰"}
         </V2Button>
+
+        <If when={Boolean(props.breadcrumbPrefix) && !props.compact}>
+          <Text
+            testID="topbar-breadcrumb-prefix"
+            style={{
+              fontSize: TYPOGRAPHY.fontSize.xs,
+              color: palette().inkSubtle,
+              numberOfLines: 1,
+            }}
+          >
+            {`${props.breadcrumbPrefix} /`}
+          </Text>
+        </If>
 
         <Text
           testID="topbar-title"
@@ -93,71 +104,13 @@ export function TopBar(props: TopBarProps) {
         </StatusChip>
       </View>
 
-      {/* Center (Desktop): 5-insect squadron quick switcher */}
-      <If when={!props.compact}>
-        <View
-          testID="topbar-insect-squadron"
-          accessibilityLabel={shellStr("topbar.squadronLabel")}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 4,
-          }}
-        >
-          <Each of={SQUADRON_ORDER} key={(id) => id}>
-            {(botId) => {
-              const isSelected = () => props.activeBot === botId();
-              const colors = () => INSECT_COLORS[botId()];
-              return (
-                <Button
-                  testID={`topbar-bot-${botId()}`}
-                  selected={isSelected()}
-                  accessibilityLabel={insectShortName(botId())}
-                  onPress={() => props.onSelectBot(botId())}
-                  style={{
-                    height: 28,
-                    paddingHorizontal: 9,
-                    borderRadius: RADIUS.control,
-                    borderWidth: 1,
-                    borderColor: isSelected() ? palette().borderStrong : "transparent",
-                    backgroundColor: isSelected() ? palette().surfaceSubtle : "transparent",
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 5,
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 7,
-                      height: 7,
-                      borderRadius: RADIUS.pill,
-                      backgroundColor: colors().fill,
-                      borderWidth: 1,
-                      borderColor: colors().stroke,
-                    }}
-                  />
-                  <Text
-                    style={{
-                      fontSize: TYPOGRAPHY.fontSize.xs,
-                      fontWeight: isSelected() ? "600" : "400",
-                      color: isSelected() ? palette().ink : palette().inkMuted,
-                    }}
-                  >
-                    {insectShortName(botId())}
-                  </Text>
-                </Button>
-              );
-            }}
-          </Each>
-        </View>
-      </If>
-
-      {/* Right: ⌘K hint + right inspector toggle */}
+      {/* Right: ⌘K command palette + right inspector toggle */}
       <View
         style={{
           flexDirection: "row",
           alignItems: "center",
           gap: 6,
+          flexShrink: 0,
         }}
       >
         <If when={!props.compact && Boolean(props.onOpenCommandPalette)}>
@@ -174,7 +127,7 @@ export function TopBar(props: TopBarProps) {
 
         <V2Button
           testID="topbar-toggle-inspector"
-          variant="ghost"
+          variant={props.inspectorSupported && props.inspectorOpen ? "secondary" : "ghost"}
           size={props.compact ? "touch" : "xs"}
           selected={props.inspectorOpen}
           accessibilityLabel={shellStr("topbar.toggleInspector")}

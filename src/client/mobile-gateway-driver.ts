@@ -178,11 +178,13 @@ export function createMobileGatewayWsDriver(
   let cancelInFlightConnect: ((reason: Error) => void) | null = null;
   let accessMode: MobileAccessMode = "collaborate";
   let localSettings: DroneSettingsSnapshot = {
-    theme: "system",
     language: "zh",
     defaultModel: "",
     autoCompact: true,
     permissionMode: "default",
+    fastBrainEnabled: true,
+    fastBrainModel: "Jev-Laya-ONNX-v2",
+    fastBrainLatencyMs: 14,
   };
 
   const emit = (event: DroneEvent): void => {

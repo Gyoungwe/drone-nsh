@@ -1,17 +1,17 @@
 import type { CommandItem } from "nsh/base";
 import { language, setLanguage, type Language } from "../../i18n";
-import {
-  INSECT_COLORS,
-  resolvedColorScheme,
-  setThemeMode,
-  toggleThemeMode,
-  type InsectId,
-  type ThemeMode,
-} from "../../theme";
+import { INSECT_COLORS, type InsectId } from "../../theme";
 import type { OpsTabId } from "../ops";
 import { cmdT } from "./strings";
 
-export type ScreenId = "home" | "conversation" | "knowledge" | "literature";
+export type ScreenId =
+  | "home"
+  | "projects"
+  | "conversation"
+  | "knowledge"
+  | "literature"
+  | "squadron"
+  | "settings";
 
 export interface CommandPaletteActions {
   onNavigateScreen?: (screen: ScreenId) => void;
@@ -19,8 +19,6 @@ export interface CommandPaletteActions {
   onSelectBot?: (botId: InsectId) => void;
   onOpenOps?: (tab?: OpsTabId) => void;
   onOpenSettings?: () => void;
-  onToggleTheme?: () => void;
-  onSetTheme?: (mode: ThemeMode) => void;
   onToggleLanguage?: () => void;
   onSetLanguage?: (lang: Language) => void;
   onRunStressTest?: (turns?: number) => void;
@@ -49,14 +47,13 @@ const INSECT_KEYWORDS: Record<InsectId, string[]> = {
 };
 
 /**
- * Build the complete bilingual, alias-rich command catalog for `CommandPalette`.
+ * Build the complete bilingual, alias-rich command catalog for `CommandPalette` (Quiet Paper Light only).
  */
 export function buildCommandCatalog(
   actions: CommandPaletteActions,
   ctx?: CommandCatalogContext,
 ): CommandSpec[] {
   const lang = language();
-  const scheme = resolvedColorScheme();
 
   const navGroup = cmdT("groupNavigation");
   const actionGroup = cmdT("groupActions");
@@ -79,7 +76,7 @@ export function buildCommandCatalog(
   });
 
   return [
-    // 1. 4-Screen Navigation
+    // 1. Primary Screen Navigation
     {
       id: "nav:home",
       label: cmdT("navHome"),
@@ -90,13 +87,13 @@ export function buildCommandCatalog(
       run: () => actions.onNavigateScreen?.("home"),
     },
     {
-      id: "nav:conversation",
-      label: cmdT("navConversation"),
+      id: "nav:projects",
+      label: cmdT("navProjects"),
       group: navGroup,
       shortcut: "mod+2",
-      checked: ctx?.activeScreen === "conversation",
-      keywords: ["conversation", "chat", "duihua", "对话", "stream", "科研对话"],
-      run: () => actions.onNavigateScreen?.("conversation"),
+      checked: ctx?.activeScreen === "projects",
+      keywords: ["project", "projects", "xiangmu", "项目", "cwd", "goals"],
+      run: () => actions.onNavigateScreen?.("projects"),
     },
     {
       id: "nav:knowledge",
@@ -104,7 +101,7 @@ export function buildCommandCatalog(
       group: navGroup,
       shortcut: "mod+3",
       checked: ctx?.activeScreen === "knowledge",
-      keywords: ["knowledge", "kb", "vault", "zhishi", "知识库", "notes", "diff"],
+      keywords: ["knowledge", "kb", "vault", "memory", "zhishi", "知识", "记忆", "diff"],
       run: () => actions.onNavigateScreen?.("knowledge"),
     },
     {
@@ -115,6 +112,35 @@ export function buildCommandCatalog(
       checked: ctx?.activeScreen === "literature",
       keywords: ["literature", "lit", "paper", "wenxian", "文献", "doi", "pdf", "pubmed"],
       run: () => actions.onNavigateScreen?.("literature"),
+    },
+    {
+      id: "nav:squadron",
+      label: cmdT("navSquadron"),
+      group: navGroup,
+      shortcut: "mod+5",
+      checked: ctx?.activeScreen === "squadron",
+      keywords: ["squadron", "schedule", "ops", "slurm", "hpc", "编队", "日程", "算力"],
+      run: () => actions.onNavigateScreen?.("squadron"),
+    },
+    {
+      id: "nav:settings",
+      label: cmdT("navSettings"),
+      group: navGroup,
+      shortcut: "mod+,",
+      checked: ctx?.activeScreen === "settings",
+      keywords: ["settings", "extensions", "shezhi", "设置", "扩展", "fastbrain", "快脑", "gateway"],
+      run: () => {
+        if (actions.onOpenSettings) actions.onOpenSettings();
+        else actions.onNavigateScreen?.("settings");
+      },
+    },
+    {
+      id: "nav:conversation",
+      label: cmdT("navConversation"),
+      group: navGroup,
+      checked: ctx?.activeScreen === "conversation",
+      keywords: ["conversation", "chat", "duihua", "对话", "stream", "科研对话"],
+      run: () => actions.onNavigateScreen?.("conversation"),
     },
 
     // 2. Sessions & Benchmark
@@ -137,20 +163,13 @@ export function buildCommandCatalog(
     // 3. 5 Insect Bots
     ...botCommands,
 
-    // 4. Ops Drawer Tabs & Settings
+    // 4. Squadron & Compute Deep Links
     {
       id: "ops:bots",
       label: cmdT("opsBots"),
       group: opsGroup,
-      keywords: ["ops", "yunwei", "运维", "bots", "squadron", "编队"],
+      keywords: ["ops", "bots", "squadron", "编队"],
       run: () => actions.onOpenOps?.("bots"),
-    },
-    {
-      id: "ops:projects",
-      label: cmdT("opsProjects"),
-      group: opsGroup,
-      keywords: ["ops", "project", "projects", "xiangmu", "项目", "cwd", "workspace"],
-      run: () => actions.onOpenOps?.("projects"),
     },
     {
       id: "ops:schedules",
@@ -166,49 +185,8 @@ export function buildCommandCatalog(
       keywords: ["ops", "compute", "slurm", "ssh", "hpc", "gpu", "suanli", "算力", "job", "作业"],
       run: () => actions.onOpenOps?.("compute"),
     },
-    {
-      id: "settings:open",
-      label: cmdT("openSettings"),
-      group: opsGroup,
-      shortcut: "mod+,",
-      keywords: ["settings", "preferences", "shezhi", "设置", "model", "gateway", "driver"],
-      run: () => actions.onOpenSettings?.(),
-    },
 
-    // 5. Appearance & Language
-    {
-      id: "theme:light",
-      label: cmdT("themeLight"),
-      group: appearanceGroup,
-      checked: scheme === "light",
-      keywords: ["theme", "light", "paper", "liangse", "浅色", "纸墨", "亮色"],
-      run: () => {
-        if (actions.onSetTheme) actions.onSetTheme("light");
-        else setThemeMode("light");
-      },
-    },
-    {
-      id: "theme:dark",
-      label: cmdT("themeDark"),
-      group: appearanceGroup,
-      checked: scheme === "dark",
-      keywords: ["theme", "dark", "midnight", "anse", "暗色", "深色", "午夜"],
-      run: () => {
-        if (actions.onSetTheme) actions.onSetTheme("dark");
-        else setThemeMode("dark");
-      },
-    },
-    {
-      id: "theme:toggle",
-      label: cmdT("themeToggle"),
-      group: appearanceGroup,
-      shortcut: "mod+shift+l",
-      keywords: ["theme", "toggle", "zhuti", "主题", "明暗", "appearance"],
-      run: () => {
-        if (actions.onToggleTheme) actions.onToggleTheme();
-        else toggleThemeMode();
-      },
-    },
+    // 5. Language
     {
       id: "lang:zh",
       label: cmdT("langZh"),

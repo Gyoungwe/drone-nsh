@@ -134,8 +134,6 @@ export default function HomeShellTestHarness() {
         route.set("conversation");
       }}
       onArchiveSession={handleArchiveSession}
-      activeBot={activeBot()}
-      onSelectBot={(bot) => activeBot.set(bot)}
       workspaceFiles={INITIAL_FILES}
       onSelectFile={handleSelectFile}
       contextUsage={contextUsage()}
@@ -148,10 +146,11 @@ export default function HomeShellTestHarness() {
       }
       onCloseArtifactPreview={() => previewArtifact.set(null)}
       onOpenCommandPalette={() => cmdKOpenedCount.set(cmdKOpenedCount() + 1)}
-      onOpenOpsDrawer={() => opsOpenedCount.set(opsOpenedCount() + 1)}
-      driverKind="mock"
-      connectionState="connected"
-      activeModelLabel="Sonnet 4"
+      statusBarItems={[
+        { id: "driver", align: "left", label: "Mock 演示", tone: "ok", testID: "statusbar-driver" },
+        { id: "project", align: "left", label: "肺肠轴单细胞多组学", detail: "(lung-gut-atlas)", onPress: () => route.set("projects"), testID: "statusbar-project" },
+        { id: "compute", align: "right", label: "HPC 2/2 在线 · 1 作业运行中", tone: "working", onPress: () => opsOpenedCount.set(opsOpenedCount() + 1), testID: "statusbar-compute" },
+      ]}
       defaultSidebarOpen={true}
       defaultInspectorOpen={params.defaultInspectorOpen ?? false}
       viewportMode={params.viewportMode ?? "desktop"}

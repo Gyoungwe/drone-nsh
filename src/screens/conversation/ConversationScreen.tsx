@@ -12,7 +12,7 @@ import {
 } from "../../client";
 import { RollingNumber } from "../../motion";
 import { ActionChip, InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { palette, RADIUS, type InsectId } from "../../theme";
 import { type AttachmentChipItem, ConversationComposer } from "./ConversationComposer";
 import { InlineAskCard } from "./InlineAskCard";
 import { MessageRow } from "./MessageRow";
@@ -53,6 +53,9 @@ export interface ConversationScreenProps {
   readonly showStressButton?: boolean;
   /** Monotonic counter to trigger 200-turn stress test externally (e.g. from CommandPalette). */
   readonly stressTrigger?: number;
+  /** Active insect bot role for on-demand switching in the composer toolbar. */
+  readonly selectedBot?: InsectId;
+  readonly onSelectBot?: (botId: InsectId) => void;
   readonly testID?: string;
 }
 
@@ -797,6 +800,8 @@ export function ConversationScreen(props: ConversationScreenProps) {
         onPreviewAttachment={(att) => props.onOpenAttachment?.(att)}
         onSend={handleSendOrQueue}
         onAbort={() => void handleAbort()}
+        selectedBot={props.selectedBot}
+        onSelectBot={props.onSelectBot}
       />
     </View>
   );

@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 const HARNESS = "./shell/__test_harness.tsx";
 
-test("desktop 3-pane collapse/expand and 5-insect squadron switching", async () => {
+test("desktop 3-pane collapse/expand, slim TopBar without bots, 6-item sidebar, and global StatusBar", async () => {
   const app = await open(HARNESS, {
     width: 1280,
     height: 820,
@@ -10,9 +10,11 @@ test("desktop 3-pane collapse/expand and 5-insect squadron switching", async () 
     host: { params: { viewportMode: "desktop", hour: 9, defaultInspectorOpen: false } },
   });
 
-  // Left sidebar open by default, right inspector collapsed by default
+  // Left sidebar open by default, right inspector collapsed, global StatusBar visible, no TopBar bots
   expect(app.shows("id:workbench-sidebar")).toBe(true);
   expect(app.shows("id:workbench-inspector")).toBe(false);
+  expect(app.shows("id:workbench-status-bar")).toBe(true);
+  expect(app.shows("id:topbar-insect-squadron")).toBe(false);
 
   // Collapse and re-expand left sidebar
   await app.press("id:topbar-toggle-sidebar");
@@ -26,16 +28,9 @@ test("desktop 3-pane collapse/expand and 5-insect squadron switching", async () 
   await app.press("id:topbar-toggle-inspector");
   expect(app.shows("id:workbench-inspector")).toBe(false);
 
-  // Switch across all 5 insects in TopBar squadron bar
-  expect(app.texts()).toContain("bot:bee");
-  await app.press("id:topbar-bot-dragonfly");
-  expect(app.texts()).toContain("bot:dragonfly");
-  await app.press("id:topbar-bot-beetle");
-  expect(app.texts()).toContain("bot:beetle");
-  await app.press("id:topbar-bot-mantis");
-  expect(app.texts()).toContain("bot:mantis");
-  await app.press("id:topbar-bot-ant");
-  expect(app.texts()).toContain("bot:ant");
+  // Clicking StatusBar project slot navigates to projects
+  await app.press("id:statusbar-project");
+  expect(app.texts()).toContain("route:projects");
 });
 
 test("sidebar session search filtering and archiving", async () => {
@@ -64,7 +59,7 @@ test("sidebar session search filtering and archiving", async () => {
   expect(app.shows("id:sidebar-session-sess-lung")).toBe(true);
 });
 
-test("HomeScreen editorial clock greeting, quick prompt submit, and MeadowLine", async () => {
+test("HomeScreen editorial clock greeting, 6 scenario cards with bot matching, and MeadowLine", async () => {
   const app = await open(HARNESS, {
     width: 1280,
     height: 820,
@@ -78,10 +73,10 @@ test("HomeScreen editorial clock greeting, quick prompt submit, and MeadowLine",
   expect(app.texts()).toContain("午后好，继续推进手头的实验与分析");
   expect(app.shows("id:home-meadow-line")).toBe(true);
 
-  // Clicking a bioinformatics quick-prompt capsule submits immediately
-  await app.press("id:quick-prompt-sc-trajectory");
+  // Clicking a bioinformatics scenario card matches its insect bot (beetle) and submits
+  await app.press("id:quick-prompt-sc-omics");
   const joined = app.texts().join("\n");
-  expect(joined).toContain("submitted:bee|claude-sonnet-4|基于当前肺肠轴单细胞数据设计 Monocle3");
+  expect(joined).toContain("submitted:beetle|claude-sonnet-4|基于当前肺肠轴单细胞数据设计 Harmony");
 });
 
 test("ResearchComposer blocks submission during IME composition and submits after", async () => {
@@ -108,7 +103,7 @@ test("ResearchComposer blocks submission during IME composition and submits afte
   expect(app.texts().join("\n")).toContain("submitted:bee|claude-sonnet-4|RNA-seq 批次效应检查");
 });
 
-test("RightInspectorPane RollingNumber, file click callback, and artifact preview", async () => {
+test("RightInspectorPane unified stage/files/context RollingNumber and artifact preview with back button", async () => {
   const app = await open(HARNESS, {
     width: 1280,
     height: 820,
@@ -116,25 +111,24 @@ test("RightInspectorPane RollingNumber, file click callback, and artifact previe
     host: { params: { viewportMode: "desktop", defaultInspectorOpen: true } },
   });
 
-  // Files tab active by default; clicking a file invokes callback and opens preview slot
+  // Unified conversation inspector shows stage, files, and RollingNumber context simultaneously
   expect(app.shows("id:inspector-files-panel")).toBe(true);
+  expect(app.shows("id:inspector-context-panel")).toBe(true);
+  expect(app.texts()).toContain("42,680 tok");
+  expect(app.texts()).toContain("21%");
+
+  // Clicking a file switches inspector to artifact preview ("产物名 + 返回")
   await app.press("id:inspector-file-scvi_eval.py");
   expect(app.texts()).toContain("file:/research/lung-gut-atlas/scvi_eval.py");
   expect(app.shows("id:inspector-artifact-preview")).toBe(true);
   expect(app.texts()).toContain("Previewing: /research/lung-gut-atlas/scvi_eval.py");
 
-  // Close artifact preview
+  // Click back button to return to inspector
   await app.press("id:inspector-artifact-close");
   expect(app.shows("id:inspector-artifact-preview")).toBe(false);
 
-  // Switch to Context & Tasks tab and verify RollingNumber tokens + quota
-  await app.press("上下文与任务");
-  expect(app.shows("id:inspector-context-panel")).toBe(true);
-  expect(app.texts()).toContain("42,680 tok");
-  expect(app.texts()).toContain("21%");
-
-  // Submitting a quick prompt increments RollingNumber live
-  await app.press("id:quick-prompt-rnaseq-de");
+  // Submitting a scenario card increments RollingNumber live
+  await app.press("id:quick-prompt-exp-stats");
   expect(app.texts()).toContain("44,000 tok");
   expect(app.texts()).toContain("22%");
 });
@@ -161,9 +155,8 @@ test("compact mobile viewport shows >=44pt bottom tab bar and EditorialSheet dra
   await app.press("id:mobile-tab-knowledge");
   expect(app.texts()).toContain("route:knowledge");
 
-  // Trigger Ops tab
-  await app.press("id:mobile-tab-ops");
-  expect(app.texts()).toContain("ops:1");
+  await app.press("id:mobile-tab-squadron");
+  expect(app.texts()).toContain("route:squadron");
 
   // Open left sessions EditorialSheet
   await app.press("id:topbar-toggle-sidebar");
@@ -176,6 +169,6 @@ test("compact mobile viewport shows >=44pt bottom tab bar and EditorialSheet dra
 
   // Open bottom inspector EditorialSheet
   await app.press("id:topbar-toggle-inspector");
-  expect(app.texts()).toContain("文件与上下文");
+  expect(app.texts()).toContain("文件与记忆");
   expect(app.shows("id:inspector-files-panel")).toBe(true);
 });

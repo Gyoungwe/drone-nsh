@@ -1,27 +1,20 @@
 import { Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import type { ConnectionState, DriverKind, SessionSummary } from "../../client/types";
-import { t, toggleLanguage } from "../../i18n";
+import type { SessionSummary } from "../../client/types";
+import { t, type I18nKey } from "../../i18n";
 import { SlidingIndicator } from "../../motion";
-import {
-  ContextMenu,
-  CountBadge,
-  MetaTag,
-  StatusChip,
-  V2Button,
-  type StatusTone,
-} from "../../primitives";
-import {
-  INSECT_COLORS,
-  palette,
-  RADIUS,
-  resolvedColorScheme,
-  toggleThemeMode,
-  TYPOGRAPHY,
-} from "../../theme";
+import { ContextMenu, CountBadge, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { shellStr } from "./strings";
 
-export type ShellRoute = "home" | "conversation" | "knowledge" | "literature";
+export type ShellRoute =
+  | "home"
+  | "projects"
+  | "conversation"
+  | "knowledge"
+  | "literature"
+  | "squadron"
+  | "settings";
 
 export interface SidebarPaneProps {
   /** Active top-level route. */
@@ -32,71 +25,41 @@ export interface SidebarPaneProps {
   sessions: readonly SessionSummary[];
   /** Currently selected session ID (if any). */
   activeSessionId?: string | null;
-  /** Create a new research session (typically focuses Home or creates immediately). */
+  /** Create a new research session. */
   onNewSession: () => void;
-  /** Select an existing session. */
+  /** Select an existing session (opens conversation route). */
   onSelectSession: (sessionId: string) => void;
-  /** Archive a session (triggered via right-click ContextMenu or inline archive button). */
+  /** Archive a session. */
   onArchiveSession: (sessionId: string) => void;
   /** Open Cmd+K command palette. */
   onOpenCommandPalette?: () => void;
-  /** Open OpsDrawer (bots / projects / compute / schedules). */
-  onOpenOpsDrawer?: () => void;
-  /** Open SettingsSheet. */
-  onOpenSettings?: () => void;
-  /** Current backend driver kind. */
-  driverKind?: DriverKind;
-  /** Current connection state. */
-  connectionState?: ConnectionState;
-  /** Active model short label shown in footer status strip. */
-  activeModelLabel?: string;
   /** Compact/sheet mode flag (expands to full width inside EditorialSheet). */
   inSheet?: boolean;
   testID?: string;
 }
 
-const INSECT_DOT_STYLE = (fill: string, stroke: string) => ({
-  width: 7,
-  height: 7,
-  borderRadius: RADIUS.pill,
-  backgroundColor: fill,
-  borderWidth: 1,
-  borderColor: stroke,
-  flexShrink: 0,
-});
-
-const NAV_ROUTES: readonly { id: ShellRoute; i18nKey: "nav.home" | "nav.conversation" | "nav.knowledge" | "nav.literature" }[] = [
-  { id: "home", i18nKey: "nav.home" },
-  { id: "conversation", i18nKey: "nav.conversation" },
-  { id: "knowledge", i18nKey: "nav.knowledge" },
-  { id: "literature", i18nKey: "nav.literature" },
+const NAV_ROUTES: readonly { id: Exclude<ShellRoute, "conversation">; i18nKey: I18nKey; glyph: string }[] = [
+  { id: "home", i18nKey: "nav.home", glyph: "⌂" },
+  { id: "projects", i18nKey: "nav.projects", glyph: "◫" },
+  { id: "knowledge", i18nKey: "nav.knowledge", glyph: "▤" },
+  { id: "literature", i18nKey: "nav.literature", glyph: "§" },
+  { id: "squadron", i18nKey: "nav.squadron", glyph: "◈" },
+  { id: "settings", i18nKey: "nav.settings", glyph: "⚙" },
 ];
 
-function resolveConnectionBadge(
-  driverKind: DriverKind,
-  state: ConnectionState,
-): { tone: StatusTone; label: string } {
-  if (driverKind === "mock") {
-    return { tone: "ok", label: shellStr("conn.mock") };
-  }
-  switch (state) {
-    case "connected":
-      return { tone: "ok", label: shellStr("conn.connected") };
-    case "connecting":
-      return { tone: "working", label: shellStr("conn.connecting") };
-    case "reconnecting":
-      return { tone: "warn", label: shellStr("conn.reconnecting") };
-    case "revoked":
-      return { tone: "err", label: shellStr("conn.revoked") };
-    default:
-      return { tone: "idle", label: shellStr("conn.disconnected") };
-  }
+const NAV_ROW_HEIGHT = 32;
+
+function shortDirLabel(cwd: string): string {
+  const parts = cwd.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? cwd;
 }
 
 /**
- * Coplanar left sidebar rail (`252pt` desktop width, `1px` right hairline).
- * Contains primary New Research CTA, Cmd+K trigger, 4-screen nav with 120fps SlidingIndicator,
- * searchable grouped session list with archive actions, and compact bottom status strip.
+ * Quiet Paper Light left sidebar rail (`248pt` desktop width, `1px` right hairline).
+ * Top: Brand + New Research CTA + ⌘K.
+ * Middle: 6 primary routes with 120fps SlidingIndicator.
+ * Bottom: Searchable grouped sessions (clicking any session opens Conversation).
+ * Bottom status clutter is moved to the global full-width `StatusBar`.
  */
 export function SidebarPane(props: SidebarPaneProps) {
   const searchQuery = signal("");
@@ -120,14 +83,10 @@ export function SidebarPane(props: SidebarPaneProps) {
       .filter((s) => !s.running)
       .sort((a, b) => b.updatedAt - a.updatedAt);
 
-  const activeNavIndex = () =>
-    Math.max(0, NAV_ROUTES.findIndex((r) => r.id === props.route));
-
-  const conn = () =>
-    resolveConnectionBadge(props.driverKind ?? "mock", props.connectionState ?? "connected");
+  const activeNavIndex = () => NAV_ROUTES.findIndex((r) => r.id === props.route);
 
   const renderSessionRow = (session: () => SessionSummary) => {
-    const isSelected = () => props.activeSessionId === session().id;
+    const isSelected = () => props.route === "conversation" && props.activeSessionId === session().id;
     const insect = () => INSECT_COLORS[session().botId];
 
     const rowContent = (
@@ -156,19 +115,40 @@ export function SidebarPane(props: SidebarPaneProps) {
             minWidth: 0,
           }}
         >
-          <View style={INSECT_DOT_STYLE(insect().fill, insect().stroke)} />
-          <Text
+          <View
             style={{
-              flex: 1,
-              fontSize: TYPOGRAPHY.fontSize.sm,
-              fontWeight: isSelected() ? "600" : "400",
-              color: isSelected() ? palette().ink : palette().inkMuted,
-              numberOfLines: 1,
-              textOverflow: "ellipsis",
+              width: 7,
+              height: 7,
+              borderRadius: RADIUS.pill,
+              backgroundColor: insect().fill,
+              borderWidth: 1,
+              borderColor: insect().stroke,
+              flexShrink: 0,
             }}
-          >
-            {session().title}
-          </Text>
+          />
+          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+            <Text
+              style={{
+                fontSize: TYPOGRAPHY.fontSize.sm,
+                fontWeight: isSelected() ? "600" : "400",
+                color: isSelected() ? palette().ink : palette().inkMuted,
+                numberOfLines: 1,
+                textOverflow: "ellipsis",
+              }}
+            >
+              {session().title}
+            </Text>
+            <Text
+              style={{
+                fontSize: 10,
+                color: palette().inkSubtle,
+                numberOfLines: 1,
+                textOverflow: "ellipsis",
+              }}
+            >
+              {shortDirLabel(session().cwd)}
+            </Text>
+          </View>
         </Button>
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
@@ -213,16 +193,24 @@ export function SidebarPane(props: SidebarPaneProps) {
     <View
       testID={props.testID ?? "workbench-sidebar"}
       style={{
-        width: props.inSheet ? "100%" : 256,
+        width: props.inSheet ? "100%" : 248,
         flex: props.inSheet ? 1 : undefined,
         backgroundColor: palette().surfaceSubtle,
         borderRightWidth: props.inSheet ? 0 : 1,
         borderRightColor: palette().border,
-        justifyContent: "space-between",
       }}
     >
       {/* Top brand + primary CTA + Cmd+K */}
-      <View style={{ paddingHorizontal: 12, paddingTop: props.inSheet ? 4 : 12, paddingBottom: 10, gap: 10, borderBottomWidth: 1, borderBottomColor: palette().border }}>
+      <View
+        style={{
+          paddingHorizontal: 12,
+          paddingTop: props.inSheet ? 4 : 12,
+          paddingBottom: 10,
+          gap: 10,
+          borderBottomWidth: 1,
+          borderBottomColor: palette().border,
+        }}
+      >
         <If when={!props.inSheet}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -231,7 +219,9 @@ export function SidebarPane(props: SidebarPaneProps) {
               </Text>
               <MetaTag>NSH</MetaTag>
             </View>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{t("app.tagline")}</Text>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
+              {t("app.tagline")}
+            </Text>
           </View>
         </If>
 
@@ -257,18 +247,25 @@ export function SidebarPane(props: SidebarPaneProps) {
           </V2Button>
         </View>
 
-        {/* 4-screen compact horizontal nav rail with 120fps SlidingIndicator */}
+        {/* 6-item vertical primary navigation with 120fps SlidingIndicator */}
         <View
           testID="sidebar-nav-routes"
           style={{
             position: "relative",
-            flexDirection: "row",
-            alignItems: "center",
-            borderBottomWidth: 1,
-            borderBottomColor: palette().border,
-            paddingBottom: 4,
+            gap: 2,
           }}
         >
+          <If when={activeNavIndex() >= 0}>
+            <SlidingIndicator
+              testID="sidebar-nav-indicator"
+              variant="bar"
+              x={0}
+              y={activeNavIndex() * (NAV_ROW_HEIGHT + 2) + 7}
+              width={2.5}
+              height={18}
+              color={palette().ink}
+            />
+          </If>
           <Each of={NAV_ROUTES} key={(r) => r.id}>
             {(item) => {
               const isSelected = () => props.route === item().id;
@@ -278,16 +275,28 @@ export function SidebarPane(props: SidebarPaneProps) {
                   selected={isSelected()}
                   onPress={() => props.onRouteChange(item().id)}
                   style={{
-                    flex: 1,
-                    minHeight: 28,
+                    height: NAV_ROW_HEIGHT,
+                    paddingHorizontal: 10,
+                    borderRadius: RADIUS.control,
+                    backgroundColor: isSelected() ? palette().surfaceHover : "transparent",
+                    flexDirection: "row",
                     alignItems: "center",
-                    justifyContent: "center",
-                    paddingHorizontal: 2,
+                    gap: 8,
                   }}
                 >
                   <Text
                     style={{
+                      width: 14,
                       fontSize: TYPOGRAPHY.fontSize.xs,
+                      color: isSelected() ? palette().ink : palette().inkSubtle,
+                      textAlign: "center",
+                    }}
+                  >
+                    {item().glyph}
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: TYPOGRAPHY.fontSize.sm,
                       fontWeight: isSelected() ? "600" : "400",
                       color: isSelected() ? palette().ink : palette().inkMuted,
                     }}
@@ -298,17 +307,11 @@ export function SidebarPane(props: SidebarPaneProps) {
               );
             }}
           </Each>
-          <SlidingIndicator
-            testID="sidebar-nav-indicator"
-            variant="underline"
-            x={activeNavIndex() * 58}
-            width={54}
-            color={palette().ink}
-            height={1.5}
-          />
         </View>
+      </View>
 
-        {/* Session search filter */}
+      {/* Session search filter + scrollable grouped session list */}
+      <View style={{ paddingHorizontal: 10, paddingTop: 10, paddingBottom: 4 }}>
         <Input
           testID="sidebar-session-search"
           accessibilityLabel={shellStr("sidebar.searchPlaceholder")}
@@ -328,14 +331,13 @@ export function SidebarPane(props: SidebarPaneProps) {
         />
       </View>
 
-      {/* Scrollable grouped session list */}
       <Scroll
         testID="sidebar-session-list"
         style={{ flex: 1 }}
         contentStyle={{
           paddingHorizontal: 8,
-          paddingVertical: 10,
-          gap: 12,
+          paddingVertical: 8,
+          gap: 10,
         }}
       >
         <If when={runningSessions().length > 0}>
@@ -365,41 +367,13 @@ export function SidebarPane(props: SidebarPaneProps) {
         </If>
 
         <If when={visibleSessions().length === 0}>
-          <View style={{ paddingVertical: 20, alignItems: "center" }}>
+          <View style={{ paddingVertical: 18, alignItems: "center" }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkSubtle }}>
               {shellStr("sidebar.empty")}
             </Text>
           </View>
         </If>
       </Scroll>
-
-      {/* Compact bottom status strip */}
-      <View testID="sidebar-footer" style={{ paddingHorizontal: 12, paddingVertical: 10, borderTopWidth: 1, borderTopColor: palette().border, gap: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-          <StatusChip testID="sidebar-connection-status" tone={conn().tone}>{conn().label}</StatusChip>
-          <If when={Boolean(props.activeModelLabel)}>
-            <MetaTag testID="sidebar-active-model">{props.activeModelLabel ?? ""}</MetaTag>
-          </If>
-        </View>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <V2Button testID="sidebar-open-ops" variant="ghost" size="xs" onPress={() => props.onOpenOpsDrawer?.()}>
-              {shellStr("sidebar.ops")}
-            </V2Button>
-            <V2Button testID="sidebar-open-settings" variant="ghost" size="xs" onPress={() => props.onOpenSettings?.()}>
-              {shellStr("sidebar.settings")}
-            </V2Button>
-          </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <V2Button testID="sidebar-toggle-theme" variant="ghost" size="xs" onPress={() => toggleThemeMode()}>
-              {resolvedColorScheme() === "dark" ? shellStr("sidebar.themeLight") : shellStr("sidebar.themeDark")}
-            </V2Button>
-            <V2Button testID="sidebar-toggle-lang" variant="ghost" size="xs" onPress={() => toggleLanguage()}>
-              {shellStr("sidebar.langSwitch")}
-            </V2Button>
-          </View>
-        </View>
-      </View>
     </View>
   );
 }

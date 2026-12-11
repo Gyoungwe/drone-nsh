@@ -41,33 +41,38 @@ test("OpsDrawer switches 4 tabs, renders native ComputeMetricsPlot, and live-upd
   expect(app.texts().join("\n")).toContain("31m 05s");
 });
 
-test("SettingsSheet switches theme & language, tests provider connectivity, and hot-switches Mock <-> MobileGateway driver", async () => {
+test("SettingsSheet enforces Paper Light only, switches language, adds local extension, toggles Fast-Brain, tests provider, and hot-switches driver", async () => {
   const app = await open("./ops/__harness__.tsx", { width: 960, height: 760, host: {} });
 
   await app.press("id:open-settings-btn");
   await app.waitFor("id:settings-test-provider-btn");
 
-  // 1. Theme switch -> dark & light
-  await app.press("深色");
-  expect(app.texts()).toContain("theme:dark");
-  await app.press("浅色");
+  // 1. Pure Paper Light (no dark theme controls)
   expect(app.texts()).toContain("theme:light");
+  expect(app.shows("id:settings-theme-segmented")).toBe(false);
 
   // 2. Language switch -> English & back to Chinese
   await app.press("English");
   expect(app.texts()).toContain("lang:en");
-  expect(app.texts()).toContain("Settings");
-  await app.press("中文");
+  expect(app.texts()).toContain("Extensions & Settings");
+  await app.press("简体中文");
   expect(app.texts()).toContain("lang:zh");
 
-  // 3. One-click model connectivity test
+  // 3. Local extension hot-load add & Fast-Brain switch
+  await app.type("id:settings-local-ext-input", "~/dev/my-rnaseq-ext");
+  await app.press("id:settings-local-ext-add-btn");
+  await app.waitUntil(() => app.texts().join("\n").includes("my-rnaseq-ext"));
+  await app.press("id:settings-fastbrain-switch");
+  await app.waitUntil(() => app.texts().join("\n").includes("快脑 OFF"));
+
+  // 4. One-click model connectivity test
   await app.press("id:settings-test-provider-btn");
   await app.waitFor("id:settings-test-result-banner");
   const joined = app.texts().join("\n");
   expect(joined).toContain("142 ms");
   expect(joined).toContain("anthropic 连通正常");
 
-  // 4. Switch to Mobile Gateway driver, fill Origin & masked Token, submit
+  // 5. Switch to Mobile Gateway driver, fill Origin & masked Token, submit
   await app.press("Mobile Gateway");
   await app.waitFor("id:settings-gateway-form");
   await app.clear("id:settings-gateway-origin-input");
@@ -84,15 +89,15 @@ test("SettingsSheet switches theme & language, tests provider connectivity, and 
   expect(app.texts()).toContain("driver:mock");
 });
 
-test("CommandPalette fuzzy-filters bilingual aliases (lit/slurm/dark/200) and executes then auto-closes", async () => {
+test("CommandPalette fuzzy-filters bilingual aliases (lit/slurm/200, zero dark commands) and executes then auto-closes", async () => {
   // Pure catalog alias filter checks
   const catalog = buildCommandCatalog({});
   expect(filterCommands(catalog, "lit").some((c) => c.id === "nav:literature")).toBe(true);
   expect(filterCommands(catalog, "文献").some((c) => c.id === "nav:literature")).toBe(true);
   expect(filterCommands(catalog, "slurm").some((c) => c.id === "ops:compute")).toBe(true);
   expect(filterCommands(catalog, "算力").some((c) => c.id === "ops:compute")).toBe(true);
-  expect(filterCommands(catalog, "dark").some((c) => c.id === "theme:dark")).toBe(true);
-  expect(filterCommands(catalog, "暗色").some((c) => c.id === "theme:dark")).toBe(true);
+  expect(filterCommands(catalog, "dark").length).toBe(0);
+  expect(filterCommands(catalog, "暗色").length).toBe(0);
   expect(filterCommands(catalog, "200").some((c) => c.id === "bench:stress-200")).toBe(true);
   expect(filterCommands(catalog, "压测").some((c) => c.id === "bench:stress-200")).toBe(true);
 
@@ -105,8 +110,8 @@ test("CommandPalette fuzzy-filters bilingual aliases (lit/slurm/dark/200) and ex
 
   // Type "200" to filter to 200-turn stress benchmark and execute
   await app.type("id:command-palette-root", "200");
-  expect(app.texts().join("\n")).toContain("运行 200 轮流式压测");
-  await app.press("运行 200 轮流式压测");
+  expect(app.texts().join("\n")).toContain("运行 200 轮流式性能压测");
+  await app.press("运行 200 轮流式性能压测");
 
   // Auto-closed and callback executed
   expect(app.texts()).toContain("cmd-stress:200");
@@ -116,7 +121,7 @@ test("CommandPalette fuzzy-filters bilingual aliases (lit/slurm/dark/200) and ex
   await app.press("id:open-cmd-btn");
   await app.waitFor("id:command-palette-root");
   await app.type("id:command-palette-root", "slurm");
-  await app.press("打开运维 · SSH/Slurm 算力");
+  await app.press("查看算力主机与 Slurm 作业");
   expect(app.texts()).toContain("cmd-ops:compute");
   await app.waitFor("id:ops-compute-tab");
 });

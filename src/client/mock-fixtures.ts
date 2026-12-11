@@ -1,6 +1,8 @@
 import type {
+  AccountQuotaSnapshot,
   AskRequest,
   BotSquadronMember,
+  BuiltinExtensionInfo,
   ChatMessage,
   ComputeHost,
   ComputeJob,
@@ -8,6 +10,9 @@ import type {
   KnowledgeDocument,
   KnowledgeNode,
   LiteratureRecord,
+  LocalExtensionEntry,
+  MemoryItem,
+  MemoryProposal,
   ModelInfo,
   PermissionRequest,
   ProjectSpace,
@@ -272,8 +277,99 @@ export const INITIAL_LITERATURE: readonly LiteratureRecord[] = [
 ];
 
 export const INITIAL_PROJECTS: readonly ProjectSpace[] = [
-  { id: "proj-1", name: "肺肠轴单细胞多组学", cwd: "/research/lung-gut-atlas", trusted: true, sessionCount: 6 },
-  { id: "proj-2", name: "宏病毒组组装管线", cwd: "/research/virome-pipeline", trusted: true, sessionCount: 3 },
+  {
+    id: "proj-1",
+    name: "肺肠轴单细胞多组学",
+    cwd: "/research/lung-gut-atlas",
+    trusted: true,
+    sessionCount: 6,
+    goals: [
+      { id: "g-1", title: "完成 12 万细胞 scVI 与 Harmony 批次校正对比评估（iLISI ≥ 2.1）", done: true },
+      { id: "g-2", title: "核验 IL17A+ 黏膜迁移亚群拟批量 DESeq2 协变量与 FDR 校正", done: false },
+      { id: "g-3", title: "导出 Fig. 2B 出版级矢量图与可复现 R/Python 脚本文档", done: false },
+    ],
+  },
+  {
+    id: "proj-2",
+    name: "宏病毒组组装管线",
+    cwd: "/research/virome-pipeline",
+    trusted: true,
+    sessionCount: 3,
+    goals: [
+      { id: "g-4", title: "筛查 CheckV 完整度 > 90% 的候选噬菌体基因组", done: true },
+      { id: "g-5", title: "在 BioHPC Slurm GPU 队列完成宿主预测交叉验证", done: false },
+    ],
+  },
+];
+
+export const INITIAL_ACCOUNT_QUOTA: AccountQuotaSnapshot = {
+  accountName: "Gyoungwe",
+  fiveHourRemainingPct: 78,
+  sevenDayRemainingPct: 42,
+};
+
+export const INITIAL_MEMORY_ITEMS: readonly MemoryItem[] = [
+  {
+    id: "mem-proj-1",
+    scope: "project",
+    title: "scVI 批次校正基准参数",
+    content: "固定 n_latent=30、gene_likelihood='nb'，仅校正 tissue_batch，保留 condition 生物学差异。",
+    projectCwd: "/research/lung-gut-atlas",
+    updatedAt: Date.now() - 180_000,
+  },
+  {
+    id: "mem-proj-2",
+    scope: "project",
+    title: "拟批量差异检验红线",
+    content: "必须按 donor 聚合原始 counts 后运行 DESeq2，严禁以单细胞数作为独立生物学重复。",
+    projectCwd: "/research/lung-gut-atlas",
+    updatedAt: Date.now() - 420_000,
+  },
+  {
+    id: "mem-global-1",
+    scope: "global",
+    title: "科研绘图与引文规范",
+    content: "所有统计图默认标注 n、误差线定义与多重校正方法；引文 DOI 需经 Crossref 核验。",
+    updatedAt: Date.now() - 900_000,
+  },
+];
+
+export const INITIAL_MEMORY_PROPOSALS: readonly MemoryProposal[] = [
+  {
+    id: "prop-1",
+    sourcePath: "protocols/scvi-integration.md",
+    title: "肺肠轴稀有亚群保真阈值",
+    summary: "当 cLISI ≤ 1.08 且 IL17A+ 亚群召回率 > 92% 时优先采用 scVI 隐空间，避免 Harmony 过度平滑。",
+    suggestedScope: "project",
+    status: "pending",
+  },
+  {
+    id: "prop-2",
+    sourcePath: "protocols/pseudobulk-deseq2.md",
+    title: "跨课题统计审阅默认清单",
+    summary: "所有 RNA-seq / scRNA-seq 差异表达报告须同时汇报供体重复数、协变量公式与 BH-FDR 阈值。",
+    suggestedScope: "global",
+    status: "pending",
+  },
+];
+
+export const INITIAL_BUILTIN_EXTENSIONS: readonly BuiltinExtensionInfo[] = [
+  { id: "ext-harness", name: "@gyoungwe/drone-harness", version: "2.4.0", description: "核心工具路由、权限审批与会话沙箱", enabled: true },
+  { id: "ext-research", name: "pi-research", version: "1.8.2", description: "文献检索、DOI 交叉核验与双语摘要", enabled: true },
+  { id: "ext-knowledge", name: "pi-knowledge", version: "1.6.1", description: "知识库双链索引、Diff 审阅与记忆沉淀", enabled: true },
+  { id: "ext-analysis", name: "pi-analysis", version: "1.9.0", description: "单细胞/多组学脚本执行与统计核查", enabled: true },
+  { id: "ext-lab-tools", name: "pi-lab-tools", version: "1.3.4", description: "SSH / Slurm 集群作业监控与配额状态栏", enabled: true },
+  { id: "ext-bots", name: "pi-bots", version: "2.1.0", description: "5 昆虫编队协同与 Handoff v2 交接", enabled: true },
+];
+
+export const INITIAL_LOCAL_EXTENSIONS: readonly LocalExtensionEntry[] = [
+  {
+    id: "local-ext-1",
+    path: "~/dev/my-bio-ext",
+    label: "my-bio-ext",
+    enabled: true,
+    loadedAt: Date.now() - 3_600_000,
+  },
 ];
 
 export const INITIAL_HOSTS: readonly ComputeHost[] = [
@@ -298,11 +394,13 @@ export const INITIAL_MODELS: readonly ModelInfo[] = [
 ];
 
 export const INITIAL_SETTINGS: DroneSettingsSnapshot = {
-  theme: "system",
   language: "zh",
   defaultModel: "anthropic/claude-opus-4-6",
   autoCompact: true,
   permissionMode: "default",
+  fastBrainEnabled: true,
+  fastBrainModel: "Jev-Laya-ONNX-v2 (INT8)",
+  fastBrainLatencyMs: 12,
 };
 
 /** Generate N synthetic research turns (Markdown + LaTeX + Python/R) for 200-turn stress benchmarking. */

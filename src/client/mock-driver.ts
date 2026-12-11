@@ -2,12 +2,17 @@ import {
   DEMO_ASK_REQUEST,
   DEMO_PERMISSION_REQUEST,
   generateStressTurns,
+  INITIAL_ACCOUNT_QUOTA,
   INITIAL_BOTS,
+  INITIAL_BUILTIN_EXTENSIONS,
   INITIAL_HOSTS,
   INITIAL_JOBS,
   INITIAL_KNOWLEDGE_DOCS,
   INITIAL_KNOWLEDGE_TREE,
   INITIAL_LITERATURE,
+  INITIAL_LOCAL_EXTENSIONS,
+  INITIAL_MEMORY_ITEMS,
+  INITIAL_MEMORY_PROPOSALS,
   INITIAL_MESSAGES,
   INITIAL_MODELS,
   INITIAL_PROJECTS,
@@ -23,9 +28,13 @@ import type {
   DroneSettingsSnapshot,
   FileDiffPreview,
   KnowledgeDocument,
+  LocalExtensionEntry,
+  MemoryItem,
+  MemoryProposal,
   MockDriverConfig,
   PermissionDecision,
   PermissionRequest,
+  ProjectSpace,
   SessionSummary,
 } from "./types";
 
@@ -78,7 +87,14 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     ["/research/lung-gut-atlas/README.md", "# Lung-Gut Multi-omics Atlas\n"],
   ]);
   const bots = INITIAL_BOTS.map((b) => ({ ...b }));
+  const projects: ProjectSpace[] = INITIAL_PROJECTS.map((p) => ({
+    ...p,
+    goals: p.goals ? p.goals.map((g) => ({ ...g })) : [],
+  }));
   const jobs = INITIAL_JOBS.map((j) => ({ ...j }));
+  const memoryItems: MemoryItem[] = INITIAL_MEMORY_ITEMS.map((m) => ({ ...m }));
+  const memoryProposals: MemoryProposal[] = INITIAL_MEMORY_PROPOSALS.map((p) => ({ ...p }));
+  const localExtensions: LocalExtensionEntry[] = INITIAL_LOCAL_EXTENSIONS.map((e) => ({ ...e }));
   let settings: DroneSettingsSnapshot = { ...INITIAL_SETTINGS };
   const activeTimers = new Set<ReturnType<typeof setTimeout>>();
 
@@ -347,7 +363,24 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       },
 
       async listProjects() {
-        return INITIAL_PROJECTS.map((p) => ({ ...p }));
+        return projects.map((p) => ({
+          ...p,
+          goals: p.goals ? p.goals.map((g) => ({ ...g })) : [],
+        }));
+      },
+
+      async updateProject(id, patch) {
+        const idx = projects.findIndex((p) => p.id === id);
+        if (idx < 0) throw new Error(`Project not found: ${id}`);
+        const prev = projects[idx];
+        const next: ProjectSpace = {
+          ...prev,
+          name: patch.name !== undefined ? patch.name : prev.name,
+          cwd: patch.cwd !== undefined ? patch.cwd : prev.cwd,
+          goals: patch.goals !== undefined ? patch.goals.map((g) => ({ ...g })) : prev.goals,
+        };
+        projects[idx] = next;
+        return { ...next, goals: next.goals ? next.goals.map((g) => ({ ...g })) : [] };
       },
 
       async listHosts() {
@@ -396,6 +429,119 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
 
       async mobileLinkStatus() {
         return { enabled: true, connectedDevices: 1, accessMode: "collaborate", gatewayOrigin: "http://127.0.0.1:4319" };
+      },
+    },
+
+    memory: {
+      async list(scope, projectCwd) {
+        return memoryItems
+          .filter((item) => {
+            if (scope && item.scope !== scope) return false;
+            if (scope === "project" && projectCwd && item.projectCwd && item.projectCwd !== projectCwd) {
+              return false;
+            }
+            return true;
+          })
+          .map((item) => ({ ...item }));
+      },
+
+      async upsert(item) {
+        const now = Date.now();
+        if (item.id) {
+          const idx = memoryItems.findIndex((m) => m.id === item.id);
+          if (idx >= 0) {
+            const updated: MemoryItem = {
+              ...memoryItems[idx],
+              scope: item.scope,
+              title: item.title,
+              content: item.content,
+              projectCwd: item.projectCwd,
+              updatedAt: now,
+            };
+            memoryItems[idx] = updated;
+            return { ...updated };
+          }
+        }
+        const created: MemoryItem = {
+          id: item.id ?? `mem-${now}-${memoryItems.length + 1}`,
+          scope: item.scope,
+          title: item.title,
+          content: item.content,
+          projectCwd: item.projectCwd,
+          updatedAt: now,
+        };
+        memoryItems.unshift(created);
+        return { ...created };
+      },
+
+      async remove(id) {
+        const idx = memoryItems.findIndex((m) => m.id === id);
+        if (idx >= 0) memoryItems.splice(idx, 1);
+      },
+
+      async listProposals() {
+        return memoryProposals.map((p) => ({ ...p }));
+      },
+
+      async resolveProposal(id, action) {
+        const prop = memoryProposals.find((p) => p.id === id);
+        if (!prop) return null;
+        if (action === "dismiss") {
+          prop.status = "dismissed";
+          return null;
+        }
+        prop.status = "accepted";
+        const scope = action === "accept_project" ? "project" : "global";
+        const created: MemoryItem = {
+          id: `mem-prop-${Date.now()}-${memoryItems.length + 1}`,
+          scope,
+          title: prop.title,
+          content: prop.summary,
+          projectCwd: scope === "project" ? projects[0]?.cwd : undefined,
+          updatedAt: Date.now(),
+        };
+        memoryItems.unshift(created);
+        return { ...created };
+      },
+    },
+
+    extensions: {
+      async listBuiltin() {
+        return INITIAL_BUILTIN_EXTENSIONS.map((e) => ({ ...e }));
+      },
+
+      async listLocal() {
+        return localExtensions.map((e) => ({ ...e }));
+      },
+
+      async addLocal(rawPath) {
+        const trimmed = rawPath.trim();
+        if (!trimmed) throw new Error("Extension path cannot be empty");
+        const label = trimmed.split("/").filter(Boolean).pop() ?? trimmed;
+        const entry: LocalExtensionEntry = {
+          id: `local-ext-${Date.now()}-${localExtensions.length + 1}`,
+          path: trimmed,
+          label,
+          enabled: true,
+          loadedAt: Date.now(),
+        };
+        localExtensions.push(entry);
+        return { ...entry };
+      },
+
+      async removeLocal(id) {
+        const idx = localExtensions.findIndex((e) => e.id === id);
+        if (idx >= 0) localExtensions.splice(idx, 1);
+      },
+    },
+
+    statusBar: {
+      async listItems() {
+        return [];
+      },
+
+      async quota() {
+        return { ...INITIAL_ACCOUNT_QUOTA };
       },
     },
 

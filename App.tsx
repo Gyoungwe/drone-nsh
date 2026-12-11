@@ -7,8 +7,9 @@ import { ConversationScreen } from "./src/screens/conversation";
 import { HomeScreen } from "./src/screens/home";
 import { KnowledgeScreen } from "./src/screens/knowledge";
 import { LiteratureScreen } from "./src/screens/literature";
-import { OpsDrawer } from "./src/screens/ops";
-import { SettingsSheet } from "./src/screens/settings";
+import { SquadronScheduleScreen } from "./src/screens/ops";
+import { ProjectsScreen } from "./src/screens/projects";
+import { ExtensionsSettingsScreen } from "./src/screens/settings";
 import { WorkbenchShell } from "./src/screens/shell";
 import { applyDroneTheme, palette } from "./src/theme";
 
@@ -19,18 +20,18 @@ export function App() {
 
   effect(() => () => app.dispose());
 
-  // Register native desktop/hardware-keyboard shortcuts (auto-unbound on component teardown)
+  // Register native desktop/hardware-keyboard shortcuts (Quiet Paper Light, no dark-mode toggle)
   keymap.bind({
     "mod+k": () => app.toggleCommandPalette(),
     "mod+1": () => app.setRoute("home"),
-    "mod+2": () => app.openConversation(),
+    "mod+2": () => app.setRoute("projects"),
     "mod+3": () => app.setRoute("knowledge"),
     "mod+4": () => app.setRoute("literature"),
+    "mod+5": () => app.setRoute("squadron"),
+    "mod+,": () => app.setRoute("settings"),
     "mod+n": () => {
       void app.createNewSession();
     },
-    "mod+,": () => app.openSettings(),
-    "mod+shift+l": () => app.toggleTheme(),
   });
 
   const isZh = () => language() === "zh";
@@ -88,13 +89,14 @@ export function App() {
         </View>
       </If>
 
-      {/* Unified Coplanar 3-Pane Workbench Shell + 4 Native Screens */}
+      {/* Unified Coplanar Paper & Ink Workbench Shell + 7 Native Views + Global StatusBar */}
       <WorkbenchShell
         testID="drone-workbench-shell"
         route={app.route()}
         onRouteChange={app.setRoute}
         sessions={app.sessions()}
         activeSessionId={app.activeSessionId()}
+        activeProjectName={app.activeProject()?.name}
         onNewSession={() => {
           void app.createNewSession();
         }}
@@ -102,12 +104,15 @@ export function App() {
         onArchiveSession={(id) => {
           void app.archiveSession(id);
         }}
-        activeBot={app.activeBot()}
-        onSelectBot={(botId) => app.activeBot.set(botId)}
         workspaceFiles={app.workspaceFiles()}
         onSelectFile={app.openFilePreview}
         contextUsage={app.contextUsage()}
         stageSummary={app.stageSummary()}
+        memoryItems={app.memoryItems()}
+        onSaveMemory={app.saveMemoryItem}
+        knowledgeDiffText={app.knowledgeDiffText()}
+        memoryProposals={app.memoryProposals()}
+        onResolveMemoryProposal={app.resolveMemoryProposal}
         previewArtifact={app.previewArtifact()}
         artifactPreviewSlot={
           app.previewArtifact() ? (
@@ -118,8 +123,6 @@ export function App() {
           ) : undefined
         }
         onCloseArtifactPreview={app.closeArtifactPreview}
-        inspectorTab={app.inspectorTab()}
-        onInspectorTabChange={(tab) => app.inspectorTab.set(tab)}
         sidebarOpen={app.sidebarOpen()}
         onSidebarOpenChange={(open) => app.sidebarOpen.set(open)}
         inspectorOpen={app.inspectorOpen()}
@@ -128,11 +131,7 @@ export function App() {
           if (!open) app.closeArtifactPreview();
         }}
         onOpenCommandPalette={app.openCommandPalette}
-        onOpenOpsDrawer={() => app.openOps()}
-        onOpenSettings={app.openSettings}
-        driverKind={app.driverKind()}
-        connectionState={app.connectionState()}
-        activeModelLabel={app.activeModelLabel()}
+        statusBarItems={app.statusBarItems()}
       >
         <View style={{ flex: 1, minHeight: 0 }}>
           <If when={app.route() === "home"}>
@@ -152,11 +151,27 @@ export function App() {
             />
           </If>
 
+          <If when={app.route() === "projects"}>
+            <ProjectsScreen
+              testID="screen-projects"
+              client={app.client()}
+              projects={app.projects()}
+              activeCwd={app.activeCwd()}
+              sessions={app.sessions()}
+              onProjectsChange={(next) => app.projects.set(next)}
+              onSelectProjectCwd={app.selectProjectCwd}
+              onOpenSession={app.openSession}
+              onCreateSessionInProject={app.createSessionInProject}
+            />
+          </If>
+
           <If when={app.route() === "conversation" && Boolean(app.activeSessionId())}>
             <ConversationScreen
               testID="screen-conversation"
               client={app.client()}
               sessionId={app.activeSessionId()!}
+              selectedBot={app.activeBot()}
+              onSelectBot={(botId) => app.activeBot.set(botId)}
               onOpenAttachment={app.openAttachmentPreview}
               onMetricsChange={(metrics) => app.lastPerfMetrics.set(metrics)}
               stressTrigger={app.stressTrigger()}
@@ -168,6 +183,7 @@ export function App() {
               testID="screen-knowledge"
               client={app.client()}
               onOpenInConversation={app.citeKnowledgeInConversation}
+              onDiffPreviewChange={(diffText) => app.knowledgeDiffText.set(diffText)}
             />
           </If>
 
@@ -178,30 +194,32 @@ export function App() {
               onAskDroneAboutPaper={app.askDroneAboutPaper}
             />
           </If>
+
+          <If when={app.route() === "squadron"}>
+            <SquadronScheduleScreen
+              testID="screen-squadron"
+              client={app.client()}
+              activeTab={app.squadronTab()}
+              onTabChange={(tab) => app.squadronTab.set(tab)}
+              onSelectBot={(botId) => app.activeBot.set(botId)}
+            />
+          </If>
+
+          <If when={app.route() === "settings"}>
+            <ExtensionsSettingsScreen
+              testID="screen-settings"
+              client={app.client()}
+              activeDriverKind={app.driverKind()}
+              connectionState={app.connectionState()}
+              fastBrainEnabled={app.fastBrainEnabled()}
+              onFastBrainChange={app.setFastBrainEnabled}
+              onSwitchDriver={app.switchDriver}
+            />
+          </If>
         </View>
       </WorkbenchShell>
 
-      {/* Global Overlays: OpsDrawer, SettingsSheet, CommandPalette */}
-      <OpsDrawer
-        testID="global-ops-drawer"
-        open={app.opsOpen()}
-        onClose={() => app.opsOpen.set(false)}
-        client={app.client()}
-        initialTab={app.opsTab()}
-        onSelectBot={app.selectBotFromOps}
-        onSelectProject={app.selectProjectFromOps}
-      />
-
-      <SettingsSheet
-        testID="global-settings-sheet"
-        open={app.settingsOpen()}
-        onClose={app.closeSettings}
-        client={app.client()}
-        activeDriverKind={app.driverKind()}
-        connectionState={app.connectionState()}
-        onSwitchDriver={app.switchDriver}
-      />
-
+      {/* Global Centered CommandPalette (Paper & Ink Light) */}
       <CommandPalette
         testID="global-command-palette"
         open={app.commandOpen()}

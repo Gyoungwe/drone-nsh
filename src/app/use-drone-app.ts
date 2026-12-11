@@ -1,6 +1,9 @@
 import { batch, signal } from "nsh";
 import {
   createDroneClient,
+  type AccountQuotaSnapshot,
+  type ComputeHost,
+  type ComputeJob,
   type ConnectionState,
   type ContextUsageSnapshot,
   type DriverKind,
@@ -9,24 +12,21 @@ import {
   type DroneEvent,
   type KnowledgeDocument,
   type LiteratureRecord,
+  type MemoryItem,
+  type MemoryProposal,
   type ModelInfo,
   type ProjectSpace,
   type SessionSummary,
+  type StatusBarItem,
   type WorkspaceEntry,
 } from "../client";
 import { language, setLanguage, type Language } from "../i18n";
 import type { CommandPaletteActions, ScreenId } from "../screens/command";
 import type { AttachmentChipItem, ConversationPerfMetrics } from "../screens/conversation";
 import type { ResearchComposerSubmitPayload } from "../screens/home";
-import type { OpsTabId } from "../screens/ops";
-import type { ArtifactPreviewInfo, InspectorTab, ShellRoute } from "../screens/shell";
-import {
-  setThemeMode,
-  themeMode,
-  toggleThemeMode,
-  type InsectId,
-  type ThemeMode,
-} from "../theme";
+import type { OpsTabId, SquadronTabId } from "../screens/ops";
+import { shellStr, type ArtifactPreviewInfo, type ShellRoute } from "../screens/shell";
+import type { InsectId } from "../theme";
 
 export interface DriverBannerState {
   readonly tone: "info" | "warn" | "err";
@@ -64,10 +64,19 @@ function normalizeModelId(raw: string): string {
   return slash >= 0 ? raw.slice(slash + 1) : raw;
 }
 
+function shortPathSegment(cwd: string): string {
+  const parts = cwd.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? cwd;
+}
+
+function defaultInspectorOpenForRoute(route: ShellRoute): boolean {
+  return route === "conversation" || route === "knowledge";
+}
+
 /**
- * Unified Drone NSH application controller.
- * Manages DroneClient lifecycle (MockFixtureDriver <-> MobileGatewayWsDriver hot-switch),
- * 4-screen routing, 3 global overlays, right-rail inspector preview, and real-time event sync.
+ * Unified Drone NSH application controller (Quiet Paper Light).
+ * Manages DroneClient lifecycle, 7-view routing, route-adaptive right inspector,
+ * shared memory & proposals, extension-driven bottom StatusBar, and real-time event sync.
  */
 export function createDroneApp(initialConfig?: DroneClientConfig) {
   const defaultConfig: DroneClientConfig = initialConfig ?? {
@@ -82,6 +91,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
   const route = signal<ShellRoute>("home");
   const sessions = signal<SessionSummary[]>([]);
+  const projects = signal<ProjectSpace[]>([]);
+  const hosts = signal<ComputeHost[]>([]);
+  const jobs = signal<ComputeJob[]>([]);
   const activeSessionId = signal<string | null>(null);
   const activeBot = signal<InsectId>("bee");
   const activeCwd = signal<string>("/research/lung-gut-atlas");
@@ -96,14 +108,23 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const stageSummary = signal<string | undefined>(undefined);
   const submittingHome = signal(false);
 
+  const memoryItems = signal<MemoryItem[]>([]);
+  const memoryProposals = signal<MemoryProposal[]>([]);
+  const knowledgeDiffText = signal<string | null>(null);
+  const fastBrainEnabled = signal<boolean>(true);
+  const fastBrainLatencyMs = signal<number>(12);
+  const accountQuota = signal<AccountQuotaSnapshot>({
+    accountName: "Gyoungwe",
+    fiveHourRemainingPct: 78,
+    sevenDayRemainingPct: 42,
+  });
+  const extensionStatusItems = signal<StatusBarItem[]>([]);
+
   const sidebarOpen = signal(true);
-  const inspectorOpen = signal(false);
-  const inspectorTab = signal<InspectorTab>("files");
+  const inspectorOpen = signal(defaultInspectorOpenForRoute("home"));
   const previewArtifact = signal<ArtifactPreviewState | null>(null);
 
-  const opsOpen = signal(false);
-  const opsTab = signal<OpsTabId>("bots");
-  const settingsOpen = signal(false);
+  const squadronTab = signal<SquadronTabId>("bots");
   const commandOpen = signal(false);
 
   const stressTrigger = signal(0);
@@ -112,6 +133,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   let unsubscribeEvents: (() => void) | null = null;
   let connectSeq = 0;
   let artifactPreviewSeq = 0;
+
+  const activeProject = (): ProjectSpace | null =>
+    projects().find((p) => p.cwd === activeCwd()) ?? projects()[0] ?? null;
 
   const activeModelLabel = (): string => {
     const curId = selectedModelId();
@@ -203,6 +227,17 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         break;
       }
 
+      case "job_updated": {
+        const updated = event.job;
+        jobs.update((list) => {
+          const exists = list.some((j) => j.id === updated.id);
+          return exists
+            ? list.map((j) => (j.id === updated.id ? { ...j, ...updated } : j))
+            : [updated, ...list];
+        });
+        break;
+      }
+
       default:
         break;
     }
@@ -264,11 +299,31 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         return;
       }
 
-      const [sessionList, modelList, settingsSnap, fileEntries] = await Promise.all([
+      const [
+        sessionList,
+        modelList,
+        settingsSnap,
+        fileEntries,
+        projectList,
+        hostList,
+        jobList,
+        memList,
+        propList,
+        quotaSnap,
+        extItems,
+      ] = await Promise.all([
         nextClient.sessions.list(),
         nextClient.settings.listModels(),
         nextClient.settings.get(),
         nextClient.workspace.listFiles(activeCwd()),
+        nextClient.ops.listProjects(),
+        nextClient.ops.listHosts(),
+        nextClient.ops.listJobs(),
+        nextClient.memory?.list() ?? Promise.resolve([]),
+        nextClient.memory?.listProposals() ?? Promise.resolve([]),
+        nextClient.statusBar?.quota() ??
+          Promise.resolve({ accountName: "Gyoungwe", fiveHourRemainingPct: 78, sevenDayRemainingPct: 42 }),
+        nextClient.statusBar?.listItems() ?? Promise.resolve([]),
       ]);
       if (seq !== connectSeq) return;
 
@@ -277,7 +332,20 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         sessions.set(sessionList);
         models.set(modelList);
         workspaceFiles.set(fileEntries);
+        projects.set(projectList);
+        hosts.set(hostList);
+        jobs.set(jobList);
+        memoryItems.set(memList);
+        memoryProposals.set(propList);
+        accountQuota.set(quotaSnap);
+        extensionStatusItems.set(extItems);
         selectedModelId.set(normalizeModelId(settingsSnap.defaultModel));
+        if (settingsSnap.fastBrainEnabled !== undefined) {
+          fastBrainEnabled.set(settingsSnap.fastBrainEnabled);
+        }
+        if (settingsSnap.fastBrainLatencyMs !== undefined) {
+          fastBrainLatencyMs.set(settingsSnap.fastBrainLatencyMs);
+        }
         if (
           activeSessionId() &&
           !sessionList.some((s) => s.id === activeSessionId() && !s.archived)
@@ -314,16 +382,28 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     void mountClient({ kind: "mock", streamChunkDelayMs: 15 }, false);
   };
 
+  const applyRouteAndInspectorDefault = (next: ShellRoute) => {
+    batch(() => {
+      route.set(next);
+      inspectorOpen.set(defaultInspectorOpenForRoute(next));
+      if (next !== "conversation") {
+        artifactPreviewSeq += 1;
+        previewArtifact.set(null);
+      }
+    });
+  };
+
   const openSession = (sessionId: string) => {
     const found = sessions().find((s) => s.id === sessionId);
     batch(() => {
       activeSessionId.set(sessionId);
-      route.set("conversation");
       stageSummary.set(undefined);
       if (found) {
         activeBot.set(found.botId);
         activeCwd.set(found.cwd);
       }
+      route.set("conversation");
+      inspectorOpen.set(true);
     });
     const cur = client();
     void refreshSessionContext(sessionId, cur);
@@ -335,7 +415,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const openConversation = () => {
     const curId = activeSessionId();
     if (curId && sessions().some((s) => s.id === curId && !s.archived)) {
-      route.set("conversation");
+      applyRouteAndInspectorDefault("conversation");
       return;
     }
     const first = sessions().find((s) => !s.archived);
@@ -351,35 +431,64 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       openConversation();
       return;
     }
-    route.set(next);
+    applyRouteAndInspectorDefault(next);
+  };
+
+  const openSquadron = (tab?: OpsTabId) => {
+    if (tab === "projects") {
+      setRoute("projects");
+      return;
+    }
+    if (tab === "bots" || tab === "schedules" || tab === "compute") {
+      squadronTab.set(tab);
+    }
+    setRoute("squadron");
   };
 
   const createNewSession = async (options?: {
     title?: string;
     initialPrompt?: string;
     botId?: InsectId;
+    cwd?: string;
   }) => {
     const cur = client();
     const bot = options?.botId ?? activeBot();
+    const cwd = options?.cwd ?? activeCwd();
     const created = await cur.sessions.create({
-      cwd: activeCwd(),
+      cwd,
       title: options?.title,
       botId: bot,
     });
     if (client() !== cur) return created;
     batch(() => {
       activeBot.set(bot);
+      activeCwd.set(cwd);
       sessions.update((list) => [created, ...list.filter((s) => s.id !== created.id)]);
       activeSessionId.set(created.id);
       stageSummary.set(undefined);
       route.set("conversation");
+      inspectorOpen.set(true);
     });
     void refreshSessionContext(created.id, cur);
+    void refreshWorkspaceFiles(cwd, cur);
 
     if (options?.initialPrompt) {
       void cur.sessions.send(created.id, options.initialPrompt).catch(() => {});
     }
     return created;
+  };
+
+  const createSessionInProject = (project: ProjectSpace) => {
+    const isZh = language() === "zh";
+    void createNewSession({
+      cwd: project.cwd,
+      title: isZh ? `${project.name} · 新研究` : `${project.name} · New Study`,
+    });
+  };
+
+  const selectProjectCwd = (cwd: string) => {
+    activeCwd.set(cwd);
+    void refreshWorkspaceFiles(cwd, client());
   };
 
   const submitFromHome = async (payload: ResearchComposerSubmitPayload) => {
@@ -414,7 +523,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         const fallback = nextList.find((s) => !s.archived);
         activeSessionId.set(fallback?.id ?? null);
         if (!fallback && route() === "conversation") {
-          route.set("home");
+          applyRouteAndInspectorDefault("home");
         }
       }
     });
@@ -445,6 +554,71 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     });
   };
 
+  const saveMemoryItem = (input: {
+    id?: string;
+    scope: "project" | "global";
+    title: string;
+    content: string;
+  }) => {
+    const cur = client();
+    const payload = {
+      id: input.id,
+      scope: input.scope,
+      title: input.title,
+      content: input.content,
+      projectCwd: input.scope === "project" ? activeCwd() : undefined,
+    };
+    if (cur.memory) {
+      void cur.memory.upsert(payload).then((saved) => {
+        memoryItems.update((list) => {
+          const exists = list.some((m) => m.id === saved.id);
+          return exists
+            ? list.map((m) => (m.id === saved.id ? saved : m))
+            : [saved, ...list];
+        });
+      });
+    } else {
+      const saved: MemoryItem = {
+        id: input.id ?? `mem-${Date.now()}`,
+        scope: input.scope,
+        title: input.title,
+        content: input.content,
+        projectCwd: payload.projectCwd,
+        updatedAt: Date.now(),
+      };
+      memoryItems.update((list) => [saved, ...list.filter((m) => m.id !== saved.id)]);
+    }
+  };
+
+  const resolveMemoryProposal = (
+    id: string,
+    action: "accept_project" | "accept_global" | "dismiss",
+  ) => {
+    const cur = client();
+    if (cur.memory) {
+      void cur.memory.resolveProposal(id, action).then((created) => {
+        memoryProposals.update((list) =>
+          list.map((p) =>
+            p.id === id
+              ? { ...p, status: action === "dismiss" ? "dismissed" : "accepted" }
+              : p,
+          ),
+        );
+        if (created) {
+          memoryItems.update((list) => [created, ...list]);
+        }
+      });
+    } else {
+      memoryProposals.update((list) =>
+        list.map((p) =>
+          p.id === id
+            ? { ...p, status: action === "dismiss" ? "dismissed" : "accepted" }
+            : p,
+        ),
+      );
+    }
+  };
+
   const openArtifactPath = async (info: {
     id: string;
     title: string;
@@ -455,10 +629,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     const seq = ++artifactPreviewSeq;
     const cur = client();
     const webCheck = isWebViewArtifact(info.path);
-    batch(() => {
-      inspectorOpen.set(true);
-      inspectorTab.set("files");
-    });
+    inspectorOpen.set(true);
 
     if (webCheck.isWebView) {
       previewArtifact.set({
@@ -547,26 +718,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     void client().settings.patch({ defaultModel: fullId });
   };
 
-  const openOps = (tab?: OpsTabId) => {
-    batch(() => {
-      if (tab) opsTab.set(tab);
-      opsOpen.set(true);
-    });
-  };
-
-  const selectBotFromOps = (botId: InsectId) => {
-    batch(() => {
-      activeBot.set(botId);
-      opsOpen.set(false);
-    });
-  };
-
-  const selectProjectFromOps = (project: ProjectSpace) => {
-    batch(() => {
-      activeCwd.set(project.cwd);
-      opsOpen.set(false);
-    });
-    void refreshWorkspaceFiles(project.cwd, client());
+  const setFastBrainEnabled = (enabled: boolean) => {
+    fastBrainEnabled.set(enabled);
+    void client().settings.patch({ fastBrainEnabled: enabled });
   };
 
   const runStressTest = () => {
@@ -579,21 +733,11 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
           await createNewSession({ title: "200-Turn Stress Benchmark" });
         }
       } else {
-        route.set("conversation");
+        applyRouteAndInspectorDefault("conversation");
       }
       stressTrigger.update((n) => n + 1);
     };
     void ensureAndTrigger();
-  };
-
-  const applyTheme = (mode: ThemeMode) => {
-    setThemeMode(mode);
-    void client().settings.patch({ theme: mode });
-  };
-
-  const toggleTheme = () => {
-    toggleThemeMode();
-    void client().settings.patch({ theme: themeMode() });
   };
 
   const applyLanguage = (lang: Language) => {
@@ -606,14 +750,112 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     applyLanguage(next);
   };
 
+  const statusBarItems = (): StatusBarItem[] => {
+    const isZh = language() === "zh";
+    const dk = driverKind();
+    const cs = connectionState();
+    const connTone: StatusBarItem["tone"] =
+      dk === "mock" || cs === "connected"
+        ? "ok"
+        : cs === "connecting"
+          ? "working"
+          : cs === "reconnecting"
+            ? "warn"
+            : "err";
+    const connLabel =
+      dk === "mock"
+        ? shellStr("conn.mock")
+        : cs === "connected"
+          ? shellStr("conn.connected")
+          : cs === "connecting"
+            ? shellStr("conn.connecting")
+            : cs === "reconnecting"
+              ? shellStr("conn.reconnecting")
+              : cs === "revoked"
+                ? shellStr("conn.revoked")
+                : shellStr("conn.disconnected");
+
+    const proj = activeProject();
+    const projLabel = proj?.name ?? shortPathSegment(activeCwd());
+    const projShort = shortPathSegment(proj?.cwd ?? activeCwd());
+
+    const q = accountQuota();
+    const quotaLabel = isZh
+      ? `账号 ${q.accountName} · 5h ${q.fiveHourRemainingPct}% · 7d ${q.sevenDayRemainingPct}%`
+      : `${q.accountName} · 5h ${q.fiveHourRemainingPct}% · 7d ${q.sevenDayRemainingPct}%`;
+
+    const allHosts = hosts();
+    const onlineHosts = allHosts.filter((h) => h.online).length;
+    const runningJobs = jobs().filter((j) => j.state === "running").length;
+    const hpcLabel = isZh
+      ? `HPC ${onlineHosts}/${allHosts.length || 2} 在线 · ${runningJobs} 作业运行中`
+      : `HPC ${onlineHosts}/${allHosts.length || 2} online · ${runningJobs} running`;
+
+    const fbOn = fastBrainEnabled();
+    const fbLabel = fbOn
+      ? (isZh ? `快脑 ON · ${fastBrainLatencyMs()}ms` : `Fast-Brain ON · ${fastBrainLatencyMs()}ms`)
+      : (isZh ? "快脑 OFF" : "Fast-Brain OFF");
+
+    const hostSlots: StatusBarItem[] = [
+      {
+        id: "driver",
+        align: "left",
+        label: connLabel,
+        tone: connTone,
+        onPress: () => setRoute("settings"),
+        testID: "statusbar-driver",
+      },
+      {
+        id: "project",
+        align: "left",
+        label: projLabel,
+        detail: `(${projShort})`,
+        tone: "neutral",
+        onPress: () => setRoute("projects"),
+        testID: "statusbar-project",
+      },
+      {
+        id: "quota",
+        align: "left",
+        label: quotaLabel,
+        tone: "neutral",
+        testID: "statusbar-quota",
+      },
+      {
+        id: "compute",
+        align: "right",
+        label: hpcLabel,
+        tone: runningJobs > 0 ? "working" : onlineHosts > 0 ? "ok" : "warn",
+        onPress: () => openSquadron("compute"),
+        testID: "statusbar-compute",
+      },
+      {
+        id: "fastbrain",
+        align: "right",
+        label: fbLabel,
+        tone: fbOn ? "ok" : "neutral",
+        onPress: () => setRoute("settings"),
+        testID: "statusbar-fastbrain",
+      },
+      {
+        id: "language",
+        align: "right",
+        label: "中 / EN",
+        tone: "neutral",
+        onPress: toggleLanguage,
+        testID: "statusbar-lang",
+      },
+    ];
+
+    return [...hostSlots, ...extensionStatusItems()];
+  };
+
   const commandActions: CommandPaletteActions = {
     onNavigateScreen: (screen: ScreenId) => setRoute(screen),
     onNewSession: () => void createNewSession(),
     onSelectBot: (botId: InsectId) => activeBot.set(botId),
-    onOpenOps: (tab?: OpsTabId) => openOps(tab),
-    onOpenSettings: () => settingsOpen.set(true),
-    onToggleTheme: toggleTheme,
-    onSetTheme: applyTheme,
+    onOpenOps: (tab?: OpsTabId) => openSquadron(tab),
+    onOpenSettings: () => setRoute("settings"),
     onToggleLanguage: toggleLanguage,
     onSetLanguage: applyLanguage,
     onRunStressTest: () => runStressTest(),
@@ -642,46 +884,56 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     driverBanner,
     route,
     sessions,
+    projects,
+    hosts,
+    jobs,
     activeSessionId,
     activeBot,
     activeCwd,
+    activeProject,
     models,
     selectedModelId,
     activeModelLabel,
     workspaceFiles,
     contextUsage,
     stageSummary,
+    memoryItems,
+    memoryProposals,
+    knowledgeDiffText,
+    fastBrainEnabled,
+    fastBrainLatencyMs,
+    accountQuota,
     submittingHome,
     sidebarOpen,
     inspectorOpen,
-    inspectorTab,
     previewArtifact,
-    opsOpen,
-    opsTab,
-    settingsOpen,
+    squadronTab,
     commandOpen,
     stressTrigger,
     lastPerfMetrics,
+    statusBarItems,
     commandActions,
 
     // Actions
     setRoute,
     openConversation,
     openSession,
+    openSquadron,
     createNewSession,
+    createSessionInProject,
+    selectProjectCwd,
     submitFromHome,
     archiveSession,
     selectModel,
+    setFastBrainEnabled,
     citeKnowledgeInConversation,
     askDroneAboutPaper,
+    saveMemoryItem,
+    resolveMemoryProposal,
     openFilePreview,
     openAttachmentPreview,
     closeArtifactPreview,
-    openOps,
-    selectBotFromOps,
-    selectProjectFromOps,
-    openSettings: () => settingsOpen.set(true),
-    closeSettings: () => settingsOpen.set(false),
+    openSettings: () => setRoute("settings"),
     openCommandPalette: () => commandOpen.set(true),
     closeCommandPalette: () => commandOpen.set(false),
     toggleCommandPalette: () => commandOpen.update((v) => !v),
@@ -689,8 +941,6 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     fallbackToMock,
     dismissDriverBanner: () => driverBanner.set(null),
     runStressTest,
-    applyTheme,
-    toggleTheme,
     applyLanguage,
     toggleLanguage,
     dispose,
