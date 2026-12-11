@@ -1,0 +1,705 @@
+import { batch, effect, List, signal, Text, View } from "nsh";
+import {
+  type AskRequest,
+  type ChatMessage,
+  type ContextUsageSnapshot,
+  type DroneClient,
+  type DroneEvent,
+  generateStressTurns,
+  type PermissionDecision,
+  type PermissionRequest,
+  type SessionSummary,
+} from "../../client";
+import { RollingNumber } from "../../motion";
+import { ActionChip, InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { palette, RADIUS } from "../../theme";
+import { type AttachmentChipItem, ConversationComposer } from "./ConversationComposer";
+import { InlineAskCard } from "./InlineAskCard";
+import { MessageRow } from "./MessageRow";
+import { MAX_PENDING_QUEUE, PendingQueueBar, type PendingQueueItem } from "./PendingQueueBar";
+import { PermissionApprovalCard } from "./PermissionApprovalCard";
+import { StageProgressCard, type StageSnapshot } from "./StageProgressCard";
+import {
+  type FlushedStreamBatch,
+  type StreamBatcherMetrics,
+  StreamDeltaBatcher,
+} from "./stream-buffer";
+import { ct } from "./strings";
+
+export interface ConversationPerfMetrics {
+  readonly batcher: StreamBatcherMetrics;
+  readonly messageCount: number;
+  readonly stressRenderMs?: number;
+}
+
+export interface ConversationScreenProps {
+  readonly client: DroneClient;
+  readonly sessionId: string;
+  /** Coalescing window in ms for `StreamDeltaBatcher` (default 50). */
+  readonly flushIntervalMs?: number;
+  readonly initialAttachments?: readonly AttachmentChipItem[];
+  /** Triggered when the user clicks an attachment chip (e.g. open right-rail preview). */
+  readonly onOpenAttachment?: (attachment: AttachmentChipItem) => void;
+  /** Triggered when a Markdown link in an assistant message is pressed. */
+  readonly onOpenLink?: (url: string) => void;
+  /** Triggered after the built-in 200-turn stress dataset is injected. */
+  readonly onLoadStress200?: (info: {
+    turnCount: number;
+    messageCount: number;
+    renderMs: number;
+  }) => void;
+  readonly onMetricsChange?: (metrics: ConversationPerfMetrics) => void;
+  /** Show the built-in 200-turn stress self-test button in the header (default true). */
+  readonly showStressButton?: boolean;
+  readonly testID?: string;
+}
+
+const DEMO_ATTACHMENTS: readonly AttachmentChipItem[] = [
+  { id: "att-py", name: "run_scvi.py", path: "/research/lung-gut-atlas/scripts/run_scvi.py", kind: "code" },
+  { id: "att-tsv", name: "pseudobulk_de.tsv", path: "/research/lung-gut-atlas/out/pseudobulk_de.tsv", kind: "table" },
+  { id: "att-img", name: "il17_umap.png", path: "/research/lung-gut-atlas/figs/il17_umap.png", kind: "image" },
+];
+
+/**
+ * Streaming scientific conversation screen built on NSH native `<List>` + `<TextView>`
+ * with 50ms delta batching, `HorizonStreamBar` stage progress, `InlineAskCard`,
+ * `PermissionApprovalCard`, up-to-3 `PendingQueueBar`, failure retry, and 200-turn stress mode.
+ */
+export function ConversationScreen(props: ConversationScreenProps) {
+  const sessionMeta = signal<SessionSummary | null>(null);
+  const messages = signal<readonly ChatMessage[]>([]);
+  const contextUsage = signal<ContextUsageSnapshot>({
+    usedTokens: 0,
+    maxTokens: 200_000,
+    ratio: 0,
+  });
+  const running = signal(false);
+  const streamingMessageId = signal<string | null>(null);
+  const activeStage = signal<StageSnapshot | null>(null);
+  const pendingAsk = signal<AskRequest | null>(null);
+  const pendingPermission = signal<PermissionRequest | null>(null);
+  const resolvedPermission = signal<PermissionDecision | null>(null);
+  const draft = signal("");
+  const pendingQueue = signal<readonly PendingQueueItem[]>([]);
+  const queueLimitNotice = signal(false);
+  const attachments = signal<readonly AttachmentChipItem[]>(
+    props.initialAttachments ? [...props.initialAttachments] : [],
+  );
+  const errorMessage = signal<string | null>(null);
+  const failedPrompt = signal<{ text: string; attachments: readonly AttachmentChipItem[] } | null>(
+    null,
+  );
+  const copiedMessageId = signal<string | null>(null);
+  const stressBadge = signal<{ count: number; renderMs: number } | null>(null);
+  const batchMetrics = signal<StreamBatcherMetrics>({
+    receivedChunks: 0,
+    flushedBatches: 0,
+    avgBatchSize: 0,
+    maxBatchSize: 0,
+    pendingBuffers: 0,
+  });
+
+  let activeBatcher: StreamDeltaBatcher | null = null;
+  let stageStartedAt: number | null = null;
+  let suppressAutoDequeue = false;
+  let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
+  let attachCursor = 0;
+  let queueSeq = 0;
+
+  const notifyMetrics = () => {
+    const m = activeBatcher?.getMetrics() ?? batchMetrics();
+    batchMetrics.set(m);
+    props.onMetricsChange?.({
+      batcher: m,
+      messageCount: messages().length,
+      stressRenderMs: stressBadge()?.renderMs,
+    });
+  };
+
+  const applyFlushedBatch = (flushed: FlushedStreamBatch) => {
+    if (flushed.sessionId !== props.sessionId) return;
+
+    batch(() => {
+      const current = messages();
+      const idx = current.findIndex((item) => item.id === flushed.messageId);
+      const addedTokens = Math.max(1, Math.ceil(flushed.delta.length / 4));
+
+      if (idx >= 0) {
+        const prev = current[idx]!;
+        const updated: ChatMessage = {
+          ...prev,
+          content: prev.content + flushed.delta,
+          tokens: (prev.tokens ?? 0) + addedTokens,
+        };
+        const next = current.slice();
+        next[idx] = updated;
+        messages.set(next);
+      } else {
+        const created: ChatMessage = {
+          id: flushed.messageId,
+          role: "assistant",
+          botId: sessionMeta()?.botId ?? "bee",
+          content: flushed.delta,
+          tokens: addedTokens,
+          createdAt: flushed.flushedAt,
+        };
+        messages.set([...current, created]);
+      }
+
+      const prevCtx = contextUsage();
+      const nextUsed = prevCtx.usedTokens + addedTokens;
+      contextUsage.set({
+        ...prevCtx,
+        usedTokens: nextUsed,
+        ratio: Math.min(1, nextUsed / Math.max(1, prevCtx.maxTokens)),
+      });
+
+      if (flushed.done) {
+        streamingMessageId.set(null);
+        running.set(false);
+      } else {
+        streamingMessageId.set(flushed.messageId);
+        running.set(true);
+      }
+    });
+
+    notifyMetrics();
+
+    if (flushed.done && !suppressAutoDequeue) {
+      drainNextQueued();
+    }
+  };
+
+  const drainNextQueued = () => {
+    const queue = pendingQueue();
+    if (queue.length === 0 || running()) return;
+    const [head, ...rest] = queue;
+    if (!head) return;
+    batch(() => {
+      pendingQueue.set(rest);
+      queueLimitNotice.set(false);
+    });
+    void dispatchPrompt(head.text, head.attachments ?? []);
+  };
+
+  const dispatchPrompt = async (
+    rawText: string,
+    attached: readonly AttachmentChipItem[],
+  ) => {
+    const text = rawText.trim();
+    if (!text) return;
+
+    const attachmentSuffix =
+      attached.length > 0
+        ? `\n\n[Attachments: ${attached.map((a) => a.path).join(", ")}]`
+        : "";
+    const fullText = `${text}${attachmentSuffix}`;
+
+    suppressAutoDequeue = false;
+    stageStartedAt = Date.now();
+
+    batch(() => {
+      errorMessage.set(null);
+      failedPrompt.set(null);
+      running.set(true);
+      messages.set([
+        ...messages(),
+        {
+          id: `local-u-${Date.now()}-${queueSeq++}`,
+          role: "user",
+          content: fullText,
+          createdAt: Date.now(),
+        },
+      ]);
+    });
+
+    try {
+      const { messageId } = await props.client.sessions.send(props.sessionId, fullText);
+      const exists = messages().some((m) => m.id === messageId);
+      if (!exists) {
+        batch(() => {
+          messages.set([
+            ...messages(),
+            {
+              id: messageId,
+              role: "assistant",
+              botId: sessionMeta()?.botId ?? "bee",
+              content: "",
+              tokens: 0,
+              createdAt: Date.now(),
+            },
+          ]);
+          streamingMessageId.set(messageId);
+        });
+      }
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      batch(() => {
+        running.set(false);
+        streamingMessageId.set(null);
+        errorMessage.set(detail);
+        failedPrompt.set({ text, attachments: attached });
+      });
+    }
+  };
+
+  const handleSendOrQueue = () => {
+    const text = draft().trim();
+    if (!text) return;
+    const currentAttachments = attachments();
+
+    if (running()) {
+      const queue = pendingQueue();
+      if (queue.length >= MAX_PENDING_QUEUE) {
+        queueLimitNotice.set(true);
+        return;
+      }
+      batch(() => {
+        pendingQueue.set([
+          ...queue,
+          {
+            id: `q-${Date.now()}-${queueSeq++}`,
+            text,
+            createdAt: Date.now(),
+            attachments: currentAttachments,
+          },
+        ]);
+        draft.set("");
+        attachments.set([]);
+        queueLimitNotice.set(false);
+      });
+      return;
+    }
+
+    batch(() => {
+      draft.set("");
+      attachments.set([]);
+      queueLimitNotice.set(false);
+    });
+    void dispatchPrompt(text, currentAttachments);
+  };
+
+  const handleAbort = async () => {
+    suppressAutoDequeue = true;
+    activeBatcher?.flushNow();
+    batch(() => {
+      running.set(false);
+      streamingMessageId.set(null);
+    });
+    try {
+      await props.client.sessions.abort(props.sessionId);
+    } catch (err) {
+      errorMessage.set(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleSteer = async (id: string) => {
+    const target = pendingQueue().find((item) => item.id === id);
+    if (!target) return;
+
+    batch(() => {
+      pendingQueue.set(pendingQueue().filter((item) => item.id !== id));
+      queueLimitNotice.set(false);
+    });
+
+    if (running()) {
+      suppressAutoDequeue = true;
+      activeBatcher?.flushNow();
+      try {
+        await props.client.sessions.abort(props.sessionId);
+      } catch {
+        // Proceed with steering even if abort rejected.
+      }
+      batch(() => {
+        running.set(false);
+        streamingMessageId.set(null);
+      });
+    }
+
+    await dispatchPrompt(target.text, target.attachments ?? []);
+  };
+
+  const handleRecall = (id: string) => {
+    const target = pendingQueue().find((item) => item.id === id);
+    if (!target) return;
+    batch(() => {
+      pendingQueue.set(pendingQueue().filter((item) => item.id !== id));
+      draft.set(target.text);
+      if (target.attachments && target.attachments.length > 0) {
+        attachments.set(target.attachments);
+      }
+      queueLimitNotice.set(false);
+    });
+  };
+
+  const handleRemoveQueue = (id: string) => {
+    batch(() => {
+      pendingQueue.set(pendingQueue().filter((item) => item.id !== id));
+      queueLimitNotice.set(false);
+    });
+  };
+
+  const handleRetry = () => {
+    const failed = failedPrompt();
+    if (!failed) return;
+    void dispatchPrompt(failed.text, failed.attachments);
+  };
+
+  const handleCopyMessage = (msg: ChatMessage) => {
+    copiedMessageId.set(msg.id);
+    if (copyResetTimer !== null) clearTimeout(copyResetTimer);
+    copyResetTimer = setTimeout(() => {
+      copiedMessageId.set(null);
+      copyResetTimer = null;
+    }, 1500);
+  };
+
+  const handleResendMessage = (msg: ChatMessage) => {
+    if (running()) {
+      draft.set(msg.content);
+      return;
+    }
+    void dispatchPrompt(msg.content, []);
+  };
+
+  const handleRespondAsk = async (
+    requestId: string,
+    answers: Record<string, string | string[]>,
+  ) => {
+    await props.client.sessions.respondAsk(requestId, answers);
+  };
+
+  const handlePermissionDecision = async (
+    requestId: string,
+    decision: PermissionDecision,
+  ) => {
+    await props.client.ops.approveAction(requestId, decision);
+    resolvedPermission.set(decision);
+  };
+
+  const handleAddAttachment = () => {
+    const existing = attachments();
+    const candidate = DEMO_ATTACHMENTS[attachCursor % DEMO_ATTACHMENTS.length]!;
+    attachCursor += 1;
+    if (existing.some((a) => a.id === candidate.id)) return;
+    attachments.set([...existing, candidate]);
+  };
+
+  const handleRemoveAttachment = (id: string) => {
+    attachments.set(attachments().filter((a) => a.id !== id));
+  };
+
+  const handleLoadStress200 = () => {
+    const t0 = Date.now();
+    const turns = generateStressTurns(200);
+    const totalTokens = turns.reduce(
+      (sum, m) => sum + (m.tokens ?? Math.max(40, m.content.length)),
+      0,
+    );
+    batch(() => {
+      messages.set(turns);
+      contextUsage.set({
+        usedTokens: totalTokens,
+        maxTokens: 200_000,
+        ratio: Math.min(1, totalTokens / 200_000),
+      });
+    });
+    const renderMs = Math.max(0, Date.now() - t0);
+    stressBadge.set({ count: turns.length, renderMs });
+    props.onLoadStress200?.({
+      turnCount: 200,
+      messageCount: turns.length,
+      renderMs,
+    });
+    notifyMetrics();
+  };
+
+  // Lifecycle: load session + subscribe to unified DroneEvent stream with 50ms batcher
+  effect(() => {
+    const sid = props.sessionId;
+    let cancelled = false;
+
+    const batcher = new StreamDeltaBatcher({
+      flushIntervalMs: props.flushIntervalMs ?? 50,
+      onFlush: applyFlushedBatch,
+    });
+    activeBatcher = batcher;
+
+    void props.client.sessions
+      .get(sid)
+      .then((detail) => {
+        if (cancelled) return;
+        batch(() => {
+          sessionMeta.set(detail.meta);
+          messages.set(detail.messages);
+          contextUsage.set(detail.context);
+          running.set(detail.meta.running);
+          pendingAsk.set(detail.pendingAsk ?? null);
+          pendingPermission.set(detail.pendingPermission ?? null);
+          resolvedPermission.set(null);
+          activeStage.set(null);
+          errorMessage.set(null);
+          failedPrompt.set(null);
+        });
+        notifyMetrics();
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        errorMessage.set(err instanceof Error ? err.message : String(err));
+      });
+
+    const unsubscribe = props.client.events.subscribe((event: DroneEvent) => {
+      if (cancelled) return;
+      switch (event.type) {
+        case "stream_delta":
+          if (event.sessionId !== sid) return;
+          batcher.push(event);
+          break;
+
+        case "tool_stage": {
+          if (event.sessionId !== sid) return;
+          const elapsedMs =
+            stageStartedAt !== null ? Math.max(0, Date.now() - stageStartedAt) : undefined;
+          const nextStage: StageSnapshot = {
+            phase: event.phase,
+            label: event.stage,
+            progress: event.progress,
+            elapsedMs: event.phase === "done" ? elapsedMs : undefined,
+          };
+          batch(() => {
+            activeStage.set(nextStage);
+            if (event.phase === "running") {
+              running.set(true);
+            } else if (event.phase === "error") {
+              running.set(false);
+              streamingMessageId.set(null);
+            }
+          });
+          break;
+        }
+
+        case "ask_request":
+          if (event.request.sessionId !== sid) return;
+          pendingAsk.set(event.request);
+          break;
+
+        case "permission_request":
+          if (event.request.sessionId !== sid) return;
+          batch(() => {
+            pendingPermission.set(event.request);
+            resolvedPermission.set(null);
+          });
+          break;
+
+        case "permission_resolved": {
+          const perm = pendingPermission();
+          if (perm && perm.requestId === event.requestId) {
+            resolvedPermission.set(event.decision);
+          }
+          break;
+        }
+
+        default:
+          break;
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      batcher.dispose();
+      if (activeBatcher === batcher) activeBatcher = null;
+      if (copyResetTimer !== null) {
+        clearTimeout(copyResetTimer);
+        copyResetTimer = null;
+      }
+    };
+  });
+
+  return (
+    <View
+      testID={props.testID ?? "conversation-screen"}
+      style={{
+        flex: 1,
+        backgroundColor: palette().canvas,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        gap: 10,
+      }}
+    >
+      {/* Editorial Session Header */}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+          paddingBottom: 10,
+          borderBottomWidth: 1,
+          borderBottomColor: palette().border,
+        }}
+      >
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text
+            style={{
+              numberOfLines: 1,
+              fontSize: 16,
+              fontWeight: "600",
+              color: palette().ink,
+            }}
+          >
+            {sessionMeta()?.title ?? props.sessionId}
+          </Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+            <StatusChip tone={running() ? "working" : "ok"} testID="conv-status-chip">
+              {running() ? ct("conv.streaming") : ct("conv.ready")}
+            </StatusChip>
+            <RollingNumber
+              value={contextUsage().usedTokens}
+              suffix={` ${ct("conv.tokens")}`}
+              fontSize={11}
+              testID="conv-context-tokens"
+            />
+            <If when={batchMetrics().flushedBatches > 0}>
+              <MetaTag testID="conv-batch-telemetry">
+                {ct("conv.batchTelemetry", {
+                  chunks: batchMetrics().receivedChunks,
+                  batches: batchMetrics().flushedBatches,
+                })}
+              </MetaTag>
+            </If>
+            <If when={stressBadge() !== null}>
+              <MetaTag tone="accent" testID="conv-stress-badge">
+                {ct("conv.stressBadge", {
+                  count: stressBadge()?.count ?? 0,
+                  ms: stressBadge()?.renderMs ?? 0,
+                })}
+              </MetaTag>
+            </If>
+          </View>
+        </View>
+
+        <If when={props.showStressButton ?? true}>
+          <ActionChip
+            label={ct("conv.stressButton")}
+            testID="conv-stress-200-btn"
+            onPress={handleLoadStress200}
+          />
+        </If>
+      </View>
+
+      {/* Virtualized Message Stream */}
+      <List
+        testID="conversation-message-list"
+        each={messages()}
+        keyExtractor={(m) => m.id}
+        estimatedItemSize={140}
+        initialScrollAtEnd={true}
+        maintainVisibleContentPosition={{
+          autoscrollToBottomThreshold: 64,
+          animated: true,
+        }}
+        style={{ flex: 1 }}
+        contentStyle={{ paddingVertical: 4 }}
+        empty={
+          <View
+            style={{
+              paddingVertical: 48,
+              alignItems: "center",
+              gap: 6,
+            }}
+          >
+            <Text style={{ fontSize: 15, fontWeight: "600", color: palette().ink }}>
+              {ct("conv.emptyTitle")}
+            </Text>
+            <Text style={{ fontSize: 12, color: palette().inkMuted }}>
+              {ct("conv.emptyHint")}
+            </Text>
+          </View>
+        }
+        footer={
+          <View style={{ gap: 10, paddingTop: 8, paddingBottom: 12 }}>
+            <If when={activeStage() !== null}>
+              <StageProgressCard
+                testID="conv-active-stage"
+                stage={activeStage() ?? { phase: "done", label: "" }}
+              />
+            </If>
+
+            <If when={pendingAsk() !== null}>
+              <InlineAskCard
+                request={pendingAsk()!}
+                onSubmit={handleRespondAsk}
+              />
+            </If>
+
+            <If when={pendingPermission() !== null}>
+              <PermissionApprovalCard
+                request={pendingPermission()!}
+                resolvedDecision={resolvedPermission()}
+                onDecision={handlePermissionDecision}
+              />
+            </If>
+          </View>
+        }
+      >
+        {(item) => (
+          <MessageRow
+            message={item}
+            streamingMessageId={streamingMessageId}
+            copiedMessageId={copiedMessageId}
+            onCopy={handleCopyMessage}
+            onResend={handleResendMessage}
+            onOpenLink={props.onOpenLink}
+          />
+        )}
+      </List>
+
+      {/* Compact Error Banner + 1-Click Retry */}
+      <If when={errorMessage() !== null}>
+        <InlineBanner
+          tone="err"
+          title={ct("conv.errorTitle")}
+          testID="conv-error-banner"
+          actions={
+            failedPrompt() ? (
+              <V2Button
+                variant="secondary"
+                size="xs"
+                testID="conv-retry-btn"
+                onPress={handleRetry}
+              >
+                {ct("conv.retry")}
+              </V2Button>
+            ) : undefined
+          }
+        >
+          {errorMessage() ?? ""}
+        </InlineBanner>
+      </If>
+
+      {/* Up-to-3 Pending Follow-up Queue */}
+      <PendingQueueBar
+        items={pendingQueue()}
+        limitReachedNotice={queueLimitNotice()}
+        onSteer={(id) => void handleSteer(id)}
+        onRecall={handleRecall}
+        onRemove={handleRemoveQueue}
+      />
+
+      {/* Native Composer with Attachment Preview Strip & Stop/Send */}
+      <ConversationComposer
+        draft={draft()}
+        onDraftChange={(val) => draft.set(val)}
+        running={running()}
+        queueCount={pendingQueue().length}
+        attachments={attachments()}
+        onAddAttachment={handleAddAttachment}
+        onRemoveAttachment={handleRemoveAttachment}
+        onPreviewAttachment={(att) => props.onOpenAttachment?.(att)}
+        onSend={handleSendOrQueue}
+        onAbort={() => void handleAbort()}
+      />
+    </View>
+  );
+}
