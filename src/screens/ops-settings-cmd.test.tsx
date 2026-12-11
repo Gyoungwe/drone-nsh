@@ -1,0 +1,122 @@
+import { expect, open, test } from "nsh/test";
+import { buildCommandCatalog, filterCommands } from "./command";
+
+test("OpsDrawer switches 4 tabs, renders native ComputeMetricsPlot, and live-updates job_updated progress", async () => {
+  const app = await open("./ops/__harness__.tsx", { width: 960, height: 760, host: {} });
+
+  await app.press("id:open-ops-btn");
+  await app.waitFor("id:ops-bot-row-bee");
+
+  // 1. Bot Squadron tab: verify 5 insects & focus selection
+  const botsText = app.texts().join("\n");
+  expect(botsText).toContain("蜜蜂 · 主助手");
+  expect(botsText).toContain("蜻蜓 · 文献");
+  expect(botsText).toContain("独角仙 · 分析");
+  await app.press("id:ops-bot-row-dragonfly");
+  expect(app.texts()).toContain("ops-bot:dragonfly");
+
+  // 2. Projects tab: verify cwd & click to set workspace
+  await app.press("项目");
+  await app.waitFor("id:ops-projects-tab");
+  expect(app.texts().join("\n")).toContain("/research/lung-gut-atlas");
+  await app.press("id:ops-project-row-proj-1");
+  expect(app.texts()).toContain("ops-project:/research/lung-gut-atlas");
+
+  // 3. Schedules tab: verify schedule entry & toggle switch
+  await app.press("日程");
+  await app.waitFor("id:ops-schedules-tab");
+  expect(app.texts().join("\n")).toContain("每日 pubmed 肺肠轴新文献巡航");
+  await app.press("id:ops-schedule-switch-sch-1");
+
+  // 4. Compute tab: verify native Plot & initial 68% job progress, then live job_updated -> 92%
+  await app.press("算力");
+  await app.waitFor("id:ops-compute-tab");
+  expect(app.shows("id:ops-compute-plot")).toBe(true);
+  expect(app.texts().join("\n")).toContain("BioHPC · Slurm GPU");
+  expect(app.texts().join("\n")).toContain("68%");
+  expect(app.shows("id:ops-job-stream-job-4821")).toBe(true);
+
+  await app.host.send("emit_job_update", null);
+  await app.waitUntil(() => app.texts().join("\n").includes("92%"));
+  expect(app.texts().join("\n")).toContain("31m 05s");
+});
+
+test("SettingsSheet switches theme & language, tests provider connectivity, and hot-switches Mock <-> MobileGateway driver", async () => {
+  const app = await open("./ops/__harness__.tsx", { width: 960, height: 760, host: {} });
+
+  await app.press("id:open-settings-btn");
+  await app.waitFor("id:settings-test-provider-btn");
+
+  // 1. Theme switch -> dark & light
+  await app.press("深色");
+  expect(app.texts()).toContain("theme:dark");
+  await app.press("浅色");
+  expect(app.texts()).toContain("theme:light");
+
+  // 2. Language switch -> English & back to Chinese
+  await app.press("English");
+  expect(app.texts()).toContain("lang:en");
+  expect(app.texts()).toContain("Settings");
+  await app.press("中文");
+  expect(app.texts()).toContain("lang:zh");
+
+  // 3. One-click model connectivity test
+  await app.press("id:settings-test-provider-btn");
+  await app.waitFor("id:settings-test-result-banner");
+  const joined = app.texts().join("\n");
+  expect(joined).toContain("142 ms");
+  expect(joined).toContain("anthropic 连通正常");
+
+  // 4. Switch to Mobile Gateway driver, fill Origin & masked Token, submit
+  await app.press("Mobile Gateway");
+  await app.waitFor("id:settings-gateway-form");
+  await app.clear("id:settings-gateway-origin-input");
+  await app.type("id:settings-gateway-origin-input", "http://127.0.0.1:4190");
+  await app.type("id:settings-device-token-input", "tok_live_secret_99");
+  await app.press("id:settings-connect-live-btn");
+
+  expect(app.texts()).toContain("driver:mobile-gateway|http://127.0.0.1:4190|tok_live_secret_99");
+
+  // Switch back to Mock Demo
+  await app.press("本地演示");
+  await app.waitFor("id:settings-switch-mock-btn");
+  await app.press("id:settings-switch-mock-btn");
+  expect(app.texts()).toContain("driver:mock");
+});
+
+test("CommandPalette fuzzy-filters bilingual aliases (lit/slurm/dark/200) and executes then auto-closes", async () => {
+  // Pure catalog alias filter checks
+  const catalog = buildCommandCatalog({});
+  expect(filterCommands(catalog, "lit").some((c) => c.id === "nav:literature")).toBe(true);
+  expect(filterCommands(catalog, "文献").some((c) => c.id === "nav:literature")).toBe(true);
+  expect(filterCommands(catalog, "slurm").some((c) => c.id === "ops:compute")).toBe(true);
+  expect(filterCommands(catalog, "算力").some((c) => c.id === "ops:compute")).toBe(true);
+  expect(filterCommands(catalog, "dark").some((c) => c.id === "theme:dark")).toBe(true);
+  expect(filterCommands(catalog, "暗色").some((c) => c.id === "theme:dark")).toBe(true);
+  expect(filterCommands(catalog, "200").some((c) => c.id === "bench:stress-200")).toBe(true);
+  expect(filterCommands(catalog, "压测").some((c) => c.id === "bench:stress-200")).toBe(true);
+
+  // Interactive headless CommandPalette test
+  const app = await open("./ops/__harness__.tsx", { width: 960, height: 760, host: {} });
+
+  await app.press("id:open-cmd-btn");
+  await app.waitFor("id:command-palette-modal");
+  await app.waitFor("id:command-palette-root");
+
+  // Type "200" to filter to 200-turn stress benchmark and execute
+  await app.type("id:command-palette-root", "200");
+  expect(app.texts().join("\n")).toContain("运行 200 轮流式压测");
+  await app.press("运行 200 轮流式压测");
+
+  // Auto-closed and callback executed
+  expect(app.texts()).toContain("cmd-stress:200");
+  expect(app.shows("id:command-palette-root")).toBe(false);
+
+  // Re-open, filter "slurm" -> execute Ops Compute
+  await app.press("id:open-cmd-btn");
+  await app.waitFor("id:command-palette-root");
+  await app.type("id:command-palette-root", "slurm");
+  await app.press("打开运维 · SSH/Slurm 算力");
+  expect(app.texts()).toContain("cmd-ops:compute");
+  await app.waitFor("id:ops-compute-tab");
+});
