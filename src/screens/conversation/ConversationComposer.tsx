@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { ActionChip, CountBadge, V2Button } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
@@ -32,8 +32,9 @@ export interface ConversationComposerProps {
  * queue capacity feedback, and Stop/Send controls.
  */
 export function ConversationComposer(props: ConversationComposerProps) {
+  const isComposing = signal(false);
   const trimmed = () => props.draft.trim();
-  const canSubmit = () => trimmed().length > 0;
+  const canSubmit = () => trimmed().length > 0 && !isComposing();
   const isQueueFull = () => props.running && props.queueCount >= MAX_PENDING_QUEUE;
 
   return (
@@ -95,8 +96,9 @@ export function ConversationComposer(props: ConversationComposerProps) {
             : ct("conv.inputPlaceholder")
         }
         onChange={(e) => props.onDraftChange(e.value)}
+        onCompositionChange={(e) => isComposing.set(e.composing)}
         onSubmit={() => {
-          if (canSubmit()) props.onSend();
+          if (!isComposing() && canSubmit()) props.onSend();
         }}
         style={{
           minHeight: 44,

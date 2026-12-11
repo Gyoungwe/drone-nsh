@@ -51,6 +51,8 @@ export interface ConversationScreenProps {
   readonly onMetricsChange?: (metrics: ConversationPerfMetrics) => void;
   /** Show the built-in 200-turn stress self-test button in the header (default true). */
   readonly showStressButton?: boolean;
+  /** Monotonic counter to trigger 200-turn stress test externally (e.g. from CommandPalette). */
+  readonly stressTrigger?: number;
   readonly testID?: string;
 }
 
@@ -105,6 +107,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
   let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
   let attachCursor = 0;
   let queueSeq = 0;
+  let lastStressTrigger = props.stressTrigger ?? 0;
 
   const notifyMetrics = () => {
     const m = activeBatcher?.getMetrics() ?? batchMetrics();
@@ -413,6 +416,14 @@ export function ConversationScreen(props: ConversationScreenProps) {
     });
     notifyMetrics();
   };
+
+  effect(() => {
+    const trig = props.stressTrigger ?? 0;
+    if (trig > lastStressTrigger) {
+      lastStressTrigger = trig;
+      handleLoadStress200();
+    }
+  });
 
   // Lifecycle: load session + subscribe to unified DroneEvent stream with 50ms batcher
   effect(() => {

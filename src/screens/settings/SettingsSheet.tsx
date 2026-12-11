@@ -75,6 +75,8 @@ export function SettingsSheet(props: SettingsSheetProps) {
       autoCompact.set(snapshot.autoCompact);
       permissionMode.set(snapshot.permissionMode);
       mobileLink.set(linkStatus);
+    }).catch(() => {
+      // Driver may still be connecting or disconnected during hot-switch
     });
 
     return () => {
