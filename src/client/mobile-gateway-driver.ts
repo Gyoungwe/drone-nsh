@@ -26,6 +26,7 @@ import type {
 } from "./types";
 
 const RECONNECT_DELAYS_MS = [300, 1000, 2000, 4000] as const;
+const DEFAULT_HELLO_TIMEOUT_MS = 5_000;
 const DEFAULT_INVOKE_TIMEOUT_MS = 30_000;
 const REVOKED_CLOSE_CODES = new Set([4001, 4002, 4401]);
 
@@ -37,11 +38,20 @@ export class MobileGatewayAuthError extends Error {
   }
 }
 
-/** Convert HTTP/HTTPS gateway origin to `/mobile/ws` without any query credentials. */
+/** Redact any accidental echo of the device token from error or status text. */
+function redactSecret(text: string, secret: string): string {
+  if (!secret || !text.includes(secret)) return text;
+  return text.split(secret).join("[redacted]");
+}
+
+/** Convert HTTP/HTTPS gateway origin to `/mobile/ws` without any credentials, query, or hash. */
 export function toMobileWsUrl(gatewayOrigin: string): string {
   const url = new URL("/mobile/ws", gatewayOrigin);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  url.username = "";
+  url.password = "";
   url.search = "";
+  url.hash = "";
   return url.toString();
 }
 
@@ -73,11 +83,13 @@ function parseJsonObject(raw: unknown): Record<string, unknown> | null {
   }
 }
 
-function buildInvokeError(raw: unknown): Error {
+function buildInvokeError(raw: unknown, secret: string): Error {
   if (isRecord(raw)) {
-    const err = new Error(
-      typeof raw.message === "string" ? raw.message : "Mobile gateway invoke failed",
-    ) as Error & { code?: string; uiError?: unknown };
+    const rawMsg = typeof raw.message === "string" ? raw.message : "Mobile gateway invoke failed";
+    const err = new Error(redactSecret(rawMsg, secret)) as Error & {
+      code?: string;
+      uiError?: unknown;
+    };
     if (typeof raw.code === "string") err.code = raw.code;
     if (raw.uiError !== undefined) err.uiError = raw.uiError;
     return err;
@@ -148,6 +160,7 @@ export function createMobileGatewayWsDriver(
   config: Omit<MobileGatewayDriverConfig, "kind">,
 ): DroneClient {
   const wsUrl = toMobileWsUrl(config.gatewayOrigin);
+  const helloTimeoutMs = config.helloTimeoutMs ?? DEFAULT_HELLO_TIMEOUT_MS;
   const timeoutMs = config.invokeTimeoutMs ?? DEFAULT_INVOKE_TIMEOUT_MS;
   const createSocket = config.webSocketFactory ?? ((url: string) => new WebSocket(url));
   const listeners = new Set<(event: DroneEvent) => void>();
@@ -161,6 +174,8 @@ export function createMobileGatewayWsDriver(
   let revoked = false;
   let reconnectAttempt = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let helloTimer: ReturnType<typeof setTimeout> | null = null;
+  let cancelInFlightConnect: ((reason: Error) => void) | null = null;
   let accessMode: MobileAccessMode = "collaborate";
   let localSettings: DroneSettingsSnapshot = {
     theme: "system",
@@ -175,71 +190,151 @@ export function createMobileGatewayWsDriver(
   };
 
   const setConnState = (state: ConnectionState, detail?: string): void => {
-    emit({ type: "connection_state", state, detail });
+    emit({
+      type: "connection_state",
+      state,
+      detail: detail !== undefined ? redactSecret(detail, config.deviceToken) : undefined,
+    });
+  };
+
+  const clearHelloTimer = (): void => {
+    if (helloTimer !== null) {
+      clearTimeout(helloTimer);
+      helloTimer = null;
+    }
   };
 
   const rejectAllPending = (reason: string): void => {
+    const safeReason = redactSecret(reason, config.deviceToken);
     for (const call of pending.values()) {
       clearTimeout(call.timer);
-      call.reject(new Error(reason));
+      call.reject(new Error(safeReason));
     }
     pending.clear();
   };
 
   const scheduleReconnect = (): void => {
-    if (disposed || revoked || reconnectTimer) return;
+    if (disposed || revoked || reconnectTimer !== null) return;
     setConnState("reconnecting");
     const delay =
       RECONNECT_DELAYS_MS[Math.min(reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)] ?? 4000;
     reconnectAttempt += 1;
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
-      void openSocket().catch(() => undefined);
+      if (disposed || revoked) return;
+      void openSocket(true).catch(() => undefined);
     }, delay);
   };
 
-  const openSocket = (): Promise<void> =>
+  const openSocket = (isReconnect = false): Promise<void> =>
     new Promise((resolve, reject) => {
       if (disposed || revoked) {
         reject(new Error("Mobile gateway driver is closed"));
         return;
       }
-      setConnState(reconnectAttempt > 0 ? "reconnecting" : "connecting");
+
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      clearHelloTimer();
+
+      if (cancelInFlightConnect) {
+        const cancelPrev = cancelInFlightConnect;
+        cancelInFlightConnect = null;
+        cancelPrev(new Error("Superseded gateway connection closed"));
+      }
+      if (ws) {
+        const prevWs = ws;
+        ws = null;
+        try {
+          prevWs.close(1000, "superseded");
+        } catch {
+          // Ignore close errors on superseded socket
+        }
+      }
+
+      setConnState(isReconnect || reconnectAttempt > 0 ? "reconnecting" : "connecting");
       const socket = createSocket(wsUrl);
       ws = socket;
       let settled = false;
 
+      const finishResolve = () => {
+        if (settled) return;
+        settled = true;
+        clearHelloTimer();
+        if (cancelInFlightConnect === finishReject) cancelInFlightConnect = null;
+        resolve();
+      };
+
+      const finishReject = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        clearHelloTimer();
+        if (cancelInFlightConnect === finishReject) cancelInFlightConnect = null;
+        reject(err);
+      };
+
+      cancelInFlightConnect = finishReject;
+
+      helloTimer = setTimeout(() => {
+        helloTimer = null;
+        if (ws !== socket || ready || disposed) return;
+        finishReject(new Error(`Mobile gateway hello handshake timeout (${helloTimeoutMs}ms)`));
+        ws = null;
+        try {
+          socket.close(4000, "hello_timeout");
+        } catch {
+          // Ignore close errors after timeout
+        }
+        if (isReconnect && !disposed && !revoked) {
+          scheduleReconnect();
+        }
+      }, helloTimeoutMs);
+
       socket.addEventListener("open", () => {
-        if (ws !== socket) return;
-        socket.send(
-          JSON.stringify({
-            type: "hello",
-            token: config.deviceToken,
-            lastSeq,
-            clientInfo: {
-              platform: config.platform ?? "nsh",
-              deviceName: config.deviceName ?? "Drone NSH",
-            },
-          }),
-        );
+        if (ws !== socket || disposed) return;
+        try {
+          socket.send(
+            JSON.stringify({
+              type: "hello",
+              token: config.deviceToken,
+              lastSeq,
+              clientInfo: {
+                platform: config.platform ?? "nsh",
+                deviceName: config.deviceName ?? "Drone NSH",
+              },
+            }),
+          );
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          ws = null;
+          try {
+            socket.close(1006, "hello_send_failed");
+          } catch {
+            // Ignore close errors
+          }
+          finishReject(new Error(redactSecret(msg, config.deviceToken)));
+          if (isReconnect && !disposed && !revoked) {
+            scheduleReconnect();
+          }
+        }
       });
 
       socket.addEventListener("message", (event) => {
-        if (ws !== socket) return;
+        if (ws !== socket || disposed) return;
         const msg = parseJsonObject((event as { data?: unknown }).data);
         if (!msg) return;
 
         if (msg.type === "welcome") {
+          clearHelloTimer();
           ready = true;
           reconnectAttempt = 0;
           if (typeof msg.currentSeq === "number") lastSeq = Math.max(lastSeq, msg.currentSeq);
           accessMode = msg.accessMode === "readonly" ? "readonly" : "collaborate";
           emit({ type: "access_mode", mode: accessMode });
           setConnState("connected");
-          if (!settled) {
-            settled = true;
-            resolve();
-          }
+          finishResolve();
           return;
         }
 
@@ -268,34 +363,36 @@ export function createMobileGatewayWsDriver(
                 : msg.data;
             call.resolve(data);
           } else {
-            call.reject(buildInvokeError(msg.error));
+            call.reject(buildInvokeError(msg.error, config.deviceToken));
           }
         }
       });
 
       socket.addEventListener("close", (event) => {
         if (ws !== socket) {
-          if (!settled) {
-            settled = true;
-            reject(new Error("Superseded gateway connection closed"));
-          }
+          finishReject(new Error("Superseded gateway connection closed"));
           return;
         }
+        ws = null;
+        clearHelloTimer();
         ready = false;
         rejectAllPending("Mobile gateway connection closed");
         const closeCode = (event as { code?: number }).code ?? 1006;
         if (REVOKED_CLOSE_CODES.has(closeCode)) {
           revoked = true;
           setConnState("revoked", `close_code:${closeCode}`);
-          if (!settled) {
-            settled = true;
-            reject(new MobileGatewayAuthError("Device token revoked or invalid"));
-          }
+          finishReject(new MobileGatewayAuthError("Device token revoked or invalid"));
+          return;
+        }
+        if (disposed) {
+          finishReject(new Error("Mobile gateway disconnected"));
           return;
         }
         if (!settled) {
-          settled = true;
-          reject(new Error(`Unable to connect to Mobile Gateway (${closeCode})`));
+          finishReject(new Error(`Unable to connect to Mobile Gateway (${closeCode})`));
+          if (isReconnect && !disposed && !revoked) {
+            scheduleReconnect();
+          }
           return;
         }
         scheduleReconnect();
@@ -319,7 +416,14 @@ export function createMobileGatewayWsDriver(
         reject,
         timer,
       });
-      ws.send(JSON.stringify({ type: "invoke", id, channel, args }));
+      try {
+        ws.send(JSON.stringify({ type: "invoke", id, channel, args }));
+      } catch (err) {
+        pending.delete(id);
+        clearTimeout(timer);
+        const msg = err instanceof Error ? err.message : String(err);
+        reject(new Error(redactSecret(msg, config.deviceToken)));
+      }
     });
 
   return {
@@ -328,16 +432,30 @@ export function createMobileGatewayWsDriver(
     async connect() {
       disposed = false;
       revoked = false;
-      await openSocket();
+      reconnectAttempt = 0;
+      await openSocket(false);
     },
 
     disconnect() {
       disposed = true;
       ready = false;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-      ws?.close(1000, "client_disconnect");
+      clearHelloTimer();
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (cancelInFlightConnect) {
+        const cancel = cancelInFlightConnect;
+        cancelInFlightConnect = null;
+        cancel(new Error("Mobile gateway disconnected"));
+      }
+      const activeWs = ws;
       ws = null;
+      try {
+        activeWs?.close(1000, "client_disconnect");
+      } catch {
+        // Ignore close errors during disconnect
+      }
       rejectAllPending("Mobile gateway disconnected");
       setConnState("disconnected");
     },

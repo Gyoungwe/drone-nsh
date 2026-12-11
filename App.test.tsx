@@ -155,3 +155,46 @@ test("E2E 4: OpsDrawer compute tab and SettingsSheet provider test + driver hot-
   await app.press("id:settings-switch-mock-btn");
   await app.waitUntil(() => app.texts().join("\n").includes("已连接"), { timeout: 3000 });
 });
+
+test("E2E 5: Desktop 1280x820 layout geometry — centered Cmd+K modal, bounded pending cards, and visible Literature year/status columns", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 820, platform: "macos" });
+  await app.waitFor("id:screen-home");
+
+  // 1. ConversationScreen with dual pending Ask + Permission cards keeps generous message stream height
+  await app.press("id:sidebar-nav-conversation");
+  await app.waitFor("id:conversation-message-list");
+  await app.waitFor("id:conv-pending-tray");
+  const listLayout = app.layout("id:conversation-message-list");
+  const trayLayout = app.layout("id:conv-pending-tray");
+  expect(listLayout).toBeDefined();
+  expect(trayLayout).toBeDefined();
+  expect(listLayout!.height).toBeGreaterThanOrEqual(260);
+  expect(trayLayout!.height).toBeLessThanOrEqual(250);
+
+  // 2. LiteratureTable displays Year (tabular-nums) and Verification Status inside table bounds at 1280x820
+  await app.press("id:sidebar-nav-literature");
+  await app.waitFor("id:lit-year-lit-001");
+  await app.waitFor("id:lit-status-lit-001");
+  const tableLayout = app.layout("id:literature-table-container");
+  const yearLayout = app.layout("id:lit-year-lit-001");
+  const statusLayout = app.layout("id:lit-status-lit-001");
+  expect(tableLayout).toBeDefined();
+  expect(yearLayout).toBeDefined();
+  expect(statusLayout).toBeDefined();
+  expect(yearLayout!.x + yearLayout!.width).toBeLessThanOrEqual(
+    tableLayout!.x + tableLayout!.width + 2,
+  );
+  expect(statusLayout!.x + statusLayout!.width).toBeLessThanOrEqual(
+    tableLayout!.x + tableLayout!.width + 2,
+  );
+
+  // 3. CommandPalette (EditorialModal) is horizontally centered and vertically balanced in 1280x820
+  await app.press("id:sidebar-cmdk");
+  await app.waitFor("id:command-palette-root");
+  const cmdLayout = app.layout("id:command-palette-root");
+  expect(cmdLayout).toBeDefined();
+  const cmdCenterX = cmdLayout!.x + cmdLayout!.width / 2;
+  expect(cmdCenterX).toBeGreaterThanOrEqual(560);
+  expect(cmdCenterX).toBeLessThanOrEqual(720);
+  expect(cmdLayout!.y).toBeGreaterThanOrEqual(40);
+});

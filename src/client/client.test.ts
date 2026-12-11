@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import { createDroneApp } from "../app";
 import {
   createDroneClient,
   createMobileGatewayWsDriver,
@@ -204,4 +205,143 @@ test("MobileGatewayWsDriver halts reconnect on 4001 revocation and createDroneCl
     rustPipeErr = err instanceof Error ? err.message : String(err);
   }
   expect(rustPipeErr).toContain("Step 2");
+});
+
+test("MobileGatewayWsDriver enforces hello timeout, token redaction, clean disconnect, 4002/4401 halt, and multi-retry backoff", async () => {
+  // 1. URL sanitizer strips userinfo, query, and hash
+  expect(toMobileWsUrl("https://user:pass@lab.local:8443/app?token=secret#frag")).toBe(
+    "wss://lab.local:8443/mobile/ws",
+  );
+
+  // 2. Hello handshake timeout rejects and closes stalled socket
+  const timeoutSockets: FakeWebSocket[] = [];
+  const timeoutDriver = createMobileGatewayWsDriver({
+    gatewayOrigin: "http://127.0.0.1:4319",
+    deviceToken: "tok-timeout-secret",
+    helloTimeoutMs: 40,
+    webSocketFactory: (url) => {
+      const sock = new FakeWebSocket(url);
+      timeoutSockets.push(sock);
+      return sock as unknown as WebSocket;
+    },
+  });
+  const timeoutConnect = timeoutDriver.connect();
+  timeoutSockets[0]!.triggerOpen();
+  let timeoutErr = "";
+  try {
+    await timeoutConnect;
+  } catch (err) {
+    timeoutErr = err instanceof Error ? err.message : String(err);
+  }
+  expect(timeoutErr).toContain("hello handshake timeout");
+  expect(timeoutSockets[0]!.readyState).toBe(3);
+
+  // 3. Token redaction in invoke errors + disconnect cancels scheduled reconnect with zero orphan sockets
+  const sockets: FakeWebSocket[] = [];
+  const secretToken = "super-secret-device-token-987";
+  const driver = createMobileGatewayWsDriver({
+    gatewayOrigin: "http://127.0.0.1:4319",
+    deviceToken: secretToken,
+    webSocketFactory: (url) => {
+      const sock = new FakeWebSocket(url);
+      sockets.push(sock);
+      return sock as unknown as WebSocket;
+    },
+  });
+
+  const p = driver.connect();
+  sockets[0]!.triggerOpen();
+  sockets[0]!.triggerMessage({ type: "welcome", accessMode: "collaborate", currentSeq: 3 });
+  await p;
+
+  // Gateway error echoing secretToken must be redacted
+  const failingInvoke = driver.sessions.list();
+  const frame = JSON.parse(sockets[0]!.sent[1]!) as { id: number };
+  sockets[0]!.triggerMessage({
+    type: "result",
+    id: frame.id,
+    ok: false,
+    error: { message: `Denied for token ${secretToken}` },
+  });
+  let redactedMsg = "";
+  try {
+    await failingInvoke;
+  } catch (err) {
+    redactedMsg = err instanceof Error ? err.message : String(err);
+  }
+  expect(redactedMsg).not.toContain(secretToken);
+  expect(redactedMsg).toContain("[redacted]");
+
+  // Transient drop -> retry #1 fails before welcome -> retry #2 still scheduled (backoff progresses)
+  sockets[0]!.triggerClose(1006, "drop_1");
+  await new Promise((r) => setTimeout(r, 340));
+  expect(sockets.length).toBe(2);
+  sockets[1]!.triggerClose(1006, "drop_during_retry_1");
+  await new Promise((r) => setTimeout(r, 1060));
+  expect(sockets.length).toBe(3);
+
+  // 4401 revocation during reconnect halts any further retries
+  sockets[2]!.triggerClose(4401, "revoked");
+  await new Promise((r) => setTimeout(r, 400));
+  expect(sockets.length).toBe(3);
+
+  // Disconnect during in-flight connect rejects immediately and spawns no orphan reconnects
+  const cleanSockets: FakeWebSocket[] = [];
+  const cleanDriver = createMobileGatewayWsDriver({
+    gatewayOrigin: "http://127.0.0.1:4319",
+    deviceToken: "tok-clean",
+    webSocketFactory: (url) => {
+      const sock = new FakeWebSocket(url);
+      cleanSockets.push(sock);
+      return sock as unknown as WebSocket;
+    },
+  });
+  const pendingConnect = cleanDriver.connect();
+  cleanDriver.disconnect();
+  let discErr = "";
+  try {
+    await pendingConnect;
+  } catch (err) {
+    discErr = err instanceof Error ? err.message : String(err);
+  }
+  expect(discErr).toContain("disconnected");
+  await new Promise((r) => setTimeout(r, 360));
+  expect(cleanSockets.length).toBe(1);
+});
+
+test("createDroneApp driver hot-switch race ignores stale callbacks and preserves active client on invalid config", async () => {
+  const app = createDroneApp({ kind: "mock", streamChunkDelayMs: 5 });
+  await new Promise((r) => setTimeout(r, 30));
+  expect(app.driverKind()).toBe("mock");
+  expect(app.connectionState()).toBe("connected");
+
+  // Attempting reserved rust-pipe must NOT disconnect or replace healthy Mock client
+  app.switchDriver({ kind: "rust-pipe", socketPath: "/tmp/drone.sock" });
+  expect(app.driverKind()).toBe("mock");
+  expect(app.connectionState()).toBe("connected");
+  expect(app.driverBanner()?.tone).toBe("warn");
+
+  // Rapid Mock -> MobileGateway (stalled socket) -> Mock leaves Mock cleanly connected
+  const staleSockets: FakeWebSocket[] = [];
+  app.switchDriver({
+    kind: "mobile-gateway",
+    gatewayOrigin: "http://127.0.0.1:49999",
+    deviceToken: "tok-race",
+    webSocketFactory: (url) => {
+      const sock = new FakeWebSocket(url);
+      staleSockets.push(sock);
+      return sock as unknown as WebSocket;
+    },
+  });
+  app.fallbackToMock();
+  await new Promise((r) => setTimeout(r, 30));
+
+  // Late close from superseded MobileGateway socket must NOT overwrite Mock state or show error banner
+  staleSockets[0]?.triggerClose(1006, "late_close");
+  await new Promise((r) => setTimeout(r, 20));
+  expect(app.driverKind()).toBe("mock");
+  expect(app.connectionState()).toBe("connected");
+  expect(app.driverBanner()).toBeNull();
+
+  app.dispose();
 });

@@ -111,6 +111,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
   let unsubscribeEvents: (() => void) | null = null;
   let connectSeq = 0;
+  let artifactPreviewSeq = 0;
 
   const activeModelLabel = (): string => {
     const curId = selectedModelId();
@@ -208,22 +209,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const mountClient = async (nextConfig: DroneClientConfig, isInitialBoot = false) => {
-    const seq = ++connectSeq;
-
-    if (unsubscribeEvents) {
-      unsubscribeEvents();
-      unsubscribeEvents = null;
-    }
-
     const prev = client();
-    if (!isInitialBoot) {
-      try {
-        prev.disconnect();
-      } catch {
-        // Ignore teardown errors on previous driver
-      }
-    }
-
     let nextClient: DroneClient;
     try {
       nextClient = isInitialBoot ? prev : createDroneClient(nextConfig);
@@ -239,18 +225,44 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       return;
     }
 
+    const seq = ++connectSeq;
+
+    if (unsubscribeEvents) {
+      unsubscribeEvents();
+      unsubscribeEvents = null;
+    }
+
+    if (!isInitialBoot) {
+      try {
+        prev.disconnect();
+      } catch {
+        // Ignore teardown errors on previous driver
+      }
+    }
+
     batch(() => {
       client.set(nextClient);
       driverKind.set(nextClient.driverKind);
       connectionState.set("connecting");
       driverBanner.set(null);
+      if (!isInitialBoot) {
+        artifactPreviewSeq += 1;
+        previewArtifact.set(null);
+      }
     });
 
     unsubscribeEvents = nextClient.events.subscribe((ev) => handleClientEvent(nextClient, ev));
 
     try {
       await nextClient.connect();
-      if (seq !== connectSeq) return;
+      if (seq !== connectSeq) {
+        try {
+          nextClient.disconnect();
+        } catch {
+          // Ignore teardown on superseded client
+        }
+        return;
+      }
 
       const [sessionList, modelList, settingsSnap, fileEntries] = await Promise.all([
         nextClient.sessions.list(),
@@ -354,6 +366,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       title: options?.title,
       botId: bot,
     });
+    if (client() !== cur) return created;
     batch(() => {
       activeBot.set(bot);
       sessions.update((list) => [created, ...list.filter((s) => s.id !== created.id)]);
@@ -364,7 +377,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     void refreshSessionContext(created.id, cur);
 
     if (options?.initialPrompt) {
-      void cur.sessions.send(created.id, options.initialPrompt);
+      void cur.sessions.send(created.id, options.initialPrompt).catch(() => {});
     }
     return created;
   };
@@ -391,6 +404,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const archiveSession = async (sessionId: string) => {
     const cur = client();
     await cur.sessions.archive(sessionId);
+    if (client() !== cur) return;
     const nextList = sessions().map((s) =>
       s.id === sessionId ? { ...s, archived: true, running: false } : s,
     );
@@ -438,6 +452,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     kind?: string;
     subtitle?: string;
   }) => {
+    const seq = ++artifactPreviewSeq;
+    const cur = client();
     const webCheck = isWebViewArtifact(info.path);
     batch(() => {
       inspectorOpen.set(true);
@@ -470,8 +486,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     });
 
     try {
-      const content = await client().workspace.readFile(info.path);
-      if (previewArtifact()?.id === info.id) {
+      const content = await cur.workspace.readFile(info.path);
+      if (seq === artifactPreviewSeq && client() === cur && previewArtifact()?.id === info.id) {
         previewArtifact.set({
           id: info.id,
           title: info.title,
@@ -484,7 +500,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         });
       }
     } catch (err) {
-      if (previewArtifact()?.id === info.id) {
+      if (seq === artifactPreviewSeq && client() === cur && previewArtifact()?.id === info.id) {
         previewArtifact.set({
           id: info.id,
           title: info.title,
@@ -520,6 +536,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const closeArtifactPreview = () => {
+    artifactPreviewSeq += 1;
     previewArtifact.set(null);
   };
 

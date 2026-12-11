@@ -270,6 +270,7 @@ export interface MobileGatewayDriverConfig {
   deviceToken: string;
   deviceName?: string;
   platform?: string;
+  helloTimeoutMs?: number;
   invokeTimeoutMs?: number;
   webSocketFactory?: (url: string) => WebSocket;
 }

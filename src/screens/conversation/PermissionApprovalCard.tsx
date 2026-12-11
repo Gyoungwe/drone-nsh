@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import type { PermissionDecision, PermissionRequest } from "../../client";
 import {
   InlineBanner,
@@ -59,6 +59,12 @@ function decisionLabel(decision: PermissionDecision): string {
 export function PermissionApprovalCard(props: PermissionApprovalCardProps) {
   const pending = signal(false);
   const localDecision = signal<PermissionDecision | null>(null);
+
+  effect(() => {
+    void props.request.requestId;
+    pending.set(false);
+    localDecision.set(null);
+  });
   const effectiveDecision = () =>
     props.resolvedDecision ?? localDecision();
 

@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { AskQuestionItem, AskRequest } from "../../client";
 import { FilterPillGroup, MetaTag, StatusChip, V2Button } from "../../primitives";
@@ -25,6 +25,14 @@ export function InlineAskCard(props: InlineAskCardProps) {
   const freeNotes = signal<Record<string, string>>({});
   const submitting = signal(false);
   const submittedAnswers = signal<Record<string, string | string[]> | null>(null);
+
+  effect(() => {
+    void props.request.requestId;
+    selections.set({});
+    freeNotes.set({});
+    submitting.set(false);
+    submittedAnswers.set(null);
+  });
 
   const toggleOption = (q: AskQuestionItem, option: string) => {
     const prev = selections()[q.id] ?? [];
@@ -96,8 +104,8 @@ export function InlineAskCard(props: InlineAskCardProps) {
         borderWidth: 1,
         borderColor: palette().borderStrong,
         backgroundColor: palette().surface,
-        padding: 14,
-        gap: 12,
+        padding: 12,
+        gap: 8,
       }}
     >
       <View
@@ -122,7 +130,7 @@ export function InlineAskCard(props: InlineAskCardProps) {
       </View>
 
       <If when={submittedAnswers() === null}>
-        <View style={{ gap: 12 }}>
+        <View style={{ gap: 8 }}>
           <Each of={props.request.questions} key={(q) => q.id}>
             {(q) => (
               <View style={{ gap: 6 }}>
@@ -165,13 +173,13 @@ export function InlineAskCard(props: InlineAskCardProps) {
                   placeholder={ct("conv.askNotePlaceholder")}
                   onChange={(e) => setNote(q().id, e.value)}
                   style={{
-                    minHeight: 32,
+                    minHeight: 28,
                     borderRadius: RADIUS.control,
                     borderWidth: 1,
                     borderColor: palette().border,
                     backgroundColor: palette().surfaceSubtle,
                     paddingHorizontal: 10,
-                    paddingVertical: 6,
+                    paddingVertical: 4,
                     fontSize: 12,
                     color: palette().ink,
                   }}

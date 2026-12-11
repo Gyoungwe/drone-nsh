@@ -1,4 +1,4 @@
-import { signal, Text, View, WebView } from "nsh";
+import { effect, signal, Text, View, WebView } from "nsh";
 import { HorizonStreamBar } from "../../motion";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
@@ -40,6 +40,18 @@ export interface LazyArtifactWebViewProps {
 export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   const loadState = signal<"loading" | "ready" | "error">("loading");
   const webError = signal<string | null>(null);
+
+  effect(() => {
+    const isOpen = props.open;
+    const currentUrl = props.url;
+    if (!isOpen || !currentUrl) {
+      loadState.set("loading");
+      webError.set(null);
+    } else {
+      loadState.set("loading");
+      webError.set(null);
+    }
+  });
 
   const kindLabel = (): string => {
     switch (props.kind) {

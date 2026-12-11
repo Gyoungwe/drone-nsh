@@ -13,6 +13,7 @@ applyDroneTheme();
 function ConversationTestHarness() {
 
   const mock = createMockFixtureDriver({ streamChunkDelayMs: 35 });
+  const activeSessionId = signal("sess-lung-gut-01");
   const failNextSend = signal(false);
   const slowStreamMode = signal(false);
   const previewedAttachment = signal<string | null>(null);
@@ -86,6 +87,36 @@ function ConversationTestHarness() {
           active={slowStreamMode()}
           onPress={() => slowStreamMode.set(!slowStreamMode())}
         />
+        <ActionChip
+          label="switch-session"
+          testID="harness-switch-session"
+          onPress={() =>
+            activeSessionId.set(
+              activeSessionId() === "sess-lung-gut-01" ? "sess-virome-02" : "sess-lung-gut-01",
+            )
+          }
+        />
+        <ActionChip
+          label="stage-error-race"
+          testID="harness-stage-error-race"
+          onPress={() => {
+            const sid = activeSessionId();
+            mock.emitDemoEvent({
+              type: "stream_delta",
+              sessionId: sid,
+              messageId: "err-race-msg",
+              delta: "截断前分块",
+              done: false,
+            });
+            mock.emitDemoEvent({
+              type: "tool_stage",
+              sessionId: sid,
+              stage: "工具执行异常中断",
+              phase: "error",
+              progress: 0,
+            });
+          }}
+        />
         <Text testID="harness-abort-count" style={{ fontSize: 10, color: palette().inkSubtle }}>
           {abortCounterText()}
         </Text>
@@ -103,7 +134,7 @@ function ConversationTestHarness() {
 
       <ConversationScreen
         client={wrappedClient}
-        sessionId="sess-lung-gut-01"
+        sessionId={activeSessionId()}
         flushIntervalMs={50}
         onOpenAttachment={(att) => previewedAttachment.set(att.path)}
         onLoadStress200={(info) =>

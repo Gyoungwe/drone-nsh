@@ -57,6 +57,10 @@ export function EditorialModal(props: EditorialModalProps) {
       style={{
         width: "92%",
         maxWidth,
+        maxHeight: "84%",
+        alignSelf: "center",
+        marginHorizontal: "auto",
+        marginVertical: "auto",
         backgroundColor: palette().surface,
         borderRadius: RADIUS.dialog,
         borderWidth: 1,

@@ -41,42 +41,37 @@ export function LiteratureTable(props: LiteratureTableProps) {
     {
       key: "title",
       title: lt("lit.colTitle"),
-      width: 240,
-      minWidth: 160,
+      width: 184,
+      minWidth: 132,
       grow: 2,
     },
     {
       key: "authors",
       title: lt("lit.colAuthors"),
-      width: 150,
-      minWidth: 100,
+      width: 98,
+      minWidth: 72,
       grow: 1,
     },
     {
       key: "journal",
       title: lt("lit.colJournal"),
-      width: 140,
-      minWidth: 100,
+      width: 100,
+      minWidth: 74,
+      grow: 1,
     },
     {
       key: "year",
       title: lt("lit.colYear"),
-      width: 68,
-      minWidth: 56,
+      width: 72,
+      minWidth: 68,
       align: "end",
       sortable: true,
     },
     {
-      key: "doi",
-      title: lt("lit.colDoi"),
-      width: 150,
-      minWidth: 110,
-    },
-    {
       key: "verification",
       title: lt("lit.colStatus"),
-      width: 88,
-      minWidth: 76,
+      width: 76,
+      minWidth: 70,
     },
   ];
 
@@ -113,6 +108,7 @@ export function LiteratureTable(props: LiteratureTableProps) {
         stripe={true}
         rowSelectable={true}
         columnSelectable={false}
+        classes={{ headerCell: "px-2" }}
         sort={sortSpec()}
         selection={
           selectedRowIndex() !== null ? { row: selectedRowIndex() } : null
@@ -149,7 +145,10 @@ export function LiteratureTable(props: LiteratureTableProps) {
 
           if (cell.key === "verification") {
             return (
-              <View style={{ justifyContent: "center", paddingHorizontal: 8 }}>
+              <View
+                testID={`lit-status-${rec.id}`}
+                style={{ justifyContent: "center", paddingHorizontal: 6 }}
+              >
                 <StatusChip tone={verificationTone(rec.verification)}>
                   {verificationLabel(rec.verification)}
                 </StatusChip>
@@ -159,7 +158,10 @@ export function LiteratureTable(props: LiteratureTableProps) {
 
           if (cell.key === "year") {
             return (
-              <View style={{ justifyContent: "center", alignItems: "flex-end", paddingHorizontal: 8 }}>
+              <View
+                testID={`lit-year-${rec.id}`}
+                style={{ justifyContent: "center", alignItems: "flex-end", paddingHorizontal: 6 }}
+              >
                 <Text
                   style={{
                     fontSize: TYPOGRAPHY.fontSize.sm,

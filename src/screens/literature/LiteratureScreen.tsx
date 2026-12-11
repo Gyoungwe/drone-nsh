@@ -1,4 +1,4 @@
-import { signal, Text, View, windowSize } from "nsh";
+import { effect, signal, Text, View, windowSize } from "nsh";
 import { Input } from "nsh/base";
 import type { DroneClient, LiteratureRecord } from "../../client";
 import {
@@ -57,16 +57,19 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
 
   const inspectRecord = async (id: string) => {
     const seq = ++inspectSeq;
+    const activeClient = props.client;
     if (selectedId() !== id) closePreview();
     selectedId.set(id);
     loadingDetail.set(true);
     try {
-      const rec = await props.client.literature.inspect(id);
-      if (seq === inspectSeq) inspectedPaper.set(rec);
+      const rec = await activeClient.literature.inspect(id);
+      if (seq === inspectSeq && props.client === activeClient) inspectedPaper.set(rec);
     } catch (err) {
-      if (seq === inspectSeq) loadError.set(err instanceof Error ? err.message : String(err));
+      if (seq === inspectSeq && props.client === activeClient) {
+        loadError.set(err instanceof Error ? err.message : String(err));
+      }
     } finally {
-      if (seq === inspectSeq) loadingDetail.set(false);
+      if (seq === inspectSeq && props.client === activeClient) loadingDetail.set(false);
     }
   };
 
@@ -82,30 +85,48 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
     }
   };
 
-  void (async () => {
-    try {
-      const list = await props.client.literature.list();
-      allRecords.set(list);
-      syncSelection(list);
-    } catch (err) {
-      loadError.set(err instanceof Error ? err.message : String(err));
-    }
-  })();
+  effect(() => {
+    const activeClient = props.client;
+    let cancelled = false;
+    closePreview();
+    loadError.set(null);
+    searchQuery.set("");
+
+    void activeClient.literature
+      .list()
+      .then((list) => {
+        if (cancelled) return;
+        allRecords.set(list);
+        syncSelection(list);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        loadError.set(err instanceof Error ? err.message : String(err));
+      });
+
+    return () => {
+      cancelled = true;
+      closePreview();
+    };
+  });
 
   const handleSearchChange = (query: string) => {
     searchQuery.set(query);
     const seq = ++searchSeq;
+    const activeClient = props.client;
     void (async () => {
       try {
         const trimmed = query.trim();
         const hits = trimmed
-          ? await props.client.literature.search(trimmed)
-          : await props.client.literature.list();
-        if (seq !== searchSeq) return;
+          ? await activeClient.literature.search(trimmed)
+          : await activeClient.literature.list();
+        if (seq !== searchSeq || props.client !== activeClient) return;
         allRecords.set(hits);
         syncSelection(visibleRecords());
       } catch (err) {
-        if (seq === searchSeq) loadError.set(err instanceof Error ? err.message : String(err));
+        if (seq === searchSeq && props.client === activeClient) {
+          loadError.set(err instanceof Error ? err.message : String(err));
+        }
       }
     })();
   };
@@ -130,18 +151,21 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
 
   const handleOpenPreview = (paper: LiteratureRecord) => {
     const seq = ++previewSeq;
+    const activeClient = props.client;
     previewOpen.set(true);
     previewUrl.set(null);
     previewLoading.set(true);
     previewError.set(null);
     void (async () => {
       try {
-        const url = await props.client.literature.previewUrl(paper.id);
-        if (seq === previewSeq) previewUrl.set(url);
+        const url = await activeClient.literature.previewUrl(paper.id);
+        if (seq === previewSeq && props.client === activeClient) previewUrl.set(url);
       } catch (err) {
-        if (seq === previewSeq) previewError.set(err instanceof Error ? err.message : String(err));
+        if (seq === previewSeq && props.client === activeClient) {
+          previewError.set(err instanceof Error ? err.message : String(err));
+        }
       } finally {
-        if (seq === previewSeq) previewLoading.set(false);
+        if (seq === previewSeq && props.client === activeClient) previewLoading.set(false);
       }
     })();
   };
@@ -213,8 +237,8 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
         </InlineBanner>
       </If>
 
-      <View style={{ flex: 1, flexDirection: isWide() ? "row" : "column", gap: 14 }}>
-        <View style={{ flex: isWide() ? 1.15 : 1 }}>
+      <View style={{ flex: 1, flexDirection: isWide() ? "row" : "column", gap: 14, minHeight: 0 }}>
+        <View style={{ flex: isWide() ? 1.28 : 1, minWidth: 0 }}>
           <LiteratureTable
             records={visibleRecords()}
             selectedId={selectedId()}
@@ -224,7 +248,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
           />
         </View>
 
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
           <LiteratureDetailPane
             paper={inspectedPaper()}
             loading={loadingDetail()}

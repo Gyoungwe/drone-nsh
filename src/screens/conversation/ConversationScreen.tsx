@@ -1,4 +1,4 @@
-import { batch, effect, List, signal, Text, View } from "nsh";
+import { batch, effect, List, Scroll, signal, Text, View } from "nsh";
 import {
   type AskRequest,
   type ChatMessage,
@@ -104,6 +104,8 @@ export function ConversationScreen(props: ConversationScreenProps) {
   let activeBatcher: StreamDeltaBatcher | null = null;
   let stageStartedAt: number | null = null;
   let suppressAutoDequeue = false;
+  let streamTerminated = false;
+  let turnGen = 0;
   let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
   let attachCursor = 0;
   let queueSeq = 0;
@@ -157,7 +159,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
         ratio: Math.min(1, nextUsed / Math.max(1, prevCtx.maxTokens)),
       });
 
-      if (flushed.done) {
+      if (flushed.done || streamTerminated) {
         streamingMessageId.set(null);
         running.set(false);
       } else {
@@ -168,7 +170,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
     notifyMetrics();
 
-    if (flushed.done && !suppressAutoDequeue) {
+    if (flushed.done && !suppressAutoDequeue && !streamTerminated) {
       drainNextQueued();
     }
   };
@@ -192,6 +194,10 @@ export function ConversationScreen(props: ConversationScreenProps) {
     const text = rawText.trim();
     if (!text) return;
 
+    const targetSessionId = props.sessionId;
+    const targetClient = props.client;
+    const myTurnGen = ++turnGen;
+
     const attachmentSuffix =
       attached.length > 0
         ? `\n\n[Attachments: ${attached.map((a) => a.path).join(", ")}]`
@@ -199,7 +205,9 @@ export function ConversationScreen(props: ConversationScreenProps) {
     const fullText = `${text}${attachmentSuffix}`;
 
     suppressAutoDequeue = false;
+    streamTerminated = false;
     stageStartedAt = Date.now();
+    const localUserMsgId = `local-u-${Date.now()}-${queueSeq++}`;
 
     batch(() => {
       errorMessage.set(null);
@@ -208,7 +216,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
       messages.set([
         ...messages(),
         {
-          id: `local-u-${Date.now()}-${queueSeq++}`,
+          id: localUserMsgId,
           role: "user",
           content: fullText,
           createdAt: Date.now(),
@@ -217,7 +225,15 @@ export function ConversationScreen(props: ConversationScreenProps) {
     });
 
     try {
-      const { messageId } = await props.client.sessions.send(props.sessionId, fullText);
+      const { messageId } = await targetClient.sessions.send(targetSessionId, fullText);
+      if (
+        props.sessionId !== targetSessionId ||
+        props.client !== targetClient ||
+        turnGen !== myTurnGen ||
+        streamTerminated
+      ) {
+        return;
+      }
       const exists = messages().some((m) => m.id === messageId);
       if (!exists) {
         batch(() => {
@@ -236,8 +252,16 @@ export function ConversationScreen(props: ConversationScreenProps) {
         });
       }
     } catch (err) {
+      if (
+        props.sessionId !== targetSessionId ||
+        props.client !== targetClient ||
+        turnGen !== myTurnGen
+      ) {
+        return;
+      }
       const detail = err instanceof Error ? err.message : String(err);
       batch(() => {
+        messages.set(messages().filter((m) => m.id !== localUserMsgId));
         running.set(false);
         streamingMessageId.set(null);
         errorMessage.set(detail);
@@ -283,22 +307,31 @@ export function ConversationScreen(props: ConversationScreenProps) {
   };
 
   const handleAbort = async () => {
+    const targetSessionId = props.sessionId;
+    const targetClient = props.client;
     suppressAutoDequeue = true;
+    streamTerminated = true;
+    turnGen += 1;
     activeBatcher?.flushNow();
     batch(() => {
       running.set(false);
       streamingMessageId.set(null);
     });
     try {
-      await props.client.sessions.abort(props.sessionId);
+      await targetClient.sessions.abort(targetSessionId);
     } catch (err) {
-      errorMessage.set(err instanceof Error ? err.message : String(err));
+      if (props.sessionId === targetSessionId && props.client === targetClient) {
+        errorMessage.set(err instanceof Error ? err.message : String(err));
+      }
     }
   };
 
   const handleSteer = async (id: string) => {
     const target = pendingQueue().find((item) => item.id === id);
     if (!target) return;
+
+    const targetSessionId = props.sessionId;
+    const targetClient = props.client;
 
     batch(() => {
       pendingQueue.set(pendingQueue().filter((item) => item.id !== id));
@@ -307,18 +340,22 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
     if (running()) {
       suppressAutoDequeue = true;
+      streamTerminated = true;
+      turnGen += 1;
       activeBatcher?.flushNow();
       try {
-        await props.client.sessions.abort(props.sessionId);
+        await targetClient.sessions.abort(targetSessionId);
       } catch {
         // Proceed with steering even if abort rejected.
       }
+      if (props.sessionId !== targetSessionId || props.client !== targetClient) return;
       batch(() => {
         running.set(false);
         streamingMessageId.set(null);
       });
     }
 
+    if (props.sessionId !== targetSessionId || props.client !== targetClient) return;
     await dispatchPrompt(target.text, target.attachments ?? []);
   };
 
@@ -428,7 +465,33 @@ export function ConversationScreen(props: ConversationScreenProps) {
   // Lifecycle: load session + subscribe to unified DroneEvent stream with 50ms batcher
   effect(() => {
     const sid = props.sessionId;
+    const activeClient = props.client;
     let cancelled = false;
+
+    turnGen += 1;
+    suppressAutoDequeue = false;
+    streamTerminated = false;
+    stageStartedAt = null;
+
+    batch(() => {
+      streamingMessageId.set(null);
+      pendingQueue.set([]);
+      queueLimitNotice.set(false);
+      stressBadge.set(null);
+      activeStage.set(null);
+      pendingAsk.set(null);
+      pendingPermission.set(null);
+      resolvedPermission.set(null);
+      errorMessage.set(null);
+      failedPrompt.set(null);
+      batchMetrics.set({
+        receivedChunks: 0,
+        flushedBatches: 0,
+        avgBatchSize: 0,
+        maxBatchSize: 0,
+        pendingBuffers: 0,
+      });
+    });
 
     const batcher = new StreamDeltaBatcher({
       flushIntervalMs: props.flushIntervalMs ?? 50,
@@ -436,7 +499,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
     });
     activeBatcher = batcher;
 
-    void props.client.sessions
+    void activeClient.sessions
       .get(sid)
       .then((detail) => {
         if (cancelled) return;
@@ -459,11 +522,12 @@ export function ConversationScreen(props: ConversationScreenProps) {
         errorMessage.set(err instanceof Error ? err.message : String(err));
       });
 
-    const unsubscribe = props.client.events.subscribe((event: DroneEvent) => {
+    const unsubscribe = activeClient.events.subscribe((event: DroneEvent) => {
       if (cancelled) return;
       switch (event.type) {
         case "stream_delta":
           if (event.sessionId !== sid) return;
+          if (streamTerminated && !event.done) return;
           batcher.push(event);
           break;
 
@@ -477,15 +541,24 @@ export function ConversationScreen(props: ConversationScreenProps) {
             progress: event.progress,
             elapsedMs: event.phase === "done" ? elapsedMs : undefined,
           };
-          batch(() => {
-            activeStage.set(nextStage);
-            if (event.phase === "running") {
-              running.set(true);
-            } else if (event.phase === "error") {
+          if (event.phase === "error") {
+            streamTerminated = true;
+            suppressAutoDequeue = true;
+            batcher.flushNow();
+            batch(() => {
+              activeStage.set(nextStage);
               running.set(false);
               streamingMessageId.set(null);
-            }
-          });
+            });
+          } else {
+            batch(() => {
+              activeStage.set(nextStage);
+              if (event.phase === "running") {
+                streamTerminated = false;
+                running.set(true);
+              }
+            });
+          }
           break;
         }
 
@@ -610,7 +683,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
           autoscrollToBottomThreshold: 64,
           animated: true,
         }}
-        style={{ flex: 1 }}
+        style={{ flex: 1, minHeight: 120 }}
         contentStyle={{ paddingVertical: 4 }}
         empty={
           <View
@@ -629,29 +702,14 @@ export function ConversationScreen(props: ConversationScreenProps) {
           </View>
         }
         footer={
-          <View style={{ gap: 10, paddingTop: 8, paddingBottom: 12 }}>
-            <If when={activeStage() !== null}>
+          <If when={activeStage() !== null}>
+            <View style={{ paddingTop: 6, paddingBottom: 8 }}>
               <StageProgressCard
                 testID="conv-active-stage"
                 stage={activeStage() ?? { phase: "done", label: "" }}
               />
-            </If>
-
-            <If when={pendingAsk() !== null}>
-              <InlineAskCard
-                request={pendingAsk()!}
-                onSubmit={handleRespondAsk}
-              />
-            </If>
-
-            <If when={pendingPermission() !== null}>
-              <PermissionApprovalCard
-                request={pendingPermission()!}
-                resolvedDecision={resolvedPermission()}
-                onDecision={handlePermissionDecision}
-              />
-            </If>
-          </View>
+            </View>
+          </If>
         }
       >
         {(item) => (
@@ -665,6 +723,35 @@ export function ConversationScreen(props: ConversationScreenProps) {
           />
         )}
       </List>
+
+      {/* Bounded Pending Interactive Tray (prevents dual Ask/Permission cards from squashing message stream) */}
+      <If when={pendingAsk() !== null || pendingPermission() !== null}>
+        <Scroll
+          testID="conv-pending-tray"
+          style={{
+            maxHeight: pendingQueue().length > 0 ? 140 : 210,
+            borderTopWidth: 1,
+            borderTopColor: palette().border,
+            paddingTop: 8,
+          }}
+          contentStyle={{ gap: 8, paddingBottom: 2 }}
+        >
+          <If when={pendingPermission() !== null}>
+            <PermissionApprovalCard
+              request={pendingPermission()!}
+              resolvedDecision={resolvedPermission()}
+              onDecision={handlePermissionDecision}
+            />
+          </If>
+
+          <If when={pendingAsk() !== null}>
+            <InlineAskCard
+              request={pendingAsk()!}
+              onSubmit={handleRespondAsk}
+            />
+          </If>
+        </Scroll>
+      </If>
 
       {/* Compact Error Banner + 1-Click Retry */}
       <If when={errorMessage() !== null}>

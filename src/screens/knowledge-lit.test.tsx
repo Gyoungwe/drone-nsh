@@ -106,14 +106,14 @@ describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
     expect(app.shows("id:lit-abstract-en-box")).toBe(true);
 
     // Filter by conflict verification status
-    await app.press("冲突");
+    await app.press("id:lit-verification-filters >> 冲突");
     await app.waitUntil(() =>
       app.texts().includes("Benchmarking atlas-level data integration in single-cell genomics"),
     );
     expect(app.texts()).toContain("引文核验冲突");
 
     // Restore all, search by DOI/keyword, & toggle year sort
-    await app.press("全部");
+    await app.press("id:lit-verification-filters >> 全部");
     await app.type("id:lit-search-input", "scANVI");
     await app.waitUntil(() =>
       app.texts().includes("Probabilistic harmonization and annotation of single-cell transcriptomics data with deep generative models"),

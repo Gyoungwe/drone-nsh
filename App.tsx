@@ -1,4 +1,4 @@
-import { keymap, mount, View } from "nsh";
+import { effect, keymap, mount, View } from "nsh";
 import { ArtifactPreviewSlot, createDroneApp } from "./src/app";
 import { language } from "./src/i18n";
 import { InlineBanner, V2Button } from "./src/primitives";
@@ -16,6 +16,8 @@ applyDroneTheme();
 
 export function App() {
   const app = createDroneApp();
+
+  effect(() => () => app.dispose());
 
   // Register native desktop/hardware-keyboard shortcuts (auto-unbound on component teardown)
   keymap.bind({
@@ -121,7 +123,10 @@ export function App() {
         sidebarOpen={app.sidebarOpen()}
         onSidebarOpenChange={(open) => app.sidebarOpen.set(open)}
         inspectorOpen={app.inspectorOpen()}
-        onInspectorOpenChange={(open) => app.inspectorOpen.set(open)}
+        onInspectorOpenChange={(open) => {
+          app.inspectorOpen.set(open);
+          if (!open) app.closeArtifactPreview();
+        }}
         onOpenCommandPalette={app.openCommandPalette}
         onOpenOpsDrawer={() => app.openOps()}
         onOpenSettings={app.openSettings}

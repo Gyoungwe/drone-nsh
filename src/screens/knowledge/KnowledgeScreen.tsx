@@ -1,4 +1,4 @@
-import { signal, View, windowSize } from "nsh";
+import { effect, signal, View, windowSize } from "nsh";
 import type { DroneClient, KnowledgeDocument, KnowledgeNode } from "../../client";
 import { palette } from "../../theme";
 import {
@@ -39,47 +39,61 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
   let searchSeq = 0;
   let readSeq = 0;
 
-  const loadNote = async (path: string) => {
+  const loadNote = async (path: string, targetClient = props.client) => {
     const seq = ++readSeq;
     selectedPath.set(path);
     loadingDoc.set(true);
     banner.set(null);
     try {
-      const doc = await props.client.knowledge.read(path);
-      if (seq !== readSeq) return;
+      const doc = await targetClient.knowledge.read(path);
+      if (seq !== readSeq || props.client !== targetClient) return;
       activeDoc.set(doc);
       draftContent.set(doc.content);
       editorMode.set("edit");
     } catch (err) {
-      if (seq !== readSeq) return;
+      if (seq !== readSeq || props.client !== targetClient) return;
       banner.set({
         tone: "err",
         title: kt("kb.loadErrorTitle"),
         message: err instanceof Error ? err.message : String(err),
       });
     } finally {
-      if (seq === readSeq) loadingDoc.set(false);
+      if (seq === readSeq && props.client === targetClient) loadingDoc.set(false);
     }
   };
 
-  // Bootstrap tree & open first note
-  void (async () => {
-    try {
-      const nodes = await props.client.knowledge.tree();
-      treeNodes.set(nodes);
-      expandedIds.set(collectFolderIds(nodes));
-      const firstPath = findFirstNotePath(nodes);
-      if (firstPath) {
-        await loadNote(firstPath);
-      }
-    } catch (err) {
-      banner.set({
-        tone: "err",
-        title: kt("kb.loadErrorTitle"),
-        message: err instanceof Error ? err.message : String(err),
+  // Bootstrap tree & open first note (reloads cleanly on client hot-switch)
+  effect(() => {
+    const activeClient = props.client;
+    let cancelled = false;
+    searchQuery.set("");
+    searchResults.set([]);
+    banner.set(null);
+
+    void activeClient.knowledge
+      .tree()
+      .then(async (nodes) => {
+        if (cancelled) return;
+        treeNodes.set(nodes);
+        expandedIds.set(collectFolderIds(nodes));
+        const firstPath = findFirstNotePath(nodes);
+        if (firstPath) {
+          await loadNote(firstPath, activeClient);
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        banner.set({
+          tone: "err",
+          title: kt("kb.loadErrorTitle"),
+          message: err instanceof Error ? err.message : String(err),
+        });
       });
-    }
-  })();
+
+    return () => {
+      cancelled = true;
+    };
+  });
 
   const handleSearchChange = (query: string) => {
     searchQuery.set(query);

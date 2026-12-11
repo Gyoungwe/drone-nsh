@@ -213,3 +213,43 @@ test("ConversationScreen 200-turn stress test loads 400 formula/code messages wi
 
   expect(app.texts().join("\n")).toContain("压测 400 条");
 });
+
+test("ConversationScreen isolates session switch, avoids tool_stage error deadlock, and guards IME composition", async () => {
+  const app = await open("./conversation/__test_harness__.tsx");
+  await wait(40);
+
+  // 1. IME composition blocks submission on ConversationComposer and allows submit after ending
+  await app.type("id:conversation-input", "验证中文输入法守卫");
+  await app.compose("id:conversation-input", "shuru");
+  await app.submit("id:conversation-input");
+  await wait(30);
+  expect(app.texts().join("\n")).not.toContain("流式生成中");
+  await app.compose("id:conversation-input", "");
+  await app.clear("id:conversation-input");
+
+  // 2. tool_stage: error arriving while a stream_delta is buffered must NOT re-lock running=true
+  await app.press("id:harness-stage-error-race");
+  await wait(90);
+  const afterStageErr = app.texts().join("\n");
+  expect(afterStageErr).toContain("工具执行异常中断");
+  expect(afterStageErr).toContain("就绪");
+  expect(afterStageErr).not.toContain("流式生成中");
+
+  // 3. Session switch clears pending queue and blocks buffered Session A chunks from cross-writing Session B
+  await app.press("id:harness-toggle-slow");
+  await app.type("id:conversation-input", "会话A主任务");
+  await app.press("id:composer-send-btn");
+  await wait(20);
+  await app.type("id:conversation-input", "会话A排队项");
+  await app.press("id:composer-send-btn");
+  await wait(10);
+  expect(app.texts().join("\n")).toContain("1. 会话A排队项");
+
+  // Switch immediately to Session B while Session A has buffered/active state
+  await app.press("id:harness-switch-session");
+  await wait(100);
+  const sessionBText = app.texts().join("\n");
+  expect(sessionBText).toContain("宏病毒组");
+  expect(sessionBText).not.toContain("会话A排队项");
+  expect(sessionBText).not.toContain("慢速流式分析开始");
+});

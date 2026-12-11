@@ -90,6 +90,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
         value={props.draft}
         multiline={true}
         submitBehavior="submit"
+        returnKeyType="send"
         placeholder={
           props.running
             ? ct("conv.inputPlaceholderRunning", { max: MAX_PENDING_QUEUE })

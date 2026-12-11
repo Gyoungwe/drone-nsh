@@ -178,7 +178,7 @@ export function CommandPalette(props: CommandPaletteProps) {
           paddingVertical: 6,
         }}
         listStyle={{
-          maxHeight: 320,
+          maxHeight: 340,
           marginTop: 8,
         }}
         itemStyle={{

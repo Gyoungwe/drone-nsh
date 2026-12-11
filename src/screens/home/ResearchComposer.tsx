@@ -1,4 +1,4 @@
-import { signal, Text, View, type InputRef, type KeyEvent } from "nsh";
+import { signal, Text, View, type InputRef } from "nsh";
 import { Input } from "nsh/base";
 import type { ModelInfo } from "../../client/types";
 import { language } from "../../i18n";
@@ -66,7 +66,7 @@ export function ResearchComposer(props: ResearchComposerProps) {
       label: m.label,
     }));
 
-  const canSubmit = () => draft().trim().length > 0 && !props.submitting;
+  const canSubmit = () => draft().trim().length > 0 && !props.submitting && !isComposing();
 
   const commitSubmit = (overrideText?: string) => {
     if (isComposing()) return;
@@ -78,13 +78,6 @@ export function ResearchComposer(props: ResearchComposerProps) {
       botId: props.selectedBot,
       modelId: props.selectedModelId,
     });
-  };
-
-  const handleKeyDown = (e: KeyEvent) => {
-    if (e.key === "Enter" && !e.modifiers.shift) {
-      if (isComposing()) return;
-      commitSubmit();
-    }
   };
 
   const handleQuickPrompt = (item: HomeQuickPrompt) => {
@@ -140,7 +133,6 @@ export function ResearchComposer(props: ResearchComposerProps) {
           onBlur={() => focused.set(false)}
           onChange={(e) => draft.set(e.value)}
           onCompositionChange={(e) => isComposing.set(e.composing)}
-          onKeyDown={handleKeyDown}
           onSubmit={(e) => {
             if (isComposing()) return;
             commitSubmit(e.text);
