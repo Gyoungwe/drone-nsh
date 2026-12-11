@@ -1,0 +1,252 @@
+import { Scroll, signal, Text, View } from "nsh";
+import { DiffView } from "nsh/base";
+import { MetaTag, Segmented, V2Button } from "../../primitives";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { kt } from "./strings";
+
+export interface DiffLineRow {
+  readonly id: string;
+  readonly kind: "context" | "add" | "del";
+  readonly oldLine: number | null;
+  readonly newLine: number | null;
+  readonly text: string;
+}
+
+export interface ComputedDiff {
+  readonly rows: readonly DiffLineRow[];
+  readonly added: number;
+  readonly removed: number;
+}
+
+/** LCS-based line diff with accurate old/new line numbers. */
+export function computeLineDiff(before: string, after: string): ComputedDiff {
+  const a = before.length === 0 ? [] : before.split("\n");
+  const b = after.length === 0 ? [] : after.split("\n");
+  const m = a.length;
+  const n = b.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const rows: DiffLineRow[] = [];
+  let i = 0;
+  let j = 0;
+  let added = 0;
+  let removed = 0;
+  let seq = 0;
+  while (i < m && j < n) {
+    if (a[i] === b[j]) {
+      rows.push({ id: `c-${seq++}`, kind: "context", oldLine: i + 1, newLine: j + 1, text: a[i] });
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      rows.push({ id: `d-${seq++}`, kind: "del", oldLine: i + 1, newLine: null, text: a[i] });
+      removed++;
+      i++;
+    } else {
+      rows.push({ id: `a-${seq++}`, kind: "add", oldLine: null, newLine: j + 1, text: b[j] });
+      added++;
+      j++;
+    }
+  }
+  while (i < m) {
+    rows.push({ id: `d-${seq++}`, kind: "del", oldLine: i + 1, newLine: null, text: a[i++] });
+    removed++;
+  }
+  while (j < n) {
+    rows.push({ id: `a-${seq++}`, kind: "add", oldLine: null, newLine: j + 1, text: b[j++] });
+    added++;
+  }
+  return { rows, added, removed };
+}
+
+export interface DiffPreviewCardProps {
+  path: string;
+  before: string;
+  after: string;
+  applying?: boolean;
+  onApply: () => void;
+  onReset: () => void;
+  testID?: string;
+}
+
+type DiffRenderMode = "unified" | "native";
+
+/** Semantic line-numbered Diff preview card with optional native `<DiffView>` split mode. */
+export function DiffPreviewCard(props: DiffPreviewCardProps) {
+  const mode = signal<DiffRenderMode>("unified");
+  const diff = () => computeLineDiff(props.before, props.after);
+  const hasChanges = () => diff().added > 0 || diff().removed > 0;
+
+  return (
+    <View
+      testID={props.testID ?? "diff-preview-card"}
+      style={{
+        flex: 1,
+        borderRadius: RADIUS.panel,
+        borderWidth: 1,
+        borderColor: palette().border,
+        backgroundColor: palette().surface,
+        padding: 12,
+        gap: 10,
+      }}
+    >
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          paddingBottom: 8,
+          borderBottomWidth: 1,
+          borderBottomColor: palette().border,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
+            {kt("kb.diffTitle")}
+          </Text>
+          <MetaTag>{props.path}</MetaTag>
+          <Text
+            testID="diff-added-count"
+            style={{
+              fontSize: TYPOGRAPHY.fontSize.xs,
+              fontWeight: "600",
+              fontVariant: [...TYPOGRAPHY.tabularNums],
+              color: palette().ok,
+            }}
+          >
+            {kt("kb.diffAdded", { count: diff().added })}
+          </Text>
+          <Text
+            testID="diff-removed-count"
+            style={{
+              fontSize: TYPOGRAPHY.fontSize.xs,
+              fontWeight: "600",
+              fontVariant: [...TYPOGRAPHY.tabularNums],
+              color: palette().destructive,
+            }}
+          >
+            {kt("kb.diffRemoved", { count: diff().removed })}
+          </Text>
+        </View>
+
+        <Segmented<DiffRenderMode>
+          size="sm"
+          label={kt("kb.diffTitle")}
+          value={mode()}
+          onChange={(next) => mode.set(next)}
+          options={[
+            { value: "unified", label: kt("kb.diffModeUnified") },
+            { value: "native", label: kt("kb.diffModeNative") },
+          ]}
+        />
+      </View>
+
+      <If when={!hasChanges()}>
+        <View style={{ paddingVertical: 28, alignItems: "center" }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkMuted }}>
+            {kt("kb.diffNoChanges")}
+          </Text>
+        </View>
+      </If>
+
+      <If when={hasChanges() && mode() === "unified"}>
+        <Scroll
+          testID="diff-unified-scroll"
+          style={{
+            flex: 1,
+            borderRadius: RADIUS.control,
+            borderWidth: 1,
+            borderColor: palette().border,
+            backgroundColor: palette().canvas,
+          }}
+          contentStyle={{ paddingVertical: 6 }}
+        >
+          <Each of={diff().rows} key={(row) => row.id}>
+            {(row) => {
+              const p = () => palette();
+              const bg = () =>
+                row().kind === "add"
+                  ? p().okSurface
+                  : row().kind === "del"
+                    ? p().destructiveSurface
+                    : "transparent";
+              const prefix = () => (row().kind === "add" ? "+" : row().kind === "del" ? "-" : " ");
+              const prefixColor = () =>
+                row().kind === "add" ? p().ok : row().kind === "del" ? p().destructive : p().inkSubtle;
+              const numStyle = () => ({
+                width: 26,
+                fontSize: 11,
+                fontVariant: [...TYPOGRAPHY.tabularNums],
+                color: p().inkSubtle,
+                textAlign: "right" as const,
+              });
+
+              return (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "flex-start",
+                    paddingHorizontal: 10,
+                    paddingVertical: 3,
+                    backgroundColor: bg(),
+                    gap: 8,
+                  }}
+                >
+                  <Text style={numStyle()}>{row().oldLine !== null ? String(row().oldLine) : ""}</Text>
+                  <Text style={numStyle()}>{row().newLine !== null ? String(row().newLine) : ""}</Text>
+                  <Text style={{ width: 12, fontSize: 12, fontWeight: "600", color: prefixColor() }}>
+                    {prefix()}
+                  </Text>
+                  <Text style={{ flex: 1, fontSize: 12, color: row().kind === "context" ? p().inkMuted : p().ink }}>
+                    {`${prefix()} ${row().text}`}
+                  </Text>
+                </View>
+              );
+            }}
+          </Each>
+        </Scroll>
+      </If>
+
+      <If when={hasChanges() && mode() === "native"}>
+        <DiffView
+          testID="diff-native-view"
+          oldValue={props.before}
+          newValue={props.after}
+          language="markdown"
+          layout="split"
+          inline="word"
+          lineNumbers={true}
+          softWrap={true}
+          style={{ flex: 1, minHeight: 220, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border }}
+        />
+      </If>
+
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
+        <V2Button
+          variant="ghost"
+          size="sm"
+          disabled={!hasChanges() || props.applying}
+          testID="diff-reset-btn"
+          onPress={props.onReset}
+        >
+          {kt("kb.btnReset")}
+        </V2Button>
+        <V2Button
+          variant="primary"
+          size="sm"
+          disabled={!hasChanges() || props.applying}
+          busy={props.applying}
+          testID="diff-apply-btn"
+          onPress={props.onApply}
+        >
+          {props.applying ? kt("kb.btnApplying") : kt("kb.btnApply")}
+        </V2Button>
+      </View>
+    </View>
+  );
+}

@@ -1,0 +1,207 @@
+import { signal, Text, View, WebView } from "nsh";
+import { HorizonStreamBar } from "../../motion";
+import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { lt } from "./strings";
+
+export type ArtifactPreviewKind = "pdf" | "html" | "mermaid";
+
+export interface LazyArtifactWebViewProps {
+  /** Strictly controls `<WebView>` lifecycle: `false` mounts 0 WebView nodes. */
+  open: boolean;
+  /** Resolved preview URL (`file://`, `https://`, `drone-html://`, etc.). */
+  url: string | null;
+  /** Artifact title shown in the preview header bar. */
+  title?: string;
+  /** Preview artifact kind for semantic badge labeling. */
+  kind?: ArtifactPreviewKind;
+  /** External loading state while resolving preview URL. */
+  loading?: boolean;
+  /** External error message if URL resolution failed. */
+  error?: string | null;
+  /** Optional trigger callback; when provided and `open === false`, renders a lightweight placeholder bar. */
+  onOpen?: () => void;
+  /** Destroys and unmounts the `<WebView>` immediately. */
+  onClose: () => void;
+  /** Custom label for the placeholder open button. */
+  openButtonLabel?: string;
+  /** Test ID applied directly to the mounted `<WebView>` element. */
+  testID?: string;
+}
+
+/**
+ * Zero-idle `<WebView>` lazy loader for PDFs, Mermaid diagrams, and `drone-html:` artifacts.
+ *
+ * **Ironclad memory rule**:
+ * - When `open === false`, NEVER renders any `<WebView>` node (returns `null` or a lightweight button).
+ * - Mounts NSH `<WebView>` strictly when `open === true && Boolean(url)`.
+ * - Unmounts and destroys the native `<WebView>` the instant `open` becomes `false`.
+ */
+export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
+  const loadState = signal<"loading" | "ready" | "error">("loading");
+  const webError = signal<string | null>(null);
+
+  const kindLabel = (): string => {
+    switch (props.kind) {
+      case "html":
+        return lt("lit.previewKindHtml");
+      case "mermaid":
+        return lt("lit.previewKindMermaid");
+      default:
+        return lt("lit.previewKindPdf");
+    }
+  };
+
+  const canMountWebView = () => props.open && Boolean(props.url) && !props.loading && !props.error;
+
+  return (
+    <View testID="lazy-artifact-host">
+      {/* Closed state: ZERO WebView nodes */}
+      <If when={!props.open && Boolean(props.onOpen)}>
+        <View
+          testID="lazy-webview-placeholder"
+          style={{
+            borderRadius: RADIUS.overlay,
+            borderWidth: 1,
+            borderColor: palette().border,
+            backgroundColor: palette().surfaceSubtle,
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+          }}
+        >
+          <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
+            {lt("lit.previewIdleHint")}
+          </Text>
+          <V2Button
+            variant="secondary"
+            size="xs"
+            testID="lazy-webview-open-placeholder"
+            onPress={props.onOpen}
+          >
+            {props.openButtonLabel ?? kindLabel()}
+          </V2Button>
+        </View>
+      </If>
+
+      {/* Open state: on-demand WebView mount with instant teardown on close */}
+      <If when={props.open}>
+        <View
+          testID="lazy-webview-frame"
+          style={{
+            borderRadius: RADIUS.panel,
+            borderWidth: 1,
+            borderColor: palette().borderStrong,
+            backgroundColor: palette().surface,
+            overflow: "hidden",
+            gap: 0,
+          }}
+        >
+          {/* Viewer Toolbar */}
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderBottomWidth: 1,
+              borderBottomColor: palette().border,
+              backgroundColor: palette().surfaceSubtle,
+            }}
+          >
+            <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <MetaTag tone="accent">{kindLabel()}</MetaTag>
+              <Text
+                style={{
+                  flex: 1,
+                  fontSize: TYPOGRAPHY.fontSize.xs,
+                  fontWeight: "600",
+                  color: palette().ink,
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {props.title ?? props.url ?? ""}
+              </Text>
+            </View>
+
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <StatusChip
+                tone={
+                  props.error || webError()
+                    ? "err"
+                    : props.loading || loadState() === "loading"
+                      ? "working"
+                      : "ok"
+                }
+                testID="lazy-webview-status"
+              >
+                {props.error || webError()
+                  ? lt("lit.previewError")
+                  : props.loading || loadState() === "loading"
+                    ? lt("lit.previewLoading")
+                    : lt("lit.previewReady")}
+              </StatusChip>
+              <V2Button
+                variant="secondary"
+                size="xs"
+                testID="lazy-webview-close"
+                onPress={() => {
+                  loadState.set("loading");
+                  webError.set(null);
+                  props.onClose();
+                }}
+              >
+                {lt("lit.btnClosePreview")}
+              </V2Button>
+            </View>
+          </View>
+
+          {/* 2px subtle HorizonStreamBar while resolving or loading */}
+          <If when={Boolean(props.loading) || (canMountWebView() && loadState() === "loading")}>
+            <HorizonStreamBar active={true} progress={0.45} height={2} />
+          </If>
+
+          {/* URL resolution error */}
+          <If when={Boolean(props.error || webError())}>
+            <View style={{ padding: 12 }}>
+              <InlineBanner tone="err" title={lt("lit.previewError")}>
+                {props.error ?? webError() ?? ""}
+              </InlineBanner>
+            </View>
+          </If>
+
+          {/* Native WebView — strictly mounted ONLY while open && url resolved */}
+          <If when={canMountWebView()}>
+            <WebView
+              testID={props.testID ?? "lazy-artifact-webview"}
+              src={props.url ?? undefined}
+              incognito={true}
+              zoomable={true}
+              onLoadStart={() => {
+                loadState.set("loading");
+                webError.set(null);
+              }}
+              onLoad={() => {
+                loadState.set("ready");
+              }}
+              onError={(e) => {
+                loadState.set("error");
+                webError.set(e.message);
+              }}
+              style={{
+                height: 300,
+                backgroundColor: palette().canvas,
+              }}
+            />
+          </If>
+        </View>
+      </If>
+    </View>
+  );
+}

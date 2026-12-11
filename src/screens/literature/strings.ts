@@ -1,0 +1,111 @@
+import { language, type Language } from "../../i18n";
+
+const ZH = {
+  "lit.title": "文献库",
+  "lit.subtitle": "引文核验 · 双语摘要对照 · 零常态 WebView 懒加载",
+  "lit.searchPlaceholder": "检索标题、作者、DOI 或摘要…",
+  "lit.searchClear": "清除",
+  "lit.filterLabel": "按核验状态筛选",
+  "lit.filterAll": "全部",
+  "lit.filterVerified": "已核验",
+  "lit.filterPending": "待核验",
+  "lit.filterConflict": "冲突",
+  "lit.sortYearDesc": "年份 ↓",
+  "lit.sortYearAsc": "年份 ↑",
+  "lit.tableLabel": "文献检索表",
+  "lit.colTitle": "文献标题",
+  "lit.colAuthors": "作者",
+  "lit.colJournal": "期刊",
+  "lit.colYear": "年份",
+  "lit.colDoi": "DOI",
+  "lit.colStatus": "核验",
+  "lit.emptyTable": "当前筛选条件下暂无文献",
+  "lit.emptySelection": "从文献表中选择一篇文献查看详情与双语摘要",
+  "lit.loading": "正在核查文献详情…",
+  "lit.abstractLabel": "摘要语言视图",
+  "lit.abstractZh": "中文摘要",
+  "lit.abstractEn": "English Abstract",
+  "lit.abstractBilingual": "双语对照",
+  "lit.zhHeading": "中文摘要",
+  "lit.enHeading": "English Abstract",
+  "lit.verifyVerified": "已通过 Crossref / PubMed 元数据交叉核验，DOI 与期刊卷期一致。",
+  "lit.verifyPending": "尚未完成自动核验，建议复核 DOI 与发表年份。",
+  "lit.verifyConflict": "检测到本地引文元数据与 Crossref 存在偏差，请核对页码或作者信息。",
+  "lit.verifyTitleConflict": "引文核验冲突",
+  "lit.verifyTitlePending": "等待引文核验",
+  "lit.btnAskDrone": "问蜻蜓",
+  "lit.btnOpenPdf": "阅读 PDF",
+  "lit.btnOpenHtml": "打开交互预览",
+  "lit.btnClosePreview": "关闭预览",
+  "lit.previewIdleHint": "零常态 WebView：点击上方按钮按需挂载阅览器，关闭即销毁。",
+  "lit.previewLoading": "正在挂载阅览器…",
+  "lit.previewReady": "已挂载（关闭即销毁）",
+  "lit.previewError": "预览加载失败",
+  "lit.previewKindPdf": "PDF 阅览",
+  "lit.previewKindHtml": "交互 HTML",
+  "lit.previewKindMermaid": "Mermaid 图表",
+  "lit.loadErrorTitle": "文献加载失败",
+} as const;
+
+export type LiteratureStringKey = keyof typeof ZH;
+
+const EN: Record<LiteratureStringKey, string> = {
+  "lit.title": "Literature",
+  "lit.subtitle": "Citation Verification · Bilingual Abstracts · Zero-Idle WebView",
+  "lit.searchPlaceholder": "Search by title, author, DOI, or abstract…",
+  "lit.searchClear": "Clear",
+  "lit.filterLabel": "Filter by verification status",
+  "lit.filterAll": "All",
+  "lit.filterVerified": "Verified",
+  "lit.filterPending": "Pending",
+  "lit.filterConflict": "Conflict",
+  "lit.sortYearDesc": "Year ↓",
+  "lit.sortYearAsc": "Year ↑",
+  "lit.tableLabel": "Literature table",
+  "lit.colTitle": "Title",
+  "lit.colAuthors": "Authors",
+  "lit.colJournal": "Journal",
+  "lit.colYear": "Year",
+  "lit.colDoi": "DOI",
+  "lit.colStatus": "Status",
+  "lit.emptyTable": "No papers match the current filter",
+  "lit.emptySelection": "Select a paper from the table to inspect its bilingual abstract",
+  "lit.loading": "Inspecting paper…",
+  "lit.abstractLabel": "Abstract language view",
+  "lit.abstractZh": "Chinese",
+  "lit.abstractEn": "English Abstract",
+  "lit.abstractBilingual": "Bilingual",
+  "lit.zhHeading": "Chinese Abstract",
+  "lit.enHeading": "English Abstract",
+  "lit.verifyVerified": "Metadata cross-verified against Crossref / PubMed; DOI and citation match.",
+  "lit.verifyPending": "Automatic verification pending; please confirm DOI and publication year.",
+  "lit.verifyConflict": "Local citation metadata conflicts with Crossref; verify pagination or authors.",
+  "lit.verifyTitleConflict": "Citation Verification Conflict",
+  "lit.verifyTitlePending": "Verification Pending",
+  "lit.btnAskDrone": "Ask Dragonfly",
+  "lit.btnOpenPdf": "Read PDF",
+  "lit.btnOpenHtml": "Open Interactive Preview",
+  "lit.btnClosePreview": "Close Preview",
+  "lit.previewIdleHint": "Zero-idle WebView: mounted on demand only and destroyed immediately on close.",
+  "lit.previewLoading": "Mounting viewer…",
+  "lit.previewReady": "Mounted (destroyed on close)",
+  "lit.previewError": "Preview failed to load",
+  "lit.previewKindPdf": "PDF Reader",
+  "lit.previewKindHtml": "Interactive HTML",
+  "lit.previewKindMermaid": "Mermaid Diagram",
+  "lit.loadErrorTitle": "Failed to load literature",
+};
+
+const DICTS: Record<Language, Record<LiteratureStringKey, string>> = { zh: ZH, en: EN };
+
+export function lt(
+  key: LiteratureStringKey,
+  vars?: Readonly<Record<string, string | number>>,
+): string {
+  const template = DICTS[language()][key] ?? EN[key] ?? key;
+  if (!vars) return template;
+  return template.replace(/\{(\w+)\}/g, (_, name: string) => {
+    const val = vars[name];
+    return val === undefined ? `{${name}}` : String(val);
+  });
+}
