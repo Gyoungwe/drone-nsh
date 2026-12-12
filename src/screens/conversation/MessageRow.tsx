@@ -1,6 +1,6 @@
 import { BotAvatar } from "../home/BotSelect";
 import { MessageAction } from "./MessageAction";
-import { Sources } from "./Sources";
+import { sourceLabel, Sources } from "./Sources";
 import { RouteBadges } from "./RouteBadges";
 import { phase, traceSummary, recentSteps, receiptLabel } from "./turn";
 import { Clipboard, signal, Text, View } from "nsh";
@@ -18,6 +18,7 @@ import { StageProgressCard } from "./StageProgressCard";
 import { ct } from "./strings";
 
 export interface MessageRowProps {
+  readonly session?: string;
   readonly client?: import("../../client").DroneClient;
   readonly cwd?:string;
   /** Reactive getter for recycled `<List>` cells. */
@@ -399,9 +400,9 @@ export function MessageRow(props: MessageRowProps) {
                           <MetaTag>{stepKindLabel(step().kind)}</MetaTag>
                           <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
                             <Text style={{ fontSize: 12, color: palette().ink }}>
-                              {step().kind === "jev" && !step().id ? ct("conv.procJev") : step().label}
+                              {step().kind === "jev" && !step().id ? ct("conv.procJev") : sourceLabel(step())}
                             </Text>
-                            <Sources step={step()} client={props.client} cwd={props.cwd}/>
+                            <Sources step={step()} session={props.session} client={props.client} cwd={props.cwd}/>
                             <If when={step().kind !== "jev" && Boolean(step().detail)}>
                               <Text
                                 style={{

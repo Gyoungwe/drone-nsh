@@ -14,6 +14,16 @@ test("保留路由提示和实际调用，重复工具只显示一个标签", ()
 import { railWidth, sessionTitle, workspaceLabel } from "./layout";
 import { phase, recentSteps, receiptLabel, traceSummary, upsertTrace } from "./turn";
 
+test("只处理当前会话的提案，采纳后回读项目或全局记忆", async () => {
+  for (const scope of ["项目", "全局"]) {
+    const app = await open("./__proposal_harness__.tsx");
+    await app.waitFor("记到" + scope);
+    await app.press("记到" + scope);
+    await app.waitFor("已写入" + scope + "记忆");
+    expect(app.shows("忽略")).toBe(false);
+  }
+});
+
 test("连续审批按请求去重，断开清空，恢复只展示本会话尚未处理的请求", async () => {
   const client = createMockFixtureDriver();
   const session = "sess-lung-gut-01";
@@ -95,9 +105,17 @@ test("本轮记忆可由右栏打开原文",async()=>{
  await app.waitFor("id:turn-memory");
  await app.wait(80);
  expect(app.texts().join("|")).toContain("本轮记忆 · 1 条");
+ expect(app.texts()).toContain("知识库 · 1 篇");
+ await app.press("id:turn-memory >> text:scVI 跨组织整合标准参数");
+ await app.waitFor("id:source-original");
+ await app.press("← 返回本轮来源");
  await app.press("id:turn-memory >> text:scVI 批次校正基准参数");
  await app.wait(50);
  expect(app.texts().join("|")).toContain("保留 condition 生物学差异");
+ await app.press("← 返回本轮来源");
+ await app.type("id:conversation-input", "新一轮");
+ await app.press("id:composer-send-btn");
+ await app.waitFor("id:turn-sources-empty");
 });
 
 test("默认标题和临时工作区", () => {

@@ -29,7 +29,7 @@ export interface ProcessTraceStep {
   readonly domains?: readonly string[];
   readonly id?: string;
   readonly sourceCount?: number;
-  readonly sources?: readonly {title:string; path?:string}[];
+  readonly sources?: readonly { title: string; path?: string; scope?: "project" | "global" }[];
   readonly kind: "jev" | "thinking" | "tool" | "memory" | "knowledge";
   readonly label: string;
   readonly detail?: string;

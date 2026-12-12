@@ -2,7 +2,8 @@ import { language } from "../../i18n";
 import {MAX_READING_WIDTH} from "./layout";
 import {useFiles} from "./files";
 import {hydrateChild, upsertTrace, updateChildren} from "./turn";
-import {turnMemory} from "./Sources";
+import { resetSource, turnMemory } from "./Sources";
+import { TurnProposals } from "./TurnProposals";
 import { actionError, taskLabel } from "../../i18n/feedback";
 import { batch, effect, List, signal, Text, View } from "nsh";
 import {
@@ -110,7 +111,8 @@ export function ConversationScreen(props: ConversationScreenProps) {
     const rows=messages();
     let start=rows.length;
     while(start>0 && rows[start-1]?.role!=="user") start--;
-    const steps=rows.slice(start).flatMap(m=>m.processSteps??[]).filter(s=>s.kind==="memory");
+    const steps = rows.slice(start).flatMap(row => row.processSteps ?? [])
+      .filter(step => step.kind === "memory" || step.kind === "knowledge");
     turnMemory.set({session:props.sessionId,client:props.client,cwd:sessionMeta()?.cwd,steps});
   });
   const failedPrompt = signal<{ text: string; attachments: readonly AttachmentChipItem[] } | null>(
@@ -479,6 +481,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
   effect(() => {
     const sid = props.sessionId;
     const activeClient = props.client;
+    resetSource();
     let cancelled = false;
 
     turnGen += 1;
@@ -606,6 +609,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
     return () => {
       turnMemory.set(null);
+      resetSource();
       cancelled = true;
       unsubscribe();
       reviews.reset(true);
@@ -716,6 +720,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
           >
             {(item) => (
               <MessageRow
+                session={props.sessionId}
                 client={props.client}
                 cwd={sessionMeta()?.cwd}
                 message={item}
@@ -730,6 +735,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
               />
             )}
           </List>
+          <TurnProposals session={props.sessionId} client={props.client} cwd={sessionMeta()?.cwd} running={running()} />
 
           {/* Compact Error Banner + 1-Click Retry */}
           <If when={files.recovery()}>
