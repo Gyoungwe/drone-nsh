@@ -25,6 +25,9 @@ export interface SessionSummary {
 }
 
 export interface ProcessTraceStep {
+  readonly id?: string;
+  readonly sourceCount?: number;
+  readonly sources?: readonly {title:string; path?:string}[];
   readonly kind: "jev" | "thinking" | "tool" | "memory" | "knowledge";
   readonly label: string;
   readonly detail?: string;
@@ -388,7 +391,7 @@ export interface MobileLinkStatus {
 
 export type DroneEvent =
   | { type: "stream_delta"; sessionId: string; messageId: string; delta: string; done?: boolean }
-  | { type: "tool_stage"; sessionId: string; stage: string; phase: "running" | "done" | "error"; progress?: number }
+  | { type: "tool_stage"; messageId?: string; steps?: readonly ProcessTraceStep[]; handoff?: SubagentHandoffSnapshot; sessionId: string; stage: string; phase: "running" | "done" | "error"; progress?: number }
   | { type: "ask_request"; request: AskRequest }
   | { type: "permission_request"; request: PermissionRequest }
   | { type: "permission_resolved"; requestId: string; decision: PermissionDecision }
@@ -405,7 +408,8 @@ export interface DroneClient {
     list(): Promise<SessionSummary[]>;
     get(sessionId: string): Promise<SessionDetail>;
     create(input: { cwd: string; title?: string; botId?: InsectId }): Promise<SessionSummary>;
-    send(sessionId: string, text: string): Promise<{ messageId: string }>;
+    reselectWorkspace?(sessionId: string): Promise<boolean>;
+    send(sessionId: string, text: string, attachments?: readonly string[]): Promise<{ messageId: string }>;
     abort(sessionId: string): Promise<void>;
     respondAsk(requestId: string, answers: Record<string, string | string[]>): Promise<void>;
     archive(sessionId: string): Promise<void>;
@@ -415,6 +419,8 @@ export interface DroneClient {
   };
 
   readonly workspace: {
+    pickAttachment?(): Promise<{id:string; name:string; path:string; kind:"file"} | null>;
+    validateAttachments?(paths: readonly string[]): Promise<void>;
     listFiles(cwd: string, subPath?: string): Promise<WorkspaceEntry[]>;
     readFile(path: string): Promise<string>;
     writeFile(path: string, content: string): Promise<void>;

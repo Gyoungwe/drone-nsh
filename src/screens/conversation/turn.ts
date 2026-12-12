@@ -1,0 +1,132 @@
+import type {
+  DroneClient,
+  ChatMessage,
+  DroneEvent,
+  ProcessTraceStep,
+  SubagentHandoffSnapshot,
+} from "../../client";
+
+export function phase(steps: readonly ProcessTraceStep[]) {
+  if (steps.some((s) => s.status === "error")) return "error";
+  return steps.some((s) => s.status === "running") ? "running" : "done";
+}
+
+export function traceSummary(steps: readonly ProcessTraceStep[], zh: boolean) {
+  const count = steps.reduce((n, s) => n + (s.sourceCount ?? s.sources?.length ?? 0), 0);
+  const state = phase(steps);
+  const current = steps.find((s) => s.status === state);
+  const title =
+    state === "error"
+      ? zh
+        ? "有步骤失败"
+        : "Step failed"
+      : state === "running"
+        ? current?.label
+        : zh
+          ? `已完成 ${steps.length} 步`
+          : `${steps.length} steps completed`;
+  return `${title} · ${count} ${zh ? "条来源" : "sources"}`;
+}
+
+export function recentSteps(h: SubagentHandoffSnapshot | null) {
+  return (h?.childMessages ?? [])
+    .flatMap((m) =>
+      m.processSteps?.length
+        ? m.processSteps.map(
+            (s) => `${s.status === "error" ? "×" : s.status === "running" ? "…" : "✓"}  ${s.label}`,
+          )
+        : m.content.trim()
+          ? [m.content.split("\n")[0]!.slice(0, 80)]
+          : [],
+    )
+    .slice(-3);
+}
+
+type Stage = Extract<DroneEvent, { type: "tool_stage" }>;
+export function upsertTrace(rows: readonly ChatMessage[], event: Stage): readonly ChatMessage[] {
+  const existing = event.handoff && rows.find(m => m.subagentHandoff?.childSessionId === event.handoff?.childSessionId);
+  const id = existing?.id ?? event.messageId;
+  if (!id) return rows;
+  const next = rows.slice();
+  const index = next.findIndex((m) => m.id === id);
+  const old = next[index] ?? { id, role: "assistant" as const, content: "", createdAt: Date.now() };
+  const steps = [...(old.processSteps ?? [])];
+  for (const step of event.steps ?? []) {
+    const i = steps.findIndex((s) => s.id === step.id);
+    steps[i < 0 ? steps.length : i] = step;
+  }
+  const child = event.handoff;
+  const previous = old.subagentHandoff;
+  const same = previous && child && previous.childSessionId === child.childSessionId;
+  const handoff =
+    child && same
+      ? { ...child, childMessages: previous.childMessages, stepCount: previous.stepCount }
+      : child;
+  if (child && previous && !same)
+    next.push({ ...old, id: id + "-" + previous.childSessionId, content: "", processSteps: [] });
+  next[index < 0 ? next.length : index] = {
+    ...old,
+    processSteps: steps,
+    subagentHandoff: handoff ?? previous,
+  };
+  return next;
+}
+
+export function childEvent(h: SubagentHandoffSnapshot, event: DroneEvent): SubagentHandoffSnapshot {
+  if (event.type !== "stream_delta" && event.type !== "tool_stage") return h;
+  if (event.sessionId !== h.childSessionId) return h;
+  let childMessages = h.childMessages;
+  if (event.type === "tool_stage") childMessages = upsertTrace(childMessages, event);
+  else if (event.delta) {
+    const last = childMessages.at(-1);
+    childMessages =
+      last?.id === event.messageId
+        ? [...childMessages.slice(0, -1), { ...last, content: last.content + event.delta }]
+        : [
+            ...childMessages,
+            { id: event.messageId, content: event.delta, role: "assistant", createdAt: Date.now() },
+          ];
+  }
+  const done = event.type === "stream_delta" && event.done;
+  return {
+    ...h,
+    childMessages,
+    status: done ? "completed" : "running",
+    stepCount: childMessages.reduce((n, m) => n + (m.processSteps?.length || 1), 0),
+  };
+}
+
+// A dispatch may precede opening its parent. Hydrate the last steps once,
+// then let newer stream events win over this snapshot.
+export async function hydrateChild(
+  client: DroneClient,
+  h: SubagentHandoffSnapshot,
+  update: (apply: (rows: readonly ChatMessage[]) => readonly ChatMessage[]) => void,
+) {
+  if (h.childMessages.length) return;
+  const snapshot = await client.sessions.getChild(h.childSessionId).catch(() => null);
+  if (!snapshot) return;
+  update((rows) =>
+    rows.map((row) =>
+      row.subagentHandoff === h
+        ? {
+            ...row,
+            subagentHandoff: {
+              ...h,
+              childMessages: snapshot.childMessages.slice(-3),
+              stepCount: snapshot.stepCount,
+            },
+          }
+        : row,
+    ),
+  );
+}
+
+export function updateChildren(rows: readonly ChatMessage[], event: DroneEvent) {
+  return rows.map((m) => {
+    const h = m.subagentHandoff;
+    if (!h) return m;
+    const next = childEvent(h, event);
+    return next === h ? m : { ...m, subagentHandoff: next };
+  });
+}

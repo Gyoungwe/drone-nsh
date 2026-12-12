@@ -1,3 +1,8 @@
+import { language } from "../../i18n";
+import {MAX_READING_WIDTH} from "./layout";
+import {useFiles} from "./files";
+import {hydrateChild, upsertTrace, updateChildren} from "./turn";
+import {turnMemory} from "./Sources";
 import { actionError, taskLabel } from "../../i18n/feedback";
 import { batch, effect, List, Scroll, signal, Text, View } from "nsh";
 import {
@@ -72,11 +77,7 @@ export interface ConversationScreenProps {
   readonly testID?: string;
 }
 
-const DEMO_ATTACHMENTS: readonly AttachmentChipItem[] = [
-  { id: "att-py", name: "run_scvi.py", path: "/research/lung-gut-atlas/scripts/run_scvi.py", kind: "code" },
-  { id: "att-tsv", name: "pseudobulk_de.tsv", path: "/research/lung-gut-atlas/out/pseudobulk_de.tsv", kind: "table" },
-  { id: "att-img", name: "il17_umap.png", path: "/research/lung-gut-atlas/figs/il17_umap.png", kind: "image" },
-];
+
 
 /**
  * Streaming scientific conversation screen built on NSH native `<List>` + `<TextView>`
@@ -101,10 +102,18 @@ export function ConversationScreen(props: ConversationScreenProps) {
   const draft = signal("");
   const pendingQueue = signal<readonly PendingQueueItem[]>([]);
   const queueLimitNotice = signal(false);
-  const attachments = signal<readonly AttachmentChipItem[]>(
-    props.initialAttachments ? [...props.initialAttachments] : [],
-  );
   const errorMessage = signal<string | null>(null);
+  const files=useFiles(props,value=>errorMessage.set(value));
+  const {attachments}=files;
+  let scrollY=0;
+  let restoreY:number|null=null;
+  effect(()=>{
+    const rows=messages();
+    let start=rows.length;
+    while(start>0 && rows[start-1]?.role!=="user") start--;
+    const steps=rows.slice(start).flatMap(m=>m.processSteps??[]).filter(s=>s.kind==="memory");
+    turnMemory.set({session:props.sessionId,client:props.client,cwd:sessionMeta()?.cwd,steps});
+  });
   const failedPrompt = signal<{ text: string; attachments: readonly AttachmentChipItem[] } | null>(
     null,
   );
@@ -125,7 +134,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
   let streamTerminated = false;
   let turnGen = 0;
   let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
-  let attachCursor = 0;
+
   let queueSeq = 0;
   let lastStressTrigger = props.stressTrigger ?? 0;
 
@@ -152,6 +161,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
         const updated: ChatMessage = {
           ...prev,
           content: prev.content + flushed.delta,
+          processSteps:flushed.done?prev.processSteps?.map(s=>s.status==="running"?{...s,status:"done"}:s):prev.processSteps,
           tokens: (prev.tokens ?? 0) + addedTokens,
         };
         const next = current.slice();
@@ -166,13 +176,14 @@ export function ConversationScreen(props: ConversationScreenProps) {
           tokens: addedTokens,
           createdAt: flushed.flushedAt,
         };
-        messages.set([...current, created]);
+        if(flushed.delta) messages.set([...current, created]);
       }
 
       // Keep usedTokens === sum(breakdown) and ratio === usedTokens / maxTokens while streaming
       contextUsage.set(applyHistoryTokenDelta(contextUsage(), addedTokens));
 
       if (flushed.done || streamTerminated) {
+        messages.update(rows=>rows.filter(m=>m.role!=="assistant"||Boolean(m.content.trim()||m.subagentHandoff||m.processSteps?.length)));
         streamingMessageId.set(null);
         running.set(false);
       } else {
@@ -224,6 +235,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
     batch(() => {
       errorMessage.set(null);
+      files.recovery.set(false);
       failedPrompt.set(null);
       running.set(true);
       messages.set([
@@ -238,7 +250,13 @@ export function ConversationScreen(props: ConversationScreenProps) {
     });
 
     try {
-      const { messageId } = await targetClient.sessions.send(targetSessionId, fullText);
+      const paths=attached.map(a=>a.path);
+      if(paths.length) {
+        if(!targetClient.workspace.validateAttachments) throw Object.assign(Error(),{code:"ATTACHMENT_UNREADABLE"});
+        await targetClient.workspace.validateAttachments(paths);
+        if(turnGen!==myTurnGen || props.sessionId!==targetSessionId) return;
+      }
+      const { messageId } = await targetClient.sessions.send(targetSessionId, fullText, paths);
       if (
         props.sessionId !== targetSessionId ||
         props.client !== targetClient ||
@@ -278,7 +296,13 @@ export function ConversationScreen(props: ConversationScreenProps) {
         running.set(false);
         streamingMessageId.set(null);
         errorMessage.set(detail);
-        failedPrompt.set({ text, attachments: attached });
+        const code=(err as {code?:string})?.code;
+        files.recovery.set(code==="WORKSPACE_UNAVAILABLE");
+        if(code==="ATTACHMENT_UNREADABLE"){
+          draft.set(text);
+          attachments.set(attached);
+          files.blocked.set(true);
+        }else if(code!=="SESSION_READ_ONLY") failedPrompt.set({ text, attachments: attached });
       });
     }
   };
@@ -430,17 +454,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
     resolvedPermission.set(decision);
   };
 
-  const handleAddAttachment = () => {
-    const existing = attachments();
-    const candidate = DEMO_ATTACHMENTS[attachCursor % DEMO_ATTACHMENTS.length]!;
-    attachCursor += 1;
-    if (existing.some((a) => a.id === candidate.id)) return;
-    attachments.set([...existing, candidate]);
-  };
 
-  const handleRemoveAttachment = (id: string) => {
-    attachments.set(attachments().filter((a) => a.id !== id));
-  };
 
   const handleLoadStress200 = () => {
     const t0 = Date.now();
@@ -488,6 +502,13 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
     batch(() => {
       activeSubagent.set(null);
+      sessionMeta.set(null);
+      messages.set([]);
+      files.recovery.set(false);
+      files.blocked.set(false);
+      attachments.set(props.initialAttachments??[]);
+      scrollY=0;
+      restoreY=null;
       streamingMessageId.set(null);
       pendingQueue.set([]);
       queueLimitNotice.set(false);
@@ -513,6 +534,10 @@ export function ConversationScreen(props: ConversationScreenProps) {
     });
     activeBatcher = batcher;
 
+    const hydrate=(row:ChatMessage)=>{
+      if (row.subagentHandoff) void hydrateChild(activeClient,row.subagentHandoff,
+        apply=>{if(!cancelled) messages.update(apply);});
+    };
     void activeClient.sessions
       .get(sid)
       .then((detail) => {
@@ -520,6 +545,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
         batch(() => {
           sessionMeta.set(detail.meta);
           messages.set(detail.messages);
+          detail.messages.forEach(hydrate);
           contextUsage.set(detail.context);
           running.set(detail.meta.running);
           pendingAsk.set(detail.pendingAsk ?? null);
@@ -538,6 +564,10 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
     const unsubscribe = activeClient.events.subscribe((event: DroneEvent) => {
       if (cancelled) return;
+      if((event.type==="stream_delta"||event.type==="tool_stage") && event.sessionId!==sid){
+        if(messages().some(m=>m.subagentHandoff?.childSessionId===event.sessionId)) messages.set(updateChildren(messages(),event));
+        return;
+      }
       switch (event.type) {
         case "stream_delta":
           if (event.sessionId !== sid) return;
@@ -547,6 +577,12 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
         case "tool_stage": {
           if (event.sessionId !== sid) return;
+          if(event.messageId && event.steps){
+            const updated=upsertTrace(messages(),event);
+            messages.set(updated);
+            if(event.handoff) updated.filter(m=>m.id===event.messageId).forEach(hydrate);
+            break;
+          }
           const elapsedMs =
             stageStartedAt !== null ? Math.max(0, Date.now() - stageStartedAt) : undefined;
           const nextStage: StageSnapshot = {
@@ -603,6 +639,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
     });
 
     return () => {
+      turnMemory.set(null);
       cancelled = true;
       unsubscribe();
       batcher.dispose();
@@ -620,6 +657,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
       style={{
         flex: 1,
         backgroundColor: palette().canvas,
+        width:"100%",maxWidth:MAX_READING_WIDTH+32,alignSelf:"center",
         paddingHorizontal: 16,
         paddingVertical: 10,
         gap: 10,
@@ -652,6 +690,8 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
           {/* Virtualized Message Stream */}
           <List
+            ref={list=>{if(restoreY!==null){const offset=restoreY;restoreY=null;requestAnimationFrame(()=>list.scrollToOffset({offset,animated:false}));}}}
+            onScroll={e=>{scrollY=e.offset.y;}}
             testID="conversation-message-list"
             each={messages()}
             keyExtractor={(m) => m.id}
@@ -692,13 +732,15 @@ export function ConversationScreen(props: ConversationScreenProps) {
           >
             {(item) => (
               <MessageRow
+                client={props.client}
+                cwd={sessionMeta()?.cwd}
                 message={item}
                 streamingMessageId={streamingMessageId}
                 copiedMessageId={copiedMessageId}
                 onCopy={handleCopyMessage}
                 onResend={handleResendMessage}
                 onForkMessage={props.onForkMessage}
-                onOpenSubagent={(handoff) => activeSubagent.set(handoff)}
+                onOpenSubagent={(handoff) => {restoreY=scrollY;activeSubagent.set(handoff);}}
                 onOpenLink={props.onOpenLink}
               />
             )}
@@ -734,6 +776,9 @@ export function ConversationScreen(props: ConversationScreenProps) {
           </If>
 
           {/* Compact Error Banner + 1-Click Retry */}
+          <If when={files.recovery()}>
+            <V2Button testID="select-original-workspace" variant="secondary" onPress={()=>void files.reselect(handleRetry)}>{language()==="zh"?"重新选择工作区":"Select workspace again"}</V2Button>
+          </If>
           <If when={errorMessage() !== null}>
             <InlineBanner
               tone="err"
@@ -772,8 +817,9 @@ export function ConversationScreen(props: ConversationScreenProps) {
             running={running()}
             queueCount={pendingQueue().length}
             attachments={attachments()}
-            onAddAttachment={handleAddAttachment}
-            onRemoveAttachment={handleRemoveAttachment}
+            blocked={files.blocked()||files.picking()}
+            onAddAttachment={()=>void files.pick()}
+            onRemoveAttachment={files.remove}
             onPreviewAttachment={(att) => props.onOpenAttachment?.(att)}
             onSend={handleSendOrQueue}
             onAbort={() => void handleAbort()}

@@ -1,3 +1,6 @@
+import { MessageAction } from "./MessageAction";
+import { Sources } from "./Sources";
+import { phase, traceSummary, recentSteps } from "./turn";
 import { Clipboard, signal, Text, View } from "nsh";
 import { Button, TextView } from "nsh/base";
 import type {
@@ -7,12 +10,14 @@ import type {
 } from "../../client";
 import { language } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
-import { Fold, MetaTag, StatusChip, type StatusTone, V2Button } from "../../primitives";
+import { Fold, MetaTag, StatusChip, type StatusTone } from "../../primitives";
 import { assistantTheme, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { StageProgressCard } from "./StageProgressCard";
 import { ct } from "./strings";
 
 export interface MessageRowProps {
+  readonly client?: import("../../client").DroneClient;
+  readonly cwd?:string;
   /** Reactive getter for recycled `<List>` cells. */
   readonly message: () => ChatMessage;
   /** Currently streaming assistant message id, if any. */
@@ -72,6 +77,7 @@ function stepStatusColor(status: ProcessTraceStep["status"]): string {
 }
 
 function buildProcessSummary(steps: readonly ProcessTraceStep[]): string {
+  if(phase(steps)!=="done" || steps.some(s=>s.sourceCount)) return traceSummary(steps,language()==="zh");
   const parts: string[] = [];
   const hasJev = steps.some((s) => s.kind === "jev");
   const thinkingSteps = steps.filter((s) => s.kind === "thinking");
@@ -154,23 +160,23 @@ export function MessageRow(props: MessageRowProps) {
   const hasProcessError = () => processSteps().some((s) => s.status === "error");
 
   const isProcessOpen = () => {
-    const manual = processManualMap()[m().id];
+    const manual = processManualMap()[m().id+phase(processSteps())];
     if (manual !== undefined) return manual;
-    // Running -> auto-expanded & highlighted; Completed -> auto-collapsed into 1 quiet line
-    return isProcessRunning();
+    return hasProcessError();
   };
 
   const handleToggleProcess = (nextOpen: boolean) => {
     processManualMap.set({
       ...processManualMap(),
-      [m().id]: nextOpen,
+      [m().id+phase(processSteps())]: nextOpen,
     });
   };
 
   const handleCopy = () => {
     const current = m();
-    void Clipboard.writeText(current.content).catch(() => {});
-    props.onCopy?.(current);
+    void Clipboard.writeText(current.content).then((result) => {
+      if (result === "written") props.onCopy?.(current);
+    }).catch(() => {});
   };
 
   const handleResend = () => {
@@ -267,23 +273,9 @@ export function MessageRow(props: MessageRowProps) {
             </Text>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <V2Button
-              variant="ghost"
-              size="xs"
-              testID={`msg-copy-${m().id}`}
-              onPress={handleCopy}
-            >
-              {isCopied() ? ct("conv.copied") : ct("conv.copy")}
-            </V2Button>
+            <MessageAction action="copy" messageId={m().id} copied={isCopied()} onPress={handleCopy} />
             <If when={Boolean(props.onResend)}>
-              <V2Button
-                variant="ghost"
-                size="xs"
-                testID={`msg-resend-${m().id}`}
-                onPress={handleResend}
-              >
-                {ct("conv.resend")}
-              </V2Button>
+              <MessageAction action="resend" messageId={m().id} onPress={handleResend} />
             </If>
           </View>
         </View>
@@ -337,7 +329,7 @@ export function MessageRow(props: MessageRowProps) {
             </Text>
           </View>
 
-          {/* Merged 1-line Process Trace Bar (auto-expanded when running, auto-collapsed when done) */}
+          {/* Merged 1-line Process Trace Bar (expand errors, summarize active and completed work) */}
           <If when={hasProcessSteps()}>
             <View
               testID={`msg-process-bar-${m().id}`}
@@ -380,7 +372,7 @@ export function MessageRow(props: MessageRowProps) {
                 }
               >
                 <View testID={`msg-process-steps-${m().id}`} style={{ gap: 6, paddingBottom: 4 }}>
-                  <Each of={processSteps()} key={(step, idx) => `${step.kind}-${idx}`}>
+                  <Each of={processSteps()} key={(step, idx) => step.id ?? `${step.kind}-${idx}`}>
                     {(step) => (
                       <View
                         style={{
@@ -413,6 +405,7 @@ export function MessageRow(props: MessageRowProps) {
                             <Text style={{ fontSize: 12, color: palette().ink }}>
                               {step().kind === "jev" ? ct("conv.procJev") : step().label}
                             </Text>
+                            <Sources step={step()} client={props.client} cwd={props.cwd}/>
                             <If when={step().kind !== "jev" && Boolean(step().detail)}>
                               <Text
                                 style={{
@@ -586,6 +579,9 @@ export function MessageRow(props: MessageRowProps) {
                 {handoff()?.summary ?? ""}
               </Text>
 
+              <Each of={recentSteps(handoff())} key={(line,i)=>String(i)}>
+                {line=><Text style={{fontSize:12,color:palette().inkMuted,numberOfLines:1}}>{line()}</Text>}
+              </Each>
               <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
                 <Text style={{ fontSize: 11, fontWeight: "500", color: palette().ink }}>
                   {ct("conv.subagentOpen")}
@@ -594,7 +590,7 @@ export function MessageRow(props: MessageRowProps) {
             </Button>
           </If>
 
-          {/* Quiet 1-line Turn-End Metadata Row (Zero heavy borders) */}
+          <If when={Boolean(m().content.trim())}>
           <View
             testID={`msg-meta-${m().id}`}
             style={{
@@ -606,22 +602,8 @@ export function MessageRow(props: MessageRowProps) {
             }}
           >
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <V2Button
-                variant="ghost"
-                size="xs"
-                testID={`msg-copy-${m().id}`}
-                onPress={handleCopy}
-              >
-                {isCopied() ? ct("conv.copied") : ct("conv.copy")}
-              </V2Button>
-              <V2Button
-                variant="ghost"
-                size="xs"
-                testID={`msg-fork-${m().id}`}
-                onPress={handleFork}
-              >
-                {ct("conv.fork")}
-              </V2Button>
+              <MessageAction action="copy" messageId={m().id} copied={isCopied()} onPress={handleCopy} />
+              <MessageAction action="fork" messageId={m().id} onPress={handleFork} />
             </View>
 
             <If when={turnMetaRight().length > 0}>
@@ -638,6 +620,7 @@ export function MessageRow(props: MessageRowProps) {
               </Text>
             </If>
           </View>
+          </If>
         </View>
       </If>
 

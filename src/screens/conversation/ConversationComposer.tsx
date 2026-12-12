@@ -18,6 +18,7 @@ export interface AttachmentChipItem {
 }
 
 export interface ConversationComposerProps {
+  readonly blocked?:boolean;
   readonly draft: string;
   readonly onDraftChange: (next: string) => void;
   readonly running: boolean;
@@ -45,7 +46,7 @@ export interface ConversationComposerProps {
 export function ConversationComposer(props: ConversationComposerProps) {
   const isComposing = signal(false);
   const trimmed = () => props.draft.trim();
-  const canSubmit = () => trimmed().length > 0 && !isComposing();
+  const canSubmit = () => !props.blocked && trimmed().length > 0 && !isComposing();
   const isQueueFull = () => props.running && props.queueCount >= MAX_PENDING_QUEUE;
 
   const botOptions = (): SelectOption[] =>

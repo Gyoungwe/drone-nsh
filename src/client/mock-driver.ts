@@ -263,7 +263,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         const id = `sess-${Date.now()}-${sessions.length + 1}`;
         const summary: SessionSummary = {
           id,
-          title: input.title ?? "新科研任务",
+          title: input.title ?? "新会话",
           cwd: input.cwd,
           botId: input.botId ?? "bee",
           updatedAt: Date.now(),
