@@ -605,7 +605,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         const rec = literatureRecords.find((r) => r.id === id);
         if (!rec) throw new Error(`Literature not found: ${id}`);
         // Mock mode: self-contained paper-layout HTML (no fictional file:// / drone-html:// URLs
-        // that the native WKWebView cannot resolve). MobileGateway keeps its real URL rewrite.
+        // that the native WKWebView cannot resolve).
         return buildMockPaperPreviewUrl(rec);
       },
 

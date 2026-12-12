@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar, coplanar subagent, fork, card-separated right inspector with context breakdown & file preview)", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 820, platform: "macos" });
+  const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
 
   // Lands on HomeScreen with 6 research scenario cards, no dark-mode toggle, and global bottom StatusBar
   await app.waitFor("id:screen-home");
@@ -13,7 +13,7 @@ test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar,
   expect(app.shows("id:workbench-inspector")).toBe(false);
 
   const homeText = app.texts().join("\n");
-  expect(homeText).toContain("Mock 演示");
+  expect(homeText).not.toContain("Mock");
   expect(homeText).toContain("账号 Gyoungwe · 5h 78% · 7d 42%");
   expect(homeText).toContain("HPC 2/2 在线 · 1 作业运行中");
   expect(homeText).toContain("快脑 ON · 12ms");
@@ -59,7 +59,7 @@ test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar,
 });
 
 test("E2E 2: 6-item sidebar, StatusBar quick jumps (Projects default-open inspector & slimmed Compute + right-pane log), CommandPalette navigation", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 820, platform: "macos" });
+  const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:screen-home");
 
   // Verify 6 primary sidebar nav items (no redundant "conversation" tab)
@@ -117,7 +117,7 @@ test("E2E 2: 6-item sidebar, StatusBar quick jumps (Projects default-open inspec
 });
 
 test("E2E 3: ProjectsScreen collapsible cwd migration/create/trust/archive & right-pane tree + KnowledgeScreen dual-tab inline proposal accept syncs SharedMemoryPane", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 820, platform: "macos" });
+  const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:screen-home");
 
   // 1. ProjectsScreen: right inspector open by default, migration input collapsed by default
@@ -183,7 +183,7 @@ test("E2E 3: ProjectsScreen collapsible cwd migration/create/trust/archive & rig
 });
 
 test("E2E 4: LiteratureScreen categories, DOI import, zero Zotero, institution login, immersive PDF reader with translate & in-page Ask Dragonfly", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 820, platform: "macos" });
+  const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:screen-home");
 
   await app.press("id:sidebar-nav-literature");
@@ -222,8 +222,8 @@ test("E2E 4: LiteratureScreen categories, DOI import, zero Zotero, institution l
   expect(app.count("id:lazy-artifact-webview")).toBe(0);
 });
 
-test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to conversation, skill right-pane preview, Fast-Brain StatusBar sync, driver switch)", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 820, platform: "macos" });
+test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to conversation, skill right-pane preview, Fast-Brain StatusBar sync, native reconnect)", async () => {
+  const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:screen-home");
 
   // 1. Squadron -> click SOUL.md -> opens coplanar right-pane editor -> edit & save
@@ -272,24 +272,14 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   await app.waitFor("id:settings-test-result-banner");
   expect(app.texts().join("\n")).toContain("142 ms");
 
-  // 5. Sync tab: hot-switch Mock -> MobileGateway -> Mock
   await app.press("互联与同步");
   await app.waitFor("id:settings-tab-sync");
-  await app.press("Mobile Gateway");
-  await app.waitFor("id:settings-gateway-form");
-  await app.clear("id:settings-gateway-origin-input");
-  await app.type("id:settings-gateway-origin-input", "http://127.0.0.1:49999");
-  await app.type("id:settings-device-token-input", "tok_e2e_verify");
-  await app.press("id:settings-connect-live-btn");
-
-  await app.press("本地演示");
-  await app.waitFor("id:settings-switch-mock-btn");
-  await app.press("id:settings-switch-mock-btn");
+  await app.press("id:settings-reconnect");
   await app.waitUntil(() => app.texts().join("\n").includes("已连接"), { timeout: 3000 });
 });
 
 test("E2E 6: Desktop 1280x820 layout geometry — bounded pending cards with open right pane, visible Literature year/status columns, centered Cmd+K modal", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 820, platform: "macos" });
+  const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:screen-home");
 
   // 1. Open seeded conversation via sidebar session row -> right pane opens coplanar alongside message list

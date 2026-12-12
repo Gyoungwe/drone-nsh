@@ -71,7 +71,7 @@ export function OpsDrawer(props: OpsDrawerProps) {
         jobs.set(nextJobs);
       })
       .catch(() => {
-        // Driver may be transitioning during hot-switch
+        // Driver may be transitioning during reconnect
       })
       .finally(() => {
         if (!cancelled) loading.set(false);

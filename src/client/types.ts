@@ -1,6 +1,6 @@
 import type { InsectId } from "../theme";
 
-export type DriverKind = "mock" | "mobile-gateway" | "rust-pipe";
+export type DriverKind = "mock" | "rust-pipe";
 
 export type ConnectionState =
   | "connecting"
@@ -556,26 +556,9 @@ export interface PipeTransport {
 
 export interface RustPipeDriverConfig {
   kind: "rust-pipe";
-  mode?: "spawn" | "socket";
-  socketPath?: string;
-  command?: string;
-  args?: readonly string[];
-  cwd?: string;
-  token?: string;
   helloTimeoutMs?: number;
   invokeTimeoutMs?: number;
   pipeFactory?: (config: RustPipeDriverConfig, token: string) => PipeTransport;
-}
-
-export interface MobileGatewayDriverConfig {
-  kind: "mobile-gateway";
-  gatewayOrigin: string;
-  deviceToken: string;
-  deviceName?: string;
-  platform?: string;
-  helloTimeoutMs?: number;
-  invokeTimeoutMs?: number;
-  webSocketFactory?: (url: string) => WebSocket;
 }
 
 export interface MockDriverConfig {
@@ -585,5 +568,4 @@ export interface MockDriverConfig {
 
 export type DroneClientConfig =
   | MockDriverConfig
-  | MobileGatewayDriverConfig
   | RustPipeDriverConfig;

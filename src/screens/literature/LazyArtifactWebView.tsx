@@ -38,7 +38,7 @@ const INLINE_HTML_DATA_URL = /^data:text\/html(?:;charset=[^;,]+)?(;base64)?,/i;
 /**
  * Splits a preview URL into the `<WebView>` source props. Inline `data:text/html` documents
  * (Mock fixtures) are decoded and rendered through the `html` prop, because the native host
- * refuses navigation to `data:` URLs; every other URL (`https://`, MobileGateway rewrites,
+ * refuses navigation to `data:` URLs; every other URL (`https://`,
  * `file://`) is passed through `src` untouched.
  */
 export function resolveWebViewSource(url: string | null | undefined): { src?: string; html?: string } {

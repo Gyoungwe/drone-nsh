@@ -73,14 +73,10 @@ export const enDict: Record<I18nKey, string> = {
   "settings.title": "Extensions & Settings",
   "settings.appearance": "Language & Preferences",
   "settings.providers": "Models & Connections",
-  "settings.mobileLink": "Mobile Link",
   "settings.language": "Language",
   "settings.language.zh": "简体中文",
   "settings.language.en": "English",
   "settings.close": "Close",
-  "settings.driver": "Backend Driver",
-  "settings.driver.mock": "Bioinformatics Mock",
-  "settings.driver.gateway": "Mobile Gateway WS",
 
   // Primitives & Common
   "common.confirm": "Confirm",

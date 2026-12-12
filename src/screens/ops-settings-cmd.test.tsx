@@ -41,7 +41,7 @@ test("OpsDrawer switches 4 tabs, omits ComputeMetricsPlot, and live-updates job_
   expect(app.texts().join("\n")).toContain("31m 05s");
 });
 
-test("SettingsSheet enforces Paper Light only, switches language, adds local extension, toggles Fast-Brain, tests provider, and hot-switches driver", async () => {
+test("SettingsSheet enforces Paper Light only, switches language, adds local extension, toggles Fast-Brain, tests provider, and reconnects the native pipe", async () => {
   const app = await open("./ops/__harness__.tsx", { width: 960, height: 760, host: {} });
 
   await app.press("id:open-settings-btn");
@@ -74,23 +74,15 @@ test("SettingsSheet enforces Paper Light only, switches language, adds local ext
   await app.press("id:settings-fastbrain-switch");
   await app.waitUntil(() => app.texts().join("\n").includes("快脑 OFF"));
 
-  // 4. Link & Sync tab -> Switch to Mobile Gateway driver, fill Origin & masked Token, submit
   await app.press("互联与同步");
   await app.waitFor("id:settings-section-driver");
-  await app.press("Mobile Gateway");
-  await app.waitFor("id:settings-gateway-form");
-  await app.clear("id:settings-gateway-origin-input");
-  await app.type("id:settings-gateway-origin-input", "http://127.0.0.1:4190");
-  await app.type("id:settings-device-token-input", "tok_live_secret_99");
-  await app.press("id:settings-connect-live-btn");
-
-  expect(app.texts()).toContain("driver:mobile-gateway|http://127.0.0.1:4190|tok_live_secret_99");
-
-  // Switch back to Mock Demo
-  await app.press("本地演示");
-  await app.waitFor("id:settings-switch-mock-btn");
-  await app.press("id:settings-switch-mock-btn");
-  expect(app.texts()).toContain("driver:mock");
+  expect(app.texts()).toContain("本地原生管道");
+  expect(app.texts()).toContain("已连接");
+  for (const id of ["driver-segmented", "gateway-form", "device-token-input", "pipe-token", "switch-mock-btn"]) {
+    expect(app.shows("id:settings-" + id)).toBe(false);
+  }
+  await app.press("id:settings-reconnect");
+  expect(app.texts()).toContain("reconnected");
 });
 
 test("CommandPalette fuzzy-filters bilingual aliases (lit/slurm/200, zero dark commands) and executes then auto-closes", async () => {
@@ -128,29 +120,4 @@ test("CommandPalette fuzzy-filters bilingual aliases (lit/slurm/200, zero dark c
   await app.press("查看算力主机与 Slurm 作业");
   expect(app.texts()).toContain("cmd-ops:compute");
   await app.waitFor("id:ops-compute-tab");
-});
-
-test("Settings selects Rust spawn and Unix socket, validates input and returns to Mock", async () => {
-  const app = await open("./ops/__harness__.tsx", { width: 960, height: 760, host: {} });
-  await app.press("id:open-settings-btn");
-  await app.press("互联与同步");
-  await app.press("本地原生管道 (Rust nshm)");
-  await app.waitFor("id:settings-pipe-command");
-  await app.type("id:settings-pipe-args", "invalid");
-  await app.press("id:settings-connect-pipe-btn");
-  await app.waitFor("id:settings-pipe-error");
-  await app.clear("id:settings-pipe-args");
-  await app.type("id:settings-pipe-args", '["host.js"]');
-  await app.press("id:settings-connect-pipe-btn");
-  await app.press("本地演示");
-  await app.press("id:settings-switch-mock-btn");
-  await app.press("本地原生管道 (Rust nshm)");
-  await app.press("Unix Socket");
-  await app.type("id:settings-pipe-socket", "/tmp/host.sock");
-  await app.type("id:settings-pipe-token", "test-only");
-  await app.press("id:settings-connect-pipe-btn");
-  await app.press("本地演示");
-  await app.waitFor("id:settings-switch-mock-btn");
-  await app.press("id:settings-switch-mock-btn");
-  expect(app.texts()).toContain("driver:mock");
 });

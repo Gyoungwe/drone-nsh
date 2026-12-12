@@ -71,14 +71,10 @@ export const zhDict = {
   "settings.title": "扩展与设置",
   "settings.appearance": "语言与偏好",
   "settings.providers": "模型与连接",
-  "settings.mobileLink": "移动互联",
   "settings.language": "界面语言",
   "settings.language.zh": "简体中文",
   "settings.language.en": "English",
   "settings.close": "关闭",
-  "settings.driver": "后端驱动",
-  "settings.driver.mock": "生信演示数据",
-  "settings.driver.gateway": "Mobile Gateway 直连",
 
   // Primitives & Common
   "common.confirm": "确认",

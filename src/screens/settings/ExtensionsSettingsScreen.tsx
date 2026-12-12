@@ -4,13 +4,10 @@ import type {
   AccountQuotaSnapshot,
   BuiltinExtensionInfo,
   ConnectionState,
-  DriverKind,
   DroneClient,
-  DroneClientConfig,
   DroneSettingsSnapshot,
   IntegrationToggleEntry,
   LocalExtensionEntry,
-  MobileLinkStatus,
   ModelInfo,
   ProviderAuthInfo,
   SkillCatalogEntry,
@@ -55,13 +52,13 @@ export type SettingsTabId = "models" | "extensions" | "fastbrain" | "sync";
 
 export interface ExtensionsSettingsScreenProps {
   client: DroneClient;
-  activeDriverKind: DriverKind;
+  connectionError?: string;
   connectionState: ConnectionState;
   activeTab?: SettingsTabId;
   onTabChange?: (tab: SettingsTabId) => void;
   fastBrainEnabled?: boolean;
   onFastBrainChange?: (enabled: boolean) => void;
-  onSwitchDriver?: (config: DroneClientConfig) => void;
+  onReconnect: () => void;
   onModelsChanged?: (models: ModelInfo[]) => void;
   onPreviewSkill?: (skill: SkillCatalogEntry) => void;
   testID?: string;
@@ -95,7 +92,7 @@ function clampPct(pct: number): number {
  * 1. `models`     — Account & 5h/7d quota, Pi OAuth/Key providers, model capsules + inline test/sync, translation model
  * 2. `extensions` — Built-in locked Pi extensions (+update), local hot-load paths, repo-grouped skills (+preview/update), MCP/ACP toggles
  * 3. `fastbrain`  — Jev / Laya local ONNX Fast-Brain engine + session auto-compact, language, permission tier
- * 4. `sync`       — Driver hot-switch (`DriverConnectionSection`) + Knowledge Vault WebDAV sync
+ * 4. `sync`       — Native connection (`DriverConnectionSection`) + Knowledge Vault WebDAV sync
  */
 export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   const internalTab = signal<SettingsTabId>(props.activeTab ?? "models");
@@ -106,11 +103,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   };
 
   // Models & Account state
-  const quota = signal<AccountQuotaSnapshot>({
-    accountName: "Gyoungwe",
-    fiveHourRemainingPct: 78,
-    sevenDayRemainingPct: 42,
-  });
+  const quota = signal<AccountQuotaSnapshot | null>(null);
   const providers = signal<ProviderAuthInfo[]>([]);
   const models = signal<ModelInfo[]>([]);
   const defaultModel = signal<string>("");
@@ -139,7 +132,6 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   const fastBrainLatencyMs = signal<number>(12);
 
   // Link & Sync state
-  const mobileLink = signal<MobileLinkStatus | null>(null);
   const webdavUrl = signal<string>("");
   const webdavEnabled = signal<boolean>(false);
   const webdavSaved = signal<boolean>(false);
@@ -150,6 +142,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
 
   effect(() => {
     const client = props.client;
+    if (props.connectionState !== "connected") return;
     let cancelled = false;
     testResult.set(null);
     testingProvider.set(null);
@@ -165,10 +158,9 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       client.settings.listProviders(),
       client.settings.listSkills(),
       client.settings.listIntegrations(),
-      client.settings.mobileLinkStatus(),
       client.extensions?.listBuiltin() ?? Promise.resolve([]),
       client.extensions?.listLocal() ?? Promise.resolve([]),
-      client.statusBar?.quota() ?? Promise.resolve(null),
+      client.statusBar?.quota().catch(() => null) ?? null,
     ])
       .then(
         ([
@@ -177,7 +169,6 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
           providerList,
           skillList,
           integrationList,
-          linkStatus,
           builtin,
           local,
           quotaSnap,
@@ -200,10 +191,9 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
           }
           webdavUrl.set(snapshot.webdavUrl ?? "");
           webdavEnabled.set(Boolean(snapshot.webdavEnabled));
-          mobileLink.set(linkStatus);
           builtinExtensions.set(builtin);
           localExtensions.set(local);
-          if (quotaSnap) quota.set(quotaSnap);
+          quota.set(quotaSnap);
         },
       )
       .catch(() => {});
@@ -558,64 +548,66 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
           <View testID="settings-tab-models" style={{ gap: 14 }}>
             {/* Card 1: Account & Subscription Quota + Provider Auth */}
             <View testID="settings-account-quota-card" style={sectionCardStyle()}>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                <View style={{ gap: 2 }}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
-                    {settingsT("sectionAccountQuota")}
-                  </Text>
-                  <Text style={{ fontSize: 12, color: palette().inkMuted }}>
-                    {`${quota().accountName} · ${settingsT("subscriptionTier")}`}
-                  </Text>
-                </View>
-                <StatusChip tone="ok">{quota().accountName}</StatusChip>
-              </View>
-
-              {/* 5h / 7d Quota Bars */}
-              <View style={{ flexDirection: "row", gap: 14, flexWrap: "wrap" }}>
-                <View style={{ flex: 1, minWidth: 200, gap: 5 }}>
-                  <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                    <Text style={{ fontSize: 11, color: palette().inkSubtle }}>{settingsT("quota5h")}</Text>
-                    <Text
-                      testID="settings-quota-5h"
-                      style={{ fontSize: 11, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}
-                    >
-                      {`${clampPct(quota().fiveHourRemainingPct)}%`}
+              <If when={Boolean(quota())}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <View style={{ gap: 2 }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
+                      {settingsT("sectionAccountQuota")}
+                    </Text>
+                    <Text style={{ fontSize: 12, color: palette().inkMuted }}>
+                      {`${quota()!.accountName} · ${settingsT("subscriptionTier")}`}
                     </Text>
                   </View>
-                  <View style={progressTrackStyle()}>
-                    <View
-                      style={{
-                        height: 6,
-                        width: `${clampPct(quota().fiveHourRemainingPct)}%`,
-                        borderRadius: RADIUS.pill,
-                        backgroundColor: palette().primary,
-                      }}
-                    />
-                  </View>
+                  <StatusChip tone="ok">{quota()!.accountName}</StatusChip>
                 </View>
 
-                <View style={{ flex: 1, minWidth: 200, gap: 5 }}>
-                  <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                    <Text style={{ fontSize: 11, color: palette().inkSubtle }}>{settingsT("quota7d")}</Text>
-                    <Text
-                      testID="settings-quota-7d"
-                      style={{ fontSize: 11, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}
-                    >
-                      {`${clampPct(quota().sevenDayRemainingPct)}%`}
-                    </Text>
+                {/* 5h / 7d Quota Bars */}
+                <View style={{ flexDirection: "row", gap: 14, flexWrap: "wrap" }}>
+                  <View style={{ flex: 1, minWidth: 200, gap: 5 }}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                      <Text style={{ fontSize: 11, color: palette().inkSubtle }}>{settingsT("quota5h")}</Text>
+                      <Text
+                        testID="settings-quota-5h"
+                        style={{ fontSize: 11, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}
+                      >
+                        {`${clampPct(quota()!.fiveHourRemainingPct)}%`}
+                      </Text>
+                    </View>
+                    <View style={progressTrackStyle()}>
+                      <View
+                        style={{
+                          height: 6,
+                          width: `${clampPct(quota()!.fiveHourRemainingPct)}%`,
+                          borderRadius: RADIUS.pill,
+                          backgroundColor: palette().primary,
+                        }}
+                      />
+                    </View>
                   </View>
-                  <View style={progressTrackStyle()}>
-                    <View
-                      style={{
-                        height: 6,
-                        width: `${clampPct(quota().sevenDayRemainingPct)}%`,
-                        borderRadius: RADIUS.pill,
-                        backgroundColor: palette().ok,
-                      }}
-                    />
+
+                  <View style={{ flex: 1, minWidth: 200, gap: 5 }}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                      <Text style={{ fontSize: 11, color: palette().inkSubtle }}>{settingsT("quota7d")}</Text>
+                      <Text
+                        testID="settings-quota-7d"
+                        style={{ fontSize: 11, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}
+                      >
+                        {`${clampPct(quota()!.sevenDayRemainingPct)}%`}
+                      </Text>
+                    </View>
+                    <View style={progressTrackStyle()}>
+                      <View
+                        style={{
+                          height: 6,
+                          width: `${clampPct(quota()!.sevenDayRemainingPct)}%`,
+                          borderRadius: RADIUS.pill,
+                          backgroundColor: palette().ok,
+                        }}
+                      />
+                    </View>
                   </View>
                 </View>
-              </View>
+              </If>
 
               {/* Native Pi OAuth / API Key Providers */}
               <View style={{ gap: 6, paddingTop: 4, borderTopWidth: 1, borderTopColor: palette().border }}>
@@ -1320,13 +1312,12 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         {/* TAB 4: Link & Sync */}
         <If when={currentTab() === "sync"}>
           <View testID="settings-tab-sync" style={{ gap: 14 }}>
-            {/* Card 1: Driver Hot-Switch */}
+            {/* Card 1: Native connection */}
             <View testID="settings-section-driver" style={sectionCardStyle()}>
               <DriverConnectionSection
-                activeDriverKind={props.activeDriverKind}
+                connectionError={props.connectionError}
                 connectionState={props.connectionState}
-                mobileLink={mobileLink()}
-                onSwitchDriver={props.onSwitchDriver}
+                onReconnect={props.onReconnect}
               />
             </View>
 

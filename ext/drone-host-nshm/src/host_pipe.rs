@@ -1,15 +1,10 @@
 use nsh_core::prelude::*;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Component, Path};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-
-#[cfg(unix)]
-use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
-#[cfg(unix)]
-use std::os::unix::net::UnixStream;
 
 /// Maximum allowed single NDJSON frame size (16 MiB), matching `S2-1B` protocol cap.
 pub const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
@@ -24,20 +19,100 @@ fn redact_secret(text: &str, secret: &str) -> String {
     text.replace(secret, "[redacted]")
 }
 
-/// Validates a filesystem path has no null bytes or `..` parent traversal segments.
-fn validate_safe_path(raw: &str, label: &str) -> Result<(), String> {
-    if raw.trim().is_empty() {
-        return Err(format!("{label} must not be empty"));
-    }
-    if raw.contains('\0') {
-        return Err(format!("{label} must not contain null bytes"));
-    }
-    for comp in Path::new(raw).components() {
-        if matches!(comp, Component::ParentDir) {
-            return Err(format!("{label} must not contain '..' path traversal"));
+// Resolve only build-time installation locations. Never search the runtime
+// working directory, the caller's PATH, or a user-supplied command line.
+fn canonical_file(path: &Path, label: &str) -> Result<PathBuf, String> {
+    if path.is_absolute() {
+        if let Ok(file) = path.canonicalize() {
+            if file.is_file() {
+                return Ok(file);
+            }
         }
     }
+    Err(format!("Missing or invalid {label}"))
+}
+
+fn node_binary() -> Result<PathBuf, String> {
+    let path = option_env!("DRONE_NSH_NODE").unwrap_or(if cfg!(target_os = "macos") {
+        "/opt/homebrew/bin/node"
+    } else {
+        "/usr/bin/node"
+    });
+    canonical_file(Path::new(path), "Node executable")
+}
+
+const HOST_ENTRY: &str = "packages/backend/src/nsh-host/cli.ts";
+
+fn host_root() -> Result<PathBuf, String> {
+    let root = if let Some(installed) = option_env!("DRONE_NSH_HOST_ROOT") {
+        PathBuf::from(installed)
+    } else {
+        let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(3)
+            .ok_or("Missing Drone workspace")?;
+        let main = workspace.join("Drone");
+        // During S2-1 the host exists only on the integration branch.
+        if cfg!(debug_assertions) && !main.join(HOST_ENTRY).exists() {
+            workspace.join("Drone-worktrees/drone-T794-integrate")
+        } else {
+            main
+        }
+    };
+    if !root.is_absolute() {
+        return Err("Expected absolute Drone installation path".into());
+    }
+    root.canonicalize()
+        .map_err(|_| "Drone host installation not found".into())
+}
+
+fn configure_stdio(cmd: &mut Command, token: &str) -> Result<(), String> {
+    if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Invalid pipe token".into());
+    }
+    cmd.env_clear();
+    for name in ["HOME", "LANG", "TMPDIR"] {
+        if let Some(value) = std::env::var_os(name) {
+            cmd.env(name, value);
+        }
+    }
+    cmd.env(
+        "PATH",
+        "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+    )
+    .env("DRONE_NSH_PIPE_TOKEN", token)
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null());
     Ok(())
+}
+
+fn validate_args(cmd: &Command, entry: &Path) -> Result<(), String> {
+    if !cmd.get_args().eq([
+        std::ffi::OsStr::new("--disable-sigusr1"),
+        std::ffi::OsStr::new("--import"),
+        std::ffi::OsStr::new("jiti/register"),
+        entry.as_os_str(),
+    ]) {
+        return Err("Unexpected Node launch arguments".into());
+    }
+    Ok(())
+}
+
+fn host_command(token: &str) -> Result<Command, String> {
+    let root = host_root()?;
+    let entry = canonical_file(&root.join(HOST_ENTRY), "Drone host entry")?;
+    if !entry.starts_with(&root) {
+        return Err("Host entry outside installation".into());
+    }
+    canonical_file(&root.join("node_modules/jiti/package.json"), "jiti preload")?;
+    let mut cmd = Command::new(node_binary()?);
+    cmd.current_dir(&root)
+        .args(["--disable-sigusr1", "--import", "jiti/register"])
+        .arg(&entry);
+    validate_args(&cmd, &entry)?;
+    configure_stdio(&mut cmd, token)?;
+    Ok(cmd)
 }
 
 /// Reads a single newline-delimited line up to `max_bytes` without unbounded allocation.
@@ -87,49 +162,18 @@ fn read_bounded_line<R: BufRead>(
         .map_err(|err| format!("invalid UTF-8 in NDJSON frame: {err}"))
 }
 
-enum PipeWriter {
-    Stdio(std::process::ChildStdin),
-    #[cfg(unix)]
-    Unix(UnixStream),
-}
-
-impl PipeWriter {
-    fn write_frame(&mut self, line: &str) -> std::io::Result<()> {
-        match self {
-            PipeWriter::Stdio(stdin) => {
-                stdin.write_all(line.as_bytes())?;
-                stdin.write_all(b"\n")?;
-                stdin.flush()
-            }
-            #[cfg(unix)]
-            PipeWriter::Unix(stream) => {
-                stream.write_all(line.as_bytes())?;
-                stream.write_all(b"\n")?;
-                stream.flush()
-            }
-        }
-    }
-}
-
 // A stalled peer must not freeze QuickJS or prevent its timeout from firing.
 struct Outbox {
     tx: mpsc::SyncSender<String>,
     queued_bytes: Arc<AtomicUsize>,
-    #[cfg(unix)]
-    shutdown: Option<UnixStream>,
 }
 
 impl Outbox {
     fn start(
-        mut writer: PipeWriter,
+        mut writer: std::process::ChildStdin,
         alive: Arc<AtomicBool>,
         error: Arc<Mutex<String>>,
     ) -> Result<Self, String> {
-        #[cfg(unix)]
-        let shutdown = match &writer {
-            PipeWriter::Unix(socket) => Some(socket.try_clone().map_err(|e| e.to_string())?),
-            _ => None,
-        };
         let (tx, rx) = mpsc::sync_channel::<String>(128);
         let queued_bytes = Arc::new(AtomicUsize::new(0));
         let bytes = queued_bytes.clone();
@@ -140,7 +184,10 @@ impl Outbox {
                     if !alive.load(Ordering::Acquire) {
                         break;
                     }
-                    let result = writer.write_frame(&line);
+                    let result = writer
+                        .write_all(line.as_bytes())
+                        .and_then(|_| writer.write_all(b"\n"))
+                        .and_then(|_| writer.flush());
                     bytes.fetch_sub(line.len(), Ordering::Relaxed);
                     if result.is_err() {
                         if let Ok(mut slot) = error.lock() {
@@ -152,12 +199,7 @@ impl Outbox {
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Self {
-            tx,
-            queued_bytes,
-            #[cfg(unix)]
-            shutdown,
-        })
+        Ok(Self { tx, queued_bytes })
     }
 
     fn enqueue(&self, line: String) -> Result<(), String> {
@@ -168,15 +210,6 @@ impl Outbox {
             return Err("HostPipe writer unavailable or queue full".into());
         }
         Ok(())
-    }
-}
-
-impl Drop for Outbox {
-    fn drop(&mut self) {
-        #[cfg(unix)]
-        if let Some(socket) = &self.shutdown {
-            let _ = socket.shutdown(std::net::Shutdown::Both);
-        }
     }
 }
 
@@ -224,7 +257,7 @@ impl Drop for ManagedChild {
 }
 
 /// Bidirectional private NDJSON pipe client for communicating with the pure-Node Drone host
-/// over either child stdio or a `0600` Unix Domain Socket (zero TCP ports).
+/// over child stdio only.
 #[class]
 pub struct HostPipe {
     writer: Mutex<Option<Outbox>>,
@@ -286,77 +319,7 @@ impl HostPipe {
             .map_err(|e| e.to_string())
     }
 
-    fn close_inner(&self) {
-        self.alive.store(false, Ordering::Release);
-
-        // Release a reader blocked on a full queue even if JS retains the closed handle.
-        if let Ok(mut rx) = self.rx.lock() {
-            *rx = mpsc::channel().1;
-        }
-
-        // Close write side first so child/peer receives EOF immediately.
-        if let Ok(mut w_guard) = self.writer.lock() {
-            w_guard.take();
-        }
-
-        // Reap spawned child cleanly so no zombie or orphan process remains.
-        if let Ok(mut c_guard) = self.child.lock() {
-            c_guard.take();
-        }
-    }
-}
-
-impl Drop for HostPipe {
-    fn drop(&mut self) {
-        self.close_inner();
-    }
-}
-
-#[class]
-impl HostPipe {
-    /// Spawns a pure-Node Drone host child process with `DRONE_NSH_PIPE_TOKEN` injected via env
-    /// (never passed on CLI args) and connects to its private `stdin`/`stdout` NDJSON pipe.
-    pub fn spawn(
-        command: String,
-        args_json: String,
-        cwd: String,
-        token: String,
-    ) -> Result<Self, String> {
-        let cmd_trimmed = command.trim();
-        if cmd_trimmed.is_empty() || cmd_trimmed.contains('\0') {
-            return Err(
-                "HostPipe.spawn: command must be non-empty and contain no null bytes".into(),
-            );
-        }
-        if token.is_empty() || token.contains('\0') || token.contains('\n') || token.contains('\r')
-        {
-            return Err("HostPipe.spawn: token must be non-empty and single-line".into());
-        }
-        let args: Vec<String> = if args_json.trim().is_empty() {
-            Vec::new()
-        } else {
-            serde_json::from_str(&args_json)
-                .map_err(|_| "HostPipe.spawn: invalid argsJson".to_owned())?
-        };
-        if cmd_trimmed.contains(&token) || args.iter().any(|a| a.contains(&token)) {
-            return Err(
-                "HostPipe.spawn: pipe token must never be passed in command arguments".into(),
-            );
-        }
-
-        let mut proc_cmd = Command::new(cmd_trimmed);
-        proc_cmd
-            .args(&args)
-            .env("DRONE_NSH_PIPE_TOKEN", &token)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-
-        if !cwd.trim().is_empty() {
-            validate_safe_path(&cwd, "cwd")?;
-            proc_cmd.current_dir(cwd.trim());
-        }
-
+    fn launch(mut proc_cmd: Command, token: String) -> Result<Self, String> {
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         std::os::unix::process::CommandExt::process_group(&mut proc_cmd, 0);
         let mut child = ManagedChild(
@@ -388,7 +351,7 @@ impl HostPipe {
             Arc::clone(&last_error),
             token,
         )?;
-        let writer = Outbox::start(PipeWriter::Stdio(stdin), alive.clone(), last_error.clone())?;
+        let writer = Outbox::start(stdin, alive.clone(), last_error.clone())?;
         Ok(Self {
             writer: Mutex::new(Some(writer)),
             rx: Mutex::new(rx),
@@ -399,95 +362,38 @@ impl HostPipe {
         })
     }
 
-    /// Connects to a `0600` private Unix Domain Socket after validating path safety and file mode.
-    pub fn connect_socket(socket_path: String, token: String) -> Result<Self, String> {
-        validate_safe_path(&socket_path, "socketPath")?;
-        if token.is_empty() || token.contains('\0') || token.contains('\n') || token.contains('\r')
-        {
-            return Err("HostPipe.connectSocket: token must be non-empty and single-line".into());
+    fn close_inner(&self) {
+        self.alive.store(false, Ordering::Release);
+
+        // Release a reader blocked on a full queue even if JS retains the closed handle.
+        if let Ok(mut rx) = self.rx.lock() {
+            *rx = mpsc::channel().1;
         }
 
-        #[cfg(not(unix))]
-        {
-            let _ = (socket_path, token);
-            return Err("HostPipe.connectSocket is only supported on Unix platforms".into());
+        // Close write side first so child receives EOF immediately.
+        if let Ok(mut w_guard) = self.writer.lock() {
+            w_guard.take();
         }
 
-        #[cfg(unix)]
-        {
-            if !Path::new(&socket_path).is_absolute() || socket_path.len() > 103 {
-                return Err("Expected absolute Unix socket path up to 103 bytes".into());
-            }
-            crate::system_os::trusted_target(Path::new(&socket_path), false, false)?;
-            let meta = std::fs::symlink_metadata(&socket_path).map_err(|e| {
-                redact_secret(&format!("HostPipe.connectSocket: stat failed: {e}"), &token)
-            })?;
-            if !meta.file_type().is_socket() {
-                return Err("HostPipe.connectSocket: not a Unix domain socket".into());
-            }
-            let mode = meta.permissions().mode() & 0o7777;
-            if mode != 0o600 {
-                return Err(format!(
-                    "HostPipe.connectSocket: insecure socket permissions {:04o} (expected 0600)",
-                    mode
-                ));
-            }
-            let current_uid = unsafe { libc::geteuid() };
-            if meta.uid() != current_uid {
-                return Err(
-                    "HostPipe.connectSocket: socket owner does not match current user".into(),
-                );
-            }
-
-            let stream = UnixStream::connect(&socket_path).map_err(|e| {
-                redact_secret(&format!("HostPipe.connectSocket failed: {e}"), &token)
-            })?;
-            #[cfg(target_os = "macos")]
-            {
-                use std::os::fd::AsRawFd;
-                let (mut uid, mut gid) = (0, 0);
-                // SAFETY: the connected descriptor and both output slots live through the call.
-                if unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) } != 0
-                    || uid != current_uid
-                {
-                    return Err("Unexpected Unix socket peer".into());
-                }
-            }
-            let connected = std::fs::symlink_metadata(&socket_path)
-                .map_err(|_| "Socket vanished during connect".to_owned())?;
-            if connected.dev() != meta.dev()
-                || connected.ino() != meta.ino()
-                || connected.uid() != current_uid
-                || connected.mode() & 0o7777 != 0o600
-            {
-                return Err("Socket changed during connect".into());
-            }
-            let read_stream = stream.try_clone().map_err(|e| {
-                redact_secret(&format!("HostPipe.connectSocket clone failed: {e}"), &token)
-            })?;
-
-            let alive = Arc::new(AtomicBool::new(true));
-            let last_error = Arc::new(Mutex::new(String::new()));
-            let (tx, rx) = mpsc::sync_channel::<String>(MAX_BUFFERED_FRAMES);
-            Self::spawn_reader_thread(
-                read_stream,
-                tx,
-                Arc::clone(&alive),
-                Arc::clone(&last_error),
-                token,
-            )?;
-
-            let writer =
-                Outbox::start(PipeWriter::Unix(stream), alive.clone(), last_error.clone())?;
-            Ok(Self {
-                writer: Mutex::new(Some(writer)),
-                rx: Mutex::new(rx),
-                child: Mutex::new(None),
-                alive,
-                last_error,
-                host_pid: 0,
-            })
+        // Reap spawned child cleanly so no zombie or orphan process remains.
+        if let Ok(mut c_guard) = self.child.lock() {
+            c_guard.take();
         }
+    }
+}
+
+impl Drop for HostPipe {
+    fn drop(&mut self) {
+        self.close_inner();
+    }
+}
+
+#[class]
+impl HostPipe {
+    /// The only public launch parameter is the freshly generated hello token.
+    pub fn spawn(token: String) -> Result<Self, String> {
+        let cmd = host_command(&token)?;
+        Self::launch(cmd, token)
     }
 
     /// Queues a single NDJSON frame (up to 16 MiB). The writer flushes after each line.
@@ -540,7 +446,7 @@ impl HostPipe {
         batch
     }
 
-    /// Returns `true` if the underlying pipe/child process is still active.
+    /// Returns `true` if the underlying child process is still active.
     pub fn is_alive(&self) -> bool {
         if !self.alive.load(Ordering::Acquire) {
             return false;
@@ -556,7 +462,7 @@ impl HostPipe {
         true
     }
 
-    /// Returns the spawned child host PID (or `0` for Unix socket connections).
+    /// Returns the spawned child host PID.
     pub fn host_pid(&self) -> u32 {
         self.host_pid
     }
@@ -614,9 +520,7 @@ lines.on("line", line => {
   }
 });
 "#;
-        let args_json = serde_json::to_string(&["-e", script]).unwrap();
-        let mut pipe = HostPipe::spawn("node".into(), args_json, String::new(), token.clone())
-            .expect("spawn node");
+        let mut pipe = fixture(script, &token);
 
         let pid = pipe.host_pid();
         assert!(pid > 0);
@@ -665,14 +569,10 @@ lines.on("line", line => {
 
     #[test]
     fn stalled_child_does_not_block_send_or_close() {
-        let args = serde_json::to_string(&["-e", "setTimeout(() => {}, 5000)"]).unwrap();
-        let mut pipe = HostPipe::spawn(
-            "node".into(),
-            args,
-            String::new(),
-            crate::SystemOs::generate_pipe_token().unwrap(),
-        )
-        .unwrap();
+        let mut pipe = fixture(
+            "setTimeout(() => {}, 5000)",
+            &crate::SystemOs::generate_pipe_token().unwrap(),
+        );
         let frame = format!(r#"{{"data":"{}"}}"#, "x".repeat(MAX_FRAME_BYTES - 12));
         assert_eq!(frame.len() + 1, MAX_FRAME_BYTES);
         assert!(pipe.send_frame(format!("{frame} ")).is_err());
@@ -697,73 +597,51 @@ lines.on("line", line => {
         );
     }
 
-    #[test]
-    fn host_pipe_rejects_token_in_args() {
-        let token = "supersecret999";
-        let args_json = serde_json::to_string(&vec!["--token", token]).unwrap();
-        let err = HostPipe::spawn(
-            "/bin/sh".to_owned(),
-            args_json,
-            String::new(),
-            token.to_owned(),
-        )
-        .err()
-        .expect("should reject token in args");
-        assert!(err.contains("never be passed in command arguments"));
+    // Only tests can provide the loopback script. No production RPC accepts argv.
+    fn fixture(script: &str, token: &str) -> HostPipe {
+        let mut cmd = Command::new(node_binary().unwrap());
+        cmd.args(["--disable-sigusr1", "-e", script]);
+        configure_stdio(&mut cmd, token).unwrap();
+        HostPipe::launch(cmd, token.into()).unwrap()
     }
 
-    #[cfg(unix)]
     #[test]
-    fn host_pipe_unix_socket_0600_roundtrip_and_perm_check() {
-        use std::os::unix::net::UnixListener;
-
-        let dir = std::env::temp_dir().join(format!("drone-nshm-sock-test-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let sock_path = dir.join("host.sock");
-        let _ = std::fs::remove_file(&sock_path);
-
-        let listener = UnixListener::bind(&sock_path).expect("bind unix socket");
-
-        // Insecure 0644 permissions must be rejected
-        std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        let perm_err = HostPipe::connect_socket(
-            sock_path.to_string_lossy().to_string(),
-            "tok-123".to_owned(),
-        )
-        .err()
-        .expect("should reject 0644 socket");
-        assert!(perm_err.contains("insecure socket permissions"));
-
-        // 0600 permissions succeed
-        std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600)).unwrap();
-
-        let server_thread = thread::spawn(move || {
-            if let Ok((mut stream, _)) = listener.accept() {
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut line = String::new();
-                if reader.read_line(&mut line).is_ok() {
-                    let _ = stream.write_all(
-                        b"{\"type\":\"welcome\",\"protocolVersion\":1,\"hostPid\":4242,\"currentSeq\":3}\n",
-                    );
-                    let _ = stream.flush();
-                }
-            }
-        });
-
-        let mut pipe = HostPipe::connect_socket(
-            sock_path.to_string_lossy().to_string(),
-            "tok-123".to_owned(),
-        )
-        .expect("connect 0600 socket");
-        pipe.send_frame(r#"{"type":"hello","token":"tok-123"}"#.to_owned())
-            .expect("send hello");
-        let frames = wait_for_frames(&mut pipe, 1, 2000);
-        assert_eq!(frames.len(), 1);
-        assert_eq!(frames[0]["hostPid"], 4242);
-
-        pipe.close();
-        let _ = server_thread.join();
-        let _ = std::fs::remove_file(&sock_path);
-        let _ = std::fs::remove_dir(&dir);
+    fn launch_rebuilds_environment_and_rejects_extra_flags_without_exec() {
+        let token = crate::SystemOs::generate_pipe_token().unwrap();
+        let entry = Path::new("/fixture/cli.ts");
+        let mut cmd = Command::new("node");
+        cmd.args(["--disable-sigusr1", "--import", "jiti/register"])
+            .arg(entry)
+            .env("NODE_OPTIONS", "--require fixture --inspect_brk")
+            .env("NODE_DEBUG", "*")
+            .env("NODE_PATH", "fixture")
+            .env("VSCODE_INSPECTOR_OPTIONS", "fixture");
+        configure_stdio(&mut cmd, &token).unwrap();
+        assert!(cmd.get_envs().all(|(key, _)| matches!(
+            key.to_str(),
+            Some("HOME" | "LANG" | "TMPDIR" | "PATH" | "DRONE_NSH_PIPE_TOKEN")
+        )));
+        assert!(validate_args(&cmd, entry).is_ok());
+        let mut missing_guard = Command::new("node");
+        missing_guard.args(["--import", "jiti/register"]).arg(entry);
+        assert!(validate_args(&missing_guard, entry).is_err());
+        for flag in [
+            "--env-file",
+            "--env-file-if-exists",
+            "--env-file=fixture",
+            "--inspect",
+            "--inspect_brk",
+            "--require",
+            "--import",
+            "extra",
+        ] {
+            let mut invalid = Command::new("node");
+            invalid.arg(flag).args(cmd.get_args());
+            assert!(validate_args(&invalid, entry).is_err());
+        }
+        assert!(configure_stdio(&mut cmd, "short").is_err());
+        assert!(configure_stdio(&mut cmd, &"g".repeat(64)).is_err());
+        assert!(canonical_file(Path::new("node"), "node").is_err());
+        assert!(canonical_file(Path::new("/missing-drone-fixture/cli.ts"), "entry").is_err());
     }
 }

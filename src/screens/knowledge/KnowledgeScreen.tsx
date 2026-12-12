@@ -134,7 +134,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
     }
   };
 
-  // Bootstrap tree, vaults & open first note (reloads cleanly on client hot-switch)
+  // Bootstrap tree, vaults & open first note (reloads cleanly on reconnect)
   effect(() => {
     const activeClient = props.client;
     let cancelled = false;

@@ -1,8 +1,6 @@
 import type {
   ConnectionState,
-  DriverKind,
   DroneClient,
-  DroneClientConfig,
   ModelInfo,
   SkillCatalogEntry,
 } from "../../client";
@@ -14,13 +12,13 @@ export interface SettingsSheetProps {
   open: boolean;
   onClose: () => void;
   client: DroneClient;
-  activeDriverKind: DriverKind;
+  connectionError?: string;
   connectionState: ConnectionState;
   activeTab?: SettingsTabId;
   onTabChange?: (tab: SettingsTabId) => void;
   fastBrainEnabled?: boolean;
   onFastBrainChange?: (enabled: boolean) => void;
-  onSwitchDriver?: (config: DroneClientConfig) => void;
+  onReconnect: () => void;
   onModelsChanged?: (models: ModelInfo[]) => void;
   onPreviewSkill?: (skill: SkillCatalogEntry) => void;
   testID?: string;
@@ -40,13 +38,13 @@ export function SettingsSheet(props: SettingsSheetProps) {
     >
       <ExtensionsSettingsScreen
         client={props.client}
-        activeDriverKind={props.activeDriverKind}
+        connectionError={props.connectionError}
         connectionState={props.connectionState}
         activeTab={props.activeTab}
         onTabChange={props.onTabChange}
         fastBrainEnabled={props.fastBrainEnabled}
         onFastBrainChange={props.onFastBrainChange}
-        onSwitchDriver={props.onSwitchDriver}
+        onReconnect={props.onReconnect}
         onModelsChanged={props.onModelsChanged}
         onPreviewSkill={props.onPreviewSkill}
       />

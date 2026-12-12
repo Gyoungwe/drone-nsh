@@ -2,8 +2,6 @@ import { mount, signal, Text, View } from "nsh";
 import {
   createMockFixtureDriver,
   type ConnectionState,
-  type DriverKind,
-  type DroneClientConfig,
 } from "../../client";
 import { language } from "../../i18n";
 import { V2Button } from "../../primitives";
@@ -18,16 +16,12 @@ export default function OpsSettingsV2Harness() {
   const mode = signal<"squadron" | "settings">("squadron");
   const squadronTab = signal<SquadronTabId>("bots");
   const settingsTab = signal<SettingsTabId>("models");
-  const activeDriver = signal<DriverKind>("mock");
   const connectionState = signal<ConnectionState>("connected");
   const fastBrain = signal(true);
   const lastEvent = signal("ready");
   const enabledModelsCount = signal(3);
 
-  const handleSwitchDriver = (config: DroneClientConfig) => {
-    activeDriver.set(config.kind);
-    lastEvent.set(`driver:${config.kind}`);
-  };
+  const reconnect = () => lastEvent.set("reconnected");
 
   return (
     <View style={{ flex: 1, backgroundColor: palette().canvas }}>
@@ -82,7 +76,6 @@ export default function OpsSettingsV2Harness() {
       <If when={mode() === "settings"}>
         <ExtensionsSettingsScreen
           client={client}
-          activeDriverKind={activeDriver()}
           connectionState={connectionState()}
           activeTab={settingsTab()}
           onTabChange={(t) => settingsTab.set(t)}
@@ -91,7 +84,7 @@ export default function OpsSettingsV2Harness() {
             fastBrain.set(next);
             lastEvent.set(`fastbrain:${next}`);
           }}
-          onSwitchDriver={handleSwitchDriver}
+          onReconnect={reconnect}
           onModelsChanged={(list) => {
             enabledModelsCount.set(list.filter((m) => m.enabled !== false).length);
             lastEvent.set(`models:${list.length}`);

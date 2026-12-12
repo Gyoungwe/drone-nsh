@@ -27,16 +27,8 @@ export class RustPipeDriver implements DroneClient {
   private readonly listeners = new Set<(event: DroneEvent) => void>();
   private nextId = 0;
   private lastSeq = 0;
-  private hostPid = 0;
-  private readonly mode: "spawn" | "socket";
-
   constructor(config: RustPipeDriverConfig) {
     this.#config = config;
-    this.mode = config.mode ?? (config.socketPath !== undefined ? "socket" : "spawn");
-    if (!config.pipeFactory) {
-      if (this.mode === "socket" && !config.socketPath?.trim()) throw new Error("Missing socket path");
-      if (this.mode === "spawn" && !config.command?.trim()) throw new Error("Missing host command");
-    }
   }
 
   readonly events = {
@@ -70,9 +62,9 @@ export class RustPipeDriver implements DroneClient {
     this.emit({ type: "connection_state", state: "connecting" });
     if (this.connection !== connection) return connection;
     try {
-      this.#token = config.token || SystemOs.generatePipeToken();
+      this.#token = SystemOs.generatePipeToken();
       // A spawned process always has a new event ring.
-      if (this.mode === "spawn") this.lastSeq = 0;
+      this.lastSeq = 0;
       this.openPipe();
     } catch (error) {
       this.stop(error);
@@ -84,9 +76,7 @@ export class RustPipeDriver implements DroneClient {
     const config = this.#config;
     const pipe = config.pipeFactory
       ? config.pipeFactory(config, this.#token)
-      : this.mode === "socket"
-        ? HostPipe.connectSocket(config.socketPath!, this.#token)
-        : HostPipe.spawn(config.command!, JSON.stringify(config.args ?? []), config.cwd ?? "", this.#token);
+      : HostPipe.spawn(this.#token);
     this.#pipe = pipe;
     pipe.sendFrame(JSON.stringify({
       type: "hello", token: this.#token, lastSeq: this.lastSeq,
@@ -128,16 +118,6 @@ export class RustPipeDriver implements DroneClient {
           !Number.isSafeInteger(frame.currentSeq) || frame.currentSeq < 0) {
         throw new Error("Invalid pipe welcome");
       }
-      // currentSeq includes replay frames that we have yet to receive.
-      if (this.lastSeq > 0 && (this.hostPid !== frame.hostPid || frame.currentSeq < this.lastSeq)) {
-        // The old cursor already filtered this daemon's replay. Retry once under
-        // the original hello deadline, before reporting a connected state.
-        this.lastSeq = 0;
-        this.closePipe();
-        try { this.openPipe(); } catch (error) { this.stop(error); }
-        return;
-      }
-      this.hostPid = frame.hostPid;
       clearTimeout(this.hello.timer);
       this.hello.resolve();
       this.hello = undefined;

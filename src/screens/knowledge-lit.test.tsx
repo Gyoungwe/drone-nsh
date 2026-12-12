@@ -7,7 +7,7 @@ describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
     const page = "<!doctype html><h1>Paper &amp; 论文</h1>";
     expect(resolveWebViewSource(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`)).toEqual({ html: page });
     expect(resolveWebViewSource(`data:text/html;base64,${btoa("<p>ok</p>")}`)).toEqual({ html: "<p>ok</p>" });
-    // MobileGateway rewritten URLs and other schemes are untouched
+    // Other schemes are untouched
     const gw = "http://127.0.0.1:4319/mobile/html-preview/abc/summary.html";
     expect(resolveWebViewSource(gw)).toEqual({ src: gw });
     expect(resolveWebViewSource("file:///vault/a.pdf")).toEqual({ src: "file:///vault/a.pdf" });
