@@ -1,0 +1,184 @@
+import { expect, open, test } from "nsh/test";
+import { countDocStats } from "./ops";
+
+test("countDocStats computes accurate line and character counts", () => {
+  expect(countDocStats("")).toEqual({ lines: 0, chars: 0 });
+  expect(countDocStats("hello\nworld\n")).toEqual({ lines: 2, chars: 12 });
+  expect(countDocStats("# Bee\n第一行\n第二行")).toEqual({ lines: 3, chars: 13 });
+});
+
+test("SquadronScheduleScreen: Bots tab edits SOUL/MEMORY with live line/char counts, displays runs & handoffs", async () => {
+  const app = await open("./ops/__v2_harness__.tsx", { width: 1120, height: 820 });
+  await app.waitFor("id:ops-bot-row-bee");
+
+  // 1. Default selected bot (bee) shows SOUL.md & MEMORY.md stats, recent runs, and handoffs
+  const initialText = app.texts().join("\n");
+  expect(initialText).toContain("SOUL.md");
+  expect(initialText).toContain("MEMORY.md");
+  expect(initialText).toContain("肺肠轴 12 万细胞 Harmony vs scVI 基准对比");
+  expect(initialText).toContain("4m 12s");
+  expect(initialText).toContain("核验 scVI 稀有亚群保真引文");
+
+  // 2. Open SOUL.md inline editor, edit text, verify live line/char stats update, and save
+  await app.press("id:ops-bot-doc-soul");
+  await app.waitFor("id:ops-bot-doc-editor");
+  const statsBefore = app.texts().join("\n");
+  expect(statsBefore).toContain("行 ·");
+
+  await app.type("id:ops-bot-doc-textarea", "\n- 新增严谨统计约束");
+  await app.press("id:ops-bot-doc-save-btn");
+  await app.waitFor("id:ops-bot-doc-saved-banner");
+  expect(app.texts().join("\n")).toContain("已保存 SOUL.md");
+
+  // 3. Switch to beetle and verify its handoff to mantis + chat button
+  await app.press("id:ops-bot-row-beetle");
+  await app.waitFor("id:ops-bot-detail-beetle");
+  expect(app.texts().join("\n")).toContain("移交拟批量 DESeq2 协变量矩阵复核");
+  await app.press("id:ops-bot-chat-btn");
+  expect(app.texts()).toContain("bot:beetle");
+});
+
+test("SquadronScheduleScreen: Schedules tab creates, triggers now, edits rhythm, toggles, and deletes schedules", async () => {
+  const app = await open("./ops/__v2_harness__.tsx", { width: 1120, height: 820 });
+  await app.waitFor("id:squadron-screen-tabs");
+
+  await app.press("日程");
+  await app.waitFor("id:ops-schedules-tab");
+  expect(app.texts().join("\n")).toContain("每日 pubmed 肺肠轴新文献巡航");
+
+  // 1. Create a new schedule
+  await app.press("id:ops-schedule-new-btn");
+  await app.waitFor("id:ops-schedule-create-form");
+  await app.press("id:ops-schedule-bot-mantis");
+  await app.type("id:ops-schedule-title-input", "每周统计红线自动复核");
+  await app.clear("id:ops-schedule-rhythm-input");
+  await app.type("id:ops-schedule-rhythm-input", "每周一 09:00");
+  await app.press("id:ops-schedule-create-submit");
+  await app.waitUntil(() => app.texts().join("\n").includes("每周统计红线自动复核"));
+
+  // 2. Trigger sch-1 immediately
+  await app.press("id:ops-schedule-trigger-sch-1");
+  await app.waitUntil(() => app.texts().join("\n").includes("刚刚已触发"));
+
+  // 3. Edit sch-1 rhythm inline
+  await app.press("id:ops-schedule-edit-btn-sch-1");
+  await app.waitFor("id:ops-schedule-edit-input-sch-1");
+  await app.clear("id:ops-schedule-edit-input-sch-1");
+  await app.type("id:ops-schedule-edit-input-sch-1", "每天 07:45");
+  await app.press("id:ops-schedule-edit-save-sch-1");
+  await app.waitUntil(() => app.texts().join("\n").includes("每天 07:45"));
+
+  // 4. Delete sch-2
+  await app.press("id:ops-schedule-delete-sch-2");
+  await app.waitUntil(() => !app.texts().join("\n").includes("每周知识库孤立双链整理"));
+});
+
+test("SquadronScheduleScreen: Compute tab omits CPU/MEM charts, tests/adds hosts, shows commands, views logs, and cancels jobs", async () => {
+  const app = await open("./ops/__v2_harness__.tsx", { width: 1120, height: 820 });
+  await app.waitFor("id:squadron-screen-tabs");
+
+  await app.press("算力");
+  await app.waitFor("id:ops-compute-tab");
+
+  // 1. Strictly NO ComputeMetricsPlot and NO CPU%/MEM% text
+  expect(app.shows("id:ops-compute-plot")).toBe(false);
+  const text = app.texts().join("\n");
+  expect(text).not.toContain("CPU 64%");
+  expect(text).not.toContain("内存 72%");
+  expect(text).not.toContain("主机资源占用");
+
+  // 2. Host status, add host, and test connection
+  expect(text).toContain("BioHPC · Slurm GPU");
+  expect(text).toContain("hpc01.lab.edu");
+  await app.press("id:ops-host-test-host-hpc-01");
+  await app.waitFor("id:ops-host-test-result-host-hpc-01");
+  expect(app.texts().join("\n")).toContain("38 ms");
+
+  await app.press("id:ops-host-add-toggle");
+  await app.waitFor("id:ops-host-add-form");
+  await app.type("id:ops-host-label-input", "BioHPC · A100 Node 03");
+  await app.type("id:ops-host-address-input", "hpc03.lab.edu");
+  await app.press("id:ops-host-add-submit");
+  await app.waitUntil(() => app.texts().join("\n").includes("BioHPC · A100 Node 03"));
+
+  // 3. Job command display, view log, and cancel job
+  expect(app.texts().join("\n")).toContain("sbatch --gres=gpu:a100:4 scripts/scvi_lung_gut_v3.sbatch");
+  await app.press("id:ops-job-log-btn-job-4821");
+  await app.waitFor("id:ops-job-log-panel-job-4821");
+  expect(app.texts().join("\n")).toContain("Epoch 170/250");
+
+  await app.press("id:ops-job-cancel-btn-job-4821");
+  await app.waitUntil(() => app.texts().join("\n").includes("已取消"));
+});
+
+test("ExtensionsSettingsScreen: 4-tab configuration center covers models/quota/sync, skills/MCP, fastbrain/session, and WebDAV", async () => {
+  const app = await open("./ops/__v2_harness__.tsx", { width: 1120, height: 820 });
+  await app.press("id:v2-open-settings");
+  await app.waitFor("id:settings-tab-models");
+
+  // TAB 1: Models & Account
+  const modelsText = app.texts().join("\n");
+  expect(modelsText).toContain("Gyoungwe");
+  expect(modelsText).toContain("78%");
+  expect(modelsText).toContain("42%");
+  expect(modelsText).toContain("Anthropic (Pi OAuth)");
+  expect(modelsText).toContain("仅已勾选模型会出现在对话选择器");
+  expect(app.shows("id:settings-translation-model-select")).toBe(true);
+
+  // Toggle deepseek-r1 off -> enabled count drops from 3 to 2
+  await app.press("id:settings-model-toggle-deepseek-r1");
+  await app.waitUntil(() => app.texts().includes("models-enabled:2"));
+
+  // Inline test provider & sync upstream models (zero secondary modal)
+  await app.press("id:settings-test-provider-btn");
+  await app.waitFor("id:settings-test-result-banner");
+  expect(app.texts().join("\n")).toContain("142 ms");
+
+  await app.press("id:settings-sync-models-anthropic");
+  await app.waitFor("id:settings-sync-banner-anthropic");
+  expect(app.texts().join("\n")).toContain("Claude Sonnet 4.6");
+  expect(app.texts().includes("models-enabled:3")).toBe(true);
+
+  // TAB 2: Extensions & Skills
+  await app.press("扩展与技能");
+  await app.waitFor("id:settings-tab-extensions");
+  const extText = app.texts().join("\n");
+  expect(extText).toContain("@gyoungwe/drone-harness");
+  expect(extText).toContain("drone-bio/bio-skills");
+  expect(extText).toContain("drone-lab/knowledge-skills");
+
+  // Update builtin extension version (2.4.0 -> 2.4.1)
+  await app.press("id:builtin-ext-update-ext-harness");
+  await app.waitUntil(() => app.texts().join("\n").includes("v2.4.1"));
+
+  // Preview skill inline summary & update skill (2.3.1 -> 2.3.2)
+  await app.press("id:settings-skill-select-skill-nature-figure");
+  await app.waitFor("id:settings-skill-preview");
+  expect(app.texts().join("\n")).toContain("支持 Python/Matplotlib 与 R/ggplot2 双链路");
+  await app.press("id:settings-skill-update-skill-nature-figure");
+  await app.waitUntil(() => app.texts().join("\n").includes("v2.3.2"));
+
+  // Toggle MCP/ACP integration switch
+  await app.press("id:settings-integration-switch-int-acp-zotero");
+  expect(app.texts().join("\n")).toContain("ACP · External Codex / Claude Peer");
+
+  // TAB 3: Fast-Brain & Session
+  await app.press("快脑与会话");
+  await app.waitFor("id:settings-tab-fastbrain");
+  await app.press("id:settings-fastbrain-switch");
+  await app.waitUntil(() => app.texts().includes("fb:off"));
+  await app.press("English");
+  await app.waitUntil(() => app.texts().includes("lang:en"));
+  await app.press("简体中文");
+  await app.waitUntil(() => app.texts().includes("lang:zh"));
+
+  // TAB 4: Link & Sync (Driver + WebDAV)
+  await app.press("互联与同步");
+  await app.waitFor("id:settings-tab-sync");
+  await app.waitFor("id:settings-webdav-card");
+  await app.clear("id:settings-webdav-url-input");
+  await app.type("id:settings-webdav-url-input", "https://dav.lab.edu/vault/lung-gut-v2");
+  await app.press("id:settings-webdav-save-btn");
+  await app.waitFor("id:settings-webdav-saved-banner");
+  expect(app.texts().join("\n")).toContain("已保存 WebDAV 同步配置");
+});

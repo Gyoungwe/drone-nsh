@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { buildCommandCatalog, filterCommands } from "./command";
 
-test("OpsDrawer switches 4 tabs, renders native ComputeMetricsPlot, and live-updates job_updated progress", async () => {
+test("OpsDrawer switches 4 tabs, omits ComputeMetricsPlot, and live-updates job_updated progress", async () => {
   const app = await open("./ops/__harness__.tsx", { width: 960, height: 760, host: {} });
 
   await app.press("id:open-ops-btn");
@@ -28,10 +28,10 @@ test("OpsDrawer switches 4 tabs, renders native ComputeMetricsPlot, and live-upd
   expect(app.texts().join("\n")).toContain("每日 pubmed 肺肠轴新文献巡航");
   await app.press("id:ops-schedule-switch-sch-1");
 
-  // 4. Compute tab: verify native Plot & initial 68% job progress, then live job_updated -> 92%
+  // 4. Compute tab: verify CPU/MEM plot removed & initial 68% job progress, then live job_updated -> 92%
   await app.press("算力");
   await app.waitFor("id:ops-compute-tab");
-  expect(app.shows("id:ops-compute-plot")).toBe(true);
+  expect(app.shows("id:ops-compute-plot")).toBe(false);
   expect(app.texts().join("\n")).toContain("BioHPC · Slurm GPU");
   expect(app.texts().join("\n")).toContain("68%");
   expect(app.shows("id:ops-job-stream-job-4821")).toBe(true);
@@ -47,32 +47,36 @@ test("SettingsSheet enforces Paper Light only, switches language, adds local ext
   await app.press("id:open-settings-btn");
   await app.waitFor("id:settings-test-provider-btn");
 
-  // 1. Pure Paper Light (no dark theme controls)
+  // 1. Pure Paper Light (no dark theme controls) + Models tab connectivity test
   expect(app.texts()).toContain("theme:light");
   expect(app.shows("id:settings-theme-segmented")).toBe(false);
-
-  // 2. Language switch -> English & back to Chinese
-  await app.press("English");
-  expect(app.texts()).toContain("lang:en");
-  expect(app.texts()).toContain("Extensions & Settings");
-  await app.press("简体中文");
-  expect(app.texts()).toContain("lang:zh");
-
-  // 3. Local extension hot-load add & Fast-Brain switch
-  await app.type("id:settings-local-ext-input", "~/dev/my-rnaseq-ext");
-  await app.press("id:settings-local-ext-add-btn");
-  await app.waitUntil(() => app.texts().join("\n").includes("my-rnaseq-ext"));
-  await app.press("id:settings-fastbrain-switch");
-  await app.waitUntil(() => app.texts().join("\n").includes("快脑 OFF"));
-
-  // 4. One-click model connectivity test
   await app.press("id:settings-test-provider-btn");
   await app.waitFor("id:settings-test-result-banner");
   const joined = app.texts().join("\n");
   expect(joined).toContain("142 ms");
   expect(joined).toContain("anthropic 连通正常");
 
-  // 5. Switch to Mobile Gateway driver, fill Origin & masked Token, submit
+  // 2. Extensions & Skills tab -> Local extension hot-load add
+  await app.press("扩展与技能");
+  await app.waitFor("id:settings-local-ext-input");
+  await app.type("id:settings-local-ext-input", "~/dev/my-rnaseq-ext");
+  await app.press("id:settings-local-ext-add-btn");
+  await app.waitUntil(() => app.texts().join("\n").includes("my-rnaseq-ext"));
+
+  // 3. Fast-Brain & Session tab -> Language switch & Fast-Brain switch
+  await app.press("快脑与会话");
+  await app.waitFor("id:settings-fastbrain-switch");
+  await app.press("English");
+  expect(app.texts()).toContain("lang:en");
+  expect(app.texts()).toContain("Extensions & Settings");
+  await app.press("简体中文");
+  expect(app.texts()).toContain("lang:zh");
+  await app.press("id:settings-fastbrain-switch");
+  await app.waitUntil(() => app.texts().join("\n").includes("快脑 OFF"));
+
+  // 4. Link & Sync tab -> Switch to Mobile Gateway driver, fill Origin & masked Token, submit
+  await app.press("互联与同步");
+  await app.waitFor("id:settings-section-driver");
   await app.press("Mobile Gateway");
   await app.waitFor("id:settings-gateway-form");
   await app.clear("id:settings-gateway-origin-input");

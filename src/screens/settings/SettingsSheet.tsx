@@ -3,9 +3,11 @@ import type {
   DriverKind,
   DroneClient,
   DroneClientConfig,
+  ModelInfo,
+  SkillCatalogEntry,
 } from "../../client";
 import { EditorialSheet } from "../../primitives";
-import { ExtensionsSettingsScreen } from "./ExtensionsSettingsScreen";
+import { ExtensionsSettingsScreen, type SettingsTabId } from "./ExtensionsSettingsScreen";
 import { settingsT } from "./strings";
 
 export interface SettingsSheetProps {
@@ -14,9 +16,13 @@ export interface SettingsSheetProps {
   client: DroneClient;
   activeDriverKind: DriverKind;
   connectionState: ConnectionState;
+  activeTab?: SettingsTabId;
+  onTabChange?: (tab: SettingsTabId) => void;
   fastBrainEnabled?: boolean;
   onFastBrainChange?: (enabled: boolean) => void;
   onSwitchDriver?: (config: DroneClientConfig) => void;
+  onModelsChanged?: (models: ModelInfo[]) => void;
+  onPreviewSkill?: (skill: SkillCatalogEntry) => void;
   testID?: string;
 }
 
@@ -36,9 +42,13 @@ export function SettingsSheet(props: SettingsSheetProps) {
         client={props.client}
         activeDriverKind={props.activeDriverKind}
         connectionState={props.connectionState}
+        activeTab={props.activeTab}
+        onTabChange={props.onTabChange}
         fastBrainEnabled={props.fastBrainEnabled}
         onFastBrainChange={props.onFastBrainChange}
         onSwitchDriver={props.onSwitchDriver}
+        onModelsChanged={props.onModelsChanged}
+        onPreviewSkill={props.onPreviewSkill}
       />
     </EditorialSheet>
   );
