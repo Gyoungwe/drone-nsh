@@ -1,12 +1,19 @@
 import { host, mount, signal, Text, View } from "nsh";
 import type {
   ContextUsageSnapshot,
+  MemoryProposal,
   ModelInfo,
+  ResolveProposalOptions,
   SessionSummary,
   WorkspaceEntry,
 } from "../../client/types";
 import { applyDroneTheme, palette, type InsectId } from "../../theme";
 import { HomeScreen, type ResearchComposerSubmitPayload } from "../home";
+import {
+  RightInspectorPane,
+  type InspectorMode,
+  type InspectorTodoItem,
+} from "./RightInspectorPane";
 import {
   WorkbenchShell,
   type ArtifactPreviewInfo,
@@ -46,9 +53,35 @@ const INITIAL_FILES: readonly WorkspaceEntry[] = [
   { path: "/research/lung-gut-atlas/lisi_report.md", name: "lisi_report.md", kind: "file", size: 12_400 },
 ];
 
+const HARNESS_BREAKDOWN: ContextUsageSnapshot["breakdown"] = [
+  { key: "system", labelZh: "系统提示", labelEn: "System Prompt", tokens: 3_200, ratio: 0.016, itemCount: 3 },
+  { key: "tools", labelZh: "工具定义", labelEn: "Tool Schemas", tokens: 4_800, ratio: 0.024, itemCount: 14 },
+  { key: "history", labelZh: "会话历史", labelEn: "Conversation History", tokens: 26_550, ratio: 0.133, itemCount: 8 },
+  { key: "files", labelZh: "注入文件", labelEn: "Injected Files", tokens: 6_450, ratio: 0.032, itemCount: 2 },
+  { key: "memory", labelZh: "共享记忆", labelEn: "Shared Memory", tokens: 1_680, ratio: 0.008, itemCount: 3 },
+];
+
+const INITIAL_PROPOSALS: readonly MemoryProposal[] = [
+  {
+    id: "prop-1",
+    sourcePath: "protocols/scvi-integration.md",
+    sourceSessionTitle: "肺肠轴单细胞多组学图谱整合",
+    title: "scVI 潜空间基准参数",
+    summary: "n_latent=30, gene_likelihood='nb' 保持稀有亚群召回率 > 92%。",
+    suggestedScope: "project",
+    status: "pending",
+  },
+];
+
+const HARNESS_TODOS: readonly InspectorTodoItem[] = [
+  { id: "todo-1", label: "汇总 124,860 细胞 iLISI/cLISI 指标", done: true },
+  { id: "todo-2", label: "导出 Fig. 2B 矢量坐标表", done: false },
+];
+
 /**
  * Self-contained headless test harness mounting WorkbenchShell + HomeScreen
- * with controllable viewportMode and fixed EditorialClock timestamp via `host.params`.
+ * (and optional standalone RightInspectorPane mode for NSH-8b inspector card tests)
+ * with controllable params via `host.params`.
  */
 export default function HomeShellTestHarness() {
   applyDroneTheme();
@@ -57,7 +90,85 @@ export default function HomeShellTestHarness() {
     viewportMode?: ViewportMode;
     hour?: number;
     defaultInspectorOpen?: boolean;
+    standaloneInspectorMode?: InspectorMode;
+    idleInspector?: boolean;
+    withTodos?: boolean;
+    withKnowledgeDiff?: boolean;
   };
+
+  if (params.standaloneInspectorMode) {
+    const mode = params.standaloneInspectorMode;
+    const proposals = signal<readonly MemoryProposal[]>([...INITIAL_PROPOSALS]);
+    const resolvedLog = signal("");
+    const previewArtifact = signal<ArtifactPreviewInfo | null>(null);
+
+    const handleResolve = (
+      id: string,
+      action: "accept_project" | "accept_global" | "dismiss",
+      options?: ResolveProposalOptions,
+    ) => {
+      proposals.set(
+        proposals().map((p) =>
+          p.id === id
+            ? {
+                ...p,
+                title: options?.editedTitle ?? p.title,
+                summary: options?.editedContent ?? p.summary,
+                status: action === "dismiss" ? "dismissed" : "accepted",
+              }
+            : p,
+        ),
+      );
+      resolvedLog.set(
+        `resolved:${id}:${action}:${options?.editedTitle ?? ""}|${options?.editedContent ?? ""}`,
+      );
+    };
+
+    return (
+      <View style={{ flex: 1, flexDirection: "row", backgroundColor: palette().canvas }}>
+        <View style={{ flex: 1, padding: 12, gap: 6 }}>
+          <Text testID="diag-resolved" style={{ fontSize: 11, color: palette().inkSubtle }}>
+            {resolvedLog()}
+          </Text>
+        </View>
+        <RightInspectorPane
+          mode={mode}
+          workspaceFiles={INITIAL_FILES}
+          workspacePath="/research/lung-gut-atlas"
+          onSelectFile={(entry) =>
+            previewArtifact.set({ id: entry.path, title: entry.name, kind: entry.kind, subtitle: entry.path })
+          }
+          contextUsage={{
+            usedTokens: 42_680,
+            maxTokens: 200_000,
+            ratio: 0.2134,
+            breakdown: HARNESS_BREAKDOWN,
+          }}
+          isRunning={params.idleInspector ? false : true}
+          stageSummary={params.idleInspector ? "" : "正在比对 Harmony 与 scVI 批次校正指标"}
+          todos={params.withTodos ? HARNESS_TODOS : undefined}
+          knowledgeDiffText={params.withKnowledgeDiff ? "+ 新增 NSH-8b 指标校验记录" : null}
+          memoryProposals={proposals()}
+          onResolveMemoryProposal={handleResolve}
+          previewArtifact={previewArtifact()}
+          artifactPreviewSlot={
+            <Text testID="standalone-preview-body" style={{ fontSize: 12, color: palette().ink }}>
+              {previewArtifact()?.title ?? ""}
+            </Text>
+          }
+          onCloseArtifactPreview={() => previewArtifact.set(null)}
+          customTitle={mode === "custom" ? "蜜蜂 · SOUL.md 编辑器" : undefined}
+          customSlot={
+            mode === "custom" ? (
+              <Text testID="custom-slot-content" style={{ fontSize: 12, color: palette().ink }}>
+                自定义同平面右栏内容：SOUL.md 实时编辑
+              </Text>
+            ) : undefined
+          }
+        />
+      </View>
+    );
+  }
 
   const route = signal<ShellRoute>("home");
   const activeBot = signal<InsectId>("bee");
@@ -68,6 +179,7 @@ export default function HomeShellTestHarness() {
     usedTokens: 42_680,
     maxTokens: 200_000,
     ratio: 0.2134,
+    breakdown: HARNESS_BREAKDOWN,
   });
   const previewArtifact = signal<ArtifactPreviewInfo | null>(null);
   const lastSubmitted = signal<string>("");
@@ -95,6 +207,7 @@ export default function HomeShellTestHarness() {
       usedTokens: contextUsage().usedTokens + 1_320,
       maxTokens: 200_000,
       ratio: Math.min(1, (contextUsage().usedTokens + 1_320) / 200_000),
+      breakdown: HARNESS_BREAKDOWN,
     });
   };
 

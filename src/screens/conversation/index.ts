@@ -33,3 +33,4 @@ export {
   type StreamDeltaInput,
 } from "./stream-buffer";
 export { type ConvStringKey, ct } from "./strings";
+export { SubagentChildView, type SubagentChildViewProps } from "./SubagentChildView";

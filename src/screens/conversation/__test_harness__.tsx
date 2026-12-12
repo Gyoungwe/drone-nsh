@@ -1,23 +1,51 @@
 import { mount, signal, Text, View } from "nsh";
-import { createMockFixtureDriver, type DroneClient } from "../../client";
+import { createMockFixtureDriver, type DroneClient, type ModelInfo } from "../../client";
 import { ActionChip } from "../../primitives";
-import { applyDroneTheme, palette } from "../../theme";
+import { applyDroneTheme, type InsectId, palette } from "../../theme";
 import { ConversationScreen } from "./ConversationScreen";
 
 applyDroneTheme();
+
+const HARNESS_MODELS: readonly ModelInfo[] = [
+  {
+    provider: "anthropic",
+    id: "claude-sonnet-4",
+    label: "Claude Sonnet 4",
+    contextWindow: 200_000,
+    enabled: true,
+  },
+  {
+    provider: "openai",
+    id: "gpt-5.2",
+    label: "GPT-5.2",
+    contextWindow: 256_000,
+    enabled: true,
+  },
+  {
+    provider: "legacy",
+    id: "disabled-legacy-v1",
+    label: "Disabled Legacy v1",
+    contextWindow: 32_000,
+    enabled: false,
+  },
+];
 
 /**
  * Isolated headless test harness for `ConversationScreen`.
  * Keeps `App.tsx` untouched while letting `nsh/test` exercise every interaction path.
  */
 function ConversationTestHarness() {
-
   const mock = createMockFixtureDriver({ streamChunkDelayMs: 35 });
   const activeSessionId = signal("sess-lung-gut-01");
+  const selectedBot = signal<InsectId>("bee");
+  const selectedModelId = signal("claude-sonnet-4");
   const failNextSend = signal(false);
   const slowStreamMode = signal(false);
   const previewedAttachment = signal<string | null>(null);
   const stressInfo = signal<string | null>(null);
+  const stressTrigger = signal(0);
+  const forkedMessageId = signal<string | null>(null);
+  const batchSummary = signal("batches:0");
   let abortCount = 0;
   const abortCounterText = signal("aborts:0");
 
@@ -97,6 +125,11 @@ function ConversationTestHarness() {
           }
         />
         <ActionChip
+          label="trigger-stress"
+          testID="harness-trigger-stress"
+          onPress={() => stressTrigger.set(stressTrigger() + 1)}
+        />
+        <ActionChip
           label="stage-error-race"
           testID="harness-stage-error-race"
           onPress={() => {
@@ -120,6 +153,17 @@ function ConversationTestHarness() {
         <Text testID="harness-abort-count" style={{ fontSize: 10, color: palette().inkSubtle }}>
           {abortCounterText()}
         </Text>
+        <Text testID="harness-batch-summary" style={{ fontSize: 10, color: palette().inkSubtle }}>
+          {batchSummary()}
+        </Text>
+        <Text testID="harness-selected-model" style={{ fontSize: 10, color: palette().inkSubtle }}>
+          {`model:${selectedModelId()}`}
+        </Text>
+        <If when={forkedMessageId() !== null}>
+          <Text testID="harness-forked-msg" style={{ fontSize: 10, color: palette().inkSubtle }}>
+            {`forked:${forkedMessageId()}`}
+          </Text>
+        </If>
         <If when={previewedAttachment() !== null}>
           <Text testID="harness-previewed-att" style={{ fontSize: 10, color: palette().inkSubtle }}>
             {`preview:${previewedAttachment()}`}
@@ -136,7 +180,17 @@ function ConversationTestHarness() {
         client={wrappedClient}
         sessionId={activeSessionId()}
         flushIntervalMs={50}
+        selectedBot={selectedBot()}
+        onSelectBot={(bot) => selectedBot.set(bot)}
+        models={HARNESS_MODELS}
+        selectedModelId={selectedModelId()}
+        onSelectModel={(id) => selectedModelId.set(id)}
+        onForkMessage={(msg) => forkedMessageId.set(msg.id)}
         onOpenAttachment={(att) => previewedAttachment.set(att.path)}
+        onMetricsChange={(m) =>
+          batchSummary.set(`batches:${m.batcher.flushedBatches}:chunks:${m.batcher.receivedChunks}`)
+        }
+        stressTrigger={stressTrigger()}
         onLoadStress200={(info) =>
           stressInfo.set(`stress:${info.turnCount}:${info.messageCount}:${info.renderMs}ms`)
         }

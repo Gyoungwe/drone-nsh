@@ -6,13 +6,14 @@ import {
   type DroneClient,
   type DroneEvent,
   generateStressTurns,
+  type ModelInfo,
   type PermissionDecision,
   type PermissionRequest,
   type SessionSummary,
+  type SubagentHandoffSnapshot,
 } from "../../client";
-import { RollingNumber } from "../../motion";
-import { ActionChip, InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
-import { palette, RADIUS, type InsectId } from "../../theme";
+import { InlineBanner, MetaTag, V2Button } from "../../primitives";
+import { palette, type InsectId } from "../../theme";
 import { type AttachmentChipItem, ConversationComposer } from "./ConversationComposer";
 import { InlineAskCard } from "./InlineAskCard";
 import { MessageRow } from "./MessageRow";
@@ -25,6 +26,7 @@ import {
   StreamDeltaBatcher,
 } from "./stream-buffer";
 import { ct } from "./strings";
+import { SubagentChildView } from "./SubagentChildView";
 
 export interface ConversationPerfMetrics {
   readonly batcher: StreamBatcherMetrics;
@@ -49,13 +51,22 @@ export interface ConversationScreenProps {
     renderMs: number;
   }) => void;
   readonly onMetricsChange?: (metrics: ConversationPerfMetrics) => void;
-  /** Show the built-in 200-turn stress self-test button in the header (default true). */
+  /**
+   * @deprecated Redundant header & stress button removed per NSH-8b spec;
+   * trigger 200-turn stress via `stressTrigger` / `⌘K` instead.
+   */
   readonly showStressButton?: boolean;
   /** Monotonic counter to trigger 200-turn stress test externally (e.g. from CommandPalette). */
   readonly stressTrigger?: number;
   /** Active insect bot role for on-demand switching in the composer toolbar. */
   readonly selectedBot?: InsectId;
   readonly onSelectBot?: (botId: InsectId) => void;
+  /** Available models for the composer quick selector (only `enabled !== false` shown). */
+  readonly models?: readonly ModelInfo[];
+  readonly selectedModelId?: string;
+  readonly onSelectModel?: (modelId: string) => void;
+  /** Triggered when the user clicks "从此处分叉" in a turn-end metadata row. */
+  readonly onForkMessage?: (message: ChatMessage) => void;
   readonly testID?: string;
 }
 
@@ -67,8 +78,9 @@ const DEMO_ATTACHMENTS: readonly AttachmentChipItem[] = [
 
 /**
  * Streaming scientific conversation screen built on NSH native `<List>` + `<TextView>`
- * with 50ms delta batching, `HorizonStreamBar` stage progress, `InlineAskCard`,
- * `PermissionApprovalCard`, up-to-3 `PendingQueueBar`, failure retry, and 200-turn stress mode.
+ * with 50ms delta batching, merged 1-line process bars, quiet turn-end metadata,
+ * coplanar `SubagentChildView`, pinned `InlineAskCard`/`PermissionApprovalCard` tray,
+ * up-to-3 `PendingQueueBar`, 4-piece composer toolbar, and `stressTrigger` 200-turn mode.
  */
 export function ConversationScreen(props: ConversationScreenProps) {
   const sessionMeta = signal<SessionSummary | null>(null);
@@ -96,6 +108,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
   );
   const copiedMessageId = signal<string | null>(null);
   const stressBadge = signal<{ count: number; renderMs: number } | null>(null);
+  const activeSubagent = signal<SubagentHandoffSnapshot | null>(null);
   const batchMetrics = signal<StreamBatcherMetrics>({
     receivedChunks: 0,
     flushedBatches: 0,
@@ -477,6 +490,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
     stageStartedAt = null;
 
     batch(() => {
+      activeSubagent.set(null);
       streamingMessageId.set(null);
       pendingQueue.set([]);
       queueLimitNotice.set(false);
@@ -610,199 +624,170 @@ export function ConversationScreen(props: ConversationScreenProps) {
         flex: 1,
         backgroundColor: palette().canvas,
         paddingHorizontal: 16,
-        paddingVertical: 12,
+        paddingVertical: 10,
         gap: 10,
       }}
     >
-      {/* Editorial Session Header */}
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 10,
-          paddingBottom: 10,
-          borderBottomWidth: 1,
-          borderBottomColor: palette().border,
-        }}
-      >
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text
-            style={{
-              numberOfLines: 1,
-              fontSize: 16,
-              fontWeight: "600",
-              color: palette().ink,
-            }}
-          >
-            {sessionMeta()?.title ?? props.sessionId}
-          </Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-            <StatusChip tone={running() ? "working" : "ok"} testID="conv-status-chip">
-              {running() ? ct("conv.streaming") : ct("conv.ready")}
-            </StatusChip>
-            <RollingNumber
-              value={contextUsage().usedTokens}
-              suffix={` ${ct("conv.tokens")}`}
-              fontSize={11}
-              testID="conv-context-tokens"
-            />
-            <If when={batchMetrics().flushedBatches > 0}>
-              <MetaTag testID="conv-batch-telemetry">
-                {ct("conv.batchTelemetry", {
-                  chunks: batchMetrics().receivedChunks,
-                  batches: batchMetrics().flushedBatches,
-                })}
-              </MetaTag>
-            </If>
-            <If when={stressBadge() !== null}>
+      {/* Coplanar Sub-Bot Child Session View (replaces center stage without overlays) */}
+      <If when={activeSubagent() !== null}>
+        <SubagentChildView
+          client={props.client}
+          handoff={activeSubagent()!}
+          onBack={() => activeSubagent.set(null)}
+          onOpenLink={props.onOpenLink}
+        />
+      </If>
+
+      {/* Main Parent Conversation Stream (zero redundant header — TopBar holds breadcrumb) */}
+      <If when={activeSubagent() === null}>
+        <View style={{ flex: 1, gap: 10, minHeight: 0 }}>
+          {/* Ephemeral stress benchmark tag — only visible after Cmd+K / stressTrigger */}
+          <If when={stressBadge() !== null}>
+            <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
               <MetaTag tone="accent" testID="conv-stress-badge">
                 {ct("conv.stressBadge", {
                   count: stressBadge()?.count ?? 0,
                   ms: stressBadge()?.renderMs ?? 0,
                 })}
               </MetaTag>
-            </If>
-          </View>
-        </View>
-
-        <If when={props.showStressButton ?? true}>
-          <ActionChip
-            label={ct("conv.stressButton")}
-            testID="conv-stress-200-btn"
-            onPress={handleLoadStress200}
-          />
-        </If>
-      </View>
-
-      {/* Virtualized Message Stream */}
-      <List
-        testID="conversation-message-list"
-        each={messages()}
-        keyExtractor={(m) => m.id}
-        estimatedItemSize={140}
-        initialScrollAtEnd={true}
-        maintainVisibleContentPosition={{
-          autoscrollToBottomThreshold: 64,
-          animated: true,
-        }}
-        style={{ flex: 1, minHeight: 120 }}
-        contentStyle={{ paddingVertical: 4 }}
-        empty={
-          <View
-            style={{
-              paddingVertical: 48,
-              alignItems: "center",
-              gap: 6,
-            }}
-          >
-            <Text style={{ fontSize: 15, fontWeight: "600", color: palette().ink }}>
-              {ct("conv.emptyTitle")}
-            </Text>
-            <Text style={{ fontSize: 12, color: palette().inkMuted }}>
-              {ct("conv.emptyHint")}
-            </Text>
-          </View>
-        }
-        footer={
-          <If when={activeStage() !== null}>
-            <View style={{ paddingTop: 6, paddingBottom: 8 }}>
-              <StageProgressCard
-                testID="conv-active-stage"
-                stage={activeStage() ?? { phase: "done", label: "" }}
-              />
             </View>
           </If>
-        }
-      >
-        {(item) => (
-          <MessageRow
-            message={item}
-            streamingMessageId={streamingMessageId}
-            copiedMessageId={copiedMessageId}
-            onCopy={handleCopyMessage}
-            onResend={handleResendMessage}
-            onOpenLink={props.onOpenLink}
-          />
-        )}
-      </List>
 
-      {/* Bounded Pending Interactive Tray (prevents dual Ask/Permission cards from squashing message stream) */}
-      <If when={pendingAsk() !== null || pendingPermission() !== null}>
-        <Scroll
-          testID="conv-pending-tray"
-          style={{
-            maxHeight: pendingQueue().length > 0 ? 140 : 210,
-            borderTopWidth: 1,
-            borderTopColor: palette().border,
-            paddingTop: 8,
-          }}
-          contentStyle={{ gap: 8, paddingBottom: 2 }}
-        >
-          <If when={pendingPermission() !== null}>
-            <PermissionApprovalCard
-              request={pendingPermission()!}
-              resolvedDecision={resolvedPermission()}
-              onDecision={handlePermissionDecision}
-            />
-          </If>
-
-          <If when={pendingAsk() !== null}>
-            <InlineAskCard
-              request={pendingAsk()!}
-              onSubmit={handleRespondAsk}
-            />
-          </If>
-        </Scroll>
-      </If>
-
-      {/* Compact Error Banner + 1-Click Retry */}
-      <If when={errorMessage() !== null}>
-        <InlineBanner
-          tone="err"
-          title={ct("conv.errorTitle")}
-          testID="conv-error-banner"
-          actions={
-            failedPrompt() ? (
-              <V2Button
-                variant="secondary"
-                size="xs"
-                testID="conv-retry-btn"
-                onPress={handleRetry}
+          {/* Virtualized Message Stream */}
+          <List
+            testID="conversation-message-list"
+            each={messages()}
+            keyExtractor={(m) => m.id}
+            estimatedItemSize={150}
+            initialScrollAtEnd={true}
+            maintainVisibleContentPosition={{
+              autoscrollToBottomThreshold: 64,
+              animated: true,
+            }}
+            style={{ flex: 1, minHeight: 120 }}
+            contentStyle={{ paddingVertical: 4 }}
+            empty={
+              <View
+                style={{
+                  paddingVertical: 48,
+                  alignItems: "center",
+                  gap: 6,
+                }}
               >
-                {ct("conv.retry")}
-              </V2Button>
-            ) : undefined
-          }
-        >
-          {errorMessage() ?? ""}
-        </InlineBanner>
+                <Text style={{ fontSize: 15, fontWeight: "600", color: palette().ink }}>
+                  {ct("conv.emptyTitle")}
+                </Text>
+                <Text style={{ fontSize: 12, color: palette().inkMuted }}>
+                  {ct("conv.emptyHint")}
+                </Text>
+              </View>
+            }
+            footer={
+              <If when={activeStage() !== null}>
+                <View style={{ paddingTop: 6, paddingBottom: 8 }}>
+                  <StageProgressCard
+                    testID="conv-active-stage"
+                    stage={activeStage() ?? { phase: "done", label: "" }}
+                  />
+                </View>
+              </If>
+            }
+          >
+            {(item) => (
+              <MessageRow
+                message={item}
+                streamingMessageId={streamingMessageId}
+                copiedMessageId={copiedMessageId}
+                onCopy={handleCopyMessage}
+                onResend={handleResendMessage}
+                onForkMessage={props.onForkMessage}
+                onOpenSubagent={(handoff) => activeSubagent.set(handoff)}
+                onOpenLink={props.onOpenLink}
+              />
+            )}
+          </List>
+
+          {/* Bounded Pending Interactive Tray pinned above composer */}
+          <If when={pendingAsk() !== null || pendingPermission() !== null}>
+            <Scroll
+              testID="conv-pending-tray"
+              style={{
+                maxHeight: pendingQueue().length > 0 ? 140 : 210,
+                borderTopWidth: 1,
+                borderTopColor: palette().border,
+                paddingTop: 8,
+              }}
+              contentStyle={{ gap: 8, paddingBottom: 2 }}
+            >
+              <If when={pendingPermission() !== null}>
+                <PermissionApprovalCard
+                  request={pendingPermission()!}
+                  resolvedDecision={resolvedPermission()}
+                  onDecision={handlePermissionDecision}
+                />
+              </If>
+
+              <If when={pendingAsk() !== null}>
+                <InlineAskCard
+                  request={pendingAsk()!}
+                  onSubmit={handleRespondAsk}
+                />
+              </If>
+            </Scroll>
+          </If>
+
+          {/* Compact Error Banner + 1-Click Retry */}
+          <If when={errorMessage() !== null}>
+            <InlineBanner
+              tone="err"
+              title={ct("conv.errorTitle")}
+              testID="conv-error-banner"
+              actions={
+                failedPrompt() ? (
+                  <V2Button
+                    variant="secondary"
+                    size="xs"
+                    testID="conv-retry-btn"
+                    onPress={handleRetry}
+                  >
+                    {ct("conv.retry")}
+                  </V2Button>
+                ) : undefined
+              }
+            >
+              {errorMessage() ?? ""}
+            </InlineBanner>
+          </If>
+
+          {/* Up-to-3 Pending Follow-up Queue */}
+          <PendingQueueBar
+            items={pendingQueue()}
+            limitReachedNotice={queueLimitNotice()}
+            onSteer={(id) => void handleSteer(id)}
+            onRecall={handleRecall}
+            onRemove={handleRemoveQueue}
+          />
+
+          {/* Native 4-Piece Composer (Bot + Enabled Model + Attach + Stop/Send) */}
+          <ConversationComposer
+            draft={draft()}
+            onDraftChange={(val) => draft.set(val)}
+            running={running()}
+            queueCount={pendingQueue().length}
+            attachments={attachments()}
+            onAddAttachment={handleAddAttachment}
+            onRemoveAttachment={handleRemoveAttachment}
+            onPreviewAttachment={(att) => props.onOpenAttachment?.(att)}
+            onSend={handleSendOrQueue}
+            onAbort={() => void handleAbort()}
+            selectedBot={props.selectedBot}
+            onSelectBot={props.onSelectBot}
+            models={props.models}
+            selectedModelId={props.selectedModelId}
+            onSelectModel={props.onSelectModel}
+          />
+        </View>
       </If>
-
-      {/* Up-to-3 Pending Follow-up Queue */}
-      <PendingQueueBar
-        items={pendingQueue()}
-        limitReachedNotice={queueLimitNotice()}
-        onSteer={(id) => void handleSteer(id)}
-        onRecall={handleRecall}
-        onRemove={handleRemoveQueue}
-      />
-
-      {/* Native Composer with Attachment Preview Strip & Stop/Send */}
-      <ConversationComposer
-        draft={draft()}
-        onDraftChange={(val) => draft.set(val)}
-        running={running()}
-        queueCount={pendingQueue().length}
-        attachments={attachments()}
-        onAddAttachment={handleAddAttachment}
-        onRemoveAttachment={handleRemoveAttachment}
-        onPreviewAttachment={(att) => props.onOpenAttachment?.(att)}
-        onSend={handleSendOrQueue}
-        onAbort={() => void handleAbort()}
-        selectedBot={props.selectedBot}
-        onSelectBot={props.onSelectBot}
-      />
     </View>
   );
 }

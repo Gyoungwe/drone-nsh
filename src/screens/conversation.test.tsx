@@ -61,14 +61,16 @@ test("StreamDeltaBatcher coalesces high-frequency chunks in 50ms window and trac
   expect(batcher.getMetrics().pendingBuffers).toBe(0);
 });
 
-test("ConversationScreen streams responses with 50ms batching and supports abort", async () => {
+test("ConversationScreen removes redundant header/stress button, streams with 50ms batching, and supports abort", async () => {
   const app = await open("./conversation/__test_harness__.tsx");
   await wait(40);
 
-  // Initial bioinformatics fixture rendered
+  // Redundant big title header & visible 200-turn stress button are removed
+  expect(app.shows("id:conv-stress-200-btn")).toBe(false);
+  expect(app.shows("id:conv-status-chip")).toBe(false);
   const initialText = app.texts().join("\n");
-  expect(initialText).toContain("肺肠轴单细胞多组学图谱整合");
-  expect(initialText).toContain("就绪");
+  expect(initialText).not.toContain("200 轮压测");
+  expect(initialText).toContain("批次校正综合评估");
 
   // Send a prompt and verify batched stream completes
   await app.type("id:conversation-input", "核查 IL17A 亚群批次校正");
@@ -78,7 +80,7 @@ test("ConversationScreen streams responses with 50ms batching and supports abort
   const afterStream = app.texts().join("\n");
   expect(afterStream).toContain("核查 IL17A 亚群批次校正");
   expect(afterStream).toContain("IL17A");
-  expect(afterStream).toContain("块 →");
+  expect(afterStream).not.toContain("batches:0");
 
   // Trigger a slow stream and abort it
   await app.press("id:harness-toggle-slow");
@@ -86,13 +88,86 @@ test("ConversationScreen streams responses with 50ms batching and supports abort
   await app.press("id:composer-send-btn");
   await wait(70);
 
-  expect(app.texts().join("\n")).toContain("流式生成中");
+  expect(app.shows("id:composer-stop-btn")).toBe(true);
   await app.press("id:composer-stop-btn");
   await wait(40);
 
   const afterAbort = app.texts().join("\n");
   expect(afterAbort).toContain("aborts:1");
-  expect(afterAbort).toContain("就绪");
+  expect(app.shows("id:composer-stop-btn")).toBe(false);
+});
+
+test("MessageRow renders merged 1-line process bar (expand/collapse), turn-end meta row, and fork callback", async () => {
+  const app = await open("./conversation/__test_harness__.tsx");
+  await wait(40);
+
+  // Merged 1-line process bar is collapsed by default when steps are done
+  expect(app.shows("id:msg-process-bar-msg-a1")).toBe(true);
+  const beforeExpand = app.texts().join("\n");
+  expect(beforeExpand).toContain("Jev 路由 · 思考 1.2s · 召回 2 条记忆/知识 · 调用 1 工具");
+
+  // Click summary text to expand Fold and reveal step details & timings
+  await app.press("Jev 路由 · 思考 1.2s · 召回 2 条记忆/知识 · 调用 1 工具");
+  await wait(30);
+  const expanded = app.texts().join("\n");
+  expect(expanded).toContain("intent=scRNA_batch_benchmark (12ms)");
+  expect(expanded).toContain("protocols/scvi-integration.md");
+
+  // Click again to collapse
+  await app.press("Jev 路由 · 思考 1.2s · 召回 2 条记忆/知识 · 调用 1 工具");
+  await wait(30);
+
+  // Turn-end quiet 1-line metadata row: Copy, Fork, duration · tokens · cost
+  expect(app.shows("id:msg-meta-msg-a1")).toBe(true);
+  expect(app.texts().join("\n")).toContain("4.8s · 1,842 tok · $0.0184");
+
+  await app.press("id:msg-fork-msg-a1");
+  await wait(20);
+  expect(app.texts().join("\n")).toContain("forked:msg-a1");
+});
+
+test("Subagent handoff card opens coplanar SubagentChildView, supports sendToChild interject, and returns to parent", async () => {
+  const app = await open("./conversation/__test_harness__.tsx");
+  await wait(40);
+
+  // Compact subagent handoff card rendered under assistant response
+  expect(app.shows("id:msg-subagent-card-msg-a1")).toBe(true);
+  expect(app.texts().join("\n")).toContain("核验 scVI 稀有亚群保真与肺肠轴引文");
+  expect(app.texts().join("\n")).toContain("查看子会话 →");
+
+  // Click card -> coplanar SubagentChildView replaces parent message list (zero overlay)
+  await app.press("id:msg-subagent-card-msg-a1");
+  await wait(40);
+  expect(app.shows("id:subagent-child-view")).toBe(true);
+  expect(app.shows("id:conversation-message-list")).toBe(false);
+  expect(app.texts().join("\n")).toContain("Xu et al. (2021, MSB)");
+
+  // Interject directly to sub-bot via client.sessions.sendToChild and see refreshed reply
+  await app.type("id:subagent-input", "补充核查 Luecken 2022 的 cLISI 数值");
+  await app.press("id:subagent-send-btn");
+  await wait(60);
+  const afterInterject = app.texts().join("\n");
+  expect(afterInterject).toContain("补充核查 Luecken 2022 的 cLISI 数值");
+  expect(afterInterject).toContain("已收到补充指令");
+  expect(afterInterject).toContain("5 步");
+
+  // Return coplanar to parent conversation
+  await app.press("id:subagent-back-btn");
+  await wait(30);
+  expect(app.shows("id:subagent-child-view")).toBe(false);
+  expect(app.shows("id:conversation-message-list")).toBe(true);
+});
+
+test("ConversationComposer model selector filters out disabled models (enabled === false)", async () => {
+  const app = await open("./conversation/__test_harness__.tsx");
+  await wait(40);
+
+  expect(app.shows("id:conversation-bot-select")).toBe(true);
+  expect(app.shows("id:conversation-model-select")).toBe(true);
+
+  const initialText = app.texts().join("\n");
+  expect(initialText).toContain("Claude Sonnet 4");
+  expect(initialText).not.toContain("Disabled Legacy v1");
 });
 
 test("InlineAskCard submits structured answers and PermissionApprovalCard resolves approval", async () => {
@@ -194,11 +269,12 @@ test("ConversationScreen shows failure banner with 1-click retry and attachment 
   expect(retriedText).toContain("IL17A");
 });
 
-test("ConversationScreen 200-turn stress test loads 400 formula/code messages without errors", async () => {
+test("ConversationScreen 200-turn stress test via stressTrigger loads 400 formula/code messages without errors", async () => {
   const app = await open("./conversation/__test_harness__.tsx");
   await wait(40);
 
-  await app.press("id:conv-stress-200-btn");
+  // Triggered externally via stressTrigger (simulating Cmd+K)
+  await app.press("id:harness-trigger-stress");
   await wait(80);
 
   const text = app.texts().join("\n");
@@ -223,7 +299,7 @@ test("ConversationScreen isolates session switch, avoids tool_stage error deadlo
   await app.compose("id:conversation-input", "shuru");
   await app.submit("id:conversation-input");
   await wait(30);
-  expect(app.texts().join("\n")).not.toContain("流式生成中");
+  expect(app.shows("id:composer-stop-btn")).toBe(false);
   await app.compose("id:conversation-input", "");
   await app.clear("id:conversation-input");
 
@@ -232,8 +308,7 @@ test("ConversationScreen isolates session switch, avoids tool_stage error deadlo
   await wait(90);
   const afterStageErr = app.texts().join("\n");
   expect(afterStageErr).toContain("工具执行异常中断");
-  expect(afterStageErr).toContain("就绪");
-  expect(afterStageErr).not.toContain("流式生成中");
+  expect(app.shows("id:composer-stop-btn")).toBe(false);
 
   // 3. Session switch clears pending queue and blocks buffered Session A chunks from cross-writing Session B
   await app.press("id:harness-toggle-slow");
@@ -249,7 +324,7 @@ test("ConversationScreen isolates session switch, avoids tool_stage error deadlo
   await app.press("id:harness-switch-session");
   await wait(100);
   const sessionBText = app.texts().join("\n");
-  expect(sessionBText).toContain("宏病毒组");
+  expect(sessionBText).toContain("CheckV");
   expect(sessionBText).not.toContain("会话A排队项");
   expect(sessionBText).not.toContain("慢速流式分析开始");
 });

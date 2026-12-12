@@ -103,7 +103,7 @@ test("ResearchComposer blocks submission during IME composition and submits afte
   expect(app.texts().join("\n")).toContain("submitted:bee|claude-sonnet-4|RNA-seq 批次效应检查");
 });
 
-test("RightInspectorPane unified stage/files/context RollingNumber and artifact preview with back button", async () => {
+test("RightInspectorPane card-separated stage/files/context breakdown (no shared memory) and artifact preview with back button", async () => {
   const app = await open(HARNESS, {
     width: 1280,
     height: 820,
@@ -111,9 +111,17 @@ test("RightInspectorPane unified stage/files/context RollingNumber and artifact 
     host: { params: { viewportMode: "desktop", defaultInspectorOpen: true } },
   });
 
-  // Unified conversation inspector shows stage, files, and RollingNumber context simultaneously
+  // Card-separated conversation inspector shows stage, files, RollingNumber context + breakdown, and NO shared memory
+  expect(app.shows("id:inspector-stage-section")).toBe(true);
   expect(app.shows("id:inspector-files-panel")).toBe(true);
   expect(app.shows("id:inspector-context-panel")).toBe(true);
+  expect(app.shows("id:inspector-context-breakdown")).toBe(true);
+  expect(app.shows("id:context-breakdown-system")).toBe(true);
+  expect(app.shows("id:context-breakdown-tools")).toBe(true);
+  expect(app.shows("id:context-breakdown-history")).toBe(true);
+  expect(app.shows("id:context-breakdown-files")).toBe(true);
+  expect(app.shows("id:context-breakdown-memory")).toBe(true);
+  expect(app.shows("id:inspector-memory-section")).toBe(false);
   expect(app.texts()).toContain("42,680 tok");
   expect(app.texts()).toContain("21%");
 
@@ -131,6 +139,84 @@ test("RightInspectorPane unified stage/files/context RollingNumber and artifact 
   await app.press("id:quick-prompt-exp-stats");
   expect(app.texts()).toContain("44,000 tok");
   expect(app.texts()).toContain("22%");
+});
+
+test("RightInspectorPane auto-hides Task/Todo card when idle and shows todos when active", async () => {
+  // Idle conversation: no running task, empty stageSummary, no todos -> Card 1 hidden
+  const idleApp = await open(HARNESS, {
+    width: 960,
+    height: 760,
+    platform: "macos",
+    host: {
+      params: { standaloneInspectorMode: "conversation", idleInspector: true, withTodos: false },
+    },
+  });
+  expect(idleApp.shows("id:inspector-stage-section")).toBe(false);
+  expect(idleApp.shows("id:inspector-files-panel")).toBe(true);
+  expect(idleApp.shows("id:inspector-context-breakdown")).toBe(true);
+
+  // Active todos present -> Card 1 visible with checklist items
+  const todoApp = await open(HARNESS, {
+    width: 960,
+    height: 760,
+    platform: "macos",
+    host: {
+      params: { standaloneInspectorMode: "conversation", idleInspector: true, withTodos: true },
+    },
+  });
+  expect(todoApp.shows("id:inspector-stage-section")).toBe(true);
+  expect(todoApp.shows("id:inspector-todo-list")).toBe(true);
+  expect(todoApp.texts().join("\n")).toContain("导出 Fig. 2B 矢量坐标表");
+});
+
+test("RightInspectorPane knowledge mode hides clean diff, supports inline proposal refinement, and projects/custom modes work", async () => {
+  // 1. Knowledge mode with clean diff -> Diff card hidden; proposal inline edit passes ResolveProposalOptions
+  const kbApp = await open(HARNESS, {
+    width: 960,
+    height: 760,
+    platform: "macos",
+    host: {
+      params: { standaloneInspectorMode: "knowledge", withKnowledgeDiff: false },
+    },
+  });
+  expect(kbApp.shows("id:inspector-kb-proposals")).toBe(true);
+  expect(kbApp.shows("id:inspector-kb-diff-section")).toBe(false);
+  expect(kbApp.texts().join("\n")).toContain("肺肠轴单细胞多组学图谱整合");
+
+  // Click inline refine, edit title & body, then accept to project
+  await kbApp.press("id:proposal-edit-prop-1");
+  await kbApp.clear("id:proposal-title-input-prop-1");
+  await kbApp.type("id:proposal-title-input-prop-1", "scVI 潜空间终版参数");
+  await kbApp.clear("id:proposal-body-input-prop-1");
+  await kbApp.type("id:proposal-body-input-prop-1", "n_latent=30 且启用早停");
+  await kbApp.press("id:proposal-accept-project-prop-1");
+
+  const resolved = kbApp.texts().join("\n");
+  expect(resolved).toContain("resolved:prop-1:accept_project:scVI 潜空间终版参数|n_latent=30 且启用早停");
+  expect(resolved).toContain("已采纳");
+
+  // 2. Projects mode renders directory tree + recent deliverables cards
+  const projApp = await open(HARNESS, {
+    width: 960,
+    height: 760,
+    platform: "macos",
+    host: { params: { standaloneInspectorMode: "projects" } },
+  });
+  expect(projApp.shows("id:inspector-projects-panel")).toBe(true);
+  expect(projApp.shows("id:inspector-projects-artifacts")).toBe(true);
+  await projApp.press("id:inspector-artifact-row-lisi_report.md");
+  expect(projApp.shows("id:inspector-artifact-preview")).toBe(true);
+
+  // 3. Generic customSlot renders coplanar card with customTitle
+  const customApp = await open(HARNESS, {
+    width: 960,
+    height: 760,
+    platform: "macos",
+    host: { params: { standaloneInspectorMode: "custom" } },
+  });
+  expect(customApp.shows("id:inspector-custom-panel")).toBe(true);
+  expect(customApp.texts().join("\n")).toContain("蜜蜂 · SOUL.md 编辑器");
+  expect(customApp.texts().join("\n")).toContain("自定义同平面右栏内容：SOUL.md 实时编辑");
 });
 
 test("compact mobile viewport shows >=44pt bottom tab bar and EditorialSheet drawers", async () => {
