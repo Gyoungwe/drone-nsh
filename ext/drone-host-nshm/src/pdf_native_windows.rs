@@ -120,7 +120,7 @@ fn local_path(path: &Path) -> bool {
         })
 }
 
-fn open_stage(dir: &Path) -> Result<File> {
+fn open_stage(dir: &Path) -> Result<(File, std::path::PathBuf)> {
     if !local_path(dir)
         || !dir.file_name().and_then(|v| v.to_str()).is_some_and(|v| {
             v.strip_prefix("drone-pdf-").is_some_and(|suffix| {
@@ -133,21 +133,30 @@ fn open_stage(dir: &Path) -> Result<File> {
     {
         return Err("Invalid PDF directory".into());
     }
+    // Do not re-traverse a caller-controlled junction after rendering.
+    let stage = std::env::temp_dir()
+        .canonicalize()?
+        .join(dir.file_name().ok_or("Invalid stage")?);
+    let supplied = dir.to_str().ok_or("Invalid stage")?;
+    let plain = stage.to_str().ok_or("Invalid stage")?.strip_prefix(r"\\?\");
+    if dir != stage && Some(supplied) != plain {
+        return Err("Redirected PDF directory".into());
+    }
     // Deny delete sharing until the exclusive output handle has closed.
     let handle = OpenOptions::new()
         .read(true)
         .share_mode(3)
         .custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT)
-        .open(dir)?;
+        .open(&stage)?;
     let meta = handle.metadata()?;
     if !meta.is_dir()
         || meta.file_attributes() & REPARSE_POINT != 0
-        || dir.canonicalize()?.parent() != Some(std::env::temp_dir().canonicalize()?.as_path())
+        || stage.canonicalize()? != stage
     {
         return Err("Invalid PDF directory".into());
     }
     check_acl(&handle)?;
-    Ok(handle)
+    Ok((handle, stage))
 }
 
 fn read_pdf(path: &Path) -> Result<Vec<u8>> {
@@ -275,18 +284,19 @@ pub(super) fn render_staged(
         return Err("Invalid PDF request".into());
     }
     let dir = Path::new(dir);
-    let _stage = open_stage(dir)?;
+    let (_handle, stage) = open_stage(dir)?;
     let bytes = read_pdf(Path::new(pdf))?;
     let raster = std::thread::Builder::new()
         .spawn(move || rasterize(bytes, index, edge, dpi).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "PDF worker failed")??;
-    let path = dir.join(format!("page-{index}.png"));
+    let name = format!("page-{index}.png");
+    let path = dir.join(&name);
     let mut output = OpenOptions::new()
         .write(true)
         .create_new(true)
         .share_mode(0)
-        .open(&path)?;
+        .open(stage.join(name))?;
     output.write_all(&raster.png)?;
     Ok(PdfRenderResponse {
         ok: true,
