@@ -124,6 +124,7 @@ export function ComputeTab(props: ComputeTabProps) {
       jobLogs.set({ ...jobLogs(), [job.id]: logText });
       if (props.onInspectJobLog) {
         props.onInspectJobLog(job, logText);
+        return;
       }
       expandedLogJobId.set(job.id);
     });

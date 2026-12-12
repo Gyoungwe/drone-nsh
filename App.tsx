@@ -1,5 +1,11 @@
 import { effect, keymap, mount, View } from "nsh";
-import { ArtifactPreviewSlot, createDroneApp } from "./src/app";
+import {
+  ArtifactPreviewSlot,
+  BotDocEditorSlot,
+  createDroneApp,
+  JobLogPreviewSlot,
+  SkillPreviewSlot,
+} from "./src/app";
 import { language } from "./src/i18n";
 import { InlineBanner, V2Button } from "./src/primitives";
 import { CommandPalette } from "./src/screens/command";
@@ -35,6 +41,50 @@ export function App() {
   });
 
   const isZh = () => language() === "zh";
+
+  const customInspectorTitle = () => {
+    const custom = app.customInspector();
+    if (!custom) return undefined;
+    if (custom.kind === "bot-doc") {
+      const botName = isZh() ? custom.bot.nameZh : custom.bot.nameEn;
+      const docName = custom.docKind === "soul" ? "SOUL.md" : "MEMORY.md";
+      return `${botName} · ${docName}`;
+    }
+    if (custom.kind === "job-log") {
+      return isZh() ? `作业日志 · ${custom.job.name}` : `Job Log · ${custom.job.name}`;
+    }
+    return isZh() ? `技能简介 · ${custom.skill.name}` : `Skill Guide · ${custom.skill.name}`;
+  };
+
+  const renderCustomInspectorSlot = () => {
+    const custom = app.customInspector();
+    if (!custom) return undefined;
+    if (custom.kind === "bot-doc") {
+      return (
+        <BotDocEditorSlot
+          bot={custom.bot}
+          kind={custom.docKind}
+          onSave={app.saveBotDoc}
+          onClose={app.closeCustomInspector}
+        />
+      );
+    }
+    if (custom.kind === "job-log") {
+      return (
+        <JobLogPreviewSlot
+          job={custom.job}
+          logText={custom.logText}
+          onClose={app.closeCustomInspector}
+        />
+      );
+    }
+    return (
+      <SkillPreviewSlot
+        skill={custom.skill}
+        onClose={app.closeCustomInspector}
+      />
+    );
+  };
 
   return (
     <View
@@ -105,11 +155,11 @@ export function App() {
           void app.archiveSession(id);
         }}
         workspaceFiles={app.workspaceFiles()}
+        workspacePath={app.activeCwd()}
         onSelectFile={app.openFilePreview}
         contextUsage={app.contextUsage()}
         stageSummary={app.stageSummary()}
-        memoryItems={app.memoryItems()}
-        onSaveMemory={app.saveMemoryItem}
+        showLegacyMemory={false}
         knowledgeDiffText={app.knowledgeDiffText()}
         memoryProposals={app.memoryProposals()}
         onResolveMemoryProposal={app.resolveMemoryProposal}
@@ -123,12 +173,18 @@ export function App() {
           ) : undefined
         }
         onCloseArtifactPreview={app.closeArtifactPreview}
+        hasCustomInspector={Boolean(app.customInspector())}
+        customInspectorSlot={renderCustomInspectorSlot()}
+        customInspectorTitle={customInspectorTitle()}
         sidebarOpen={app.sidebarOpen()}
         onSidebarOpenChange={(open) => app.sidebarOpen.set(open)}
         inspectorOpen={app.inspectorOpen()}
         onInspectorOpenChange={(open) => {
           app.inspectorOpen.set(open);
-          if (!open) app.closeArtifactPreview();
+          if (!open) {
+            app.closeArtifactPreview();
+            app.customInspector.set(null);
+          }
         }}
         onOpenCommandPalette={app.openCommandPalette}
         statusBarItems={app.statusBarItems()}
@@ -160,6 +216,7 @@ export function App() {
               sessions={app.sessions()}
               onProjectsChange={(next) => app.projects.set(next)}
               onSelectProjectCwd={app.selectProjectCwd}
+              onSelectProject={app.selectProject}
               onOpenSession={app.openSession}
               onCreateSessionInProject={app.createSessionInProject}
             />
@@ -172,6 +229,10 @@ export function App() {
               sessionId={app.activeSessionId()!}
               selectedBot={app.activeBot()}
               onSelectBot={(botId) => app.activeBot.set(botId)}
+              models={app.models()}
+              selectedModelId={app.selectedModelId()}
+              onSelectModel={app.selectModel}
+              onForkMessage={app.forkFromMessage}
               onOpenAttachment={app.openAttachmentPreview}
               onMetricsChange={(metrics) => app.lastPerfMetrics.set(metrics)}
               stressTrigger={app.stressTrigger()}
@@ -182,6 +243,7 @@ export function App() {
             <KnowledgeScreen
               testID="screen-knowledge"
               client={app.client()}
+              memoryRevision={app.memoryRevision()}
               onOpenInConversation={app.citeKnowledgeInConversation}
               onDiffPreviewChange={(diffText) => app.knowledgeDiffText.set(diffText)}
             />
@@ -191,7 +253,6 @@ export function App() {
             <LiteratureScreen
               testID="screen-literature"
               client={app.client()}
-              onAskDroneAboutPaper={app.askDroneAboutPaper}
             />
           </If>
 
@@ -202,6 +263,9 @@ export function App() {
               activeTab={app.squadronTab()}
               onTabChange={(tab) => app.squadronTab.set(tab)}
               onSelectBot={(botId) => app.activeBot.set(botId)}
+              onEditBotDoc={app.openBotDocEditor}
+              onInspectJobLog={app.openJobLogInspector}
+              revision={app.squadronRevision()}
             />
           </If>
 
@@ -211,9 +275,13 @@ export function App() {
               client={app.client()}
               activeDriverKind={app.driverKind()}
               connectionState={app.connectionState()}
+              activeTab={app.settingsTab()}
+              onTabChange={(tab) => app.settingsTab.set(tab)}
               fastBrainEnabled={app.fastBrainEnabled()}
               onFastBrainChange={app.setFastBrainEnabled}
               onSwitchDriver={app.switchDriver}
+              onModelsChanged={app.handleModelsChanged}
+              onPreviewSkill={app.openSkillPreview}
             />
           </If>
         </View>

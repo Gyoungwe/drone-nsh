@@ -272,7 +272,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     }
   };
 
-  const hasCustomSlot = () => Boolean(props.customSlot) || props.mode === "custom";
+  const hasCustomSlot = () => props.mode === "custom" || Boolean(props.customSlot);
   const isKnowledgeMode = () => !hasCustomSlot() && props.mode === "knowledge";
   const isProjectsMode = () => !hasCustomSlot() && props.mode === "projects";
   const isConversationMode = () =>
@@ -522,9 +522,28 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                         }}
                       >
                         <If when={Boolean(prop().sourceSessionTitle)}>
-                          <MetaTag>
-                            {`${shellStr("inspector.kbProposalSource")} · ${prop().sourceSessionTitle ?? ""}`}
-                          </MetaTag>
+                          <View
+                            style={{
+                              maxWidth: "100%",
+                              paddingHorizontal: 7,
+                              paddingVertical: 2,
+                              borderRadius: RADIUS.control,
+                              borderWidth: 1,
+                              borderColor: palette().border,
+                              backgroundColor: palette().surface,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 10,
+                                color: palette().inkSubtle,
+                                numberOfLines: 1,
+                                textOverflow: "ellipsis",
+                              }}
+                            >
+                              {`${shellStr("inspector.kbProposalSource")} · ${prop().sourceSessionTitle ?? ""}`}
+                            </Text>
+                          </View>
                         </If>
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                           <MetaTag tone={prop().status === "accepted" ? "accent" : "default"}>

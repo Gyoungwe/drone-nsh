@@ -23,6 +23,8 @@ export interface SquadronScheduleScreenProps {
   onSelectBot?: (botId: InsectId) => void;
   onEditBotDoc?: (bot: BotSquadronMember, kind: "soul" | "memory") => void;
   onInspectJobLog?: (job: ComputeJob, logText: string) => void;
+  /** Optional revision counter bumped when a bot doc is saved from an external inspector. */
+  revision?: number;
   testID?: string;
 }
 
@@ -92,6 +94,21 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     return () => {
       cancelled = true;
       unsubscribe();
+    };
+  });
+
+  effect(() => {
+    const rev = props.revision;
+    if (!rev) return;
+    let cancelled = false;
+    void props.client.ops
+      .listBots()
+      .then((nextBots) => {
+        if (!cancelled) bots.set(nextBots);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
     };
   });
 

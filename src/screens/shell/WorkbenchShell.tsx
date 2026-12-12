@@ -10,6 +10,7 @@ import type {
   ContextUsageSnapshot,
   MemoryItem,
   MemoryProposal,
+  ResolveProposalOptions,
   SessionSummary,
   StatusBarItem,
   WorkspaceEntry,
@@ -57,6 +58,10 @@ export interface WorkbenchShellProps {
   contextUsage?: ContextUsageSnapshot;
   /** Active session stage summary text. */
   stageSummary?: string;
+  /** Active workspace directory path for inspector display. */
+  workspacePath?: string;
+  /** Explicitly control legacy shared memory card visibility in RightInspectorPane. */
+  showLegacyMemory?: boolean;
   /** Shared memory items for RightInspectorPane (A6). */
   memoryItems?: readonly MemoryItem[];
   /** Save/upsert shared memory item. */
@@ -74,6 +79,7 @@ export interface WorkbenchShellProps {
   onResolveMemoryProposal?: (
     id: string,
     action: "accept_project" | "accept_global" | "dismiss",
+    options?: ResolveProposalOptions,
   ) => void;
   /** Optional artifact preview info shown in RightInspectorPane. */
   previewArtifact?: ArtifactPreviewInfo | null;
@@ -81,6 +87,12 @@ export interface WorkbenchShellProps {
   artifactPreviewSlot?: JSX.Element;
   /** Close artifact preview callback. */
   onCloseArtifactPreview?: () => void;
+  /** Whether a custom coplanar inspector slot is active. */
+  hasCustomInspector?: boolean;
+  /** Generic coplanar right-pane custom slot (Bot SOUL/MEMORY, HPC Logs, Skill Guide). */
+  customInspectorSlot?: JSX.Element;
+  /** Title for `customInspectorSlot`. */
+  customInspectorTitle?: string;
   /** Open Cmd+K command palette. */
   onOpenCommandPalette?: () => void;
   /** Global bottom plugin status bar slots. */
@@ -177,10 +189,17 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   };
 
   const inspectorSupported = () =>
-    props.route === "conversation" || props.route === "knowledge";
+    props.route === "conversation" ||
+    props.route === "projects" ||
+    props.route === "knowledge" ||
+    Boolean(props.hasCustomInspector);
 
-  const inspectorMode = (): InspectorMode =>
-    props.route === "knowledge" ? "knowledge" : "conversation";
+  const inspectorMode = (): InspectorMode => {
+    if (props.hasCustomInspector) return "custom";
+    if (props.route === "knowledge") return "knowledge";
+    if (props.route === "projects") return "projects";
+    return "conversation";
+  };
 
   const isRunning = () => Boolean(activeSession()?.running);
 
@@ -221,7 +240,8 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       contextUsage={props.contextUsage}
       stageSummary={props.stageSummary}
       isRunning={isRunning()}
-      workspacePath={activeSession()?.cwd}
+      workspacePath={props.workspacePath ?? activeSession()?.cwd}
+      showLegacyMemory={props.showLegacyMemory}
       memoryItems={props.memoryItems}
       onSaveMemory={props.onSaveMemory}
       knowledgeDiffText={props.knowledgeDiffText}
@@ -230,6 +250,8 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       previewArtifact={props.previewArtifact}
       artifactPreviewSlot={props.artifactPreviewSlot}
       onCloseArtifactPreview={props.onCloseArtifactPreview}
+      customSlot={props.customInspectorSlot}
+      customTitle={props.customInspectorTitle}
       inSheet={inSheet}
     />
   );

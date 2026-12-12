@@ -2,6 +2,8 @@ import { batch, signal } from "nsh";
 import {
   createDroneClient,
   type AccountQuotaSnapshot,
+  type BotSquadronMember,
+  type ChatMessage,
   type ComputeHost,
   type ComputeJob,
   type ConnectionState,
@@ -16,7 +18,9 @@ import {
   type MemoryProposal,
   type ModelInfo,
   type ProjectSpace,
+  type ResolveProposalOptions,
   type SessionSummary,
+  type SkillCatalogEntry,
   type StatusBarItem,
   type WorkspaceEntry,
 } from "../client";
@@ -25,6 +29,7 @@ import type { CommandPaletteActions, ScreenId } from "../screens/command";
 import type { AttachmentChipItem, ConversationPerfMetrics } from "../screens/conversation";
 import type { ResearchComposerSubmitPayload } from "../screens/home";
 import type { OpsTabId, SquadronTabId } from "../screens/ops";
+import type { SettingsTabId } from "../screens/settings";
 import { shellStr, type ArtifactPreviewInfo, type ShellRoute } from "../screens/shell";
 import type { InsectId } from "../theme";
 
@@ -43,6 +48,22 @@ export interface ArtifactPreviewState extends ArtifactPreviewInfo {
   readonly webviewUrl?: string | null;
   readonly webviewKind?: "pdf" | "html" | "mermaid";
 }
+
+export type CustomInspectorState =
+  | {
+      readonly kind: "bot-doc";
+      readonly bot: BotSquadronMember;
+      readonly docKind: "soul" | "memory";
+    }
+  | {
+      readonly kind: "job-log";
+      readonly job: ComputeJob;
+      readonly logText: string;
+    }
+  | {
+      readonly kind: "skill";
+      readonly skill: SkillCatalogEntry;
+    };
 
 function isWebViewArtifact(path: string): { isWebView: boolean; kind: "pdf" | "html" } {
   const lower = path.toLowerCase();
@@ -70,7 +91,7 @@ function shortPathSegment(cwd: string): string {
 }
 
 function defaultInspectorOpenForRoute(route: ShellRoute): boolean {
-  return route === "conversation" || route === "knowledge";
+  return route === "conversation" || route === "projects" || route === "knowledge";
 }
 
 /**
@@ -123,8 +144,12 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const sidebarOpen = signal(true);
   const inspectorOpen = signal(defaultInspectorOpenForRoute("home"));
   const previewArtifact = signal<ArtifactPreviewState | null>(null);
+  const customInspector = signal<CustomInspectorState | null>(null);
 
   const squadronTab = signal<SquadronTabId>("bots");
+  const settingsTab = signal<SettingsTabId>("models");
+  const memoryRevision = signal(0);
+  const squadronRevision = signal(0);
   const commandOpen = signal(false);
 
   const stressTrigger = signal(0);
@@ -284,6 +309,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       if (!isInitialBoot) {
         artifactPreviewSeq += 1;
         previewArtifact.set(null);
+        customInspector.set(null);
         knowledgeDiffText.set(null);
         resolvingProposalIds.clear();
       }
@@ -389,11 +415,15 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     batch(() => {
       route.set(next);
       inspectorOpen.set(defaultInspectorOpenForRoute(next));
-      if (next !== "conversation") {
+      customInspector.set(null);
+      if (next !== "conversation" && next !== "projects") {
         artifactPreviewSeq += 1;
         previewArtifact.set(null);
       }
     });
+    if (next === "projects") {
+      void refreshWorkspaceFiles(activeCwd(), client());
+    }
   };
 
   const openSession = (sessionId: string) => {
@@ -448,6 +478,13 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     setRoute("squadron");
   };
 
+  const openSettings = (tab?: SettingsTabId) => {
+    if (tab) {
+      settingsTab.set(tab);
+    }
+    setRoute("settings");
+  };
+
   const createNewSession = async (options?: {
     title?: string;
     initialPrompt?: string;
@@ -494,6 +531,28 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     activeCwd.set(cwd);
     void refreshWorkspaceFiles(cwd, cur);
     void refreshSessionsList(cur);
+  };
+
+  const selectProject = (project: ProjectSpace) => {
+    selectProjectCwd(project.cwd);
+  };
+
+  const forkFromMessage = (message: ChatMessage) => {
+    const isZh = language() === "zh";
+    const snippet = message.content.replace(/\s+/g, " ").trim().slice(0, 32);
+    const title = isZh
+      ? `分叉 · ${snippet || "新分支"}`
+      : `Fork · ${snippet || "New Branch"}`;
+    const excerpt = message.content.replace(/\s+/g, " ").trim().slice(0, 180);
+    const prompt = isZh
+      ? `从上一会话该节点分叉继续分析：\n> ${excerpt}`
+      : `Continue analysis forked from previous message:\n> ${excerpt}`;
+    void createNewSession({
+      cwd: activeCwd(),
+      botId: message.botId ?? activeBot(),
+      title,
+      initialPrompt: prompt,
+    });
   };
 
   const submitFromHome = async (payload: ResearchComposerSubmitPayload) => {
@@ -602,52 +661,67 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const resolveMemoryProposal = (
     id: string,
     action: "accept_project" | "accept_global" | "dismiss",
+    options?: ResolveProposalOptions,
   ) => {
     const target = memoryProposals().find((p) => p.id === id);
     if (!target || target.status !== "pending" || resolvingProposalIds.has(id)) return;
+
+    const resolvedOptions: ResolveProposalOptions = {
+      projectCwd: options?.projectCwd ?? activeCwd(),
+      editedTitle: options?.editedTitle,
+      editedContent: options?.editedContent,
+    };
 
     const cur = client();
     if (cur.memory) {
       resolvingProposalIds.add(id);
       void cur.memory
-        .resolveProposal(id, action, activeCwd())
+        .resolveProposal(id, action, resolvedOptions)
         .then((created) => {
           if (client() !== cur) return;
-          memoryProposals.update((list) =>
-            list.map((p) =>
-              p.id === id
-                ? { ...p, status: action === "dismiss" ? "dismissed" : "accepted" }
-                : p,
-            ),
-          );
-          if (created) {
-            memoryItems.update((list) => [created, ...list.filter((m) => m.id !== created.id)]);
-          }
+          batch(() => {
+            memoryProposals.update((list) =>
+              list.map((p) =>
+                p.id === id
+                  ? { ...p, status: action === "dismiss" ? "dismissed" : "accepted" }
+                  : p,
+              ),
+            );
+            if (created) {
+              memoryItems.update((list) => [created, ...list.filter((m) => m.id !== created.id)]);
+            }
+            if (action !== "dismiss") {
+              memoryRevision.update((n) => n + 1);
+            }
+          });
         })
         .catch(() => {})
         .finally(() => {
           resolvingProposalIds.delete(id);
         });
     } else {
-      memoryProposals.update((list) =>
-        list.map((p) =>
-          p.id === id
-            ? { ...p, status: action === "dismiss" ? "dismissed" : "accepted" }
-            : p,
-        ),
-      );
-      if (action !== "dismiss") {
-        const scope = action === "accept_project" ? "project" : "global";
-        const created: MemoryItem = {
-          id: `mem-prop-${id}`,
-          scope,
-          title: target.title,
-          content: target.summary,
-          projectCwd: scope === "project" ? activeCwd() : undefined,
-          updatedAt: Date.now(),
-        };
-        memoryItems.update((list) => [created, ...list.filter((m) => m.id !== created.id)]);
-      }
+      batch(() => {
+        memoryProposals.update((list) =>
+          list.map((p) =>
+            p.id === id
+              ? { ...p, status: action === "dismiss" ? "dismissed" : "accepted" }
+              : p,
+          ),
+        );
+        if (action !== "dismiss") {
+          const scope = action === "accept_project" ? "project" : "global";
+          const created: MemoryItem = {
+            id: `mem-prop-${id}`,
+            scope,
+            title: resolvedOptions.editedTitle ?? target.title,
+            content: resolvedOptions.editedContent ?? target.summary,
+            projectCwd: scope === "project" ? resolvedOptions.projectCwd : undefined,
+            updatedAt: Date.now(),
+          };
+          memoryItems.update((list) => [created, ...list.filter((m) => m.id !== created.id)]);
+          memoryRevision.update((n) => n + 1);
+        }
+      });
     }
   };
 
@@ -743,6 +817,63 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     previewArtifact.set(null);
   };
 
+  const openBotDocEditor = (bot: BotSquadronMember, docKind: "soul" | "memory") => {
+    batch(() => {
+      artifactPreviewSeq += 1;
+      previewArtifact.set(null);
+      customInspector.set({ kind: "bot-doc", bot, docKind });
+      inspectorOpen.set(true);
+    });
+  };
+
+  const saveBotDoc = async (botId: InsectId, docKind: "soul" | "memory", content: string) => {
+    const cur = client();
+    await cur.ops.updateBotDoc(botId, docKind, content);
+    if (client() !== cur) return;
+    squadronRevision.update((n) => n + 1);
+  };
+
+  const openJobLogInspector = (job: ComputeJob, logText: string) => {
+    batch(() => {
+      artifactPreviewSeq += 1;
+      previewArtifact.set(null);
+      customInspector.set({ kind: "job-log", job, logText });
+      inspectorOpen.set(true);
+    });
+  };
+
+  const openSkillPreview = (skill: SkillCatalogEntry) => {
+    batch(() => {
+      artifactPreviewSeq += 1;
+      previewArtifact.set(null);
+      customInspector.set({ kind: "skill", skill });
+      inspectorOpen.set(true);
+    });
+  };
+
+  const closeCustomInspector = () => {
+    batch(() => {
+      customInspector.set(null);
+      if (!defaultInspectorOpenForRoute(route())) {
+        inspectorOpen.set(false);
+      }
+    });
+  };
+
+  const handleModelsChanged = (nextModels: ModelInfo[]) => {
+    batch(() => {
+      models.set(nextModels);
+      const curId = selectedModelId();
+      const enabledModels = nextModels.filter((m) => m.enabled !== false);
+      const stillEnabled = enabledModels.some(
+        (m) => m.id === curId || `${m.provider}/${m.id}` === curId,
+      );
+      if (!stillEnabled && enabledModels.length > 0) {
+        selectedModelId.set(enabledModels[0]!.id);
+      }
+    });
+  };
+
   const selectModel = (modelId: string) => {
     selectedModelId.set(modelId);
     const matched = models().find((m) => m.id === modelId);
@@ -834,7 +965,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         align: "left",
         label: connLabel,
         tone: connTone,
-        onPress: () => setRoute("settings"),
+        onPress: () => openSettings("sync"),
         testID: "statusbar-driver",
       },
       {
@@ -866,7 +997,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         align: "right",
         label: fbLabel,
         tone: fbOn ? "ok" : "neutral",
-        onPress: () => setRoute("settings"),
+        onPress: () => openSettings("fastbrain"),
         testID: "statusbar-fastbrain",
       },
       {
@@ -939,7 +1070,11 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     sidebarOpen,
     inspectorOpen,
     previewArtifact,
+    customInspector,
     squadronTab,
+    settingsTab,
+    memoryRevision,
+    squadronRevision,
     commandOpen,
     stressTrigger,
     lastPerfMetrics,
@@ -951,12 +1086,16 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     openConversation,
     openSession,
     openSquadron,
+    openSettings,
     createNewSession,
     createSessionInProject,
     selectProjectCwd,
+    selectProject,
+    forkFromMessage,
     submitFromHome,
     archiveSession,
     selectModel,
+    handleModelsChanged,
     setFastBrainEnabled,
     citeKnowledgeInConversation,
     askDroneAboutPaper,
@@ -965,7 +1104,11 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     openFilePreview,
     openAttachmentPreview,
     closeArtifactPreview,
-    openSettings: () => setRoute("settings"),
+    openBotDocEditor,
+    saveBotDoc,
+    openJobLogInspector,
+    openSkillPreview,
+    closeCustomInspector,
     openCommandPalette: () => commandOpen.set(true),
     closeCommandPalette: () => commandOpen.set(false),
     toggleCommandPalette: () => commandOpen.update((v) => !v),
