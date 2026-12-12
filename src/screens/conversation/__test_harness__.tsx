@@ -52,6 +52,11 @@ function ConversationTestHarness() {
   // Wrap mock client so tests can deterministically trigger send failure or slow streaming
   const wrappedClient: DroneClient = {
     ...mock,
+    workspace: {
+      ...mock.workspace,
+      async pickAttachment(){return {id:"att-py",name:"run_scvi.py",kind:"file",path:"/research/lung-gut-atlas/scripts/run_scvi.py"};},
+      async validateAttachments(){if (slowStreamMode()) throw Object.assign(Error(),{code:"ATTACHMENT_UNREADABLE"});}
+    },
     sessions: {
       ...mock.sessions,
       async send(sessionId, text) {

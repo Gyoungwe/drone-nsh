@@ -1,3 +1,4 @@
+import {childEvent} from "./turn";
 import { actionError } from "../../i18n/feedback";
 import { batch, effect, Scroll, signal, Text, View } from "nsh";
 import { Input, TextView } from "nsh/base";
@@ -84,10 +85,19 @@ export function SubagentChildView(props: SubagentChildViewProps) {
       errorText.set(null);
     });
 
+    let changed=false;
+    const unsubscribe=activeClient.events.subscribe(event=>{
+      const next=childEvent(snapshot(),event);
+      if(next!==snapshot()){changed=true; snapshot.set(next);}
+      if(event.type==="tool_stage" && event.handoff?.childSessionId===incoming.childSessionId) {
+        changed=true;
+        snapshot.set({...snapshot(),status:event.handoff.status,summary:event.handoff.summary});
+      }
+    });
     void activeClient.sessions
       .getChild(incoming.childSessionId)
       .then((fresh) => {
-        if (!cancelled && fresh) {
+        if (!cancelled && !changed && fresh) {
           snapshot.set(fresh);
         }
       })
@@ -97,6 +107,7 @@ export function SubagentChildView(props: SubagentChildViewProps) {
 
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   });
 
@@ -326,6 +337,9 @@ export function SubagentChildView(props: SubagentChildViewProps) {
                       {formatClock(msg().createdAt)}
                     </Text>
                   </View>
+                  <Each of={msg().processSteps??[]} key={(s,i)=>s.id??String(i)}>
+                    {s=><Text style={{fontSize:12,color:palette().inkMuted}}>{s().label} {s().detail??""}</Text>}
+                  </Each>
                   <TextView
                     markdown={msg().content}
                     selectable={true}

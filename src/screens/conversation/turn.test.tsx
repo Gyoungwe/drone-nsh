@@ -1,0 +1,78 @@
+import { open, test, expect } from "nsh/test";
+import { railWidth, sessionTitle, workspaceLabel } from "./layout";
+import { phase, recentSteps, traceSummary, upsertTrace } from "./turn";
+
+test("过程按稳定 ID 合并，显示当前动作和来源数，完成折叠，错误保留", () => {
+  const event = {
+    type: "tool_stage",
+    messageId: "turn",
+    sessionId: "s",
+    stage: "读取文件",
+    phase: "running",
+    steps: [{ id: "read", label: "读取文件", kind: "tool", status: "running", sourceCount: 2 }],
+  } as const;
+  const rows = upsertTrace([], event);
+  expect(traceSummary(rows[0]!.processSteps!, true)).toContain("读取文件 · 2");
+  for (const status of ["done", "error"] as const) {
+    const steps = upsertTrace(rows, { ...event, steps: [{ ...event.steps[0], status }] })[0]!.processSteps!;
+    expect(steps.length).toBe(1);
+    expect(phase(steps)).toBe(status);
+  }
+});
+
+test("子助手只展示最近三步", () => {
+  const lines = recentSteps({
+    childSessionId: "child",
+    title: "资料",
+    botId: "bee",
+    status: "running",
+    summary: "",
+    stepCount: 4,
+    childMessages: ["一", "二", "三", "四"].map((content) => ({
+      id: content,
+      content,
+      role: "assistant",
+      createdAt: 0,
+    })),
+  });
+  expect(lines.join("")).toBe("二三四");
+});
+
+test("本轮记忆可由右栏打开原文",async()=>{
+ const app=await open("../../../__app_harness__.tsx",{width:1600,height:950,platform:"macos"});
+ await app.press("id:sidebar-session-open-sess-lung-gut-01");
+ await app.waitFor("id:turn-memory");
+ await app.wait(80);
+ expect(app.texts().join("|")).toContain("本轮记忆 · 1 条");
+ await app.press("id:turn-memory >> text:scVI 批次校正基准参数");
+ await app.wait(50);
+ expect(app.texts().join("|")).toContain("保留 condition 生物学差异");
+});
+
+test("默认标题和临时工作区", () => {
+  expect(sessionTitle("Untitled session")).toBe("新会话");
+  expect(workspaceLabel("/var/folders/T/nsh-test-1")).toBe("默认工作区");
+});
+
+test("拖宽右栏时阅读区最多 1040", async () => {
+  expect(railWidth(0, 1300)).toBe(296);
+  const app = await open("../../../__app_harness__.tsx", { width: 1800, height: 950, platform: "macos" });
+  await app.press("id:sidebar-session-open-sess-lung-gut-01");
+  await app.waitFor("id:conversation-message-list");
+  expect(app.layout("id:conversation-message-list")!.width).toBe(1040);
+  await app.drag("id:rail-resize", { x: -100 });
+  expect(app.layout("id:conversation-rail")!.width > 350).toBe(true);
+});
+
+test("附件失效时阻止发送，保留草稿并允许移除", async () => {
+  const app = await open("./__test_harness__.tsx");
+  await app.press("id:harness-toggle-slow");
+  await app.press("id:composer-attach-btn");
+  await app.type("id:conversation-input", "文件检查");
+  await app.press("id:composer-send-btn");
+  await app.wait(80);
+  expect(app.texts().join(" ")).toContain("无法读取附件");
+  expect(app.shows("id:attachment-chip-att-py")).toBe(true);
+  await app.press("id:attachment-remove-att-py");
+  expect(app.shows("id:conv-error-banner")).toBe(false);
+});
