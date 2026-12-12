@@ -1,14 +1,28 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
+import { Button, Input } from "nsh/base";
 import type { ScheduleEntry } from "../../client";
 import { language } from "../../i18n";
-import { MetaTag, Switch } from "../../primitives";
-import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { MetaTag, Switch, V2Button } from "../../primitives";
+import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { opsT } from "./strings";
 
 export interface SchedulesTabProps {
   schedules: readonly ScheduleEntry[];
   onToggleSchedule: (scheduleId: string, enabled: boolean) => void;
+  onCreateSchedule?: (input: {
+    botId: InsectId;
+    title: string;
+    rhythm: string;
+  }) => Promise<ScheduleEntry | void> | void;
+  onUpdateScheduleRhythm?: (
+    scheduleId: string,
+    rhythm: string,
+  ) => Promise<ScheduleEntry | void> | void;
+  onTriggerScheduleNow?: (scheduleId: string) => Promise<ScheduleEntry | void> | void;
+  onDeleteSchedule?: (scheduleId: string) => Promise<void> | void;
 }
+
+const BOT_IDS: readonly InsectId[] = ["bee", "dragonfly", "beetle", "mantis", "ant"];
 
 function outcomeBadge(outcome: ScheduleEntry["lastOutcome"]): {
   label: string;
@@ -21,19 +35,197 @@ function outcomeBadge(outcome: ScheduleEntry["lastOutcome"]): {
 }
 
 export function SchedulesTab(props: SchedulesTabProps) {
+  const showCreateForm = signal(false);
+  const draftBotId = signal<InsectId>("dragonfly");
+  const draftTitle = signal("");
+  const draftRhythm = signal("每天 08:30");
+
+  const editingId = signal<string | null>(null);
+  const editRhythmDraft = signal("");
+
+  const handleCreate = () => {
+    const title = draftTitle().trim();
+    const rhythm = draftRhythm().trim();
+    if (!title || !rhythm) return;
+    void Promise.resolve(
+      props.onCreateSchedule?.({
+        botId: draftBotId(),
+        title,
+        rhythm,
+      }),
+    ).then(() => {
+      draftTitle.set("");
+      draftRhythm.set("每天 08:30");
+      showCreateForm.set(false);
+    });
+  };
+
+  const handleStartEditTime = (entry: ScheduleEntry) => {
+    editingId.set(entry.id);
+    editRhythmDraft.set(entry.rhythm);
+  };
+
+  const handleSaveEditTime = (scheduleId: string) => {
+    const nextRhythm = editRhythmDraft().trim();
+    if (!nextRhythm) return;
+    void Promise.resolve(props.onUpdateScheduleRhythm?.(scheduleId, nextRhythm)).then(() => {
+      editingId.set(null);
+    });
+  };
+
+  const inputStyle = () => ({
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: RADIUS.control,
+    borderWidth: 1,
+    borderColor: palette().borderStrong,
+    backgroundColor: palette().surface,
+    color: palette().ink,
+    fontSize: 12,
+  });
+
   return (
-    <View testID="ops-schedules-tab" style={{ gap: 8 }}>
+    <View testID="ops-schedules-tab" style={{ gap: 10 }}>
+      {/* Top action bar */}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+        }}
+      >
+        <Text style={{ fontSize: 12, fontWeight: "600", color: palette().inkSubtle }}>
+          {`${opsT("tabSchedules")} · ${props.schedules.length}`}
+        </Text>
+        <V2Button
+          testID="ops-schedule-new-btn"
+          variant="secondary"
+          size="sm"
+          onPress={() => showCreateForm.set(!showCreateForm())}
+        >
+          {opsT("scheduleNewButton")}
+        </V2Button>
+      </View>
+
+      {/* Lightweight New Schedule Form */}
+      <If when={showCreateForm()}>
+        <View
+          testID="ops-schedule-create-form"
+          style={{
+            borderRadius: RADIUS.panel,
+            borderWidth: 1,
+            borderColor: palette().borderStrong,
+            backgroundColor: palette().canvas,
+            padding: 12,
+            gap: 10,
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
+            {opsT("scheduleCreateTitle")}
+          </Text>
+
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 11, color: palette().inkMuted }}>
+              {opsT("scheduleBotLabel")}
+            </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              <Each of={BOT_IDS} key={(id) => id}>
+                {(id) => {
+                  const insect = () => INSECT_COLORS[id()];
+                  const selected = () => draftBotId() === id();
+                  return (
+                    <Button
+                      testID={`ops-schedule-bot-${id()}`}
+                      accessibilityLabel={
+                        language() === "zh" ? insect().labelZh : insect().labelEn
+                      }
+                      onPress={() => draftBotId.set(id())}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 6,
+                        paddingHorizontal: 9,
+                        paddingVertical: 5,
+                        borderRadius: RADIUS.pill,
+                        borderWidth: 1,
+                        borderColor: selected() ? palette().ink : palette().border,
+                        backgroundColor: selected() ? palette().surfaceSubtle : palette().surface,
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: RADIUS.pill,
+                          backgroundColor: insect().fill,
+                          borderWidth: 1,
+                          borderColor: insect().stroke,
+                        }}
+                      />
+                      <Text style={{ fontSize: 11, color: palette().ink }}>
+                        {language() === "zh" ? insect().labelZh : insect().labelEn}
+                      </Text>
+                    </Button>
+                  );
+                }}
+              </Each>
+            </View>
+          </View>
+
+          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+            <Input
+              testID="ops-schedule-title-input"
+              value={draftTitle()}
+              placeholder={opsT("scheduleTitlePlaceholder")}
+              onChange={(e) => draftTitle.set(e.value)}
+              style={{ ...inputStyle(), flex: 2, minWidth: 200 }}
+            />
+            <Input
+              testID="ops-schedule-rhythm-input"
+              value={draftRhythm()}
+              placeholder={opsT("scheduleRhythmPlaceholder")}
+              onChange={(e) => draftRhythm.set(e.value)}
+              onSubmit={handleCreate}
+              style={{ ...inputStyle(), flex: 1, minWidth: 140 }}
+            />
+          </View>
+
+          <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+            <V2Button
+              testID="ops-schedule-create-cancel"
+              variant="ghost"
+              size="xs"
+              onPress={() => showCreateForm.set(false)}
+            >
+              {opsT("scheduleCancel")}
+            </V2Button>
+            <V2Button
+              testID="ops-schedule-create-submit"
+              variant="primary"
+              size="xs"
+              disabled={!draftTitle().trim() || !draftRhythm().trim()}
+              onPress={handleCreate}
+            >
+              {opsT("scheduleCreateSubmit")}
+            </V2Button>
+          </View>
+        </View>
+      </If>
+
       <If when={props.schedules.length === 0}>
         <Text style={{ fontSize: 12, color: palette().inkSubtle, paddingVertical: 12 }}>
           {opsT("scheduleEmpty")}
         </Text>
       </If>
+
       <Each of={props.schedules} key={(s) => s.id}>
         {(entry) => {
           const insect = () => INSECT_COLORS[entry().botId];
           const insectName = () =>
             language() === "zh" ? insect().labelZh : insect().labelEn;
           const badge = () => outcomeBadge(entry().lastOutcome);
+          const isEditing = () => editingId() === entry().id;
 
           return (
             <View
@@ -43,9 +235,9 @@ export function SchedulesTab(props: SchedulesTabProps) {
                 borderWidth: 1,
                 borderColor: palette().border,
                 backgroundColor: palette().surface,
-                paddingHorizontal: 12,
-                paddingVertical: 10,
-                gap: 6,
+                paddingHorizontal: 14,
+                paddingVertical: 11,
+                gap: 8,
                 opacity: entry().enabled ? 1 : 0.72,
               }}
             >
@@ -57,18 +249,20 @@ export function SchedulesTab(props: SchedulesTabProps) {
                   gap: 8,
                 }}
               >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1 }}>
                   <View
                     style={{
-                      width: 8,
-                      height: 8,
+                      width: 9,
+                      height: 9,
                       borderRadius: RADIUS.pill,
                       backgroundColor: insect().fill,
-                      borderWidth: 1,
+                      borderWidth: 1.5,
                       borderColor: insect().stroke,
                     }}
                   />
-                  <Text style={{ fontSize: 11, color: palette().inkMuted }}>{insectName()}</Text>
+                  <Text style={{ fontSize: 11, fontWeight: "500", color: palette().inkMuted }}>
+                    {insectName()}
+                  </Text>
                   <If when={badge() !== null}>
                     <MetaTag tone={badge()?.tone ?? "default"}>{badge()?.label ?? ""}</MetaTag>
                   </If>
@@ -81,7 +275,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
                 />
               </View>
 
-              <Text style={{ fontSize: 13, fontWeight: "500", color: palette().ink }}>
+              <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
                 {entry().title}
               </Text>
 
@@ -91,27 +285,94 @@ export function SchedulesTab(props: SchedulesTabProps) {
                   alignItems: "center",
                   justifyContent: "space-between",
                   gap: 8,
+                  flexWrap: "wrap",
                 }}
               >
-                <Text
-                  style={{
-                    fontSize: 11,
-                    color: palette().inkSubtle,
-                    fontVariant: [...TYPOGRAPHY.tabularNums],
-                  }}
-                >
-                  {entry().rhythm}
-                </Text>
-                <Text
-                  style={{
-                    fontSize: 11,
-                    color: palette().inkMuted,
-                    fontVariant: [...TYPOGRAPHY.tabularNums],
-                  }}
-                >
-                  {opsT("scheduleNextRun", { time: entry().nextRunAt })}
-                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                  <Text
+                    testID={`ops-schedule-rhythm-${entry().id}`}
+                    style={{
+                      fontSize: 11,
+                      color: palette().inkSubtle,
+                      fontVariant: [...TYPOGRAPHY.tabularNums],
+                    }}
+                  >
+                    {entry().rhythm}
+                  </Text>
+                  <Text
+                    testID={`ops-schedule-next-${entry().id}`}
+                    style={{
+                      fontSize: 11,
+                      color: palette().inkMuted,
+                      fontVariant: [...TYPOGRAPHY.tabularNums],
+                    }}
+                  >
+                    {opsT("scheduleNextRun", { time: entry().nextRunAt })}
+                  </Text>
+                </View>
+
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <V2Button
+                    testID={`ops-schedule-trigger-${entry().id}`}
+                    variant="secondary"
+                    size="xs"
+                    onPress={() => props.onTriggerScheduleNow?.(entry().id)}
+                  >
+                    {opsT("scheduleTriggerNow")}
+                  </V2Button>
+                  <V2Button
+                    testID={`ops-schedule-edit-btn-${entry().id}`}
+                    variant="ghost"
+                    size="xs"
+                    onPress={() =>
+                      isEditing() ? editingId.set(null) : handleStartEditTime(entry())
+                    }
+                  >
+                    {opsT("scheduleEditTime")}
+                  </V2Button>
+                  <V2Button
+                    testID={`ops-schedule-delete-${entry().id}`}
+                    variant="ghost"
+                    size="xs"
+                    onPress={() => props.onDeleteSchedule?.(entry().id)}
+                  >
+                    {opsT("scheduleDelete")}
+                  </V2Button>
+                </View>
               </View>
+
+              {/* Inline edit rhythm bar */}
+              <If when={isEditing()}>
+                <View
+                  testID={`ops-schedule-edit-bar-${entry().id}`}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    paddingTop: 6,
+                    borderTopWidth: 1,
+                    borderTopColor: palette().border,
+                  }}
+                >
+                  <Input
+                    testID={`ops-schedule-edit-input-${entry().id}`}
+                    value={editRhythmDraft()}
+                    placeholder={opsT("scheduleRhythmPlaceholder")}
+                    onChange={(e) => editRhythmDraft.set(e.value)}
+                    onSubmit={() => handleSaveEditTime(entry().id)}
+                    style={{ ...inputStyle(), flex: 1 }}
+                  />
+                  <V2Button
+                    testID={`ops-schedule-edit-save-${entry().id}`}
+                    variant="primary"
+                    size="xs"
+                    disabled={!editRhythmDraft().trim()}
+                    onPress={() => handleSaveEditTime(entry().id)}
+                  >
+                    {opsT("scheduleSaveTime")}
+                  </V2Button>
+                </View>
+              </If>
             </View>
           );
         }}
