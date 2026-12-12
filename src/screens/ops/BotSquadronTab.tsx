@@ -88,7 +88,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
     const bot = selectedBot();
     const kind = editingKind();
     if (!bot || !kind) return;
-    const filename = kind === "soul" ? "SOUL.md" : "MEMORY.md";
+    const filename = kind === "soul" ? opsT("botRoleDoc") : opsT("botMemoryDoc");
     savingDoc.set(true);
     saveNotice.set(null);
     void Promise.resolve(props.onSaveBotDoc?.(bot.id, kind, docDraft()))
@@ -298,7 +298,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                         <Button
                           testID="ops-bot-doc-soul"
-                          accessibilityLabel="SOUL.md"
+                          accessibilityLabel={opsT("botRoleDoc")}
                           onPress={() => handleOpenDoc(bot(), "soul")}
                           style={{
                             flexDirection: "row",
@@ -325,7 +325,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                               textDecorationLine: "underline",
                             }}
                           >
-                            SOUL.md
+                            {opsT("botRoleDoc")}
                           </Text>
                           <Text
                             testID="ops-bot-doc-soul-stats"
@@ -344,7 +344,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
 
                         <Button
                           testID="ops-bot-doc-memory"
-                          accessibilityLabel="MEMORY.md"
+                          accessibilityLabel={opsT("botMemoryDoc")}
                           onPress={() => handleOpenDoc(bot(), "memory")}
                           style={{
                             flexDirection: "row",
@@ -371,7 +371,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                               textDecorationLine: "underline",
                             }}
                           >
-                            MEMORY.md
+                            {opsT("botMemoryDoc")}
                           </Text>
                           <Text
                             testID="ops-bot-doc-memory-stats"
@@ -421,7 +421,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                             }}
                           >
                             {opsT("botDocEditing", {
-                              file: editingKind() === "soul" ? "SOUL.md" : "MEMORY.md",
+                              file: editingKind() === "soul" ? opsT("botRoleDoc") : opsT("botMemoryDoc"),
                             })}
                           </Text>
                           <V2Button
@@ -574,7 +574,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                     </Each>
                   </View>
 
-                  {/* Bot Handoffs Card */}
+                  {/* Assistant Handoffs Card */}
                   <View
                     testID="ops-bot-handoffs-card"
                     style={{

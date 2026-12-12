@@ -197,7 +197,7 @@ export const INITIAL_MESSAGES: Record<string, ChatMessage[]> = {
       processSteps: [
         {
           kind: "jev",
-          label: "Jev 快脑路由：多组学生信整合 + 文献交叉核验",
+          label: "任务分配：多组学生信整合 + 文献交叉核验",
           detail: "intent=scRNA_batch_benchmark (12ms)",
           durationMs: 12,
           status: "done",
@@ -426,8 +426,8 @@ export const INITIAL_BOTS: readonly BotSquadronMember[] = [
     nameEn: "Ant · Knowledge",
     role: "知识库归档与双链整理",
     status: "idle",
-    progressText: "已同步 4 篇实验记录至 Vault",
-    soulContent: "# Ant · 知识库整理设定\n\n持续维护科研 Vault 笔记双链、标签体系与记忆沉淀提案，保持每条结论可回溯至原始会话。\n",
+    progressText: "已同步 4 篇实验记录至知识库",
+    soulContent: "# Ant · 知识库整理设定\n\n持续维护科研笔记双链、标签体系与记忆沉淀提案，保持每条结论可回溯至原始会话。\n",
     memoryContent: "# Ant · 知识库结构记忆\n\n- 目录规范：`protocols/`（标准规程）、`findings/`（阶段结论）、`notes/`（阅读笔记）\n",
     recentRuns: [
       {
@@ -518,14 +518,14 @@ export const INITIAL_KNOWLEDGE_VAULTS: readonly KnowledgeVaultInfo[] = [
   {
     id: "vault-main",
     name: "肺肠轴科研知识库",
-    path: "/vault/lung-gut-kb",
+    path: "/research/lung-gut-kb",
     noteCount: 24,
     active: true,
   },
   {
     id: "vault-methods",
     name: "生信方法学归档库",
-    path: "/vault/bio-methods-kb",
+    path: "/research/bio-methods-kb",
     noteCount: 68,
     active: false,
   },
@@ -550,7 +550,7 @@ export const INITIAL_LITERATURE: readonly LiteratureRecord[] = [
     abstractZh: "提出 scANVI 深度生成模型，在跨批次单细胞转录组整合中兼顾批次混合度与稀有细胞类型保真。",
     abstractEn: "Introduces scANVI, a semi-supervised deep generative model for probabilistic harmonization and annotation of single-cell datasets.",
     previewKind: "pdf",
-    previewPath: "/vault/papers/xu-2021-scanvi.pdf",
+    previewPath: "/research/papers/xu-2021-scanvi.pdf",
   },
   {
     id: "lit-002",
@@ -578,7 +578,7 @@ export const INITIAL_LITERATURE: readonly LiteratureRecord[] = [
     abstractZh: "系统评测 16 种单细胞图谱整合算法在批次去除与生物学变异保留之间的权衡（注：本地 BibTeX 页码与 Crossref 存在 1 页偏差）。",
     abstractEn: "Benchmarks 16 atlas-level single-cell integration methods across batch removal and bio-conservation metrics.",
     previewKind: "pdf",
-    previewPath: "/vault/papers/luecken-2022-scib.pdf",
+    previewPath: "/research/papers/luecken-2022-scib.pdf",
   },
 ];
 
@@ -698,7 +698,7 @@ export const INITIAL_BUILTIN_EXTENSIONS: readonly BuiltinExtensionInfo[] = [
   { id: "ext-knowledge", name: "pi-knowledge", version: "1.6.1", description: "知识库双链索引、Diff 审阅与记忆沉淀", enabled: true },
   { id: "ext-analysis", name: "pi-analysis", version: "1.9.0", description: "单细胞/多组学脚本执行与统计核查", enabled: true },
   { id: "ext-lab-tools", name: "pi-lab-tools", version: "1.3.4", description: "SSH / Slurm 集群作业监控与配额状态栏", enabled: true },
-  { id: "ext-bots", name: "pi-bots", version: "2.1.0", description: "5 昆虫编队协同与 Handoff v2 交接", enabled: true },
+  { id: "ext-bots", name: "pi-bots", version: "2.1.0", description: "五位科研助手协同工作与任务交接", enabled: true },
 ];
 
 export const INITIAL_LOCAL_EXTENSIONS: readonly LocalExtensionEntry[] = [
@@ -753,7 +753,7 @@ export const INITIAL_MODELS: readonly ModelInfo[] = [
 ];
 
 export const INITIAL_PROVIDERS: readonly ProviderAuthInfo[] = [
-  { provider: "anthropic", label: "Anthropic (Pi OAuth)", authKind: "oauth", connected: true, accountHint: "Gyoungwe · Pro 5h/7d" },
+  { provider: "anthropic", label: "Anthropic", authKind: "oauth", connected: true, accountHint: "Gyoungwe · Pro 5h/7d" },
   { provider: "google", label: "Google Gemini", authKind: "oauth", connected: true, accountHint: "gyoungwe@lab.edu" },
   { provider: "deepseek", label: "DeepSeek API", authKind: "api-key", connected: true, accountHint: "sk-••••9f2a" },
 ];
@@ -785,7 +785,7 @@ export const INITIAL_SKILLS: readonly SkillCatalogEntry[] = [
     name: "kb-tidy",
     version: "1.4.2",
     summaryZh: "自动巡检知识库孤立双链、重复标签与断链引用",
-    summaryEn: "Audits orphan wikilinks, duplicate tags, and broken vault references",
+    summaryEn: "Audits orphan wikilinks, duplicate tags, and broken knowledge base links",
     detailMarkdown: "# kb-tidy\n\n- 扫描 Markdown frontmatter 与双向链接\n- 生成可审阅 Diff 补丁，默认不破坏原始笔记\n",
     updatable: true,
   },
@@ -803,10 +803,10 @@ export const INITIAL_SETTINGS: DroneSettingsSnapshot = {
   autoCompact: true,
   permissionMode: "default",
   fastBrainEnabled: true,
-  fastBrainModel: "Jev-Laya-ONNX-v2 (INT8)",
+  fastBrainModel: "Local",
   fastBrainLatencyMs: 12,
   translationModel: "google/gemini-3.5-pro",
-  webdavUrl: "https://dav.lab.edu/vault/drone-kb",
+  webdavUrl: "https://dav.lab.edu/research/drone-kb",
   webdavEnabled: true,
 };
 

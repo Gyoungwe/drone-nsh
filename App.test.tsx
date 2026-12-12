@@ -19,7 +19,7 @@ test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar,
   expect(app.shows("id:backend-unavailable")).toBe(false);
   expect(homeText).toContain("账号 Gyoungwe · 5h 78% · 7d 42%");
   expect(homeText).toContain("HPC 2/2 在线 · 1 作业运行中");
-  expect(homeText).toContain("快脑 ON · 12ms");
+  expect(homeText).toContain("任务辅助已开启 · 12ms");
 
   // Open seeded conversation via sidebar session row
   await app.press("id:sidebar-session-open-sess-lung-gut-01");
@@ -225,7 +225,7 @@ test("E2E 4: LiteratureScreen categories, DOI import, zero Zotero, institution l
   expect(app.count("id:lazy-artifact-webview")).toBe(0);
 });
 
-test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to conversation, skill right-pane preview, Fast-Brain StatusBar sync, sync settings)", async () => {
+test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to conversation, skill right-pane preview, Task Assistance StatusBar sync, sync settings)", async () => {
   const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:screen-home");
 
@@ -244,13 +244,13 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   await app.press("id:inspector-botdoc-close");
   await app.waitUntil(() => !app.shows("id:workbench-inspector"));
 
-  // 2. StatusBar Fast-Brain slot jumps directly to Settings -> Fast-Brain tab
+  // 2. StatusBar Task Assistance slot jumps directly to Settings -> Task Assistance tab
   await app.press("id:statusbar-fastbrain");
   await app.waitFor("id:screen-settings");
   await app.waitFor("id:settings-tab-fastbrain");
-  expect(app.texts().join("\n")).toContain("快脑 ON · 12ms");
+  expect(app.texts().join("\n")).toContain("任务辅助已开启 · 12ms");
   await app.press("id:settings-fastbrain-switch");
-  await app.waitUntil(() => app.texts().join("\n").includes("快脑 OFF"));
+  await app.waitUntil(() => app.texts().join("\n").includes("任务辅助已关闭"));
 
   // 3. Extensions & Skills tab: local extension hot-load + skill click opens right-pane Chinese overview
   await app.press("扩展与技能");

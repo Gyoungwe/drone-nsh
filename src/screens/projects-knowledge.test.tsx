@@ -129,7 +129,7 @@ describe("NSH-8c ProjectsScreen & Knowledge/Memory Screen Upgrades", () => {
     await app.press("id:knowledge-vault-bind-btn");
 
     await app.waitFor("id:knowledge-tidy-prompt-modal");
-    expect(app.texts().join("\n")).toContain("已绑定新 Vault，是否立即体检整理");
+    expect(app.texts().join("\n")).toContain("已选择新知识库，是否立即体检整理");
 
     await app.press("id:knowledge-tidy-prompt-run-btn");
     await app.waitFor("id:knowledge-tidy-banner");

@@ -49,7 +49,7 @@ export const enDict: Record<I18nKey, string> = {
   "knowledge.searchPlaceholder": "Search notes, gene symbols, or conclusions…",
   "knowledge.diffPreview": "Pre-save Diff Preview",
   "knowledge.save": "Save Changes",
-  "knowledge.saved": "Saved to Knowledge Vault",
+  "knowledge.saved": "Saved to Knowledge Base",
   "literature.title": "Literature & Verification",
   "literature.searchPlaceholder": "Search title, author, DOI, or species…",
   "literature.verified": "Verified",

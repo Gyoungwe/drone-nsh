@@ -41,7 +41,7 @@ test("OpsDrawer switches 4 tabs, omits ComputeMetricsPlot, and live-updates job_
   expect(app.texts().join("\n")).toContain("31m 05s");
 });
 
-test("SettingsSheet enforces Paper Light only, switches language, adds local extension, toggles Fast-Brain, tests provider, and only offers sync settings", async () => {
+test("SettingsSheet enforces Paper Light only, switches language, adds local extension, toggles Task Assistance, tests provider, and only offers sync settings", async () => {
   const app = await open("./ops/__harness__.tsx", { width: 960, height: 760, host: {} });
 
   await app.press("id:open-settings-btn");
@@ -63,8 +63,8 @@ test("SettingsSheet enforces Paper Light only, switches language, adds local ext
   await app.press("id:settings-local-ext-add-btn");
   await app.waitUntil(() => app.texts().join("\n").includes("my-rnaseq-ext"));
 
-  // 3. Fast-Brain & Session tab -> Language switch & Fast-Brain switch
-  await app.press("快脑与会话");
+  // 3. Task Assistance & Sessions tab -> Language switch & Task Assistance switch
+  await app.press("任务辅助与会话");
   await app.waitFor("id:settings-fastbrain-switch");
   await app.press("English");
   expect(app.texts()).toContain("lang:en");
@@ -72,7 +72,7 @@ test("SettingsSheet enforces Paper Light only, switches language, adds local ext
   await app.press("简体中文");
   expect(app.texts()).toContain("lang:zh");
   await app.press("id:settings-fastbrain-switch");
-  await app.waitUntil(() => app.texts().join("\n").includes("快脑 OFF"));
+  await app.waitUntil(() => app.texts().join("\n").includes("任务辅助已关闭"));
 
   await app.press("互联与同步");
   await app.waitFor("id:settings-webdav-card");

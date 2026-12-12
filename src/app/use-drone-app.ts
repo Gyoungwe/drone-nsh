@@ -885,8 +885,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     const fbOn = fastBrainEnabled();
     const latency = fastBrainLatencyMs() > 0 ? ` · ${fastBrainLatencyMs()}ms` : "";
     const fbLabel = fbOn
-      ? (isZh ? `快脑 ON${latency}` : `Fast-Brain ON${latency}`)
-      : (isZh ? "快脑 OFF" : "Fast-Brain OFF");
+      ? (isZh ? `任务辅助已开启${latency}` : `Task assistance enabled${latency}`)
+      : (isZh ? "任务辅助已关闭" : "Task assistance disabled");
 
     const hostSlots: StatusBarItem[] = [
       {

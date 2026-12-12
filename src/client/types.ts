@@ -546,11 +546,8 @@ export interface DroneClient {
 }
 
 export interface PipeTransport {
-  sendFrame(lineJson: string): void;
-  pollFrames(maxCount: number): string;
-  isAlive(): boolean;
-  hostPid(): number;
-  lastError(): string;
+  listen(onLine: (line: string) => void, onExit: (error?: string, code?: string) => void): void;
+  write(text: string): void;
   close(): void;
 }
 
@@ -558,7 +555,7 @@ export interface RustPipeDriverConfig {
   kind: "rust-pipe";
   helloTimeoutMs?: number;
   invokeTimeoutMs?: number;
-  pipeFactory?: (config: RustPipeDriverConfig, token: string) => PipeTransport;
+  pipeFactory?: () => PipeTransport;
 }
 
 export interface MockDriverConfig {

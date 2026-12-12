@@ -7,6 +7,7 @@ use std::path::{Component, Path};
 struct PdfRenderResponse {
     ok: bool,
     page_count: u32,
+    bytes: usize,
     width: u32,
     height: u32,
     path: String,
@@ -18,6 +19,7 @@ fn err_response(page_count: u32, msg: impl Into<String>) -> String {
     let resp = PdfRenderResponse {
         ok: false,
         page_count,
+        bytes: 0,
         width: 0,
         height: 0,
         path: String::new(),
@@ -202,6 +204,7 @@ mod macos_cg {
         page_index: u32,
         max_width_px: u32,
         out_png_path: &str,
+        dpi: Option<f64>,
     ) -> Result<PdfRenderResponse, (u32, String)> {
         if page_index == 0 {
             return Err((0, "pageIndex must be >= 1 (1-based PDF page index)".into()));
@@ -258,7 +261,10 @@ mod macos_cg {
             }
 
             let target_max_w = (max_width_px.clamp(1, 8192)) as f64;
-            let scale = target_max_w / page_w;
+            let scale = match dpi {
+                Some(dpi) => (dpi / 72.0).min(target_max_w / page_w.max(page_h)),
+                None => target_max_w / page_w,
+            };
             let out_w = (page_w * scale).round().max(1.0) as usize;
             let out_h = (page_h * scale).round().max(1.0) as usize;
 
@@ -359,6 +365,7 @@ mod macos_cg {
             Ok(PdfRenderResponse {
                 ok: true,
                 page_count,
+                bytes: png_len,
                 width: out_w as u32,
                 height: out_h as u32,
                 path: out_png_path.to_owned(),
@@ -374,6 +381,60 @@ pub struct PdfNative;
 
 #[module]
 impl PdfNative {
+    /// The host owns a fresh 0700 staging directory and removes it in finally.
+    /// Accept only fixed PNG filenames under a private mkdtemp in the shared temp root.
+    pub fn render_staged_page(
+        pdf: String,
+        page: u32,
+        max_edge: u32,
+        dpi: f64,
+        output_dir: String,
+    ) -> Result<String, String> {
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (pdf, page, max_edge, dpi, output_dir);
+            Err("Native PDF rendering requires macOS".into())
+        }
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::fs::MetadataExt;
+            validate_path(&pdf, "pdf")?;
+            validate_path(&output_dir, "outputDir")?;
+            let invalid = "Invalid PDF staging request";
+            let dir = Path::new(&output_dir);
+            let temp = std::env::temp_dir().canonicalize().map_err(|_| invalid)?;
+            let meta = dir.symlink_metadata().map_err(|_| invalid)?;
+            if !Path::new(&pdf).is_absolute()
+                || !dir.is_absolute()
+                || !meta.is_dir()
+                || meta.mode() & 0o077 != 0
+                || meta.uid() != unsafe { libc::geteuid() }
+                || dir.canonicalize().map_err(|_| invalid)?.parent() != Some(&temp)
+                || !dir
+                    .file_name()
+                    .and_then(|v| v.to_str())
+                    .is_some_and(|v| v.starts_with("drone-pdf-"))
+                || !(512..=2048).contains(&max_edge)
+                || !(72.0..=220.0).contains(&dpi)
+            {
+                return Err(invalid.into());
+            }
+            let target = dir.join(format!("page-{page}.png"));
+            if target.try_exists().map_err(|_| invalid)? {
+                return Err(invalid.into());
+            }
+            let response = macos_cg::render_pdf_page(
+                &pdf,
+                page,
+                max_edge,
+                target.to_str().ok_or(invalid)?,
+                Some(dpi),
+            )
+            .map_err(|_| "PDF rendering failed")?;
+            serde_json::to_string(&response).map_err(|e| e.to_string())
+        }
+    }
+
     /// Rasterizes a 1-based PDF page (`pageIndex >= 1`) onto a white background PNG scaled to `maxWidthPx`.
     /// Returns structured JSON `{ ok, pageCount, width, height, path, error? }`. Never panics.
     pub fn render_page_to_png(
@@ -394,7 +455,13 @@ impl PdfNative {
 
         #[cfg(target_os = "macos")]
         {
-            match macos_cg::render_pdf_page(&pdf_path, page_index, max_width_px, &out_png_path) {
+            match macos_cg::render_pdf_page(
+                &pdf_path,
+                page_index,
+                max_width_px,
+                &out_png_path,
+                None,
+            ) {
                 Ok(resp) => serde_json::to_string(&resp)
                     .unwrap_or_else(|e| err_response(resp.page_count, format!("JSON error: {e}"))),
                 Err((page_count, msg)) => err_response(page_count, msg),
@@ -494,6 +561,34 @@ mod tests {
         assert!(png_bytes.len() > 32);
         // Verify standard 8-byte PNG magic header
         assert_eq!(&png_bytes[..8], b"\x89PNG\r\n\x1a\n");
+
+        use std::os::unix::fs::DirBuilderExt;
+        let stage = dir.with_file_name(format!("drone-pdf-{}", std::process::id()));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&stage)
+            .unwrap();
+        let render = |out: &Path| {
+            PdfNative::render_staged_page(
+                pdf_path.display().to_string(),
+                1,
+                512,
+                216.0,
+                out.display().to_string(),
+            )
+        };
+        assert!(render(&dir).is_err());
+        let staged: serde_json::Value = serde_json::from_str(&render(&stage).unwrap()).unwrap();
+        assert_eq!(staged["width"], 512);
+        assert!(staged.get("data").is_none());
+        assert_eq!(
+            std::fs::metadata(staged["path"].as_str().unwrap())
+                .unwrap()
+                .len(),
+            staged["bytes"]
+        );
+        assert!(render(&stage).is_err());
+        std::fs::remove_dir_all(stage).unwrap();
 
         // Out-of-range page returns structured error without panic
         let oob_str = PdfNative::render_page_to_png(

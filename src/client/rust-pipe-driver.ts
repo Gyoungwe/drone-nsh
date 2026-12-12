@@ -1,4 +1,5 @@
-import { HostPipe, SystemOs } from "drone-host-nshm";
+import process from "process";
+import { SystemOs, PdfNative } from "drone-host-nshm";
 import type { DroneClient, DroneEvent, PipeTransport, RustPipeDriverConfig } from "./types";
 
 type Pending<T> = {
@@ -14,13 +15,74 @@ type Frame =
   | { type: "host_call"; id: string; method: string; args: unknown[] }
   | { type: "event"; seq: number; event: DroneEvent };
 
+function spawnHost(): PipeTransport {
+  const root = SystemOs.hostRoot();
+  // Resolve jiti/register absolutely so the child needs no cwd or extra fs grants.
+  const node = process.platform === "macos" ? "/opt/homebrew/bin/node" : "/usr/bin/node";
+  const child = process.spawn(node, [
+    "--disable-sigusr1", "--import", root + "/node_modules/jiti/lib/jiti-register.mjs",
+    root + "/packages/backend/src/nsh-host/cli.ts",
+  ], { stdin: "pipe", lines: true });
+  return {
+    listen(onLine, onExit) {
+      child.on("stdout", onLine);
+      child.on("exit", result => onExit(result.error ?? undefined, result.errorCode ?? undefined));
+    },
+    write(text) { child.write(text); },
+    close() { child.kill(); },
+  };
+}
+
+const MAX_LINE_BYTES = 8 * 1024 * 1024;
+const MAX_STDIN_BYTES = 1024 * 1024;
+const encoder = new TextEncoder();
+
+// A UTF-16 code unit needs at most three UTF-8 bytes. Avoid encoding short events twice.
+function exceedsBytes(text: string, limit: number) {
+  return text.length > limit || (text.length * 3 > limit && encoder.encode(text).length > limit);
+}
+
+function send(pipe: PipeTransport, frame: unknown) {
+  const line = JSON.stringify(frame) + "\n";
+  if (exceedsBytes(line, MAX_STDIN_BYTES)) {
+    throw new Error("Pipe request exceeds 1 MiB");
+  }
+  pipe.write(line);
+}
+
+// os.renderPdfPages extends PdfPageRenderParams with a host-owned staging directory.
+// The backend validates the PDF source and reads and unlinks these PNGs locally.
+function renderPdfPages(args: unknown[]) {
+  const request = args[0] as Record<string, unknown> | undefined;
+  if (args.length !== 1 || !request || request.format !== "png" ||
+      typeof request.path !== "string" || typeof request.outputDir !== "string" ||
+      typeof request.dpi !== "number" || typeof request.maxEdgePx !== "number" ||
+      !Number.isInteger(request.maxEdgePx) || !Array.isArray(request.pages) ||
+      !request.pages.length || request.pages.length > 4 ||
+      request.pages.some(page => !Number.isInteger(page) || page < 1 || page > 10000)) {
+    throw new Error("Invalid PDF request");
+  }
+  const { path, outputDir, dpi, maxEdgePx } = request;
+  let totalPages = 0;
+  let totalBytes = 0;
+  const pages = request.pages.map((page: number) => {
+    const image = JSON.parse(PdfNative.renderStagedPage(path, page, maxEdgePx, dpi, outputDir));
+    totalPages = image.pageCount;
+    totalBytes += image.bytes;
+    if (image.bytes > 4 * 1024 * 1024 || totalBytes > 12 * 1024 * 1024) {
+      throw new Error("PDF output too large");
+    }
+    return { page, mimeType: "image/png", path: image.path,
+      width: image.width, height: image.height, bytes: image.bytes };
+  });
+  return { totalPages, pages };
+}
+
 export class RustPipeDriver implements DroneClient {
   readonly driverKind = "rust-pipe";
   // Keep secrets and any transport buffers out of enumerable driver diagnostics.
   readonly #config: RustPipeDriverConfig;
   #pipe?: PipeTransport;
-  #token = "";
-  private pollTimer?: number;
   private hello?: Pending<void>;
   private connection?: Promise<void>;
   private readonly pending = new Map<string, Pending<unknown>>();
@@ -44,11 +106,11 @@ export class RustPipeDriver implements DroneClient {
     }
   }
 
-  private safeError(reason: unknown, code?: string) {
+  private pipeError(reason: unknown, code?: string) {
     const text = reason instanceof Error ? reason.message : String(reason);
-    const redact = (value: string) => this.#token ? value.split(this.#token).join("[redacted]") : value;
-    const error = new Error(redact(text));
-    return typeof code === "string" ? Object.assign(error, { code: redact(code) }) : error;
+    if (!code && reason instanceof Error) return reason;
+    const error = new Error(text);
+    return typeof code === "string" ? Object.assign(error, { code }) : error;
   }
 
   connect(): Promise<void> {
@@ -62,7 +124,6 @@ export class RustPipeDriver implements DroneClient {
     this.emit({ type: "connection_state", state: "connecting" });
     if (this.connection !== connection) return connection;
     try {
-      this.#token = SystemOs.generatePipeToken();
       // A spawned process always has a new event ring.
       this.lastSeq = 0;
       this.openPipe();
@@ -73,41 +134,32 @@ export class RustPipeDriver implements DroneClient {
   }
 
   private openPipe() {
-    const config = this.#config;
-    const pipe = config.pipeFactory
-      ? config.pipeFactory(config, this.#token)
-      : HostPipe.spawn(this.#token);
+    const pipe = (this.#config.pipeFactory ?? spawnHost)();
     this.#pipe = pipe;
-    pipe.sendFrame(JSON.stringify({
-      type: "hello", token: this.#token, lastSeq: this.lastSeq,
+    pipe.listen(line => {
+      if (this.#pipe !== pipe) return;
+      try {
+        // nsh bounds each line before delivery, including non-ASCII UTF-8.
+        if (exceedsBytes(line, MAX_LINE_BYTES)) {
+          throw new Error("Pipe response exceeds 8 MiB");
+        }
+        this.receive(JSON.parse(line));
+      } catch (error) {
+        if (this.#pipe === pipe) this.stop(error);
+      }
+    }, (error, code) => {
+      if (this.#pipe === pipe) this.stop(error || "Pipe closed", code);
+    });
+    if (this.#pipe === pipe) send(pipe, {
+      type: "hello", protocolVersion: 1, lastSeq: this.lastSeq,
       clientInfo: { name: "drone-nsh", version: "0.1.0" },
-    }));
-    this.pollTimer = setInterval(() => this.poll(pipe), 8);
+    });
   }
 
   private closePipe() {
-    if (this.pollTimer !== undefined) clearInterval(this.pollTimer);
-    this.pollTimer = undefined;
     const pipe = this.#pipe;
     this.#pipe = undefined;
     try { pipe?.close(); } catch { /* Already disconnected. */ }
-  }
-
-  private poll(pipe: PipeTransport) {
-    if (this.#pipe !== pipe) return;
-    try {
-      const frames: Frame[] = JSON.parse(pipe.pollFrames(64));
-      if (!Array.isArray(frames)) throw new Error("Invalid pipe batch");
-      for (const frame of frames) {
-        if (this.#pipe !== pipe) return;
-        this.receive(frame);
-      }
-      if (this.#pipe === pipe && frames.length === 0 && !pipe.isAlive()) {
-        this.stop(pipe.lastError() || "Pipe closed");
-      }
-    } catch (error) {
-      if (this.#pipe === pipe) this.stop(error);
-    }
   }
 
   private receive(frame: Frame) {
@@ -128,19 +180,26 @@ export class RustPipeDriver implements DroneClient {
       this.pending.delete(frame.id);
       clearTimeout(request.timer);
       if (frame.ok === true) request.resolve(frame.data);
-      else request.reject(this.safeError(frame.error || "Pipe invoke failed", frame.code));
+      else request.reject(this.pipeError(frame.error || "Pipe invoke failed", frame.code));
     } else if (frame.type === "host_call") {
-      // Do not grant arbitrary host access to native files or leave callers waiting.
-      this.#pipe?.sendFrame(JSON.stringify({
+      if (frame.method === "os.renderPdfPages" && this.#pipe) {
+        let data;
+        try {
+          data = renderPdfPages(frame.args);
+        } catch {
+          return send(this.#pipe, { type: "host_call_result", id: frame.id, ok: false,
+            code: "PDF_RENDER_FAILED", error: "PDF rendering failed" });
+        }
+        return send(this.#pipe, { type: "host_call_result", id: frame.id, ok: true, data });
+      }
+      if (this.#pipe) send(this.#pipe, {
         type: "host_call_result", id: frame.id, ok: false,
         code: "UNSUPPORTED_METHOD", error: "Unsupported native host call",
-      }));
+      });
     } else if (frame.type === "event" && Number.isSafeInteger(frame.seq) && frame.seq > this.lastSeq) {
       if (!frame.event || typeof frame.event.type !== "string") throw new Error("Invalid pipe event");
       this.lastSeq = frame.seq;
-      const event = frame.event;
-      this.emit(event.type === "connection_state" && event.detail
-        ? { ...event, detail: this.safeError(event.detail).message } : event);
+      this.emit(frame.event);
     }
   }
 
@@ -155,11 +214,11 @@ export class RustPipeDriver implements DroneClient {
       }, this.#config.invokeTimeoutMs ?? 30000);
       this.pending.set(id, { resolve: value => resolve(value as T), reject, timer });
       try {
-        pipe.sendFrame(JSON.stringify({ type: "invoke", id, method, args }));
+        send(pipe, { type: "invoke", id, method, args });
       } catch (error) {
         this.pending.delete(id);
         clearTimeout(timer);
-        reject(this.safeError(error));
+        reject(this.pipeError(error));
       }
     });
   }
@@ -170,7 +229,7 @@ export class RustPipeDriver implements DroneClient {
 
   private stop(reason: unknown, code?: string) {
     if (!this.connection) return;
-    const error = this.safeError(reason, code);
+    const error = this.pipeError(reason, code);
     this.connection = undefined;
     this.closePipe();
     if (this.hello) {
@@ -183,7 +242,6 @@ export class RustPipeDriver implements DroneClient {
       request.reject(error);
     }
     this.pending.clear();
-    this.#token = "";
     this.emit({ type: "connection_state", state: "disconnected", detail: error.message });
   }
 

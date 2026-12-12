@@ -165,13 +165,13 @@ test("NSH-8a contracts (MockFixtureDriver): all 6-page extensions, mutations, an
 
   const vaultsBefore = await client.knowledge.listVaults();
   expect(vaultsBefore.length).toBeGreaterThanOrEqual(2);
-  const boundVault = await client.knowledge.bindVault({ name: "新课题知识库", path: "/vault/spatial-kb" });
+  const boundVault = await client.knowledge.bindVault({ name: "新课题知识库", path: "/research/spatial-kb" });
   expect(boundVault.active).toBe(true);
   const vaultsAfter = await client.knowledge.listVaults();
   expect(vaultsAfter.filter((v) => v.active).length).toBe(1);
-  expect(vaultsAfter.find((v) => v.path === "/vault/spatial-kb")?.active).toBe(true);
+  expect(vaultsAfter.find((v) => v.path === "/research/spatial-kb")?.active).toBe(true);
 
-  const tidyReport = await client.knowledge.runTidy("/vault/spatial-kb");
+  const tidyReport = await client.knowledge.runTidy("/research/spatial-kb");
   expect(tidyReport.checkedFiles).toBeGreaterThan(0);
   expect(tidyReport.fixedCount).toBe(tidyReport.issuesFound);
 
@@ -343,7 +343,7 @@ test("Item #402: Mock literature previewUrl returns a self-contained paper-layou
     expect(html.includes("<script")).toBe(false);
     expect(html.includes("@import")).toBe(false);
     expect(html.includes("drone-html://")).toBe(false);
-    expect(html.includes("/vault/papers/")).toBe(false);
+    expect(html.includes("/research/papers/")).toBe(false);
   }
 
   // Imported records also get a clean preview; HTML special chars are escaped
@@ -375,20 +375,30 @@ test("Item #402: unchecking the selected model persists the fallback so a reconn
 });
 
 class TestPipe {
-  sent: Array<{ type: string; token: string; lastSeq: number; method: string; args: unknown[]; id: string }> = [];
-  queue: unknown[] = [];
+  sent: Array<{ type: string; protocolVersion: number; lastSeq: number; method: string; args: unknown[]; id: string }> = [];
+  private queued: unknown[] = [];
+  private line?: (line: string) => void;
+  exit?: () => void;
   closes = 0;
-  sendFrame(json: string) { this.sent.push(JSON.parse(json)); }
-  pollFrames(count: number) { return JSON.stringify(this.queue.splice(0, count)); }
-  isAlive() { return !this.closes; }
-  hostPid() { return 42; }
-  lastError() { return ""; }
-  close() { this.closes++; }
+  write(json: string) { this.sent.push(JSON.parse(json)); this.flush(); }
+  listen(line: (text: string) => void, exit: () => void) {
+    this.line = line;
+    this.exit = exit;
+  }
+  push(...frames: unknown[]) {
+    this.queued.push(...frames);
+    if (this.line) this.flush();
+  }
+  private flush() {
+    const line = this.line!;
+    for (const frame of this.queued.splice(0)) line(JSON.stringify(frame));
+  }
+  close() { this.closes++; this.line = undefined; }
   welcome(seq: number) {
-    this.queue.push({ type: "welcome", protocolVersion: 1, currentSeq: seq, hostPid: 42 });
+    this.push({ type: "welcome", protocolVersion: 1, currentSeq: seq, hostPid: 42 });
   }
   event(seq: number) {
-    this.queue.push({ type: "event", seq, event: { type: "access_mode", mode: "readonly" } });
+    this.push({ type: "event", seq, event: { type: "access_mode", mode: "readonly" } });
   }
 }
 
@@ -410,7 +420,8 @@ test("RustPipeDriver routes all six groups by id and deduplicates events per chi
   await client.connect();
   try {
     expect(pipe.sent[0].type).toBe("hello");
-    expect(pipe.sent[0].token.length).toBe(64);
+    expect(pipe.sent[0].protocolVersion).toBe(1);
+    expect("token" in pipe.sent[0]).toBe(false);
     expect(pipe.sent[0].lastSeq).toBe(0);
     expect(received.join(",")).toBe("connection_state,connection_state,access_mode");
     const requests = Promise.all([
@@ -423,19 +434,17 @@ test("RustPipeDriver routes all six groups by id and deduplicates events per chi
     );
     expect(JSON.stringify(calls[1].args)).toBe('["a b"]');
     for (const call of calls.reverse()) {
-      pipe.queue.push({ type: "result", id: call.id, ok: true, data: call.method });
+      pipe.push({ type: "result", id: call.id, ok: true, data: call.method });
     }
     expect((await requests)[1]).toBe("workspace.readFile");
     client.disconnect();
     expect(pipe.closes).toBe(1);
-    const previousToken = pipe.sent[0].token;
     pipe = new TestPipe();
     pipe.welcome(2);
     pipe.event(1);
     pipe.event(2);
     await client.connect();
     expect(pipe.sent[0].lastSeq).toBe(0);
-    expect(pipe.sent[0].token === previousToken).toBe(false);
     expect(received.filter(type => type === "access_mode").length).toBe(3);
     off();
   } finally {
@@ -446,9 +455,8 @@ test("RustPipeDriver routes all six groups by id and deduplicates events per chi
 
 test("RustPipeDriver rejects stalled hello, failed RPC, expired calls and pending work on close", async () => {
   const pipe = new TestPipe();
-  let token = "";
   const client = createDroneClient({
-    kind: "rust-pipe", pipeFactory: (_, generated) => { token = generated; return pipe; }, helloTimeoutMs: 100, invokeTimeoutMs: 80,
+    kind: "rust-pipe", pipeFactory: () => pipe, helloTimeoutMs: 100, invokeTimeoutMs: 80,
   });
   expect(await pipeFailure(client.connect())).toContain("hello timeout");
   expect(pipe.closes).toBe(1);
@@ -456,10 +464,9 @@ test("RustPipeDriver rejects stalled hello, failed RPC, expired calls and pendin
   pipe.welcome(0);
   await client.connect();
   try {
-    expect(JSON.stringify(client)).not.toContain(token);
     const failed = client.settings.get();
-    pipe.queue.push({ type: "result", id: pipe.sent[2].id, ok: false, error: token + "/" + token });
-    expect(await pipeFailure(failed)).toBe("[redacted]/[redacted]");
+    pipe.push({ type: "result", id: pipe.sent[2].id, ok: false, error: "failure" });
+    expect(await pipeFailure(failed)).toBe("failure");
     expect(await pipeFailure(client.sessions.list())).toContain("invoke timeout");
     const pending = pipeFailure(client.sessions.list());
     client.disconnect();
@@ -469,15 +476,15 @@ test("RustPipeDriver rejects stalled hello, failed RPC, expired calls and pendin
   }
   expect(pipe.closes).toBe(1);
   const broken = createDroneClient({
-    kind: "rust-pipe", pipeFactory: (_, generated) => { throw new Error("failed " + generated); },
+    kind: "rust-pipe", pipeFactory: () => { throw new Error("failed"); },
   });
-  expect(await pipeFailure(broken.connect())).toBe("failed [redacted]");
+  expect(await pipeFailure(broken.connect())).toBe("failed");
 });
 
 test("RustPipeDriver preserves wire error codes and answers unsupported reverse calls", async () => {
   const pipe = new TestPipe();
   const client = createDroneClient({ kind: "rust-pipe", pipeFactory: () => pipe });
-  pipe.queue.push({ type: "error", code: "UNAUTHORIZED", error: "denied" });
+  pipe.push({ type: "error", code: "UNAUTHORIZED", error: "denied" });
   const code = (error: unknown) => (error as { code?: string }).code;
   try {
     expect(await client.connect().catch(code)).toBe("UNAUTHORIZED");
@@ -485,7 +492,7 @@ test("RustPipeDriver preserves wire error codes and answers unsupported reverse 
     pipe.welcome(0);
     await client.connect();
     const rpc = client.sessions.list();
-    pipe.queue.push({ type: "host_call", id: "reverse", method: "unknown", args: [] },
+    pipe.push({ type: "host_call", id: "reverse", method: "unknown", args: [] },
       { type: "result", id: pipe.sent[2].id, ok: false, error: "busy", code: "BUSY" });
     expect(await rpc.catch(code)).toBe("BUSY");
     expect(pipe.sent[3].type).toBe("host_call_result");
@@ -505,7 +512,7 @@ test("An unavailable subscription quota does not take down the native pipe", asy
     expect(pipe.sent.some(call => call.method === "statusBar.quota")).toBe(true);
     for (const call of pipe.sent.slice(1)) {
       const { id, method } = call;
-      pipe.queue.push(method === "statusBar.quota"
+      pipe.push(method === "statusBar.quota"
         ? { type: "result", id, ok: false, code: "QUOTA_UNAVAILABLE", error: "Quota unavailable" }
         : { type: "result", id, ok: true, data: method === "settings.get" ? { defaultModel: "native-test" } : [] });
     }
@@ -547,7 +554,7 @@ test("A dropped workspace restarts quietly and clears its only alert", async () 
   try {
     await new Promise(r => setTimeout(r, 50));
     expect(app.connectionState()).toBe("connected");
-    first.queue.push({ type: "error", code: "INTERNAL_ERROR", error: "Node RPC sessions.list socket token" });
+    first.push({ type: "error", code: "INTERNAL_ERROR", error: "Node RPC sessions.list socket token" });
     await new Promise(r => setTimeout(r, 50));
     expect(app.backendIssue()).toBe("stopped");
     await new Promise(r => setTimeout(r, 2200));
@@ -558,4 +565,28 @@ test("A dropped workspace restarts quietly and clears its only alert", async () 
     expect(app.statusBarItems().some(item => item.id === "driver" || item.id === "host-mode")).toBe(false);
   } finally { app.dispose(); }
   expect(second.closes).toBe(1);
+});
+
+test("Pipe enforces UTF-8 bounds and ignores exit callbacks from a previous child", async () => {
+  let pipe = new TestPipe();
+  const client = createDroneClient({ kind: "rust-pipe", pipeFactory: () => pipe });
+  pipe.welcome(0);
+  await client.connect();
+  const staleExit = pipe.exit!;
+  expect(await pipeFailure(client.workspace.readFile("研".repeat(350000)))).toContain("1 MiB");
+  expect(pipe.sent.length).toBe(1);
+  const pending = pipeFailure(client.sessions.list());
+  pipe.exit!();
+  expect(await pending).toContain("closed");
+  pipe = new TestPipe();
+  pipe.welcome(0);
+  await client.connect();
+  staleExit();
+  expect(pipe.closes).toBe(0);
+  pipe.push({ type: "host_call", method: "os.renderPdfPages", id: "pdf", args: [{}] });
+  expect(JSON.stringify(pipe.sent[1])).toContain("PDF_RENDER_FAILED");
+  const oversized = pipeFailure(client.sessions.list());
+  pipe.push({ type: "result", id: pipe.sent[2].id, ok: true, data: "研".repeat(2800000) });
+  expect(await oversized).toContain("8 MiB");
+  expect(pipe.closes).toBe(1);
 });

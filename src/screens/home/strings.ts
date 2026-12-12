@@ -51,7 +51,7 @@ export const HOME_QUICK_PROMPTS: readonly HomeQuickPrompt[] = [
     descZh: "实验规程规范化与跨会话结论归档",
     descEn: "Protocol structuring & cross-session memory",
     promptZh: "梳理知识库中最近的批次校正规程与实验记录，生成规范化双链文档并提炼可沉淀的项目记忆条目。",
-    promptEn: "Consolidate recent batch-correction protocols and lab notes in the Knowledge Vault into structured notes and project memory proposals.",
+    promptEn: "Consolidate recent batch-correction protocols and lab notes in the Knowledge Base into structured notes and project memory proposals.",
   },
   {
     id: "hpc-slurm",

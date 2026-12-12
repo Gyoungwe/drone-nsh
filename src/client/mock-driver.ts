@@ -298,7 +298,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           processSteps: [
             {
               kind: "jev",
-              label: "Jev 快脑路由：生信研究任务解析",
+              label: "任务分配：生信研究任务解析",
               durationMs: 12,
               status: "done",
             },
@@ -332,7 +332,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
               assistantMsg.processSteps = [
                 {
                   kind: "jev",
-                  label: "Jev 快脑路由：生信研究任务解析",
+                  label: "任务分配：生信研究任务解析",
                   durationMs: 12,
                   status: "done",
                 },
@@ -542,7 +542,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       async bindVault(input) {
         const name = input.name.trim();
         const path = input.path.trim();
-        if (!name || !path) throw new Error("Vault name and path are required");
+        if (!name || !path) throw new Error("Knowledge base name and path are required");
         for (let i = 0; i < vaults.length; i++) {
           vaults[i] = { ...vaults[i]!, active: false };
         }
@@ -564,7 +564,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       },
 
       async runTidy(vaultPath) {
-        const target = vaultPath ?? vaults.find((v) => v.active)?.path ?? "/vault/lung-gut-kb";
+        const target = vaultPath ?? vaults.find((v) => v.active)?.path ?? "/research/lung-gut-kb";
         const checkedFiles = Math.max(docs.size, vaults.find((v) => v.path === target)?.noteCount ?? docs.size);
         return {
           checkedFiles,
@@ -626,7 +626,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           abstractZh: `已导入文献「${raw}」，等待蜻蜓执行 Crossref/PubMed 元数据核验。`,
           abstractEn: `Imported record "${raw}", pending Dragonfly bibliographic verification.`,
           previewKind: "pdf",
-          previewPath: `/vault/papers/${id}.pdf`,
+          previewPath: `/research/papers/${id}.pdf`,
         };
         literatureRecords.unshift(created);
         return { ...created };

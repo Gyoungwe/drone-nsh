@@ -20,7 +20,7 @@ fn random_fill(bytes: &mut [u8]) -> Result<(), String> {
     #[cfg(target_arch = "wasm32")]
     {
         let _ = bytes;
-        Err("Native pipe tokens require a native host".into())
+        Err("Secure randomness require a native host".into())
     }
 }
 
@@ -265,21 +265,57 @@ fn parse_scutil_proxy_output(output: &str) -> SystemProxyInfo {
     }
 }
 
-/// Native OS helpers for cryptographic tokens, `0600` secret file storage, and system proxy discovery.
+/// Native OS helpers for installation paths, `0600` secret file storage, and system proxy discovery.
 #[module]
 pub struct SystemOs;
 
 #[module]
 impl SystemOs {
-    /// Generates a cryptographically secure 32-byte (64 lowercase hex characters) pipe token.
-    pub fn generate_pipe_token() -> Result<String, String> {
-        let mut bytes = [0u8; 32];
-        random_fill(&mut bytes).map_err(|e| format!("SystemOs.generatePipeToken failed: {e}"))?;
-        let mut hex = String::with_capacity(64);
-        for b in bytes {
-            hex.push_str(&format!("{b:02x}"));
+    /// Validate the build-selected installation. No caller-supplied entry or flags.
+    pub fn host_root() -> Result<String, String> {
+        use std::path::Path;
+        // nsh inherits every LC_* variable even with no process.env grants.
+        // It cannot remove a single inherited key, so fail closed on this overlap.
+        if std::env::vars_os().any(|(key, _)| {
+            let key = key.to_string_lossy().to_ascii_uppercase();
+            key.starts_with("LC_") && key.contains("INSPECT")
+        }) {
+            return Err("Unexpected inspection variable in locale environment".into());
         }
-        Ok(hex)
+        let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(3)
+            .ok_or("Missing workspace")?;
+        let entry = "packages/backend/src/nsh-host/cli.ts";
+        let root = match option_env!("DRONE_NSH_HOST_ROOT") {
+            Some(path) => Path::new(path).to_owned(),
+            None if cfg!(debug_assertions) && !workspace.join("Drone").join(entry).is_file() => {
+                if workspace.ends_with("Drone-worktrees") {
+                    workspace.join("drone-T794-integrate")
+                } else {
+                    workspace.join("Drone-worktrees/drone-T794-integrate")
+                }
+            }
+            None => workspace.join("Drone"),
+        };
+        if !root.is_absolute() {
+            return Err("Expected absolute installation path".into());
+        }
+        let root = root
+            .canonicalize()
+            .map_err(|_| "Host installation not found")?;
+        for file in [entry, "node_modules/jiti/lib/jiti-register.mjs"] {
+            let path = root
+                .join(file)
+                .canonicalize()
+                .map_err(|_| "Host module not found")?;
+            if !path.is_file() || !path.starts_with(&root) {
+                return Err("Invalid host module".into());
+            }
+        }
+        root.into_os_string()
+            .into_string()
+            .map_err(|_| "Invalid host path".into())
     }
 
     /// Reads a UTF-8 secret file after validating the path against traversal and null bytes.
@@ -366,19 +402,6 @@ impl SystemOs {
 mod tests {
     use super::*;
 
-    #[test]
-    fn generate_pipe_token_is_64_hex_and_unique() {
-        let t1 = SystemOs::generate_pipe_token().expect("token 1");
-        let t2 = SystemOs::generate_pipe_token().expect("token 2");
-        assert_eq!(t1.len(), 64);
-        assert_eq!(t2.len(), 64);
-        assert!(
-            t1.chars()
-                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
-        );
-        assert_ne!(t1, t2);
-    }
-
     #[cfg(unix)]
     #[test]
     fn secret_file_atomic_write_0600_and_read() {
@@ -411,7 +434,9 @@ mod tests {
     #[test]
     fn secrets_reject_links_and_public_files() {
         use std::os::unix::fs::symlink;
-        let dir = std::env::temp_dir().join(SystemOs::generate_pipe_token().unwrap());
+        let mut suffix = [0; 16];
+        random_fill(&mut suffix).unwrap();
+        let dir = std::env::temp_dir().join(format!("{suffix:x?}"));
         let file = dir.join("private/auth");
         let path = |p: &Path| p.to_string_lossy().into_owned();
         SystemOs::write_secret_file(path(&file), "fixture".into()).unwrap();

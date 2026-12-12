@@ -7,5 +7,13 @@
     "drone-host-nshm": {
       "path": "ext/drone-host-nshm"
     }
+  },
+  "capabilities": {
+    "process": {
+      "execute": [
+        "/opt/homebrew/bin/node",
+        "/usr/bin/node"
+      ]
+    }
   }
 }

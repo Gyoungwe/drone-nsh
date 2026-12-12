@@ -104,17 +104,18 @@ test("MessageRow renders merged 1-line process bar (expand/collapse), turn-end m
   // Merged 1-line process bar is collapsed by default when steps are done
   expect(app.shows("id:msg-process-bar-msg-a1")).toBe(true);
   const beforeExpand = app.texts().join("\n");
-  expect(beforeExpand).toContain("Jev 路由 · 思考 1.2s · 召回 2 条记忆/知识 · 调用 1 工具");
+  expect(beforeExpand).toContain("任务分配 · 思考 1.2s · 召回 2 条记忆/知识 · 调用 1 工具");
 
   // Click summary text to expand Fold and reveal step details & timings
-  await app.press("Jev 路由 · 思考 1.2s · 召回 2 条记忆/知识 · 调用 1 工具");
+  await app.press("任务分配 · 思考 1.2s · 召回 2 条记忆/知识 · 调用 1 工具");
   await wait(30);
   const expanded = app.texts().join("\n");
+  expect(expanded).not.toContain("Jev");
   expect(expanded).not.toContain("intent=scRNA_batch_benchmark (12ms)");
   expect(expanded).toContain("protocols/scvi-integration.md");
 
   // Click again to collapse
-  await app.press("Jev 路由 · 思考 1.2s · 召回 2 条记忆/知识 · 调用 1 工具");
+  await app.press("任务分配 · 思考 1.2s · 召回 2 条记忆/知识 · 调用 1 工具");
   await wait(30);
 
   // Turn-end quiet 1-line metadata row: Copy, Fork, duration · tokens · cost

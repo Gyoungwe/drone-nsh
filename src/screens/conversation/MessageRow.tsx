@@ -411,7 +411,7 @@ export function MessageRow(props: MessageRowProps) {
                           <MetaTag>{stepKindLabel(step().kind)}</MetaTag>
                           <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
                             <Text style={{ fontSize: 12, color: palette().ink }}>
-                              {step().label}
+                              {step().kind === "jev" ? ct("conv.procJev") : step().label}
                             </Text>
                             <If when={step().kind !== "jev" && Boolean(step().detail)}>
                               <Text

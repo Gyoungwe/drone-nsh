@@ -30,7 +30,7 @@ import {
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 
 /**
- * Validates the Knowledge Vault WebDAV endpoint. Returns `null` when valid, else an error key:
+ * Validates the Knowledge Base WebDAV endpoint. Returns `null` when valid, else an error key:
  * - `required`: sync is enabled but the URL is empty;
  * - `invalid`: not an absolute `http(s)://host[...]` URL, or it embeds credentials / whitespace.
  * An empty URL is accepted while sync is disabled (clears the endpoint).
@@ -95,7 +95,7 @@ const extensionNames = new Map<string, [string, string]>([
 ]);
 
 function extensionName(name: string): string {
-  const key = /^@gyoungwe\/pi-(.+)$/i.exec(name)?.[1];
+  const key = /^(?:@gyoungwe\/)?pi-(.+)$/i.exec(name)?.[1];
   const label = key && extensionNames.get(key);
   return label ? label[language() === "zh" ? 0 : 1] : name;
 }
@@ -106,10 +106,10 @@ function clampPct(pct: number): number {
 
 /**
  * First-class 4-tab Paper & Ink "Extensions & Settings" Configuration Center:
- * 1. `models`     — Account & 5h/7d quota, Pi OAuth/Key providers, model capsules + inline test/sync, translation model
- * 2. `extensions` — Built-in locked Pi extensions (+update), local hot-load paths, repo-grouped skills (+preview/update), MCP/ACP toggles
- * 3. `fastbrain`  — Jev / Laya local ONNX Fast-Brain engine + session auto-compact, language, permission tier
- * 4. `sync`       — Knowledge Vault WebDAV sync
+ * 1. `models`     — Account & 5h/7d quota, OAuth/Key providers, model capsules + inline test/sync, translation model
+ * 2. `extensions` — Built-in research tools (+update), local hot-load paths, repo-grouped skills (+preview/update), MCP/ACP toggles
+ * 3. `fastbrain`  — local task assistance + session auto-compact, language, permission tier
+ * 4. `sync`       — Knowledge Base WebDAV sync
  */
 export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   const internalTab = signal<SettingsTabId>(props.activeTab ?? "models");
@@ -141,7 +141,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   const previewSkill = signal<SkillCatalogEntry | null>(null);
   const integrations = signal<IntegrationToggleEntry[]>([]);
 
-  // Fast-Brain & Session state
+  // Task Assistance & Sessions state
   const autoCompact = signal<boolean>(true);
   const permissionMode = signal<DroneSettingsSnapshot["permissionMode"]>("default");
   const internalFastBrain = signal<boolean>(true);
@@ -626,7 +626,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                 </View>
               </If>
 
-              {/* Native Pi OAuth / API Key Providers */}
+              {/* OAuth / API Key Providers */}
               <View style={{ gap: 6, paddingTop: 4, borderTopWidth: 1, borderTopColor: palette().border }}>
                 <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkSubtle }}>
                   {settingsT("providerAuthTitle")}
@@ -650,7 +650,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                     >
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
                         <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
-                          {prov().label}
+                          {prov().label.replace(/\s*\((?:Pi )?OAuth\)$/i, "")}
                         </Text>
                         <MetaTag>
                           {prov().authKind === "oauth" ? settingsT("authOauth") : settingsT("authApiKey")}
@@ -867,7 +867,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         {/* TAB 2: Extensions & Skills */}
         <If when={currentTab() === "extensions"}>
           <View testID="settings-tab-extensions" style={{ gap: 14 }}>
-            {/* Card 1: Built-in Locked Pi Extensions */}
+            {/* Card 1: Built-in Research Tools */}
             <View testID="settings-section-extensions" style={sectionCardStyle()}>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
@@ -1172,7 +1172,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
               </If>
             </View>
 
-            {/* Card 4: MCP / ACP Toggles */}
+            {/* Card 4: External Tools & Assistants */}
             <View testID="settings-integrations-card" style={sectionCardStyle()}>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
@@ -1228,10 +1228,10 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
           </View>
         </If>
 
-        {/* TAB 3: Fast-Brain & Session */}
+        {/* TAB 3: Task Assistance & Sessions */}
         <If when={currentTab() === "fastbrain"}>
           <View testID="settings-tab-fastbrain" style={{ gap: 14 }}>
-            {/* Card 1: Jev / Laya Local ONNX Fast-Brain */}
+            {/* Card 1: Local Task Assistance */}
             <View testID="settings-section-fastbrain" style={sectionCardStyle()}>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
@@ -1332,7 +1332,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         {/* TAB 4: Link & Sync */}
         <If when={currentTab() === "sync"}>
           <View testID="settings-tab-sync" style={{ gap: 14 }}>
-            {/* Knowledge Vault WebDAV Sync */}
+            {/* Knowledge Base WebDAV Sync */}
             <View testID="settings-webdav-card" style={sectionCardStyle()}>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>

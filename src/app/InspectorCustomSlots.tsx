@@ -1,3 +1,4 @@
+import { opsT } from "../screens/ops/strings";
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input, TextView } from "nsh/base";
 import type { BotSquadronMember, ComputeJob, SkillCatalogEntry } from "../client";
@@ -36,7 +37,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
     savedNotice.set(null);
   });
 
-  const fileName = () => (props.kind === "soul" ? "SOUL.md" : "MEMORY.md");
+  const fileName = () => (props.kind === "soul" ? opsT("botRoleDoc") : opsT("botMemoryDoc"));
   const stats = () => countDocStats(draft());
   const accent = () => assistantTheme(props.bot.id);
 

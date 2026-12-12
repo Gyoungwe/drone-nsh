@@ -1,3 +1,4 @@
+import { opsT } from "./src/screens/ops/strings";
 import { effect, keymap, View } from "nsh";
 import {
   ArtifactPreviewSlot,
@@ -47,7 +48,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     if (!custom) return undefined;
     if (custom.kind === "bot-doc") {
       const botName = assistantName(isZh() ? custom.bot.nameZh : custom.bot.nameEn, isZh());
-      const docName = custom.docKind === "soul" ? "SOUL.md" : "MEMORY.md";
+      const docName = custom.docKind === "soul" ? opsT("botRoleDoc") : opsT("botMemoryDoc");
       return `${botName} · ${docName}`;
     }
     if (custom.kind === "job-log") {

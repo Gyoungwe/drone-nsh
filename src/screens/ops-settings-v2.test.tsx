@@ -3,7 +3,7 @@ import { countDocStats } from "./ops";
 import { validateWebdavUrl } from "./settings";
 
 test("Item #402: validateWebdavUrl accepts only absolute http(s) endpoints without credentials", () => {
-  expect(validateWebdavUrl("https://dav.lab.edu/vault/drone-kb", true)).toBe(null);
+  expect(validateWebdavUrl("https://dav.lab.edu/research/drone-kb", true)).toBe(null);
   expect(validateWebdavUrl("  http://10.0.0.5:8080/dav  ", true)).toBe(null);
   expect(validateWebdavUrl("https://[::1]:8443/dav", true)).toBe(null);
   expect(validateWebdavUrl("", false)).toBe(null);
@@ -43,7 +43,7 @@ test("SquadronScheduleScreen: Bots tab edits SOUL/MEMORY with live line/char cou
   await app.type("id:ops-bot-doc-textarea", "\n- 新增严谨统计约束");
   await app.press("id:ops-bot-doc-save-btn");
   await app.waitFor("id:ops-bot-doc-saved-banner");
-  expect(app.texts().join("\n")).toContain("已保存 SOUL.md");
+  expect(app.texts().join("\n")).toContain("已保存 角色说明 · SOUL.md");
 
   // 3. Switch to beetle and verify its handoff to mantis + chat button
   await app.press("id:ops-bot-row-beetle");
@@ -136,7 +136,8 @@ test("ExtensionsSettingsScreen: 4-tab configuration center covers models/quota/s
   expect(modelsText).toContain("Gyoungwe");
   expect(modelsText).toContain("78%");
   expect(modelsText).toContain("42%");
-  expect(modelsText).toContain("Anthropic (Pi OAuth)");
+  expect(modelsText).toContain("Anthropic");
+  expect(modelsText).not.toContain("Pi OAuth");
   expect(modelsText).toContain("仅已勾选模型会出现在对话选择器");
   expect(app.shows("id:settings-translation-model-select")).toBe(true);
 
@@ -177,8 +178,8 @@ test("ExtensionsSettingsScreen: 4-tab configuration center covers models/quota/s
   await app.press("id:settings-integration-switch-int-acp-zotero");
   expect(app.texts().join("\n")).toContain("ACP · External Codex / Claude Peer");
 
-  // TAB 3: Fast-Brain & Session
-  await app.press("快脑与会话");
+  // TAB 3: Task Assistance & Sessions
+  await app.press("任务辅助与会话");
   await app.waitFor("id:settings-tab-fastbrain");
   await app.press("id:settings-fastbrain-switch");
   await app.waitUntil(() => app.texts().includes("fb:off"));
@@ -192,7 +193,7 @@ test("ExtensionsSettingsScreen: 4-tab configuration center covers models/quota/s
   await app.waitFor("id:settings-tab-sync");
   await app.waitFor("id:settings-webdav-card");
   await app.clear("id:settings-webdav-url-input");
-  await app.type("id:settings-webdav-url-input", "https://dav.lab.edu/vault/lung-gut-v2");
+  await app.type("id:settings-webdav-url-input", "https://dav.lab.edu/research/lung-gut-v2");
   await app.press("id:settings-webdav-save-btn");
   await app.waitFor("id:settings-webdav-saved-banner");
   expect(app.texts().join("\n")).toContain("已保存 WebDAV 同步配置");

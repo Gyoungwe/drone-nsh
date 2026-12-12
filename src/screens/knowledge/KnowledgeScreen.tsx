@@ -49,7 +49,7 @@ type TidyMode = "auto-fix" | "check-only";
 
 /**
  * Drone NSH Knowledge & Memory screen:
- * Top 120fps UnderlineTabs ("Knowledge Vault" / "Shared Memory").
+ * Top 120fps UnderlineTabs ("Knowledge Base" / "Shared Memory").
  * - Vault tab: Tree with +New Note / Bind-Switch Vault / kb-tidy actions + clean Read/Edit Markdown workspace.
  * - Memory tab: Global (`MEMORY.md`) & per-project shared memory full-text reader/editor.
  */
@@ -324,7 +324,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
     const name = bindVaultName().trim();
     const path = bindVaultPath().trim();
     if (!name || !path) {
-      bindVaultError.set(isZh() ? "请输入 Vault 名称与本地目录路径" : "Vault name and path are required");
+      bindVaultError.set(isZh() ? "请输入知识库名称与本地目录路径" : "Knowledge base name and path are required");
       return;
     }
     bindingVault.set(true);
@@ -364,7 +364,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
         gap: 12,
       }}
     >
-      {/* Top 120fps Dual-Tab Switcher: Knowledge Vault / Shared Memory */}
+      {/* Top 120fps Dual-Tab Switcher: Knowledge Base / Shared Memory */}
       <View
         style={{
           flexDirection: "row",
@@ -412,7 +412,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
         </InlineBanner>
       </If>
 
-      {/* Tab 1: Knowledge Vault */}
+      {/* Tab 1: Knowledge Base */}
       <If when={activeTab() === "vault"}>
         <View
           testID="knowledge-vault-tab-body"
@@ -633,7 +633,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
           {/* Existing Vaults */}
           <View style={{ gap: 6 }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>
-              {isZh() ? "已绑定知识库" : "Bound Vaults"}
+              {isZh() ? "已有知识库" : "Available Knowledge Bases"}
             </Text>
             <Each of={vaults()} key={(v) => v.id}>
               {(vault) => (
@@ -672,7 +672,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
             </Each>
           </View>
 
-          {/* Bind New Vault Form */}
+          {/* Add Knowledge Base Folder Form */}
           <View
             style={{
               paddingTop: 10,
@@ -682,12 +682,12 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
             }}
           >
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>
-              {isZh() ? "绑定新 Vault 目录" : "Bind New Vault"}
+              {isZh() ? "添加知识库目录" : "Add Knowledge Base Folder"}
             </Text>
             <Input
               testID="knowledge-vault-name-input"
               value={bindVaultName()}
-              placeholder={isZh() ? "Vault 名称（例如：空间组学知识库）" : "Vault name…"}
+              placeholder={isZh() ? "知识库名称（例如：空间组学知识库）" : "Knowledge base name…"}
               onChange={(e) => bindVaultName.set(e.value)}
               style={{
                 height: 34,
@@ -703,7 +703,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
             <Input
               testID="knowledge-vault-path-input"
               value={bindVaultPath()}
-              placeholder="/vault/spatial-omics-kb"
+              placeholder="/research/spatial-omics-kb"
               onChange={(e) => bindVaultPath.set(e.value)}
               style={{
                 height: 34,
@@ -734,7 +734,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
                 busy={bindingVault()}
                 onPress={() => void handleBindNewVault()}
               >
-                {isZh() ? "绑定并切换" : "Bind Vault"}
+                {isZh() ? "选择并使用" : "Select Folder"}
               </V2Button>
             </View>
           </View>

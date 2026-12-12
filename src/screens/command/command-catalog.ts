@@ -127,7 +127,7 @@ export function buildCommandCatalog(
       group: navGroup,
       shortcut: "mod+,",
       checked: ctx?.activeScreen === "settings",
-      keywords: ["settings", "extensions", "shezhi", "设置", "扩展", "fastbrain", "快脑"],
+      keywords: ["settings", "extensions", "shezhi", "设置", "扩展", "fastbrain", "任务辅助"],
       run: () => {
         if (actions.onOpenSettings) actions.onOpenSettings();
         else actions.onNavigateScreen?.("settings");
