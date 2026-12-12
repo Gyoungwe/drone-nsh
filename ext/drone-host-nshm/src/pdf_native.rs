@@ -44,8 +44,32 @@ fn validate_path(raw: &str, label: &str) -> Result<(), String> {
 #[cfg(target_os = "macos")]
 mod macos_cg {
     use super::PdfRenderResponse;
+    use crate::system_os::{atomic_private_write, trusted_target};
     use std::ffi::c_void;
     use std::fs;
+    use std::io::Read;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+
+    const MAX_INPUT: u64 = 64 * 1024 * 1024;
+    const MAX_PAGES: usize = 10_000;
+    const MAX_PIXELS: usize = 16 * 1024 * 1024; // 64 MiB RGBA
+
+    fn read_pdf(path: &str) -> std::io::Result<Vec<u8>> {
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+            .open(path)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.len() > MAX_INPUT {
+            return Err(std::io::Error::other("Expected regular PDF up to 64 MiB"));
+        }
+        let mut bytes = Vec::with_capacity(meta.len() as usize);
+        file.take(MAX_INPUT + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_INPUT {
+            return Err(std::io::Error::other("PDF exceeds 64 MiB"));
+        }
+        Ok(bytes)
+    }
     use std::path::Path;
     use std::ptr;
 
@@ -184,11 +208,13 @@ mod macos_cg {
         }
 
         let pdf_bytes =
-            fs::read(pdf_path).map_err(|e| (0, format!("failed to read PDF '{pdf_path}': {e}")))?;
+            read_pdf(pdf_path).map_err(|e| (0, format!("failed to read PDF '{pdf_path}': {e}")))?;
         if pdf_bytes.is_empty() {
             return Err((0, "PDF file is empty".into()));
         }
 
+        // SAFETY: all Create results are checked and released in reverse order.
+        // The borrowed page lives within doc's lifetime. CFDataCreate copies its input.
         unsafe {
             let cf_data = CfGuard::new(CFDataCreate(
                 ptr::null(),
@@ -197,13 +223,18 @@ mod macos_cg {
             ))
             .ok_or_else(|| (0, "CFDataCreate failed".to_owned()))?;
 
+            drop(pdf_bytes);
             let provider = CfGuard::new(CGDataProviderCreateWithCFData(cf_data.as_ptr()))
                 .ok_or_else(|| (0, "CGDataProviderCreateWithCFData failed".to_owned()))?;
 
             let doc = CfGuard::new(CGPDFDocumentCreateWithProvider(provider.as_ptr()))
                 .ok_or_else(|| (0, "invalid or unreadable PDF document".to_owned()))?;
 
-            let page_count = CGPDFDocumentGetNumberOfPages(doc.as_ptr()) as u32;
+            let count = CGPDFDocumentGetNumberOfPages(doc.as_ptr());
+            if count > MAX_PAGES {
+                return Err((0, "PDF exceeds 10000 pages".into()));
+            }
+            let page_count = count as u32;
             if page_count == 0 {
                 return Err((0, "PDF document has 0 pages".into()));
             }
@@ -231,7 +262,11 @@ mod macos_cg {
             let out_w = (page_w * scale).round().max(1.0) as usize;
             let out_h = (page_h * scale).round().max(1.0) as usize;
 
-            if !scale.is_finite() || out_h > 32768 || out_w.saturating_mul(out_h) > 64 * 1024 * 1024
+            if !scale.is_finite()
+                || !(media_box.origin.x * scale).is_finite()
+                || !(media_box.origin.y * scale).is_finite()
+                || out_h > 32768
+                || out_w.saturating_mul(out_h) > MAX_PIXELS
             {
                 return Err((page_count, "PDF page exceeds raster size limit".to_owned()));
             }
@@ -299,27 +334,28 @@ mod macos_cg {
                 return Err((page_count, "CGImageDestinationFinalize failed".into()));
             }
 
-            let png_len = CFDataGetLength(out_data.as_ptr()) as usize;
+            drop(_dest);
+            let png_len = CFDataGetLength(out_data.as_ptr());
+            if png_len <= 0 || png_len > 80 * 1024 * 1024 {
+                return Err((page_count, "Invalid PNG length".into()));
+            }
+            let png_len = png_len as usize;
             let png_ptr = CFDataGetBytePtr(out_data.as_ptr());
-            if png_len == 0 || png_ptr.is_null() {
+            if png_ptr.is_null() {
                 return Err((page_count, "encoded PNG buffer was empty".into()));
             }
             let png_slice = std::slice::from_raw_parts(png_ptr, png_len);
 
-            if let Some(parent) = Path::new(out_png_path).parent() {
-                if !parent.as_os_str().is_empty() && !parent.exists() {
-                    fs::create_dir_all(parent)
-                        .map_err(|e| (page_count, format!("failed to create output dir: {e}")))?;
+            let target = trusted_target(Path::new(out_png_path), true, false)
+                .map_err(|e| (page_count, e))?;
+            if let Ok(out) = fs::metadata(&target) {
+                let input = fs::metadata(pdf_path).map_err(|e| (page_count, e.to_string()))?;
+                if input.dev() == out.dev() && input.ino() == out.ino() {
+                    return Err((page_count, "Output would overwrite input PDF".into()));
                 }
             }
-            fs::write(out_png_path, png_slice).map_err(|e| {
-                (
-                    page_count,
-                    format!("failed to write PNG '{out_png_path}': {e}"),
-                )
-            })?;
-
-            let _ = ctx;
+            atomic_private_write(&target, png_slice).map_err(|e| (page_count, e))?;
+            drop(ctx);
             Ok(PdfRenderResponse {
                 ok: true,
                 page_count,
@@ -470,6 +506,35 @@ mod tests {
         assert_eq!(oob["ok"], false);
         assert_eq!(oob["pageCount"], 1);
 
+        let oversized_raster = PdfNative::render_page_to_png(
+            pdf_path.to_string_lossy().into(),
+            1,
+            8192,
+            png_path.to_string_lossy().into(),
+        );
+        assert!(oversized_raster.contains("raster size limit"));
+        let link = dir.join("alias.png");
+        std::os::unix::fs::symlink(&pdf_path, &link).unwrap();
+        let original = std::fs::read(&pdf_path).unwrap();
+        let _ = PdfNative::render_page_to_png(
+            pdf_path.to_string_lossy().into(),
+            1,
+            400,
+            link.to_string_lossy().into(),
+        );
+        assert_eq!(std::fs::read(&pdf_path).unwrap(), original);
+        std::fs::remove_file(link).unwrap();
+        std::fs::File::create(&pdf_path)
+            .unwrap()
+            .set_len(64 * 1024 * 1024 + 1)
+            .unwrap();
+        let oversized = PdfNative::render_page_to_png(
+            pdf_path.to_string_lossy().into(),
+            1,
+            400,
+            png_path.to_string_lossy().into(),
+        );
+        assert!(oversized.contains("64 MiB"));
         let _ = std::fs::remove_file(&png_path);
         let _ = std::fs::remove_file(&pdf_path);
         let _ = std::fs::remove_dir(&dir);

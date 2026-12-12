@@ -57,11 +57,11 @@ fn read_bounded_line<R: BufRead>(
             if buf.is_empty() {
                 return Ok(None);
             }
-            break;
+            return Err("Incomplete NDJSON frame at EOF".into());
         }
         if let Some(pos) = available.iter().position(|&b| b == b'\n') {
             let chunk_len = pos + 1;
-            if buf.len() + pos > max_bytes {
+            if buf.len() + pos >= max_bytes {
                 reader.consume(chunk_len);
                 return Err(format!("inbound frame exceeded {} bytes limit", max_bytes));
             }
@@ -70,7 +70,7 @@ fn read_bounded_line<R: BufRead>(
             break;
         } else {
             let len = available.len();
-            if buf.len() + len > max_bytes {
+            if buf.len() + len >= max_bytes {
                 reader.consume(len);
                 return Err(format!("inbound frame exceeded {} bytes limit", max_bytes));
             }
@@ -180,13 +180,56 @@ impl Drop for Outbox {
     }
 }
 
+// Own the child from the moment spawn succeeds, including all setup error paths.
+struct ManagedChild(Child);
+
+impl ManagedChild {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn exited(&mut self) -> bool {
+        // SAFETY: waitid writes to initialized storage. Leave the leader unreaped
+        // until Drop so its PID cannot be reused before group shutdown.
+        unsafe {
+            let mut status: libc::siginfo_t = std::mem::zeroed();
+            libc::waitid(
+                libc::P_PID,
+                self.0.id(),
+                &mut status,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            ) == 0
+                && status.si_pid() != 0
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    fn exited(&mut self) -> bool {
+        matches!(self.0.try_wait(), Ok(Some(_)))
+    }
+}
+
+impl Drop for ManagedChild {
+    fn drop(&mut self) {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            // SAFETY: this child was spawned in its own process group. Also
+            // stop ordinary descendants retaining either end of the pipe.
+            let group = self.0.id() as libc::pid_t;
+            if group > 1 {
+                unsafe {
+                    libc::kill(-group, libc::SIGKILL);
+                }
+            }
+        }
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// Bidirectional private NDJSON pipe client for communicating with the pure-Node Drone host
 /// over either child stdio or a `0600` Unix Domain Socket (zero TCP ports).
 #[class]
 pub struct HostPipe {
     writer: Mutex<Option<Outbox>>,
     rx: Mutex<mpsc::Receiver<String>>,
-    child: Mutex<Option<Child>>,
+    child: Mutex<Option<ManagedChild>>,
     alive: Arc<AtomicBool>,
     last_error: Arc<Mutex<String>>,
     host_pid: u32,
@@ -258,15 +301,7 @@ impl HostPipe {
 
         // Reap spawned child cleanly so no zombie or orphan process remains.
         if let Ok(mut c_guard) = self.child.lock() {
-            if let Some(mut child) = c_guard.take() {
-                match child.try_wait() {
-                    Ok(Some(_)) => {}
-                    _ => {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                    }
-                }
-            }
+            c_guard.take();
         }
     }
 }
@@ -322,16 +357,22 @@ impl HostPipe {
             proc_cmd.current_dir(cwd.trim());
         }
 
-        let mut child = proc_cmd
-            .spawn()
-            .map_err(|e| redact_secret(&format!("HostPipe.spawn failed: {e}"), &token))?;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        std::os::unix::process::CommandExt::process_group(&mut proc_cmd, 0);
+        let mut child = ManagedChild(
+            proc_cmd
+                .spawn()
+                .map_err(|e| redact_secret(&format!("HostPipe.spawn failed: {e}"), &token))?,
+        );
 
-        let host_pid = child.id();
+        let host_pid = child.0.id();
         let stdin = child
+            .0
             .stdin
             .take()
             .ok_or_else(|| "HostPipe.spawn: failed to capture child stdin".to_owned())?;
         let stdout = child
+            .0
             .stdout
             .take()
             .ok_or_else(|| "HostPipe.spawn: failed to capture child stdout".to_owned())?;
@@ -346,18 +387,8 @@ impl HostPipe {
             Arc::clone(&alive),
             Arc::clone(&last_error),
             token,
-        )
-        .inspect_err(|_| {
-            let _ = child.kill();
-            let _ = child.wait();
-        })?;
-
-        let writer = Outbox::start(PipeWriter::Stdio(stdin), alive.clone(), last_error.clone())
-            .map_err(|err| {
-                let _ = child.kill();
-                let _ = child.wait();
-                err
-            })?;
+        )?;
+        let writer = Outbox::start(PipeWriter::Stdio(stdin), alive.clone(), last_error.clone())?;
         Ok(Self {
             writer: Mutex::new(Some(writer)),
             rx: Mutex::new(rx),
@@ -384,11 +415,12 @@ impl HostPipe {
 
         #[cfg(unix)]
         {
+            if !Path::new(&socket_path).is_absolute() || socket_path.len() > 103 {
+                return Err("Expected absolute Unix socket path up to 103 bytes".into());
+            }
+            crate::system_os::trusted_target(Path::new(&socket_path), false, false)?;
             let meta = std::fs::symlink_metadata(&socket_path).map_err(|e| {
-                redact_secret(
-                    &format!("HostPipe.connectSocket: stat failed for '{socket_path}': {e}"),
-                    &token,
-                )
+                redact_secret(&format!("HostPipe.connectSocket: stat failed: {e}"), &token)
             })?;
             if !meta.file_type().is_socket() {
                 return Err("HostPipe.connectSocket: not a Unix domain socket".into());
@@ -410,6 +442,17 @@ impl HostPipe {
             let stream = UnixStream::connect(&socket_path).map_err(|e| {
                 redact_secret(&format!("HostPipe.connectSocket failed: {e}"), &token)
             })?;
+            #[cfg(target_os = "macos")]
+            {
+                use std::os::fd::AsRawFd;
+                let (mut uid, mut gid) = (0, 0);
+                // SAFETY: the connected descriptor and both output slots live through the call.
+                if unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) } != 0
+                    || uid != current_uid
+                {
+                    return Err("Unexpected Unix socket peer".into());
+                }
+            }
             let connected = std::fs::symlink_metadata(&socket_path)
                 .map_err(|_| "Socket vanished during connect".to_owned())?;
             if connected.dev() != meta.dev()
@@ -459,10 +502,10 @@ impl HostPipe {
         if trimmed.contains('\n') || trimmed.contains('\r') {
             return Err("HostPipe.sendFrame: NDJSON frame must be a single line".into());
         }
-        if trimmed.len() > MAX_FRAME_BYTES {
+        if trimmed.len() >= MAX_FRAME_BYTES {
             return Err(format!(
                 "HostPipe.sendFrame: frame size {} exceeds 16 MiB limit ({})",
-                trimmed.len(),
+                trimmed.len() + 1,
                 MAX_FRAME_BYTES
             ));
         }
@@ -504,7 +547,7 @@ impl HostPipe {
         }
         if let Ok(mut c_guard) = self.child.lock() {
             if let Some(child) = c_guard.as_mut() {
-                if let Ok(Some(_)) = child.try_wait() {
+                if child.exited() {
                     self.alive.store(false, Ordering::Release);
                     return false;
                 }
@@ -577,6 +620,8 @@ lines.on("line", line => {
 
         let pid = pipe.host_pid();
         assert!(pid > 0);
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        assert_eq!(unsafe { libc::getpgid(pid as _) }, pid as libc::pid_t);
         assert!(pipe.is_alive());
 
         let hello = format!(
@@ -628,8 +673,9 @@ lines.on("line", line => {
             crate::SystemOs::generate_pipe_token().unwrap(),
         )
         .unwrap();
-        let frame = format!(r#"{{"data":"{}"}}"#, "x".repeat(MAX_FRAME_BYTES - 11));
-        assert_eq!(frame.len(), MAX_FRAME_BYTES);
+        let frame = format!(r#"{{"data":"{}"}}"#, "x".repeat(MAX_FRAME_BYTES - 12));
+        assert_eq!(frame.len() + 1, MAX_FRAME_BYTES);
+        assert!(pipe.send_frame(format!("{frame} ")).is_err());
         let start = Instant::now();
         pipe.send_frame(frame).unwrap();
         assert_eq!(pipe.poll_frames(0), "[]");
@@ -641,10 +687,12 @@ lines.on("line", line => {
 
     #[test]
     fn bounded_ndjson_rejects_oversized_and_invalid_utf8() {
+        assert!(read_bounded_line(&mut &b"{}"[..], 4).is_err());
+        assert!(read_bounded_line(&mut &b"1234\n"[..], 4).is_err());
         assert!(read_bounded_line(&mut &b"12345"[..], 4).is_err());
         assert!(read_bounded_line(&mut &b"\xff\n"[..], 4).is_err());
         assert_eq!(
-            read_bounded_line(&mut &b"{}\r\n"[..], 3).unwrap().unwrap(),
+            read_bounded_line(&mut &b"{}\r\n"[..], 4).unwrap().unwrap(),
             "{}"
         );
     }

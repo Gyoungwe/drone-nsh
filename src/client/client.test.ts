@@ -726,7 +726,7 @@ async function pipeFailure(promise: Promise<unknown>) {
 
 test("RustPipeDriver routes all six groups by id and resumes from the last delivered event", async () => {
   let pipe = new TestPipe();
-  const client = createDroneClient({ kind: "rust-pipe", pipeFactory: () => pipe });
+  const client = createDroneClient({ kind: "rust-pipe", mode: "socket", pipeFactory: () => pipe });
   const received: string[] = [];
   const off = client.events.subscribe(event => received.push(event.type));
   pipe.welcome(2);
@@ -779,6 +779,7 @@ test("RustPipeDriver rejects stalled hello, failed RPC, expired calls and pendin
   pipe.welcome(0);
   await client.connect();
   try {
+    expect(JSON.stringify(client)).not.toContain(token);
     const failed = client.settings.get();
     pipe.queue.push({ type: "result", id: pipe.sent[2].id, ok: false, error: token + "/" + token });
     expect(await pipeFailure(failed)).toBe("[redacted]/[redacted]");
@@ -794,6 +795,46 @@ test("RustPipeDriver rejects stalled hello, failed RPC, expired calls and pendin
     kind: "rust-pipe", token, pipeFactory: () => { throw new Error("failed " + token); },
   });
   expect(await pipeFailure(broken.connect())).toBe("failed [redacted]");
+});
+
+test("RustPipeDriver preserves wire error codes and answers unsupported reverse calls", async () => {
+  const pipe = new TestPipe();
+  const client = createDroneClient({ kind: "rust-pipe", pipeFactory: () => pipe });
+  pipe.queue.push({ type: "error", code: "UNAUTHORIZED", error: "denied" });
+  const code = (error: unknown) => (error as { code?: string }).code;
+  try {
+    expect(await client.connect().catch(code)).toBe("UNAUTHORIZED");
+    pipe.closes = 0;
+    pipe.welcome(0);
+    await client.connect();
+    const rpc = client.sessions.list();
+    pipe.queue.push({ type: "host_call", id: "reverse", method: "unknown", args: [] },
+      { type: "result", id: pipe.sent[2].id, ok: false, error: "busy", code: "BUSY" });
+    expect(await rpc.catch(code)).toBe("BUSY");
+    expect(pipe.sent[3].type).toBe("host_call_result");
+    expect(pipe.sent[3].id).toBe("reverse");
+    expect(JSON.stringify(pipe.sent[3])).toContain('"ok":false');
+  } finally { client.disconnect(); }
+});
+
+test("RustPipeDriver retries replay from zero when the socket daemon restarts", async () => {
+  const first = new TestPipe(), restarted = new TestPipe(), replay = new TestPipe();
+  const pipes = [first, restarted, replay];
+  const client = createDroneClient({ kind: "rust-pipe", mode: "socket", pipeFactory: () => pipes.shift()! });
+  const events: string[] = [];
+  client.events.subscribe(e => events.push(e.type));
+  first.welcome(8);
+  first.event(8);
+  try {
+    await client.connect();
+    client.disconnect();
+    for (const p of [restarted, replay]) p.queue.push({ type: "welcome", protocolVersion: 1, currentSeq: 1, hostPid: 43 });
+    replay.event(1);
+    await client.connect();
+    expect(restarted.closes).toBe(1);
+    expect(replay.sent[0].lastSeq).toBe(0);
+    expect(events.filter(e => e === "access_mode").length).toBe(2);
+  } finally { client.disconnect(); }
 });
 
 test("RustPipeDriver native binding authenticates a real Node child without a supplied token", async () => {

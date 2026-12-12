@@ -9,14 +9,17 @@ type Pending<T> = {
 
 type Frame =
   | { type: "welcome"; protocolVersion: number; currentSeq: number; hostPid: number }
-  | { type: "result"; id: string; ok: boolean; data?: unknown; error?: string }
-  | { type: "error"; error: string }
+  | { type: "result"; id: string; ok: boolean; data?: unknown; error?: string; code?: string }
+  | { type: "error"; error: string; code: string }
+  | { type: "host_call"; id: string; method: string; args: unknown[] }
   | { type: "event"; seq: number; event: DroneEvent };
 
 export class RustPipeDriver implements DroneClient {
   readonly driverKind = "rust-pipe";
-  private pipe?: PipeTransport;
-  private token = "";
+  // Keep secrets and any transport buffers out of enumerable driver diagnostics.
+  readonly #config: RustPipeDriverConfig;
+  #pipe?: PipeTransport;
+  #token = "";
   private pollTimer?: number;
   private hello?: Pending<void>;
   private connection?: Promise<void>;
@@ -27,7 +30,8 @@ export class RustPipeDriver implements DroneClient {
   private hostPid = 0;
   private readonly mode: "spawn" | "socket";
 
-  constructor(private readonly config: RustPipeDriverConfig) {
+  constructor(config: RustPipeDriverConfig) {
+    this.#config = config;
     this.mode = config.mode ?? (config.socketPath !== undefined ? "socket" : "spawn");
     if (!config.pipeFactory) {
       if (this.mode === "socket" && !config.socketPath?.trim()) throw new Error("Missing socket path");
@@ -48,14 +52,16 @@ export class RustPipeDriver implements DroneClient {
     }
   }
 
-  private safeError(reason: unknown) {
+  private safeError(reason: unknown, code?: string) {
     const text = reason instanceof Error ? reason.message : String(reason);
-    return new Error(this.token ? text.split(this.token).join("[redacted]") : text);
+    const redact = (value: string) => this.#token ? value.split(this.#token).join("[redacted]") : value;
+    const error = new Error(redact(text));
+    return typeof code === "string" ? Object.assign(error, { code: redact(code) }) : error;
   }
 
   connect(): Promise<void> {
     if (this.connection) return this.connection;
-    const config = this.config;
+    const config = this.#config;
     const connection = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => this.stop("Pipe hello timeout"), config.helloTimeoutMs ?? 5000);
       this.hello = { resolve, reject, timer };
@@ -64,43 +70,58 @@ export class RustPipeDriver implements DroneClient {
     this.emit({ type: "connection_state", state: "connecting" });
     if (this.connection !== connection) return connection;
     try {
-      this.token = config.token || SystemOs.generatePipeToken();
-      const pipe = config.pipeFactory
-        ? config.pipeFactory(config, this.token)
-        : this.mode === "socket"
-          ? HostPipe.connectSocket(config.socketPath!, this.token)
-          : HostPipe.spawn(config.command!, JSON.stringify(config.args ?? []), config.cwd ?? "", this.token);
-      this.pipe = pipe;
-      pipe.sendFrame(JSON.stringify({
-        type: "hello", token: this.token, lastSeq: this.lastSeq,
-        clientInfo: { name: "drone-nsh", version: "0.1.0" },
-      }));
-      this.pollTimer = setInterval(() => this.poll(pipe), 8);
+      this.#token = config.token || SystemOs.generatePipeToken();
+      // A spawned process always has a new event ring.
+      if (this.mode === "spawn") this.lastSeq = 0;
+      this.openPipe();
     } catch (error) {
       this.stop(error);
     }
     return connection;
   }
 
+  private openPipe() {
+    const config = this.#config;
+    const pipe = config.pipeFactory
+      ? config.pipeFactory(config, this.#token)
+      : this.mode === "socket"
+        ? HostPipe.connectSocket(config.socketPath!, this.#token)
+        : HostPipe.spawn(config.command!, JSON.stringify(config.args ?? []), config.cwd ?? "", this.#token);
+    this.#pipe = pipe;
+    pipe.sendFrame(JSON.stringify({
+      type: "hello", token: this.#token, lastSeq: this.lastSeq,
+      clientInfo: { name: "drone-nsh", version: "0.1.0" },
+    }));
+    this.pollTimer = setInterval(() => this.poll(pipe), 8);
+  }
+
+  private closePipe() {
+    if (this.pollTimer !== undefined) clearInterval(this.pollTimer);
+    this.pollTimer = undefined;
+    const pipe = this.#pipe;
+    this.#pipe = undefined;
+    try { pipe?.close(); } catch { /* Already disconnected. */ }
+  }
+
   private poll(pipe: PipeTransport) {
-    if (this.pipe !== pipe) return;
+    if (this.#pipe !== pipe) return;
     try {
       const frames: Frame[] = JSON.parse(pipe.pollFrames(64));
       if (!Array.isArray(frames)) throw new Error("Invalid pipe batch");
       for (const frame of frames) {
-        if (this.pipe !== pipe) return;
+        if (this.#pipe !== pipe) return;
         this.receive(frame);
       }
-      if (this.pipe === pipe && frames.length === 0 && !pipe.isAlive()) {
+      if (this.#pipe === pipe && frames.length === 0 && !pipe.isAlive()) {
         this.stop(pipe.lastError() || "Pipe closed");
       }
     } catch (error) {
-      if (this.pipe === pipe) this.stop(error);
+      if (this.#pipe === pipe) this.stop(error);
     }
   }
 
   private receive(frame: Frame) {
-    if (frame.type === "error") throw this.safeError(frame.error);
+    if (frame.type === "error") return this.stop(frame.error, frame.code);
     if (this.hello) {
       if (frame.type !== "welcome" || frame.protocolVersion !== 1 ||
           !Number.isSafeInteger(frame.hostPid) || frame.hostPid <= 0 ||
@@ -108,7 +129,14 @@ export class RustPipeDriver implements DroneClient {
         throw new Error("Invalid pipe welcome");
       }
       // currentSeq includes replay frames that we have yet to receive.
-      if (this.hostPid !== frame.hostPid || frame.currentSeq < this.lastSeq) this.lastSeq = 0;
+      if (this.lastSeq > 0 && (this.hostPid !== frame.hostPid || frame.currentSeq < this.lastSeq)) {
+        // The old cursor already filtered this daemon's replay. Retry once under
+        // the original hello deadline, before reporting a connected state.
+        this.lastSeq = 0;
+        this.closePipe();
+        try { this.openPipe(); } catch (error) { this.stop(error); }
+        return;
+      }
       this.hostPid = frame.hostPid;
       clearTimeout(this.hello.timer);
       this.hello.resolve();
@@ -120,7 +148,13 @@ export class RustPipeDriver implements DroneClient {
       this.pending.delete(frame.id);
       clearTimeout(request.timer);
       if (frame.ok === true) request.resolve(frame.data);
-      else request.reject(this.safeError(frame.error || "Pipe invoke failed"));
+      else request.reject(this.safeError(frame.error || "Pipe invoke failed", frame.code));
+    } else if (frame.type === "host_call") {
+      // Do not grant arbitrary host access to native files or leave callers waiting.
+      this.#pipe?.sendFrame(JSON.stringify({
+        type: "host_call_result", id: frame.id, ok: false,
+        code: "UNSUPPORTED_METHOD", error: "Unsupported native host call",
+      }));
     } else if (frame.type === "event" && Number.isSafeInteger(frame.seq) && frame.seq > this.lastSeq) {
       if (!frame.event || typeof frame.event.type !== "string") throw new Error("Invalid pipe event");
       this.lastSeq = frame.seq;
@@ -131,14 +165,14 @@ export class RustPipeDriver implements DroneClient {
   }
 
   private invoke<T>(method: string, args: unknown[]): Promise<T> {
-    const pipe = this.pipe;
+    const pipe = this.#pipe;
     if (!pipe || this.hello) return Promise.reject(new Error("Pipe disconnected"));
     const id = String(++this.nextId);
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error("Pipe invoke timeout: " + method));
-      }, this.config.invokeTimeoutMs ?? 30000);
+      }, this.#config.invokeTimeoutMs ?? 30000);
       this.pending.set(id, { resolve: value => resolve(value as T), reject, timer });
       try {
         pipe.sendFrame(JSON.stringify({ type: "invoke", id, method, args }));
@@ -154,12 +188,11 @@ export class RustPipeDriver implements DroneClient {
     this.stop("Pipe disconnected");
   }
 
-  private stop(reason: unknown) {
+  private stop(reason: unknown, code?: string) {
     if (!this.connection) return;
-    const error = this.safeError(reason);
+    const error = this.safeError(reason, code);
     this.connection = undefined;
-    if (this.pollTimer !== undefined) clearInterval(this.pollTimer);
-    this.pollTimer = undefined;
+    this.closePipe();
     if (this.hello) {
       clearTimeout(this.hello.timer);
       this.hello.reject(error);
@@ -170,10 +203,7 @@ export class RustPipeDriver implements DroneClient {
       request.reject(error);
     }
     this.pending.clear();
-    const pipe = this.pipe;
-    this.pipe = undefined;
-    this.token = "";
-    try { pipe?.close(); } catch { /* Already disconnected. */ }
+    this.#token = "";
     this.emit({ type: "connection_state", state: "disconnected", detail: error.message });
   }
 

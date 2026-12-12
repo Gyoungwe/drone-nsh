@@ -1,13 +1,123 @@
 use nsh_core::prelude::*;
 use serde::Serialize;
+#[cfg(unix)]
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+#[cfg(unix)]
+use std::io::{Read, Write};
+#[cfg(unix)]
 use std::path::{Component, Path};
+#[cfg(target_os = "macos")]
 use std::process::Command;
 
 #[cfg(unix)]
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 
+fn random_fill(bytes: &mut [u8]) -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        getrandom::fill(bytes).map_err(|e| e.to_string())
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = bytes;
+        Err("Native pipe tokens require a native host".into())
+    }
+}
+
+// Walk from a trusted root. No untrusted user may replace a checked component.
+// Sticky shared ancestors (such as /tmp) protect entries owned by us or root.
+#[cfg(unix)]
+pub(crate) fn trusted_target(
+    path: &Path,
+    create: bool,
+    private: bool,
+) -> Result<std::path::PathBuf, String> {
+    let path = std::path::absolute(path).map_err(|e| e.to_string())?;
+    let parent = path.parent().ok_or("Missing parent directory")?;
+    let mut dir = std::path::PathBuf::from("/");
+    let uid = unsafe { libc::geteuid() };
+    for component in parent.components() {
+        let Component::Normal(name) = component else {
+            continue;
+        };
+        #[cfg(target_os = "macos")]
+        if dir == Path::new("/") && (name == "var" || name == "tmp" || name == "etc") {
+            dir.push("private");
+        }
+        dir.push(name);
+        if create && !dir.try_exists().map_err(|e| e.to_string())? {
+            match fs::DirBuilder::new().mode(0o700).create(&dir) {
+                Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
+                    return Err(e.to_string());
+                }
+                _ => {}
+            }
+        }
+        let m = fs::symlink_metadata(&dir).map_err(|e| e.to_string())?;
+        if !m.is_dir()
+            || (m.uid() != uid && m.uid() != 0)
+            || (m.mode() & 0o022 != 0 && m.mode() & 0o1000 == 0)
+        {
+            return Err("Untrusted directory or symbolic link".into());
+        }
+    }
+    let m = fs::symlink_metadata(&dir).map_err(|e| e.to_string())?;
+    if private && (m.uid() != uid || m.mode() & 0o022 != 0) {
+        return Err("Secret directory must be owned by this user and not publicly writable".into());
+    }
+    Ok(dir.join(path.file_name().ok_or("Missing file name")?))
+}
+
+#[cfg(unix)]
+pub(crate) fn atomic_private_write(target: &Path, content: &[u8]) -> Result<(), String> {
+    let parent = target.parent().ok_or("Missing parent directory")?;
+    match fs::symlink_metadata(target) {
+        Ok(m) if !m.is_file() || m.uid() != unsafe { libc::geteuid() } => {
+            return Err("Unsafe output file".into());
+        }
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+        _ => {}
+    }
+    let mut rand_suffix = [0u8; 8];
+    random_fill(&mut rand_suffix).map_err(|e| format!("atomic write: random suffix error: {e}"))?;
+    let suffix_hex: String = rand_suffix.iter().map(|b| format!("{b:02x}")).collect();
+    let file_name = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("secret");
+    let tmp_path = parent.join(format!(
+        ".{file_name}.{}.{suffix_hex}.tmp",
+        std::process::id()
+    ));
+
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    opts.mode(0o600);
+
+    let mut file = opts
+        .open(&tmp_path)
+        .map_err(|e| format!("atomic write create failed: {e}"))?;
+    let write_result = (|| -> std::io::Result<()> {
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        file.write_all(content)?;
+        file.sync_all()?;
+        Ok(())
+    })();
+
+    if let Err(err) = write_result {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("atomic write failed: {err}"));
+    }
+
+    if let Err(err) = fs::rename(&tmp_path, target) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("atomic write rename failed: {err}"));
+    }
+
+    Ok(())
+}
+
+#[cfg(unix)]
 fn validate_secret_path(raw: &str) -> Result<&Path, String> {
     if raw.trim().is_empty() {
         return Err("secret file path must not be empty".into());
@@ -35,6 +145,7 @@ struct SystemProxyInfo {
 }
 
 /// Parses `scutil --proxy` output on macOS into structured proxy settings.
+#[cfg(any(target_os = "macos", test))]
 fn parse_scutil_proxy_output(output: &str) -> SystemProxyInfo {
     let mut http_enable = false;
     let mut http_host: Option<String> = None;
@@ -46,9 +157,24 @@ fn parse_scutil_proxy_output(output: &str) -> SystemProxyInfo {
     let mut pac_url: Option<String> = None;
     let mut bypass: Vec<String> = Vec::new();
     let mut in_exceptions = false;
+    let mut nested = 0usize;
 
     for raw_line in output.lines() {
         let line = raw_line.trim();
+        // Interface-specific dictionaries are not global proxy defaults.
+        if nested > 0 {
+            if line.ends_with('{') {
+                nested += 1;
+            }
+            if line == "}" {
+                nested -= 1;
+            }
+            continue;
+        }
+        if line.contains(':') && line.ends_with("<dictionary> {") {
+            nested = 1;
+            continue;
+        }
         if in_exceptions {
             if line == "}" {
                 in_exceptions = false;
@@ -106,6 +232,11 @@ fn parse_scutil_proxy_output(output: &str) -> SystemProxyInfo {
     let format_proxy =
         |scheme: &str, host: Option<String>, port: Option<String>| -> Option<String> {
             let h = host?;
+            let h = if h.parse::<std::net::Ipv6Addr>().is_ok() {
+                format!("[{h}]")
+            } else {
+                h
+            };
             match port {
                 Some(p) if !p.is_empty() => Some(format!("{scheme}://{h}:{p}")),
                 _ => Some(format!("{scheme}://{h}")),
@@ -143,8 +274,7 @@ impl SystemOs {
     /// Generates a cryptographically secure 32-byte (64 lowercase hex characters) pipe token.
     pub fn generate_pipe_token() -> Result<String, String> {
         let mut bytes = [0u8; 32];
-        getrandom::fill(&mut bytes)
-            .map_err(|e| format!("SystemOs.generatePipeToken failed: {e}"))?;
+        random_fill(&mut bytes).map_err(|e| format!("SystemOs.generatePipeToken failed: {e}"))?;
         let mut hex = String::with_capacity(64);
         for b in bytes {
             hex.push_str(&format!("{b:02x}"));
@@ -154,64 +284,44 @@ impl SystemOs {
 
     /// Reads a UTF-8 secret file after validating the path against traversal and null bytes.
     pub fn read_secret_file(path: String) -> Result<String, String> {
-        let target = validate_secret_path(&path)?;
-        fs::read_to_string(target).map_err(|e| format!("SystemOs.readSecretFile failed: {e}"))
+        #[cfg(not(unix))]
+        {
+            let _ = path;
+            return Err("Private storage requires Unix permissions".into());
+        }
+        #[cfg(unix)]
+        {
+            let target = trusted_target(validate_secret_path(&path)?, false, true)?;
+            let mut file = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(target)
+                .map_err(|e| e.to_string())?;
+            let m = file.metadata().map_err(|e| e.to_string())?;
+            if !m.is_file() || m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o7777 != 0o600 {
+                return Err("Expected a user-owned 0600 regular file".into());
+            }
+            let mut content = String::new();
+            file.read_to_string(&mut content)
+                .map_err(|e| e.to_string())?;
+            Ok(content)
+        }
     }
 
     /// Atomically writes a secret file via a `0600` temp file in the same directory and renames it in place.
     /// Does not invoke macOS Keychain (aligned with native Pi credential file redline).
     pub fn write_secret_file(path: String, content: String) -> Result<bool, String> {
-        let target = validate_secret_path(&path)?;
-        let parent = target
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        if !parent.exists() {
-            fs::create_dir_all(parent).map_err(|e| {
-                format!("SystemOs.writeSecretFile: failed to create parent dir: {e}")
-            })?;
+        #[cfg(not(unix))]
+        {
+            let _ = (path, content);
+            Err("Private storage requires Unix permissions".into())
         }
-
-        let mut rand_suffix = [0u8; 8];
-        getrandom::fill(&mut rand_suffix)
-            .map_err(|e| format!("SystemOs.writeSecretFile: random suffix error: {e}"))?;
-        let suffix_hex: String = rand_suffix.iter().map(|b| format!("{b:02x}")).collect();
-        let file_name = target
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("secret");
-        let tmp_path = parent.join(format!(
-            ".{file_name}.{}.{suffix_hex}.tmp",
-            std::process::id()
-        ));
-
-        let mut opts = OpenOptions::new();
-        opts.write(true).create_new(true);
         #[cfg(unix)]
-        opts.mode(0o600);
-
-        let mut file = opts
-            .open(&tmp_path)
-            .map_err(|e| format!("SystemOs.writeSecretFile create failed: {e}"))?;
-        let write_result = (|| -> std::io::Result<()> {
-            #[cfg(unix)]
-            file.set_permissions(fs::Permissions::from_mode(0o600))?;
-            file.write_all(content.as_bytes())?;
-            file.sync_all()?;
-            Ok(())
-        })();
-
-        if let Err(err) = write_result {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(format!("SystemOs.writeSecretFile write failed: {err}"));
+        {
+            let target = trusted_target(validate_secret_path(&path)?, true, true)?;
+            atomic_private_write(&target, content.as_bytes())?;
+            Ok(true)
         }
-
-        if let Err(err) = fs::rename(&tmp_path, target) {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(format!("SystemOs.writeSecretFile rename failed: {err}"));
-        }
-
-        Ok(true)
     }
 
     /// Resolves macOS system proxy configuration (`scutil --proxy`) and returns structured JSON.
@@ -269,6 +379,7 @@ mod tests {
         assert_ne!(t1, t2);
     }
 
+    #[cfg(unix)]
     #[test]
     fn secret_file_atomic_write_0600_and_read() {
         let dir = std::env::temp_dir().join(format!("drone-nshm-secret-{}", std::process::id()));
@@ -294,6 +405,51 @@ mod tests {
 
         let _ = fs::remove_file(&path);
         let _ = fs::remove_dir(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn secrets_reject_links_and_public_files() {
+        use std::os::unix::fs::symlink;
+        let dir = std::env::temp_dir().join(SystemOs::generate_pipe_token().unwrap());
+        let file = dir.join("private/auth");
+        let path = |p: &Path| p.to_string_lossy().into_owned();
+        SystemOs::write_secret_file(path(&file), "fixture".into()).unwrap();
+        symlink(dir.join("private"), dir.join("alias")).unwrap();
+        symlink(&file, dir.join("private/link")).unwrap();
+        let alias = dir.join("alias/auth");
+        let link = dir.join("private/link");
+        assert!(SystemOs::read_secret_file(path(&link)).is_err());
+        assert!(SystemOs::write_secret_file(path(&alias), "changed".into()).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "fixture");
+        assert_eq!(
+            fs::metadata(file.parent().unwrap())
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(SystemOs::read_secret_file(path(&file)).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn scoped_proxy_cannot_override_global_ipv6() {
+        let info = parse_scutil_proxy_output(
+            r#"<dictionary> {
+          HTTPEnable : 1
+          HTTPProxy : ::1
+          HTTPPort : 8080
+          __SCOPED__ : <dictionary> {
+            en0 : <dictionary> {
+              HTTPProxy : private.local
+            }
+          }
+        }"#,
+        );
+        assert_eq!(info.http_proxy.as_deref(), Some("http://[::1]:8080"));
     }
 
     #[test]
