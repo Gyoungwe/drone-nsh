@@ -1,3 +1,4 @@
+import { MessageAction } from "./MessageAction";
 import { Sources } from "./Sources";
 import { phase, traceSummary, recentSteps } from "./turn";
 import { Clipboard, signal, Text, View } from "nsh";
@@ -9,7 +10,7 @@ import type {
 } from "../../client";
 import { language } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
-import { Fold, MetaTag, StatusChip, type StatusTone, V2Button } from "../../primitives";
+import { Fold, MetaTag, StatusChip, type StatusTone } from "../../primitives";
 import { assistantTheme, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { StageProgressCard } from "./StageProgressCard";
 import { ct } from "./strings";
@@ -173,8 +174,9 @@ export function MessageRow(props: MessageRowProps) {
 
   const handleCopy = () => {
     const current = m();
-    void Clipboard.writeText(current.content).catch(() => {});
-    props.onCopy?.(current);
+    void Clipboard.writeText(current.content).then((result) => {
+      if (result === "written") props.onCopy?.(current);
+    }).catch(() => {});
   };
 
   const handleResend = () => {
@@ -271,23 +273,9 @@ export function MessageRow(props: MessageRowProps) {
             </Text>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <V2Button
-              variant="ghost"
-              size="xs"
-              testID={`msg-copy-${m().id}`}
-              onPress={handleCopy}
-            >
-              {isCopied() ? ct("conv.copied") : ct("conv.copy")}
-            </V2Button>
+            <MessageAction action="copy" messageId={m().id} copied={isCopied()} onPress={handleCopy} />
             <If when={Boolean(props.onResend)}>
-              <V2Button
-                variant="ghost"
-                size="xs"
-                testID={`msg-resend-${m().id}`}
-                onPress={handleResend}
-              >
-                {ct("conv.resend")}
-              </V2Button>
+              <MessageAction action="resend" messageId={m().id} onPress={handleResend} />
             </If>
           </View>
         </View>
@@ -614,22 +602,8 @@ export function MessageRow(props: MessageRowProps) {
             }}
           >
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <V2Button
-                variant="ghost"
-                size="xs"
-                testID={`msg-copy-${m().id}`}
-                onPress={handleCopy}
-              >
-                {isCopied() ? ct("conv.copied") : ct("conv.copy")}
-              </V2Button>
-              <V2Button
-                variant="ghost"
-                size="xs"
-                testID={`msg-fork-${m().id}`}
-                onPress={handleFork}
-              >
-                {ct("conv.fork")}
-              </V2Button>
+              <MessageAction action="copy" messageId={m().id} copied={isCopied()} onPress={handleCopy} />
+              <MessageAction action="fork" messageId={m().id} onPress={handleFork} />
             </View>
 
             <If when={turnMetaRight().length > 0}>

@@ -13,7 +13,7 @@ const ZH = {
   "conv.copy": "复制",
   "conv.copied": "已复制",
   "conv.resend": "重发",
-  "conv.fork": "从此处分叉",
+  "conv.fork": "分叉",
   "conv.stageRunning": "阶段进行中",
   "conv.stageDone": "已完成阶段",
   "conv.stageError": "阶段已中止",

@@ -98,7 +98,7 @@ test("ConversationScreen removes redundant header/stress button, streams with 50
 });
 
 test("MessageRow renders merged 1-line process bar (expand/collapse), turn-end meta row, and fork callback", async () => {
-  const app = await open("./conversation/__test_harness__.tsx");
+  const app = await open("./conversation/__test_harness__.tsx", { width: 1250, height: 1200, platform: "macos" });
   await wait(40);
 
   // Merged 1-line process bar is collapsed by default when steps are done
@@ -122,6 +122,14 @@ test("MessageRow renders merged 1-line process bar (expand/collapse), turn-end m
   expect(app.shows("id:msg-meta-msg-a1")).toBe(true);
   expect(app.texts().join("\n")).toContain("4.8s · 1,842 tok · $0.0184");
 
+  for (const label of ["复制", "重发", "分叉"]) {
+    expect(app.shows("label:" + label)).toBe(true);
+    expect(app.texts().includes(label)).toBe(false);
+  }
+  await app.press("id:msg-copy-msg-a1");
+  await app.wait(60);
+  expect(app.clipboard()).toContain("批次校正综合评估（124,860 细胞）");
+  // The macOS test also checks the transient glyph after a confirmed write.
   await app.press("id:msg-fork-msg-a1");
   await wait(20);
   expect(app.texts().join("\n")).toContain("forked:msg-a1");
