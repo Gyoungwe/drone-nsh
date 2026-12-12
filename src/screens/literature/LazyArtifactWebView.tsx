@@ -1,5 +1,5 @@
 import { actionError } from "../../i18n/feedback";
-import { effect, signal, Text, View, WebView } from "nsh";
+import { effect, Image, Scroll, signal, Text, View, WebView } from "nsh";
 import { HorizonStreamBar } from "../../motion";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
@@ -10,8 +10,8 @@ export type ArtifactPreviewKind = "pdf" | "html" | "mermaid";
 export interface LazyArtifactWebViewProps {
   /** Strictly controls `<WebView>` lifecycle: `false` mounts 0 WebView nodes. */
   open: boolean;
-  /** Resolved preview URL (`file://`, `https://`, `drone-html://`, etc.). */
-  url: string | null;
+  pdfHtml?: string;
+  onPassage?: (text: string) => void;
   /** Artifact title shown in the preview header bar. */
   title?: string;
   /** Preview artifact kind for semantic badge labeling. */
@@ -34,54 +34,19 @@ export interface LazyArtifactWebViewProps {
   testID?: string;
 }
 
-const INLINE_HTML_DATA_URL = /^data:text\/html(?:;charset=[^;,]+)?(;base64)?,/i;
-
-/**
- * Splits a preview URL into the `<WebView>` source props. Inline `data:text/html` documents
- * (Mock fixtures) are decoded and rendered through the `html` prop, because the native host
- * refuses navigation to `data:` URLs; every other URL (`https://`,
- * `file://`) is passed through `src` untouched.
- */
-export function resolveWebViewSource(url: string | null | undefined): { src?: string; html?: string } {
-  if (!url) return {};
-  const match = INLINE_HTML_DATA_URL.exec(url);
-  if (!match) return { src: url };
-  const payload = url.slice(match[0].length);
-  try {
-    if (match[1]) {
-      const binary = atob(payload);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      return { html: new TextDecoder().decode(bytes) };
-    }
-    return { html: decodeURIComponent(payload) };
-  } catch {
-    return { src: url };
-  }
+export function isLocalPdf(kind: string, path: string) {
+  return kind === "pdf" && /^(?:\/(?!\/)|[A-Za-z]:[\\/])/.test(path) && /\.pdf$/i.test(path);
 }
 
-/**
- * Zero-idle `<WebView>` lazy loader for PDFs, Mermaid diagrams, and `drone-html:` artifacts.
- *
- * **Ironclad memory rule**:
- * - When `open === false`, NEVER renders any `<WebView>` node (returns `null` or a lightweight button).
- * - Mounts NSH `<WebView>` strictly when `open === true && Boolean(url)`.
- * - Unmounts and destroys the native `<WebView>` the instant `open` becomes `false`.
- */
 export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   const loadState = signal<"loading" | "ready" | "error">("loading");
   const webError = signal<string | null>(null);
 
   effect(() => {
-    const isOpen = props.open;
-    const currentUrl = props.url;
-    if (!isOpen || !currentUrl) {
-      loadState.set("loading");
-      webError.set(null);
-    } else {
-      loadState.set("loading");
-      webError.set(null);
-    }
+    void props.open;
+    void props.pdfHtml;
+    loadState.set("loading");
+    webError.set(null);
   });
 
   const kindLabel = (): string => {
@@ -95,7 +60,8 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     }
   };
 
-  const canMountWebView = () => props.open && Boolean(props.url) && !props.loading && !props.error;
+  const canMountWebView = () => props.open && props.kind === "pdf" && !!props.pdfHtml && !props.loading && !props.error;
+  const pageImage = () => props.pdfHtml?.match(/<img src="(data:image\/jpeg;base64,[A-Za-z0-9+/=]+)"/)?.[1];
 
   return (
     <View testID="lazy-artifact-host" style={props.fillHeight ? { flex: 1, minHeight: 0 } : undefined}>
@@ -172,7 +138,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
                     textOverflow: "ellipsis",
                   }}
                 >
-                  {props.title ?? props.url ?? ""}
+                  {props.title ?? ""}
                 </Text>
               </View>
 
@@ -223,12 +189,18 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
             </View>
           </If>
 
-          {/* Native WebView — strictly mounted ONLY while open && url resolved */}
-          <If when={canMountWebView()}>
+          <If when={canMountWebView() && loadState() === "error" && !!pageImage()}>
+            <Scroll style={{ flex: 1 }}>
+              <Image testID="pdf-native-page" src={pageImage() ?? ""} style={{ width: "100%", height: 960 }} />
+            </Scroll>
+          </If>
+          <If when={canMountWebView() && loadState() !== "error"}>
             <WebView
               testID={props.testID ?? "lazy-artifact-webview"}
-              src={resolveWebViewSource(props.url).src}
-              html={resolveWebViewSource(props.url).html}
+              html={props.pdfHtml}
+              onMessage={event => {
+                if (props.pdfHtml && typeof event.data === "string") props.onPassage?.(event.data.slice(0, 4000));
+              }}
               incognito={true}
               zoomable={true}
               onLoadStart={() => {
@@ -240,7 +212,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
               }}
               onError={(e) => {
                 loadState.set("error");
-                webError.set(actionError(e, "请检查原文是否可用，或稍后重试。", "Check that the paper is available or try again later."));
+                if (!pageImage()) webError.set(actionError(e, "请检查原文是否可用，或稍后重试。", "Check that the paper is available or try again later."));
               }}
               style={
                 props.fillHeight

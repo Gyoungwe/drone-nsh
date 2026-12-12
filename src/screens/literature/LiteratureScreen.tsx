@@ -19,6 +19,7 @@ import {
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { LiteratureDetailPane, type AbstractViewMode } from "./LiteratureDetailPane";
 import { LiteratureReaderView, type PaperQaTurn } from "./LiteratureReaderView";
+import { isLocalPdf } from "./LazyArtifactWebView";
 import { LiteratureTable, type YearSortDirection } from "./LiteratureTable";
 import { lt } from "./strings";
 
@@ -73,7 +74,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
 
   // Zero-idle WebView state: strictly closed at rest, unmounted immediately on close/switch/unmount
   const previewOpen = signal<boolean>(false);
-  const previewUrl = signal<string | null>(null);
+  const pdfPage = signal<{ number: number; pages: number; html: string } | null>(null);
   const previewLoading = signal<boolean>(false);
   const previewError = signal<string | null>(null);
 
@@ -134,8 +135,8 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
 
   const closePreview = () => {
     previewSeq++;
+    pdfPage.set(null);
     previewOpen.set(false);
-    previewUrl.set(null);
     previewLoading.set(false);
     previewError.set(null);
   };
@@ -304,17 +305,24 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
     ];
   };
 
-  const handleOpenPreview = (paper: LiteratureRecord) => {
+  const handleOpenPreview = (paper: LiteratureRecord, number = 1) => {
     const seq = ++previewSeq;
     const activeClient = props.client;
     previewOpen.set(true);
-    previewUrl.set(null);
+    pdfPage.set(null);
     previewLoading.set(true);
     previewError.set(null);
     void (async () => {
       try {
-        const url = await activeClient.literature.previewUrl(paper.id);
-        if (seq === previewSeq && props.client === activeClient) previewUrl.set(url);
+        if (isLocalPdf(paper.previewKind, paper.previewPath) && activeClient.literature.previewPage) {
+          const page = await activeClient.literature.previewPage(paper.id, number);
+          if (seq === previewSeq && props.client === activeClient) {
+            if (!page.html) throw new Error();
+            pdfPage.set({ ...page, number });
+          }
+          return;
+        }
+        if (seq === previewSeq && props.client === activeClient) previewError.set("请先导入本地 PDF 文件再阅读原文。");
       } catch (err) {
         if (seq === previewSeq && props.client === activeClient) {
           previewError.set(actionError(err, "无法打开原文，请检查文件是否可用。", "Check that the paper is available."));
@@ -448,7 +456,8 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
           client={props.client}
           paper={inspectedPaper()!}
           records={visibleRecords()}
-          previewUrl={previewUrl()}
+          pdfPage={pdfPage()}
+          onPage={number => handleOpenPreview(inspectedPaper()!, number)}
           previewLoading={previewLoading()}
           previewError={previewError()}
           qaHistory={activeQaHistory()}

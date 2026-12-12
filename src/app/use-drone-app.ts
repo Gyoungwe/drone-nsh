@@ -279,6 +279,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
           void refreshSessionsList(activeClient);
           if (event.sessionId === activeSessionId()) {
             void refreshSessionContext(event.sessionId, activeClient);
+            void refreshWorkspaceFiles(activeCwd(), activeClient);
           }
         }
         break;
@@ -821,7 +822,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     void openArtifactPath({
       id: `file:${entry.path}`,
       title: entry.name,
-      path: entry.path,
+      path: /^(?:\/|[A-Za-z]:[\\/])/.test(entry.path) || !activeCwd() ? entry.path : activeCwd() + "/" + entry.path,
       kind: fileExtensionKind(entry.name),
       subtitle: entry.path,
     });

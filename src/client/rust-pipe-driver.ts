@@ -294,6 +294,7 @@ export class RustPipeDriver implements DroneClient {
     list: (...args) => this.invoke("literature.list", args),
     inspect: (...args) => this.invoke("literature.inspect", args),
     previewUrl: (...args) => this.invoke("literature.previewUrl", args),
+    previewPage: (...args) => this.invoke("literature.previewUrl", args),
     importPaths: (...args) => this.invoke("literature.importPaths", args),
     importRecord: (...args) => this.invoke("literature.importRecord", args),
     translateSelection: (...args) => this.invoke("literature.translateSelection", args),

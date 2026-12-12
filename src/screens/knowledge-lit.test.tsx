@@ -2,7 +2,7 @@ import { describe, expect, open, test } from "nsh/test";
 import { remoteImageLink, linkedNote, readingMarkdown, visibleTree, visibleNote, relations, sections } from "./knowledge/notes";
 import { modelOptions, connectedModels, providerTitle } from "../client/model-options";
 import { computeLineDiff } from "./knowledge/DiffPreviewCard";
-import { resolveWebViewSource } from "./literature";
+import { isLocalPdf } from "./literature";
 
 test("frontmatter is hidden and aliased Wiki links open the target path", () => {
   const raw = "---\r\nschema: drone-note/1\r\n---\r\n# Home\n[[Library/Wiki|概念]]";
@@ -28,18 +28,12 @@ test("assistant and conversation offer only checked models from connected provid
 });
 
 describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
-  test("Item #402: resolveWebViewSource renders inline data:text/html via html prop and passes real URLs through src", () => {
-    const page = "<!doctype html><h1>Paper &amp; 论文</h1>";
-    expect(resolveWebViewSource(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`)).toEqual({ html: page });
-    expect(resolveWebViewSource(`data:text/html;base64,${btoa("<p>ok</p>")}`)).toEqual({ html: "<p>ok</p>" });
-    // Other schemes are untouched
-    const gw = "http://127.0.0.1:4319/mobile/html-preview/abc/summary.html";
-    expect(resolveWebViewSource(gw)).toEqual({ src: gw });
-    expect(resolveWebViewSource("file:///vault/a.pdf")).toEqual({ src: "file:///vault/a.pdf" });
-    expect(resolveWebViewSource("data:image/png;base64,AAAA")).toEqual({ src: "data:image/png;base64,AAAA" });
-    // Malformed percent-encoding falls back to src rather than throwing
-    expect(resolveWebViewSource("data:text/html,%E0%A4%A")).toEqual({ src: "data:text/html,%E0%A4%A" });
-    expect(resolveWebViewSource(null)).toEqual({});
+  test("Only local PDF paths can request a reader page", () => {
+    expect(isLocalPdf("pdf", "/papers/demo.PDF")).toBe(true);
+    for (const path of ["https://example.org/a.pdf", "//example.org/a.pdf", "file:///a.pdf", "data:text/html,abc", "http://127.0.0.1/a.pdf"]) {
+      expect(isLocalPdf("pdf", path)).toBe(false);
+    }
+    expect(isLocalPdf("html", "/papers/demo.pdf")).toBe(false);
   });
 
   test("computeLineDiff produces accurate line numbers and +/- counts", () => {
@@ -221,6 +215,11 @@ describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
     await app.waitUntil(() => app.count("id:lazy-artifact-webview") === 0);
     expect(app.count("id:lazy-artifact-webview")).toBe(0);
     expect(app.shows("id:lazy-artifact-webview")).toBe(false);
+    await app.press("id:lit-row-lit-002");
+    await app.waitFor("id:lit-open-preview-btn");
+    await app.press("id:lit-open-preview-btn");
+    await app.waitUntil(() => app.texts().includes("请先导入本地 PDF 文件再阅读原文。"));
+    expect(app.count("id:lazy-artifact-webview")).toBe(0);
   });
 });
 

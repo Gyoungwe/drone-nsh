@@ -9,6 +9,7 @@
     }
   },
   "capabilities": {
+    "webview": { "hosts": [] },
     "clipboard": true,
     "openUrl": { "schemes": ["https", "http"] }
   }

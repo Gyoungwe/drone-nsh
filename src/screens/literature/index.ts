@@ -1,6 +1,6 @@
 export {
   LazyArtifactWebView,
-  resolveWebViewSource,
+  isLocalPdf,
   type ArtifactPreviewKind,
   type LazyArtifactWebViewProps,
 } from "./LazyArtifactWebView";
