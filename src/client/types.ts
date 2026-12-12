@@ -545,10 +545,26 @@ export interface DroneClient {
   };
 }
 
-/** Reserved slot for Step 2 native Rust/Node bidirectional pipe driver (`ext/drone-host-nshm`). */
+export interface PipeTransport {
+  sendFrame(lineJson: string): void;
+  pollFrames(maxCount: number): string;
+  isAlive(): boolean;
+  hostPid(): number;
+  lastError(): string;
+  close(): void;
+}
+
 export interface RustPipeDriverConfig {
   kind: "rust-pipe";
-  socketPath: string;
+  mode?: "spawn" | "socket";
+  socketPath?: string;
+  command?: string;
+  args?: readonly string[];
+  cwd?: string;
+  token?: string;
+  helloTimeoutMs?: number;
+  invokeTimeoutMs?: number;
+  pipeFactory?: (config: RustPipeDriverConfig, token: string) => PipeTransport;
 }
 
 export interface MobileGatewayDriverConfig {

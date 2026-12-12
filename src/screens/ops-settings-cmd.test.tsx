@@ -129,3 +129,28 @@ test("CommandPalette fuzzy-filters bilingual aliases (lit/slurm/200, zero dark c
   expect(app.texts()).toContain("cmd-ops:compute");
   await app.waitFor("id:ops-compute-tab");
 });
+
+test("Settings selects Rust spawn and Unix socket, validates input and returns to Mock", async () => {
+  const app = await open("./ops/__harness__.tsx", { width: 960, height: 760, host: {} });
+  await app.press("id:open-settings-btn");
+  await app.press("互联与同步");
+  await app.press("本地原生管道 (Rust nshm)");
+  await app.waitFor("id:settings-pipe-command");
+  await app.type("id:settings-pipe-args", "invalid");
+  await app.press("id:settings-connect-pipe-btn");
+  await app.waitFor("id:settings-pipe-error");
+  await app.clear("id:settings-pipe-args");
+  await app.type("id:settings-pipe-args", '["host.js"]');
+  await app.press("id:settings-connect-pipe-btn");
+  await app.press("本地演示");
+  await app.press("id:settings-switch-mock-btn");
+  await app.press("本地原生管道 (Rust nshm)");
+  await app.press("Unix Socket");
+  await app.type("id:settings-pipe-socket", "/tmp/host.sock");
+  await app.type("id:settings-pipe-token", "test-only");
+  await app.press("id:settings-connect-pipe-btn");
+  await app.press("本地演示");
+  await app.waitFor("id:settings-switch-mock-btn");
+  await app.press("id:settings-switch-mock-btn");
+  expect(app.texts()).toContain("driver:mock");
+});

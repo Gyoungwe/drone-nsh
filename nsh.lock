@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "drone-host-nshm",
+      "version": "0.1.0",
+      "path": "ext/drone-host-nshm",
+      "module": "drone-host-nshm"
+    }
+  ]
+}

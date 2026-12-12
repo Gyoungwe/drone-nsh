@@ -174,7 +174,7 @@ test("MobileGatewayWsDriver implements hello handshake, RPC invoke, URL rewrite,
   driver.disconnect();
 });
 
-test("MobileGatewayWsDriver halts reconnect on 4001 revocation and createDroneClient reserves rust-pipe", async () => {
+test("MobileGatewayWsDriver halts reconnect on 4001 revocation", async () => {
   const sockets: FakeWebSocket[] = [];
   const driver = createMobileGatewayWsDriver({
     gatewayOrigin: "http://127.0.0.1:4319",
@@ -197,15 +197,6 @@ test("MobileGatewayWsDriver halts reconnect on 4001 revocation and createDroneCl
     caught = err;
   }
   expect(caught instanceof MobileGatewayAuthError).toBe(true);
-
-  // Reserved rust-pipe slot throws descriptive error
-  let rustPipeErr = "";
-  try {
-    createDroneClient({ kind: "rust-pipe", socketPath: "/tmp/drone.sock" });
-  } catch (err) {
-    rustPipeErr = err instanceof Error ? err.message : String(err);
-  }
-  expect(rustPipeErr).toContain("Step 2");
 });
 
 test("MobileGatewayWsDriver enforces hello timeout, token redaction, clean disconnect, 4002/4401 halt, and multi-retry backoff", async () => {
@@ -316,8 +307,8 @@ test("createDroneApp driver hot-switch race ignores stale callbacks and preserve
   expect(app.driverKind()).toBe("mock");
   expect(app.connectionState()).toBe("connected");
 
-  // Attempting reserved rust-pipe must NOT disconnect or replace healthy Mock client
-  app.switchDriver({ kind: "rust-pipe", socketPath: "/tmp/drone.sock" });
+  // Invalid socket configuration must NOT disconnect or replace healthy Mock client
+  app.switchDriver({ kind: "rust-pipe", mode: "socket", socketPath: "" });
   expect(app.driverKind()).toBe("mock");
   expect(app.connectionState()).toBe("connected");
   expect(app.driverBanner()?.tone).toBe("warn");
@@ -706,4 +697,124 @@ test("Item #402: unchecking the selected model persists the fallback so a driver
   const afterSwitch = app.selectedModelId();
   const models = await app.client().settings.listModels();
   expect(models.some((m) => m.id === afterSwitch && m.enabled !== false)).toBe(true);
+});
+
+class TestPipe {
+  sent: Array<{ type: string; token: string; lastSeq: number; method: string; args: unknown[]; id: string }> = [];
+  queue: unknown[] = [];
+  closes = 0;
+  sendFrame(json: string) { this.sent.push(JSON.parse(json)); }
+  pollFrames(count: number) { return JSON.stringify(this.queue.splice(0, count)); }
+  isAlive() { return !this.closes; }
+  hostPid() { return 42; }
+  lastError() { return ""; }
+  close() { this.closes++; }
+  welcome(seq: number) {
+    this.queue.push({ type: "welcome", protocolVersion: 1, currentSeq: seq, hostPid: 42 });
+  }
+  event(seq: number) {
+    this.queue.push({ type: "event", seq, event: { type: "access_mode", mode: "readonly" } });
+  }
+}
+
+async function pipeFailure(promise: Promise<unknown>) {
+  try { await promise; } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  throw new Error("Expected pipe rejection");
+}
+
+test("RustPipeDriver routes all six groups by id and resumes from the last delivered event", async () => {
+  let pipe = new TestPipe();
+  const client = createDroneClient({ kind: "rust-pipe", pipeFactory: () => pipe });
+  const received: string[] = [];
+  const off = client.events.subscribe(event => received.push(event.type));
+  pipe.welcome(2);
+  pipe.event(1);
+  pipe.event(1);
+  await client.connect();
+  try {
+    expect(pipe.sent[0].type).toBe("hello");
+    expect(pipe.sent[0].token.length).toBe(64);
+    expect(pipe.sent[0].lastSeq).toBe(0);
+    expect(received.join(",")).toBe("connection_state,connection_state,access_mode");
+    const requests = Promise.all([
+      client.sessions.list(), client.workspace.readFile("a b"), client.knowledge.tree(),
+      client.literature.list(), client.ops.listJobs(), client.settings.get(),
+    ]);
+    const calls = pipe.sent.slice(1);
+    expect(calls.map(call => call.method).join(",")).toBe(
+      "sessions.list,workspace.readFile,knowledge.tree,literature.list,ops.listJobs,settings.get",
+    );
+    expect(JSON.stringify(calls[1].args)).toBe('["a b"]');
+    for (const call of calls.reverse()) {
+      pipe.queue.push({ type: "result", id: call.id, ok: true, data: call.method });
+    }
+    expect((await requests)[1]).toBe("workspace.readFile");
+    client.disconnect();
+    expect(pipe.closes).toBe(1);
+    pipe = new TestPipe();
+    pipe.welcome(2);
+    pipe.event(1);
+    pipe.event(2);
+    await client.connect();
+    expect(pipe.sent[0].lastSeq).toBe(1);
+    expect(received.filter(type => type === "access_mode").length).toBe(2);
+    off();
+  } finally {
+    client.disconnect();
+  }
+  expect(pipe.closes).toBe(1);
+});
+
+test("RustPipeDriver rejects stalled hello, failed RPC, expired calls and pending work on close", async () => {
+  const pipe = new TestPipe();
+  const token = "private-fixture";
+  const client = createDroneClient({
+    kind: "rust-pipe", token, pipeFactory: () => pipe, helloTimeoutMs: 100, invokeTimeoutMs: 80,
+  });
+  expect(await pipeFailure(client.connect())).toContain("hello timeout");
+  expect(pipe.closes).toBe(1);
+  pipe.closes = 0;
+  pipe.welcome(0);
+  await client.connect();
+  try {
+    const failed = client.settings.get();
+    pipe.queue.push({ type: "result", id: pipe.sent[2].id, ok: false, error: token + "/" + token });
+    expect(await pipeFailure(failed)).toBe("[redacted]/[redacted]");
+    expect(await pipeFailure(client.sessions.list())).toContain("invoke timeout");
+    const pending = pipeFailure(client.sessions.list());
+    client.disconnect();
+    expect(await pending).toContain("disconnected");
+  } finally {
+    client.disconnect();
+  }
+  expect(pipe.closes).toBe(1);
+  const broken = createDroneClient({
+    kind: "rust-pipe", token, pipeFactory: () => { throw new Error("failed " + token); },
+  });
+  expect(await pipeFailure(broken.connect())).toBe("failed [redacted]");
+});
+
+test("RustPipeDriver native binding authenticates a real Node child without a supplied token", async () => {
+  const client = createDroneClient({
+    kind: "rust-pipe",
+    command: "node",
+    args: ["-e", `
+      require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+        const frame = JSON.parse(line);
+        if (frame.type === "hello" && frame.token === process.env.DRONE_NSH_PIPE_TOKEN) {
+          console.log(JSON.stringify({ type: "welcome", protocolVersion: 1, hostPid: process.pid, currentSeq: 0 }));
+        } else if (frame.method === "sessions.list") {
+          console.log(JSON.stringify({ type: "result", id: frame.id, ok: true, data: [] }));
+        } else process.exit(2);
+      });
+    `],
+  });
+  try {
+    await client.connect();
+    expect((await client.sessions.list()).length).toBe(0);
+  } finally {
+    client.disconnect();
+  }
 });

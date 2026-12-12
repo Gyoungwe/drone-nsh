@@ -15,6 +15,7 @@ import {
   type StatusTone,
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { language } from "../../i18n";
 import { settingsT } from "./strings";
 
 export interface DriverConnectionSectionProps {
@@ -24,7 +25,7 @@ export interface DriverConnectionSectionProps {
   onSwitchDriver?: (config: DroneClientConfig) => void;
 }
 
-type SelectableDriver = "mock" | "mobile-gateway";
+type SelectableDriver = DriverKind;
 
 function mapConnectionState(state: ConnectionState): { tone: StatusTone; label: string } {
   switch (state) {
@@ -44,9 +45,13 @@ function mapConnectionState(state: ConnectionState): { tone: StatusTone; label: 
 }
 
 export function DriverConnectionSection(props: DriverConnectionSectionProps) {
-  const selectedMode = signal<SelectableDriver>(
-    props.activeDriverKind === "mobile-gateway" ? "mobile-gateway" : "mock",
-  );
+  const selectedMode = signal<SelectableDriver>(props.activeDriverKind);
+  const pipeMode = signal<"spawn" | "socket">("spawn");
+  const command = signal("node");
+  const argsJson = signal("");
+  const socket = signal("");
+  const pipeToken = signal("");
+  const local = (zh: string, en: string) => language() === "zh" ? zh : en;
   const gatewayOrigin = signal("http://127.0.0.1:4190");
   const deviceToken = signal("");
   const validationError = signal<string | null>(null);
@@ -74,6 +79,33 @@ export function DriverConnectionSection(props: DriverConnectionSectionProps) {
       gatewayOrigin: origin,
       deviceToken: token,
     });
+  };
+
+  const handlePipe = () => {
+    validationError.set(null);
+    if (pipeMode() === "socket") {
+      if (!socket().trim() || !pipeToken().trim()) {
+        validationError.set(local("请输入套接字路径和令牌", "Enter socket path and token"));
+        return;
+      }
+      props.onSwitchDriver?.({ kind: "rust-pipe", mode: "socket",
+        socketPath: socket().trim(), token: pipeToken().trim() });
+      pipeToken.set("");
+      return;
+    }
+    if (!command().trim()) {
+      validationError.set(local("请输入可执行文件路径", "Enter an executable"));
+      return;
+    }
+    let args: string[];
+    try {
+      args = JSON.parse(argsJson().trim() || "[]");
+      if (!Array.isArray(args) || args.some(arg => typeof arg !== "string")) throw new Error();
+    } catch {
+      validationError.set(local("参数须为 JSON 字符串数组", "Use a JSON array of strings"));
+      return;
+    }
+    props.onSwitchDriver?.({ kind: "rust-pipe", mode: "spawn", command: command().trim(), args });
   };
 
   const handleSwitchToMock = () => {
@@ -155,6 +187,7 @@ export function DriverConnectionSection(props: DriverConnectionSectionProps) {
         options={[
           { value: "mock", label: settingsT("driverMock") },
           { value: "mobile-gateway", label: settingsT("driverMobileGateway") },
+          { value: "rust-pipe", label: local("本地原生管道 (Rust nshm)", "Local pipe (Rust nshm)") },
         ]}
         onChange={(next) => {
           selectedMode.set(next);
@@ -242,36 +275,45 @@ export function DriverConnectionSection(props: DriverConnectionSectionProps) {
         </View>
       </If>
 
-      <View
-        testID="settings-rust-pipe-slot"
-        style={{
-          borderRadius: RADIUS.overlay,
-          borderWidth: 1,
-          borderColor: palette().border,
-          backgroundColor: palette().surfaceSubtle,
-          paddingHorizontal: 10,
-          paddingVertical: 8,
-          gap: 4,
-          opacity: 0.62,
-        }}
-      >
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 8,
-          }}
-        >
-          <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkMuted }}>
-            {settingsT("rustPipeTitle")}
-          </Text>
-          <MetaTag>{settingsT("rustPipeBadge")}</MetaTag>
+      <If when={selectedMode() === "rust-pipe"}>
+        <View testID="settings-rust-pipe-slot" style={{ gap: 8 }}>
+          <Segmented<"spawn" | "socket">
+            testID="settings-pipe-mode"
+            label={local("管道模式", "Pipe mode")}
+            size="sm"
+            value={pipeMode()}
+            options={[
+              { value: "spawn", label: local("自动拉起", "Spawn") },
+              { value: "socket", label: "Unix Socket" },
+            ]}
+            onChange={mode => { pipeMode.set(mode); validationError.set(null); }}
+          />
+          <If when={pipeMode() === "spawn"}>
+            <Text style={{ fontSize: 11, color: palette().inkMuted }}>
+              {local("可执行文件和启动参数（JSON 数组）", "Executable and arguments (JSON array)")}
+            </Text>
+            <Input testID="settings-pipe-command" value={command()} style={inputStyle()}
+              autoCapitalize="none" autoCorrect={false} onChange={e => command.set(e.value)} />
+            <Input testID="settings-pipe-args" value={argsJson()} style={inputStyle()}
+              placeholder='["/path/to/host.js"]' autoCapitalize="none" autoCorrect={false}
+              onChange={e => argsJson.set(e.value)} />
+          </If>
+          <If when={pipeMode() === "socket"}>
+            <Input testID="settings-pipe-socket" value={socket()} style={inputStyle()}
+              placeholder="/path/to/host.sock" autoCapitalize="none" autoCorrect={false}
+              onChange={e => socket.set(e.value)} />
+            <Input testID="settings-pipe-token" value={pipeToken()} style={inputStyle()}
+              placeholder={local("宿主令牌", "Host token")} masked={true}
+              autoCapitalize="none" autoCorrect={false} onChange={e => pipeToken.set(e.value)} />
+          </If>
+          <If when={validationError() !== null}>
+            <InlineBanner testID="settings-pipe-error" tone="warn">{validationError() ?? ""}</InlineBanner>
+          </If>
+          <V2Button testID="settings-connect-pipe-btn" variant="primary" size="sm" onPress={handlePipe}>
+            {local("连接本地管道", "Connect local pipe")}
+          </V2Button>
         </View>
-        <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-          {settingsT("rustPipeDesc")}
-        </Text>
-      </View>
+      </If>
     </View>
   );
 }
