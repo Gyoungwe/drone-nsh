@@ -483,6 +483,10 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
             open={true}
             pdfHtml={props.pdfPage?.html}
             onPassage={text => {
+              translateSeq++;
+              translating.set(false);
+              translatedText.set(null);
+              translatedModel.set(null);
               selectionText.set(text);
               translateError.set(null);
             }}

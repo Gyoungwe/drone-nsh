@@ -70,7 +70,11 @@ test("子助手完成回执保留任务，旧事件不会重新激活任务", ()
   const result = upsertTrace(completed, event);
   expect(result.length).toBe(1);
   expect(result[0]!.subagentHandoff!.task).toBe("核对报告");
-  expect(receiptLabel(result[0]!.subagentHandoff!)).toBe("交接回执 · 通过 · 产物 1 份 · 检查 2 项");
+  const child = result[0]!.subagentHandoff!;
+  expect(receiptLabel(child)).toBe("已完成 · 结论：通过 · 产物 1 份 · 检查 2 项");
+  expect(receiptLabel({...child, verdict:"issue"})).toContain("已完成 · 结论：有保留");
+  expect(receiptLabel({...child, verdict:"fail"})).toContain("已完成 · 结论：不通过");
+  expect(receiptLabel({...child, status:"failed", verdict:"issue"})).not.toContain("已完成");
 });
 
 test("过程按稳定 ID 合并，显示当前动作和来源数，完成折叠，错误保留", () => {

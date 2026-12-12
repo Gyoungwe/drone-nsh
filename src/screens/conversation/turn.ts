@@ -138,11 +138,11 @@ export function updateChildren(rows: readonly ChatMessage[], event: DroneEvent) 
 export function receiptLabel(child: SubagentHandoffSnapshot | null) {
   if (!child) return "";
   const verdicts: Record<string, string> = {
-    pass: "通过", revise: "需修改", fail: "未通过", issue: "发现问题", blocked: "待处理",
+    pass: "通过", revise: "有保留", fail: "不通过", issue: "有保留",
   };
   return [
-    child.status === "completed" ? "交接回执" : "任务未完成",
-    verdicts[child.verdict ?? ""],
+    child.status === "completed" ? "已完成" : "任务未完成",
+    child.status === "completed" && child.verdict && verdicts[child.verdict] ? "结论：" + verdicts[child.verdict] : "",
     child.artifactCount ? "产物 " + child.artifactCount + " 份" : "",
     child.checkCount ? "检查 " + child.checkCount + " 项" : "",
     child.failedChecks ? child.failedChecks + " 项未通过" : "",

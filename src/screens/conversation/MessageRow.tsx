@@ -113,12 +113,12 @@ function buildProcessSummary(steps: readonly ProcessTraceStep[]): string {
   return parts.join(" · ");
 }
 
-function handoffStatusTone(status: SubagentHandoffSnapshot["status"]): StatusTone {
+function handoffStatusTone(status: SubagentHandoffSnapshot["status"], verdict?: string): StatusTone {
   switch (status) {
     case "running":
       return "working";
     case "completed":
-      return "ok";
+      return verdict && verdict !== "pass" ? "warn" : "ok";
     case "blocked":
       return "warn";
     case "failed":
@@ -534,7 +534,7 @@ export function MessageRow(props: MessageRowProps) {
                 </View>
 
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <StatusChip tone={handoffStatusTone(handoff()?.status ?? "completed")}>
+                  <StatusChip tone={handoffStatusTone(handoff()?.status ?? "completed", handoff()?.verdict)}>
                     {handoffStatusLabel(handoff()?.status ?? "completed")}
                   </StatusChip>
                   <Text
