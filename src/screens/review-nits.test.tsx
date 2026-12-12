@@ -1,14 +1,28 @@
 import { expect, open, test } from "nsh/test";
-import { nodeExecutable } from "../client/rust-pipe-driver";
+import { RustPipeDriver } from "../client/rust-pipe-driver";
 import { createDroneApp } from "../app/use-drone-app";
 import { pickerPaths, importLimitMessage } from "./literature/LiteratureScreen";
 import { settingsT } from "./settings/strings";
 import { language } from "../i18n";
 
-test("native macOS and Node platform names select the approved Homebrew binary", () => {
-  for (const platform of ["macos", "darwin"]) expect(nodeExecutable(platform)).toBe("/opt/homebrew/bin/node");
-  expect(nodeExecutable()).toBe("/usr/bin/node");
-  expect(nodeExecutable("linux")).toBe("/usr/bin/node");
+test("the pipe factory receives no launch options", async () => {
+  let count = -1;
+  let hello = "";
+  const config = {
+    kind: "rust-pipe" as const, args: ["extra"], env: { EXTRA: "unused" },
+    pipeFactory(...values: unknown[]) {
+      count = values.length;
+      return { listen() {}, write(line: string) { hello = line; }, close() {} };
+    },
+  };
+  const driver = new RustPipeDriver(config);
+  const pending = driver.connect().catch(() => {});
+  driver.disconnect();
+  await pending;
+  expect(count).toBe(0);
+  expect(JSON.parse(hello).type).toBe("hello");
+  expect(hello.includes("extra")).toBe(false);
+  expect(hello.includes("unused")).toBe(false);
 });
 
 test("picker accepts cancellation and absolute paths only", () => {

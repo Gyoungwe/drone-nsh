@@ -375,14 +375,17 @@ mod macos_cg {
     }
 }
 
-/// Native macOS CoreGraphics PDF page-to-PNG rasterizer (replaces hidden Electron BrowserWindow).
+#[cfg(windows)]
+#[path = "pdf_native_windows.rs"]
+mod win_pdf;
+
+/// Native PDF page-to-PNG rasterizer.
 #[module]
 pub struct PdfNative;
 
 #[module]
 impl PdfNative {
-    /// The host owns a fresh 0700 staging directory and removes it in finally.
-    /// Accept only fixed PNG filenames under a private mkdtemp in the shared temp root.
+    /// The host owns a fresh private staging directory and removes it in finally.
     pub fn render_staged_page(
         pdf: String,
         page: u32,
@@ -390,10 +393,18 @@ impl PdfNative {
         dpi: f64,
         output_dir: String,
     ) -> Result<String, String> {
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
+        {
+            validate_path(&pdf, "pdf")?;
+            validate_path(&output_dir, "outputDir")?;
+            let response = win_pdf::render_staged(&pdf, page, max_edge, dpi, &output_dir)
+                .map_err(|_| "PDF rendering failed")?;
+            serde_json::to_string(&response).map_err(|e| e.to_string())
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
         {
             let _ = (pdf, page, max_edge, dpi, output_dir);
-            Err("Native PDF rendering requires macOS".into())
+            Err("Native PDF rendering requires macOS or Windows".into())
         }
         #[cfg(target_os = "macos")]
         {
@@ -481,7 +492,7 @@ mod tests {
     use super::*;
 
     /// Generates a minimal valid single-page PDF (200x100 pt) with accurate xref offsets.
-    fn build_minimal_pdf() -> Vec<u8> {
+    pub(super) fn build_minimal_pdf() -> Vec<u8> {
         let mut pdf = Vec::new();
         pdf.extend_from_slice(b"%PDF-1.4\n");
 
