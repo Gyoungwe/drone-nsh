@@ -252,8 +252,6 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
             <SquadronScheduleScreen
               testID="screen-squadron"
               models={app.models()}
-              selectedModelId={app.selectedModelId()}
-              onSelectModel={app.selectModel}
               client={app.client()}
               activeTab={app.squadronTab()}
               onTabChange={(tab) => app.squadronTab.set(tab)}

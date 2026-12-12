@@ -370,3 +370,39 @@ test("main screens share centered page bounds and expand with the workbench", as
     }
   }
 });
+
+test("assistant models are independent, persist across navigation and fall back when unchecked", async () => {
+  const app = await open("./__app_harness__.tsx", { width: 1320, height: 860, platform: "macos" });
+  await app.waitFor("id:screen-home");
+  await app.press("id:sidebar-nav-squadron");
+  await app.waitFor("id:bot-model-select");
+  expect(app.texts()).toContain("跟随默认模型");
+
+  const choose = async (label: string) => {
+    await app.press("id:bot-model-select");
+    await app.press(label);
+    await app.waitUntil(() => app.texts().includes(label));
+  };
+  await choose("DeepSeek R1");
+  await app.press("id:ops-bot-row-dragonfly");
+  expect(app.texts()).toContain("跟随默认模型");
+  await choose("Gemini 3.5 Pro");
+  await app.press("id:ops-bot-row-bee");
+  expect(app.texts()).toContain("DeepSeek R1");
+
+  await app.press("id:sidebar-nav-settings");
+  await app.press("模型配置");
+  await app.waitFor("id:settings-model-toggle-deepseek-r1");
+  await app.press("id:settings-model-toggle-deepseek-r1");
+  await app.press("id:sidebar-nav-squadron");
+  await app.waitFor("id:bot-model-note");
+  expect(app.texts()).toContain("跟随默认模型");
+  expect(app.texts().join(" ")).toContain("原先使用的模型已取消勾选");
+  await app.press("id:ops-bot-row-dragonfly");
+  expect(app.shows("id:bot-model-note")).toBe(false);
+  expect(app.texts()).toContain("Gemini 3.5 Pro");
+  await choose("跟随默认模型");
+  await app.press("id:ops-bot-row-bee");
+  await app.press("id:ops-bot-row-dragonfly");
+  expect(app.texts()).toContain("跟随默认模型");
+});

@@ -1,4 +1,4 @@
-import { mount, signal, Text, View } from "nsh";
+import { host, mount, signal, Text, View } from "nsh";
 import {
   createMockFixtureDriver,
   type ConnectionState,
@@ -13,6 +13,9 @@ export default function OpsSettingsV2Harness() {
   applyDroneTheme();
 
   const client = createMockFixtureDriver({ streamChunkDelayMs: 5 });
+  const { modelService } = (host.params ?? {}) as { modelService?: "missing" | "error" };
+  if (modelService === "missing") delete client.ops.setBotModel;
+  if (modelService === "error") client.ops.setBotModel = async () => { throw new Error("ops.setBotModel"); };
   const mode = signal<"squadron" | "settings">("squadron");
   const squadronTab = signal<SquadronTabId>("bots");
   const settingsTab = signal<SettingsTabId>("models");
@@ -65,6 +68,7 @@ export default function OpsSettingsV2Harness() {
 
       <If when={mode() === "squadron"}>
         <SquadronScheduleScreen
+          models={modelService ? [{ provider: "test", id: "one", label: "Study model", enabled: true, contextWindow: 8192 }] : undefined}
           client={client}
           activeTab={squadronTab()}
           onTabChange={(t) => squadronTab.set(t)}

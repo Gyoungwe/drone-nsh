@@ -193,6 +193,9 @@ export interface BotHandoffRecord {
 }
 
 export interface BotSquadronMember {
+  /** Undefined on older hosts, null when following the workspace default. */
+  model?: string | null;
+  modelFallback?: boolean;
   id: InsectId;
   nameZh: string;
   nameEn: string;
@@ -449,6 +452,7 @@ export interface DroneClient {
 
   readonly ops: {
     listBots(): Promise<BotSquadronMember[]>;
+    setBotModel?(botId: InsectId, providerAndId: string | null): Promise<void>;
     updateBotDoc(
       botId: InsectId,
       docKind: "soul" | "memory",

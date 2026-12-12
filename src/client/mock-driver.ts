@@ -163,7 +163,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     ["/research/lung-gut-atlas/scripts/run_scvi.py", "import scvi\nprint('ready')\n"],
     ["/research/lung-gut-atlas/README.md", "# Lung-Gut Multi-omics Atlas\n"],
   ]);
-  const bots: BotSquadronMember[] = INITIAL_BOTS.map(cloneBot);
+  const bots: BotSquadronMember[] = INITIAL_BOTS.map(bot => ({ ...cloneBot(bot), model: null }));
   const projects: ProjectSpace[] = INITIAL_PROJECTS.map(cloneProject);
   const hosts: ComputeHost[] = INITIAL_HOSTS.map((h) => ({ ...h }));
   const jobs: ComputeJob[] = INITIAL_JOBS.map((j) => ({ ...j }));
@@ -679,6 +679,16 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return bots.map(cloneBot);
       },
 
+      async setBotModel(botId, model) {
+        const bot = bots.find(b => b.id === botId);
+        if (!bot) throw new Error("Unknown assistant");
+        if (model !== null && !models.some(m => m.enabled && m.provider + "/" + m.id === model)) {
+          throw new Error("Model unavailable");
+        }
+        bot.model = model;
+        bot.modelFallback = false;
+      },
+
       async updateBotDoc(botId, docKind, content) {
         const idx = bots.findIndex((b) => b.id === botId);
         if (idx < 0) throw new Error(`Bot not found: ${botId}`);
@@ -925,6 +935,13 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           const cur = models[i]!;
           if (cur.id === modelId || `${cur.provider}/${cur.id}` === modelId) {
             models[i] = { ...cur, enabled };
+            if (!enabled) {
+              for (const bot of bots) {
+                if (bot.model !== cur.provider + "/" + cur.id) continue;
+                bot.model = null;
+                bot.modelFallback = true;
+              }
+            }
           }
         }
         return models.map((m) => ({ ...m }));

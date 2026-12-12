@@ -1,13 +1,16 @@
 import { effect, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import type { BotRunRecord, BotSquadronMember } from "../../client";
+import type { BotRunRecord, BotSquadronMember, ModelInfo } from "../../client";
 import { language } from "../../i18n";
-import { InlineBanner, MetaTag, StatusChip, V2Button, type StatusTone } from "../../primitives";
+import { modelOptions } from "../../client/model-options";
+import { InlineBanner, Select, MetaTag, StatusChip, V2Button, type StatusTone } from "../../primitives";
 import { assistantName, assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { opsT } from "./strings";
 
 export interface BotSquadronTabProps {
   bots: readonly BotSquadronMember[];
+  models?: readonly ModelInfo[];
+  onSaveModel?: (id: InsectId, model: string | null) => Promise<void>;
   compact?: boolean;
   onSelectBot?: (botId: InsectId) => void;
   onEditBotDoc?: (bot: BotSquadronMember, kind: "soul" | "memory") => void;
@@ -16,6 +19,55 @@ export interface BotSquadronTabProps {
     kind: "soul" | "memory",
     content: string,
   ) => Promise<BotSquadronMember | void> | void;
+}
+
+const FOLLOW_DEFAULT = "default";
+
+function AssistantModel(props: {
+  bot: BotSquadronMember;
+  models: readonly ModelInfo[];
+  save: BotSquadronTabProps["onSaveModel"];
+}) {
+  const saving = signal(false);
+  const failed = signal(false);
+  const options = () => [
+    { value: FOLLOW_DEFAULT, label: opsT("botModelDefault") },
+    ...modelOptions(props.models),
+  ];
+  const supported = () => Boolean(props.save) && props.bot.model !== undefined;
+  const fallback = () => props.bot.modelFallback ||
+    Boolean(props.bot.model && !options().some(o => o.value === props.bot.model));
+  const current = () => fallback() ? FOLLOW_DEFAULT : props.bot.model ?? FOLLOW_DEFAULT;
+
+  const select = async (value: string) => {
+    if (!props.save || saving() || !supported() || value === current()) return;
+    saving.set(true);
+    failed.set(false);
+    try {
+      await props.save(props.bot.id, value === FOLLOW_DEFAULT ? null : value);
+    } catch {
+      failed.set(true);
+    } finally {
+      saving.set(false);
+    }
+  };
+
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>{opsT("botModel")}</Text>
+      <View style={{ maxWidth: 440 }}>
+        <Select testID="bot-model-select" label={opsT("botModel")} size="sm"
+          value={current()} options={options()} disabled={!supported() || saving()}
+          searchable={options().length > 10} onChange={value => void select(value)} />
+      </View>
+      <If when={!supported() || failed() || fallback() || options().length === 1}>
+        <Text testID="bot-model-note" style={{ fontSize: 12, color: palette().inkMuted }}>
+          {!supported() ? opsT("botModelUnsupported") : failed() ? opsT("botModelError") :
+            fallback() ? opsT("botModelFallback") : opsT("botModelEmpty")}
+        </Text>
+      </If>
+    </View>
+  );
 }
 
 function mapBotStatus(status: BotSquadronMember["status"]): {
@@ -289,6 +341,10 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                         </Text>
                       </View>
                     </If>
+
+                    <Each of={props.models ? [bot()] : []} key={member => member.id}>
+                      {member => <AssistantModel bot={member()} models={props.models ?? []} save={props.onSaveModel} />}
+                    </Each>
 
                     {/* SOUL.md & MEMORY.md Hyperlinks */}
                     <View style={{ gap: 6, paddingTop: 4, borderTopWidth: 1, borderTopColor: palette().border }}>

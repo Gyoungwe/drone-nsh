@@ -235,3 +235,20 @@ test("ExtensionsSettingsScreen: 8-tab configuration center covers models/quota/s
   expect(app.shows("id:settings-webdav-saved-banner")).toBe(false);
   expect(app.texts().join("\n")).toContain("WebDAV 地址须为 http(s):// 开头的完整地址");
 });
+
+test("missing and rejected assistant model settings use readable feedback", async () => {
+  for (const modelService of ["missing", "error"]) {
+    const app = await open("./ops/__v2_harness__.tsx", {
+      width: 1200, height: 840, platform: "macos", host: { params: { modelService } },
+    });
+    await app.waitFor("id:bot-model-select");
+    if (modelService === "error") {
+      await app.press("id:bot-model-select");
+      await app.press("Study model");
+    }
+    await app.waitFor("id:bot-model-note");
+    expect(app.texts().join(" ")).toContain(modelService === "error" ? "未能确认" : "暂不支持");
+    expect(app.texts()).toContain("跟随默认模型");
+    expect(app.texts().join(" ")).not.toContain("ops.setBotModel");
+  }
+});

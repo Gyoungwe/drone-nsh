@@ -8,9 +8,7 @@ import type {
   DroneClient,
   ScheduleEntry,
 } from "../../client";
-import { language } from "../../i18n";
-import { modelOptions } from "../../client/model-options";
-import { Select, UnderlineTabs, type UnderlineTabItem } from "../../primitives";
+import { UnderlineTabs, type UnderlineTabItem } from "../../primitives";
 import { palette, type InsectId } from "../../theme";
 import { BotSquadronTab } from "./BotSquadronTab";
 import { ComputeTab } from "./ComputeTab";
@@ -22,8 +20,6 @@ export type SquadronTabId = "bots" | "schedules" | "compute";
 export interface SquadronScheduleScreenProps {
   client: DroneClient;
   models?: readonly ModelInfo[];
-  selectedModelId?: string;
-  onSelectModel?: (id: string) => void;
   activeTab?: SquadronTabId;
   onTabChange?: (tab: SquadronTabId) => void;
   onSelectBot?: (botId: InsectId) => void;
@@ -124,6 +120,17 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     { id: "compute", label: opsT("tabCompute"), count: jobs().length },
   ];
 
+  const saveBotModel = async (id: InsectId, model: string | null) => {
+    const client = props.client;
+    if (!client.ops.setBotModel) return;
+    await client.ops.setBotModel(id, model);
+    // Re-read the authoritative assignment, including a concurrent model deselection.
+    const updated = (await client.ops.listBots()).find(b => b.id === id);
+    if (client !== props.client) return;
+    if (!updated || updated.model === undefined) throw new Error("Missing assistant model");
+    bots.update(rows => rows.map(b => b.id === id ? updated : b));
+  };
+
   const handleSaveBotDoc = async (
     botId: InsectId,
     kind: "soul" | "memory",
@@ -216,13 +223,9 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
 
         <Scroll style={{ flex: 1 }} contentStyle={{ paddingBottom: 20, gap: PAGE.gap }}>
           <If when={currentTab() === "bots"}>
-            <If when={modelOptions(props.models ?? []).length > 0}>
-              <Select testID="bot-model-select" size="sm"
-                label={language() === "zh" ? "助手默认模型" : "Default assistant model"}
-                value={props.selectedModelId ?? null} options={modelOptions(props.models ?? [])}
-                onChange={(id) => props.onSelectModel?.(id)} />
-            </If>
             <BotSquadronTab
+              models={props.models}
+              onSaveModel={props.client.ops.setBotModel ? saveBotModel : undefined}
               bots={bots()}
               onSelectBot={(botId) => props.onSelectBot?.(botId)}
               onEditBotDoc={props.onEditBotDoc}
