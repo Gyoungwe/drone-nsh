@@ -65,13 +65,14 @@ test("SettingsSheet enforces Paper Light only, switches language, adds local ext
 
   // 3. Task Assistance & Sessions tab -> Language switch & Task Assistance switch
   await app.press("任务辅助与会话");
-  await app.waitFor("id:settings-fastbrain-switch");
+  await app.waitFor("id:assistance-mode");
   await app.press("English");
   expect(app.texts()).toContain("lang:en");
   expect(app.texts()).toContain("Extensions & Settings");
   await app.press("简体中文");
   expect(app.texts()).toContain("lang:zh");
-  await app.press("id:settings-fastbrain-switch");
+  await app.waitFor("id:assistance-mode");
+  await app.press("id:assistance-mode >> 关闭");
   await app.waitUntil(() => app.texts().join("\n").includes("任务辅助已关闭"));
 
   await app.press("互联与同步");

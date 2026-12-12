@@ -1,6 +1,7 @@
 import type {
   ConnectionState,
   DroneClient,
+  FastBrainStatus,
   ModelInfo,
   SkillCatalogEntry,
 } from "../../client";
@@ -15,8 +16,7 @@ export interface SettingsSheetProps {
   connectionState: ConnectionState;
   activeTab?: SettingsTabId;
   onTabChange?: (tab: SettingsTabId) => void;
-  fastBrainEnabled?: boolean;
-  onFastBrainChange?: (enabled: boolean) => void;
+  onFastBrainChange?: (status: FastBrainStatus) => void;
   onModelsChanged?: (models: ModelInfo[]) => void;
   onPreviewSkill?: (skill: SkillCatalogEntry) => void;
   testID?: string;
@@ -39,7 +39,6 @@ export function SettingsSheet(props: SettingsSheetProps) {
         connectionState={props.connectionState}
         activeTab={props.activeTab}
         onTabChange={props.onTabChange}
-        fastBrainEnabled={props.fastBrainEnabled}
         onFastBrainChange={props.onFastBrainChange}
         onModelsChanged={props.onModelsChanged}
         onPreviewSkill={props.onPreviewSkill}

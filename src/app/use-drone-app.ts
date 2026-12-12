@@ -14,6 +14,7 @@ import {
   type DroneClient,
   type DroneClientConfig,
   type DroneEvent,
+  type FastBrainStatus,
   type KnowledgeDocument,
   type LiteratureRecord,
   type MemoryItem,
@@ -139,7 +140,16 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
   const leavingBlocked = () => route() === "knowledge" && canLeaveNote?.() === false;
   const knowledgeDiffText = signal<string | null>(null);
-  const fastBrainEnabled = signal<boolean>(true);
+  const fastBrainEnabled = signal(false);
+  const needsJevKey = signal(false);
+  let assistanceRevision = 0;
+  const updateAssistance = (state: FastBrainStatus) => {
+    assistanceRevision++;
+    batch(() => {
+      fastBrainEnabled.set(state.installed && state.mode !== null);
+      needsJevKey.set(state.installed && state.mode === "jev" && !state.keySet);
+    });
+  };
   const fastBrainLatencyMs = signal<number>(0);
   const accountQuota = signal<AccountQuotaSnapshot | null>(null);
 
@@ -315,11 +325,13 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         connectionState.set("connected");
         backendIssue.set(null);
       });
+      const initialRevision = assistanceRevision;
       const [
         sessionList,
         rawModels,
         providers,
         settingsSnap,
+        assistance,
         projectList,
         hostList,
         jobList,
@@ -331,6 +343,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         nextClient.settings.listModels(),
         nextClient.settings.listProviders(),
         nextClient.settings.get(),
+        nextClient.settings.getFastBrain().catch(() => null),
         nextClient.ops.listProjects(),
         nextClient.ops.listHosts(),
         nextClient.ops.listJobs(),
@@ -353,8 +366,12 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         accountQuota.set(quotaSnap);
         retryDelay = 2000;
         selectedModelId.set(pickEnabledModelId(modelList, settingsSnap.defaultModel));
-        if (settingsSnap.fastBrainEnabled !== undefined) {
-          fastBrainEnabled.set(settingsSnap.fastBrainEnabled);
+        if (initialRevision === assistanceRevision) {
+          if (assistance) updateAssistance(assistance);
+          else {
+            needsJevKey.set(false);
+            fastBrainEnabled.set(Boolean(settingsSnap.fastBrainEnabled));
+          }
         }
         if (settingsSnap.fastBrainLatencyMs !== undefined) {
           fastBrainLatencyMs.set(settingsSnap.fastBrainLatencyMs);
@@ -857,11 +874,6 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     if (nextId !== curId) selectModel(nextId);
   };
 
-  const setFastBrainEnabled = (enabled: boolean) => {
-    fastBrainEnabled.set(enabled);
-    void client().settings.patch({ fastBrainEnabled: enabled }).catch(() => {});
-  };
-
   const applyLanguage = (lang: Language) => {
     setLanguage(lang);
     void client().settings.patch({ language: lang }).catch(() => {});
@@ -892,7 +904,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
     const fbOn = fastBrainEnabled();
     const latency = fastBrainLatencyMs() > 0 ? ` · ${fastBrainLatencyMs()}ms` : "";
-    const fbLabel = fbOn
+    const fbLabel = needsJevKey()
+      ? (isZh ? "任务辅助待设置密钥" : "Task assistance needs a key")
+      : fbOn
       ? (isZh ? `任务辅助已开启${latency}` : `Task assistance enabled${latency}`)
       : (isZh ? "任务辅助已关闭" : "Task assistance disabled");
 
@@ -925,7 +939,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         id: "fastbrain",
         align: "right",
         label: fbLabel,
-        tone: fbOn ? "ok" : "neutral",
+        tone: needsJevKey() ? "warn" : fbOn ? "ok" : "neutral",
         onPress: () => openSettings("fastbrain"),
         testID: "statusbar-fastbrain",
       },
@@ -996,6 +1010,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     registerNoteGuard,
     knowledgeDiffText,
     fastBrainEnabled,
+    updateAssistance,
     fastBrainLatencyMs,
     accountQuota,
     submittingHome,
@@ -1026,7 +1041,6 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     archiveSession,
     selectModel,
     handleModelsChanged,
-    setFastBrainEnabled,
     citeKnowledgeInConversation,
     askDroneAboutPaper,
     saveMemoryItem,

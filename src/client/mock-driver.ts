@@ -38,6 +38,7 @@ import type {
   DroneClient,
   DroneEvent,
   DroneSettingsSnapshot,
+  FastBrainStatus,
   FileDiffPreview,
   InstitutionLoginStatus,
   IntegrationToggleEntry,
@@ -178,6 +179,9 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
   const skills: SkillCatalogEntry[] = INITIAL_SKILLS.map((s) => ({ ...s }));
   const integrations: IntegrationToggleEntry[] = INITIAL_INTEGRATIONS.map((i) => ({ ...i }));
   let settings: DroneSettingsSnapshot = { ...INITIAL_SETTINGS };
+  const assistance: FastBrainStatus = {
+    installed: true, mode: settings.fastBrainEnabled ? "local" : null, keySet: false,
+  };
   const activeTimers = new Set<ReturnType<typeof setTimeout>>();
 
   const emit = (event: DroneEvent): void => {
@@ -878,11 +882,23 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     },
 
     settings: {
+      async getFastBrain() { return { ...assistance }; },
+      async setFastBrainMode(mode) {
+        assistance.mode = mode;
+        settings.fastBrainEnabled = mode !== null;
+        return { ...assistance };
+      },
+      async setFastBrainKey(key) {
+        if (key !== null && !key.trim()) throw new Error("Empty credential");
+        assistance.keySet = key !== null;
+        return { ...assistance };
+      },
       async get() {
         return { ...settings };
       },
 
       async patch(patch) {
+        if (patch.fastBrainEnabled !== undefined) assistance.mode = patch.fastBrainEnabled ? "local" : null;
         settings = { ...settings, ...patch };
         return { ...settings };
       },

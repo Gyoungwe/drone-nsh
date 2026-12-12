@@ -210,7 +210,8 @@ test("ExtensionsSettingsScreen: 8-tab configuration center covers models/quota/s
   // TAB 3: Task Assistance & Sessions
   await app.press("任务辅助与会话");
   await app.waitFor("id:settings-tab-fastbrain");
-  await app.press("id:settings-fastbrain-switch");
+  await app.waitFor("id:assistance-mode");
+  await app.press("id:assistance-mode >> 关闭");
   await app.waitUntil(() => app.texts().includes("fb:off"));
   await app.press("English");
   await app.waitUntil(() => app.texts().includes("lang:en"));
@@ -251,4 +252,66 @@ test("missing and rejected assistant model settings use readable feedback", asyn
     expect(app.texts()).toContain("跟随默认模型");
     expect(app.texts().join(" ")).not.toContain("ops.setBotModel");
   }
+});
+
+async function openAssistance(assistance = "installed") {
+  const app = await open("./ops/__v2_harness__.tsx", {
+    width: 1120, height: 820, platform: "macos", host: { params: { assistance } },
+  });
+  await app.press("id:v2-open-settings");
+  await app.press("任务辅助与会话");
+  await app.waitFor("id:settings-section-session");
+  return app;
+}
+
+test("optional task assistance is absent without hiding session preferences", async () => {
+  const app = await openAssistance("missing");
+  await app.waitFor("id:assistance-missing");
+  expect(app.texts().join(" ")).toContain("可选扩展");
+  expect(app.texts().join(" ").toLowerCase()).not.toContain("fastbrain");
+  expect(app.shows("id:assistance-mode")).toBe(false);
+  expect(app.shows("id:assistance-key")).toBe(false);
+});
+
+test("Jev accepts a key on submit, shows only its presence, and clears it independently of mode", async () => {
+  const app = await openAssistance();
+  await app.waitFor("id:assistance-mode");
+  await app.press("id:assistance-mode >> Jev 密钥");
+  await app.waitFor("id:assistance-key");
+  await app.type("id:assistance-key", " ");
+  await app.submit("id:assistance-key");
+  await app.waitFor("id:assistance-error");
+  await app.type("id:assistance-key", "test-key-91");
+  await app.submit("id:assistance-key");
+  await app.waitFor("id:assistance-key-set");
+  expect(app.shows("id:assistance-key")).toBe(false);
+  expect(app.texts().join(" ")).not.toContain("test-key-91");
+  await app.press("id:assistance-mode >> 关闭");
+  await app.waitUntil(() => app.texts().includes("fb:off"));
+  expect(app.shows("id:assistance-key-set")).toBe(false);
+  await app.press("id:assistance-mode >> 本地模型");
+  await app.waitUntil(() => app.texts().includes("fb:on"));
+  expect(app.shows("id:assistance-key")).toBe(false);
+  await app.press("id:assistance-mode >> Jev 密钥");
+  await app.waitFor("id:assistance-key-set");
+  await app.press("id:assistance-key-clear");
+  await app.waitFor("id:assistance-key");
+  expect(app.value("id:assistance-key")).toBe("");
+  expect(app.shows("id:assistance-key-set")).toBe(false);
+  await app.press("互联与同步");
+  await app.press("任务辅助与会话");
+  await app.waitFor("id:assistance-key");
+  expect(app.value("id:assistance-key")).toBe("");
+});
+
+test("a rejected Jev credential is neither retained nor echoed in error feedback", async () => {
+  const app = await openAssistance("reject");
+  await app.waitFor("id:assistance-mode");
+  await app.press("id:assistance-mode >> Jev 密钥");
+  await app.waitFor("id:assistance-key");
+  await app.type("id:assistance-key", "sample-rejected-credential");
+  await app.submit("id:assistance-key");
+  await app.waitFor("id:assistance-error");
+  expect(app.texts().join(" ")).not.toContain("sample-rejected-credential");
+  expect(app.value("id:assistance-key")).toBe("");
 });

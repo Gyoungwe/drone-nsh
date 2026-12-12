@@ -272,8 +272,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
                 if (tab !== "skills") app.customInspector.set(null);
                 app.settingsTab.set(tab);
               }}
-              fastBrainEnabled={app.fastBrainEnabled()}
-              onFastBrainChange={app.setFastBrainEnabled}
+              onFastBrainChange={app.updateAssistance}
               onDefaultModelChange={app.selectModel}
               onModelsChanged={app.handleModelsChanged}
               onPreviewSkill={app.openSkillPreview}

@@ -264,7 +264,11 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   await app.waitFor("id:screen-settings");
   await app.waitFor("id:settings-tab-fastbrain");
   expect(app.texts().join("\n")).toContain("任务辅助已开启 · 12ms");
-  await app.press("id:settings-fastbrain-switch");
+  await app.waitFor("id:assistance-mode");
+  await app.press("id:assistance-mode >> Jev 密钥");
+  await app.waitFor("id:assistance-key");
+  expect(app.texts()).toContain("任务辅助待设置密钥");
+  await app.press("id:assistance-mode >> 关闭");
   await app.waitUntil(() => app.texts().join("\n").includes("任务辅助已关闭"));
 
   // 3. Extensions & Skills tab: local extension hot-load + skill click opens right-pane Chinese overview

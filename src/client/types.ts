@@ -360,6 +360,12 @@ export interface IntegrationToggleEntry {
   readonly enabled: boolean;
 }
 
+export interface FastBrainStatus {
+  installed: boolean;
+  mode: "local" | "jev" | null;
+  keySet: boolean;
+}
+
 export interface DroneSettingsSnapshot {
   language: "zh" | "en";
   defaultModel: string;
@@ -529,6 +535,9 @@ export interface DroneClient {
   };
 
   readonly settings: {
+    getFastBrain(): Promise<FastBrainStatus>;
+    setFastBrainMode(mode: FastBrainStatus["mode"]): Promise<FastBrainStatus>;
+    setFastBrainKey(key: string | null): Promise<FastBrainStatus>;
     get(): Promise<DroneSettingsSnapshot>;
     patch(patch: Partial<DroneSettingsSnapshot>): Promise<DroneSettingsSnapshot>;
     // Optional host capabilities. Credential entry stays in the host's authorization window.

@@ -9,6 +9,7 @@ import type {
   BuiltinExtensionInfo,
   ConnectionState,
   DroneClient,
+  FastBrainStatus,
   DroneSettingsSnapshot,
   IntegrationToggleEntry,
   LocalExtensionEntry,
@@ -50,6 +51,7 @@ export function validateWebdavUrl(raw: string, enabled: boolean): "required" | "
   return null;
 }
 import { settingsT } from "./strings";
+import { TaskAssistance } from "./TaskAssistance";
 
 export type SettingsTabId =
   "providers" | "skills" | "mcp" | "connections" | "models" | "extensions" | "fastbrain" | "sync";
@@ -59,8 +61,7 @@ export interface ExtensionsSettingsScreenProps {
   connectionState: ConnectionState;
   activeTab?: SettingsTabId;
   onTabChange?: (tab: SettingsTabId) => void;
-  fastBrainEnabled?: boolean;
-  onFastBrainChange?: (enabled: boolean) => void;
+  onFastBrainChange?: (status: FastBrainStatus) => void;
   onDefaultModelChange?: (ref: string) => void;
   onModelsChanged?: (models: ModelInfo[]) => void;
   onPreviewSkill?: (skill: SkillCatalogEntry) => void;
@@ -143,17 +144,11 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   // Task Assistance & Sessions state
   const autoCompact = signal<boolean>(true);
   const permissionMode = signal<DroneSettingsSnapshot["permissionMode"]>("default");
-  const internalFastBrain = signal<boolean>(true);
-  const fastBrainLatencyMs = signal<number>(0);
-
   // Link & Sync state
   const webdavUrl = signal<string>("");
   const webdavEnabled = signal<boolean>(false);
   const webdavSaved = signal<boolean>(false);
   const webdavError = signal<string | null>(null);
-
-  const isFastBrainEnabled = () =>
-    props.fastBrainEnabled !== undefined ? props.fastBrainEnabled : internalFastBrain();
 
   effect(() => {
     const client = props.client;
@@ -192,12 +187,6 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         translationModel.set(snapshot.translationModel ?? snapshot.defaultModel);
         autoCompact.set(snapshot.autoCompact);
         permissionMode.set(snapshot.permissionMode);
-        if (snapshot.fastBrainEnabled !== undefined) {
-          internalFastBrain.set(snapshot.fastBrainEnabled);
-        }
-        if (snapshot.fastBrainLatencyMs !== undefined) {
-          fastBrainLatencyMs.set(snapshot.fastBrainLatencyMs);
-        }
         webdavUrl.set(snapshot.webdavUrl ?? "");
         webdavEnabled.set(Boolean(snapshot.webdavEnabled));
         builtinExtensions.set(builtin.filter((ext) => !/harness/i.test(ext.name)));
@@ -507,12 +496,6 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         integrations.set(integrations().map((item) => (item.id === updated.id ? updated : item)));
       })
       .catch(unavailable);
-  };
-
-  const handleFastBrainToggle = (checked: boolean) => {
-    internalFastBrain.set(checked);
-    props.onFastBrainChange?.(checked);
-    void props.client.settings.patch({ fastBrainEnabled: checked }).catch(() => {});
   };
 
   const handleAutoCompactChange = (checked: boolean) => {
@@ -1444,40 +1427,9 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         {/* TAB 3: Task Assistance & Sessions */}
         <If when={currentTab() === "fastbrain"}>
           <View testID="settings-tab-fastbrain" style={{ gap: PAGE.gap }}>
-            {/* Card 1: Local Task Assistance */}
             <View testID="settings-section-fastbrain" style={sectionCardStyle()}>
-              <View
-                style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}
-              >
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
-                  {settingsT("sectionFastBrain")}
-                </Text>
-                <StatusChip testID="settings-fastbrain-status" tone={isFastBrainEnabled() ? "ok" : "idle"}>
-                  {isFastBrainEnabled()
-                    ? settingsT("fastBrainOn") +
-                      (fastBrainLatencyMs() > 0 ? ` · ${fastBrainLatencyMs()}ms` : "")
-                    : settingsT("fastBrainOff")}
-                </StatusChip>
-              </View>
-
-              <View
-                style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}
-              >
-                <View style={{ flex: 1, gap: 3 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "500", color: palette().ink }}>
-                      {settingsT("fastBrainLabel")}
-                    </Text>
-                  </View>
-                  <Text style={{ fontSize: 11, color: palette().inkSubtle }}>{settingsT("fastBrainDesc")}</Text>
-                </View>
-                <Switch
-                  testID="settings-fastbrain-switch"
-                  checked={isFastBrainEnabled()}
-                  accessibilityLabel={settingsT("fastBrainLabel")}
-                  onCheckedChange={handleFastBrainToggle}
-                />
-              </View>
+              <TaskAssistance client={props.client} connected={props.connectionState === "connected"}
+                onStatusChange={props.onFastBrainChange} />
             </View>
 
             {/* Card 2: Session Preferences (NO dark mode!) */}

@@ -312,6 +312,9 @@ export class RustPipeDriver implements DroneClient {
   };
 
   readonly settings: DroneClient["settings"] = {
+    getFastBrain: () => this.invoke("settings.getFastBrain", []),
+    setFastBrainMode: mode => this.invoke("settings.setFastBrainMode", [mode]),
+    setFastBrainKey: key => this.invoke("settings.setFastBrainKey", [key]),
     get: (...args) => this.invoke("settings.get", args),
     patch: (...args) => this.invoke("settings.patch", args),
     authorizeProvider: (...args) => this.invoke("settings.authorizeProvider", args),

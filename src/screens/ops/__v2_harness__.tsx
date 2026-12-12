@@ -16,6 +16,13 @@ export default function OpsSettingsV2Harness() {
   const { modelService } = (host.params ?? {}) as { modelService?: "missing" | "error" };
   if (modelService === "missing") delete client.ops.setBotModel;
   if (modelService === "error") client.ops.setBotModel = async () => { throw new Error("ops.setBotModel"); };
+  const { assistance } = (host.params ?? {}) as { assistance?: "missing" | "reject" };
+  if (assistance === "missing") {
+    client.settings.getFastBrain = async () => ({ installed: false, mode: null, keySet: false });
+  }
+  if (assistance === "reject") {
+    client.settings.setFastBrainKey = async key => { throw new Error("rejected " + key); };
+  }
   const mode = signal<"squadron" | "settings">("squadron");
   const squadronTab = signal<SquadronTabId>("bots");
   const settingsTab = signal<SettingsTabId>("models");
@@ -82,10 +89,9 @@ export default function OpsSettingsV2Harness() {
           connectionState={connectionState()}
           activeTab={settingsTab()}
           onTabChange={(t) => settingsTab.set(t)}
-          fastBrainEnabled={fastBrain()}
           onFastBrainChange={(next) => {
-            fastBrain.set(next);
-            lastEvent.set(`fastbrain:${next}`);
+            fastBrain.set(next.installed && next.mode !== null);
+            lastEvent.set(`assistance:${next.mode ?? "off"}`);
           }}
           onModelsChanged={(list) => {
             enabledModelsCount.set(list.filter((m) => m.enabled === true).length);
