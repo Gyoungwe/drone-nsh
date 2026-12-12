@@ -6,9 +6,13 @@ import type {
   ChatMessage,
   ComputeHost,
   ComputeJob,
+  ContextBreakdownSegment,
   DroneSettingsSnapshot,
+  InstitutionLoginStatus,
+  IntegrationToggleEntry,
   KnowledgeDocument,
   KnowledgeNode,
+  KnowledgeVaultInfo,
   LiteratureRecord,
   LocalExtensionEntry,
   MemoryItem,
@@ -16,8 +20,11 @@ import type {
   ModelInfo,
   PermissionRequest,
   ProjectSpace,
+  ProviderAuthInfo,
   ScheduleEntry,
   SessionSummary,
+  SkillCatalogEntry,
+  SubagentHandoffSnapshot,
 } from "./types";
 
 export const INITIAL_SESSIONS: readonly SessionSummary[] = [
@@ -41,6 +48,91 @@ export const INITIAL_SESSIONS: readonly SessionSummary[] = [
   },
 ];
 
+export const INITIAL_SUBAGENT_HANDOFFS: Record<string, SubagentHandoffSnapshot> = {
+  "child-dragonfly-lit-01": {
+    childSessionId: "child-dragonfly-lit-01",
+    botId: "dragonfly",
+    title: "核验 scVI 稀有亚群保真与肺肠轴引文",
+    status: "completed",
+    summary: "已核验 Xu 2021 (scANVI) 与 Luecken 2022 (scIB) 基准指标，确认 n_latent=30 对 IL17A+ 亚群召回率 > 92%。",
+    stepCount: 4,
+    durationMs: 2_640,
+    childMessages: [
+      {
+        id: "child-m1",
+        role: "user",
+        content: "核验 scVI 与 Harmony 在跨组织单细胞批次校正中对稀有黏膜亚群的保真基准文献。",
+        createdAt: Date.now() - 210_000,
+      },
+      {
+        id: "child-m2",
+        role: "assistant",
+        botId: "dragonfly",
+        tokens: 612,
+        durationMs: 2_640,
+        costUsd: 0.0042,
+        createdAt: Date.now() - 195_000,
+        content:
+          "已检索 Crossref 与本地文献库：\n1. **Xu et al. (2021, MSB)** 表明基于负二项分布的 scVI/scANVI 隐空间在跨组织整合中保持更高 cLISI 保真。\n2. **Luecken et al. (2022, Nature Methods)** 基准评测显示 Harmony 易在强批次差异下过度平滑稀有亚群。",
+      },
+    ],
+  },
+};
+
+export function buildContextBreakdown(
+  usedTokens: number,
+  maxTokens: number,
+): readonly ContextBreakdownSegment[] {
+  const safeMax = Math.max(1, maxTokens);
+  const systemTokens = 3_200;
+  const toolsTokens = 4_800;
+  const filesTokens = 6_450;
+  const memoryTokens = 1_680;
+  const historyTokens = Math.max(400, usedTokens);
+  return [
+    {
+      key: "system",
+      labelZh: "系统提示",
+      labelEn: "System Prompt",
+      tokens: systemTokens,
+      ratio: Math.min(1, systemTokens / safeMax),
+      itemCount: 3,
+    },
+    {
+      key: "tools",
+      labelZh: "工具定义",
+      labelEn: "Tool Schemas",
+      tokens: toolsTokens,
+      ratio: Math.min(1, toolsTokens / safeMax),
+      itemCount: 14,
+    },
+    {
+      key: "history",
+      labelZh: "会话历史",
+      labelEn: "Conversation History",
+      tokens: historyTokens,
+      ratio: Math.min(1, historyTokens / safeMax),
+      itemCount: 4,
+    },
+    {
+      key: "files",
+      labelZh: "注入文件",
+      labelEn: "Injected Files",
+      tokens: filesTokens,
+      ratio: Math.min(1, filesTokens / safeMax),
+      itemCount: 2,
+    },
+    {
+      key: "memory",
+      labelZh: "记忆与知识",
+      labelEn: "Memory & Knowledge",
+      tokens: memoryTokens,
+      ratio: Math.min(1, memoryTokens / safeMax),
+      itemCount: 3,
+    },
+  ];
+}
+
 export const INITIAL_MESSAGES: Record<string, ChatMessage[]> = {
   "sess-lung-gut-01": [
     {
@@ -54,8 +146,47 @@ export const INITIAL_MESSAGES: Record<string, ChatMessage[]> = {
       role: "assistant",
       botId: "bee",
       tokens: 1_842,
+      durationMs: 4_820,
+      costUsd: 0.0184,
       createdAt: Date.now() - 180_000,
       stage: { phase: "done", label: "已完成批次校正评估，覆盖度与 LISI 指标达标" },
+      processSteps: [
+        {
+          kind: "jev",
+          label: "Jev 快脑路由：多组学生信整合 + 文献交叉核验",
+          detail: "intent=scRNA_batch_benchmark (12ms)",
+          durationMs: 12,
+          status: "done",
+        },
+        {
+          kind: "memory",
+          label: "召回项目记忆：scVI 批次校正基准参数",
+          detail: "n_latent=30, gene_likelihood='nb'",
+          durationMs: 48,
+          status: "done",
+        },
+        {
+          kind: "knowledge",
+          label: "引用知识库：protocols/scvi-integration.md",
+          detail: "iLISI >= 2.1, cLISI <= 1.08",
+          durationMs: 65,
+          status: "done",
+        },
+        {
+          kind: "thinking",
+          label: "推导 iLISI/cLISI 指标与稀有亚群方差分解",
+          durationMs: 1_240,
+          status: "done",
+        },
+        {
+          kind: "tool",
+          label: "调用 compute_lisi 汇总 124,860 细胞评测表",
+          detail: "scripts/run_scvi.py",
+          durationMs: 3_455,
+          status: "done",
+        },
+      ],
+      subagentHandoff: INITIAL_SUBAGENT_HANDOFFS["child-dragonfly-lit-01"],
       content: [
         "## 批次校正综合评估（124,860 细胞）",
         "",
@@ -126,6 +257,35 @@ export const INITIAL_BOTS: readonly BotSquadronMember[] = [
     role: "科研统筹与实验设计",
     status: "running",
     progressText: "正在整合肺肠轴 12 万细胞隐空间与拟批量差异表",
+    soulContent: "# Bee · 主助手人格设定\n\n负责多组学研究路线拆解、跨昆虫编队调度与最终科学结论把关，严格区分已验证数据与待检验假设。\n",
+    memoryContent: "# Bee · 长期工作记忆\n\n- 当前主攻课题：肺肠轴单细胞多组学图谱（n=6 生物学重复）\n- 偏好输出：先给结论表格，再附可复现 Python/R 代码块\n",
+    recentRuns: [
+      {
+        id: "run-bee-1",
+        taskTitle: "肺肠轴 12 万细胞 Harmony vs scVI 基准对比",
+        status: "running",
+        startedAt: "今天 13:18",
+        durationText: "4m 12s",
+        summary: "已汇总 iLISI/cLISI 得分并等待拟批量差异检验审批。",
+      },
+      {
+        id: "run-bee-2",
+        taskTitle: "拟定 Fig. 2B 亚群轨迹与配色方案",
+        status: "done",
+        startedAt: "今天 10:40",
+        durationText: "2m 05s",
+        summary: "输出 Okabe-Ito 纸墨友好色板与坐标导出清单。",
+      },
+    ],
+    handoffs: [
+      {
+        id: "ho-bee-1",
+        toBotId: "dragonfly",
+        title: "核验 scVI 稀有亚群保真引文",
+        summary: "请交叉核验 Xu 2021 与 Luecken 2022 的批次校正基准指标。",
+        at: "今天 13:20",
+      },
+    ],
   },
   {
     id: "dragonfly",
@@ -135,6 +295,27 @@ export const INITIAL_BOTS: readonly BotSquadronMember[] = [
     status: "completed",
     progressText: "已完成 18 篇关键文献 DOI 与样本量核验",
     handoffSummary: "Handoff v2: 16 篇通过 Crossref/PubMed 核验，2 篇存在样本量表述偏差已标注。",
+    soulContent: "# Dragonfly · 文献核验设定\n\n逐条交叉核对 PubMed / Crossref 元数据，零容忍杜撰 DOI、卷期与页码，优先给出双语结构化摘要。\n",
+    memoryContent: "# Dragonfly · 文献偏好记忆\n\n- 关注期刊：Nature Methods, MSB, Nature Reviews Microbiology, Cell\n- 核验重点：生物学重复数 n 与批次校正方法细节\n",
+    recentRuns: [
+      {
+        id: "run-df-1",
+        taskTitle: "肺肠轴 18 篇核心参考文献 DOI 核验",
+        status: "done",
+        startedAt: "今天 08:30",
+        durationText: "1m 48s",
+        summary: "16 篇通过核验，标记 Luecken 2022 页码偏差 1 处。",
+      },
+    ],
+    handoffs: [
+      {
+        id: "ho-df-1",
+        toBotId: "bee",
+        title: "回传 scVI 文献核验摘要",
+        summary: "已将 2 篇关键基准文献的定量指标回填主会话。",
+        at: "今天 13:23",
+      },
+    ],
   },
   {
     id: "beetle",
@@ -143,6 +324,35 @@ export const INITIAL_BOTS: readonly BotSquadronMember[] = [
     role: "生信脚本与统计建模",
     status: "blocked",
     progressText: "等待审批：向 Slurm 队列提交 4×A100 训练脚本",
+    soulContent: "# Beetle · 生信分析设定\n\n专注 Python (Scanpy/scVI) 与 R (DESeq2/edgeR) 可复现脚本工程，提交 Slurm 高耗能作业前必经审批。\n",
+    memoryContent: "# Beetle · 分析环境记忆\n\n- BioHPC GPU 分区：`gpu-a100`，默认 conda 环境 `scvi-1.2`\n- 拟批量聚合键：`donor_id + tissue_batch`\n",
+    recentRuns: [
+      {
+        id: "run-bt-1",
+        taskTitle: "提交 scvi_lung_gut_v3.sbatch (4×A100)",
+        status: "blocked",
+        startedAt: "今天 13:25",
+        durationText: "等待审批",
+        summary: "等待人类确认 2.5 GPU·h 集群配额消耗。",
+      },
+      {
+        id: "run-bt-2",
+        taskTitle: "CheckV 噬菌体完整度过滤批处理",
+        status: "done",
+        startedAt: "昨天 21:10",
+        durationText: "11m 04s",
+        summary: "筛出 37 条完整度 > 90% 的高质量候选基因组。",
+      },
+    ],
+    handoffs: [
+      {
+        id: "ho-bt-1",
+        toBotId: "mantis",
+        title: "移交拟批量 DESeq2 协变量矩阵复核",
+        summary: "已导出 donor 聚合计数矩阵，请审查多重校正与离群样本。",
+        at: "今天 12:50",
+      },
+    ],
   },
   {
     id: "mantis",
@@ -152,6 +362,19 @@ export const INITIAL_BOTS: readonly BotSquadronMember[] = [
     status: "completed",
     progressText: "已完成批次效应敏感性分析复核",
     handoffSummary: "Handoff v2: 建议在图注补充 biological replicates n=6 与 FDR 校正方法。",
+    soulContent: "# Mantis · 统计审核设定\n\n以顶刊审稿人标准审查实验单元定义、伪重复风险、效应量区间与多重检验校正。\n",
+    memoryContent: "# Mantis · 审阅红线记忆\n\n- 严禁将单细胞数量当作独立样本量做 t-test/Wilcoxon 推断\n- 所有图注必写 n、误差线含义与 BH-FDR 阈值\n",
+    recentRuns: [
+      {
+        id: "run-mt-1",
+        taskTitle: "批次效应敏感性分析与图注统计核查",
+        status: "done",
+        startedAt: "今天 11:30",
+        durationText: "3m 15s",
+        summary: "确认 6 名供体配对设计无显著混杂，提出 2 条图注补充建议。",
+      },
+    ],
+    handoffs: [],
   },
   {
     id: "ant",
@@ -160,6 +383,19 @@ export const INITIAL_BOTS: readonly BotSquadronMember[] = [
     role: "知识库归档与双链整理",
     status: "idle",
     progressText: "已同步 4 篇实验记录至 Vault",
+    soulContent: "# Ant · 知识库整理设定\n\n持续维护科研 Vault 笔记双链、标签体系与记忆沉淀提案，保持每条结论可回溯至原始会话。\n",
+    memoryContent: "# Ant · 知识库结构记忆\n\n- 目录规范：`protocols/`（标准规程）、`findings/`（阶段结论）、`notes/`（阅读笔记）\n",
+    recentRuns: [
+      {
+        id: "run-ant-1",
+        taskTitle: "每周知识库孤立双链与标签体检",
+        status: "done",
+        startedAt: "周五 18:00",
+        durationText: "42s",
+        summary: "检查 24 篇笔记，自动补全 3 条失效双向链接。",
+      },
+    ],
+    handoffs: [],
   },
 ];
 
@@ -234,6 +470,29 @@ export const INITIAL_KNOWLEDGE_DOCS: Record<string, KnowledgeDocument> = {
   },
 };
 
+export const INITIAL_KNOWLEDGE_VAULTS: readonly KnowledgeVaultInfo[] = [
+  {
+    id: "vault-main",
+    name: "肺肠轴科研知识库",
+    path: "/vault/lung-gut-kb",
+    noteCount: 24,
+    active: true,
+  },
+  {
+    id: "vault-methods",
+    name: "生信方法学归档库",
+    path: "/vault/bio-methods-kb",
+    noteCount: 68,
+    active: false,
+  },
+];
+
+export const INITIAL_INSTITUTION_STATUS: InstitutionLoginStatus = {
+  loggedIn: true,
+  institution: "中国科学院大学 / CAS Library",
+  accountHint: "gyoungwe@ucas.ac.cn",
+};
+
 export const INITIAL_LITERATURE: readonly LiteratureRecord[] = [
   {
     id: "lit-001",
@@ -243,6 +502,7 @@ export const INITIAL_LITERATURE: readonly LiteratureRecord[] = [
     year: 2021,
     doi: "10.15252/msb.20209620",
     verification: "verified",
+    category: "单细胞与空间转录组",
     abstractZh: "提出 scANVI 深度生成模型，在跨批次单细胞转录组整合中兼顾批次混合度与稀有细胞类型保真。",
     abstractEn: "Introduces scANVI, a semi-supervised deep generative model for probabilistic harmonization and annotation of single-cell datasets.",
     previewKind: "pdf",
@@ -256,6 +516,7 @@ export const INITIAL_LITERATURE: readonly LiteratureRecord[] = [
     year: 2023,
     doi: "10.1038/s41579-023-00874-1",
     verification: "verified",
+    category: "宏病毒组与微生物组",
     abstractZh: "系统综述肠道菌群短链脂肪酸经体循环调控肺泡巨噬细胞极化与黏膜屏障稳态的机制。",
     abstractEn: "Reviews how gut-derived short-chain fatty acids regulate alveolar macrophage polarization and pulmonary mucosal homeostasis.",
     previewKind: "html",
@@ -269,6 +530,7 @@ export const INITIAL_LITERATURE: readonly LiteratureRecord[] = [
     year: 2022,
     doi: "10.1038/s41592-021-01336-8",
     verification: "conflict",
+    category: "方法学与基准评测",
     abstractZh: "系统评测 16 种单细胞图谱整合算法在批次去除与生物学变异保留之间的权衡（注：本地 BibTeX 页码与 Crossref 存在 1 页偏差）。",
     abstractEn: "Benchmarks 16 atlas-level single-cell integration methods across batch removal and bio-conservation metrics.",
     previewKind: "pdf",
@@ -283,10 +545,29 @@ export const INITIAL_PROJECTS: readonly ProjectSpace[] = [
     cwd: "/research/lung-gut-atlas",
     trusted: true,
     sessionCount: 6,
+    archived: false,
+    background:
+      "整合 6 例配对供体的肺泡灌洗液与结肠黏膜单细胞转录组（124,860 细胞），解析 IL17A+ 黏膜迁移亚群的跨器官信号通路。",
     goals: [
       { id: "g-1", title: "完成 12 万细胞 scVI 与 Harmony 批次校正对比评估（iLISI ≥ 2.1）", done: true },
       { id: "g-2", title: "核验 IL17A+ 黏膜迁移亚群拟批量 DESeq2 协变量与 FDR 校正", done: false },
       { id: "g-3", title: "导出 Fig. 2B 出版级矢量图与可复现 R/Python 脚本文档", done: false },
+    ],
+    recentBatches: [
+      {
+        id: "batch-101",
+        title: "scVI v3 跨组织隐空间训练（4×A100）",
+        status: "running",
+        updatedAt: "今天 13:22",
+        summary: "Epoch 170/250，验证集 ELBO 收敛平稳，预计剩余 14 分钟。",
+      },
+      {
+        id: "batch-100",
+        title: "Harmony vs scVI LISI 基准评测",
+        status: "done",
+        updatedAt: "今天 11:05",
+        summary: "scVI iLISI=2.34、cLISI=1.04，稀有亚群召回率领先 Harmony 9.2%。",
+      },
     ],
   },
   {
@@ -295,9 +576,21 @@ export const INITIAL_PROJECTS: readonly ProjectSpace[] = [
     cwd: "/research/virome-pipeline",
     trusted: true,
     sessionCount: 3,
+    archived: false,
+    background:
+      "面向肠道与呼吸道宏基因组测序样本的病毒 contig 组装、CheckV 质量评估与 CRISPR 宿主预测标准化流程。",
     goals: [
       { id: "g-4", title: "筛查 CheckV 完整度 > 90% 的候选噬菌体基因组", done: true },
       { id: "g-5", title: "在 BioHPC Slurm GPU 队列完成宿主预测交叉验证", done: false },
+    ],
+    recentBatches: [
+      {
+        id: "batch-201",
+        title: "CheckV Batch-2 完整度与污染度质控",
+        status: "done",
+        updatedAt: "昨天 21:21",
+        summary: "保留 37 条高质量完整候选噬菌体，零宿主基因组残留。",
+      },
     ],
   },
 ];
@@ -338,6 +631,7 @@ export const INITIAL_MEMORY_PROPOSALS: readonly MemoryProposal[] = [
   {
     id: "prop-1",
     sourcePath: "protocols/scvi-integration.md",
+    sourceSessionTitle: "肺肠轴单细胞多组学图谱整合（Harmony + scVI）",
     title: "肺肠轴稀有亚群保真阈值",
     summary: "当 cLISI ≤ 1.08 且 IL17A+ 亚群召回率 > 92% 时优先采用 scVI 隐空间，避免 Harmony 过度平滑。",
     suggestedScope: "project",
@@ -346,6 +640,7 @@ export const INITIAL_MEMORY_PROPOSALS: readonly MemoryProposal[] = [
   {
     id: "prop-2",
     sourcePath: "protocols/pseudobulk-deseq2.md",
+    sourceSessionTitle: "宏病毒组 contig 组装与宿主预测核验",
     title: "跨课题统计审阅默认清单",
     summary: "所有 RNA-seq / scRNA-seq 差异表达报告须同时汇报供体重复数、协变量公式与 BH-FDR 阈值。",
     suggestedScope: "global",
@@ -378,8 +673,28 @@ export const INITIAL_HOSTS: readonly ComputeHost[] = [
 ];
 
 export const INITIAL_JOBS: readonly ComputeJob[] = [
-  { id: "job-4821", hostId: "host-hpc-01", name: "scvi_lung_gut_v3", state: "running", progress: 0.68, elapsed: "24m 12s" },
-  { id: "job-4819", hostId: "host-hpc-01", name: "checkv_virome_batch2", state: "succeeded", progress: 1, elapsed: "11m 04s" },
+  {
+    id: "job-4821",
+    hostId: "host-hpc-01",
+    name: "scvi_lung_gut_v3",
+    state: "running",
+    progress: 0.68,
+    elapsed: "24m 12s",
+    command: "sbatch --gres=gpu:a100:4 scripts/scvi_lung_gut_v3.sbatch --latent 30 --epochs 250",
+    logSnippet:
+      "[13:18:04] Loaded AnnData (124860 cells x 4000 HVGs)\n[13:34:19] Epoch 170/250 | train_loss=1182.4 | val_elbo=1209.1 | lr=1.0e-3",
+  },
+  {
+    id: "job-4819",
+    hostId: "host-hpc-01",
+    name: "checkv_virome_batch2",
+    state: "succeeded",
+    progress: 1,
+    elapsed: "11m 04s",
+    command: "checkv end_to_end contigs_batch2.fa out/checkv_batch2 -t 32",
+    logSnippet:
+      "[21:10:02] Running CheckV v1.0.3 on 412 viral contigs\n[21:21:06] Complete: 37 high-quality (>90% completeness), 0 host contamination",
+  },
 ];
 
 export const INITIAL_SCHEDULES: readonly ScheduleEntry[] = [
@@ -388,9 +703,54 @@ export const INITIAL_SCHEDULES: readonly ScheduleEntry[] = [
 ];
 
 export const INITIAL_MODELS: readonly ModelInfo[] = [
-  { provider: "anthropic", id: "claude-opus-4-6", label: "Claude Opus 4.6", contextWindow: 1_000_000 },
-  { provider: "google", id: "gemini-3.5-pro", label: "Gemini 3.5 Pro", contextWindow: 1_000_000 },
-  { provider: "deepseek", id: "deepseek-r1", label: "DeepSeek R1", contextWindow: 128_000 },
+  { provider: "anthropic", id: "claude-opus-4-6", label: "Claude Opus 4.6", contextWindow: 1_000_000, enabled: true, supportsVision: true },
+  { provider: "google", id: "gemini-3.5-pro", label: "Gemini 3.5 Pro", contextWindow: 1_000_000, enabled: true, supportsVision: true },
+  { provider: "deepseek", id: "deepseek-r1", label: "DeepSeek R1", contextWindow: 128_000, enabled: true, supportsVision: false },
+];
+
+export const INITIAL_PROVIDERS: readonly ProviderAuthInfo[] = [
+  { provider: "anthropic", label: "Anthropic (Pi OAuth)", authKind: "oauth", connected: true, accountHint: "Gyoungwe · Pro 5h/7d" },
+  { provider: "google", label: "Google Gemini", authKind: "oauth", connected: true, accountHint: "gyoungwe@lab.edu" },
+  { provider: "deepseek", label: "DeepSeek API", authKind: "api-key", connected: true, accountHint: "sk-••••9f2a" },
+];
+
+export const INITIAL_SKILLS: readonly SkillCatalogEntry[] = [
+  {
+    id: "skill-nature-figure",
+    repo: "drone-bio/bio-skills",
+    name: "nature-figure",
+    version: "2.3.1",
+    summaryZh: "出版级科研多面板绘图、色盲友好色板与矢量导出规范",
+    summaryEn: "Publication-ready scientific multi-panel plotting and vector export",
+    detailMarkdown: "# nature-figure\n\n- 支持 Python/Matplotlib 与 R/ggplot2 双链路\n- 自动校验字号、误差线定义与 DPI 分辨率\n",
+    updatable: true,
+  },
+  {
+    id: "skill-nature-ref-verifier",
+    repo: "drone-bio/bio-skills",
+    name: "nature-ref-verifier",
+    version: "1.9.0",
+    summaryZh: "多源交叉核验参考文献作者、年份、DOI 与卷期页码",
+    summaryEn: "Multi-source bibliographic verification across Crossref and PubMed",
+    detailMarkdown: "# nature-ref-verifier\n\n- 逐字段对比 DOI、卷期与页码偏差\n- 输出结构化核验报告并标记冲突条目\n",
+    updatable: false,
+  },
+  {
+    id: "skill-kb-tidy",
+    repo: "drone-lab/knowledge-skills",
+    name: "kb-tidy",
+    version: "1.4.2",
+    summaryZh: "自动巡检知识库孤立双链、重复标签与断链引用",
+    summaryEn: "Audits orphan wikilinks, duplicate tags, and broken vault references",
+    detailMarkdown: "# kb-tidy\n\n- 扫描 Markdown frontmatter 与双向链接\n- 生成可审阅 Diff 补丁，默认不破坏原始笔记\n",
+    updatable: true,
+  },
+];
+
+export const INITIAL_INTEGRATIONS: readonly IntegrationToggleEntry[] = [
+  { id: "int-mcp-pubmed", kind: "mcp", name: "PubMed & Crossref MCP", detail: "stdio · 文献检索与 DOI 交叉核验", enabled: true },
+  { id: "int-mcp-slurm", kind: "mcp", name: "BioHPC Slurm Bridge MCP", detail: "ssh-tunnel · 集群作业状态与日志拉取", enabled: true },
+  { id: "int-acp-zotero", kind: "acp", name: "ACP · External Codex / Claude Peer", detail: "acp://127.0.0.1:4321 · 跨代理协同审阅", enabled: false },
 ];
 
 export const INITIAL_SETTINGS: DroneSettingsSnapshot = {
@@ -401,6 +761,9 @@ export const INITIAL_SETTINGS: DroneSettingsSnapshot = {
   fastBrainEnabled: true,
   fastBrainModel: "Jev-Laya-ONNX-v2 (INT8)",
   fastBrainLatencyMs: 12,
+  translationModel: "google/gemini-3.5-pro",
+  webdavUrl: "https://dav.lab.edu/vault/drone-kb",
+  webdavEnabled: true,
 };
 
 /** Generate N synthetic research turns (Markdown + LaTeX + Python/R) for 200-turn stress benchmarking. */

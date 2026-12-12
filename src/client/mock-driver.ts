@@ -1,4 +1,5 @@
 import {
+  buildContextBreakdown,
   DEMO_ASK_REQUEST,
   DEMO_PERMISSION_REQUEST,
   generateStressTurns,
@@ -6,9 +7,12 @@ import {
   INITIAL_BOTS,
   INITIAL_BUILTIN_EXTENSIONS,
   INITIAL_HOSTS,
+  INITIAL_INSTITUTION_STATUS,
+  INITIAL_INTEGRATIONS,
   INITIAL_JOBS,
   INITIAL_KNOWLEDGE_DOCS,
   INITIAL_KNOWLEDGE_TREE,
+  INITIAL_KNOWLEDGE_VAULTS,
   INITIAL_LITERATURE,
   INITIAL_LOCAL_EXTENSIONS,
   INITIAL_MEMORY_ITEMS,
@@ -16,27 +20,92 @@ import {
   INITIAL_MESSAGES,
   INITIAL_MODELS,
   INITIAL_PROJECTS,
+  INITIAL_PROVIDERS,
   INITIAL_SCHEDULES,
   INITIAL_SESSIONS,
   INITIAL_SETTINGS,
+  INITIAL_SKILLS,
+  INITIAL_SUBAGENT_HANDOFFS,
 } from "./mock-fixtures";
 import type {
   AskRequest,
+  BotSquadronMember,
+  BuiltinExtensionInfo,
   ChatMessage,
+  ComputeHost,
+  ComputeJob,
   DroneClient,
   DroneEvent,
   DroneSettingsSnapshot,
   FileDiffPreview,
+  InstitutionLoginStatus,
+  IntegrationToggleEntry,
   KnowledgeDocument,
+  KnowledgeNode,
+  KnowledgeVaultInfo,
+  LiteratureRecord,
   LocalExtensionEntry,
   MemoryItem,
   MemoryProposal,
   MockDriverConfig,
+  ModelInfo,
   PermissionDecision,
   PermissionRequest,
   ProjectSpace,
+  ProviderAuthInfo,
+  ResolveProposalOptions,
+  ScheduleEntry,
   SessionSummary,
+  SkillCatalogEntry,
+  SubagentHandoffSnapshot,
 } from "./types";
+
+function cloneKnowledgeNode(node: KnowledgeNode): KnowledgeNode {
+  return {
+    ...node,
+    tags: node.tags ? [...node.tags] : undefined,
+    children: node.children ? node.children.map(cloneKnowledgeNode) : undefined,
+  };
+}
+
+function cloneHandoff(handoff: SubagentHandoffSnapshot): SubagentHandoffSnapshot {
+  return {
+    ...handoff,
+    childMessages: handoff.childMessages.map((m) => ({ ...m })),
+  };
+}
+
+function cloneMessage(msg: ChatMessage): ChatMessage {
+  return {
+    ...msg,
+    processSteps: msg.processSteps ? msg.processSteps.map((s) => ({ ...s })) : undefined,
+    subagentHandoff: msg.subagentHandoff ? cloneHandoff(msg.subagentHandoff) : undefined,
+  };
+}
+
+function cloneBot(bot: BotSquadronMember): BotSquadronMember {
+  return {
+    ...bot,
+    recentRuns: bot.recentRuns ? bot.recentRuns.map((r) => ({ ...r })) : undefined,
+    handoffs: bot.handoffs ? bot.handoffs.map((h) => ({ ...h })) : undefined,
+  };
+}
+
+function cloneProject(project: ProjectSpace): ProjectSpace {
+  return {
+    ...project,
+    goals: project.goals ? project.goals.map((g) => ({ ...g })) : [],
+    recentBatches: project.recentBatches ? project.recentBatches.map((b) => ({ ...b })) : [],
+  };
+}
+
+function bumpPatchVersion(version: string): string {
+  const parts = version.split(".");
+  if (parts.length === 3 && /^\d+$/.test(parts[2]!)) {
+    return `${parts[0]}.${parts[1]}.${Number(parts[2]) + 1}`;
+  }
+  return `${version}.1`;
+}
 
 function buildUnifiedDiff(path: string, before: string, after: string): string {
   const oldLines = before.split("\n");
@@ -71,7 +140,10 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
   const listeners = new Set<(event: DroneEvent) => void>();
   const sessions = INITIAL_SESSIONS.map((s) => ({ ...s }));
   const messagesBySession = new Map<string, ChatMessage[]>(
-    Object.entries(INITIAL_MESSAGES).map(([k, v]) => [k, v.map((m) => ({ ...m }))]),
+    Object.entries(INITIAL_MESSAGES).map(([k, v]) => [k, v.map(cloneMessage)]),
+  );
+  const childSessions = new Map<string, SubagentHandoffSnapshot>(
+    Object.entries(INITIAL_SUBAGENT_HANDOFFS).map(([k, v]) => [k, cloneHandoff(v)]),
   );
   const pendingAsks = new Map<string, AskRequest>([
     [DEMO_ASK_REQUEST.sessionId, { ...DEMO_ASK_REQUEST }],
@@ -79,22 +151,30 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
   const pendingPerms = new Map<string, PermissionRequest>([
     [DEMO_PERMISSION_REQUEST.sessionId, { ...DEMO_PERMISSION_REQUEST }],
   ]);
+  const knowledgeTree: KnowledgeNode[] = INITIAL_KNOWLEDGE_TREE.map(cloneKnowledgeNode);
   const docs = new Map<string, KnowledgeDocument>(
-    Object.entries(INITIAL_KNOWLEDGE_DOCS).map(([k, v]) => [k, { ...v }]),
+    Object.entries(INITIAL_KNOWLEDGE_DOCS).map(([k, v]) => [k, { ...v, tags: [...v.tags] }]),
   );
+  const vaults: KnowledgeVaultInfo[] = INITIAL_KNOWLEDGE_VAULTS.map((v) => ({ ...v }));
+  const literatureRecords: LiteratureRecord[] = INITIAL_LITERATURE.map((r) => ({ ...r }));
+  let institutionStatus: InstitutionLoginStatus = { ...INITIAL_INSTITUTION_STATUS };
   const workspaceFiles = new Map<string, string>([
     ["/research/lung-gut-atlas/scripts/run_scvi.py", "import scvi\nprint('ready')\n"],
     ["/research/lung-gut-atlas/README.md", "# Lung-Gut Multi-omics Atlas\n"],
   ]);
-  const bots = INITIAL_BOTS.map((b) => ({ ...b }));
-  const projects: ProjectSpace[] = INITIAL_PROJECTS.map((p) => ({
-    ...p,
-    goals: p.goals ? p.goals.map((g) => ({ ...g })) : [],
-  }));
-  const jobs = INITIAL_JOBS.map((j) => ({ ...j }));
+  const bots: BotSquadronMember[] = INITIAL_BOTS.map(cloneBot);
+  const projects: ProjectSpace[] = INITIAL_PROJECTS.map(cloneProject);
+  const hosts: ComputeHost[] = INITIAL_HOSTS.map((h) => ({ ...h }));
+  const jobs: ComputeJob[] = INITIAL_JOBS.map((j) => ({ ...j }));
+  const schedules: ScheduleEntry[] = INITIAL_SCHEDULES.map((s) => ({ ...s }));
   const memoryItems: MemoryItem[] = INITIAL_MEMORY_ITEMS.map((m) => ({ ...m }));
   const memoryProposals: MemoryProposal[] = INITIAL_MEMORY_PROPOSALS.map((p) => ({ ...p }));
+  const builtinExtensions: BuiltinExtensionInfo[] = INITIAL_BUILTIN_EXTENSIONS.map((e) => ({ ...e }));
   const localExtensions: LocalExtensionEntry[] = INITIAL_LOCAL_EXTENSIONS.map((e) => ({ ...e }));
+  const models: ModelInfo[] = INITIAL_MODELS.map((m) => ({ ...m }));
+  const providers: ProviderAuthInfo[] = INITIAL_PROVIDERS.map((p) => ({ ...p }));
+  const skills: SkillCatalogEntry[] = INITIAL_SKILLS.map((s) => ({ ...s }));
+  const integrations: IntegrationToggleEntry[] = INITIAL_INTEGRATIONS.map((i) => ({ ...i }));
   let settings: DroneSettingsSnapshot = { ...INITIAL_SETTINGS };
   const activeTimers = new Set<ReturnType<typeof setTimeout>>();
 
@@ -159,8 +239,20 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         const usedTokens = msgs.reduce((sum, m) => sum + (m.tokens ?? Math.max(40, m.content.length)), 0);
         return {
           meta: { ...meta },
-          messages: msgs.map((m) => ({ ...m })),
-          context: { usedTokens, maxTokens: 200_000, ratio: Math.min(1, usedTokens / 200_000) },
+          messages: msgs.map((m) => {
+            const cloned = cloneMessage(m);
+            if (cloned.subagentHandoff) {
+              const latestChild = childSessions.get(cloned.subagentHandoff.childSessionId);
+              if (latestChild) cloned.subagentHandoff = cloneHandoff(latestChild);
+            }
+            return cloned;
+          }),
+          context: {
+            usedTokens,
+            maxTokens: 200_000,
+            ratio: Math.min(1, usedTokens / 200_000),
+            breakdown: buildContextBreakdown(usedTokens, 200_000),
+          },
           pendingAsk: pendingAsks.get(sessionId),
           pendingPermission: pendingPerms.get(sessionId),
         };
@@ -198,14 +290,28 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           `针对「${text.slice(0, 32)}」，拟批量校正结果显示 $\\mathrm{FDR} = 0.0032$，`,
           "核心标记基因 `IL17A` / `CCR6` 在肺肠黏膜亚群中显著富集。",
         ];
+        const startedAt = Date.now();
         const assistantMsg: ChatMessage = {
           id: assistantId,
           role: "assistant",
           botId: meta.botId,
           content: "",
           tokens: 0,
-          createdAt: Date.now(),
+          createdAt: startedAt,
           stage: { phase: "running", label: "正在比对参考图谱…" },
+          processSteps: [
+            {
+              kind: "jev",
+              label: "Jev 快脑路由：生信研究任务解析",
+              durationMs: 12,
+              status: "done",
+            },
+            {
+              kind: "tool",
+              label: "比对参考图谱与差异表",
+              status: "running",
+            },
+          ],
         };
         msgs.push(assistantMsg);
         messagesBySession.set(sessionId, msgs);
@@ -224,6 +330,23 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
             emit({ type: "stream_delta", sessionId, messageId: assistantId, delta: chunk, done });
             if (done) {
               meta.running = false;
+              const elapsedMs = Math.max(120, Date.now() - startedAt);
+              assistantMsg.durationMs = elapsedMs;
+              assistantMsg.costUsd = 0.0036;
+              assistantMsg.processSteps = [
+                {
+                  kind: "jev",
+                  label: "Jev 快脑路由：生信研究任务解析",
+                  durationMs: 12,
+                  status: "done",
+                },
+                {
+                  kind: "tool",
+                  label: "比对参考图谱与差异表",
+                  durationMs: Math.max(80, elapsedMs - 12),
+                  status: "done",
+                },
+              ];
               assistantMsg.stage = { phase: "done", label: "比对完成，覆盖度与显著性达标" };
               emit({ type: "tool_stage", sessionId, stage: "比对完成，覆盖度与显著性达标", phase: "done", progress: 1 });
             }
@@ -255,7 +378,48 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       async contextUsage(sessionId) {
         const msgs = messagesBySession.get(sessionId) ?? [];
         const usedTokens = msgs.reduce((sum, m) => sum + (m.tokens ?? Math.max(40, m.content.length)), 0);
-        return { usedTokens, maxTokens: 200_000, ratio: Math.min(1, usedTokens / 200_000) };
+        return {
+          usedTokens,
+          maxTokens: 200_000,
+          ratio: Math.min(1, usedTokens / 200_000),
+          breakdown: buildContextBreakdown(usedTokens, 200_000),
+        };
+      },
+
+      async getChild(childSessionId) {
+        const child = childSessions.get(childSessionId);
+        return child ? cloneHandoff(child) : null;
+      },
+
+      async sendToChild(childSessionId, text) {
+        const child = childSessions.get(childSessionId);
+        if (!child) throw new Error(`Child session not found: ${childSessionId}`);
+        const now = Date.now();
+        const userMsg: ChatMessage = {
+          id: `child-u-${now}`,
+          role: "user",
+          content: text,
+          createdAt: now,
+        };
+        const replyId = `child-a-${now + 1}`;
+        const replyMsg: ChatMessage = {
+          id: replyId,
+          role: "assistant",
+          botId: child.botId,
+          tokens: 210,
+          durationMs: 680,
+          costUsd: 0.0018,
+          createdAt: now + 10,
+          content: `已收到补充指令「${text.slice(0, 36)}」，已同步更新核验摘要并回写至主会话上下文。`,
+        };
+        const updated: SubagentHandoffSnapshot = {
+          ...child,
+          status: "completed",
+          stepCount: child.stepCount + 1,
+          childMessages: [...child.childMessages, userMsg, replyMsg],
+        };
+        childSessions.set(childSessionId, updated);
+        return { messageId: replyId };
       },
     },
 
@@ -291,25 +455,27 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
 
     knowledge: {
       async tree() {
-        return INITIAL_KNOWLEDGE_TREE.map((n) => ({ ...n }));
+        return knowledgeTree.map(cloneKnowledgeNode);
       },
 
       async read(path) {
         const doc = docs.get(path);
         if (!doc) throw new Error(`Knowledge note not found: ${path}`);
-        return { ...doc };
+        return { ...doc, tags: [...doc.tags] };
       },
 
       async search(query) {
         const q = query.trim().toLowerCase();
         const all = [...docs.values()];
-        if (!q) return all;
-        return all.filter(
-          (d) =>
-            d.title.toLowerCase().includes(q) ||
-            d.content.toLowerCase().includes(q) ||
-            d.tags.some((tag) => tag.toLowerCase().includes(q)),
-        );
+        if (!q) return all.map((d) => ({ ...d, tags: [...d.tags] }));
+        return all
+          .filter(
+            (d) =>
+              d.title.toLowerCase().includes(q) ||
+              d.content.toLowerCase().includes(q) ||
+              d.tags.some((tag) => tag.toLowerCase().includes(q)),
+          )
+          .map((d) => ({ ...d, tags: [...d.tags] }));
       },
 
       async applyPatch(path, nextContent): Promise<FileDiffPreview> {
@@ -321,63 +487,247 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           title: existing?.title ?? path.split("/").pop() ?? path,
           content: nextContent,
           updatedAt: Date.now(),
-          tags: existing?.tags ?? [],
+          tags: existing?.tags ? [...existing.tags] : [],
         });
         return { path, before, after: nextContent, unifiedDiff };
+      },
+
+      async createNote(input) {
+        const normalizedPath = input.path.trim().replace(/^\/+/, "");
+        if (!normalizedPath) throw new Error("Knowledge note path cannot be empty");
+        const title = input.title.trim() || normalizedPath.split("/").pop() || normalizedPath;
+        const tags = input.tags ? [...input.tags] : [];
+        const doc: KnowledgeDocument = {
+          path: normalizedPath,
+          title,
+          content: input.content,
+          updatedAt: Date.now(),
+          tags,
+        };
+        const existed = docs.has(normalizedPath);
+        docs.set(normalizedPath, doc);
+
+        if (!existed) {
+          const noteNode: KnowledgeNode = {
+            id: `kn-${Date.now()}-${docs.size}`,
+            path: normalizedPath,
+            title,
+            kind: "note",
+            tags,
+          };
+          const slashIdx = normalizedPath.indexOf("/");
+          if (slashIdx > 0) {
+            const folderPath = normalizedPath.slice(0, slashIdx);
+            const folder = knowledgeTree.find((n) => n.kind === "folder" && n.path === folderPath);
+            if (folder) {
+              const nextChildren = [...(folder.children ?? []), noteNode];
+              const idx = knowledgeTree.indexOf(folder);
+              knowledgeTree[idx] = { ...folder, children: nextChildren };
+            } else {
+              knowledgeTree.push({
+                id: `kn-folder-${folderPath}`,
+                path: folderPath,
+                title: folderPath,
+                kind: "folder",
+                children: [noteNode],
+              });
+            }
+          } else {
+            knowledgeTree.push(noteNode);
+          }
+          const activeIdx = vaults.findIndex((v) => v.active);
+          if (activeIdx >= 0) {
+            const cur = vaults[activeIdx]!;
+            vaults[activeIdx] = { ...cur, noteCount: cur.noteCount + 1 };
+          }
+        }
+        return { ...doc, tags: [...doc.tags] };
+      },
+
+      async listVaults() {
+        return vaults.map((v) => ({ ...v }));
+      },
+
+      async bindVault(input) {
+        const name = input.name.trim();
+        const path = input.path.trim();
+        if (!name || !path) throw new Error("Vault name and path are required");
+        for (let i = 0; i < vaults.length; i++) {
+          vaults[i] = { ...vaults[i]!, active: false };
+        }
+        const existingIdx = vaults.findIndex((v) => v.path === path);
+        if (existingIdx >= 0) {
+          const updated: KnowledgeVaultInfo = { ...vaults[existingIdx]!, name, active: true };
+          vaults[existingIdx] = updated;
+          return { ...updated };
+        }
+        const created: KnowledgeVaultInfo = {
+          id: `vault-${Date.now()}-${vaults.length + 1}`,
+          name,
+          path,
+          noteCount: docs.size,
+          active: true,
+        };
+        vaults.push(created);
+        return { ...created };
+      },
+
+      async runTidy(vaultPath) {
+        const target = vaultPath ?? vaults.find((v) => v.active)?.path ?? "/vault/lung-gut-kb";
+        const checkedFiles = Math.max(docs.size, vaults.find((v) => v.path === target)?.noteCount ?? docs.size);
+        return {
+          checkedFiles,
+          issuesFound: 3,
+          fixedCount: 3,
+          summary: `已完成 ${target} 知识库体检：核查 ${checkedFiles} 篇笔记，修复 2 处孤立双链与 1 处重复标签。`,
+        };
       },
     },
 
     literature: {
       async list() {
-        return INITIAL_LITERATURE.map((r) => ({ ...r }));
+        return literatureRecords.map((r) => ({ ...r }));
       },
 
       async search(query) {
         const q = query.trim().toLowerCase();
-        if (!q) return INITIAL_LITERATURE.map((r) => ({ ...r }));
-        return INITIAL_LITERATURE.filter(
-          (r) =>
-            r.title.toLowerCase().includes(q) ||
-            r.authors.toLowerCase().includes(q) ||
-            r.doi.toLowerCase().includes(q) ||
-            r.abstractZh.toLowerCase().includes(q),
-        );
+        if (!q) return literatureRecords.map((r) => ({ ...r }));
+        return literatureRecords
+          .filter(
+            (r) =>
+              r.title.toLowerCase().includes(q) ||
+              r.authors.toLowerCase().includes(q) ||
+              r.doi.toLowerCase().includes(q) ||
+              r.abstractZh.toLowerCase().includes(q) ||
+              (r.category?.toLowerCase().includes(q) ?? false),
+          )
+          .map((r) => ({ ...r }));
       },
 
       async inspect(id) {
-        const rec = INITIAL_LITERATURE.find((r) => r.id === id);
+        const rec = literatureRecords.find((r) => r.id === id);
         if (!rec) throw new Error(`Literature not found: ${id}`);
         return { ...rec };
       },
 
       async previewUrl(id) {
-        const rec = INITIAL_LITERATURE.find((r) => r.id === id);
+        const rec = literatureRecords.find((r) => r.id === id);
         if (!rec) throw new Error(`Literature not found: ${id}`);
         return rec.previewPath;
+      },
+
+      async importRecord(input) {
+        const raw = input.queryOrDoi.trim();
+        if (!raw) throw new Error("DOI or title query cannot be empty");
+        const isDoi = /^10\.\d{4,9}\//.test(raw);
+        const id = `lit-${Date.now()}-${literatureRecords.length + 1}`;
+        const created: LiteratureRecord = {
+          id,
+          title: isDoi ? `Imported Record (${raw})` : raw,
+          authors: "Imported via Crossref / Local PDF",
+          journal: "Preprint / Crossref",
+          year: 2026,
+          doi: isDoi ? raw : `10.1101/2026.${String(literatureRecords.length + 100)}`,
+          verification: "pending",
+          category: input.category ?? "单细胞与空间转录组",
+          abstractZh: `已导入文献「${raw}」，等待蜻蜓执行 Crossref/PubMed 元数据核验。`,
+          abstractEn: `Imported record "${raw}", pending Dragonfly bibliographic verification.`,
+          previewKind: "pdf",
+          previewPath: `/vault/papers/${id}.pdf`,
+        };
+        literatureRecords.unshift(created);
+        return { ...created };
+      },
+
+      async translateSelection(text, targetLang) {
+        const clean = text.trim();
+        const model = settings.translationModel ?? settings.defaultModel;
+        const translated =
+          targetLang === "zh"
+            ? `【学术译文】${clean}（已按生物信息学术语规范润色）`
+            : `[Academic Translation] ${clean}`;
+        return { translated, model };
+      },
+
+      async askAboutPaper(paperId, question) {
+        const rec = literatureRecords.find((r) => r.id === paperId);
+        if (!rec) throw new Error(`Literature not found: ${paperId}`);
+        return {
+          answer: `针对《${rec.title}》（${rec.journal}, ${rec.year}）关于「${question.trim()}」的核验：文中核心方法在批次校正与稀有亚群保真之间取得了平衡，建议在复现时重点检查供体样本量与协变量设置。`,
+          citations: [rec.doi, `${rec.journal} (${rec.year})`],
+        };
+      },
+
+      async institutionStatus() {
+        return { ...institutionStatus };
+      },
+
+      async toggleInstitutionLogin(institution) {
+        if (institutionStatus.loggedIn && (!institution || institution === institutionStatus.institution)) {
+          institutionStatus = { loggedIn: false };
+        } else {
+          institutionStatus = {
+            loggedIn: true,
+            institution: institution ?? INITIAL_INSTITUTION_STATUS.institution ?? "CAS Library",
+            accountHint: INITIAL_INSTITUTION_STATUS.accountHint ?? "researcher@lab.edu",
+          };
+        }
+        return { ...institutionStatus };
       },
     },
 
     ops: {
       async listBots() {
-        return bots.map((b) => ({ ...b }));
+        return bots.map(cloneBot);
+      },
+
+      async updateBotDoc(botId, docKind, content) {
+        const idx = bots.findIndex((b) => b.id === botId);
+        if (idx < 0) throw new Error(`Bot not found: ${botId}`);
+        const prev = bots[idx]!;
+        const next: BotSquadronMember =
+          docKind === "soul"
+            ? { ...prev, soulContent: content }
+            : { ...prev, memoryContent: content };
+        bots[idx] = next;
+        return cloneBot(next);
       },
 
       async listProjects() {
-        return projects.map((p) => ({
-          ...p,
-          goals: p.goals ? p.goals.map((g) => ({ ...g })) : [],
-        }));
+        return projects.filter((p) => !p.archived).map(cloneProject);
+      },
+
+      async createProject(input) {
+        const name = input.name.trim();
+        const cwd = input.cwd.trim();
+        if (!name || !cwd) throw new Error("Project name and cwd are required");
+        const created: ProjectSpace = {
+          id: `proj-${Date.now()}-${projects.length + 1}`,
+          name,
+          cwd,
+          trusted: input.trusted ?? false,
+          sessionCount: 0,
+          goals: [],
+          background: input.background ?? "",
+          archived: false,
+          recentBatches: [],
+        };
+        projects.push(created);
+        return cloneProject(created);
       },
 
       async updateProject(id, patch) {
         const idx = projects.findIndex((p) => p.id === id);
         if (idx < 0) throw new Error(`Project not found: ${id}`);
-        const prev = projects[idx];
+        const prev = projects[idx]!;
         const nextCwd = patch.cwd !== undefined ? patch.cwd : prev.cwd;
         const next: ProjectSpace = {
           ...prev,
           name: patch.name !== undefined ? patch.name : prev.name,
           cwd: nextCwd,
+          trusted: patch.trusted !== undefined ? patch.trusted : prev.trusted,
+          background: patch.background !== undefined ? patch.background : prev.background,
+          archived: patch.archived !== undefined ? patch.archived : prev.archived,
           goals: patch.goals !== undefined ? patch.goals.map((g) => ({ ...g })) : prev.goals,
         };
         projects[idx] = next;
@@ -391,19 +741,118 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
             }
           }
         }
-        return { ...next, goals: next.goals ? next.goals.map((g) => ({ ...g })) : [] };
+        return cloneProject(next);
+      },
+
+      async archiveProject(id) {
+        const idx = projects.findIndex((p) => p.id === id);
+        if (idx < 0) throw new Error(`Project not found: ${id}`);
+        projects[idx] = { ...projects[idx]!, archived: true };
       },
 
       async listHosts() {
-        return INITIAL_HOSTS.map((h) => ({ ...h }));
+        return hosts.map((h) => ({ ...h }));
+      },
+
+      async addHost(input) {
+        const label = input.label.trim();
+        const address = input.address.trim();
+        if (!label || !address) throw new Error("Host label and address are required");
+        const created: ComputeHost = {
+          id: `host-${Date.now()}-${hosts.length + 1}`,
+          label,
+          address,
+          scheduler: input.scheduler,
+          online: true,
+          cpuUsage: 0.12,
+          memUsage: 0.24,
+        };
+        hosts.push(created);
+        return { ...created };
+      },
+
+      async testHost(id) {
+        const host = hosts.find((h) => h.id === id);
+        if (!host) throw new Error(`Host not found: ${id}`);
+        return {
+          ok: host.online,
+          latencyMs: host.scheduler === "slurm" ? 38 : 19,
+          message: host.online
+            ? `${host.label} (${host.address}) 连通正常（${host.scheduler.toUpperCase()}）`
+            : `${host.label} 当前离线`,
+        };
       },
 
       async listJobs() {
         return jobs.map((j) => ({ ...j }));
       },
 
+      async cancelJob(id) {
+        const idx = jobs.findIndex((j) => j.id === id);
+        if (idx < 0) throw new Error(`Job not found: ${id}`);
+        const updated: ComputeJob = { ...jobs[idx]!, state: "cancelled" };
+        jobs[idx] = updated;
+        emit({ type: "job_updated", job: { ...updated } });
+        return { ...updated };
+      },
+
+      async getJobLog(id) {
+        const job = jobs.find((j) => j.id === id);
+        if (!job) throw new Error(`Job not found: ${id}`);
+        return job.logSnippet ?? `[${job.id}] ${job.name} (${job.state}) - no log output yet.`;
+      },
+
       async listSchedules() {
-        return INITIAL_SCHEDULES.map((s) => ({ ...s }));
+        return schedules.map((s) => ({ ...s }));
+      },
+
+      async createSchedule(input) {
+        const title = input.title.trim();
+        const rhythm = input.rhythm.trim();
+        if (!title || !rhythm) throw new Error("Schedule title and rhythm are required");
+        const created: ScheduleEntry = {
+          id: `sch-${Date.now()}-${schedules.length + 1}`,
+          botId: input.botId,
+          title,
+          rhythm,
+          enabled: true,
+          nextRunAt: rhythm,
+        };
+        schedules.push(created);
+        return { ...created };
+      },
+
+      async updateSchedule(id, patch) {
+        const idx = schedules.findIndex((s) => s.id === id);
+        if (idx < 0) throw new Error(`Schedule not found: ${id}`);
+        const prev = schedules[idx]!;
+        const updated: ScheduleEntry = {
+          ...prev,
+          title: patch.title !== undefined ? patch.title : prev.title,
+          rhythm: patch.rhythm !== undefined ? patch.rhythm : prev.rhythm,
+          enabled: patch.enabled !== undefined ? patch.enabled : prev.enabled,
+          nextRunAt: patch.rhythm !== undefined ? patch.rhythm : prev.nextRunAt,
+        };
+        schedules[idx] = updated;
+        return { ...updated };
+      },
+
+      async triggerScheduleNow(id) {
+        const idx = schedules.findIndex((s) => s.id === id);
+        if (idx < 0) throw new Error(`Schedule not found: ${id}`);
+        const prev = schedules[idx]!;
+        const updated: ScheduleEntry = {
+          ...prev,
+          lastOutcome: "pass",
+          nextRunAt: `${prev.rhythm}（刚刚已触发）`,
+        };
+        schedules[idx] = updated;
+        return { ...updated };
+      },
+
+      async deleteSchedule(id) {
+        const idx = schedules.findIndex((s) => s.id === id);
+        if (idx >= 0) schedules.splice(idx, 1);
       },
 
       async approveAction(requestId: string, decision: PermissionDecision) {
@@ -431,7 +880,105 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       },
 
       async listModels() {
-        return INITIAL_MODELS.map((m) => ({ ...m }));
+        return models.map((m) => ({ ...m }));
+      },
+
+      async listProviders() {
+        return providers.map((p) => ({ ...p }));
+      },
+
+      async toggleModelEnabled(modelId, enabled) {
+        for (let i = 0; i < models.length; i++) {
+          const cur = models[i]!;
+          if (cur.id === modelId || `${cur.provider}/${cur.id}` === modelId) {
+            models[i] = { ...cur, enabled };
+          }
+        }
+        return models.map((m) => ({ ...m }));
+      },
+
+      async syncUpstreamModels(provider) {
+        const candidates: Record<string, ModelInfo> = {
+          anthropic: {
+            provider: "anthropic",
+            id: "claude-sonnet-4-6",
+            label: "Claude Sonnet 4.6",
+            contextWindow: 1_000_000,
+            enabled: true,
+            supportsVision: true,
+          },
+          google: {
+            provider: "google",
+            id: "gemini-3.5-flash",
+            label: "Gemini 3.5 Flash",
+            contextWindow: 1_000_000,
+            enabled: true,
+            supportsVision: true,
+          },
+          deepseek: {
+            provider: "deepseek",
+            id: "deepseek-v3",
+            label: "DeepSeek V3",
+            contextWindow: 128_000,
+            enabled: true,
+            supportsVision: false,
+          },
+        };
+        const candidate: ModelInfo = candidates[provider] ?? {
+          provider,
+          id: `${provider}-latest`,
+          label: `${provider} Latest`,
+          contextWindow: 128_000,
+          enabled: true,
+          supportsVision: false,
+        };
+        let added = 0;
+        if (!models.some((m) => m.provider === candidate.provider && m.id === candidate.id)) {
+          models.push(candidate);
+          added = 1;
+        }
+        return { added, total: models.length, models: models.map((m) => ({ ...m })) };
+      },
+
+      async listSkills() {
+        return skills.map((s) => ({ ...s }));
+      },
+
+      async updateSkill(id) {
+        const idx = skills.findIndex((s) => s.id === id);
+        if (idx < 0) throw new Error(`Skill not found: ${id}`);
+        const prev = skills[idx]!;
+        const updated: SkillCatalogEntry = {
+          ...prev,
+          version: bumpPatchVersion(prev.version),
+          updatable: false,
+        };
+        skills[idx] = updated;
+        return { ...updated };
+      },
+
+      async listIntegrations() {
+        return integrations.map((i) => ({ ...i }));
+      },
+
+      async toggleIntegration(id, enabled) {
+        const idx = integrations.findIndex((i) => i.id === id);
+        if (idx < 0) throw new Error(`Integration not found: ${id}`);
+        const updated: IntegrationToggleEntry = { ...integrations[idx]!, enabled };
+        integrations[idx] = updated;
+        return { ...updated };
+      },
+
+      async updateBuiltinExtension(name) {
+        const idx = builtinExtensions.findIndex((e) => e.name === name || e.id === name);
+        if (idx < 0) throw new Error(`Builtin extension not found: ${name}`);
+        const prev = builtinExtensions[idx]!;
+        const updated: BuiltinExtensionInfo = {
+          ...prev,
+          version: bumpPatchVersion(prev.version),
+        };
+        builtinExtensions[idx] = updated;
+        return { ...updated };
       },
 
       async testProvider(provider) {
@@ -494,21 +1041,27 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return memoryProposals.map((p) => ({ ...p }));
       },
 
-      async resolveProposal(id, action, projectCwd) {
+      async resolveProposal(id, action, projectCwdOrOptions?: string | ResolveProposalOptions) {
         const prop = memoryProposals.find((p) => p.id === id);
         if (!prop || prop.status !== "pending") return null;
         if (action === "dismiss") {
           prop.status = "dismissed";
           return null;
         }
+        const opts: ResolveProposalOptions =
+          typeof projectCwdOrOptions === "string"
+            ? { projectCwd: projectCwdOrOptions }
+            : (projectCwdOrOptions ?? {});
         prop.status = "accepted";
         const scope = action === "accept_project" ? "project" : "global";
+        const title = opts.editedTitle?.trim() || prop.title;
+        const content = opts.editedContent?.trim() || prop.summary;
         const created: MemoryItem = {
           id: `mem-prop-${Date.now()}-${memoryItems.length + 1}`,
           scope,
-          title: prop.title,
-          content: prop.summary,
-          projectCwd: scope === "project" ? (projectCwd ?? projects[0]?.cwd) : undefined,
+          title,
+          content,
+          projectCwd: scope === "project" ? (opts.projectCwd ?? projects[0]?.cwd) : undefined,
           updatedAt: Date.now(),
         };
         memoryItems.unshift(created);
@@ -518,7 +1071,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
 
     extensions: {
       async listBuiltin() {
-        return INITIAL_BUILTIN_EXTENSIONS.map((e) => ({ ...e }));
+        return builtinExtensions.map((e) => ({ ...e }));
       },
 
       async listLocal() {

@@ -24,6 +24,25 @@ export interface SessionSummary {
   archived?: boolean;
 }
 
+export interface ProcessTraceStep {
+  readonly kind: "jev" | "thinking" | "tool" | "memory" | "knowledge";
+  readonly label: string;
+  readonly detail?: string;
+  readonly durationMs?: number;
+  readonly status: "running" | "done" | "error";
+}
+
+export interface SubagentHandoffSnapshot {
+  readonly childSessionId: string;
+  readonly botId: InsectId;
+  readonly title: string;
+  readonly status: "running" | "blocked" | "completed" | "failed";
+  readonly summary: string;
+  readonly stepCount: number;
+  readonly durationMs?: number;
+  readonly childMessages: readonly ChatMessage[];
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant" | "system";
@@ -31,16 +50,30 @@ export interface ChatMessage {
   createdAt: number;
   botId?: InsectId;
   tokens?: number;
+  durationMs?: number;
+  costUsd?: number;
+  processSteps?: readonly ProcessTraceStep[];
+  subagentHandoff?: SubagentHandoffSnapshot;
   stage?: {
     phase: "running" | "done" | "error";
     label: string;
   };
 }
 
+export interface ContextBreakdownSegment {
+  readonly key: "system" | "tools" | "history" | "files" | "memory";
+  readonly labelZh: string;
+  readonly labelEn: string;
+  readonly tokens: number;
+  readonly ratio: number;
+  readonly itemCount?: number;
+}
+
 export interface ContextUsageSnapshot {
   usedTokens: number;
   maxTokens: number;
   ratio: number;
+  readonly breakdown?: readonly ContextBreakdownSegment[];
 }
 
 export interface AskQuestionItem {
@@ -106,6 +139,21 @@ export interface KnowledgeDocument {
   tags: readonly string[];
 }
 
+export interface KnowledgeVaultInfo {
+  readonly id: string;
+  readonly name: string;
+  readonly path: string;
+  readonly noteCount: number;
+  readonly active: boolean;
+}
+
+export interface KnowledgeTidyReport {
+  readonly checkedFiles: number;
+  readonly issuesFound: number;
+  readonly fixedCount: number;
+  readonly summary: string;
+}
+
 export interface LiteratureRecord {
   id: string;
   title: string;
@@ -118,6 +166,30 @@ export interface LiteratureRecord {
   abstractEn: string;
   previewKind: "pdf" | "html";
   previewPath: string;
+  category?: string;
+}
+
+export interface InstitutionLoginStatus {
+  readonly loggedIn: boolean;
+  readonly institution?: string;
+  readonly accountHint?: string;
+}
+
+export interface BotRunRecord {
+  readonly id: string;
+  readonly taskTitle: string;
+  readonly status: "running" | "done" | "blocked";
+  readonly startedAt: string;
+  readonly durationText: string;
+  readonly summary: string;
+}
+
+export interface BotHandoffRecord {
+  readonly id: string;
+  readonly toBotId: InsectId;
+  readonly title: string;
+  readonly summary: string;
+  readonly at: string;
 }
 
 export interface BotSquadronMember {
@@ -128,12 +200,24 @@ export interface BotSquadronMember {
   status: "idle" | "running" | "blocked" | "completed";
   progressText: string;
   handoffSummary?: string;
+  soulContent?: string;
+  memoryContent?: string;
+  recentRuns?: readonly BotRunRecord[];
+  handoffs?: readonly BotHandoffRecord[];
 }
 
 export interface ProjectGoal {
   id: string;
   title: string;
   done: boolean;
+}
+
+export interface ProjectRunBatch {
+  readonly id: string;
+  readonly title: string;
+  readonly status: "running" | "done" | "failed";
+  readonly updatedAt: string;
+  readonly summary: string;
 }
 
 export interface ProjectSpace {
@@ -143,6 +227,9 @@ export interface ProjectSpace {
   trusted: boolean;
   sessionCount: number;
   goals?: readonly ProjectGoal[];
+  background?: string;
+  archived?: boolean;
+  recentBatches?: readonly ProjectRunBatch[];
 }
 
 export interface StatusBarItem {
@@ -173,10 +260,17 @@ export interface MemoryItem {
 export interface MemoryProposal {
   id: string;
   sourcePath: string;
+  sourceSessionTitle?: string;
   title: string;
   summary: string;
   suggestedScope: "project" | "global";
   status: "pending" | "accepted" | "dismissed";
+}
+
+export interface ResolveProposalOptions {
+  readonly projectCwd?: string;
+  readonly editedTitle?: string;
+  readonly editedContent?: string;
 }
 
 export interface BuiltinExtensionInfo {
@@ -212,6 +306,8 @@ export interface ComputeJob {
   state: "queued" | "running" | "succeeded" | "failed" | "cancelled";
   progress: number;
   elapsed: string;
+  command?: string;
+  logSnippet?: string;
 }
 
 export interface ScheduleEntry {
@@ -229,6 +325,35 @@ export interface ModelInfo {
   id: string;
   label: string;
   contextWindow: number;
+  enabled?: boolean;
+  supportsVision?: boolean;
+}
+
+export interface ProviderAuthInfo {
+  readonly provider: string;
+  readonly label: string;
+  readonly authKind: "oauth" | "api-key";
+  readonly connected: boolean;
+  readonly accountHint?: string;
+}
+
+export interface SkillCatalogEntry {
+  readonly id: string;
+  readonly repo: string;
+  readonly name: string;
+  readonly version: string;
+  readonly summaryZh: string;
+  readonly summaryEn: string;
+  readonly detailMarkdown: string;
+  readonly updatable?: boolean;
+}
+
+export interface IntegrationToggleEntry {
+  readonly id: string;
+  readonly kind: "mcp" | "acp";
+  readonly name: string;
+  readonly detail: string;
+  readonly enabled: boolean;
 }
 
 export interface DroneSettingsSnapshot {
@@ -239,6 +364,9 @@ export interface DroneSettingsSnapshot {
   fastBrainEnabled?: boolean;
   fastBrainModel?: string;
   fastBrainLatencyMs?: number;
+  translationModel?: string;
+  webdavUrl?: string;
+  webdavEnabled?: boolean;
 }
 
 export interface MobileLinkStatus {
@@ -272,6 +400,8 @@ export interface DroneClient {
     respondAsk(requestId: string, answers: Record<string, string | string[]>): Promise<void>;
     archive(sessionId: string): Promise<void>;
     contextUsage(sessionId: string): Promise<ContextUsageSnapshot>;
+    sendToChild(childSessionId: string, text: string): Promise<{ messageId: string }>;
+    getChild(childSessionId: string): Promise<SubagentHandoffSnapshot | null>;
   };
 
   readonly workspace: {
@@ -286,6 +416,15 @@ export interface DroneClient {
     read(path: string): Promise<KnowledgeDocument>;
     search(query: string): Promise<KnowledgeDocument[]>;
     applyPatch(path: string, nextContent: string): Promise<FileDiffPreview>;
+    createNote(input: {
+      path: string;
+      title: string;
+      content: string;
+      tags?: readonly string[];
+    }): Promise<KnowledgeDocument>;
+    listVaults(): Promise<KnowledgeVaultInfo[]>;
+    bindVault(input: { name: string; path: string }): Promise<KnowledgeVaultInfo>;
+    runTidy(vaultPath?: string): Promise<KnowledgeTidyReport>;
   };
 
   readonly literature: {
@@ -293,18 +432,67 @@ export interface DroneClient {
     list(): Promise<LiteratureRecord[]>;
     inspect(id: string): Promise<LiteratureRecord>;
     previewUrl(id: string): Promise<string>;
+    importRecord(input: { queryOrDoi: string; category?: string }): Promise<LiteratureRecord>;
+    translateSelection(
+      text: string,
+      targetLang: "zh" | "en",
+    ): Promise<{ translated: string; model: string }>;
+    askAboutPaper(
+      paperId: string,
+      question: string,
+    ): Promise<{ answer: string; citations: readonly string[] }>;
+    institutionStatus(): Promise<InstitutionLoginStatus>;
+    toggleInstitutionLogin(institution?: string): Promise<InstitutionLoginStatus>;
   };
 
   readonly ops: {
     listBots(): Promise<BotSquadronMember[]>;
+    updateBotDoc(
+      botId: InsectId,
+      docKind: "soul" | "memory",
+      content: string,
+    ): Promise<BotSquadronMember>;
     listProjects(): Promise<ProjectSpace[]>;
-    updateProject?(
+    createProject(input: {
+      name: string;
+      cwd: string;
+      trusted?: boolean;
+      background?: string;
+    }): Promise<ProjectSpace>;
+    updateProject(
       id: string,
-      patch: { name?: string; cwd?: string; goals?: readonly ProjectGoal[] },
+      patch: {
+        name?: string;
+        cwd?: string;
+        goals?: readonly ProjectGoal[];
+        trusted?: boolean;
+        background?: string;
+        archived?: boolean;
+      },
     ): Promise<ProjectSpace>;
+    archiveProject(id: string): Promise<void>;
     listHosts(): Promise<ComputeHost[]>;
+    addHost(input: {
+      label: string;
+      address: string;
+      scheduler: "slurm" | "ssh";
+    }): Promise<ComputeHost>;
+    testHost(id: string): Promise<{ ok: boolean; latencyMs: number; message: string }>;
     listJobs(): Promise<ComputeJob[]>;
+    cancelJob(id: string): Promise<ComputeJob>;
+    getJobLog(id: string): Promise<string>;
     listSchedules(): Promise<ScheduleEntry[]>;
+    createSchedule(input: {
+      botId: InsectId;
+      title: string;
+      rhythm: string;
+    }): Promise<ScheduleEntry>;
+    updateSchedule(
+      id: string,
+      patch: { enabled?: boolean; rhythm?: string; title?: string },
+    ): Promise<ScheduleEntry>;
+    triggerScheduleNow(id: string): Promise<ScheduleEntry>;
+    deleteSchedule(id: string): Promise<void>;
     approveAction(requestId: string, decision: PermissionDecision): Promise<void>;
   };
 
@@ -318,7 +506,7 @@ export interface DroneClient {
     resolveProposal(
       id: string,
       action: "accept_project" | "accept_global" | "dismiss",
-      projectCwd?: string,
+      projectCwdOrOptions?: string | ResolveProposalOptions,
     ): Promise<MemoryItem | null>;
   };
 
@@ -338,6 +526,16 @@ export interface DroneClient {
     get(): Promise<DroneSettingsSnapshot>;
     patch(patch: Partial<DroneSettingsSnapshot>): Promise<DroneSettingsSnapshot>;
     listModels(): Promise<ModelInfo[]>;
+    listProviders(): Promise<ProviderAuthInfo[]>;
+    toggleModelEnabled(modelId: string, enabled: boolean): Promise<ModelInfo[]>;
+    syncUpstreamModels(
+      provider: string,
+    ): Promise<{ added: number; total: number; models: ModelInfo[] }>;
+    listSkills(): Promise<SkillCatalogEntry[]>;
+    updateSkill(id: string): Promise<SkillCatalogEntry>;
+    listIntegrations(): Promise<IntegrationToggleEntry[]>;
+    toggleIntegration(id: string, enabled: boolean): Promise<IntegrationToggleEntry>;
+    updateBuiltinExtension(name: string): Promise<BuiltinExtensionInfo>;
     testProvider(provider: string): Promise<{ ok: boolean; latencyMs: number; message: string }>;
     mobileLinkStatus(): Promise<MobileLinkStatus>;
   };

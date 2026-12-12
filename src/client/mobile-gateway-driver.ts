@@ -1,6 +1,7 @@
 import type {
   AskRequest,
   BotSquadronMember,
+  BuiltinExtensionInfo,
   ChatMessage,
   ComputeHost,
   ComputeJob,
@@ -9,8 +10,12 @@ import type {
   DroneClient,
   DroneEvent,
   DroneSettingsSnapshot,
+  InstitutionLoginStatus,
+  IntegrationToggleEntry,
   KnowledgeDocument,
   KnowledgeNode,
+  KnowledgeTidyReport,
+  KnowledgeVaultInfo,
   LiteratureRecord,
   MobileAccessMode,
   MobileGatewayDriverConfig,
@@ -19,9 +24,12 @@ import type {
   PermissionDecision,
   PermissionRequest,
   ProjectSpace,
+  ProviderAuthInfo,
   ScheduleEntry,
   SessionDetail,
   SessionSummary,
+  SkillCatalogEntry,
+  SubagentHandoffSnapshot,
   WorkspaceEntry,
 } from "./types";
 
@@ -535,6 +543,15 @@ export function createMobileGatewayWsDriver(
         const usage = await invoke<ContextUsageSnapshot | null>("sessions:getContextUsage", sessionId);
         return usage ?? { usedTokens: 0, maxTokens: 200_000, ratio: 0 };
       },
+
+      async sendToChild(childSessionId, text) {
+        const res = await invoke<Record<string, unknown>>("sessions:promptChild", childSessionId, text);
+        return { messageId: String(res.requestId ?? res.messageId ?? Date.now()) };
+      },
+
+      async getChild(childSessionId) {
+        return invoke<SubagentHandoffSnapshot | null>("sessions:getChild", childSessionId);
+      },
     },
 
     workspace: {
@@ -573,6 +590,22 @@ export function createMobileGatewayWsDriver(
       async applyPatch(path, nextContent) {
         return invoke("knowledgeRead:act", { action: "applyPatch", path, content: nextContent });
       },
+
+      async createNote(input) {
+        return invoke<KnowledgeDocument>("knowledgeRead:act", { action: "createNote", ...input });
+      },
+
+      async listVaults() {
+        return invoke<KnowledgeVaultInfo[]>("knowledgeRead:query", { action: "listVaults" });
+      },
+
+      async bindVault(input) {
+        return invoke<KnowledgeVaultInfo>("knowledgeRead:act", { action: "bindVault", ...input });
+      },
+
+      async runTidy(vaultPath) {
+        return invoke<KnowledgeTidyReport>("knowledgeRead:act", { action: "runTidy", vaultPath });
+      },
     },
 
     literature: {
@@ -591,6 +624,37 @@ export function createMobileGatewayWsDriver(
       async previewUrl(id) {
         return invoke<string>("app:htmlPreviewUrl", id);
       },
+
+      async importRecord(input) {
+        return invoke<LiteratureRecord>("knowledgeRead:act", { action: "literatureImport", ...input });
+      },
+
+      async translateSelection(text, targetLang) {
+        return invoke<{ translated: string; model: string }>("knowledgeRead:act", {
+          action: "literatureTranslate",
+          text,
+          targetLang,
+        });
+      },
+
+      async askAboutPaper(paperId, question) {
+        return invoke<{ answer: string; citations: readonly string[] }>("knowledgeRead:act", {
+          action: "literatureAsk",
+          paperId,
+          question,
+        });
+      },
+
+      async institutionStatus() {
+        return invoke<InstitutionLoginStatus>("knowledgeRead:query", { action: "institutionStatus" });
+      },
+
+      async toggleInstitutionLogin(institution) {
+        return invoke<InstitutionLoginStatus>("knowledgeRead:act", {
+          action: "toggleInstitutionLogin",
+          institution,
+        });
+      },
     },
 
     ops: {
@@ -598,20 +662,76 @@ export function createMobileGatewayWsDriver(
         return invoke<BotSquadronMember[]>("bots:list");
       },
 
+      async updateBotDoc(botId, docKind, content) {
+        return invoke<BotSquadronMember>("bots:updateDoc", { botId, docKind, content });
+      },
+
       async listProjects() {
         return invoke<ProjectSpace[]>("projectSpace:listProjects");
+      },
+
+      async createProject(input) {
+        return invoke<ProjectSpace>("projectSpace:createProject", input);
+      },
+
+      async updateProject(id, patch) {
+        return invoke<ProjectSpace>("projectSpace:updateProject", { id, patch });
+      },
+
+      async archiveProject(id) {
+        await invoke<void>("projectSpace:archiveProject", id);
       },
 
       async listHosts() {
         return invoke<ComputeHost[]>("compute:listHosts");
       },
 
+      async addHost(input) {
+        return invoke<ComputeHost>("compute:addHost", input);
+      },
+
+      async testHost(id) {
+        const res = await invoke<{ ok: boolean; latencyMs?: number; message?: string }>(
+          "compute:testHost",
+          id,
+        );
+        return {
+          ok: Boolean(res.ok),
+          latencyMs: Number(res.latencyMs ?? 0),
+          message: String(res.message ?? ""),
+        };
+      },
+
       async listJobs() {
         return invoke<ComputeJob[]>("compute:listJobs");
       },
 
+      async cancelJob(id) {
+        return invoke<ComputeJob>("compute:cancelJob", id);
+      },
+
+      async getJobLog(id) {
+        return invoke<string>("compute:getJobLog", id);
+      },
+
       async listSchedules() {
         return invoke<ScheduleEntry[]>("dispatch:listUpcomingRuns");
+      },
+
+      async createSchedule(input) {
+        return invoke<ScheduleEntry>("dispatch:createSchedule", input);
+      },
+
+      async updateSchedule(id, patch) {
+        return invoke<ScheduleEntry>("dispatch:updateSchedule", { id, patch });
+      },
+
+      async triggerScheduleNow(id) {
+        return invoke<ScheduleEntry>("dispatch:triggerScheduleNow", id);
+      },
+
+      async deleteSchedule(id) {
+        await invoke<void>("dispatch:deleteSchedule", id);
       },
 
       async approveAction(requestId, decision) {
@@ -637,6 +757,41 @@ export function createMobileGatewayWsDriver(
 
       async listModels() {
         return invoke<ModelInfo[]>("sessions:listModels");
+      },
+
+      async listProviders() {
+        return invoke<ProviderAuthInfo[]>("settings:listProviders");
+      },
+
+      async toggleModelEnabled(modelId, enabled) {
+        return invoke<ModelInfo[]>("settings:toggleModelEnabled", { modelId, enabled });
+      },
+
+      async syncUpstreamModels(provider) {
+        return invoke<{ added: number; total: number; models: ModelInfo[] }>(
+          "settings:syncUpstreamModels",
+          provider,
+        );
+      },
+
+      async listSkills() {
+        return invoke<SkillCatalogEntry[]>("settings:listSkills");
+      },
+
+      async updateSkill(id) {
+        return invoke<SkillCatalogEntry>("settings:updateSkill", id);
+      },
+
+      async listIntegrations() {
+        return invoke<IntegrationToggleEntry[]>("settings:listIntegrations");
+      },
+
+      async toggleIntegration(id, enabled) {
+        return invoke<IntegrationToggleEntry>("settings:toggleIntegration", { id, enabled });
+      },
+
+      async updateBuiltinExtension(name) {
+        return invoke<BuiltinExtensionInfo>("settings:updateBuiltinExtension", name);
       },
 
       async testProvider(provider) {

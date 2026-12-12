@@ -392,3 +392,222 @@ test("NSH-7 mutations: idempotent proposal acceptance, project cwd session migra
 
   app.dispose();
 });
+
+test("NSH-8a contracts (MockFixtureDriver): all 6-page extensions, mutations, and backward compatibility", async () => {
+  const client = createMockFixtureDriver({ streamChunkDelayMs: 5 });
+  const events: DroneEvent[] = [];
+  const unsub = client.events.subscribe((e) => events.push(e));
+  await client.connect();
+
+  // Page 1: Context breakdown, ProcessTraceStep, SubagentHandoffSnapshot, getChild & sendToChild
+  const detail = await client.sessions.get("sess-lung-gut-01");
+  expect(detail.context.breakdown?.length).toBe(5);
+  const assistantMsg = detail.messages.find((m) => m.role === "assistant");
+  expect(assistantMsg?.durationMs).toBeGreaterThan(0);
+  expect(assistantMsg?.costUsd).toBeGreaterThan(0);
+  expect((assistantMsg?.processSteps?.length ?? 0) >= 4).toBe(true);
+  expect(assistantMsg?.subagentHandoff?.childSessionId).toBe("child-dragonfly-lit-01");
+
+  const childBefore = await client.sessions.getChild("child-dragonfly-lit-01");
+  expect(childBefore?.botId).toBe("dragonfly");
+  const childCountBefore = childBefore?.childMessages.length ?? 0;
+  const childReply = await client.sessions.sendToChild("child-dragonfly-lit-01", "请补充 Luecken 2022 的 cLISI 数值");
+  expect(childReply.messageId.length).toBeGreaterThan(0);
+  const childAfter = await client.sessions.getChild("child-dragonfly-lit-01");
+  expect(childAfter?.childMessages.length).toBe(childCountBefore + 2);
+  expect(await client.sessions.getChild("non-existent-child")).toBeNull();
+
+  // Page 2: ProjectSpace background/batches, createProject, updateProject (trusted/background), archiveProject
+  const initialProjects = await client.ops.listProjects();
+  expect(initialProjects[0]?.background?.length).toBeGreaterThan(0);
+  expect((initialProjects[0]?.recentBatches?.length ?? 0) >= 1).toBe(true);
+
+  const createdProj = await client.ops.createProject({
+    name: "空间转录组肿瘤微环境",
+    cwd: "/research/spatial-tme",
+    trusted: false,
+    background: "Visium HD 结直肠癌切片空间生态位解析",
+  });
+  expect(createdProj.trusted).toBe(false);
+  const updatedProj = await client.ops.updateProject(createdProj.id, {
+    trusted: true,
+    background: "Visium HD + Xenium 联合空间生态位解析",
+  });
+  expect(updatedProj.trusted).toBe(true);
+  expect(updatedProj.background).toContain("Xenium");
+  await client.ops.archiveProject(createdProj.id);
+  expect((await client.ops.listProjects()).some((p) => p.id === createdProj.id)).toBe(false);
+
+  // Page 3: Knowledge createNote, listVaults, bindVault, runTidy & Memory resolveProposal with edited options
+  const createdNote = await client.knowledge.createNote({
+    path: "notes/scvi-qc-checklist.md",
+    title: "scVI 质控核查表",
+    content: "# scVI 质控\n\n检查线粒体比例与双细胞率。",
+    tags: ["QC", "scVI"],
+  });
+  expect(createdNote.path).toBe("notes/scvi-qc-checklist.md");
+  const fetchedNote = await client.knowledge.read("notes/scvi-qc-checklist.md");
+  expect(fetchedNote.title).toBe("scVI 质控核查表");
+  expect((await client.knowledge.tree()).some((n) => n.path === "notes")).toBe(true);
+
+  const vaultsBefore = await client.knowledge.listVaults();
+  expect(vaultsBefore.length).toBeGreaterThanOrEqual(2);
+  const boundVault = await client.knowledge.bindVault({ name: "新课题知识库", path: "/vault/spatial-kb" });
+  expect(boundVault.active).toBe(true);
+  const vaultsAfter = await client.knowledge.listVaults();
+  expect(vaultsAfter.filter((v) => v.active).length).toBe(1);
+  expect(vaultsAfter.find((v) => v.path === "/vault/spatial-kb")?.active).toBe(true);
+
+  const tidyReport = await client.knowledge.runTidy("/vault/spatial-kb");
+  expect(tidyReport.checkedFiles).toBeGreaterThan(0);
+  expect(tidyReport.fixedCount).toBe(tidyReport.issuesFound);
+
+  const props = await client.memory!.listProposals();
+  expect(props[0]?.sourceSessionTitle?.length).toBeGreaterThan(0);
+  const acceptedWithEdits = await client.memory!.resolveProposal("prop-1", "accept_project", {
+    projectCwd: "/research/lung-gut-atlas",
+    editedTitle: "肺肠轴稀有亚群保真阈值（已修订）",
+    editedContent: "仅在 cLISI <= 1.05 且召回率 > 95% 时锁定 scVI。",
+  });
+  expect(acceptedWithEdits?.title).toBe("肺肠轴稀有亚群保真阈值（已修订）");
+  expect(acceptedWithEdits?.content).toContain("95%");
+
+  // Backward-compatible string 3rd argument still works
+  const acceptedLegacy = await client.memory!.resolveProposal("prop-2", "accept_global", "/research/lung-gut-atlas");
+  expect(acceptedLegacy?.scope).toBe("global");
+
+  // Page 4: Literature category, importRecord, translateSelection, askAboutPaper, institutionStatus/toggle
+  const litList = await client.literature.list();
+  expect(litList.every((r) => typeof r.category === "string" && r.category.length > 0)).toBe(true);
+  const importedLit = await client.literature.importRecord({
+    queryOrDoi: "10.1038/s41587-024-02199-x",
+    category: "单细胞与空间转录组",
+  });
+  expect(importedLit.doi).toBe("10.1038/s41587-024-02199-x");
+  expect((await client.literature.list()).some((r) => r.id === importedLit.id)).toBe(true);
+
+  const tr = await client.literature.translateSelection("Alveolar macrophage polarization", "zh");
+  expect(tr.translated).toContain("Alveolar macrophage polarization");
+  expect(tr.model.length).toBeGreaterThan(0);
+
+  const qa = await client.literature.askAboutPaper("lit-001", "scANVI 如何处理未标注细胞？");
+  expect(qa.answer.length).toBeGreaterThan(0);
+  expect(qa.citations.length).toBeGreaterThanOrEqual(1);
+
+  const inst0 = await client.literature.institutionStatus();
+  expect(inst0.loggedIn).toBe(true);
+  const inst1 = await client.literature.toggleInstitutionLogin();
+  expect(inst1.loggedIn).toBe(false);
+  const inst2 = await client.literature.toggleInstitutionLogin("Tsinghua Library");
+  expect(inst2.loggedIn).toBe(true);
+  expect(inst2.institution).toBe("Tsinghua Library");
+
+  // Page 5: Bot docs/runs/handoffs, schedules CRUD + trigger, hosts add/test, jobs cancel/log
+  const bots = await client.ops.listBots();
+  expect(bots[0]?.soulContent).toContain("Bee");
+  expect((bots[0]?.recentRuns?.length ?? 0) >= 1).toBe(true);
+  const updatedBot = await client.ops.updateBotDoc("bee", "soul", "# Bee Updated Soul\n");
+  expect(updatedBot.soulContent).toBe("# Bee Updated Soul\n");
+
+  const newSch = await client.ops.createSchedule({ botId: "mantis", title: "每周统计复核", rhythm: "每周一 09:00" });
+  expect(newSch.enabled).toBe(true);
+  const patchedSch = await client.ops.updateSchedule(newSch.id, { enabled: false, rhythm: "每周二 10:00" });
+  expect(patchedSch.enabled).toBe(false);
+  expect(patchedSch.rhythm).toBe("每周二 10:00");
+  const triggeredSch = await client.ops.triggerScheduleNow(newSch.id);
+  expect(triggeredSch.lastOutcome).toBe("pass");
+  await client.ops.deleteSchedule(newSch.id);
+  expect((await client.ops.listSchedules()).some((s) => s.id === newSch.id)).toBe(false);
+
+  const newHost = await client.ops.addHost({ label: "GPU Node 03", address: "gpu03.lab.edu", scheduler: "slurm" });
+  expect(newHost.online).toBe(true);
+  const hostTest = await client.ops.testHost(newHost.id);
+  expect(hostTest.ok).toBe(true);
+  expect(hostTest.latencyMs).toBeGreaterThan(0);
+
+  const logText = await client.ops.getJobLog("job-4821");
+  expect(logText).toContain("Epoch");
+  const cancelledJob = await client.ops.cancelJob("job-4821");
+  expect(cancelledJob.state).toBe("cancelled");
+  expect(events.some((e) => e.type === "job_updated" && e.job.id === "job-4821" && e.job.state === "cancelled")).toBe(true);
+
+  // Page 6: Providers, model toggle & upstream sync, skills list/update, integrations list/toggle, builtin ext update, settings fields
+  const snap = await client.settings.get();
+  expect(snap.translationModel?.length).toBeGreaterThan(0);
+  expect(snap.webdavUrl).toContain("https://");
+  expect(snap.webdavEnabled).toBe(true);
+
+  const providers = await client.settings.listProviders();
+  expect(providers.length).toBeGreaterThanOrEqual(3);
+
+  const toggledModels = await client.settings.toggleModelEnabled("deepseek-r1", false);
+  expect(toggledModels.find((m) => m.id === "deepseek-r1")?.enabled).toBe(false);
+
+  const synced = await client.settings.syncUpstreamModels("anthropic");
+  expect(synced.added).toBe(1);
+  expect(synced.models.some((m) => m.id === "claude-sonnet-4-6")).toBe(true);
+
+  const skills = await client.settings.listSkills();
+  expect(skills.length).toBeGreaterThanOrEqual(3);
+  const updatedSkill = await client.settings.updateSkill("skill-nature-figure");
+  expect(updatedSkill.version).toBe("2.3.2");
+  expect(updatedSkill.updatable).toBe(false);
+
+  const integrations = await client.settings.listIntegrations();
+  expect(integrations.some((i) => i.kind === "mcp")).toBe(true);
+  expect(integrations.some((i) => i.kind === "acp")).toBe(true);
+  const toggledInt = await client.settings.toggleIntegration("int-acp-zotero", true);
+  expect(toggledInt.enabled).toBe(true);
+
+  const updatedExt = await client.settings.updateBuiltinExtension("pi-research");
+  expect(updatedExt.version).toBe("1.8.3");
+
+  unsub();
+  client.disconnect();
+});
+
+test("NSH-8a contracts (MobileGatewayWsDriver): dispatches new RPC channels cleanly", async () => {
+  const sockets: FakeWebSocket[] = [];
+  const driver = createMobileGatewayWsDriver({
+    gatewayOrigin: "http://127.0.0.1:4319",
+    deviceToken: "tok-nsh8a",
+    webSocketFactory: (url) => {
+      const sock = new FakeWebSocket(url);
+      sockets.push(sock);
+      return sock as unknown as WebSocket;
+    },
+  });
+
+  const connectP = driver.connect();
+  sockets[0]!.triggerOpen();
+  sockets[0]!.triggerMessage({ type: "welcome", accessMode: "collaborate", currentSeq: 1 });
+  await connectP;
+
+  const expectChannel = async <T>(call: Promise<T>, expectedChannel: string, mockData: T): Promise<T> => {
+    const rawFrame = sockets[0]!.sent[sockets[0]!.sent.length - 1]!;
+    const frame = JSON.parse(rawFrame) as { id: number; channel: string };
+    expect(frame.channel).toBe(expectedChannel);
+    sockets[0]!.triggerMessage({ type: "result", id: frame.id, ok: true, data: mockData });
+    return call;
+  };
+
+  expect(await expectChannel(driver.sessions.getChild("child-1"), "sessions:getChild", null)).toBeNull();
+  expect(
+    (await expectChannel(driver.sessions.sendToChild("child-1", "hi"), "sessions:promptChild", { messageId: "m-c1" }))
+      .messageId,
+  ).toBe("m-c1");
+  expect(
+    (await expectChannel(driver.knowledge.listVaults(), "knowledgeRead:query", [])).length,
+  ).toBe(0);
+  expect(
+    (await expectChannel(driver.literature.institutionStatus(), "knowledgeRead:query", { loggedIn: false })).loggedIn,
+  ).toBe(false);
+  expect(
+    (await expectChannel(driver.ops.getJobLog("job-1"), "compute:getJobLog", "ok")).trim(),
+  ).toBe("ok");
+  expect(
+    (await expectChannel(driver.settings.listProviders(), "settings:listProviders", [])).length,
+  ).toBe(0);
+
+  driver.disconnect();
+});
