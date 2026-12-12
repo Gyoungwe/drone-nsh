@@ -63,7 +63,7 @@ export interface ConversationScreenProps {
   /** Active insect bot role for on-demand switching in the composer toolbar. */
   readonly selectedBot?: InsectId;
   readonly onSelectBot?: (botId: InsectId) => void;
-  /** Available models for the composer quick selector (only `enabled !== false` shown). */
+  /** Available models for the composer quick selector (only `enabled === true` shown). */
   readonly models?: readonly ModelInfo[];
   readonly selectedModelId?: string;
   readonly onSelectModel?: (modelId: string) => void;

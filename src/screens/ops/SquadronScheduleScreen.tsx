@@ -1,13 +1,15 @@
 import { effect, Scroll, signal, Text, View } from "nsh";
 import type {
   BotSquadronMember,
+  ModelInfo,
   ComputeHost,
   ComputeJob,
   DroneClient,
   ScheduleEntry,
 } from "../../client";
 import { language } from "../../i18n";
-import { UnderlineTabs, type UnderlineTabItem } from "../../primitives";
+import { modelOptions } from "../../client/model-options";
+import { Select, UnderlineTabs, type UnderlineTabItem } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { BotSquadronTab } from "./BotSquadronTab";
 import { ComputeTab } from "./ComputeTab";
@@ -18,6 +20,9 @@ export type SquadronTabId = "bots" | "schedules" | "compute";
 
 export interface SquadronScheduleScreenProps {
   client: DroneClient;
+  models?: readonly ModelInfo[];
+  selectedModelId?: string;
+  onSelectModel?: (id: string) => void;
   activeTab?: SquadronTabId;
   onTabChange?: (tab: SquadronTabId) => void;
   onSelectBot?: (botId: InsectId) => void;
@@ -239,6 +244,12 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
 
         <Scroll style={{ flex: 1 }} contentStyle={{ paddingBottom: 20 }}>
           <If when={currentTab() === "bots"}>
+            <If when={modelOptions(props.models ?? []).length > 0}>
+              <Select testID="bot-model-select" size="sm"
+                label={language() === "zh" ? "助手默认模型" : "Default assistant model"}
+                value={props.selectedModelId ?? null} options={modelOptions(props.models ?? [])}
+                onChange={(id) => props.onSelectModel?.(id)} />
+            </If>
             <BotSquadronTab
               bots={bots()}
               onSelectBot={(botId) => props.onSelectBot?.(botId)}

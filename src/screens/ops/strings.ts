@@ -42,7 +42,7 @@ const OPS_ZH = {
   scheduleTriggerNow: "立即触发",
   scheduleEditTime: "改时间",
   scheduleSaveTime: "保存",
-  scheduleDelete: "删除",
+  scheduleDelete: "取消日程",
   scheduleNextRun: "下次：{time}",
   scheduleOutcomePass: "通过",
   scheduleOutcomeIssue: "异常",

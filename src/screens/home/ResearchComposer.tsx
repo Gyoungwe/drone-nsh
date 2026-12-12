@@ -1,3 +1,4 @@
+import { modelOptions as availableOptions } from "../../client/model-options";
 import { signal, Text, View, type InputRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { ModelInfo } from "../../client/types";
@@ -61,11 +62,8 @@ export function ResearchComposer(props: ResearchComposerProps) {
       label: language() === "zh" ? assistantTheme(id).labelZh : assistantTheme(id).labelEn,
     }));
 
-  const modelOptions = (): SelectOption[] =>
-    props.models.map((m) => ({
-      value: m.id,
-      label: m.label,
-    }));
+  const modelOptions = () => availableOptions(props.models ?? []);
+  const effectiveModelId = () => modelOptions().find(m => m.value === props.selectedModelId)?.value ?? modelOptions()[0]?.value ?? "";
 
   const canSubmit = () => draft().trim().length > 0 && !props.submitting && !isComposing();
 
@@ -77,7 +75,7 @@ export function ResearchComposer(props: ResearchComposerProps) {
     props.onSubmitPrompt({
       text,
       botId: overrideBot ?? props.selectedBot,
-      modelId: props.selectedModelId,
+      modelId: effectiveModelId(),
     });
   };
 
@@ -192,12 +190,12 @@ export function ResearchComposer(props: ResearchComposerProps) {
               />
             </View>
 
-            <If when={props.models.length > 0}>
+            <If when={modelOptions().length > 0}>
               <Select
                 testID="composer-model-select"
                 label={homeStr("composer.modelLabel")}
                 size="sm"
-                value={props.selectedModelId}
+                value={effectiveModelId()}
                 options={modelOptions()}
                 onChange={(val) => props.onSelectModel(val)}
               />

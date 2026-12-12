@@ -1,7 +1,6 @@
 export const zhDict = {
   // Brand & Shell
   "app.name": "Drone",
-  "app.tagline": "静谧科研工作台",
   "nav.home": "首页",
   "nav.projects": "项目",
   "nav.conversation": "对话",

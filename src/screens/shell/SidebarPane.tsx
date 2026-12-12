@@ -218,9 +218,6 @@ export function SidebarPane(props: SidebarPaneProps) {
                 {t("app.name")}
               </Text>
             </View>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-              {t("app.tagline")}
-            </Text>
           </View>
         </If>
 

@@ -92,6 +92,11 @@ describe("NSH-8c ProjectsScreen & Knowledge/Memory Screen Upgrades", () => {
     });
 
     await app.waitFor("id:knowledge-top-tabs");
+    await app.waitFor("id:knowledge-toggle-folders");
+    await app.press("id:knowledge-toggle-folders");
+    await app.press("id:knowledge-node-kn-scvi");
+    await app.waitFor("id:knowledge-reader-view");
+    await app.press("原地编辑");
     await app.waitFor("id:knowledge-editor-tabs");
 
     // 1. Duplicate Diff / Side-by-Side tabs are removed; only Read Preview & In-place Edit remain

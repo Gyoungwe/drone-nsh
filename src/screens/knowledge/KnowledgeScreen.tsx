@@ -1,3 +1,4 @@
+import { linkedNote, visibleNote, visibleTree } from "./notes";
 import { actionError } from "../../i18n/feedback";
 import { effect, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
@@ -25,11 +26,7 @@ import {
   type KnowledgeBannerState,
   type KnowledgeEditorMode,
 } from "./KnowledgeEditor";
-import {
-  collectFolderIds,
-  findFirstNotePath,
-  KnowledgeTree,
-} from "./KnowledgeTree";
+import { KnowledgeTree } from "./KnowledgeTree";
 import { SharedMemoryPane } from "./SharedMemoryPane";
 import { kt } from "./strings";
 
@@ -37,6 +34,7 @@ export type KnowledgeTopTab = "vault" | "memory";
 
 export interface KnowledgeScreenProps {
   client: DroneClient;
+  onInspectorChange?: (open: boolean) => void;
   onOpenInConversation?: (doc: KnowledgeDocument) => void;
   onDiffPreviewChange?: (diffText: string | null) => void;
   /** Optional revision counter bumped by parent when right-rail Memory Proposals are accepted. */
@@ -95,6 +93,8 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
   const newlyBoundVault = signal<KnowledgeVaultInfo | null>(null);
   const tidyMode = signal<TidyMode>("auto-fix");
 
+  effect(() => props.onInspectorChange?.(activeTab() === "memory" || (Boolean(activeDoc()) && editorMode() === "edit")));
+
   let searchSeq = 0;
   let readSeq = 0;
 
@@ -110,7 +110,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       if (seq !== readSeq || props.client !== targetClient) return;
       activeDoc.set(doc);
       draftContent.set(doc.content);
-      editorMode.set("edit");
+      editorMode.set("read");
       props.onDiffPreviewChange?.(null);
     } catch (err) {
       if (seq !== readSeq || props.client !== targetClient) return;
@@ -127,15 +127,21 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
   const refreshTree = async (targetClient = props.client, selectPathAfter?: string) => {
     const nodes = await targetClient.knowledge.tree();
     if (props.client !== targetClient) return;
-    treeNodes.set(nodes);
-    expandedIds.set(collectFolderIds(nodes));
-    const targetPath = selectPathAfter ?? selectedPath() ?? findFirstNotePath(nodes);
+    treeNodes.set(visibleTree(nodes));
+    expandedIds.set([]);
+    const targetPath = selectPathAfter;
+    ++searchSeq;
+    ++readSeq;
+    searchQuery.set("");
+    searchResults.set([]);
+    loadingDoc.set(false);
+    if (!targetPath) { activeDoc.set(null); selectedPath.set(null); }
     if (targetPath) {
       await loadNote(targetPath, targetClient);
     }
   };
 
-  // Bootstrap tree, vaults & open first note (reloads cleanly on reconnect)
+  // Bootstrap tree and vaults (reloads cleanly on reconnect)
   effect(() => {
     const activeClient = props.client;
     let cancelled = false;
@@ -150,13 +156,11 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
     ])
       .then(async ([nodes, vaultList]) => {
         if (cancelled) return;
-        treeNodes.set(nodes);
-        expandedIds.set(collectFolderIds(nodes));
+        treeNodes.set(visibleTree(nodes));
+        expandedIds.set([]);
         vaults.set(vaultList);
-        const firstPath = findFirstNotePath(nodes);
-        if (firstPath) {
-          await loadNote(firstPath, activeClient);
-        }
+        activeDoc.set(null);
+        selectedPath.set(null);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -184,7 +188,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       try {
         const hits = await props.client.knowledge.search(trimmed);
         if (seq !== searchSeq) return;
-        searchResults.set(hits);
+        searchResults.set(hits.filter(doc => visibleNote(doc.path, doc.title)));
       } catch {
         if (seq !== searchSeq) return;
         searchResults.set([]);
@@ -380,10 +384,22 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
           value={activeTab()}
           onChange={(next) => activeTab.set(next)}
         />
-        <If when={activeTab() === "vault" && activeVault() !== null}>
-          <MetaTag testID="knowledge-active-vault-tag">
-            {`${activeVault()?.name ?? ""} · ${activeVault()?.path ?? ""}`}
-          </MetaTag>
+        <If when={activeTab() === "vault"}>
+          <View style={{flexDirection:"row", alignItems:"center", gap:8}}>
+            <If when={Boolean(activeVault())}>
+              <View tooltip={<Text>{activeVault()?.path ?? ""}</Text>}>
+                <MetaTag testID="knowledge-active-vault-tag">{activeVault()?.name ?? ""}</MetaTag>
+              </View>
+            </If>
+            <V2Button testID="knowledge-vault-btn" variant="ghost" size="xs"
+              onPress={() => { bindVaultError.set(null); vaultModalOpen.set(true); }}>
+              {kt("kb.btnBindVault")}
+            </V2Button>
+            <V2Button testID="knowledge-tidy-btn" variant="ghost" size="xs" disabled={tidyRunning()}
+              busy={tidyRunning()} onPress={() => void handleRunTidy(activeVault()?.path, "auto-fix")}>
+              {tidyRunning() ? kt("kb.btnTidying") : kt("kb.btnRunTidy")}
+            </V2Button>
+          </View>
         </If>
       </View>
 
@@ -429,22 +445,20 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
               selectedPath={selectedPath()}
               searchQuery={searchQuery()}
               searchResults={searchResults()}
-              activeVault={activeVault()}
-              tidyRunning={tidyRunning()}
               onSearchChange={handleSearchChange}
               onExpandedChange={(ids) => expandedIds.set(ids)}
               onSelectPath={(path) => void loadNote(path)}
               onCreateNote={handleOpenCreateNote}
-              onOpenVaultManager={() => {
-                bindVaultError.set(null);
-                vaultModalOpen.set(true);
-              }}
-              onRunTidy={() => void handleRunTidy(activeVault()?.path, "auto-fix")}
             />
           </View>
 
           <View style={{ flex: 1 }}>
             <KnowledgeEditor
+              onLink={(url) => {
+                const target = linkedNote(url, treeNodes(), selectedPath() ?? "");
+                if (target) void loadNote(target);
+                else if (url.startsWith("#wiki-")) banner.set({ tone: "err", message: "", title: isZh() ? "未找到目标笔记" : "Note not found" });
+              }}
               document={activeDoc()}
               draft={draftContent()}
               mode={editorMode()}

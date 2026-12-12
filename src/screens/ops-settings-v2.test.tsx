@@ -61,6 +61,13 @@ test("SquadronScheduleScreen: Schedules tab creates, triggers now, edits rhythm,
   await app.waitFor("id:ops-schedules-tab");
   expect(app.texts().join("\n")).toContain("每日 pubmed 肺肠轴新文献巡航");
 
+  await app.press("id:schedule-view-week");
+  await app.waitFor("id:calendar-week");
+  await app.press("id:calendar-event-sch-1-" + new Date().getDate());
+  await app.waitFor("id:ops-schedule-trigger-sch-1");
+  await app.press("id:schedule-view-month");
+  await app.waitFor("id:calendar-month");
+  await app.press("id:schedule-view-list");
   // 1. Create a new schedule
   await app.press("id:ops-schedule-new-btn");
   await app.waitFor("id:ops-schedule-create-form");
@@ -126,57 +133,79 @@ test("SquadronScheduleScreen: Compute tab omits CPU/MEM charts, tests/adds hosts
   await app.waitUntil(() => app.texts().join("\n").includes("已取消"));
 });
 
-test("ExtensionsSettingsScreen: 4-tab configuration center covers models/quota/sync, skills/MCP, fastbrain/session, and WebDAV", async () => {
+test("ExtensionsSettingsScreen: 8-tab configuration center covers models/quota/sync, skills/MCP, fastbrain/session, and WebDAV", async () => {
   const app = await open("./ops/__v2_harness__.tsx", { width: 1120, height: 820 });
   await app.press("id:v2-open-settings");
   await app.waitFor("id:settings-tab-models");
 
   // TAB 1: Models & Account
+  await app.press("供应商");
   const modelsText = app.texts().join("\n");
   expect(modelsText).toContain("Gyoungwe");
   expect(modelsText).toContain("78%");
   expect(modelsText).toContain("42%");
   expect(modelsText).toContain("Anthropic");
   expect(modelsText).not.toContain("Pi OAuth");
-  expect(modelsText).toContain("仅已勾选模型会出现在对话选择器");
+  await app.press("模型配置");
+  expect(app.texts().join(" ")).toContain("仅已勾选模型会出现在助手和会话");
   expect(app.shows("id:settings-translation-model-select")).toBe(true);
+
+  await app.press("上下文 128K");
+  await app.clear("label:上下文窗口");
+  await app.type("label:上下文窗口", "64000");
+  await app.press("保存");
+  await app.waitFor("上下文 64K");
 
   // Toggle deepseek-r1 off -> enabled count drops from 3 to 2
   await app.press("id:settings-model-toggle-deepseek-r1");
   await app.waitUntil(() => app.texts().includes("models-enabled:2"));
 
   // Inline test provider & sync upstream models (zero secondary modal)
+  await app.press("供应商");
   await app.press("id:settings-test-provider-btn");
   await app.waitFor("id:settings-test-result-banner");
   expect(app.texts().join("\n")).toContain("142 ms");
 
   await app.press("id:settings-sync-models-anthropic");
   await app.waitFor("id:settings-sync-banner-anthropic");
+  await app.press("模型配置");
   expect(app.texts().join("\n")).toContain("Claude Sonnet 4.6");
-  expect(app.texts().includes("models-enabled:3")).toBe(true);
+  expect(app.texts().includes("models-enabled:2")).toBe(true);
 
   // TAB 2: Extensions & Skills
-  await app.press("扩展与技能");
+  await app.press("扩展");
   await app.waitFor("id:settings-tab-extensions");
   const extText = app.texts().join("\n");
   expect(extText).not.toContain("@gyoungwe/drone-harness");
-  expect(extText).toContain("drone-bio/bio-skills");
-  expect(extText).toContain("drone-lab/knowledge-skills");
-
   // Update builtin extension version (1.8.2 -> 1.8.3)
   await app.press("id:builtin-ext-update-ext-research");
   await app.waitUntil(() => app.texts().join("\n").includes("v1.8.3"));
 
   // Preview skill inline summary & update skill (2.3.1 -> 2.3.2)
+  await app.press("技能");
+  expect(app.texts().join(" ")).toContain("drone-bio/bio-skills");
+  expect(app.texts().join(" ")).toContain("drone-lab/knowledge-skills");
+
+
+  await app.press("id:settings-repo-toggle-drone-bio/bio-skills");
   await app.press("id:settings-skill-select-skill-nature-figure");
   await app.waitFor("id:settings-skill-preview");
   expect(app.texts().join("\n")).toContain("支持 Python/Matplotlib 与 R/ggplot2 双链路");
   await app.press("id:settings-skill-update-skill-nature-figure");
   await app.waitUntil(() => app.texts().join("\n").includes("v2.3.2"));
 
-  // Toggle MCP/ACP integration switch
-  await app.press("id:settings-integration-switch-int-acp-zotero");
-  expect(app.texts().join("\n")).toContain("ACP · External Codex / Claude Peer");
+  await app.press("MCP");
+  await app.press("id:settings-integration-row-int-mcp-pubmed >> 查看工具");
+  await app.waitFor("int-mcp-pubmed.search · 按需调用");
+  await app.press("添加服务器");
+  await app.waitFor("Research catalog");
+  await app.press("id:settings-integration-row-int-mcp-pubmed >> 移除");
+  await app.waitUntil(() => !app.shows("id:settings-integration-switch-int-mcp-pubmed"));
+  await app.press("id:settings-integration-switch-int-mcp-slurm");
+  expect(app.shows("id:settings-integration-switch-int-acp-zotero")).toBe(false);
+  await app.press("连接");
+  await app.waitFor("id:settings-tab-connections");
+  await app.waitFor("GitHub");
 
   // TAB 3: Task Assistance & Sessions
   await app.press("任务辅助与会话");

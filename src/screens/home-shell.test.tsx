@@ -76,7 +76,7 @@ test("HomeScreen editorial clock greeting, 6 scenario cards with bot matching, a
   // Clicking a bioinformatics scenario card matches its insect bot (beetle) and submits
   await app.press("id:quick-prompt-sc-omics");
   const joined = app.texts().join("\n");
-  expect(joined).toContain("submitted:beetle|claude-sonnet-4|基于当前肺肠轴单细胞数据设计 Harmony");
+  expect(joined).toContain("submitted:beetle|anthropic/claude-sonnet-4|基于当前肺肠轴单细胞数据设计 Harmony");
 });
 
 test("ResearchComposer blocks submission during IME composition and submits after", async () => {
@@ -100,7 +100,7 @@ test("ResearchComposer blocks submission during IME composition and submits afte
   // End IME composition, then submit succeeds
   await app.compose("id:research-composer-input", "");
   await app.submit("id:research-composer-input");
-  expect(app.texts().join("\n")).toContain("submitted:bee|claude-sonnet-4|RNA-seq 批次效应检查");
+  expect(app.texts().join("\n")).toContain("submitted:bee|anthropic/claude-sonnet-4|RNA-seq 批次效应检查");
 });
 
 test("RightInspectorPane card-separated stage/files/context breakdown (no shared memory) and artifact preview with back button", async () => {

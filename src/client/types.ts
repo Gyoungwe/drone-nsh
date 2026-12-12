@@ -432,6 +432,7 @@ export interface DroneClient {
     list(): Promise<LiteratureRecord[]>;
     inspect(id: string): Promise<LiteratureRecord>;
     previewUrl(id: string): Promise<string>;
+    importPaths?(input: { paths: string[]; category?: string }): Promise<LiteratureRecord[]>;
     importRecord(input: { queryOrDoi: string; category?: string }): Promise<LiteratureRecord>;
     translateSelection(
       text: string,
@@ -525,6 +526,15 @@ export interface DroneClient {
   readonly settings: {
     get(): Promise<DroneSettingsSnapshot>;
     patch(patch: Partial<DroneSettingsSnapshot>): Promise<DroneSettingsSnapshot>;
+    // Optional host capabilities. Credential entry stays in the host's authorization window.
+    authorizeProvider?(provider: string, kind: ProviderAuthInfo["authKind"]): Promise<ProviderAuthInfo>;
+    configureModel?(ref: string, patch: { contextWindow?: number; supportsVision?: boolean }): Promise<ModelInfo[]>;
+    setExtensionEnabled?(id: string, enabled: boolean): Promise<void>;
+    addMcpServer?(): Promise<IntegrationToggleEntry>;
+    removeMcpServer?(id: string): Promise<void>;
+    listMcpTools?(id: string): Promise<{ name: string; exposure: string }[]>;
+    listConnectors?(): Promise<{ id: string; name: string; connected: boolean }[]>;
+    authorizeConnector?(id: string): Promise<void>;
     listModels(): Promise<ModelInfo[]>;
     listProviders(): Promise<ProviderAuthInfo[]>;
     toggleModelEnabled(modelId: string, enabled: boolean): Promise<ModelInfo[]>;

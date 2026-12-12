@@ -84,7 +84,7 @@ export default function OpsSettingsV2Harness() {
             lastEvent.set(`fastbrain:${next}`);
           }}
           onModelsChanged={(list) => {
-            enabledModelsCount.set(list.filter((m) => m.enabled !== false).length);
+            enabledModelsCount.set(list.filter((m) => m.enabled === true).length);
             lastEvent.set(`models:${list.length}`);
           }}
         />

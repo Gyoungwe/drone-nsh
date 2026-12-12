@@ -1,3 +1,4 @@
+import { connectedModels, modelRef } from "../client/model-options";
 import { actionError, taskLabel } from "../i18n/feedback";
 import { batch, signal } from "nsh";
 import {
@@ -81,20 +82,10 @@ function fileExtensionKind(name: string): string {
   return name.slice(idx + 1).toUpperCase();
 }
 
-function normalizeModelId(raw: string): string {
-  const slash = raw.indexOf("/");
-  return slash >= 0 ? raw.slice(slash + 1) : raw;
-}
-
-/**
- * Returns `preferred` when it names an enabled model, otherwise the first enabled model's id
- * (or `preferred` unchanged when no model is enabled / the list is empty).
- */
 export function pickEnabledModelId(models: readonly ModelInfo[], preferred: string): string {
-  const enabled = models.filter((m) => m.enabled !== false);
-  if (enabled.length === 0) return preferred;
-  const hit = enabled.some((m) => m.id === preferred || `${m.provider}/${m.id}` === preferred);
-  return hit ? preferred : enabled[0]!.id;
+  const enabled = models.filter(m => m.enabled === true);
+  const match = enabled.find(m => modelRef(m) === preferred) ?? enabled.find(m => m.id === preferred) ?? enabled[0];
+  return match ? modelRef(match) : "";
 }
 
 function shortPathSegment(cwd: string): string {
@@ -128,7 +119,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const activeBot = signal<InsectId>("bee");
   const activeCwd = signal<string>(defaultConfig.kind === "mock" ? "/research/lung-gut-atlas" : "");
   const models = signal<ModelInfo[]>([]);
-  const selectedModelId = signal<string>("claude-opus-4-6");
+  const selectedModelId = signal<string>("");
   const workspaceFiles = signal<WorkspaceEntry[]>([]);
   const contextUsage = signal<ContextUsageSnapshot>({
     usedTokens: 0,
@@ -151,7 +142,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const customInspector = signal<CustomInspectorState | null>(null);
 
   const squadronTab = signal<SquadronTabId>("bots");
-  const settingsTab = signal<SettingsTabId>("models");
+  const settingsTab = signal<SettingsTabId>("providers");
   const memoryRevision = signal(0);
   const squadronRevision = signal(0);
   const commandOpen = signal(false);
@@ -319,7 +310,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       });
       const [
         sessionList,
-        modelList,
+        rawModels,
+        providers,
         settingsSnap,
         projectList,
         hostList,
@@ -330,6 +322,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       ] = await Promise.all([
         nextClient.sessions.list(),
         nextClient.settings.listModels(),
+        nextClient.settings.listProviders(),
         nextClient.settings.get(),
         nextClient.ops.listProjects(),
         nextClient.ops.listHosts(),
@@ -342,6 +335,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
       batch(() => {
         sessions.set(sessionList);
+        const modelList = connectedModels(rawModels, providers);
         models.set(modelList);
         if (!activeCwd() && projectList.length) activeCwd.set(projectList[0].cwd);
         projects.set(projectList);
@@ -351,7 +345,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         memoryProposals.set(propList);
         accountQuota.set(quotaSnap);
         retryDelay = 2000;
-        selectedModelId.set(pickEnabledModelId(modelList, normalizeModelId(settingsSnap.defaultModel)));
+        selectedModelId.set(pickEnabledModelId(modelList, settingsSnap.defaultModel));
         if (settingsSnap.fastBrainEnabled !== undefined) {
           fastBrainEnabled.set(settingsSnap.fastBrainEnabled);
         }
@@ -835,10 +829,14 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const selectModel = (modelId: string) => {
+    if (!modelId) {
+      selectedModelId.set("");
+      void client().settings.patch({defaultModel:""}).catch(() => {});
+      return;
+    }
+    if (!models().some(m => m.enabled && modelRef(m) === modelId)) return;
     selectedModelId.set(modelId);
-    const matched = models().find((m) => m.id === modelId);
-    const fullId = matched ? `${matched.provider}/${matched.id}` : modelId;
-    void client().settings.patch({ defaultModel: fullId }).catch(() => {});
+    void client().settings.patch({ defaultModel: modelId }).catch(() => {});
   };
 
   const handleModelsChanged = (nextModels: ModelInfo[]) => {

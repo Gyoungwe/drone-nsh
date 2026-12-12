@@ -1,6 +1,31 @@
 import { describe, expect, open, test } from "nsh/test";
+import { linkedNote, readingMarkdown, visibleTree } from "./knowledge/notes";
+import { modelOptions, connectedModels } from "../client/model-options";
 import { computeLineDiff } from "./knowledge/DiffPreviewCard";
 import { resolveWebViewSource } from "./literature";
+
+test("frontmatter is hidden and aliased Wiki links open the target path", () => {
+  const raw = "---\r\nschema: drone-note/1\r\n---\r\n# Home\n[[Indexes/Wiki|概念]]";
+  const markdown = readingMarkdown(raw);
+  expect(markdown).toBe("# Home\n[概念](#wiki-Indexes%2FWiki)");
+  const nodes = visibleTree([
+    {id:"template",kind:"folder",path:"Templates",title:"Templates"},
+    {id:"wiki",kind:"note",title:"索引",path:"Indexes/Wiki.md"}
+  ]);
+  expect(nodes.length).toBe(1);
+  expect(linkedNote(markdown.split("(")[1]!.slice(0,-1), nodes, "Home.md")).toBe("Indexes/Wiki.md");
+  expect(linkedNote("#wiki-Wiki", nodes, "Home.md")).toBe("Indexes/Wiki.md");
+  expect(readingMarkdown("Body\n---\nText\n---\n")).toBe("Body\n---\nText\n---\n");
+});
+
+test("assistant and conversation offer only checked models from connected providers", () => {
+  const model = {provider:"a",id:"same",label:"Shared",contextWindow:1024};
+  const rows = connectedModels([model, {...model,enabled:true}, {...model,enabled:false}, {...model,provider:"b",enabled:true}], [
+    {provider:"a",label:"A",connected:true,authKind:"oauth"},
+    {provider:"b",label:"B",connected:false,authKind:"api-key"}
+  ]);
+  expect(modelOptions(rows).map(o => o.value)).toEqual(["a/same"]);
+});
 
 describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
   test("Item #402: resolveWebViewSource renders inline data:text/html via html prop and passes real URLs through src", () => {
@@ -35,7 +60,11 @@ describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
       platform: "macos",
     });
 
-    await app.waitFor("id:knowledge-doc-title");
+    await app.waitFor("id:knowledge-toggle-folders");
+    expect(app.shows("id:knowledge-node-kn-scvi")).toBe(false);
+    expect(app.shows("id:knowledge-doc-title")).toBe(false);
+    await app.press("id:knowledge-toggle-folders");
+    await app.waitFor("id:knowledge-node-kn-scvi");
     expect(app.texts()).toContain("scVI 跨组织整合标准参数");
     expect(app.texts()).toContain("实验与分析规程");
 
@@ -66,6 +95,11 @@ describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
       platform: "macos",
     });
 
+    await app.waitFor("id:knowledge-toggle-folders");
+    await app.press("id:knowledge-toggle-folders");
+    await app.press("id:knowledge-node-kn-scvi");
+    await app.waitFor("id:knowledge-reader-view");
+    await app.press("原地编辑");
     await app.waitFor("id:knowledge-editor-input");
     expect(app.texts()).toContain("已同步");
 
@@ -179,4 +213,17 @@ describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
     expect(app.count("id:lazy-artifact-webview")).toBe(0);
     expect(app.shows("id:lazy-artifact-webview")).toBe(false);
   });
+});
+
+test("reading an alias opens its note in place without rendering YAML", async () => {
+  const app = await open("./knowledge/__harness__.tsx", { width:1280,height:820,platform:"macos" });
+  await app.waitFor("id:knowledge-new-note-btn");
+  await app.press("id:knowledge-new-note-btn");
+  await app.type("id:knowledge-new-note-path-input", "index.md");
+  await app.type("id:knowledge-new-note-content-input", "---\nschema: drone-note/1\n---\n[[protocols/scvi-integration|查看分析参数]]");
+  await app.press("id:knowledge-new-note-submit-btn");
+  await app.waitFor("id:knowledge-reader-view");
+  expect(app.texts().join(" ")).not.toContain("drone-note/1");
+  await app.press("查看分析参数", {position:{x:20,y:9}});
+  await app.waitUntil(() => app.texts().includes("protocols/scvi-integration.md"), {timeout:1000});
 });

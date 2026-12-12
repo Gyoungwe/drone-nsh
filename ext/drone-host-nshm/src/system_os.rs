@@ -271,6 +271,32 @@ pub struct SystemOs;
 
 #[module]
 impl SystemOs {
+    /// The nsh byte picker omits absolute paths. Never interpolate caller input into JXA.
+    pub fn choose_literature_paths(folder: bool) -> Result<String, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let pick = if folder {
+                "return [app.chooseFolder({prompt:'选择文献文件夹'}).toString()]"
+            } else {
+                "return app.chooseFile({ofType:['com.adobe.pdf'],multipleSelectionsAllowed:true}).map(String)"
+            };
+            let script = format!(
+                "const app=Application.currentApplication(); app.includeStandardAdditions=true; \
+                 function choose(){{ try {{ app.activate(); {pick} }} catch(e) {{ \
+                 if(e.errorNumber===-128) return []; throw e; }} }} JSON.stringify(choose())"
+            );
+            let output = Command::new("/usr/bin/osascript")
+                .args(["-l", "JavaScript", "-e", &script])
+                .output()
+                .map_err(|e| e.to_string())?;
+            if output.status.success() {
+                return String::from_utf8(output.stdout).map_err(|e| e.to_string());
+            }
+        }
+        let _ = folder;
+        Err("File selection unavailable".into())
+    }
+
     /// Validate the build-selected installation. No caller-supplied entry or flags.
     pub fn host_root() -> Result<String, String> {
         use std::path::Path;

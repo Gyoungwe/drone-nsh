@@ -102,7 +102,7 @@ test("E2E 2: 6-item sidebar, StatusBar quick jumps (Projects default-open inspec
   await app.press("前往知识与记忆");
   await app.waitFor("id:screen-knowledge");
   expect(app.shows("id:command-palette-root")).toBe(false);
-  expect(app.shows("id:inspector-knowledge-panel")).toBe(true);
+  expect(app.shows("id:inspector-knowledge-panel")).toBe(false);
 
   // CommandPalette -> Literature via alias "lit" (outer right inspector collapsed)
   await app.press("id:sidebar-cmdk");
@@ -164,7 +164,12 @@ test("E2E 3: ProjectsScreen collapsible cwd migration/create/trust/archive & rig
 
   // 2. KnowledgeScreen: Diff card hidden when clean, appears on edit; inline proposal refine & accept syncs SharedMemoryPane
   await app.press("id:sidebar-nav-knowledge");
-  await app.waitFor("id:knowledge-editor-input");
+  await app.waitFor("id:knowledge-toggle-folders");
+    await app.press("id:knowledge-toggle-folders");
+    await app.press("id:knowledge-node-kn-scvi");
+    await app.waitFor("id:knowledge-reader-view");
+    await app.press("原地编辑");
+    await app.waitFor("id:knowledge-editor-input");
   await app.waitFor("id:inspector-kb-proposals");
   expect(app.shows("id:inspector-kb-diff-section")).toBe(false);
 
@@ -253,13 +258,15 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   await app.waitUntil(() => app.texts().join("\n").includes("任务辅助已关闭"));
 
   // 3. Extensions & Skills tab: local extension hot-load + skill click opens right-pane Chinese overview
-  await app.press("扩展与技能");
+  await app.press("扩展");
   await app.waitFor("id:settings-tab-extensions");
   expect(app.texts().join("\n")).not.toContain("@gyoungwe/drone-harness");
   await app.type("id:settings-local-ext-input", "~/dev/spatial-qc-ext");
   await app.press("id:settings-local-ext-add-btn");
   await app.waitUntil(() => app.texts().join("\n").includes("spatial-qc-ext"));
 
+  await app.press("技能");
+  await app.press("id:settings-repo-toggle-drone-bio/bio-skills");
   await app.press("id:settings-skill-select-skill-nature-figure");
   await app.waitFor("id:inspector-skill-slot");
   await app.waitFor("id:inspector-skill-summary");
@@ -268,9 +275,10 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   await app.waitUntil(() => !app.shows("id:workbench-inspector"));
 
   // 4. Models tab: disable deepseek-r1 & test provider connectivity
-  await app.press("模型与账号");
+  await app.press("模型配置");
   await app.waitFor("id:settings-tab-models");
   await app.press("id:settings-model-toggle-deepseek-r1");
+  await app.press("供应商");
   await app.press("id:settings-test-provider-btn");
   await app.waitFor("id:settings-test-result-banner");
   expect(app.texts().join("\n")).toContain("142 ms");
@@ -280,6 +288,17 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   expect(app.shows("id:settings-webdav-card")).toBe(true);
   expect(app.shows("id:settings-section-driver")).toBe(false);
   expect(app.texts().join("\n")).not.toContain("本地原生管道");
+  await app.press("id:sidebar-nav-squadron");
+  await app.waitFor("id:bot-model-select");
+  await app.press("id:bot-model-select");
+  expect(app.texts()).toContain("Gemini 3.5 Pro");
+  expect(app.texts()).not.toContain("DeepSeek R1");
+  await app.press("Gemini 3.5 Pro");
+  await app.press("id:sidebar-session-open-sess-lung-gut-01");
+  await app.waitFor("id:conversation-model-select");
+  await app.press("id:conversation-model-select");
+  expect(app.texts()).toContain("Claude Opus 4.6");
+  expect(app.texts()).not.toContain("DeepSeek R1");
 });
 
 test("E2E 6: Desktop 1280x820 layout geometry — bounded pending cards with open right pane, visible Literature year/status columns, centered Cmd+K modal", async () => {

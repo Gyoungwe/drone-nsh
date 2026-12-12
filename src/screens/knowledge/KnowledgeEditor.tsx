@@ -1,3 +1,4 @@
+import { readingMarkdown } from "./notes";
 import { Scroll, signal, Text, View } from "nsh";
 import { Input, TextView } from "nsh/base";
 import type { KnowledgeDocument } from "../../client";
@@ -27,6 +28,7 @@ export interface KnowledgeBannerState {
 export interface KnowledgeEditorProps {
   document: KnowledgeDocument | null;
   draft: string;
+  onLink?: (url: string) => void;
   mode: KnowledgeEditorMode;
   loading?: boolean;
   applying?: boolean;
@@ -239,7 +241,8 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
               contentStyle={{ padding: 16 }}
             >
               <TextView
-                markdown={props.draft}
+                markdown={readingMarkdown(props.draft)}
+                onLinkPress={(e) => props.onLink?.(e.url)}
                 selectable={true}
                 options={{
                   math: true,

@@ -1,3 +1,4 @@
+import { modelOptions as availableOptions } from "../../client/model-options";
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ModelInfo } from "../../client";
@@ -29,7 +30,7 @@ export interface ConversationComposerProps {
   readonly onAbort: () => void;
   readonly selectedBot?: InsectId;
   readonly onSelectBot?: (botId: InsectId) => void;
-  /** Available models (only entries with `enabled !== false` appear in the quick selector). */
+  /** Available models (only entries with `enabled === true` appear in the quick selector). */
   readonly models?: readonly ModelInfo[];
   readonly selectedModelId?: string;
   readonly onSelectModel?: (modelId: string) => void;
@@ -53,22 +54,8 @@ export function ConversationComposer(props: ConversationComposerProps) {
       label: language() === "zh" ? assistantTheme(id).labelZh : assistantTheme(id).labelEn,
     }));
 
-  const enabledModels = (): readonly ModelInfo[] =>
-    (props.models ?? []).filter((m) => m.enabled !== false);
-
-  const modelOptions = (): SelectOption[] =>
-    enabledModels().map((m) => ({
-      value: m.id,
-      label: m.label,
-    }));
-
-  const effectiveModelId = (): string => {
-    const enabled = enabledModels();
-    if (props.selectedModelId && enabled.some((m) => m.id === props.selectedModelId)) {
-      return props.selectedModelId;
-    }
-    return enabled[0]?.id ?? "";
-  };
+  const modelOptions = () => availableOptions(props.models ?? []);
+  const effectiveModelId = () => modelOptions().find(m => m.value === props.selectedModelId)?.value ?? modelOptions()[0]?.value ?? "";
 
   return (
     <View
@@ -191,7 +178,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
             </View>
           </If>
 
-          <If when={enabledModels().length > 0 && Boolean(props.onSelectModel)}>
+          <If when={modelOptions().length > 0 && Boolean(props.onSelectModel)}>
             <Select
               testID="conversation-model-select"
               label={ct("conv.modelLabel")}

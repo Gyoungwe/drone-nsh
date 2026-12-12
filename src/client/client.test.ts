@@ -362,16 +362,16 @@ test("Item #402: unchecking the selected model persists the fallback so a reconn
   app.handleModelsChanged(nextModels);
   const fallback = app.selectedModelId();
   expect(fallback === current).toBe(false);
-  expect(nextModels.some((m) => m.id === fallback && m.enabled !== false)).toBe(true);
+  expect(nextModels.some((m) => m.provider + "/" + m.id === fallback && m.enabled === true)).toBe(true);
   await new Promise((r) => setTimeout(r, 10));
-  expect((await app.client().settings.get()).defaultModel.endsWith(`/${fallback}`)).toBe(true);
+  expect((await app.client().settings.get()).defaultModel === fallback).toBe(true);
 
   // Reconnecting the same driver must keep an enabled model selected
   app.reconnect();
   await new Promise((r) => setTimeout(r, 30));
   const afterSwitch = app.selectedModelId();
   const models = await app.client().settings.listModels();
-  expect(models.some((m) => m.id === afterSwitch && m.enabled !== false)).toBe(true);
+  expect(models.some((m) => m.provider + "/" + m.id === afterSwitch && m.enabled === true)).toBe(true);
 });
 
 class TestPipe {
@@ -514,12 +514,14 @@ test("An unavailable subscription quota does not take down the native pipe", asy
       const { id, method } = call;
       pipe.push(method === "statusBar.quota"
         ? { type: "result", id, ok: false, code: "QUOTA_UNAVAILABLE", error: "Quota unavailable" }
-        : { type: "result", id, ok: true, data: method === "settings.get" ? { defaultModel: "native-test" } : [] });
+        : { type: "result", id, ok: true, data: method === "settings.get" ? { defaultModel: "test/native-test" }
+            : method === "settings.listModels" ? [{provider:"test", id:"native-test", enabled:true}]
+            : method === "settings.listProviders" ? [{provider:"test", connected:true}] : [] });
     }
-    for (let n = 0; n < 50 && app.selectedModelId() !== "native-test"; n++) {
+    for (let n = 0; n < 50 && app.selectedModelId() !== "test/native-test"; n++) {
       await new Promise(r => setTimeout(r, 10));
     }
-    expect(app.selectedModelId()).toBe("native-test");
+    expect(app.selectedModelId()).toBe("test/native-test");
     expect(app.connectionState()).toBe("connected");
     expect(app.backendIssue()).toBe(null);
     expect(app.accountQuota()).toBe(null);

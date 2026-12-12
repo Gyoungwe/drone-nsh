@@ -31,7 +31,7 @@ const SIZE_METRICS: Record<V2ButtonSize, { minHeight: number; px: number; fontSi
  * Mobile touch targets use `size="touch"` (>= 44pt).
  */
 export function V2Button(props: V2ButtonProps) {
-  const variant = props.variant ?? "secondary";
+  const variant = () => props.variant ?? "secondary";
   const size = props.size ?? "md";
   const metrics = SIZE_METRICS[size];
 
@@ -48,7 +48,7 @@ export function V2Button(props: V2ButtonProps) {
       opacity: props.disabled ? 0.45 : 1,
     };
 
-    switch (variant) {
+    switch (variant()) {
       case "primary":
         return { ...base, backgroundColor: p.primary };
       case "secondary":
@@ -79,7 +79,7 @@ export function V2Button(props: V2ButtonProps) {
 
   const textColor = (): string => {
     const p = palette();
-    switch (variant) {
+    switch (variant()) {
       case "primary":
         return p.primaryForeground;
       case "destructive":
@@ -105,9 +105,9 @@ export function V2Button(props: V2ButtonProps) {
         <Text
           style={{
             fontSize: metrics.fontSize,
-            fontWeight: variant === "primary" ? "600" : "500",
+            fontWeight: variant() === "primary" ? "600" : "500",
             color: textColor(),
-            textDecorationLine: variant === "link" ? "underline" : "none",
+            textDecorationLine: variant() === "link" ? "underline" : "none",
           }}
         >
           {props.children}

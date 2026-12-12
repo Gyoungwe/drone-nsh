@@ -173,6 +173,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
   const builtinExtensions: BuiltinExtensionInfo[] = INITIAL_BUILTIN_EXTENSIONS.map((e) => ({ ...e }));
   const localExtensions: LocalExtensionEntry[] = INITIAL_LOCAL_EXTENSIONS.map((e) => ({ ...e }));
   const models: ModelInfo[] = INITIAL_MODELS.map((m) => ({ ...m }));
+  const connectors = [{id:"github",name:"GitHub",connected:false},{id:"google",name:"Google",connected:true}];
   const providers: ProviderAuthInfo[] = INITIAL_PROVIDERS.map((p) => ({ ...p }));
   const skills: SkillCatalogEntry[] = INITIAL_SKILLS.map((s) => ({ ...s }));
   const integrations: IntegrationToggleEntry[] = INITIAL_INTEGRATIONS.map((i) => ({ ...i }));
@@ -609,6 +610,10 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return buildMockPaperPreviewUrl(rec);
       },
 
+      async importPaths({paths, category}) {
+        return Promise.all(paths.map(path => this.importRecord({queryOrDoi: path, category})));
+      },
+
       async importRecord(input) {
         const raw = input.queryOrDoi.trim();
         if (!raw) throw new Error("DOI or title query cannot be empty");
@@ -872,6 +877,41 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return { ...settings };
       },
 
+      async listConnectors() { return connectors.map(c => ({...c})); },
+      async authorizeConnector(id) {
+        const row = connectors.find(c => c.id === id);
+        if (!row) throw new Error("Unknown connector");
+        row.connected = true;
+      },
+      async authorizeProvider(id) {
+        const i = providers.findIndex(p => p.provider === id);
+        if (i < 0) throw new Error("Unknown provider");
+        return providers[i] = {...providers[i]!, connected:true};
+      },
+      async configureModel(ref, patch) {
+        const i = models.findIndex(m => m.provider + "/" + m.id === ref);
+        if (i < 0) throw new Error("Unknown model");
+        models[i] = {...models[i]!, ...patch};
+        return models.map(m => ({...m}));
+      },
+      async setExtensionEnabled(id, enabled) {
+        const row = [...builtinExtensions, ...localExtensions].find(e => e.id === id);
+        if (!row) throw new Error("Unknown extension");
+        row.enabled = enabled;
+      },
+      async listMcpTools(id) {
+        return [{name: id + ".search", exposure: "按需调用"}];
+      },
+      async addMcpServer() {
+        const row = {id: String(Date.now()), kind:"mcp" as const, name:"Research catalog", detail:"stdio", enabled:false};
+        integrations.push(row);
+        return row;
+      },
+      async removeMcpServer(id) {
+        const i = integrations.findIndex(row => row.id === id);
+        if (i >= 0) integrations.splice(i, 1);
+      },
+
       async listModels() {
         return models.map((m) => ({ ...m }));
       },
@@ -897,7 +937,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
             id: "claude-sonnet-4-6",
             label: "Claude Sonnet 4.6",
             contextWindow: 1_000_000,
-            enabled: true,
+            enabled: false,
             supportsVision: true,
           },
           google: {
@@ -905,7 +945,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
             id: "gemini-3.5-flash",
             label: "Gemini 3.5 Flash",
             contextWindow: 1_000_000,
-            enabled: true,
+            enabled: false,
             supportsVision: true,
           },
           deepseek: {
@@ -913,7 +953,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
             id: "deepseek-v3",
             label: "DeepSeek V3",
             contextWindow: 128_000,
-            enabled: true,
+            enabled: false,
             supportsVision: false,
           },
         };
@@ -922,7 +962,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           id: `${provider}-latest`,
           label: `${provider} Latest`,
           contextWindow: 128_000,
-          enabled: true,
+          enabled: false,
           supportsVision: false,
         };
         let added = 0;

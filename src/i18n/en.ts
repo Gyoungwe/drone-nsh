@@ -3,7 +3,6 @@ import type { I18nKey } from "./zh";
 export const enDict: Record<I18nKey, string> = {
   // Brand & Shell
   "app.name": "Drone",
-  "app.tagline": "Quiet Monochrome Research Workbench",
   "nav.home": "Home",
   "nav.projects": "Projects",
   "nav.conversation": "Conversation",

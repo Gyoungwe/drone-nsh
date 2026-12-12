@@ -57,7 +57,7 @@ test("SettingsSheet enforces Paper Light only, switches language, adds local ext
   expect(joined).toContain("anthropic 连通正常");
 
   // 2. Extensions & Skills tab -> Local extension hot-load add
-  await app.press("扩展与技能");
+  await app.press("扩展");
   await app.waitFor("id:settings-local-ext-input");
   await app.type("id:settings-local-ext-input", "~/dev/my-rnaseq-ext");
   await app.press("id:settings-local-ext-add-btn");

@@ -1,3 +1,5 @@
+import { SystemOs } from "drone-host-nshm";
+import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
 import { effect, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
@@ -61,6 +63,21 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
 
   // Import DOI / Local PDF modal state
   const importOpen = signal<boolean>(false);
+  const zh = () => language() === "zh";
+  const paths = signal<string[]>([]);
+  function selectPaths(next: string[]) {
+    if (!next.length) return;
+    paths.set([...new Set(next)]);
+    importQuery.set(next[0]!);
+    importError.set(null);
+  }
+  function choosePaths(folder: boolean) {
+    try {
+      selectPaths(JSON.parse(SystemOs.chooseLiteraturePaths(folder)));
+    } catch {
+      importError.set(zh() ? "无法打开选择窗口，请拖入文件或输入路径。" : "Drop files here or enter a path.");
+    }
+  }
   const importQuery = signal<string>("");
   const importCategory = signal<string>("");
   const importSubmitting = signal<boolean>(false);
@@ -280,6 +297,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
   };
 
   const openImportModal = () => {
+    paths.set([]);
     importQuery.set("");
     importCategory.set(categoryFilter() !== "all" ? categoryFilter() : "");
     importError.set(null);
@@ -292,6 +310,8 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
       importError.set(lt("lit.importEmptyError"));
       return;
     }
+    // Never pass a private filesystem path to the online title/DOI search.
+    const local = paths().length > 0 || /^(?:\/|~\/|\.{1,2}\/|file:|[a-z]:[\\/])|\.pdf$/i.test(raw);
     const chosenCategory = importCategory().trim() || undefined;
     const activeClient = props.client;
     importSubmitting.set(true);
@@ -299,10 +319,12 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
 
     void (async () => {
       try {
-        const created = await activeClient.literature.importRecord({
-          queryOrDoi: raw,
-          category: chosenCategory,
-        });
+        const created = local
+          ? (await activeClient.literature.importPaths?.({
+              paths: paths().length ? paths() : [raw], category: chosenCategory,
+            }))?.[0]
+          : await activeClient.literature.importRecord({ queryOrDoi: raw, category: chosenCategory });
+        if (!created) throw new Error("No records imported");
         if (props.client !== activeClient) return;
         const freshList = await activeClient.literature.list();
         if (props.client !== activeClient) return;
@@ -319,6 +341,10 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
         void inspectRecord(created.id);
       } catch (err) {
         if (props.client === activeClient) {
+          if (local) {
+            importError.set(zh() ? "未导入文件，请检查路径和后台的本地 PDF 导入支持。" : "Check paths and local PDF import support.");
+            return;
+          }
           importError.set(actionError(err, "导入失败，请核对标题或 DOI。", "Check the title or DOI and try importing again."));
         }
       } finally {
@@ -584,16 +610,29 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
           </View>
         }
       >
-        <View style={{ gap: 10 }}>
+        <View style={{ gap: 10 }} onFileDrop={(event) => {
+          const files: string[] = [];
+          for (const uri of event.uris) {
+            if (!/^file:\/\/(localhost)?\//i.test(uri)) continue;
+            try { files.push(decodeURIComponent(uri.replace(/^file:\/\/(localhost)?/i, ""))); } catch { continue; }
+          }
+          selectPaths(files);
+        }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 14, borderRadius: 8, backgroundColor: palette().canvas }}>
+            <V2Button size="sm" variant="secondary" testID="lit-pick-pdf" onPress={() => choosePaths(false)}>{zh() ? "选择 PDF" : "Select PDFs"}</V2Button>
+            <V2Button size="sm" variant="secondary" testID="lit-pick-folder" onPress={() => choosePaths(true)}>{zh() ? "选择文件夹" : "Select folder"}</V2Button>
+            <Text style={{fontSize: 12, color: palette().inkMuted}}>{paths().length ? String(paths().length) + (zh() ? " 项已选择" : " selected") : zh() ? "或拖放到这里" : "or drop here"}</Text>
+          </View>
           <View style={{ gap: 4 }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
-              {lt("lit.importQueryLabel")}
+              {zh() ? "路径、标题或 DOI" : "Path, title or DOI"}
             </Text>
             <Input
               testID="lit-import-query-input"
               value={importQuery()}
               placeholder={lt("lit.importQueryPlaceholder")}
               onChange={(e) => {
+                paths.set([]);
                 importQuery.set(e.value);
                 if (importError()) importError.set(null);
               }}

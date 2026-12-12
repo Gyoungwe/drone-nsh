@@ -1,5 +1,5 @@
 import { opsT } from "./src/screens/ops/strings";
-import { effect, keymap, View } from "nsh";
+import { signal, effect, keymap, View } from "nsh";
 import {
   ArtifactPreviewSlot,
   BotDocEditorSlot,
@@ -23,6 +23,7 @@ import { applyDroneTheme, assistantName, palette } from "./src/theme";
 applyDroneTheme();
 
 export function DroneApp(config?: import("./src/client").DroneClientConfig) {
+  const knowledgeInspector = signal(false);
   const app = createDroneApp(config);
 
   effect(() => () => app.dispose());
@@ -157,7 +158,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         customInspectorTitle={customInspectorTitle()}
         sidebarOpen={app.sidebarOpen()}
         onSidebarOpenChange={(open) => app.sidebarOpen.set(open)}
-        inspectorOpen={app.inspectorOpen()}
+        inspectorOpen={app.inspectorOpen() && (app.route() !== "knowledge" || knowledgeInspector())}
         onInspectorOpenChange={(open) => {
           app.inspectorOpen.set(open);
           if (!open) {
@@ -219,6 +220,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           <If when={app.route() === "knowledge"}>
             <KnowledgeScreen
               testID="screen-knowledge"
+              onInspectorChange={(open) => knowledgeInspector.set(open)}
               client={app.client()}
               memoryRevision={app.memoryRevision()}
               onOpenInConversation={app.citeKnowledgeInConversation}
@@ -236,6 +238,9 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           <If when={app.route() === "squadron"}>
             <SquadronScheduleScreen
               testID="screen-squadron"
+              models={app.models()}
+              selectedModelId={app.selectedModelId()}
+              onSelectModel={app.selectModel}
               client={app.client()}
               activeTab={app.squadronTab()}
               onTabChange={(tab) => app.squadronTab.set(tab)}
@@ -252,9 +257,13 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               client={app.client()}
               connectionState={app.connectionState()}
               activeTab={app.settingsTab()}
-              onTabChange={(tab) => app.settingsTab.set(tab)}
+              onTabChange={(tab) => {
+                if (tab !== "skills") app.customInspector.set(null);
+                app.settingsTab.set(tab);
+              }}
               fastBrainEnabled={app.fastBrainEnabled()}
               onFastBrainChange={app.setFastBrainEnabled}
+              onDefaultModelChange={app.selectModel}
               onModelsChanged={app.handleModelsChanged}
               onPreviewSkill={app.openSkillPreview}
             />
