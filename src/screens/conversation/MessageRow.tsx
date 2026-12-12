@@ -87,7 +87,7 @@ function buildProcessSummary(steps: readonly ProcessTraceStep[]): string {
   const thinkingSteps = steps.filter((s) => s.kind === "thinking");
   const memoryCount = steps.filter((s) => s.kind === "memory").length;
   const knowledgeCount = steps.filter((s) => s.kind === "knowledge").length;
-  const toolCount = steps.filter((s) => s.kind === "tool").length;
+  const toolCount = steps.filter((s) => s.kind === "tool" && !s.capability).length;
 
   if (hasJev) {
     parts.push(ct("conv.procJev"));

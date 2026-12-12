@@ -1,4 +1,15 @@
 import { open, test, expect } from "nsh/test";
+
+test("能力签仅使用本轮已上报的调用及次数", () => {
+  const call = { kind:"tool", label:"调用工具", status:"done" } as const;
+  expect(badges([call]).length).toBe(0);
+  const labels = badges([
+    { ...call, capability: { kind:"mcp", name:"lookup", source:"papers", count:3 } },
+    { ...call, status:"running", capability:{kind:"skill", name:"review",source:"research",count:1} },
+  ]).map(item => item.label);
+  expect(labels).toContain("加载：papers · lookup MCP ×3");
+  expect(labels).toContain("正在展开：review 技能 ×1");
+});
 import { createMockFixtureDriver } from "../../client";
 import { createReviews } from "./ReviewDialogs";
 import { badges } from "./RouteBadges";

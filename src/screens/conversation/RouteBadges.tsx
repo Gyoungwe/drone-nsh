@@ -16,9 +16,22 @@ const domains = new Map<string, [InsectId, string]>([
   ["figures-presentation", ["mantis", "▥ 图表"]],
 ]);
 
+const categories = new Map([
+  ["skill", "技能"], ["mcp", "MCP"], ["connector", "连接器"], ["extension-tool", "工具"],
+]);
+
 export function badges(steps: readonly ProcessTraceStep[]) {
   const items = new Map<string, InsectId>();
   for (const step of steps) {
+    const call = step.capability;
+    if (call && categories.has(call.kind)) {
+      const prefix = step.status === "error" ? "失败" : step.status === "done" ? "加载"
+        : call.kind === "skill" ? "正在展开" : "正在调用";
+      const name = call.kind === "mcp" ? call.source + " · " + call.name : call.name;
+      items.set(prefix + "：" + name + " " + categories.get(call.kind) + " ×" + call.count,
+        step.status === "error" ? "mantis" : call.kind === "skill" ? "ant" : "beetle");
+      continue;
+    }
     for (const domain of step.domains ?? []) {
       const match = domains.get(domain);
       if (match) items.set(match[1], match[0]);

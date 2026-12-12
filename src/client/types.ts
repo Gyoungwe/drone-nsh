@@ -26,6 +26,7 @@ export interface SessionSummary {
 }
 
 export interface ProcessTraceStep {
+  readonly capability?: { kind: string; name: string; source: string; count: number };
   readonly domains?: readonly string[];
   readonly id?: string;
   readonly sourceCount?: number;
