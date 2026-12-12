@@ -3,11 +3,12 @@ import { expect, open, test } from "nsh/test";
 test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar, coplanar subagent, fork, card-separated right inspector with context breakdown & file preview)", async () => {
   const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
 
-  // Lands on HomeScreen with 6 research scenario cards, no dark-mode toggle, and global bottom StatusBar
+  // Lands on HomeScreen no dark-mode toggle, and global bottom StatusBar
   await app.waitFor("id:screen-home");
   await app.waitFor("id:workbench-status-bar");
-  await app.waitFor("id:quick-prompt-sc-omics");
-  await app.waitFor("id:quick-prompt-fig-repro");
+  await app.waitFor("id:composer-thinking-select");
+  expect(app.shows("id:research-quick-prompts")).toBe(false);
+  expect(app.shows("id:topbar-cmdk-chip")).toBe(false);
   expect(app.shows("id:sidebar-toggle-theme")).toBe(false);
   expect(app.shows("id:topbar-insect-squadron")).toBe(false);
   expect(app.shows("id:workbench-inspector")).toBe(false);
@@ -313,6 +314,28 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   await app.press("id:conversation-model-select");
   expect(app.texts()).toContain("Claude Opus 4.6");
   expect(app.texts()).not.toContain("DeepSeek R1");
+  await app.press("Claude Opus 4.6");
+  await app.press("id:sidebar-nav-home");
+  await app.press("id:composer-model-select");
+  expect(app.texts()).toContain("Gemini 3.5 Pro");
+  expect(app.texts()).not.toContain("DeepSeek R1");
+});
+
+test("Home creates the selected session and validates attachments before its first send", async () => {
+  const app = await open("./src/screens/home/__first_turn__.tsx", { width: 1280, height: 820, platform: "macos" });
+  await app.waitFor("id:composer-model-select");
+  await app.press("id:composer-model-select");
+  await app.press("Gemini 3.5 Pro");
+  await app.press("id:composer-thinking-select");
+  await app.press("思考 · 高");
+  await app.press("id:composer-attach-btn");
+  await app.press("id:attachment-remove-agenda");
+  expect(app.shows("id:attachment-remove-agenda")).toBe(false);
+  await app.press("id:composer-attach-btn");
+  await app.type("id:research-composer-input", "整理议程");
+  await app.press("id:composer-submit-btn");
+  await app.waitFor("id:conversation-input");
+  expect(app.texts()).toContain("google/gemini-3.5-pro|high|checked:/research/议程.txt|sent:/research/议程.txt");
 });
 
 test("E2E 6: Desktop 1280x820 layout geometry — bounded pending cards with open right pane, visible Literature year/status columns, centered Cmd+K modal", async () => {

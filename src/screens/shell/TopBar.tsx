@@ -1,6 +1,6 @@
 import { PAGE } from "../../theme/page";
 import { Text, View } from "nsh";
-import { ActionChip, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { StatusChip, V2Button } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { shellStr } from "./strings";
 
@@ -23,15 +23,13 @@ export interface TopBarProps {
   title: string;
   /** Whether the active session is currently running/streaming. */
   isRunning?: boolean;
-  /** Open Cmd+K command palette. */
-  onOpenCommandPalette?: () => void;
   testID?: string;
 }
 
 /**
  * Ultra-slim Quiet Paper Light coplanar top bar (1px bottom hairline, zero elevation shadow).
  * Left: sidebar toggle + breadcrumb + compact 6px StatusChip.
- * Right: ⌘K command trigger + right-rail toggle.
+ * Right: right-rail toggle.
  */
 export function TopBar(props: TopBarProps) {
   return (
@@ -104,7 +102,7 @@ export function TopBar(props: TopBarProps) {
         </If>
       </View>
 
-      {/* Right: ⌘K command palette + right inspector toggle */}
+      {/* Right: right inspector toggle */}
       <View
         style={{
           flexDirection: "row",
@@ -113,18 +111,6 @@ export function TopBar(props: TopBarProps) {
           flexShrink: 0,
         }}
       >
-        <If when={!props.compact && Boolean(props.onOpenCommandPalette)}>
-          <ActionChip
-            testID="topbar-cmdk-chip"
-            label={shellStr("sidebar.cmdK")}
-            onPress={() => props.onOpenCommandPalette?.()}
-          />
-        </If>
-
-        <If when={!props.compact && !props.onOpenCommandPalette}>
-          <MetaTag testID="topbar-cmdk-hint">{shellStr("sidebar.cmdK")}</MetaTag>
-        </If>
-
         <V2Button
           testID="topbar-toggle-inspector"
           variant={props.inspectorSupported && props.inspectorOpen ? "secondary" : "ghost"}

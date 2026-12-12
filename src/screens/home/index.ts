@@ -5,9 +5,4 @@ export {
   type ResearchComposerProps,
   type ResearchComposerSubmitPayload,
 } from "./ResearchComposer";
-export {
-  HOME_QUICK_PROMPTS,
-  homeStr,
-  type HomeQuickPrompt,
-  type HomeStringKey,
-} from "./strings";
+export { homeStr, type HomeStringKey } from "./strings";

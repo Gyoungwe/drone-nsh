@@ -9,7 +9,7 @@ import {
   ResearchComposer,
   type ResearchComposerSubmitPayload,
 } from "./ResearchComposer";
-import { homeStr, type HomeQuickPrompt } from "./strings";
+import { homeStr } from "./strings";
 
 export interface HomeScreenProps {
   /** Active insect bot ID for new research sessions. */
@@ -22,16 +22,13 @@ export interface HomeScreenProps {
   selectedModelId: string;
   /** Called when the user changes the model. */
   onSelectModel: (modelId: string) => void;
-  /** Called when a new research prompt is submitted from the composer or quick chips. */
+  /** Called when a new research prompt is submitted from the composer. */
   onSubmitPrompt: (payload: ResearchComposerSubmitPayload) => void;
   /** Optional recent sessions shown as quiet one-click resume chips. */
   recentSessions?: readonly SessionSummary[];
   /** Called when a recent session chip is clicked. */
   onOpenSession?: (sessionId: string) => void;
-  /** Quick prompt chip behavior ("submit" | "fill", default "submit"). */
-  quickPromptBehavior?: "submit" | "fill";
-  /** Optional custom quick prompts. */
-  quickPrompts?: readonly HomeQuickPrompt[];
+  client?: import("../../client").DroneClient;
   /** Optional fixed date for EditorialClock (useful in tests). */
   now?: Date;
   /** Whether a new session submission is in progress. */
@@ -73,8 +70,7 @@ export function HomeScreen(props: HomeScreenProps) {
           onSelectModel={props.onSelectModel}
           onSubmitPrompt={props.onSubmitPrompt}
           submitting={props.submitting}
-          quickPromptBehavior={props.quickPromptBehavior}
-          quickPrompts={props.quickPrompts}
+          client={props.client}
           compact={props.compact}
         />
 

@@ -311,7 +311,6 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
             breadcrumbPrefix={breadcrumbPrefix()}
             title={headerTitle()}
             isRunning={isRunning()}
-            onOpenCommandPalette={props.onOpenCommandPalette}
           />
 
           <If when={isRunning()}>

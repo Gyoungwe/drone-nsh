@@ -218,15 +218,14 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         <View style={{ flex: 1, minHeight: 0 }}>
           <If when={app.route() === "home"}>
             <HomeScreen
+              client={app.client()}
               testID="screen-home"
               selectedBot={app.activeBot()}
               onSelectBot={(botId) => app.activeBot.set(botId)}
               models={app.models()}
               selectedModelId={app.selectedModelId()}
               onSelectModel={app.selectModel}
-              onSubmitPrompt={(payload) => {
-                void app.submitFromHome(payload);
-              }}
+              onSubmitPrompt={app.submitFromHome}
               recentSessions={app.sessions()}
               onOpenSession={app.openSession}
               submitting={app.submittingHome()}
@@ -250,6 +249,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
 
           <If when={app.route() === "conversation" && Boolean(app.activeSessionId())}>
             <ConversationScreen
+              takeFirstTurn={app.takeFirstTurn}
               testID="screen-conversation"
               client={app.client()}
               sessionId={app.activeSessionId()!}

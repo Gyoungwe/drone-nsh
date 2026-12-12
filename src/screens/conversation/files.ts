@@ -4,7 +4,7 @@ import { actionError } from "../../i18n/feedback";
 import type { AttachmentChipItem } from "./ConversationComposer";
 
 export function useFiles(
-  props: { client: DroneClient; sessionId: string; initialAttachments?: readonly AttachmentChipItem[] },
+  props: { client: DroneClient | undefined; sessionId: string; initialAttachments?: readonly AttachmentChipItem[] },
   fail: (message: string | null) => void,
 ) {
   const attachments = signal<readonly AttachmentChipItem[]>(props.initialAttachments ?? []);
@@ -16,7 +16,7 @@ export function useFiles(
     const id = props.sessionId;
     picking.set(true);
     try {
-      const file = await props.client.workspace.pickAttachment?.();
+      const file = await props.client?.workspace.pickAttachment?.();
       if (id !== props.sessionId || !file) return;
       if (!attachments().some((a) => a.path === file.path)) attachments.set([...attachments(), file]);
       if (!blocked()) fail(null);
@@ -30,7 +30,7 @@ export function useFiles(
   async function reselect(retry: () => void) {
     const id = props.sessionId;
     try {
-      if ((await props.client.sessions.reselectWorkspace?.(id)) && id === props.sessionId) {
+      if ((await props.client?.sessions.reselectWorkspace?.(id)) && id === props.sessionId) {
         recovery.set(false);
         retry();
       }

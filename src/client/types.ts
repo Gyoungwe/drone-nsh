@@ -407,7 +407,7 @@ export interface DroneClient {
   readonly sessions: {
     list(): Promise<SessionSummary[]>;
     get(sessionId: string): Promise<SessionDetail>;
-    create(input: { cwd: string; title?: string; botId?: InsectId }): Promise<SessionSummary>;
+    create(input: { cwd: string; title?: string; botId?: InsectId; modelRef?: string; thinkingLevel?: string }): Promise<SessionSummary>;
     reselectWorkspace?(sessionId: string): Promise<boolean>;
     send(sessionId: string, text: string, attachments?: readonly string[]): Promise<{ messageId: string }>;
     abort(sessionId: string): Promise<void>;

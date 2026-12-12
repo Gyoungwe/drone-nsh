@@ -46,6 +46,7 @@ export interface ConversationScreenProps {
   readonly sessionId: string;
   /** Coalescing window in ms for `StreamDeltaBatcher` (default 50). */
   readonly flushIntervalMs?: number;
+  readonly takeFirstTurn?: (id: string) => import("../home").ResearchComposerSubmitPayload | undefined;
   readonly initialAttachments?: readonly AttachmentChipItem[];
   /** Triggered when the user clicks an attachment chip (e.g. open right-rail preview). */
   readonly onOpenAttachment?: (attachment: AttachmentChipItem) => void;
@@ -556,6 +557,8 @@ export function ConversationScreen(props: ConversationScreenProps) {
           failedPrompt.set(null);
         });
         notifyMetrics();
+        const first = props.takeFirstTurn?.(sid);
+        if (first) void dispatchPrompt(first.text, first.attachments);
       })
       .catch((err) => {
         if (cancelled) return;

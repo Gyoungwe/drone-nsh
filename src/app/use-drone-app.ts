@@ -496,9 +496,18 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     setRoute("settings");
   };
 
+  let firstTurn: { sessionId: string; prompt: ResearchComposerSubmitPayload } | undefined;
+  const takeFirstTurn = (sessionId: string) => {
+    if (firstTurn?.sessionId !== sessionId) return;
+    const { prompt } = firstTurn;
+    firstTurn = undefined;
+    return prompt;
+  };
+
   const createNewSession = async (options?: {
     title?: string;
     initialPrompt?: string;
+    home?: ResearchComposerSubmitPayload;
     botId?: InsectId;
     cwd?: string;
   }) => {
@@ -510,8 +519,11 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       cwd,
       title: options?.title,
       botId: bot,
+      modelRef: options?.home?.modelId || undefined,
+      thinkingLevel: options?.home?.thinkingLevel,
     });
     if (client() !== cur) return created;
+    if (options?.home) firstTurn = { sessionId: created.id, prompt: options.home };
     batch(() => {
       if (!cwd) defaultCwd.set(created.cwd);
       activeBot.set(bot);
@@ -579,7 +591,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         payload.text.length > 42 ? `${payload.text.slice(0, 42)}…` : payload.text;
       await createNewSession({
         title,
-        initialPrompt: payload.text,
+        home: payload,
         botId: payload.botId,
       });
     } finally {
@@ -1058,6 +1070,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     selectProjectCwd,
     selectProject,
     forkFromMessage,
+    takeFirstTurn,
     submitFromHome,
     archiveSession,
     selectModel,
