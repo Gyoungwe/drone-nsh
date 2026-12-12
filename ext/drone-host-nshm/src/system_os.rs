@@ -317,53 +317,6 @@ impl SystemOs {
         Err("File selection unavailable".into())
     }
 
-    /// Validate the build-selected installation. No caller-supplied entry or flags.
-    pub fn host_root() -> Result<String, String> {
-        use std::path::Path;
-        // nsh inherits every LC_* variable even with no process.env grants.
-        // It cannot remove a single inherited key, so fail closed on this overlap.
-        if std::env::vars_os().any(|(key, _)| {
-            let key = key.to_string_lossy().to_ascii_uppercase();
-            key.starts_with("LC_") && key.contains("INSPECT")
-        }) {
-            return Err("Unexpected inspection variable in locale environment".into());
-        }
-        let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(3)
-            .ok_or("Missing workspace")?;
-        let entry = "packages/backend/src/nsh-host/cli.ts";
-        let root = match option_env!("DRONE_NSH_HOST_ROOT") {
-            Some(path) => Path::new(path).to_owned(),
-            None if cfg!(debug_assertions) && !workspace.join("Drone").join(entry).is_file() => {
-                if workspace.ends_with("Drone-worktrees") {
-                    workspace.join("drone-T794-integrate")
-                } else {
-                    workspace.join("Drone-worktrees/drone-T794-integrate")
-                }
-            }
-            None => workspace.join("Drone"),
-        };
-        if !root.is_absolute() {
-            return Err("Expected absolute installation path".into());
-        }
-        let root = root
-            .canonicalize()
-            .map_err(|_| "Host installation not found")?;
-        for file in [entry, "node_modules/jiti/lib/jiti-register.mjs"] {
-            let path = root
-                .join(file)
-                .canonicalize()
-                .map_err(|_| "Host module not found")?;
-            if !path.is_file() || !path.starts_with(&root) {
-                return Err("Invalid host module".into());
-            }
-        }
-        root.into_os_string()
-            .into_string()
-            .map_err(|_| "Invalid host path".into())
-    }
-
     /// Reads a UTF-8 secret file after validating the path against traversal and null bytes.
     pub fn read_secret_file(path: String) -> Result<String, String> {
         #[cfg(not(unix))]

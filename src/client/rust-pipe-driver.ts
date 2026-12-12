@@ -1,5 +1,4 @@
-import process from "process";
-import { SystemOs, PdfNative } from "drone-host-nshm";
+import { HostPipe, PdfNative } from "drone-host-nshm";
 import type { DroneClient, DroneEvent, PipeTransport, RustPipeDriverConfig } from "./types";
 
 type Pending<T> = {
@@ -15,28 +14,30 @@ type Frame =
   | { type: "host_call"; id: string; method: string; args: unknown[] }
   | { type: "event"; seq: number; event: DroneEvent };
 
-// NSH reports "macos" on AppKit. Also accept Node's spelling in compatible runtimes.
-export function nodeExecutable(platform?: string) {
-  if (platform === "macos" || platform === "darwin") return "/opt/homebrew/bin/node";
-  if (!platform || platform === "linux") return "/usr/bin/node";
-  throw new Error("Unsupported host platform");
-}
-
 function spawnHost(): PipeTransport {
-  const root = SystemOs.hostRoot();
-  // Resolve jiti/register absolutely so the child needs no cwd or extra fs grants.
-  const node = nodeExecutable(process.platform);
-  const child = process.spawn(node, [
-    "--disable-sigusr1", "--import", root + "/node_modules/jiti/lib/jiti-register.mjs",
-    root + "/packages/backend/src/nsh-host/cli.ts",
-  ], { stdin: "pipe", lines: true });
+  const child = HostPipe.spawn();
+  let timer: number | undefined;
   return {
     listen(onLine, onExit) {
-      child.on("stdout", onLine);
-      child.on("exit", result => onExit(result.error ?? undefined, result.errorCode ?? undefined));
+      timer = setInterval(() => {
+        try {
+          for (let i = 0; i < 32 && timer !== undefined; i++) {
+            const line = child.nextLine();
+            if (!line) break;
+            onLine(line);
+          }
+        } catch (error) {
+          onExit(error instanceof Error ? error.message : "Pipe closed");
+        }
+      }, 16);
     },
     write(text) { child.write(text); },
-    close() { child.kill(); },
+    close() {
+      if (timer !== undefined) clearInterval(timer);
+      timer = undefined;
+      // Drop the native queues immediately as well as reaping the child.
+      child.dispose();
+    },
   };
 }
 
@@ -146,7 +147,7 @@ export class RustPipeDriver implements DroneClient {
     pipe.listen(line => {
       if (this.#pipe !== pipe) return;
       try {
-        // nsh bounds each line before delivery, including non-ASCII UTF-8.
+        // Custom transports must respect the same byte limit as HostPipe.
         if (exceedsBytes(line, MAX_LINE_BYTES)) {
           throw new Error("Pipe response exceeds 8 MiB");
         }
