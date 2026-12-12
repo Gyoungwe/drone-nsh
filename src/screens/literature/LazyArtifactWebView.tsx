@@ -25,6 +25,10 @@ export interface LazyArtifactWebViewProps {
   onClose: () => void;
   /** Custom label for the placeholder open button. */
   openButtonLabel?: string;
+  /** Hide the internal toolbar when hosted inside a parent reader header. */
+  hideHeader?: boolean;
+  /** Stretch WebView to fill available vertical space (immersive reader mode). */
+  fillHeight?: boolean;
   /** Test ID applied directly to the mounted `<WebView>` element. */
   testID?: string;
 }
@@ -67,7 +71,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   const canMountWebView = () => props.open && Boolean(props.url) && !props.loading && !props.error;
 
   return (
-    <View testID="lazy-artifact-host">
+    <View testID="lazy-artifact-host" style={props.fillHeight ? { flex: 1, minHeight: 0 } : undefined}>
       {/* Closed state: ZERO WebView nodes */}
       <If when={!props.open && Boolean(props.onOpen)}>
         <View
@@ -104,6 +108,8 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
         <View
           testID="lazy-webview-frame"
           style={{
+            flex: props.fillHeight ? 1 : undefined,
+            minHeight: props.fillHeight ? 0 : undefined,
             borderRadius: RADIUS.panel,
             borderWidth: 1,
             borderColor: palette().borderStrong,
@@ -112,67 +118,69 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
             gap: 0,
           }}
         >
-          {/* Viewer Toolbar */}
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
-              paddingHorizontal: 12,
-              paddingVertical: 8,
-              borderBottomWidth: 1,
-              borderBottomColor: palette().border,
-              backgroundColor: palette().surfaceSubtle,
-            }}
-          >
-            <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <MetaTag tone="accent">{kindLabel()}</MetaTag>
-              <Text
-                style={{
-                  flex: 1,
-                  fontSize: TYPOGRAPHY.fontSize.xs,
-                  fontWeight: "600",
-                  color: palette().ink,
-                  numberOfLines: 1,
-                  textOverflow: "ellipsis",
-                }}
-              >
-                {props.title ?? props.url ?? ""}
-              </Text>
-            </View>
+          {/* Viewer Toolbar (hidden when parent reader owns header) */}
+          <If when={!props.hideHeader}>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                borderBottomWidth: 1,
+                borderBottomColor: palette().border,
+                backgroundColor: palette().surfaceSubtle,
+              }}
+            >
+              <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <MetaTag tone="accent">{kindLabel()}</MetaTag>
+                <Text
+                  style={{
+                    flex: 1,
+                    fontSize: TYPOGRAPHY.fontSize.xs,
+                    fontWeight: "600",
+                    color: palette().ink,
+                    numberOfLines: 1,
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {props.title ?? props.url ?? ""}
+                </Text>
+              </View>
 
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <StatusChip
-                tone={
-                  props.error || webError()
-                    ? "err"
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <StatusChip
+                  tone={
+                    props.error || webError()
+                      ? "err"
+                      : props.loading || loadState() === "loading"
+                        ? "working"
+                        : "ok"
+                  }
+                  testID="lazy-webview-status"
+                >
+                  {props.error || webError()
+                    ? lt("lit.previewError")
                     : props.loading || loadState() === "loading"
-                      ? "working"
-                      : "ok"
-                }
-                testID="lazy-webview-status"
-              >
-                {props.error || webError()
-                  ? lt("lit.previewError")
-                  : props.loading || loadState() === "loading"
-                    ? lt("lit.previewLoading")
-                    : lt("lit.previewReady")}
-              </StatusChip>
-              <V2Button
-                variant="secondary"
-                size="xs"
-                testID="lazy-webview-close"
-                onPress={() => {
-                  loadState.set("loading");
-                  webError.set(null);
-                  props.onClose();
-                }}
-              >
-                {lt("lit.btnClosePreview")}
-              </V2Button>
+                      ? lt("lit.previewLoading")
+                      : lt("lit.previewReady")}
+                </StatusChip>
+                <V2Button
+                  variant="secondary"
+                  size="xs"
+                  testID="lazy-webview-close"
+                  onPress={() => {
+                    loadState.set("loading");
+                    webError.set(null);
+                    props.onClose();
+                  }}
+                >
+                  {lt("lit.btnClosePreview")}
+                </V2Button>
+              </View>
             </View>
-          </View>
+          </If>
 
           {/* 2px subtle HorizonStreamBar while resolving or loading */}
           <If when={Boolean(props.loading) || (canMountWebView() && loadState() === "loading")}>
@@ -206,10 +214,18 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
                 loadState.set("error");
                 webError.set(e.message);
               }}
-              style={{
-                height: 300,
-                backgroundColor: palette().canvas,
-              }}
+              style={
+                props.fillHeight
+                  ? {
+                      flex: 1,
+                      minHeight: 360,
+                      backgroundColor: palette().canvas,
+                    }
+                  : {
+                      height: 300,
+                      backgroundColor: palette().canvas,
+                    }
+              }
             />
           </If>
         </View>

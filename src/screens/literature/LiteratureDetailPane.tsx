@@ -1,5 +1,5 @@
 import { Scroll, Text, View } from "nsh";
-import type { LiteratureRecord } from "../../client";
+import type { DroneClient, LiteratureRecord } from "../../client";
 import {
   InlineBanner,
   MetaTag,
@@ -8,7 +8,7 @@ import {
   V2Button,
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { LazyArtifactWebView } from "./LazyArtifactWebView";
+import { PaperAskCard, type PaperQaTurn } from "./LiteratureReaderView";
 import { verificationLabel, verificationTone } from "./LiteratureTable";
 import { lt } from "./strings";
 
@@ -16,22 +16,23 @@ export type AbstractViewMode = "zh" | "en" | "bilingual";
 
 export interface LiteratureDetailPaneProps {
   paper: LiteratureRecord | null;
+  client?: DroneClient;
   loading?: boolean;
   abstractMode: AbstractViewMode;
-  previewOpen: boolean;
-  previewUrl: string | null;
-  previewLoading?: boolean;
-  previewError?: string | null;
+  inlineAskOpen?: boolean;
+  qaHistory?: readonly PaperQaTurn[];
   onAbstractModeChange: (mode: AbstractViewMode) => void;
   onOpenPreview: (paper: LiteratureRecord) => void;
-  onClosePreview: () => void;
+  onOpenInlineAsk?: (paper: LiteratureRecord) => void;
+  onAppendQaTurn?: (paperId: string, turn: PaperQaTurn) => void;
   onAskDroneAboutPaper?: (paper: LiteratureRecord) => void;
   testID?: string;
 }
 
 /**
  * Right detail pane for an inspected paper:
- * Metadata + DOI verification note + bilingual abstract switcher + zero-idle LazyArtifactWebView.
+ * Metadata + category tag + DOI verification note + single Read PDF CTA + bilingual abstract + optional in-page Ask Dragonfly.
+ * Strictly zero idle WebView placeholders or duplicate preview buttons.
  */
 export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
   const showZh = () => props.abstractMode === "zh" || props.abstractMode === "bilingual";
@@ -96,6 +97,9 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
               <MetaTag>{props.paper?.journal ?? ""}</MetaTag>
               <MetaTag>{String(props.paper?.year ?? "")}</MetaTag>
               <MetaTag>{`DOI: ${props.paper?.doi ?? ""}`}</MetaTag>
+              <If when={Boolean(props.paper?.category)}>
+                <MetaTag testID="lit-detail-category">{props.paper?.category ?? ""}</MetaTag>
+              </If>
               <MetaTag tone="accent">
                 {(props.paper?.previewKind ?? "pdf").toUpperCase()}
               </MetaTag>
@@ -127,7 +131,7 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
             </If>
           </View>
 
-          {/* Action Row */}
+          {/* Single Clean Action Row (no duplicate bottom preview button or placeholder) */}
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
             <V2Button
               variant="primary"
@@ -140,18 +144,18 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
               {props.paper ? openPreviewLabel(props.paper) : lt("lit.btnOpenPdf")}
             </V2Button>
 
-            <If when={Boolean(props.onAskDroneAboutPaper)}>
-              <V2Button
-                variant="secondary"
-                size="sm"
-                testID="lit-ask-drone-btn"
-                onPress={() => {
-                  if (props.paper) props.onAskDroneAboutPaper?.(props.paper);
-                }}
-              >
-                {lt("lit.btnAskDrone")}
-              </V2Button>
-            </If>
+            <V2Button
+              variant="secondary"
+              size="sm"
+              testID="lit-ask-drone-btn"
+              onPress={() => {
+                if (!props.paper) return;
+                props.onOpenInlineAsk?.(props.paper);
+                props.onAskDroneAboutPaper?.(props.paper);
+              }}
+            >
+              {lt("lit.btnAskDrone")}
+            </V2Button>
           </View>
 
           {/* Bilingual Abstract Switcher */}
@@ -252,21 +256,16 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
             </View>
           </View>
 
-          {/* Zero-Idle Lazy WebView Artifact Host */}
-          <LazyArtifactWebView
-            open={props.previewOpen}
-            url={props.previewUrl}
-            title={props.paper?.title}
-            kind={props.paper?.previewKind ?? "pdf"}
-            loading={props.previewLoading}
-            error={props.previewError}
-            openButtonLabel={props.paper ? openPreviewLabel(props.paper) : undefined}
-            onOpen={() => {
-              if (props.paper) props.onOpenPreview(props.paper);
-            }}
-            onClose={props.onClosePreview}
-            testID="lazy-artifact-webview"
-          />
+          {/* In-Page Ask Dragonfly Panel (opened on demand, stays strictly in literature page) */}
+          <If when={Boolean(props.inlineAskOpen) && Boolean(props.client) && props.paper !== null}>
+            <PaperAskCard
+              client={props.client!}
+              paper={props.paper!}
+              history={props.qaHistory ?? []}
+              onAppendTurn={props.onAppendQaTurn ?? (() => {})}
+              testID="lit-detail-ask-card"
+            />
+          </If>
         </Scroll>
       </If>
     </View>
