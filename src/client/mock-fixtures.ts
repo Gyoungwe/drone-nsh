@@ -1,3 +1,4 @@
+import { LIGHT_PALETTE } from "../theme/tokens";
 import type {
   AccountQuotaSnapshot,
   AskRequest,
@@ -7,6 +8,7 @@ import type {
   ComputeHost,
   ComputeJob,
   ContextBreakdownSegment,
+  ContextUsageSnapshot,
   DroneSettingsSnapshot,
   InstitutionLoginStatus,
   IntegrationToggleEntry,
@@ -131,6 +133,48 @@ export function buildContextBreakdown(
       itemCount: 3,
     },
   ];
+}
+
+/**
+ * Builds a self-consistent context snapshot: `usedTokens === sum(breakdown.tokens)`
+ * and `ratio === usedTokens / maxTokens` (clamped to [0, 1]).
+ */
+export function buildContextUsage(historyTokens: number, maxTokens: number): ContextUsageSnapshot {
+  const breakdown = buildContextBreakdown(historyTokens, maxTokens);
+  const usedTokens = breakdown.reduce((sum, seg) => sum + seg.tokens, 0);
+  return {
+    usedTokens,
+    maxTokens,
+    ratio: Math.min(1, usedTokens / Math.max(1, maxTokens)),
+    breakdown,
+  };
+}
+
+/**
+ * Applies a conversation-history token delta (e.g. a streamed chunk) to a snapshot,
+ * keeping the `history` segment, `usedTokens` and `ratio` in sync with the breakdown.
+ */
+export function applyHistoryTokenDelta(
+  usage: ContextUsageSnapshot,
+  addedTokens: number,
+): ContextUsageSnapshot {
+  const safeMax = Math.max(1, usage.maxTokens);
+  const usedTokens = usage.usedTokens + addedTokens;
+  const breakdown = usage.breakdown?.map((seg) =>
+    seg.key === "history"
+      ? {
+          ...seg,
+          tokens: seg.tokens + addedTokens,
+          ratio: Math.min(1, (seg.tokens + addedTokens) / safeMax),
+        }
+      : seg,
+  );
+  return {
+    ...usage,
+    usedTokens,
+    ratio: Math.min(1, usedTokens / safeMax),
+    ...(breakdown ? { breakdown } : {}),
+  };
 }
 
 export const INITIAL_MESSAGES: Record<string, ChatMessage[]> = {
@@ -793,4 +837,80 @@ export function generateStressTurns(count = 200): ChatMessage[] {
     });
   }
   return turns;
+}
+
+const MOCK_PAPER_EXCERPTS: Record<string, { readonly methods: string; readonly results: string }> = {
+  "lit-001": {
+    methods:
+      "scANVI extends the scVI variational autoencoder with a semi-supervised cell-type latent variable. Counts are modelled with a zero-inflated negative binomial likelihood conditioned on batch, and labels are propagated through the latent space with a mixture prior, enabling annotation transfer from a reference atlas to unlabelled query datasets.",
+    results:
+      "Across 13 integration tasks, scANVI achieved the highest combined bio-conservation score while maintaining competitive batch mixing (kBET, iLISI). Rare populations below 1% abundance retained distinct clusters, and label transfer accuracy exceeded 0.92 on held-out lung and PBMC donors.",
+  },
+  "lit-002": {
+    methods:
+      "We synthesise clinical cohorts, germ-free and antibiotic-treated murine models, and metabolomic profiling to trace how gut-derived microbial products reach the lung. Particular emphasis is placed on short-chain fatty acids (SCFAs) acting through FFAR2/FFAR3 and HDAC inhibition in haematopoietic precursors.",
+    results:
+      "Propionate and butyrate reprogram bone-marrow precursors towards alternatively activated alveolar macrophages, dampening Th2-driven airway inflammation. Dysbiosis reduces circulating SCFAs and is associated with exacerbations in asthma, COPD and respiratory viral infection.",
+  },
+  "lit-003": {
+    methods:
+      "We benchmarked 16 integration methods on 13 tasks comprising 85 batches and over 1.2 million cells. Performance was scored with 14 metrics grouped into batch removal (kBET, iLISI, ASW batch, graph connectivity, PCR) and bio-conservation (NMI, ARI, cLISI, isolated label scores, trajectory and cell-cycle conservation).",
+    results:
+      "scANVI, Scanorama, scVI and scGen ranked highest on complex atlas tasks, whereas Harmony performed well on simpler tasks but tended to over-correct when batch effects were strong. Highly variable gene selection consistently improved results, and scaling the input often traded bio-conservation for batch removal.",
+  },
+};
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Builds a self-contained `data:text/html;charset=utf-8,...` preview that mimics an academic
+ * paper's first page (title block, authors, journal/year/DOI, two-column abstract, methods and
+ * results excerpts). Zero external network dependencies so the native WebView renders it offline.
+ * Colors come exclusively from the Paper & Ink `LIGHT_PALETTE` tokens.
+ */
+export function buildMockPaperPreviewUrl(rec: LiteratureRecord): string {
+  const p = LIGHT_PALETTE;
+  const excerpt = MOCK_PAPER_EXCERPTS[rec.id] ?? {
+    methods: `${rec.abstractEn} The full methods section is available in the imported PDF; this mock preview reproduces the first page layout only.`,
+    results: "Key quantitative findings will appear here once the PDF has been parsed by the Drone literature pipeline.",
+  };
+  const css = [
+    `html,body{margin:0;padding:0;background:${p.canvas};color:${p.ink};}`,
+    `body{font-family:"Charter","Iowan Old Style","Times New Roman",Georgia,serif;font-size:13.5px;line-height:1.55;}`,
+    `.page{max-width:780px;margin:24px auto;padding:44px 52px 56px;background:${p.surface};border:1px solid ${p.border};box-shadow:0 1px 2px ${p.backdrop};}`,
+    `.journal{display:flex;justify-content:space-between;font-family:-apple-system,"Helvetica Neue",sans-serif;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:${p.inkMuted};border-bottom:2px solid ${p.ink};padding-bottom:6px;}`,
+    `h1{font-size:23px;line-height:1.25;font-weight:600;margin:22px 0 10px;}`,
+    `.authors{font-size:13px;color:${p.inkMuted};margin-bottom:4px;}`,
+    `.doi{font-family:Menlo,monospace;font-size:11px;color:${p.inkSubtle};margin-bottom:18px;}`,
+    `.abstract{border-top:1px solid ${p.border};border-bottom:1px solid ${p.border};padding:12px 0;margin-bottom:16px;column-count:2;column-gap:28px;text-align:justify;hyphens:auto;}`,
+    `.abstract p{margin:0 0 8px;}`,
+    `.label{font-family:-apple-system,"Helvetica Neue",sans-serif;font-weight:700;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:${p.ink};}`,
+    `.body{column-count:2;column-gap:28px;text-align:justify;hyphens:auto;}`,
+    `h2{font-family:-apple-system,"Helvetica Neue",sans-serif;font-size:12px;letter-spacing:.08em;text-transform:uppercase;margin:0 0 6px;break-after:avoid;}`,
+    `.body p{margin:0 0 12px;text-indent:1.2em;}`,
+    `.footer{margin-top:20px;border-top:1px solid ${p.border};padding-top:8px;font-family:-apple-system,"Helvetica Neue",sans-serif;font-size:10px;color:${p.inkSubtle};display:flex;justify-content:space-between;}`,
+  ].join("");
+  const html =
+    `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
+    `<meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<title>${escapeHtml(rec.title)}</title><style>${css}</style></head><body>` +
+    `<article class="page">` +
+    `<div class="journal"><span>${escapeHtml(rec.journal)}</span><span>${rec.year}</span></div>` +
+    `<h1>${escapeHtml(rec.title)}</h1>` +
+    `<div class="authors">${escapeHtml(rec.authors)}</div>` +
+    `<div class="doi">https://doi.org/${escapeHtml(rec.doi)}</div>` +
+    `<section class="abstract"><p><span class="label">Abstract</span> ${escapeHtml(rec.abstractEn)}</p>` +
+    `<p><span class="label">摘要</span> ${escapeHtml(rec.abstractZh)}</p></section>` +
+    `<section class="body"><h2>1 · Methods</h2><p>${escapeHtml(excerpt.methods)}</p>` +
+    `<h2>2 · Results</h2><p>${escapeHtml(excerpt.results)}</p></section>` +
+    `<div class="footer"><span>${escapeHtml(rec.journal)} · ${rec.year}</span><span>Drone Mock Preview · p. 1</span></div>` +
+    `</article></body></html>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }

@@ -1,5 +1,20 @@
 import { expect, open, test } from "nsh/test";
 import { countDocStats } from "./ops";
+import { validateWebdavUrl } from "./settings";
+
+test("Item #402: validateWebdavUrl accepts only absolute http(s) endpoints without credentials", () => {
+  expect(validateWebdavUrl("https://dav.lab.edu/vault/drone-kb", true)).toBe(null);
+  expect(validateWebdavUrl("  http://10.0.0.5:8080/dav  ", true)).toBe(null);
+  expect(validateWebdavUrl("https://[::1]:8443/dav", true)).toBe(null);
+  expect(validateWebdavUrl("", false)).toBe(null);
+  expect(validateWebdavUrl("   ", true)).toBe("required");
+  expect(validateWebdavUrl("ftp://dav.lab.edu/vault", true)).toBe("invalid");
+  expect(validateWebdavUrl("dav.lab.edu/vault", true)).toBe("invalid");
+  expect(validateWebdavUrl("https://", true)).toBe("invalid");
+  expect(validateWebdavUrl("https://user:pass@dav.lab.edu/vault", true)).toBe("invalid");
+  expect(validateWebdavUrl("https://dav lab.edu/vault", false)).toBe("invalid");
+  expect(validateWebdavUrl("javascript:alert(1)", true)).toBe("invalid");
+});
 
 test("countDocStats computes accurate line and character counts", () => {
   expect(countDocStats("")).toEqual({ lines: 0, chars: 0 });
@@ -181,4 +196,12 @@ test("ExtensionsSettingsScreen: 4-tab configuration center covers models/quota/s
   await app.press("id:settings-webdav-save-btn");
   await app.waitFor("id:settings-webdav-saved-banner");
   expect(app.texts().join("\n")).toContain("已保存 WebDAV 同步配置");
+
+  // Item #402: invalid endpoint is rejected with an inline error and never reported as saved
+  await app.clear("id:settings-webdav-url-input");
+  await app.type("id:settings-webdav-url-input", "ftp://dav.lab.edu/vault");
+  await app.press("id:settings-webdav-save-btn");
+  await app.waitFor("id:settings-webdav-error-banner");
+  expect(app.shows("id:settings-webdav-saved-banner")).toBe(false);
+  expect(app.texts().join("\n")).toContain("WebDAV 地址须为 http(s):// 开头的完整地址");
 });

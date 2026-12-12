@@ -85,6 +85,17 @@ function normalizeModelId(raw: string): string {
   return slash >= 0 ? raw.slice(slash + 1) : raw;
 }
 
+/**
+ * Returns `preferred` when it names an enabled model, otherwise the first enabled model's id
+ * (or `preferred` unchanged when no model is enabled / the list is empty).
+ */
+export function pickEnabledModelId(models: readonly ModelInfo[], preferred: string): string {
+  const enabled = models.filter((m) => m.enabled !== false);
+  if (enabled.length === 0) return preferred;
+  const hit = enabled.some((m) => m.id === preferred || `${m.provider}/${m.id}` === preferred);
+  return hit ? preferred : enabled[0]!.id;
+}
+
 function shortPathSegment(cwd: string): string {
   const parts = cwd.split("/").filter(Boolean);
   return parts[parts.length - 1] ?? cwd;
@@ -368,7 +379,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         memoryProposals.set(propList);
         accountQuota.set(quotaSnap);
         extensionStatusItems.set(extItems);
-        selectedModelId.set(normalizeModelId(settingsSnap.defaultModel));
+        selectedModelId.set(pickEnabledModelId(modelList, normalizeModelId(settingsSnap.defaultModel)));
         if (settingsSnap.fastBrainEnabled !== undefined) {
           fastBrainEnabled.set(settingsSnap.fastBrainEnabled);
         }
@@ -860,25 +871,19 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     });
   };
 
-  const handleModelsChanged = (nextModels: ModelInfo[]) => {
-    batch(() => {
-      models.set(nextModels);
-      const curId = selectedModelId();
-      const enabledModels = nextModels.filter((m) => m.enabled !== false);
-      const stillEnabled = enabledModels.some(
-        (m) => m.id === curId || `${m.provider}/${m.id}` === curId,
-      );
-      if (!stillEnabled && enabledModels.length > 0) {
-        selectedModelId.set(enabledModels[0]!.id);
-      }
-    });
-  };
-
   const selectModel = (modelId: string) => {
     selectedModelId.set(modelId);
     const matched = models().find((m) => m.id === modelId);
     const fullId = matched ? `${matched.provider}/${matched.id}` : modelId;
     void client().settings.patch({ defaultModel: fullId }).catch(() => {});
+  };
+
+  const handleModelsChanged = (nextModels: ModelInfo[]) => {
+    models.set(nextModels);
+    const curId = selectedModelId();
+    const nextId = pickEnabledModelId(nextModels, curId);
+    // Persist the fallback so a reconnect / driver hot-switch does not restore the unchecked model
+    if (nextId !== curId) selectModel(nextId);
   };
 
   const setFastBrainEnabled = (enabled: boolean) => {

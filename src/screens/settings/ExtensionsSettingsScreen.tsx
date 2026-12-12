@@ -30,6 +30,24 @@ import {
   type UnderlineTabItem,
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+
+/**
+ * Validates the Knowledge Vault WebDAV endpoint. Returns `null` when valid, else an error key:
+ * - `required`: sync is enabled but the URL is empty;
+ * - `invalid`: not an absolute `http(s)://host[...]` URL, or it embeds credentials / whitespace.
+ * An empty URL is accepted while sync is disabled (clears the endpoint).
+ */
+export function validateWebdavUrl(raw: string, enabled: boolean): "required" | "invalid" | null {
+  const url = raw.trim();
+  if (!url) return enabled ? "required" : null;
+  const m = /^(https?):\/\/([^/?#\s]+)([/?#][^\s]*)?$/i.exec(url);
+  if (!m) return "invalid";
+  const authority = m[2]!;
+  if (authority.includes("@")) return "invalid";
+  const host = authority.replace(/:(\d{1,5})$/, "");
+  if (!host || host.includes(":") && !/^\[[0-9a-f:.]+\]$/i.test(host)) return "invalid";
+  return null;
+}
 import { DriverConnectionSection } from "./DriverConnectionSection";
 import { settingsT } from "./strings";
 
@@ -125,6 +143,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   const webdavUrl = signal<string>("");
   const webdavEnabled = signal<boolean>(false);
   const webdavSaved = signal<boolean>(false);
+  const webdavError = signal<string | null>(null);
 
   const isFastBrainEnabled = () =>
     props.fastBrainEnabled !== undefined ? props.fastBrainEnabled : internalFastBrain();
@@ -138,6 +157,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
     syncingProvider.set(null);
     localExtError.set(null);
     webdavSaved.set(false);
+    webdavError.set(null);
 
     void Promise.all([
       client.settings.get(),
@@ -451,15 +471,25 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
 
   const handleSaveWebdav = () => {
     webdavSaved.set(false);
-    void props.client.settings
+    webdavError.set(null);
+    const invalid = validateWebdavUrl(webdavUrl(), webdavEnabled());
+    if (invalid) {
+      webdavError.set(settingsT(invalid === "required" ? "webdavUrlRequired" : "webdavUrlInvalid"));
+      return;
+    }
+    const activeClient = props.client;
+    void activeClient.settings
       .patch({
         webdavUrl: webdavUrl().trim(),
         webdavEnabled: webdavEnabled(),
       })
       .then(() => {
-        webdavSaved.set(true);
+        if (props.client === activeClient) webdavSaved.set(true);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (props.client !== activeClient) return;
+        webdavError.set(err instanceof Error ? err.message : String(err));
+      });
   };
 
   const sectionCardStyle = () => ({
@@ -1313,6 +1343,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                   onCheckedChange={(checked) => {
                     webdavEnabled.set(checked);
                     webdavSaved.set(false);
+                    webdavError.set(null);
                   }}
                 />
               </View>
@@ -1329,6 +1360,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                     onChange={(e) => {
                       webdavUrl.set(e.value);
                       webdavSaved.set(false);
+                      webdavError.set(null);
                     }}
                     onSubmit={handleSaveWebdav}
                     style={{
@@ -1358,6 +1390,12 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
               <If when={webdavSaved()}>
                 <InlineBanner testID="settings-webdav-saved-banner" tone="ok">
                   {settingsT("webdavSavedNotice")}
+                </InlineBanner>
+              </If>
+
+              <If when={Boolean(webdavError())}>
+                <InlineBanner testID="settings-webdav-error-banner" tone="err">
+                  {webdavError() ?? ""}
                 </InlineBanner>
               </If>
             </View>

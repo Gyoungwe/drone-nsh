@@ -9,7 +9,7 @@ export {
   toMobileWsUrl,
 } from "./mobile-gateway-driver";
 export { createMockFixtureDriver, type MockDroneClient } from "./mock-driver";
-export { generateStressTurns } from "./mock-fixtures";
+export { applyHistoryTokenDelta, buildContextUsage, generateStressTurns } from "./mock-fixtures";
 export type * from "./types";
 
 /**

@@ -1,5 +1,6 @@
 import { batch, effect, List, Scroll, signal, Text, View } from "nsh";
 import {
+  applyHistoryTokenDelta,
   type AskRequest,
   type ChatMessage,
   type ContextUsageSnapshot,
@@ -167,13 +168,8 @@ export function ConversationScreen(props: ConversationScreenProps) {
         messages.set([...current, created]);
       }
 
-      const prevCtx = contextUsage();
-      const nextUsed = prevCtx.usedTokens + addedTokens;
-      contextUsage.set({
-        ...prevCtx,
-        usedTokens: nextUsed,
-        ratio: Math.min(1, nextUsed / Math.max(1, prevCtx.maxTokens)),
-      });
+      // Keep usedTokens === sum(breakdown) and ratio === usedTokens / maxTokens while streaming
+      contextUsage.set(applyHistoryTokenDelta(contextUsage(), addedTokens));
 
       if (flushed.done || streamTerminated) {
         streamingMessageId.set(null);

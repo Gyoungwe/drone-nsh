@@ -21,7 +21,7 @@ export interface HorizonStreamBarProps {
 
 /**
  * 2px restrained luminous stream bar replacing spinners in Quiet Monochrome v2.
- * Light: emerald (#10B981) -> amber (#F59E0B); Dark: cyan (#38BDF8) -> warm gold (#FCD34D).
+ * Paper Light only: emerald -> amber gradient from `palette().stream` tokens.
  * Driven natively on the UI thread via `<Canvas>` + `AnimatedValue`.
  */
 export function HorizonStreamBar(props: HorizonStreamBarProps) {

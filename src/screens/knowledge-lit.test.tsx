@@ -1,7 +1,22 @@
 import { describe, expect, open, test } from "nsh/test";
 import { computeLineDiff } from "./knowledge/DiffPreviewCard";
+import { resolveWebViewSource } from "./literature";
 
 describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
+  test("Item #402: resolveWebViewSource renders inline data:text/html via html prop and passes real URLs through src", () => {
+    const page = "<!doctype html><h1>Paper &amp; 论文</h1>";
+    expect(resolveWebViewSource(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`)).toEqual({ html: page });
+    expect(resolveWebViewSource(`data:text/html;base64,${btoa("<p>ok</p>")}`)).toEqual({ html: "<p>ok</p>" });
+    // MobileGateway rewritten URLs and other schemes are untouched
+    const gw = "http://127.0.0.1:4319/mobile/html-preview/abc/summary.html";
+    expect(resolveWebViewSource(gw)).toEqual({ src: gw });
+    expect(resolveWebViewSource("file:///vault/a.pdf")).toEqual({ src: "file:///vault/a.pdf" });
+    expect(resolveWebViewSource("data:image/png;base64,AAAA")).toEqual({ src: "data:image/png;base64,AAAA" });
+    // Malformed percent-encoding falls back to src rather than throwing
+    expect(resolveWebViewSource("data:text/html,%E0%A4%A")).toEqual({ src: "data:text/html,%E0%A4%A" });
+    expect(resolveWebViewSource(null)).toEqual({});
+  });
+
   test("computeLineDiff produces accurate line numbers and +/- counts", () => {
     const before = "# Title\nline a\nline b";
     const after = "# Title\nline a edited\nline b\nline c";

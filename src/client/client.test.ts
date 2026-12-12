@@ -4,6 +4,7 @@ import {
   createDroneClient,
   createMobileGatewayWsDriver,
   createMockFixtureDriver,
+  applyHistoryTokenDelta,
   generateStressTurns,
   MobileGatewayAuthError,
   rewriteHtmlPreviewUrl,
@@ -88,7 +89,7 @@ test("MockFixtureDriver covers sessions, streaming, approval, knowledge diff, li
   const litResults = await client.literature.search("scANVI");
   expect(litResults.length).toBe(1);
   const preview = await client.literature.previewUrl("lit-002");
-  expect(preview).toContain("drone-html://");
+  expect(preview.startsWith("data:text/html;charset=utf-8,")).toBe(true);
 
   // Ops hosts, jobs, schedules, and 200-turn stress benchmark generator
   expect((await client.ops.listBots()).length).toBe(5);
@@ -610,4 +611,99 @@ test("NSH-8a contracts (MobileGatewayWsDriver): dispatches new RPC channels clea
   ).toBe(0);
 
   driver.disconnect();
+});
+
+test("Item #402: Mock context usage is self-consistent (usedTokens === sum(breakdown), ratio === used/max) before and after streaming", async () => {
+  const client = createMockFixtureDriver({ streamChunkDelayMs: 5 });
+  await client.connect();
+
+  const assertConsistent = (usage: { usedTokens: number; maxTokens: number; ratio: number; breakdown?: readonly { tokens: number; ratio: number }[] }) => {
+    const sum = (usage.breakdown ?? []).reduce((acc, seg) => acc + seg.tokens, 0);
+    expect(usage.breakdown?.length).toBe(5);
+    expect(usage.usedTokens).toBe(sum);
+    expect(Math.abs(usage.ratio - usage.usedTokens / usage.maxTokens) < 1e-9).toBe(true);
+    for (const seg of usage.breakdown ?? []) {
+      expect(Math.abs(seg.ratio - seg.tokens / usage.maxTokens) < 1e-9).toBe(true);
+    }
+  };
+
+  const detail = await client.sessions.get("sess-lung-gut-01");
+  assertConsistent(detail.context);
+  const before = await client.sessions.contextUsage("sess-lung-gut-01");
+  assertConsistent(before);
+  expect(before.usedTokens).toBe(detail.context.usedTokens);
+
+  // Appending history (send + streamed reply) re-derives usedTokens and ratio from the breakdown
+  await client.sessions.send("sess-lung-gut-01", "请对比 scANVI 与 Harmony 的 cLISI");
+  await new Promise<void>((resolve) => setTimeout(resolve, 60));
+  const after = await client.sessions.contextUsage("sess-lung-gut-01");
+  assertConsistent(after);
+  expect(after.usedTokens > before.usedTokens).toBe(true);
+
+  // Client-side streaming increments keep the history segment and totals in lockstep
+  const streamed = applyHistoryTokenDelta(after, 180);
+  assertConsistent(streamed);
+  expect(streamed.usedTokens).toBe(after.usedTokens + 180);
+  const historySeg = streamed.breakdown?.find((seg) => (seg as { key?: string }).key === "history");
+  const prevHistorySeg = after.breakdown?.find((seg) => seg.key === "history");
+  expect(historySeg?.tokens).toBe((prevHistorySeg?.tokens ?? 0) + 180);
+
+  // Snapshots without a breakdown (e.g. MobileGateway fallbacks) still recompute ratio
+  const bare = applyHistoryTokenDelta({ usedTokens: 1_000, maxTokens: 200_000, ratio: 0.005 }, 1_000);
+  expect(bare.usedTokens).toBe(2_000);
+  expect(bare.ratio).toBe(0.01);
+  expect(bare.breakdown).toBe(undefined);
+  client.disconnect();
+});
+
+test("Item #402: Mock literature previewUrl returns a self-contained paper-layout data: HTML (no fictional URLs, no network), MobileGateway unchanged", async () => {
+  const client = createMockFixtureDriver();
+  await client.connect();
+  for (const id of ["lit-001", "lit-002", "lit-003"]) {
+    const rec = await client.literature.inspect(id);
+    const url = await client.literature.previewUrl(id);
+    const prefix = "data:text/html;charset=utf-8,";
+    expect(url.startsWith(prefix)).toBe(true);
+    const html = decodeURIComponent(url.slice(prefix.length));
+    expect(html).toContain("<!doctype html>");
+    expect(html).toContain(rec.title.replace(/&/g, "&amp;"));
+    expect(html).toContain(rec.doi);
+    expect(html).toContain(String(rec.year));
+    expect(html).toContain("column-count:2");
+    expect(html).toContain("Methods");
+    expect(html).toContain("Results");
+    // Zero external dependencies: no http(s) resources, no scripts, no fictional schemes
+    expect(/(src|href)\s*=/i.test(html)).toBe(false);
+    expect(html.includes("<script")).toBe(false);
+    expect(html.includes("@import")).toBe(false);
+    expect(html.includes("drone-html://")).toBe(false);
+    expect(html.includes("/vault/papers/")).toBe(false);
+  }
+
+  // Imported records also get a clean preview; HTML special chars are escaped
+  const imported = await client.literature.importRecord({ queryOrDoi: "<b>Spatial</b> & atlas" });
+  const importedHtml = decodeURIComponent((await client.literature.previewUrl(imported.id)).split(",").slice(1).join(","));
+  expect(importedHtml).toContain("&lt;b&gt;Spatial&lt;/b&gt; &amp; atlas");
+  expect(importedHtml.includes("<b>Spatial</b>")).toBe(false);
+  client.disconnect();
+});
+
+test("Item #402: unchecking the selected model persists the fallback so a driver hot-switch does not restore the disabled model", async () => {
+  const app = createDroneApp({ kind: "mock", streamChunkDelayMs: 5 });
+  await new Promise((r) => setTimeout(r, 30));
+  const current = app.selectedModelId();
+  const nextModels = await app.client().settings.toggleModelEnabled(current, false);
+  app.handleModelsChanged(nextModels);
+  const fallback = app.selectedModelId();
+  expect(fallback === current).toBe(false);
+  expect(nextModels.some((m) => m.id === fallback && m.enabled !== false)).toBe(true);
+  await new Promise((r) => setTimeout(r, 10));
+  expect((await app.client().settings.get()).defaultModel.endsWith(`/${fallback}`)).toBe(true);
+
+  // Reconnecting the same driver must keep an enabled model selected
+  app.switchDriver({ kind: "mock", streamChunkDelayMs: 5 });
+  await new Promise((r) => setTimeout(r, 30));
+  const afterSwitch = app.selectedModelId();
+  const models = await app.client().settings.listModels();
+  expect(models.some((m) => m.id === afterSwitch && m.enabled !== false)).toBe(true);
 });

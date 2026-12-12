@@ -1,5 +1,6 @@
 export {
   LazyArtifactWebView,
+  resolveWebViewSource,
   type ArtifactPreviewKind,
   type LazyArtifactWebViewProps,
 } from "./LazyArtifactWebView";

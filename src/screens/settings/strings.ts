@@ -97,6 +97,8 @@ const SETTINGS_ZH = {
   webdavUrlPlaceholder: "https://dav.lab.edu/vault/drone-kb",
   webdavSaveButton: "保存同步配置",
   webdavSavedNotice: "已保存 WebDAV 同步配置",
+  webdavUrlRequired: "启用同步前请填写 WebDAV 远端地址。",
+  webdavUrlInvalid: "WebDAV 地址须为 http(s):// 开头的完整地址，且不能内嵌账号密码。",
 } as const;
 
 type SettingsStringKey = keyof typeof SETTINGS_ZH;
@@ -198,6 +200,8 @@ const SETTINGS_EN: Record<SettingsStringKey, string> = {
   webdavUrlPlaceholder: "https://dav.lab.edu/vault/drone-kb",
   webdavSaveButton: "Save Sync Settings",
   webdavSavedNotice: "WebDAV sync settings saved",
+  webdavUrlRequired: "Enter a WebDAV endpoint URL before enabling sync.",
+  webdavUrlInvalid: "WebDAV URL must be an absolute http(s):// address without embedded credentials.",
 };
 
 export function settingsT(

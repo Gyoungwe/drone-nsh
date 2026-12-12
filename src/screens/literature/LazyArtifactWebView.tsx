@@ -33,6 +33,32 @@ export interface LazyArtifactWebViewProps {
   testID?: string;
 }
 
+const INLINE_HTML_DATA_URL = /^data:text\/html(?:;charset=[^;,]+)?(;base64)?,/i;
+
+/**
+ * Splits a preview URL into the `<WebView>` source props. Inline `data:text/html` documents
+ * (Mock fixtures) are decoded and rendered through the `html` prop, because the native host
+ * refuses navigation to `data:` URLs; every other URL (`https://`, MobileGateway rewrites,
+ * `file://`) is passed through `src` untouched.
+ */
+export function resolveWebViewSource(url: string | null | undefined): { src?: string; html?: string } {
+  if (!url) return {};
+  const match = INLINE_HTML_DATA_URL.exec(url);
+  if (!match) return { src: url };
+  const payload = url.slice(match[0].length);
+  try {
+    if (match[1]) {
+      const binary = atob(payload);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return { html: new TextDecoder().decode(bytes) };
+    }
+    return { html: decodeURIComponent(payload) };
+  } catch {
+    return { src: url };
+  }
+}
+
 /**
  * Zero-idle `<WebView>` lazy loader for PDFs, Mermaid diagrams, and `drone-html:` artifacts.
  *
@@ -200,7 +226,8 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
           <If when={canMountWebView()}>
             <WebView
               testID={props.testID ?? "lazy-artifact-webview"}
-              src={props.url ?? undefined}
+              src={resolveWebViewSource(props.url).src}
+              html={resolveWebViewSource(props.url).html}
               incognito={true}
               zoomable={true}
               onLoadStart={() => {

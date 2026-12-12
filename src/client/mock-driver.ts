@@ -1,5 +1,6 @@
 import {
-  buildContextBreakdown,
+  buildContextUsage,
+  buildMockPaperPreviewUrl,
   DEMO_ASK_REQUEST,
   DEMO_PERMISSION_REQUEST,
   generateStressTurns,
@@ -236,7 +237,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         const meta = sessions.find((s) => s.id === sessionId);
         if (!meta) throw new Error(`Session not found: ${sessionId}`);
         const msgs = messagesBySession.get(sessionId) ?? [];
-        const usedTokens = msgs.reduce((sum, m) => sum + (m.tokens ?? Math.max(40, m.content.length)), 0);
+        const historyTokens = msgs.reduce((sum, m) => sum + (m.tokens ?? Math.max(40, m.content.length)), 0);
         return {
           meta: { ...meta },
           messages: msgs.map((m) => {
@@ -247,12 +248,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
             }
             return cloned;
           }),
-          context: {
-            usedTokens,
-            maxTokens: 200_000,
-            ratio: Math.min(1, usedTokens / 200_000),
-            breakdown: buildContextBreakdown(usedTokens, 200_000),
-          },
+          context: buildContextUsage(historyTokens, 200_000),
           pendingAsk: pendingAsks.get(sessionId),
           pendingPermission: pendingPerms.get(sessionId),
         };
@@ -377,13 +373,8 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
 
       async contextUsage(sessionId) {
         const msgs = messagesBySession.get(sessionId) ?? [];
-        const usedTokens = msgs.reduce((sum, m) => sum + (m.tokens ?? Math.max(40, m.content.length)), 0);
-        return {
-          usedTokens,
-          maxTokens: 200_000,
-          ratio: Math.min(1, usedTokens / 200_000),
-          breakdown: buildContextBreakdown(usedTokens, 200_000),
-        };
+        const historyTokens = msgs.reduce((sum, m) => sum + (m.tokens ?? Math.max(40, m.content.length)), 0);
+        return buildContextUsage(historyTokens, 200_000);
       },
 
       async getChild(childSessionId) {
@@ -613,7 +604,9 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       async previewUrl(id) {
         const rec = literatureRecords.find((r) => r.id === id);
         if (!rec) throw new Error(`Literature not found: ${id}`);
-        return rec.previewPath;
+        // Mock mode: self-contained paper-layout HTML (no fictional file:// / drone-html:// URLs
+        // that the native WKWebView cannot resolve). MobileGateway keeps its real URL rewrite.
+        return buildMockPaperPreviewUrl(rec);
       },
 
       async importRecord(input) {
