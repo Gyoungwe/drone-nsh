@@ -20,6 +20,7 @@ import {
   type MemoryItem,
   type MemoryProposal,
   type ModelInfo,
+  type PermissionRequest,
   type ProjectSpace,
   type ResolveProposalOptions,
   type SessionSummary,
@@ -110,6 +111,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const client = signal<DroneClient>(createDroneClient(defaultConfig));
   const backendIssue = signal<BackendIssue | null>(null);
   const connectionState = signal<ConnectionState>("connecting");
+  // A project trust decision can be needed before sessions.create returns a session ID.
+  const trustRequests = signal<PermissionRequest[]>([]);
 
 
   const route = signal<ShellRoute>("home");
@@ -120,6 +123,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const activeSessionId = signal<string | null>(null);
   const activeBot = signal<InsectId>("bee");
   const activeCwd = signal<string>(defaultConfig.kind === "mock" ? "/research/lung-gut-atlas" : "");
+  // The controlled host may resolve an empty cwd to a non-temporary installation directory.
+  const defaultCwd = signal("");
+  const displayCwd = (path: string) => path === defaultCwd() ? "" : path;
   const models = signal<ModelInfo[]>([]);
   const selectedModelId = signal<string>("");
   const workspaceFiles = signal<WorkspaceEntry[]>([]);
@@ -181,6 +187,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     if (disposed) return;
     const wasReady = connectionState() === "connected";
     connectionState.set("disconnected");
+    trustRequests.set([]);
     // Keep one stable message during retries. Never pass native errors to the UI.
     if (!backendIssue()) backendIssue.set(classifyFailure(reason, wasReady));
     if (retryTimer !== undefined) return;
@@ -243,6 +250,16 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     if (client() !== activeClient) return;
 
     switch (event.type) {
+      case "permission_request": {
+        const request = event.request;
+        if (!request.sessionId && request.action === "project_trust") {
+          trustRequests.update(list => [...list, request]);
+        }
+        break;
+      }
+      case "permission_resolved":
+        trustRequests.update(list => list.filter(r => r.requestId !== event.requestId));
+        break;
       case "tool_stage": {
         if (event.sessionId === activeSessionId()) {
           const pct =
@@ -496,6 +513,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     });
     if (client() !== cur) return created;
     batch(() => {
+      if (!cwd) defaultCwd.set(created.cwd);
       activeBot.set(bot);
       activeCwd.set(cwd);
       sessions.update((list) => [created, ...list.filter((s) => s.id !== created.id)]);
@@ -888,8 +906,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const statusBarItems = (): StatusBarItem[] => {
     const isZh = language() === "zh";
     const proj = activeProject();
-    const projLabel = proj?.name ?? (shortPathSegment(activeCwd()) || (isZh ? "默认工作区" : "Default workspace"));
-    const projShort = shortPathSegment(proj?.cwd ?? activeCwd());
+    const projShort = shortPathSegment(proj?.cwd ?? displayCwd(activeCwd()));
+    const projLabel = proj?.name ?? (projShort || (isZh ? "默认工作区" : "Default workspace"));
 
     const q = accountQuota();
     const quotaLabel = !q?.accountName ? "—" : isZh
@@ -991,6 +1009,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     client,
     backendIssue,
     connectionState,
+    trustRequests,
     route,
     sessions,
     projects,
@@ -999,6 +1018,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     activeSessionId,
     activeBot,
     activeCwd,
+    displayCwd,
     activeProject,
     models,
     selectedModelId,
