@@ -1,3 +1,4 @@
+import { actionError } from "../../i18n/feedback";
 import { effect, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { DroneClient, LiteratureRecord } from "../../client";
@@ -71,7 +72,7 @@ export function PaperAskCard(props: PaperAskCardProps) {
         });
       } catch (err) {
         if (seq === askSeq && props.paper.id === paperId && props.client === activeClient) {
-          askError.set(err instanceof Error ? err.message : String(err));
+          askError.set(actionError(err, "提问未发送，请重试。", "Could not send your question. Try again."));
         }
       } finally {
         if (seq === askSeq && props.paper.id === paperId && props.client === activeClient) {
@@ -290,7 +291,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
         translatedModel.set(res.model);
       } catch (err) {
         if (seq === translateSeq && props.client === activeClient) {
-          translateError.set(err instanceof Error ? err.message : String(err));
+          translateError.set(actionError(err, "翻译未完成，请重新选择文本后再试。", "Select the text again and retry translation."));
         }
       } finally {
         if (seq === translateSeq && props.client === activeClient) {

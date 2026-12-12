@@ -2,8 +2,6 @@ import { host, mount, signal, Text, View } from "nsh";
 import {
   createMockFixtureDriver,
   type ConnectionState,
-  type DriverKind,
-  type DroneClientConfig,
 } from "../../client";
 import { language } from "../../i18n";
 import { V2Button } from "../../primitives";
@@ -34,20 +32,11 @@ export default function OpsSettingsCmdHarness() {
   const settingsOpen = signal(false);
   const cmdOpen = signal(false);
 
-  const activeDriver = signal<DriverKind>("mock");
   const connectionState = signal<ConnectionState>("connected");
   const activeScreen = signal<ScreenId>("home");
   const activeBot = signal<InsectId>("bee");
   const lastEvent = signal("ready");
 
-  const handleSwitchDriver = (config: DroneClientConfig) => {
-    activeDriver.set(config.kind);
-    if (config.kind === "mobile-gateway") {
-      lastEvent.set(`driver:${config.kind}|${config.gatewayOrigin}|${config.deviceToken}`);
-    } else if (config.kind === "mock") {
-      lastEvent.set("driver:mock");
-    }
-  };
 
   return (
     <View style={{ flex: 1, backgroundColor: palette().canvas, padding: 16, gap: 10 }}>
@@ -117,9 +106,7 @@ export default function OpsSettingsCmdHarness() {
         open={settingsOpen()}
         onClose={() => settingsOpen.set(false)}
         client={client}
-        activeDriverKind={activeDriver()}
         connectionState={connectionState()}
-        onSwitchDriver={handleSwitchDriver}
       />
 
       <CommandPalette
@@ -145,9 +132,6 @@ export default function OpsSettingsCmdHarness() {
           onOpenSettings: () => {
             settingsOpen.set(true);
             lastEvent.set("cmd-settings");
-          },
-          onRunStressTest: (turns) => {
-            lastEvent.set(`cmd-stress:${turns ?? 200}`);
           },
         }}
       />

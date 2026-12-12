@@ -1,3 +1,4 @@
+import { actionError, taskLabel } from "../../i18n/feedback";
 import { batch, effect, List, Scroll, signal, Text, View } from "nsh";
 import {
   applyHistoryTokenDelta,
@@ -62,7 +63,7 @@ export interface ConversationScreenProps {
   /** Active insect bot role for on-demand switching in the composer toolbar. */
   readonly selectedBot?: InsectId;
   readonly onSelectBot?: (botId: InsectId) => void;
-  /** Available models for the composer quick selector (only `enabled !== false` shown). */
+  /** Available models for the composer quick selector (only `enabled === true` shown). */
   readonly models?: readonly ModelInfo[];
   readonly selectedModelId?: string;
   readonly onSelectModel?: (modelId: string) => void;
@@ -271,7 +272,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
       ) {
         return;
       }
-      const detail = err instanceof Error ? err.message : String(err);
+      const detail = actionError(err, "消息未发送，请重试。", "Message not sent. Try again.");
       batch(() => {
         messages.set(messages().filter((m) => m.id !== localUserMsgId));
         running.set(false);
@@ -333,7 +334,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
       await targetClient.sessions.abort(targetSessionId);
     } catch (err) {
       if (props.sessionId === targetSessionId && props.client === targetClient) {
-        errorMessage.set(err instanceof Error ? err.message : String(err));
+        errorMessage.set(actionError(err, "未能停止当前任务，请重试。", "Could not stop this task. Try again."));
       }
     }
   };
@@ -532,7 +533,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
       })
       .catch((err) => {
         if (cancelled) return;
-        errorMessage.set(err instanceof Error ? err.message : String(err));
+        errorMessage.set(actionError(err, "未能加载对话，请重新打开。", "Reopen the conversation to try again."));
       });
 
     const unsubscribe = activeClient.events.subscribe((event: DroneEvent) => {
@@ -550,7 +551,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
             stageStartedAt !== null ? Math.max(0, Date.now() - stageStartedAt) : undefined;
           const nextStage: StageSnapshot = {
             phase: event.phase,
-            label: event.stage,
+            label: taskLabel(event.stage),
             progress: event.progress,
             elapsedMs: event.phase === "done" ? elapsedMs : undefined,
           };

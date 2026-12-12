@@ -3,7 +3,7 @@ import { countDocStats } from "./ops";
 import { validateWebdavUrl } from "./settings";
 
 test("Item #402: validateWebdavUrl accepts only absolute http(s) endpoints without credentials", () => {
-  expect(validateWebdavUrl("https://dav.lab.edu/vault/drone-kb", true)).toBe(null);
+  expect(validateWebdavUrl("https://dav.lab.edu/research/drone-kb", true)).toBe(null);
   expect(validateWebdavUrl("  http://10.0.0.5:8080/dav  ", true)).toBe(null);
   expect(validateWebdavUrl("https://[::1]:8443/dav", true)).toBe(null);
   expect(validateWebdavUrl("", false)).toBe(null);
@@ -28,8 +28,8 @@ test("SquadronScheduleScreen: Bots tab edits SOUL/MEMORY with live line/char cou
 
   // 1. Default selected bot (bee) shows SOUL.md & MEMORY.md stats, recent runs, and handoffs
   const initialText = app.texts().join("\n");
-  expect(initialText).toContain("SOUL.md");
-  expect(initialText).toContain("MEMORY.md");
+  expect(initialText).toContain("角色说明");
+  expect(initialText).toContain("记忆");
   expect(initialText).toContain("肺肠轴 12 万细胞 Harmony vs scVI 基准对比");
   expect(initialText).toContain("4m 12s");
   expect(initialText).toContain("核验 scVI 稀有亚群保真引文");
@@ -43,7 +43,7 @@ test("SquadronScheduleScreen: Bots tab edits SOUL/MEMORY with live line/char cou
   await app.type("id:ops-bot-doc-textarea", "\n- 新增严谨统计约束");
   await app.press("id:ops-bot-doc-save-btn");
   await app.waitFor("id:ops-bot-doc-saved-banner");
-  expect(app.texts().join("\n")).toContain("已保存 SOUL.md");
+  expect(app.texts().join("\n")).toContain("已保存 角色说明");
 
   // 3. Switch to beetle and verify its handoff to mantis + chat button
   await app.press("id:ops-bot-row-beetle");
@@ -61,6 +61,13 @@ test("SquadronScheduleScreen: Schedules tab creates, triggers now, edits rhythm,
   await app.waitFor("id:ops-schedules-tab");
   expect(app.texts().join("\n")).toContain("每日 pubmed 肺肠轴新文献巡航");
 
+  await app.press("id:schedule-view-week");
+  await app.waitFor("id:calendar-week");
+  await app.press("id:calendar-event-sch-1-" + new Date().getDate());
+  await app.waitFor("id:ops-schedule-trigger-sch-1");
+  await app.press("id:schedule-view-month");
+  await app.waitFor("id:calendar-month");
+  await app.press("id:schedule-view-list");
   // 1. Create a new schedule
   await app.press("id:ops-schedule-new-btn");
   await app.waitFor("id:ops-schedule-create-form");
@@ -126,61 +133,85 @@ test("SquadronScheduleScreen: Compute tab omits CPU/MEM charts, tests/adds hosts
   await app.waitUntil(() => app.texts().join("\n").includes("已取消"));
 });
 
-test("ExtensionsSettingsScreen: 4-tab configuration center covers models/quota/sync, skills/MCP, fastbrain/session, and WebDAV", async () => {
+test("ExtensionsSettingsScreen: 8-tab configuration center covers models/quota/sync, skills/MCP, fastbrain/session, and WebDAV", async () => {
   const app = await open("./ops/__v2_harness__.tsx", { width: 1120, height: 820 });
   await app.press("id:v2-open-settings");
   await app.waitFor("id:settings-tab-models");
 
   // TAB 1: Models & Account
+  await app.press("供应商");
   const modelsText = app.texts().join("\n");
   expect(modelsText).toContain("Gyoungwe");
   expect(modelsText).toContain("78%");
   expect(modelsText).toContain("42%");
-  expect(modelsText).toContain("Anthropic (Pi OAuth)");
-  expect(modelsText).toContain("仅已勾选模型会出现在对话选择器");
+  expect(modelsText).toContain("Anthropic");
+  expect(modelsText).not.toContain("Pi OAuth");
+  await app.press("模型配置");
+  expect(app.texts().join(" ")).toContain("仅已勾选模型会出现在助手和会话");
   expect(app.shows("id:settings-translation-model-select")).toBe(true);
+
+  await app.press("上下文 128K");
+  await app.clear("label:上下文窗口");
+  await app.type("label:上下文窗口", "64000");
+  await app.press("保存");
+  await app.waitFor("上下文 64K");
 
   // Toggle deepseek-r1 off -> enabled count drops from 3 to 2
   await app.press("id:settings-model-toggle-deepseek-r1");
   await app.waitUntil(() => app.texts().includes("models-enabled:2"));
 
   // Inline test provider & sync upstream models (zero secondary modal)
+  await app.press("供应商");
   await app.press("id:settings-test-provider-btn");
   await app.waitFor("id:settings-test-result-banner");
   expect(app.texts().join("\n")).toContain("142 ms");
 
   await app.press("id:settings-sync-models-anthropic");
   await app.waitFor("id:settings-sync-banner-anthropic");
+  await app.press("模型配置");
   expect(app.texts().join("\n")).toContain("Claude Sonnet 4.6");
-  expect(app.texts().includes("models-enabled:3")).toBe(true);
+  expect(app.texts().includes("models-enabled:2")).toBe(true);
 
   // TAB 2: Extensions & Skills
-  await app.press("扩展与技能");
+  await app.press("扩展");
   await app.waitFor("id:settings-tab-extensions");
   const extText = app.texts().join("\n");
-  expect(extText).toContain("@gyoungwe/drone-harness");
-  expect(extText).toContain("drone-bio/bio-skills");
-  expect(extText).toContain("drone-lab/knowledge-skills");
-
-  // Update builtin extension version (2.4.0 -> 2.4.1)
-  await app.press("id:builtin-ext-update-ext-harness");
-  await app.waitUntil(() => app.texts().join("\n").includes("v2.4.1"));
+  expect(extText).not.toContain("@gyoungwe/drone-harness");
+  // Update builtin extension version (1.8.2 -> 1.8.3)
+  await app.press("id:builtin-ext-update-ext-research");
+  await app.waitUntil(() => app.texts().join("\n").includes("v1.8.3"));
 
   // Preview skill inline summary & update skill (2.3.1 -> 2.3.2)
+  await app.press("技能");
+  expect(app.texts().join(" ")).toContain("drone-bio/bio-skills");
+  expect(app.texts().join(" ")).toContain("drone-lab/knowledge-skills");
+
+
+  await app.press("id:settings-repo-toggle-drone-bio/bio-skills");
   await app.press("id:settings-skill-select-skill-nature-figure");
   await app.waitFor("id:settings-skill-preview");
   expect(app.texts().join("\n")).toContain("支持 Python/Matplotlib 与 R/ggplot2 双链路");
   await app.press("id:settings-skill-update-skill-nature-figure");
   await app.waitUntil(() => app.texts().join("\n").includes("v2.3.2"));
 
-  // Toggle MCP/ACP integration switch
-  await app.press("id:settings-integration-switch-int-acp-zotero");
-  expect(app.texts().join("\n")).toContain("ACP · External Codex / Claude Peer");
+  await app.press("MCP");
+  await app.press("id:settings-integration-row-int-mcp-pubmed >> 查看工具");
+  await app.waitFor("int-mcp-pubmed.search · 按需调用");
+  await app.press("添加服务器");
+  await app.waitFor("Research catalog");
+  await app.press("id:settings-integration-row-int-mcp-pubmed >> 移除");
+  await app.waitUntil(() => !app.shows("id:settings-integration-switch-int-mcp-pubmed"));
+  await app.press("id:settings-integration-switch-int-mcp-slurm");
+  expect(app.shows("id:settings-integration-switch-int-acp-zotero")).toBe(false);
+  await app.press("连接");
+  await app.waitFor("id:settings-tab-connections");
+  await app.waitFor("GitHub");
 
-  // TAB 3: Fast-Brain & Session
-  await app.press("快脑与会话");
+  // TAB 3: Task Assistance & Sessions
+  await app.press("任务辅助与会话");
   await app.waitFor("id:settings-tab-fastbrain");
-  await app.press("id:settings-fastbrain-switch");
+  await app.waitFor("id:assistance-mode");
+  await app.press("id:assistance-mode >> 关闭");
   await app.waitUntil(() => app.texts().includes("fb:off"));
   await app.press("English");
   await app.waitUntil(() => app.texts().includes("lang:en"));
@@ -192,7 +223,7 @@ test("ExtensionsSettingsScreen: 4-tab configuration center covers models/quota/s
   await app.waitFor("id:settings-tab-sync");
   await app.waitFor("id:settings-webdav-card");
   await app.clear("id:settings-webdav-url-input");
-  await app.type("id:settings-webdav-url-input", "https://dav.lab.edu/vault/lung-gut-v2");
+  await app.type("id:settings-webdav-url-input", "https://dav.lab.edu/research/lung-gut-v2");
   await app.press("id:settings-webdav-save-btn");
   await app.waitFor("id:settings-webdav-saved-banner");
   expect(app.texts().join("\n")).toContain("已保存 WebDAV 同步配置");
@@ -204,4 +235,85 @@ test("ExtensionsSettingsScreen: 4-tab configuration center covers models/quota/s
   await app.waitFor("id:settings-webdav-error-banner");
   expect(app.shows("id:settings-webdav-saved-banner")).toBe(false);
   expect(app.texts().join("\n")).toContain("WebDAV 地址须为 http(s):// 开头的完整地址");
+});
+
+test("missing and rejected assistant model settings use readable feedback", async () => {
+  for (const modelService of ["missing", "error"]) {
+    const app = await open("./ops/__v2_harness__.tsx", {
+      width: 1200, height: 840, platform: "macos", host: { params: { modelService } },
+    });
+    await app.waitFor("id:bot-model-select");
+    if (modelService === "error") {
+      await app.press("id:bot-model-select");
+      await app.press("Study model");
+    }
+    await app.waitFor("id:bot-model-note");
+    expect(app.texts().join(" ")).toContain(modelService === "error" ? "未能确认" : "暂不支持");
+    expect(app.texts()).toContain("跟随默认模型");
+    expect(app.texts().join(" ")).not.toContain("ops.setBotModel");
+  }
+});
+
+async function openAssistance(assistance = "installed") {
+  const app = await open("./ops/__v2_harness__.tsx", {
+    width: 1120, height: 820, platform: "macos", host: { params: { assistance } },
+  });
+  await app.press("id:v2-open-settings");
+  await app.press("任务辅助与会话");
+  await app.waitFor("id:settings-section-session");
+  return app;
+}
+
+test("optional task assistance is absent without hiding session preferences", async () => {
+  const app = await openAssistance("missing");
+  await app.waitFor("id:assistance-missing");
+  expect(app.texts().join(" ")).toContain("可选扩展");
+  expect(app.texts().join(" ").toLowerCase()).not.toContain("fastbrain");
+  expect(app.shows("id:assistance-mode")).toBe(false);
+  expect(app.shows("id:assistance-key")).toBe(false);
+});
+
+test("Jev accepts a key on submit, shows only its presence, and clears it independently of mode", async () => {
+  const app = await openAssistance();
+  await app.waitFor("id:assistance-mode");
+  await app.press("id:assistance-mode >> Jev 密钥");
+  await app.waitFor("id:assistance-key");
+  expect(app.accessibility("id:assistance-key")?.label).toBe("输入 Jev 密钥");
+  await app.type("id:assistance-key", " ");
+  await app.submit("id:assistance-key");
+  await app.waitFor("id:assistance-error");
+  expect(app.accessibility("id:assistance-error")?.role).toBe("alert");
+  await app.type("id:assistance-key", "test-key-91");
+  await app.submit("id:assistance-key");
+  await app.waitFor("id:assistance-key-set");
+  expect(app.shows("id:assistance-key")).toBe(false);
+  expect(app.texts().join(" ")).not.toContain("test-key-91");
+  await app.press("id:assistance-mode >> 关闭");
+  await app.waitUntil(() => app.texts().includes("fb:off"));
+  expect(app.shows("id:assistance-key-set")).toBe(false);
+  await app.press("id:assistance-mode >> 本地模型");
+  await app.waitUntil(() => app.texts().includes("fb:on"));
+  expect(app.shows("id:assistance-key")).toBe(false);
+  await app.press("id:assistance-mode >> Jev 密钥");
+  await app.waitFor("id:assistance-key-set");
+  await app.press("id:assistance-key-clear");
+  await app.waitFor("id:assistance-key");
+  expect(app.value("id:assistance-key")).toBe("");
+  expect(app.shows("id:assistance-key-set")).toBe(false);
+  await app.press("互联与同步");
+  await app.press("任务辅助与会话");
+  await app.waitFor("id:assistance-key");
+  expect(app.value("id:assistance-key")).toBe("");
+});
+
+test("a rejected Jev credential is neither retained nor echoed in error feedback", async () => {
+  const app = await openAssistance("reject");
+  await app.waitFor("id:assistance-mode");
+  await app.press("id:assistance-mode >> Jev 密钥");
+  await app.waitFor("id:assistance-key");
+  await app.type("id:assistance-key", "sample-rejected-credential");
+  await app.submit("id:assistance-key");
+  await app.waitFor("id:assistance-error");
+  expect(app.texts().join(" ")).not.toContain("sample-rejected-credential");
+  expect(app.value("id:assistance-key")).toBe("");
 });

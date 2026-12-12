@@ -1,3 +1,8 @@
+import type { ViewRef } from "nsh";
+import { pageStyle, PAGE } from "../../theme/page";
+import { SystemOs } from "drone-host-nshm";
+import { language } from "../../i18n";
+import { actionError } from "../../i18n/feedback";
 import { effect, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { DroneClient, InstitutionLoginStatus, LiteratureRecord } from "../../client";
@@ -31,6 +36,24 @@ const DEFAULT_CATEGORIES = [
   "方法学与基准评测",
 ] as const;
 
+export function pickerPaths(json: string): string[] {
+  const value: unknown = JSON.parse(json);
+  if (!Array.isArray(value) || !value.every(path =>
+    typeof path === "string" && path.startsWith("/") && !path.includes("\0"))) {
+    throw new Error("Invalid picker response");
+  }
+  return value;
+}
+
+export function importLimitMessage(code: unknown, zh: boolean) {
+  switch (code) {
+    case "IMPORT_COUNT_LIMIT": return zh ? "每次最多导入 256 个 PDF，请分批导入。" : "Import up to 256 PDFs at a time.";
+    case "IMPORT_BYTES_LIMIT": return zh ? "每次导入总量不能超过 256 MiB，请分批导入。" : "Import up to 256 MiB at a time.";
+    case "IMPORT_CATEGORY_LIMIT": return zh ? "分类名称最多 128 个字符，请缩短后重试。" : "Use up to 128 characters for the category.";
+    default: return null;
+  }
+}
+
 /**
  * Drone NSH Literature wing:
  * Category & verification filters + DOI/PDF import + Institution cookie capsule +
@@ -59,10 +82,35 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
   const qaByPaper = signal<Record<string, readonly PaperQaTurn[]>>({});
 
   // Import DOI / Local PDF modal state
+  let importButton: ViewRef | undefined;
+  let institutionButton: ViewRef | undefined;
   const importOpen = signal<boolean>(false);
+  const zh = () => language() === "zh";
+  const paths = signal<string[]>([]);
+  function selectPaths(next: string[]) {
+    if (!next.length) return;
+    const unique = [...new Set(next)];
+    if (unique.length > 256) {
+      paths.set([]);
+      importQuery.set("");
+      importError.set(importLimitMessage("IMPORT_COUNT_LIMIT", zh()));
+      return;
+    }
+    paths.set(unique);
+    importQuery.set(next[0]!);
+    importError.set(null);
+  }
+  function choosePaths(folder: boolean) {
+    try {
+      selectPaths(pickerPaths(SystemOs.chooseLiteraturePaths(folder)));
+    } catch {
+      importError.set(zh() ? "无法打开选择窗口，请拖入文件或输入路径。" : "Drop files here or enter a path.");
+    }
+  }
   const importQuery = signal<string>("");
   const importCategory = signal<string>("");
   const importSubmitting = signal<boolean>(false);
+  const importMessage = signal<ViewRef | null>(null);
   const importError = signal<string | null>(null);
 
   // Institution Cookie Login capsule & modal state
@@ -70,6 +118,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
   const institutionModalOpen = signal<boolean>(false);
   const institutionDraft = signal<string>("");
   const institutionBusy = signal<boolean>(false);
+  const institutionMessage = signal<ViewRef | null>(null);
   const institutionError = signal<string | null>(null);
 
   let inspectSeq = 0;
@@ -95,7 +144,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
       if (seq === inspectSeq && props.client === activeClient) inspectedPaper.set(rec);
     } catch (err) {
       if (seq === inspectSeq && props.client === activeClient) {
-        loadError.set(err instanceof Error ? err.message : String(err));
+        loadError.set(actionError(err, "暂时无法读取文献，请重试。", "Could not load the literature. Try again."));
       }
     } finally {
       if (seq === inspectSeq && props.client === activeClient) loadingDetail.set(false);
@@ -149,7 +198,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
       })
       .catch((err) => {
         if (cancelled) return;
-        loadError.set(err instanceof Error ? err.message : String(err));
+        loadError.set(actionError(err, "暂时无法读取文献，请重试。", "Could not load the literature. Try again."));
       });
 
     void activeClient.literature
@@ -185,7 +234,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
         syncSelection(visibleRecords());
       } catch (err) {
         if (seq === searchSeq && props.client === activeClient) {
-          loadError.set(err instanceof Error ? err.message : String(err));
+          loadError.set(actionError(err, "暂时无法读取文献，请重试。", "Could not load the literature. Try again."));
         }
       }
     })();
@@ -261,7 +310,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
         if (seq === previewSeq && props.client === activeClient) previewUrl.set(url);
       } catch (err) {
         if (seq === previewSeq && props.client === activeClient) {
-          previewError.set(err instanceof Error ? err.message : String(err));
+          previewError.set(actionError(err, "无法打开原文，请检查文件是否可用。", "Check that the paper is available."));
         }
       } finally {
         if (seq === previewSeq && props.client === activeClient) previewLoading.set(false);
@@ -279,6 +328,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
   };
 
   const openImportModal = () => {
+    paths.set([]);
     importQuery.set("");
     importCategory.set(categoryFilter() !== "all" ? categoryFilter() : "");
     importError.set(null);
@@ -291,17 +341,25 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
       importError.set(lt("lit.importEmptyError"));
       return;
     }
+    // Never pass a private filesystem path to the online title/DOI search.
+    const local = paths().length > 0 || /^(?:\/|~\/|\.{1,2}\/|file:|[a-z]:[\\/])|\.pdf$/i.test(raw);
     const chosenCategory = importCategory().trim() || undefined;
+    if (chosenCategory && chosenCategory.length > 128) {
+      importError.set(importLimitMessage("IMPORT_CATEGORY_LIMIT", zh()));
+      return;
+    }
     const activeClient = props.client;
     importSubmitting.set(true);
     importError.set(null);
 
     void (async () => {
       try {
-        const created = await activeClient.literature.importRecord({
-          queryOrDoi: raw,
-          category: chosenCategory,
-        });
+        const created = local
+          ? (await activeClient.literature.importPaths?.({
+              paths: paths().length ? paths() : [raw], category: chosenCategory,
+            }))?.[0]
+          : await activeClient.literature.importRecord({ queryOrDoi: raw, category: chosenCategory });
+        if (!created) throw new Error("No records imported");
         if (props.client !== activeClient) return;
         const freshList = await activeClient.literature.list();
         if (props.client !== activeClient) return;
@@ -318,7 +376,12 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
         void inspectRecord(created.id);
       } catch (err) {
         if (props.client === activeClient) {
-          importError.set(err instanceof Error ? err.message : String(err));
+          if (local) {
+            const code = (err as { code?: unknown } | null)?.code;
+            importError.set(importLimitMessage(code, zh()) ?? (zh() ? "未导入文件，请检查路径和后台的本地 PDF 导入支持。" : "Check paths and local PDF import support."));
+            return;
+          }
+          importError.set(actionError(err, "导入失败，请核对标题或 DOI。", "Check the title or DOI and try importing again."));
         }
       } finally {
         if (props.client === activeClient) importSubmitting.set(false);
@@ -345,7 +408,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
         institutionModalOpen.set(false);
       } catch (err) {
         if (props.client === activeClient) {
-          institutionError.set(err instanceof Error ? err.message : String(err));
+          institutionError.set(actionError(err, "请检查机构登录状态后重试。", "Check your institutional sign-in and try again."));
         }
       } finally {
         if (props.client === activeClient) institutionBusy.set(false);
@@ -370,7 +433,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
   return (
     <View
       testID={props.testID ?? "literature-screen"}
-      style={{ flex: 1, backgroundColor: palette().canvas, padding: 16, gap: 12, minHeight: 0 }}
+      style={pageStyle()}
     >
       {/* Immersive Dual-Column PDF Reader Mode */}
       <If when={inReaderMode()}>
@@ -391,7 +454,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
 
       {/* Library List + Detail Stage (strictly 0 WebView instances at rest) */}
       <If when={!inReaderMode()}>
-        <View style={{ flex: 1, gap: 10, minHeight: 0 }}>
+        <View style={{ flex: 1, gap: PAGE.gap, minHeight: 0 }}>
           {/* Top Header & Filters */}
           <View style={{ gap: 8, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: palette().border }}>
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
@@ -431,7 +494,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
                 <V2Button
                   variant="primary"
                   size="xs"
-                  testID="lit-import-open-btn"
+                  buttonRef={node => { importButton = node; }} testID="lit-import-open-btn"
                   onPress={openImportModal}
                 >
                   {lt("lit.btnImport")}
@@ -439,6 +502,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
 
                 {/* Lightweight Top-Right Institution Login Status Capsule */}
                 <Button
+                  ref={node => { institutionButton = node; }}
                   testID="lit-institution-capsule"
                   onPress={openInstitutionModal}
                   style={{
@@ -560,6 +624,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
         subtitle={lt("lit.importModalSubtitle")}
         size="md"
         testID="lit-import-modal"
+        restoreFocus={() => importButton?.focus()}
         onClose={() => importOpen.set(false)}
         footer={
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -583,16 +648,29 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
           </View>
         }
       >
-        <View style={{ gap: 10 }}>
+        <View style={{ gap: 10 }} onFileDrop={(event) => {
+          const files: string[] = [];
+          for (const uri of event.uris) {
+            if (!/^file:\/\/(localhost)?\//i.test(uri)) continue;
+            try { files.push(decodeURIComponent(uri.replace(/^file:\/\/(localhost)?/i, ""))); } catch { continue; }
+          }
+          selectPaths(files);
+        }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 14, borderRadius: 8, backgroundColor: palette().canvas }}>
+            <V2Button size="sm" variant="secondary" testID="lit-pick-pdf" onPress={() => choosePaths(false)}>{zh() ? "选择 PDF" : "Select PDFs"}</V2Button>
+            <V2Button size="sm" variant="secondary" testID="lit-pick-folder" onPress={() => choosePaths(true)}>{zh() ? "选择文件夹" : "Select folder"}</V2Button>
+            <Text style={{fontSize: 12, color: palette().inkMuted}}>{paths().length ? String(paths().length) + (zh() ? " 项已选择" : " selected") : zh() ? "或拖放到这里" : "or drop here"}</Text>
+          </View>
           <View style={{ gap: 4 }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
-              {lt("lit.importQueryLabel")}
+              {zh() ? "路径、标题或 DOI" : "Path, title or DOI"}
             </Text>
             <Input
-              testID="lit-import-query-input"
+              testID="lit-import-query-input" accessibilityDescribedBy={importError() ? importMessage() : null}
               value={importQuery()}
               placeholder={lt("lit.importQueryPlaceholder")}
               onChange={(e) => {
+                paths.set([]);
                 importQuery.set(e.value);
                 if (importError()) importError.set(null);
               }}
@@ -626,7 +704,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
               </Each>
             </View>
             <Input
-              testID="lit-import-category-input"
+              testID="lit-import-category-input" accessibilityDescribedBy={importError() ? importMessage() : null}
               value={importCategory()}
               placeholder={lt("lit.importCategoryPlaceholder")}
               onChange={(e) => importCategory.set(e.value)}
@@ -644,7 +722,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
           </View>
 
           <If when={importError() !== null}>
-            <InlineBanner tone="err" title={lt("lit.importModalTitle")} testID="lit-import-error">
+            <InlineBanner tone="err" title={lt("lit.importModalTitle")} bannerRef={node => importMessage.set(node)} testID="lit-import-error">
               {importError() ?? ""}
             </InlineBanner>
           </If>
@@ -662,6 +740,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
         }
         size="sm"
         testID="lit-institution-modal"
+        restoreFocus={() => institutionButton?.focus()}
         onClose={() => institutionModalOpen.set(false)}
         footer={
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -718,7 +797,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
               {lt("lit.instNameLabel")}
             </Text>
             <Input
-              testID="lit-institution-input"
+              testID="lit-institution-input" accessibilityDescribedBy={institutionError() ? institutionMessage() : null}
               value={institutionDraft()}
               placeholder={lt("lit.instNamePlaceholder")}
               onChange={(e) => institutionDraft.set(e.value)}
@@ -736,7 +815,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
           </View>
 
           <If when={institutionError() !== null}>
-            <InlineBanner tone="err" title={lt("lit.instModalTitle")}>
+            <InlineBanner tone="err" bannerRef={node => institutionMessage.set(node)} title={lt("lit.instModalTitle")}>
               {institutionError() ?? ""}
             </InlineBanner>
           </If>

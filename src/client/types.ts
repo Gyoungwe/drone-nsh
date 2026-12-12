@@ -1,6 +1,6 @@
 import type { InsectId } from "../theme";
 
-export type DriverKind = "mock" | "mobile-gateway" | "rust-pipe";
+export type DriverKind = "mock" | "rust-pipe";
 
 export type ConnectionState =
   | "connecting"
@@ -193,6 +193,9 @@ export interface BotHandoffRecord {
 }
 
 export interface BotSquadronMember {
+  /** Undefined on older hosts, null when following the workspace default. */
+  model?: string | null;
+  modelFallback?: boolean;
   id: InsectId;
   nameZh: string;
   nameEn: string;
@@ -321,6 +324,7 @@ export interface ScheduleEntry {
 }
 
 export interface ModelInfo {
+  providerName?: string;
   provider: string;
   id: string;
   label: string;
@@ -354,6 +358,12 @@ export interface IntegrationToggleEntry {
   readonly name: string;
   readonly detail: string;
   readonly enabled: boolean;
+}
+
+export interface FastBrainStatus {
+  installed: boolean;
+  mode: "local" | "jev" | null;
+  keySet: boolean;
 }
 
 export interface DroneSettingsSnapshot {
@@ -432,6 +442,7 @@ export interface DroneClient {
     list(): Promise<LiteratureRecord[]>;
     inspect(id: string): Promise<LiteratureRecord>;
     previewUrl(id: string): Promise<string>;
+    importPaths?(input: { paths: string[]; category?: string }): Promise<LiteratureRecord[]>;
     importRecord(input: { queryOrDoi: string; category?: string }): Promise<LiteratureRecord>;
     translateSelection(
       text: string,
@@ -447,6 +458,7 @@ export interface DroneClient {
 
   readonly ops: {
     listBots(): Promise<BotSquadronMember[]>;
+    setBotModel?(botId: InsectId, providerAndId: string | null): Promise<void>;
     updateBotDoc(
       botId: InsectId,
       docKind: "soul" | "memory",
@@ -523,8 +535,20 @@ export interface DroneClient {
   };
 
   readonly settings: {
+    getFastBrain(): Promise<FastBrainStatus>;
+    setFastBrainMode(mode: FastBrainStatus["mode"]): Promise<FastBrainStatus>;
+    setFastBrainKey(key: string | null): Promise<FastBrainStatus>;
     get(): Promise<DroneSettingsSnapshot>;
     patch(patch: Partial<DroneSettingsSnapshot>): Promise<DroneSettingsSnapshot>;
+    // Optional host capabilities. Credential entry stays in the host's authorization window.
+    authorizeProvider?(provider: string, kind: ProviderAuthInfo["authKind"]): Promise<ProviderAuthInfo>;
+    configureModel?(ref: string, patch: { contextWindow?: number; supportsVision?: boolean }): Promise<ModelInfo[]>;
+    setExtensionEnabled?(id: string, enabled: boolean): Promise<void>;
+    addMcpServer?(): Promise<IntegrationToggleEntry>;
+    removeMcpServer?(id: string): Promise<void>;
+    listMcpTools?(id: string): Promise<{ name: string; exposure: string }[]>;
+    listConnectors?(): Promise<{ id: string; name: string; connected: boolean }[]>;
+    authorizeConnector?(id: string): Promise<void>;
     listModels(): Promise<ModelInfo[]>;
     listProviders(): Promise<ProviderAuthInfo[]>;
     toggleModelEnabled(modelId: string, enabled: boolean): Promise<ModelInfo[]>;
@@ -545,21 +569,17 @@ export interface DroneClient {
   };
 }
 
-/** Reserved slot for Step 2 native Rust/Node bidirectional pipe driver (`ext/drone-host-nshm`). */
-export interface RustPipeDriverConfig {
-  kind: "rust-pipe";
-  socketPath: string;
+export interface PipeTransport {
+  listen(onLine: (line: string) => void, onExit: (error?: string, code?: string) => void): void;
+  write(text: string): void;
+  close(): void;
 }
 
-export interface MobileGatewayDriverConfig {
-  kind: "mobile-gateway";
-  gatewayOrigin: string;
-  deviceToken: string;
-  deviceName?: string;
-  platform?: string;
+export interface RustPipeDriverConfig {
+  kind: "rust-pipe";
   helloTimeoutMs?: number;
   invokeTimeoutMs?: number;
-  webSocketFactory?: (url: string) => WebSocket;
+  pipeFactory?: () => PipeTransport;
 }
 
 export interface MockDriverConfig {
@@ -569,5 +589,4 @@ export interface MockDriverConfig {
 
 export type DroneClientConfig =
   | MockDriverConfig
-  | MobileGatewayDriverConfig
   | RustPipeDriverConfig;

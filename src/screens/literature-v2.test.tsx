@@ -1,6 +1,19 @@
 import { describe, expect, open, test } from "nsh/test";
 
 describe("LiteratureScreen v2 (NSH-8d)", () => {
+  test("drops multiple PDF paths and keeps them out of online search", async () => {
+    const app = await open("./literature/__v2_harness__.tsx", {width:1280,height:820,platform:"macos"});
+    await app.waitFor("id:lit-import-open-btn");
+    await app.press("id:lit-import-open-btn");
+    await app.waitFor("id:lit-pick-folder");
+    await app.dropFiles("id:lit-pick-pdf", ["file:///papers/a%20b.pdf", "file:///papers/c.pdf"]);
+    expect(app.value("id:lit-import-query-input")).toBe("/papers/a b.pdf");
+    expect(app.texts()).toContain("2 项已选择");
+    await app.press("id:lit-import-submit-btn");
+    await app.waitUntil(() => !app.shows("id:lit-import-modal"));
+    expect(app.texts()).toContain("/papers/c.pdf");
+  });
+
   test("supports dynamic category filtering stacked with verification filters, DOI/PDF import, and has zero Zotero buttons", async () => {
     const app = await open("./literature/__v2_harness__.tsx", {
       width: 1280,

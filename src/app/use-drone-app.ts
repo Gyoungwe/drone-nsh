@@ -1,3 +1,6 @@
+import { noteBody } from "../screens/knowledge/notes";
+import { connectedModels, modelRef } from "../client/model-options";
+import { actionError, taskLabel } from "../i18n/feedback";
 import { batch, signal } from "nsh";
 import {
   createDroneClient,
@@ -8,10 +11,10 @@ import {
   type ComputeJob,
   type ConnectionState,
   type ContextUsageSnapshot,
-  type DriverKind,
   type DroneClient,
   type DroneClientConfig,
   type DroneEvent,
+  type FastBrainStatus,
   type KnowledgeDocument,
   type LiteratureRecord,
   type MemoryItem,
@@ -26,18 +29,19 @@ import {
 } from "../client";
 import { language, setLanguage, type Language } from "../i18n";
 import type { CommandPaletteActions, ScreenId } from "../screens/command";
-import type { AttachmentChipItem, ConversationPerfMetrics } from "../screens/conversation";
+import type { AttachmentChipItem } from "../screens/conversation";
 import type { ResearchComposerSubmitPayload } from "../screens/home";
 import type { OpsTabId, SquadronTabId } from "../screens/ops";
 import type { SettingsTabId } from "../screens/settings";
-import { shellStr, type ArtifactPreviewInfo, type ShellRoute } from "../screens/shell";
+import type { ArtifactPreviewInfo, ShellRoute } from "../screens/shell";
 import type { InsectId } from "../theme";
 
-export interface DriverBannerState {
-  readonly tone: "info" | "warn" | "err";
-  readonly title: string;
-  readonly detail: string;
-  readonly showMockFallback: boolean;
+export type BackendIssue = "missing" | "timeout" | "stopped" | "startup";
+
+function classifyFailure(reason: string, wasReady: boolean): BackendIssue {
+  if (/not found|missing or invalid|outside installation|no such file/i.test(reason)) return "missing";
+  if (/timeout|timed out/i.test(reason)) return "timeout";
+  return wasReady ? "stopped" : "startup";
 }
 
 export interface ArtifactPreviewState extends ArtifactPreviewInfo {
@@ -80,20 +84,10 @@ function fileExtensionKind(name: string): string {
   return name.slice(idx + 1).toUpperCase();
 }
 
-function normalizeModelId(raw: string): string {
-  const slash = raw.indexOf("/");
-  return slash >= 0 ? raw.slice(slash + 1) : raw;
-}
-
-/**
- * Returns `preferred` when it names an enabled model, otherwise the first enabled model's id
- * (or `preferred` unchanged when no model is enabled / the list is empty).
- */
 export function pickEnabledModelId(models: readonly ModelInfo[], preferred: string): string {
-  const enabled = models.filter((m) => m.enabled !== false);
-  if (enabled.length === 0) return preferred;
-  const hit = enabled.some((m) => m.id === preferred || `${m.provider}/${m.id}` === preferred);
-  return hit ? preferred : enabled[0]!.id;
+  const enabled = models.filter(m => m.enabled === true);
+  const match = enabled.find(m => modelRef(m) === preferred) ?? enabled.find(m => m.id === preferred) ?? enabled[0];
+  return match ? modelRef(match) : "";
 }
 
 function shortPathSegment(cwd: string): string {
@@ -111,15 +105,12 @@ function defaultInspectorOpenForRoute(route: ShellRoute): boolean {
  * shared memory & proposals, extension-driven bottom StatusBar, and real-time event sync.
  */
 export function createDroneApp(initialConfig?: DroneClientConfig) {
-  const defaultConfig: DroneClientConfig = initialConfig ?? {
-    kind: "mock",
-    streamChunkDelayMs: 15,
-  };
+  const defaultConfig: DroneClientConfig = initialConfig ?? { kind: "rust-pipe" };
 
   const client = signal<DroneClient>(createDroneClient(defaultConfig));
-  const driverKind = signal<DriverKind>(client().driverKind);
+  const backendIssue = signal<BackendIssue | null>(null);
   const connectionState = signal<ConnectionState>("connecting");
-  const driverBanner = signal<DriverBannerState | null>(null);
+
 
   const route = signal<ShellRoute>("home");
   const sessions = signal<SessionSummary[]>([]);
@@ -128,9 +119,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const jobs = signal<ComputeJob[]>([]);
   const activeSessionId = signal<string | null>(null);
   const activeBot = signal<InsectId>("bee");
-  const activeCwd = signal<string>("/research/lung-gut-atlas");
+  const activeCwd = signal<string>(defaultConfig.kind === "mock" ? "/research/lung-gut-atlas" : "");
   const models = signal<ModelInfo[]>([]);
-  const selectedModelId = signal<string>("claude-opus-4-6");
+  const selectedModelId = signal<string>("");
   const workspaceFiles = signal<WorkspaceEntry[]>([]);
   const contextUsage = signal<ContextUsageSnapshot>({
     usedTokens: 0,
@@ -142,15 +133,25 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
   const memoryItems = signal<MemoryItem[]>([]);
   const memoryProposals = signal<MemoryProposal[]>([]);
+  let canLeaveNote: (() => boolean) | undefined;
+  const registerNoteGuard = (guard: () => boolean) => {
+    canLeaveNote = guard;
+    return () => { if (canLeaveNote === guard) canLeaveNote = undefined; };
+  };
+  const leavingBlocked = () => route() === "knowledge" && canLeaveNote?.() === false;
   const knowledgeDiffText = signal<string | null>(null);
-  const fastBrainEnabled = signal<boolean>(true);
-  const fastBrainLatencyMs = signal<number>(12);
-  const accountQuota = signal<AccountQuotaSnapshot>({
-    accountName: "Gyoungwe",
-    fiveHourRemainingPct: 78,
-    sevenDayRemainingPct: 42,
-  });
-  const extensionStatusItems = signal<StatusBarItem[]>([]);
+  const fastBrainEnabled = signal(false);
+  const needsJevKey = signal(false);
+  let assistanceRevision = 0;
+  const updateAssistance = (state: FastBrainStatus) => {
+    assistanceRevision++;
+    batch(() => {
+      fastBrainEnabled.set(state.installed && state.mode !== null);
+      needsJevKey.set(state.installed && state.mode === "jev" && !state.keySet);
+    });
+  };
+  const fastBrainLatencyMs = signal<number>(0);
+  const accountQuota = signal<AccountQuotaSnapshot | null>(null);
 
   const sidebarOpen = signal(true);
   const inspectorOpen = signal(defaultInspectorOpenForRoute("home"));
@@ -158,16 +159,37 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const customInspector = signal<CustomInspectorState | null>(null);
 
   const squadronTab = signal<SquadronTabId>("bots");
-  const settingsTab = signal<SettingsTabId>("models");
+  const settingsTab = signal<SettingsTabId>("providers");
   const memoryRevision = signal(0);
   const squadronRevision = signal(0);
   const commandOpen = signal(false);
 
-  const stressTrigger = signal(0);
-  const lastPerfMetrics = signal<ConversationPerfMetrics | null>(null);
 
   let unsubscribeEvents: (() => void) | null = null;
   let connectSeq = 0;
+  let disposed = false;
+  let retryTimer: number | undefined;
+  let retryDelay = 2000;
+  let pendingClient: DroneClient | undefined;
+
+  const cancelRetry = () => {
+    if (retryTimer !== undefined) clearTimeout(retryTimer);
+    retryTimer = undefined;
+  };
+
+  const reportFailure = (reason: string) => {
+    if (disposed) return;
+    const wasReady = connectionState() === "connected";
+    connectionState.set("disconnected");
+    // Keep one stable message during retries. Never pass native errors to the UI.
+    if (!backendIssue()) backendIssue.set(classifyFailure(reason, wasReady));
+    if (retryTimer !== undefined) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      if (!disposed) void mountClient();
+    }, retryDelay);
+    retryDelay = Math.min(retryDelay * 2, 30000);
+  };
   let artifactPreviewSeq = 0;
   const resolvingProposalIds = new Set<string>();
 
@@ -181,9 +203,13 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const refreshWorkspaceFiles = async (cwd: string, activeClient: DroneClient) => {
+    if (!cwd.trim()) {
+      if (client() === activeClient) workspaceFiles.set([]);
+      return;
+    }
     try {
       const entries = await activeClient.workspace.listFiles(cwd);
-      if (client() === activeClient) {
+      if (client() === activeClient && activeCwd() === cwd) {
         workspaceFiles.set(entries);
       }
     } catch {
@@ -217,34 +243,11 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     if (client() !== activeClient) return;
 
     switch (event.type) {
-      case "connection_state": {
-        connectionState.set(event.state);
-        if (
-          activeClient.driverKind === "mobile-gateway" &&
-          (event.state === "disconnected" || event.state === "revoked")
-        ) {
-          const isZh = language() === "zh";
-          driverBanner.set({
-            tone: "err",
-            title: isZh ? "MobileGateway 连接异常" : "MobileGateway connection failed",
-            detail:
-              event.detail ??
-              (isZh
-                ? "无法连接到远程网关，可一键切回本地 Mock 模式继续使用。"
-                : "Unable to reach remote gateway. Switch back to local Mock mode to continue."),
-            showMockFallback: true,
-          });
-        } else if (event.state === "connected") {
-          driverBanner.set(null);
-        }
-        break;
-      }
-
       case "tool_stage": {
         if (event.sessionId === activeSessionId()) {
           const pct =
             event.progress !== undefined ? ` · ${Math.round(event.progress * 100)}%` : "";
-          stageSummary.set(`${event.stage}${pct}`);
+          stageSummary.set(`${taskLabel(event.stage)}${pct}`);
         }
         sessions.update((list) =>
           list.map((s) =>
@@ -280,23 +283,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     }
   };
 
-  const mountClient = async (nextConfig: DroneClientConfig, isInitialBoot = false) => {
+  const mountClient = async (isInitialBoot = false) => {
     const prev = client();
-    let nextClient: DroneClient;
-    try {
-      nextClient = isInitialBoot ? prev : createDroneClient(nextConfig);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      const isZh = language() === "zh";
-      driverBanner.set({
-        tone: "warn",
-        title: isZh ? "驱动切换受限" : "Driver switch unavailable",
-        detail: msg,
-        showMockFallback: driverKind() !== "mock",
-      });
-      return;
-    }
-
+    const nextClient = isInitialBoot ? prev : createDroneClient(defaultConfig);
     const seq = ++connectSeq;
 
     if (unsubscribeEvents) {
@@ -312,76 +301,77 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       }
     }
 
-    batch(() => {
-      client.set(nextClient);
-      driverKind.set(nextClient.driverKind);
-      connectionState.set("connecting");
-      driverBanner.set(null);
-      if (!isInitialBoot) {
-        artifactPreviewSeq += 1;
-        previewArtifact.set(null);
-        customInspector.set(null);
-        knowledgeDiffText.set(null);
-        resolvingProposalIds.clear();
+    cancelRetry();
+    pendingClient = nextClient;
+    connectionState.set(isInitialBoot ? "connecting" : "reconnecting");
+    unsubscribeEvents = nextClient.events.subscribe((event) => {
+      if (seq !== connectSeq) return;
+      if (event.type === "connection_state" && (event.state === "disconnected" || event.state === "revoked")) {
+        reportFailure(event.detail ?? "");
+      } else if (event.type !== "connection_state") {
+        handleClientEvent(nextClient, event);
       }
     });
 
-    unsubscribeEvents = nextClient.events.subscribe((ev) => handleClientEvent(nextClient, ev));
-
     try {
       await nextClient.connect();
-      if (seq !== connectSeq) {
-        try {
-          nextClient.disconnect();
-        } catch {
-          // Ignore teardown on superseded client
-        }
+      if (seq !== connectSeq || connectionState() === "disconnected") {
+        nextClient.disconnect();
         return;
       }
-
+      pendingClient = undefined;
+      batch(() => {
+        client.set(nextClient);
+        connectionState.set("connected");
+        backendIssue.set(null);
+      });
+      const initialRevision = assistanceRevision;
       const [
         sessionList,
-        modelList,
+        rawModels,
+        providers,
         settingsSnap,
-        fileEntries,
+        assistance,
         projectList,
         hostList,
         jobList,
         memList,
         propList,
         quotaSnap,
-        extItems,
       ] = await Promise.all([
         nextClient.sessions.list(),
         nextClient.settings.listModels(),
+        nextClient.settings.listProviders(),
         nextClient.settings.get(),
-        nextClient.workspace.listFiles(activeCwd()),
+        nextClient.settings.getFastBrain().catch(() => null),
         nextClient.ops.listProjects(),
         nextClient.ops.listHosts(),
         nextClient.ops.listJobs(),
         nextClient.memory?.list() ?? Promise.resolve([]),
         nextClient.memory?.listProposals() ?? Promise.resolve([]),
-        nextClient.statusBar?.quota() ??
-          Promise.resolve({ accountName: "Gyoungwe", fiveHourRemainingPct: 78, sevenDayRemainingPct: 42 }),
-        nextClient.statusBar?.listItems() ?? Promise.resolve([]),
+        nextClient.statusBar?.quota().catch(() => null) ?? null,
       ]);
-      if (seq !== connectSeq) return;
+      if (seq !== connectSeq || connectionState() !== "connected") return;
 
       batch(() => {
-        connectionState.set("connected");
         sessions.set(sessionList);
+        const modelList = connectedModels(rawModels, providers);
         models.set(modelList);
-        workspaceFiles.set(fileEntries);
+        if (!activeCwd() && projectList.length) activeCwd.set(projectList[0].cwd);
         projects.set(projectList);
         hosts.set(hostList);
         jobs.set(jobList);
         memoryItems.set(memList);
         memoryProposals.set(propList);
         accountQuota.set(quotaSnap);
-        extensionStatusItems.set(extItems);
-        selectedModelId.set(pickEnabledModelId(modelList, normalizeModelId(settingsSnap.defaultModel)));
-        if (settingsSnap.fastBrainEnabled !== undefined) {
-          fastBrainEnabled.set(settingsSnap.fastBrainEnabled);
+        retryDelay = 2000;
+        selectedModelId.set(pickEnabledModelId(modelList, settingsSnap.defaultModel));
+        if (initialRevision === assistanceRevision) {
+          if (assistance) updateAssistance(assistance);
+          else {
+            needsJevKey.set(false);
+            fastBrainEnabled.set(Boolean(settingsSnap.fastBrainEnabled));
+          }
         }
         if (settingsSnap.fastBrainLatencyMs !== undefined) {
           fastBrainLatencyMs.set(settingsSnap.fastBrainLatencyMs);
@@ -394,32 +384,23 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         }
       });
 
+      void refreshWorkspaceFiles(activeCwd(), nextClient);
       const firstActive = activeSessionId() ?? sessionList.find((s) => !s.archived)?.id ?? null;
       if (firstActive) {
         void refreshSessionContext(firstActive, nextClient);
       }
     } catch (err) {
       if (seq !== connectSeq) return;
-      const msg = err instanceof Error ? err.message : String(err);
-      const isZh = language() === "zh";
-      batch(() => {
-        connectionState.set("disconnected");
-        driverBanner.set({
-          tone: "err",
-          title: isZh ? "连接驱动失败" : "Failed to connect driver",
-          detail: msg,
-          showMockFallback: nextClient.driverKind !== "mock",
-        });
-      });
+      pendingClient = undefined;
+      // A rejected data request does not mean the workspace is offline.
+      if (connectionState() !== "connected") {
+        reportFailure(err instanceof Error ? err.message : "");
+      }
     }
   };
 
-  const switchDriver = (config: DroneClientConfig) => {
-    void mountClient(config, false);
-  };
-
-  const fallbackToMock = () => {
-    void mountClient({ kind: "mock", streamChunkDelayMs: 15 }, false);
+  const reconnect = () => {
+    if (!disposed && connectionState() === "disconnected") void mountClient();
   };
 
   const applyRouteAndInspectorDefault = (next: ShellRoute) => {
@@ -438,6 +419,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const openSession = (sessionId: string) => {
+    if (leavingBlocked()) return;
     const found = sessions().find((s) => s.id === sessionId);
     batch(() => {
       activeSessionId.set(sessionId);
@@ -471,6 +453,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const setRoute = (next: ShellRoute) => {
+    if (next !== "knowledge" && leavingBlocked()) return;
     if (next === "conversation") {
       openConversation();
       return;
@@ -502,6 +485,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     botId?: InsectId;
     cwd?: string;
   }) => {
+    if (leavingBlocked()) return;
     const cur = client();
     const bot = options?.botId ?? activeBot();
     const cwd = options?.cwd ?? activeCwd();
@@ -605,7 +589,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const citeKnowledgeInConversation = (doc: KnowledgeDocument) => {
-    const excerpt = doc.content.replace(/\s+/g, " ").trim().slice(0, 180);
+    const excerpt = noteBody(doc.content).replace(/\s+/g, " ").trim().slice(0, 180);
     const isZh = language() === "zh";
     const prompt = isZh
       ? `请结合知识库文档「${doc.title}」（${doc.path}）继续分析：\n> ${excerpt}`
@@ -620,8 +604,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const askDroneAboutPaper = (paper: LiteratureRecord) => {
     const isZh = language() === "zh";
     const prompt = isZh
-      ? `请蜻蜓精读并核验文献《${paper.title}》（${paper.journal}, ${paper.year}, DOI: ${paper.doi}），提炼核心方法与可复现要点。`
-      : `Ask Dragonfly to critically review "${paper.title}" (${paper.journal}, ${paper.year}, DOI: ${paper.doi}) and extract reproducible methods.`;
+      ? `请精读并核验文献《${paper.title}》（${paper.journal}, ${paper.year}, DOI: ${paper.doi}），提炼核心方法与可复现要点。`
+      : `Critically review "${paper.title}" (${paper.journal}, ${paper.year}, DOI: ${paper.doi}) and extract reproducible methods.`;
     void createNewSession({
       title: paper.title.length > 42 ? `${paper.title.slice(0, 42)}…` : paper.title,
       initialPrompt: prompt,
@@ -796,7 +780,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
           subtitle: info.subtitle ?? info.path,
           path: info.path,
           loading: false,
-          error: err instanceof Error ? err.message : String(err),
+          error: actionError(err, "无法预览文件，请检查文件是否可用。", "Check that the file is available for preview."),
         });
       }
     }
@@ -872,40 +856,23 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const selectModel = (modelId: string) => {
+    if (!modelId) {
+      selectedModelId.set("");
+      void client().settings.patch({defaultModel:""}).catch(() => {});
+      return;
+    }
+    if (!models().some(m => m.enabled && modelRef(m) === modelId)) return;
     selectedModelId.set(modelId);
-    const matched = models().find((m) => m.id === modelId);
-    const fullId = matched ? `${matched.provider}/${matched.id}` : modelId;
-    void client().settings.patch({ defaultModel: fullId }).catch(() => {});
+    void client().settings.patch({ defaultModel: modelId }).catch(() => {});
   };
 
   const handleModelsChanged = (nextModels: ModelInfo[]) => {
     models.set(nextModels);
+    squadronRevision.update(n => n + 1);
     const curId = selectedModelId();
     const nextId = pickEnabledModelId(nextModels, curId);
-    // Persist the fallback so a reconnect / driver hot-switch does not restore the unchecked model
+    // Persist the fallback so a reconnect does not restore the unchecked model
     if (nextId !== curId) selectModel(nextId);
-  };
-
-  const setFastBrainEnabled = (enabled: boolean) => {
-    fastBrainEnabled.set(enabled);
-    void client().settings.patch({ fastBrainEnabled: enabled }).catch(() => {});
-  };
-
-  const runStressTest = () => {
-    const ensureAndTrigger = async () => {
-      if (!activeSessionId()) {
-        const first = sessions().find((s) => !s.archived);
-        if (first) {
-          openSession(first.id);
-        } else {
-          await createNewSession({ title: "200-Turn Stress Benchmark" });
-        }
-      } else {
-        applyRouteAndInspectorDefault("conversation");
-      }
-      stressTrigger.update((n) => n + 1);
-    };
-    void ensureAndTrigger();
   };
 
   const applyLanguage = (lang: Language) => {
@@ -920,35 +887,12 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
   const statusBarItems = (): StatusBarItem[] => {
     const isZh = language() === "zh";
-    const dk = driverKind();
-    const cs = connectionState();
-    const connTone: StatusBarItem["tone"] =
-      dk === "mock" || cs === "connected"
-        ? "ok"
-        : cs === "connecting"
-          ? "working"
-          : cs === "reconnecting"
-            ? "warn"
-            : "err";
-    const connLabel =
-      dk === "mock"
-        ? shellStr("conn.mock")
-        : cs === "connected"
-          ? shellStr("conn.connected")
-          : cs === "connecting"
-            ? shellStr("conn.connecting")
-            : cs === "reconnecting"
-              ? shellStr("conn.reconnecting")
-              : cs === "revoked"
-                ? shellStr("conn.revoked")
-                : shellStr("conn.disconnected");
-
     const proj = activeProject();
-    const projLabel = proj?.name ?? shortPathSegment(activeCwd());
+    const projLabel = proj?.name ?? (shortPathSegment(activeCwd()) || (isZh ? "默认工作区" : "Default workspace"));
     const projShort = shortPathSegment(proj?.cwd ?? activeCwd());
 
     const q = accountQuota();
-    const quotaLabel = isZh
+    const quotaLabel = !q?.accountName ? "—" : isZh
       ? `账号 ${q.accountName} · 5h ${q.fiveHourRemainingPct}% · 7d ${q.sevenDayRemainingPct}%`
       : `${q.accountName} · 5h ${q.fiveHourRemainingPct}% · 7d ${q.sevenDayRemainingPct}%`;
 
@@ -956,28 +900,23 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     const onlineHosts = allHosts.filter((h) => h.online).length;
     const runningJobs = jobs().filter((j) => j.state === "running").length;
     const hpcLabel = isZh
-      ? `HPC ${onlineHosts}/${allHosts.length || 2} 在线 · ${runningJobs} 作业运行中`
-      : `HPC ${onlineHosts}/${allHosts.length || 2} online · ${runningJobs} running`;
+      ? `HPC ${onlineHosts}/${allHosts.length} 在线 · ${runningJobs} 作业运行中`
+      : `HPC ${onlineHosts}/${allHosts.length} online · ${runningJobs} running`;
 
     const fbOn = fastBrainEnabled();
-    const fbLabel = fbOn
-      ? (isZh ? `快脑 ON · ${fastBrainLatencyMs()}ms` : `Fast-Brain ON · ${fastBrainLatencyMs()}ms`)
-      : (isZh ? "快脑 OFF" : "Fast-Brain OFF");
+    const latency = fastBrainLatencyMs() > 0 ? ` · ${fastBrainLatencyMs()}ms` : "";
+    const fbLabel = needsJevKey()
+      ? (isZh ? "任务辅助待设置密钥" : "Task assistance needs a key")
+      : fbOn
+      ? (isZh ? `任务辅助已开启${latency}` : `Task assistance enabled${latency}`)
+      : (isZh ? "任务辅助已关闭" : "Task assistance disabled");
 
     const hostSlots: StatusBarItem[] = [
-      {
-        id: "driver",
-        align: "left",
-        label: connLabel,
-        tone: connTone,
-        onPress: () => openSettings("sync"),
-        testID: "statusbar-driver",
-      },
       {
         id: "project",
         align: "left",
         label: projLabel,
-        detail: `(${projShort})`,
+        detail: projShort ? `(${projShort})` : undefined,
         tone: "neutral",
         onPress: () => setRoute("projects"),
         testID: "statusbar-project",
@@ -1001,7 +940,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         id: "fastbrain",
         align: "right",
         label: fbLabel,
-        tone: fbOn ? "ok" : "neutral",
+        tone: needsJevKey() ? "warn" : fbOn ? "ok" : "neutral",
         onPress: () => openSettings("fastbrain"),
         testID: "statusbar-fastbrain",
       },
@@ -1015,7 +954,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       },
     ];
 
-    return [...hostSlots, ...extensionStatusItems()];
+    return hostSlots;
   };
 
   const commandActions: CommandPaletteActions = {
@@ -1026,10 +965,14 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     onOpenSettings: () => setRoute("settings"),
     onToggleLanguage: toggleLanguage,
     onSetLanguage: applyLanguage,
-    onRunStressTest: () => runStressTest(),
   };
 
   const dispose = () => {
+    disposed = true;
+    cancelRetry();
+    ++connectSeq;
+    if (pendingClient && pendingClient !== client()) pendingClient.disconnect();
+    pendingClient = undefined;
     if (unsubscribeEvents) {
       unsubscribeEvents();
       unsubscribeEvents = null;
@@ -1041,15 +984,13 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     }
   };
 
-  // Start initial zero-config Mock boot immediately
-  void mountClient(defaultConfig, true);
+  void mountClient(true);
 
   return {
     // Signals
     client,
-    driverKind,
+    backendIssue,
     connectionState,
-    driverBanner,
     route,
     sessions,
     projects,
@@ -1067,8 +1008,10 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     stageSummary,
     memoryItems,
     memoryProposals,
+    registerNoteGuard,
     knowledgeDiffText,
     fastBrainEnabled,
+    updateAssistance,
     fastBrainLatencyMs,
     accountQuota,
     submittingHome,
@@ -1081,8 +1024,6 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     memoryRevision,
     squadronRevision,
     commandOpen,
-    stressTrigger,
-    lastPerfMetrics,
     statusBarItems,
     commandActions,
 
@@ -1101,7 +1042,6 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     archiveSession,
     selectModel,
     handleModelsChanged,
-    setFastBrainEnabled,
     citeKnowledgeInConversation,
     askDroneAboutPaper,
     saveMemoryItem,
@@ -1117,10 +1057,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     openCommandPalette: () => commandOpen.set(true),
     closeCommandPalette: () => commandOpen.set(false),
     toggleCommandPalette: () => commandOpen.update((v) => !v),
-    switchDriver,
-    fallbackToMock,
-    dismissDriverBanner: () => driverBanner.set(null),
-    runStressTest,
+    reconnect,
     applyLanguage,
     toggleLanguage,
     dispose,

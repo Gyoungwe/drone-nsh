@@ -1,13 +1,16 @@
 import { effect, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import type { BotRunRecord, BotSquadronMember } from "../../client";
+import type { BotRunRecord, BotSquadronMember, ModelInfo } from "../../client";
 import { language } from "../../i18n";
-import { InlineBanner, MetaTag, StatusChip, V2Button, type StatusTone } from "../../primitives";
-import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import { modelOptions } from "../../client/model-options";
+import { InlineBanner, Select, MetaTag, StatusChip, V2Button, type StatusTone } from "../../primitives";
+import { assistantName, assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { opsT } from "./strings";
 
 export interface BotSquadronTabProps {
   bots: readonly BotSquadronMember[];
+  models?: readonly ModelInfo[];
+  onSaveModel?: (id: InsectId, model: string | null) => Promise<void>;
   compact?: boolean;
   onSelectBot?: (botId: InsectId) => void;
   onEditBotDoc?: (bot: BotSquadronMember, kind: "soul" | "memory") => void;
@@ -16,6 +19,55 @@ export interface BotSquadronTabProps {
     kind: "soul" | "memory",
     content: string,
   ) => Promise<BotSquadronMember | void> | void;
+}
+
+const FOLLOW_DEFAULT = "default";
+
+function AssistantModel(props: {
+  bot: BotSquadronMember;
+  models: readonly ModelInfo[];
+  save: BotSquadronTabProps["onSaveModel"];
+}) {
+  const saving = signal(false);
+  const failed = signal(false);
+  const options = () => [
+    { value: FOLLOW_DEFAULT, label: opsT("botModelDefault") },
+    ...modelOptions(props.models),
+  ];
+  const supported = () => Boolean(props.save) && props.bot.model !== undefined;
+  const fallback = () => props.bot.modelFallback ||
+    Boolean(props.bot.model && !options().some(o => o.value === props.bot.model));
+  const current = () => fallback() ? FOLLOW_DEFAULT : props.bot.model ?? FOLLOW_DEFAULT;
+
+  const select = async (value: string) => {
+    if (!props.save || saving() || !supported() || value === current()) return;
+    saving.set(true);
+    failed.set(false);
+    try {
+      await props.save(props.bot.id, value === FOLLOW_DEFAULT ? null : value);
+    } catch {
+      failed.set(true);
+    } finally {
+      saving.set(false);
+    }
+  };
+
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>{opsT("botModel")}</Text>
+      <View style={{ maxWidth: 440 }}>
+        <Select testID="bot-model-select" label={opsT("botModel")} size="sm"
+          value={current()} options={options()} disabled={!supported() || saving()}
+          searchable={options().length > 10} onChange={value => void select(value)} />
+      </View>
+      <If when={!supported() || failed() || fallback() || options().length === 1}>
+        <Text testID="bot-model-note" style={{ fontSize: 12, color: palette().inkMuted }}>
+          {!supported() ? opsT("botModelUnsupported") : failed() ? opsT("botModelError") :
+            fallback() ? opsT("botModelFallback") : opsT("botModelEmpty")}
+        </Text>
+      </If>
+    </View>
+  );
 }
 
 function mapBotStatus(status: BotSquadronMember["status"]): {
@@ -88,7 +140,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
     const bot = selectedBot();
     const kind = editingKind();
     if (!bot || !kind) return;
-    const filename = kind === "soul" ? "SOUL.md" : "MEMORY.md";
+    const filename = kind === "soul" ? opsT("botRoleDoc") : opsT("botMemoryDoc");
     savingDoc.set(true);
     saveNotice.set(null);
     void Promise.resolve(props.onSaveBotDoc?.(bot.id, kind, docDraft()))
@@ -101,10 +153,10 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
   };
 
   const botPrimaryName = (bot: BotSquadronMember) =>
-    language() === "zh" ? bot.nameZh : bot.nameEn;
+    assistantName(language() === "zh" ? bot.nameZh : bot.nameEn, language() === "zh");
 
   const targetBotName = (botId: InsectId) => {
-    const colors = INSECT_COLORS[botId];
+    const colors = assistantTheme(botId);
     return language() === "zh" ? colors.labelZh : colors.labelEn;
   };
 
@@ -137,7 +189,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
           >
             <Each of={props.bots} key={(b) => b.id}>
               {(bot) => {
-                const colors = () => INSECT_COLORS[bot().id];
+                const colors = () => assistantTheme(bot().id);
                 const status = () => mapBotStatus(bot().status);
                 const isSelected = () => selectedBot()?.id === bot().id;
 
@@ -202,7 +254,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
           <If when={selectedBot() !== undefined}>
             {() => {
               const bot = () => selectedBot()!;
-              const colors = () => INSECT_COLORS[bot().id];
+              const colors = () => assistantTheme(bot().id);
               const status = () => mapBotStatus(bot().status);
               const soulStats = () => countDocStats(bot().soulContent);
               const memoryStats = () => countDocStats(bot().memoryContent);
@@ -254,7 +306,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                             {botPrimaryName(bot())}
                           </Text>
                           <Text style={{ fontSize: 12, color: palette().inkSubtle }}>
-                            {bot().role}
+                            {bot().role.replace(/\bbots?\b/gi, language() === "zh" ? "助手" : "assistant")}
                           </Text>
                         </View>
                       </View>
@@ -290,6 +342,10 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                       </View>
                     </If>
 
+                    <Each of={props.models ? [bot()] : []} key={member => member.id}>
+                      {member => <AssistantModel bot={member()} models={props.models ?? []} save={props.onSaveModel} />}
+                    </Each>
+
                     {/* SOUL.md & MEMORY.md Hyperlinks */}
                     <View style={{ gap: 6, paddingTop: 4, borderTopWidth: 1, borderTopColor: palette().border }}>
                       <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkSubtle }}>
@@ -298,7 +354,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                         <Button
                           testID="ops-bot-doc-soul"
-                          accessibilityLabel="SOUL.md"
+                          accessibilityLabel={opsT("botRoleDoc")}
                           onPress={() => handleOpenDoc(bot(), "soul")}
                           style={{
                             flexDirection: "row",
@@ -325,7 +381,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                               textDecorationLine: "underline",
                             }}
                           >
-                            SOUL.md
+                            {opsT("botRoleDoc")}
                           </Text>
                           <Text
                             testID="ops-bot-doc-soul-stats"
@@ -344,7 +400,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
 
                         <Button
                           testID="ops-bot-doc-memory"
-                          accessibilityLabel="MEMORY.md"
+                          accessibilityLabel={opsT("botMemoryDoc")}
                           onPress={() => handleOpenDoc(bot(), "memory")}
                           style={{
                             flexDirection: "row",
@@ -371,7 +427,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                               textDecorationLine: "underline",
                             }}
                           >
-                            MEMORY.md
+                            {opsT("botMemoryDoc")}
                           </Text>
                           <Text
                             testID="ops-bot-doc-memory-stats"
@@ -421,7 +477,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                             }}
                           >
                             {opsT("botDocEditing", {
-                              file: editingKind() === "soul" ? "SOUL.md" : "MEMORY.md",
+                              file: editingKind() === "soul" ? opsT("botRoleDoc") : opsT("botMemoryDoc"),
                             })}
                           </Text>
                           <V2Button
@@ -574,7 +630,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                     </Each>
                   </View>
 
-                  {/* Bot Handoffs Card */}
+                  {/* Assistant Handoffs Card */}
                   <View
                     testID="ops-bot-handoffs-card"
                     style={{
@@ -596,7 +652,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                     </If>
                     <Each of={handoffs()} key={(h) => h.id}>
                       {(ho) => {
-                        const targetColor = () => INSECT_COLORS[ho().toBotId];
+                        const targetColor = () => assistantTheme(ho().toBotId);
                         return (
                           <View
                             testID={`ops-bot-handoff-${ho().id}`}

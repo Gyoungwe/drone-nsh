@@ -1,3 +1,4 @@
+import { actionError } from "../../i18n/feedback";
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ComputeHost, ComputeJob } from "../../client";
@@ -70,7 +71,7 @@ export function ComputeTab(props: ComputeTabProps) {
   const jobLogs = signal<Record<string, string>>({});
 
   const hostLabelFor = (hostId: string): string =>
-    props.hosts.find((h) => h.id === hostId)?.label ?? hostId;
+    props.hosts.find((h) => h.id === hostId)?.label ?? "—";
 
   const handleAddHost = () => {
     const label = hostLabelDraft().trim();
@@ -95,7 +96,7 @@ export function ComputeTab(props: ComputeTabProps) {
     void props
       .onTestHost(hostId)
       .then((res) => {
-        hostTestResults.set({ ...hostTestResults(), [hostId]: res });
+        hostTestResults.set({ ...hostTestResults(), [hostId]: { ...res, message: res.ok ? opsT("computeOnline") : opsT("computeOffline") } });
       })
       .catch((err: unknown) => {
         hostTestResults.set({
@@ -103,7 +104,7 @@ export function ComputeTab(props: ComputeTabProps) {
           [hostId]: {
             ok: false,
             latencyMs: 0,
-            message: err instanceof Error ? err.message : String(err),
+            message: actionError(err, "请检查主机地址和访问权限。", "Check the host address and access permissions."),
           },
         });
       })
@@ -119,7 +120,7 @@ export function ComputeTab(props: ComputeTabProps) {
     }
     const loader = props.onGetJobLog
       ? props.onGetJobLog(job.id)
-      : Promise.resolve(job.logSnippet ?? `[${job.id}] ${job.name} (${job.state})`);
+      : Promise.resolve(job.logSnippet ?? job.name);
     void loader.then((logText) => {
       jobLogs.set({ ...jobLogs(), [job.id]: logText });
       if (props.onInspectJobLog) {
@@ -352,7 +353,6 @@ export function ComputeTab(props: ComputeTabProps) {
                     >
                       {job().name}
                     </Text>
-                    <MetaTag>{job().id}</MetaTag>
                     <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
                       {hostLabelFor(job().hostId)}
                     </Text>

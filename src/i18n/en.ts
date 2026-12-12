@@ -3,7 +3,6 @@ import type { I18nKey } from "./zh";
 export const enDict: Record<I18nKey, string> = {
   // Brand & Shell
   "app.name": "Drone",
-  "app.tagline": "Quiet Monochrome Research Workbench",
   "nav.home": "Home",
   "nav.projects": "Projects",
   "nav.conversation": "Conversation",
@@ -49,7 +48,7 @@ export const enDict: Record<I18nKey, string> = {
   "knowledge.searchPlaceholder": "Search notes, gene symbols, or conclusions…",
   "knowledge.diffPreview": "Pre-save Diff Preview",
   "knowledge.save": "Save Changes",
-  "knowledge.saved": "Saved to Knowledge Vault",
+  "knowledge.saved": "Saved to Knowledge Base",
   "literature.title": "Literature & Verification",
   "literature.searchPlaceholder": "Search title, author, DOI, or species…",
   "literature.verified": "Verified",
@@ -58,7 +57,7 @@ export const enDict: Record<I18nKey, string> = {
   "literature.preview": "Open Preview",
 
   // Ops Drawer
-  "ops.bots": "Insect Squadron",
+  "ops.bots": "Assistant team",
   "ops.projects": "Project Spaces",
   "ops.jobs": "Compute Jobs",
   "ops.schedules": "Schedules",
@@ -73,14 +72,10 @@ export const enDict: Record<I18nKey, string> = {
   "settings.title": "Extensions & Settings",
   "settings.appearance": "Language & Preferences",
   "settings.providers": "Models & Connections",
-  "settings.mobileLink": "Mobile Link",
   "settings.language": "Language",
   "settings.language.zh": "简体中文",
   "settings.language.en": "English",
   "settings.close": "Close",
-  "settings.driver": "Backend Driver",
-  "settings.driver.mock": "Bioinformatics Mock",
-  "settings.driver.gateway": "Mobile Gateway WS",
 
   // Primitives & Common
   "common.confirm": "Confirm",
@@ -90,20 +85,7 @@ export const enDict: Record<I18nKey, string> = {
   "common.all": "All",
   "common.empty": "Nothing here yet",
   "common.loading": "Loading…",
-  "common.connected": "Connected",
-  "common.reconnecting": "Reconnecting…",
-  "common.disconnected": "Disconnected",
   "common.readonly": "Read-only",
   "common.collaborate": "Collaborate",
 
-  // Showcase
-  "showcase.title": "Drone NSH Foundation",
-  "showcase.subtitle": "Quiet Monochrome v2 · 12 Primitives · 120fps Motion · Dual-Driver Client",
-  "showcase.tab.primitives": "Primitives",
-  "showcase.tab.motion": "120fps Motion",
-  "showcase.tab.stream": "Bio Stream",
-  "showcase.openModal": "Open Modal",
-  "showcase.openSheet": "Open Sheet",
-  "showcase.triggerStream": "Advance Stream",
-  "showcase.incrementTokens": "+1,280 Tokens",
 };

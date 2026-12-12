@@ -1,8 +1,9 @@
+import { pageStyle, PAGE } from "../../theme/page";
 import { Scroll, Text, View } from "nsh";
 import type { ModelInfo, SessionSummary } from "../../client/types";
 import { MeadowLine } from "../../motion";
 import { ActionChip } from "../../primitives";
-import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { EditorialClock } from "./EditorialClock";
 import {
   ResearchComposer,
@@ -51,11 +52,7 @@ export function HomeScreen(props: HomeScreenProps) {
   return (
     <View
       testID={props.testID ?? "home-screen"}
-      style={{
-        flex: 1,
-        backgroundColor: palette().canvas,
-        justifyContent: "space-between",
-      }}
+      style={pageStyle()}
     >
       <Scroll
         style={{ flex: 1 }}
@@ -63,10 +60,7 @@ export function HomeScreen(props: HomeScreenProps) {
           flexGrow: 1,
           justifyContent: "center",
           alignItems: "center",
-          paddingHorizontal: props.compact ? 16 : 36,
-          paddingTop: props.compact ? 28 : 48,
-          paddingBottom: 24,
-          gap: props.compact ? 24 : 32,
+          gap: PAGE.gap,
         }}
       >
         <EditorialClock now={props.now} compact={props.compact} />
@@ -108,7 +102,7 @@ export function HomeScreen(props: HomeScreenProps) {
             </Text>
             <Each of={recentList()} key={(s) => s.id}>
               {(session) => {
-                const colors = () => INSECT_COLORS[session().botId];
+                const colors = () => assistantTheme(session().botId);
                 return (
                   <ActionChip
                     testID={`home-resume-${session().id}`}

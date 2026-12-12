@@ -21,7 +21,6 @@ export interface CommandPaletteActions {
   onOpenSettings?: () => void;
   onToggleLanguage?: () => void;
   onSetLanguage?: (lang: Language) => void;
-  onRunStressTest?: (turns?: number) => void;
 }
 
 export interface CommandSpec extends CommandItem {
@@ -128,7 +127,7 @@ export function buildCommandCatalog(
       group: navGroup,
       shortcut: "mod+,",
       checked: ctx?.activeScreen === "settings",
-      keywords: ["settings", "extensions", "shezhi", "设置", "扩展", "fastbrain", "快脑", "gateway"],
+      keywords: ["settings", "extensions", "shezhi", "设置", "扩展", "fastbrain", "任务辅助"],
       run: () => {
         if (actions.onOpenSettings) actions.onOpenSettings();
         else actions.onNavigateScreen?.("settings");
@@ -143,7 +142,7 @@ export function buildCommandCatalog(
       run: () => actions.onNavigateScreen?.("conversation"),
     },
 
-    // 2. Sessions & Benchmark
+    // 2. Sessions
     {
       id: "session:new",
       label: cmdT("actionNewSession"),
@@ -151,13 +150,6 @@ export function buildCommandCatalog(
       shortcut: "mod+n",
       keywords: ["new", "session", "xinjian", "新建", "对话", "chat", "create"],
       run: () => actions.onNewSession?.(),
-    },
-    {
-      id: "bench:stress-200",
-      label: cmdT("actionStress200"),
-      group: actionGroup,
-      keywords: ["200", "stress", "benchmark", "yace", "压测", "perf", "性能", "turns"],
-      run: () => actions.onRunStressTest?.(200),
     },
 
     // 3. 5 Insect Bots

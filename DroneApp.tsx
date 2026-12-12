@@ -1,0 +1,295 @@
+import { opsT } from "./src/screens/ops/strings";
+import { signal, effect, keymap, View } from "nsh";
+import {
+  ArtifactPreviewSlot,
+  BotDocEditorSlot,
+  createDroneApp,
+  JobLogPreviewSlot,
+  SkillPreviewSlot,
+} from "./src/app";
+import { language } from "./src/i18n";
+import { InlineBanner, V2Button } from "./src/primitives";
+import { CommandPalette } from "./src/screens/command";
+import { ConversationScreen } from "./src/screens/conversation";
+import { HomeScreen } from "./src/screens/home";
+import { KnowledgeScreen } from "./src/screens/knowledge";
+import { LiteratureScreen } from "./src/screens/literature";
+import { SquadronScheduleScreen } from "./src/screens/ops";
+import { ProjectsScreen } from "./src/screens/projects";
+import { ExtensionsSettingsScreen } from "./src/screens/settings";
+import { WorkbenchShell } from "./src/screens/shell";
+import { applyDroneTheme, assistantName, palette } from "./src/theme";
+
+applyDroneTheme();
+
+export function DroneApp(config?: import("./src/client").DroneClientConfig) {
+  const knowledgeInspector = signal<import("./src/screens/knowledge/notes").NoteContext | null>(null);
+  const app = createDroneApp(config);
+  const pendingOpen = signal(false);
+  effect(() => {
+    if (app.route() !== "knowledge") {
+      pendingOpen.set(false);
+      knowledgeInspector.set(null);
+      app.knowledgeDiffText.set(null);
+    }
+  });
+
+  effect(() => () => app.dispose());
+
+  // Register native desktop/hardware-keyboard shortcuts (Quiet Paper Light, no dark-mode toggle)
+  keymap.bind({
+    "mod+k": () => app.toggleCommandPalette(),
+    "mod+1": () => app.setRoute("home"),
+    "mod+2": () => app.setRoute("projects"),
+    "mod+3": () => app.setRoute("knowledge"),
+    "mod+4": () => app.setRoute("literature"),
+    "mod+5": () => app.setRoute("squadron"),
+    "mod+,": () => app.setRoute("settings"),
+    "mod+n": () => {
+      void app.createNewSession();
+    },
+  });
+
+  const isZh = () => language() === "zh";
+
+  const customInspectorTitle = () => {
+    const custom = app.customInspector();
+    if (!custom) return undefined;
+    if (custom.kind === "bot-doc") {
+      const botName = assistantName(isZh() ? custom.bot.nameZh : custom.bot.nameEn, isZh());
+      const docName = custom.docKind === "soul" ? opsT("botRoleDoc") : opsT("botMemoryDoc");
+      return `${botName} · ${docName}`;
+    }
+    if (custom.kind === "job-log") {
+      return isZh() ? `作业日志 · ${custom.job.name}` : `Job Log · ${custom.job.name}`;
+    }
+    return isZh() ? `技能简介 · ${custom.skill.name}` : `Skill Guide · ${custom.skill.name}`;
+  };
+
+  const renderCustomInspectorSlot = () => {
+    const custom = app.customInspector();
+    if (!custom) return undefined;
+    if (custom.kind === "bot-doc") {
+      return (
+        <BotDocEditorSlot
+          bot={custom.bot}
+          kind={custom.docKind}
+          onSave={app.saveBotDoc}
+          onClose={app.closeCustomInspector}
+        />
+      );
+    }
+    if (custom.kind === "job-log") {
+      return (
+        <JobLogPreviewSlot
+          job={custom.job}
+          logText={custom.logText}
+          onClose={app.closeCustomInspector}
+        />
+      );
+    }
+    return (
+      <SkillPreviewSlot
+        skill={custom.skill}
+        onClose={app.closeCustomInspector}
+      />
+    );
+  };
+
+  return (
+    <View
+      testID="drone-app-root"
+      style={{
+        flex: 1,
+        width: "100%",
+        height: "100%",
+        backgroundColor: palette().canvas,
+      }}
+    >
+      <If when={app.backendIssue() !== null}>
+        <View testID="backend-unavailable" accessibilityLiveRegion="polite"
+          style={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: 4, backgroundColor: palette().canvas }}>
+          <InlineBanner tone="warn" title={isZh() ? "工作台后台未就绪" : "Workspace unavailable"}
+            actions={
+              <V2Button testID="backend-retry" variant="secondary" size="sm"
+                disabled={app.connectionState() !== "disconnected"} onPress={app.reconnect}>
+                {isZh() ? "重试" : "Retry"}
+              </V2Button>
+            }>
+            {app.backendIssue() === "missing"
+              ? (isZh() ? "缺少启动所需的文件，请检查安装是否完整。" : "Some required files are missing. Check the installation.")
+              : app.backendIssue() === "timeout"
+                ? (isZh() ? "启动时间过长，请稍后重试。" : "Startup took too long. Try again shortly.")
+                : app.backendIssue() === "stopped"
+                  ? (isZh() ? "后台意外停止，暂时无法更新研究数据。" : "The workspace stopped unexpectedly. Research data cannot be updated yet.")
+                  : (isZh() ? "后台未能正常启动，请稍后重试。" : "The workspace could not start. Please try again.")}
+          </InlineBanner>
+        </View>
+      </If>
+
+      {/* Unified Coplanar Paper & Ink Workbench Shell + 7 Native Views + Global StatusBar */}
+      <WorkbenchShell
+        testID="drone-workbench-shell"
+        route={app.route()}
+        onRouteChange={app.setRoute}
+        sessions={app.sessions()}
+        activeSessionId={app.activeSessionId()}
+        activeProjectName={app.activeProject()?.name}
+        onNewSession={() => {
+          void app.createNewSession();
+        }}
+        onSelectSession={app.openSession}
+        onArchiveSession={(id) => {
+          void app.archiveSession(id);
+        }}
+        workspaceFiles={app.workspaceFiles()}
+        workspacePath={app.activeCwd()}
+        onSelectFile={app.openFilePreview}
+        contextUsage={app.contextUsage()}
+        stageSummary={app.stageSummary()}
+        showLegacyMemory={false}
+        noteContext={knowledgeInspector()}
+        knowledgeDiffText={app.knowledgeDiffText()}
+        memoryProposals={app.memoryProposals()}
+        onResolveMemoryProposal={app.resolveMemoryProposal}
+        previewArtifact={app.previewArtifact()}
+        artifactPreviewSlot={
+          app.previewArtifact() ? (
+            <ArtifactPreviewSlot
+              artifact={app.previewArtifact()!}
+              onClose={app.closeArtifactPreview}
+            />
+          ) : undefined
+        }
+        onCloseArtifactPreview={app.closeArtifactPreview}
+        hasCustomInspector={Boolean(app.customInspector())}
+        customInspectorSlot={renderCustomInspectorSlot()}
+        customInspectorTitle={customInspectorTitle()}
+        sidebarOpen={app.sidebarOpen()}
+        onSidebarOpenChange={(open) => app.sidebarOpen.set(open)}
+        inspectorOpen={app.inspectorOpen() && (app.route() !== "knowledge" || Boolean(knowledgeInspector()) || (pendingOpen() && app.memoryProposals().some(p => p.status === "pending")))}
+        onInspectorOpenChange={(open) => {
+          app.inspectorOpen.set(open);
+          if (app.route() === "knowledge") pendingOpen.set(open);
+          if (!open) {
+            app.closeArtifactPreview();
+            app.customInspector.set(null);
+          }
+        }}
+        onOpenCommandPalette={app.openCommandPalette}
+        statusBarItems={app.statusBarItems()}
+      >
+        <View style={{ flex: 1, minHeight: 0 }}>
+          <If when={app.route() === "home"}>
+            <HomeScreen
+              testID="screen-home"
+              selectedBot={app.activeBot()}
+              onSelectBot={(botId) => app.activeBot.set(botId)}
+              models={app.models()}
+              selectedModelId={app.selectedModelId()}
+              onSelectModel={app.selectModel}
+              onSubmitPrompt={(payload) => {
+                void app.submitFromHome(payload);
+              }}
+              recentSessions={app.sessions()}
+              onOpenSession={app.openSession}
+              submitting={app.submittingHome()}
+            />
+          </If>
+
+          <If when={app.route() === "projects"}>
+            <ProjectsScreen
+              testID="screen-projects"
+              client={app.client()}
+              projects={app.projects()}
+              activeCwd={app.activeCwd()}
+              sessions={app.sessions()}
+              onProjectsChange={(next) => app.projects.set(next)}
+              onSelectProjectCwd={app.selectProjectCwd}
+              onSelectProject={app.selectProject}
+              onOpenSession={app.openSession}
+              onCreateSessionInProject={app.createSessionInProject}
+            />
+          </If>
+
+          <If when={app.route() === "conversation" && Boolean(app.activeSessionId())}>
+            <ConversationScreen
+              testID="screen-conversation"
+              client={app.client()}
+              sessionId={app.activeSessionId()!}
+              selectedBot={app.activeBot()}
+              onSelectBot={(botId) => app.activeBot.set(botId)}
+              models={app.models()}
+              selectedModelId={app.selectedModelId()}
+              onSelectModel={app.selectModel}
+              onForkMessage={app.forkFromMessage}
+              onOpenAttachment={app.openAttachmentPreview}
+            />
+          </If>
+
+          <If when={app.route() === "knowledge"}>
+            <KnowledgeScreen
+              testID="screen-knowledge"
+              registerNoteGuard={app.registerNoteGuard}
+              pendingCount={app.memoryProposals().filter(p => p.status === "pending").length}
+              onShowPending={() => { pendingOpen.set(true); app.inspectorOpen.set(true); }}
+              onInspectorChange={(context) => knowledgeInspector.set(context)}
+              client={app.client()}
+              memoryRevision={app.memoryRevision()}
+              onOpenInConversation={app.citeKnowledgeInConversation}
+              onDiffPreviewChange={(diffText) => app.knowledgeDiffText.set(diffText)}
+            />
+          </If>
+
+          <If when={app.route() === "literature"}>
+            <LiteratureScreen
+              testID="screen-literature"
+              client={app.client()}
+            />
+          </If>
+
+          <If when={app.route() === "squadron"}>
+            <SquadronScheduleScreen
+              testID="screen-squadron"
+              models={app.models()}
+              client={app.client()}
+              activeTab={app.squadronTab()}
+              onTabChange={(tab) => app.squadronTab.set(tab)}
+              onSelectBot={(botId) => app.activeBot.set(botId)}
+              onEditBotDoc={app.openBotDocEditor}
+              onInspectJobLog={app.openJobLogInspector}
+              revision={app.squadronRevision()}
+            />
+          </If>
+
+          <If when={app.route() === "settings"}>
+            <ExtensionsSettingsScreen
+              testID="screen-settings"
+              client={app.client()}
+              connectionState={app.connectionState()}
+              activeTab={app.settingsTab()}
+              onTabChange={(tab) => {
+                if (tab !== "skills") app.customInspector.set(null);
+                app.settingsTab.set(tab);
+              }}
+              onFastBrainChange={app.updateAssistance}
+              onDefaultModelChange={app.selectModel}
+              onModelsChanged={app.handleModelsChanged}
+              onPreviewSkill={app.openSkillPreview}
+            />
+          </If>
+        </View>
+      </WorkbenchShell>
+
+      {/* Global Centered CommandPalette (Paper & Ink Light) */}
+      <CommandPalette
+        testID="global-command-palette"
+        open={app.commandOpen()}
+        onClose={app.closeCommandPalette}
+        actions={app.commandActions}
+        activeScreen={app.route()}
+        activeBotId={app.activeBot()}
+      />
+    </View>
+  );
+}

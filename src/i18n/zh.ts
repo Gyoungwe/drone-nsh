@@ -1,7 +1,6 @@
 export const zhDict = {
   // Brand & Shell
   "app.name": "Drone",
-  "app.tagline": "静谧科研工作台",
   "nav.home": "首页",
   "nav.projects": "项目",
   "nav.conversation": "对话",
@@ -18,7 +17,7 @@ export const zhDict = {
   "home.greeting.morning": "早安，开始今天的研究",
   "home.greeting.afternoon": "午后好，继续推进手头的课题",
   "home.greeting.evening": "晚上好，梳理今天的实验与文献",
-  "home.composer.placeholder": "输入科研问题、实验设计或 @ 指定昆虫助手…",
+  "home.composer.placeholder": "输入科研问题、实验设计或 @ 指定研究助手…",
   "home.composer.submit": "开始研究",
   "home.composer.queue": "加入队列",
   "home.composer.dispatch": "派发助手",
@@ -56,7 +55,7 @@ export const zhDict = {
   "literature.preview": "打开预览",
 
   // Ops Drawer
-  "ops.bots": "昆虫编队",
+  "ops.bots": "助手编队",
   "ops.projects": "课题空间",
   "ops.jobs": "算力作业",
   "ops.schedules": "定时巡航",
@@ -71,14 +70,10 @@ export const zhDict = {
   "settings.title": "扩展与设置",
   "settings.appearance": "语言与偏好",
   "settings.providers": "模型与连接",
-  "settings.mobileLink": "移动互联",
   "settings.language": "界面语言",
   "settings.language.zh": "简体中文",
   "settings.language.en": "English",
   "settings.close": "关闭",
-  "settings.driver": "后端驱动",
-  "settings.driver.mock": "生信演示数据",
-  "settings.driver.gateway": "Mobile Gateway 直连",
 
   // Primitives & Common
   "common.confirm": "确认",
@@ -88,22 +83,9 @@ export const zhDict = {
   "common.all": "全部",
   "common.empty": "暂无内容",
   "common.loading": "正在加载…",
-  "common.connected": "已连接",
-  "common.reconnecting": "正在重连…",
-  "common.disconnected": "未连接",
   "common.readonly": "只读模式",
   "common.collaborate": "协作模式",
 
-  // Showcase
-  "showcase.title": "Drone NSH 原生底座",
-  "showcase.subtitle": "Quiet Monochrome v2 · 12 共享原语 · 120fps 原生动效 · 双驱动契约",
-  "showcase.tab.primitives": "共享原语",
-  "showcase.tab.motion": "120fps 动效",
-  "showcase.tab.stream": "生信流式预览",
-  "showcase.openModal": "打开居中弹窗",
-  "showcase.openSheet": "打开侧边抽屉",
-  "showcase.triggerStream": "推进演示流",
-  "showcase.incrementTokens": "+1,280 Tokens",
 } as const;
 
 export type I18nKey = keyof typeof zhDict;

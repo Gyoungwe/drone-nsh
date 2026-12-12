@@ -7,6 +7,15 @@ applyDroneTheme();
 
 function KnowledgeHarness() {
   const client = createMockFixtureDriver({ streamChunkDelayMs: 5 });
+  const tree = client.knowledge.tree;
+  client.knowledge.tree = async () => [...await tree(), {
+    id: "private", title: "System", kind: "note", path: "Hidden.md", tags: ["drone/system"],
+  }];
+  const read = client.knowledge.read;
+  client.knowledge.read = async path => path !== "Hidden.md" ? read(path) : {
+    path, title: "System", tags: ["drone/system"], updatedAt: 0,
+    content: "![Chart](https://example.invalid/chart.png)",
+  };
   const lastOpenedInChat = signal<string | null>(null);
 
   return (

@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar, coplanar subagent, fork, card-separated right inspector with context breakdown & file preview)", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 820, platform: "macos" });
+  const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
 
   // Lands on HomeScreen with 6 research scenario cards, no dark-mode toggle, and global bottom StatusBar
   await app.waitFor("id:screen-home");
@@ -13,10 +13,13 @@ test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar,
   expect(app.shows("id:workbench-inspector")).toBe(false);
 
   const homeText = app.texts().join("\n");
-  expect(homeText).toContain("Mock 演示");
+  expect(homeText).not.toContain("Mock");
+  expect(homeText).not.toContain("NSH");
+  expect(app.shows("id:statusbar-driver")).toBe(false);
+  expect(app.shows("id:backend-unavailable")).toBe(false);
   expect(homeText).toContain("账号 Gyoungwe · 5h 78% · 7d 42%");
   expect(homeText).toContain("HPC 2/2 在线 · 1 作业运行中");
-  expect(homeText).toContain("快脑 ON · 12ms");
+  expect(homeText).toContain("任务辅助已开启 · 12ms");
 
   // Open seeded conversation via sidebar session row
   await app.press("id:sidebar-session-open-sess-lung-gut-01");
@@ -59,7 +62,7 @@ test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar,
 });
 
 test("E2E 2: 6-item sidebar, StatusBar quick jumps (Projects default-open inspector & slimmed Compute + right-pane log), CommandPalette navigation", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 820, platform: "macos" });
+  const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:screen-home");
 
   // Verify 6 primary sidebar nav items (no redundant "conversation" tab)
@@ -99,7 +102,7 @@ test("E2E 2: 6-item sidebar, StatusBar quick jumps (Projects default-open inspec
   await app.press("前往知识与记忆");
   await app.waitFor("id:screen-knowledge");
   expect(app.shows("id:command-palette-root")).toBe(false);
-  expect(app.shows("id:inspector-knowledge-panel")).toBe(true);
+  expect(app.shows("id:inspector-knowledge-panel")).toBe(false);
 
   // CommandPalette -> Literature via alias "lit" (outer right inspector collapsed)
   await app.press("id:sidebar-cmdk");
@@ -117,7 +120,7 @@ test("E2E 2: 6-item sidebar, StatusBar quick jumps (Projects default-open inspec
 });
 
 test("E2E 3: ProjectsScreen collapsible cwd migration/create/trust/archive & right-pane tree + KnowledgeScreen dual-tab inline proposal accept syncs SharedMemoryPane", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 820, platform: "macos" });
+  const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:screen-home");
 
   // 1. ProjectsScreen: right inspector open by default, migration input collapsed by default
@@ -161,21 +164,36 @@ test("E2E 3: ProjectsScreen collapsible cwd migration/create/trust/archive & rig
 
   // 2. KnowledgeScreen: Diff card hidden when clean, appears on edit; inline proposal refine & accept syncs SharedMemoryPane
   await app.press("id:sidebar-nav-knowledge");
-  await app.waitFor("id:knowledge-editor-input");
+  await app.waitFor("id:knowledge-toggle-folders");
+    await app.press("id:knowledge-toggle-folders");
+    await app.press("id:knowledge-node-kn-scvi");
+    await app.waitFor("id:knowledge-reader-view");
+    await app.waitFor("id:note-outline-0");
+    expect(app.shows("id:note-backlinks")).toBe(true);
+    expect(app.shows("id:note-related")).toBe(true);
+    expect(app.shows("id:note-sessions")).toBe(true);
+    await app.press("id:note-outline-0");
+    await app.press("源码模式");
+    await app.waitFor("id:knowledge-editor-input");
   await app.waitFor("id:inspector-kb-proposals");
   expect(app.shows("id:inspector-kb-diff-section")).toBe(false);
 
   await app.type("id:knowledge-editor-input", "\n- NSH-8f 记忆沉淀验证通过");
   await app.waitFor("id:inspector-kb-diff-text");
+  await app.press("id:sidebar-nav-home");
+  await app.waitFor("id:knowledge-status-banner");
+  expect(app.shows("id:screen-knowledge")).toBe(true);
   expect(app.texts().join("\n")).toContain("NSH-8f 记忆沉淀验证通过");
 
   // Inline refine proposal prop-1 and accept to Global so SharedMemoryPane updates immediately
+  await app.press("id:proposal-open-prop-1");
+  await app.waitFor("id:proposal-diff-prop-1");
   await app.press("id:proposal-edit-prop-1");
   await app.waitFor("id:proposal-title-input-prop-1");
   await app.clear("id:proposal-title-input-prop-1");
   await app.type("id:proposal-title-input-prop-1", "scVI 批次整合精炼结论");
   await app.press("id:proposal-accept-global-prop-1");
-  await app.waitUntil(() => app.texts().join("\n").includes("已采纳"));
+  await app.waitUntil(() => !app.shows("id:proposal-open-prop-1"));
 
   await app.press("id:knowledge-top-tabs >> 共享记忆");
   await app.waitFor("id:shared-memory-pane");
@@ -183,7 +201,7 @@ test("E2E 3: ProjectsScreen collapsible cwd migration/create/trust/archive & rig
 });
 
 test("E2E 4: LiteratureScreen categories, DOI import, zero Zotero, institution login, immersive PDF reader with translate & in-page Ask Dragonfly", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 820, platform: "macos" });
+  const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:screen-home");
 
   await app.press("id:sidebar-nav-literature");
@@ -222,8 +240,8 @@ test("E2E 4: LiteratureScreen categories, DOI import, zero Zotero, institution l
   expect(app.count("id:lazy-artifact-webview")).toBe(0);
 });
 
-test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to conversation, skill right-pane preview, Fast-Brain StatusBar sync, driver switch)", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 820, platform: "macos" });
+test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to conversation, skill right-pane preview, Task Assistance StatusBar sync, sync settings)", async () => {
+  const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:screen-home");
 
   // 1. Squadron -> click SOUL.md -> opens coplanar right-pane editor -> edit & save
@@ -241,22 +259,28 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   await app.press("id:inspector-botdoc-close");
   await app.waitUntil(() => !app.shows("id:workbench-inspector"));
 
-  // 2. StatusBar Fast-Brain slot jumps directly to Settings -> Fast-Brain tab
+  // 2. StatusBar Task Assistance slot jumps directly to Settings -> Task Assistance tab
   await app.press("id:statusbar-fastbrain");
   await app.waitFor("id:screen-settings");
   await app.waitFor("id:settings-tab-fastbrain");
-  expect(app.texts().join("\n")).toContain("快脑 ON · 12ms");
-  await app.press("id:settings-fastbrain-switch");
-  await app.waitUntil(() => app.texts().join("\n").includes("快脑 OFF"));
+  expect(app.texts().join("\n")).toContain("任务辅助已开启 · 12ms");
+  await app.waitFor("id:assistance-mode");
+  await app.press("id:assistance-mode >> Jev 密钥");
+  await app.waitFor("id:assistance-key");
+  expect(app.texts()).toContain("任务辅助待设置密钥");
+  await app.press("id:assistance-mode >> 关闭");
+  await app.waitUntil(() => app.texts().join("\n").includes("任务辅助已关闭"));
 
   // 3. Extensions & Skills tab: local extension hot-load + skill click opens right-pane Chinese overview
-  await app.press("扩展与技能");
+  await app.press("扩展");
   await app.waitFor("id:settings-tab-extensions");
-  expect(app.texts().join("\n")).toContain("@gyoungwe/drone-harness");
+  expect(app.texts().join("\n")).not.toContain("@gyoungwe/drone-harness");
   await app.type("id:settings-local-ext-input", "~/dev/spatial-qc-ext");
   await app.press("id:settings-local-ext-add-btn");
   await app.waitUntil(() => app.texts().join("\n").includes("spatial-qc-ext"));
 
+  await app.press("技能");
+  await app.press("id:settings-repo-toggle-drone-bio/bio-skills");
   await app.press("id:settings-skill-select-skill-nature-figure");
   await app.waitFor("id:inspector-skill-slot");
   await app.waitFor("id:inspector-skill-summary");
@@ -265,31 +289,34 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   await app.waitUntil(() => !app.shows("id:workbench-inspector"));
 
   // 4. Models tab: disable deepseek-r1 & test provider connectivity
-  await app.press("模型与账号");
+  await app.press("模型配置");
   await app.waitFor("id:settings-tab-models");
   await app.press("id:settings-model-toggle-deepseek-r1");
+  await app.press("供应商");
   await app.press("id:settings-test-provider-btn");
   await app.waitFor("id:settings-test-result-banner");
   expect(app.texts().join("\n")).toContain("142 ms");
 
-  // 5. Sync tab: hot-switch Mock -> MobileGateway -> Mock
   await app.press("互联与同步");
   await app.waitFor("id:settings-tab-sync");
-  await app.press("Mobile Gateway");
-  await app.waitFor("id:settings-gateway-form");
-  await app.clear("id:settings-gateway-origin-input");
-  await app.type("id:settings-gateway-origin-input", "http://127.0.0.1:49999");
-  await app.type("id:settings-device-token-input", "tok_e2e_verify");
-  await app.press("id:settings-connect-live-btn");
-
-  await app.press("本地演示");
-  await app.waitFor("id:settings-switch-mock-btn");
-  await app.press("id:settings-switch-mock-btn");
-  await app.waitUntil(() => app.texts().join("\n").includes("已连接"), { timeout: 3000 });
+  expect(app.shows("id:settings-webdav-card")).toBe(true);
+  expect(app.shows("id:settings-section-driver")).toBe(false);
+  expect(app.texts().join("\n")).not.toContain("本地原生管道");
+  await app.press("id:sidebar-nav-squadron");
+  await app.waitFor("id:bot-model-select");
+  await app.press("id:bot-model-select");
+  expect(app.texts()).toContain("Gemini 3.5 Pro");
+  expect(app.texts()).not.toContain("DeepSeek R1");
+  await app.press("Gemini 3.5 Pro");
+  await app.press("id:sidebar-session-open-sess-lung-gut-01");
+  await app.waitFor("id:conversation-model-select");
+  await app.press("id:conversation-model-select");
+  expect(app.texts()).toContain("Claude Opus 4.6");
+  expect(app.texts()).not.toContain("DeepSeek R1");
 });
 
 test("E2E 6: Desktop 1280x820 layout geometry — bounded pending cards with open right pane, visible Literature year/status columns, centered Cmd+K modal", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 820, platform: "macos" });
+  const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:screen-home");
 
   // 1. Open seeded conversation via sidebar session row -> right pane opens coplanar alongside message list
@@ -330,4 +357,56 @@ test("E2E 6: Desktop 1280x820 layout geometry — bounded pending cards with ope
   expect(cmdCenterX).toBeGreaterThanOrEqual(560);
   expect(cmdCenterX).toBeLessThanOrEqual(720);
   expect(cmdLayout!.y).toBeGreaterThanOrEqual(40);
+});
+
+test("main screens share centered page bounds and expand with the workbench", async () => {
+  for (const width of [1280, 2020]) {
+    const app = await open("./__app_harness__.tsx", { width, height: 880, platform: "macos" });
+    await app.waitFor("id:screen-home");
+    for (const route of ["home", "projects", "knowledge", "literature", "squadron", "settings"]) {
+      if (route !== "home") await app.press("id:sidebar-nav-" + route);
+      await app.waitFor("id:screen-" + route);
+      const stage = app.layout("id:workbench-stage")!;
+      const page = app.layout("id:screen-" + route)!;
+      expect(Math.abs(page.width - Math.min(stage.width, 1440)) < 2).toBe(true);
+      expect(Math.abs(page.x - stage.x - (stage.width - page.width) / 2) < 2).toBe(true);
+      expect(page.y).toBe(app.layout("id:workbench-topbar")!.height);
+    }
+  }
+});
+
+test("assistant models are independent, persist across navigation and fall back when unchecked", async () => {
+  const app = await open("./__app_harness__.tsx", { width: 1320, height: 860, platform: "macos" });
+  await app.waitFor("id:screen-home");
+  await app.press("id:sidebar-nav-squadron");
+  await app.waitFor("id:bot-model-select");
+  expect(app.texts()).toContain("跟随默认模型");
+
+  const choose = async (label: string) => {
+    await app.press("id:bot-model-select");
+    await app.press(label);
+    await app.waitUntil(() => app.texts().includes(label));
+  };
+  await choose("DeepSeek R1");
+  await app.press("id:ops-bot-row-dragonfly");
+  expect(app.texts()).toContain("跟随默认模型");
+  await choose("Gemini 3.5 Pro");
+  await app.press("id:ops-bot-row-bee");
+  expect(app.texts()).toContain("DeepSeek R1");
+
+  await app.press("id:sidebar-nav-settings");
+  await app.press("模型配置");
+  await app.waitFor("id:settings-model-toggle-deepseek-r1");
+  await app.press("id:settings-model-toggle-deepseek-r1");
+  await app.press("id:sidebar-nav-squadron");
+  await app.waitFor("id:bot-model-note");
+  expect(app.texts()).toContain("跟随默认模型");
+  expect(app.texts().join(" ")).toContain("原先使用的模型已取消勾选");
+  await app.press("id:ops-bot-row-dragonfly");
+  expect(app.shows("id:bot-model-note")).toBe(false);
+  expect(app.texts()).toContain("Gemini 3.5 Pro");
+  await choose("跟随默认模型");
+  await app.press("id:ops-bot-row-bee");
+  await app.press("id:ops-bot-row-dragonfly");
+  expect(app.texts()).toContain("跟随默认模型");
 });

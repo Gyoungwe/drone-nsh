@@ -1,9 +1,10 @@
+import { ScheduleCalendar, type CalendarUnit } from "./ScheduleCalendar";
 import { signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { ScheduleEntry } from "../../client";
 import { language } from "../../i18n";
 import { MetaTag, Switch, V2Button } from "../../primitives";
-import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { opsT } from "./strings";
 
 export interface SchedulesTabProps {
@@ -35,6 +36,10 @@ function outcomeBadge(outcome: ScheduleEntry["lastOutcome"]): {
 }
 
 export function SchedulesTab(props: SchedulesTabProps) {
+  const error = signal("");
+  const failed = () => error.set(language() === "zh" ? "操作未完成，请检查连接与日程时间。" : "Check your connection and schedule time.");
+  const view = signal<CalendarUnit | "list">("list");
+  const selected = signal("");
   const showCreateForm = signal(false);
   const draftBotId = signal<InsectId>("dragonfly");
   const draftTitle = signal("");
@@ -57,7 +62,8 @@ export function SchedulesTab(props: SchedulesTabProps) {
       draftTitle.set("");
       draftRhythm.set("每天 08:30");
       showCreateForm.set(false);
-    });
+      error.set("");
+    }).catch(failed);
   };
 
   const handleStartEditTime = (entry: ScheduleEntry) => {
@@ -70,7 +76,8 @@ export function SchedulesTab(props: SchedulesTabProps) {
     if (!nextRhythm) return;
     void Promise.resolve(props.onUpdateScheduleRhythm?.(scheduleId, nextRhythm)).then(() => {
       editingId.set(null);
-    });
+      error.set("");
+    }).catch(failed);
   };
 
   const inputStyle = () => ({
@@ -86,7 +93,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
 
   return (
     <View testID="ops-schedules-tab" style={{ gap: 10 }}>
-      {/* Top action bar */}
+      <If when={Boolean(error())}><Text style={{color:palette().ink}}>{error()}</Text></If>
       <View
         style={{
           flexDirection: "row",
@@ -98,6 +105,15 @@ export function SchedulesTab(props: SchedulesTabProps) {
         <Text style={{ fontSize: 12, fontWeight: "600", color: palette().inkSubtle }}>
           {`${opsT("tabSchedules")} · ${props.schedules.length}`}
         </Text>
+        <View style={{flexDirection:"row", gap:6}}>
+          <Each of={["week","month","list"] as const} key={unit => unit}>
+            {unit => <V2Button size="sm" testID={"schedule-view-" + unit()}
+              variant={view() === unit() ? "primary" : "ghost"}
+              onPress={() => { view.set(unit()); selected.set(""); }}>
+              {language() === "zh" ? {week:"周",month:"月",list:"列表"}[unit()] : unit()}
+            </V2Button>}
+          </Each>
+        </View>
         <V2Button
           testID="ops-schedule-new-btn"
           variant="secondary"
@@ -132,7 +148,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
               <Each of={BOT_IDS} key={(id) => id}>
                 {(id) => {
-                  const insect = () => INSECT_COLORS[id()];
+                  const insect = () => assistantTheme(id());
                   const selected = () => draftBotId() === id();
                   return (
                     <Button
@@ -219,9 +235,9 @@ export function SchedulesTab(props: SchedulesTabProps) {
         </Text>
       </If>
 
-      <Each of={props.schedules} key={(s) => s.id}>
+      <Each of={props.schedules.filter(s => view() === "list" || selected() === s.id)} key={(s) => s.id}>
         {(entry) => {
-          const insect = () => INSECT_COLORS[entry().botId];
+          const insect = () => assistantTheme(entry().botId);
           const insectName = () =>
             language() === "zh" ? insect().labelZh : insect().labelEn;
           const badge = () => outcomeBadge(entry().lastOutcome);
@@ -316,7 +332,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
                     testID={`ops-schedule-trigger-${entry().id}`}
                     variant="secondary"
                     size="xs"
-                    onPress={() => props.onTriggerScheduleNow?.(entry().id)}
+                    onPress={() => { error.set(""); void Promise.resolve(props.onTriggerScheduleNow?.(entry().id)).catch(failed); }}
                   >
                     {opsT("scheduleTriggerNow")}
                   </V2Button>
@@ -334,7 +350,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
                     testID={`ops-schedule-delete-${entry().id}`}
                     variant="ghost"
                     size="xs"
-                    onPress={() => props.onDeleteSchedule?.(entry().id)}
+                    onPress={() => { error.set(""); void Promise.resolve(props.onDeleteSchedule?.(entry().id)).catch(failed); }}
                   >
                     {opsT("scheduleDelete")}
                   </V2Button>
@@ -377,6 +393,10 @@ export function SchedulesTab(props: SchedulesTabProps) {
           );
         }}
       </Each>
+      <If when={view() !== "list"}>
+        <ScheduleCalendar unit={view() === "month" ? "month" : "week"} schedules={props.schedules}
+          selected={selected()} onOpen={id => selected.set(id === selected() ? "" : id)} />
+      </If>
     </View>
   );
 }

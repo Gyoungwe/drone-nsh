@@ -1,4 +1,5 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { sections, remoteImageLink } from "./notes";
+import { openUrl, type ViewRef, Scroll, signal, Text, View } from "nsh";
 import { Input, TextView } from "nsh/base";
 import type { KnowledgeDocument } from "../../client";
 import {
@@ -25,8 +26,11 @@ export interface KnowledgeBannerState {
 }
 
 export interface KnowledgeEditorProps {
+  vaultPath?: string;
+  anchors?: Map<number, ViewRef>;
   document: KnowledgeDocument | null;
   draft: string;
+  onLink?: (url: string) => void;
   mode: KnowledgeEditorMode;
   loading?: boolean;
   applying?: boolean;
@@ -47,12 +51,19 @@ function formatUpdatedAt(ts: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${hh}:${mm}`;
 }
 
-/**
- * Center Markdown workspace focused cleanly on Read Preview / In-place Edit
- * (duplicate Diff / Side-by-Side tabs removed; unsaved diffs push to the right rail
- * and remain inspectable on demand via the dirty-state Diff preview modal).
- */
+// Give standalone image placeholders a native keyboard-accessible button.
+// Inline images keep their position as links inside the surrounding sentence.
+function readerBlocks(markdown: string) {
+  return markdown.split(/(^\[[^\]\n]+\]\(#image-[^)]+\)$)/m).filter(text => text.trim()).map(text => {
+    const link = /^\[([^\]\n]+)\]\((#image-[^)]+)\)$/.exec(text);
+    return { text, label: link?.[1], url: link && remoteImageLink(link[2]!) };
+  });
+}
+
 export function KnowledgeEditor(props: KnowledgeEditorProps) {
+  const saveError = signal<ViewRef | null>(null);
+  const sourceHeight = signal(220);
+  let diffButton: ViewRef | undefined;
   const diffModalOpen = signal<boolean>(false);
   const isDirty = () => props.document !== null && props.draft !== props.document.content;
 
@@ -185,7 +196,7 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
               <V2Button
                 variant="secondary"
                 size="sm"
-                testID="knowledge-preview-diff-btn"
+                buttonRef={node => { diffButton = node; }} testID="knowledge-preview-diff-btn"
                 onPress={handleOpenDiffModal}
               >
                 {kt("kb.btnPreviewDiff")}
@@ -216,7 +227,7 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
         {/* Feedback Banner */}
         <If when={props.banner !== null && props.banner !== undefined}>
           <InlineBanner
-            testID="knowledge-status-banner"
+            bannerRef={node => saveError.set(node)} testID="knowledge-status-banner"
             tone={props.banner?.tone ?? "info"}
             title={props.banner?.title}
           >
@@ -224,64 +235,82 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
           </InlineBanner>
         </If>
 
-        {/* Main Workspace: Read Preview OR In-place Edit */}
-        <View style={{ flex: 1 }}>
+        {/* Keep one native scroll host alive across mode changes. */}
+        <Scroll
+          testID="knowledge-scroll"
+          style={{
+            flex: 1,
+            borderRadius: RADIUS.control,
+            borderWidth: 1,
+            borderColor: isDirty() ? palette().borderStrong : palette().border,
+            backgroundColor: palette().canvas,
+          }}
+          contentStyle={{ padding: 16 }}
+        >
           <If when={props.mode === "read"}>
-            <Scroll
-              testID="knowledge-reader-view"
-              style={{
-                flex: 1,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().border,
-                backgroundColor: palette().canvas,
-              }}
-              contentStyle={{ padding: 16 }}
-            >
-              <TextView
-                markdown={props.draft}
-                selectable={true}
-                options={{
-                  math: true,
-                  alerts: true,
-                  links: true,
-                }}
-                styles={{
-                  paragraph: { color: palette().ink },
-                }}
-              />
-            </Scroll>
+            <View testID="knowledge-reader-view" style={{ gap: 14 }}>
+              <Each of={sections(props.draft, props.vaultPath, props.document?.path)} key={(_, i) => i}>
+                {(part, index) => (
+                  <View ref={(node) => { props.anchors?.set(index(), node); }}>
+                    <Each of={readerBlocks(part().markdown)} key={(_, i) => i}>
+                      {(block, position) => (
+                        <View>
+                          <If when={Boolean(block().url)}>
+                            <View style={{ alignItems: "flex-start", paddingVertical: 8 }}>
+                              <V2Button size="sm" variant="secondary"
+                                testID={`knowledge-remote-${index()}-${position()}`}
+                                onPress={() => { if (block().url) void openUrl(block().url!); }}>
+                                {block().label}
+                              </V2Button>
+                            </View>
+                          </If>
+                          <If when={!block().url}>
+                            <TextView
+                              markdown={block().text}
+                              onLinkPress={(e) => {
+                                const image = remoteImageLink(e.url);
+                                if (image) void openUrl(image);
+                                else props.onLink?.(e.url);
+                              }}
+                              selectable={true}
+                              options={{ math: true, alerts: true, links: true }}
+                              styles={{ paragraph: { color: palette().ink } }}
+                            />
+                          </If>
+                        </View>
+                      )}
+                    </Each>
+                  </View>
+                )}
+              </Each>
+            </View>
           </If>
-
           <If when={props.mode === "edit"}>
             <Input
-              testID="knowledge-editor-input"
+              testID="knowledge-editor-input" accessibilityDescribedBy={props.banner?.tone === "err" ? saveError() : null}
               accessibilityLabel={kt("kb.editorLabel")}
               multiline={true}
               value={props.draft}
               placeholder={kt("kb.editorPlaceholder")}
-              onChange={(e) => props.onDraftChange(e.value)}
+              onContentSizeChange={(event) => sourceHeight.set(Math.max(220, event.size.height + 16))}
+              onChange={(e) => { if (!props.applying) props.onDraftChange(e.value); }}
               style={{
-                flex: 1,
-                minHeight: 220,
-                padding: 12,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: isDirty() ? palette().borderStrong : palette().border,
-                backgroundColor: palette().canvas,
+                minHeight: Math.max(sourceHeight(), props.draft.split("\n").length * 20),
+                fontFamily: "monospace",
                 color: palette().ink,
                 fontSize: TYPOGRAPHY.fontSize.sm,
                 lineHeight: 20,
               }}
             />
           </If>
-        </View>
+        </Scroll>
       </If>
 
       {/* On-demand Diff Review Modal (when user explicitly inspects unsaved patch) */}
       <EditorialModal
         open={diffModalOpen() && props.document !== null}
         testID="knowledge-diff-modal"
+        restoreFocus={() => diffButton?.focus()}
         title={kt("kb.diffTitle")}
         subtitle={props.document?.path}
         size="lg"

@@ -2,5 +2,19 @@
   "name": "Drone",
   "id": "com.example.drone",
   "version": "1.0.0",
-  "build": 1
+  "build": 1,
+  "dependencies": {
+    "drone-host-nshm": {
+      "path": "ext/drone-host-nshm"
+    }
+  },
+  "capabilities": {
+    "openUrl": { "schemes": ["https", "http"] },
+    "process": {
+      "execute": [
+        "/opt/homebrew/bin/node",
+        "/usr/bin/node"
+      ]
+    }
+  }
 }

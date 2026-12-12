@@ -76,7 +76,7 @@ test("HomeScreen editorial clock greeting, 6 scenario cards with bot matching, a
   // Clicking a bioinformatics scenario card matches its insect bot (beetle) and submits
   await app.press("id:quick-prompt-sc-omics");
   const joined = app.texts().join("\n");
-  expect(joined).toContain("submitted:beetle|claude-sonnet-4|基于当前肺肠轴单细胞数据设计 Harmony");
+  expect(joined).toContain("submitted:beetle|anthropic/claude-sonnet-4|基于当前肺肠轴单细胞数据设计 Harmony");
 });
 
 test("ResearchComposer blocks submission during IME composition and submits after", async () => {
@@ -100,7 +100,7 @@ test("ResearchComposer blocks submission during IME composition and submits afte
   // End IME composition, then submit succeeds
   await app.compose("id:research-composer-input", "");
   await app.submit("id:research-composer-input");
-  expect(app.texts().join("\n")).toContain("submitted:bee|claude-sonnet-4|RNA-seq 批次效应检查");
+  expect(app.texts().join("\n")).toContain("submitted:bee|anthropic/claude-sonnet-4|RNA-seq 批次效应检查");
 });
 
 test("RightInspectorPane card-separated stage/files/context breakdown (no shared memory) and artifact preview with back button", async () => {
@@ -181,9 +181,12 @@ test("RightInspectorPane knowledge mode hides clean diff, supports inline propos
   });
   expect(kbApp.shows("id:inspector-kb-proposals")).toBe(true);
   expect(kbApp.shows("id:inspector-kb-diff-section")).toBe(false);
-  expect(kbApp.texts().join("\n")).toContain("肺肠轴单细胞多组学图谱整合");
+
 
   // Click inline refine, edit title & body, then accept to project
+  await kbApp.press("id:proposal-open-prop-1");
+  await kbApp.waitFor("id:proposal-diff-prop-1");
+  expect(kbApp.texts().join("\n")).toContain("肺肠轴单细胞多组学图谱整合");
   await kbApp.press("id:proposal-edit-prop-1");
   await kbApp.clear("id:proposal-title-input-prop-1");
   await kbApp.type("id:proposal-title-input-prop-1", "scVI 潜空间终版参数");
@@ -193,7 +196,7 @@ test("RightInspectorPane knowledge mode hides clean diff, supports inline propos
 
   const resolved = kbApp.texts().join("\n");
   expect(resolved).toContain("resolved:prop-1:accept_project:scVI 潜空间终版参数|n_latent=30 且启用早停");
-  expect(resolved).toContain("已采纳");
+  expect(kbApp.shows("id:proposal-open-prop-1")).toBe(false);
 
   // 2. Projects mode renders directory tree + recent deliverables cards
   const projApp = await open(HARNESS, {

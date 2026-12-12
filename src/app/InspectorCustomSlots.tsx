@@ -1,10 +1,11 @@
+import { opsT } from "../screens/ops/strings";
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input, TextView } from "nsh/base";
 import type { BotSquadronMember, ComputeJob, SkillCatalogEntry } from "../client";
 import { language } from "../i18n";
 import { MetaTag, StatusChip, V2Button, type StatusTone } from "../primitives";
 import { countDocStats } from "../screens/ops";
-import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../theme";
+import { assistantName, assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../theme";
 
 export interface BotDocEditorSlotProps {
   readonly bot: BotSquadronMember;
@@ -36,9 +37,9 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
     savedNotice.set(null);
   });
 
-  const fileName = () => (props.kind === "soul" ? "SOUL.md" : "MEMORY.md");
+  const fileName = () => (props.kind === "soul" ? opsT("botRoleDoc") : opsT("botMemoryDoc"));
   const stats = () => countDocStats(draft());
-  const accent = () => INSECT_COLORS[props.bot.id];
+  const accent = () => assistantTheme(props.bot.id);
 
   const handleSave = () => {
     if (saving()) return;
@@ -83,7 +84,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
               numberOfLines: 1,
             }}
           >
-            {isZh() ? props.bot.nameZh : props.bot.nameEn}
+            {assistantName(isZh() ? props.bot.nameZh : props.bot.nameEn, isZh())}
           </Text>
           <MetaTag>{fileName()}</MetaTag>
         </View>
@@ -330,7 +331,7 @@ export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
           >
             {props.skill.name}
           </Text>
-          <MetaTag>{`v${props.skill.version}`}</MetaTag>
+          <If when={Boolean(props.skill.version)}><MetaTag>{`v${props.skill.version.slice(0,10)}`}</MetaTag></If>
         </View>
         <V2Button
           testID="inspector-skill-close"
@@ -371,30 +372,32 @@ export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
         </Text>
       </View>
 
-      <View style={{ gap: 4 }}>
-        <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle }}>
-          {isZh() ? "技能详情" : "Documentation"}
-        </Text>
-        <Scroll
-          style={{
-            maxHeight: 360,
-            borderRadius: RADIUS.control,
-            borderWidth: 1,
-            borderColor: palette().border,
-            backgroundColor: palette().canvas,
-            padding: 10,
-          }}
-        >
-          <View testID="inspector-skill-detail">
-            <TextView
-              markdown={props.skill.detailMarkdown}
-              selectable={true}
-              options={{ math: true, alerts: true, links: true }}
-              styles={{ paragraph: { color: palette().ink, fontSize: 12, lineHeight: 18 } }}
-            />
-          </View>
-        </Scroll>
-      </View>
+      <If when={Boolean(props.skill.detailMarkdown) && props.skill.detailMarkdown !== (isZh() ? props.skill.summaryZh : props.skill.summaryEn)}>
+        <View style={{ gap: 4 }}>
+          <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle }}>
+            {isZh() ? "技能详情" : "Documentation"}
+          </Text>
+          <Scroll
+            style={{
+              maxHeight: 360,
+              borderRadius: RADIUS.control,
+              borderWidth: 1,
+              borderColor: palette().border,
+              backgroundColor: palette().canvas,
+              padding: 10,
+            }}
+          >
+            <View testID="inspector-skill-detail">
+              <TextView
+                markdown={props.skill.detailMarkdown}
+                selectable={true}
+                options={{ math: true, alerts: true, links: true }}
+                styles={{ paragraph: { color: palette().ink, fontSize: 12, lineHeight: 18 } }}
+              />
+            </View>
+          </Scroll>
+        </View>
+      </If>
     </View>
   );
 }

@@ -1,9 +1,7 @@
-import { mount, signal, Text, View } from "nsh";
+import { host, mount, signal, Text, View } from "nsh";
 import {
   createMockFixtureDriver,
   type ConnectionState,
-  type DriverKind,
-  type DroneClientConfig,
 } from "../../client";
 import { language } from "../../i18n";
 import { V2Button } from "../../primitives";
@@ -15,19 +13,32 @@ export default function OpsSettingsV2Harness() {
   applyDroneTheme();
 
   const client = createMockFixtureDriver({ streamChunkDelayMs: 5 });
+  const { modelService } = (host.params ?? {}) as { modelService?: "missing" | "error" | "refresh" };
+  if (modelService === "missing") delete client.ops.setBotModel;
+  if (modelService === "error") client.ops.setBotModel = async () => { throw new Error("ops.setBotModel"); };
+  const { assistance } = (host.params ?? {}) as { assistance?: "missing" | "reject" };
+  if (assistance === "missing") {
+    client.settings.getFastBrain = async () => ({ installed: false, mode: null, keySet: false });
+  }
+  if (assistance === "reject") {
+    client.settings.setFastBrainKey = async key => { throw new Error("rejected " + key); };
+  }
+  const revision = signal(0);
+  if (modelService === "refresh") {
+    host.on("disable_model", async () => {
+      await client.ops.setBotModel?.("bee", "deepseek/deepseek-r1");
+      await client.settings.toggleModelEnabled?.("deepseek-r1", false);
+      revision.update(n => n + 1);
+    });
+  }
   const mode = signal<"squadron" | "settings">("squadron");
   const squadronTab = signal<SquadronTabId>("bots");
   const settingsTab = signal<SettingsTabId>("models");
-  const activeDriver = signal<DriverKind>("mock");
   const connectionState = signal<ConnectionState>("connected");
   const fastBrain = signal(true);
   const lastEvent = signal("ready");
   const enabledModelsCount = signal(3);
 
-  const handleSwitchDriver = (config: DroneClientConfig) => {
-    activeDriver.set(config.kind);
-    lastEvent.set(`driver:${config.kind}`);
-  };
 
   return (
     <View style={{ flex: 1, backgroundColor: palette().canvas }}>
@@ -72,6 +83,8 @@ export default function OpsSettingsV2Harness() {
 
       <If when={mode() === "squadron"}>
         <SquadronScheduleScreen
+          revision={revision()}
+          models={modelService ? [{ provider: "test", id: "one", label: "Study model", enabled: true, contextWindow: 8192 }] : undefined}
           client={client}
           activeTab={squadronTab()}
           onTabChange={(t) => squadronTab.set(t)}
@@ -82,18 +95,15 @@ export default function OpsSettingsV2Harness() {
       <If when={mode() === "settings"}>
         <ExtensionsSettingsScreen
           client={client}
-          activeDriverKind={activeDriver()}
           connectionState={connectionState()}
           activeTab={settingsTab()}
           onTabChange={(t) => settingsTab.set(t)}
-          fastBrainEnabled={fastBrain()}
           onFastBrainChange={(next) => {
-            fastBrain.set(next);
-            lastEvent.set(`fastbrain:${next}`);
+            fastBrain.set(next.installed && next.mode !== null);
+            lastEvent.set(`assistance:${next.mode ?? "off"}`);
           }}
-          onSwitchDriver={handleSwitchDriver}
           onModelsChanged={(list) => {
-            enabledModelsCount.set(list.filter((m) => m.enabled !== false).length);
+            enabledModelsCount.set(list.filter((m) => m.enabled === true).length);
             lastEvent.set(`models:${list.length}`);
           }}
         />

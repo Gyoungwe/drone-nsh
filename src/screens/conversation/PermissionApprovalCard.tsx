@@ -20,6 +20,15 @@ export interface PermissionApprovalCardProps {
   readonly testID?: string;
 }
 
+function approvalLabel(action: string): string {
+  switch (action) {
+    case "sbatch_submit": return ct("conv.submitJob");
+    case "project_trust": return ct("conv.trustProject");
+    case "tool": return ct("conv.useTool");
+    default: return action;
+  }
+}
+
 function riskToBannerTone(risk: PermissionRequest["risk"]): InlineBannerTone {
   if (risk === "high") return "err";
   if (risk === "medium") return "warn";
@@ -96,7 +105,7 @@ export function PermissionApprovalCard(props: PermissionApprovalCardProps) {
             <MetaTag tone={props.request.risk === "high" ? "warn" : "default"}>
               {riskTagLabel(props.request.risk)}
             </MetaTag>
-            <MetaTag>{props.request.action}</MetaTag>
+            <MetaTag>{approvalLabel(props.request.action)}</MetaTag>
           </View>
 
           <Text style={{ fontSize: 13, fontWeight: "500", color: palette().ink }}>

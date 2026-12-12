@@ -9,9 +9,9 @@ test("OpsDrawer switches 4 tabs, omits ComputeMetricsPlot, and live-updates job_
 
   // 1. Bot Squadron tab: verify 5 insects & focus selection
   const botsText = app.texts().join("\n");
-  expect(botsText).toContain("蜜蜂 · 主助手");
-  expect(botsText).toContain("蜻蜓 · 文献");
-  expect(botsText).toContain("独角仙 · 分析");
+  expect(botsText).toContain("主助手");
+  expect(botsText).toContain("文献助手");
+  expect(botsText).toContain("分析助手");
   await app.press("id:ops-bot-row-dragonfly");
   expect(app.texts()).toContain("ops-bot:dragonfly");
 
@@ -41,7 +41,7 @@ test("OpsDrawer switches 4 tabs, omits ComputeMetricsPlot, and live-updates job_
   expect(app.texts().join("\n")).toContain("31m 05s");
 });
 
-test("SettingsSheet enforces Paper Light only, switches language, adds local extension, toggles Fast-Brain, tests provider, and hot-switches driver", async () => {
+test("SettingsSheet enforces Paper Light only, switches language, adds local extension, toggles Task Assistance, tests provider, and only offers sync settings", async () => {
   const app = await open("./ops/__harness__.tsx", { width: 960, height: 760, host: {} });
 
   await app.press("id:open-settings-btn");
@@ -54,46 +54,34 @@ test("SettingsSheet enforces Paper Light only, switches language, adds local ext
   await app.waitFor("id:settings-test-result-banner");
   const joined = app.texts().join("\n");
   expect(joined).toContain("142 ms");
-  expect(joined).toContain("anthropic 连通正常");
+  expect(joined).toContain("Anthropic 连通正常");
 
   // 2. Extensions & Skills tab -> Local extension hot-load add
-  await app.press("扩展与技能");
+  await app.press("扩展");
   await app.waitFor("id:settings-local-ext-input");
   await app.type("id:settings-local-ext-input", "~/dev/my-rnaseq-ext");
   await app.press("id:settings-local-ext-add-btn");
   await app.waitUntil(() => app.texts().join("\n").includes("my-rnaseq-ext"));
 
-  // 3. Fast-Brain & Session tab -> Language switch & Fast-Brain switch
-  await app.press("快脑与会话");
-  await app.waitFor("id:settings-fastbrain-switch");
+  // 3. Task Assistance & Sessions tab -> Language switch & Task Assistance switch
+  await app.press("任务辅助与会话");
+  await app.waitFor("id:assistance-mode");
   await app.press("English");
   expect(app.texts()).toContain("lang:en");
   expect(app.texts()).toContain("Extensions & Settings");
   await app.press("简体中文");
   expect(app.texts()).toContain("lang:zh");
-  await app.press("id:settings-fastbrain-switch");
-  await app.waitUntil(() => app.texts().join("\n").includes("快脑 OFF"));
+  await app.waitFor("id:assistance-mode");
+  await app.press("id:assistance-mode >> 关闭");
+  await app.waitUntil(() => app.texts().join("\n").includes("任务辅助已关闭"));
 
-  // 4. Link & Sync tab -> Switch to Mobile Gateway driver, fill Origin & masked Token, submit
   await app.press("互联与同步");
-  await app.waitFor("id:settings-section-driver");
-  await app.press("Mobile Gateway");
-  await app.waitFor("id:settings-gateway-form");
-  await app.clear("id:settings-gateway-origin-input");
-  await app.type("id:settings-gateway-origin-input", "http://127.0.0.1:4190");
-  await app.type("id:settings-device-token-input", "tok_live_secret_99");
-  await app.press("id:settings-connect-live-btn");
-
-  expect(app.texts()).toContain("driver:mobile-gateway|http://127.0.0.1:4190|tok_live_secret_99");
-
-  // Switch back to Mock Demo
-  await app.press("本地演示");
-  await app.waitFor("id:settings-switch-mock-btn");
-  await app.press("id:settings-switch-mock-btn");
-  expect(app.texts()).toContain("driver:mock");
+  await app.waitFor("id:settings-webdav-card");
+  expect(app.shows("id:settings-section-driver")).toBe(false);
+  expect(app.shows("id:settings-reconnect")).toBe(false);
 });
 
-test("CommandPalette fuzzy-filters bilingual aliases (lit/slurm/200, zero dark commands) and executes then auto-closes", async () => {
+test("CommandPalette fuzzy-filters bilingual aliases (lit/slurm, zero dark commands) and executes then auto-closes", async () => {
   // Pure catalog alias filter checks
   const catalog = buildCommandCatalog({});
   expect(filterCommands(catalog, "lit").some((c) => c.id === "nav:literature")).toBe(true);
@@ -102,8 +90,8 @@ test("CommandPalette fuzzy-filters bilingual aliases (lit/slurm/200, zero dark c
   expect(filterCommands(catalog, "算力").some((c) => c.id === "ops:compute")).toBe(true);
   expect(filterCommands(catalog, "dark").length).toBe(0);
   expect(filterCommands(catalog, "暗色").length).toBe(0);
-  expect(filterCommands(catalog, "200").some((c) => c.id === "bench:stress-200")).toBe(true);
-  expect(filterCommands(catalog, "压测").some((c) => c.id === "bench:stress-200")).toBe(true);
+  expect(filterCommands(catalog, "200").some((c) => c.id === "bench:stress-200")).toBe(false);
+  expect(filterCommands(catalog, "压测").some((c) => c.id === "bench:stress-200")).toBe(false);
 
   // Interactive headless CommandPalette test
   const app = await open("./ops/__harness__.tsx", { width: 960, height: 760, host: {} });
@@ -112,18 +100,7 @@ test("CommandPalette fuzzy-filters bilingual aliases (lit/slurm/200, zero dark c
   await app.waitFor("id:command-palette-modal");
   await app.waitFor("id:command-palette-root");
 
-  // Type "200" to filter to 200-turn stress benchmark and execute
-  await app.type("id:command-palette-root", "200");
-  expect(app.texts().join("\n")).toContain("运行 200 轮流式性能压测");
-  await app.press("运行 200 轮流式性能压测");
-
-  // Auto-closed and callback executed
-  expect(app.texts()).toContain("cmd-stress:200");
-  expect(app.shows("id:command-palette-root")).toBe(false);
-
-  // Re-open, filter "slurm" -> execute Ops Compute
-  await app.press("id:open-cmd-btn");
-  await app.waitFor("id:command-palette-root");
+  expect(app.texts().join("\n")).not.toContain("压测");
   await app.type("id:command-palette-root", "slurm");
   await app.press("查看算力主机与 Slurm 作业");
   expect(app.texts()).toContain("cmd-ops:compute");

@@ -29,14 +29,35 @@ export interface InsectColorPair {
 }
 
 export const INSECT_COLORS = {
-  bee: { fill: "#FDE68A", stroke: "#78350F", labelZh: "蜜蜂 · 主助手", labelEn: "Bee · Main" },
-  dragonfly: { fill: "#BAE6FD", stroke: "#0C4A6E", labelZh: "蜻蜓 · 文献", labelEn: "Dragonfly · Literature" },
-  beetle: { fill: "#C7D2FE", stroke: "#312E81", labelZh: "独角仙 · 分析", labelEn: "Beetle · Analysis" },
-  mantis: { fill: "#A7F3D0", stroke: "#065F46", labelZh: "螳螂 · 审核", labelEn: "Mantis · Review" },
-  ant: { fill: "#FDBA74", stroke: "#7C2D12", labelZh: "蚂蚁 · 知识", labelEn: "Ant · Knowledge" },
+  bee: { fill: "#FDE68A", stroke: "#78350F", labelZh: "主助手", labelEn: "Main Assistant" },
+  dragonfly: { fill: "#BAE6FD", stroke: "#0C4A6E", labelZh: "文献助手", labelEn: "Literature Assistant" },
+  beetle: { fill: "#C7D2FE", stroke: "#312E81", labelZh: "分析助手", labelEn: "Analysis Assistant" },
+  mantis: { fill: "#A7F3D0", stroke: "#065F46", labelZh: "审核助手", labelEn: "Review Assistant" },
+  ant: { fill: "#FDBA74", stroke: "#7C2D12", labelZh: "知识助手", labelEn: "Knowledge Assistant" },
 } as const satisfies Record<string, InsectColorPair>;
 
 export type InsectId = keyof typeof INSECT_COLORS;
+
+// Some hosts identify built-in assistants by role. Keep the original ID for requests.
+const assistantRoles = new Map<string, InsectId>([
+  ["main", "bee"], ["analysis", "beetle"], ["review", "mantis"],
+  ["literature", "dragonfly"], ["knowledge", "ant"],
+]);
+
+export function assistantTheme(id: string) {
+  const key = assistantRoles.get(id) ?? id;
+  return Object.prototype.hasOwnProperty.call(INSECT_COLORS, key)
+    ? INSECT_COLORS[key as InsectId] : INSECT_COLORS.bee;
+}
+
+export function assistantName(name: string, zh: boolean): string {
+  const legacy = ["蜜蜂", "蜻蜓", "独角仙", "螳螂", "蚂蚁", "Bee", "Dragonfly", "Beetle", "Mantis", "Ant"];
+  const index = legacy.indexOf(name.split(" · ")[0]!);
+  if (index >= 0) name = ["bee", "dragonfly", "beetle", "mantis", "ant"][index % 5]!;
+  if (!assistantRoles.has(name) && !Object.prototype.hasOwnProperty.call(INSECT_COLORS, name)) return name;
+  const theme = assistantTheme(name);
+  return zh ? theme.labelZh : theme.labelEn;
+}
 
 /** Typography conventions: tabular numerals for all metrics, counts, and clocks. */
 export const TYPOGRAPHY = {

@@ -1,9 +1,10 @@
+import { modelOptions as availableOptions } from "../../client/model-options";
 import { signal, Text, View, type InputRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { ModelInfo } from "../../client/types";
 import { language } from "../../i18n";
 import { Select, V2Button, type SelectOption } from "../../primitives";
-import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import {
   getQuickPromptDesc,
   getQuickPromptLabel,
@@ -58,14 +59,11 @@ export function ResearchComposer(props: ResearchComposerProps) {
   const botOptions = (): SelectOption[] =>
     INSECT_ORDER.map((id) => ({
       value: id,
-      label: language() === "zh" ? INSECT_COLORS[id].labelZh : INSECT_COLORS[id].labelEn,
+      label: language() === "zh" ? assistantTheme(id).labelZh : assistantTheme(id).labelEn,
     }));
 
-  const modelOptions = (): SelectOption[] =>
-    props.models.map((m) => ({
-      value: m.id,
-      label: m.label,
-    }));
+  const modelOptions = () => availableOptions(props.models ?? []);
+  const effectiveModelId = () => modelOptions().find(m => m.value === props.selectedModelId)?.value ?? modelOptions()[0]?.value ?? "";
 
   const canSubmit = () => draft().trim().length > 0 && !props.submitting && !isComposing();
 
@@ -77,7 +75,7 @@ export function ResearchComposer(props: ResearchComposerProps) {
     props.onSubmitPrompt({
       text,
       botId: overrideBot ?? props.selectedBot,
-      modelId: props.selectedModelId,
+      modelId: effectiveModelId(),
     });
   };
 
@@ -94,7 +92,7 @@ export function ResearchComposer(props: ResearchComposerProps) {
   };
 
   const prompts = () => props.quickPrompts ?? HOME_QUICK_PROMPTS;
-  const activeInsect = () => INSECT_COLORS[props.selectedBot];
+  const activeInsect = () => assistantTheme(props.selectedBot);
 
   return (
     <View
@@ -192,12 +190,12 @@ export function ResearchComposer(props: ResearchComposerProps) {
               />
             </View>
 
-            <If when={props.models.length > 0}>
+            <If when={modelOptions().length > 0}>
               <Select
                 testID="composer-model-select"
                 label={homeStr("composer.modelLabel")}
                 size="sm"
-                value={props.selectedModelId}
+                value={effectiveModelId()}
                 options={modelOptions()}
                 onChange={(val) => props.onSelectModel(val)}
               />
@@ -242,7 +240,7 @@ export function ResearchComposer(props: ResearchComposerProps) {
       >
         <Each of={prompts()} key={(item) => item.id}>
           {(item) => {
-            const insect = () => INSECT_COLORS[item().botId];
+            const insect = () => assistantTheme(item().botId);
             return (
               <Button
                 testID={`quick-prompt-${item().id}`}

@@ -2,57 +2,11 @@ import { expect, test } from "nsh/test";
 import { createDroneApp } from "../app";
 import {
   createDroneClient,
-  createMobileGatewayWsDriver,
   createMockFixtureDriver,
   applyHistoryTokenDelta,
   generateStressTurns,
-  MobileGatewayAuthError,
-  rewriteHtmlPreviewUrl,
-  toMobileWsUrl,
   type DroneEvent,
 } from "./index";
-
-class FakeWebSocket {
-  static readonly OPEN = 1;
-  readyState = 0;
-  readonly sent: string[] = [];
-  private readonly handlers = new Map<string, Set<(ev: unknown) => void>>();
-
-  constructor(readonly url: string) {}
-
-  addEventListener(type: string, fn: (ev: unknown) => void): void {
-    const set = this.handlers.get(type) ?? new Set();
-    set.add(fn);
-    this.handlers.set(type, set);
-  }
-
-  send(data: string): void {
-    this.sent.push(data);
-  }
-
-  close(code = 1000, reason = ""): void {
-    this.readyState = 3;
-    this.emit("close", { code, reason, wasClean: code === 1000 });
-  }
-
-  triggerOpen(): void {
-    this.readyState = 1;
-    this.emit("open", {});
-  }
-
-  triggerMessage(payload: unknown): void {
-    this.emit("message", { data: JSON.stringify(payload) });
-  }
-
-  triggerClose(code: number, reason = ""): void {
-    this.readyState = 3;
-    this.emit("close", { code, reason, wasClean: false });
-  }
-
-  private emit(type: string, event: unknown): void {
-    for (const fn of this.handlers.get(type) ?? []) fn(event);
-  }
-}
 
 test("MockFixtureDriver covers sessions, streaming, approval, knowledge diff, literature, ops, and 200-turn stress", async () => {
   const client = createMockFixtureDriver({ streamChunkDelayMs: 5 });
@@ -103,248 +57,6 @@ test("MockFixtureDriver covers sessions, streaming, approval, knowledge diff, li
 
   unsub();
   client.disconnect();
-});
-
-test("MobileGatewayWsDriver implements hello handshake, RPC invoke, URL rewrite, broadcast mapping, and reconnect", async () => {
-  expect(toMobileWsUrl("https://lab.local:8443/app?token=leak")).toBe("wss://lab.local:8443/mobile/ws");
-  expect(rewriteHtmlPreviewUrl("drone-html://tok123/fig1.html", "http://127.0.0.1:4319/")).toBe(
-    "http://127.0.0.1:4319/mobile/html-preview/tok123/fig1.html",
-  );
-
-  const sockets: FakeWebSocket[] = [];
-  const events: DroneEvent[] = [];
-  const driver = createMobileGatewayWsDriver({
-    gatewayOrigin: "http://127.0.0.1:4319",
-    deviceToken: "dev-secret-token",
-    webSocketFactory: (url) => {
-      const sock = new FakeWebSocket(url);
-      sockets.push(sock);
-      return sock as unknown as WebSocket;
-    },
-  });
-  driver.events.subscribe((e) => events.push(e));
-
-  const connectPromise = driver.connect();
-  expect(sockets.length).toBe(1);
-  sockets[0]!.triggerOpen();
-
-  // Verify first-frame hello auth
-  const helloFrame = JSON.parse(sockets[0]!.sent[0]!) as Record<string, unknown>;
-  expect(helloFrame.type).toBe("hello");
-  expect(helloFrame.token).toBe("dev-secret-token");
-  expect(helloFrame.lastSeq).toBe(0);
-
-  sockets[0]!.triggerMessage({
-    type: "welcome",
-    deviceId: "dev-1",
-    accessMode: "collaborate",
-    currentSeq: 10,
-  });
-  await connectPromise;
-
-  // Verify invoke/result correlation & drone-html:// rewrite
-  const previewPromise = driver.literature.previewUrl("lit-002");
-  const invokeFrame = JSON.parse(sockets[0]!.sent[1]!) as { id: number; channel: string; args: unknown[] };
-  expect(invokeFrame.channel).toBe("app:htmlPreviewUrl");
-  sockets[0]!.triggerMessage({
-    type: "result",
-    id: invokeFrame.id,
-    ok: true,
-    data: "drone-html://abc/summary.html",
-  });
-  expect(await previewPromise).toBe("http://127.0.0.1:4319/mobile/html-preview/abc/summary.html");
-
-  // Verify broadcast event mapping & seq tracking
-  sockets[0]!.triggerMessage({
-    type: "event",
-    seq: 11,
-    channel: "sessions:event",
-    payload: { sessionId: "s1", event: { type: "message_update", messageId: "m1", delta: "hello" } },
-  });
-  expect(events.some((e) => e.type === "stream_delta" && e.delta === "hello")).toBe(true);
-
-  // Simulate transient disconnect -> exponential backoff reconnect carrying lastSeq: 11
-  sockets[0]!.triggerClose(1006, "network_drop");
-  await new Promise((r) => setTimeout(r, 360));
-  expect(sockets.length).toBe(2);
-  sockets[1]!.triggerOpen();
-  const reconnectHello = JSON.parse(sockets[1]!.sent[0]!) as { lastSeq: number };
-  expect(reconnectHello.lastSeq).toBe(11);
-
-  driver.disconnect();
-});
-
-test("MobileGatewayWsDriver halts reconnect on 4001 revocation and createDroneClient reserves rust-pipe", async () => {
-  const sockets: FakeWebSocket[] = [];
-  const driver = createMobileGatewayWsDriver({
-    gatewayOrigin: "http://127.0.0.1:4319",
-    deviceToken: "expired-token",
-    webSocketFactory: (url) => {
-      const sock = new FakeWebSocket(url);
-      sockets.push(sock);
-      return sock as unknown as WebSocket;
-    },
-  });
-
-  const p = driver.connect();
-  sockets[0]!.triggerOpen();
-  sockets[0]!.triggerClose(4001, "invalid_token");
-
-  let caught: unknown = null;
-  try {
-    await p;
-  } catch (err) {
-    caught = err;
-  }
-  expect(caught instanceof MobileGatewayAuthError).toBe(true);
-
-  // Reserved rust-pipe slot throws descriptive error
-  let rustPipeErr = "";
-  try {
-    createDroneClient({ kind: "rust-pipe", socketPath: "/tmp/drone.sock" });
-  } catch (err) {
-    rustPipeErr = err instanceof Error ? err.message : String(err);
-  }
-  expect(rustPipeErr).toContain("Step 2");
-});
-
-test("MobileGatewayWsDriver enforces hello timeout, token redaction, clean disconnect, 4002/4401 halt, and multi-retry backoff", async () => {
-  // 1. URL sanitizer strips userinfo, query, and hash
-  expect(toMobileWsUrl("https://user:pass@lab.local:8443/app?token=secret#frag")).toBe(
-    "wss://lab.local:8443/mobile/ws",
-  );
-
-  // 2. Hello handshake timeout rejects and closes stalled socket
-  const timeoutSockets: FakeWebSocket[] = [];
-  const timeoutDriver = createMobileGatewayWsDriver({
-    gatewayOrigin: "http://127.0.0.1:4319",
-    deviceToken: "tok-timeout-secret",
-    helloTimeoutMs: 40,
-    webSocketFactory: (url) => {
-      const sock = new FakeWebSocket(url);
-      timeoutSockets.push(sock);
-      return sock as unknown as WebSocket;
-    },
-  });
-  const timeoutConnect = timeoutDriver.connect();
-  timeoutSockets[0]!.triggerOpen();
-  let timeoutErr = "";
-  try {
-    await timeoutConnect;
-  } catch (err) {
-    timeoutErr = err instanceof Error ? err.message : String(err);
-  }
-  expect(timeoutErr).toContain("hello handshake timeout");
-  expect(timeoutSockets[0]!.readyState).toBe(3);
-
-  // 3. Token redaction in invoke errors + disconnect cancels scheduled reconnect with zero orphan sockets
-  const sockets: FakeWebSocket[] = [];
-  const secretToken = "super-secret-device-token-987";
-  const driver = createMobileGatewayWsDriver({
-    gatewayOrigin: "http://127.0.0.1:4319",
-    deviceToken: secretToken,
-    webSocketFactory: (url) => {
-      const sock = new FakeWebSocket(url);
-      sockets.push(sock);
-      return sock as unknown as WebSocket;
-    },
-  });
-
-  const p = driver.connect();
-  sockets[0]!.triggerOpen();
-  sockets[0]!.triggerMessage({ type: "welcome", accessMode: "collaborate", currentSeq: 3 });
-  await p;
-
-  // Gateway error echoing secretToken must be redacted
-  const failingInvoke = driver.sessions.list();
-  const frame = JSON.parse(sockets[0]!.sent[1]!) as { id: number };
-  sockets[0]!.triggerMessage({
-    type: "result",
-    id: frame.id,
-    ok: false,
-    error: { message: `Denied for token ${secretToken}` },
-  });
-  let redactedMsg = "";
-  try {
-    await failingInvoke;
-  } catch (err) {
-    redactedMsg = err instanceof Error ? err.message : String(err);
-  }
-  expect(redactedMsg).not.toContain(secretToken);
-  expect(redactedMsg).toContain("[redacted]");
-
-  // Transient drop -> retry #1 fails before welcome -> retry #2 still scheduled (backoff progresses)
-  sockets[0]!.triggerClose(1006, "drop_1");
-  await new Promise((r) => setTimeout(r, 340));
-  expect(sockets.length).toBe(2);
-  sockets[1]!.triggerClose(1006, "drop_during_retry_1");
-  await new Promise((r) => setTimeout(r, 1060));
-  expect(sockets.length).toBe(3);
-
-  // 4401 revocation during reconnect halts any further retries
-  sockets[2]!.triggerClose(4401, "revoked");
-  await new Promise((r) => setTimeout(r, 400));
-  expect(sockets.length).toBe(3);
-
-  // Disconnect during in-flight connect rejects immediately and spawns no orphan reconnects
-  const cleanSockets: FakeWebSocket[] = [];
-  const cleanDriver = createMobileGatewayWsDriver({
-    gatewayOrigin: "http://127.0.0.1:4319",
-    deviceToken: "tok-clean",
-    webSocketFactory: (url) => {
-      const sock = new FakeWebSocket(url);
-      cleanSockets.push(sock);
-      return sock as unknown as WebSocket;
-    },
-  });
-  const pendingConnect = cleanDriver.connect();
-  cleanDriver.disconnect();
-  let discErr = "";
-  try {
-    await pendingConnect;
-  } catch (err) {
-    discErr = err instanceof Error ? err.message : String(err);
-  }
-  expect(discErr).toContain("disconnected");
-  await new Promise((r) => setTimeout(r, 360));
-  expect(cleanSockets.length).toBe(1);
-});
-
-test("createDroneApp driver hot-switch race ignores stale callbacks and preserves active client on invalid config", async () => {
-  const app = createDroneApp({ kind: "mock", streamChunkDelayMs: 5 });
-  await new Promise((r) => setTimeout(r, 30));
-  expect(app.driverKind()).toBe("mock");
-  expect(app.connectionState()).toBe("connected");
-
-  // Attempting reserved rust-pipe must NOT disconnect or replace healthy Mock client
-  app.switchDriver({ kind: "rust-pipe", socketPath: "/tmp/drone.sock" });
-  expect(app.driverKind()).toBe("mock");
-  expect(app.connectionState()).toBe("connected");
-  expect(app.driverBanner()?.tone).toBe("warn");
-
-  // Rapid Mock -> MobileGateway (stalled socket) -> Mock leaves Mock cleanly connected
-  const staleSockets: FakeWebSocket[] = [];
-  app.switchDriver({
-    kind: "mobile-gateway",
-    gatewayOrigin: "http://127.0.0.1:49999",
-    deviceToken: "tok-race",
-    webSocketFactory: (url) => {
-      const sock = new FakeWebSocket(url);
-      staleSockets.push(sock);
-      return sock as unknown as WebSocket;
-    },
-  });
-  app.fallbackToMock();
-  await new Promise((r) => setTimeout(r, 30));
-
-  // Late close from superseded MobileGateway socket must NOT overwrite Mock state or show error banner
-  staleSockets[0]?.triggerClose(1006, "late_close");
-  await new Promise((r) => setTimeout(r, 20));
-  expect(app.driverKind()).toBe("mock");
-  expect(app.connectionState()).toBe("connected");
-  expect(app.driverBanner()).toBeNull();
-
-  app.dispose();
 });
 
 test("NSH-7 mutations: idempotent proposal acceptance, project cwd session migration, and local extension path validation", async () => {
@@ -453,13 +165,13 @@ test("NSH-8a contracts (MockFixtureDriver): all 6-page extensions, mutations, an
 
   const vaultsBefore = await client.knowledge.listVaults();
   expect(vaultsBefore.length).toBeGreaterThanOrEqual(2);
-  const boundVault = await client.knowledge.bindVault({ name: "新课题知识库", path: "/vault/spatial-kb" });
+  const boundVault = await client.knowledge.bindVault({ name: "新课题知识库", path: "/research/spatial-kb" });
   expect(boundVault.active).toBe(true);
   const vaultsAfter = await client.knowledge.listVaults();
   expect(vaultsAfter.filter((v) => v.active).length).toBe(1);
-  expect(vaultsAfter.find((v) => v.path === "/vault/spatial-kb")?.active).toBe(true);
+  expect(vaultsAfter.find((v) => v.path === "/research/spatial-kb")?.active).toBe(true);
 
-  const tidyReport = await client.knowledge.runTidy("/vault/spatial-kb");
+  const tidyReport = await client.knowledge.runTidy("/research/spatial-kb");
   expect(tidyReport.checkedFiles).toBeGreaterThan(0);
   expect(tidyReport.fixedCount).toBe(tidyReport.issuesFound);
 
@@ -567,52 +279,6 @@ test("NSH-8a contracts (MockFixtureDriver): all 6-page extensions, mutations, an
   client.disconnect();
 });
 
-test("NSH-8a contracts (MobileGatewayWsDriver): dispatches new RPC channels cleanly", async () => {
-  const sockets: FakeWebSocket[] = [];
-  const driver = createMobileGatewayWsDriver({
-    gatewayOrigin: "http://127.0.0.1:4319",
-    deviceToken: "tok-nsh8a",
-    webSocketFactory: (url) => {
-      const sock = new FakeWebSocket(url);
-      sockets.push(sock);
-      return sock as unknown as WebSocket;
-    },
-  });
-
-  const connectP = driver.connect();
-  sockets[0]!.triggerOpen();
-  sockets[0]!.triggerMessage({ type: "welcome", accessMode: "collaborate", currentSeq: 1 });
-  await connectP;
-
-  const expectChannel = async <T>(call: Promise<T>, expectedChannel: string, mockData: T): Promise<T> => {
-    const rawFrame = sockets[0]!.sent[sockets[0]!.sent.length - 1]!;
-    const frame = JSON.parse(rawFrame) as { id: number; channel: string };
-    expect(frame.channel).toBe(expectedChannel);
-    sockets[0]!.triggerMessage({ type: "result", id: frame.id, ok: true, data: mockData });
-    return call;
-  };
-
-  expect(await expectChannel(driver.sessions.getChild("child-1"), "sessions:getChild", null)).toBeNull();
-  expect(
-    (await expectChannel(driver.sessions.sendToChild("child-1", "hi"), "sessions:promptChild", { messageId: "m-c1" }))
-      .messageId,
-  ).toBe("m-c1");
-  expect(
-    (await expectChannel(driver.knowledge.listVaults(), "knowledgeRead:query", [])).length,
-  ).toBe(0);
-  expect(
-    (await expectChannel(driver.literature.institutionStatus(), "knowledgeRead:query", { loggedIn: false })).loggedIn,
-  ).toBe(false);
-  expect(
-    (await expectChannel(driver.ops.getJobLog("job-1"), "compute:getJobLog", "ok")).trim(),
-  ).toBe("ok");
-  expect(
-    (await expectChannel(driver.settings.listProviders(), "settings:listProviders", [])).length,
-  ).toBe(0);
-
-  driver.disconnect();
-});
-
 test("Item #402: Mock context usage is self-consistent (usedTokens === sum(breakdown), ratio === used/max) before and after streaming", async () => {
   const client = createMockFixtureDriver({ streamChunkDelayMs: 5 });
   await client.connect();
@@ -648,7 +314,7 @@ test("Item #402: Mock context usage is self-consistent (usedTokens === sum(break
   const prevHistorySeg = after.breakdown?.find((seg) => seg.key === "history");
   expect(historySeg?.tokens).toBe((prevHistorySeg?.tokens ?? 0) + 180);
 
-  // Snapshots without a breakdown (e.g. MobileGateway fallbacks) still recompute ratio
+  // Snapshots without a breakdown still recompute ratio
   const bare = applyHistoryTokenDelta({ usedTokens: 1_000, maxTokens: 200_000, ratio: 0.005 }, 1_000);
   expect(bare.usedTokens).toBe(2_000);
   expect(bare.ratio).toBe(0.01);
@@ -656,7 +322,7 @@ test("Item #402: Mock context usage is self-consistent (usedTokens === sum(break
   client.disconnect();
 });
 
-test("Item #402: Mock literature previewUrl returns a self-contained paper-layout data: HTML (no fictional URLs, no network), MobileGateway unchanged", async () => {
+test("Item #402: Mock literature previewUrl returns a self-contained paper-layout data: HTML (no fictional URLs, no network)", async () => {
   const client = createMockFixtureDriver();
   await client.connect();
   for (const id of ["lit-001", "lit-002", "lit-003"]) {
@@ -677,7 +343,7 @@ test("Item #402: Mock literature previewUrl returns a self-contained paper-layou
     expect(html.includes("<script")).toBe(false);
     expect(html.includes("@import")).toBe(false);
     expect(html.includes("drone-html://")).toBe(false);
-    expect(html.includes("/vault/papers/")).toBe(false);
+    expect(html.includes("/research/papers/")).toBe(false);
   }
 
   // Imported records also get a clean preview; HTML special chars are escaped
@@ -688,7 +354,7 @@ test("Item #402: Mock literature previewUrl returns a self-contained paper-layou
   client.disconnect();
 });
 
-test("Item #402: unchecking the selected model persists the fallback so a driver hot-switch does not restore the disabled model", async () => {
+test("Item #402: unchecking the selected model persists the fallback so a reconnect does not restore the disabled model", async () => {
   const app = createDroneApp({ kind: "mock", streamChunkDelayMs: 5 });
   await new Promise((r) => setTimeout(r, 30));
   const current = app.selectedModelId();
@@ -696,14 +362,233 @@ test("Item #402: unchecking the selected model persists the fallback so a driver
   app.handleModelsChanged(nextModels);
   const fallback = app.selectedModelId();
   expect(fallback === current).toBe(false);
-  expect(nextModels.some((m) => m.id === fallback && m.enabled !== false)).toBe(true);
+  expect(nextModels.some((m) => m.provider + "/" + m.id === fallback && m.enabled === true)).toBe(true);
   await new Promise((r) => setTimeout(r, 10));
-  expect((await app.client().settings.get()).defaultModel.endsWith(`/${fallback}`)).toBe(true);
+  expect((await app.client().settings.get()).defaultModel === fallback).toBe(true);
 
   // Reconnecting the same driver must keep an enabled model selected
-  app.switchDriver({ kind: "mock", streamChunkDelayMs: 5 });
+  app.reconnect();
   await new Promise((r) => setTimeout(r, 30));
   const afterSwitch = app.selectedModelId();
   const models = await app.client().settings.listModels();
-  expect(models.some((m) => m.id === afterSwitch && m.enabled !== false)).toBe(true);
+  expect(models.some((m) => m.provider + "/" + m.id === afterSwitch && m.enabled === true)).toBe(true);
+});
+
+class TestPipe {
+  sent: Array<{ type: string; protocolVersion: number; lastSeq: number; method: string; args: unknown[]; id: string }> = [];
+  private queued: unknown[] = [];
+  private line?: (line: string) => void;
+  exit?: () => void;
+  closes = 0;
+  write(json: string) { this.sent.push(JSON.parse(json)); this.flush(); }
+  listen(line: (text: string) => void, exit: () => void) {
+    this.line = line;
+    this.exit = exit;
+  }
+  push(...frames: unknown[]) {
+    this.queued.push(...frames);
+    if (this.line) this.flush();
+  }
+  private flush() {
+    const line = this.line!;
+    for (const frame of this.queued.splice(0)) line(JSON.stringify(frame));
+  }
+  close() { this.closes++; this.line = undefined; }
+  welcome(seq: number) {
+    this.push({ type: "welcome", protocolVersion: 1, currentSeq: seq, hostPid: 42 });
+  }
+  event(seq: number) {
+    this.push({ type: "event", seq, event: { type: "access_mode", mode: "readonly" } });
+  }
+}
+
+async function pipeFailure(promise: Promise<unknown>) {
+  try { await promise; } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  throw new Error("Expected pipe rejection");
+}
+
+test("RustPipeDriver routes all six groups by id and deduplicates events per child", async () => {
+  let pipe = new TestPipe();
+  const client = createDroneClient({ kind: "rust-pipe", pipeFactory: () => pipe });
+  const received: string[] = [];
+  const off = client.events.subscribe(event => received.push(event.type));
+  pipe.welcome(2);
+  pipe.event(1);
+  pipe.event(1);
+  await client.connect();
+  try {
+    expect(pipe.sent[0].type).toBe("hello");
+    expect(pipe.sent[0].protocolVersion).toBe(1);
+    expect("token" in pipe.sent[0]).toBe(false);
+    expect(pipe.sent[0].lastSeq).toBe(0);
+    expect(received.join(",")).toBe("connection_state,connection_state,access_mode");
+    const requests = Promise.all([
+      client.sessions.list(), client.workspace.readFile("a b"), client.knowledge.tree(),
+      client.literature.list(), client.ops.listJobs(), client.settings.get(),
+    ]);
+    const calls = pipe.sent.slice(1);
+    expect(calls.map(call => call.method).join(",")).toBe(
+      "sessions.list,workspace.readFile,knowledge.tree,literature.list,ops.listJobs,settings.get",
+    );
+    expect(JSON.stringify(calls[1].args)).toBe('["a b"]');
+    for (const call of calls.reverse()) {
+      pipe.push({ type: "result", id: call.id, ok: true, data: call.method });
+    }
+    expect((await requests)[1]).toBe("workspace.readFile");
+    client.disconnect();
+    expect(pipe.closes).toBe(1);
+    pipe = new TestPipe();
+    pipe.welcome(2);
+    pipe.event(1);
+    pipe.event(2);
+    await client.connect();
+    expect(pipe.sent[0].lastSeq).toBe(0);
+    expect(received.filter(type => type === "access_mode").length).toBe(3);
+    off();
+  } finally {
+    client.disconnect();
+  }
+  expect(pipe.closes).toBe(1);
+});
+
+test("RustPipeDriver rejects stalled hello, failed RPC, expired calls and pending work on close", async () => {
+  const pipe = new TestPipe();
+  const client = createDroneClient({
+    kind: "rust-pipe", pipeFactory: () => pipe, helloTimeoutMs: 100, invokeTimeoutMs: 80,
+  });
+  expect(await pipeFailure(client.connect())).toContain("hello timeout");
+  expect(pipe.closes).toBe(1);
+  pipe.closes = 0;
+  pipe.welcome(0);
+  await client.connect();
+  try {
+    const failed = client.settings.get();
+    pipe.push({ type: "result", id: pipe.sent[2].id, ok: false, error: "failure" });
+    expect(await pipeFailure(failed)).toBe("failure");
+    expect(await pipeFailure(client.sessions.list())).toContain("invoke timeout");
+    const pending = pipeFailure(client.sessions.list());
+    client.disconnect();
+    expect(await pending).toContain("disconnected");
+  } finally {
+    client.disconnect();
+  }
+  expect(pipe.closes).toBe(1);
+  const broken = createDroneClient({
+    kind: "rust-pipe", pipeFactory: () => { throw new Error("failed"); },
+  });
+  expect(await pipeFailure(broken.connect())).toBe("failed");
+});
+
+test("RustPipeDriver preserves wire error codes and answers unsupported reverse calls", async () => {
+  const pipe = new TestPipe();
+  const client = createDroneClient({ kind: "rust-pipe", pipeFactory: () => pipe });
+  pipe.push({ type: "error", code: "UNAUTHORIZED", error: "denied" });
+  const code = (error: unknown) => (error as { code?: string }).code;
+  try {
+    expect(await client.connect().catch(code)).toBe("UNAUTHORIZED");
+    pipe.closes = 0;
+    pipe.welcome(0);
+    await client.connect();
+    const rpc = client.sessions.list();
+    pipe.push({ type: "host_call", id: "reverse", method: "unknown", args: [] },
+      { type: "result", id: pipe.sent[2].id, ok: false, error: "busy", code: "BUSY" });
+    expect(await rpc.catch(code)).toBe("BUSY");
+    expect(pipe.sent[3].type).toBe("host_call_result");
+    expect(pipe.sent[3].id).toBe("reverse");
+    expect(JSON.stringify(pipe.sent[3])).toContain('"ok":false');
+  } finally { client.disconnect(); }
+});
+
+test("An unavailable subscription quota does not take down the native pipe", async () => {
+  const pipe = new TestPipe();
+  const app = createDroneApp({ kind: "rust-pipe", pipeFactory: () => pipe });
+  try {
+    pipe.welcome(0);
+    for (let n = 0; n < 50 && pipe.sent.length === 1; n++) {
+      await new Promise(r => setTimeout(r, 10));
+    }
+    expect(pipe.sent.some(call => call.method === "statusBar.quota")).toBe(true);
+    for (const call of pipe.sent.slice(1)) {
+      const { id, method } = call;
+      pipe.push(method === "statusBar.quota"
+        ? { type: "result", id, ok: false, code: "QUOTA_UNAVAILABLE", error: "Quota unavailable" }
+        : { type: "result", id, ok: true, data: method === "settings.get" ? { defaultModel: "test/native-test" }
+            : method === "settings.listModels" ? [{provider:"test", id:"native-test", enabled:true}]
+            : method === "settings.listProviders" ? [{provider:"test", connected:true}] : [] });
+    }
+    for (let n = 0; n < 50 && app.selectedModelId() !== "test/native-test"; n++) {
+      await new Promise(r => setTimeout(r, 10));
+    }
+    expect(app.selectedModelId()).toBe("test/native-test");
+    expect(app.connectionState()).toBe("connected");
+    expect(app.backendIssue()).toBe(null);
+    expect(app.accountQuota()).toBe(null);
+  } finally { app.dispose(); }
+});
+
+test("Native connection failure stays visible until reconnect, without a mock fallback", async () => {
+  let attempts = 0;
+  const app = createDroneApp({ kind: "rust-pipe", pipeFactory: () => {
+    attempts++;
+    throw new Error("Host unavailable");
+  } });
+  try {
+    await new Promise(r => setTimeout(r, 20));
+    expect(app.client().driverKind).toBe("rust-pipe");
+    expect(app.connectionState()).toBe("disconnected");
+    expect(app.backendIssue()).toBe("startup");
+    app.reconnect();
+    await new Promise(r => setTimeout(r, 20));
+    expect(attempts).toBe(2);
+    expect(app.backendIssue()).toBe("startup");
+  } finally { app.dispose(); }
+});
+
+test("A dropped workspace restarts quietly and clears its only alert", async () => {
+  const first = new TestPipe();
+  const second = new TestPipe();
+  first.welcome(0);
+  second.welcome(0);
+  let attempts = 0;
+  const app = createDroneApp({ kind: "rust-pipe", pipeFactory: () => ++attempts === 1 ? first : second });
+  try {
+    await new Promise(r => setTimeout(r, 50));
+    expect(app.connectionState()).toBe("connected");
+    first.push({ type: "error", code: "INTERNAL_ERROR", error: "Node RPC sessions.list socket token" });
+    await new Promise(r => setTimeout(r, 50));
+    expect(app.backendIssue()).toBe("stopped");
+    await new Promise(r => setTimeout(r, 2200));
+    expect(attempts).toBe(2);
+    expect(first.closes).toBe(1);
+    expect(app.backendIssue()).toBe(null);
+    expect(app.connectionState()).toBe("connected");
+    expect(app.statusBarItems().some(item => item.id === "driver" || item.id === "host-mode")).toBe(false);
+  } finally { app.dispose(); }
+  expect(second.closes).toBe(1);
+});
+
+test("Pipe enforces UTF-8 bounds and ignores exit callbacks from a previous child", async () => {
+  let pipe = new TestPipe();
+  const client = createDroneClient({ kind: "rust-pipe", pipeFactory: () => pipe });
+  pipe.welcome(0);
+  await client.connect();
+  const staleExit = pipe.exit!;
+  expect(await pipeFailure(client.workspace.readFile("研".repeat(350000)))).toContain("1 MiB");
+  expect(pipe.sent.length).toBe(1);
+  const pending = pipeFailure(client.sessions.list());
+  pipe.exit!();
+  expect(await pending).toContain("closed");
+  pipe = new TestPipe();
+  pipe.welcome(0);
+  await client.connect();
+  staleExit();
+  expect(pipe.closes).toBe(0);
+  pipe.push({ type: "host_call", method: "os.renderPdfPages", id: "pdf", args: [{}] });
+  expect(JSON.stringify(pipe.sent[1])).toContain("PDF_RENDER_FAILED");
+  const oversized = pipeFailure(client.sessions.list());
+  pipe.push({ type: "result", id: pipe.sent[2].id, ok: true, data: "研".repeat(2800000) });
+  expect(await oversized).toContain("8 MiB");
+  expect(pipe.closes).toBe(1);
 });

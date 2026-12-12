@@ -38,6 +38,7 @@ import type {
   DroneClient,
   DroneEvent,
   DroneSettingsSnapshot,
+  FastBrainStatus,
   FileDiffPreview,
   InstitutionLoginStatus,
   IntegrationToggleEntry,
@@ -163,7 +164,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     ["/research/lung-gut-atlas/scripts/run_scvi.py", "import scvi\nprint('ready')\n"],
     ["/research/lung-gut-atlas/README.md", "# Lung-Gut Multi-omics Atlas\n"],
   ]);
-  const bots: BotSquadronMember[] = INITIAL_BOTS.map(cloneBot);
+  const bots: BotSquadronMember[] = INITIAL_BOTS.map(bot => ({ ...cloneBot(bot), model: null }));
   const projects: ProjectSpace[] = INITIAL_PROJECTS.map(cloneProject);
   const hosts: ComputeHost[] = INITIAL_HOSTS.map((h) => ({ ...h }));
   const jobs: ComputeJob[] = INITIAL_JOBS.map((j) => ({ ...j }));
@@ -173,10 +174,14 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
   const builtinExtensions: BuiltinExtensionInfo[] = INITIAL_BUILTIN_EXTENSIONS.map((e) => ({ ...e }));
   const localExtensions: LocalExtensionEntry[] = INITIAL_LOCAL_EXTENSIONS.map((e) => ({ ...e }));
   const models: ModelInfo[] = INITIAL_MODELS.map((m) => ({ ...m }));
+  const connectors = [{id:"github",name:"GitHub",connected:false},{id:"google",name:"Google",connected:true}];
   const providers: ProviderAuthInfo[] = INITIAL_PROVIDERS.map((p) => ({ ...p }));
   const skills: SkillCatalogEntry[] = INITIAL_SKILLS.map((s) => ({ ...s }));
   const integrations: IntegrationToggleEntry[] = INITIAL_INTEGRATIONS.map((i) => ({ ...i }));
   let settings: DroneSettingsSnapshot = { ...INITIAL_SETTINGS };
+  const assistance: FastBrainStatus = {
+    installed: true, mode: settings.fastBrainEnabled ? "local" : null, keySet: false,
+  };
   const activeTimers = new Set<ReturnType<typeof setTimeout>>();
 
   const emit = (event: DroneEvent): void => {
@@ -298,7 +303,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           processSteps: [
             {
               kind: "jev",
-              label: "Jev 快脑路由：生信研究任务解析",
+              label: "任务分配：生信研究任务解析",
               durationMs: 12,
               status: "done",
             },
@@ -332,7 +337,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
               assistantMsg.processSteps = [
                 {
                   kind: "jev",
-                  label: "Jev 快脑路由：生信研究任务解析",
+                  label: "任务分配：生信研究任务解析",
                   durationMs: 12,
                   status: "done",
                 },
@@ -542,7 +547,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       async bindVault(input) {
         const name = input.name.trim();
         const path = input.path.trim();
-        if (!name || !path) throw new Error("Vault name and path are required");
+        if (!name || !path) throw new Error("Knowledge base name and path are required");
         for (let i = 0; i < vaults.length; i++) {
           vaults[i] = { ...vaults[i]!, active: false };
         }
@@ -564,7 +569,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       },
 
       async runTidy(vaultPath) {
-        const target = vaultPath ?? vaults.find((v) => v.active)?.path ?? "/vault/lung-gut-kb";
+        const target = vaultPath ?? vaults.find((v) => v.active)?.path ?? "/research/lung-gut-kb";
         const checkedFiles = Math.max(docs.size, vaults.find((v) => v.path === target)?.noteCount ?? docs.size);
         return {
           checkedFiles,
@@ -605,8 +610,12 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         const rec = literatureRecords.find((r) => r.id === id);
         if (!rec) throw new Error(`Literature not found: ${id}`);
         // Mock mode: self-contained paper-layout HTML (no fictional file:// / drone-html:// URLs
-        // that the native WKWebView cannot resolve). MobileGateway keeps its real URL rewrite.
+        // that the native WKWebView cannot resolve).
         return buildMockPaperPreviewUrl(rec);
+      },
+
+      async importPaths({paths, category}) {
+        return Promise.all(paths.map(path => this.importRecord({queryOrDoi: path, category})));
       },
 
       async importRecord(input) {
@@ -626,7 +635,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           abstractZh: `已导入文献「${raw}」，等待蜻蜓执行 Crossref/PubMed 元数据核验。`,
           abstractEn: `Imported record "${raw}", pending Dragonfly bibliographic verification.`,
           previewKind: "pdf",
-          previewPath: `/vault/papers/${id}.pdf`,
+          previewPath: `/research/papers/${id}.pdf`,
         };
         literatureRecords.unshift(created);
         return { ...created };
@@ -672,6 +681,16 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     ops: {
       async listBots() {
         return bots.map(cloneBot);
+      },
+
+      async setBotModel(botId, model) {
+        const bot = bots.find(b => b.id === botId);
+        if (!bot) throw new Error("Unknown assistant");
+        if (model !== null && !models.some(m => m.enabled && m.provider + "/" + m.id === model)) {
+          throw new Error("Model unavailable");
+        }
+        bot.model = model;
+        bot.modelFallback = false;
       },
 
       async updateBotDoc(botId, docKind, content) {
@@ -863,13 +882,60 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     },
 
     settings: {
+      async getFastBrain() { return { ...assistance }; },
+      async setFastBrainMode(mode) {
+        assistance.mode = mode;
+        settings.fastBrainEnabled = mode !== null;
+        return { ...assistance };
+      },
+      async setFastBrainKey(key) {
+        if (key !== null && !key.trim()) throw new Error("Empty credential");
+        assistance.keySet = key !== null;
+        return { ...assistance };
+      },
       async get() {
         return { ...settings };
       },
 
       async patch(patch) {
+        if (patch.fastBrainEnabled !== undefined) assistance.mode = patch.fastBrainEnabled ? "local" : null;
         settings = { ...settings, ...patch };
         return { ...settings };
+      },
+
+      async listConnectors() { return connectors.map(c => ({...c})); },
+      async authorizeConnector(id) {
+        const row = connectors.find(c => c.id === id);
+        if (!row) throw new Error("Unknown connector");
+        row.connected = true;
+      },
+      async authorizeProvider(id) {
+        const i = providers.findIndex(p => p.provider === id);
+        if (i < 0) throw new Error("Unknown provider");
+        return providers[i] = {...providers[i]!, connected:true};
+      },
+      async configureModel(ref, patch) {
+        const i = models.findIndex(m => m.provider + "/" + m.id === ref);
+        if (i < 0) throw new Error("Unknown model");
+        models[i] = {...models[i]!, ...patch};
+        return models.map(m => ({...m}));
+      },
+      async setExtensionEnabled(id, enabled) {
+        const row = [...builtinExtensions, ...localExtensions].find(e => e.id === id);
+        if (!row) throw new Error("Unknown extension");
+        row.enabled = enabled;
+      },
+      async listMcpTools(id) {
+        return [{name: id + ".search", exposure: "按需调用"}];
+      },
+      async addMcpServer() {
+        const row = {id: String(Date.now()), kind:"mcp" as const, name:"Research catalog", detail:"stdio", enabled:false};
+        integrations.push(row);
+        return row;
+      },
+      async removeMcpServer(id) {
+        const i = integrations.findIndex(row => row.id === id);
+        if (i >= 0) integrations.splice(i, 1);
       },
 
       async listModels() {
@@ -885,6 +951,13 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           const cur = models[i]!;
           if (cur.id === modelId || `${cur.provider}/${cur.id}` === modelId) {
             models[i] = { ...cur, enabled };
+            if (!enabled) {
+              for (const bot of bots) {
+                if (bot.model !== cur.provider + "/" + cur.id) continue;
+                bot.model = null;
+                bot.modelFallback = true;
+              }
+            }
           }
         }
         return models.map((m) => ({ ...m }));
@@ -897,7 +970,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
             id: "claude-sonnet-4-6",
             label: "Claude Sonnet 4.6",
             contextWindow: 1_000_000,
-            enabled: true,
+            enabled: false,
             supportsVision: true,
           },
           google: {
@@ -905,7 +978,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
             id: "gemini-3.5-flash",
             label: "Gemini 3.5 Flash",
             contextWindow: 1_000_000,
-            enabled: true,
+            enabled: false,
             supportsVision: true,
           },
           deepseek: {
@@ -913,7 +986,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
             id: "deepseek-v3",
             label: "DeepSeek V3",
             contextWindow: 128_000,
-            enabled: true,
+            enabled: false,
             supportsVision: false,
           },
         };
@@ -922,7 +995,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           id: `${provider}-latest`,
           label: `${provider} Latest`,
           contextWindow: 128_000,
-          enabled: true,
+          enabled: false,
           supportsVision: false,
         };
         let added = 0;

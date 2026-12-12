@@ -1,14 +1,15 @@
+import { pageStyle, PAGE } from "../../theme/page";
 import { effect, Scroll, signal, Text, View } from "nsh";
 import type {
   BotSquadronMember,
+  ModelInfo,
   ComputeHost,
   ComputeJob,
   DroneClient,
   ScheduleEntry,
 } from "../../client";
-import { language } from "../../i18n";
 import { UnderlineTabs, type UnderlineTabItem } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import { palette, type InsectId } from "../../theme";
 import { BotSquadronTab } from "./BotSquadronTab";
 import { ComputeTab } from "./ComputeTab";
 import { SchedulesTab } from "./SchedulesTab";
@@ -18,12 +19,13 @@ export type SquadronTabId = "bots" | "schedules" | "compute";
 
 export interface SquadronScheduleScreenProps {
   client: DroneClient;
+  models?: readonly ModelInfo[];
   activeTab?: SquadronTabId;
   onTabChange?: (tab: SquadronTabId) => void;
   onSelectBot?: (botId: InsectId) => void;
   onEditBotDoc?: (bot: BotSquadronMember, kind: "soul" | "memory") => void;
   onInspectJobLog?: (job: ComputeJob, logText: string) => void;
-  /** Optional revision counter bumped when a bot doc is saved from an external inspector. */
+  /** Refresh assignments after changes to models or bot documents. */
   revision?: number;
   testID?: string;
 }
@@ -40,6 +42,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
   const hosts = signal<ComputeHost[]>([]);
   const jobs = signal<ComputeJob[]>([]);
   const loading = signal(false);
+  const permissionRevision = signal(0);
 
   const currentTab = () => props.activeTab ?? internalTab();
   const setTab = (next: SquadronTabId) => {
@@ -50,25 +53,19 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
   effect(() => {
     const client = props.client;
     let cancelled = false;
-    loading.set(true);
 
     void Promise.all([
-      client.ops.listBots(),
       client.ops.listSchedules(),
       client.ops.listHosts(),
       client.ops.listJobs(),
     ])
-      .then(([nextBots, nextSchedules, nextHosts, nextJobs]) => {
+      .then(([nextSchedules, nextHosts, nextJobs]) => {
         if (cancelled) return;
-        bots.set(nextBots);
         schedules.set(nextSchedules);
         hosts.set(nextHosts);
         jobs.set(nextJobs);
       })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) loading.set(false);
-      });
+      .catch(() => {});
 
     const unsubscribe = client.events.subscribe((event) => {
       if (cancelled) return;
@@ -82,12 +79,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
             : [updated, ...current],
         );
       } else if (event.type === "permission_resolved") {
-        void client.ops
-          .listBots()
-          .then((nextBots) => {
-            if (!cancelled) bots.set(nextBots);
-          })
-          .catch(() => {});
+        permissionRevision.update(n => n + 1);
       }
     });
 
@@ -98,15 +90,21 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
   });
 
   effect(() => {
-    const rev = props.revision;
-    if (!rev) return;
+    // A single effect owns initial and subsequent reads. Discard late replies
+    // after a newer model save, permission change, or connection replaces it.
+    void props.revision;
+    permissionRevision();
+    loading.set(true);
     let cancelled = false;
     void props.client.ops
       .listBots()
       .then((nextBots) => {
         if (!cancelled) bots.set(nextBots);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) loading.set(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -117,6 +115,17 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     { id: "schedules", label: opsT("tabSchedules"), count: schedules().length },
     { id: "compute", label: opsT("tabCompute"), count: jobs().length },
   ];
+
+  const saveBotModel = async (id: InsectId, model: string | null) => {
+    const client = props.client;
+    if (!client.ops.setBotModel) return;
+    await client.ops.setBotModel(id, model);
+    // Re-read the authoritative assignment, including a concurrent model deselection.
+    const updated = (await client.ops.listBots()).find(b => b.id === id);
+    if (client !== props.client) return;
+    if (!updated || updated.model === undefined) throw new Error("Missing assistant model");
+    bots.update(rows => rows.map(b => b.id === id ? updated : b));
+  };
 
   const handleSaveBotDoc = async (
     botId: InsectId,
@@ -190,41 +199,12 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
 
   const handleGetJobLog = (jobId: string) => props.client.ops.getJobLog(jobId);
 
-  const isZh = () => language() === "zh";
-
   return (
     <View
       testID={props.testID ?? "squadron-schedule-screen"}
-      style={{
-        flex: 1,
-        backgroundColor: palette().canvas,
-        padding: 18,
-        gap: 14,
-      }}
+      style={pageStyle()}
     >
-      <View
-        style={{
-          flex: 1,
-          borderRadius: RADIUS.panel,
-          borderWidth: 1,
-          borderColor: palette().border,
-          backgroundColor: palette().surface,
-          paddingHorizontal: 20,
-          paddingTop: 16,
-          gap: 14,
-        }}
-      >
-        <View style={{ gap: 4 }}>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}>
-            {isZh() ? "编队与日程" : "Squadron & Schedule"}
-          </Text>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-            {isZh()
-              ? "5 昆虫编队人格与交接、结构化定时巡航、SSH / Slurm 主机与执行命令监控"
-              : "5-insect squadron docs & handoffs, scheduled cruises, and SSH / Slurm hosts & job commands"}
-          </Text>
-        </View>
-
+      <View style={{ flex: 1, gap: PAGE.gap }}>
         <UnderlineTabs
           testID="squadron-screen-tabs"
           ariaLabel={opsT("tabsAria")}
@@ -237,9 +217,11 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
           <Text style={{ fontSize: 12, color: palette().inkSubtle }}>{opsT("loading")}</Text>
         </If>
 
-        <Scroll style={{ flex: 1 }} contentStyle={{ paddingBottom: 20 }}>
+        <Scroll style={{ flex: 1 }} contentStyle={{ paddingBottom: 20, gap: PAGE.gap }}>
           <If when={currentTab() === "bots"}>
             <BotSquadronTab
+              models={props.models}
+              onSaveModel={props.client.ops.setBotModel ? saveBotModel : undefined}
               bots={bots()}
               onSelectBot={(botId) => props.onSelectBot?.(botId)}
               onEditBotDoc={props.onEditBotDoc}

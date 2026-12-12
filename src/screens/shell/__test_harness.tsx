@@ -22,7 +22,7 @@ import {
 } from "./WorkbenchShell";
 
 const HARNESS_MODELS: readonly ModelInfo[] = [
-  { provider: "anthropic", id: "claude-sonnet-4", label: "Claude Sonnet 4", contextWindow: 200_000 },
+  { provider: "anthropic", id: "claude-sonnet-4", label: "Claude Sonnet 4", enabled: true, contextWindow: 200_000 },
   { provider: "openai", id: "gpt-5.2", label: "GPT-5.2", contextWindow: 256_000 },
 ];
 
