@@ -1,3 +1,4 @@
+import { actionError } from "../../i18n/feedback";
 import { effect, signal, Text, View, WebView } from "nsh";
 import { HorizonStreamBar } from "../../motion";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
@@ -239,7 +240,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
               }}
               onError={(e) => {
                 loadState.set("error");
-                webError.set(e.message);
+                webError.set(actionError(e, "请检查原文是否可用，或稍后重试。", "Check that the paper is available or try again later."));
               }}
               style={
                 props.fillHeight

@@ -3,7 +3,7 @@ import { Button, Input } from "nsh/base";
 import type { ScheduleEntry } from "../../client";
 import { language } from "../../i18n";
 import { MetaTag, Switch, V2Button } from "../../primitives";
-import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { opsT } from "./strings";
 
 export interface SchedulesTabProps {
@@ -132,7 +132,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
               <Each of={BOT_IDS} key={(id) => id}>
                 {(id) => {
-                  const insect = () => INSECT_COLORS[id()];
+                  const insect = () => assistantTheme(id());
                   const selected = () => draftBotId() === id();
                   return (
                     <Button
@@ -221,7 +221,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
 
       <Each of={props.schedules} key={(s) => s.id}>
         {(entry) => {
-          const insect = () => INSECT_COLORS[entry().botId];
+          const insect = () => assistantTheme(entry().botId);
           const insectName = () =>
             language() === "zh" ? insect().labelZh : insect().labelEn;
           const badge = () => outcomeBadge(entry().lastOutcome);

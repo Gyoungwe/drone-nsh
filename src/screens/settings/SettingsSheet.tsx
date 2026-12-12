@@ -12,13 +12,11 @@ export interface SettingsSheetProps {
   open: boolean;
   onClose: () => void;
   client: DroneClient;
-  connectionError?: string;
   connectionState: ConnectionState;
   activeTab?: SettingsTabId;
   onTabChange?: (tab: SettingsTabId) => void;
   fastBrainEnabled?: boolean;
   onFastBrainChange?: (enabled: boolean) => void;
-  onReconnect: () => void;
   onModelsChanged?: (models: ModelInfo[]) => void;
   onPreviewSkill?: (skill: SkillCatalogEntry) => void;
   testID?: string;
@@ -38,13 +36,11 @@ export function SettingsSheet(props: SettingsSheetProps) {
     >
       <ExtensionsSettingsScreen
         client={props.client}
-        connectionError={props.connectionError}
         connectionState={props.connectionState}
         activeTab={props.activeTab}
         onTabChange={props.onTabChange}
         fastBrainEnabled={props.fastBrainEnabled}
         onFastBrainChange={props.onFastBrainChange}
-        onReconnect={props.onReconnect}
         onModelsChanged={props.onModelsChanged}
         onPreviewSkill={props.onPreviewSkill}
       />

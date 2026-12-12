@@ -17,7 +17,7 @@ import { SquadronScheduleScreen } from "./src/screens/ops";
 import { ProjectsScreen } from "./src/screens/projects";
 import { ExtensionsSettingsScreen } from "./src/screens/settings";
 import { WorkbenchShell } from "./src/screens/shell";
-import { applyDroneTheme, palette } from "./src/theme";
+import { applyDroneTheme, assistantName, palette } from "./src/theme";
 
 applyDroneTheme();
 
@@ -46,7 +46,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     const custom = app.customInspector();
     if (!custom) return undefined;
     if (custom.kind === "bot-doc") {
-      const botName = isZh() ? custom.bot.nameZh : custom.bot.nameEn;
+      const botName = assistantName(isZh() ? custom.bot.nameZh : custom.bot.nameEn, isZh());
       const docName = custom.docKind === "soul" ? "SOUL.md" : "MEMORY.md";
       return `${botName} · ${docName}`;
     }
@@ -96,35 +96,23 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         backgroundColor: palette().canvas,
       }}
     >
-      {/* Driver connection error banner */}
-      <If when={Boolean(app.driverBanner())}>
-        <View
-          testID="driver-error-banner-wrap"
-          style={{
-            paddingHorizontal: 14,
-            paddingTop: 8,
-            paddingBottom: 4,
-            backgroundColor: palette().canvas,
-          }}
-        >
-          <InlineBanner
-            testID="driver-error-banner"
-            tone={app.driverBanner()?.tone ?? "err"}
-            title={app.driverBanner()?.title ?? ""}
+      <If when={app.backendIssue() !== null}>
+        <View testID="backend-unavailable" accessibilityLiveRegion="polite"
+          style={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: 4, backgroundColor: palette().canvas }}>
+          <InlineBanner tone="warn" title={isZh() ? "工作台后台未就绪" : "Workspace unavailable"}
             actions={
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <V2Button
-                  testID="btn-dismiss-driver-banner"
-                  variant="ghost"
-                  size="xs"
-                  onPress={app.dismissDriverBanner}
-                >
-                  {isZh() ? "忽略" : "Dismiss"}
-                </V2Button>
-              </View>
-            }
-          >
-            {app.driverBanner()?.detail ?? ""}
+              <V2Button testID="backend-retry" variant="secondary" size="sm"
+                disabled={app.connectionState() !== "disconnected"} onPress={app.reconnect}>
+                {isZh() ? "重试" : "Retry"}
+              </V2Button>
+            }>
+            {app.backendIssue() === "missing"
+              ? (isZh() ? "缺少启动所需的文件，请检查安装是否完整。" : "Some required files are missing. Check the installation.")
+              : app.backendIssue() === "timeout"
+                ? (isZh() ? "启动时间过长，请稍后重试。" : "Startup took too long. Try again shortly.")
+                : app.backendIssue() === "stopped"
+                  ? (isZh() ? "后台意外停止，暂时无法更新研究数据。" : "The workspace stopped unexpectedly. Research data cannot be updated yet.")
+                  : (isZh() ? "后台未能正常启动，请稍后重试。" : "The workspace could not start. Please try again.")}
           </InlineBanner>
         </View>
       </If>
@@ -224,8 +212,6 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               onSelectModel={app.selectModel}
               onForkMessage={app.forkFromMessage}
               onOpenAttachment={app.openAttachmentPreview}
-              onMetricsChange={(metrics) => app.lastPerfMetrics.set(metrics)}
-              stressTrigger={app.stressTrigger()}
             />
           </If>
 
@@ -263,13 +249,11 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
             <ExtensionsSettingsScreen
               testID="screen-settings"
               client={app.client()}
-              connectionError={app.connectionError()}
               connectionState={app.connectionState()}
               activeTab={app.settingsTab()}
               onTabChange={(tab) => app.settingsTab.set(tab)}
               fastBrainEnabled={app.fastBrainEnabled()}
               onFastBrainChange={app.setFastBrainEnabled}
-              onReconnect={app.reconnect}
               onModelsChanged={app.handleModelsChanged}
               onPreviewSkill={app.openSkillPreview}
             />

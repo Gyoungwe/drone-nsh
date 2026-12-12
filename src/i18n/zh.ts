@@ -84,22 +84,9 @@ export const zhDict = {
   "common.all": "全部",
   "common.empty": "暂无内容",
   "common.loading": "正在加载…",
-  "common.connected": "已连接",
-  "common.reconnecting": "正在重连…",
-  "common.disconnected": "未连接",
   "common.readonly": "只读模式",
   "common.collaborate": "协作模式",
 
-  // Showcase
-  "showcase.title": "Drone NSH 原生底座",
-  "showcase.subtitle": "Quiet Monochrome v2 · 12 共享原语 · 120fps 原生动效 · 双驱动契约",
-  "showcase.tab.primitives": "共享原语",
-  "showcase.tab.motion": "120fps 动效",
-  "showcase.tab.stream": "生信流式预览",
-  "showcase.openModal": "打开居中弹窗",
-  "showcase.openSheet": "打开侧边抽屉",
-  "showcase.triggerStream": "推进演示流",
-  "showcase.incrementTokens": "+1,280 Tokens",
 } as const;
 
 export type I18nKey = keyof typeof zhDict;

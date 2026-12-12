@@ -96,12 +96,11 @@ export function TopBar(props: TopBarProps) {
           {props.title}
         </Text>
 
-        <StatusChip
-          testID="topbar-status"
-          tone={props.isRunning ? "working" : "ok"}
-        >
-          {props.isRunning ? shellStr("topbar.statusRunning") : shellStr("topbar.statusReady")}
-        </StatusChip>
+        <If when={Boolean(props.isRunning)}>
+          <StatusChip testID="topbar-status" tone="working">
+            {shellStr("topbar.statusRunning")}
+          </StatusChip>
+        </If>
       </View>
 
       {/* Right: ⌘K command palette + right inspector toggle */}

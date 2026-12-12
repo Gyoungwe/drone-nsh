@@ -2,7 +2,7 @@ import { Scroll, Text, View } from "nsh";
 import type { ModelInfo, SessionSummary } from "../../client/types";
 import { MeadowLine } from "../../motion";
 import { ActionChip } from "../../primitives";
-import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { EditorialClock } from "./EditorialClock";
 import {
   ResearchComposer,
@@ -108,7 +108,7 @@ export function HomeScreen(props: HomeScreenProps) {
             </Text>
             <Each of={recentList()} key={(s) => s.id}>
               {(session) => {
-                const colors = () => INSECT_COLORS[session().botId];
+                const colors = () => assistantTheme(session().botId);
                 return (
                   <ActionChip
                     testID={`home-resume-${session().id}`}

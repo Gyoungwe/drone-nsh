@@ -1,3 +1,4 @@
+import { actionError } from "../../i18n/feedback";
 import { effect, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { DroneClient, InstitutionLoginStatus, LiteratureRecord } from "../../client";
@@ -95,7 +96,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
       if (seq === inspectSeq && props.client === activeClient) inspectedPaper.set(rec);
     } catch (err) {
       if (seq === inspectSeq && props.client === activeClient) {
-        loadError.set(err instanceof Error ? err.message : String(err));
+        loadError.set(actionError(err, "暂时无法读取文献，请重试。", "Could not load the literature. Try again."));
       }
     } finally {
       if (seq === inspectSeq && props.client === activeClient) loadingDetail.set(false);
@@ -149,7 +150,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
       })
       .catch((err) => {
         if (cancelled) return;
-        loadError.set(err instanceof Error ? err.message : String(err));
+        loadError.set(actionError(err, "暂时无法读取文献，请重试。", "Could not load the literature. Try again."));
       });
 
     void activeClient.literature
@@ -185,7 +186,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
         syncSelection(visibleRecords());
       } catch (err) {
         if (seq === searchSeq && props.client === activeClient) {
-          loadError.set(err instanceof Error ? err.message : String(err));
+          loadError.set(actionError(err, "暂时无法读取文献，请重试。", "Could not load the literature. Try again."));
         }
       }
     })();
@@ -261,7 +262,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
         if (seq === previewSeq && props.client === activeClient) previewUrl.set(url);
       } catch (err) {
         if (seq === previewSeq && props.client === activeClient) {
-          previewError.set(err instanceof Error ? err.message : String(err));
+          previewError.set(actionError(err, "无法打开原文，请检查文件是否可用。", "Check that the paper is available."));
         }
       } finally {
         if (seq === previewSeq && props.client === activeClient) previewLoading.set(false);
@@ -318,7 +319,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
         void inspectRecord(created.id);
       } catch (err) {
         if (props.client === activeClient) {
-          importError.set(err instanceof Error ? err.message : String(err));
+          importError.set(actionError(err, "导入失败，请核对标题或 DOI。", "Check the title or DOI and try importing again."));
         }
       } finally {
         if (props.client === activeClient) importSubmitting.set(false);
@@ -345,7 +346,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
         institutionModalOpen.set(false);
       } catch (err) {
         if (props.client === activeClient) {
-          institutionError.set(err instanceof Error ? err.message : String(err));
+          institutionError.set(actionError(err, "请检查机构登录状态后重试。", "Check your institutional sign-in and try again."));
         }
       } finally {
         if (props.client === activeClient) institutionBusy.set(false);

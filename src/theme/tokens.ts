@@ -38,6 +38,24 @@ export const INSECT_COLORS = {
 
 export type InsectId = keyof typeof INSECT_COLORS;
 
+// Some hosts identify built-in assistants by role. Keep the original ID for requests.
+const assistantRoles = new Map<string, InsectId>([
+  ["main", "bee"], ["analysis", "beetle"], ["review", "mantis"],
+  ["literature", "dragonfly"], ["knowledge", "ant"],
+]);
+
+export function assistantTheme(id: string) {
+  const key = assistantRoles.get(id) ?? id;
+  return Object.prototype.hasOwnProperty.call(INSECT_COLORS, key)
+    ? INSECT_COLORS[key as InsectId] : INSECT_COLORS.bee;
+}
+
+export function assistantName(name: string, zh: boolean): string {
+  if (!assistantRoles.has(name)) return name;
+  const theme = assistantTheme(name);
+  return zh ? theme.labelZh : theme.labelEn;
+}
+
 /** Typography conventions: tabular numerals for all metrics, counts, and clocks. */
 export const TYPOGRAPHY = {
   tabularNums: ["tabular-nums"] as const,

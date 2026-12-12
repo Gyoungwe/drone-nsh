@@ -1,3 +1,4 @@
+import { actionError } from "../../i18n/feedback";
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type {
@@ -45,20 +46,17 @@ export function validateWebdavUrl(raw: string, enabled: boolean): "required" | "
   if (!host || host.includes(":") && !/^\[[0-9a-f:.]+\]$/i.test(host)) return "invalid";
   return null;
 }
-import { DriverConnectionSection } from "./DriverConnectionSection";
 import { settingsT } from "./strings";
 
 export type SettingsTabId = "models" | "extensions" | "fastbrain" | "sync";
 
 export interface ExtensionsSettingsScreenProps {
   client: DroneClient;
-  connectionError?: string;
   connectionState: ConnectionState;
   activeTab?: SettingsTabId;
   onTabChange?: (tab: SettingsTabId) => void;
   fastBrainEnabled?: boolean;
   onFastBrainChange?: (enabled: boolean) => void;
-  onReconnect: () => void;
   onModelsChanged?: (models: ModelInfo[]) => void;
   onPreviewSkill?: (skill: SkillCatalogEntry) => void;
   testID?: string;
@@ -83,6 +81,25 @@ function formatContextWindow(tokens: number): string {
   return String(tokens);
 }
 
+const extensionNames = new Map<string, [string, string]>([
+  ["bots", ["助手编队", "Assistant team"]],
+  ["core", ["工作台基础功能", "Workspace essentials"]],
+  ["lab-tools", ["实验工具", "Lab tools"]],
+  ["studio", ["研究工作室", "Research studio"]],
+  ["knowledge", ["知识管理", "Knowledge management"]],
+  ["research", ["研究工具", "Research tools"]],
+  ["inquiry", ["研究提问", "Research questions"]],
+  ["discovery", ["研究发现", "Discovery"]],
+  ["analysis", ["数据分析", "Data analysis"]],
+  ["evidence", ["证据整理", "Evidence review"]],
+]);
+
+function extensionName(name: string): string {
+  const key = /^@gyoungwe\/pi-(.+)$/i.exec(name)?.[1];
+  const label = key && extensionNames.get(key);
+  return label ? label[language() === "zh" ? 0 : 1] : name;
+}
+
 function clampPct(pct: number): number {
   return Math.max(0, Math.min(100, Math.round(pct)));
 }
@@ -92,7 +109,7 @@ function clampPct(pct: number): number {
  * 1. `models`     — Account & 5h/7d quota, Pi OAuth/Key providers, model capsules + inline test/sync, translation model
  * 2. `extensions` — Built-in locked Pi extensions (+update), local hot-load paths, repo-grouped skills (+preview/update), MCP/ACP toggles
  * 3. `fastbrain`  — Jev / Laya local ONNX Fast-Brain engine + session auto-compact, language, permission tier
- * 4. `sync`       — Native connection (`DriverConnectionSection`) + Knowledge Vault WebDAV sync
+ * 4. `sync`       — Knowledge Vault WebDAV sync
  */
 export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   const internalTab = signal<SettingsTabId>(props.activeTab ?? "models");
@@ -128,8 +145,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   const autoCompact = signal<boolean>(true);
   const permissionMode = signal<DroneSettingsSnapshot["permissionMode"]>("default");
   const internalFastBrain = signal<boolean>(true);
-  const fastBrainModel = signal<string>("Jev-Laya-ONNX-v2 (INT8)");
-  const fastBrainLatencyMs = signal<number>(12);
+  const fastBrainLatencyMs = signal<number>(0);
 
   // Link & Sync state
   const webdavUrl = signal<string>("");
@@ -185,14 +201,13 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
           if (snapshot.fastBrainEnabled !== undefined) {
             internalFastBrain.set(snapshot.fastBrainEnabled);
           }
-          if (snapshot.fastBrainModel) fastBrainModel.set(snapshot.fastBrainModel);
           if (snapshot.fastBrainLatencyMs !== undefined) {
             fastBrainLatencyMs.set(snapshot.fastBrainLatencyMs);
           }
           webdavUrl.set(snapshot.webdavUrl ?? "");
           webdavEnabled.set(Boolean(snapshot.webdavEnabled));
-          builtinExtensions.set(builtin);
-          localExtensions.set(local);
+          builtinExtensions.set(builtin.filter(ext => !/harness/i.test(ext.name)));
+          localExtensions.set(local.filter(ext => !/harness/i.test(ext.label ?? "")));
           quota.set(quotaSnap);
         },
       )
@@ -274,7 +289,9 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
     void activeClient.settings
       .testProvider(provider)
       .then((res) => {
-        if (props.client === activeClient) testResult.set({ provider, ...res });
+        if (props.client === activeClient) testResult.set({ provider, ...res, message: res.ok
+          ? (language() === "zh" ? `${provider} 连通正常` : `${provider} is available`)
+          : actionError(res, "请检查模型服务的账号授权。", "Check your model provider authorization.") });
       })
       .catch((err: unknown) => {
         if (props.client === activeClient) {
@@ -282,7 +299,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
             provider,
             ok: false,
             latencyMs: 0,
-            message: err instanceof Error ? err.message : String(err),
+            message: actionError(err, "请检查模型服务的账号授权。", "Check your model provider authorization."),
           });
         }
       })
@@ -380,7 +397,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         })
         .catch((err: unknown) => {
           if (props.client === activeClient) {
-            localExtError.set(err instanceof Error ? err.message : String(err));
+            localExtError.set(actionError(err, "请检查扩展文件夹和读取权限。", "Check the extension folder and read permissions."));
           }
         });
     } else {
@@ -478,7 +495,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       })
       .catch((err) => {
         if (props.client !== activeClient) return;
-        webdavError.set(err instanceof Error ? err.message : String(err));
+        webdavError.set(actionError(err, "同步设置未保存，请重试。", "Could not save sync settings. Try again."));
       });
   };
 
@@ -881,7 +898,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                       >
                         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
                           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", fontFamily: "monospace", color: palette().ink }}>
-                            {ext().name}
+                            {extensionName(ext().name)}
                           </Text>
                           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                             <MetaTag>{`v${ext().version}`}</MetaTag>
@@ -890,9 +907,11 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                             </StatusChip>
                           </View>
                         </View>
-                        <Text style={{ fontSize: 11, color: palette().inkMuted }}>
-                          {ext().description}
-                        </Text>
+                        <If when={!ext().description.startsWith("Bundled Pi extension ")}>
+                          <Text style={{ fontSize: 11, color: palette().inkMuted }}>
+                            {ext().description}
+                          </Text>
+                        </If>
                         <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
                           <V2Button
                             testID={`builtin-ext-update-${ext().id}`}
@@ -1049,7 +1068,9 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                             color: palette().ink,
                           }}
                         >
-                          {repo()}
+                          {/^https:\/\/github\.com\/gyoungwe\/drone\/?$/i.test(repo())
+                            ? (language() === "zh" ? "内置科研技能" : "Built-in research skills")
+                            : repo()}
                         </Text>
                         <CountBadge count={repoSkills().length} />
                       </View>
@@ -1221,7 +1242,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                   tone={isFastBrainEnabled() ? "ok" : "idle"}
                 >
                   {isFastBrainEnabled()
-                    ? `${settingsT("fastBrainOn")} · ${fastBrainLatencyMs()}ms`
+                    ? settingsT("fastBrainOn") + (fastBrainLatencyMs() > 0 ? ` · ${fastBrainLatencyMs()}ms` : "")
                     : settingsT("fastBrainOff")}
                 </StatusChip>
               </View>
@@ -1232,7 +1253,6 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                     <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "500", color: palette().ink }}>
                       {settingsT("fastBrainLabel")}
                     </Text>
-                    <MetaTag>{fastBrainModel()}</MetaTag>
                   </View>
                   <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
                     {settingsT("fastBrainDesc")}
@@ -1312,16 +1332,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         {/* TAB 4: Link & Sync */}
         <If when={currentTab() === "sync"}>
           <View testID="settings-tab-sync" style={{ gap: 14 }}>
-            {/* Card 1: Native connection */}
-            <View testID="settings-section-driver" style={sectionCardStyle()}>
-              <DriverConnectionSection
-                connectionError={props.connectionError}
-                connectionState={props.connectionState}
-                onReconnect={props.onReconnect}
-              />
-            </View>
-
-            {/* Card 2: Knowledge Vault WebDAV Sync */}
+            {/* Knowledge Vault WebDAV Sync */}
             <View testID="settings-webdav-card" style={sectionCardStyle()}>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>

@@ -158,13 +158,13 @@ test("ExtensionsSettingsScreen: 4-tab configuration center covers models/quota/s
   await app.press("扩展与技能");
   await app.waitFor("id:settings-tab-extensions");
   const extText = app.texts().join("\n");
-  expect(extText).toContain("@gyoungwe/drone-harness");
+  expect(extText).not.toContain("@gyoungwe/drone-harness");
   expect(extText).toContain("drone-bio/bio-skills");
   expect(extText).toContain("drone-lab/knowledge-skills");
 
-  // Update builtin extension version (2.4.0 -> 2.4.1)
-  await app.press("id:builtin-ext-update-ext-harness");
-  await app.waitUntil(() => app.texts().join("\n").includes("v2.4.1"));
+  // Update builtin extension version (1.8.2 -> 1.8.3)
+  await app.press("id:builtin-ext-update-ext-research");
+  await app.waitUntil(() => app.texts().join("\n").includes("v1.8.3"));
 
   // Preview skill inline summary & update skill (2.3.1 -> 2.3.2)
   await app.press("id:settings-skill-select-skill-nature-figure");

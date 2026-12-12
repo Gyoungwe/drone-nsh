@@ -3,7 +3,7 @@ import { Button, Input } from "nsh/base";
 import type { ModelInfo } from "../../client/types";
 import { language } from "../../i18n";
 import { Select, V2Button, type SelectOption } from "../../primitives";
-import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import {
   getQuickPromptDesc,
   getQuickPromptLabel,
@@ -58,7 +58,7 @@ export function ResearchComposer(props: ResearchComposerProps) {
   const botOptions = (): SelectOption[] =>
     INSECT_ORDER.map((id) => ({
       value: id,
-      label: language() === "zh" ? INSECT_COLORS[id].labelZh : INSECT_COLORS[id].labelEn,
+      label: language() === "zh" ? assistantTheme(id).labelZh : assistantTheme(id).labelEn,
     }));
 
   const modelOptions = (): SelectOption[] =>
@@ -94,7 +94,7 @@ export function ResearchComposer(props: ResearchComposerProps) {
   };
 
   const prompts = () => props.quickPrompts ?? HOME_QUICK_PROMPTS;
-  const activeInsect = () => INSECT_COLORS[props.selectedBot];
+  const activeInsect = () => assistantTheme(props.selectedBot);
 
   return (
     <View
@@ -242,7 +242,7 @@ export function ResearchComposer(props: ResearchComposerProps) {
       >
         <Each of={prompts()} key={(item) => item.id}>
           {(item) => {
-            const insect = () => INSECT_COLORS[item().botId];
+            const insect = () => assistantTheme(item().botId);
             return (
               <Button
                 testID={`quick-prompt-${item().id}`}

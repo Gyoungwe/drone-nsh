@@ -3,8 +3,8 @@ import { Button, Input } from "nsh/base";
 import type { SessionSummary } from "../../client/types";
 import { t, type I18nKey } from "../../i18n";
 import { SlidingIndicator } from "../../motion";
-import { ContextMenu, CountBadge, MetaTag, StatusChip, V2Button } from "../../primitives";
-import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { ContextMenu, CountBadge, StatusChip, V2Button } from "../../primitives";
+import { assistantTheme, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { shellStr } from "./strings";
 
 export type ShellRoute =
@@ -87,7 +87,7 @@ export function SidebarPane(props: SidebarPaneProps) {
 
   const renderSessionRow = (session: () => SessionSummary) => {
     const isSelected = () => props.route === "conversation" && props.activeSessionId === session().id;
-    const insect = () => INSECT_COLORS[session().botId];
+    const insect = () => assistantTheme(session().botId);
 
     const rowContent = (
       <View
@@ -217,7 +217,6 @@ export function SidebarPane(props: SidebarPaneProps) {
               <Text style={{ fontFamily: "Georgia", fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}>
                 {t("app.name")}
               </Text>
-              <MetaTag>NSH</MetaTag>
             </View>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
               {t("app.tagline")}

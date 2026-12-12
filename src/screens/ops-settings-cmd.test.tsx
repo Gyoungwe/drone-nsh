@@ -41,7 +41,7 @@ test("OpsDrawer switches 4 tabs, omits ComputeMetricsPlot, and live-updates job_
   expect(app.texts().join("\n")).toContain("31m 05s");
 });
 
-test("SettingsSheet enforces Paper Light only, switches language, adds local extension, toggles Fast-Brain, tests provider, and reconnects the native pipe", async () => {
+test("SettingsSheet enforces Paper Light only, switches language, adds local extension, toggles Fast-Brain, tests provider, and only offers sync settings", async () => {
   const app = await open("./ops/__harness__.tsx", { width: 960, height: 760, host: {} });
 
   await app.press("id:open-settings-btn");
@@ -75,17 +75,12 @@ test("SettingsSheet enforces Paper Light only, switches language, adds local ext
   await app.waitUntil(() => app.texts().join("\n").includes("快脑 OFF"));
 
   await app.press("互联与同步");
-  await app.waitFor("id:settings-section-driver");
-  expect(app.texts()).toContain("本地原生管道");
-  expect(app.texts()).toContain("已连接");
-  for (const id of ["driver-segmented", "gateway-form", "device-token-input", "pipe-token", "switch-mock-btn"]) {
-    expect(app.shows("id:settings-" + id)).toBe(false);
-  }
-  await app.press("id:settings-reconnect");
-  expect(app.texts()).toContain("reconnected");
+  await app.waitFor("id:settings-webdav-card");
+  expect(app.shows("id:settings-section-driver")).toBe(false);
+  expect(app.shows("id:settings-reconnect")).toBe(false);
 });
 
-test("CommandPalette fuzzy-filters bilingual aliases (lit/slurm/200, zero dark commands) and executes then auto-closes", async () => {
+test("CommandPalette fuzzy-filters bilingual aliases (lit/slurm, zero dark commands) and executes then auto-closes", async () => {
   // Pure catalog alias filter checks
   const catalog = buildCommandCatalog({});
   expect(filterCommands(catalog, "lit").some((c) => c.id === "nav:literature")).toBe(true);
@@ -94,8 +89,8 @@ test("CommandPalette fuzzy-filters bilingual aliases (lit/slurm/200, zero dark c
   expect(filterCommands(catalog, "算力").some((c) => c.id === "ops:compute")).toBe(true);
   expect(filterCommands(catalog, "dark").length).toBe(0);
   expect(filterCommands(catalog, "暗色").length).toBe(0);
-  expect(filterCommands(catalog, "200").some((c) => c.id === "bench:stress-200")).toBe(true);
-  expect(filterCommands(catalog, "压测").some((c) => c.id === "bench:stress-200")).toBe(true);
+  expect(filterCommands(catalog, "200").some((c) => c.id === "bench:stress-200")).toBe(false);
+  expect(filterCommands(catalog, "压测").some((c) => c.id === "bench:stress-200")).toBe(false);
 
   // Interactive headless CommandPalette test
   const app = await open("./ops/__harness__.tsx", { width: 960, height: 760, host: {} });
@@ -104,18 +99,7 @@ test("CommandPalette fuzzy-filters bilingual aliases (lit/slurm/200, zero dark c
   await app.waitFor("id:command-palette-modal");
   await app.waitFor("id:command-palette-root");
 
-  // Type "200" to filter to 200-turn stress benchmark and execute
-  await app.type("id:command-palette-root", "200");
-  expect(app.texts().join("\n")).toContain("运行 200 轮流式性能压测");
-  await app.press("运行 200 轮流式性能压测");
-
-  // Auto-closed and callback executed
-  expect(app.texts()).toContain("cmd-stress:200");
-  expect(app.shows("id:command-palette-root")).toBe(false);
-
-  // Re-open, filter "slurm" -> execute Ops Compute
-  await app.press("id:open-cmd-btn");
-  await app.waitFor("id:command-palette-root");
+  expect(app.texts().join("\n")).not.toContain("压测");
   await app.type("id:command-palette-root", "slurm");
   await app.press("查看算力主机与 Slurm 作业");
   expect(app.texts()).toContain("cmd-ops:compute");

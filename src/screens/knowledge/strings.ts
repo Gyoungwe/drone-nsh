@@ -39,7 +39,7 @@ const ZH = {
   "kb.diffAdded": "+{count} 行",
   "kb.diffRemoved": "-{count} 行",
   "kb.diffModeUnified": "统一视图",
-  "kb.diffModeNative": "原生对比",
+  "kb.diffModeNative": "内容对比",
   "kb.applySuccessTitle": "已安全落盘",
   "kb.applySuccessBody": "已将修改写入 {path}，基线快照已刷新。",
   "kb.applyErrorTitle": "落盘失败",

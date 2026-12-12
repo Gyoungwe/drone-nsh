@@ -1,3 +1,4 @@
+import { actionError } from "../../i18n/feedback";
 import { effect, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { DroneClient, MemoryItem, ProjectSpace } from "../../client";
@@ -68,7 +69,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
       if (seq !== loadSeq || props.client !== targetClient) return;
       notice.set({
         tone: "err",
-        text: err instanceof Error ? err.message : String(err),
+        text: actionError(err, "暂时无法更新共享记忆，请重试。", "Could not refresh shared memory. Try again."),
       });
     } finally {
       if (seq === loadSeq && props.client === targetClient) loading.set(false);
@@ -147,7 +148,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
     } catch (err) {
       notice.set({
         tone: "err",
-        text: err instanceof Error ? err.message : String(err),
+        text: actionError(err, "暂时无法更新共享记忆，请重试。", "Could not refresh shared memory. Try again."),
       });
     } finally {
       busy.set(false);
@@ -184,7 +185,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
     } catch (err) {
       notice.set({
         tone: "err",
-        text: err instanceof Error ? err.message : String(err),
+        text: actionError(err, "暂时无法更新共享记忆，请重试。", "Could not refresh shared memory. Try again."),
       });
     } finally {
       busy.set(false);
@@ -206,7 +207,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
     } catch (err) {
       notice.set({
         tone: "err",
-        text: err instanceof Error ? err.message : String(err),
+        text: actionError(err, "暂时无法更新共享记忆，请重试。", "Could not refresh shared memory. Try again."),
       });
     } finally {
       busy.set(false);

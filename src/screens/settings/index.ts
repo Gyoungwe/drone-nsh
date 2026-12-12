@@ -1,8 +1,4 @@
 export {
-  DriverConnectionSection,
-  type DriverConnectionSectionProps,
-} from "./DriverConnectionSection";
-export {
   ExtensionsSettingsScreen,
   type ExtensionsSettingsScreenProps,
   type SettingsTabId,

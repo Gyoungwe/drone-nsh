@@ -21,7 +21,6 @@ export default function OpsSettingsV2Harness() {
   const lastEvent = signal("ready");
   const enabledModelsCount = signal(3);
 
-  const reconnect = () => lastEvent.set("reconnected");
 
   return (
     <View style={{ flex: 1, backgroundColor: palette().canvas }}>
@@ -84,7 +83,6 @@ export default function OpsSettingsV2Harness() {
             fastBrain.set(next);
             lastEvent.set(`fastbrain:${next}`);
           }}
-          onReconnect={reconnect}
           onModelsChanged={(list) => {
             enabledModelsCount.set(list.filter((m) => m.enabled !== false).length);
             lastEvent.set(`models:${list.length}`);

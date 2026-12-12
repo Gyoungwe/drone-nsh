@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import type { ModelInfo } from "../../client";
 import { language } from "../../i18n";
 import { ActionChip, CountBadge, Select, V2Button, type SelectOption } from "../../primitives";
-import { INSECT_COLORS, palette, RADIUS, type InsectId } from "../../theme";
+import { assistantTheme, palette, RADIUS, type InsectId } from "../../theme";
 import { MAX_PENDING_QUEUE } from "./PendingQueueBar";
 import { ct } from "./strings";
 
@@ -50,7 +50,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
   const botOptions = (): SelectOption[] =>
     INSECT_ORDER.map((id) => ({
       value: id,
-      label: language() === "zh" ? INSECT_COLORS[id].labelZh : INSECT_COLORS[id].labelEn,
+      label: language() === "zh" ? assistantTheme(id).labelZh : assistantTheme(id).labelEn,
     }));
 
   const enabledModels = (): readonly ModelInfo[] =>
@@ -175,9 +175,9 @@ export function ConversationComposer(props: ConversationComposerProps) {
                   width: 7,
                   height: 7,
                   borderRadius: RADIUS.pill,
-                  backgroundColor: INSECT_COLORS[props.selectedBot ?? "bee"].fill,
+                  backgroundColor: assistantTheme(props.selectedBot ?? "bee").fill,
                   borderWidth: 1,
-                  borderColor: INSECT_COLORS[props.selectedBot ?? "bee"].stroke,
+                  borderColor: assistantTheme(props.selectedBot ?? "bee").stroke,
                 }}
               />
               <Select

@@ -1,3 +1,4 @@
+import { actionError } from "../../i18n/feedback";
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type {
@@ -16,7 +17,7 @@ import {
   Switch,
   V2Button,
 } from "../../primitives";
-import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { assistantTheme, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 
 export interface ProjectsScreenProps {
   client: DroneClient;
@@ -174,7 +175,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
       if (props.client !== activeClient) return null;
       notice.set({
         tone: "err",
-        text: err instanceof Error ? err.message : String(err),
+        text: actionError(err, "项目未保存，请检查工作目录后重试。", "Check the project folder and try saving again."),
       });
       return null;
     }
@@ -267,7 +268,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
       if (props.client !== activeClient) return;
       notice.set({
         tone: "err",
-        text: err instanceof Error ? err.message : String(err),
+        text: actionError(err, "项目未归档，请重试。", "Could not archive the project. Try again."),
       });
     } finally {
       if (props.client === activeClient) archiving.set(false);
@@ -324,7 +325,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
       });
     } catch (err) {
       if (props.client !== activeClient) return;
-      createError.set(err instanceof Error ? err.message : String(err));
+      createError.set(actionError(err, "项目未创建，请检查名称和工作目录。", "Check the project name and folder and try again."));
     } finally {
       if (props.client === activeClient) creating.set(false);
     }
@@ -1028,7 +1029,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
 
               <Each of={projectSessions()} key={(s) => s.id}>
                 {(sess) => {
-                  const insect = () => INSECT_COLORS[sess().botId];
+                  const insect = () => assistantTheme(sess().botId);
                   return (
                     <Button
                       testID={`project-session-${sess().id}`}

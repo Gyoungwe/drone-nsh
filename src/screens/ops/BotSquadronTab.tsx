@@ -3,7 +3,7 @@ import { Button, Input } from "nsh/base";
 import type { BotRunRecord, BotSquadronMember } from "../../client";
 import { language } from "../../i18n";
 import { InlineBanner, MetaTag, StatusChip, V2Button, type StatusTone } from "../../primitives";
-import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import { assistantName, assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { opsT } from "./strings";
 
 export interface BotSquadronTabProps {
@@ -101,10 +101,10 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
   };
 
   const botPrimaryName = (bot: BotSquadronMember) =>
-    language() === "zh" ? bot.nameZh : bot.nameEn;
+    assistantName(language() === "zh" ? bot.nameZh : bot.nameEn, language() === "zh");
 
   const targetBotName = (botId: InsectId) => {
-    const colors = INSECT_COLORS[botId];
+    const colors = assistantTheme(botId);
     return language() === "zh" ? colors.labelZh : colors.labelEn;
   };
 
@@ -137,7 +137,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
           >
             <Each of={props.bots} key={(b) => b.id}>
               {(bot) => {
-                const colors = () => INSECT_COLORS[bot().id];
+                const colors = () => assistantTheme(bot().id);
                 const status = () => mapBotStatus(bot().status);
                 const isSelected = () => selectedBot()?.id === bot().id;
 
@@ -202,7 +202,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
           <If when={selectedBot() !== undefined}>
             {() => {
               const bot = () => selectedBot()!;
-              const colors = () => INSECT_COLORS[bot().id];
+              const colors = () => assistantTheme(bot().id);
               const status = () => mapBotStatus(bot().status);
               const soulStats = () => countDocStats(bot().soulContent);
               const memoryStats = () => countDocStats(bot().memoryContent);
@@ -596,7 +596,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                     </If>
                     <Each of={handoffs()} key={(h) => h.id}>
                       {(ho) => {
-                        const targetColor = () => INSECT_COLORS[ho().toBotId];
+                        const targetColor = () => assistantTheme(ho().toBotId);
                         return (
                           <View
                             testID={`ops-bot-handoff-${ho().id}`}

@@ -14,6 +14,9 @@ test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar,
 
   const homeText = app.texts().join("\n");
   expect(homeText).not.toContain("Mock");
+  expect(homeText).not.toContain("NSH");
+  expect(app.shows("id:statusbar-driver")).toBe(false);
+  expect(app.shows("id:backend-unavailable")).toBe(false);
   expect(homeText).toContain("账号 Gyoungwe · 5h 78% · 7d 42%");
   expect(homeText).toContain("HPC 2/2 在线 · 1 作业运行中");
   expect(homeText).toContain("快脑 ON · 12ms");
@@ -222,7 +225,7 @@ test("E2E 4: LiteratureScreen categories, DOI import, zero Zotero, institution l
   expect(app.count("id:lazy-artifact-webview")).toBe(0);
 });
 
-test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to conversation, skill right-pane preview, Fast-Brain StatusBar sync, native reconnect)", async () => {
+test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to conversation, skill right-pane preview, Fast-Brain StatusBar sync, sync settings)", async () => {
   const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:screen-home");
 
@@ -252,7 +255,7 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   // 3. Extensions & Skills tab: local extension hot-load + skill click opens right-pane Chinese overview
   await app.press("扩展与技能");
   await app.waitFor("id:settings-tab-extensions");
-  expect(app.texts().join("\n")).toContain("@gyoungwe/drone-harness");
+  expect(app.texts().join("\n")).not.toContain("@gyoungwe/drone-harness");
   await app.type("id:settings-local-ext-input", "~/dev/spatial-qc-ext");
   await app.press("id:settings-local-ext-add-btn");
   await app.waitUntil(() => app.texts().join("\n").includes("spatial-qc-ext"));
@@ -274,8 +277,9 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
 
   await app.press("互联与同步");
   await app.waitFor("id:settings-tab-sync");
-  await app.press("id:settings-reconnect");
-  await app.waitUntil(() => app.texts().join("\n").includes("已连接"), { timeout: 3000 });
+  expect(app.shows("id:settings-webdav-card")).toBe(true);
+  expect(app.shows("id:settings-section-driver")).toBe(false);
+  expect(app.texts().join("\n")).not.toContain("本地原生管道");
 });
 
 test("E2E 6: Desktop 1280x820 layout geometry — bounded pending cards with open right pane, visible Literature year/status columns, centered Cmd+K modal", async () => {

@@ -514,8 +514,7 @@ test("An unavailable subscription quota does not take down the native pipe", asy
     }
     expect(app.selectedModelId()).toBe("native-test");
     expect(app.connectionState()).toBe("connected");
-    expect(app.connectionError()).toBe(undefined);
-    expect(app.driverBanner()).toBe(null);
+    expect(app.backendIssue()).toBe(null);
     expect(app.accountQuota()).toBe(null);
   } finally { app.dispose(); }
 });
@@ -530,11 +529,33 @@ test("Native connection failure stays visible until reconnect, without a mock fa
     await new Promise(r => setTimeout(r, 20));
     expect(app.client().driverKind).toBe("rust-pipe");
     expect(app.connectionState()).toBe("disconnected");
-    app.dismissDriverBanner();
-    expect(app.connectionError()).toBe("Host unavailable");
+    expect(app.backendIssue()).toBe("startup");
     app.reconnect();
     await new Promise(r => setTimeout(r, 20));
     expect(attempts).toBe(2);
-    expect(app.driverBanner()?.detail).toBe("Host unavailable");
+    expect(app.backendIssue()).toBe("startup");
   } finally { app.dispose(); }
+});
+
+test("A dropped workspace restarts quietly and clears its only alert", async () => {
+  const first = new TestPipe();
+  const second = new TestPipe();
+  first.welcome(0);
+  second.welcome(0);
+  let attempts = 0;
+  const app = createDroneApp({ kind: "rust-pipe", pipeFactory: () => ++attempts === 1 ? first : second });
+  try {
+    await new Promise(r => setTimeout(r, 50));
+    expect(app.connectionState()).toBe("connected");
+    first.queue.push({ type: "error", code: "INTERNAL_ERROR", error: "Node RPC sessions.list socket token" });
+    await new Promise(r => setTimeout(r, 50));
+    expect(app.backendIssue()).toBe("stopped");
+    await new Promise(r => setTimeout(r, 2200));
+    expect(attempts).toBe(2);
+    expect(first.closes).toBe(1);
+    expect(app.backendIssue()).toBe(null);
+    expect(app.connectionState()).toBe("connected");
+    expect(app.statusBarItems().some(item => item.id === "driver" || item.id === "host-mode")).toBe(false);
+  } finally { app.dispose(); }
+  expect(second.closes).toBe(1);
 });

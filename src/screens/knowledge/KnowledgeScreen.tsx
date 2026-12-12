@@ -1,3 +1,4 @@
+import { actionError } from "../../i18n/feedback";
 import { effect, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
 import type {
@@ -116,7 +117,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       banner.set({
         tone: "err",
         title: kt("kb.loadErrorTitle"),
-        message: err instanceof Error ? err.message : String(err),
+        message: actionError(err, "请检查笔记路径和读取权限。", "Check the note path and read permissions."),
       });
     } finally {
       if (seq === readSeq && props.client === targetClient) loadingDoc.set(false);
@@ -162,7 +163,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
         banner.set({
           tone: "err",
           title: kt("kb.loadErrorTitle"),
-          message: err instanceof Error ? err.message : String(err),
+          message: actionError(err, "请检查知识库目录和读取权限。", "Check the library folder and read permissions."),
         });
       });
 
@@ -227,7 +228,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       banner.set({
         tone: "err",
         title: kt("kb.applyErrorTitle"),
-        message: err instanceof Error ? err.message : String(err),
+        message: actionError(err, "请检查笔记的写入权限。", "Check write permissions for the note."),
       });
     } finally {
       applyingPatch.set(false);
@@ -274,7 +275,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       const nextVaults = await props.client.knowledge.listVaults().catch(() => vaults());
       vaults.set(nextVaults);
     } catch (err) {
-      newNoteError.set(err instanceof Error ? err.message : String(err));
+      newNoteError.set(actionError(err, "无法创建笔记，请检查路径和写入权限。", "Check the note path and write permissions."));
     } finally {
       creatingNote.set(false);
     }
@@ -294,7 +295,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       banner.set({
         tone: "err",
         title: isZh() ? "体检整理失败" : "Tidy Failed",
-        message: err instanceof Error ? err.message : String(err),
+        message: actionError(err, "请检查知识库目录和访问权限。", "Check the library folder and access permissions."),
       });
     } finally {
       tidyRunning.set(false);
@@ -312,7 +313,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       vaultModalOpen.set(false);
       await refreshTree(props.client);
     } catch (err) {
-      bindVaultError.set(err instanceof Error ? err.message : String(err));
+      bindVaultError.set(actionError(err, "请检查笔记路径和读取权限。", "Check the note path and read permissions."));
     } finally {
       bindingVault.set(false);
     }
@@ -340,7 +341,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       tidyMode.set("auto-fix");
       tidyPromptOpen.set(true);
     } catch (err) {
-      bindVaultError.set(err instanceof Error ? err.message : String(err));
+      bindVaultError.set(actionError(err, "请检查笔记路径和读取权限。", "Check the note path and read permissions."));
     } finally {
       bindingVault.set(false);
     }

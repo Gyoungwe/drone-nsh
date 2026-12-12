@@ -1,3 +1,4 @@
+import { actionError } from "../../i18n/feedback";
 import { batch, effect, Scroll, signal, Text, View } from "nsh";
 import { Input, TextView } from "nsh/base";
 import type {
@@ -7,7 +8,7 @@ import type {
 } from "../../client";
 import { language } from "../../i18n";
 import { InlineBanner, MetaTag, StatusChip, type StatusTone, V2Button } from "../../primitives";
-import { INSECT_COLORS, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { assistantTheme, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { ct } from "./strings";
 
 export interface SubagentChildViewProps {
@@ -19,7 +20,7 @@ export interface SubagentChildViewProps {
 }
 
 function resolveInsect(botId?: InsectId) {
-  return INSECT_COLORS[botId ?? "dragonfly"] ?? INSECT_COLORS.dragonfly;
+  return assistantTheme(botId ?? "dragonfly");
 }
 
 function formatDuration(ms?: number): string | null {
@@ -135,7 +136,7 @@ export function SubagentChildView(props: SubagentChildViewProps) {
     } catch (err) {
       batch(() => {
         draft.set(text);
-        errorText.set(err instanceof Error ? err.message : String(err));
+        errorText.set(actionError(err, "未能发送补充内容，请重试。", "Could not send the follow-up. Try again."));
       });
     } finally {
       sending.set(false);

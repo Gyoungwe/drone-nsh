@@ -86,20 +86,7 @@ export const enDict: Record<I18nKey, string> = {
   "common.all": "All",
   "common.empty": "Nothing here yet",
   "common.loading": "Loading…",
-  "common.connected": "Connected",
-  "common.reconnecting": "Reconnecting…",
-  "common.disconnected": "Disconnected",
   "common.readonly": "Read-only",
   "common.collaborate": "Collaborate",
 
-  // Showcase
-  "showcase.title": "Drone NSH Foundation",
-  "showcase.subtitle": "Quiet Monochrome v2 · 12 Primitives · 120fps Motion · Dual-Driver Client",
-  "showcase.tab.primitives": "Primitives",
-  "showcase.tab.motion": "120fps Motion",
-  "showcase.tab.stream": "Bio Stream",
-  "showcase.openModal": "Open Modal",
-  "showcase.openSheet": "Open Sheet",
-  "showcase.triggerStream": "Advance Stream",
-  "showcase.incrementTokens": "+1,280 Tokens",
 };

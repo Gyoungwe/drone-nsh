@@ -8,7 +8,7 @@ import type {
 import { language } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
 import { Fold, MetaTag, StatusChip, type StatusTone, V2Button } from "../../primitives";
-import { INSECT_COLORS, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { assistantTheme, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { StageProgressCard } from "./StageProgressCard";
 import { ct } from "./strings";
 
@@ -42,7 +42,7 @@ function formatDurationCompact(ms?: number): string | null {
 }
 
 function resolveInsect(botId?: InsectId) {
-  return INSECT_COLORS[botId ?? "bee"] ?? INSECT_COLORS.bee;
+  return assistantTheme(botId ?? "bee");
 }
 
 function stepKindLabel(kind: ProcessTraceStep["kind"]): string {
@@ -413,7 +413,7 @@ export function MessageRow(props: MessageRowProps) {
                             <Text style={{ fontSize: 12, color: palette().ink }}>
                               {step().label}
                             </Text>
-                            <If when={Boolean(step().detail)}>
+                            <If when={step().kind !== "jev" && Boolean(step().detail)}>
                               <Text
                                 style={{
                                   fontSize: 11,

@@ -11,6 +11,6 @@ export {
   createDroneApp,
   type ArtifactPreviewState,
   type CustomInspectorState,
-  type DriverBannerState,
+  type BackendIssue,
   type DroneAppController,
 } from "./use-drone-app";

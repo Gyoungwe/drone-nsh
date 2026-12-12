@@ -37,7 +37,6 @@ export default function OpsSettingsCmdHarness() {
   const activeBot = signal<InsectId>("bee");
   const lastEvent = signal("ready");
 
-  const reconnect = () => lastEvent.set("reconnected");
 
   return (
     <View style={{ flex: 1, backgroundColor: palette().canvas, padding: 16, gap: 10 }}>
@@ -108,7 +107,6 @@ export default function OpsSettingsCmdHarness() {
         onClose={() => settingsOpen.set(false)}
         client={client}
         connectionState={connectionState()}
-        onReconnect={reconnect}
       />
 
       <CommandPalette
@@ -134,9 +132,6 @@ export default function OpsSettingsCmdHarness() {
           onOpenSettings: () => {
             settingsOpen.set(true);
             lastEvent.set("cmd-settings");
-          },
-          onRunStressTest: (turns) => {
-            lastEvent.set(`cmd-stress:${turns ?? 200}`);
           },
         }}
       />

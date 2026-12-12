@@ -4,7 +4,7 @@ import type { BotSquadronMember, ComputeJob, SkillCatalogEntry } from "../client
 import { language } from "../i18n";
 import { MetaTag, StatusChip, V2Button, type StatusTone } from "../primitives";
 import { countDocStats } from "../screens/ops";
-import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../theme";
+import { assistantName, assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../theme";
 
 export interface BotDocEditorSlotProps {
   readonly bot: BotSquadronMember;
@@ -38,7 +38,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
 
   const fileName = () => (props.kind === "soul" ? "SOUL.md" : "MEMORY.md");
   const stats = () => countDocStats(draft());
-  const accent = () => INSECT_COLORS[props.bot.id];
+  const accent = () => assistantTheme(props.bot.id);
 
   const handleSave = () => {
     if (saving()) return;
@@ -83,7 +83,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
               numberOfLines: 1,
             }}
           >
-            {isZh() ? props.bot.nameZh : props.bot.nameEn}
+            {assistantName(isZh() ? props.bot.nameZh : props.bot.nameEn, isZh())}
           </Text>
           <MetaTag>{fileName()}</MetaTag>
         </View>
