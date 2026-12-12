@@ -1,3 +1,4 @@
+import { BotAvatar } from "../home/BotSelect";
 import { effect, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { BotRunRecord, BotSquadronMember, ModelInfo } from "../../client";
@@ -652,7 +653,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                     </If>
                     <Each of={handoffs()} key={(h) => h.id}>
                       {(ho) => {
-                        const targetColor = () => assistantTheme(ho().toBotId);
+
                         return (
                           <View
                             testID={`ops-bot-handoff-${ho().id}`}
@@ -675,16 +676,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                               }}
                             >
                               <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
-                                <View
-                                  style={{
-                                    width: 8,
-                                    height: 8,
-                                    borderRadius: RADIUS.pill,
-                                    backgroundColor: targetColor().fill,
-                                    borderWidth: 1,
-                                    borderColor: targetColor().stroke,
-                                  }}
-                                />
+                                <BotAvatar id={ho().toBotId} />
                                 <MetaTag>
                                   {opsT("botHandoffTo", { bot: targetBotName(ho().toBotId) })}
                                 </MetaTag>

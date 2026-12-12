@@ -184,6 +184,7 @@ test("InlineAskCard submits structured answers and PermissionApprovalCard resolv
   await wait(40);
 
   // Select options on InlineAskCard and submit
+  await app.press("id:review-questions");
   await app.press("DESeq2 (~ batch + condition)");
   await app.press("导出 TSV + SVG 坐标");
   await app.press("id:ask-submit-ask-scvi-01");
@@ -192,6 +193,7 @@ test("InlineAskCard submits structured answers and PermissionApprovalCard resolv
   expect(app.texts().join("\n")).toContain("已提交答复");
 
   // Approve high-risk Slurm permission request for session
+  await app.press("id:review-permission");
   expect(app.texts().join("\n")).toContain("提交集群作业");
   await app.press("id:perm-session-perm-slurm-01");
   await wait(40);
@@ -337,4 +339,31 @@ test("ConversationScreen isolates session switch, avoids tool_stage error deadlo
   expect(sessionBText).toContain("CheckV");
   expect(sessionBText).not.toContain("会话A排队项");
   expect(sessionBText).not.toContain("慢速流式分析开始");
+});
+
+test("narrow approval and confirmation actions stay above the composer", async () => {
+  const app = await open("./conversation/__test_harness__.tsx", { width: 420, height: 780 });
+  await wait(50);
+  const visibleAboveInput = (id: string) => {
+    const action = app.layout("id:" + id)!;
+    const input = app.layout("id:conversation-input")!;
+    expect(action.clipped).toBe(false);
+    expect(action.x + action.width <= 420 && action.y >= 0).toBe(true);
+    expect(action.y + action.height <= input.y && input.y + input.height <= 780).toBe(true);
+  };
+  for (const decision of ["deny", "once", "session"]) visibleAboveInput("perm-" + decision + "-perm-slurm-01");
+  await app.press("id:review-questions");
+  visibleAboveInput("ask-submit-ask-scvi-01");
+  expect(app.texts().join(" ")).toContain("MAST");
+});
+
+test("assistant picker and inline child session use the original portraits", async () => {
+  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 1080 });
+  await wait(50);
+  expect(app.shows("id:avatar-dragonfly")).toBe(true);
+  await app.press("id:conversation-bot-select");
+  expect(app.shows("id:avatar-mantis")).toBe(true);
+  await app.press("审核助手");
+  await app.press("id:msg-subagent-card-msg-a1");
+  expect(app.shows("id:avatar-dragonfly")).toBe(true);
 });

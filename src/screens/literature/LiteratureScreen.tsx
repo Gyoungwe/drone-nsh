@@ -100,9 +100,16 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
     importQuery.set(next[0]!);
     importError.set(null);
   }
-  function choosePaths(folder: boolean) {
+  async function choosePaths(folder: boolean) {
     try {
-      selectPaths(pickerPaths(SystemOs.chooseLiteraturePaths(folder)));
+      let result: string[];
+      try {
+        result = pickerPaths(SystemOs.chooseLiteraturePaths(folder));
+      } catch (error) {
+        if (!props.client.workspace.pickLiterature) throw error;
+        result = await props.client.workspace.pickLiterature(folder);
+      }
+      if (result.length) selectPaths(result);
     } catch {
       importError.set(zh() ? "无法打开选择窗口，请拖入文件或输入路径。" : "Drop files here or enter a path.");
     }

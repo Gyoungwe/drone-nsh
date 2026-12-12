@@ -11,6 +11,7 @@ applyDroneTheme();
 
 function ProjectsHarness() {
   const client = createMockFixtureDriver({ streamChunkDelayMs: 5 });
+  client.workspace.pickProjectFolder = async () => "/research/研究资料";
   const projects = signal<ProjectSpace[]>([]);
   const sessions = signal<SessionSummary[]>([]);
   const activeCwd = signal<string>("/research/lung-gut-atlas");

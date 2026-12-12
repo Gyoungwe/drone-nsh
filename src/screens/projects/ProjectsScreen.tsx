@@ -40,8 +40,8 @@ export function validateWorkspacePath(
   if (!trimmed) return { ok: false, reason: "empty" };
   if (
     trimmed.includes("\0") ||
-    !(trimmed.startsWith("/") || trimmed.startsWith("~/")) ||
-    trimmed.split("/").includes("..")
+    !/^(?:~?\/|[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/.test(trimmed) ||
+    trimmed.split(/[\\/]/).includes("..")
   ) {
     return { ok: false, reason: "invalid" };
   }
@@ -97,6 +97,33 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
 
   const notice = signal<{ tone: "ok" | "err"; text: string } | null>(null);
   let goalSeq = 0;
+  const choosing = signal(false);
+  async function chooseFolder(create: boolean) {
+    if (choosing()) return;
+    const client = props.client;
+    const project = selectedId();
+    const current = () => client === props.client && (create ? createOpen() : migrateOpen() && project === selectedId());
+    choosing.set(true);
+    try {
+      if (!client.workspace.pickProjectFolder) throw Error();
+      const path = await client.workspace.pickProjectFolder();
+      if (!path || !current()) return;
+      if (create) {
+        createCwd.set(path);
+        createError.set(null);
+      } else {
+        cwdDraft.set(path);
+        notice.set(null);
+      }
+    } catch {
+      if (!current()) return;
+      const text = isZh() ? "无法使用该文件夹，请重新选择或手动输入路径。" : "Choose another folder or enter its path.";
+      if (create) createError.set(text);
+      else notice.set({ tone: "err", text });
+    } finally {
+      choosing.set(false);
+    }
+  }
 
   effect(() => {
     void props.client;
@@ -619,6 +646,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
                   testID="project-migrate-inline-box"
                   style={{
                     flexDirection: "row",
+                    flexWrap: "wrap",
                     alignItems: "center",
                     gap: 8,
                     padding: 10,
@@ -636,6 +664,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
                     onSubmit={() => void handleMigrateCwd()}
                     style={{
                       flex: 1,
+                      minWidth: 160,
                       height: 32,
                       paddingHorizontal: 10,
                       borderRadius: RADIUS.control,
@@ -647,6 +676,10 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
                       color: palette().ink,
                     }}
                   />
+                  <V2Button testID="project-migrate-pick" variant="secondary" size="sm"
+                    disabled={choosing()} onPress={() => void chooseFolder(false)}>
+                    {isZh() ? "选择文件夹" : "Select folder"}
+                  </V2Button>
                   <V2Button
                     testID="project-migrate-cancel-btn"
                     variant="ghost"
@@ -1145,12 +1178,14 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
               {isZh() ? "工作目录路径（绝对路径或 ~/）" : "Workspace Path (absolute or ~/)"}
             </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <Input
               testID="project-create-cwd-input"
               value={createCwd()}
               placeholder="/research/spatial-liver-lung"
               onChange={(e) => createCwd.set(e.value)}
               style={{
+                flex: 1, minWidth: 0,
                 height: 34,
                 paddingHorizontal: 10,
                 borderRadius: RADIUS.control,
@@ -1162,6 +1197,11 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
                 color: palette().ink,
               }}
             />
+            <V2Button testID="project-create-pick" variant="secondary" size="sm"
+              disabled={choosing()} onPress={() => void chooseFolder(true)}>
+              {isZh() ? "选择文件夹" : "Select folder"}
+            </V2Button>
+            </View>
           </View>
 
           <View style={{ gap: 4 }}>

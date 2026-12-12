@@ -1,3 +1,4 @@
+import { BotAvatar } from "../home/BotSelect";
 import { MessageAction } from "./MessageAction";
 import { Sources } from "./Sources";
 import { phase, traceSummary, recentSteps } from "./turn";
@@ -29,6 +30,7 @@ export interface MessageRowProps {
   /** Fork a new branch from this assistant message. */
   readonly onForkMessage?: (message: ChatMessage) => void;
   /** Open the coplanar sub-bot child session view for a handoff card. */
+  readonly defaultBot?: InsectId;
   readonly onOpenSubagent?: (handoff: SubagentHandoffSnapshot) => void;
   readonly onOpenLink?: (url: string) => void;
 }
@@ -138,7 +140,7 @@ function handoffStatusLabel(status: SubagentHandoffSnapshot["status"]): string {
 /**
  * Recycled-cell-safe message row for `<List>`:
  * - User: quiet paper-ink bubble (`RADIUS.overlay` = 10px) with Copy & Resend actions.
- * - Assistant: zero-box editorial typography with 5-insect dot header, merged 1-line process bar
+ * - Assistant: zero-box editorial typography with assistant header, merged 1-line process bar
  *   (`Fold` auto-collapsed on completion), native `<TextView>` (Markdown + RaTeX + Tree-sitter),
  *   compact sub-bot handoff card, and quiet 1-line turn-end metadata footer.
  * - System: quiet hairline metadata notice.
@@ -188,7 +190,7 @@ export function MessageRow(props: MessageRowProps) {
   };
 
   const authorName = () => {
-    const insect = resolveInsect(m().botId);
+    const insect = resolveInsect(m().botId ?? props.defaultBot);
     return language() === "en" ? insect.labelEn : insect.labelZh;
   };
 
@@ -291,7 +293,7 @@ export function MessageRow(props: MessageRowProps) {
             borderBottomColor: palette().border,
           }}
         >
-          {/* Editorial author header with 5-insect squadron dot */}
+          <If when={!!m().content.trim() || !handoff()}>
           <View
             style={{
               flexDirection: "row",
@@ -299,16 +301,7 @@ export function MessageRow(props: MessageRowProps) {
               gap: 7,
             }}
           >
-            <View
-              style={{
-                width: 9,
-                height: 9,
-                borderRadius: RADIUS.pill,
-                backgroundColor: resolveInsect(m().botId).fill,
-                borderWidth: 1.5,
-                borderColor: resolveInsect(m().botId).stroke,
-              }}
-            />
+            <BotAvatar id={m().botId ?? props.defaultBot} />
             <Text
               style={{
                 fontSize: 12,
@@ -329,6 +322,7 @@ export function MessageRow(props: MessageRowProps) {
             </Text>
           </View>
 
+          </If>
           {/* Merged 1-line Process Trace Bar (expand errors, summarize active and completed work) */}
           <If when={hasProcessSteps()}>
             <View
@@ -511,16 +505,7 @@ export function MessageRow(props: MessageRowProps) {
                     minWidth: 0,
                   }}
                 >
-                  <View
-                    style={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: RADIUS.pill,
-                      backgroundColor: resolveInsect(handoff()?.botId).fill,
-                      borderWidth: 1.5,
-                      borderColor: resolveInsect(handoff()?.botId).stroke,
-                    }}
-                  />
+                  <BotAvatar id={handoff()?.botId} />
                   <Text
                     style={{
                       fontSize: 12,

@@ -2,13 +2,12 @@ import { modelOptions as availableOptions } from "../../client/model-options";
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ModelInfo } from "../../client";
-import { language } from "../../i18n";
-import { ActionChip, CountBadge, Select, V2Button, type SelectOption } from "../../primitives";
-import { assistantTheme, palette, RADIUS, type InsectId } from "../../theme";
+import { BotSelect } from "../home/BotSelect";
+import { ActionChip, CountBadge, Select, V2Button } from "../../primitives";
+import { palette, RADIUS, type InsectId } from "../../theme";
 import { MAX_PENDING_QUEUE } from "./PendingQueueBar";
 import { ct } from "./strings";
 
-const INSECT_ORDER: readonly InsectId[] = ["bee", "dragonfly", "beetle", "mantis", "ant"];
 
 export interface AttachmentChipItem {
   readonly id: string;
@@ -48,12 +47,6 @@ export function ConversationComposer(props: ConversationComposerProps) {
   const trimmed = () => props.draft.trim();
   const canSubmit = () => !props.blocked && trimmed().length > 0 && !isComposing();
   const isQueueFull = () => props.running && props.queueCount >= MAX_PENDING_QUEUE;
-
-  const botOptions = (): SelectOption[] =>
-    INSECT_ORDER.map((id) => ({
-      value: id,
-      label: language() === "zh" ? assistantTheme(id).labelZh : assistantTheme(id).labelEn,
-    }));
 
   const modelOptions = () => availableOptions(props.models ?? []);
   const effectiveModelId = () => modelOptions().find(m => m.value === props.selectedModelId)?.value ?? modelOptions()[0]?.value ?? "";
@@ -157,26 +150,8 @@ export function ConversationComposer(props: ConversationComposerProps) {
           }}
         >
           <If when={Boolean(props.selectedBot && props.onSelectBot)}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-              <View
-                style={{
-                  width: 7,
-                  height: 7,
-                  borderRadius: RADIUS.pill,
-                  backgroundColor: assistantTheme(props.selectedBot ?? "bee").fill,
-                  borderWidth: 1,
-                  borderColor: assistantTheme(props.selectedBot ?? "bee").stroke,
-                }}
-              />
-              <Select
-                testID="conversation-bot-select"
-                label={language() === "zh" ? "研究助手" : "Assistant"}
-                size="sm"
-                value={props.selectedBot ?? "bee"}
-                options={botOptions()}
-                onChange={(val) => props.onSelectBot?.(val as InsectId)}
-              />
-            </View>
+            <BotSelect testID="conversation-bot-select" value={props.selectedBot ?? "bee"}
+              onChange={value => props.onSelectBot?.(value)} />
           </If>
 
           <If when={modelOptions().length > 0 && Boolean(props.onSelectModel)}>

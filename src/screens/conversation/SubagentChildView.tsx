@@ -1,3 +1,4 @@
+import { BotAvatar } from "../home/BotSelect";
 import {childEvent} from "./turn";
 import { actionError } from "../../i18n/feedback";
 import { batch, effect, Scroll, signal, Text, View } from "nsh";
@@ -186,16 +187,7 @@ export function SubagentChildView(props: SubagentChildViewProps) {
             {ct("conv.subagentBack")}
           </V2Button>
           <Text style={{ fontSize: 12, color: palette().inkSubtle }}>/</Text>
-          <View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: RADIUS.pill,
-              backgroundColor: insect().fill,
-              borderWidth: 1.5,
-              borderColor: insect().stroke,
-            }}
-          />
+          <BotAvatar id={current().botId} />
           <Text
             style={{
               fontSize: 12,
@@ -312,16 +304,7 @@ export function SubagentChildView(props: SubagentChildViewProps) {
                   }}
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                    <View
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: RADIUS.pill,
-                        backgroundColor: resolveInsect(msg().botId ?? current().botId).fill,
-                        borderWidth: 1.5,
-                        borderColor: resolveInsect(msg().botId ?? current().botId).stroke,
-                      }}
-                    />
+                    <BotAvatar id={msg().botId ?? current().botId} />
                     <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
                       {language() === "en"
                         ? resolveInsect(msg().botId ?? current().botId).labelEn

@@ -4,7 +4,7 @@ import {useFiles} from "./files";
 import {hydrateChild, upsertTrace, updateChildren} from "./turn";
 import {turnMemory} from "./Sources";
 import { actionError, taskLabel } from "../../i18n/feedback";
-import { batch, effect, List, Scroll, signal, Text, View } from "nsh";
+import { batch, effect, List, signal, Text, View } from "nsh";
 import {
   applyHistoryTokenDelta,
   type AskRequest,
@@ -98,6 +98,8 @@ export function ConversationScreen(props: ConversationScreenProps) {
   const streamingMessageId = signal<string | null>(null);
   const activeStage = signal<StageSnapshot | null>(null);
   const pendingAsk = signal<AskRequest | null>(null);
+  const showQuestions = signal(false);
+  const bothPending = () => !!pendingAsk() && !!pendingPermission();
   const pendingPermission = signal<PermissionRequest | null>(null);
   const resolvedPermission = signal<PermissionDecision | null>(null);
   const draft = signal("");
@@ -516,6 +518,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
       stressBadge.set(null);
       activeStage.set(null);
       pendingAsk.set(null);
+      showQuestions.set(false);
       pendingPermission.set(null);
       resolvedPermission.set(null);
       errorMessage.set(null);
@@ -624,6 +627,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
           if (event.request.sessionId !== sid) return;
           batch(() => {
             pendingPermission.set(event.request);
+            showQuestions.set(false);
             resolvedPermission.set(null);
           });
           break;
@@ -704,7 +708,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
               autoscrollToBottomThreshold: 64,
               animated: true,
             }}
-            style={{ flex: 1, minHeight: 120 }}
+            style={{ flex: 1, minHeight: 0 }}
             contentStyle={{ paddingVertical: 4 }}
             empty={
               <View
@@ -738,6 +742,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
                 client={props.client}
                 cwd={sessionMeta()?.cwd}
                 message={item}
+                defaultBot={sessionMeta()?.botId ?? props.selectedBot}
                 streamingMessageId={streamingMessageId}
                 copiedMessageId={copiedMessageId}
                 onCopy={handleCopyMessage}
@@ -749,33 +754,39 @@ export function ConversationScreen(props: ConversationScreenProps) {
             )}
           </List>
 
-          {/* Bounded Pending Interactive Tray pinned above composer */}
           <If when={pendingAsk() !== null || pendingPermission() !== null}>
-            <Scroll
-              testID="conv-pending-tray"
-              style={{
-                maxHeight: pendingQueue().length > 0 ? 140 : 210,
-                borderTopWidth: 1,
-                borderTopColor: palette().border,
-                paddingTop: 8,
-              }}
-              contentStyle={{ gap: 8, paddingBottom: 2 }}
-            >
+            <View testID="conv-pending-tray" style={{ width: "100%", minWidth: 0, gap: 6, flexShrink: 0 }}>
+              <If when={bothPending()}>
+                <View style={{ flexDirection: "row", gap: 6 }}>
+                  <V2Button testID="review-permission" variant="secondary" size="xs"
+                    selected={!showQuestions()} onPress={() => showQuestions.set(false)}>
+                    {resolvedPermission() ? "审批结果" : "操作审批"}
+                  </V2Button>
+                  <V2Button testID="review-questions" variant="secondary" size="xs"
+                    selected={showQuestions()} onPress={() => showQuestions.set(true)}>
+                    待确认问题
+                  </V2Button>
+                </View>
+              </If>
               <If when={pendingPermission() !== null}>
+                <View style={{ width: "100%", flexDirection: "column", minWidth: 0, display: bothPending() && showQuestions() ? "none" : "flex" }}>
                 <PermissionApprovalCard
                   request={pendingPermission()!}
                   resolvedDecision={resolvedPermission()}
                   onDecision={handlePermissionDecision}
                 />
+                </View>
               </If>
 
               <If when={pendingAsk() !== null}>
+                <View style={{ width: "100%", flexDirection: "column", minWidth: 0, display: bothPending() && !showQuestions() ? "none" : "flex" }}>
                 <InlineAskCard
                   request={pendingAsk()!}
                   onSubmit={handleRespondAsk}
                 />
+                </View>
               </If>
-            </Scroll>
+            </View>
           </If>
 
           {/* Compact Error Banner + 1-Click Retry */}
