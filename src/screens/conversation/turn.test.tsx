@@ -1,6 +1,30 @@
 import { open, test, expect } from "nsh/test";
+import { createMockFixtureDriver } from "../../client";
+import { createReviews } from "./ReviewDialogs";
 import { railWidth, sessionTitle, workspaceLabel } from "./layout";
 import { phase, recentSteps, receiptLabel, traceSummary, upsertTrace } from "./turn";
+
+test("连续审批按请求去重，断开清空，恢复只展示本会话尚未处理的请求", async () => {
+  const client = createMockFixtureDriver();
+  const session = "sess-lung-gut-01";
+  const detail = await client.sessions.get(session);
+  const reviews = createReviews();
+  reviews.restore(detail);
+  const request = { ...detail.pendingPermission!, requestId: "second" };
+  for (const sessionId of ["other", session, session])
+    reviews.receive({ type: "permission_request", request: { ...request, sessionId } }, session, client);
+  expect(reviews.pending().length).toBe(3);
+  const first = reviews.pending()[0]!;
+  await reviews.submit(first, () => client.ops.approveAction(first.requestId, "deny"));
+  expect(reviews.pending()[0]!.requestId).toBe("second");
+  reviews.receive({ type: "permission_resolved", requestId: "second", decision: "deny" }, session, client);
+  expect(reviews.processed()).toBe(2);
+  reviews.receive({ type: "connection_state", state: "disconnected" }, session, client);
+  expect(reviews.pending().length).toBe(0);
+  reviews.receive({ type: "connection_state", state: "connected" }, session, client);
+  await new Promise(resolve => setTimeout(resolve, 40));
+  expect(reviews.pending()[0]!.requestId).toBe(detail.pendingAsk!.requestId);
+});
 
 test("子助手完成回执保留任务，旧事件不会重新激活任务", () => {
   const event = {
@@ -57,6 +81,7 @@ test("子助手只展示最近三步", () => {
 test("本轮记忆可由右栏打开原文",async()=>{
  const app=await open("../../../__app_harness__.tsx",{width:1600,height:950,platform:"macos"});
  await app.press("id:sidebar-session-open-sess-lung-gut-01");
+  await app.press("id:review-later");
  await app.waitFor("id:turn-memory");
  await app.wait(80);
  expect(app.texts().join("|")).toContain("本轮记忆 · 1 条");
@@ -74,6 +99,7 @@ test("拖宽右栏时阅读区最多 1040", async () => {
   expect(railWidth(0, 1300)).toBe(296);
   const app = await open("../../../__app_harness__.tsx", { width: 1800, height: 950, platform: "macos" });
   await app.press("id:sidebar-session-open-sess-lung-gut-01");
+  await app.press("id:review-later");
   await app.waitFor("id:conversation-message-list");
   expect(app.layout("id:conversation-message-list")!.width).toBe(1040);
   await app.drag("id:rail-resize", { x: -100 });
@@ -82,6 +108,7 @@ test("拖宽右栏时阅读区最多 1040", async () => {
 
 test("附件失效时阻止发送，保留草稿并允许移除", async () => {
   const app = await open("./__test_harness__.tsx");
+  await app.press("id:review-later");
   await app.press("id:harness-toggle-slow");
   await app.press("id:composer-attach-btn");
   await app.type("id:conversation-input", "文件检查");

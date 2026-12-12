@@ -108,6 +108,8 @@ export interface PermissionRequest {
   subject: string;
   risk: "low" | "medium" | "high";
   sessionOnly?: boolean;
+  explicit?: boolean;
+  sessionScope?: "ssh-host-routine";
   notes?: string;
 }
 
@@ -116,6 +118,8 @@ export interface SessionDetail {
   messages: readonly ChatMessage[];
   context: ContextUsageSnapshot;
   pendingAsk?: AskRequest;
+  pendingAsks?: readonly AskRequest[];
+  pendingPermissions?: readonly PermissionRequest[];
   pendingPermission?: PermissionRequest;
 }
 
@@ -401,6 +405,7 @@ export type DroneEvent =
   | { type: "stream_delta"; sessionId: string; messageId: string; delta: string; done?: boolean }
   | { type: "tool_stage"; messageId?: string; steps?: readonly ProcessTraceStep[]; handoff?: SubagentHandoffSnapshot; sessionId: string; stage: string; phase: "running" | "done" | "error"; progress?: number }
   | { type: "ask_request"; request: AskRequest }
+  | { type: "ask_resolved"; sessionId: string; requestId: string }
   | { type: "permission_request"; request: PermissionRequest }
   | { type: "permission_resolved"; requestId: string; decision: PermissionDecision }
   | { type: "job_updated"; job: ComputeJob }

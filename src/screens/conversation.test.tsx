@@ -63,6 +63,7 @@ test("StreamDeltaBatcher coalesces high-frequency chunks in 50ms window and trac
 
 test("ConversationScreen removes redundant header/stress button, streams with 50ms batching, and supports abort", async () => {
   const app = await open("./conversation/__test_harness__.tsx");
+  await app.press("id:review-later");
   await wait(40);
 
   // Redundant big title header & visible 200-turn stress button are removed
@@ -99,6 +100,7 @@ test("ConversationScreen removes redundant header/stress button, streams with 50
 
 test("MessageRow renders merged 1-line process bar (expand/collapse), turn-end meta row, and fork callback", async () => {
   const app = await open("./conversation/__test_harness__.tsx", { width: 1250, height: 1200, platform: "macos" });
+  await app.press("id:review-later");
   await wait(40);
 
   // Merged 1-line process bar is collapsed by default when steps are done
@@ -137,6 +139,7 @@ test("MessageRow renders merged 1-line process bar (expand/collapse), turn-end m
 
 test("Subagent handoff card opens coplanar SubagentChildView, supports sendToChild interject, and returns to parent", async () => {
   const app = await open("./conversation/__test_harness__.tsx");
+  await app.press("id:review-later");
   await wait(40);
 
   // Compact subagent handoff card rendered under assistant response
@@ -169,6 +172,7 @@ test("Subagent handoff card opens coplanar SubagentChildView, supports sendToChi
 
 test("ConversationComposer model selector filters out disabled models (enabled === false)", async () => {
   const app = await open("./conversation/__test_harness__.tsx");
+  await app.press("id:review-later");
   await wait(40);
 
   expect(app.shows("id:conversation-bot-select")).toBe(true);
@@ -179,30 +183,38 @@ test("ConversationComposer model selector filters out disabled models (enabled =
   expect(initialText).not.toContain("Disabled Legacy v1");
 });
 
-test("InlineAskCard submits structured answers and PermissionApprovalCard resolves approval", async () => {
-  const app = await open("./conversation/__test_harness__.tsx");
-  await wait(40);
-
-  // Select options on InlineAskCard and submit
-  await app.press("id:review-questions");
-  await app.press("DESeq2 (~ batch + condition)");
-  await app.press("导出 TSV + SVG 坐标");
-  await app.press("id:ask-submit-ask-scvi-01");
-  await wait(40);
-
-  expect(app.texts().join("\n")).toContain("已提交答复");
-
-  // Approve high-risk Slurm permission request for session
-  await app.press("id:review-permission");
-  expect(app.texts().join("\n")).toContain("提交集群作业");
+test("approval precedes questions, submission advances once and preserves the draft on Escape", async () => {
+  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 820 });
+  await app.waitFor("id:review-dialog");
+  expect(app.texts()).toContain("第 1/2 条");
   await app.press("id:perm-session-perm-slurm-01");
-  await wait(40);
+  await app.waitFor("id:ask-submit-ask-scvi-01");
+  expect(app.texts()).toContain("第 2/2 条");
+  await app.press("DESeq2 (~ batch + condition)");
+  await app.keyboard.press("escape");
+  await app.press("id:review-resume");
+  await app.press("id:ask-submit-ask-scvi-01");
+  await app.waitUntil(() => !app.shows("id:review-dialog"));
+});
 
-  expect(app.texts().join("\n")).toContain("审批已完成：本会话允许");
+test("Escape defers without granting and returning restores the outstanding approval", async () => {
+  const app = await open("./conversation/__test_harness__.tsx");
+  await app.waitFor("id:review-dialog");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:review-resume");
+  await app.press("id:harness-switch-session");
+  await wait(50);
+  expect(app.shows("id:review-dialog")).toBe(false);
+  expect(app.shows("id:review-resume")).toBe(false);
+  await app.press("id:harness-switch-session");
+  await app.waitFor("id:perm-deny-perm-slurm-01");
+  await app.press("id:perm-deny-perm-slurm-01");
+  await app.waitFor("id:ask-card-ask-scvi-01");
 });
 
 test("PendingQueueBar supports up-to-3 queueing, cap warning, recall, remove, and steer", async () => {
   const app = await open("./conversation/__test_harness__.tsx");
+  await app.press("id:review-later");
   await wait(40);
 
   // Enter slow-stream mode so the session stays running
@@ -253,6 +265,7 @@ test("PendingQueueBar supports up-to-3 queueing, cap warning, recall, remove, an
 
 test("ConversationScreen shows failure banner with 1-click retry and attachment preview", async () => {
   const app = await open("./conversation/__test_harness__.tsx");
+  await app.press("id:review-later");
   await wait(40);
 
   // Attach a file chip and click it to trigger onOpenAttachment preview callback
@@ -283,6 +296,7 @@ test("ConversationScreen shows failure banner with 1-click retry and attachment 
 
 test("ConversationScreen 200-turn stress test via stressTrigger loads 400 formula/code messages without errors", async () => {
   const app = await open("./conversation/__test_harness__.tsx");
+  await app.press("id:review-later");
   await wait(40);
 
   // Triggered externally via stressTrigger (simulating Cmd+K)
@@ -304,6 +318,7 @@ test("ConversationScreen 200-turn stress test via stressTrigger loads 400 formul
 
 test("ConversationScreen isolates session switch, avoids tool_stage error deadlock, and guards IME composition", async () => {
   const app = await open("./conversation/__test_harness__.tsx");
+  await app.press("id:review-later");
   await wait(40);
 
   // 1. IME composition blocks submission on ConversationComposer and allows submit after ending
@@ -343,6 +358,7 @@ test("ConversationScreen isolates session switch, avoids tool_stage error deadlo
 
 test("shared composer explains approval without changing it and offers quote commands", async () => {
   const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  await app.press("id:review-later");
   await wait(60);
   await app.press("id:composer-permission");
   expect(app.shows("id:approval-explanation")).toBe(true);
@@ -352,24 +368,25 @@ test("shared composer explains approval without changing it and offers quote com
   expect(app.shows("id:composer-commands")).toBe(false);
 });
 
-test("narrow approval and confirmation actions stay above the composer", async () => {
+test("narrow review dialog keeps choices within the window over a visible composer", async () => {
   const app = await open("./conversation/__test_harness__.tsx", { width: 420, height: 780 });
-  await wait(50);
-  const visibleAboveInput = (id: string) => {
+  await app.waitFor("id:review-dialog");
+  const visible = (id: string) => {
     const action = app.layout("id:" + id)!;
-    const input = app.layout("id:conversation-input")!;
     expect(action.clipped).toBe(false);
-    expect(action.x + action.width <= 420 && action.y >= 0).toBe(true);
-    expect(action.y + action.height <= input.y && input.y + input.height <= 780).toBe(true);
+    expect(action.x + action.width <= 420 && action.y >= 0 && action.y + action.height <= 780).toBe(true);
   };
-  for (const decision of ["deny", "once", "session"]) visibleAboveInput("perm-" + decision + "-perm-slurm-01");
-  await app.press("id:review-questions");
-  visibleAboveInput("ask-submit-ask-scvi-01");
+  visible("conversation-input");
+  for (const decision of ["deny", "once", "session"]) visible("perm-" + decision + "-perm-slurm-01");
+  await app.press("id:perm-once-perm-slurm-01");
+  await app.waitFor("id:ask-submit-ask-scvi-01");
+  visible("ask-submit-ask-scvi-01");
   expect(app.texts().join(" ")).toContain("MAST");
 });
 
 test("assistant picker and inline child session use the original portraits", async () => {
   const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 1080 });
+  await app.press("id:review-later");
   await wait(50);
   expect(app.shows("id:avatar-dragonfly")).toBe(true);
   await app.press("id:conversation-bot-select");

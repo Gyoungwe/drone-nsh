@@ -7,25 +7,21 @@ import { actionError, taskLabel } from "../../i18n/feedback";
 import { batch, effect, List, signal, Text, View } from "nsh";
 import {
   applyHistoryTokenDelta,
-  type AskRequest,
   type ChatMessage,
   type ContextUsageSnapshot,
   type DroneClient,
   type DroneEvent,
   generateStressTurns,
   type ModelInfo,
-  type PermissionDecision,
-  type PermissionRequest,
   type SessionSummary,
   type SubagentHandoffSnapshot,
 } from "../../client";
 import { InlineBanner, MetaTag, V2Button } from "../../primitives";
 import { palette, type InsectId } from "../../theme";
 import { type AttachmentChipItem, ConversationComposer } from "./ConversationComposer";
-import { InlineAskCard } from "./InlineAskCard";
+import { createReviews, ReviewDialogs } from "./ReviewDialogs";
 import { MessageRow } from "./MessageRow";
 import { MAX_PENDING_QUEUE, PendingQueueBar, type PendingQueueItem } from "./PendingQueueBar";
-import { PermissionApprovalCard } from "./PermissionApprovalCard";
 import { StageProgressCard, type StageSnapshot } from "./StageProgressCard";
 import {
   type FlushedStreamBatch,
@@ -85,7 +81,7 @@ export interface ConversationScreenProps {
 /**
  * Streaming scientific conversation screen built on NSH native `<List>` + `<TextView>`
  * with 50ms delta batching, merged 1-line process bars, quiet turn-end metadata,
- * coplanar `SubagentChildView`, pinned `InlineAskCard`/`PermissionApprovalCard` tray,
+ * coplanar `SubagentChildView`, queued review dialogs,
  * up-to-3 `PendingQueueBar`, 4-piece composer toolbar, and `stressTrigger` 200-turn mode.
  */
 export function ConversationScreen(props: ConversationScreenProps) {
@@ -99,11 +95,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
   const running = signal(false);
   const streamingMessageId = signal<string | null>(null);
   const activeStage = signal<StageSnapshot | null>(null);
-  const pendingAsk = signal<AskRequest | null>(null);
-  const showQuestions = signal(false);
-  const bothPending = () => !!pendingAsk() && !!pendingPermission();
-  const pendingPermission = signal<PermissionRequest | null>(null);
-  const resolvedPermission = signal<PermissionDecision | null>(null);
+  const reviews = createReviews();
   const draft = signal("");
   const thinking = signal<string | undefined>(undefined);
   const modelChoice = signal<string | undefined>(undefined);
@@ -450,23 +442,6 @@ export function ConversationScreen(props: ConversationScreenProps) {
     void dispatchPrompt(msg.content, []);
   };
 
-  const handleRespondAsk = async (
-    requestId: string,
-    answers: Record<string, string | string[]>,
-  ) => {
-    await props.client.sessions.respondAsk(requestId, answers);
-  };
-
-  const handlePermissionDecision = async (
-    requestId: string,
-    decision: PermissionDecision,
-  ) => {
-    await props.client.ops.approveAction(requestId, decision);
-    resolvedPermission.set(decision);
-  };
-
-
-
   const handleLoadStress200 = () => {
     const t0 = Date.now();
     const turns = generateStressTurns(200);
@@ -525,12 +500,9 @@ export function ConversationScreen(props: ConversationScreenProps) {
       queueLimitNotice.set(false);
       stressBadge.set(null);
       activeStage.set(null);
-      pendingAsk.set(null);
+      reviews.reset();
       thinking.set(undefined);
       modelChoice.set(undefined);
-      showQuestions.set(false);
-      pendingPermission.set(null);
-      resolvedPermission.set(null);
       errorMessage.set(null);
       failedPrompt.set(null);
       batchMetrics.set({
@@ -562,9 +534,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
           detail.messages.forEach(hydrate);
           contextUsage.set(detail.context);
           running.set(detail.meta.running);
-          pendingAsk.set(detail.pendingAsk ?? null);
-          pendingPermission.set(detail.pendingPermission ?? null);
-          resolvedPermission.set(null);
+          reviews.restore(detail);
           activeStage.set(null);
           errorMessage.set(null);
           failedPrompt.set(null);
@@ -628,29 +598,8 @@ export function ConversationScreen(props: ConversationScreenProps) {
           break;
         }
 
-        case "ask_request":
-          if (event.request.sessionId !== sid) return;
-          pendingAsk.set(event.request);
-          break;
-
-        case "permission_request":
-          if (event.request.sessionId !== sid) return;
-          batch(() => {
-            pendingPermission.set(event.request);
-            showQuestions.set(false);
-            resolvedPermission.set(null);
-          });
-          break;
-
-        case "permission_resolved": {
-          const perm = pendingPermission();
-          if (perm && perm.requestId === event.requestId) {
-            resolvedPermission.set(event.decision);
-          }
-          break;
-        }
-
         default:
+          reviews.receive(event, sid, activeClient);
           break;
       }
     });
@@ -659,6 +608,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
       turnMemory.set(null);
       cancelled = true;
       unsubscribe();
+      reviews.reset(true);
       batcher.dispose();
       if (activeBatcher === batcher) activeBatcher = null;
       if (copyResetTimer !== null) {
@@ -680,6 +630,14 @@ export function ConversationScreen(props: ConversationScreenProps) {
         gap: 10,
       }}
     >
+      <ReviewDialogs reviews={reviews} client={props.client} />
+      <If when={reviews.later() && reviews.pending().length > 0}>
+        <View style={{ flexDirection: "row", justifyContent: "center" }}>
+          <V2Button testID="review-resume" variant="secondary" size="sm" onPress={() => reviews.later.set(false)}>
+            {"待处理 · " + reviews.pending().length + " 条"}
+          </V2Button>
+        </View>
+      </If>
       {/* Coplanar Sub-Bot Child Session View (replaces center stage without overlays) */}
       <If when={activeSubagent() !== null}>
         <SubagentChildView parentSessionId={props.sessionId}
@@ -772,41 +730,6 @@ export function ConversationScreen(props: ConversationScreenProps) {
               />
             )}
           </List>
-
-          <If when={pendingAsk() !== null || pendingPermission() !== null}>
-            <View testID="conv-pending-tray" style={{ width: "100%", minWidth: 0, gap: 6, flexShrink: 0 }}>
-              <If when={bothPending()}>
-                <View style={{ flexDirection: "row", gap: 6 }}>
-                  <V2Button testID="review-permission" variant="secondary" size="xs"
-                    selected={!showQuestions()} onPress={() => showQuestions.set(false)}>
-                    {resolvedPermission() ? "审批结果" : "操作审批"}
-                  </V2Button>
-                  <V2Button testID="review-questions" variant="secondary" size="xs"
-                    selected={showQuestions()} onPress={() => showQuestions.set(true)}>
-                    待确认问题
-                  </V2Button>
-                </View>
-              </If>
-              <If when={pendingPermission() !== null}>
-                <View style={{ width: "100%", flexDirection: "column", minWidth: 0, display: bothPending() && showQuestions() ? "none" : "flex" }}>
-                <PermissionApprovalCard
-                  request={pendingPermission()!}
-                  resolvedDecision={resolvedPermission()}
-                  onDecision={handlePermissionDecision}
-                />
-                </View>
-              </If>
-
-              <If when={pendingAsk() !== null}>
-                <View style={{ width: "100%", flexDirection: "column", minWidth: 0, display: bothPending() && !showQuestions() ? "none" : "flex" }}>
-                <InlineAskCard
-                  request={pendingAsk()!}
-                  onSubmit={handleRespondAsk}
-                />
-                </View>
-              </If>
-            </View>
-          </If>
 
           {/* Compact Error Banner + 1-Click Retry */}
           <If when={files.recovery()}>

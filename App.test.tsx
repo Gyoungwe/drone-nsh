@@ -24,6 +24,7 @@ test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar,
 
   // Open seeded conversation via sidebar session row
   await app.press("id:sidebar-session-open-sess-lung-gut-01");
+  await app.press("id:review-later");
   await app.waitFor("id:screen-conversation");
   await app.waitFor("id:workbench-inspector");
   await app.waitFor("id:inspector-conversation-panel");
@@ -310,6 +311,7 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   expect(app.texts()).not.toContain("DeepSeek R1");
   await app.press("Gemini 3.5 Pro");
   await app.press("id:sidebar-session-open-sess-lung-gut-01");
+  await app.press("id:review-later");
   await app.waitFor("id:conversation-model-select");
   await app.press("id:conversation-model-select");
   expect(app.texts()).toContain("Claude Opus 4.6");
@@ -338,21 +340,22 @@ test("Home creates the selected session and validates attachments before its fir
   expect(app.texts()).toContain("google/gemini-3.5-pro|high|checked:/research/议程.txt|sent:/research/议程.txt");
 });
 
-test("E2E 6: Desktop 1280x820 layout geometry — bounded pending cards with open right pane, visible Literature year/status columns, centered Cmd+K modal", async () => {
+test("E2E 6: Desktop 1280x820 layout geometry — centered approval dialog with open right pane, visible Literature year/status columns, centered Cmd+K modal", async () => {
   const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:screen-home");
 
   // 1. Open seeded conversation via sidebar session row -> right pane opens coplanar alongside message list
   await app.press("id:sidebar-session-open-sess-lung-gut-01");
   await app.waitFor("id:conversation-message-list");
-  await app.waitFor("id:conv-pending-tray");
+  await app.waitFor("id:review-dialog");
   await app.waitFor("id:workbench-inspector");
   const listLayout = app.layout("id:conversation-message-list");
-  const trayLayout = app.layout("id:conv-pending-tray");
+  const trayLayout = app.layout("id:perm-card-perm-slurm-01");
   expect(listLayout).toBeDefined();
   expect(trayLayout).toBeDefined();
   expect(listLayout!.height).toBeGreaterThanOrEqual(240);
-  expect(trayLayout!.height).toBeLessThanOrEqual(250);
+  expect(trayLayout!.height).toBeLessThanOrEqual(500);
+  await app.press("id:review-later");
 
   // 2. LiteratureTable displays Year and Verification Status inside table bounds at 1280x820
   await app.press("id:sidebar-nav-literature");

@@ -1,11 +1,13 @@
-import { effect, signal, Text, View } from "nsh";
+import { Scroll, signal, windowSize, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { AskQuestionItem, AskRequest } from "../../client";
-import { FilterPillGroup, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { FilterPillGroup, MetaTag, V2Button } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import { ct } from "./strings";
 
 export interface InlineAskCardProps {
+  readonly draft?: ReturnType<typeof createAnswerDraft>;
+  readonly busy?: boolean;
   readonly request: AskRequest;
   readonly onSubmit: (
     requestId: string,
@@ -14,25 +16,19 @@ export interface InlineAskCardProps {
   readonly testID?: string;
 }
 
-/**
- * Structured multi-question card (`AskRequest`):
- * - Supports single-select and multi-select option pills via `FilterPillGroup`.
- * - Optional free-text supplement per question.
- * - Transitions cleanly into a quiet answered summary after submission.
- */
-export function InlineAskCard(props: InlineAskCardProps) {
-  const selections = signal<Record<string, string[]>>({});
-  const freeNotes = signal<Record<string, string>>({});
-  const submitting = signal(false);
-  const submittedAnswers = signal<Record<string, string | string[]> | null>(null);
+export function createAnswerDraft() {
+  return {
+    selections: signal<Record<string, string[]>>({}),
+    freeNotes: signal<Record<string, string>>({}),
+    page: signal(0),
+  };
+}
 
-  effect(() => {
-    void props.request.requestId;
-    selections.set({});
-    freeNotes.set({});
-    submitting.set(false);
-    submittedAnswers.set(null);
-  });
+export function InlineAskCard(props: InlineAskCardProps) {
+  const { selections, freeNotes, page } = props.draft ?? createAnswerDraft();
+  const perPage = () => windowSize().height < 700 || props.request.questions.some(item => item.options.length > 4) ? 1 : 2;
+  const pages = () => Math.ceil(props.request.questions.length / perPage());
+  const start = () => Math.min(page(), pages() - 1) * perPage();
 
   const toggleOption = (q: AskQuestionItem, option: string) => {
     const prev = selections()[q.id] ?? [];
@@ -74,64 +70,14 @@ export function InlineAskCard(props: InlineAskCardProps) {
     return result;
   };
 
-  const handleSubmit = async () => {
-    if (submitting() || !hasAnyAnswer()) return;
-    submitting.set(true);
-    const payload = buildPayload();
-    try {
-      await props.onSubmit(props.request.requestId, payload);
-      submittedAnswers.set(payload);
-    } finally {
-      submitting.set(false);
-    }
-  };
-
-  const summaryPairs = (): Array<{ id: string; text: string }> => {
-    const ans = submittedAnswers();
-    if (!ans) return [];
-    return props.request.questions.map((q) => {
-      const val = ans[q.id];
-      const formatted = Array.isArray(val) ? val.join(" · ") : val ?? "";
-      return { id: q.id, text: formatted || "—" };
-    });
-  };
-
   return (
-    <View
-      testID={props.testID ?? `ask-card-${props.request.requestId}`}
-      style={{
-        borderRadius: RADIUS.panel,
-        borderWidth: 1,
-        borderColor: palette().borderStrong,
-        backgroundColor: palette().surface,
-        padding: 12,
-        gap: 8,
-      }}
-    >
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-        }}
-      >
-        <View style={{ gap: 2, flex: 1 }}>
-          <Text style={{ fontSize: 11, fontWeight: "500", color: palette().inkSubtle }}>
-            {ct("conv.askTitle")}
-          </Text>
-          <Text style={{ fontSize: 14, fontWeight: "600", color: palette().ink }}>
-            {props.request.title}
-          </Text>
-        </View>
-        <If when={submittedAnswers() !== null}>
-          <StatusChip tone="ok">{ct("conv.askSubmitted")}</StatusChip>
-        </If>
-      </View>
-
-      <If when={submittedAnswers() === null}>
-        <View style={{ gap: 8 }}>
-          <Each of={props.request.questions} key={(q) => q.id}>
+    <View testID={props.testID ?? "ask-card-" + props.request.requestId} style={{ gap: 12 }}>
+      <Scroll style={{ maxHeight: 68 }}>
+        <Text style={{ fontSize: 15, lineHeight: 21, fontWeight: "600", color: palette().ink }}>
+          {props.request.title}
+        </Text>
+      </Scroll>
+      <Each of={props.request.questions.slice(start(), start() + perPage())} key={(q) => q.id}>
             {(q) => (
               <View style={{ gap: 6 }}>
                 <View
@@ -142,16 +88,9 @@ export function InlineAskCard(props: InlineAskCardProps) {
                     gap: 8,
                   }}
                 >
-                  <Text
-                    style={{
-                      fontSize: 13,
-                      fontWeight: "500",
-                      color: palette().ink,
-                      flex: 1,
-                    }}
-                  >
-                    {q().prompt}
-                  </Text>
+                  <Scroll style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, maxHeight: 65 }}>
+                    <Text style={{ fontSize: 13, lineHeight: 19, color: palette().ink }}>{q().prompt}</Text>
+                  </Scroll>
                   <MetaTag>
                     {q().multiSelect ? ct("conv.askMulti") : ct("conv.askSingle")}
                   </MetaTag>
@@ -188,28 +127,23 @@ export function InlineAskCard(props: InlineAskCardProps) {
             )}
           </Each>
 
-          <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-            <V2Button
-              variant="primary"
-              size="sm"
-              testID={`ask-submit-${props.request.requestId}`}
-              disabled={!hasAnyAnswer() || submitting()}
-              busy={submitting()}
-              onPress={() => void handleSubmit()}
-            >
-              {ct("conv.askSubmit")}
-            </V2Button>
-          </View>
-        </View>
-      </If>
-
-      <If when={submittedAnswers() !== null}>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-          <Each of={summaryPairs()} key={(item) => item.id}>
-            {(item) => <MetaTag tone="accent">{item().text}</MetaTag>}
-          </Each>
-        </View>
-      </If>
+      <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 8,
+        borderTopWidth: 1, borderTopColor: palette().border, paddingTop: 12 }}>
+        <If when={pages() > 1}>
+          <V2Button variant="ghost" size="sm" disabled={!start()} onPress={() => page.set(start() / perPage() - 1)}>上一页</V2Button>
+          <Text style={{ fontSize: 12, color: palette().inkMuted }}>{start() / perPage() + 1 + "/" + pages()}</Text>
+        </If>
+        <If when={start() + perPage() < props.request.questions.length}>
+          <V2Button variant="secondary" size="sm" onPress={() => page.set(start() / perPage() + 1)}>下一页</V2Button>
+        </If>
+        <If when={start() + perPage() >= props.request.questions.length}>
+          <V2Button variant="primary" size="sm" testID={"ask-submit-" + props.request.requestId}
+            disabled={!hasAnyAnswer() || props.busy} busy={props.busy}
+            onPress={() => void props.onSubmit(props.request.requestId, buildPayload())}>
+            {ct("conv.askSubmit")}
+          </V2Button>
+        </If>
+      </View>
     </View>
   );
 }
