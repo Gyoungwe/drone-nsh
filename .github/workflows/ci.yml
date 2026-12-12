@@ -1,0 +1,44 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            archive: nsh-macos-arm64.tar.gz
+            sha256: eed54ce5bdcafee33fcc99d63203b5bfcae478cb805c72df35c8b65aa27a9913
+          - os: windows-latest
+            archive: nsh-windows-x86_64.zip
+            sha256: 2fded0e8d9634a81e4d9cabba297a7e1a17786664f318eb19851c873e856a8c4
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --manifest-path ext/drone-host-nshm/Cargo.toml
+      - name: Install nsh 0.9.0
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          Set-Location $env:RUNNER_TEMP
+          gh release download v0.9.0 --repo longbridge/nsh --pattern $env:ARCHIVE
+          if ($LASTEXITCODE) { throw "Download failed" }
+          if ((Get-FileHash $env:ARCHIVE -Algorithm SHA256).Hash -ne '${{ matrix.sha256 }}') {
+            throw "Invalid nsh archive checksum"
+          }
+          if ($IsWindows) {
+            Expand-Archive $env:ARCHIVE -DestinationPath .
+          } else {
+            tar -xzf $env:ARCHIVE
+          }
+          Join-Path $env:RUNNER_TEMP 'nsh/bin' >> $env:GITHUB_PATH
+      - run: nsh --version
+      - run: nsh check
+      - run: nsh test
