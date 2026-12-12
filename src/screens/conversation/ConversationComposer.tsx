@@ -1,5 +1,6 @@
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import type { ModelInfo } from "../../client";
 import { language } from "../../i18n";
 import { ActionChip, CountBadge, Select, V2Button, type SelectOption } from "../../primitives";
 import { INSECT_COLORS, palette, RADIUS, type InsectId } from "../../theme";
@@ -28,13 +29,17 @@ export interface ConversationComposerProps {
   readonly onAbort: () => void;
   readonly selectedBot?: InsectId;
   readonly onSelectBot?: (botId: InsectId) => void;
+  /** Available models (only entries with `enabled !== false` appear in the quick selector). */
+  readonly models?: readonly ModelInfo[];
+  readonly selectedModelId?: string;
+  readonly onSelectModel?: (modelId: string) => void;
   readonly testID?: string;
 }
 
 /**
  * Native composer bar with lightweight attachment preview chips,
- * multiline `<Input>` (`Enter` submits, `Shift+Enter` inserts newline),
- * queue capacity feedback, and Stop/Send controls.
+ * multiline `<Input>` (`Enter` submits, `Shift+Enter` inserts newline, IME composition guarded),
+ * and the 4-piece toolbar: Insect Bot Select + Enabled Model Select + Attach + Stop/Send.
  */
 export function ConversationComposer(props: ConversationComposerProps) {
   const isComposing = signal(false);
@@ -47,6 +52,23 @@ export function ConversationComposer(props: ConversationComposerProps) {
       value: id,
       label: language() === "zh" ? INSECT_COLORS[id].labelZh : INSECT_COLORS[id].labelEn,
     }));
+
+  const enabledModels = (): readonly ModelInfo[] =>
+    (props.models ?? []).filter((m) => m.enabled !== false);
+
+  const modelOptions = (): SelectOption[] =>
+    enabledModels().map((m) => ({
+      value: m.id,
+      label: m.label,
+    }));
+
+  const effectiveModelId = (): string => {
+    const enabled = enabledModels();
+    if (props.selectedModelId && enabled.some((m) => m.id === props.selectedModelId)) {
+      return props.selectedModelId;
+    }
+    return enabled[0]?.id ?? "";
+  };
 
   return (
     <View
@@ -126,15 +148,26 @@ export function ConversationComposer(props: ConversationComposerProps) {
         }}
       />
 
+      {/* 4-Piece Toolbar: Insect Role + Enabled Model + Attach + Stop/Send */}
       <View
         style={{
           flexDirection: "row",
+          flexWrap: "wrap",
           alignItems: "center",
           justifyContent: "space-between",
           gap: 8,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            flexWrap: "wrap",
+            flexShrink: 1,
+            minWidth: 0,
+          }}
+        >
           <If when={Boolean(props.selectedBot && props.onSelectBot)}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
               <View
@@ -157,6 +190,18 @@ export function ConversationComposer(props: ConversationComposerProps) {
               />
             </View>
           </If>
+
+          <If when={enabledModels().length > 0 && Boolean(props.onSelectModel)}>
+            <Select
+              testID="conversation-model-select"
+              label={ct("conv.modelLabel")}
+              size="sm"
+              value={effectiveModelId()}
+              options={modelOptions()}
+              onChange={(val) => props.onSelectModel?.(val)}
+            />
+          </If>
+
           <If when={Boolean(props.onAddAttachment)}>
             <ActionChip
               label={ct("conv.attach")}
@@ -164,6 +209,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
               onPress={props.onAddAttachment}
             />
           </If>
+
           <If when={props.running}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
               <CountBadge
@@ -177,7 +223,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
           </If>
         </View>
 
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
           <If when={props.running}>
             <V2Button
               variant="destructive"
