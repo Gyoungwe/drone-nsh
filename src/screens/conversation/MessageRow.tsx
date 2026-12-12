@@ -1,6 +1,7 @@
 import { BotAvatar } from "../home/BotSelect";
 import { MessageAction } from "./MessageAction";
 import { Sources } from "./Sources";
+import { RouteBadges } from "./RouteBadges";
 import { phase, traceSummary, recentSteps, receiptLabel } from "./turn";
 import { Clipboard, signal, Text, View } from "nsh";
 import { Button, TextView } from "nsh/base";
@@ -344,6 +345,7 @@ export function MessageRow(props: MessageRowProps) {
               </If>
               <Fold
                 testID={`msg-process-fold-${m().id}`}
+                leading={<RouteBadges steps={processSteps()} bot={m().botId ?? props.defaultBot} child={handoff()?.botId} />}
                 summary={buildProcessSummary(processSteps())}
                 open={isProcessOpen()}
                 onToggle={handleToggleProcess}
@@ -397,7 +399,7 @@ export function MessageRow(props: MessageRowProps) {
                           <MetaTag>{stepKindLabel(step().kind)}</MetaTag>
                           <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
                             <Text style={{ fontSize: 12, color: palette().ink }}>
-                              {step().kind === "jev" ? ct("conv.procJev") : step().label}
+                              {step().kind === "jev" && !step().id ? ct("conv.procJev") : step().label}
                             </Text>
                             <Sources step={step()} client={props.client} cwd={props.cwd}/>
                             <If when={step().kind !== "jev" && Boolean(step().detail)}>

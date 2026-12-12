@@ -1,6 +1,16 @@
 import { open, test, expect } from "nsh/test";
 import { createMockFixtureDriver } from "../../client";
 import { createReviews } from "./ReviewDialogs";
+import { badges } from "./RouteBadges";
+
+test("保留路由提示和实际调用，重复工具只显示一个标签", () => {
+  const run = { kind: "tool", label: "执行分析", status: "done" } as const;
+  const labels = badges([
+    { kind: "jev", label: "任务分配", domains: ["writing-review", "literature-web"], status: "done" },
+    run, run,
+  ]).map(item => item.label);
+  expect(labels.join("|")).toBe("✎ 写作审稿|§ 文献|▶ 运行");
+});
 import { railWidth, sessionTitle, workspaceLabel } from "./layout";
 import { phase, recentSteps, receiptLabel, traceSummary, upsertTrace } from "./turn";
 
