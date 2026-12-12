@@ -9,7 +9,7 @@
     }
   },
   "capabilities": {
-    "openUrl": { "schemes": ["https"] },
+    "openUrl": { "schemes": ["https", "http"] },
     "process": {
       "execute": [
         "/opt/homebrew/bin/node",

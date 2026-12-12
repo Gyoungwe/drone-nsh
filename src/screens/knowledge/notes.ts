@@ -1,3 +1,5 @@
+import { SystemOs } from "drone-host-nshm";
+import { kt } from "./strings";
 import type { KnowledgeDocument, KnowledgeNode } from "../../client";
 
 const header = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m;
@@ -10,24 +12,36 @@ function metadata(content: string) {
   return match?.index === 0 ? match[1] ?? "" : "";
 }
 
+// Bare tags belong to the user. Only Drone owns this tag namespace.
+function systemTag(token: string) {
+  const tag = token.replace(/^#/, "");
+  return /^drone\//i.test(tag) && reserved.test(tag.slice(6));
+}
+
 function internalFields(yaml: string) {
   let list = false;
+  let tags = false;
   for (const line of yaml.split(/\r?\n/)) {
     const field = /^(class|type|status|tags):\s*(.*)$/i.exec(line);
-    if (field) list = true;
+    if (field) {
+      list = true;
+      tags = field[1]?.toLowerCase() === "tags";
+    }
     else if (!line.trim() || /^\s*#/.test(line)) continue;
     else if (!/^\s*-\s+/.test(line)) list = false;
     if (!list) continue;
     const value = field ? field[2]! : line.replace(/^\s*-\s+/, "");
-    if (value.replace(/\s+#\s.*$/, "").split(/[,\[\]]/).some(token =>
-      reserved.test(token.trim().replace(/^["']?#?|["']$/g, "")))) return true;
+    if (value.replace(/\s+#\s.*$/, "").split(/[,\[\]]/).some(token => {
+      const key = token.trim().replace(/^["']?#?|["']$/g, "");
+      return tags ? systemTag(key) : reserved.test(key);
+    })) return true;
   }
   return false;
 }
 
 export function visibleNote(path: string, title: string, tags: readonly string[] = [], content = "") {
   const yaml = metadata(content);
-  if (internalFields(yaml) || tags.some(tag => reserved.test(tag.replace(/^#/, "")))) return false;
+  if (internalFields(yaml) || tags.some(systemTag)) return false;
   const parts = path.replace(/\\/g, "/").split("/");
   const base = parts.pop()!.replace(/\.md$/i, "");
   if (parts.some(p => folders.test(p))) return false;
@@ -73,21 +87,41 @@ export function sections(raw: string, root = "", current = "") {
   return items.filter(item => item.markdown.trim());
 }
 
-function imageUrl(src: string, root: string, current: string) {
-  if (!root || /^(?:[a-z]+:|\/)/i.test(src)) return src;
-  try {
-    src = decodeURIComponent(src);
-  } catch {
-    return "";
+function remoteUrl(src: string) {
+  const url = src.startsWith("//") ? "https:" + src : src;
+  return /^https?:\/\/[^\s\\/?#@]+(?:[/?#][^\s\\]*)?$/i.test(url) ? url : undefined;
+}
+
+export function remoteImageLink(link: string) {
+  if (!link.startsWith("#image-")) return;
+  try { return remoteUrl(decodeURIComponent(link.slice(7))); } catch { return; }
+}
+
+function imageMarkdown(alt: string, raw: string, root: string, current: string) {
+  const src = raw.trim().replace(/^<([^>]+)>$/, "$1");
+  const remote = remoteUrl(src);
+  const label = alt.replace(/[!\[\]\\<>]/g, "");
+  if (remote) {
+    const encoded = encodeURIComponent(remote).replace(/\(/g, "%28").replace(/\)/g, "%29");
+    return "[" + kt("kb.loadImage") + (label ? " · " + label : "") + "](#image-" + encoded + ")";
   }
-  const parts = /^attachments\//i.test(src) ? [] : current.split("/").slice(0, -1);
-  for (const part of src.split("/")) {
+  const blocked = kt("kb.blockedImage");
+  if (!root) return blocked;
+  let path: string;
+  try { path = decodeURIComponent(src); } catch { return blocked; }
+  if (/^\/|[:\\\x00-\x1f]/.test(path) || !/\.(?:png|jpe?g|gif|webp|svg|avif)$/i.test(path)) return blocked;
+  const parts: string[] = [];
+  const base = /^attachments\//i.test(path) ? [] : current.split("/").slice(0, -1);
+  for (const part of [...base, ...path.split("/")]) {
     if (part === "..") {
-      if (!parts.length) return "";
+      if (!parts.length) return blocked;
       parts.pop();
     } else if (part && part !== ".") parts.push(part);
   }
-  return "file://" + (root + "/" + parts.join("/")).split("/").map(p => encodeURIComponent(p).replace(/\)/g, "%29").replace(/\(/g, "%28")).join("/");
+  const file = SystemOs.vaultImage(root, parts.join("/"));
+  if (!file) return blocked;
+  const url = file.split("/").map(p => encodeURIComponent(p).replace(/\)/g, "%29").replace(/\(/g, "%28")).join("/");
+  return "![" + label + "](file://" + url + ")";
 }
 
 export function noteBody(raw: string) {
@@ -96,17 +130,21 @@ export function noteBody(raw: string) {
 
 // Keep raw Markdown intact for editing, diff and writeback.
 export function readingMarkdown(raw: string, root = "", current = "") {
-  return noteBody(raw)
-    .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => "![" + alt + "](" + imageUrl(src, root, current) + ")")
-    .replace(
-      /\x60\x60\x60[\s\S]*?\x60\x60\x60|\x60[^\n\x60]*\x60|!?\[\[([^\]\n]+)\]\]/g,
-      (match, body?: string) => {
-        if (!body) return match;
+  // Consume each image opener once. Unsupported reference/HTML forms must not
+  // fall through to TextView's own image resolution or prefetch.
+  return noteBody(raw).replace(
+      /!\[([^\[\]\n]*)\]\(([^)\n]*)\)|!?\[\[([^\]\n]+)\]\]|!\[|<img\b|\x60\x60\x60[\s\S]*?\x60\x60\x60|\x60[^\n\x60]*\x60/gi,
+      (match, alt?: string, src?: string, body?: string) => {
+        if (src !== undefined) return imageMarkdown(alt ?? "", src, root, current);
+        if (!body) {
+          if (match.startsWith("\x60")) return match;
+          return match === "![" ? "！[" : "&lt;img";
+        }
         const [target, alias] = body.split("|");
         const name = target!.split("#")[0]!.trim();
         if (match.startsWith("!") && /\.(?:png|jpe?g|gif|webp|svg|avif)$/i.test(name)) {
           const path = name.includes("/") ? name : "Attachments/" + name;
-          return "![" + name + "](" + imageUrl(path, root, current) + ")";
+          return imageMarkdown(alias || name.split("/").pop() || "", path, root, current);
         }
         if (!name) return match;
         const label = alias?.trim() || name.split("/").pop() || name;
@@ -155,7 +193,7 @@ export interface NoteContext {
   open: (path: string) => void;
 }
 
-export function relations(doc: KnowledgeDocument, tree: KnowledgeNode[], candidates: KnowledgeDocument[]) {
+export function relations(doc: KnowledgeDocument, tree: KnowledgeNode[], candidates: KnowledgeDocument[], showHidden = false) {
   const notes: KnowledgeNode[] = [];
   function visit(nodes: readonly KnowledgeNode[]) {
     for (const n of nodes) {
@@ -167,7 +205,7 @@ export function relations(doc: KnowledgeDocument, tree: KnowledgeNode[], candida
   const links = (d: KnowledgeDocument) => new Set(
     Array.from(readingMarkdown(d.content).matchAll(/\]\((#wiki-[^)]+)\)/g), m => linkedNote(m[1]!, tree, d.path)),
   );
-  const incoming = new Set(candidates.filter(d => d.path !== doc.path && visibleDocument(d) && links(d).has(doc.path)).map(d => d.path));
+  const incoming = new Set(candidates.filter(d => d.path !== doc.path && (showHidden || visibleDocument(d)) && links(d).has(doc.path)).map(d => d.path));
   const outgoing = links(doc);
   return {
     backlinks: notes.filter(n => incoming.has(n.path)),

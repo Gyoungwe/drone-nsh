@@ -1,3 +1,4 @@
+import type { ViewRef } from "nsh";
 import { signal, Text, View, type JSX } from "nsh";
 import {
   Collapsible,
@@ -199,6 +200,7 @@ export function Fold(props: FoldProps) {
 export type InlineBannerTone = "info" | "warn" | "err" | "ok";
 
 export interface InlineBannerProps {
+  bannerRef?: (node: ViewRef) => void;
   tone?: InlineBannerTone;
   title?: string;
   actions?: JSX.Element;
@@ -210,11 +212,11 @@ export interface InlineBannerProps {
  * Quiet inline notification banner (`RADIUS.overlay` = 10px, 1px semantic border, zero shadow).
  */
 export function InlineBanner(props: InlineBannerProps) {
-  const tone = props.tone ?? "info";
+  const tone = () => props.tone ?? "info";
 
   const colors = () => {
     const p = palette();
-    switch (tone) {
+    switch (tone()) {
       case "ok":
         return { bg: p.okSurface, border: p.ok, accent: p.ok };
       case "warn":
@@ -229,7 +231,9 @@ export function InlineBanner(props: InlineBannerProps) {
   return (
     <View
       testID={props.testID}
-      role={tone === "err" || tone === "warn" ? "alert" : undefined}
+      ref={(node) => props.bannerRef?.(node)}
+      accessibilityLiveRegion={tone() === "err" || tone() === "warn" ? "assertive" : undefined}
+      role={tone() === "err" || tone() === "warn" ? "alert" : undefined}
       style={{
         borderRadius: RADIUS.overlay,
         borderWidth: 1,

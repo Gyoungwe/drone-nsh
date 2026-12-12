@@ -20,6 +20,7 @@ export interface EditorialModalProps {
   size?: "sm" | "md" | "lg";
   closeOnBackdropClick?: boolean;
   onClose?: () => void;
+  restoreFocus?: () => void;
   actions?: readonly EditorialModalAction[];
   footer?: JSX.Element;
   testID?: string;
@@ -45,6 +46,8 @@ export function EditorialModal(props: EditorialModalProps) {
       accessibilityLabel={props.title}
       accessibilityDescription={props.subtitle}
       closeOnBackdropPress={props.closeOnBackdropClick ?? true}
+      autoFocus={true}
+      onClose={() => props.restoreFocus?.()}
       closeOnEscape={true}
       animation="fade"
       testID={props.testID}
@@ -160,6 +163,7 @@ export function EditorialSheet(props: EditorialSheetProps) {
       open={props.open}
       side={side}
       closeOnBackdropPress={props.closeOnBackdropClick ?? true}
+      autoFocus={true}
       closeOnEscape={true}
       closeOnSwipe={side === "bottom"}
       accessibilityLabel={props.title ?? "Sheet"}

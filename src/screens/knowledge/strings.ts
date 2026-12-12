@@ -1,6 +1,9 @@
 import { language, type Language } from "../../i18n";
 
 const ZH = {
+  "kb.showHidden": "显示隐藏项",
+  "kb.loadImage": "在浏览器中加载远程图片",
+  "kb.blockedImage": "图片不可用",
   "kb.title": "知识库",
   "kb.topTabVault": "知识库",
   "kb.topTabMemory": "共享记忆",
@@ -62,6 +65,9 @@ const ZH = {
 export type KnowledgeStringKey = keyof typeof ZH;
 
 const EN: Record<KnowledgeStringKey, string> = {
+  "kb.showHidden": "Show hidden items",
+  "kb.loadImage": "Load remote image in browser",
+  "kb.blockedImage": "Image unavailable",
   "kb.title": "Knowledge Base",
   "kb.topTabVault": "Knowledge Base",
   "kb.topTabMemory": "Shared Memory",

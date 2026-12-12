@@ -15,10 +15,17 @@ type Frame =
   | { type: "host_call"; id: string; method: string; args: unknown[] }
   | { type: "event"; seq: number; event: DroneEvent };
 
+// NSH reports "macos" on AppKit. Also accept Node's spelling in compatible runtimes.
+export function nodeExecutable(platform?: string) {
+  if (platform === "macos" || platform === "darwin") return "/opt/homebrew/bin/node";
+  if (!platform || platform === "linux") return "/usr/bin/node";
+  throw new Error("Unsupported host platform");
+}
+
 function spawnHost(): PipeTransport {
   const root = SystemOs.hostRoot();
   // Resolve jiti/register absolutely so the child needs no cwd or extra fs grants.
-  const node = process.platform === "macos" ? "/opt/homebrew/bin/node" : "/usr/bin/node";
+  const node = nodeExecutable(process.platform);
   const child = process.spawn(node, [
     "--disable-sigusr1", "--import", root + "/node_modules/jiti/lib/jiti-register.mjs",
     root + "/packages/backend/src/nsh-host/cli.ts",

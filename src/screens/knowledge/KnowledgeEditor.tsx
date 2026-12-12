@@ -1,5 +1,5 @@
-import { sections } from "./notes";
-import { type ViewRef, Scroll, signal, Text, View } from "nsh";
+import { sections, remoteImageLink } from "./notes";
+import { openUrl, type ViewRef, Scroll, signal, Text, View } from "nsh";
 import { Input, TextView } from "nsh/base";
 import type { KnowledgeDocument } from "../../client";
 import {
@@ -51,8 +51,19 @@ function formatUpdatedAt(ts: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${hh}:${mm}`;
 }
 
+// Give standalone image placeholders a native keyboard-accessible button.
+// Inline images keep their position as links inside the surrounding sentence.
+function readerBlocks(markdown: string) {
+  return markdown.split(/(^\[[^\]\n]+\]\(#image-[^)]+\)$)/m).filter(text => text.trim()).map(text => {
+    const link = /^\[([^\]\n]+)\]\((#image-[^)]+)\)$/.exec(text);
+    return { text, label: link?.[1], url: link && remoteImageLink(link[2]!) };
+  });
+}
+
 export function KnowledgeEditor(props: KnowledgeEditorProps) {
+  const saveError = signal<ViewRef | null>(null);
   const sourceHeight = signal(220);
+  let diffButton: ViewRef | undefined;
   const diffModalOpen = signal<boolean>(false);
   const isDirty = () => props.document !== null && props.draft !== props.document.content;
 
@@ -185,7 +196,7 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
               <V2Button
                 variant="secondary"
                 size="sm"
-                testID="knowledge-preview-diff-btn"
+                buttonRef={node => { diffButton = node; }} testID="knowledge-preview-diff-btn"
                 onPress={handleOpenDiffModal}
               >
                 {kt("kb.btnPreviewDiff")}
@@ -216,7 +227,7 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
         {/* Feedback Banner */}
         <If when={props.banner !== null && props.banner !== undefined}>
           <InlineBanner
-            testID="knowledge-status-banner"
+            bannerRef={node => saveError.set(node)} testID="knowledge-status-banner"
             tone={props.banner?.tone ?? "info"}
             title={props.banner?.title}
           >
@@ -241,13 +252,34 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
               <Each of={sections(props.draft, props.vaultPath, props.document?.path)} key={(_, i) => i}>
                 {(part, index) => (
                   <View ref={(node) => { props.anchors?.set(index(), node); }}>
-                    <TextView
-                      markdown={part().markdown}
-                      onLinkPress={(e) => props.onLink?.(e.url)}
-                      selectable={true}
-                      options={{ math: true, alerts: true, links: true }}
-                      styles={{ paragraph: { color: palette().ink } }}
-                    />
+                    <Each of={readerBlocks(part().markdown)} key={(_, i) => i}>
+                      {(block, position) => (
+                        <View>
+                          <If when={Boolean(block().url)}>
+                            <View style={{ alignItems: "flex-start", paddingVertical: 8 }}>
+                              <V2Button size="sm" variant="secondary"
+                                testID={`knowledge-remote-${index()}-${position()}`}
+                                onPress={() => { if (block().url) void openUrl(block().url!); }}>
+                                {block().label}
+                              </V2Button>
+                            </View>
+                          </If>
+                          <If when={!block().url}>
+                            <TextView
+                              markdown={block().text}
+                              onLinkPress={(e) => {
+                                const image = remoteImageLink(e.url);
+                                if (image) void openUrl(image);
+                                else props.onLink?.(e.url);
+                              }}
+                              selectable={true}
+                              options={{ math: true, alerts: true, links: true }}
+                              styles={{ paragraph: { color: palette().ink } }}
+                            />
+                          </If>
+                        </View>
+                      )}
+                    </Each>
                   </View>
                 )}
               </Each>
@@ -255,7 +287,7 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
           </If>
           <If when={props.mode === "edit"}>
             <Input
-              testID="knowledge-editor-input"
+              testID="knowledge-editor-input" accessibilityDescribedBy={props.banner?.tone === "err" ? saveError() : null}
               accessibilityLabel={kt("kb.editorLabel")}
               multiline={true}
               value={props.draft}
@@ -278,6 +310,7 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
       <EditorialModal
         open={diffModalOpen() && props.document !== null}
         testID="knowledge-diff-modal"
+        restoreFocus={() => diffButton?.focus()}
         title={kt("kb.diffTitle")}
         subtitle={props.document?.path}
         size="lg"

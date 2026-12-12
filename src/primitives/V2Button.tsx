@@ -1,3 +1,4 @@
+import type { ViewRef } from "nsh";
 import { Text, type JSX, type ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
@@ -14,6 +15,7 @@ export interface V2ButtonProps {
   iconOnly?: boolean;
   accessibilityLabel?: string;
   testID?: string;
+  buttonRef?: (button: ViewRef) => void;
   onPress?: () => void;
   children?: JSX.Element | string;
 }
@@ -98,6 +100,7 @@ export function V2Button(props: V2ButtonProps) {
       selected={props.selected}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
+      ref={props.buttonRef}
       onPress={props.onPress}
       style={containerStyle()}
     >

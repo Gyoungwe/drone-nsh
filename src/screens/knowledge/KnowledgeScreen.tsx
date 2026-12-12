@@ -1,7 +1,7 @@
 import { pageStyle, PAGE } from "../../theme/page";
 import { linkedNote, visibleDocument, visibleTree, relations, sections, type NoteContext } from "./notes";
 import { actionError } from "../../i18n/feedback";
-import { effect, signal, type ViewRef, Text, View, windowSize } from "nsh";
+import { Storage, effect, signal, type ViewRef, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
 import type {
   DroneClient,
@@ -17,6 +17,7 @@ import {
   InlineBanner,
   MetaTag,
   Segmented,
+  Switch,
   UnderlineTabs,
   V2Button,
   type UnderlineTabItem,
@@ -76,11 +77,14 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
   const tidyReport = signal<KnowledgeTidyReport | null>(null);
 
   // Create Note modal state
+  let createButton: ViewRef | undefined;
+  let vaultButton: ViewRef | undefined;
   const createNoteOpen = signal<boolean>(false);
   const newNotePath = signal<string>("");
   const newNoteTitle = signal<string>("");
   const newNoteTags = signal<string>("");
   const newNoteContent = signal<string>("");
+  const noteError = signal<ViewRef | null>(null);
   const newNoteError = signal<string | null>(null);
   const creatingNote = signal<boolean>(false);
 
@@ -88,6 +92,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
   const vaultModalOpen = signal<boolean>(false);
   const bindVaultName = signal<string>("");
   const bindVaultPath = signal<string>("");
+  const vaultError = signal<ViewRef | null>(null);
   const bindVaultError = signal<string | null>(null);
   const bindingVault = signal<boolean>(false);
 
@@ -121,7 +126,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
     if (!doc) return;
     let cancelled = false;
     void props.client.knowledge.search("[[").catch(() => []).then(hits => {
-      if (!cancelled) related.set(relations(doc, nodes, hits));
+      if (!cancelled) related.set(relations(doc, nodes, hits, showHidden()));
     });
     return () => { cancelled = true; };
   });
@@ -141,6 +146,12 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
   let searchSeq = 0;
   let readSeq = 0;
 
+  const preference = "knowledge.showHidden";
+  const showHidden = signal(false);
+  const ready = signal(false);
+  void Storage.getItem(preference).then(value => showHidden.set(value === "true"))
+    .catch(() => showHidden.set(false)).finally(() => ready.set(true));
+
   const activeVault = () => vaults().find((v) => v.active) ?? vaults()[0] ?? null;
 
   const loadNote = async (path: string, targetClient = props.client) => {
@@ -152,7 +163,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
     try {
       const doc = await targetClient.knowledge.read(path);
       if (seq !== readSeq || props.client !== targetClient) return;
-      if (!visibleDocument(doc)) {
+      if (!showHidden() && !visibleDocument(doc)) {
         activeDoc.set(null);
         selectedPath.set(null);
         return;
@@ -176,6 +187,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
 
   // The tree endpoint has tags but no class/type/status. Fetch YAML candidates in one batch.
   const readTree = async (client: DroneClient) => {
+    if (showHidden()) return client.knowledge.tree();
     const [nodes, docs] = await Promise.all([
       client.knowledge.tree(), client.knowledge.search("---"),
     ]);
@@ -201,6 +213,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
 
   // Bootstrap tree and vaults (reloads cleanly on reconnect)
   effect(() => {
+    if (!ready()) return;
     const activeClient = props.client;
     ++readSeq;
     ++searchSeq;
@@ -251,7 +264,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       try {
         const hits = await props.client.knowledge.search(trimmed);
         if (seq !== searchSeq) return;
-        searchResults.set(hits.filter(visibleDocument));
+        searchResults.set(showHidden() ? hits : hits.filter(visibleDocument));
       } catch {
         if (seq !== searchSeq) return;
         searchResults.set([]);
@@ -285,7 +298,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       activeDoc.set(refreshed);
       draftContent.set(refreshed.content);
       editorMode.set("read");
-      if (!visibleDocument(refreshed)) {
+      if (!showHidden() && !visibleDocument(refreshed)) {
         treeNodes.set(visibleTree(treeNodes(), new Map([[doc.path, refreshed]])));
         activeDoc.set(null);
         selectedPath.set(null);
@@ -458,12 +471,21 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
                 {(isZh() ? "待处理提案 " : "Pending proposals ") + props.pendingCount}
               </V2Button>
             </If>
+            <Switch testID="knowledge-show-hidden" label={kt("kb.showHidden")} checked={showHidden()}
+              disabled={!ready()} onCheckedChange={value => {
+                if (!canLeave()) return;
+                showHidden.set(value);
+                void Storage.setItem(preference, String(value)).catch(() => banner.set({
+                  tone: "err", title: kt("kb.showHidden"),
+                  message: isZh() ? "未能保存显示偏好。" : "Could not save display preferences.",
+                }));
+              }} />
             <If when={Boolean(activeVault())}>
               <View tooltip={<Text>{activeVault()?.path ?? ""}</Text>}>
                 <MetaTag testID="knowledge-active-vault-tag">{activeVault()?.name ?? ""}</MetaTag>
               </View>
             </If>
-            <V2Button testID="knowledge-vault-btn" variant="ghost" size="xs"
+            <V2Button buttonRef={node => { vaultButton = node; }} testID="knowledge-vault-btn" variant="ghost" size="xs"
               onPress={() => { if (!canLeave()) return; bindVaultError.set(null); vaultModalOpen.set(true); }}>
               {kt("kb.btnBindVault")}
             </V2Button>
@@ -523,6 +545,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
               onSearchChange={handleSearchChange}
               onExpandedChange={(ids) => expandedIds.set(ids)}
               onSelectPath={(path) => void loadNote(path)}
+              createButtonRef={node => { createButton = node; }}
               onCreateNote={handleOpenCreateNote}
             />
           </View>
@@ -590,6 +613,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       <EditorialModal
         open={createNoteOpen()}
         testID="knowledge-create-note-modal"
+        restoreFocus={() => createButton?.focus()}
         title={kt("kb.newNoteModalTitle")}
         subtitle={kt("kb.newNoteModalSub")}
         onClose={() => createNoteOpen.set(false)}
@@ -619,7 +643,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       >
         <View style={{ gap: 10 }}>
           <If when={newNoteError() !== null}>
-            <InlineBanner testID="knowledge-new-note-error" tone="err" title={newNoteError() ?? ""} />
+            <InlineBanner bannerRef={node => noteError.set(node)} testID="knowledge-new-note-error" tone="err" title={newNoteError() ?? ""} />
           </If>
 
           <View style={{ gap: 4 }}>
@@ -627,7 +651,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
               {isZh() ? "相对路径（含 .md）" : "Relative Path (.md)"}
             </Text>
             <Input
-              testID="knowledge-new-note-path-input"
+              testID="knowledge-new-note-path-input" accessibilityDescribedBy={newNoteError() ? noteError() : null}
               value={newNotePath()}
               placeholder="findings/spatial-qc-summary.md"
               onChange={(e) => newNotePath.set(e.value)}
@@ -718,13 +742,14 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       <EditorialModal
         open={vaultModalOpen()}
         testID="knowledge-vault-modal"
+        restoreFocus={() => vaultButton?.focus()}
         title={kt("kb.vaultModalTitle")}
         subtitle={kt("kb.vaultModalSub")}
         onClose={() => vaultModalOpen.set(false)}
       >
         <View style={{ gap: 12 }}>
           <If when={bindVaultError() !== null}>
-            <InlineBanner testID="knowledge-vault-error" tone="err" title={bindVaultError() ?? ""} />
+            <InlineBanner bannerRef={node => vaultError.set(node)} testID="knowledge-vault-error" tone="err" title={bindVaultError() ?? ""} />
           </If>
 
           {/* Existing Vaults */}
@@ -782,7 +807,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
               {isZh() ? "添加知识库目录" : "Add Knowledge Base Folder"}
             </Text>
             <Input
-              testID="knowledge-vault-name-input"
+              testID="knowledge-vault-name-input" accessibilityDescribedBy={bindVaultError() ? vaultError() : null}
               value={bindVaultName()}
               placeholder={isZh() ? "知识库名称（例如：空间组学知识库）" : "Knowledge base name…"}
               onChange={(e) => bindVaultName.set(e.value)}
@@ -798,7 +823,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
               }}
             />
             <Input
-              testID="knowledge-vault-path-input"
+              testID="knowledge-vault-path-input" accessibilityDescribedBy={bindVaultError() ? vaultError() : null}
               value={bindVaultPath()}
               placeholder="/research/spatial-omics-kb"
               onChange={(e) => bindVaultPath.set(e.value)}
@@ -842,6 +867,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       <EditorialModal
         open={tidyPromptOpen()}
         testID="knowledge-tidy-prompt-modal"
+        restoreFocus={() => vaultButton?.focus()}
         title={kt("kb.tidyPromptTitle")}
         subtitle={
           newlyBoundVault()

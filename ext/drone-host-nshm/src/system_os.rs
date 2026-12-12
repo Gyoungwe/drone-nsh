@@ -271,6 +271,26 @@ pub struct SystemOs;
 
 #[module]
 impl SystemOs {
+    /// Resolve links before handing a file URL to the Markdown renderer.
+    pub fn vault_image(root: String, relative: String) -> String {
+        use std::path::Path;
+        let root = Path::new(&root);
+        let file = Path::new(&relative);
+        if !root.is_absolute() || file.is_absolute() {
+            return String::new();
+        }
+        let Ok(base) = root.canonicalize() else {
+            return String::new();
+        };
+        let Ok(path) = base.join(file).canonicalize() else {
+            return String::new();
+        };
+        if path.starts_with(&base) && path.is_file() {
+            return path.to_str().unwrap_or_default().to_owned();
+        }
+        String::new()
+    }
+
     /// The nsh byte picker omits absolute paths. Never interpolate caller input into JXA.
     pub fn choose_literature_paths(folder: bool) -> Result<String, String> {
         #[cfg(target_os = "macos")]
@@ -427,6 +447,23 @@ impl SystemOs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn vault_images_stay_inside_the_vault() {
+        let dir = std::env::temp_dir().join(format!("drone-images-{}", std::process::id()));
+        let vault = dir.join("vault");
+        fs::create_dir_all(&vault).unwrap();
+        fs::write(dir.join("outside.png"), []).unwrap();
+        fs::write(vault.join("inside.png"), []).unwrap();
+        std::os::unix::fs::symlink("../outside.png", vault.join("link.png")).unwrap();
+        let image = |name: &str| SystemOs::vault_image(vault.to_str().unwrap().into(), name.into());
+        assert!(image("inside.png").ends_with("/inside.png"));
+        assert!(image("link.png").is_empty());
+        assert!(image("../outside.png").is_empty());
+        assert!(image(vault.join("inside.png").to_str().unwrap()).is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[cfg(unix)]
     #[test]

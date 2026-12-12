@@ -13,7 +13,7 @@ export default function OpsSettingsV2Harness() {
   applyDroneTheme();
 
   const client = createMockFixtureDriver({ streamChunkDelayMs: 5 });
-  const { modelService } = (host.params ?? {}) as { modelService?: "missing" | "error" };
+  const { modelService } = (host.params ?? {}) as { modelService?: "missing" | "error" | "refresh" };
   if (modelService === "missing") delete client.ops.setBotModel;
   if (modelService === "error") client.ops.setBotModel = async () => { throw new Error("ops.setBotModel"); };
   const { assistance } = (host.params ?? {}) as { assistance?: "missing" | "reject" };
@@ -22,6 +22,14 @@ export default function OpsSettingsV2Harness() {
   }
   if (assistance === "reject") {
     client.settings.setFastBrainKey = async key => { throw new Error("rejected " + key); };
+  }
+  const revision = signal(0);
+  if (modelService === "refresh") {
+    host.on("disable_model", async () => {
+      await client.ops.setBotModel?.("bee", "deepseek/deepseek-r1");
+      await client.settings.toggleModelEnabled?.("deepseek-r1", false);
+      revision.update(n => n + 1);
+    });
   }
   const mode = signal<"squadron" | "settings">("squadron");
   const squadronTab = signal<SquadronTabId>("bots");
@@ -75,6 +83,7 @@ export default function OpsSettingsV2Harness() {
 
       <If when={mode() === "squadron"}>
         <SquadronScheduleScreen
+          revision={revision()}
           models={modelService ? [{ provider: "test", id: "one", label: "Study model", enabled: true, contextWindow: 8192 }] : undefined}
           client={client}
           activeTab={squadronTab()}

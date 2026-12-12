@@ -1,3 +1,4 @@
+import type { ViewRef } from "nsh";
 import { Scroll, Text, View } from "nsh";
 import { Button, Input, Tree, type TreeEntry, type TreeItem } from "nsh/base";
 import type { KnowledgeDocument, KnowledgeNode } from "../../client";
@@ -15,6 +16,7 @@ export interface KnowledgeTreeProps {
   onSearchChange: (query: string) => void;
   onExpandedChange: (ids: string[]) => void;
   onSelectPath: (path: string) => void;
+  createButtonRef?: (button: ViewRef) => void;
   onCreateNote?: () => void;
   testID?: string;
 }
@@ -102,7 +104,7 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <V2Button testID="knowledge-new-note-btn" variant="secondary" size="xs"
+        <V2Button buttonRef={props.createButtonRef} testID="knowledge-new-note-btn" variant="secondary" size="xs"
           onPress={() => props.onCreateNote?.()}>{kt("kb.btnNewNote")}</V2Button>
         <If when={!isSearching() && allFolderIds().length > 0}>
           <V2Button

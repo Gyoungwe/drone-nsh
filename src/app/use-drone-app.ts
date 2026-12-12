@@ -868,6 +868,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
   const handleModelsChanged = (nextModels: ModelInfo[]) => {
     models.set(nextModels);
+    squadronRevision.update(n => n + 1);
     const curId = selectedModelId();
     const nextId = pickEnabledModelId(nextModels, curId);
     // Persist the fallback so a reconnect does not restore the unchecked model

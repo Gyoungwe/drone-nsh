@@ -25,7 +25,7 @@ export interface SquadronScheduleScreenProps {
   onSelectBot?: (botId: InsectId) => void;
   onEditBotDoc?: (bot: BotSquadronMember, kind: "soul" | "memory") => void;
   onInspectJobLog?: (job: ComputeJob, logText: string) => void;
-  /** Optional revision counter bumped when a bot doc is saved from an external inspector. */
+  /** Refresh assignments after changes to models or bot documents. */
   revision?: number;
   testID?: string;
 }
@@ -42,6 +42,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
   const hosts = signal<ComputeHost[]>([]);
   const jobs = signal<ComputeJob[]>([]);
   const loading = signal(false);
+  const permissionRevision = signal(0);
 
   const currentTab = () => props.activeTab ?? internalTab();
   const setTab = (next: SquadronTabId) => {
@@ -52,25 +53,19 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
   effect(() => {
     const client = props.client;
     let cancelled = false;
-    loading.set(true);
 
     void Promise.all([
-      client.ops.listBots(),
       client.ops.listSchedules(),
       client.ops.listHosts(),
       client.ops.listJobs(),
     ])
-      .then(([nextBots, nextSchedules, nextHosts, nextJobs]) => {
+      .then(([nextSchedules, nextHosts, nextJobs]) => {
         if (cancelled) return;
-        bots.set(nextBots);
         schedules.set(nextSchedules);
         hosts.set(nextHosts);
         jobs.set(nextJobs);
       })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) loading.set(false);
-      });
+      .catch(() => {});
 
     const unsubscribe = client.events.subscribe((event) => {
       if (cancelled) return;
@@ -84,12 +79,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
             : [updated, ...current],
         );
       } else if (event.type === "permission_resolved") {
-        void client.ops
-          .listBots()
-          .then((nextBots) => {
-            if (!cancelled) bots.set(nextBots);
-          })
-          .catch(() => {});
+        permissionRevision.update(n => n + 1);
       }
     });
 
@@ -100,15 +90,21 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
   });
 
   effect(() => {
-    const rev = props.revision;
-    if (!rev) return;
+    // A single effect owns initial and subsequent reads. Discard late replies
+    // after a newer model save, permission change, or connection replaces it.
+    void props.revision;
+    permissionRevision();
+    loading.set(true);
     let cancelled = false;
     void props.client.ops
       .listBots()
       .then((nextBots) => {
         if (!cancelled) bots.set(nextBots);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) loading.set(false);
+      });
     return () => {
       cancelled = true;
     };

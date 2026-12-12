@@ -278,9 +278,11 @@ test("Jev accepts a key on submit, shows only its presence, and clears it indepe
   await app.waitFor("id:assistance-mode");
   await app.press("id:assistance-mode >> Jev 密钥");
   await app.waitFor("id:assistance-key");
+  expect(app.accessibility("id:assistance-key")?.label).toBe("输入 Jev 密钥");
   await app.type("id:assistance-key", " ");
   await app.submit("id:assistance-key");
   await app.waitFor("id:assistance-error");
+  expect(app.accessibility("id:assistance-error")?.role).toBe("alert");
   await app.type("id:assistance-key", "test-key-91");
   await app.submit("id:assistance-key");
   await app.waitFor("id:assistance-key-set");

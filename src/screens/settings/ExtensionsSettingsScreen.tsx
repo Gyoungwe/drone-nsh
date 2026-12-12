@@ -711,9 +711,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                             ? zh()
                               ? "登录"
                               : "Sign in"
-                            : zh()
-                              ? "设置密钥"
-                              : "API key"}
+                            : settingsT("providerApiKey")}
                         </V2Button>
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                           <V2Button

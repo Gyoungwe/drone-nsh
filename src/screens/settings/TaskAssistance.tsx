@@ -1,3 +1,4 @@
+import type { ViewRef } from "nsh";
 import { effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { DroneClient, FastBrainStatus } from "../../client";
@@ -12,6 +13,7 @@ export function TaskAssistance(props: {
   connected: boolean;
   onStatusChange?: (status: FastBrainStatus) => void;
 }) {
+  const keyError = signal<ViewRef | null>(null);
   const status = signal<FastBrainStatus | null>(null);
   const busy = signal(false);
   const error = signal<"read" | "write" | "empty" | null>(null);
@@ -102,7 +104,7 @@ export function TaskAssistance(props: {
           <If when={!status()?.keySet && !busy()}>
             <View style={{ gap: 6, maxWidth: 460 }}>
               <Text style={hint()}>{t("assistanceKeyHint")}</Text>
-              <Input testID="assistance-key" accessibilityLabel={t("assistanceJev")}
+              <Input testID="assistance-key" accessibilityDescribedBy={error() ? keyError() : null} accessibilityLabel={t("assistanceKeyInput")}
                 masked={true} autoComplete="off" autoCorrect={false} autoCapitalize="none"
                 returnKeyType="done" submitBehavior="blurAndSubmit"
                 onSubmit={({ text }) => {
@@ -117,7 +119,7 @@ export function TaskAssistance(props: {
         </If>
       </If>
       <If when={Boolean(error())}>
-        <InlineBanner testID="assistance-error" tone="warn"
+        <InlineBanner bannerRef={node => keyError.set(node)} testID="assistance-error" tone="warn"
           title={error() === "empty" ? t("assistanceKeyEmpty") :
             error() === "read" ? t("assistanceError") : t("assistanceSaveError")} />
         <If when={error() === "read"}>

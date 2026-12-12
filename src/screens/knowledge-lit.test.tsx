@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { linkedNote, readingMarkdown, visibleTree, visibleNote, relations, sections } from "./knowledge/notes";
+import { remoteImageLink, linkedNote, readingMarkdown, visibleTree, visibleNote, relations, sections } from "./knowledge/notes";
 import { modelOptions, connectedModels, providerTitle } from "../client/model-options";
 import { computeLineDiff } from "./knowledge/DiffPreviewCard";
 import { resolveWebViewSource } from "./literature";
@@ -239,7 +239,7 @@ test("reading an alias opens its note in place without rendering YAML", async ()
 
 test("user notes keep research and project content while hiding navigation, setup, templates and attachments", () => {
   for (const field of ["class: system", "type: index", "status: generated", "type: template",
-    "tags: [research, 'automation']", "tags:\n  - setup", "tags: [checklist]"]) {
+    "tags: [research, 'drone/automation']", "tags:\n  - drone/setup", "tags: [drone/checklist]"]) {
     expect(visibleNote("Wiki/a.md", "a", [], "---\n" + field + "\n---\n# Title")).toBe(false);
   }
   for (const path of ["Indexes/a.md", "Attachments/p.md", "Inbox/论文模板.md", "Templates/a.md"]) {
@@ -247,14 +247,54 @@ test("user notes keep research and project content while hiding navigation, setu
   }
   expect(visibleNote("Home.md", "Home", [], "---\nschema: drone-note/1\nclass: knowledge\n---\n")).toBe(false);
   expect(visibleNote("Inbox/a.md", "✅ Vault 重构完成报告")).toBe(false);
-  expect(visibleNote("Inbox/b.md", "b", ["system"])).toBe(false);
+  for (const tag of ["system", "checklist", "navigation", "automation", "setup", "user/system"]) {
+    expect(visibleNote("Inbox/b.md", "b", [tag], "---\ntags: [" + tag + "]\n---")).toBe(true);
+  }
+  expect(visibleNote("Inbox/b.md", "b", ["#drone/system"])).toBe(false);
+  expect(visibleNote("Inbox/b.md", "b", ["drone/navigation/auto"])).toBe(false);
   for (const path of ["Wiki/a.md", "Library/b.md", "Projects/demo/README.md", "Inbox/想法.md", "Home.md"]) {
     expect(visibleNote(path, "实验记录", ["science"], "# Title\n---\ntags: [system]\n---")).toBe(true);
   }
   expect(visibleTree([{ id: "f", kind: "folder", title: "Inbox", path: "Inbox", children: [
-    { id: "x", path: "Inbox/x.md", kind: "note", title: "x", tags: ["automation"] },
+    { id: "x", path: "Inbox/x.md", kind: "note", title: "x", tags: ["drone/automation"] },
   ] }])).toEqual([]);
-  expect(readingMarkdown("![[Attachments/fig 1.png]]", "/vault", "Wiki/a.md")).toContain("file:///vault/Attachments/fig%201.png");
+});
+
+test("image URLs need a click and local paths cannot escape the vault", () => {
+  for (const src of ["https://example.org/x.png", "http://example.org/x.png", "//example.org/x.png"]) {
+    for (const raw of ["![test](" + src + ")", "![[" + src + "]]"]) {
+      const result = readingMarkdown(raw, "/vault", "Wiki/a.md");
+      expect(result).not.toContain("![");
+      const link = result.split("](")[1]!.slice(0, -1);
+      expect(remoteImageLink(link)).toBe(src.startsWith("//") ? "https:" + src : src);
+    }
+  }
+  for (const src of ["/outside.png", "file:///a.png", "data:image/png", "%2Fetc/x.png", "../../x.png", "a\\b.png"]) {
+    expect(readingMarkdown("![x](" + src + ")", "/vault", "Wiki/a.md")).not.toContain("![");
+  }
+  expect(readingMarkdown("![ref][x]\n[x]: https://example.org/x")).not.toContain("![");
+  expect(remoteImageLink("#image-file:///tmp/file")).toBe(undefined);
+});
+
+test("the hidden notes switch persists and restores a filtered tree", async () => {
+  const options = {width:1280, height:820, platform:"macos" as const};
+  const app = await open("./knowledge/__harness__.tsx", options);
+  await app.waitFor("id:knowledge-toggle-folders");
+  expect(app.shows("id:knowledge-node-private")).toBe(false);
+  await app.press("id:knowledge-show-hidden");
+  await app.waitFor("id:knowledge-node-private");
+  expect(app.storage()["knowledge.showHidden"]).toBe("true");
+  await app.press("id:knowledge-node-private");
+  await app.waitFor("id:knowledge-remote-0-0");
+  expect(app.requests().length).toBe(0);
+  expect(app.openedUrls().length).toBe(0);
+  await app.press("id:knowledge-remote-0-0");
+  expect(app.openedUrls()).toEqual(["https://example.invalid/chart.png"]);
+  const next = await open("./knowledge/__harness__.tsx", {...options, storage: app.storage()});
+  await next.waitFor("id:knowledge-node-private");
+  await next.press("id:knowledge-show-hidden");
+  await next.waitUntil(() => !next.shows("id:knowledge-node-private"));
+  expect(next.storage()["knowledge.showHidden"]).toBe("false");
 });
 
 test("outline ignores fenced headings and relations resolve aliases without surfacing hidden notes", () => {
