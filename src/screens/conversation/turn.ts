@@ -58,9 +58,12 @@ export function upsertTrace(rows: readonly ChatMessage[], event: Stage): readonl
   const child = event.handoff;
   const previous = old.subagentHandoff;
   const same = previous && child && previous.childSessionId === child.childSessionId;
+  if (same && child.revision !== undefined && previous.revision !== undefined && child.revision < previous.revision) return rows;
   const handoff =
     child && same
-      ? { ...child, childMessages: previous.childMessages, stepCount: previous.stepCount }
+      ? { ...previous, ...child, task: child.task || previous.task, summary: child.summary || previous.summary,
+          revision: child.revision ?? previous.revision,
+          childMessages: previous.childMessages, stepCount: child.stepCount || previous.stepCount }
       : child;
   if (child && previous && !same)
     next.push({ ...old, id: id + "-" + previous.childSessionId, content: "", processSteps: [] });
@@ -91,7 +94,7 @@ export function childEvent(h: SubagentHandoffSnapshot, event: DroneEvent): Subag
   return {
     ...h,
     childMessages,
-    status: done ? "completed" : "running",
+    status: event.type === "tool_stage" && event.phase === "error" ? "failed" : done ? "completed" : "running",
     stepCount: childMessages.reduce((n, m) => n + (m.processSteps?.length || 1), 0),
   };
 }
@@ -113,6 +116,7 @@ export async function hydrateChild(
             ...row,
             subagentHandoff: {
               ...h,
+              readOnly: h.readOnly || snapshot.readOnly,
               childMessages: snapshot.childMessages.slice(-3),
               stepCount: snapshot.stepCount,
             },
@@ -129,4 +133,18 @@ export function updateChildren(rows: readonly ChatMessage[], event: DroneEvent) 
     const next = childEvent(h, event);
     return next === h ? m : { ...m, subagentHandoff: next };
   });
+}
+
+export function receiptLabel(child: SubagentHandoffSnapshot | null) {
+  if (!child) return "";
+  const verdicts: Record<string, string> = {
+    pass: "通过", revise: "需修改", fail: "未通过", issue: "发现问题", blocked: "待处理",
+  };
+  return [
+    child.status === "completed" ? "交接回执" : "任务未完成",
+    verdicts[child.verdict ?? ""],
+    child.artifactCount ? "产物 " + child.artifactCount + " 份" : "",
+    child.checkCount ? "检查 " + child.checkCount + " 项" : "",
+    child.failedChecks ? child.failedChecks + " 项未通过" : "",
+  ].filter(Boolean).join(" · ");
 }

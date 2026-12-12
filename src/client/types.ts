@@ -14,6 +14,7 @@ export type MobileAccessMode = "readonly" | "collaborate";
 export type PermissionDecision = "deny" | "once" | "session" | "always";
 
 export interface SessionSummary {
+  thinkingLevel?: string;
   id: string;
   title: string;
   cwd: string;
@@ -36,6 +37,13 @@ export interface ProcessTraceStep {
 }
 
 export interface SubagentHandoffSnapshot {
+  revision?: number;
+  readOnly?: boolean;
+  failedChecks?: number;
+  task?: string;
+  verdict?: string;
+  artifactCount?: number;
+  checkCount?: number;
   readonly childSessionId: string;
   readonly botId: InsectId;
   readonly title: string;
@@ -409,12 +417,12 @@ export interface DroneClient {
     get(sessionId: string): Promise<SessionDetail>;
     create(input: { cwd: string; title?: string; botId?: InsectId; modelRef?: string; thinkingLevel?: string }): Promise<SessionSummary>;
     reselectWorkspace?(sessionId: string): Promise<boolean>;
-    send(sessionId: string, text: string, attachments?: readonly string[]): Promise<{ messageId: string }>;
+    send(sessionId: string, text: string, attachments?: readonly string[], config?: { thinkingLevel?: string; modelRef?: string }): Promise<{ messageId: string }>;
     abort(sessionId: string): Promise<void>;
     respondAsk(requestId: string, answers: Record<string, string | string[]>): Promise<void>;
     archive(sessionId: string): Promise<void>;
     contextUsage(sessionId: string): Promise<ContextUsageSnapshot>;
-    sendToChild(childSessionId: string, text: string): Promise<{ messageId: string }>;
+    sendToChild(childSessionId: string, text: string, parentSessionId?: string): Promise<{ messageId: string }>;
     getChild(childSessionId: string): Promise<SubagentHandoffSnapshot | null>;
   };
 

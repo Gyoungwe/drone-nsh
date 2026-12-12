@@ -42,6 +42,8 @@ export interface ConversationPerfMetrics {
 }
 
 export interface ConversationScreenProps {
+  project?: string;
+  workspaceFiles?: readonly import("../../client").WorkspaceEntry[];
   readonly client: DroneClient;
   readonly sessionId: string;
   /** Coalescing window in ms for `StreamDeltaBatcher` (default 50). */
@@ -103,6 +105,8 @@ export function ConversationScreen(props: ConversationScreenProps) {
   const pendingPermission = signal<PermissionRequest | null>(null);
   const resolvedPermission = signal<PermissionDecision | null>(null);
   const draft = signal("");
+  const thinking = signal<string | undefined>(undefined);
+  const modelChoice = signal<string | undefined>(undefined);
   const pendingQueue = signal<readonly PendingQueueItem[]>([]);
   const queueLimitNotice = signal(false);
   const errorMessage = signal<string | null>(null);
@@ -122,6 +126,10 @@ export function ConversationScreen(props: ConversationScreenProps) {
   );
   const copiedMessageId = signal<string | null>(null);
   const stressBadge = signal<{ count: number; renderMs: number } | null>(null);
+  const activeChildren = () => messages().flatMap(row => {
+    const child = row.subagentHandoff;
+    return child && (child.status === "running" || child.status === "blocked") ? [child] : [];
+  });
   const activeSubagent = signal<SubagentHandoffSnapshot | null>(null);
   const batchMetrics = signal<StreamBatcherMetrics>({
     receivedChunks: 0,
@@ -259,7 +267,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
         await targetClient.workspace.validateAttachments(paths);
         if(turnGen!==myTurnGen || props.sessionId!==targetSessionId) return;
       }
-      const { messageId } = await targetClient.sessions.send(targetSessionId, fullText, paths);
+      const { messageId } = await targetClient.sessions.send(targetSessionId, fullText, paths, { thinkingLevel: thinking(), modelRef: modelChoice() });
       if (
         props.sessionId !== targetSessionId ||
         props.client !== targetClient ||
@@ -518,6 +526,8 @@ export function ConversationScreen(props: ConversationScreenProps) {
       stressBadge.set(null);
       activeStage.set(null);
       pendingAsk.set(null);
+      thinking.set(undefined);
+      modelChoice.set(undefined);
       showQuestions.set(false);
       pendingPermission.set(null);
       resolvedPermission.set(null);
@@ -586,7 +596,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
           if(event.messageId && event.steps){
             const updated=upsertTrace(messages(),event);
             messages.set(updated);
-            if(event.handoff) updated.filter(m=>m.id===event.messageId).forEach(hydrate);
+            if(event.handoff) updated.filter(m=>m.subagentHandoff?.childSessionId===event.handoff?.childSessionId).forEach(hydrate);
             break;
           }
           const elapsedMs =
@@ -672,7 +682,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
     >
       {/* Coplanar Sub-Bot Child Session View (replaces center stage without overlays) */}
       <If when={activeSubagent() !== null}>
-        <SubagentChildView
+        <SubagentChildView parentSessionId={props.sessionId}
           client={props.client}
           handoff={activeSubagent()!}
           onBack={() => activeSubagent.set(null)}
@@ -695,7 +705,16 @@ export function ConversationScreen(props: ConversationScreenProps) {
             </View>
           </If>
 
-          {/* Virtualized Message Stream */}
+          <If when={activeChildren().length > 0}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
+              <Each of={activeChildren()} key={item => item.childSessionId}>
+                {item => <V2Button testID={"active-child-" + item().childSessionId} size="xs" variant="secondary"
+                  onPress={() => { restoreY = scrollY; activeSubagent.set(item()); }}>
+                  {(item().status === "blocked" ? "待回复 · " : "执行中 · ") + (item().task || item().title).slice(0, 18)}
+                </V2Button>}
+              </Each>
+            </View>
+          </If>
           <List
             ref={list=>{if(restoreY!==null){const offset=restoreY;restoreY=null;requestAnimationFrame(()=>list.scrollToOffset({offset,animated:false}));}}}
             onScroll={e=>{scrollY=e.offset.y;}}
@@ -825,7 +844,9 @@ export function ConversationScreen(props: ConversationScreenProps) {
           />
 
           {/* Native 4-Piece Composer (Bot + Enabled Model + Attach + Stop/Send) */}
-          <ConversationComposer
+          <ConversationComposer project={props.project} workspaceFiles={props.workspaceFiles}
+            quote={messages().filter(row => row.role === "assistant" && row.content).at(-1)?.content}
+            thinking={thinking() ?? sessionMeta()?.thinkingLevel} onThinking={value => thinking.set(value)}
             draft={draft()}
             onDraftChange={(val) => draft.set(val)}
             running={running()}
@@ -841,7 +862,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
             onSelectBot={props.onSelectBot}
             models={props.models}
             selectedModelId={props.selectedModelId}
-            onSelectModel={props.onSelectModel}
+            onSelectModel={value => { modelChoice.set(value); props.onSelectModel?.(value); }}
           />
         </View>
       </If>

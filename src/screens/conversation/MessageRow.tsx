@@ -1,7 +1,7 @@
 import { BotAvatar } from "../home/BotSelect";
 import { MessageAction } from "./MessageAction";
 import { Sources } from "./Sources";
-import { phase, traceSummary, recentSteps } from "./turn";
+import { phase, traceSummary, recentSteps, receiptLabel } from "./turn";
 import { Clipboard, signal, Text, View } from "nsh";
 import { Button, TextView } from "nsh/base";
 import type {
@@ -526,7 +526,7 @@ export function MessageRow(props: MessageRowProps) {
                       textOverflow: "ellipsis",
                     }}
                   >
-                    {handoff()?.title ?? ""}
+                    {handoff()?.task || handoff()?.title || "子任务"}
                   </Text>
                 </View>
 
@@ -564,6 +564,11 @@ export function MessageRow(props: MessageRowProps) {
                 {handoff()?.summary ?? ""}
               </Text>
 
+              <If when={handoff()?.status === "completed" || handoff()?.status === "failed"}>
+                <Text testID={"receipt-" + m().id} style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
+                  {receiptLabel(handoff())}
+                </Text>
+              </If>
               <Each of={recentSteps(handoff())} key={(line,i)=>String(i)}>
                 {line=><Text style={{fontSize:12,color:palette().inkMuted,numberOfLines:1}}>{line()}</Text>}
               </Each>

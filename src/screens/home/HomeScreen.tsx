@@ -12,6 +12,8 @@ import {
 import { homeStr } from "./strings";
 
 export interface HomeScreenProps {
+  project?: string;
+  workspaceFiles?: readonly import("../../client").WorkspaceEntry[];
   /** Active insect bot ID for new research sessions. */
   selectedBot: InsectId;
   /** Called when the user switches the active insect bot. */
@@ -62,7 +64,7 @@ export function HomeScreen(props: HomeScreenProps) {
       >
         <EditorialClock now={props.now} compact={props.compact} />
 
-        <ResearchComposer
+        <ResearchComposer project={props.project} workspaceFiles={props.workspaceFiles}
           selectedBot={props.selectedBot}
           onSelectBot={props.onSelectBot}
           models={props.models}

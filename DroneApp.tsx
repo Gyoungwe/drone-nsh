@@ -220,6 +220,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
             <HomeScreen
               client={app.client()}
               testID="screen-home"
+              project={app.activeProject()?.name}
+              workspaceFiles={app.workspaceFiles()}
               selectedBot={app.activeBot()}
               onSelectBot={(botId) => app.activeBot.set(botId)}
               models={app.models()}
@@ -253,6 +255,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               testID="screen-conversation"
               client={app.client()}
               sessionId={app.activeSessionId()!}
+              project={app.activeProject()?.name}
+              workspaceFiles={app.workspaceFiles()}
               selectedBot={app.activeBot()}
               onSelectBot={(botId) => app.activeBot.set(botId)}
               models={app.models()}

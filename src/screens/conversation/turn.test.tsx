@@ -1,6 +1,22 @@
 import { open, test, expect } from "nsh/test";
 import { railWidth, sessionTitle, workspaceLabel } from "./layout";
-import { phase, recentSteps, traceSummary, upsertTrace } from "./turn";
+import { phase, recentSteps, receiptLabel, traceSummary, upsertTrace } from "./turn";
+
+test("子助手完成回执保留任务，旧事件不会重新激活任务", () => {
+  const event = {
+    type: "tool_stage", sessionId: "parent", messageId: "turn", steps: [], stage: "子助手", phase: "running",
+    handoff: { childSessionId: "child", botId: "bee", title: "审核", task: "核对报告", status: "running",
+      stepCount: 0, childMessages: [], summary: "", revision: 1 },
+  } as const;
+  const rows = upsertTrace([], event);
+  const completed = upsertTrace(rows, { ...event, messageId: "next", handoff: {
+    ...event.handoff, task: undefined, status: "completed", revision: 2, artifactCount: 1, checkCount: 2, verdict: "pass",
+  } });
+  const result = upsertTrace(completed, event);
+  expect(result.length).toBe(1);
+  expect(result[0]!.subagentHandoff!.task).toBe("核对报告");
+  expect(receiptLabel(result[0]!.subagentHandoff!)).toBe("交接回执 · 通过 · 产物 1 份 · 检查 2 项");
+});
 
 test("过程按稳定 ID 合并，显示当前动作和来源数，完成折叠，错误保留", () => {
   const event = {

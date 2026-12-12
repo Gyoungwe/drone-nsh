@@ -341,6 +341,17 @@ test("ConversationScreen isolates session switch, avoids tool_stage error deadlo
   expect(sessionBText).not.toContain("慢速流式分析开始");
 });
 
+test("shared composer explains approval without changing it and offers quote commands", async () => {
+  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  await wait(60);
+  await app.press("id:composer-permission");
+  expect(app.shows("id:approval-explanation")).toBe(true);
+  expect(app.texts().includes("完全访问")).toBe(false);
+  await app.type("id:conversation-input", "/");
+  await app.press("id:slash-quote");
+  expect(app.shows("id:composer-commands")).toBe(false);
+});
+
 test("narrow approval and confirmation actions stay above the composer", async () => {
   const app = await open("./conversation/__test_harness__.tsx", { width: 420, height: 780 });
   await wait(50);
