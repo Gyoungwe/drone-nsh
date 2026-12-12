@@ -1,3 +1,4 @@
+import { noteBody } from "../screens/knowledge/notes";
 import { connectedModels, modelRef } from "../client/model-options";
 import { actionError, taskLabel } from "../i18n/feedback";
 import { batch, signal } from "nsh";
@@ -131,6 +132,12 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
   const memoryItems = signal<MemoryItem[]>([]);
   const memoryProposals = signal<MemoryProposal[]>([]);
+  let canLeaveNote: (() => boolean) | undefined;
+  const registerNoteGuard = (guard: () => boolean) => {
+    canLeaveNote = guard;
+    return () => { if (canLeaveNote === guard) canLeaveNote = undefined; };
+  };
+  const leavingBlocked = () => route() === "knowledge" && canLeaveNote?.() === false;
   const knowledgeDiffText = signal<string | null>(null);
   const fastBrainEnabled = signal<boolean>(true);
   const fastBrainLatencyMs = signal<number>(0);
@@ -395,6 +402,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const openSession = (sessionId: string) => {
+    if (leavingBlocked()) return;
     const found = sessions().find((s) => s.id === sessionId);
     batch(() => {
       activeSessionId.set(sessionId);
@@ -428,6 +436,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const setRoute = (next: ShellRoute) => {
+    if (next !== "knowledge" && leavingBlocked()) return;
     if (next === "conversation") {
       openConversation();
       return;
@@ -459,6 +468,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     botId?: InsectId;
     cwd?: string;
   }) => {
+    if (leavingBlocked()) return;
     const cur = client();
     const bot = options?.botId ?? activeBot();
     const cwd = options?.cwd ?? activeCwd();
@@ -562,7 +572,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const citeKnowledgeInConversation = (doc: KnowledgeDocument) => {
-    const excerpt = doc.content.replace(/\s+/g, " ").trim().slice(0, 180);
+    const excerpt = noteBody(doc.content).replace(/\s+/g, " ").trim().slice(0, 180);
     const isZh = language() === "zh";
     const prompt = isZh
       ? `请结合知识库文档「${doc.title}」（${doc.path}）继续分析：\n> ${excerpt}`
@@ -577,8 +587,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const askDroneAboutPaper = (paper: LiteratureRecord) => {
     const isZh = language() === "zh";
     const prompt = isZh
-      ? `请蜻蜓精读并核验文献《${paper.title}》（${paper.journal}, ${paper.year}, DOI: ${paper.doi}），提炼核心方法与可复现要点。`
-      : `Ask Dragonfly to critically review "${paper.title}" (${paper.journal}, ${paper.year}, DOI: ${paper.doi}) and extract reproducible methods.`;
+      ? `请精读并核验文献《${paper.title}》（${paper.journal}, ${paper.year}, DOI: ${paper.doi}），提炼核心方法与可复现要点。`
+      : `Critically review "${paper.title}" (${paper.journal}, ${paper.year}, DOI: ${paper.doi}) and extract reproducible methods.`;
     void createNewSession({
       title: paper.title.length > 42 ? `${paper.title.slice(0, 42)}…` : paper.title,
       initialPrompt: prompt,
@@ -983,6 +993,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     stageSummary,
     memoryItems,
     memoryProposals,
+    registerNoteGuard,
     knowledgeDiffText,
     fastBrainEnabled,
     fastBrainLatencyMs,

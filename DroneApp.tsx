@@ -23,8 +23,16 @@ import { applyDroneTheme, assistantName, palette } from "./src/theme";
 applyDroneTheme();
 
 export function DroneApp(config?: import("./src/client").DroneClientConfig) {
-  const knowledgeInspector = signal(false);
+  const knowledgeInspector = signal<import("./src/screens/knowledge/notes").NoteContext | null>(null);
   const app = createDroneApp(config);
+  const pendingOpen = signal(false);
+  effect(() => {
+    if (app.route() !== "knowledge") {
+      pendingOpen.set(false);
+      knowledgeInspector.set(null);
+      app.knowledgeDiffText.set(null);
+    }
+  });
 
   effect(() => () => app.dispose());
 
@@ -140,6 +148,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         contextUsage={app.contextUsage()}
         stageSummary={app.stageSummary()}
         showLegacyMemory={false}
+        noteContext={knowledgeInspector()}
         knowledgeDiffText={app.knowledgeDiffText()}
         memoryProposals={app.memoryProposals()}
         onResolveMemoryProposal={app.resolveMemoryProposal}
@@ -158,9 +167,10 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         customInspectorTitle={customInspectorTitle()}
         sidebarOpen={app.sidebarOpen()}
         onSidebarOpenChange={(open) => app.sidebarOpen.set(open)}
-        inspectorOpen={app.inspectorOpen() && (app.route() !== "knowledge" || knowledgeInspector())}
+        inspectorOpen={app.inspectorOpen() && (app.route() !== "knowledge" || Boolean(knowledgeInspector()) || (pendingOpen() && app.memoryProposals().some(p => p.status === "pending")))}
         onInspectorOpenChange={(open) => {
           app.inspectorOpen.set(open);
+          if (app.route() === "knowledge") pendingOpen.set(open);
           if (!open) {
             app.closeArtifactPreview();
             app.customInspector.set(null);
@@ -220,7 +230,10 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           <If when={app.route() === "knowledge"}>
             <KnowledgeScreen
               testID="screen-knowledge"
-              onInspectorChange={(open) => knowledgeInspector.set(open)}
+              registerNoteGuard={app.registerNoteGuard}
+              pendingCount={app.memoryProposals().filter(p => p.status === "pending").length}
+              onShowPending={() => { pendingOpen.set(true); app.inspectorOpen.set(true); }}
+              onInspectorChange={(context) => knowledgeInspector.set(context)}
               client={app.client()}
               memoryRevision={app.memoryRevision()}
               onOpenInConversation={app.citeKnowledgeInConversation}

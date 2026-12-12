@@ -17,7 +17,7 @@ export const zhDict = {
   "home.greeting.morning": "早安，开始今天的研究",
   "home.greeting.afternoon": "午后好，继续推进手头的课题",
   "home.greeting.evening": "晚上好，梳理今天的实验与文献",
-  "home.composer.placeholder": "输入科研问题、实验设计或 @ 指定昆虫助手…",
+  "home.composer.placeholder": "输入科研问题、实验设计或 @ 指定研究助手…",
   "home.composer.submit": "开始研究",
   "home.composer.queue": "加入队列",
   "home.composer.dispatch": "派发助手",
@@ -55,7 +55,7 @@ export const zhDict = {
   "literature.preview": "打开预览",
 
   // Ops Drawer
-  "ops.bots": "昆虫编队",
+  "ops.bots": "助手编队",
   "ops.projects": "课题空间",
   "ops.jobs": "算力作业",
   "ops.schedules": "定时巡航",

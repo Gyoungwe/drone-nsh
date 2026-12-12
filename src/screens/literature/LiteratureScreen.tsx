@@ -1,3 +1,4 @@
+import { pageStyle, PAGE } from "../../theme/page";
 import { SystemOs } from "drone-host-nshm";
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
@@ -397,7 +398,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
   return (
     <View
       testID={props.testID ?? "literature-screen"}
-      style={{ flex: 1, backgroundColor: palette().canvas, padding: 16, gap: 12, minHeight: 0 }}
+      style={pageStyle()}
     >
       {/* Immersive Dual-Column PDF Reader Mode */}
       <If when={inReaderMode()}>
@@ -418,7 +419,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
 
       {/* Library List + Detail Stage (strictly 0 WebView instances at rest) */}
       <If when={!inReaderMode()}>
-        <View style={{ flex: 1, gap: 10, minHeight: 0 }}>
+        <View style={{ flex: 1, gap: PAGE.gap, minHeight: 0 }}>
           {/* Top Header & Filters */}
           <View style={{ gap: 8, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: palette().border }}>
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}>

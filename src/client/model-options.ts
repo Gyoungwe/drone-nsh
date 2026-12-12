@@ -13,6 +13,21 @@ export function modelOptions(models: readonly ModelInfo[]) {
     .map((m) => ({
       value: modelRef(m),
       label: m.label,
-      group: m.provider,
+      group: providerTitle(m.provider, m.providerName),
     }));
+}
+
+const providerLabels: Record<string, string> = {
+  "antigravity-acp": "Google Antigravity",
+  "openai-codex": "OpenAI Codex",
+  openai: "OpenAI",
+  deepseek: "DeepSeek",
+  anthropic: "Anthropic",
+  google: "Google",
+};
+
+export function providerTitle(id: string, name?: string) {
+  const display = name?.trim().replace(/\s*\((?:ACP|(?:Pi )?OAuth)\)$/i, "");
+  if (display && display !== id) return display;
+  return providerLabels[id] ?? id.split(/[-_]/).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }

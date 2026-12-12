@@ -169,7 +169,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
               />
               <Select
                 testID="conversation-bot-select"
-                label={language() === "zh" ? "昆虫助手" : "Assistant"}
+                label={language() === "zh" ? "研究助手" : "Assistant"}
                 size="sm"
                 value={props.selectedBot ?? "bee"}
                 options={botOptions()}

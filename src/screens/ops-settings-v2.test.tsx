@@ -28,8 +28,8 @@ test("SquadronScheduleScreen: Bots tab edits SOUL/MEMORY with live line/char cou
 
   // 1. Default selected bot (bee) shows SOUL.md & MEMORY.md stats, recent runs, and handoffs
   const initialText = app.texts().join("\n");
-  expect(initialText).toContain("SOUL.md");
-  expect(initialText).toContain("MEMORY.md");
+  expect(initialText).toContain("角色说明");
+  expect(initialText).toContain("记忆");
   expect(initialText).toContain("肺肠轴 12 万细胞 Harmony vs scVI 基准对比");
   expect(initialText).toContain("4m 12s");
   expect(initialText).toContain("核验 scVI 稀有亚群保真引文");
@@ -43,7 +43,7 @@ test("SquadronScheduleScreen: Bots tab edits SOUL/MEMORY with live line/char cou
   await app.type("id:ops-bot-doc-textarea", "\n- 新增严谨统计约束");
   await app.press("id:ops-bot-doc-save-btn");
   await app.waitFor("id:ops-bot-doc-saved-banner");
-  expect(app.texts().join("\n")).toContain("已保存 角色说明 · SOUL.md");
+  expect(app.texts().join("\n")).toContain("已保存 角色说明");
 
   // 3. Switch to beetle and verify its handoff to mantis + chat button
   await app.press("id:ops-bot-row-beetle");

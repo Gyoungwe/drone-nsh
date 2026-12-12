@@ -57,7 +57,7 @@ export const enDict: Record<I18nKey, string> = {
   "literature.preview": "Open Preview",
 
   // Ops Drawer
-  "ops.bots": "Insect Squadron",
+  "ops.bots": "Assistant team",
   "ops.projects": "Project Spaces",
   "ops.jobs": "Compute Jobs",
   "ops.schedules": "Schedules",

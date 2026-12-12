@@ -168,22 +168,32 @@ test("E2E 3: ProjectsScreen collapsible cwd migration/create/trust/archive & rig
     await app.press("id:knowledge-toggle-folders");
     await app.press("id:knowledge-node-kn-scvi");
     await app.waitFor("id:knowledge-reader-view");
-    await app.press("原地编辑");
+    await app.waitFor("id:note-outline-0");
+    expect(app.shows("id:note-backlinks")).toBe(true);
+    expect(app.shows("id:note-related")).toBe(true);
+    expect(app.shows("id:note-sessions")).toBe(true);
+    await app.press("id:note-outline-0");
+    await app.press("源码模式");
     await app.waitFor("id:knowledge-editor-input");
   await app.waitFor("id:inspector-kb-proposals");
   expect(app.shows("id:inspector-kb-diff-section")).toBe(false);
 
   await app.type("id:knowledge-editor-input", "\n- NSH-8f 记忆沉淀验证通过");
   await app.waitFor("id:inspector-kb-diff-text");
+  await app.press("id:sidebar-nav-home");
+  await app.waitFor("id:knowledge-status-banner");
+  expect(app.shows("id:screen-knowledge")).toBe(true);
   expect(app.texts().join("\n")).toContain("NSH-8f 记忆沉淀验证通过");
 
   // Inline refine proposal prop-1 and accept to Global so SharedMemoryPane updates immediately
+  await app.press("id:proposal-open-prop-1");
+  await app.waitFor("id:proposal-diff-prop-1");
   await app.press("id:proposal-edit-prop-1");
   await app.waitFor("id:proposal-title-input-prop-1");
   await app.clear("id:proposal-title-input-prop-1");
   await app.type("id:proposal-title-input-prop-1", "scVI 批次整合精炼结论");
   await app.press("id:proposal-accept-global-prop-1");
-  await app.waitUntil(() => app.texts().join("\n").includes("已采纳"));
+  await app.waitUntil(() => !app.shows("id:proposal-open-prop-1"));
 
   await app.press("id:knowledge-top-tabs >> 共享记忆");
   await app.waitFor("id:shared-memory-pane");
@@ -343,4 +353,20 @@ test("E2E 6: Desktop 1280x820 layout geometry — bounded pending cards with ope
   expect(cmdCenterX).toBeGreaterThanOrEqual(560);
   expect(cmdCenterX).toBeLessThanOrEqual(720);
   expect(cmdLayout!.y).toBeGreaterThanOrEqual(40);
+});
+
+test("main screens share centered page bounds and expand with the workbench", async () => {
+  for (const width of [1280, 2020]) {
+    const app = await open("./__app_harness__.tsx", { width, height: 880, platform: "macos" });
+    await app.waitFor("id:screen-home");
+    for (const route of ["home", "projects", "knowledge", "literature", "squadron", "settings"]) {
+      if (route !== "home") await app.press("id:sidebar-nav-" + route);
+      await app.waitFor("id:screen-" + route);
+      const stage = app.layout("id:workbench-stage")!;
+      const page = app.layout("id:screen-" + route)!;
+      expect(Math.abs(page.width - Math.min(stage.width, 1440)) < 2).toBe(true);
+      expect(Math.abs(page.x - stage.x - (stage.width - page.width) / 2) < 2).toBe(true);
+      expect(page.y).toBe(app.layout("id:workbench-topbar")!.height);
+    }
+  }
 });

@@ -72,6 +72,7 @@ export interface WorkbenchShellProps {
     content: string;
   }) => void;
   /** Knowledge route diff text preview. */
+  noteContext?: import("../knowledge/notes").NoteContext | null;
   knowledgeDiffText?: string | null;
   /** Knowledge route memory sedimentation proposals. */
   memoryProposals?: readonly MemoryProposal[];
@@ -191,7 +192,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   const inspectorSupported = () =>
     props.route === "conversation" ||
     props.route === "projects" ||
-    props.route === "knowledge" ||
+    (props.route === "knowledge" && Boolean(props.noteContext || props.memoryProposals?.some(p => p.status === "pending"))) ||
     Boolean(props.hasCustomInspector);
 
   const inspectorMode = (): InspectorMode => {
@@ -244,6 +245,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       showLegacyMemory={props.showLegacyMemory}
       memoryItems={props.memoryItems}
       onSaveMemory={props.onSaveMemory}
+      noteContext={props.noteContext}
       knowledgeDiffText={props.knowledgeDiffText}
       memoryProposals={props.memoryProposals}
       onResolveMemoryProposal={props.onResolveMemoryProposal}

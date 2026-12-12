@@ -1,3 +1,4 @@
+import { pageStyle, PAGE } from "../../theme/page";
 import { actionError } from "../../i18n/feedback";
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
@@ -378,13 +379,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
   return (
     <View
       testID={props.testID ?? "projects-screen"}
-      style={{
-        flex: 1,
-        flexDirection: "row",
-        backgroundColor: palette().canvas,
-        padding: 18,
-        gap: 16,
-      }}
+      style={{ ...pageStyle(), flexDirection: "row" }}
     >
       {/* Left: Project list + New Project action */}
       <View
@@ -392,7 +387,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
         style={{
           width: 280,
           flexShrink: 0,
-          gap: 10,
+          gap: PAGE.gap,
         }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
@@ -479,7 +474,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
           borderColor: palette().border,
           backgroundColor: palette().surface,
         }}
-        contentStyle={{ padding: 20, gap: 16 }}
+        contentStyle={{ padding: 20, gap: PAGE.gap }}
       >
         <If when={selectedProject() === null}>
           <View style={{ paddingVertical: 48, alignItems: "center", gap: 10 }}>
@@ -690,7 +685,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
                     {isZh() ? "项目背景与运行批次" : "Project Context & Recent Batches"}
                   </Text>
-                  <MetaTag>{isZh() ? "注入 Agent 上下文" : "Agent Context"}</MetaTag>
+                  <MetaTag>{isZh() ? "供项目助手参考" : "Project reference"}</MetaTag>
                 </View>
 
                 <If when={!editingBg()}>
@@ -743,7 +738,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
                   {selectedProject()?.background?.trim()
                     ? selectedProject()?.background
                     : isZh()
-                      ? "尚未填写课题背景说明，点击「编辑背景」为该空间注入长期研究上下文。"
+                      ? "点击「编辑背景」补充研究目标、方法和约束。"
                       : "No project background yet. Click 'Edit Context' to describe this research workspace for agents."}
                 </Text>
               </If>
@@ -1087,7 +1082,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
         title={isZh() ? "新建科研项目空间" : "New Research Project"}
         subtitle={
           isZh()
-            ? "绑定本地工作目录并可选填写课题背景，供 Agent 自动注入科研上下文。"
+            ? "选择本地工作目录，可填写课题背景供项目助手参考。"
             : "Bind a workspace directory and optional research context for agents."
         }
         onClose={() => createOpen.set(false)}

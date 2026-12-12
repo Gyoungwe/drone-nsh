@@ -9,9 +9,9 @@ test("OpsDrawer switches 4 tabs, omits ComputeMetricsPlot, and live-updates job_
 
   // 1. Bot Squadron tab: verify 5 insects & focus selection
   const botsText = app.texts().join("\n");
-  expect(botsText).toContain("蜜蜂 · 主助手");
-  expect(botsText).toContain("蜻蜓 · 文献");
-  expect(botsText).toContain("独角仙 · 分析");
+  expect(botsText).toContain("主助手");
+  expect(botsText).toContain("文献助手");
+  expect(botsText).toContain("分析助手");
   await app.press("id:ops-bot-row-dragonfly");
   expect(app.texts()).toContain("ops-bot:dragonfly");
 
@@ -54,7 +54,7 @@ test("SettingsSheet enforces Paper Light only, switches language, adds local ext
   await app.waitFor("id:settings-test-result-banner");
   const joined = app.texts().join("\n");
   expect(joined).toContain("142 ms");
-  expect(joined).toContain("anthropic 连通正常");
+  expect(joined).toContain("Anthropic 连通正常");
 
   // 2. Extensions & Skills tab -> Local extension hot-load add
   await app.press("扩展");

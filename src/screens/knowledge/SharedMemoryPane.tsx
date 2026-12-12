@@ -104,16 +104,11 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
   const activeScopeTitle = () => {
     const target = selectedScope();
     if (target.kind === "global") {
-      return isZh() ? "全局共享记忆（MEMORY.md）" : "Global Shared Memory (MEMORY.md)";
+      return isZh() ? "全局共享记忆" : "Global Shared Memory";
     }
     return isZh()
       ? `项目共享记忆 · ${target.project.name}`
       : `Project Memory · ${target.project.name}`;
-  };
-
-  const activeScopePath = () => {
-    const target = selectedScope();
-    return target.kind === "global" ? "~/.drone/MEMORY.md" : `${target.project.cwd}/MEMORY.md`;
   };
 
   const handleCreate = async () => {
@@ -268,7 +263,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
             <CountBadge count={globalItems().length} />
           </View>
           <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle }}>
-            MEMORY.md
+            {isZh() ? "适用于所有项目" : "All projects"}
           </Text>
         </Button>
 
@@ -378,7 +373,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
             >
               {activeScopeTitle()}
             </Text>
-            <MetaTag>{activeScopePath()}</MetaTag>
+
           </View>
           <V2Button
             testID="memory-add-btn"
@@ -472,7 +467,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
               testID="memory-create-content-input"
               multiline={true}
               value={newContent()}
-              placeholder={isZh() ? "填写将写入 MEMORY.md 的精炼规则或长期结论…" : "Write concise memory entry…"}
+              placeholder={isZh() ? "填写精炼规则或长期结论…" : "Write concise memory entry…"}
               onChange={(e) => newContent.set(e.value)}
               style={{
                 minHeight: 72,

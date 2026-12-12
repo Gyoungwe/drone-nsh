@@ -1,3 +1,4 @@
+import { pageStyle, PAGE } from "../../theme/page";
 import { effect, Scroll, signal, Text, View } from "nsh";
 import type {
   BotSquadronMember,
@@ -10,7 +11,7 @@ import type {
 import { language } from "../../i18n";
 import { modelOptions } from "../../client/model-options";
 import { Select, UnderlineTabs, type UnderlineTabItem } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import { palette, type InsectId } from "../../theme";
 import { BotSquadronTab } from "./BotSquadronTab";
 import { ComputeTab } from "./ComputeTab";
 import { SchedulesTab } from "./SchedulesTab";
@@ -195,41 +196,12 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
 
   const handleGetJobLog = (jobId: string) => props.client.ops.getJobLog(jobId);
 
-  const isZh = () => language() === "zh";
-
   return (
     <View
       testID={props.testID ?? "squadron-schedule-screen"}
-      style={{
-        flex: 1,
-        backgroundColor: palette().canvas,
-        padding: 18,
-        gap: 14,
-      }}
+      style={pageStyle()}
     >
-      <View
-        style={{
-          flex: 1,
-          borderRadius: RADIUS.panel,
-          borderWidth: 1,
-          borderColor: palette().border,
-          backgroundColor: palette().surface,
-          paddingHorizontal: 20,
-          paddingTop: 16,
-          gap: 14,
-        }}
-      >
-        <View style={{ gap: 4 }}>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}>
-            {isZh() ? "编队与日程" : "Squadron & Schedule"}
-          </Text>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-            {isZh()
-              ? "5 昆虫编队人格与交接、结构化定时巡航、SSH / Slurm 主机与执行命令监控"
-              : "5-insect squadron docs & handoffs, scheduled cruises, and SSH / Slurm hosts & job commands"}
-          </Text>
-        </View>
-
+      <View style={{ flex: 1, gap: PAGE.gap }}>
         <UnderlineTabs
           testID="squadron-screen-tabs"
           ariaLabel={opsT("tabsAria")}
@@ -242,7 +214,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
           <Text style={{ fontSize: 12, color: palette().inkSubtle }}>{opsT("loading")}</Text>
         </If>
 
-        <Scroll style={{ flex: 1 }} contentStyle={{ paddingBottom: 20 }}>
+        <Scroll style={{ flex: 1 }} contentStyle={{ paddingBottom: 20, gap: PAGE.gap }}>
           <If when={currentTab() === "bots"}>
             <If when={modelOptions(props.models ?? []).length > 0}>
               <Select testID="bot-model-select" size="sm"

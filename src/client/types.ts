@@ -321,6 +321,7 @@ export interface ScheduleEntry {
 }
 
 export interface ModelInfo {
+  providerName?: string;
   provider: string;
   id: string;
   label: string;

@@ -1,5 +1,5 @@
-import { readingMarkdown } from "./notes";
-import { Scroll, signal, Text, View } from "nsh";
+import { sections } from "./notes";
+import { type ViewRef, Scroll, signal, Text, View } from "nsh";
 import { Input, TextView } from "nsh/base";
 import type { KnowledgeDocument } from "../../client";
 import {
@@ -26,6 +26,8 @@ export interface KnowledgeBannerState {
 }
 
 export interface KnowledgeEditorProps {
+  vaultPath?: string;
+  anchors?: Map<number, ViewRef>;
   document: KnowledgeDocument | null;
   draft: string;
   onLink?: (url: string) => void;
@@ -49,12 +51,8 @@ function formatUpdatedAt(ts: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${hh}:${mm}`;
 }
 
-/**
- * Center Markdown workspace focused cleanly on Read Preview / In-place Edit
- * (duplicate Diff / Side-by-Side tabs removed; unsaved diffs push to the right rail
- * and remain inspectable on demand via the dirty-state Diff preview modal).
- */
 export function KnowledgeEditor(props: KnowledgeEditorProps) {
+  const sourceHeight = signal(220);
   const diffModalOpen = signal<boolean>(false);
   const isDirty = () => props.document !== null && props.draft !== props.document.content;
 
@@ -226,36 +224,35 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
           </InlineBanner>
         </If>
 
-        {/* Main Workspace: Read Preview OR In-place Edit */}
-        <View style={{ flex: 1 }}>
+        {/* Keep one native scroll host alive across mode changes. */}
+        <Scroll
+          testID="knowledge-scroll"
+          style={{
+            flex: 1,
+            borderRadius: RADIUS.control,
+            borderWidth: 1,
+            borderColor: isDirty() ? palette().borderStrong : palette().border,
+            backgroundColor: palette().canvas,
+          }}
+          contentStyle={{ padding: 16 }}
+        >
           <If when={props.mode === "read"}>
-            <Scroll
-              testID="knowledge-reader-view"
-              style={{
-                flex: 1,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().border,
-                backgroundColor: palette().canvas,
-              }}
-              contentStyle={{ padding: 16 }}
-            >
-              <TextView
-                markdown={readingMarkdown(props.draft)}
-                onLinkPress={(e) => props.onLink?.(e.url)}
-                selectable={true}
-                options={{
-                  math: true,
-                  alerts: true,
-                  links: true,
-                }}
-                styles={{
-                  paragraph: { color: palette().ink },
-                }}
-              />
-            </Scroll>
+            <View testID="knowledge-reader-view" style={{ gap: 14 }}>
+              <Each of={sections(props.draft, props.vaultPath, props.document?.path)} key={(_, i) => i}>
+                {(part, index) => (
+                  <View ref={(node) => { props.anchors?.set(index(), node); }}>
+                    <TextView
+                      markdown={part().markdown}
+                      onLinkPress={(e) => props.onLink?.(e.url)}
+                      selectable={true}
+                      options={{ math: true, alerts: true, links: true }}
+                      styles={{ paragraph: { color: palette().ink } }}
+                    />
+                  </View>
+                )}
+              </Each>
+            </View>
           </If>
-
           <If when={props.mode === "edit"}>
             <Input
               testID="knowledge-editor-input"
@@ -263,22 +260,18 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
               multiline={true}
               value={props.draft}
               placeholder={kt("kb.editorPlaceholder")}
-              onChange={(e) => props.onDraftChange(e.value)}
+              onContentSizeChange={(event) => sourceHeight.set(Math.max(220, event.size.height + 16))}
+              onChange={(e) => { if (!props.applying) props.onDraftChange(e.value); }}
               style={{
-                flex: 1,
-                minHeight: 220,
-                padding: 12,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: isDirty() ? palette().borderStrong : palette().border,
-                backgroundColor: palette().canvas,
+                minHeight: Math.max(sourceHeight(), props.draft.split("\n").length * 20),
+                fontFamily: "monospace",
                 color: palette().ink,
                 fontSize: TYPOGRAPHY.fontSize.sm,
                 lineHeight: 20,
               }}
             />
           </If>
-        </View>
+        </Scroll>
       </If>
 
       {/* On-demand Diff Review Modal (when user explicitly inspects unsaved patch) */}

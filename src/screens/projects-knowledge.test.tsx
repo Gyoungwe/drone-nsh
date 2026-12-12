@@ -96,22 +96,22 @@ describe("NSH-8c ProjectsScreen & Knowledge/Memory Screen Upgrades", () => {
     await app.press("id:knowledge-toggle-folders");
     await app.press("id:knowledge-node-kn-scvi");
     await app.waitFor("id:knowledge-reader-view");
-    await app.press("原地编辑");
+    await app.press("源码模式");
     await app.waitFor("id:knowledge-editor-tabs");
 
-    // 1. Duplicate Diff / Side-by-Side tabs are removed; only Read Preview & In-place Edit remain
+    // 1. Duplicate Diff / Side-by-Side tabs are removed; only Reading mode & Source mode remain
     const editorTabsText = app.texts().join("\n");
-    expect(editorTabsText).toContain("阅读预览");
-    expect(editorTabsText).toContain("原地编辑");
+    expect(editorTabsText).toContain("阅读模式");
+    expect(editorTabsText).toContain("源码模式");
     expect(editorTabsText).not.toContain("并排对照");
     expect(editorTabsText).not.toContain("变更 Diff");
 
-    // Switch to Read Preview and back to In-place Edit
-    await app.press("阅读预览");
+    // Switch to Reading mode and back to Source mode
+    await app.press("阅读模式");
     await app.waitFor("id:knowledge-reader-view");
     expect(app.shows("id:knowledge-editor-input")).toBe(false);
 
-    await app.press("原地编辑");
+    await app.press("源码模式");
     await app.waitFor("id:knowledge-editor-input");
     expect(app.shows("id:knowledge-reader-view")).toBe(false);
 
@@ -158,7 +158,7 @@ describe("NSH-8c ProjectsScreen & Knowledge/Memory Screen Upgrades", () => {
     await app.waitFor("id:shared-memory-pane");
     await app.waitFor("id:memory-item-mem-global-1");
     expect(app.texts().join("\n")).toContain("科研绘图与引文规范");
-    expect(app.texts().join("\n")).toContain("MEMORY.md");
+    expect(app.texts().join("\n")).toContain("全局共享记忆");
 
     // Switch to project shared memory scope
     await app.press("id:memory-scope-project-proj-1");

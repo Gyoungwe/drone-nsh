@@ -1,3 +1,4 @@
+import { PAGE } from "../../theme/page";
 import { Text, View } from "nsh";
 import { ActionChip, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
@@ -37,8 +38,8 @@ export function TopBar(props: TopBarProps) {
     <View
       testID={props.testID ?? "workbench-topbar"}
       style={{
-        minHeight: props.compact ? TYPOGRAPHY.touchMinHeight + 2 : 42,
-        paddingHorizontal: props.compact ? 10 : 14,
+        minHeight: props.compact ? TYPOGRAPHY.touchMinHeight + 2 : 52,
+        paddingHorizontal: props.compact ? 10 : 20,
         backgroundColor: palette().canvas,
         borderBottomWidth: 1,
         borderBottomColor: palette().border,
@@ -85,7 +86,7 @@ export function TopBar(props: TopBarProps) {
         <Text
           testID="topbar-title"
           style={{
-            fontSize: TYPOGRAPHY.fontSize.sm,
+            fontSize: PAGE.title,
             fontWeight: "600",
             color: palette().ink,
             flexShrink: 1,

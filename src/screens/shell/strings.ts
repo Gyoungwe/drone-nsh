@@ -125,11 +125,11 @@ export function shellStr(key: ShellStringKey): string {
 }
 
 export const INSECT_SHORT_NAMES: Record<InsectId, { zh: string; en: string }> = {
-  bee: { zh: "蜜蜂", en: "Bee" },
-  dragonfly: { zh: "蜻蜓", en: "Dragonfly" },
-  beetle: { zh: "独角仙", en: "Beetle" },
-  mantis: { zh: "螳螂", en: "Mantis" },
-  ant: { zh: "蚂蚁", en: "Ant" },
+  bee: { zh: "主助手", en: "Main" },
+  dragonfly: { zh: "文献", en: "Literature" },
+  beetle: { zh: "分析", en: "Analysis" },
+  mantis: { zh: "审核", en: "Review" },
+  ant: { zh: "知识", en: "Knowledge" },
 };
 
 export function insectShortName(id: InsectId): string {

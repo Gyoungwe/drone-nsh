@@ -254,7 +254,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                             {botPrimaryName(bot())}
                           </Text>
                           <Text style={{ fontSize: 12, color: palette().inkSubtle }}>
-                            {bot().role}
+                            {bot().role.replace(/\bbots?\b/gi, language() === "zh" ? "助手" : "assistant")}
                           </Text>
                         </View>
                       </View>

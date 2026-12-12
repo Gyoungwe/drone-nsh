@@ -1,4 +1,5 @@
-import { connectedModels, modelRef } from "../../client/model-options";
+import { pageStyle, PAGE } from "../../theme/page";
+import { connectedModels, modelRef, providerTitle } from "../../client/model-options";
 import { openUrl } from "nsh";
 import { actionError } from "../../i18n/feedback";
 import { effect, Scroll, signal, Text, View } from "nsh";
@@ -277,6 +278,9 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
     { id: "sync", label: settingsT("tabSync") },
   ];
 
+  const displayProvider = (id: string) => providerTitle(id,
+    models().find(m => m.provider === id && m.providerName)?.providerName ??
+    providers().find(p => p.provider === id)?.label);
   const providerKeys = () => [...new Set(models().map((m) => m.provider))];
   const primaryProviderKey = (): string => defaultModel().split("/")[0] || providers()[0]?.provider || "";
 
@@ -288,7 +292,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       .map((m) => ({
         value: `${m.provider}/${m.id}`,
         label: `${m.label} (${formatContextWindow(m.contextWindow)})`,
-        group: m.provider,
+        group: displayProvider(m.provider),
       }));
 
   const openRepo = signal("");
@@ -335,8 +339,8 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
             ...res,
             message: res.ok
               ? language() === "zh"
-                ? `${provider} 连通正常`
-                : `${provider} is available`
+                ? `${displayProvider(provider)} 连通正常`
+                : `${displayProvider(provider)} is available`
               : actionError(res, "请检查模型服务的账号授权。", "Check your model provider authorization."),
           });
       })
@@ -570,50 +574,21 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   return (
     <View
       testID={props.testID ?? "extensions-settings-screen"}
-      style={{ flex: 1, backgroundColor: palette().canvas }}
+      style={pageStyle()}
     >
-      <View
-        style={{
-          paddingHorizontal: 20,
-          paddingTop: 18,
-          gap: 12,
-          maxWidth: 920,
-          width: "100%",
-          alignSelf: "center",
-        }}
-      >
-        <View style={{ gap: 4 }}>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}>
-            {settingsT("sheetTitle")}
-          </Text>
-        </View>
-
-        <UnderlineTabs
-          testID="settings-tabs"
-          ariaLabel={settingsT("tabsAria")}
-          tabs={tabs()}
-          value={currentTab()}
-          onChange={setTab}
-        />
-      </View>
-
-      <Scroll
-        style={{ flex: 1 }}
-        contentStyle={{
-          paddingHorizontal: 20,
-          paddingTop: 14,
-          paddingBottom: 28,
-          gap: 14,
-          maxWidth: 920,
-          width: "100%",
-          alignSelf: "center",
-        }}
-      >
+      <UnderlineTabs
+        testID="settings-tabs"
+        ariaLabel={settingsT("tabsAria")}
+        tabs={tabs()}
+        value={currentTab()}
+        onChange={setTab}
+      />
+      <Scroll style={{ flex: 1 }} contentStyle={{ paddingBottom: 28, gap: PAGE.gap }}>
         <If when={Boolean(notice())}>
           <InlineBanner tone="warn" title={notice()} />
         </If>
         <If when={currentTab() === "providers"}>
-          <View testID="settings-tab-providers" style={{ gap: 12 }}>
+          <View testID="settings-tab-providers" style={{ gap: PAGE.gap }}>
             {/* Card 1: Account & Subscription Quota + Provider Auth */}
             <View testID="settings-account-quota-card" style={sectionCardStyle()}>
               <If when={Boolean(quota())}>
@@ -723,7 +698,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                       >
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
                           <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
-                            {prov().label.replace(/\s*\((?:Pi )?OAuth\)$/i, "")}
+                            {providerTitle(provKey(), prov().label)}
                           </Text>
                           <MetaTag>
                             {prov().authKind === "oauth" ? settingsT("authOauth") : settingsT("authApiKey")}
@@ -806,7 +781,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                 <If when={Boolean(syncNotice())}>
                   <InlineBanner testID={`settings-sync-banner-${syncNotice()?.provider}`} tone="ok">
                     {settingsT("syncResultText", {
-                      provider: syncNotice()?.provider ?? "",
+                      provider: displayProvider(syncNotice()?.provider ?? ""),
                       added: syncNotice()?.added ?? 0,
                       total: syncNotice()?.total ?? 0,
                     })}
@@ -817,7 +792,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
           </View>
         </If>
         <If when={currentTab() === "models"}>
-          <View testID="settings-tab-models" style={{ gap: 14 }}>
+          <View testID="settings-tab-models" style={{ gap: PAGE.gap }}>
             <View testID="settings-section-model" style={sectionCardStyle()}>
               <View
                 style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}
@@ -870,11 +845,10 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                           style={{
                             fontSize: 12,
                             fontWeight: "600",
-                            fontFamily: "monospace",
                             color: palette().ink,
                           }}
                         >
-                          {provKey()}
+                          {displayProvider(provKey())}
                         </Text>
                         <Text
                           style={{
@@ -990,7 +964,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
 
         {/* TAB 2: Extensions & Skills */}
         <If when={currentTab() === "extensions"}>
-          <View testID="settings-tab-extensions" style={{ gap: 14 }}>
+          <View testID="settings-tab-extensions" style={{ gap: PAGE.gap }}>
             {/* Card 1: Built-in Research Tools */}
             <View testID="settings-section-extensions" style={sectionCardStyle()}>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
@@ -1469,7 +1443,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         </If>
         {/* TAB 3: Task Assistance & Sessions */}
         <If when={currentTab() === "fastbrain"}>
-          <View testID="settings-tab-fastbrain" style={{ gap: 14 }}>
+          <View testID="settings-tab-fastbrain" style={{ gap: PAGE.gap }}>
             {/* Card 1: Local Task Assistance */}
             <View testID="settings-section-fastbrain" style={sectionCardStyle()}>
               <View
@@ -1568,7 +1542,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
 
         {/* TAB 4: Link & Sync */}
         <If when={currentTab() === "sync"}>
-          <View testID="settings-tab-sync" style={{ gap: 14 }}>
+          <View testID="settings-tab-sync" style={{ gap: PAGE.gap }}>
             {/* Knowledge Base WebDAV Sync */}
             <View testID="settings-webdav-card" style={sectionCardStyle()}>
               <View
