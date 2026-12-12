@@ -14,6 +14,7 @@ export {
 export {
   KnowledgeScreen,
   type KnowledgeScreenProps,
+  type KnowledgeTopTab,
 } from "./KnowledgeScreen";
 export {
   collectFolderIds,
@@ -22,4 +23,8 @@ export {
   KnowledgeTree,
   type KnowledgeTreeProps,
 } from "./KnowledgeTree";
+export {
+  SharedMemoryPane,
+  type SharedMemoryPaneProps,
+} from "./SharedMemoryPane";
 export { kt, type KnowledgeStringKey } from "./strings";

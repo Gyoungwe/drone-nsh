@@ -1,8 +1,9 @@
-import { Text, View, windowSize } from "nsh";
-import { Input } from "nsh/base";
+import { Scroll, signal, Text, View } from "nsh";
+import { Input, TextView } from "nsh/base";
 import type { KnowledgeDocument } from "../../client";
 import {
   ActionChip,
+  EditorialModal,
   InlineBanner,
   MetaTag,
   StatusChip,
@@ -15,7 +16,7 @@ import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { DiffPreviewCard } from "./DiffPreviewCard";
 import { kt } from "./strings";
 
-export type KnowledgeEditorMode = "edit" | "diff" | "split";
+export type KnowledgeEditorMode = "read" | "edit";
 
 export interface KnowledgeBannerState {
   tone: InlineBannerTone;
@@ -32,7 +33,7 @@ export interface KnowledgeEditorProps {
   banner?: KnowledgeBannerState | null;
   onDraftChange: (next: string) => void;
   onModeChange: (mode: KnowledgeEditorMode) => void;
-  onPreviewDiff: () => void;
+  onPreviewDiff?: () => void;
   onResetDraft: () => void;
   onApplyPatch: () => void;
   onOpenInConversation?: (doc: KnowledgeDocument) => void;
@@ -47,26 +48,23 @@ function formatUpdatedAt(ts: number): string {
 }
 
 /**
- * Center Markdown in-place editor with 120fps `UnderlineTabs`,
- * dirty status chip, unified diff preview, and safe patch application.
+ * Center Markdown workspace focused cleanly on Read Preview / In-place Edit
+ * (duplicate Diff / Side-by-Side tabs removed; unsaved diffs push to the right rail
+ * and remain inspectable on demand via the dirty-state Diff preview modal).
  */
 export function KnowledgeEditor(props: KnowledgeEditorProps) {
-  const isWide = () => windowSize().width >= 960;
+  const diffModalOpen = signal<boolean>(false);
   const isDirty = () => props.document !== null && props.draft !== props.document.content;
 
-  const tabs = (): UnderlineTabItem<KnowledgeEditorMode>[] => {
-    const base: UnderlineTabItem<KnowledgeEditorMode>[] = [
-      { id: "edit", label: kt("kb.tabEdit") },
-      { id: "diff", label: kt("kb.tabDiff"), count: isDirty() ? 1 : undefined },
-    ];
-    if (isWide()) {
-      base.push({ id: "split", label: kt("kb.tabSplit") });
-    }
-    return base;
-  };
+  const tabs = (): UnderlineTabItem<KnowledgeEditorMode>[] => [
+    { id: "read", label: kt("kb.tabRead") },
+    { id: "edit", label: kt("kb.tabEdit") },
+  ];
 
-  const activeMode = (): KnowledgeEditorMode =>
-    props.mode === "split" && !isWide() ? "edit" : props.mode;
+  const handleOpenDiffModal = () => {
+    props.onPreviewDiff?.();
+    diffModalOpen.set(true);
+  };
 
   return (
     <View
@@ -164,7 +162,7 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
           </If>
         </View>
 
-        {/* Tabs + Quick Action Bar */}
+        {/* Clean 2-State Tabs (Read / Edit) + Dirty Action Bar */}
         <View
           style={{
             flexDirection: "row",
@@ -178,28 +176,20 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
             testID="knowledge-editor-tabs"
             ariaLabel={kt("kb.tabsLabel")}
             tabs={tabs()}
-            value={activeMode()}
-            onChange={(next) => {
-              if (next === "diff") {
-                props.onPreviewDiff();
-              } else {
-                props.onModeChange(next);
-              }
-            }}
+            value={props.mode}
+            onChange={(next) => props.onModeChange(next)}
           />
 
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <If when={isDirty() && activeMode() === "edit"}>
+            <If when={isDirty()}>
               <V2Button
                 variant="secondary"
                 size="sm"
                 testID="knowledge-preview-diff-btn"
-                onPress={props.onPreviewDiff}
+                onPress={handleOpenDiffModal}
               >
                 {kt("kb.btnPreviewDiff")}
               </V2Button>
-            </If>
-            <If when={isDirty()}>
               <V2Button
                 variant="ghost"
                 size="sm"
@@ -234,53 +224,86 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
           </InlineBanner>
         </If>
 
-        {/* Main Workspace: Edit / Diff / Side-by-Side */}
-        <View
-          style={{
-            flex: 1,
-            flexDirection: activeMode() === "split" ? "row" : "column",
-            gap: 12,
-          }}
-        >
-          <If when={activeMode() === "edit" || activeMode() === "split"}>
-            <View style={{ flex: 1 }}>
-              <Input
-                testID="knowledge-editor-input"
-                accessibilityLabel={kt("kb.editorLabel")}
-                multiline={true}
-                value={props.draft}
-                placeholder={kt("kb.editorPlaceholder")}
-                onChange={(e) => props.onDraftChange(e.value)}
-                style={{
-                  flex: 1,
-                  minHeight: 220,
-                  padding: 12,
-                  borderRadius: RADIUS.control,
-                  borderWidth: 1,
-                  borderColor: isDirty() ? palette().borderStrong : palette().border,
-                  backgroundColor: palette().canvas,
-                  color: palette().ink,
-                  fontSize: TYPOGRAPHY.fontSize.sm,
-                  lineHeight: 20,
+        {/* Main Workspace: Read Preview OR In-place Edit */}
+        <View style={{ flex: 1 }}>
+          <If when={props.mode === "read"}>
+            <Scroll
+              testID="knowledge-reader-view"
+              style={{
+                flex: 1,
+                borderRadius: RADIUS.control,
+                borderWidth: 1,
+                borderColor: palette().border,
+                backgroundColor: palette().canvas,
+              }}
+              contentStyle={{ padding: 16 }}
+            >
+              <TextView
+                markdown={props.draft}
+                selectable={true}
+                options={{
+                  math: true,
+                  alerts: true,
+                  links: true,
+                }}
+                styles={{
+                  paragraph: { color: palette().ink },
                 }}
               />
-            </View>
+            </Scroll>
           </If>
 
-          <If when={activeMode() === "diff" || activeMode() === "split"}>
-            <View style={{ flex: 1 }}>
-              <DiffPreviewCard
-                path={props.document?.path ?? ""}
-                before={props.document?.content ?? ""}
-                after={props.draft}
-                applying={props.applying}
-                onApply={props.onApplyPatch}
-                onReset={props.onResetDraft}
-              />
-            </View>
+          <If when={props.mode === "edit"}>
+            <Input
+              testID="knowledge-editor-input"
+              accessibilityLabel={kt("kb.editorLabel")}
+              multiline={true}
+              value={props.draft}
+              placeholder={kt("kb.editorPlaceholder")}
+              onChange={(e) => props.onDraftChange(e.value)}
+              style={{
+                flex: 1,
+                minHeight: 220,
+                padding: 12,
+                borderRadius: RADIUS.control,
+                borderWidth: 1,
+                borderColor: isDirty() ? palette().borderStrong : palette().border,
+                backgroundColor: palette().canvas,
+                color: palette().ink,
+                fontSize: TYPOGRAPHY.fontSize.sm,
+                lineHeight: 20,
+              }}
+            />
           </If>
         </View>
       </If>
+
+      {/* On-demand Diff Review Modal (when user explicitly inspects unsaved patch) */}
+      <EditorialModal
+        open={diffModalOpen() && props.document !== null}
+        testID="knowledge-diff-modal"
+        title={kt("kb.diffTitle")}
+        subtitle={props.document?.path}
+        size="lg"
+        onClose={() => diffModalOpen.set(false)}
+      >
+        <View style={{ minHeight: 280 }}>
+          <DiffPreviewCard
+            path={props.document?.path ?? ""}
+            before={props.document?.content ?? ""}
+            after={props.draft}
+            applying={props.applying}
+            onApply={() => {
+              diffModalOpen.set(false);
+              props.onApplyPatch();
+            }}
+            onReset={() => {
+              diffModalOpen.set(false);
+              props.onResetDraft();
+            }}
+          />
+        </View>
+      </EditorialModal>
     </View>
   );
 }

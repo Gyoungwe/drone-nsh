@@ -1,6 +1,6 @@
 import { Scroll, Text, View } from "nsh";
 import { Button, Input, Tree, type TreeEntry, type TreeItem } from "nsh/base";
-import type { KnowledgeDocument, KnowledgeNode } from "../../client";
+import type { KnowledgeDocument, KnowledgeNode, KnowledgeVaultInfo } from "../../client";
 import { CountBadge, MetaTag, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { kt } from "./strings";
@@ -12,9 +12,14 @@ export interface KnowledgeTreeProps {
   searchQuery: string;
   searchResults: readonly KnowledgeDocument[];
   searching?: boolean;
+  activeVault?: KnowledgeVaultInfo | null;
+  tidyRunning?: boolean;
   onSearchChange: (query: string) => void;
   onExpandedChange: (ids: string[]) => void;
   onSelectPath: (path: string) => void;
+  onCreateNote?: () => void;
+  onOpenVaultManager?: () => void;
+  onRunTidy?: () => void;
   testID?: string;
 }
 
@@ -67,7 +72,11 @@ function toTreeItems(nodes: readonly KnowledgeNode[]): TreeItem[] {
   }));
 }
 
-/** Left knowledge vault navigation: live search + NSH native virtualized `<Tree>`. */
+/**
+ * Left knowledge vault navigation:
+ * Compact action bar (+ New Note / Bind or Switch Vault / Run kb-tidy) +
+ * live search + NSH native virtualized `<Tree>`.
+ */
 export function KnowledgeTree(props: KnowledgeTreeProps) {
   const nodeMap = () => indexNodesById(props.nodes);
   const allFolderIds = () => collectFolderIds(props.nodes);
@@ -88,6 +97,9 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
     if (node?.kind === "note") props.onSelectPath(node.path);
   };
 
+  const hasActions = () =>
+    Boolean(props.onCreateNote || props.onOpenVaultManager || props.onRunTidy);
+
   return (
     <View
       testID={props.testID ?? "knowledge-tree-pane"}
@@ -101,10 +113,19 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
         gap: 10,
       }}
     >
+      {/* Header: Title + Note Count + Expand/Collapse */}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink }}>
-            {kt("kb.title")}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
+          <Text
+            style={{
+              fontSize: TYPOGRAPHY.fontSize.md,
+              fontWeight: "600",
+              color: palette().ink,
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+            }}
+          >
+            {props.activeVault?.name ?? kt("kb.title")}
           </Text>
           <CountBadge count={countNotes(props.nodes)} testID="knowledge-note-count" />
         </View>
@@ -120,6 +141,53 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
         </If>
       </View>
 
+      {/* Compact Vault Action Bar */}
+      <If when={hasActions()}>
+        <View
+          testID="knowledge-tree-actions"
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 6,
+          }}
+        >
+          <If when={Boolean(props.onCreateNote)}>
+            <V2Button
+              testID="knowledge-new-note-btn"
+              variant="secondary"
+              size="xs"
+              onPress={() => props.onCreateNote?.()}
+            >
+              {kt("kb.btnNewNote")}
+            </V2Button>
+          </If>
+          <If when={Boolean(props.onOpenVaultManager)}>
+            <V2Button
+              testID="knowledge-vault-btn"
+              variant="ghost"
+              size="xs"
+              onPress={() => props.onOpenVaultManager?.()}
+            >
+              {kt("kb.btnBindVault")}
+            </V2Button>
+          </If>
+          <If when={Boolean(props.onRunTidy)}>
+            <V2Button
+              testID="knowledge-tidy-btn"
+              variant="ghost"
+              size="xs"
+              disabled={props.tidyRunning}
+              busy={props.tidyRunning}
+              onPress={() => props.onRunTidy?.()}
+            >
+              {props.tidyRunning ? kt("kb.btnTidying") : kt("kb.btnRunTidy")}
+            </V2Button>
+          </If>
+        </View>
+      </If>
+
+      {/* Live Search Input */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
         <Input
           testID="knowledge-search-input"
@@ -181,7 +249,13 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
                         gap: 4,
                       }}
                     >
-                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: isActive() ? "600" : "500", color: palette().ink }}>
+                      <Text
+                        style={{
+                          fontSize: TYPOGRAPHY.fontSize.sm,
+                          fontWeight: isActive() ? "600" : "500",
+                          color: palette().ink,
+                        }}
+                      >
                         {doc().title}
                       </Text>
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
