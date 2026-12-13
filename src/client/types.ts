@@ -528,6 +528,101 @@ export interface UpdateMcpServerPatch {
   readonly enabled?: boolean;
 }
 
+export type ConnectorCatalogSourceId =
+  | "curated-research"
+  | "biocontext-registry"
+  | "official-mcp-registry";
+
+export type ConnectorCatalogTransport = "streamable-http" | "stdio";
+
+export type ConnectorCatalogAuthKind =
+  | "none"
+  | "oauth"
+  | "api-key"
+  | "local-runtime";
+
+export type ConnectorCatalogAccessMode = "read-only" | "read-write";
+
+export type ConnectorCatalogExposure = "deferred" | "codemode";
+
+export interface ConnectorCatalogSourceInfo {
+  readonly id: ConnectorCatalogSourceId;
+  readonly label: string;
+  readonly description: string;
+  readonly homepage: string;
+  readonly license?: string;
+}
+
+export interface ConnectorEnvHint {
+  readonly key: string;
+  readonly label?: string;
+  readonly required?: boolean;
+  readonly secret?: boolean;
+  readonly placeholder?: string;
+  readonly description?: string;
+}
+
+export interface ConnectorCatalogItem {
+  readonly id: string;
+  readonly serverName: string;
+  readonly name: string;
+  readonly description: string;
+  readonly sourceId: ConnectorCatalogSourceId;
+  readonly category?: string;
+  readonly transport: ConnectorCatalogTransport;
+  readonly authKind: ConnectorCatalogAuthKind;
+  readonly readOnly: boolean;
+  readonly accessMode?: ConnectorCatalogAccessMode;
+  readonly defaultExposure: ConnectorCatalogExposure;
+  readonly license: string;
+  readonly runtimeNote: string;
+  readonly homepageUrl?: string;
+  readonly url?: string;
+  readonly urlEditable?: boolean;
+  readonly urlPlaceholder?: string;
+  readonly command?: string;
+  readonly args?: readonly string[];
+  readonly envHints?: readonly ConnectorEnvHint[];
+  readonly connectorId?: string;
+  readonly tags?: readonly string[];
+  readonly toolCountHint?: string;
+  readonly installed: boolean;
+}
+
+export interface ConnectorCatalogBrowseParams {
+  readonly source?: ConnectorCatalogSourceId;
+  readonly query?: string;
+  readonly refresh?: boolean;
+}
+
+export interface ConnectorCatalogBrowseResult {
+  readonly sources: readonly ConnectorCatalogSourceInfo[];
+  readonly activeSource: ConnectorCatalogSourceId;
+  readonly items: readonly ConnectorCatalogItem[];
+  readonly totalCount: number;
+  readonly cached: boolean;
+  readonly warning?: string | null;
+}
+
+export interface InstallCatalogConnectorInput {
+  readonly catalogId: string;
+  readonly serverName?: string;
+  readonly exposure: ConnectorCatalogExposure;
+  readonly url?: string;
+  readonly command?: string;
+  readonly args?: readonly string[];
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+export interface InstallCatalogConnectorResult {
+  readonly ok: true;
+  readonly serverName: string;
+  readonly exposure: ConnectorCatalogExposure;
+  readonly connectorId?: string;
+  readonly authKind?: ConnectorCatalogAuthKind;
+  readonly integration?: IntegrationToggleEntry;
+}
+
 export type LocalLayaInstallState =
   | "not_installed"
   | "not-installed"
@@ -871,6 +966,8 @@ export interface DroneClient {
     listMcpTools?(id: string): Promise<{ name: string; exposure: string }[]>;
     listConnectors?(): Promise<{ id: string; name: string; connected: boolean }[]>;
     authorizeConnector?(id: string): Promise<void>;
+    browseConnectorCatalog?(params?: ConnectorCatalogBrowseParams): Promise<ConnectorCatalogBrowseResult>;
+    installCatalogConnector?(params: InstallCatalogConnectorInput): Promise<InstallCatalogConnectorResult>;
     listModels(): Promise<ModelInfo[]>;
     listProviders(): Promise<ProviderAuthInfo[]>;
     toggleModelEnabled(modelId: string, enabled: boolean): Promise<ModelInfo[]>;

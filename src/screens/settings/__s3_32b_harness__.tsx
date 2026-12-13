@@ -22,6 +22,8 @@ export default function SettingsS332bHarness() {
     layaInitial?: "not_installed" | "ready";
     initialTab?: SettingsTabId;
     initialUsageSelectedDate?: string | null;
+    initialConnectorCatalogOpen?: boolean;
+    initialConnectorCatalogConfirmId?: string;
   };
 
   const client = createMockFixtureDriver({ streamChunkDelayMs: 5 });
@@ -194,6 +196,8 @@ export default function SettingsS332bHarness() {
         activeTab={activeTab()}
         onTabChange={(t) => activeTab.set(t)}
         initialUsageSelectedDate={params.initialUsageSelectedDate}
+        initialConnectorCatalogOpen={params.initialConnectorCatalogOpen}
+        initialConnectorCatalogConfirmId={params.initialConnectorCatalogConfirmId}
       />
     </View>
   );

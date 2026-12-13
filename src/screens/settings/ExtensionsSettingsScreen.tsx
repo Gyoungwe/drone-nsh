@@ -53,6 +53,8 @@ export interface ExtensionsSettingsScreenProps {
   initialSkillsExpandedRepos?: readonly string[];
   initialSkillCatalogOpen?: boolean;
   initialSkillCatalogPreviewSpec?: { readonly source: string; readonly slug?: string };
+  initialConnectorCatalogOpen?: boolean;
+  initialConnectorCatalogConfirmId?: string;
   testID?: string;
 }
 
@@ -299,6 +301,8 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
           searchQuery={searchQuery()}
           onIntegrationsChange={(next) => integrations.set(next)}
           onConnectorsChange={(next) => connectors.set(next)}
+          initialCatalogOpen={props.initialConnectorCatalogOpen}
+          initialCatalogConfirmId={props.initialConnectorCatalogConfirmId}
         />
       </If>
 

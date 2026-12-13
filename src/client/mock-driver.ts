@@ -31,6 +31,10 @@ import {
   INITIAL_SUBAGENT_HANDOFFS,
 } from "./mock-fixtures";
 import {
+  MOCK_CONNECTOR_CATALOG_ITEMS,
+  MOCK_CONNECTOR_CATALOG_SOURCES,
+} from "./mock-connector-catalog";
+import {
   MOCK_SKILL_CATALOG_BLUEPRINTS,
   MOCK_SKILL_CATALOG_SOURCES,
 } from "./mock-skill-catalog";
@@ -43,6 +47,8 @@ import type {
   ChatMessage,
   ComputeHost,
   ComputeJob,
+  ConnectorCatalogItem,
+  ConnectorCatalogSourceId,
   DroneClient,
   DroneEvent,
   DroneSettingsSnapshot,
@@ -2016,6 +2022,126 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         const row = connectors.find(c => c.id === id);
         if (!row) throw new Error("Unknown connector");
         row.connected = true;
+      },
+      async browseConnectorCatalog(params) {
+        const requestedSource: ConnectorCatalogSourceId =
+          params?.source &&
+          MOCK_CONNECTOR_CATALOG_SOURCES.some((s) => s.id === params.source)
+            ? params.source
+            : "curated-research";
+        const q = params?.query?.trim().toLowerCase() ?? "";
+        const installedNames = new Set(
+          integrations
+            .filter((i) => i.kind === "mcp")
+            .flatMap((i) => [i.id.toLowerCase(), i.name.toLowerCase()]),
+        );
+
+        const sourceItems: ConnectorCatalogItem[] = MOCK_CONNECTOR_CATALOG_ITEMS
+          .filter((bp) => bp.sourceId === requestedSource)
+          .map((bp) => ({
+            ...bp,
+            args: bp.args ? [...bp.args] : undefined,
+            tags: bp.tags ? [...bp.tags] : undefined,
+            envHints: bp.envHints ? bp.envHints.map((h) => ({ ...h })) : undefined,
+            installed:
+              installedNames.has(bp.serverName.toLowerCase()) ||
+              installedNames.has(`mcp-${bp.serverName.toLowerCase()}`) ||
+              installedNames.has(bp.name.toLowerCase()),
+          }));
+
+        const filtered = q
+          ? sourceItems.filter((item) =>
+              `${item.name} ${item.serverName} ${item.description} ${item.category ?? ""} ${item.license} ${item.runtimeNote} ${(item.tags ?? []).join(" ")}`
+                .toLowerCase()
+                .includes(q),
+            )
+          : sourceItems;
+
+        return {
+          sources: MOCK_CONNECTOR_CATALOG_SOURCES.map((s) => ({ ...s })),
+          activeSource: requestedSource,
+          items: filtered,
+          totalCount: sourceItems.length,
+          cached: !params?.refresh,
+          warning: null,
+        };
+      },
+      async installCatalogConnector(params) {
+        const exposure = params.exposure;
+        if (exposure !== "deferred" && exposure !== "codemode") {
+          throw new Error(
+            `不允许的暴露模式「${String(exposure)}」：连接器目录仅允许 deferred 或 codemode（禁止 direct）。`,
+          );
+        }
+        const bp = MOCK_CONNECTOR_CATALOG_ITEMS.find(
+          (item) => item.id === params.catalogId || item.serverName === params.catalogId,
+        );
+        if (!bp) {
+          throw new Error(`未找到连接器目录项：${params.catalogId}`);
+        }
+        const serverName = (params.serverName?.trim() || bp.serverName).replace(/\s+/g, "-");
+        const resolvedUrl =
+          bp.transport === "streamable-http" ? (params.url?.trim() || bp.url || "") : undefined;
+        if (bp.transport === "streamable-http") {
+          if (!resolvedUrl || !/^https:\/\//i.test(resolvedUrl)) {
+            throw new Error("云端连接器必须提供有效的 https:// 地址。");
+          }
+          if (/\{[^}]+\}|<[^>]+>/.test(resolvedUrl)) {
+            throw new Error("请先将占位域名替换为实验室实际地址后再接入。");
+          }
+        }
+        const resolvedCommand =
+          bp.transport === "stdio" ? (params.command?.trim() || bp.command || "uvx") : undefined;
+        const resolvedArgs =
+          bp.transport === "stdio" ? (params.args ? [...params.args] : [...(bp.args ?? [])]) : undefined;
+        const cleanEnv: Record<string, string> = {};
+        if (params.env) {
+          for (const [k, v] of Object.entries(params.env)) {
+            const key = k.trim();
+            const val = v.trim();
+            if (key && val) cleanEnv[key] = val;
+          }
+        }
+        const hasEnv = Object.keys(cleanEnv).length > 0;
+        const entryId = `mcp-${serverName}`;
+        const detail =
+          bp.transport === "streamable-http"
+            ? `https · ${resolvedUrl} · ${exposure}`
+            : `stdio · ${resolvedCommand}${resolvedArgs && resolvedArgs.length > 0 ? ` ${resolvedArgs.join(" ")}` : ""} · ${exposure}`;
+        const nextEntry: IntegrationToggleEntry = {
+          id: entryId,
+          kind: "mcp",
+          name: serverName,
+          detail,
+          enabled: true,
+          transport: bp.transport === "streamable-http" ? "https" : "stdio",
+          ...(bp.transport === "streamable-http"
+            ? { url: resolvedUrl }
+            : { command: resolvedCommand, args: resolvedArgs }),
+          ...(hasEnv ? { env: cleanEnv } : {}),
+        };
+        const existingIdx = integrations.findIndex(
+          (i) => i.kind === "mcp" && (i.id === entryId || i.name.toLowerCase() === serverName.toLowerCase()),
+        );
+        if (existingIdx >= 0) {
+          integrations[existingIdx] = nextEntry;
+        } else {
+          integrations.push(nextEntry);
+        }
+
+        const connectorId = bp.authKind === "oauth" ? (bp.connectorId ?? serverName) : undefined;
+        if (connectorId && !connectors.some((c) => c.id === connectorId)) {
+          connectors.push({ id: connectorId, name: bp.name, connected: false });
+        }
+
+        return {
+          ok: true,
+          serverName,
+          exposure,
+          ...(connectorId ? { connectorId } : {}),
+          authKind: bp.authKind,
+          integration: { ...nextEntry },
+        };
       },
       async authorizeProvider(id) {
         const i = providers.findIndex(p => p.provider === id);

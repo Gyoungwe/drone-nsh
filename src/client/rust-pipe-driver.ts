@@ -369,6 +369,9 @@ export class RustPipeDriver implements DroneClient {
     listMcpTools: (...args) => this.invoke("settings.listMcpTools", args),
     listConnectors: (...args) => this.invoke("settings.listConnectors", args),
     authorizeConnector: (...args) => this.invoke("settings.authorizeConnector", args),
+    browseConnectorCatalog: (params) =>
+      this.invoke("settings.browseConnectorCatalog", params !== undefined ? [params] : []),
+    installCatalogConnector: (params) => this.invoke("settings.installCatalogConnector", [params]),
     listModels: (...args) => this.invoke("settings.listModels", args),
     listProviders: (...args) => this.invoke("settings.listProviders", args),
     toggleModelEnabled: (...args) => this.invoke("settings.toggleModelEnabled", args),
