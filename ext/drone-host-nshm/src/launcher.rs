@@ -317,7 +317,11 @@ fn verify_packaged_node(node: &Path, os: &str) -> Result<PathBuf, String> {
     if !same_location(node, &canonical) || !canonical.is_file() {
         return Err("Redirected packaged Node runtime".into());
     }
-    Ok(canonical)
+    Ok(if os == "windows" {
+        strip_windows_verbatim(canonical)
+    } else {
+        canonical
+    })
 }
 
 fn resolve_portable_layout_for_os(exe_path: &Path, os: &str) -> Option<PortableLayout> {
@@ -343,7 +347,7 @@ fn resolve_portable_layout_for_os(exe_path: &Path, os: &str) -> Option<PortableL
 fn strip_windows_verbatim(path: PathBuf) -> PathBuf {
     if let Some(s) = path.to_str() {
         if let Some(rest) = s.strip_prefix(r"\\?\") {
-            if !rest.starts_with("UNC\\") {
+            if !rest.get(..4).is_some_and(|p| p.eq_ignore_ascii_case(r"UNC\")) {
                 return PathBuf::from(rest);
             }
         }
@@ -418,6 +422,8 @@ fn sanitize_windows_drive_path(value: &OsStr) -> Option<String> {
         || bytes[1] != b':'
         || bytes[2] != b'\\'
         || text.starts_with(r"\\")
+        || text[2..].contains(':')
+        || bytes.iter().any(|b| *b < 0x20)
         || text.contains([';', '\n', '\r', '\0', '"', '*', '?', '<', '>', '|'])
     {
         return None;
@@ -838,6 +844,41 @@ mod tests {
         fs::remove_dir_all(host_dir).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn packaged_rejects_fifo_without_blocking() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+
+        let host_dir = make_temp_dir("pkg-fifo");
+        let entry = host_dir.join(PACKAGED_ENTRY);
+        let c_entry = CString::new(entry.as_os_str().as_bytes()).unwrap();
+        // SAFETY: c_entry is a valid NUL-terminated path in our temp directory.
+        assert_eq!(unsafe { libc::mkfifo(c_entry.as_ptr(), 0o600) }, 0);
+
+        let expected = sha256_hex(b"export {};\n");
+        let err = verify_packaged_entry(&host_dir, &entry, Some(&expected)).unwrap_err();
+        assert!(
+            err.contains("non-regular"),
+            "FIFO entry should fail closed without blocking: {err}"
+        );
+
+        // Replace entry with valid regular file, then place a FIFO at host-manifest.json.
+        fs::remove_file(&entry).unwrap();
+        fs::write(&entry, b"export {};\n").unwrap();
+        let manifest_path = host_dir.join(HOST_MANIFEST_FILE);
+        let c_manifest = CString::new(manifest_path.as_os_str().as_bytes()).unwrap();
+        // SAFETY: c_manifest is a valid NUL-terminated path in our temp directory.
+        assert_eq!(unsafe { libc::mkfifo(c_manifest.as_ptr(), 0o600) }, 0);
+
+        let err = verify_packaged_entry(&host_dir, &entry, Some(&expected)).unwrap_err();
+        assert!(
+            err.contains("non-regular"),
+            "FIFO manifest should fail closed without blocking: {err}"
+        );
+        fs::remove_dir_all(host_dir).unwrap();
+    }
+
     #[test]
     fn packaged_host_manifest_consistency_checked() {
         let host_dir = make_temp_dir("pkg-manifest");
@@ -1034,6 +1075,16 @@ mod tests {
             strip_windows_verbatim(PathBuf::from(r"\\?\C:\Program Files\Drone\Drone.exe")),
             PathBuf::from(r"C:\Program Files\Drone\Drone.exe")
         );
+        assert_eq!(
+            strip_windows_verbatim(PathBuf::from(r"\\?\UNC\server\share\Drone.exe")),
+            PathBuf::from(r"\\?\UNC\server\share\Drone.exe")
+        );
+        assert_eq!(
+            strip_windows_verbatim(PathBuf::from(r"\\?\unc\server\share\Drone.exe")),
+            PathBuf::from(r"\\?\unc\server\share\Drone.exe")
+        );
+        assert!(sanitize_windows_drive_path(OsStr::new(r"C:\Users\bad:ads")).is_none());
+        assert!(sanitize_windows_drive_path(OsStr::new("C:\\Users\\bad\tdir")).is_none());
     }
 
     #[test]
