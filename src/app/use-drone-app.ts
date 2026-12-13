@@ -62,6 +62,7 @@ export type CustomInspectorState =
     }
   | {
       readonly kind: "job-log";
+      readonly result?: boolean;
       readonly job: ComputeJob;
       readonly logText: string;
     }
@@ -859,11 +860,11 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     squadronRevision.update((n) => n + 1);
   };
 
-  const openJobLogInspector = (job: ComputeJob, logText: string) => {
+  const openJobLogInspector = (job: ComputeJob, logText: string, result = false) => {
     batch(() => {
       artifactPreviewSeq += 1;
       previewArtifact.set(null);
-      customInspector.set({ kind: "job-log", job, logText });
+      customInspector.set({ kind: "job-log", job, logText, result });
       inspectorOpen.set(true);
     });
   };

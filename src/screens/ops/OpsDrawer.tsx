@@ -25,7 +25,7 @@ export interface OpsDrawerProps {
   onSelectBot?: (botId: InsectId) => void;
   onSelectProject?: (project: ProjectSpace) => void;
   onEditBotDoc?: (bot: BotSquadronMember, kind: "soul" | "memory") => void;
-  onInspectJobLog?: (job: ComputeJob, logText: string) => void;
+  onInspectJobLog?: (job: ComputeJob, logText: string, result?: boolean) => void;
   testID?: string;
 }
 
@@ -229,7 +229,7 @@ export function OpsDrawer(props: OpsDrawerProps) {
                 hosts={hosts()}
                 jobs={jobs()}
                 onAddHost={handleAddHost}
-                onTestHost={(id) => props.client.ops.testHost(id)}
+                ops={props.client.ops}
                 onCancelJob={handleCancelJob}
                 onGetJobLog={(id) => props.client.ops.getJobLog(id)}
                 onInspectJobLog={props.onInspectJobLog}

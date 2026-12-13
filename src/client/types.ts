@@ -319,7 +319,21 @@ export interface ComputeHost {
   memUsage: number;
 }
 
+export interface DirectInput {
+  root: string;
+  cwd: string;
+  command: string;
+  resources: string;
+  result: string;
+}
+
+export interface DirectReview extends DirectInput {
+  id: string;
+  host: string;
+}
+
 export interface ComputeJob {
+  hasResult?: boolean;
   id: string;
   hostId: string;
   name: string;
@@ -513,7 +527,10 @@ export interface DroneClient {
       address: string;
       scheduler: "slurm" | "ssh";
     }): Promise<ComputeHost>;
-    testHost(id: string): Promise<{ ok: boolean; latencyMs: number; message: string }>;
+    testHost(id: string, fingerprint?: string): Promise<{ ok: boolean; latencyMs: number; message: string; direct?: boolean; fingerprint?: string; address?: string; changed?: boolean }>;
+    prepareDirect(id: string, input: DirectInput): Promise<DirectReview>;
+    reviewDirect(id: string, allow: boolean): Promise<ComputeJob | void>;
+    getJobResult(id: string): Promise<string>;
     listJobs(): Promise<ComputeJob[]>;
     cancelJob(id: string): Promise<ComputeJob>;
     getJobLog(id: string): Promise<string>;

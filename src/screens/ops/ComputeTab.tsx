@@ -1,10 +1,13 @@
 import { actionError } from "../../i18n/feedback";
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import type { ComputeHost, ComputeJob } from "../../client";
+import type { ComputeHost, ComputeJob, DroneClient } from "../../client";
+import { language } from "../../i18n";
+import { DirectTask } from "./DirectTask";
 import { HorizonStreamBar } from "../../motion";
 import {
   InlineBanner,
+  EditorialModal,
   MetaTag,
   Segmented,
   StatusChip,
@@ -15,6 +18,7 @@ import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { opsT } from "./strings";
 
 export interface HostTestResult {
+  direct?: boolean;
   ok: boolean;
   latencyMs: number;
   message: string;
@@ -28,10 +32,10 @@ export interface ComputeTabProps {
     address: string;
     scheduler: "slurm" | "ssh";
   }) => Promise<ComputeHost | void> | void;
-  onTestHost?: (hostId: string) => Promise<HostTestResult>;
+  ops: DroneClient["ops"];
   onCancelJob?: (jobId: string) => Promise<ComputeJob | void> | void;
   onGetJobLog?: (jobId: string) => Promise<string>;
-  onInspectJobLog?: (job: ComputeJob, logText: string) => void;
+  onInspectJobLog?: (job: ComputeJob, logText: string, result?: boolean) => void;
 }
 
 function mapJobState(state: ComputeJob["state"]): { tone: StatusTone; label: string } {
@@ -90,13 +94,19 @@ export function ComputeTab(props: ComputeTabProps) {
     });
   };
 
-  const handleTestHost = (hostId: string) => {
-    if (!props.onTestHost) return;
+  const trust = signal<{ id: string; address: string; fingerprint: string } | null>(null);
+  const zh = () => language() === "zh";
+  const handleTestHost = (hostId: string, fingerprint?: string) => {
     testingHostId.set(hostId);
-    void props
-      .onTestHost(hostId)
+    void props.ops.testHost(hostId, fingerprint)
       .then((res) => {
-        hostTestResults.set({ ...hostTestResults(), [hostId]: { ...res, message: res.ok ? opsT("computeOnline") : opsT("computeOffline") } });
+        if (res.fingerprint) {
+          trust.set({ id: hostId, address: res.address ?? hostId, fingerprint: res.fingerprint });
+          return;
+        }
+        const message = res.changed ? (zh() ? "主机指纹已变更，已拒绝连接。" : "Host key changed. Connection blocked.") :
+          res.ok ? opsT("computeOnline") : opsT("computeOffline");
+        hostTestResults.set({ ...hostTestResults(), [hostId]: { ...res, message } });
       })
       .catch((err: unknown) => {
         hostTestResults.set({
@@ -113,20 +123,23 @@ export function ComputeTab(props: ComputeTabProps) {
       });
   };
 
-  const handleInspectLog = (job: ComputeJob) => {
+  const handleInspectLog = (job: ComputeJob, result = false) => {
     if (expandedLogJobId() === job.id && !props.onInspectJobLog) {
       expandedLogJobId.set(null);
       return;
     }
-    const loader = props.onGetJobLog
+    const loader = result ? props.ops.getJobResult(job.id) : props.onGetJobLog
       ? props.onGetJobLog(job.id)
       : Promise.resolve(job.logSnippet ?? job.name);
     void loader.then((logText) => {
       jobLogs.set({ ...jobLogs(), [job.id]: logText });
       if (props.onInspectJobLog) {
-        props.onInspectJobLog(job, logText);
+        props.onInspectJobLog(job, logText, result);
         return;
       }
+      expandedLogJobId.set(job.id);
+    }).catch(() => {
+      jobLogs.set({ ...jobLogs(), [job.id]: zh() ? "读取失败，请检查文件路径和主机连接。" : "Check the file path and host connection." });
       expandedLogJobId.set(job.id);
     });
   };
@@ -170,6 +183,21 @@ export function ComputeTab(props: ComputeTabProps) {
 
   return (
     <View testID="ops-compute-tab" style={{ gap: 14 }}>
+      <EditorialModal open={!!trust()} title={zh() ? "确认主机指纹" : "Verify host key"}
+        subtitle={trust()?.address} onClose={() => trust.set(null)}
+        actions={[
+          { id: "reject", label: zh() ? "取消" : "Cancel", onPress: () => trust.set(null) },
+          { id: "pin", label: zh() ? "信任并保存" : "Trust and save", variant: "primary", onPress: () => {
+            const pending = trust();
+            trust.set(null);
+            if (pending) handleTestHost(pending.id, pending.fingerprint);
+          } },
+        ]}>
+        <View style={{ gap: 12 }}>
+          <Text style={{ color: palette().ink }}>{zh() ? "请与管理员核对指纹。保存后，指纹变更将阻止连接。" : "Check the fingerprint with your administrator. A changed key will block connections."}</Text>
+          <Text style={{ fontFamily: "monospace", fontSize: 12, color: palette().ink }}>{trust()?.fingerprint ?? ""}</Text>
+        </View>
+      </EditorialModal>
       {/* Card 1: Compute Hosts (No CPU%/MEM% charts!) */}
       <View testID="ops-compute-hosts-card" style={sectionCardStyle()}>
         <View style={rowStyle}>
@@ -315,6 +343,9 @@ export function ComputeTab(props: ComputeTabProps) {
                     </Text>
                   </InlineBanner>
                 </If>
+                <If when={!!testResult()?.direct}>
+                  <DirectTask hostId={host().id} ops={props.ops} />
+                </If>
               </View>
             );
           }}
@@ -424,6 +455,11 @@ export function ComputeTab(props: ComputeTabProps) {
                   >
                     {isLogExpanded() ? opsT("computeHideLog") : opsT("computeViewLog")}
                   </V2Button>
+                  <If when={!!job().hasResult && job().state === "succeeded"}>
+                    <V2Button variant="secondary" size="xs" onPress={() => handleInspectLog(job(), true)}>
+                      {zh() ? "取回结果" : "Preview result"}
+                    </V2Button>
+                  </If>
                   <If when={canCancel()}>
                     <V2Button
                       testID={`ops-job-cancel-btn-${job().id}`}
