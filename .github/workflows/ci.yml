@@ -1,9 +1,23 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
+
+env:
+  NSH_VERSION: "0.9.0"
+  RUSTC_WRAPPER: sccache
+  SCCACHE_GHA_ENABLED: "true"
+  CARGO_INCREMENTAL: "0"
 
 jobs:
   test:
@@ -19,26 +33,87 @@ jobs:
             sha256: 2fded0e8d9634a81e4d9cabba297a7e1a17786664f318eb19851c873e856a8c4
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - run: cargo test --manifest-path ext/drone-host-nshm/Cargo.toml
+      - uses: actions/checkout@v6
+
+      - name: Setup sccache
+        uses: Mozilla-Actions/sccache-action@v0.0.11
+
+      - name: Cache Cargo registry and git db
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-registry-${{ runner.os }}-v${{ env.NSH_VERSION }}-${{ hashFiles('ext/drone-host-nshm/Cargo.lock', 'nsh.lock') }}
+          restore-keys: |
+            cargo-registry-${{ runner.os }}-v${{ env.NSH_VERSION }}-
+            cargo-registry-${{ runner.os }}-
+
+      - name: Cache nsh and Rust build artifacts
+        uses: actions/cache@v5
+        with:
+          path: |
+            target
+            .nsh/rust
+            .nsh/rust-describe
+          key: nsh-build-${{ runner.os }}-v${{ env.NSH_VERSION }}-${{ hashFiles('ext/drone-host-nshm/**', 'nsh.json', 'nsh.lock') }}
+          restore-keys: |
+            nsh-build-${{ runner.os }}-v${{ env.NSH_VERSION }}-
+
+      - name: Cache nsh archive
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/nsh-cache
+          key: nsh-archive-${{ runner.os }}-v${{ env.NSH_VERSION }}-${{ matrix.sha256 }}
+
       - name: Install nsh 0.9.0
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           ARCHIVE: ${{ matrix.archive }}
+          SHA256: ${{ matrix.sha256 }}
         run: |
+          $ErrorActionPreference = 'Stop'
+          $cacheDir = Join-Path $env:RUNNER_TEMP 'nsh-cache'
+          New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
+          $archivePath = Join-Path $cacheDir $env:ARCHIVE
+          if (-not (Test-Path -LiteralPath $archivePath)) {
+            gh release download "v$env:NSH_VERSION" --repo longbridge/nsh --pattern $env:ARCHIVE --dir $cacheDir
+            if ($LASTEXITCODE -ne 0) { throw "Download failed with exit code $LASTEXITCODE" }
+          }
+          $actualHash = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash
+          if ($actualHash -ine $env:SHA256) {
+            Remove-Item -LiteralPath $archivePath -Force -ErrorAction SilentlyContinue
+            throw "Invalid nsh archive checksum: expected $env:SHA256, got $actualHash"
+          }
           Set-Location $env:RUNNER_TEMP
-          gh release download v0.9.0 --repo longbridge/nsh --pattern $env:ARCHIVE
-          if ($LASTEXITCODE) { throw "Download failed" }
-          if ((Get-FileHash $env:ARCHIVE -Algorithm SHA256).Hash -ne '${{ matrix.sha256 }}') {
-            throw "Invalid nsh archive checksum"
-          }
           if ($IsWindows) {
-            Expand-Archive $env:ARCHIVE -DestinationPath .
+            Expand-Archive -LiteralPath $archivePath -DestinationPath . -Force
           } else {
-            tar -xzf $env:ARCHIVE
+            tar -xzf $archivePath
+            if ($LASTEXITCODE -ne 0) { throw "Extract failed with exit code $LASTEXITCODE" }
           }
-          Join-Path $env:RUNNER_TEMP 'nsh/bin' >> $env:GITHUB_PATH
-      - run: nsh --version
-      - run: nsh check
-      - run: nsh test
+          $nshBin = Join-Path (Join-Path $env:RUNNER_TEMP 'nsh') 'bin'
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $nshBin
+
+      - name: Check nsh version
+        shell: pwsh
+        run: nsh --version
+
+      - name: Run nsh check
+        shell: pwsh
+        run: nsh check
+
+      - name: Run nsh test
+        shell: pwsh
+        run: nsh test -v
+
+      - name: Show sccache stats
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          if (Get-Command sccache -ErrorAction SilentlyContinue) {
+            sccache --show-stats
+          }
