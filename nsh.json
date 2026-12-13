@@ -1,6 +1,6 @@
 {
   "name": "Drone",
-  "id": "com.example.drone",
+  "id": "ai.drone.desktop",
   "version": "1.0.0",
   "build": 1,
   "dependencies": {
