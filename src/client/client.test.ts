@@ -269,7 +269,7 @@ test("NSH-8a contracts (MockFixtureDriver): all 6-page extensions, mutations, an
   const integrations = await client.settings.listIntegrations();
   expect(integrations.some((i) => i.kind === "mcp")).toBe(true);
   expect(integrations.some((i) => i.kind === "acp")).toBe(true);
-  const toggledInt = await client.settings.toggleIntegration("int-acp-zotero", true);
+  const toggledInt = await client.settings.toggleIntegration("int-acp-agy", true);
   expect(toggledInt.enabled).toBe(true);
 
   const updatedExt = await client.settings.updateBuiltinExtension("pi-research");

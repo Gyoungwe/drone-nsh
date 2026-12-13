@@ -56,15 +56,15 @@ test("SettingsSheet enforces Paper Light only, switches language, adds local ext
   expect(joined).toContain("142 ms");
   expect(joined).toContain("Anthropic 连通正常");
 
-  // 2. Extensions & Skills tab -> Local extension hot-load add
-  await app.press("扩展");
+  // 2. Skills & Extensions domain -> Local extension hot-load add
+  await app.press("id:settings-nav-skills");
   await app.waitFor("id:settings-local-ext-input");
   await app.type("id:settings-local-ext-input", "~/dev/my-rnaseq-ext");
   await app.press("id:settings-local-ext-add-btn");
   await app.waitUntil(() => app.texts().join("\n").includes("my-rnaseq-ext"));
 
-  // 3. Task Assistance & Sessions tab -> Language switch & Task Assistance switch
-  await app.press("任务辅助与会话");
+  // 3. General & Task Assistance domain -> Language switch & Task Assistance switch
+  await app.press("id:settings-nav-fastbrain");
   await app.waitFor("id:assistance-mode");
   await app.press("English");
   expect(app.texts()).toContain("lang:en");
@@ -75,7 +75,7 @@ test("SettingsSheet enforces Paper Light only, switches language, adds local ext
   await app.press("id:assistance-mode >> 关闭");
   await app.waitUntil(() => app.texts().join("\n").includes("任务辅助已关闭"));
 
-  await app.press("互联与同步");
+  await app.press("id:settings-nav-sync");
   await app.waitFor("id:settings-webdav-card");
   expect(app.shows("id:settings-section-driver")).toBe(false);
   expect(app.shows("id:settings-reconnect")).toBe(false);

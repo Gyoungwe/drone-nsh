@@ -1,7 +1,7 @@
 import { SlotHeader } from "../primitives/Frames";
 import { mapJobState } from "../screens/ops/job-state";
 import { opsT } from "../screens/ops/strings";
-import { effect, Scroll, signal, Text, View } from "nsh";
+import { effect, openUrl, Scroll, signal, Text, View } from "nsh";
 import { Input, TextView } from "nsh/base";
 import type { BotSquadronMember, ComputeJob, SkillCatalogEntry } from "../client";
 import { language } from "../i18n";
@@ -216,29 +216,82 @@ export interface SkillPreviewSlotProps {
   readonly onClose: () => void;
 }
 
+function resolveSkillRepoUrl(repo: string): string | null {
+  const trimmed = repo.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i.test(trimmed)) {
+    return `https://github.com/${trimmed}`;
+  }
+  if (/^npm:@?gyoungwe\//i.test(trimmed) || trimmed.toLowerCase().includes("drone-plugins")) {
+    return "https://github.com/Gyoungwe/drone-plugins";
+  }
+  return null;
+}
+
+function normalizeSkillRepoLabel(repo: string): string {
+  const trimmed = repo.trim();
+  if (!trimmed) return "Gyoungwe/drone-plugins";
+  if (/^npm:@?gyoungwe\//i.test(trimmed) || trimmed.toLowerCase().includes("drone-plugins")) {
+    return "Gyoungwe/drone-plugins";
+  }
+  const gh = /^https?:\/\/github\.com\/([^/]+\/[^/]+?)(?:\.git|\/|$)/i.exec(trimmed);
+  if (gh) return gh[1]!;
+  return trimmed;
+}
+
 /**
  * Coplanar right-pane Skill Chinese/English overview & Markdown guide preview.
  */
 export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
   const isZh = () => language() === "zh";
+  const repoLabel = () => normalizeSkillRepoLabel(props.skill.repo);
+  const repoHref = () => resolveSkillRepoUrl(props.skill.repo);
 
   return (
     <View testID="inspector-skill-slot" style={{ gap: 10 }}>
-      <SlotHeader closeID="inspector-skill-close" onClose={props.onClose}
-        titleID="inspector-skill-name" title={props.skill.name}
-        tag={<If when={Boolean(props.skill.version)}><MetaTag>{'v' + props.skill.version.slice(0,10)}</MetaTag></If>} />
+      <SlotHeader
+        closeID="inspector-skill-close"
+        onClose={props.onClose}
+        titleID="inspector-skill-name"
+        title={props.skill.name}
+        tag={
+          <If when={Boolean(props.skill.version)}>
+            <MetaTag>{"v" + props.skill.version.slice(0, 10)}</MetaTag>
+          </If>
+        }
+      />
 
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-        <MetaTag>{props.skill.repo}</MetaTag>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 6,
+          flexWrap: "wrap",
+        }}
+      >
+        <MetaTag>{repoLabel()}</MetaTag>
+        <If when={Boolean(repoHref())}>
+          <V2Button
+            testID="inspector-skill-repo-btn"
+            variant="ghost"
+            size="xs"
+            onPress={() => {
+              const url = repoHref();
+              if (url) void openUrl(url);
+            }}
+          >
+            {isZh() ? "转到仓库 ↗" : "Open Repo ↗"}
+          </V2Button>
+        </If>
       </View>
 
       <View
         style={{
-          borderRadius: RADIUS.control,
-          borderWidth: 1,
-          borderColor: palette().border,
-          backgroundColor: palette().canvas,
-          padding: 10,
+          borderTopWidth: 1,
+          borderTopColor: palette().border,
+          paddingTop: 10,
           gap: 4,
         }}
       >
@@ -258,16 +311,21 @@ export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
       </View>
 
       <If when={Boolean(props.skill.detailMarkdown) && props.skill.detailMarkdown !== (isZh() ? props.skill.summaryZh : props.skill.summaryEn)}>
-        <View style={{ gap: 4 }}>
+        <View
+          style={{
+            borderTopWidth: 1,
+            borderTopColor: palette().border,
+            paddingTop: 10,
+            gap: 6,
+          }}
+        >
           <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle }}>
-            {isZh() ? "技能详情" : "Documentation"}
+            {isZh() ? "技能文档 (SKILL.md)" : "Documentation (SKILL.md)"}
           </Text>
           <Scroll
             style={{
-              maxHeight: 360,
+              maxHeight: 520,
               borderRadius: RADIUS.control,
-              borderWidth: 1,
-              borderColor: palette().border,
               backgroundColor: palette().canvas,
               padding: 10,
             }}
@@ -277,7 +335,12 @@ export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
                 markdown={props.skill.detailMarkdown}
                 selectable={true}
                 options={{ math: true, alerts: true, links: true }}
-                styles={{ paragraph: { color: palette().ink, fontSize: 12, lineHeight: 18 } }}
+                styles={{
+                  heading1: { fontSize: 15, fontWeight: "600", lineHeight: 22, color: palette().ink },
+                  heading2: { fontSize: 13, fontWeight: "600", lineHeight: 19, color: palette().ink },
+                  heading3: { fontSize: 12, fontWeight: "600", lineHeight: 18, color: palette().ink },
+                  paragraph: { color: palette().ink, fontSize: 12, lineHeight: 18 },
+                }}
               />
             </View>
           </Scroll>

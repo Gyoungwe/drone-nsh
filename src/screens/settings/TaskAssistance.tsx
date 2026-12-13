@@ -1,9 +1,17 @@
 import type { ViewRef } from "nsh";
 import { effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import type { DroneClient, FastBrainStatus } from "../../client";
-import { InlineBanner, Segmented, StatusChip, V2Button } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import type { DroneClient, FastBrainStatus, LocalLayaStatusView } from "../../client";
+import {
+  InlineBanner,
+  MetaTag,
+  Segmented,
+  Select,
+  StatusChip,
+  V2Button,
+} from "../../primitives";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { clampPct, extractErrorMessage, formatBytes } from "./helpers";
 import { settingsT as t } from "./strings";
 
 type Choice = NonNullable<FastBrainStatus["mode"]> | "off";
@@ -15,14 +23,28 @@ export function TaskAssistance(props: {
 }) {
   const keyError = signal<ViewRef | null>(null);
   const status = signal<FastBrainStatus | null>(null);
+  const localLaya = signal<LocalLayaStatusView | null>(null);
   const busy = signal(false);
+  const layaBusy = signal(false);
+  const testing = signal(false);
+  const testResult = signal<{ tone: "ok" | "err"; text: string } | null>(null);
   const error = signal<"read" | "write" | "empty" | null>(null);
+  const layaError = signal<string | null>(null);
   const retry = signal(0);
   let generation = 0;
 
-  const accept = ({ installed, mode, keySet }: FastBrainStatus) => {
-    const next = { installed, mode, keySet };
+  const accept = (result: FastBrainStatus) => {
+    const next: FastBrainStatus = {
+      installed: result.installed,
+      mode: result.mode,
+      keySet: result.keySet,
+      model: result.model,
+      availableModels: result.availableModels,
+      latencyMs: result.latencyMs,
+      localLaya: result.localLaya,
+    };
     status.set(next);
+    if (result.localLaya) localLaya.set(result.localLaya);
     props.onStatusChange?.(next);
   };
 
@@ -33,27 +55,80 @@ export function TaskAssistance(props: {
     status.set(null);
     busy.set(false);
     error.set(null);
+    layaError.set(null);
+    testResult.set(null);
     if (!props.connected) return;
-    void client.settings.getFastBrain().then(result => {
-      if (seq === generation) accept(result);
-    }).catch(() => {
-      if (seq === generation) error.set("read");
+    void client.settings
+      .getFastBrain()
+      .then((result) => {
+        if (seq !== generation) return;
+        accept(result);
+        if (!result.localLaya && client.settings.getLocalLayaStatus) {
+          void client.settings
+            .getLocalLayaStatus()
+            .then((laya) => {
+              if (seq === generation) localLaya.set(laya);
+            })
+            .catch((err) => {
+              if (seq === generation) {
+                layaError.set(extractErrorMessage(err, "读取本地模型状态失败", "Failed to read local model status"));
+              }
+            });
+        }
+      })
+      .catch(() => {
+        if (seq === generation) error.set("read");
+      });
+    return () => {
+      generation++;
+    };
+  });
+
+  // Subscribe to real-time local_laya_progress events
+  effect(() => {
+    const client = props.client;
+    if (!props.connected || !client.events?.subscribe) return;
+    const unsub = client.events.subscribe((event) => {
+      if (event.type !== "local_laya_progress") return;
+      if (event.status) {
+        localLaya.set(event.status);
+        return;
+      }
+      localLaya.update((prev) => {
+        const nextState = event.state ?? prev?.state ?? "downloading";
+        return {
+          installed: nextState === "ready",
+          state: nextState,
+          modelId: prev?.modelId ?? "drone-laya-zh-en-v1",
+          dir: prev?.dir,
+          repoId: prev?.repoId ?? "Gyoungwe/drone-laya-zh-en-v1",
+          fileName: event.fileName ?? prev?.fileName,
+          percent: event.percent ?? prev?.percent,
+          downloadedBytes: event.downloadedBytes ?? prev?.downloadedBytes,
+          totalBytes: event.totalBytes ?? prev?.totalBytes,
+          error: event.error,
+        };
+      });
     });
-    return () => { generation++; };
+    return () => unsub();
   });
 
   const update = (request: Promise<FastBrainStatus>) => {
     const seq = generation;
     busy.set(true);
     error.set(null);
-    void request.then(result => {
-      if (seq === generation) accept(result);
-    }).catch(() => {
-      // A provider error can contain credential material. Never render it.
-      if (seq === generation) error.set("write");
-    }).finally(() => {
-      if (seq === generation) busy.set(false);
-    });
+    testResult.set(null);
+    void request
+      .then((result) => {
+        if (seq === generation) accept(result);
+      })
+      .catch(() => {
+        // A provider error can contain credential material. Never render it.
+        if (seq === generation) error.set("write");
+      })
+      .finally(() => {
+        if (seq === generation) busy.set(false);
+      });
   };
 
   const choose = (choice: Choice) => {
@@ -62,68 +137,395 @@ export function TaskAssistance(props: {
     update(props.client.settings.setFastBrainMode(mode));
   };
 
+  const handleJevModelChange = (model: string) => {
+    if (!props.client.settings.setFastBrainModel || busy()) return;
+    update(props.client.settings.setFastBrainModel(model));
+  };
+
+  const handleTestConnection = async () => {
+    if (!props.client.settings.testFastBrain || testing()) return;
+    testing.set(true);
+    testResult.set(null);
+    try {
+      const res = await props.client.settings.testFastBrain();
+      testResult.set({
+        tone: res.ok ? "ok" : "err",
+        text: res.message || `${res.latencyMs} ms`,
+      });
+    } catch (err) {
+      testResult.set({
+        tone: "err",
+        text: extractErrorMessage(err, "任务辅助连接测试失败", "Task assistance test failed"),
+      });
+    } finally {
+      testing.set(false);
+    }
+  };
+
+  const runLayaAction = async (
+    action: (() => Promise<LocalLayaStatusView>) | undefined,
+    fallbackZh: string,
+    fallbackEn: string,
+  ) => {
+    if (!action) {
+      layaError.set(extractErrorMessage("", fallbackZh, fallbackEn));
+      return;
+    }
+    layaBusy.set(true);
+    layaError.set(null);
+    try {
+      const next = await action();
+      localLaya.set(next);
+    } catch (err) {
+      layaError.set(extractErrorMessage(err, fallbackZh, fallbackEn));
+    } finally {
+      layaBusy.set(false);
+    }
+  };
+
   const needsKey = () => status()?.mode === "jev" && !status()?.keySet;
   const hint = () => ({ fontSize: 12, color: palette().inkMuted, lineHeight: 18 });
+  const layaState = () => localLaya()?.state ?? (localLaya()?.installed ? "ready" : "not_installed");
+  const jevModelOptions = () =>
+    (status()?.availableModels ?? []).map((m) => ({ value: m, label: m }));
 
   return (
-    <View style={{ gap: 12 }}>
+    <View testID="settings-fastbrain-card" style={{ gap: 12 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>{t("sectionFastBrain")}</Text>
+        <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>{t("sectionFastBrain")}</Text>
         <If when={status()?.installed}>
           <StatusChip testID="settings-fastbrain-status" tone={needsKey() ? "warn" : status()?.mode ? "ok" : "idle"}>
             {needsKey() ? t("assistanceKeyNeeded") : status()?.mode ? t("fastBrainOn") : t("fastBrainOff")}
           </StatusChip>
         </If>
       </View>
+
       <If when={!status() && !error()}>
         <Text style={hint()}>{t("assistanceLoading")}</Text>
       </If>
+
       <If when={status()?.installed === false}>
         <Text testID="assistance-missing" style={hint()}>{t("assistanceMissing")}</Text>
       </If>
+
       <If when={status()?.installed}>
         <Text style={hint()}>{t("fastBrainDesc")}</Text>
-        <Segmented<Choice> testID="assistance-mode" label={t("sectionFastBrain")}
-          value={status()?.mode ?? "off"} onChange={choose}
-          options={[
-            { value: "off", label: t("assistanceOff"), disabled: busy() },
-            { value: "local", label: t("assistanceLocal"), disabled: busy() },
-            { value: "jev", label: t("assistanceJev"), disabled: busy() },
-          ]} />
+        <View style={{ alignSelf: "flex-start" }}>
+          <Segmented<Choice>
+            testID="assistance-mode"
+            label={t("sectionFastBrain")}
+            value={status()?.mode ?? "off"}
+            onChange={choose}
+            options={[
+              { value: "off", label: t("assistanceOff"), disabled: busy() },
+              { value: "local", label: t("assistanceLocal"), disabled: busy() },
+              { value: "jev", label: t("assistanceJev"), disabled: busy() },
+            ]}
+          />
+        </View>
+
+        {/* Local Model (Laya) HuggingFace One-Click Install / Progress / Ready Panel */}
+        <If when={status()?.mode === "local"}>
+          <View
+            testID="settings-local-laya-panel"
+            style={{
+              backgroundColor: palette().surface,
+              borderRadius: RADIUS.panel,
+              borderWidth: 1,
+              borderColor: palette().border,
+              padding: 12,
+              gap: 10,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <StatusChip
+                  testID="laya-status-chip"
+                  tone={
+                    layaState() === "ready"
+                      ? "ok"
+                      : layaState() === "downloading"
+                        ? "working"
+                        : layaState() === "error"
+                          ? "err"
+                          : "idle"
+                  }
+                >
+                  {layaState() === "ready"
+                    ? t("layaReadyBadge")
+                    : layaState() === "downloading"
+                      ? t("layaDownloadingBadge")
+                      : layaState() === "error"
+                        ? t("layaErrorBadge")
+                        : t("layaNotInstalledBadge")}
+                </StatusChip>
+                <MetaTag>{localLaya()?.modelId ?? "drone-laya-zh-en-v1"}</MetaTag>
+              </View>
+            </View>
+
+            {/* Not Installed / Error */}
+            <If when={layaState() === "not_installed" || layaState() === "error"}>
+              <View style={{ gap: 8 }}>
+                <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+                  {t("layaModelHint")}
+                </Text>
+                <If when={Boolean(localLaya()?.error)}>
+                  <InlineBanner tone="err" title={localLaya()!.error!} />
+                </If>
+                <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                  <V2Button
+                    testID="laya-install-btn"
+                    variant="primary"
+                    size="sm"
+                    disabled={layaBusy()}
+                    onPress={() =>
+                      void runLayaAction(
+                        props.client.settings.installLocalLaya,
+                        "启动本地模型下载失败",
+                        "Failed to start HuggingFace download",
+                      )
+                    }
+                  >
+                    {t("layaInstallBtn")}
+                  </V2Button>
+                  <V2Button
+                    testID="laya-import-btn"
+                    variant="secondary"
+                    size="sm"
+                    disabled={layaBusy()}
+                    onPress={() =>
+                      void runLayaAction(
+                        () =>
+                          props.client.settings.importLocalLayaDir
+                            ? props.client.settings.importLocalLayaDir()
+                            : Promise.reject(new Error("importLocalLayaDir unavailable")),
+                        "导入本地模型目录失败",
+                        "Failed to import local model folder",
+                      )
+                    }
+                  >
+                    {t("layaImportBtn")}
+                  </V2Button>
+                </View>
+              </View>
+            </If>
+
+            {/* Downloading with real-time progress bar */}
+            <If when={layaState() === "downloading"}>
+              <View testID="laya-download-progress" style={{ gap: 8 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkMuted }}>
+                    {localLaya()?.fileName ?? "model.gguf"}
+                  </Text>
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                    {`${clampPct(localLaya()?.percent ?? 0)}%${
+                      localLaya()?.totalBytes
+                        ? ` · ${formatBytes(localLaya()?.downloadedBytes)} / ${formatBytes(localLaya()?.totalBytes)}`
+                        : ""
+                    }`}
+                  </Text>
+                </View>
+                <View style={{ height: 6, borderRadius: RADIUS.pill, backgroundColor: palette().surfaceSubtle, overflow: "hidden" }}>
+                  <View
+                    style={{
+                      height: 6,
+                      width: `${clampPct(localLaya()?.percent ?? 0)}%`,
+                      backgroundColor: palette().primary,
+                      borderRadius: RADIUS.pill,
+                    }}
+                  />
+                </View>
+                <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+                  <V2Button
+                    testID="laya-cancel-btn"
+                    variant="secondary"
+                    size="xs"
+                    disabled={layaBusy()}
+                    onPress={() =>
+                      void runLayaAction(
+                        props.client.settings.cancelLocalLayaInstall,
+                        "取消下载失败",
+                        "Failed to cancel download",
+                      )
+                    }
+                  >
+                    {t("layaCancelBtn")}
+                  </V2Button>
+                </View>
+              </View>
+            </If>
+
+            {/* Ready */}
+            <If when={layaState() === "ready"}>
+              <View style={{ gap: 8 }}>
+                <If when={Boolean(localLaya()?.dir)}>
+                  <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle }}>
+                    {localLaya()!.dir!}
+                  </Text>
+                </If>
+                <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                  <V2Button
+                    testID="fastbrain-test-btn"
+                    variant="secondary"
+                    size="xs"
+                    disabled={testing() || layaBusy()}
+                    onPress={() => void handleTestConnection()}
+                  >
+                    {testing() ? t("fastBrainTestingBtn") : t("fastBrainTestBtn")}
+                  </V2Button>
+                  <V2Button
+                    testID="laya-uninstall-btn"
+                    variant="ghost"
+                    size="xs"
+                    disabled={layaBusy()}
+                    onPress={() =>
+                      void runLayaAction(
+                        props.client.settings.uninstallLocalLaya,
+                        "卸载本地模型失败",
+                        "Failed to uninstall local model",
+                      )
+                    }
+                  >
+                    {t("layaUninstallBtn")}
+                  </V2Button>
+                </View>
+              </View>
+            </If>
+
+            <If when={layaError() !== null}>
+              <InlineBanner
+                testID="laya-error-banner"
+                tone="err"
+                title={layaError()!}
+              />
+            </If>
+          </View>
+        </If>
+
+        {/* Jev Key + Model Selector + Test Connection */}
         <If when={status()?.mode === "jev"}>
-          <If when={status()?.keySet}>
-            <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
-              <Text testID="assistance-key-set" style={hint()}>{t("assistanceKeySaved")}</Text>
-              <V2Button testID="assistance-key-clear" variant="secondary" size="sm" disabled={busy()}
-                onPress={() => update(props.client.settings.setFastBrainKey(null))}>
-                {t("assistanceKeyClear")}
-              </V2Button>
-            </View>
-          </If>
-          {/* Only the native masked input owns the text. Unmount it on every submission. */}
-          <If when={!status()?.keySet && !busy()}>
-            <View style={{ gap: 6, maxWidth: 460 }}>
-              <Text style={hint()}>{t("assistanceKeyHint")}</Text>
-              <Input testID="assistance-key" accessibilityDescribedBy={error() ? keyError() : null} accessibilityLabel={t("assistanceKeyInput")}
-                masked={true} autoComplete="off" autoCorrect={false} autoCapitalize="none"
-                returnKeyType="done" submitBehavior="blurAndSubmit"
-                onSubmit={({ text }) => {
-                  if (busy() || !needsKey()) return;
-                  if (!text.trim()) { error.set("empty"); return; }
-                  update(props.client.settings.setFastBrainKey(text.trim()));
-                }}
-                style={{ height: 36, borderRadius: RADIUS.control, paddingHorizontal: 10,
-                  borderWidth: 1, borderColor: palette().borderStrong, color: palette().ink }} />
-            </View>
-          </If>
+          <View
+            testID="settings-jev-panel"
+            style={{
+              backgroundColor: palette().surface,
+              borderRadius: RADIUS.panel,
+              borderWidth: 1,
+              borderColor: palette().border,
+              padding: 12,
+              gap: 10,
+            }}
+          >
+            <If when={status()?.keySet}>
+              <View style={{ flexDirection: "row", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                <StatusChip testID="assistance-key-set" tone="ok">
+                  {t("assistanceKeySaved")}
+                </StatusChip>
+                <V2Button
+                  testID="assistance-key-clear"
+                  variant="ghost"
+                  size="xs"
+                  disabled={busy()}
+                  onPress={() => update(props.client.settings.setFastBrainKey(null))}
+                >
+                  {t("assistanceKeyClear")}
+                </V2Button>
+                <V2Button
+                  testID="fastbrain-test-btn"
+                  variant="secondary"
+                  size="xs"
+                  disabled={testing() || busy()}
+                  onPress={() => void handleTestConnection()}
+                >
+                  {testing() ? t("fastBrainTestingBtn") : t("fastBrainTestBtn")}
+                </V2Button>
+              </View>
+            </If>
+
+            {/* Only the native masked input owns the text. Unmount it on every submission. */}
+            <If when={!status()?.keySet && !busy()}>
+              <View style={{ gap: 6, maxWidth: 440 }}>
+                <Text style={hint()}>{t("assistanceKeyHint")}</Text>
+                <Input
+                  testID="assistance-key"
+                  accessibilityDescribedBy={error() ? keyError() : null}
+                  accessibilityLabel={t("assistanceKeyInput")}
+                  masked={true}
+                  autoComplete="off"
+                  autoCorrect={false}
+                  autoCapitalize="none"
+                  returnKeyType="done"
+                  submitBehavior="blurAndSubmit"
+                  onSubmit={({ text }) => {
+                    if (busy() || !needsKey()) return;
+                    if (!text.trim()) {
+                      error.set("empty");
+                      return;
+                    }
+                    update(props.client.settings.setFastBrainKey(text.trim()));
+                  }}
+                  style={{
+                    height: 34,
+                    borderRadius: RADIUS.control,
+                    paddingHorizontal: 10,
+                    borderWidth: 1,
+                    borderColor: palette().borderStrong,
+                    backgroundColor: palette().canvas,
+                    color: palette().ink,
+                  }}
+                />
+              </View>
+            </If>
+
+            {/* Jev Model Selector */}
+            <If when={jevModelOptions().length > 0}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                <Text style={{ fontSize: 12, fontWeight: "500", color: palette().inkMuted }}>
+                  {t("fastBrainJevModelLabel")}
+                </Text>
+                <Select
+                  testID="fastbrain-jev-model-select"
+                  label={t("fastBrainJevModelLabel")}
+                  size="sm"
+                  triggerWidth={220}
+                  disabled={busy()}
+                  value={status()?.model ?? jevModelOptions()[0]?.value ?? null}
+                  options={jevModelOptions()}
+                  onChange={handleJevModelChange}
+                />
+              </View>
+            </If>
+          </View>
+        </If>
+
+        <If when={testResult() !== null}>
+          <InlineBanner
+            testID="fastbrain-test-result"
+            tone={testResult()!.tone}
+            title={testResult()!.text}
+          />
         </If>
       </If>
+
       <If when={Boolean(error())}>
-        <InlineBanner bannerRef={node => keyError.set(node)} testID="assistance-error" tone="warn"
-          title={error() === "empty" ? t("assistanceKeyEmpty") :
-            error() === "read" ? t("assistanceError") : t("assistanceSaveError")} />
+        <InlineBanner
+          bannerRef={(node) => keyError.set(node)}
+          testID="assistance-error"
+          tone="warn"
+          title={
+            error() === "empty"
+              ? t("assistanceKeyEmpty")
+              : error() === "read"
+                ? t("assistanceError")
+                : t("assistanceSaveError")
+          }
+        />
         <If when={error() === "read"}>
-          <V2Button testID="assistance-retry" variant="secondary" size="sm" onPress={() => retry.update(n => n + 1)}>
+          <V2Button
+            testID="assistance-retry"
+            variant="secondary"
+            size="sm"
+            onPress={() => retry.update((n) => n + 1)}
+          >
             {t("assistanceRetry")}
           </V2Button>
         </If>

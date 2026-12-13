@@ -219,7 +219,7 @@ export class RustPipeDriver implements DroneClient {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error("Pipe invoke timeout: " + method));
-      }, this.#config.invokeTimeoutMs ?? (/^workspace\.pick|^knowledge\.pickVaultFolder$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$/.test(method) ? 125000 : 30000));
+      }, this.#config.invokeTimeoutMs ?? (/^workspace\.pick|^knowledge\.pickVaultFolder$|^settings\.pickExtensionFolder$|^settings\.importLocalLayaDir$|^settings\.installLocalLaya$|^settings\.syncWebdavNow$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$/.test(method) ? 125000 : 30000));
       this.pending.set(id, { resolve: value => resolve(value as T), reject, timer });
       try {
         send(pipe, { type: "invoke", id, method, args });
@@ -344,12 +344,22 @@ export class RustPipeDriver implements DroneClient {
     getFastBrain: () => this.invoke("settings.getFastBrain", []),
     setFastBrainMode: mode => this.invoke("settings.setFastBrainMode", [mode]),
     setFastBrainKey: key => this.invoke("settings.setFastBrainKey", [key]),
+    setFastBrainModel: model => this.invoke("settings.setFastBrainModel", [model]),
+    testFastBrain: () => this.invoke("settings.testFastBrain", []),
+    getLocalLayaStatus: () => this.invoke("settings.getLocalLayaStatus", []),
+    installLocalLaya: () => this.invoke("settings.installLocalLaya", []),
+    cancelLocalLayaInstall: () => this.invoke("settings.cancelLocalLayaInstall", []),
+    uninstallLocalLaya: () => this.invoke("settings.uninstallLocalLaya", []),
+    importLocalLayaDir: (...args) => this.invoke("settings.importLocalLayaDir", args),
     get: (...args) => this.invoke("settings.get", args),
     patch: (...args) => this.invoke("settings.patch", args),
     authorizeProvider: (...args) => this.invoke("settings.authorizeProvider", args),
+    logoutProvider: (...args) => this.invoke("settings.logoutProvider", args),
     configureModel: (...args) => this.invoke("settings.configureModel", args),
     setExtensionEnabled: (...args) => this.invoke("settings.setExtensionEnabled", args),
+    pickExtensionFolder: () => this.invoke("settings.pickExtensionFolder", []),
     addMcpServer: (...args) => this.invoke("settings.addMcpServer", args),
+    updateMcpServer: (...args) => this.invoke("settings.updateMcpServer", args),
     removeMcpServer: (...args) => this.invoke("settings.removeMcpServer", args),
     listMcpTools: (...args) => this.invoke("settings.listMcpTools", args),
     listConnectors: (...args) => this.invoke("settings.listConnectors", args),
@@ -365,6 +375,12 @@ export class RustPipeDriver implements DroneClient {
     updateBuiltinExtension: (...args) => this.invoke("settings.updateBuiltinExtension", args),
     testProvider: (...args) => this.invoke("settings.testProvider", args),
     mobileLinkStatus: (...args) => this.invoke("settings.mobileLinkStatus", args),
+    setMobileLinkPrefs: (...args) => this.invoke("settings.setMobileLinkPrefs", args),
+    rotateMobilePairing: () => this.invoke("settings.rotateMobilePairing", []),
+    revokeMobileDevice: (...args) => this.invoke("settings.revokeMobileDevice", args),
+    saveWebdavCredentials: (...args) => this.invoke("settings.saveWebdavCredentials", args),
+    testWebdav: () => this.invoke("settings.testWebdav", []),
+    syncWebdavNow: () => this.invoke("settings.syncWebdavNow", []),
   };
 
   readonly memory: NonNullable<DroneClient["memory"]> = {

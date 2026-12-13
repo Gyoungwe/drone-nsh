@@ -100,7 +100,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
       if (custom.result) return isZh() ? `作业结果 · ${custom.job.name}` : `Result · ${custom.job.name}`;
       return isZh() ? `作业日志 · ${custom.job.name}` : `Job Log · ${custom.job.name}`;
     }
-    return isZh() ? `技能简介 · ${custom.skill.name}` : `Skill Guide · ${custom.skill.name}`;
+    return undefined;
   };
 
   const renderCustomInspectorSlot = () => {
@@ -234,6 +234,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         onSidebarOpenChange={(open) => app.sidebarOpen.set(open)}
         inspectorOpen={
           app.inspectorOpen() &&
+          (app.route() !== "settings" || Boolean(app.customInspector())) &&
           (app.route() !== "knowledge" ||
             pendingProposalsCount() > 0 ||
             knowledgeRailForced() ||
@@ -349,11 +350,14 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           <If when={app.route() === "settings"}>
             <ExtensionsSettingsScreen
               testID="screen-settings"
+              stageWidth={stageWidth()}
               client={app.client()}
               connectionState={app.connectionState()}
               activeTab={app.settingsTab()}
               onTabChange={(tab) => {
-                if (tab !== "skills") app.customInspector.set(null);
+                if (tab !== "skills" && tab !== "extensions") {
+                  app.closeCustomInspector();
+                }
                 app.settingsTab.set(tab);
               }}
               onFastBrainChange={app.updateAssistance}

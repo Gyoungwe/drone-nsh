@@ -520,7 +520,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
         >
           <CardFrame density="compact"
             testID="inspector-custom-card"
-            title={props.customTitle ?? shellStr("inspector.title")}
+            title={props.customTitle}
           >
             <View>{props.customSlot}</View>
           </CardFrame>

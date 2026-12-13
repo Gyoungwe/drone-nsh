@@ -666,8 +666,26 @@ export const INITIAL_PROJECTS: readonly ProjectSpace[] = [
 
 export const INITIAL_ACCOUNT_QUOTA: AccountQuotaSnapshot = {
   accountName: "Gyoungwe",
+  provider: "anthropic",
+  tier: "Pro",
   fiveHourRemainingPct: 78,
   sevenDayRemainingPct: 42,
+  providers: [
+    {
+      provider: "anthropic",
+      accountName: "Gyoungwe",
+      tier: "Pro",
+      fiveHourRemainingPct: 78,
+      sevenDayRemainingPct: 42,
+    },
+    {
+      provider: "google",
+      accountName: "gyoungwe@lab.edu",
+      tier: "AI Ultra",
+      fiveHourRemainingPct: 91,
+      sevenDayRemainingPct: 68,
+    },
+  ],
 };
 
 export const INITIAL_MEMORY_ITEMS: readonly MemoryItem[] = [
@@ -791,7 +809,8 @@ export const INITIAL_SKILLS: readonly SkillCatalogEntry[] = [
     version: "2.3.1",
     summaryZh: "出版级科研多面板绘图、色盲友好色板与矢量导出规范",
     summaryEn: "Publication-ready scientific multi-panel plotting and vector export",
-    detailMarkdown: "# nature-figure\n\n- 支持 Python/Matplotlib 与 R/ggplot2 双链路\n- 自动校验字号、误差线定义与 DPI 分辨率\n",
+    detailMarkdown:
+      "# nature-figure\n\n面向 *Nature* / *Cell* / *Science* 期刊投稿的多面板科研绘图规范。\n\n## 核心能力\n- 支持 Python/Matplotlib 与 R/ggplot2 双链路\n- 自动校验字号、误差线定义与 DPI 分辨率（≥300 DPI / 矢量 PDF）\n- 内置 Okabe-Ito 色盲友好调色板与统计显著性标注模板\n\n## 适用场景\n在单细胞图谱、差异表达火山图、多组学热图导出前自动执行视觉与统计核验。\n",
     updatable: true,
   },
   {
@@ -801,8 +820,20 @@ export const INITIAL_SKILLS: readonly SkillCatalogEntry[] = [
     version: "1.9.0",
     summaryZh: "多源交叉核验参考文献作者、年份、DOI 与卷期页码",
     summaryEn: "Multi-source bibliographic verification across Crossref and PubMed",
-    detailMarkdown: "# nature-ref-verifier\n\n- 逐字段对比 DOI、卷期与页码偏差\n- 输出结构化核验报告并标记冲突条目\n",
+    detailMarkdown:
+      "# nature-ref-verifier\n\n## 核验流程\n- 逐字段对比 Crossref / PubMed 的 DOI、卷期与页码偏差\n- 输出结构化核验报告并标记冲突条目\n- 支持一键同步修正至本地文献库\n",
     updatable: false,
+  },
+  {
+    id: "skill-drone-scvi-qc",
+    repo: "Gyoungwe/drone-plugins",
+    name: "scvi-batch-qc",
+    version: "1.2.0",
+    summaryZh: "单细胞跨组织整合质控（iLISI / cLISI / 稀有亚群召回基准）",
+    summaryEn: "Single-cell cross-tissue integration QC (iLISI / cLISI / rare-cluster recall)",
+    detailMarkdown:
+      "# scvi-batch-qc\n\n## 质控红线\n- 自动评估 `iLISI ≥ 2.1` 与 `cLISI ≤ 1.08` 指标\n- 防止 Harmony 在强批次效应下过度平滑稀有亚群\n- 输出可复现 Jupyter / Python 审阅清单\n",
+    updatable: true,
   },
   {
     id: "skill-kb-tidy",
@@ -811,15 +842,68 @@ export const INITIAL_SKILLS: readonly SkillCatalogEntry[] = [
     version: "1.4.2",
     summaryZh: "自动巡检知识库孤立双链、重复标签与断链引用",
     summaryEn: "Audits orphan wikilinks, duplicate tags, and broken knowledge base links",
-    detailMarkdown: "# kb-tidy\n\n- 扫描 Markdown frontmatter 与双向链接\n- 生成可审阅 Diff 补丁，默认不破坏原始笔记\n",
+    detailMarkdown:
+      "# kb-tidy\n\n## 巡检项\n- 扫描 Markdown frontmatter 与双向链接\n- 生成可审阅 Diff 补丁，默认不破坏原始笔记\n",
     updatable: true,
   },
 ];
 
 export const INITIAL_INTEGRATIONS: readonly IntegrationToggleEntry[] = [
-  { id: "int-mcp-pubmed", kind: "mcp", name: "PubMed & Crossref MCP", detail: "stdio · 文献检索与 DOI 交叉核验", enabled: true },
-  { id: "int-mcp-slurm", kind: "mcp", name: "BioHPC Slurm Bridge MCP", detail: "ssh-tunnel · 集群作业状态与日志拉取", enabled: true },
-  { id: "int-acp-zotero", kind: "acp", name: "ACP · External Codex / Claude Peer", detail: "acp://127.0.0.1:4321 · 跨代理协同审阅", enabled: false },
+  {
+    id: "int-acp-claude",
+    kind: "acp",
+    name: "Claude Code",
+    detail: "/usr/local/bin/claude · v2.1.18",
+    binaryPath: "/usr/local/bin/claude",
+    version: "2.1.18",
+    fullPermission: true,
+    toolRouting: true,
+    available: true,
+    enabled: true,
+  },
+  {
+    id: "int-acp-codex",
+    kind: "acp",
+    name: "OpenAI Codex CLI",
+    detail: "/opt/homebrew/bin/codex · v0.42.0",
+    binaryPath: "/opt/homebrew/bin/codex",
+    version: "0.42.0",
+    fullPermission: true,
+    toolRouting: true,
+    available: true,
+    enabled: true,
+  },
+  {
+    id: "int-acp-agy",
+    kind: "acp",
+    name: "Antigravity CLI",
+    detail: "/opt/homebrew/bin/agy · v1.9.4",
+    binaryPath: "/opt/homebrew/bin/agy",
+    version: "1.9.4",
+    fullPermission: true,
+    toolRouting: false,
+    available: true,
+    enabled: false,
+  },
+  {
+    id: "int-mcp-pubmed",
+    kind: "mcp",
+    name: "PubMed & Crossref MCP",
+    detail: "stdio · npx -y @drone/pubmed-mcp",
+    transport: "stdio",
+    command: "npx",
+    args: ["-y", "@drone/pubmed-mcp"],
+    enabled: true,
+  },
+  {
+    id: "int-mcp-slurm",
+    kind: "mcp",
+    name: "BioHPC Slurm Bridge MCP",
+    detail: "https · https://slurm-mcp.lab.edu/sse",
+    transport: "https",
+    url: "https://slurm-mcp.lab.edu/sse",
+    enabled: true,
+  },
 ];
 
 export const INITIAL_SETTINGS: DroneSettingsSnapshot = {
@@ -828,10 +912,12 @@ export const INITIAL_SETTINGS: DroneSettingsSnapshot = {
   autoCompact: true,
   permissionMode: "default",
   fastBrainEnabled: true,
-  fastBrainModel: "Local",
+  fastBrainModel: "jev-fast-v1",
   fastBrainLatencyMs: 12,
   translationModel: "google/gemini-3.5-pro",
   webdavUrl: "https://dav.lab.edu/research/drone-kb",
+  webdavUsername: "gyoungwe",
+  webdavPasswordSet: true,
   webdavEnabled: true,
 };
 

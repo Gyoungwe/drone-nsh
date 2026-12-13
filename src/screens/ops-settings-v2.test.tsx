@@ -133,21 +133,19 @@ test("SquadronScheduleScreen: Compute tab omits CPU/MEM charts, tests/adds hosts
   await app.waitUntil(() => app.texts().join("\n").includes("已取消"));
 });
 
-test("ExtensionsSettingsScreen: 8-tab configuration center covers models/quota/sync, skills/MCP, fastbrain/session, and WebDAV", async () => {
+test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quota/sync, skills/extensions, ACP/MCP, fastbrain/session, and link/WebDAV", async () => {
   const app = await open("./ops/__v2_harness__.tsx", { width: 1120, height: 820 });
   await app.press("id:v2-open-settings");
   await app.waitFor("id:settings-tab-models");
 
-  // TAB 1: Models & Account
-  await app.press("供应商");
+  // DOMAIN 1: Models & Providers (merged)
   const modelsText = app.texts().join("\n");
   expect(modelsText).toContain("Gyoungwe");
   expect(modelsText).toContain("78%");
   expect(modelsText).toContain("42%");
   expect(modelsText).toContain("Anthropic");
   expect(modelsText).not.toContain("Pi OAuth");
-  await app.press("模型配置");
-  expect(app.texts().join(" ")).toContain("仅已勾选模型会出现在助手和会话");
+  expect(app.texts().join(" ")).toContain("仅已勾选模型会出现在首页、对话、助手和文献翻译选择器中");
   expect(app.shows("id:settings-translation-model-select")).toBe(true);
 
   await app.press("上下文 128K");
@@ -161,19 +159,17 @@ test("ExtensionsSettingsScreen: 8-tab configuration center covers models/quota/s
   await app.waitUntil(() => app.texts().includes("models-enabled:2"));
 
   // Inline test provider & sync upstream models (zero secondary modal)
-  await app.press("供应商");
   await app.press("id:settings-test-provider-btn");
   await app.waitFor("id:settings-test-result-banner");
   expect(app.texts().join("\n")).toContain("142 ms");
 
   await app.press("id:settings-sync-models-anthropic");
   await app.waitFor("id:settings-sync-banner-anthropic");
-  await app.press("模型配置");
   expect(app.texts().join("\n")).toContain("Claude Sonnet 4.6");
   expect(app.texts().includes("models-enabled:2")).toBe(true);
 
-  // TAB 2: Extensions & Skills
-  await app.press("扩展");
+  // DOMAIN 2: Skills & Extensions (merged)
+  await app.press("id:settings-nav-skills");
   await app.waitFor("id:settings-tab-extensions");
   const extText = app.texts().join("\n");
   expect(extText).not.toContain("@gyoungwe/drone-harness");
@@ -181,34 +177,29 @@ test("ExtensionsSettingsScreen: 8-tab configuration center covers models/quota/s
   await app.press("id:builtin-ext-update-ext-research");
   await app.waitUntil(() => app.texts().join("\n").includes("v1.8.3"));
 
-  // Preview skill inline summary & update skill (2.3.1 -> 2.3.2)
-  await app.press("技能");
+  // First repo is expanded by default; preview skill inline summary & update skill (2.3.1 -> 2.3.2)
   expect(app.texts().join(" ")).toContain("drone-bio/bio-skills");
   expect(app.texts().join(" ")).toContain("drone-lab/knowledge-skills");
-
-
-  await app.press("id:settings-repo-toggle-drone-bio/bio-skills");
   await app.press("id:settings-skill-select-skill-nature-figure");
   await app.waitFor("id:settings-skill-preview");
   expect(app.texts().join("\n")).toContain("支持 Python/Matplotlib 与 R/ggplot2 双链路");
   await app.press("id:settings-skill-update-skill-nature-figure");
   await app.waitUntil(() => app.texts().join("\n").includes("v2.3.2"));
 
-  await app.press("MCP");
-  await app.press("id:settings-integration-row-int-mcp-pubmed >> 查看工具");
-  await app.waitFor("int-mcp-pubmed.search · 按需调用");
-  await app.press("添加服务器");
-  await app.waitFor("Research catalog");
-  await app.press("id:settings-integration-row-int-mcp-pubmed >> 移除");
+  // DOMAIN 3: ACP & MCP (merged with Connectors)
+  await app.press("id:settings-nav-integrations");
+  await app.waitFor("id:settings-section-acp");
+  expect(app.texts().join("\n")).toContain("Claude Code");
+  await app.press("id:settings-mcp-tools-int-mcp-pubmed");
+  await app.waitFor("int-mcp-pubmed.search");
+  await app.press("id:settings-mcp-remove-int-mcp-pubmed");
   await app.waitUntil(() => !app.shows("id:settings-integration-switch-int-mcp-pubmed"));
   await app.press("id:settings-integration-switch-int-mcp-slurm");
-  expect(app.shows("id:settings-integration-switch-int-acp-zotero")).toBe(false);
-  await app.press("连接");
   await app.waitFor("id:settings-tab-connections");
   await app.waitFor("GitHub");
 
-  // TAB 3: Task Assistance & Sessions
-  await app.press("任务辅助与会话");
+  // DOMAIN 4: General & Task Assistance
+  await app.press("id:settings-nav-fastbrain");
   await app.waitFor("id:settings-tab-fastbrain");
   await app.waitFor("id:assistance-mode");
   await app.press("id:assistance-mode >> 关闭");
@@ -218,9 +209,10 @@ test("ExtensionsSettingsScreen: 8-tab configuration center covers models/quota/s
   await app.press("简体中文");
   await app.waitUntil(() => app.texts().includes("lang:zh"));
 
-  // TAB 4: Link & Sync (Driver + WebDAV)
-  await app.press("互联与同步");
+  // DOMAIN 5: Link & Sync (Mobile Link + WebDAV)
+  await app.press("id:settings-nav-sync");
   await app.waitFor("id:settings-tab-sync");
+  await app.waitFor("id:settings-mobile-link-card");
   await app.waitFor("id:settings-webdav-card");
   await app.clear("id:settings-webdav-url-input");
   await app.type("id:settings-webdav-url-input", "https://dav.lab.edu/research/lung-gut-v2");
@@ -259,7 +251,7 @@ async function openAssistance(assistance = "installed") {
     width: 1120, height: 820, platform: "macos", host: { params: { assistance } },
   });
   await app.press("id:v2-open-settings");
-  await app.press("任务辅助与会话");
+  await app.press("id:settings-nav-fastbrain");
   await app.waitFor("id:settings-section-session");
   return app;
 }
@@ -291,7 +283,7 @@ test("Jev accepts a key on submit, shows only its presence, and clears it indepe
   await app.press("id:assistance-mode >> 关闭");
   await app.waitUntil(() => app.texts().includes("fb:off"));
   expect(app.shows("id:assistance-key-set")).toBe(false);
-  await app.press("id:assistance-mode >> 本地模型");
+  await app.press("id:assistance-mode >> 本地模型 (Laya)");
   await app.waitUntil(() => app.texts().includes("fb:on"));
   expect(app.shows("id:assistance-key")).toBe(false);
   await app.press("id:assistance-mode >> Jev 密钥");
@@ -300,8 +292,8 @@ test("Jev accepts a key on submit, shows only its presence, and clears it indepe
   await app.waitFor("id:assistance-key");
   expect(app.value("id:assistance-key")).toBe("");
   expect(app.shows("id:assistance-key-set")).toBe(false);
-  await app.press("互联与同步");
-  await app.press("任务辅助与会话");
+  await app.press("id:settings-nav-sync");
+  await app.press("id:settings-nav-fastbrain");
   await app.waitFor("id:assistance-key");
   expect(app.value("id:assistance-key")).toBe("");
 });
