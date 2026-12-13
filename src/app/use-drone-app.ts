@@ -34,6 +34,10 @@ import type { CommandPaletteActions, ScreenId } from "../screens/command";
 import type { AttachmentChipItem } from "../screens/conversation";
 import type { ResearchComposerSubmitPayload } from "../screens/home";
 import type { OpsTabId, SquadronTabId } from "../screens/ops";
+import {
+  resolveWorkspaceFilePath,
+  toWorkspaceRelativeSubPath,
+} from "../screens/projects/project-helpers";
 import type { SettingsTabId } from "../screens/settings";
 import type { ArtifactPreviewInfo, ShellRoute } from "../screens/shell";
 import type { InsectId } from "../theme";
@@ -539,8 +543,22 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const selectProjectCwd = (cwd: string) => {
     const cur = client();
     activeCwd.set(cwd);
+    if (!cwd.trim()) {
+      workspaceFiles.set([]);
+      if (previewArtifact()) closeArtifactPreview();
+    }
     void refreshWorkspaceFiles(cwd, cur);
     void refreshSessionsList(cur);
+  };
+
+  const listWorkspaceSubdir = async (subPath: string): Promise<WorkspaceEntry[]> => {
+    const cur = client();
+    const cwd = activeCwd().trim();
+    if (!cwd) return [];
+    const rel = toWorkspaceRelativeSubPath(cwd, subPath);
+    const entries = await cur.workspace.listFiles(cwd, rel || undefined);
+    if (client() !== cur || activeCwd().trim() !== cwd) return [];
+    return entries;
   };
 
   const selectProject = (project: ProjectSpace) => {
@@ -811,7 +829,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     void openArtifactPath({
       id: `file:${entry.path}`,
       title: entry.name,
-      path: /^(?:\/|[A-Za-z]:[\\/])/.test(entry.path) || !activeCwd() ? entry.path : activeCwd() + "/" + entry.path,
+      path: resolveWorkspaceFilePath(activeCwd(), entry.path),
       kind: fileExtensionKind(entry.name),
       subtitle: entry.path,
     });
@@ -1071,6 +1089,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     saveMemoryItem,
     resolveMemoryProposal,
     openFilePreview,
+    listWorkspaceSubdir,
     openAttachmentPreview,
     closeArtifactPreview,
     openBotDocEditor,

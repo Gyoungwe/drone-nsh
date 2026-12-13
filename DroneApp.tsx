@@ -1,5 +1,5 @@
 import { opsT } from "./src/screens/ops/strings";
-import { signal, effect, keymap, View } from "nsh";
+import { signal, effect, keymap, View, windowSize } from "nsh";
 import {
   ArtifactPreviewSlot,
   BotDocEditorSlot,
@@ -19,13 +19,21 @@ import { ProjectsScreen } from "./src/screens/projects";
 import { ExtensionsSettingsScreen } from "./src/screens/settings";
 import { WorkbenchShell } from "./src/screens/shell";
 import { applyDroneTheme, assistantName, palette } from "./src/theme";
+import { isCompactWidth, PAGE } from "./src/theme/page";
 
 applyDroneTheme();
 
 export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const knowledgeInspector = signal<import("./src/screens/knowledge/notes").NoteContext | null>(null);
+  const inspectorWidth = signal<number>(PAGE.inspector);
   const app = createDroneApp(config);
   const pendingOpen = signal(false);
+
+  const stageWidth = () => {
+    const w = windowSize().width;
+    if (isCompactWidth(w)) return w;
+    return Math.max(0, w - (app.sidebarOpen() ? PAGE.sidebar : 0) - inspectorWidth());
+  };
   effect(() => {
     if (app.route() !== "knowledge") {
       pendingOpen.set(false);
@@ -183,6 +191,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         workspaceFiles={app.workspaceFiles()}
         workspacePath={app.displayCwd(app.activeCwd())}
         onSelectFile={app.openFilePreview}
+        onListSubdir={app.listWorkspaceSubdir}
+        onInspectorWidthChange={(w) => inspectorWidth.set(w)}
         contextUsage={app.contextUsage()}
         stageSummary={app.stageSummary()}
         showLegacyMemory={false}
@@ -246,6 +256,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               projects={app.projects()}
               activeCwd={app.activeCwd()}
               sessions={app.sessions()}
+              stageWidth={stageWidth()}
               onProjectsChange={(next) => app.projects.set(next)}
               onSelectProjectCwd={app.selectProjectCwd}
               onSelectProject={app.selectProject}

@@ -161,8 +161,30 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
   const literatureRecords: LiteratureRecord[] = INITIAL_LITERATURE.map((r) => ({ ...r }));
   let institutionStatus: InstitutionLoginStatus = { ...INITIAL_INSTITUTION_STATUS };
   const workspaceFiles = new Map<string, string>([
-    ["/research/lung-gut-atlas/scripts/run_scvi.py", "import scvi\nprint('ready')\n"],
-    ["/research/lung-gut-atlas/README.md", "# Lung-Gut Multi-omics Atlas\n"],
+    [
+      "/research/lung-gut-atlas/scripts/run_scvi.py",
+      "import scvi\n\nscvi.model.SCVI.setup_anndata(adata, batch_key='tissue_batch')\nmodel = scvi.model.SCVI(adata, n_latent=30, gene_likelihood='nb')\nprint('ready')\n",
+    ],
+    [
+      "/research/lung-gut-atlas/scripts/deseq2_pseudobulk.R",
+      "library(DESeq2)\ndds <- DESeqDataSetFromMatrix(counts, colData, design = ~ tissue_batch + condition)\ndds <- DESeq(dds)\n",
+    ],
+    [
+      "/research/lung-gut-atlas/results/fig2b_markers.tsv",
+      "gene\tlog2FC\tpadj\nCCR6\t2.41\t1.2e-8\nRORC\t1.98\t4.5e-7\nIL23R\t1.76\t9.1e-6\n",
+    ],
+    [
+      "/research/lung-gut-atlas/README.md",
+      "# Lung-Gut Multi-omics Atlas\n\nPaired BALF & colonic mucosa scRNA-seq integration (124,860 cells).\n",
+    ],
+    [
+      "/research/virome-pipeline/pipelines/checkv_filter.py",
+      "#!/usr/bin/env python3\n# Filter candidate phage contigs with CheckV completeness > 90%\n",
+    ],
+    [
+      "/research/virome-pipeline/README.md",
+      "# Virome Assembly Pipeline\n\nMetagenomic viral contig assembly, CheckV QC, and CRISPR host prediction.\n",
+    ],
   ]);
   const bots: BotSquadronMember[] = INITIAL_BOTS.map(bot => ({ ...cloneBot(bot), model: null }));
   const projects: ProjectSpace[] = INITIAL_PROJECTS.map(cloneProject);
@@ -421,16 +443,40 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
 
     workspace: {
       async listFiles(cwd, subPath) {
-        const prefix = subPath ? `${cwd.replace(/\/+$/, "")}/${subPath.replace(/^\/+/, "")}` : cwd;
-        const entries = [...workspaceFiles.keys()]
-          .filter((p) => p.startsWith(prefix))
-          .map((path) => ({
-            path,
-            name: path.split("/").pop() ?? path,
-            kind: "file" as const,
-            size: (workspaceFiles.get(path) ?? "").length,
-          }));
-        return entries;
+        const cleanCwd = cwd.replace(/\/+$/, "");
+        const cleanSub = subPath ? subPath.replace(/^\/+|\/+$/g, "") : "";
+        const prefix = subPath
+          ? subPath.startsWith("/")
+            ? subPath.replace(/\/+$/, "")
+            : cleanSub
+              ? `${cleanCwd}/${cleanSub}`
+              : cleanCwd
+          : cleanCwd;
+        const dirSet = new Map<string, { path: string; name: string; kind: "dir" }>();
+        const fileList: { path: string; name: string; kind: "file"; size: number }[] = [];
+        for (const [fullPath, content] of workspaceFiles.entries()) {
+          if (!fullPath.startsWith(`${prefix}/`)) continue;
+          const rel = fullPath.slice(prefix.length + 1);
+          if (!rel) continue;
+          const slashIdx = rel.indexOf("/");
+          if (slashIdx > 0) {
+            const dirName = rel.slice(0, slashIdx);
+            const dirPath = `${prefix}/${dirName}`;
+            if (!dirSet.has(dirPath)) {
+              dirSet.set(dirPath, { path: dirPath, name: dirName, kind: "dir" });
+            }
+          } else {
+            fileList.push({
+              path: fullPath,
+              name: rel,
+              kind: "file",
+              size: content.length,
+            });
+          }
+        }
+        const dirs = [...dirSet.values()].sort((a, b) => a.name.localeCompare(b.name));
+        const files = fileList.sort((a, b) => a.name.localeCompare(b.name));
+        return [...dirs, ...files];
       },
 
       async readFile(path) {
@@ -749,12 +795,20 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         };
         projects[idx] = next;
         if (patch.cwd !== undefined && nextCwd !== prev.cwd) {
+          const oldPrefix = prev.cwd.replace(/\/+$/, "");
+          const newPrefix = nextCwd.replace(/\/+$/, "");
           for (const sess of sessions) {
             if (sess.cwd === prev.cwd) sess.cwd = nextCwd;
           }
           for (const mem of memoryItems) {
             if (mem.scope === "project" && mem.projectCwd === prev.cwd) {
               mem.projectCwd = nextCwd;
+            }
+          }
+          for (const [filePath, content] of [...workspaceFiles.entries()]) {
+            if (filePath.startsWith(`${oldPrefix}/`)) {
+              workspaceFiles.delete(filePath);
+              workspaceFiles.set(`${newPrefix}${filePath.slice(oldPrefix.length)}`, content);
             }
           }
         }
