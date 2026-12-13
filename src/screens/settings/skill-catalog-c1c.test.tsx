@@ -132,7 +132,8 @@ test("C1c-skill-catalog: mock-driver & RustPipeDriver align with browse/install/
   await driver.settings.installSkill!({
     source: "K-Dense-AI/scientific-agent-skills@bulk-rnaseq",
     slug: "bulk-rnaseq",
-    scope: "global",
+    scope: "project",
+    projectCwd: "/Users/scientist/lab-project",
     previewOnly: true,
   });
   await driver.settings.removeSkill!({ id: "skill-bulk-rnaseq" });
@@ -146,7 +147,8 @@ test("C1c-skill-catalog: mock-driver & RustPipeDriver align with browse/install/
         {
           source: "K-Dense-AI/scientific-agent-skills@bulk-rnaseq",
           slug: "bulk-rnaseq",
-          scope: "global",
+          scope: "project",
+          projectCwd: "/Users/scientist/lab-project",
           previewOnly: true,
         },
       ],

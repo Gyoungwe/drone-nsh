@@ -42,6 +42,7 @@ export interface SkillsExtensionsSectionProps {
   readonly onLocalExtensionsChange: (next: LocalExtensionEntry[]) => void;
   readonly onPreviewSkill?: (skill: SkillCatalogEntry) => void;
   readonly onOpenUsageStats?: () => void;
+  readonly activeProjectCwd?: string;
   readonly initialExpandedRepos?: readonly string[];
   readonly initialCatalogOpen?: boolean;
   readonly initialCatalogPreviewSpec?: { readonly source: string; readonly slug?: string };
@@ -73,7 +74,8 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
   const isRemovableSkill = (sk: SkillCatalogEntry): boolean =>
     Boolean(props.client.settings.removeSkill) &&
     sk.source !== "builtin" &&
-    sk.removable !== false;
+    sk.removable !== false &&
+    (sk.removable === true || sk.source === "user" || sk.source === "project");
 
   const query = () => props.searchQuery.trim().toLowerCase();
 
@@ -952,6 +954,7 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
       <SkillCatalogModal
         open={catalogOpen()}
         client={props.client}
+        activeProjectCwd={props.activeProjectCwd}
         initialPreviewSpec={props.initialCatalogPreviewSpec}
         onClose={() => catalogOpen.set(false)}
         onInstalled={handleSkillInstalled}

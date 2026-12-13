@@ -376,6 +376,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               onDefaultModelChange={app.selectModel}
               onModelsChanged={app.handleModelsChanged}
               onPreviewSkill={app.openSkillPreview}
+              activeProjectCwd={app.activeCwd()}
             />
           </If>
         </View>

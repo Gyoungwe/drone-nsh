@@ -25,6 +25,7 @@ import { settingsT } from "./strings";
 export interface SkillCatalogModalProps {
   readonly open: boolean;
   readonly client: DroneClient;
+  readonly activeProjectCwd?: string;
   readonly initialPreviewSpec?: { readonly source: string; readonly slug?: string };
   readonly onClose: () => void;
   readonly onInstalled: (result: InstallSkillResult) => Promise<void> | void;
@@ -99,7 +100,7 @@ export function SkillCatalogModal(props: SkillCatalogModalProps) {
 
   // Two-stage preview state
   const step = signal<"browse" | "preview">("browse");
-  const previewSpec = signal<{ source: string; slug?: string } | null>(null);
+  const previewSpec = signal<{ source: string; slug?: string; overwrite?: boolean } | null>(null);
   const previewScope = signal<"global" | "project">("global");
   const previewLoading = signal(false);
   const previewError = signal<string | null>(null);
@@ -183,16 +184,27 @@ export function SkillCatalogModal(props: SkillCatalogModalProps) {
     previewResult.set(null);
     previewError.set(null);
     previewLoading.set(false);
+    if (props.open && items().length === 0 && activeSource() !== "custom") {
+      void fetchCatalog();
+    }
   };
 
   const handleClose = () => {
+    if (installing()) return;
     browseSeq += 1;
     previewSeq += 1;
-    resetToBrowse();
+    step.set("browse");
+    previewSpec.set(null);
+    previewResult.set(null);
+    previewError.set(null);
+    previewLoading.set(false);
     props.onClose();
   };
 
-  const runPreview = async (spec: { source: string; slug?: string }, scope: "global" | "project") => {
+  const runPreview = async (
+    spec: { source: string; slug?: string; overwrite?: boolean },
+    scope: "global" | "project",
+  ) => {
     if (!props.client.settings.installSkill) return;
     const trimmed = spec.source.trim();
     if (!trimmed) {
@@ -205,16 +217,18 @@ export function SkillCatalogModal(props: SkillCatalogModalProps) {
     }
     const seq = ++previewSeq;
     step.set("preview");
-    previewSpec.set({ source: trimmed, slug: spec.slug });
+    previewSpec.set({ source: trimmed, slug: spec.slug, overwrite: spec.overwrite });
     previewScope.set(scope);
     previewLoading.set(true);
     previewError.set(null);
     previewResult.set(null);
+    const projectCwd = scope === "project" ? props.activeProjectCwd?.trim() || undefined : undefined;
     try {
       const res = await props.client.settings.installSkill({
         source: trimmed,
         slug: spec.slug,
         scope,
+        ...(projectCwd ? { projectCwd } : {}),
         previewOnly: true,
       });
       if (seq !== previewSeq || !props.open) return;
@@ -232,7 +246,7 @@ export function SkillCatalogModal(props: SkillCatalogModalProps) {
   };
 
   const handleScopeChange = (nextScope: "global" | "project") => {
-    if (nextScope === previewScope()) return;
+    if (installing() || nextScope === previewScope()) return;
     previewScope.set(nextScope);
     const spec = previewSpec();
     if (spec && step() === "preview") {
@@ -243,17 +257,22 @@ export function SkillCatalogModal(props: SkillCatalogModalProps) {
   const handleConfirmInstall = async () => {
     const spec = previewSpec();
     const current = previewResult();
-    if (!spec || !current || current.blocked || !props.client.settings.installSkill) return;
+    if (installing() || !spec || !current || current.blocked || !props.client.settings.installSkill) return;
+    const seq = previewSeq;
     installing.set(true);
     previewError.set(null);
+    const scope = previewScope();
+    const projectCwd = scope === "project" ? props.activeProjectCwd?.trim() || undefined : undefined;
     try {
       const installed = await props.client.settings.installSkill({
         source: spec.source,
         slug: current.slug || spec.slug,
-        scope: previewScope(),
+        scope,
+        ...(projectCwd ? { projectCwd } : {}),
         previewOnly: false,
-        overwrite: true,
+        overwrite: Boolean(spec.overwrite),
       });
+      if (seq !== previewSeq || !props.open) return;
       if (installed.blocked || !installed.ok) {
         previewResult.set(installed);
         previewError.set(
@@ -268,9 +287,15 @@ export function SkillCatalogModal(props: SkillCatalogModalProps) {
         trackUsageEvent(props.client, "skills", usageSlug);
       }
       await props.onInstalled(installed);
-      resetToBrowse();
+      if (seq !== previewSeq || !props.open) return;
+      step.set("browse");
+      previewSpec.set(null);
+      previewResult.set(null);
+      previewError.set(null);
+      previewLoading.set(false);
       props.onClose();
     } catch (err) {
+      if (seq !== previewSeq || !props.open) return;
       previewError.set(
         extractErrorMessage(err, "安装技能失败，请稍后重试。", "Failed to install skill."),
       );
@@ -560,7 +585,11 @@ export function SkillCatalogModal(props: SkillCatalogModalProps) {
                           size="xs"
                           onPress={() =>
                             void runPreview(
-                              { source: item().installSpec, slug: item().slug },
+                              {
+                                source: item().installSpec,
+                                slug: item().slug,
+                                overwrite: item().installed,
+                              },
                               previewScope(),
                             )
                           }
