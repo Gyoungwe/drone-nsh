@@ -256,6 +256,7 @@ export interface ScheduleEntry {
   nextRunAt: string;
   lastRunAt?: string;
   lastOutcome?: "passed" | "failed" | "running" | "idle" | "pass" | "issue" | "blocked" | "skipped";
+  lastError?: string;
   recentRuns?: readonly ScheduleRunRecord[];
 }
 
