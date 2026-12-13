@@ -4,6 +4,7 @@ import type { LiteratureRecord } from "../../client";
 import { EmptyState } from "../../primitives/Frames";
 import { MetaTag, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { formatPaperYear } from "./bibtex";
 import { isLocalPdf } from "./LazyArtifactWebView";
 import { verificationLabel, verificationTone } from "./LiteratureTable";
 import { lt } from "./strings";
@@ -216,7 +217,7 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                                     color: palette().inkSubtle,
                                   }}
                                 >
-                                  {String(rec().year)}
+                                  {formatPaperYear(rec().year)}
                                 </Text>
                               </View>
                               <StatusChip tone={verificationTone(rec().verification)}>

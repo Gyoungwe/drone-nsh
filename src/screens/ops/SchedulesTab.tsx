@@ -13,6 +13,7 @@ import {
   SCHEDULE_PRESETS,
   validateRhythmInput,
 } from "./schedule-format";
+import { formatRunSummary } from "./BotActivitySections";
 import { opsT } from "./strings";
 
 export interface SchedulesTabProps {
@@ -55,6 +56,8 @@ function mapOutcome(outcome: ScheduleEntry["lastOutcome"]): {
       return { label: zh ? "运行中" : "Running", tone: "working" };
     case "blocked":
       return { label: opsT("scheduleOutcomeBlocked"), tone: "warn" };
+    case "skipped":
+      return { label: opsT("scheduleOutcomeSkipped"), tone: "idle" };
     case "idle":
       return { label: zh ? "待命" : "Idle", tone: "idle" };
     default:
@@ -69,6 +72,7 @@ function mapHistoryOutcome(outcome: ScheduleRunRecord["outcome"]): {
   const zh = language() === "zh";
   if (outcome === "passed") return { label: opsT("scheduleOutcomePass"), tone: "ok" };
   if (outcome === "running") return { label: zh ? "运行中" : "Running", tone: "working" };
+  if (outcome === "skipped") return { label: opsT("scheduleOutcomeSkipped"), tone: "idle" };
   return { label: zh ? "失败" : "Failed", tone: "err" };
 }
 
@@ -305,7 +309,9 @@ export function SchedulesTab(props: SchedulesTabProps) {
               {insectName()}
             </Text>
             <If when={outcome() !== null}>
-              <StatusChip tone={outcome()?.tone ?? "idle"}>{outcome()?.label ?? ""}</StatusChip>
+              <StatusChip testID={`ops-schedule-outcome-${entry().id}`} tone={outcome()?.tone ?? "idle"}>
+                {outcome()?.label ?? ""}
+              </StatusChip>
             </If>
             <If when={Boolean(entry().lastRunAt)}>
               <Text
@@ -470,9 +476,12 @@ export function SchedulesTab(props: SchedulesTabProps) {
                     }}
                   >
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
-                      <StatusChip tone={st().tone}>{st().label}</StatusChip>
+                      <StatusChip testID={`ops-schedule-run-status-${run().id}`} tone={st().tone}>
+                        {st().label}
+                      </StatusChip>
                       <Text style={{ fontSize: 11.5, color: palette().inkMuted, flex: 1 }}>
-                        {run().summary || (zh() ? "已按计划执行" : "Executed on schedule")}
+                        {formatRunSummary(run().outcome, run().summary) ||
+                          (zh() ? "已按计划执行" : "Executed on schedule")}
                       </Text>
                     </View>
                     <Text

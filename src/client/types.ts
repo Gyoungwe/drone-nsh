@@ -242,7 +242,7 @@ export interface ScheduleRunRecord {
   readonly id: string;
   readonly startedAt: string;
   readonly finishedAt?: string;
-  readonly outcome: "passed" | "failed" | "running";
+  readonly outcome: "passed" | "failed" | "running" | "skipped";
   readonly summary?: string;
 }
 
@@ -255,7 +255,7 @@ export interface ScheduleEntry {
   enabled: boolean;
   nextRunAt: string;
   lastRunAt?: string;
-  lastOutcome?: "passed" | "failed" | "running" | "idle" | "pass" | "issue" | "blocked";
+  lastOutcome?: "passed" | "failed" | "running" | "idle" | "pass" | "issue" | "blocked" | "skipped";
   recentRuns?: readonly ScheduleRunRecord[];
 }
 

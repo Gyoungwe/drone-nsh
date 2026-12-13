@@ -391,7 +391,11 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         const modelList = connectedModels(rawModels, providers);
         models.set(modelList);
         const firstActiveProject = projectList.find((p) => !p.archived);
-        if (!activeCwd() && firstActiveProject) activeCwd.set(firstActiveProject.cwd);
+        const activeSession = sessionList.find((s) => s.id === activeSessionId() && !s.archived);
+        if (!activeCwd()) {
+          const fallbackCwd = activeSession?.cwd || firstActiveProject?.cwd || "";
+          if (fallbackCwd) activeCwd.set(fallbackCwd);
+        }
         projects.set(projectList);
         hosts.set(hostList);
         jobs.set(jobList);
@@ -448,7 +452,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         previewArtifact.set(null);
       }
     });
-    if (next === "projects") {
+    if (next === "projects" || next === "conversation") {
       void refreshWorkspaceFiles(activeCwd(), client());
     } else if (next === "knowledge") {
       void refreshKnowledgeProposals(client());
@@ -458,20 +462,21 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const openSession = (sessionId: string) => {
     if (leavingBlocked()) return;
     const found = sessions().find((s) => s.id === sessionId);
+    const targetCwd = found?.cwd || activeCwd();
     batch(() => {
       activeSessionId.set(sessionId);
       stageSummary.set(undefined);
       if (found) {
         activeBot.set(found.botId);
-        activeCwd.set(found.cwd);
+        if (found.cwd) activeCwd.set(found.cwd);
       }
       route.set("conversation");
       inspectorOpen.set(true);
     });
     const cur = client();
     void refreshSessionContext(sessionId, cur);
-    if (found) {
-      void refreshWorkspaceFiles(found.cwd, cur);
+    if (targetCwd) {
+      void refreshWorkspaceFiles(targetCwd, cur);
     }
   };
 
