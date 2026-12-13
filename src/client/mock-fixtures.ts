@@ -542,8 +542,8 @@ export const INITIAL_KNOWLEDGE_VAULTS: readonly KnowledgeVaultInfo[] = [
 
 export const INITIAL_INSTITUTION_STATUS: InstitutionLoginStatus = {
   loggedIn: true,
-  institution: "中国科学院大学 / CAS Library",
-  accountHint: "gyoungwe@ucas.ac.cn",
+  institution: "Example University Library",
+  accountHint: "researcher@example.edu",
 };
 
 export const INITIAL_LITERATURE: readonly LiteratureRecord[] = [
@@ -681,7 +681,7 @@ export const INITIAL_ACCOUNT_QUOTA: AccountQuotaSnapshot = {
     },
     {
       provider: "google",
-      accountName: "gyoungwe@lab.edu",
+      accountName: "researcher@example.edu",
       tier: "AI Ultra",
       fiveHourRemainingPct: 91,
       sevenDayRemainingPct: 68,
@@ -932,13 +932,16 @@ export const INITIAL_SCHEDULES: readonly ScheduleEntry[] = [
 
 export const INITIAL_MODELS: readonly ModelInfo[] = [
   { provider: "anthropic", id: "claude-opus-4-6", label: "Claude Opus 4.6", contextWindow: 1_000_000, enabled: true, supportsVision: true },
+  { provider: "antigravity", id: "gemini-3.1-pro", label: "Gemini 3.1 Pro", contextWindow: 1_000_000, enabled: false, supportsVision: true },
+  { provider: "antigravity", id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6", contextWindow: 1_000_000, enabled: false, supportsVision: true },
   { provider: "google", id: "gemini-3.5-pro", label: "Gemini 3.5 Pro", contextWindow: 1_000_000, enabled: true, supportsVision: true },
   { provider: "deepseek", id: "deepseek-r1", label: "DeepSeek R1", contextWindow: 128_000, enabled: true, supportsVision: false },
 ];
 
 export const INITIAL_PROVIDERS: readonly ProviderAuthInfo[] = [
   { provider: "anthropic", label: "Anthropic", authKind: "oauth", connected: true, accountHint: "Gyoungwe · Pro 5h/7d" },
-  { provider: "google", label: "Google Gemini", authKind: "oauth", connected: true, accountHint: "gyoungwe@lab.edu" },
+  { provider: "antigravity", label: "Antigravity", authKind: "oauth", connected: false },
+  { provider: "google", label: "Google Gemini", authKind: "oauth", connected: true, accountHint: "researcher@example.edu" },
   { provider: "deepseek", label: "DeepSeek API", authKind: "api-key", connected: true, accountHint: "sk-••••9f2a" },
 ];
 

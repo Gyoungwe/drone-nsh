@@ -3,6 +3,24 @@ import type { DroneClient } from "../../client";
 import { actionError } from "../../i18n/feedback";
 import type { AttachmentChipItem } from "./ConversationComposer";
 
+const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif)$/i;
+const TABLE_EXT_RE = /\.(csv|tsv|xlsx?)$/i;
+const CODE_EXT_RE = /\.(py|r|ts|tsx|js|jsx|sh|rs|sql|ipynb)$/i;
+
+export function classifyAttachmentKind(
+  nameOrPath: string,
+  hint?: string,
+): AttachmentChipItem["kind"] {
+  if (hint === "image" || IMAGE_EXT_RE.test(nameOrPath)) return "image";
+  if (TABLE_EXT_RE.test(nameOrPath)) return "table";
+  if (CODE_EXT_RE.test(nameOrPath)) return "code";
+  return "file";
+}
+
+export function isImageAttachment(att: Pick<AttachmentChipItem, "kind" | "name" | "path">): boolean {
+  return att.kind === "image" || IMAGE_EXT_RE.test(att.name) || IMAGE_EXT_RE.test(att.path);
+}
+
 export function useFiles(
   props: { client: DroneClient | undefined; sessionId: string; initialAttachments?: readonly AttachmentChipItem[] },
   fail: (message: string | null) => void,
@@ -11,6 +29,7 @@ export function useFiles(
   const blocked = signal(false);
   const recovery = signal(false);
   const picking = signal(false);
+  let pickSeq = 0;
   async function pick() {
     if (picking()) return;
     const id = props.sessionId;
@@ -18,7 +37,13 @@ export function useFiles(
     try {
       const file = await props.client?.workspace.pickAttachment?.();
       if (id !== props.sessionId || !file) return;
-      if (!attachments().some((a) => a.path === file.path)) attachments.set([...attachments(), file]);
+      const item: AttachmentChipItem = {
+        id: file.id || `att-${Date.now()}-${++pickSeq}`,
+        name: file.name || file.path.split(/[\\/]/).pop() || file.path,
+        path: file.path,
+        kind: classifyAttachmentKind(file.name || file.path, file.kind),
+      };
+      if (!attachments().some((a) => a.path === item.path)) attachments.set([...attachments(), item]);
       if (!blocked()) fail(null);
     } catch (error) {
       if (id === props.sessionId)
