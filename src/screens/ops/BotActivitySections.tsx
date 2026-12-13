@@ -31,6 +31,19 @@ function formatRunTimestamp(value: string | undefined): string {
   return `${parsed.getMonth() + 1}/${parsed.getDate()} ${hhmm}`;
 }
 
+export function formatRunSummary(
+  status: BotRunRecord["status"] | "passed" | undefined,
+  summary: string | undefined,
+): string {
+  const raw = summary?.trim() ?? "";
+  if (status === "skipped") {
+    if (!raw || /background-off|background jobs are switched off/i.test(raw)) {
+      return opsT("scheduleSkippedBackgroundOff");
+    }
+  }
+  return raw;
+}
+
 function mapRunStatus(status: BotRunRecord["status"]): { tone: StatusTone; label: string } {
   const zh = language() === "zh";
   switch (status) {
@@ -38,6 +51,8 @@ function mapRunStatus(status: BotRunRecord["status"]): { tone: StatusTone; label
       return { tone: "working", label: zh ? "运行中" : "Running" };
     case "failed":
       return { tone: "err", label: zh ? "已失败" : "Failed" };
+    case "skipped":
+      return { tone: "idle", label: opsT("scheduleOutcomeSkipped") };
     case "queued":
       return { tone: "idle", label: zh ? "排队中" : "Queued" };
     case "blocked":
@@ -151,7 +166,9 @@ export function BotActivitySections(props: {
                       }}
                     >
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 160 }}>
-                        <StatusChip tone={st().tone}>{st().label}</StatusChip>
+                        <StatusChip testID={`ops-bot-run-status-${run().id}`} tone={st().tone}>
+                          {st().label}
+                        </StatusChip>
                         <Text
                           style={{
                             fontSize: 12.5,
@@ -175,9 +192,9 @@ export function BotActivitySections(props: {
                         </Text>
                       </If>
                     </View>
-                    <If when={Boolean(run().summary)}>
+                    <If when={Boolean(formatRunSummary(run().status, run().summary))}>
                       <Text style={{ fontSize: 11.5, lineHeight: 17, color: palette().inkMuted }}>
-                        {run().summary ?? ""}
+                        {formatRunSummary(run().status, run().summary)}
                       </Text>
                     </If>
                   </View>

@@ -1,4 +1,4 @@
-import type { LocalLayaStatusView } from "../../client";
+import type { IntegrationToggleEntry, LocalLayaStatusView } from "../../client";
 import { language } from "../../i18n";
 import { safePreviewLinkUrl, sanitizeBotDocPreviewMarkdown } from "../ops/doc-preview";
 
@@ -233,4 +233,29 @@ export function extractErrorMessage(err: unknown, fallbackZh: string, fallbackEn
   const cleaned = raw.trim();
   if (cleaned) return cleaned;
   return language() === "zh" ? fallbackZh : fallbackEn;
+}
+
+/**
+ * Returns true when a `statusBar.quota` error simply indicates that no OAuth
+ * subscription quota is available (e.g. pure API-key setups like DeepSeek).
+ */
+export function isQuotaUnavailableError(err: unknown): boolean {
+  const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  if (!raw.trim()) return true;
+  return /subscription quota unavailable|quota unavailable|no oauth|no subscription|not configured|unsupported|method not found/i.test(
+    raw,
+  );
+}
+
+/**
+ * Counts available/detected ACP clients and configured MCP servers for the
+ * Settings left-nav badge (instead of only counting `enabled === true`).
+ */
+export function countAvailableIntegrations(list: readonly IntegrationToggleEntry[]): number {
+  return list.filter((item) => {
+    if (item.kind === "acp") {
+      return item.enabled || item.available === true || Boolean(item.binaryPath?.trim());
+    }
+    return true;
+  }).length;
 }

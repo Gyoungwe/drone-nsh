@@ -22,6 +22,7 @@ import {
   formatBibTeXBatch,
   formatImportError,
   formatRISBatch,
+  hasValidPaperYear,
   type FormattedImportError,
 } from "./bibtex";
 import { isLocalPdf } from "./LazyArtifactWebView";
@@ -232,10 +233,12 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
     const filtered = filter === "all" ? scoped : scoped.filter((r) => r.verification === filter);
     const mode = sortMode();
     return [...filtered].sort((a, b) => {
-      if (mode === "year-asc") return a.year - b.year || a.title.localeCompare(b.title);
+      const yearA = hasValidPaperYear(a.year) ? a.year : 0;
+      const yearB = hasValidPaperYear(b.year) ? b.year : 0;
+      if (mode === "year-asc") return yearA - yearB || a.title.localeCompare(b.title);
       if (mode === "title-asc") return a.title.localeCompare(b.title);
-      if (mode === "imported-desc") return (b.importedAt ?? 0) - (a.importedAt ?? 0) || b.year - a.year;
-      return b.year - a.year || a.title.localeCompare(b.title);
+      if (mode === "imported-desc") return (b.importedAt ?? 0) - (a.importedAt ?? 0) || yearB - yearA;
+      return yearB - yearA || a.title.localeCompare(b.title);
     });
   };
 

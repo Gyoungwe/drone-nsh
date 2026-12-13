@@ -10,6 +10,7 @@ import {
 import type { LiteratureRecord } from "../../client";
 import { StatusChip, V2Button, type StatusTone } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { formatPaperYear } from "./bibtex";
 import { lt } from "./strings";
 
 export type YearSortDirection = "desc" | "asc";
@@ -316,7 +317,7 @@ export function LiteratureTable(props: LiteratureTableProps) {
                     color: palette().ink,
                   }}
                 >
-                  {String(rec.year)}
+                  {formatPaperYear(rec.year)}
                 </Text>
               </View>
             );

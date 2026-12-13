@@ -11,7 +11,7 @@ import {
 } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { formatBibTeX } from "./bibtex";
+import { formatBibTeX, hasValidPaperYear } from "./bibtex";
 import { isLocalPdf } from "./LazyArtifactWebView";
 import { PaperAskCard, type PaperQaTurn } from "./LiteratureReaderView";
 import { verificationLabel, verificationTone } from "./LiteratureTable";
@@ -107,7 +107,7 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
     draftTitle.set(paper.title);
     draftCategory.set(paper.category ?? "");
     draftDoi.set(paper.doi);
-    draftYear.set(String(paper.year));
+    draftYear.set(hasValidPaperYear(paper.year) ? String(paper.year) : "");
     actionErr.set(null);
     editing.set(true);
   };
@@ -261,8 +261,12 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
                 {props.paper?.authors ?? ""}
               </Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-                <MetaTag>{props.paper?.journal ?? ""}</MetaTag>
-                <MetaTag>{String(props.paper?.year ?? "")}</MetaTag>
+                <If when={Boolean(props.paper?.journal?.trim())}>
+                  <MetaTag>{props.paper?.journal ?? ""}</MetaTag>
+                </If>
+                <If when={hasValidPaperYear(props.paper?.year)}>
+                  <MetaTag testID="lit-detail-year">{String(props.paper?.year)}</MetaTag>
+                </If>
                 <If when={Boolean(props.paper?.doi?.trim())}>
                   <MetaTag>{`DOI: ${props.paper?.doi ?? ""}`}</MetaTag>
                 </If>

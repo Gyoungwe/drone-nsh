@@ -23,6 +23,7 @@ import { PAGE, pageStyle } from "../../theme/page";
 import { AcpMcpSection, type McpConnectorItem } from "./AcpMcpSection";
 import { GeneralFastBrainSection } from "./GeneralFastBrainSection";
 import {
+  countAvailableIntegrations,
   extractErrorMessage,
   normalizeSettingsTab,
   validateWebdavUrl,
@@ -135,7 +136,18 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       webdavEnabled.set(Boolean(snap.webdavEnabled));
     });
 
-    safe(client.statusBar?.quota(), (q) => quota.set(q));
+    // Subscription quota is optional (unavailable on pure API-key setups such as DeepSeek).
+    // Never surface quota unavailability as a top-level red error banner.
+    if (client.statusBar?.quota) {
+      void client.statusBar.quota().then(
+        (q) => {
+          if (!cancelled) quota.set(q);
+        },
+        () => {
+          if (!cancelled) quota.set(null);
+        },
+      );
+    }
     safe(client.settings.listProviders(), (list) => providers.set(list));
     safe(client.settings.listModels(), (list) => models.set(list));
     safe(client.settings.listSkills(), (list) => skills.set(list));
@@ -180,7 +192,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       id: "integrations",
       label: settingsT("navIntegrations"),
       shortLabel: settingsT("navIntegrationsShort"),
-      badge: integrations().filter((i) => i.enabled).length,
+      badge: countAvailableIntegrations(integrations()),
     },
     {
       id: "fastbrain",
@@ -357,6 +369,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                       </Text>
                       <If when={item().badge !== undefined}>
                         <Text
+                          testID={`settings-nav-badge-${item().id}`}
                           style={{
                             fontSize: 11,
                             fontVariant: [...TYPOGRAPHY.tabularNums],
