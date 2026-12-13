@@ -1,7 +1,7 @@
 import { EmptyState } from "../../primitives/Frames";
 import { language } from "../../i18n";
 import {MAX_READING_WIDTH} from "./layout";
-import {useFiles} from "./files";
+import { isImageAttachment, useFiles } from "./files";
 import {hydrateChild, upsertTrace, updateChildren} from "./turn";
 import { resetSource, turnMemory } from "./Sources";
 import { TurnProposals } from "./TurnProposals";
@@ -226,17 +226,20 @@ export function ConversationScreen(props: ConversationScreenProps) {
     attached: readonly AttachmentChipItem[],
   ) => {
     const text = rawText.trim();
-    if (!text) return;
+    if (!text && attached.length === 0) return;
 
     const targetSessionId = props.sessionId;
     const targetClient = props.client;
     const myTurnGen = ++turnGen;
 
+    const hasImage = attached.some((a) => isImageAttachment(a));
+    const baseText = text || (hasImage ? ct("conv.imageOnlyPrompt") : ct("conv.attachmentOnlyPrompt"));
     const attachmentSuffix =
       attached.length > 0
         ? `\n\n[Attachments: ${attached.map((a) => a.path).join(", ")}]`
         : "";
-    const fullText = `${text}${attachmentSuffix}`;
+    const fullText = `${baseText}${attachmentSuffix}`;
+    const activeModelRef = modelChoice() ?? props.selectedModelId;
 
     suppressAutoDequeue = false;
     streamTerminated = false;
@@ -260,13 +263,19 @@ export function ConversationScreen(props: ConversationScreenProps) {
     });
 
     try {
-      const paths=attached.map(a=>a.path);
-      if(paths.length) {
-        if(!targetClient.workspace.validateAttachments) throw Object.assign(Error(),{code:"ATTACHMENT_UNREADABLE"});
-        await targetClient.workspace.validateAttachments(paths);
-        if(turnGen!==myTurnGen || props.sessionId!==targetSessionId) return;
+      const paths = attached.map((a) => a.path);
+      if (paths.length) {
+        if (targetClient.workspace.validateAttachments) {
+          await targetClient.workspace.validateAttachments(paths);
+          if (turnGen !== myTurnGen || props.sessionId !== targetSessionId) return;
+        }
       }
-      const { messageId } = await targetClient.sessions.send(targetSessionId, fullText, paths, { thinkingLevel: thinking(), modelRef: modelChoice() });
+      const { messageId } = await targetClient.sessions.send(
+        targetSessionId,
+        fullText,
+        paths.length > 0 ? paths : undefined,
+        { thinkingLevel: thinking(), modelRef: activeModelRef },
+      );
       if (
         props.sessionId !== targetSessionId ||
         props.client !== targetClient ||
@@ -312,6 +321,9 @@ export function ConversationScreen(props: ConversationScreenProps) {
           draft.set(text);
           attachments.set(attached);
           files.blocked.set(true);
+        }else if(code==="VISION_UNSUPPORTED"){
+          draft.set(text);
+          attachments.set(attached);
         }else if(code!=="SESSION_READ_ONLY") failedPrompt.set({ text, attachments: attached });
       });
     }
@@ -319,8 +331,8 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
   const handleSendOrQueue = () => {
     const text = draft().trim();
-    if (!text) return;
     const currentAttachments = attachments();
+    if (!text && currentAttachments.length === 0) return;
 
     if (running()) {
       const queue = pendingQueue();
@@ -781,7 +793,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
             selectedBot={props.selectedBot}
             onSelectBot={props.onSelectBot}
             models={props.models}
-            selectedModelId={props.selectedModelId}
+            selectedModelId={modelChoice() ?? props.selectedModelId}
             onSelectModel={value => { modelChoice.set(value); props.onSelectModel?.(value); }}
           />
         </View>

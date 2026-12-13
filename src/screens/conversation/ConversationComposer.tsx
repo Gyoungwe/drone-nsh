@@ -1,12 +1,13 @@
-import { modelOptions as availableOptions } from "../../client/model-options";
+import { modelOptions as availableOptions, modelRef } from "../../client/model-options";
 import { Image, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
 import type { ModelInfo, ProjectSpace, WorkspaceEntry } from "../../client";
 import { BotSelect } from "../home/BotSelect";
-import { ActionChip, CountBadge, Select, V2Button } from "../../primitives";
+import { ActionChip, CountBadge, InlineBanner, Select, V2Button } from "../../primitives";
 import { palette, RADIUS, type InsectId } from "../../theme";
+import { isImageAttachment } from "./files";
 import { MAX_PENDING_QUEUE } from "./PendingQueueBar";
 import { ct } from "./strings";
 
@@ -71,11 +72,27 @@ export function ConversationComposer(props: ConversationComposerProps) {
     value, label: language() === "zh" ? "思考 · " + names[index] : "Thinking · " + value,
   }));
   const trimmed = () => props.draft.trim();
-  const canSubmit = () => !props.blocked && trimmed().length > 0 && !isComposing();
+  const hasAttachments = () => props.attachments.length > 0;
+  const canSubmit = () => !props.blocked && (trimmed().length > 0 || hasAttachments()) && !isComposing();
   const isQueueFull = () => props.running && props.queueCount >= MAX_PENDING_QUEUE;
 
   const modelOptions = () => availableOptions(props.models ?? []);
-  const effectiveModelId = () => modelOptions().find(m => m.value === props.selectedModelId)?.value ?? modelOptions()[0]?.value ?? "";
+  const activeModel = (): ModelInfo | undefined => {
+    const enabled = (props.models ?? []).filter((m) => m.enabled === true);
+    if (enabled.length === 0) return undefined;
+    const sel = props.selectedModelId;
+    if (sel) {
+      const matched = enabled.find((m) => modelRef(m) === sel || m.id === sel);
+      if (matched) return matched;
+    }
+    return enabled[0];
+  };
+  const effectiveModelId = () => {
+    const m = activeModel();
+    return m ? modelRef(m) : (modelOptions()[0]?.value ?? "");
+  };
+  const hasImageAttachment = () => props.attachments.some((att) => isImageAttachment(att));
+  const showVisionWarning = () => hasImageAttachment() && activeModel()?.supportsVision === false;
   const activeProjects = () => (props.projects ?? []).filter(p => !p.archived);
   const showProjectPicker = () => home() && Boolean(props.onSelectProject) && activeProjects().length > 0;
   const projectOptions = () => {
@@ -95,17 +112,27 @@ export function ConversationComposer(props: ConversationComposerProps) {
   };
 
   return (
-    <View
-      testID={props.testID ?? "conversation-composer"}
-      style={{
-        borderRadius: RADIUS.panel,
-        borderWidth: 1,
-        borderColor: focused() ? palette().borderStrong : palette().border,
-        backgroundColor: palette().surface,
-        paddingHorizontal: 12, paddingVertical: 10,
-        gap: 8,
-      }}
-    >
+    <View style={{ gap: 8 }}>
+      <If when={showVisionWarning()}>
+        <InlineBanner
+          testID="composer-vision-warning"
+          tone="warn"
+          title={ct("conv.visionUnsupportedTitle")}
+        >
+          {ct("conv.visionUnsupportedHint")}
+        </InlineBanner>
+      </If>
+      <View
+        testID={props.testID ?? "conversation-composer"}
+        style={{
+          borderRadius: RADIUS.panel,
+          borderWidth: 1,
+          borderColor: focused() ? palette().borderStrong : palette().border,
+          backgroundColor: palette().surface,
+          paddingHorizontal: 12, paddingVertical: 10,
+          gap: 8,
+        }}
+      >
       {/* Lightweight attachment preview strip */}
       <If when={props.attachments.length > 0}>
         <View
@@ -119,12 +146,12 @@ export function ConversationComposer(props: ConversationComposerProps) {
         >
           <Each of={props.attachments} key={(att) => att.id}>
             {(att) => (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-                <If when={/\.(png|jpg|jpeg|webp|gif)$/i.test(att().name)}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <If when={isImageAttachment(att())}>
                   <Image src={"file://" + encodeURI(att().path)} style={{ width: 44, height: 44, borderRadius: 6 }} />
                 </If>
                 <ActionChip
-                  label={att().name}
+                  label={isImageAttachment(att()) ? `🖼 ${att().name}` : att().name}
                   testID={`attachment-chip-${att().id}`}
                   onPress={() => props.onPreviewAttachment?.(att())}
                 />
@@ -274,6 +301,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
             {home() ? homeStr("composer.submit") : child() ? ct("conv.subagentSend") : props.running ? ct("conv.enqueue") : ct("conv.send")}
           </V2Button>
         </View>
+      </View>
       </View>
     </View>
   );

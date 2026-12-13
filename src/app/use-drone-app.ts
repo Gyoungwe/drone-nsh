@@ -643,8 +643,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         activeBot.set(payload.botId);
         selectedModelId.set(payload.modelId);
       });
+      const rawTitle = payload.text.trim() || payload.attachments[0]?.name || "";
       const title =
-        payload.text.length > 42 ? `${payload.text.slice(0, 42)}…` : payload.text;
+        rawTitle.length > 42 ? `${rawTitle.slice(0, 42)}…` : (rawTitle || undefined);
       await createNewSession({
         title,
         home: payload,

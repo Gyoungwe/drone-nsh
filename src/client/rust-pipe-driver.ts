@@ -219,7 +219,13 @@ export class RustPipeDriver implements DroneClient {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error("Pipe invoke timeout: " + method));
-      }, this.#config.invokeTimeoutMs ?? (/^workspace\.pick|^knowledge\.pickVaultFolder$|^settings\.pickExtensionFolder$|^settings\.importLocalLayaDir$|^settings\.installLocalLaya$|^settings\.installSkill$|^settings\.syncWebdavNow$|^settings\.authorizeConnector$|^settings\.authorizeProvider$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$/.test(method) ? 125000 : 30000));
+      }, this.#config.invokeTimeoutMs ?? (
+        /^settings\.authorizeProvider$/.test(method)
+          ? 180000
+          : /^workspace\.pick|^knowledge\.pickVaultFolder$|^settings\.pickExtensionFolder$|^settings\.importLocalLayaDir$|^settings\.installLocalLaya$|^settings\.installSkill$|^settings\.syncWebdavNow$|^settings\.authorizeConnector$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$/.test(method)
+            ? 125000
+            : 30000
+      ));
       this.pending.set(id, { resolve: value => resolve(value as T), reject, timer });
       try {
         send(pipe, { type: "invoke", id, method, args });

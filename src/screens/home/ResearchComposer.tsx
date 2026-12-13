@@ -57,7 +57,7 @@ export function ResearchComposer(props: ResearchComposerProps) {
   const busy = () => props.submitting || files.picking();
   const commitSubmit = async (input = draft()) => {
     const text = input.trim();
-    if (!text || busy()) return;
+    if ((!text && files.attachments().length === 0) || busy()) return;
     error.set(null);
     const chosenProject = selectedProject();
     const hasProjects = activeProjects().length > 0;
