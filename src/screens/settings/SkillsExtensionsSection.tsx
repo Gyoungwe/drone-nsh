@@ -21,6 +21,7 @@ import {
   extractErrorMessage,
   normalizeSkillRepo,
   resolveSkillRepoUrl,
+  sanitizeSkillMarkdown,
 } from "./helpers";
 import { settingsT } from "./strings";
 
@@ -182,10 +183,13 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
       );
       sectionNotice.set({
         tone: "ok",
-        text: settingsT("extUpdatedHotReload", {
-          name: extensionName(updated.name),
-          version: updated.version,
-        }),
+        text:
+          updated.updated === false && updated.upToDate
+            ? `${extensionName(updated.name)} (${settingsT("upToDateBadge")} · v${updated.version})`
+            : settingsT("extUpdatedHotReload", {
+                name: extensionName(updated.name),
+                version: updated.version,
+              }),
       });
     } catch (err) {
       sectionNotice.set({
@@ -361,7 +365,9 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
                               <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
                                 {sk().name}
                               </Text>
-                              <MetaTag>{`v${sk().version}`}</MetaTag>
+                              <If when={Boolean(sk().version)}>
+                                <MetaTag>{`v${sk().version}`}</MetaTag>
+                              </If>
                             </View>
                             <Text
                               style={{
@@ -415,7 +421,9 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
                 <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
                   {inlinePreviewSkill()!.name}
                 </Text>
-                <MetaTag>{`v${inlinePreviewSkill()!.version}`}</MetaTag>
+                <If when={Boolean(inlinePreviewSkill()!.version)}>
+                  <MetaTag>{`v${inlinePreviewSkill()!.version}`}</MetaTag>
+                </If>
               </View>
               <V2Button variant="ghost" size="xs" onPress={() => inlinePreviewSkill.set(null)}>
                 {settingsT("skillPreviewClose")}
@@ -427,7 +435,7 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
             <If when={Boolean(inlinePreviewSkill()!.detailMarkdown)}>
               <Scroll style={{ maxHeight: 220, backgroundColor: palette().canvas, borderRadius: RADIUS.control, padding: 8 }}>
                 <TextView
-                  markdown={inlinePreviewSkill()!.detailMarkdown}
+                  markdown={sanitizeSkillMarkdown(inlinePreviewSkill()!.detailMarkdown)}
                   selectable={true}
                   styles={{
                     heading1: { fontSize: 14, fontWeight: "600", color: palette().ink },

@@ -344,11 +344,19 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
                   <If when={Boolean(agent().version)}>
                     <MetaTag>{`v${agent().version}`}</MetaTag>
                   </If>
-                  <If when={Boolean(agent().fullPermission)}>
+                  <If when={Boolean(agent().fullPermission ?? agent().fullPermissions)}>
                     <MetaTag tone="accent">{settingsT("acpFullPermission")}</MetaTag>
                   </If>
-                  <MetaTag tone={agent().toolRouting ? "accent" : "default"}>
-                    {agent().toolRouting ? settingsT("acpToolRouting") : settingsT("acpNoRouting")}
+                  <MetaTag
+                    tone={
+                      (agent().toolRouting ?? Boolean(agent().routeCapabilities?.length))
+                        ? "accent"
+                        : "default"
+                    }
+                  >
+                    {(agent().toolRouting ?? Boolean(agent().routeCapabilities?.length))
+                      ? settingsT("acpToolRouting")
+                      : settingsT("acpNoRouting")}
                   </MetaTag>
                 </View>
                 <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle }}>

@@ -1348,11 +1348,16 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         const latencyMs = assistance.mode === "local" ? 12 : 96;
         assistance.latencyMs = latencyMs;
         settings.fastBrainLatencyMs = latencyMs;
+        const msg =
+          assistance.mode === "local"
+            ? "本地 Laya 推理就绪（12 ms）"
+            : `Jev ${assistance.model} 连通正常（96 ms）`;
         return {
           ok: true,
           latencyMs,
           model: assistance.mode === "local" ? (localLaya.modelId ?? "drone-laya-zh-en-v1") : assistance.model,
-          message: assistance.mode === "local" ? "本地 Laya 推理就绪（12 ms）" : `Jev ${assistance.model} 连通正常（96 ms）`,
+          message: msg,
+          detail: msg,
         };
       },
       async getLocalLayaStatus() {
@@ -1484,7 +1489,8 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       async logoutProvider(id) {
         const i = providers.findIndex(p => p.provider === id);
         if (i < 0) throw new Error("Unknown provider");
-        return providers[i] = { ...providers[i]!, connected: false, accountHint: undefined };
+        providers[i] = { ...providers[i]!, connected: false, accountHint: undefined };
+        return providers.map(p => ({ ...p }));
       },
       async configureModel(ref, patch) {
         const i = models.findIndex(m => m.provider + "/" + m.id === ref);
@@ -1768,12 +1774,14 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         if (!settings.webdavEnabled || !settings.webdavUrl?.trim()) {
           throw new Error("请先启用 WebDAV 并填写远端地址");
         }
+        const msg = "双向同步完成：上传 3 篇笔记，拉取 1 篇更新";
         return {
           ok: true,
           uploaded: 3,
           downloaded: 1,
           syncedAt: "刚刚",
-          message: "双向同步完成：上传 3 篇笔记，拉取 1 篇更新",
+          message: msg,
+          detail: msg,
         };
       },
     },

@@ -235,7 +235,7 @@ export function LinkSyncSection(props: LinkSyncSectionProps) {
       const res = await props.client.settings.syncWebdavNow();
       webdavSyncNotice.set({
         tone: res.ok ? "ok" : "err",
-        text: res.message,
+        text: res.message || res.detail || (res.ok ? settingsT("webdavSavedNotice") : ""),
       });
     } catch (err) {
       webdavError.set(extractErrorMessage(err, "WebDAV 立即同步失败", "WebDAV sync failed"));

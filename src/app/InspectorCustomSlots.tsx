@@ -7,6 +7,11 @@ import type { BotSquadronMember, ComputeJob, SkillCatalogEntry } from "../client
 import { language } from "../i18n";
 import { MetaTag, StatusChip, V2Button } from "../primitives";
 import { countDocStats } from "../screens/ops";
+import {
+  normalizeSkillRepo,
+  resolveSkillRepoUrl,
+  sanitizeSkillMarkdown,
+} from "../screens/settings/helpers";
 import { assistantName, assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../theme";
 
 export interface BotDocEditorSlotProps {
@@ -216,37 +221,14 @@ export interface SkillPreviewSlotProps {
   readonly onClose: () => void;
 }
 
-function resolveSkillRepoUrl(repo: string): string | null {
-  const trimmed = repo.trim();
-  if (!trimmed) return null;
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i.test(trimmed)) {
-    return `https://github.com/${trimmed}`;
-  }
-  if (/^npm:@?gyoungwe\//i.test(trimmed) || trimmed.toLowerCase().includes("drone-plugins")) {
-    return "https://github.com/Gyoungwe/drone-plugins";
-  }
-  return null;
-}
-
-function normalizeSkillRepoLabel(repo: string): string {
-  const trimmed = repo.trim();
-  if (!trimmed) return "Gyoungwe/drone-plugins";
-  if (/^npm:@?gyoungwe\//i.test(trimmed) || trimmed.toLowerCase().includes("drone-plugins")) {
-    return "Gyoungwe/drone-plugins";
-  }
-  const gh = /^https?:\/\/github\.com\/([^/]+\/[^/]+?)(?:\.git|\/|$)/i.exec(trimmed);
-  if (gh) return gh[1]!;
-  return trimmed;
-}
-
 /**
  * Coplanar right-pane Skill Chinese/English overview & Markdown guide preview.
  */
 export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
   const isZh = () => language() === "zh";
-  const repoLabel = () => normalizeSkillRepoLabel(props.skill.repo);
+  const repoLabel = () => normalizeSkillRepo(props.skill.repo);
   const repoHref = () => resolveSkillRepoUrl(props.skill.repo);
+  const safeMarkdown = () => sanitizeSkillMarkdown(props.skill.detailMarkdown);
 
   return (
     <View testID="inspector-skill-slot" style={{ gap: 10 }}>
@@ -310,7 +292,7 @@ export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
         </Text>
       </View>
 
-      <If when={Boolean(props.skill.detailMarkdown) && props.skill.detailMarkdown !== (isZh() ? props.skill.summaryZh : props.skill.summaryEn)}>
+      <If when={Boolean(safeMarkdown()) && safeMarkdown() !== (isZh() ? props.skill.summaryZh : props.skill.summaryEn)}>
         <View
           style={{
             borderTopWidth: 1,
@@ -332,7 +314,7 @@ export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
           >
             <View testID="inspector-skill-detail">
               <TextView
-                markdown={props.skill.detailMarkdown}
+                markdown={safeMarkdown()}
                 selectable={true}
                 options={{ math: true, alerts: true, links: true }}
                 styles={{

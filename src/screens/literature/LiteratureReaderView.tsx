@@ -690,8 +690,15 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
   };
 
   const handleTranslationModelChange = (modelRef: string) => {
+    const prev = selectedTranslationModel();
     selectedTranslationModel.set(modelRef);
-    void props.client.settings.patch({ translationModel: modelRef }).catch(() => {});
+    translateError.set(null);
+    void props.client.settings.patch({ translationModel: modelRef }).catch((err) => {
+      selectedTranslationModel.set(prev);
+      translateError.set(
+        actionError(err, "保存翻译模型失败，请重试。", "Failed to save translation model."),
+      );
+    });
   };
 
   const handleSaveToVault = (payload: Parameters<NonNullable<DroneClient["literature"]["saveExcerptToVault"]>>[1]) => {

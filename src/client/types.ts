@@ -247,8 +247,10 @@ export interface IntegrationToggleEntry {
   readonly binaryPath?: string;
   readonly version?: string;
   readonly fullPermission?: boolean;
+  readonly fullPermissions?: boolean;
   readonly toolRouting?: boolean;
   readonly available?: boolean;
+  readonly routeCapabilities?: readonly string[];
   readonly transport?: "https" | "stdio";
   readonly url?: string;
   readonly command?: string;
@@ -274,18 +276,39 @@ export interface UpdateMcpServerPatch {
   readonly enabled?: boolean;
 }
 
-export type LocalLayaInstallState = "not_installed" | "downloading" | "ready" | "error";
+export type LocalLayaInstallState =
+  | "not_installed"
+  | "not-installed"
+  | "downloading"
+  | "installing"
+  | "ready"
+  | "ready-idle"
+  | "running"
+  | "error";
+
+export interface LocalLayaInstallProgress {
+  readonly stage?: string;
+  readonly downloadedBytes?: number;
+  readonly totalBytes?: number;
+  readonly file?: string;
+}
 
 export interface LocalLayaStatusView {
   readonly installed: boolean;
   readonly state: LocalLayaInstallState;
-  readonly modelId?: string;
+  readonly runtimeReady?: boolean;
+  readonly platformSupported?: boolean;
+  readonly modelId?: string | null;
+  readonly modelSource?: string | null;
+  readonly modelDir?: string | null;
+  readonly diskBytes?: number;
   readonly dir?: string;
   readonly repoId?: string;
   readonly fileName?: string;
   readonly percent?: number;
   readonly downloadedBytes?: number;
   readonly totalBytes?: number;
+  readonly progress?: LocalLayaInstallProgress;
   readonly error?: string;
 }
 
@@ -357,7 +380,8 @@ export interface WebdavSyncResult {
   readonly ok: boolean;
   readonly uploaded?: number;
   readonly downloaded?: number;
-  readonly message: string;
+  readonly message?: string;
+  readonly detail?: string;
   readonly syncedAt?: string;
 }
 
@@ -562,7 +586,7 @@ export interface DroneClient {
     setFastBrainMode(mode: FastBrainStatus["mode"]): Promise<FastBrainStatus>;
     setFastBrainKey(key: string | null): Promise<FastBrainStatus>;
     setFastBrainModel?(model: string): Promise<FastBrainStatus>;
-    testFastBrain?(): Promise<{ ok: boolean; latencyMs: number; message: string; model?: string }>;
+    testFastBrain?(): Promise<{ ok: boolean; latencyMs: number; message?: string; detail?: string; model?: string }>;
     getLocalLayaStatus?(): Promise<LocalLayaStatusView>;
     installLocalLaya?(): Promise<LocalLayaStatusView>;
     cancelLocalLayaInstall?(): Promise<LocalLayaStatusView>;
@@ -572,7 +596,7 @@ export interface DroneClient {
     patch(patch: Partial<DroneSettingsSnapshot>): Promise<DroneSettingsSnapshot>;
     // Optional host capabilities. Credential entry stays in the host's authorization window.
     authorizeProvider?(provider: string, kind: ProviderAuthInfo["authKind"]): Promise<ProviderAuthInfo>;
-    logoutProvider?(provider: string): Promise<ProviderAuthInfo>;
+    logoutProvider?(provider: string): Promise<ProviderAuthInfo[] | ProviderAuthInfo>;
     configureModel?(ref: string, patch: { contextWindow?: number; supportsVision?: boolean }): Promise<ModelInfo[]>;
     setExtensionEnabled?(id: string, enabled: boolean): Promise<void>;
     pickExtensionFolder?(): Promise<string | null>;
@@ -592,7 +616,7 @@ export interface DroneClient {
     updateSkill(id: string): Promise<SkillCatalogEntry>;
     listIntegrations(): Promise<IntegrationToggleEntry[]>;
     toggleIntegration(id: string, enabled: boolean): Promise<IntegrationToggleEntry>;
-    updateBuiltinExtension(name: string): Promise<BuiltinExtensionInfo>;
+    updateBuiltinExtension(name: string): Promise<BuiltinExtensionInfo & { updated?: boolean; upToDate?: boolean; message?: string }>;
     testProvider(provider: string): Promise<{ ok: boolean; latencyMs: number; message: string }>;
     mobileLinkStatus(): Promise<MobileLinkStatus>;
     setMobileLinkPrefs?(patch: { enabled?: boolean; accessMode?: MobileAccessMode }): Promise<MobileLinkStatus>;

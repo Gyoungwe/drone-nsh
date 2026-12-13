@@ -1,4 +1,9 @@
 import { expect, open, test } from "nsh/test";
+import {
+  normalizeLocalLayaStatus,
+  resolveSkillRepoUrl,
+  sanitizeSkillMarkdown,
+} from "./settings/helpers";
 
 test("S3-32b: DroneApp 5-domain settings eliminates right-rail ghost leak, supports resizable skill rail, single title, and repo button", async () => {
   const app = await open("../../__app_harness__.tsx", { width: 1440, height: 900, platform: "macos" });
@@ -207,4 +212,71 @@ test("S3-32b: LiteratureReaderView strictly filters out disabled models and neve
   await app.waitFor("id:lit-translate-model-empty");
   expect(app.shows("id:lit-translate-model-select")).toBe(false);
   expect(app.texts().join("\n")).not.toContain("DeepSeek R1");
+});
+
+test("S3-32b security & host-contract alignment: sanitizeSkillMarkdown, resolveSkillRepoUrl, and normalizeLocalLayaStatus", () => {
+  const dirty = [
+    "# Skill",
+    "<script>alert(1)</script><img src=x onerror=alert(2)>",
+    "[Safe](https://example.org/docs)",
+    "[XSS](javascript:alert(1))",
+    "[Local](file:///etc/passwd)",
+    "[Data](data:text/html,boom)",
+    "<javascript:alert(3)>",
+    "```html\n<div>preserved code block</div>\n```",
+  ].join("\n");
+  const clean = sanitizeSkillMarkdown(dirty);
+  expect(clean).toContain("[Safe](https://example.org/docs)");
+  expect(clean).toContain("XSS");
+  expect(clean).toContain("Local");
+  expect(clean).toContain("<div>preserved code block</div>");
+  expect(clean).not.toContain("<script");
+  expect(clean).not.toContain("onerror");
+  expect(clean).not.toContain("javascript:");
+  expect(clean).not.toContain("file:///");
+  expect(clean).not.toContain("data:text/html");
+
+  expect(resolveSkillRepoUrl("Gyoungwe/drone-plugins")).toBe("https://github.com/Gyoungwe/drone-plugins");
+  expect(resolveSkillRepoUrl("https://github.com/Gyoungwe/drone-plugins")).toBe(
+    "https://github.com/Gyoungwe/drone-plugins",
+  );
+  expect(resolveSkillRepoUrl("javascript:alert(1)")).toBe(null);
+  expect(resolveSkillRepoUrl("file:///etc/passwd")).toBe(null);
+  expect(resolveSkillRepoUrl("https://user:pass@evil.example/repo")).toBe(null);
+
+  const downloading = normalizeLocalLayaStatus({
+    installed: false,
+    runtimeReady: false,
+    platformSupported: true,
+    modelId: "drone-laya-zh-en-v1",
+    modelSource: "builtin-hf",
+    modelDir: null,
+    diskBytes: 0,
+    state: "installing",
+    progress: { stage: "downloading-model", downloadedBytes: 256, totalBytes: 1024, file: "laya.gguf" },
+  });
+  expect(downloading).toMatchObject({
+    installed: false,
+    state: "downloading",
+    fileName: "laya.gguf",
+    percent: 25,
+    downloadedBytes: 256,
+    totalBytes: 1024,
+  });
+
+  const ready = normalizeLocalLayaStatus({
+    installed: true,
+    runtimeReady: true,
+    platformSupported: true,
+    modelId: "drone-laya-zh-en-v1",
+    modelSource: "custom-local",
+    modelDir: "/Users/lab/models/laya",
+    diskBytes: 1024,
+    state: "ready-idle",
+  });
+  expect(ready).toMatchObject({
+    installed: true,
+    state: "ready",
+    dir: "/Users/lab/models/laya",
+  });
 });

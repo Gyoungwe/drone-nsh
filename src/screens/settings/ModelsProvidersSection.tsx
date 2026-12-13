@@ -186,7 +186,9 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
     statusNotice.set(null);
     try {
       const updated = await props.client.settings.logoutProvider(target.provider);
-      const next = props.providers.map((p) => (p.provider === updated.provider ? updated : p));
+      const next = Array.isArray(updated)
+        ? updated
+        : props.providers.map((p) => (p.provider === updated.provider ? updated : p));
       props.onProvidersChange(next);
       const refreshedModels = await props.client.settings.listModels();
       props.onModelsChange(refreshedModels);
@@ -249,7 +251,7 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
   const handleToggleModel = async (m: ModelInfo) => {
     statusNotice.set(null);
     try {
-      const next = await props.client.settings.toggleModelEnabled(m.id, !(m.enabled === true));
+      const next = await props.client.settings.toggleModelEnabled(modelRef(m), !(m.enabled === true));
       props.onModelsChange(next);
     } catch (err) {
       statusNotice.set({

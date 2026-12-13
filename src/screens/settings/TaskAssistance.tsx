@@ -11,7 +11,13 @@ import {
   V2Button,
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { clampPct, extractErrorMessage, formatBytes } from "./helpers";
+import {
+  clampPct,
+  extractErrorMessage,
+  formatBytes,
+  normalizeLocalLayaStatus,
+  type NormalizedLocalLayaStatus,
+} from "./helpers";
 import { settingsT as t } from "./strings";
 
 type Choice = NonNullable<FastBrainStatus["mode"]> | "off";
@@ -23,9 +29,10 @@ export function TaskAssistance(props: {
 }) {
   const keyError = signal<ViewRef | null>(null);
   const status = signal<FastBrainStatus | null>(null);
-  const localLaya = signal<LocalLayaStatusView | null>(null);
+  const localLaya = signal<NormalizedLocalLayaStatus | null>(null);
   const busy = signal(false);
-  const layaBusy = signal(false);
+  const layaAction = signal<"install" | "cancel" | "other" | null>(null);
+  const layaBusy = () => layaAction() !== null;
   const testing = signal(false);
   const testResult = signal<{ tone: "ok" | "err"; text: string } | null>(null);
   const error = signal<"read" | "write" | "empty" | null>(null);
@@ -44,7 +51,7 @@ export function TaskAssistance(props: {
       localLaya: result.localLaya,
     };
     status.set(next);
-    if (result.localLaya) localLaya.set(result.localLaya);
+    if (result.localLaya) localLaya.set(normalizeLocalLayaStatus(result.localLaya));
     props.onStatusChange?.(next);
   };
 
@@ -67,7 +74,7 @@ export function TaskAssistance(props: {
           void client.settings
             .getLocalLayaStatus()
             .then((laya) => {
-              if (seq === generation) localLaya.set(laya);
+              if (seq === generation) localLaya.set(normalizeLocalLayaStatus(laya));
             })
             .catch((err) => {
               if (seq === generation) {
@@ -91,14 +98,13 @@ export function TaskAssistance(props: {
     const unsub = client.events.subscribe((event) => {
       if (event.type !== "local_laya_progress") return;
       if (event.status) {
-        localLaya.set(event.status);
+        localLaya.set(normalizeLocalLayaStatus(event.status));
         return;
       }
-      localLaya.update((prev) => {
-        const nextState = event.state ?? prev?.state ?? "downloading";
-        return {
-          installed: nextState === "ready",
-          state: nextState,
+      localLaya.update((prev) =>
+        normalizeLocalLayaStatus({
+          installed: prev?.installed ?? false,
+          state: event.state ?? prev?.state ?? "downloading",
           modelId: prev?.modelId ?? "drone-laya-zh-en-v1",
           dir: prev?.dir,
           repoId: prev?.repoId ?? "Gyoungwe/drone-laya-zh-en-v1",
@@ -107,8 +113,8 @@ export function TaskAssistance(props: {
           downloadedBytes: event.downloadedBytes ?? prev?.downloadedBytes,
           totalBytes: event.totalBytes ?? prev?.totalBytes,
           error: event.error,
-        };
-      });
+        }),
+      );
     });
     return () => unsub();
   });
@@ -148,9 +154,10 @@ export function TaskAssistance(props: {
     testResult.set(null);
     try {
       const res = await props.client.settings.testFastBrain();
+      const text = res.message || res.detail || `${res.latencyMs} ms`;
       testResult.set({
         tone: res.ok ? "ok" : "err",
-        text: res.message || `${res.latencyMs} ms`,
+        text,
       });
     } catch (err) {
       testResult.set({
@@ -163,6 +170,7 @@ export function TaskAssistance(props: {
   };
 
   const runLayaAction = async (
+    kind: "install" | "cancel" | "other",
     action: (() => Promise<LocalLayaStatusView>) | undefined,
     fallbackZh: string,
     fallbackEn: string,
@@ -171,15 +179,19 @@ export function TaskAssistance(props: {
       layaError.set(extractErrorMessage("", fallbackZh, fallbackEn));
       return;
     }
-    layaBusy.set(true);
+    layaAction.set(kind);
     layaError.set(null);
     try {
       const next = await action();
-      localLaya.set(next);
+      const normalized = normalizeLocalLayaStatus(next);
+      if (normalized) localLaya.set(normalized);
     } catch (err) {
-      layaError.set(extractErrorMessage(err, fallbackZh, fallbackEn));
+      const code = (err as { code?: unknown } | null)?.code;
+      if (code !== "CANCELLED") {
+        layaError.set(extractErrorMessage(err, fallbackZh, fallbackEn));
+      }
     } finally {
-      layaBusy.set(false);
+      if (layaAction() === kind) layaAction.set(null);
     }
   };
 
@@ -280,6 +292,7 @@ export function TaskAssistance(props: {
                     disabled={layaBusy()}
                     onPress={() =>
                       void runLayaAction(
+                        "install",
                         props.client.settings.installLocalLaya,
                         "启动本地模型下载失败",
                         "Failed to start HuggingFace download",
@@ -295,6 +308,7 @@ export function TaskAssistance(props: {
                     disabled={layaBusy()}
                     onPress={() =>
                       void runLayaAction(
+                        "other",
                         () =>
                           props.client.settings.importLocalLayaDir
                             ? props.client.settings.importLocalLayaDir()
@@ -340,9 +354,10 @@ export function TaskAssistance(props: {
                     testID="laya-cancel-btn"
                     variant="secondary"
                     size="xs"
-                    disabled={layaBusy()}
+                    disabled={layaAction() === "cancel"}
                     onPress={() =>
                       void runLayaAction(
+                        "cancel",
                         props.client.settings.cancelLocalLayaInstall,
                         "取消下载失败",
                         "Failed to cancel download",
@@ -380,6 +395,7 @@ export function TaskAssistance(props: {
                     disabled={layaBusy()}
                     onPress={() =>
                       void runLayaAction(
+                        "other",
                         props.client.settings.uninstallLocalLaya,
                         "卸载本地模型失败",
                         "Failed to uninstall local model",
