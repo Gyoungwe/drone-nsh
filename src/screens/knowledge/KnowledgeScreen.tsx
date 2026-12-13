@@ -320,11 +320,23 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
     lastKnowledgeRev = rev;
     const focusPath = props.knowledgeFocusPath ?? selectedPath() ?? undefined;
     const targetClient = props.client;
-    void refreshTree(targetClient, focusPath).then(async () => {
-      if (props.client !== targetClient) return;
-      const nextVaults = await targetClient.knowledge.listVaults().catch(() => vaults());
-      if (props.client === targetClient) vaults.set(nextVaults);
-    });
+    const doc = activeDoc();
+    const hasUnsavedDraft = Boolean(doc && doc.content !== draftContent());
+    const task = hasUnsavedDraft
+      ? readTree(targetClient).then((nodes) => {
+          if (props.client !== targetClient) return;
+          noVaultBound.set(false);
+          treeNodes.set(nodes);
+          expandedIds.set(collectTopFolderIds(nodes));
+        })
+      : refreshTree(targetClient, focusPath);
+    void task
+      .then(async () => {
+        if (props.client !== targetClient) return;
+        const nextVaults = await targetClient.knowledge.listVaults().catch(() => vaults());
+        if (props.client === targetClient) vaults.set(nextVaults);
+      })
+      .catch(() => undefined);
   });
 
   // Bootstrap tree and vaults: auto-expand top folders and open first visible note

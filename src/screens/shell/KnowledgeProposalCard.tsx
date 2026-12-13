@@ -36,13 +36,18 @@ function parseUnifiedDiff(diffText: string): {
   const lines: ParsedDiffLine[] = [];
   let added = 0;
   let removed = 0;
+  let inHunk = false;
   for (let i = 0; i < raw.length; i++) {
     const line = raw[i] ?? "";
     let kind: ParsedDiffLine["kind"] = "context";
-    if (line.startsWith("+++") || line.startsWith("---")) {
-      kind = "meta";
-    } else if (line.startsWith("@@")) {
+    if (line.startsWith("@@")) {
       kind = "hunk";
+      inHunk = true;
+    } else if (
+      !inHunk &&
+      (line.startsWith("+++ ") || line.startsWith("--- ") || line === "+++" || line === "---")
+    ) {
+      kind = "meta";
     } else if (line.startsWith("+")) {
       kind = "add";
       added++;
@@ -70,6 +75,19 @@ export function KnowledgeProposalCard(props: KnowledgeProposalCardProps) {
 
   const prop = () => props.proposal;
   const isBusy = () => resolvingDecision() !== null;
+  let previewSeq = 0;
+  let lastProposalKey = "";
+
+  effect(() => {
+    const p = prop();
+    const key = `${p.id}:${p.proposalHash}`;
+    if (lastProposalKey && key !== lastProposalKey) {
+      previewSeq += 1;
+      previewData.set(null);
+      previewError.set(null);
+    }
+    lastProposalKey = key;
+  });
 
   const sourceLine = () => {
     const p = prop();
@@ -89,19 +107,23 @@ export function KnowledgeProposalCard(props: KnowledgeProposalCardProps) {
 
   const handleTogglePreview = async () => {
     if (previewOpen()) {
+      previewSeq += 1;
       previewOpen.set(false);
       return;
     }
     previewOpen.set(true);
     previewError.set(null);
-    if (previewData() || !props.onPreview) return;
+    if (!props.onPreview) return;
 
     const current = prop();
+    const seq = ++previewSeq;
     loadingPreview.set(true);
     try {
       const res = await props.onPreview(current.id, current.sourceProjectCwd);
+      if (seq !== previewSeq || prop().id !== current.id) return;
       previewData.set(res);
     } catch (err) {
+      if (seq !== previewSeq || prop().id !== current.id) return;
       previewError.set(
         actionError(
           err,
@@ -110,20 +132,25 @@ export function KnowledgeProposalCard(props: KnowledgeProposalCardProps) {
         ),
       );
     } finally {
-      loadingPreview.set(false);
+      if (seq === previewSeq) loadingPreview.set(false);
     }
   };
 
   const handleResolve = async (decision: "accept" | "reject") => {
     if (isBusy() || !props.onResolve) return;
     const current = prop();
-    const hash = previewData()?.proposalHash ?? current.proposalHash;
+    const cached = previewData();
+    const hash = cached?.id === current.id ? cached.proposalHash : current.proposalHash;
     resolvingDecision.set(decision);
     try {
-      await props.onResolve(current.id, decision, {
+      const ok = await props.onResolve(current.id, decision, {
         proposalHash: hash,
         projectCwd: current.sourceProjectCwd,
       });
+      if (ok === false) {
+        previewSeq += 1;
+        previewData.set(null);
+      }
     } finally {
       resolvingDecision.set(null);
     }

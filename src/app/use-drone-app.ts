@@ -251,6 +251,13 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const refreshSessionsList = (activeClient: DroneClient) =>
     refreshIfCurrent(activeClient, () => activeClient.sessions.list(), list => sessions.set(list));
 
+  const refreshKnowledgeProposals = (activeClient: DroneClient) =>
+    refreshIfCurrent(
+      activeClient,
+      () => activeClient.knowledge.listProposals(),
+      list => knowledgeProposals.set(list),
+    );
+
   const handleClientEvent = (activeClient: DroneClient, event: DroneEvent) => {
     if (client() !== activeClient) return;
 
@@ -282,6 +289,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       case "stream_delta": {
         if (event.done) {
           void refreshSessionsList(activeClient);
+          void refreshKnowledgeProposals(activeClient);
           if (event.sessionId === activeSessionId()) {
             void refreshSessionContext(event.sessionId, activeClient);
             void refreshWorkspaceFiles(activeCwd(), activeClient);
@@ -442,6 +450,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     });
     if (next === "projects") {
       void refreshWorkspaceFiles(activeCwd(), client());
+    } else if (next === "knowledge") {
+      void refreshKnowledgeProposals(client());
     }
   };
 
@@ -858,6 +868,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
               "Could not resolve knowledge proposal. Check the knowledge base path and write permissions.",
             ),
       );
+      if (isConflict) {
+        void refreshKnowledgeProposals(cur);
+      }
       return false;
     } finally {
       resolvingKnowledgeProposalIds.delete(id);

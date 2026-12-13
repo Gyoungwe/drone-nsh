@@ -169,4 +169,68 @@ describe("S3-33b Knowledge / Wiki Proposals Unified Right Rail Inbox", () => {
 
     expect(app.texts().join("\n")).toContain('+<script>alert("xss")</script>');
   });
+
+  test("Re-previewing after CONFLICT fetches a fresh proposalHash and recovers cleanly", async () => {
+    const app = await open(HARNESS, {
+      width: 1440,
+      height: 900,
+      platform: "macos",
+      host: { params: { conflictRecoverMode: true } },
+    });
+
+    await app.waitFor("id:wiki-proposal-preview-kp-update-scvi");
+    await app.press("id:wiki-proposal-preview-kp-update-scvi");
+    await app.waitFor("id:wiki-proposal-diff-kp-update-scvi");
+
+    // First accept hits CONFLICT and invalidates cached preview
+    await app.press("id:wiki-proposal-accept-kp-update-scvi");
+    await app.waitFor("id:inspector-proposal-error");
+
+    // Collapse & re-open preview -> must re-fetch fresh proposalHash instead of returning stale cache
+    await app.press("id:wiki-proposal-preview-kp-update-scvi");
+    await app.waitUntil(() => !app.shows("id:wiki-proposal-diff-kp-update-scvi"));
+    await app.press("id:wiki-proposal-preview-kp-update-scvi");
+    await app.waitFor("id:wiki-proposal-diff-kp-update-scvi");
+    await app.waitUntil(() => app.texts().join("\n").includes("+# refreshed diff v2"));
+
+    // Accept now passes the refreshed proposalHash and succeeds
+    await app.press("id:wiki-proposal-accept-kp-update-scvi");
+    await app.waitUntil(() => !app.shows("id:wiki-proposal-kp-update-scvi"));
+    expect(app.texts().join("\n")).toContain(
+      "wiki:kp-update-scvi:accept:sha256:refreshed-hash-v2:/research/lung-gut-atlas",
+    );
+  });
+
+  test("Unified diff parser counts deleted Markdown --- frontmatter lines and added +++ lines accurately", async () => {
+    const app = await open(HARNESS, {
+      width: 1440,
+      height: 900,
+      platform: "macos",
+      host: { params: { frontmatterDiffMode: true } },
+    });
+
+    await app.waitFor("id:wiki-proposal-preview-kp-update-scvi");
+    await app.press("id:wiki-proposal-preview-kp-update-scvi");
+    await app.waitFor("id:wiki-proposal-diff-kp-update-scvi");
+
+    expect(app.shows("id:wiki-proposal-diff-kp-update-scvi >> text:+1")).toBe(true);
+    expect(app.shows("id:wiki-proposal-diff-kp-update-scvi >> text:-2")).toBe(true);
+  });
+
+  test("Accepting a wiki proposal while editing an unsaved note preserves the dirty draft and refreshes the tree", async () => {
+    const app = await open(HARNESS, { width: 1440, height: 900, platform: "macos" });
+
+    await app.waitFor("id:knowledge-editor-tabs");
+    await app.press("id:knowledge-editor-tabs >> text:源码模式");
+    await app.waitFor("id:knowledge-editor-input");
+    await app.type("id:knowledge-editor-input", "# Unsaved Draft Note\nKeep my local edits!");
+
+    // Accept create proposal for a different note -> tree updates, unsaved draft is NOT overwritten!
+    await app.waitFor("id:wiki-proposal-accept-kp-create-spatial-qc");
+    await app.press("id:wiki-proposal-accept-kp-create-spatial-qc");
+    await app.waitUntil(() => !app.shows("id:wiki-proposal-kp-create-spatial-qc"));
+    await app.waitUntil(() => app.texts().join("\n").includes("空间转录组斑点质控与边界过滤规程"));
+    expect(app.shows("id:knowledge-editor-input")).toBe(true);
+    expect(app.value("id:knowledge-editor-input")).toContain("Keep my local edits!");
+  });
 });

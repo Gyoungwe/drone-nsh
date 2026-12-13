@@ -10,6 +10,8 @@ applyDroneTheme();
 export function KnowledgeWikiProposalsHarness(props?: { defaultPreviewProposalId?: string }) {
   const params = (host.params ?? {}) as Record<string, unknown>;
   const conflictMode = Boolean(params.conflictMode);
+  const conflictRecoverMode = Boolean(params.conflictRecoverMode);
+  const frontmatterDiffMode = Boolean(params.frontmatterDiffMode);
   const previewErrorMode = Boolean(params.previewErrorMode);
   const previewWarningsMode = Boolean(params.previewWarningsMode);
   const xssDiffMode = Boolean(params.xssDiffMode);
@@ -23,12 +25,36 @@ export function KnowledgeWikiProposalsHarness(props?: { defaultPreviewProposalId
   const appClient = app.client();
 
   const lastWikiResolve = signal<string>("");
+  let previewCount = 0;
+  let resolveConflictOnce = conflictRecoverMode;
   const origPreview = appClient.knowledge.previewProposal;
   appClient.knowledge.previewProposal = async (id, projectCwd) => {
+    previewCount += 1;
     if (previewErrorMode) {
       throw new Error("Simulated preview read failure");
     }
     const base = await origPreview(id, projectCwd);
+    if (conflictRecoverMode && previewCount >= 2) {
+      return {
+        ...base,
+        proposalHash: "sha256:refreshed-hash-v2",
+        diffPreview: `${base.diffPreview}\n+# refreshed diff v2`,
+      };
+    }
+    if (frontmatterDiffMode) {
+      return {
+        ...base,
+        diffPreview: [
+          "--- a/protocols/scvi-integration.md",
+          "+++ b/protocols/scvi-integration.md",
+          "@@ -1,4 +1,3 @@",
+          "----",
+          " title: scVI",
+          "+++added-plus-line",
+          "----",
+        ].join("\n"),
+      };
+    }
     if (previewWarningsMode) {
       return {
         ...base,
@@ -51,6 +77,13 @@ export function KnowledgeWikiProposalsHarness(props?: { defaultPreviewProposalId
     );
     if (conflictMode) {
       throw Object.assign(new Error("Proposal hash mismatch"), { code: "CONFLICT" });
+    }
+    if (resolveConflictOnce) {
+      resolveConflictOnce = false;
+      throw Object.assign(new Error("Proposal hash mismatch"), { code: "CONFLICT" });
+    }
+    if (conflictRecoverMode && options?.proposalHash === "sha256:refreshed-hash-v2") {
+      return origResolve(id, decision, { projectCwd: options?.projectCwd });
     }
     return origResolve(id, decision, options);
   };
