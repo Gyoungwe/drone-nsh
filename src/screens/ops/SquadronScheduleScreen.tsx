@@ -25,7 +25,7 @@ export interface SquadronScheduleScreenProps {
   onTabChange?: (tab: SquadronTabId) => void;
   onSelectBot?: (botId: InsectId) => void;
   onEditBotDoc?: (bot: BotSquadronMember, kind: "soul" | "memory") => void;
-  onInspectJobLog?: (job: ComputeJob, logText: string) => void;
+  onInspectJobLog?: (job: ComputeJob, logText: string, result?: boolean) => void;
   /** Refresh assignments after changes to models or bot documents. */
   revision?: number;
   testID?: string;
@@ -170,7 +170,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
               hosts={hosts()}
               jobs={jobs()}
               onAddHost={actions.handleAddHost}
-              onTestHost={hostId => props.client.ops.testHost(hostId)}
+              ops={props.client.ops}
               onCancelJob={actions.handleCancelJob}
               onGetJobLog={jobId => props.client.ops.getJobLog(jobId)}
               onInspectJobLog={props.onInspectJobLog}

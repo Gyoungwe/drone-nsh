@@ -91,11 +91,10 @@ test("E2E 2: 6-item sidebar, StatusBar quick jumps (Projects default-open inspec
   expect(app.texts().join("\n")).toContain("sbatch --gres=gpu:a100:4");
 
   await app.press("id:ops-job-log-btn-job-4821");
-  await app.waitFor("id:inspector-joblog-slot");
-  await app.waitFor("id:inspector-joblog-text");
-  expect(app.texts().join("\n")).toContain("Epoch 170/250");
-  await app.press("id:inspector-joblog-close");
-  await app.waitUntil(() => !app.shows("id:workbench-inspector"));
+  await app.waitFor("id:ops-job-log-panel-job-4821");
+  await app.waitUntil(() => app.texts().join("\n").includes("Epoch 170/250"));
+  await app.press("id:ops-job-log-btn-job-4821");
+  await app.waitUntil(() => !app.shows("id:ops-job-log-panel-job-4821"));
 
   // CommandPalette -> Knowledge & Memory (right inspector open by default)
   await app.press("id:sidebar-cmdk");
@@ -338,6 +337,32 @@ test("Home creates the selected session and validates attachments before its fir
   await app.press("id:composer-submit-btn");
   await app.waitFor("id:conversation-input");
   expect(app.texts()).toContain("google/gemini-3.5-pro|high|checked:/research/议程.txt|sent:/research/议程.txt");
+});
+
+test("Home project picker switches target project and creates session under selected project cwd", async () => {
+  const app = await open("./src/screens/home/__first_turn__.tsx", { width: 1280, height: 820, platform: "macos" });
+  await app.waitFor("id:composer-project-select");
+  expect(app.texts().join("\n")).toContain("项目 · 肺肠轴单细胞多组学");
+
+  // Switch to the second project ("宏病毒组组装管线" -> /research/virome-pipeline)
+  await app.press("id:composer-project-select");
+  await app.press("项目 · 宏病毒组组装管线");
+  await app.waitUntil(() => app.texts().join("\n").includes("项目 · 宏病毒组组装管线"));
+
+  await app.type("id:research-composer-input", "检查宏病毒组 CheckV 质控阈值");
+  await app.press("id:composer-submit-btn");
+  await app.waitFor("id:conversation-input");
+  expect(app.texts()).toContain("cwd:/research/virome-pipeline");
+
+  // Also verify selecting "默认工作区" creates session with empty cwd ("")
+  const defaultApp = await open("./src/screens/home/__first_turn__.tsx", { width: 1280, height: 820, platform: "macos" });
+  await defaultApp.waitFor("id:composer-project-select");
+  await defaultApp.press("id:composer-project-select");
+  await defaultApp.press("默认工作区");
+  await defaultApp.type("id:research-composer-input", "独立草稿分析");
+  await defaultApp.press("id:composer-submit-btn");
+  await defaultApp.waitFor("id:conversation-input");
+  expect(defaultApp.texts()).toContain("cwd:");
 });
 
 test("E2E 6: Desktop 1280x820 layout geometry — centered approval dialog with open right pane, visible Literature year/status columns, centered Cmd+K modal", async () => {

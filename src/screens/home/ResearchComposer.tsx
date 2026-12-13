@@ -2,7 +2,7 @@ import { InlineBanner } from "../../primitives";
 import { signal, View } from "nsh";
 import { ConversationComposer } from "../conversation/ConversationComposer";
 import { modelOptions } from "../../client/model-options";
-import type { DroneClient, WorkspaceEntry, ModelInfo } from "../../client";
+import type { DroneClient, WorkspaceEntry, ModelInfo, ProjectSpace } from "../../client";
 import { language } from "../../i18n";
 import { type InsectId } from "../../theme";
 import { useFiles } from "../conversation/files";
@@ -14,6 +14,8 @@ export interface ResearchComposerSubmitPayload {
   modelId: string;
   thinkingLevel: string;
   attachments: readonly AttachmentChipItem[];
+  projectId?: string | null;
+  projectCwd?: string;
 }
 
 export interface ResearchComposerProps {
@@ -26,6 +28,9 @@ export interface ResearchComposerProps {
   submitting?: boolean;
   client?: DroneClient;
   project?: string;
+  projects?: readonly ProjectSpace[];
+  selectedProjectId?: string | null;
+  onSelectProject?: (project: ProjectSpace | null) => void;
   workspaceFiles?: readonly WorkspaceEntry[];
   testID?: string;
 }
@@ -35,6 +40,18 @@ export function ResearchComposer(props: ResearchComposerProps) {
   const error = signal<string | null>(null);
   const files = useFiles({ get client() { return props.client; }, sessionId: "home" }, message => error.set(message));
   const thinking = signal("medium");
+  const localProjectId = signal<string | null>(null);
+  const activeProjects = () => (props.projects ?? []).filter(p => !p.archived);
+  const effectiveProjectId = () =>
+    props.selectedProjectId !== undefined ? props.selectedProjectId : localProjectId();
+  const selectedProject = () => {
+    const id = effectiveProjectId();
+    return id ? (activeProjects().find(p => p.id === id) ?? null) : null;
+  };
+  const handleSelectProject = (project: ProjectSpace | null) => {
+    localProjectId.set(project?.id ?? null);
+    props.onSelectProject?.(project);
+  };
   const models = () => modelOptions(props.models);
   const model = () => models().find(item => item.value === props.selectedModelId)?.value ?? models()[0]?.value ?? "";
   const busy = () => props.submitting || files.picking();
@@ -42,10 +59,13 @@ export function ResearchComposer(props: ResearchComposerProps) {
     const text = input.trim();
     if (!text || busy()) return;
     error.set(null);
+    const chosenProject = selectedProject();
+    const hasProjects = activeProjects().length > 0;
     try {
       await props.onSubmitPrompt({
         text, botId: props.selectedBot, modelId: model(),
         thinkingLevel: thinking(), attachments: files.attachments(),
+        ...(hasProjects ? { projectId: chosenProject?.id ?? null, projectCwd: chosenProject?.cwd ?? "" } : {}),
       });
     } catch {
       error.set(language() === "zh" ? "无法开始研究，请检查模型和工作区后重试。" : "Check the model and workspace and try again.");
@@ -55,7 +75,11 @@ export function ResearchComposer(props: ResearchComposerProps) {
   return (
     <View testID={props.testID ?? "research-composer"} style={{ width: "100%", maxWidth: 720 }}>
       <If when={!!error()}><InlineBanner tone="warn" title={error() ?? ""} /></If>
-      <ConversationComposer mode="home" testID="research-composer-card" project={props.project}
+      <ConversationComposer mode="home" testID="research-composer-card"
+        project={selectedProject()?.name ?? props.project}
+        projects={props.projects}
+        selectedProjectId={effectiveProjectId()}
+        onSelectProject={props.projects ? handleSelectProject : undefined}
         workspaceFiles={props.workspaceFiles} draft={draft()} onDraftChange={value => draft.set(value)}
         running={false} queueCount={0} blocked={busy()} attachments={files.attachments()}
         onAddAttachment={() => void files.pick()} onRemoveAttachment={files.remove}

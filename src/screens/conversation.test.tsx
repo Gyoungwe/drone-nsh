@@ -145,10 +145,10 @@ test("Subagent handoff card opens coplanar SubagentChildView, supports sendToChi
   await app.press("id:review-later");
   await wait(40);
 
-  // Compact subagent handoff card rendered under assistant response
+  // Minimal 1-line subagent receipt row rendered under assistant response
   expect(app.shows("id:msg-subagent-card-msg-a1")).toBe(true);
   expect(app.texts().join("\n")).toContain("核验 scVI 稀有亚群保真与肺肠轴引文");
-  expect(app.texts().join("\n")).toContain("详情 →");
+  expect(app.texts().join("\n")).toContain("›");
 
   // Click card -> coplanar SubagentChildView replaces parent message list (zero overlay)
   await app.press("id:msg-subagent-card-msg-a1");
@@ -397,4 +397,31 @@ test("assistant picker and inline child session use the original portraits", asy
   await app.press("审核助手");
   await app.press("id:msg-subagent-card-msg-a1");
   expect(app.shows("id:avatar-dragonfly")).toBe(true);
+});
+
+test("running sub-bot lives only in bottom running pill and appears as 1-line receipt row once completed", async () => {
+  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  await app.press("id:review-later");
+  await wait(40);
+
+  // Spawn running sub-bot -> appears in bottom running pill, NOT in conversation stream
+  await app.press("id:harness-spawn-running-bot");
+  await app.waitFor("id:session-tasks-pill");
+  expect(app.texts().join("")).toContain("1 个运行中");
+  expect(app.shows("id:msg-subagent-card-msg-live-bot")).toBe(false);
+  expect(app.shows("id:msg-row-msg-live-bot")).toBe(false);
+
+  // Expand pill -> running sub-bot is visible in tray
+  await app.press("id:session-tasks-pill");
+  await app.waitFor("id:active-child-child-live-01");
+  expect(app.shows("id:msg-subagent-card-msg-live-bot")).toBe(false);
+
+  // Transition sub-bot to completed -> disappears from pill, appears as 1-line receipt row in stream
+  await app.press("id:harness-finish-running-bot");
+  await app.waitUntil(() => !app.shows("id:session-tasks-pill"));
+  expect(app.shows("id:active-child-child-live-01")).toBe(false);
+  await app.waitFor("id:msg-subagent-card-msg-live-bot");
+  const finishedText = app.texts().join("\n");
+  expect(finishedText).toContain("核验肺肠轴多组学基准与引文一致性");
+  expect(finishedText).toContain("已完成");
 });

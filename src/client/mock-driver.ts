@@ -788,6 +788,11 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return { ...created };
       },
 
+      async prepareDirect(id, input) {
+        return { ...input, id: "direct-fixture", host: id };
+      },
+      async reviewDirect() { throw new Error("Offline"); },
+      async getJobResult() { throw new Error("Offline"); },
       async testHost(id) {
         const host = hosts.find((h) => h.id === id);
         if (!host) throw new Error(`Host not found: ${id}`);

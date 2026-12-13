@@ -134,6 +134,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
 }
 
 export interface JobLogPreviewSlotProps {
+  readonly result?: boolean;
   readonly job: ComputeJob;
   readonly logText: string;
   readonly onClose: () => void;
@@ -153,7 +154,7 @@ export function JobLogPreviewSlot(props: JobLogPreviewSlotProps) {
 
       <View style={{ gap: 4 }}>
         <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle }}>
-          {isZh() ? "执行命令" : "Command"}
+          {props.result ? (isZh() ? "结果文件" : "Result file") : isZh() ? "执行命令" : "Command"}
         </Text>
         <View
           style={{
@@ -181,7 +182,7 @@ export function JobLogPreviewSlot(props: JobLogPreviewSlotProps) {
 
       <View style={{ gap: 4 }}>
         <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle }}>
-          {isZh() ? "输出日志" : "Log Output"}
+          {props.result ? (isZh() ? "文本预览 · 末尾 32 KiB" : "Text preview · last 32 KiB") : isZh() ? "输出日志" : "Log Output"}
         </Text>
         <Scroll
           style={{

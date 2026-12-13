@@ -3,7 +3,7 @@ import { Image, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
-import type { ModelInfo, WorkspaceEntry } from "../../client";
+import type { ModelInfo, ProjectSpace, WorkspaceEntry } from "../../client";
 import { BotSelect } from "../home/BotSelect";
 import { ActionChip, CountBadge, Select, V2Button } from "../../primitives";
 import { palette, RADIUS, type InsectId } from "../../theme";
@@ -22,6 +22,9 @@ export interface ConversationComposerProps {
   readonly mode?: "home" | "child";
   readonly workspaceFiles?: readonly WorkspaceEntry[];
   readonly project?: string;
+  readonly projects?: readonly ProjectSpace[];
+  readonly selectedProjectId?: string | null;
+  readonly onSelectProject?: (project: ProjectSpace | null) => void;
   readonly quote?: string;
   readonly thinking?: string;
   readonly onThinking?: (level: string) => void;
@@ -47,6 +50,7 @@ export interface ConversationComposerProps {
 
 const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const names = ["关闭", "最低", "低", "中", "高", "特高", "最大"];
+const DEFAULT_PROJECT_VALUE = "__default__";
 
 export function ConversationComposer(props: ConversationComposerProps) {
   const isComposing = signal(false);
@@ -72,6 +76,23 @@ export function ConversationComposer(props: ConversationComposerProps) {
 
   const modelOptions = () => availableOptions(props.models ?? []);
   const effectiveModelId = () => modelOptions().find(m => m.value === props.selectedModelId)?.value ?? modelOptions()[0]?.value ?? "";
+  const activeProjects = () => (props.projects ?? []).filter(p => !p.archived);
+  const showProjectPicker = () => home() && Boolean(props.onSelectProject) && activeProjects().length > 0;
+  const projectOptions = () => {
+    const zh = language() === "zh";
+    return [
+      { value: DEFAULT_PROJECT_VALUE, label: zh ? "默认工作区" : "Default workspace" },
+      ...activeProjects().map(p => ({
+        value: p.id,
+        label: zh ? `项目 · ${p.name}` : `Project · ${p.name}`,
+      })),
+    ];
+  };
+  const effectiveProjectValue = () => {
+    const id = props.selectedProjectId;
+    if (id && activeProjects().some(p => p.id === id)) return id;
+    return DEFAULT_PROJECT_VALUE;
+  };
 
   return (
     <View
@@ -175,9 +196,27 @@ export function ConversationComposer(props: ConversationComposerProps) {
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center",
         borderTopWidth: 1, borderTopColor: palette().border, paddingTop: 8, gap: 6 }}>
         <If when={!child()}>
-          <Text style={{ maxWidth: 90, numberOfLines: 1, fontSize: 12, color: palette().inkMuted }}>
-            {props.project || "默认工作区"}
-          </Text>
+          <If when={showProjectPicker()}>
+            <Select
+              testID="composer-project-select"
+              label={language() === "zh" ? "选择项目" : "Select project"}
+              size="sm"
+              triggerWidth={144}
+              value={effectiveProjectValue()}
+              options={projectOptions()}
+              onChange={(value) => {
+                const chosen = value === DEFAULT_PROJECT_VALUE
+                  ? null
+                  : (activeProjects().find(p => p.id === value) ?? null);
+                props.onSelectProject?.(chosen);
+              }}
+            />
+          </If>
+          <If when={!showProjectPicker()}>
+            <Text style={{ maxWidth: 96, numberOfLines: 1, textOverflow: "ellipsis", fontSize: 12, color: palette().inkMuted }}>
+              {props.project || (language() === "zh" ? "默认工作区" : "Default workspace")}
+            </Text>
+          </If>
         </If>
         <If when={Boolean(props.selectedBot && props.onSelectBot)}>
           <BotSelect testID={home() ? "composer-bot-select" : "conversation-bot-select"}

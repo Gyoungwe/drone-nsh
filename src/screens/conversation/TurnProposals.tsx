@@ -1,9 +1,17 @@
 import { effect, signal, Text, View } from "nsh";
-import type { DroneClient, MemoryProposal } from "../../client";
+import type { DroneClient, MemoryProposal, SubagentHandoffSnapshot } from "../../client";
 import { V2Button } from "../../primitives";
 import { palette } from "../../theme";
+import { SessionTasks } from "./SessionTasks";
 
-export function TurnProposals(props: { client: DroneClient; session: string; cwd?: string; running: boolean }) {
+export function TurnProposals(props: {
+  client: DroneClient;
+  session: string;
+  cwd?: string;
+  running: boolean;
+  activeBots?: readonly SubagentHandoffSnapshot[];
+  onOpenSubagent?: (handoff: SubagentHandoffSnapshot) => void;
+}) {
   const pending = signal<MemoryProposal[]>([]);
   const busy = signal(false);
   const notice = signal("");
@@ -43,6 +51,13 @@ export function TurnProposals(props: { client: DroneClient; session: string; cwd
     }
   };
   return (
+    <View>
+    <SessionTasks
+      session={props.session}
+      client={props.client}
+      activeBots={props.activeBots}
+      onOpenSubagent={props.onOpenSubagent}
+    />
     <If when={pending().length > 0 || !!notice()}>
       <View style={{ gap: 6, padding: 10, borderRadius: 8, backgroundColor: palette().surfaceSubtle }}>
         <If when={!!notice()}><Text style={{ color: palette().ink }}>{notice()}</Text></If>
@@ -57,5 +72,6 @@ export function TurnProposals(props: { client: DroneClient; session: string; cwd
         </If>
       </View>
     </If>
+    </View>
   );
 }

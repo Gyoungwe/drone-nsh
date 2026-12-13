@@ -116,10 +116,19 @@ export function ConversationScreen(props: ConversationScreenProps) {
   );
   const copiedMessageId = signal<string | null>(null);
   const stressBadge = signal<{ count: number; renderMs: number } | null>(null);
+  const isActiveHandoff = (child?: SubagentHandoffSnapshot | null): child is SubagentHandoffSnapshot =>
+    Boolean(child && (child.status === "running" || child.status === "blocked"));
   const activeChildren = () => messages().flatMap(row => {
     const child = row.subagentHandoff;
-    return child && (child.status === "running" || child.status === "blocked") ? [child] : [];
+    return isActiveHandoff(child) ? [child] : [];
   });
+  const visibleMessages = () => messages().filter(row => !(
+    row.role === "assistant" &&
+    isActiveHandoff(row.subagentHandoff) &&
+    !row.content.trim() &&
+    !(row.processSteps && row.processSteps.length > 0) &&
+    !row.stage
+  ));
   const activeSubagent = signal<SubagentHandoffSnapshot | null>(null);
   const batchMetrics = signal<StreamBatcherMetrics>({
     receivedChunks: 0,
@@ -667,21 +676,11 @@ export function ConversationScreen(props: ConversationScreenProps) {
             </View>
           </If>
 
-          <If when={activeChildren().length > 0}>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
-              <Each of={activeChildren()} key={item => item.childSessionId}>
-                {item => <V2Button testID={"active-child-" + item().childSessionId} size="xs" variant="secondary"
-                  onPress={() => { restoreY = scrollY; activeSubagent.set(item()); }}>
-                  {(item().status === "blocked" ? "待回复 · " : "执行中 · ") + (item().task || item().title).slice(0, 18)}
-                </V2Button>}
-              </Each>
-            </View>
-          </If>
           <List
             ref={list=>{if(restoreY!==null){const offset=restoreY;restoreY=null;requestAnimationFrame(()=>list.scrollToOffset({offset,animated:false}));}}}
             onScroll={e=>{scrollY=e.offset.y;}}
             testID="conversation-message-list"
-            each={messages()}
+            each={visibleMessages()}
             keyExtractor={(m) => m.id}
             estimatedItemSize={150}
             initialScrollAtEnd={true}
@@ -720,7 +719,14 @@ export function ConversationScreen(props: ConversationScreenProps) {
               />
             )}
           </List>
-          <TurnProposals session={props.sessionId} client={props.client} cwd={sessionMeta()?.cwd} running={running()} />
+          <TurnProposals
+            session={props.sessionId}
+            client={props.client}
+            cwd={sessionMeta()?.cwd}
+            running={running()}
+            activeBots={activeChildren()}
+            onOpenSubagent={(handoff) => { restoreY = scrollY; activeSubagent.set(handoff); }}
+          />
 
           {/* Compact Error Banner + 1-Click Retry */}
           <If when={files.recovery()}>

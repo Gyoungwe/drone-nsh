@@ -1,6 +1,6 @@
 import { pageStyle, PAGE } from "../../theme/page";
 import { Scroll, Text, View } from "nsh";
-import type { ModelInfo, SessionSummary } from "../../client/types";
+import type { ModelInfo, ProjectSpace, SessionSummary } from "../../client/types";
 import { MeadowLine } from "../../motion";
 import { ActionChip } from "../../primitives";
 import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
@@ -13,6 +13,9 @@ import { homeStr } from "./strings";
 
 export interface HomeScreenProps {
   project?: string;
+  projects?: readonly ProjectSpace[];
+  selectedProjectId?: string | null;
+  onSelectProject?: (project: ProjectSpace | null) => void;
   workspaceFiles?: readonly import("../../client").WorkspaceEntry[];
   /** Active insect bot ID for new research sessions. */
   selectedBot: InsectId;
@@ -64,7 +67,11 @@ export function HomeScreen(props: HomeScreenProps) {
       >
         <EditorialClock now={props.now} compact={props.compact} />
 
-        <ResearchComposer project={props.project} workspaceFiles={props.workspaceFiles}
+        <ResearchComposer project={props.project}
+          projects={props.projects}
+          selectedProjectId={props.selectedProjectId}
+          onSelectProject={props.onSelectProject}
+          workspaceFiles={props.workspaceFiles}
           selectedBot={props.selectedBot}
           onSelectBot={props.onSelectBot}
           models={props.models}

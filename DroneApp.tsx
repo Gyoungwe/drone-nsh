@@ -76,6 +76,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
       return `${botName} · ${docName}`;
     }
     if (custom.kind === "job-log") {
+      if (custom.result) return isZh() ? `作业结果 · ${custom.job.name}` : `Result · ${custom.job.name}`;
       return isZh() ? `作业日志 · ${custom.job.name}` : `Job Log · ${custom.job.name}`;
     }
     return isZh() ? `技能简介 · ${custom.skill.name}` : `Skill Guide · ${custom.skill.name}`;
@@ -98,6 +99,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
       return (
         <JobLogPreviewSlot
           job={custom.job}
+          result={custom.result}
           logText={custom.logText}
           onClose={app.closeCustomInspector}
         />
@@ -221,6 +223,9 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               client={app.client()}
               testID="screen-home"
               project={app.activeProject()?.name}
+              projects={app.projects()}
+              selectedProjectId={app.activeProject()?.id ?? null}
+              onSelectProject={app.selectHomeProject}
               workspaceFiles={app.workspaceFiles()}
               selectedBot={app.activeBot()}
               onSelectBot={(botId) => app.activeBot.set(botId)}
