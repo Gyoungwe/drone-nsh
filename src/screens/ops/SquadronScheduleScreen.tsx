@@ -44,6 +44,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
   const jobs = signal<ComputeJob[]>([]);
   const loading = signal(false);
   const permissionRevision = signal(0);
+  let opsEpoch = 0;
 
   const currentTab = () => props.activeTab ?? internalTab();
   const setTab = (next: SquadronTabId) => {
@@ -53,6 +54,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
 
   effect(() => {
     const client = props.client;
+    opsEpoch += 1;
     let cancelled = false;
 
     void Promise.all([
@@ -79,6 +81,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
 
     return () => {
       cancelled = true;
+      opsEpoch += 1;
       unsubscribe();
     };
   });
@@ -121,7 +124,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     bots.update(rows => rows.map(b => b.id === id ? updated : b));
   };
 
-  const actions = createOpsActions(props, { bots, schedules, jobs, hosts });
+  const actions = createOpsActions(props, { bots, schedules, jobs, hosts, epoch: () => opsEpoch });
 
   return (
     <View

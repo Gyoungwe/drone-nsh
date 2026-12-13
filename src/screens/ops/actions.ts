@@ -10,41 +10,56 @@ export function mergeJob(rows: ComputeJob[], job: ComputeJob) {
 
 type Rows<Item> = Signal<Item[]>;
 
-export function createOpsActions(props: { client: DroneClient }, { bots, schedules, jobs, hosts }: {
+export function createOpsActions(props: { client: DroneClient; epoch?: () => number }, { bots, schedules, jobs, hosts, epoch }: {
   bots: Rows<BotSquadronMember>;
   schedules: Rows<ScheduleEntry>;
   jobs: Rows<ComputeJob>;
   hosts: Rows<ComputeHost>;
+  epoch?: () => number;
 }) {
+  const readEpoch = () => (epoch ?? props.epoch)?.();
+  const begin = () => {
+    const client = props.client;
+    const start = readEpoch();
+    return {
+      client,
+      start,
+      isCurrent: () => client === props.client && readEpoch() === start,
+    };
+  };
+
   const handleSaveBotDoc = async (
     botId: InsectId,
     kind: "soul" | "memory",
     content: string,
   ): Promise<BotSquadronMember> => {
-    const updated = await props.client.ops.updateBotDoc(botId, kind, content);
-    bots.set(bots().map((b) => (b.id === updated.id ? updated : b)));
+    const { client, isCurrent } = begin();
+    const updated = await client.ops.updateBotDoc(botId, kind, content);
+    if (isCurrent()) bots.update((rows) => rows.map((b) => (b.id === updated.id ? updated : b)));
     return updated;
   };
 
-  const pending = new Set<string>();
+  const pending = new Map<string, { client: DroneClient; start: number | undefined; token: symbol }>();
   const handleToggleSchedule = async (id: string, enabled: boolean) => {
     const before = schedules().find(entry => entry.id === id);
-    if (!before || pending.has(id)) return;
-    const client = props.client;
+    const { client, start, isCurrent } = begin();
+    const active = pending.get(id);
+    if (!before || (active && active.client === client && active.start === start)) return;
+    const token = Symbol(id);
     const setEnabled = (value: boolean) => schedules.update(rows =>
       rows.map(entry => entry.id === id ? { ...entry, enabled: value } : entry));
-    pending.add(id);
+    pending.set(id, { client, start, token });
     setEnabled(enabled);
     try {
       const updated = await client.ops.updateSchedule(id, { enabled });
-      if (client === props.client) setEnabled(updated.enabled);
+      if (isCurrent()) setEnabled(updated.enabled);
     } catch (error) {
-      if (client === props.client) {
+      if (isCurrent()) {
         setEnabled(before.enabled);
         throw error;
       }
     } finally {
-      pending.delete(id);
+      if (pending.get(id)?.token === token) pending.delete(id);
     }
   };
 
@@ -53,26 +68,30 @@ export function createOpsActions(props: { client: DroneClient }, { bots, schedul
     title: string;
     rhythm: string;
   }) => {
-    const created = await props.client.ops.createSchedule(input);
-    schedules.set([...schedules(), created]);
+    const { client, isCurrent } = begin();
+    const created = await client.ops.createSchedule(input);
+    if (isCurrent()) schedules.update((rows) => [...rows, created]);
     return created;
   };
 
   const handleUpdateScheduleRhythm = async (scheduleId: string, rhythm: string) => {
-    const updated = await props.client.ops.updateSchedule(scheduleId, { rhythm });
-    schedules.set(schedules().map((entry) => (entry.id === updated.id ? updated : entry)));
+    const { client, isCurrent } = begin();
+    const updated = await client.ops.updateSchedule(scheduleId, { rhythm });
+    if (isCurrent()) schedules.update((rows) => rows.map((entry) => (entry.id === updated.id ? updated : entry)));
     return updated;
   };
 
   const handleTriggerScheduleNow = async (scheduleId: string) => {
-    const updated = await props.client.ops.triggerScheduleNow(scheduleId);
-    schedules.set(schedules().map((entry) => (entry.id === updated.id ? updated : entry)));
+    const { client, isCurrent } = begin();
+    const updated = await client.ops.triggerScheduleNow(scheduleId);
+    if (isCurrent()) schedules.update((rows) => rows.map((entry) => (entry.id === updated.id ? updated : entry)));
     return updated;
   };
 
   const handleDeleteSchedule = async (scheduleId: string) => {
-    await props.client.ops.deleteSchedule(scheduleId);
-    schedules.set(schedules().filter((entry) => entry.id !== scheduleId));
+    const { client, isCurrent } = begin();
+    await client.ops.deleteSchedule(scheduleId);
+    if (isCurrent()) schedules.update((rows) => rows.filter((entry) => entry.id !== scheduleId));
   };
 
   const handleAddHost = async (input: {
@@ -80,14 +99,16 @@ export function createOpsActions(props: { client: DroneClient }, { bots, schedul
     address: string;
     scheduler: "slurm" | "ssh";
   }) => {
-    const created = await props.client.ops.addHost(input);
-    hosts.set([...hosts(), created]);
+    const { client, isCurrent } = begin();
+    const created = await client.ops.addHost(input);
+    if (isCurrent()) hosts.update((rows) => [...rows, created]);
     return created;
   };
 
   const handleCancelJob = async (jobId: string) => {
-    const updated = await props.client.ops.cancelJob(jobId);
-    jobs.set(jobs().map((j) => (j.id === updated.id ? updated : j)));
+    const { client, isCurrent } = begin();
+    const updated = await client.ops.cancelJob(jobId);
+    if (isCurrent()) jobs.update((rows) => rows.map((j) => (j.id === updated.id ? updated : j)));
     return updated;
   };
 

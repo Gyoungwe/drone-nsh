@@ -1,6 +1,6 @@
 import { fieldStyle } from "../../primitives/fields";
 import { ScheduleCalendar, type CalendarUnit } from "./ScheduleCalendar";
-import { signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { ScheduleEntry } from "../../client";
 import { language } from "../../i18n";
@@ -37,8 +37,12 @@ function outcomeBadge(outcome: ScheduleEntry["lastOutcome"]): {
 }
 
 export function SchedulesTab(props: SchedulesTabProps) {
+  let alive = true;
+  effect(() => () => { alive = false; });
   const error = signal("");
-  const failed = () => error.set(language() === "zh" ? "操作未完成，请检查连接与日程时间。" : "Check your connection and schedule time.");
+  const failed = () => {
+    if (alive) error.set(language() === "zh" ? "操作未完成，请检查连接与日程时间。" : "Check your connection and schedule time.");
+  };
   const view = signal<CalendarUnit | "list">("list");
   const selected = signal("");
   const showCreateForm = signal(false);
@@ -69,6 +73,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
         rhythm,
       }),
     ).then(() => {
+      if (!alive) return;
       draftTitle.set("");
       draftRhythm.set("每天 08:30");
       showCreateForm.set(false);
@@ -85,6 +90,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
     const nextRhythm = editRhythmDraft().trim();
     if (!nextRhythm) return;
     void Promise.resolve(props.onUpdateScheduleRhythm?.(scheduleId, nextRhythm)).then(() => {
+      if (!alive) return;
       editingId.set(null);
       error.set("");
     }).catch(failed);

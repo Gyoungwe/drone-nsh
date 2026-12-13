@@ -42,6 +42,7 @@ export function OpsDrawer(props: OpsDrawerProps) {
   const hosts = signal<ComputeHost[]>([]);
   const jobs = signal<ComputeJob[]>([]);
   const loading = signal(false);
+  let opsEpoch = 0;
 
   effect(() => {
     if (props.initialTab) {
@@ -51,6 +52,7 @@ export function OpsDrawer(props: OpsDrawerProps) {
 
   effect(() => {
     const client = props.client;
+    opsEpoch += 1;
     if (!props.open) return;
 
     let cancelled = false;
@@ -94,6 +96,7 @@ export function OpsDrawer(props: OpsDrawerProps) {
 
     return () => {
       cancelled = true;
+      opsEpoch += 1;
       unsubscribe();
     };
   });
@@ -105,7 +108,7 @@ export function OpsDrawer(props: OpsDrawerProps) {
     { id: "compute", label: opsT("tabCompute"), count: jobs().length },
   ];
 
-  const actions = createOpsActions(props, { bots, schedules, jobs, hosts });
+  const actions = createOpsActions(props, { bots, schedules, jobs, hosts, epoch: () => opsEpoch });
 
   return (
     <EditorialSheet
