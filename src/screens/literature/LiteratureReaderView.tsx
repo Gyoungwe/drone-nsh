@@ -18,7 +18,10 @@ import type {
   LiteratureSearchHit,
   LiteratureTranslationTerm,
   ModelInfo,
+  ProviderAuthInfo,
 } from "../../client";
+import { connectedModels, modelOptions as buildModelOptions } from "../../client/model-options";
+import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
 import {
   ActionChip,
@@ -474,6 +477,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
   const vaultBanner = signal<{ tone: "ok" | "warn"; text: string } | null>(null);
 
   let translateSeq = 0;
+  let modelPatchSeq = 0;
   let autoTimer: number | undefined;
   let searchSeq = 0;
   let outlineSeq = 0;
@@ -505,19 +509,22 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
     };
   });
 
-  // Load available models & current translationModel setting
+  // Load available models & current translationModel setting (strictly enabled & connected only)
   effect(() => {
     const activeClient = props.client;
     let cancelled = false;
     void Promise.all([
       activeClient.settings.listModels().catch(() => [] as ModelInfo[]),
+      activeClient.settings.listProviders().catch(() => [] as ProviderAuthInfo[]),
       activeClient.settings.get().catch(() => null),
-    ]).then(([modelList, snap]) => {
+    ]).then(([modelList, providerList, snap]) => {
       if (cancelled) return;
-      const enabled = modelList.filter((m) => m.enabled !== false);
-      models.set(enabled.length ? enabled : modelList);
-      const current = snap?.translationModel ?? snap?.defaultModel ?? "";
-      if (current) selectedTranslationModel.set(current);
+      const connected = connectedModels(modelList, providerList);
+      models.set(connected);
+      const enabledOptions = buildModelOptions(connected);
+      const preferred = snap?.translationModel ?? snap?.defaultModel ?? "";
+      const valid = enabledOptions.find((o) => o.value === preferred)?.value ?? enabledOptions[0]?.value ?? "";
+      selectedTranslationModel.set(valid);
     });
     return () => {
       cancelled = true;
@@ -684,8 +691,18 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
   };
 
   const handleTranslationModelChange = (modelRef: string) => {
+    if (!modelOptions().some((o) => o.value === modelRef)) return;
+    const prev = selectedTranslationModel();
+    const seq = ++modelPatchSeq;
     selectedTranslationModel.set(modelRef);
-    void props.client.settings.patch({ translationModel: modelRef }).catch(() => {});
+    translateError.set(null);
+    void props.client.settings.patch({ translationModel: modelRef }).catch((err) => {
+      if (seq !== modelPatchSeq) return;
+      selectedTranslationModel.set(prev);
+      translateError.set(
+        actionError(err, "保存翻译模型失败，请重试。", "Failed to save translation model."),
+      );
+    });
   };
 
   const handleSaveToVault = (payload: Parameters<NonNullable<DroneClient["literature"]["saveExcerptToVault"]>>[1]) => {
@@ -800,11 +817,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
   const currentPage = () => props.pdfPage?.number ?? props.paper.lastPage ?? 1;
   const totalPages = () => props.pdfPage?.pages ?? props.paper.pageCount ?? 1;
 
-  const modelOptions = () =>
-    models().map((m) => ({
-      value: `${m.provider}/${m.id}`,
-      label: m.label,
-    }));
+  const modelOptions = () => buildModelOptions(models());
 
   const paperOptions = () =>
     props.records.map((rec) => ({
@@ -1088,6 +1101,16 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                         options={modelOptions()}
                       />
                     </View>
+                  </If>
+                  <If when={modelOptions().length === 0}>
+                    <Text
+                      testID="lit-translate-model-empty"
+                      style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, lineHeight: 17 }}
+                    >
+                      {language() === "zh"
+                        ? "暂无已启用模型，请在「扩展与设置 → 模型与提供商」中勾选至少一个模型。"
+                        : "No enabled models. Enable at least one model in Settings → Models & Providers."}
+                    </Text>
                   </If>
 
                   {/* Quick selection passage chips */}

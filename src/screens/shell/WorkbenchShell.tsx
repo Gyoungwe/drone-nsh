@@ -144,16 +144,25 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     onPanResponderGrant:()=>{start=width();},
     onPanResponderMove:(_,gesture)=>requestedWidth.set(railWidth(start-gesture.dx,available())),
   });
-  const desktopInspectorOpen = () =>
-    props.inspectorOpen !== undefined
+  const inspectorSupported = () =>
+    props.route === "conversation" ||
+    props.route === "projects" ||
+    props.route === "knowledge" ||
+    Boolean(props.hasCustomInspector);
+
+  const desktopInspectorOpen = () => {
+    if (props.route === "settings" && !props.hasCustomInspector) return false;
+    return props.inspectorOpen !== undefined
       ? props.inspectorOpen
       : internalInspectorOpen() || Boolean(props.previewArtifact);
+  };
 
   const resizableRail = () =>
     props.route === "conversation" ||
     props.route === "projects" ||
     props.route === "knowledge" ||
-    props.route === "squadron";
+    props.route === "squadron" ||
+    (props.route === "settings" && Boolean(props.hasCustomInspector));
 
   effect(() => {
     const activeWidth =
@@ -199,12 +208,6 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     }
     return undefined;
   };
-
-  const inspectorSupported = () =>
-    props.route === "conversation" ||
-    props.route === "projects" ||
-    props.route === "knowledge" ||
-    Boolean(props.hasCustomInspector);
 
   const inspectorMode = (): InspectorMode => {
     if (props.hasCustomInspector) return "custom";
@@ -313,7 +316,10 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
             inspectorOpen={isCompact() ? mobileInspectorOpen() : desktopInspectorOpen()}
             onToggleInspector={toggleInspector}
             inspectorSupported={inspectorSupported()}
-            hideInspectorToggle={props.route === "literature"}
+            hideInspectorToggle={
+              props.route === "literature" ||
+              (props.route === "settings" && !props.hasCustomInspector)
+            }
             breadcrumbPrefix={breadcrumbPrefix()}
             title={headerTitle()}
             isRunning={isRunning()}
@@ -343,7 +349,9 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
                   ? "conversation-rail"
                   : props.route === "knowledge"
                     ? "knowledge-rail"
-                    : "projects-rail"
+                    : props.route === "settings"
+                      ? "settings-rail"
+                      : "projects-rail"
               }
               style={{ width: width(), borderLeftWidth: 1, borderLeftColor: palette().border }}
             >
