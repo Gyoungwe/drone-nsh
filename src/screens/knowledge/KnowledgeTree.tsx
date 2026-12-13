@@ -1,11 +1,12 @@
 import { fieldStyle } from "../../primitives/fields";
-import { EmptyState, selectableRowStyle } from "../../primitives/Frames";
+import { EmptyState } from "../../primitives/Frames";
 import type { ViewRef } from "nsh";
 import { Scroll, Text, View } from "nsh";
 import { Button, Input, Tree, type TreeEntry, type TreeItem } from "nsh/base";
 import type { KnowledgeDocument, KnowledgeNode } from "../../client";
-import { V2Button } from "../../primitives";
+import { Switch, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { extractSearchSnippet } from "./notes";
 import { kt } from "./strings";
 
 export interface KnowledgeTreeProps {
@@ -19,6 +20,9 @@ export interface KnowledgeTreeProps {
   onSelectPath: (path: string) => void;
   createButtonRef?: (button: ViewRef) => void;
   onCreateNote?: () => void;
+  showHidden?: boolean;
+  showHiddenDisabled?: boolean;
+  onShowHiddenChange?: (next: boolean) => void;
   testID?: string;
 }
 
@@ -31,6 +35,10 @@ export function collectFolderIds(nodes: readonly KnowledgeNode[]): string[] {
     }
   }
   return out;
+}
+
+export function collectTopFolderIds(nodes: readonly KnowledgeNode[]): string[] {
+  return nodes.filter((n) => n.kind === "folder").map((n) => n.id);
 }
 
 export function countNotes(nodes: readonly KnowledgeNode[]): number {
@@ -49,6 +57,22 @@ export function findFirstNotePath(nodes: readonly KnowledgeNode[]): string | nul
     }
   }
   return null;
+}
+
+export function flattenNotes(
+  nodes: readonly KnowledgeNode[],
+  folderPrefix = "",
+): Array<{ node: KnowledgeNode; folderLabel: string }> {
+  const out: Array<{ node: KnowledgeNode; folderLabel: string }> = [];
+  for (const n of nodes) {
+    if (n.kind === "note") {
+      out.push({ node: n, folderLabel: folderPrefix });
+    } else if (n.children?.length) {
+      const nextPrefix = folderPrefix ? `${folderPrefix} / ${n.title}` : n.title;
+      out.push(...flattenNotes(n.children, nextPrefix));
+    }
+  }
+  return out;
 }
 
 function indexNodesById(
@@ -100,13 +124,20 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
         borderRadius: RADIUS.panel,
         borderWidth: 1,
         borderColor: palette().border,
-        padding: 12,
-        gap: 10,
+        padding: 10,
+        gap: 8,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <V2Button buttonRef={props.createButtonRef} testID="knowledge-new-note-btn" variant="secondary" size="xs"
-          onPress={() => props.onCreateNote?.()}>{kt("kb.btnNewNote")}</V2Button>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+        <V2Button
+          buttonRef={props.createButtonRef}
+          testID="knowledge-new-note-btn"
+          variant="secondary"
+          size="xs"
+          onPress={() => props.onCreateNote?.()}
+        >
+          {kt("kb.btnNewNote")}
+        </V2Button>
         <If when={!isSearching() && allFolderIds().length > 0}>
           <V2Button
             variant="ghost"
@@ -141,7 +172,7 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
       </View>
 
       <If when={isSearching()}>
-        <View style={{ flex: 1, gap: 8 }} testID="knowledge-search-results">
+        <View style={{ flex: 1, gap: 6 }} testID="knowledge-search-results">
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
             {kt("kb.searchResults", { count: props.searchResults.length })}
           </Text>
@@ -149,17 +180,24 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
             <EmptyState density="compact" title={kt("kb.searchEmpty")} />
           </If>
           <If when={props.searchResults.length > 0}>
-            <Scroll style={{ flex: 1 }} contentStyle={{ gap: 6 }}>
+            <Scroll style={{ flex: 1 }} contentStyle={{ gap: 2 }}>
               <Each of={props.searchResults} key={(doc) => doc.path}>
                 {(doc) => {
                   const isActive = () => props.selectedPath === doc().path;
+                  const snippet = () => extractSearchSnippet(doc().content, props.searchQuery);
                   return (
                     <Button
                       testID={`knowledge-search-hit-${doc().path}`}
                       selected={isActive()}
                       onPress={() => props.onSelectPath(doc().path)}
                       style={{
-                        ...selectableRowStyle({ selected: isActive() }),
+                        paddingHorizontal: 8,
+                        paddingVertical: 7,
+                        borderRadius: RADIUS.control,
+                        borderBottomWidth: 1,
+                        borderBottomColor: palette().border,
+                        backgroundColor: isActive() ? palette().surfaceHover : "transparent",
+                        gap: 2,
                       }}
                     >
                       <Text
@@ -167,10 +205,35 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
                           fontSize: TYPOGRAPHY.fontSize.sm,
                           fontWeight: isActive() ? "600" : "500",
                           color: palette().ink,
+                          numberOfLines: 1,
+                          textOverflow: "ellipsis",
                         }}
                       >
                         {doc().title}
                       </Text>
+                      <Text
+                        style={{
+                          fontSize: 10,
+                          fontFamily: "monospace",
+                          color: palette().inkSubtle,
+                          numberOfLines: 1,
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {doc().path}
+                      </Text>
+                      <If when={snippet().length > 0}>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            color: palette().inkMuted,
+                            numberOfLines: 2,
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {snippet()}
+                        </Text>
+                      </If>
                     </Button>
                   );
                 }}
@@ -192,33 +255,37 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
           onSelectedChange={(e) => handleSelectId(e.selected)}
           onAction={(e) => handleSelectId(e.id)}
           style={{ flex: 1 }}
-          listStyle={{ gap: 2 }}
+          listStyle={{ gap: 1 }}
           renderItem={(entry: TreeEntry) => {
-            const node = nodeMap().get(entry.id);
-            const isExpanded = props.expandedIds.includes(entry.id);
-            const isSelected = !entry.folder && node?.path === props.selectedPath;
+            const isExpanded = () => props.expandedIds.includes(entry.id);
+            const isSelected = () => !entry.folder && nodeMap().get(entry.id)?.path === props.selectedPath;
             return (
               <View
                 testID={`knowledge-node-${entry.id}`}
                 style={{
-                  paddingLeft: 8 + entry.depth * 14,
+                  paddingLeft: 6 + entry.depth * 14,
                   paddingRight: 8,
-                  paddingVertical: 7,
+                  paddingVertical: 6,
                   borderRadius: RADIUS.control,
-                  backgroundColor: isSelected ? palette().surfaceHover : "transparent",
-                  gap: 4,
+                  backgroundColor: isSelected() ? palette().surfaceHover : "transparent",
+                  gap: 2,
                 }}
               >
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <Text style={{ fontSize: 10, color: palette().inkSubtle, width: 12 }}>
-                    {entry.folder ? (isExpanded ? "▾" : "▸") : "·"}
+                  <Text
+                    testID={`knowledge-node-arrow-${entry.id}`}
+                    style={{ fontSize: 10, color: palette().inkSubtle, width: 12 }}
+                  >
+                    {entry.folder ? (isExpanded() ? "▾" : "▸") : "·"}
                   </Text>
                   <Text
                     style={{
                       flex: 1,
                       fontSize: TYPOGRAPHY.fontSize.sm,
-                      fontWeight: entry.folder || isSelected ? "600" : "400",
-                      color: entry.folder || isSelected ? palette().ink : palette().inkMuted,
+                      fontWeight: entry.folder || isSelected() ? "600" : "400",
+                      color: entry.folder || isSelected() ? palette().ink : palette().inkMuted,
+                      numberOfLines: 1,
+                      textOverflow: "ellipsis",
                     }}
                   >
                     {entry.label}
@@ -228,6 +295,28 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
             );
           }}
         />
+      </If>
+
+      {/* Low-noise footer toggle for hidden/system notes */}
+      <If when={props.onShowHiddenChange !== undefined}>
+        <View
+          style={{
+            paddingTop: 8,
+            borderTopWidth: 1,
+            borderTopColor: palette().border,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <Switch
+            testID="knowledge-show-hidden"
+            label={kt("kb.showHidden")}
+            checked={Boolean(props.showHidden)}
+            disabled={Boolean(props.showHiddenDisabled)}
+            onCheckedChange={(v) => props.onShowHiddenChange?.(v)}
+          />
+        </View>
       </If>
     </View>
   );

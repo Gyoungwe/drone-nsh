@@ -219,7 +219,7 @@ export class RustPipeDriver implements DroneClient {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error("Pipe invoke timeout: " + method));
-      }, this.#config.invokeTimeoutMs ?? (/^workspace\.pick|reselectWorkspace|^sessions\.create$/.test(method) ? 125000 : 30000));
+      }, this.#config.invokeTimeoutMs ?? (/^workspace\.pick|^knowledge\.pickVaultFolder$|reselectWorkspace|^sessions\.create$/.test(method) ? 125000 : 30000));
       this.pending.set(id, { resolve: value => resolve(value as T), reject, timer });
       try {
         send(pipe, { type: "invoke", id, method, args });
@@ -284,6 +284,10 @@ export class RustPipeDriver implements DroneClient {
     search: (...args) => this.invoke("knowledge.search", args),
     applyPatch: (...args) => this.invoke("knowledge.applyPatch", args),
     createNote: (...args) => this.invoke("knowledge.createNote", args),
+    renameNote: (...args) => this.invoke("knowledge.renameNote", args),
+    deleteNote: (...args) => this.invoke("knowledge.deleteNote", args),
+    relations: (...args) => this.invoke("knowledge.relations", args),
+    pickVaultFolder: () => this.invoke("knowledge.pickVaultFolder", []),
     listVaults: (...args) => this.invoke("knowledge.listVaults", args),
     bindVault: (...args) => this.invoke("knowledge.bindVault", args),
     runTidy: (...args) => this.invoke("knowledge.runTidy", args),

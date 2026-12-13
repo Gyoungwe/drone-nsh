@@ -496,8 +496,24 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     },
 
     knowledge: {
-      async tree() {
-        return knowledgeTree.map(cloneKnowledgeNode);
+      async tree(options) {
+        const cloned = knowledgeTree.map(cloneKnowledgeNode);
+        if (options?.includeHidden === false) {
+          const filterHidden = (nodes: readonly KnowledgeNode[]): KnowledgeNode[] => {
+            const out: KnowledgeNode[] = [];
+            for (const n of nodes) {
+              if (n.kind === "folder") {
+                const kids = filterHidden(n.children ?? []);
+                if (kids.length) out.push({ ...n, children: kids });
+              } else if (!(n.tags ?? []).some((t) => /^#?drone\//i.test(t))) {
+                out.push(n);
+              }
+            }
+            return out;
+          };
+          return filterHidden(cloned);
+        }
+        return cloned;
       },
 
       async read(path) {
@@ -520,8 +536,18 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           .map((d) => ({ ...d, tags: [...d.tags] }));
       },
 
-      async applyPatch(path, nextContent): Promise<FileDiffPreview> {
+      async applyPatch(path, nextContent, options): Promise<FileDiffPreview> {
         const existing = docs.get(path);
+        if (
+          existing &&
+          options?.expectedUpdatedAt &&
+          String(existing.updatedAt) !== options.expectedUpdatedAt &&
+          new Date(existing.updatedAt).toISOString() !== options.expectedUpdatedAt
+        ) {
+          throw Object.assign(new Error("Note was modified externally. Reload before saving."), {
+            code: "CONFLICT",
+          });
+        }
         const before = existing?.content ?? "";
         const unifiedDiff = buildUnifiedDiff(path, before, nextContent);
         docs.set(path, {
@@ -537,12 +563,13 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       async createNote(input) {
         const normalizedPath = input.path.trim().replace(/^\/+/, "");
         if (!normalizedPath) throw new Error("Knowledge note path cannot be empty");
-        const title = input.title.trim() || normalizedPath.split("/").pop() || normalizedPath;
+        const title = input.title.trim() || normalizedPath.split("/").pop()?.replace(/\.md$/i, "") || normalizedPath;
         const tags = input.tags ? [...input.tags] : [];
+        const body = input.content.trim() ? input.content : `# ${title}\n\n`;
         const doc: KnowledgeDocument = {
           path: normalizedPath,
           title,
-          content: input.content,
+          content: body,
           updatedAt: Date.now(),
           tags,
         };
@@ -586,6 +613,132 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return { ...doc, tags: [...doc.tags] };
       },
 
+      async renameNote(oldRelPath, newRelPath) {
+        const existing = docs.get(oldRelPath);
+        if (!existing) throw new Error(`Knowledge note not found: ${oldRelPath}`);
+        const cleanNew = newRelPath.trim().replace(/^\/+/, "");
+        if (!cleanNew) throw new Error("New note path cannot be empty");
+        const normalizedNew = cleanNew.endsWith(".md") ? cleanNew : `${cleanNew}.md`;
+        if (normalizedNew !== oldRelPath && docs.has(normalizedNew)) {
+          throw new Error(`Note already exists: ${normalizedNew}`);
+        }
+        const nextTitle =
+          normalizedNew.split("/").pop()?.replace(/\.md$/i, "") || existing.title;
+        const updated: KnowledgeDocument = {
+          ...existing,
+          path: normalizedNew,
+          title: nextTitle,
+          updatedAt: Date.now(),
+          tags: [...existing.tags],
+        };
+        docs.delete(oldRelPath);
+        docs.set(normalizedNew, updated);
+
+        const removeNode = (nodes: readonly KnowledgeNode[]): KnowledgeNode[] =>
+          nodes
+            .map((n) =>
+              n.kind === "folder"
+                ? { ...n, children: removeNode(n.children ?? []) }
+                : n,
+            )
+            .filter((n) =>
+              n.kind === "note" ? n.path !== oldRelPath : (n.children?.length ?? 0) > 0,
+            );
+        const pruned = removeNode(knowledgeTree);
+        knowledgeTree.length = 0;
+        knowledgeTree.push(...pruned);
+
+        const noteNode: KnowledgeNode = {
+          id: `kn-${Date.now()}-${docs.size}`,
+          path: normalizedNew,
+          title: nextTitle,
+          kind: "note",
+          tags: [...updated.tags],
+        };
+        const slashIdx = normalizedNew.indexOf("/");
+        if (slashIdx > 0) {
+          const folderPath = normalizedNew.slice(0, slashIdx);
+          const folder = knowledgeTree.find((n) => n.kind === "folder" && n.path === folderPath);
+          if (folder) {
+            const idx = knowledgeTree.indexOf(folder);
+            knowledgeTree[idx] = { ...folder, children: [...(folder.children ?? []), noteNode] };
+          } else {
+            knowledgeTree.push({
+              id: `kn-folder-${folderPath}`,
+              path: folderPath,
+              title: folderPath,
+              kind: "folder",
+              children: [noteNode],
+            });
+          }
+        } else {
+          knowledgeTree.push(noteNode);
+        }
+        return { ...updated, tags: [...updated.tags] };
+      },
+
+      async deleteNote(relPath) {
+        if (!docs.has(relPath)) throw new Error(`Knowledge note not found: ${relPath}`);
+        docs.delete(relPath);
+        const removeNode = (nodes: readonly KnowledgeNode[]): KnowledgeNode[] =>
+          nodes
+            .map((n) =>
+              n.kind === "folder"
+                ? { ...n, children: removeNode(n.children ?? []) }
+                : n,
+            )
+            .filter((n) =>
+              n.kind === "note" ? n.path !== relPath : (n.children?.length ?? 0) > 0,
+            );
+        const pruned = removeNode(knowledgeTree);
+        knowledgeTree.length = 0;
+        knowledgeTree.push(...pruned);
+        const activeIdx = vaults.findIndex((v) => v.active);
+        if (activeIdx >= 0) {
+          const cur = vaults[activeIdx]!;
+          vaults[activeIdx] = { ...cur, noteCount: Math.max(0, cur.noteCount - 1) };
+        }
+      },
+
+      async relations(relPath) {
+        const doc = docs.get(relPath);
+        if (!doc) return { backlinks: [], related: [] };
+        const flatNotes: KnowledgeNode[] = [];
+        const walk = (nodes: readonly KnowledgeNode[]) => {
+          for (const n of nodes) {
+            if (n.kind === "note") flatNotes.push(cloneKnowledgeNode(n));
+            else if (n.children) walk(n.children);
+          }
+        };
+        walk(knowledgeTree);
+        const stem = relPath.replace(/\.md$/i, "").toLowerCase();
+        const base = stem.split("/").pop() ?? stem;
+        const backlinks: KnowledgeNode[] = [];
+        const related: KnowledgeNode[] = [];
+        for (const n of flatNotes) {
+          if (n.path === relPath) continue;
+          const other = docs.get(n.path);
+          if (!other) continue;
+          const matchesWiki = Array.from(other.content.matchAll(/\[\[([^\]|#]+)/g)).some((m) => {
+            const target = m[1]!.trim().replace(/\.md$/i, "").toLowerCase();
+            return target === stem || target === base || target === doc.title.toLowerCase();
+          });
+          if (matchesWiki) backlinks.push(n);
+          const docLinksOther = Array.from(doc.content.matchAll(/\[\[([^\]|#]+)/g)).some((m) => {
+            const target = m[1]!.trim().replace(/\.md$/i, "").toLowerCase();
+            const oStem = n.path.replace(/\.md$/i, "").toLowerCase();
+            return target === oStem || target === (oStem.split("/").pop() ?? oStem) || target === n.title.toLowerCase();
+          });
+          const sharedTag = (n.tags ?? []).some((t) => doc.tags.includes(t));
+          if (docLinksOther || sharedTag) related.push(n);
+        }
+        return { backlinks, related: related.slice(0, 12) };
+      },
+
+      async pickVaultFolder() {
+        return "/research/obsidian-vault";
+      },
+
       async listVaults() {
         return vaults.map((v) => ({ ...v }));
       },
@@ -614,14 +767,23 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return { ...created };
       },
 
-      async runTidy(vaultPath) {
+      async runTidy(vaultPath, options) {
         const target = vaultPath ?? vaults.find((v) => v.active)?.path ?? "/research/lung-gut-kb";
         const checkedFiles = Math.max(docs.size, vaults.find((v) => v.path === target)?.noteCount ?? docs.size);
+        const mode = options?.mode ?? "auto-fix";
+        if (mode === "check-only") {
+          return {
+            checkedFiles,
+            issuesFound: 3,
+            fixedCount: 0,
+            summary: `已完成 ${target} 仅巡检报告：核查 ${checkedFiles} 篇笔记，发现 2 处孤立双链与 1 处重复标签（未改写原笔记）。`,
+          };
+        }
         return {
           checkedFiles,
           issuesFound: 3,
           fixedCount: 3,
-          summary: `已完成 ${target} 知识库体检：核查 ${checkedFiles} 篇笔记，修复 2 处孤立双链与 1 处重复标签。`,
+          summary: `已完成 ${target} 知识库体检：核查 ${checkedFiles} 篇笔记，已自动修复 2 处孤立双链与 1 处重复标签。`,
         };
       },
     },
@@ -1125,7 +1287,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return memoryItems
           .filter((item) => {
             if (scope && item.scope !== scope) return false;
-            if (scope === "project" && projectCwd && item.projectCwd && item.projectCwd !== projectCwd) {
+            if (projectCwd && projectCwd !== "*" && item.scope === "project" && item.projectCwd !== projectCwd) {
               return false;
             }
             return true;
@@ -1162,8 +1324,10 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return { ...created };
       },
 
-      async remove(id) {
-        const idx = memoryItems.findIndex((m) => m.id === id);
+      async remove(id, projectCwd) {
+        const idx = memoryItems.findIndex(
+          (m) => m.id === id && (!projectCwd || m.scope !== "project" || m.projectCwd === projectCwd),
+        );
         if (idx >= 0) memoryItems.splice(idx, 1);
       },
 

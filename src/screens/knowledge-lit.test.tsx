@@ -55,10 +55,10 @@ describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
     });
 
     await app.waitFor("id:knowledge-toggle-folders");
-    expect(app.shows("id:knowledge-node-kn-scvi")).toBe(false);
-    expect(app.shows("id:knowledge-doc-title")).toBe(false);
-    await app.press("id:knowledge-toggle-folders");
     await app.waitFor("id:knowledge-node-kn-scvi");
+    await app.waitFor("id:knowledge-doc-title");
+    expect(app.shows("id:knowledge-node-kn-scvi")).toBe(true);
+    expect(app.shows("id:knowledge-doc-title")).toBe(true);
     expect(app.texts()).toContain("scVI 跨组织整合标准参数");
     expect(app.texts()).toContain("实验与分析规程");
 
@@ -89,9 +89,6 @@ describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
       platform: "macos",
     });
 
-    await app.waitFor("id:knowledge-toggle-folders");
-    await app.press("id:knowledge-toggle-folders");
-    await app.press("id:knowledge-node-kn-scvi");
     await app.waitFor("id:knowledge-reader-view");
     await app.press("源码模式");
     await app.waitFor("id:knowledge-editor-input");
@@ -314,9 +311,6 @@ test("supplier headings prefer the host display name with known fallbacks", () =
 
 test("switching modes keeps the scroll viewport on a long note", async () => {
   const app = await open("./knowledge/__harness__.tsx", { width: 1200, height: 660, platform: "macos" });
-  await app.waitFor("id:knowledge-toggle-folders");
-  await app.press("id:knowledge-toggle-folders");
-  await app.press("id:knowledge-node-kn-scvi");
   await app.waitFor("id:knowledge-reader-view");
   await app.press("源码模式");
   await app.type("id:knowledge-editor-input", Array.from({ length: 48 }, (_, i) => "## Section " + i + "\n\nStudy data").join("\n\n"));

@@ -1,10 +1,12 @@
-import { formatClock } from "../../text";
-import { sections, remoteImageLink } from "./notes";
-import { openUrl, type ViewRef, Scroll, signal, Text, View } from "nsh";
-import { Input, TextView } from "nsh/base";
+import { fieldStyle } from "../../primitives/fields";
+import { EmptyState } from "../../primitives/Frames";
+import { formatClock, textStats } from "../../text";
+import { sections, remoteImageLink, type NoteContext } from "./notes";
+import { effect, keymap, openUrl, type ViewRef, Scroll, signal, Text, View } from "nsh";
+import { Button, Input, TextView } from "nsh/base";
 import type { KnowledgeDocument } from "../../client";
+import { language } from "../../i18n";
 import {
-  ActionChip,
   EditorialModal,
   InlineBanner,
   MetaTag,
@@ -28,19 +30,24 @@ export interface KnowledgeBannerState {
 
 export interface KnowledgeEditorProps {
   vaultPath?: string;
+  noVaultBound?: boolean;
+  onBindVault?: () => void;
   anchors?: Map<number, ViewRef>;
   document: KnowledgeDocument | null;
+  noteContext?: NoteContext | null;
   draft: string;
   onLink?: (url: string) => void;
   mode: KnowledgeEditorMode;
   loading?: boolean;
   applying?: boolean;
+  mutatingNote?: boolean;
   banner?: KnowledgeBannerState | null;
   onDraftChange: (next: string) => void;
   onModeChange: (mode: KnowledgeEditorMode) => void;
-  onPreviewDiff?: () => void;
   onResetDraft: () => void;
   onApplyPatch: () => void;
+  onRenameNote?: (newRelPath: string) => void;
+  onDeleteNote?: () => void;
   onOpenInConversation?: (doc: KnowledgeDocument) => void;
   testID?: string;
 }
@@ -60,21 +67,49 @@ function readerBlocks(markdown: string) {
 }
 
 export function KnowledgeEditor(props: KnowledgeEditorProps) {
+  const isZh = () => language() === "zh";
   const saveError = signal<ViewRef | null>(null);
   const sourceHeight = signal(220);
   let diffButton: ViewRef | undefined;
   const diffModalOpen = signal<boolean>(false);
+  const outlineOpen = signal<boolean>(false);
+
+  // Inline rename & two-step delete confirmation state
+  const renaming = signal<boolean>(false);
+  const renameDraft = signal<string>("");
+  const confirmingDelete = signal<boolean>(false);
+
+  effect(() => {
+    void props.document?.path;
+    outlineOpen.set(false);
+    renaming.set(false);
+    confirmingDelete.set(false);
+  });
+
   const isDirty = () => props.document !== null && props.draft !== props.document.content;
+
+  // Bind Cmd+S / Ctrl+S in source mode to save immediately
+  effect(() => {
+    if (props.mode !== "edit" || !props.document) return;
+    return keymap.bind({
+      "mod+s": () => {
+        if (isDirty() && !props.applying) {
+          props.onApplyPatch();
+        }
+      },
+    });
+  });
 
   const tabs = (): UnderlineTabItem<KnowledgeEditorMode>[] => [
     { id: "read", label: kt("kb.tabRead") },
     { id: "edit", label: kt("kb.tabEdit") },
   ];
 
-  const handleOpenDiffModal = () => {
-    props.onPreviewDiff?.();
-    diffModalOpen.set(true);
-  };
+  const outlineItems = () => props.noteContext?.outline ?? [];
+  const backlinkItems = () => props.noteContext?.backlinks ?? [];
+  const relatedItems = () => props.noteContext?.related ?? [];
+  const relationCount = () => outlineItems().length + backlinkItems().length + relatedItems().length;
+  const docStats = () => textStats(props.draft, "keep");
 
   return (
     <View
@@ -85,8 +120,9 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
         borderRadius: RADIUS.panel,
         borderWidth: 1,
         borderColor: palette().border,
-        padding: 16,
-        gap: 12,
+        paddingHorizontal: 18,
+        paddingVertical: 14,
+        gap: 10,
       }}
     >
       <If when={props.loading}>
@@ -97,7 +133,28 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
         </View>
       </If>
 
-      <If when={!props.loading && props.document === null}>
+      <If when={!props.loading && props.noVaultBound}>
+        <View testID="knowledge-empty-vault" style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 20 }}>
+          <EmptyState
+            title={kt("kb.emptyVaultTitle")}
+            hint={kt("kb.emptyVaultBody")}
+            action={
+              props.onBindVault ? (
+                <V2Button
+                  testID="knowledge-empty-bind-btn"
+                  variant="primary"
+                  size="sm"
+                  onPress={props.onBindVault}
+                >
+                  {kt("kb.emptyVaultCta")}
+                </V2Button>
+              ) : undefined
+            }
+          />
+        </View>
+      </If>
+
+      <If when={!props.loading && !props.noVaultBound && props.document === null}>
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkMuted }}>
             {kt("kb.emptySelection")}
@@ -105,19 +162,19 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
         </View>
       </If>
 
-      <If when={!props.loading && props.document !== null}>
+      <If when={!props.loading && !props.noVaultBound && props.document !== null}>
         {/* Document Header */}
-        <View style={{ gap: 8 }}>
+        <View style={{ gap: 6 }}>
           <View
             style={{
               flexDirection: "row",
               flexWrap: "wrap",
-              alignItems: "center",
+              alignItems: "flex-start",
               justifyContent: "space-between",
               gap: 8,
             }}
           >
-            <View style={{ flex: 1, gap: 4 }}>
+            <View style={{ flex: 1, minWidth: 180, gap: 4 }}>
               <Text
                 testID="knowledge-doc-title"
                 style={{
@@ -129,10 +186,20 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
                 {props.document?.title ?? ""}
               </Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-                <MetaTag>{props.document?.path ?? ""}</MetaTag>
+                <Text
+                  testID="knowledge-doc-path"
+                  style={{
+                    fontSize: 11,
+                    fontFamily: "monospace",
+                    color: palette().inkSubtle,
+                  }}
+                >
+                  {props.document?.path ?? ""}
+                </Text>
+                <Text style={{ fontSize: 11, color: palette().inkSubtle }}>·</Text>
                 <Text
                   style={{
-                    fontSize: TYPOGRAPHY.fontSize.xs,
+                    fontSize: 11,
                     fontVariant: [...TYPOGRAPHY.tabularNums],
                     color: palette().inkSubtle,
                   }}
@@ -144,42 +211,163 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
               </View>
             </View>
 
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
               <StatusChip
                 tone={isDirty() ? "warn" : "ok"}
                 testID="knowledge-dirty-chip"
               >
                 {isDirty() ? kt("kb.statusDirty") : kt("kb.statusSynced")}
               </StatusChip>
+              <V2Button
+                testID="knowledge-outline-popover-btn"
+                variant={outlineOpen() ? "secondary" : "ghost"}
+                size="xs"
+                onPress={() => outlineOpen.set(!outlineOpen())}
+              >
+                {relationCount() > 0
+                  ? `${kt("kb.outlineAndRelations")} (${relationCount()})`
+                  : kt("kb.outlineAndRelations")}
+              </V2Button>
               <If when={Boolean(props.onOpenInConversation)}>
-                <ActionChip
-                  label={kt("kb.btnOpenChat")}
+                <V2Button
                   testID="knowledge-open-chat-btn"
+                  variant="secondary"
+                  size="xs"
                   onPress={() => {
                     if (props.document) props.onOpenInConversation?.(props.document);
                   }}
-                />
+                >
+                  {kt("kb.btnOpenChat")}
+                </V2Button>
               </If>
             </View>
           </View>
 
-          <If when={(props.document?.tags.length ?? 0) > 0}>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+          {/* Tags + Lightweight Rename / Delete Row */}
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 6,
+            }}
+          >
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, flex: 1 }}>
               <Each of={props.document?.tags ?? []} key={(tag) => tag}>
                 {(tag) => <MetaTag tone="accent">{tag()}</MetaTag>}
               </Each>
             </View>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <If when={Boolean(props.onRenameNote) && !renaming() && !confirmingDelete()}>
+                <V2Button
+                  testID="knowledge-rename-btn"
+                  variant="ghost"
+                  size="xs"
+                  disabled={props.mutatingNote || isDirty()}
+                  onPress={() => {
+                    renameDraft.set(props.document?.path ?? "");
+                    renaming.set(true);
+                  }}
+                >
+                  {kt("kb.rename")}
+                </V2Button>
+              </If>
+              <If when={Boolean(props.onDeleteNote) && !renaming() && !confirmingDelete()}>
+                <V2Button
+                  testID="knowledge-delete-btn"
+                  variant="ghost"
+                  size="xs"
+                  disabled={props.mutatingNote}
+                  onPress={() => confirmingDelete.set(true)}
+                >
+                  {kt("kb.deleteNote")}
+                </V2Button>
+              </If>
+              <If when={confirmingDelete()}>
+                <View testID="knowledge-delete-confirm-bar" style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  <V2Button
+                    testID="knowledge-delete-confirm-btn"
+                    variant="destructive"
+                    size="xs"
+                    disabled={props.mutatingNote}
+                    busy={props.mutatingNote}
+                    onPress={() => {
+                      confirmingDelete.set(false);
+                      props.onDeleteNote?.();
+                    }}
+                  >
+                    {kt("kb.confirmDeleteNote")}
+                  </V2Button>
+                  <V2Button
+                    testID="knowledge-delete-cancel-btn"
+                    variant="ghost"
+                    size="xs"
+                    onPress={() => confirmingDelete.set(false)}
+                  >
+                    {kt("kb.cancel")}
+                  </V2Button>
+                </View>
+              </If>
+            </View>
+          </View>
+
+          {/* Inline Rename Form */}
+          <If when={renaming()}>
+            <View
+              testID="knowledge-rename-bar"
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                paddingTop: 4,
+              }}
+            >
+              <Input
+                testID="knowledge-rename-input"
+                value={renameDraft()}
+                placeholder="folder/new-name.md"
+                onChange={(e) => renameDraft.set(e.value)}
+                style={{ ...fieldStyle({ density: "compact" }), fontFamily: "monospace", flex: 1 }}
+              />
+              <V2Button
+                testID="knowledge-rename-save-btn"
+                variant="primary"
+                size="xs"
+                disabled={props.mutatingNote || !renameDraft().trim()}
+                busy={props.mutatingNote}
+                onPress={() => {
+                  const next = renameDraft().trim();
+                  if (!next) return;
+                  renaming.set(false);
+                  props.onRenameNote?.(next);
+                }}
+              >
+                {kt("kb.btnApply")}
+              </V2Button>
+              <V2Button
+                testID="knowledge-rename-cancel-btn"
+                variant="ghost"
+                size="xs"
+                onPress={() => renaming.set(false)}
+              >
+                {kt("kb.cancel")}
+              </V2Button>
+            </View>
           </If>
         </View>
 
-        {/* Clean 2-State Tabs (Read / Edit) + Dirty Action Bar */}
+        {/* Clean 2-State Tabs (Read / Edit) + Uniform xs Action Bar + Hairline Divider */}
         <View
           style={{
             flexDirection: "row",
             flexWrap: "wrap",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 10,
+            gap: 8,
+            paddingBottom: 8,
+            borderBottomWidth: 1,
+            borderBottomColor: palette().border,
           }}
         >
           <UnderlineTabs<KnowledgeEditorMode>
@@ -191,18 +379,30 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
           />
 
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <If when={props.mode === "edit"}>
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontVariant: [...TYPOGRAPHY.tabularNums],
+                  color: palette().inkSubtle,
+                }}
+              >
+                {isZh() ? "⌘S 保存" : "⌘S Save"}
+              </Text>
+            </If>
             <If when={isDirty()}>
               <V2Button
                 variant="secondary"
-                size="sm"
-                buttonRef={node => { diffButton = node; }} testID="knowledge-preview-diff-btn"
-                onPress={handleOpenDiffModal}
+                size="xs"
+                buttonRef={node => { diffButton = node; }}
+                testID="knowledge-preview-diff-btn"
+                onPress={() => diffModalOpen.set(true)}
               >
                 {kt("kb.btnPreviewDiff")}
               </V2Button>
               <V2Button
                 variant="ghost"
-                size="sm"
+                size="xs"
                 disabled={props.applying}
                 testID="knowledge-reset-btn"
                 onPress={props.onResetDraft}
@@ -211,7 +411,7 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
               </V2Button>
               <V2Button
                 variant="primary"
-                size="sm"
+                size="xs"
                 disabled={props.applying}
                 busy={props.applying}
                 testID="knowledge-apply-btn"
@@ -226,7 +426,8 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
         {/* Feedback Banner */}
         <If when={props.banner !== null && props.banner !== undefined}>
           <InlineBanner
-            bannerRef={node => saveError.set(node)} testID="knowledge-status-banner"
+            bannerRef={node => saveError.set(node)}
+            testID="knowledge-status-banner"
             tone={props.banner?.tone ?? "info"}
             title={props.banner?.title}
           >
@@ -234,78 +435,283 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
           </InlineBanner>
         </If>
 
-        {/* Keep one native scroll host alive across mode changes. */}
-        <Scroll
-          testID="knowledge-scroll"
-          style={{
-            flex: 1,
-            borderRadius: RADIUS.control,
-            borderWidth: 1,
-            borderColor: isDirty() ? palette().borderStrong : palette().border,
-            backgroundColor: palette().canvas,
-          }}
-          contentStyle={{ padding: 16 }}
-        >
-          <If when={props.mode === "read"}>
-            <View testID="knowledge-reader-view" style={{ gap: 14 }}>
-              <Each of={sections(props.draft, props.vaultPath, props.document?.path)} key={(_, i) => i}>
-                {(part, index) => (
-                  <View ref={(node) => { props.anchors?.set(index(), node); }}>
-                    <Each of={readerBlocks(part().markdown)} key={(_, i) => i}>
-                      {(block, position) => (
-                        <View>
-                          <If when={Boolean(block().url)}>
-                            <View style={{ alignItems: "flex-start", paddingVertical: 8 }}>
-                              <V2Button size="sm" variant="secondary"
-                                testID={`knowledge-remote-${index()}-${position()}`}
-                                onPress={() => { if (block().url) void openUrl(block().url!); }}>
-                                {block().label}
-                              </V2Button>
-                            </View>
-                          </If>
-                          <If when={!block().url}>
-                            <TextView
-                              markdown={block().text}
-                              onLinkPress={(e) => {
-                                const image = remoteImageLink(e.url);
-                                if (image) void openUrl(image);
-                                else props.onLink?.(e.url);
-                              }}
-                              selectable={true}
-                              options={{ math: true, alerts: true, links: true }}
-                              styles={{ paragraph: { color: palette().ink } }}
-                            />
-                          </If>
-                        </View>
+        {/* Reading / Source Canvas + Floating Outline & Relations Popover */}
+        <View style={{ flex: 1, minHeight: 0, position: "relative" }}>
+          {/* Floating Lightweight Popover: Outline / Backlinks / Related / Properties */}
+          <If when={outlineOpen()}>
+            <View
+              testID="knowledge-outline-popover"
+              style={{
+                position: "absolute",
+                top: 2,
+                right: 0,
+                width: 276,
+                maxHeight: 380,
+                zIndex: 40,
+                backgroundColor: palette().surface,
+                borderRadius: RADIUS.overlay,
+                borderWidth: 1,
+                borderColor: palette().borderStrong,
+                padding: 12,
+                gap: 10,
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
+                  {kt("kb.outlineAndRelations")}
+                </Text>
+                <V2Button
+                  testID="knowledge-outline-popover-close"
+                  variant="ghost"
+                  size="xs"
+                  onPress={() => outlineOpen.set(false)}
+                >
+                  {isZh() ? "关闭" : "Close"}
+                </V2Button>
+              </View>
+
+              <Scroll style={{ maxHeight: 310 }} contentStyle={{ gap: 10 }}>
+                {/* Outline Section — auto-hidden when empty */}
+                <If when={outlineItems().length > 0}>
+                  <View testID="knowledge-popover-outline" style={{ gap: 4 }}>
+                    <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkSubtle }}>
+                      {kt("kb.outlineSection")}
+                    </Text>
+                    <Each of={outlineItems()} key={(_, i) => i}>
+                      {(item, idx) => (
+                        <Button
+                          testID={`knowledge-popover-outline-${idx()}`}
+                          onPress={() => {
+                            outlineOpen.set(false);
+                            item().jump();
+                          }}
+                          style={{
+                            paddingVertical: 4,
+                            paddingHorizontal: 6,
+                            paddingLeft: 6 + Math.max(0, item().depth - 1) * 10,
+                            borderRadius: RADIUS.control,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              color: palette().ink,
+                              numberOfLines: 1,
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {item().title}
+                          </Text>
+                        </Button>
                       )}
                     </Each>
                   </View>
-                )}
-              </Each>
+                </If>
+
+                {/* Backlinks Section — auto-hidden when empty */}
+                <If when={backlinkItems().length > 0}>
+                  <View
+                    testID="knowledge-popover-backlinks"
+                    style={{
+                      gap: 4,
+                      paddingTop: outlineItems().length > 0 ? 8 : 0,
+                      borderTopWidth: outlineItems().length > 0 ? 1 : 0,
+                      borderTopColor: palette().border,
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkSubtle }}>
+                      {kt("kb.backlinksSection")}
+                    </Text>
+                    <Each of={backlinkItems()} key={(n) => n.path}>
+                      {(note, idx) => (
+                        <Button
+                          testID={`knowledge-popover-backlink-${idx()}`}
+                          onPress={() => {
+                            outlineOpen.set(false);
+                            props.noteContext?.open(note().path);
+                          }}
+                          style={{
+                            paddingVertical: 4,
+                            paddingHorizontal: 6,
+                            borderRadius: RADIUS.control,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              color: palette().ink,
+                              numberOfLines: 1,
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {`← ${note().title}`}
+                          </Text>
+                        </Button>
+                      )}
+                    </Each>
+                  </View>
+                </If>
+
+                {/* Related Notes Section — auto-hidden when empty */}
+                <If when={relatedItems().length > 0}>
+                  <View
+                    testID="knowledge-popover-related"
+                    style={{
+                      gap: 4,
+                      paddingTop: outlineItems().length > 0 || backlinkItems().length > 0 ? 8 : 0,
+                      borderTopWidth: outlineItems().length > 0 || backlinkItems().length > 0 ? 1 : 0,
+                      borderTopColor: palette().border,
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkSubtle }}>
+                      {kt("kb.relatedSection")}
+                    </Text>
+                    <Each of={relatedItems()} key={(n) => n.path}>
+                      {(note, idx) => (
+                        <Button
+                          testID={`knowledge-popover-related-${idx()}`}
+                          onPress={() => {
+                            outlineOpen.set(false);
+                            props.noteContext?.open(note().path);
+                          }}
+                          style={{
+                            paddingVertical: 4,
+                            paddingHorizontal: 6,
+                            borderRadius: RADIUS.control,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              color: palette().ink,
+                              numberOfLines: 1,
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {`↗ ${note().title}`}
+                          </Text>
+                        </Button>
+                      )}
+                    </Each>
+                  </View>
+                </If>
+
+                {/* Document Properties Section */}
+                <View
+                  testID="knowledge-popover-properties"
+                  style={{
+                    gap: 4,
+                    paddingTop: relationCount() > 0 ? 8 : 0,
+                    borderTopWidth: relationCount() > 0 ? 1 : 0,
+                    borderTopColor: palette().border,
+                  }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkSubtle }}>
+                    {kt("kb.docPropertiesSection")}
+                  </Text>
+                  <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkMuted }}>
+                    {props.document?.path ?? ""}
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontVariant: [...TYPOGRAPHY.tabularNums],
+                      color: palette().inkSubtle,
+                    }}
+                  >
+                    {isZh()
+                      ? `${docStats().lines} 行 · ${docStats().chars} 字 · ${kt("kb.updatedAt", { time: formatUpdatedAt(props.document?.updatedAt ?? Date.now()) })}`
+                      : `${docStats().lines} lines · ${docStats().chars} chars · ${kt("kb.updatedAt", { time: formatUpdatedAt(props.document?.updatedAt ?? Date.now()) })}`}
+                  </Text>
+                  <If when={(props.document?.tags.length ?? 0) > 0}>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, paddingTop: 2 }}>
+                      <Each of={props.document?.tags ?? []} key={(tag) => tag}>
+                        {(tag) => <MetaTag tone="accent">{tag()}</MetaTag>}
+                      </Each>
+                    </View>
+                  </If>
+                </View>
+              </Scroll>
             </View>
           </If>
-          <If when={props.mode === "edit"}>
-            <Input
-              testID="knowledge-editor-input" accessibilityDescribedBy={props.banner?.tone === "err" ? saveError() : null}
-              accessibilityLabel={kt("kb.editorLabel")}
-              multiline={true}
-              value={props.draft}
-              placeholder={kt("kb.editorPlaceholder")}
-              onContentSizeChange={(event) => sourceHeight.set(Math.max(220, event.size.height + 16))}
-              onChange={(e) => { if (!props.applying) props.onDraftChange(e.value); }}
-              style={{
-                minHeight: Math.max(sourceHeight(), props.draft.split("\n").length * 20),
-                fontFamily: "monospace",
-                color: palette().ink,
-                fontSize: TYPOGRAPHY.fontSize.sm,
-                lineHeight: 20,
-              }}
-            />
-          </If>
-        </Scroll>
+
+          {/* Single paper surface scroll host (no inner nested gray box), kept alive across mode changes */}
+          <Scroll
+            testID="knowledge-scroll"
+            style={{
+              flex: 1,
+              backgroundColor: "transparent",
+            }}
+            contentStyle={{ paddingVertical: 8, paddingRight: 4 }}
+          >
+            <If when={props.mode === "read"}>
+              <View testID="knowledge-reader-view" style={{ gap: 14 }}>
+                <Each
+                  of={sections(props.draft, props.vaultPath, props.document?.path, props.document?.title)}
+                  key={(_, i) => i}
+                >
+                  {(part, index) => (
+                    <View ref={(node) => { props.anchors?.set(index(), node); }}>
+                      <Each of={readerBlocks(part().markdown)} key={(_, i) => i}>
+                        {(block, position) => (
+                          <View>
+                            <If when={Boolean(block().url)}>
+                              <View style={{ alignItems: "flex-start", paddingVertical: 8 }}>
+                                <V2Button
+                                  size="xs"
+                                  variant="secondary"
+                                  testID={`knowledge-remote-${index()}-${position()}`}
+                                  onPress={() => { if (block().url) void openUrl(block().url!); }}
+                                >
+                                  {block().label}
+                                </V2Button>
+                              </View>
+                            </If>
+                            <If when={!block().url}>
+                              <TextView
+                                markdown={block().text}
+                                onLinkPress={(e) => {
+                                  const image = remoteImageLink(e.url);
+                                  if (image) void openUrl(image);
+                                  else props.onLink?.(e.url);
+                                }}
+                                selectable={true}
+                                options={{ math: true, alerts: true, links: true }}
+                                styles={{ paragraph: { color: palette().ink } }}
+                              />
+                            </If>
+                          </View>
+                        )}
+                      </Each>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </If>
+            <If when={props.mode === "edit"}>
+              <Input
+                testID="knowledge-editor-input"
+                accessibilityDescribedBy={props.banner?.tone === "err" ? saveError() : null}
+                accessibilityLabel={kt("kb.editorLabel")}
+                multiline={true}
+                value={props.draft}
+                placeholder={kt("kb.editorPlaceholder")}
+                onContentSizeChange={(event) => sourceHeight.set(Math.max(220, event.size.height + 16))}
+                onChange={(e) => { if (!props.applying) props.onDraftChange(e.value); }}
+                style={{
+                  minHeight: Math.max(sourceHeight(), props.draft.split("\n").length * 20),
+                  fontFamily: "monospace",
+                  color: palette().ink,
+                  fontSize: TYPOGRAPHY.fontSize.sm,
+                  lineHeight: 20,
+                }}
+              />
+            </If>
+          </Scroll>
+        </View>
       </If>
 
-      {/* On-demand Diff Review Modal (when user explicitly inspects unsaved patch) */}
+      {/* Sole Diff Review Modal (when user explicitly inspects unsaved patch) */}
       <EditorialModal
         open={diffModalOpen() && props.document !== null}
         testID="knowledge-diff-modal"

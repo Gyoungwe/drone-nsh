@@ -106,9 +106,6 @@ describe("NSH-8c ProjectsScreen & Knowledge/Memory Screen Upgrades", () => {
     });
 
     await app.waitFor("id:knowledge-top-tabs");
-    await app.waitFor("id:knowledge-toggle-folders");
-    await app.press("id:knowledge-toggle-folders");
-    await app.press("id:knowledge-node-kn-scvi");
     await app.waitFor("id:knowledge-reader-view");
     await app.press("源码模式");
     await app.waitFor("id:knowledge-editor-tabs");
@@ -201,8 +198,10 @@ describe("NSH-8c ProjectsScreen & Knowledge/Memory Screen Upgrades", () => {
     await app.press("id:memory-item-edit-save-mem-proj-1");
     await app.waitUntil(() => app.texts().join("\n").includes("同步校验 donor 独立重复"));
 
-    // Delete memory entry
+    // Delete memory entry (requires two-step inline confirmation)
     await app.press("id:memory-item-delete-mem-proj-2");
+    await app.waitFor("id:memory-item-delete-confirm-mem-proj-2");
+    await app.press("id:memory-item-delete-confirm-mem-proj-2");
     await app.waitUntil(() => app.texts().join("\n").includes("已删除记忆「拟批量差异检验红线」"));
   });
 });

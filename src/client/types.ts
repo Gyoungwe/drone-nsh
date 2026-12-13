@@ -43,6 +43,15 @@ export interface ResolveProposalOptions {
   readonly editedContent?: string;
 }
 
+export interface KnowledgeRelationItem {
+  readonly id?: string;
+  readonly path: string;
+  readonly title: string;
+  readonly kind?: "note" | "folder";
+  readonly tags?: readonly string[];
+  readonly sharedTags?: readonly string[];
+}
+
 export interface BuiltinExtensionInfo {
   id: string;
   name: string;
@@ -214,19 +223,34 @@ export interface DroneClient {
   };
 
   readonly knowledge: {
-    tree(): Promise<KnowledgeNode[]>;
+    tree(options?: { includeHidden?: boolean }): Promise<KnowledgeNode[]>;
     read(path: string): Promise<KnowledgeDocument>;
     search(query: string): Promise<KnowledgeDocument[]>;
-    applyPatch(path: string, nextContent: string): Promise<FileDiffPreview>;
+    applyPatch(
+      path: string,
+      nextContent: string,
+      options?: { expectedUpdatedAt?: string },
+    ): Promise<FileDiffPreview>;
     createNote(input: {
       path: string;
       title: string;
       content: string;
       tags?: readonly string[];
     }): Promise<KnowledgeDocument>;
+    renameNote?(oldRelPath: string, newRelPath: string): Promise<KnowledgeDocument | KnowledgeNode>;
+    deleteNote?(relPath: string): Promise<{ deleted: true; path: string } | void>;
+    relations?(relPath: string): Promise<{
+      path?: string;
+      backlinks: readonly KnowledgeRelationItem[];
+      related: readonly KnowledgeRelationItem[];
+    }>;
+    pickVaultFolder?(): Promise<string | null>;
     listVaults(): Promise<KnowledgeVaultInfo[]>;
     bindVault(input: { name: string; path: string }): Promise<KnowledgeVaultInfo>;
-    runTidy(vaultPath?: string): Promise<KnowledgeTidyReport>;
+    runTidy(
+      vaultPath?: string,
+      options?: { mode?: "auto-fix" | "check-only" },
+    ): Promise<KnowledgeTidyReport>;
   };
 
   readonly literature: {
@@ -310,7 +334,7 @@ export interface DroneClient {
     upsert(
       item: Omit<MemoryItem, "id" | "updatedAt"> & { id?: string },
     ): Promise<MemoryItem>;
-    remove(id: string): Promise<void>;
+    remove(id: string, projectCwd?: string): Promise<void>;
     listProposals(): Promise<MemoryProposal[]>;
     resolveProposal(
       id: string,

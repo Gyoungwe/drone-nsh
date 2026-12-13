@@ -8,12 +8,13 @@ import type {
   ContextUsageSnapshot,
   MemoryItem,
   MemoryProposal,
+  ProjectSpace,
   ResolveProposalOptions,
   WorkspaceEntry,
 } from "../../client/types";
 import { language } from "../../i18n";
 import { HorizonStreamBar, RollingNumber } from "../../motion";
-import { MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
+import { InlineBanner, MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
 import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { shellStr } from "./strings";
 
@@ -81,6 +82,14 @@ export interface RightInspectorPaneProps {
     action: "accept_project" | "accept_global" | "dismiss",
     options?: ResolveProposalOptions,
   ) => void;
+  /** Optional error message when resolving a proposal fails. */
+  proposalError?: string | null;
+  /** Dismiss the proposal error banner. */
+  onClearProposalError?: () => void;
+  /** Available project spaces for explicit target-project selection when accepting a proposal. */
+  projects?: readonly ProjectSpace[];
+  /** Current active project cwd (default target for accepting proposals to project). */
+  activeProjectCwd?: string;
   /** Optional active artifact preview metadata (replaces body with "产物名 + 返回"). */
   previewArtifact?: ArtifactPreviewInfo | null;
   /** Preview body slot (code preview or LazyArtifactWebView). */
@@ -129,31 +138,16 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
   const memTitleDraft = signal("");
   const memBodyDraft = signal("");
 
-  // Inline proposal refinement drafts (keyed by proposal id)
+  // Inline proposal refinement & target project drafts (keyed by proposal id)
   const expandedProposal = signal<string | null>(null);
-  const showAllHeadings = signal(false);
-  effect(() => {
-    void props.noteContext?.path;
-    showAllHeadings.set(false);
-  });
   const pending = () => (props.memoryProposals ?? []).filter(p => p.status === "pending");
   const zh = () => language() === "zh";
-  const sourceSessions = () => [...new Set((props.memoryProposals ?? [])
-    .filter(p => p.sourcePath === props.noteContext?.path && p.sourceSessionTitle)
-    .map(p => p.sourceSessionTitle!))];
-  const sections = () => [
-    { id: "outline", label: zh() ? "本篇大纲" : "Outline", items: props.noteContext?.outline ?? [] },
-    ...(["backlinks", "related"] as const).map(id => ({
-      id,
-      label: id === "backlinks" ? (zh() ? "反向链接" : "Backlinks") : (zh() ? "相关笔记" : "Related notes"),
-      items: (props.noteContext?.[id] ?? []).map(note => ({
-        title: note.title, depth: 1, jump: () => props.noteContext?.open(note.path),
-      })),
-    })),
-  ];
+  const activeProjects = () => (props.projects ?? []).filter((p) => !p.archived);
   const editingProposalId = signal<string | null>(null);
   const proposalTitleDrafts = signal<Record<string, string>>({});
   const proposalBodyDrafts = signal<Record<string, string>>({});
+  const proposalTargetCwds = signal<Record<string, string>>({});
+  const pickingTargetForId = signal<string | null>(null);
 
   // Lazy directory tree expansion cache (auto-cleared on workspacePath switch with monotonic epoch guard)
   const expandedDirs = signal<Record<string, boolean>>({});
@@ -188,9 +182,6 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     Boolean(props.isRunning) ||
     Boolean(props.stageSummary && props.stageSummary.trim().length > 0) ||
     (props.todos?.length ?? 0) > 0;
-
-  const hasKnowledgeDiff = () =>
-    Boolean(props.knowledgeDiffText && props.knowledgeDiffText.trim().length > 0);
 
   const showLegacyMemoryCard = () =>
     Boolean(props.onSaveMemory) && props.showLegacyMemory !== false;
@@ -328,6 +319,13 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     editingProposalId.set(proposal.id);
   };
 
+  const targetProjectForProposal = (proposalId: string): ProjectSpace | null => {
+    const list = activeProjects();
+    if (!list.length) return null;
+    const chosenCwd = proposalTargetCwds()[proposalId]?.trim() || props.activeProjectCwd?.trim() || "";
+    return list.find((p) => p.cwd === chosenCwd) ?? list[0] ?? null;
+  };
+
   const resolveProposal = (
     proposal: MemoryProposal,
     action: "accept_project" | "accept_global" | "dismiss",
@@ -337,16 +335,24 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     const hasEdits =
       (editedTitle !== undefined && editedTitle.trim() !== proposal.title) ||
       (editedContent !== undefined && editedContent.trim() !== proposal.summary);
+    const selectedProject = targetProjectForProposal(proposal.id);
+    const resolvedProjectCwd =
+      proposalTargetCwds()[proposal.id]?.trim() ||
+      selectedProject?.cwd?.trim() ||
+      props.activeProjectCwd?.trim() ||
+      props.workspacePath?.trim() ||
+      undefined;
 
-    if (hasEdits) {
+    if (hasEdits || (action === "accept_project" && resolvedProjectCwd)) {
       props.onResolveMemoryProposal?.(proposal.id, action, {
-        projectCwd: props.workspacePath,
-        editedTitle: editedTitle?.trim() || proposal.title,
-        editedContent: editedContent?.trim() || proposal.summary,
+        projectCwd: action === "accept_project" ? resolvedProjectCwd : undefined,
+        editedTitle: hasEdits ? (editedTitle?.trim() || proposal.title) : undefined,
+        editedContent: hasEdits ? (editedContent?.trim() || proposal.summary) : undefined,
       });
     } else {
       props.onResolveMemoryProposal?.(proposal.id, action);
     }
+    if (pickingTargetForId() === proposal.id) pickingTargetForId.set(null);
 
     if (editingProposalId() === proposal.id) {
       editingProposalId.set(null);
@@ -574,115 +580,167 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
         </Scroll>
       </If>
 
-      {/* Priority 4: Knowledge Route Inspector (Memory Proposals Card + Conditional Diff Card) */}
+      {/* Priority 4: Knowledge Route Inspector — Plan B Minimalist Memory Proposal Inbox ONLY */}
       <If when={!props.previewArtifact && isKnowledgeMode()}>
         <Scroll
           testID="inspector-knowledge-panel"
           style={{ flex: 1 }}
-          contentStyle={{ paddingHorizontal: 12, paddingVertical: 12, gap: 10 }}
+          contentStyle={{ paddingHorizontal: 14, paddingVertical: 12, gap: 10 }}
         >
-          {/* Card 1: Memory Sedimentation Proposals (with source tag & inline refinement) */}
-          <If when={pending().length > 0}>
-            <CardFrame density="compact"
-              testID="inspector-kb-proposals"
-              title={shellStr("inspector.kbProposalsTitle")}
-              trailing={
-                <MetaTag>{`${pending().length}`}</MetaTag>
+          {/* Minimalist Header */}
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              paddingBottom: 8,
+              borderBottomWidth: 1,
+              borderBottomColor: palette().border,
+            }}
+          >
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
+              {shellStr("inspector.kbProposalsTitle")}
+            </Text>
+            <MetaTag tone={pending().length > 0 ? "accent" : "default"}>
+              {`${pending().length}`}
+            </MetaTag>
+          </View>
+
+          {/* Explicit Error Banner (never swallow resolve errors silently) */}
+          <If when={Boolean(props.proposalError)}>
+            <InlineBanner
+              testID="inspector-proposal-error"
+              tone="err"
+              title={zh() ? "提案处理失败" : "Proposal Failed"}
+              actions={
+                props.onClearProposalError ? (
+                  <V2Button
+                    testID="inspector-proposal-error-dismiss"
+                    variant="ghost"
+                    size="xs"
+                    onPress={props.onClearProposalError}
+                  >
+                    {zh() ? "关闭" : "Dismiss"}
+                  </V2Button>
+                ) : undefined
               }
             >
-              <View style={{ gap: 8 }}>
-                <Each of={pending()} key={(p) => p.id}>
-                  {(prop) => {
-                    const isEditing = () => editingProposalId() === prop().id;
-                    const draftTitle = () => proposalTitleDrafts()[prop().id] ??
-                      (prop().title === prop().id ? (zh() ? "新增记忆" : "New memory") : prop().title);
-                    const draftBody = () => proposalBodyDrafts()[prop().id] ?? prop().summary;
-                    return (
-                      <View
-                        testID={`memory-proposal-${prop().id}`}
+              {props.proposalError ?? ""}
+            </InlineBanner>
+          </If>
+
+          {/* Empty Inbox */}
+          <If when={pending().length === 0}>
+            <View testID="inspector-kb-proposals-empty" style={{ paddingVertical: 24, alignItems: "center", gap: 4 }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
+                {shellStr("inspector.kbProposalsEmpty")}
+              </Text>
+            </View>
+          </If>
+
+          {/* Paper Light Hairline-Separated Proposals List (zero nested card boxes) */}
+          <If when={pending().length > 0}>
+            <View testID="inspector-kb-proposals" style={{ gap: 0 }}>
+              <Each of={pending()} key={(p) => p.id}>
+                {(prop) => {
+                  const isEditing = () => editingProposalId() === prop().id;
+                  const isExpanded = () => expandedProposal() === prop().id;
+                  const draftTitle = () =>
+                    proposalTitleDrafts()[prop().id] ??
+                    (prop().title === prop().id ? (zh() ? "新增记忆" : "New memory") : prop().title);
+                  const draftBody = () => proposalBodyDrafts()[prop().id] ?? prop().summary;
+                  const targetProj = () => targetProjectForProposal(prop().id);
+                  const isPickingProject = () => pickingTargetForId() === prop().id;
+
+                  return (
+                    <View
+                      testID={`memory-proposal-${prop().id}`}
+                      style={{
+                        paddingVertical: 10,
+                        borderBottomWidth: 1,
+                        borderBottomColor: palette().border,
+                        gap: 8,
+                      }}
+                    >
+                      <Button
+                        testID={`proposal-open-${prop().id}`}
+                        onPress={() => expandedProposal.set(isExpanded() ? null : prop().id)}
                         style={{
-                          borderRadius: RADIUS.overlay,
-                          borderWidth: 1,
-                          borderColor: isEditing() ? palette().borderStrong : palette().border,
-                          backgroundColor: palette().canvas,
-                          padding: 10,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "space-between",
                           gap: 6,
                         }}
                       >
-                        <Button testID={`proposal-open-${prop().id}`}
-                          onPress={() => expandedProposal.set(expandedProposal() === prop().id ? null : prop().id)}>
-                          <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
-                            {(expandedProposal() === prop().id ? "▾  " : "▸  ") + draftTitle()}
-                          </Text>
-                        </Button>
-                        <If when={expandedProposal() === prop().id}>
-                          {/* Source Session Tag + Scope/Status Tag */}
+                        <Text
+                          style={{
+                            flex: 1,
+                            fontSize: TYPOGRAPHY.fontSize.sm,
+                            fontWeight: "600",
+                            color: palette().ink,
+                          }}
+                        >
+                          {(isExpanded() ? "▾ " : "▸ ") + draftTitle()}
+                        </Text>
+                        <MetaTag tone={prop().suggestedScope === "global" ? "accent" : "default"}>
+                          {prop().suggestedScope === "project"
+                            ? shellStr("inspector.memoryScopeProject")
+                            : shellStr("inspector.memoryScopeGlobal")}
+                        </MetaTag>
+                      </Button>
+
+                      <If when={isExpanded()}>
+                        <View style={{ gap: 8, paddingLeft: 10 }}>
+                          {/* Source Session + Refine Button */}
                           <View
                             style={{
                               flexDirection: "row",
-                              flexWrap: "wrap",
                               alignItems: "center",
                               justifyContent: "space-between",
                               gap: 6,
                             }}
                           >
                             <If when={Boolean(prop().sourceSessionTitle)}>
-                              <View
+                              <Text
                                 style={{
-                                  maxWidth: "100%",
-                                  paddingHorizontal: 7,
-                                  paddingVertical: 2,
-                                  borderRadius: RADIUS.control,
-                                  borderWidth: 1,
-                                  borderColor: palette().border,
-                                  backgroundColor: palette().surface,
+                                  flex: 1,
+                                  fontSize: 11,
+                                  color: palette().inkSubtle,
+                                  numberOfLines: 1,
+                                  textOverflow: "ellipsis",
                                 }}
                               >
-                                <Text
-                                  style={{
-                                    fontSize: 10,
-                                    color: palette().inkSubtle,
-                                    numberOfLines: 1,
-                                    textOverflow: "ellipsis",
-                                  }}
-                                >
-                                  {`${shellStr("inspector.kbProposalSource")} · ${prop().sourceSessionTitle ?? ""}`}
-                                </Text>
-                              </View>
+                                {`${shellStr("inspector.kbProposalSource")} · ${prop().sourceSessionTitle ?? ""}`}
+                              </Text>
                             </If>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                              <MetaTag tone={prop().status === "accepted" ? "accent" : "default"}>
-                                {prop().status === "accepted"
-                                  ? shellStr("inspector.kbAccepted")
-                                  : prop().status === "dismissed"
-                                    ? shellStr("inspector.kbDismissed")
-                                    : prop().suggestedScope === "project"
-                                      ? shellStr("inspector.memoryScopeProject")
-                                      : shellStr("inspector.memoryScopeGlobal")}
-                              </MetaTag>
-                              <If when={prop().status === "pending"}>
-                                <V2Button
-                                  testID={`proposal-edit-${prop().id}`}
-                                  variant="ghost"
-                                  size="xs"
-                                  onPress={() => toggleEditProposal(prop())}
-                                >
-                                  {isEditing()
-                                    ? shellStr("inspector.kbProposalDoneEdit")
-                                    : shellStr("inspector.kbProposalEdit")}
-                                </V2Button>
-                              </If>
-                            </View>
+                            <V2Button
+                              testID={`proposal-edit-${prop().id}`}
+                              variant="ghost"
+                              size="xs"
+                              onPress={() => toggleEditProposal(prop())}
+                            >
+                              {isEditing()
+                                ? shellStr("inspector.kbProposalDoneEdit")
+                                : shellStr("inspector.kbProposalEdit")}
+                            </V2Button>
                           </View>
 
-                          <View testID={`proposal-diff-${prop().id}`} style={{ gap: 4, padding: 8, backgroundColor: palette().surface }}>
-                            <Text style={{ color: palette().inkMuted, fontSize: 11 }}>
-                              {zh() ? "将新增到记忆" : "Proposed addition"}
-                            </Text>
-                            <Text style={{ color: palette().ok, fontSize: 12, lineHeight: 18 }}>
-                              {[draftTitle(), ...draftBody().split("\n")].map(line => "+ " + line).join("\n")}
+                          {/* Clean Hairline-Bar Summary Preview (no nested box) */}
+                          <View
+                            testID={`proposal-diff-${prop().id}`}
+                            style={{
+                              paddingLeft: 8,
+                              borderLeftWidth: 2,
+                              borderLeftColor: palette().ok,
+                              gap: 2,
+                            }}
+                          >
+                            <Text style={{ fontSize: 12, lineHeight: 18, color: palette().inkMuted }}>
+                              {draftBody()}
                             </Text>
                           </View>
+
+                          {/* Inline Title & Body Refinement */}
                           <If when={isEditing()}>
                             <View style={{ gap: 6 }}>
                               <Input
@@ -711,104 +769,132 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                             </View>
                           </If>
 
-                          <If when={prop().status === "pending"}>
-                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 2 }}>
-                              <V2Button
-                                testID={`proposal-accept-project-${prop().id}`}
-                                variant="secondary"
-                                size="xs"
-                                onPress={() => resolveProposal(prop(), "accept_project")}
+                          {/* Explicit Target Project Selector / Confirmation */}
+                          <If when={activeProjects().length > 0}>
+                            <View style={{ gap: 4 }}>
+                              <Button
+                                testID={`proposal-target-project-${prop().id}`}
+                                onPress={() => {
+                                  if (activeProjects().length > 1) {
+                                    pickingTargetForId.set(isPickingProject() ? null : prop().id);
+                                  }
+                                }}
+                                style={{
+                                  flexDirection: "row",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  paddingHorizontal: 8,
+                                  paddingVertical: 5,
+                                  borderRadius: RADIUS.control,
+                                  backgroundColor: palette().surfaceSubtle,
+                                  gap: 6,
+                                }}
                               >
-                                {shellStr("inspector.kbAcceptProject")}
-                              </V2Button>
-                              <V2Button
-                                testID={`proposal-accept-global-${prop().id}`}
-                                variant="secondary"
-                                size="xs"
-                                onPress={() => resolveProposal(prop(), "accept_global")}
-                              >
-                                {shellStr("inspector.kbAcceptGlobal")}
-                              </V2Button>
-                              <V2Button
-                                testID={`proposal-dismiss-${prop().id}`}
-                                variant="ghost"
-                                size="xs"
-                                onPress={() => resolveProposal(prop(), "dismiss")}
-                              >
-                                {shellStr("inspector.kbDismiss")}
-                              </V2Button>
+                                <Text
+                                  style={{
+                                    flex: 1,
+                                    fontSize: 11,
+                                    color: palette().inkMuted,
+                                    numberOfLines: 1,
+                                    textOverflow: "ellipsis",
+                                  }}
+                                >
+                                  {`${zh() ? "目标项目" : "Target"} · ${targetProj()?.name ?? ""}`}
+                                </Text>
+                                <If when={activeProjects().length > 1}>
+                                  <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+                                    {isPickingProject() ? "▴" : "▾"}
+                                  </Text>
+                                </If>
+                              </Button>
+
+                              <If when={isPickingProject()}>
+                                <View
+                                  testID={`proposal-target-menu-${prop().id}`}
+                                  style={{
+                                    borderRadius: RADIUS.control,
+                                    borderWidth: 1,
+                                    borderColor: palette().border,
+                                    backgroundColor: palette().surface,
+                                    padding: 4,
+                                    gap: 2,
+                                  }}
+                                >
+                                  <Each of={activeProjects()} key={(p) => p.id}>
+                                    {(proj) => {
+                                      const selected = () => targetProj()?.id === proj().id;
+                                      return (
+                                        <Button
+                                          testID={`proposal-target-option-${prop().id}-${proj().id}`}
+                                          selected={selected()}
+                                          onPress={() => {
+                                            proposalTargetCwds.set({
+                                              ...proposalTargetCwds(),
+                                              [prop().id]: proj().cwd,
+                                            });
+                                            pickingTargetForId.set(null);
+                                          }}
+                                          style={{
+                                            paddingHorizontal: 8,
+                                            paddingVertical: 5,
+                                            borderRadius: RADIUS.control,
+                                            backgroundColor: selected() ? palette().surfaceHover : "transparent",
+                                          }}
+                                        >
+                                          <Text
+                                            style={{
+                                              fontSize: 11,
+                                              fontWeight: selected() ? "600" : "400",
+                                              color: palette().ink,
+                                              numberOfLines: 1,
+                                              textOverflow: "ellipsis",
+                                            }}
+                                          >
+                                            {selected() ? `✓ ${proj().name}` : proj().name}
+                                          </Text>
+                                        </Button>
+                                      );
+                                    }}
+                                  </Each>
+                                </View>
+                              </If>
                             </View>
                           </If>
-                        </If>
-                      </View>
-                    );
-                  }}
-                </Each>
-              </View>
-            </CardFrame>
-          </If>
-          <If when={Boolean(props.noteContext)}>
-            <Each of={sections()} key={s => s.id}>
-              {section => (
-                <CardFrame density="compact" testID={`note-${section().id}`} title={section().label}>
-                  <If when={!section().items.length}>
-                    <Text style={{ color: palette().inkSubtle, fontSize: 12 }}>{zh() ? "暂无" : "None"}</Text>
-                  </If>
-                  <Each of={section().id === "outline" && !showAllHeadings() ? section().items.slice(0, 7) : section().items} key={(_, index) => index}>
-                    {(item, index) => (
-                      <Button testID={`note-${section().id}-${index()}`} onPress={() => item().jump()}
-                        style={{ paddingVertical: 4, paddingLeft: (item().depth - 1) * 10 }}>
-                        <Text style={{ color: palette().ink, fontSize: 12, lineHeight: 18 }}>{item().title}</Text>
-                      </Button>
-                    )}
-                  </Each>
-                  <If when={section().id === "outline" && section().items.length > 7}>
-                    <V2Button size="xs" variant="ghost" testID="outline-expand"
-                      onPress={() => showAllHeadings.set(!showAllHeadings())}>
-                      {showAllHeadings() ? (zh() ? "收起" : "Collapse") :
-                        (zh() ? "展开全部 " : "Show all ") + section().items.length}
-                    </V2Button>
-                  </If>
-                </CardFrame>
-              )}
-            </Each>
-            <If when={sourceSessions().length > 0}>
-              <CardFrame density="compact" testID="note-sessions" title={zh() ? "引用会话" : "Referencing sessions"}>
-                <Each of={sourceSessions()} key={title => title}>
-                  {title => <Text style={{ color: palette().ink, fontSize: 12 }}>{title()}</Text>}
-                </Each>
-              </CardFrame>
-            </If>
-          </If>
 
-          {/* Card 2: Pending Diff Preview — auto-hidden when clean! */}
-          <If when={hasKnowledgeDiff()}>
-            <CardFrame density="compact"
-              testID="inspector-kb-diff-section"
-              title={shellStr("inspector.kbDiffTitle")}
-            >
-              <View
-                style={{
-                  borderRadius: RADIUS.control,
-                  borderWidth: 1,
-                  borderColor: palette().border,
-                  backgroundColor: palette().surfaceSubtle,
-                  padding: 8,
+                          {/* Resolution Actions */}
+                          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 2 }}>
+                            <V2Button
+                              testID={`proposal-accept-project-${prop().id}`}
+                              variant="secondary"
+                              size="xs"
+                              onPress={() => resolveProposal(prop(), "accept_project")}
+                            >
+                              {shellStr("inspector.kbAcceptProject")}
+                            </V2Button>
+                            <V2Button
+                              testID={`proposal-accept-global-${prop().id}`}
+                              variant="secondary"
+                              size="xs"
+                              onPress={() => resolveProposal(prop(), "accept_global")}
+                            >
+                              {shellStr("inspector.kbAcceptGlobal")}
+                            </V2Button>
+                            <V2Button
+                              testID={`proposal-dismiss-${prop().id}`}
+                              variant="ghost"
+                              size="xs"
+                              onPress={() => resolveProposal(prop(), "dismiss")}
+                            >
+                              {shellStr("inspector.kbDismiss")}
+                            </V2Button>
+                          </View>
+                        </View>
+                      </If>
+                    </View>
+                  );
                 }}
-              >
-                <Text
-                  testID="inspector-kb-diff-text"
-                  style={{
-                    fontSize: 11,
-                    fontFamily: "monospace",
-                    lineHeight: 16,
-                    color: palette().ink,
-                  }}
-                >
-                  {props.knowledgeDiffText ?? ""}
-                </Text>
-              </View>
-            </CardFrame>
+              </Each>
+            </View>
           </If>
         </Scroll>
       </If>
