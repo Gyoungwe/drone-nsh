@@ -1,3 +1,5 @@
+import { fieldStyle } from "../../primitives/fields";
+import { SectionActions } from "../../primitives/Frames";
 import { pageStyle, PAGE } from "../../theme/page";
 import { linkedNote, visibleDocument, visibleTree, relations, sections, type NoteContext } from "./notes";
 import { actionError } from "../../i18n/feedback";
@@ -448,15 +450,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       style={pageStyle()}
     >
       {/* Top 120fps Dual-Tab Switcher: Knowledge Base / Shared Memory */}
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: PAGE.gap,
-        }}
-      >
+      <SectionActions wrap>
         <UnderlineTabs<KnowledgeTopTab>
           testID="knowledge-top-tabs"
           ariaLabel={kt("kb.topTabsLabel")}
@@ -495,7 +489,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
             </V2Button>
           </View>
         </If>
-      </View>
+      </SectionActions>
 
       {/* Tidy Report Banner (when kb-tidy finishes) */}
       <If when={!activeDoc() && banner()?.tone === "err"}>
@@ -535,7 +529,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
             gap: PAGE.gap,
           }}
         >
-          <View style={isWide() ? { width: windowSize().width < 1400 ? 234 : 280, flexShrink: 0 } : { maxHeight: 280 }}>
+          <View style={isWide() ? { width: windowSize().width < 1400 ? 234 : PAGE.secondary, flexShrink: 0 } : { maxHeight: 280 }}>
             <KnowledgeTree
               nodes={treeNodes()}
               expandedIds={expandedIds()}
@@ -655,17 +649,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
               value={newNotePath()}
               placeholder="findings/spatial-qc-summary.md"
               onChange={(e) => newNotePath.set(e.value)}
-              style={{
-                height: 34,
-                paddingHorizontal: 10,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().borderStrong,
-                backgroundColor: palette().canvas,
-                fontFamily: "monospace",
-                fontSize: TYPOGRAPHY.fontSize.xs,
-                color: palette().ink,
-              }}
+              style={{ ...fieldStyle(), fontFamily: "monospace" }}
             />
           </View>
 
@@ -678,16 +662,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
               value={newNoteTitle()}
               placeholder={isZh() ? "例如：空间转录组质控阈值记录" : "e.g. Spatial QC Thresholds"}
               onChange={(e) => newNoteTitle.set(e.value)}
-              style={{
-                height: 34,
-                paddingHorizontal: 10,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().borderStrong,
-                backgroundColor: palette().canvas,
-                fontSize: TYPOGRAPHY.fontSize.sm,
-                color: palette().ink,
-              }}
+              style={fieldStyle()}
             />
           </View>
 
@@ -700,16 +675,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
               value={newNoteTags()}
               placeholder={isZh() ? "空间转录组, QC" : "spatial, qc"}
               onChange={(e) => newNoteTags.set(e.value)}
-              style={{
-                height: 32,
-                paddingHorizontal: 10,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().border,
-                backgroundColor: palette().canvas,
-                fontSize: TYPOGRAPHY.fontSize.xs,
-                color: palette().ink,
-              }}
+              style={fieldStyle({ density: "compact" })}
             />
           </View>
 
@@ -723,16 +689,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
               value={newNoteContent()}
               placeholder={isZh() ? "支持 Markdown 与公式…" : "Markdown content…"}
               onChange={(e) => newNoteContent.set(e.value)}
-              style={{
-                minHeight: 72,
-                padding: 10,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().border,
-                backgroundColor: palette().canvas,
-                fontSize: TYPOGRAPHY.fontSize.sm,
-                color: palette().ink,
-              }}
+              style={{ ...fieldStyle({ multiline: true }), minHeight: 72 }}
             />
           </View>
         </View>
@@ -811,33 +768,14 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
               value={bindVaultName()}
               placeholder={isZh() ? "知识库名称（例如：空间组学知识库）" : "Knowledge base name…"}
               onChange={(e) => bindVaultName.set(e.value)}
-              style={{
-                height: 34,
-                paddingHorizontal: 10,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().borderStrong,
-                backgroundColor: palette().canvas,
-                fontSize: TYPOGRAPHY.fontSize.sm,
-                color: palette().ink,
-              }}
+              style={fieldStyle()}
             />
             <Input
               testID="knowledge-vault-path-input" accessibilityDescribedBy={bindVaultError() ? vaultError() : null}
               value={bindVaultPath()}
               placeholder="/research/spatial-omics-kb"
               onChange={(e) => bindVaultPath.set(e.value)}
-              style={{
-                height: 34,
-                paddingHorizontal: 10,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().borderStrong,
-                backgroundColor: palette().canvas,
-                fontFamily: "monospace",
-                fontSize: TYPOGRAPHY.fontSize.xs,
-                color: palette().ink,
-              }}
+              style={{ ...fieldStyle(), fontFamily: "monospace" }}
             />
             <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
               <V2Button

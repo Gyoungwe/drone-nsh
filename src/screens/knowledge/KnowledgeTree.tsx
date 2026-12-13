@@ -1,3 +1,5 @@
+import { fieldStyle } from "../../primitives/fields";
+import { EmptyState, selectableRowStyle } from "../../primitives/Frames";
 import type { ViewRef } from "nsh";
 import { Scroll, Text, View } from "nsh";
 import { Button, Input, Tree, type TreeEntry, type TreeItem } from "nsh/base";
@@ -12,7 +14,6 @@ export interface KnowledgeTreeProps {
   selectedPath: string | null;
   searchQuery: string;
   searchResults: readonly KnowledgeDocument[];
-  searching?: boolean;
   onSearchChange: (query: string) => void;
   onExpandedChange: (ids: string[]) => void;
   onSelectPath: (path: string) => void;
@@ -125,17 +126,7 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
           value={props.searchQuery}
           placeholder={kt("kb.searchPlaceholder")}
           onChange={(e) => props.onSearchChange(e.value)}
-          style={{
-            flex: 1,
-            height: 32,
-            paddingHorizontal: 10,
-            borderRadius: RADIUS.control,
-            borderWidth: 1,
-            borderColor: palette().borderStrong,
-            backgroundColor: palette().canvas,
-            color: palette().ink,
-            fontSize: TYPOGRAPHY.fontSize.sm,
-          }}
+          style={{ ...fieldStyle({ density: "compact" }), flex: 1 }}
         />
         <If when={isSearching()}>
           <V2Button
@@ -155,11 +146,7 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
             {kt("kb.searchResults", { count: props.searchResults.length })}
           </Text>
           <If when={props.searchResults.length === 0}>
-            <View style={{ paddingVertical: 20, alignItems: "center" }}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkMuted }}>
-                {kt("kb.searchEmpty")}
-              </Text>
-            </View>
+            <EmptyState density="compact" title={kt("kb.searchEmpty")} />
           </If>
           <If when={props.searchResults.length > 0}>
             <Scroll style={{ flex: 1 }} contentStyle={{ gap: 6 }}>
@@ -172,12 +159,7 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
                       selected={isActive()}
                       onPress={() => props.onSelectPath(doc().path)}
                       style={{
-                        padding: 10,
-                        borderRadius: RADIUS.control,
-                        borderWidth: 1,
-                        borderColor: isActive() ? palette().borderStrong : palette().border,
-                        backgroundColor: isActive() ? palette().surfaceHover : palette().canvas,
-                        gap: 4,
+                        ...selectableRowStyle({ selected: isActive() }),
                       }}
                     >
                       <Text

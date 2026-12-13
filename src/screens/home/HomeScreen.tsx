@@ -73,7 +73,6 @@ export function HomeScreen(props: HomeScreenProps) {
           onSubmitPrompt={props.onSubmitPrompt}
           submitting={props.submitting}
           client={props.client}
-          compact={props.compact}
         />
 
         {/* Quiet recent-session resume strip (Zero Box-in-Box) */}

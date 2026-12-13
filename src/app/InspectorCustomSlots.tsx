@@ -1,9 +1,11 @@
+import { SlotHeader } from "../primitives/Frames";
+import { mapJobState } from "../screens/ops/job-state";
 import { opsT } from "../screens/ops/strings";
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input, TextView } from "nsh/base";
 import type { BotSquadronMember, ComputeJob, SkillCatalogEntry } from "../client";
 import { language } from "../i18n";
-import { MetaTag, StatusChip, V2Button, type StatusTone } from "../primitives";
+import { MetaTag, StatusChip, V2Button } from "../primitives";
 import { countDocStats } from "../screens/ops";
 import { assistantName, assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../theme";
 
@@ -58,45 +60,10 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
   return (
     <View testID="inspector-botdoc-slot" style={{ gap: 10 }}>
       {/* Header row: insect dot + name + file tag + close */}
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-        }}
-      >
-        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
-          <View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: accent().stroke,
-            }}
-          />
-          <Text
-            style={{
-              fontSize: TYPOGRAPHY.fontSize.xs,
-              fontWeight: "600",
-              color: palette().ink,
-              flexShrink: 1,
-              numberOfLines: 1,
-            }}
-          >
-            {assistantName(isZh() ? props.bot.nameZh : props.bot.nameEn, isZh())}
-          </Text>
-          <MetaTag>{fileName()}</MetaTag>
-        </View>
-        <V2Button
-          testID="inspector-botdoc-close"
-          variant="ghost"
-          size="xs"
-          onPress={props.onClose}
-        >
-          {isZh() ? "关闭" : "Close"}
-        </V2Button>
-      </View>
+      <SlotHeader closeID="inspector-botdoc-close" onClose={props.onClose}
+        title={assistantName(isZh() ? props.bot.nameZh : props.bot.nameEn, isZh())}
+        leading={<View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: accent().stroke }} />}
+        tag={<MetaTag>{fileName()}</MetaTag>} />
 
       {/* Multiline Markdown editor */}
       <Input
@@ -172,28 +139,6 @@ export interface JobLogPreviewSlotProps {
   readonly onClose: () => void;
 }
 
-function mapJobTone(state: ComputeJob["state"]): StatusTone {
-  if (state === "running") return "working";
-  if (state === "succeeded") return "ok";
-  if (state === "failed" || state === "cancelled") return "err";
-  return "idle";
-}
-
-function mapJobStateLabel(state: ComputeJob["state"], zh: boolean): string {
-  switch (state) {
-    case "running":
-      return zh ? "运行中" : "Running";
-    case "succeeded":
-      return zh ? "已完成" : "Succeeded";
-    case "failed":
-      return zh ? "失败" : "Failed";
-    case "cancelled":
-      return zh ? "已取消" : "Cancelled";
-    default:
-      return zh ? "排队中" : "Queued";
-  }
-}
-
 /**
  * Coplanar right-pane monospace HPC job log inspector.
  */
@@ -202,40 +147,9 @@ export function JobLogPreviewSlot(props: JobLogPreviewSlotProps) {
 
   return (
     <View testID="inspector-joblog-slot" style={{ gap: 10 }}>
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-        }}
-      >
-        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
-          <StatusChip tone={mapJobTone(props.job.state)}>
-            {mapJobStateLabel(props.job.state, isZh())}
-          </StatusChip>
-          <Text
-            style={{
-              flex: 1,
-              fontSize: TYPOGRAPHY.fontSize.xs,
-              fontWeight: "600",
-              color: palette().ink,
-              numberOfLines: 1,
-              textOverflow: "ellipsis",
-            }}
-          >
-            {props.job.name}
-          </Text>
-        </View>
-        <V2Button
-          testID="inspector-joblog-close"
-          variant="ghost"
-          size="xs"
-          onPress={props.onClose}
-        >
-          {isZh() ? "关闭" : "Close"}
-        </V2Button>
-      </View>
+      <SlotHeader closeID="inspector-joblog-close" onClose={props.onClose}
+        title={props.job.name}
+        leading={<StatusChip tone={mapJobState(props.job.state).tone}>{mapJobState(props.job.state).label}</StatusChip>} />
 
       <View style={{ gap: 4 }}>
         <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle }}>
@@ -309,39 +223,9 @@ export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
 
   return (
     <View testID="inspector-skill-slot" style={{ gap: 10 }}>
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-        }}
-      >
-        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
-          <Text
-            testID="inspector-skill-name"
-            style={{
-              flexShrink: 1,
-              fontSize: TYPOGRAPHY.fontSize.sm,
-              fontWeight: "600",
-              color: palette().ink,
-              numberOfLines: 1,
-              textOverflow: "ellipsis",
-            }}
-          >
-            {props.skill.name}
-          </Text>
-          <If when={Boolean(props.skill.version)}><MetaTag>{`v${props.skill.version.slice(0,10)}`}</MetaTag></If>
-        </View>
-        <V2Button
-          testID="inspector-skill-close"
-          variant="ghost"
-          size="xs"
-          onPress={props.onClose}
-        >
-          {isZh() ? "关闭" : "Close"}
-        </V2Button>
-      </View>
+      <SlotHeader closeID="inspector-skill-close" onClose={props.onClose}
+        titleID="inspector-skill-name" title={props.skill.name}
+        tag={<If when={Boolean(props.skill.version)}><MetaTag>{'v' + props.skill.version.slice(0,10)}</MetaTag></If>} />
 
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
         <MetaTag>{props.skill.repo}</MetaTag>

@@ -1,3 +1,4 @@
+import { EmptyState } from "../../primitives/Frames";
 import { Text, View } from "nsh";
 import {
   DataTable,
@@ -130,13 +131,7 @@ export function LiteratureTable(props: LiteratureTableProps) {
             if (rec && rec.id !== props.selectedId) props.onSelect(rec);
           }
         }}
-        empty={
-          <View style={{ paddingVertical: 32, alignItems: "center" }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkMuted }}>
-              {lt("lit.emptyTable")}
-            </Text>
-          </View>
-        }
+        empty={<EmptyState title={lt("lit.emptyTable")} />}
         renderCell={(cell: DataTableCell) => {
           const rec = props.records[cell.row];
           if (!rec) {

@@ -1,3 +1,4 @@
+import { createOpsActions, mergeJob } from "./actions";
 import { effect, Scroll, signal, Text, View } from "nsh";
 import type {
   BotSquadronMember,
@@ -80,14 +81,7 @@ export function OpsDrawer(props: OpsDrawerProps) {
     const unsubscribe = client.events.subscribe((event) => {
       if (cancelled) return;
       if (event.type === "job_updated") {
-        const updated = event.job;
-        const current = jobs();
-        const exists = current.some((j) => j.id === updated.id);
-        jobs.set(
-          exists
-            ? current.map((j) => (j.id === updated.id ? { ...j, ...updated } : j))
-            : [updated, ...current],
-        );
+        jobs.update(rows => mergeJob(rows, event.job));
       } else if (event.type === "permission_resolved") {
         void client.ops
           .listBots()
@@ -111,70 +105,7 @@ export function OpsDrawer(props: OpsDrawerProps) {
     { id: "compute", label: opsT("tabCompute"), count: jobs().length },
   ];
 
-  const handleSaveBotDoc = async (
-    botId: InsectId,
-    kind: "soul" | "memory",
-    content: string,
-  ): Promise<BotSquadronMember> => {
-    const updated = await props.client.ops.updateBotDoc(botId, kind, content);
-    bots.set(bots().map((b) => (b.id === updated.id ? updated : b)));
-    return updated;
-  };
-
-  const handleToggleSchedule = (scheduleId: string, enabled: boolean) => {
-    schedules.set(
-      schedules().map((entry) => (entry.id === scheduleId ? { ...entry, enabled } : entry)),
-    );
-    void props.client.ops
-      .updateSchedule(scheduleId, { enabled })
-      .then((updated) => {
-        schedules.set(schedules().map((entry) => (entry.id === updated.id ? updated : entry)));
-      })
-      .catch(() => {});
-  };
-
-  const handleCreateSchedule = async (input: {
-    botId: InsectId;
-    title: string;
-    rhythm: string;
-  }) => {
-    const created = await props.client.ops.createSchedule(input);
-    schedules.set([...schedules(), created]);
-    return created;
-  };
-
-  const handleUpdateScheduleRhythm = async (scheduleId: string, rhythm: string) => {
-    const updated = await props.client.ops.updateSchedule(scheduleId, { rhythm });
-    schedules.set(schedules().map((entry) => (entry.id === updated.id ? updated : entry)));
-    return updated;
-  };
-
-  const handleTriggerScheduleNow = async (scheduleId: string) => {
-    const updated = await props.client.ops.triggerScheduleNow(scheduleId);
-    schedules.set(schedules().map((entry) => (entry.id === updated.id ? updated : entry)));
-    return updated;
-  };
-
-  const handleDeleteSchedule = async (scheduleId: string) => {
-    await props.client.ops.deleteSchedule(scheduleId);
-    schedules.set(schedules().filter((entry) => entry.id !== scheduleId));
-  };
-
-  const handleAddHost = async (input: {
-    label: string;
-    address: string;
-    scheduler: "slurm" | "ssh";
-  }) => {
-    const created = await props.client.ops.addHost(input);
-    hosts.set([...hosts(), created]);
-    return created;
-  };
-
-  const handleCancelJob = async (jobId: string) => {
-    const updated = await props.client.ops.cancelJob(jobId);
-    jobs.set(jobs().map((j) => (j.id === updated.id ? updated : j)));
-    return updated;
-  };
+  const actions = createOpsActions(props, { bots, schedules, jobs, hosts });
 
   return (
     <EditorialSheet
@@ -205,7 +136,7 @@ export function OpsDrawer(props: OpsDrawerProps) {
                 compact={true}
                 onSelectBot={(botId) => props.onSelectBot?.(botId)}
                 onEditBotDoc={props.onEditBotDoc}
-                onSaveBotDoc={handleSaveBotDoc}
+                onSaveBotDoc={actions.handleSaveBotDoc}
               />
             </If>
             <If when={activeTab() === "projects"}>
@@ -217,20 +148,20 @@ export function OpsDrawer(props: OpsDrawerProps) {
             <If when={activeTab() === "schedules"}>
               <SchedulesTab
                 schedules={schedules()}
-                onToggleSchedule={handleToggleSchedule}
-                onCreateSchedule={handleCreateSchedule}
-                onUpdateScheduleRhythm={handleUpdateScheduleRhythm}
-                onTriggerScheduleNow={handleTriggerScheduleNow}
-                onDeleteSchedule={handleDeleteSchedule}
+                onToggleSchedule={actions.handleToggleSchedule}
+                onCreateSchedule={actions.handleCreateSchedule}
+                onUpdateScheduleRhythm={actions.handleUpdateScheduleRhythm}
+                onTriggerScheduleNow={actions.handleTriggerScheduleNow}
+                onDeleteSchedule={actions.handleDeleteSchedule}
               />
             </If>
             <If when={activeTab() === "compute"}>
               <ComputeTab
                 hosts={hosts()}
                 jobs={jobs()}
-                onAddHost={handleAddHost}
+                onAddHost={actions.handleAddHost}
                 onTestHost={(id) => props.client.ops.testHost(id)}
-                onCancelJob={handleCancelJob}
+                onCancelJob={actions.handleCancelJob}
                 onGetJobLog={(id) => props.client.ops.getJobLog(id)}
                 onInspectJobLog={props.onInspectJobLog}
               />

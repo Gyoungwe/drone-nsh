@@ -1,3 +1,5 @@
+import { fieldStyle } from "../../primitives/fields";
+import { CardFrame, selectableRowStyle } from "../../primitives/Frames";
 import { pageStyle, PAGE } from "../../theme/page";
 import { connectedModels, modelRef, providerTitle } from "../../client/model-options";
 import { openUrl } from "nsh";
@@ -538,22 +540,6 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       });
   };
 
-  const sectionCardStyle = () => ({
-    borderRadius: RADIUS.panel,
-    borderWidth: 1,
-    borderColor: palette().border,
-    backgroundColor: palette().surface,
-    padding: 16,
-    gap: 12,
-  });
-
-  const progressTrackStyle = () => ({
-    height: 6,
-    borderRadius: RADIUS.pill,
-    backgroundColor: palette().surfaceSubtle,
-    overflow: "hidden" as const,
-  });
-
   return (
     <View
       testID={props.testID ?? "extensions-settings-screen"}
@@ -566,14 +552,14 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         value={currentTab()}
         onChange={setTab}
       />
-      <Scroll style={{ flex: 1 }} contentStyle={{ paddingBottom: 28, gap: PAGE.gap }}>
+      <Scroll style={{ flex: 1 }} contentStyle={{ paddingBottom: PAGE.scrollBottom, gap: PAGE.gap }}>
         <If when={Boolean(notice())}>
           <InlineBanner tone="warn" title={notice()} />
         </If>
         <If when={currentTab() === "providers"}>
           <View testID="settings-tab-providers" style={{ gap: PAGE.gap }}>
             {/* Card 1: Account & Subscription Quota + Provider Auth */}
-            <View testID="settings-account-quota-card" style={sectionCardStyle()}>
+            <CardFrame testID="settings-account-quota-card">
               <If when={Boolean(quota())}>
                 <View
                   style={{
@@ -596,59 +582,8 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
 
                 {/* 5h / 7d Quota Bars */}
                 <View style={{ flexDirection: "row", gap: 14, flexWrap: "wrap" }}>
-                  <View style={{ flex: 1, minWidth: 200, gap: 5 }}>
-                    <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                      <Text style={{ fontSize: 11, color: palette().inkSubtle }}>{settingsT("quota5h")}</Text>
-                      <Text
-                        testID="settings-quota-5h"
-                        style={{
-                          fontSize: 11,
-                          fontWeight: "600",
-                          color: palette().ink,
-                          fontVariant: [...TYPOGRAPHY.tabularNums],
-                        }}
-                      >
-                        {`${clampPct(quota()!.fiveHourRemainingPct)}%`}
-                      </Text>
-                    </View>
-                    <View style={progressTrackStyle()}>
-                      <View
-                        style={{
-                          height: 6,
-                          width: `${clampPct(quota()!.fiveHourRemainingPct)}%`,
-                          borderRadius: RADIUS.pill,
-                          backgroundColor: palette().primary,
-                        }}
-                      />
-                    </View>
-                  </View>
-
-                  <View style={{ flex: 1, minWidth: 200, gap: 5 }}>
-                    <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                      <Text style={{ fontSize: 11, color: palette().inkSubtle }}>{settingsT("quota7d")}</Text>
-                      <Text
-                        testID="settings-quota-7d"
-                        style={{
-                          fontSize: 11,
-                          fontWeight: "600",
-                          color: palette().ink,
-                          fontVariant: [...TYPOGRAPHY.tabularNums],
-                        }}
-                      >
-                        {`${clampPct(quota()!.sevenDayRemainingPct)}%`}
-                      </Text>
-                    </View>
-                    <View style={progressTrackStyle()}>
-                      <View
-                        style={{
-                          height: 6,
-                          width: `${clampPct(quota()!.sevenDayRemainingPct)}%`,
-                          borderRadius: RADIUS.pill,
-                          backgroundColor: palette().ok,
-                        }}
-                      />
-                    </View>
-                  </View>
+                  <QuotaMeter testID="settings-quota-5h" label={settingsT("quota5h")} pct={quota()!.fiveHourRemainingPct} color={palette().primary} />
+                  <QuotaMeter testID="settings-quota-7d" label={settingsT("quota7d")} pct={quota()!.sevenDayRemainingPct} color={palette().ok} />
                 </View>
               </If>
 
@@ -769,12 +704,12 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                   </InlineBanner>
                 </If>
               </View>
-            </View>
+            </CardFrame>
           </View>
         </If>
         <If when={currentTab() === "models"}>
           <View testID="settings-tab-models" style={{ gap: PAGE.gap }}>
-            <View testID="settings-section-model" style={sectionCardStyle()}>
+            <CardFrame testID="settings-section-model">
               <View
                 style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}
               >
@@ -850,7 +785,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                               selected={model().enabled === true}
                               accessibilityLabel={model().label}
                               onPress={() => handleToggleModel(model())}
-                              style={{ flex: 1, paddingVertical: 6 }}
+                              style={{ ...selectableRowStyle({ selected: model().enabled === true }), flex: 1 }}
                             >
                               <Text style={{ color: palette().ink, fontSize: 13 }}>
                                 {(model().enabled ? "☑  " : "☐  ") + model().label}
@@ -918,10 +853,10 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                   );
                 }}
               </Each>
-            </View>
+            </CardFrame>
 
             {/* Card 3: Dedicated Literature Translation Model */}
-            <View testID="settings-translation-model-card" style={sectionCardStyle()}>
+            <CardFrame testID="settings-translation-model-card">
               <View style={{ gap: 2 }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
                   {settingsT("sectionTranslationModel")}
@@ -939,7 +874,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                 options={enabledModelOptions()}
                 onChange={handleTranslationModelChange}
               />
-            </View>
+            </CardFrame>
           </View>
         </If>
 
@@ -947,7 +882,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         <If when={currentTab() === "extensions"}>
           <View testID="settings-tab-extensions" style={{ gap: PAGE.gap }}>
             {/* Card 1: Built-in Research Tools */}
-            <View testID="settings-section-extensions" style={sectionCardStyle()}>
+            <CardFrame testID="settings-section-extensions">
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
                   {settingsT("sectionExtensions")}
@@ -1025,10 +960,10 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                   }}
                 </Each>
               </View>
-            </View>
+            </CardFrame>
 
             {/* Card 2: Local Dev Extension Path Hot-Loading */}
-            <View testID="settings-local-extensions-card" style={sectionCardStyle()}>
+            <CardFrame testID="settings-local-extensions-card">
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                 <View style={{ gap: 2 }}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
@@ -1051,18 +986,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                     if (localExtError()) localExtError.set(null);
                   }}
                   onSubmit={handleAddLocalExtension}
-                  style={{
-                    flex: 1,
-                    height: 32,
-                    paddingHorizontal: 10,
-                    borderRadius: RADIUS.control,
-                    borderWidth: 1,
-                    borderColor: palette().border,
-                    backgroundColor: palette().canvas,
-                    fontFamily: "monospace",
-                    fontSize: TYPOGRAPHY.fontSize.xs,
-                    color: palette().ink,
-                  }}
+                  style={{ ...fieldStyle({ density: "compact" }), flex: 1, fontFamily: "monospace" }}
                 />
                 <V2Button
                   testID="settings-local-ext-add-btn"
@@ -1131,12 +1055,12 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                   </View>
                 )}
               </Each>
-            </View>
+            </CardFrame>
           </View>
         </If>
         <If when={currentTab() === "skills"}>
           <View testID="settings-tab-skills">
-            <View testID="settings-skills-card" style={sectionCardStyle()}>
+            <CardFrame testID="settings-skills-card">
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
                   {settingsT("sectionSkills")}
@@ -1287,12 +1211,12 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                   </Text>
                 </View>
               </If>
-            </View>
+            </CardFrame>
           </View>
         </If>
         <If when={currentTab() === "mcp"}>
           <View testID="settings-tab-mcp">
-            <View testID="settings-integrations-card" style={sectionCardStyle()}>
+            <CardFrame testID="settings-integrations-card">
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
                   {zh() ? "MCP 服务器" : "MCP servers"}
@@ -1388,11 +1312,11 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                   {(t) => <Text>{t().name + " · " + t().exposure}</Text>}
                 </Each>
               </If>
-            </View>
+            </CardFrame>
           </View>
         </If>
         <If when={currentTab() === "connections"}>
-          <View testID="settings-tab-connections" style={sectionCardStyle()}>
+          <CardFrame testID="settings-tab-connections">
             <Text style={{ fontWeight: "600", color: palette().ink }}>{zh() ? "外部账号" : "Accounts"}</Text>
             <If when={connectors().length === 0 && !notice()}>
               <Text style={{ color: palette().inkMuted }}>
@@ -1420,18 +1344,18 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                 </View>
               )}
             </Each>
-          </View>
+          </CardFrame>
         </If>
         {/* TAB 3: Task Assistance & Sessions */}
         <If when={currentTab() === "fastbrain"}>
           <View testID="settings-tab-fastbrain" style={{ gap: PAGE.gap }}>
-            <View testID="settings-section-fastbrain" style={sectionCardStyle()}>
+            <CardFrame testID="settings-section-fastbrain">
               <TaskAssistance client={props.client} connected={props.connectionState === "connected"}
                 onStatusChange={props.onFastBrainChange} />
-            </View>
+            </CardFrame>
 
             {/* Card 2: Session Preferences (NO dark mode!) */}
-            <View testID="settings-section-session" style={sectionCardStyle()}>
+            <CardFrame testID="settings-section-session">
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
                 {settingsT("sectionSession")}
               </Text>
@@ -1486,7 +1410,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                   onChange={handlePermissionChange}
                 />
               </View>
-            </View>
+            </CardFrame>
           </View>
         </If>
 
@@ -1494,7 +1418,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         <If when={currentTab() === "sync"}>
           <View testID="settings-tab-sync" style={{ gap: PAGE.gap }}>
             {/* Knowledge Base WebDAV Sync */}
-            <View testID="settings-webdav-card" style={sectionCardStyle()}>
+            <CardFrame testID="settings-webdav-card">
               <View
                 style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}
               >
@@ -1526,18 +1450,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                       webdavError.set(null);
                     }}
                     onSubmit={handleSaveWebdav}
-                    style={{
-                      flex: 1,
-                      height: 32,
-                      paddingHorizontal: 10,
-                      borderRadius: RADIUS.control,
-                      borderWidth: 1,
-                      borderColor: palette().borderStrong,
-                      backgroundColor: palette().canvas,
-                      color: palette().ink,
-                      fontFamily: "monospace",
-                      fontSize: 12,
-                    }}
+                    style={{ ...fieldStyle({ density: "compact" }), flex: 1, fontFamily: "monospace" }}
                   />
                   <V2Button
                     testID="settings-webdav-save-btn"
@@ -1561,10 +1474,24 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
                   {webdavError() ?? ""}
                 </InlineBanner>
               </If>
-            </View>
+            </CardFrame>
           </View>
         </If>
       </Scroll>
     </View>
   );
+}
+
+function QuotaMeter(props: { label: string; pct: number; color: string; testID: string }) {
+  const remaining = () => `${clampPct(props.pct)}%` as const;
+  return <View style={{ flex: 1, minWidth: 200, gap: 5 }}>
+    <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+      <Text style={{ fontSize: 11, color: palette().inkSubtle }}>{props.label}</Text>
+      <Text testID={props.testID} style={{ fontSize: 11, fontWeight: "600", color: palette().ink,
+        fontVariant: [...TYPOGRAPHY.tabularNums] }}>{remaining()}</Text>
+    </View>
+    <View style={{ height: 6, borderRadius: RADIUS.pill, backgroundColor: palette().surfaceSubtle, overflow: "hidden" }}>
+      <View style={{ height: 6, width: remaining(), borderRadius: RADIUS.pill, backgroundColor: props.color }} />
+    </View>
+  </View>;
 }

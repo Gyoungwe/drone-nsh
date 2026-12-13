@@ -1,9 +1,10 @@
-import { signal, Text, View } from "nsh";
+import { InlineBanner } from "../../primitives";
+import { signal, View } from "nsh";
 import { ConversationComposer } from "../conversation/ConversationComposer";
 import { modelOptions } from "../../client/model-options";
 import type { DroneClient, WorkspaceEntry, ModelInfo } from "../../client";
 import { language } from "../../i18n";
-import { palette, type InsectId } from "../../theme";
+import { type InsectId } from "../../theme";
 import { useFiles } from "../conversation/files";
 import type { AttachmentChipItem } from "../conversation/ConversationComposer";
 
@@ -26,7 +27,6 @@ export interface ResearchComposerProps {
   client?: DroneClient;
   project?: string;
   workspaceFiles?: readonly WorkspaceEntry[];
-  compact?: boolean;
   testID?: string;
 }
 
@@ -54,7 +54,7 @@ export function ResearchComposer(props: ResearchComposerProps) {
 
   return (
     <View testID={props.testID ?? "research-composer"} style={{ width: "100%", maxWidth: 720 }}>
-      <If when={!!error()}><Text style={{ color: palette().warn, fontSize: 12 }}>{error()}</Text></If>
+      <If when={!!error()}><InlineBanner tone="warn" title={error() ?? ""} /></If>
       <ConversationComposer mode="home" testID="research-composer-card" project={props.project}
         workspaceFiles={props.workspaceFiles} draft={draft()} onDraftChange={value => draft.set(value)}
         running={false} queueCount={0} blocked={busy()} attachments={files.attachments()}

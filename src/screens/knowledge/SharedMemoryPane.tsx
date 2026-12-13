@@ -1,9 +1,12 @@
+import { fieldStyle } from "../../primitives/fields";
+import { textStats } from "../../text";
+import { selectableRowStyle } from "../../primitives/Frames";
 import { actionError } from "../../i18n/feedback";
 import { effect, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { DroneClient, MemoryItem, ProjectSpace } from "../../client";
 import { language } from "../../i18n";
-import { CountBadge, InlineBanner, MetaTag, V2Button } from "../../primitives";
+import { CountBadge, InlineBanner, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 
 export interface SharedMemoryPaneProps {
@@ -16,14 +19,6 @@ export interface SharedMemoryPaneProps {
 type MemoryScopeTarget =
   | { kind: "global" }
   | { kind: "project"; project: ProjectSpace };
-
-function countLinesAndChars(text: string): { lines: number; chars: number } {
-  if (!text) return { lines: 0, chars: 0 };
-  return {
-    lines: text.split("\n").length,
-    chars: text.length,
-  };
-}
 
 /**
  * Shared Memory workspace (`MEMORY.md`):
@@ -65,6 +60,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
       if (seq !== loadSeq || props.client !== targetClient) return;
       projects.set(projList.filter((p) => !p.archived));
       allItems.set(memList);
+      return true;
     } catch (err) {
       if (seq !== loadSeq || props.client !== targetClient) return;
       notice.set({
@@ -111,6 +107,25 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
       : `Project Memory · ${target.project.name}`;
   };
 
+  const runMutation = async (write: () => Promise<unknown>, reset: () => void, success: string) => {
+    const client = props.client;
+    busy.set(true);
+    notice.set(null);
+    try {
+      await write();
+      if (client !== props.client) return;
+      reset();
+      if (await reloadAll(client)) notice.set({ tone: "ok", text: success });
+    } catch (err) {
+      if (client === props.client) notice.set({
+        tone: "err",
+        text: actionError(err, "暂时无法更新共享记忆，请重试。", "Could not update shared memory. Try again."),
+      });
+    } finally {
+      busy.set(false);
+    }
+  };
+
   const handleCreate = async () => {
     if (!props.client.memory || busy()) return;
     const title = newTitle().trim();
@@ -123,31 +138,16 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
       return;
     }
     const target = selectedScope();
-    busy.set(true);
-    notice.set(null);
-    try {
-      await props.client.memory.upsert({
-        scope: target.kind,
-        title,
-        content,
-        projectCwd: target.kind === "project" ? target.project.cwd : undefined,
-      });
+    await runMutation(() => props.client.memory!.upsert({
+      scope: target.kind,
+      title,
+      content,
+      projectCwd: target.kind === "project" ? target.project.cwd : undefined,
+    }), () => {
       newTitle.set("");
       newContent.set("");
       adding.set(false);
-      await reloadAll(props.client);
-      notice.set({
-        tone: "ok",
-        text: isZh() ? `已新增共享记忆「${title}」` : `Added shared memory "${title}"`,
-      });
-    } catch (err) {
-      notice.set({
-        tone: "err",
-        text: actionError(err, "暂时无法更新共享记忆，请重试。", "Could not refresh shared memory. Try again."),
-      });
-    } finally {
-      busy.set(false);
-    }
+    }, isZh() ? `已新增共享记忆「${title}」` : `Added shared memory "${title}"`);
   };
 
   const handleSaveEdit = async (item: MemoryItem) => {
@@ -161,52 +161,22 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
       });
       return;
     }
-    busy.set(true);
-    notice.set(null);
-    try {
-      await props.client.memory.upsert({
-        id: item.id,
-        scope: item.scope,
-        title,
-        content,
-        projectCwd: item.projectCwd,
-      });
+    await runMutation(() => props.client.memory!.upsert({
+      id: item.id,
+      scope: item.scope,
+      title,
+      content,
+      projectCwd: item.projectCwd,
+    }), () => {
       editingId.set(null);
-      await reloadAll(props.client);
-      notice.set({
-        tone: "ok",
-        text: isZh() ? `已更新记忆「${title}」` : `Updated memory "${title}"`,
-      });
-    } catch (err) {
-      notice.set({
-        tone: "err",
-        text: actionError(err, "暂时无法更新共享记忆，请重试。", "Could not refresh shared memory. Try again."),
-      });
-    } finally {
-      busy.set(false);
-    }
+    }, isZh() ? `已更新记忆「${title}」` : `Updated memory "${title}"`);
   };
 
   const handleDelete = async (item: MemoryItem) => {
     if (!props.client.memory || busy()) return;
-    busy.set(true);
-    notice.set(null);
-    try {
-      await props.client.memory.remove(item.id);
+    await runMutation(() => props.client.memory!.remove(item.id), () => {
       if (editingId() === item.id) editingId.set(null);
-      await reloadAll(props.client);
-      notice.set({
-        tone: "ok",
-        text: isZh() ? `已删除记忆「${item.title}」` : `Deleted memory "${item.title}"`,
-      });
-    } catch (err) {
-      notice.set({
-        tone: "err",
-        text: actionError(err, "暂时无法更新共享记忆，请重试。", "Could not refresh shared memory. Try again."),
-      });
-    } finally {
-      busy.set(false);
-    }
+    }, isZh() ? `已删除记忆「${item.title}」` : `Deleted memory "${item.title}"`);
   };
 
   return (
@@ -245,14 +215,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
             notice.set(null);
           }}
           style={{
-            padding: 10,
-            borderRadius: RADIUS.control,
-            borderWidth: 1,
-            borderColor:
-              selectedScope().kind === "global" ? palette().borderStrong : palette().border,
-            backgroundColor:
-              selectedScope().kind === "global" ? palette().surfaceHover : palette().canvas,
-            gap: 4,
+            ...selectableRowStyle({ selected: selectedScope().kind === "global" }),
             alignItems: "stretch",
           }}
         >
@@ -301,12 +264,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
                     notice.set(null);
                   }}
                   style={{
-                    padding: 10,
-                    borderRadius: RADIUS.control,
-                    borderWidth: 1,
-                    borderColor: isSelected() ? palette().borderStrong : palette().border,
-                    backgroundColor: isSelected() ? palette().surfaceHover : palette().canvas,
-                    gap: 4,
+                    ...selectableRowStyle({ selected: isSelected() }),
                     alignItems: "stretch",
                   }}
                 >
@@ -402,17 +360,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
             value={searchQuery()}
             placeholder={isZh() ? "搜索记忆标题或正文…" : "Filter memory entries…"}
             onChange={(e) => searchQuery.set(e.value)}
-            style={{
-              flex: 1,
-              height: 32,
-              paddingHorizontal: 10,
-              borderRadius: RADIUS.control,
-              borderWidth: 1,
-              borderColor: palette().borderStrong,
-              backgroundColor: palette().canvas,
-              color: palette().ink,
-              fontSize: TYPOGRAPHY.fontSize.sm,
-            }}
+            style={{ ...fieldStyle({ density: "compact" }), flex: 1 }}
           />
           <If when={searchQuery().trim().length > 0}>
             <V2Button
@@ -452,16 +400,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
               value={newTitle()}
               placeholder={isZh() ? "记忆标题（例如：批次校正参数约定）" : "Memory title…"}
               onChange={(e) => newTitle.set(e.value)}
-              style={{
-                height: 32,
-                paddingHorizontal: 10,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().border,
-                backgroundColor: palette().surface,
-                color: palette().ink,
-                fontSize: TYPOGRAPHY.fontSize.sm,
-              }}
+              style={fieldStyle({ density: "compact", tone: "surface" })}
             />
             <Input
               testID="memory-create-content-input"
@@ -469,17 +408,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
               value={newContent()}
               placeholder={isZh() ? "填写精炼规则或长期结论…" : "Write concise memory entry…"}
               onChange={(e) => newContent.set(e.value)}
-              style={{
-                minHeight: 72,
-                padding: 10,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().border,
-                backgroundColor: palette().surface,
-                color: palette().ink,
-                fontSize: TYPOGRAPHY.fontSize.sm,
-                lineHeight: 20,
-              }}
+              style={{ ...fieldStyle({ multiline: true, tone: "surface" }), minHeight: 72, lineHeight: 20 }}
             />
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Text
@@ -490,7 +419,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
                 }}
               >
                 {(() => {
-                  const s = countLinesAndChars(newContent());
+                  const s = textStats(newContent(), "keep");
                   return isZh() ? `${s.lines} 行 · ${s.chars} 字` : `${s.lines} lines · ${s.chars} chars`;
                 })()}
               </Text>
@@ -541,7 +470,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
           <Each of={scopedItems()} key={(item) => item.id}>
             {(item) => {
               const stats = () =>
-                countLinesAndChars(editingId() === item().id ? editContent() : item().content);
+                textStats(editingId() === item().id ? editContent() : item().content, "keep");
               return (
                 <View
                   testID={`memory-item-${item().id}`}
@@ -561,34 +490,14 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
                         testID={`memory-item-edit-title-${item().id}`}
                         value={editTitle()}
                         onChange={(e) => editTitle.set(e.value)}
-                        style={{
-                          height: 32,
-                          paddingHorizontal: 10,
-                          borderRadius: RADIUS.control,
-                          borderWidth: 1,
-                          borderColor: palette().borderStrong,
-                          backgroundColor: palette().surface,
-                          color: palette().ink,
-                          fontSize: TYPOGRAPHY.fontSize.sm,
-                          fontWeight: "600",
-                        }}
+                        style={{ ...fieldStyle({ density: "compact", tone: "surface" }), fontWeight: "600" }}
                       />
                       <Input
                         testID={`memory-item-edit-content-${item().id}`}
                         multiline={true}
                         value={editContent()}
                         onChange={(e) => editContent.set(e.value)}
-                        style={{
-                          minHeight: 72,
-                          padding: 10,
-                          borderRadius: RADIUS.control,
-                          borderWidth: 1,
-                          borderColor: palette().borderStrong,
-                          backgroundColor: palette().surface,
-                          color: palette().ink,
-                          fontSize: TYPOGRAPHY.fontSize.sm,
-                          lineHeight: 20,
-                        }}
+                        style={{ ...fieldStyle({ multiline: true, tone: "surface" }), minHeight: 72, lineHeight: 20 }}
                       />
                       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                         <Text

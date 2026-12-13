@@ -69,7 +69,6 @@ export interface FilterPillItem {
 }
 
 export interface FilterPillGroupProps {
-  mode?: "single" | "multi";
   items: readonly FilterPillItem[];
   onToggle: (id: string) => void;
   ariaLabel: string;

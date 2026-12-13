@@ -322,7 +322,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
 
         emit({ type: "tool_stage", sessionId, stage: "正在比对参考图谱…", phase: "running", progress: 0.25 });
 
-        replyChunks.forEach((chunk, index) => {
+        for (const [index, chunk] of replyChunks.entries()) {
           const timer = setTimeout(() => {
             activeTimers.delete(timer);
             assistantMsg.content += chunk;
@@ -353,7 +353,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
             }
           }, chunkDelayMs * (index + 1));
           activeTimers.add(timer);
-        });
+        }
 
         return { messageId: assistantId };
       },
