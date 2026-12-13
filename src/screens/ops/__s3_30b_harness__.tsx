@@ -30,7 +30,8 @@ export function SquadronS330bHarness() {
 
   const tab = signal<SquadronTabId>("bots");
   const revision = signal(0);
-  const editingDoc = signal<{ bot: BotSquadronMember; kind: "soul" | "memory" } | null>(null);
+  let docSeq = 0;
+  const editingDoc = signal<{ bot: BotSquadronMember; kind: "soul" | "memory"; seq: number } | null>(null);
 
   host.on("set_fail_doc_save", (flag: unknown) => {
     failDocSave.set(Boolean(flag));
@@ -60,7 +61,10 @@ export function SquadronS330bHarness() {
           client={client}
           activeTab={tab()}
           onTabChange={(next) => tab.set(next)}
-          onEditBotDoc={(bot, kind) => editingDoc.set({ bot, kind })}
+          onEditBotDoc={(bot, kind) => {
+            docSeq += 1;
+            editingDoc.set({ bot, kind, seq: docSeq });
+          }}
           revision={revision()}
         />
       </View>
@@ -69,6 +73,7 @@ export function SquadronS330bHarness() {
           <BotDocEditorSlot
             bot={editingDoc()!.bot}
             kind={editingDoc()!.kind}
+            requestSeq={editingDoc()!.seq}
             onSave={handleSaveDoc}
             onClose={() => editingDoc.set(null)}
           />

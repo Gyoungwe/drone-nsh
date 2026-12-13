@@ -52,7 +52,9 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
     setEnabled(enabled);
     try {
       const updated = await client.ops.updateSchedule(id, { enabled });
-      if (isCurrent()) setEnabled(updated.enabled);
+      if (isCurrent()) {
+        schedules.update((rows) => rows.map((entry) => (entry.id === id ? updated : entry)));
+      }
     } catch (error) {
       if (isCurrent()) {
         setEnabled(before.enabled);
@@ -81,7 +83,7 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
   ) => {
     const { client, isCurrent } = begin();
     const updated = await client.ops.updateSchedule(scheduleId, patch);
-    if (isCurrent()) schedules.update((rows) => rows.map((entry) => (entry.id === updated.id ? updated : entry)));
+    if (isCurrent()) schedules.update((rows) => rows.map((entry) => (entry.id === scheduleId ? updated : entry)));
     return updated;
   };
 
@@ -121,7 +123,7 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
       throw new Error("Current host does not support editing compute hosts");
     }
     const updated = await client.ops.updateHost(hostId, patch);
-    if (isCurrent()) hosts.update((rows) => rows.map((h) => (h.id === updated.id ? updated : h)));
+    if (isCurrent()) hosts.update((rows) => rows.map((h) => (h.id === hostId ? updated : h)));
     return updated;
   };
 

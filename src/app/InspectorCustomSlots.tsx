@@ -7,11 +7,14 @@ import type { BotSquadronMember, ComputeJob, SkillCatalogEntry } from "../client
 import { language } from "../i18n";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../primitives";
 import { countDocStats } from "../screens/ops";
+import { openSafePreviewLink, sanitizeBotDocPreviewMarkdown } from "../screens/ops/doc-preview";
 import { assistantName, assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../theme";
 
 export interface BotDocEditorSlotProps {
   readonly bot: BotSquadronMember;
   readonly kind: "soul" | "memory";
+  readonly requestSeq?: number;
+  readonly registerCloseGuard?: (guard: () => boolean) => () => void;
   readonly onSave: (
     botId: InsectId,
     kind: "soul" | "memory",
@@ -62,15 +65,22 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
 
   let lastPropId = props.bot.id;
   let lastPropKind = props.kind;
+  let lastPropSeq = props.requestSeq;
   let lastPropContent = docContent(props.bot, props.kind);
 
   effect(() => {
     const nextBot = props.bot;
     const nextKind = props.kind;
+    const nextSeq = props.requestSeq;
     const incoming = docContent(nextBot, nextKind);
-    const samePropTarget = nextBot.id === lastPropId && nextKind === lastPropKind;
-    if (samePropTarget) {
-      if (incoming !== lastPropContent) {
+    const propTargetChanged =
+      nextBot.id !== lastPropId || nextKind !== lastPropKind || nextSeq !== lastPropSeq;
+    if (!propTargetChanged) {
+      if (
+        incoming !== lastPropContent &&
+        nextBot.id === activeBot().id &&
+        nextKind === activeKind()
+      ) {
         lastPropContent = incoming;
         activeBot.set(nextBot);
         if (!isDirty()) {
@@ -82,7 +92,16 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
     }
     lastPropId = nextBot.id;
     lastPropKind = nextKind;
+    lastPropSeq = nextSeq;
     lastPropContent = incoming;
+    if (nextBot.id === activeBot().id && nextKind === activeKind()) {
+      activeBot.set(nextBot);
+      if (!isDirty()) {
+        baseline.set(incoming);
+        draft.set(incoming);
+      }
+      return;
+    }
     if (isDirty()) {
       pendingGuard.set({
         type: "switch",
@@ -94,6 +113,14 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
     }
     applyDocTarget(nextBot, nextKind);
   });
+
+  effect(() =>
+    props.registerCloseGuard?.(() => {
+      if (!isDirty()) return true;
+      pendingGuard.set({ type: "close" });
+      return false;
+    }),
+  );
 
   const fileName = () => (activeKind() === "soul" ? "SOUL.md" : "MEMORY.md");
   const subtitleHint = () =>
@@ -113,6 +140,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
     saveError.set(null);
     try {
       const updated = await Promise.resolve(props.onSave(targetBot.id, targetKind, contentToSave));
+      if (activeBot().id !== targetBot.id || activeKind() !== targetKind) return true;
       const confirmed =
         updated && typeof updated === "object"
           ? docContent(updated, targetKind)
@@ -129,13 +157,15 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
       );
       return true;
     } catch (err: unknown) {
-      saveError.set(
-        actionError(
-          err,
-          `保存 ${fileName()} 失败，草稿已保留，请检查连接后重试。`,
-          `Failed to save ${fileName()}. Your draft is preserved; check the connection and retry.`,
-        ),
-      );
+      if (activeBot().id === targetBot.id && activeKind() === targetKind) {
+        saveError.set(
+          actionError(
+            err,
+            `保存 ${fileName()} 失败，草稿已保留，请检查连接后重试。`,
+            `Failed to save ${fileName()}. Your draft is preserved; check the connection and retry.`,
+          ),
+        );
+      }
       return false;
     } finally {
       saving.set(false);
@@ -270,6 +300,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
                 testID="inspector-botdoc-guard-discard"
                 variant="secondary"
                 size="xs"
+                disabled={saving()}
                 onPress={handleGuardDiscard}
               >
                 {isZh() ? "放弃更改" : "Discard"}
@@ -343,9 +374,10 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
           <TextView
             markdown={
               draft().trim()
-                ? draft()
+                ? sanitizeBotDocPreviewMarkdown(draft())
                 : (isZh() ? "*（当前文档为空）*" : "*(Document is empty)*")
             }
+            onLinkPress={(e) => openSafePreviewLink(e.url)}
             selectable={true}
             options={{ math: true, alerts: true, links: true }}
             styles={{

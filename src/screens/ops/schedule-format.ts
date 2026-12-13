@@ -9,7 +9,7 @@ export interface SchedulePreset {
 
 export const SCHEDULE_PRESETS: readonly SchedulePreset[] = [
   { key: "daily", labelZh: "每天", labelEn: "Daily", build: (t) => `每天 ${t}` },
-  { key: "weekdays", labelZh: "工作日", labelEn: "Weekdays", build: (t) => `每周一二三四五 ${t}` },
+  { key: "weekdays", labelZh: "工作日", labelEn: "Weekdays", build: (t) => `工作日 ${t}` },
   { key: "mwf", labelZh: "每周一三五", labelEn: "Mon/Wed/Fri", build: (t) => `每周一三五 ${t}` },
   { key: "friday", labelZh: "每周五", labelEn: "Fridays", build: (t) => `每周五 ${t}` },
   { key: "hourly", labelZh: "每小时", labelEn: "Hourly", build: () => "每小时" },
@@ -63,7 +63,9 @@ export function formatScheduleNextRun(raw: string, now: Date = new Date()): stri
 
   const diffMs = target.getTime() - now.getTime();
   let countdown = "";
-  if (diffMs <= 60_000) {
+  if (diffMs < -60_000) {
+    countdown = zh ? "待刷新" : "overdue";
+  } else if (diffMs <= 60_000) {
     countdown = zh ? "即将运行" : "due now";
   } else if (diffMs < 3_600_000) {
     const mins = Math.max(1, Math.round(diffMs / 60_000));
@@ -116,14 +118,13 @@ export function validateRhythmInput(raw: string): string | null {
   }
 
   const patterns = [
-    /^(?:每天|每日|工作日)\s+([01]?\d|2[0-3]):[0-5]\d$/,
-    /^每周[日一二三四五六]+\s+([01]?\d|2[0-3]):[0-5]\d$/,
-    /^每(?:\s*\d+\s*)?小时(?:\s*:?[0-5]\d)?$/,
-    /^每月\s*([1-9]|[12]\d|3[01])\s*[日号]\s+([01]?\d|2[0-3]):[0-5]\d$/,
-    /^(?:daily|weekdays|hourly)(?:\s+([01]?\d|2[0-3]):[0-5]\d)?$/i,
-    /^weekly\s+(?:mon|tue|wed|thu|fri|sat|sun)(?:[,/\s]+(?:mon|tue|wed|thu|fri|sat|sun))*\s+([01]?\d|2[0-3]):[0-5]\d$/i,
-    /^monthly\s+([1-9]|[12]\d|3[01])\s+([01]?\d|2[0-3]):[0-5]\d$/i,
-    /^(\S+\s+){4}\S+$/,
+    /^(?:每天|每日|daily)\s+([01]?\d|2[0-3]):[0-5]\d$/i,
+    /^(?:工作日|每个工作日|weekdays)\s+([01]?\d|2[0-3]):[0-5]\d$/i,
+    /^每周\s*(?:[\s,，、/周星期]*[日天一二三四五六])+[\s,，、/周星期]*\s+([01]?\d|2[0-3]):[0-5]\d$/,
+    /^weekly\s+(?:mon|tue|wed|thu|fri|sat|sun)(?:[,\s]+(?:mon|tue|wed|thu|fri|sat|sun))*\s+([01]?\d|2[0-3]):[0-5]\d$/i,
+    /^(?:每小时|hourly)(?:\s+([01]?\d|2[0-3]):[0-5]\d)?$/i,
+    /^(?:每隔?\s*(?:1|2|3|4|6|8|12|24)\s*小时|every\s+(?:1|2|3|4|6|8|12|24)\s*hours?)(?:\s+([01]?\d|2[0-3]):[0-5]\d)?$/i,
+    /^(?:每月\s*([1-9]|[12]\d|3[01])\s*[日号]|monthly\s+([1-9]|[12]\d|3[01]))\s+([01]?\d|2[0-3]):[0-5]\d$/i,
   ];
 
   if (patterns.some((re) => re.test(value))) return null;

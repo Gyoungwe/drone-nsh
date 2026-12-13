@@ -1,8 +1,13 @@
+import { signal } from "nsh";
 import { describe, expect, open, test } from "nsh/test";
+import type { BotSquadronMember, ComputeHost, ComputeJob, DroneClient, ScheduleEntry } from "../client";
 import { setLanguage } from "../i18n";
+import { createOpsActions } from "./ops/actions";
+import { safePreviewLinkUrl, sanitizeBotDocPreviewMarkdown } from "./ops/doc-preview";
 import {
   formatScheduleNextRun,
   formatSchedulePastTime,
+  SCHEDULE_PRESETS,
   validateRhythmInput,
 } from "./ops/schedule-format";
 
@@ -20,11 +25,155 @@ describe("S3-30b Squadron, Schedules & Compute Paper Light redesign", () => {
     const twoHoursAgo = new Date(2026, 11, 13, 16, 30, 0).toISOString();
     expect(formatSchedulePastTime(twoHoursAgo, now)).toBe("今天 16:30");
 
+    // Past nextRunAt shows overdue/pending-refresh instead of "due now", and empty/invalid are safe
+    expect(formatScheduleNextRun(twoHoursAgo, now)).toContain("待刷新");
+    expect(formatScheduleNextRun("", now)).toBe("待排期");
+    expect(formatScheduleNextRun("not-a-date", now)).toBe("not-a-date");
+
+    // Every preset + host-supported format validates cleanly
+    for (const preset of SCHEDULE_PRESETS) {
+      expect(validateRhythmInput(preset.build("08:30"))).toBe(null);
+    }
     expect(validateRhythmInput("每天 08:30")).toBe(null);
+    expect(validateRhythmInput("工作日 09:00")).toBe(null);
     expect(validateRhythmInput("每周一三五 09:00")).toBe(null);
+    expect(validateRhythmInput("每周一、三、五 09:00")).toBe(null);
     expect(validateRhythmInput("每小时")).toBe(null);
+    expect(validateRhythmInput("每 4 小时 01:15")).toBe(null);
     expect(validateRhythmInput("每月 1 日 09:00")).toBe(null);
-    expect(validateRhythmInput("invalid-rhythm-text")).not.toBe(null);
+    expect(validateRhythmInput("每月 31 日 09:00")).toBe(null);
+
+    // Expressions rejected by host parseRhythm are also rejected on client
+    for (const bad of [
+      "invalid-rhythm-text",
+      "daily",
+      "weekdays",
+      "每 0 小时",
+      "每 5 小时",
+      "每小时 :30",
+      "weekly mon/wed 09:00",
+      "0 9 * * *",
+    ]) {
+      expect(validateRhythmInput(bad)).not.toBe(null);
+    }
+  });
+
+  test("doc-preview neutralizes markdown image auto-fetch, raw HTML, and non-http(s) URLs", () => {
+    const raw = [
+      "# Role",
+      "![tracker](https://evil.invalid/pixel.png)",
+      "![local](file:///etc/passwd)",
+      "![ref][x]",
+      "<script>alert(1)</script><img src=x onerror=alert(1)>",
+      "`![keep-inline](https://code.invalid/a.png)`",
+      "```md\n<script>literal</script>\n```",
+    ].join("\n");
+    const safe = sanitizeBotDocPreviewMarkdown(raw);
+    expect(safe).not.toContain("![tracker]");
+    expect(safe).not.toContain("![local]");
+    expect(safe).not.toContain("![ref]");
+    expect(safe).not.toContain("<script>alert(1)");
+    expect(safe).not.toContain("<img ");
+    expect(safe).toContain("`![keep-inline](https://code.invalid/a.png)`");
+    expect(safe).toContain("```md\n<script>literal</script>\n```");
+
+    expect(safePreviewLinkUrl("https://pubmed.ncbi.nlm.nih.gov/123")).toBe(
+      "https://pubmed.ncbi.nlm.nih.gov/123",
+    );
+    expect(safePreviewLinkUrl("http://localhost:8080/doc")).toBe("http://localhost:8080/doc");
+    expect(safePreviewLinkUrl("javascript:alert(1)")).toBe(null);
+    expect(safePreviewLinkUrl("file:///etc/passwd")).toBe(null);
+    expect(safePreviewLinkUrl("data:text/html,<script>1</script>")).toBe(null);
+  });
+
+  test("ops actions update rows by original ID when schedule title or host address rename changes server ID", async () => {
+    const bots = signal<BotSquadronMember[]>([]);
+    const schedules = signal<ScheduleEntry[]>([
+      {
+        id: "bee.oldhash01",
+        botId: "bee",
+        title: "旧标题",
+        rhythm: "每天 08:30",
+        enabled: false,
+        nextRunAt: "",
+      },
+    ]);
+    const hosts = signal<ComputeHost[]>([
+      { id: "hpc-01", label: "BioHPC", address: "hpc-01", scheduler: "slurm", online: true, cpuUsage: 0, memUsage: 0 },
+    ]);
+    const jobs = signal<ComputeJob[]>([]);
+    const mockClient = {
+      ops: {
+        updateSchedule: async (_id: string, patch: { title?: string; enabled?: boolean }) => ({
+          id: patch.title ? "bee.newhash02" : "bee.oldhash01",
+          botId: "bee" as const,
+          title: patch.title ?? "旧标题",
+          rhythm: "每天 08:30",
+          enabled: patch.enabled ?? false,
+          nextRunAt: patch.enabled ? "2026-12-14T00:30:00.000Z" : "",
+        }),
+        updateHost: async (_id: string, patch: { label?: string; address?: string; scheduler?: "slurm" | "ssh" }) => ({
+          id: patch.address ?? "hpc-01",
+          label: patch.label ?? "BioHPC",
+          address: patch.address ?? "hpc-01",
+          scheduler: patch.scheduler ?? "slurm",
+          online: true,
+          cpuUsage: 0,
+          memUsage: 0,
+        }),
+      },
+    } as unknown as DroneClient;
+
+    const actions = createOpsActions({ client: mockClient }, { bots, schedules, jobs, hosts });
+    await actions.handleToggleSchedule("bee.oldhash01", true);
+    expect(schedules()[0]?.enabled).toBe(true);
+    expect(schedules()[0]?.nextRunAt).toBe("2026-12-14T00:30:00.000Z");
+
+    await actions.handleUpdateSchedule("bee.oldhash01", { title: "新标题" });
+    expect(schedules()[0]?.id).toBe("bee.newhash02");
+    expect(schedules()[0]?.title).toBe("新标题");
+
+    await actions.handleUpdateHost("hpc-01", { address: "hpc-02", label: "BioHPC v2" });
+    expect(hosts()[0]?.id).toBe("hpc-02");
+    expect(hosts()[0]?.address).toBe("hpc-02");
+    expect(hosts()[0]?.label).toBe("BioHPC v2");
+  });
+
+  test("Full DroneApp keeps BotDocEditorSlot mounted across doc switch, guards tab switch, and avoids keep-editing deadlock", async () => {
+    const app = await open("../../__app_harness__.tsx", {
+      width: 1280,
+      height: 820,
+      platform: "macos",
+    });
+
+    await app.waitFor("编队与日程");
+    await app.press("编队与日程");
+    await app.waitFor("id:screen-squadron");
+
+    await app.press("id:ops-bot-doc-soul");
+    await app.waitFor("id:inspector-botdoc-slot");
+    await app.type("id:inspector-botdoc-input", "\n- 未保存测试行");
+    await app.waitFor("id:inspector-botdoc-dirty");
+
+    // Switching to MEMORY.md while dirty must trigger unsaved guard instead of silently unmounting
+    await app.press("id:ops-bot-doc-memory");
+    await app.waitFor("id:inspector-botdoc-unsaved-guard");
+    await app.press("id:inspector-botdoc-guard-cancel");
+    expect(app.shows("id:inspector-botdoc-unsaved-guard")).toBe(false);
+    expect(app.texts().join("\n")).toContain("SOUL.md · 角色说明");
+
+    // Switching squadron tab while dirty is also guarded
+    await app.press("日程");
+    await app.waitFor("id:inspector-botdoc-unsaved-guard");
+    expect(app.shows("id:ops-schedules-tab")).toBe(false);
+    await app.press("id:inspector-botdoc-guard-cancel");
+
+    // Clicking MEMORY.md a second time still opens the guard (no keep-editing deadlock), then Save & continue switches
+    await app.press("id:ops-bot-doc-memory");
+    await app.waitFor("id:inspector-botdoc-unsaved-guard");
+    await app.press("id:inspector-botdoc-guard-save");
+    await app.waitUntil(() => app.texts().join("\n").includes("MEMORY.md · 长期记忆"));
+    expect(app.shows("id:inspector-botdoc-dirty")).toBe(false);
   });
 
   test("Full DroneApp at 1080x760 narrow viewport collapses bot list to top switcher, allows resizable rail, and navigates on Chat with Assistant", async () => {

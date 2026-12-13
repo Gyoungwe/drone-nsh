@@ -9,6 +9,7 @@ import { InlineBanner, Select, StatusChip, V2Button } from "../../primitives";
 import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { BotActivitySections } from "./BotActivitySections";
 import { BotSwitcherBar, botDisplayName, mapBotStatus } from "./BotSwitcherBar";
+import { openSafePreviewLink, sanitizeBotDocPreviewMarkdown } from "./doc-preview";
 import { opsT } from "./strings";
 
 export interface BotSquadronTabProps {
@@ -114,6 +115,12 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
   const saveNotice = signal<string | null>(null);
   const saveError = signal<string | null>(null);
   const unsavedGuardOpen = signal<boolean>(false);
+  const pendingInlineAction = signal<
+    | { readonly type: "close" }
+    | { readonly type: "bot"; readonly bot: BotSquadronMember }
+    | { readonly type: "doc"; readonly bot: BotSquadronMember; readonly kind: "soul" | "memory" }
+    | null
+  >(null);
 
   const useNarrowSwitcher = () =>
     props.stageWidth !== undefined && props.stageWidth > 0 && props.stageWidth < NARROW_STAGE_BREAKPOINT;
@@ -131,33 +138,76 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
 
   const isInlineDirty = () => editingKind() !== null && docDraft() !== docBaseline();
 
-  const handleSelectRow = (bot: BotSquadronMember) => {
+  const applySelectRow = (bot: BotSquadronMember) => {
     selectedBotId.set(bot.id);
     editingKind.set(null);
     saveNotice.set(null);
     saveError.set(null);
     unsavedGuardOpen.set(false);
+    pendingInlineAction.set(null);
     props.onSelectBot?.(bot.id);
   };
 
-  const handleOpenDoc = (bot: BotSquadronMember, kind: "soul" | "memory") => {
-    saveNotice.set(null);
-    saveError.set(null);
-    unsavedGuardOpen.set(false);
-    if (props.onEditBotDoc) {
-      props.onEditBotDoc(bot, kind);
-      return;
-    }
+  const applyOpenInlineDoc = (bot: BotSquadronMember, kind: "soul" | "memory") => {
     const content = kind === "soul" ? (bot.soulContent ?? "") : (bot.memoryContent ?? "");
+    selectedBotId.set(bot.id);
     editingKind.set(kind);
     docBaseline.set(content);
     docDraft.set(content);
     docMode.set("edit");
+    saveNotice.set(null);
+    saveError.set(null);
+    unsavedGuardOpen.set(false);
+    pendingInlineAction.set(null);
+  };
+
+  const handleSelectRow = (bot: BotSquadronMember) => {
+    if (bot.id !== selectedBotId() && isInlineDirty()) {
+      pendingInlineAction.set({ type: "bot", bot });
+      unsavedGuardOpen.set(true);
+      return;
+    }
+    applySelectRow(bot);
+  };
+
+  const handleOpenDoc = (bot: BotSquadronMember, kind: "soul" | "memory") => {
+    if (props.onEditBotDoc) {
+      saveNotice.set(null);
+      saveError.set(null);
+      unsavedGuardOpen.set(false);
+      props.onEditBotDoc(bot, kind);
+      return;
+    }
+    if (isInlineDirty() && (bot.id !== selectedBotId() || kind !== editingKind())) {
+      pendingInlineAction.set({ type: "doc", bot, kind });
+      unsavedGuardOpen.set(true);
+      return;
+    }
+    applyOpenInlineDoc(bot, kind);
   };
 
   const handleCloseInlineDoc = () => {
     if (isInlineDirty()) {
+      pendingInlineAction.set({ type: "close" });
       unsavedGuardOpen.set(true);
+      return;
+    }
+    editingKind.set(null);
+    saveNotice.set(null);
+    saveError.set(null);
+    pendingInlineAction.set(null);
+  };
+
+  const handleDiscardInlineGuard = () => {
+    const action = pendingInlineAction();
+    unsavedGuardOpen.set(false);
+    pendingInlineAction.set(null);
+    if (action?.type === "bot") {
+      applySelectRow(action.bot);
+      return;
+    }
+    if (action?.type === "doc") {
+      applyOpenInlineDoc(action.bot, action.kind);
       return;
     }
     editingKind.set(null);
@@ -169,24 +219,28 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
     const bot = selectedBot();
     const kind = editingKind();
     if (!bot || !kind || savingDoc()) return;
+    const contentToSave = docDraft();
     const filename = `${docFileName(kind)} · ${docSubtitle(kind)}`;
     savingDoc.set(true);
     saveNotice.set(null);
     saveError.set(null);
-    void Promise.resolve(props.onSaveBotDoc?.(bot.id, kind, docDraft()))
+    void Promise.resolve(props.onSaveBotDoc?.(bot.id, kind, contentToSave))
       .then((updated) => {
+        if (selectedBot()?.id !== bot.id || editingKind() !== kind) return;
         const confirmed =
           updated && typeof updated === "object"
             ? kind === "soul"
               ? (updated.soulContent ?? "")
               : (updated.memoryContent ?? "")
-            : docDraft();
+            : contentToSave;
         docBaseline.set(confirmed);
         docDraft.set(confirmed);
         unsavedGuardOpen.set(false);
+        pendingInlineAction.set(null);
         saveNotice.set(opsT("botDocSaved", { file: filename }));
       })
       .catch((err: unknown) => {
+        if (selectedBot()?.id !== bot.id || editingKind() !== kind) return;
         saveError.set(
           actionError(
             err,
@@ -573,10 +627,8 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                                   testID="ops-bot-doc-guard-discard"
                                   variant="secondary"
                                   size="xs"
-                                  onPress={() => {
-                                    unsavedGuardOpen.set(false);
-                                    editingKind.set(null);
-                                  }}
+                                  disabled={savingDoc()}
+                                  onPress={handleDiscardInlineGuard}
                                 >
                                   {zh() ? "放弃" : "Discard"}
                                 </V2Button>
@@ -584,7 +636,10 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                                   testID="ops-bot-doc-guard-cancel"
                                   variant="ghost"
                                   size="xs"
-                                  onPress={() => unsavedGuardOpen.set(false)}
+                                  onPress={() => {
+                                    unsavedGuardOpen.set(false);
+                                    pendingInlineAction.set(null);
+                                  }}
                                 >
                                   {zh() ? "继续编辑" : "Keep editing"}
                                 </V2Button>
@@ -637,7 +692,12 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                             }}
                           >
                             <TextView
-                              markdown={docDraft().trim() || (zh() ? "*（空文档）*" : "*(Empty)*")}
+                              markdown={
+                                docDraft().trim()
+                                  ? sanitizeBotDocPreviewMarkdown(docDraft())
+                                  : (zh() ? "*（空文档）*" : "*(Empty)*")
+                              }
+                              onLinkPress={(e) => openSafePreviewLink(e.url)}
                               selectable={true}
                               options={{ math: true, alerts: true, links: true }}
                               styles={{ paragraph: { color: palette().ink, fontSize: 12, lineHeight: 18 } }}

@@ -9,7 +9,8 @@ import type {
   DroneClient,
   ScheduleEntry,
 } from "../../client";
-import { UnderlineTabs, type UnderlineTabItem } from "../../primitives";
+import { actionError } from "../../i18n/feedback";
+import { InlineBanner, UnderlineTabs, type UnderlineTabItem } from "../../primitives";
 import { palette, type InsectId } from "../../theme";
 import { BotSquadronTab } from "./BotSquadronTab";
 import { ComputeTab } from "./ComputeTab";
@@ -46,6 +47,8 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
   const hosts = signal<ComputeHost[]>([]);
   const jobs = signal<ComputeJob[]>([]);
   const loading = signal(false);
+  const opsLoadError = signal<string | null>(null);
+  const botsLoadError = signal<string | null>(null);
   const permissionRevision = signal(0);
   let opsEpoch = 0;
 
@@ -59,19 +62,31 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     const client = props.client;
     opsEpoch += 1;
     let cancelled = false;
+    opsLoadError.set(null);
 
-    void Promise.all([
+    void Promise.allSettled([
       client.ops.listSchedules(),
       client.ops.listHosts(),
       client.ops.listJobs(),
-    ])
-      .then(([nextSchedules, nextHosts, nextJobs]) => {
-        if (cancelled) return;
-        schedules.set(nextSchedules);
-        hosts.set(nextHosts);
-        jobs.set(nextJobs);
-      })
-      .catch(() => {});
+    ]).then(([schedRes, hostRes, jobRes]) => {
+      if (cancelled) return;
+      const errors: unknown[] = [];
+      if (schedRes.status === "fulfilled") schedules.set(schedRes.value);
+      else errors.push(schedRes.reason);
+      if (hostRes.status === "fulfilled") hosts.set(hostRes.value);
+      else errors.push(hostRes.reason);
+      if (jobRes.status === "fulfilled") jobs.set(jobRes.value);
+      else errors.push(jobRes.reason);
+      if (errors.length > 0) {
+        opsLoadError.set(
+          actionError(
+            errors[0],
+            "部分日程或算力数据加载失败，请检查宿主连接。",
+            "Some schedule or compute data failed to load. Check the host connection.",
+          ),
+        );
+      }
+    });
 
     const unsubscribe = client.events.subscribe((event) => {
       if (cancelled) return;
@@ -95,13 +110,24 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     void props.revision;
     permissionRevision();
     loading.set(true);
+    botsLoadError.set(null);
     let cancelled = false;
     void props.client.ops
       .listBots()
       .then((nextBots) => {
         if (!cancelled) bots.set(nextBots);
       })
-      .catch(() => {})
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          botsLoadError.set(
+            actionError(
+              err,
+              "编队数据加载失败，请检查宿主连接或记忆文件权限。",
+              "Failed to load squadron bots. Check the host connection or MEMORY.md permissions.",
+            ),
+          );
+        }
+      })
       .finally(() => {
         if (!cancelled) loading.set(false);
       });
@@ -152,6 +178,12 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
 
         <If when={loading() && bots().length === 0}>
           <Text style={{ fontSize: 12, color: palette().inkSubtle }}>{opsT("loading")}</Text>
+        </If>
+
+        <If when={Boolean(botsLoadError() || opsLoadError())}>
+          <InlineBanner testID="ops-load-error-banner" tone="err">
+            {botsLoadError() ?? opsLoadError() ?? ""}
+          </InlineBanner>
         </If>
 
         <Scroll style={{ flex: 1 }} contentStyle={{ paddingBottom: PAGE.scrollBottom, gap: PAGE.gap }}>

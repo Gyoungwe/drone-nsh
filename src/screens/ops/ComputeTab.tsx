@@ -1,6 +1,6 @@
 import { fieldStyle } from "../../primitives/fields";
 import { actionError } from "../../i18n/feedback";
-import { signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ComputeHost, ComputeJob, DroneClient } from "../../client";
 import { language } from "../../i18n";
@@ -51,6 +51,10 @@ type JobFilter = "all" | "active" | "finished";
  * always-available Direct Task creation, and full inline host edit/delete with error handling.
  */
 export function ComputeTab(props: ComputeTabProps) {
+  let alive = true;
+  effect(() => () => {
+    alive = false;
+  });
   const zh = () => language() === "zh";
 
   const showAddHost = signal(false);
@@ -83,7 +87,8 @@ export function ComputeTab(props: ComputeTabProps) {
   };
 
   const defaultDirectHost = (): ComputeHost | undefined =>
-    props.hosts.find((h) => h.scheduler === "ssh") ?? props.hosts[0];
+    props.hosts.find((h) => h.scheduler === "ssh" && h.id !== "local") ??
+    props.hosts.find((h) => h.id !== "local");
 
   const filteredJobs = () => {
     const mode = jobFilter();
@@ -111,12 +116,14 @@ export function ComputeTab(props: ComputeTabProps) {
       }),
     )
       .then(() => {
+        if (!alive) return;
         hostLabelDraft.set("");
         hostAddressDraft.set("");
         showAddHost.set(false);
         noticeBanner.set(zh() ? `已添加算力主机「${label}」` : `Added host "${label}"`);
       })
       .catch((err: unknown) => {
+        if (!alive) return;
         errorBanner.set(
           actionError(
             err,
@@ -126,7 +133,7 @@ export function ComputeTab(props: ComputeTabProps) {
         );
       })
       .finally(() => {
-        addingHost.set(false);
+        if (alive) addingHost.set(false);
       });
   };
 
@@ -153,11 +160,18 @@ export function ComputeTab(props: ComputeTabProps) {
         scheduler: editHostScheduler(),
       }),
     )
-      .then(() => {
+      .then((updated) => {
+        if (!alive) return;
         editingHostId.set(null);
+        if (updated && updated.id !== hostId && hostTestResults()[hostId]) {
+          const next = { ...hostTestResults() };
+          delete next[hostId];
+          hostTestResults.set(next);
+        }
         noticeBanner.set(zh() ? `已更新主机「${label}」` : `Updated host "${label}"`);
       })
       .catch((err: unknown) => {
+        if (!alive) return;
         errorBanner.set(
           actionError(
             err,
@@ -167,7 +181,7 @@ export function ComputeTab(props: ComputeTabProps) {
         );
       })
       .finally(() => {
-        if (savingHostId() === hostId) savingHostId.set(null);
+        if (alive && savingHostId() === hostId) savingHostId.set(null);
       });
   };
 
@@ -178,11 +192,18 @@ export function ComputeTab(props: ComputeTabProps) {
     deletingHostId.set(host.id);
     void Promise.resolve(props.onDeleteHost?.(host.id))
       .then(() => {
+        if (!alive) return;
         confirmingDeleteHostId.set(null);
         if (editingHostId() === host.id) editingHostId.set(null);
+        if (hostTestResults()[host.id]) {
+          const next = { ...hostTestResults() };
+          delete next[host.id];
+          hostTestResults.set(next);
+        }
         noticeBanner.set(zh() ? `已移除主机「${host.label}」` : `Removed host "${host.label}"`);
       })
       .catch((err: unknown) => {
+        if (!alive) return;
         errorBanner.set(
           actionError(
             err,
@@ -192,7 +213,7 @@ export function ComputeTab(props: ComputeTabProps) {
         );
       })
       .finally(() => {
-        if (deletingHostId() === host.id) deletingHostId.set(null);
+        if (alive && deletingHostId() === host.id) deletingHostId.set(null);
       });
   };
 
@@ -203,6 +224,7 @@ export function ComputeTab(props: ComputeTabProps) {
     void props.ops
       .testHost(hostId, fingerprint)
       .then((res) => {
+        if (!alive) return;
         if (res.fingerprint) {
           trust.set({ id: hostId, address: res.address ?? hostId, fingerprint: res.fingerprint });
           return;
@@ -217,6 +239,7 @@ export function ComputeTab(props: ComputeTabProps) {
         hostTestResults.set({ ...hostTestResults(), [hostId]: { ...res, message } });
       })
       .catch((err: unknown) => {
+        if (!alive) return;
         const msg = actionError(
           err,
           "请检查主机地址和访问权限。",
@@ -228,7 +251,7 @@ export function ComputeTab(props: ComputeTabProps) {
         });
       })
       .finally(() => {
-        if (testingHostId() === hostId) testingHostId.set(null);
+        if (alive && testingHostId() === hostId) testingHostId.set(null);
       });
   };
 
@@ -462,8 +485,8 @@ export function ComputeTab(props: ComputeTabProps) {
                         <StatusChip tone={host().online ? "ok" : "err"}>
                           {host().online ? opsT("computeOnline") : opsT("computeOffline")}
                         </StatusChip>
-                        {/* Always-visible Direct Task button for SSH hosts */}
-                        <If when={host().scheduler === "ssh"}>
+                        {/* Always-visible Direct Task button for remote SSH hosts */}
+                        <If when={host().scheduler === "ssh" && host().id !== "local"}>
                           <DirectTask
                             hostId={host().id}
                             hostLabel={host().label}
@@ -481,7 +504,7 @@ export function ComputeTab(props: ComputeTabProps) {
                         >
                           {isTesting() ? opsT("computeHostTesting") : opsT("computeHostTest")}
                         </V2Button>
-                        <If when={Boolean(props.onUpdateHost)}>
+                        <If when={Boolean(props.onUpdateHost) && host().id !== "local"}>
                           <V2Button
                             testID={`ops-host-edit-${host().id}`}
                             variant="ghost"
@@ -493,7 +516,7 @@ export function ComputeTab(props: ComputeTabProps) {
                             {zh() ? "编辑" : "Edit"}
                           </V2Button>
                         </If>
-                        <If when={Boolean(props.onDeleteHost) && !isConfirmingDelete()}>
+                        <If when={Boolean(props.onDeleteHost) && host().id !== "local" && !isConfirmingDelete()}>
                           <V2Button
                             testID={`ops-host-delete-${host().id}`}
                             variant="ghost"
