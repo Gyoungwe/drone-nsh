@@ -96,7 +96,6 @@ export function InlineAskCard(props: InlineAskCardProps) {
                   </MetaTag>
                 </View>
                 <FilterPillGroup
-                  mode={q().multiSelect ? "multi" : "single"}
                   ariaLabel={q().prompt}
                   testID={`ask-options-${q().id}`}
                   items={q().options.map((opt) => ({

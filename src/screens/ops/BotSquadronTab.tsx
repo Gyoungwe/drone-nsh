@@ -1,3 +1,4 @@
+import { textStats } from "../../text";
 import { BotAvatar } from "../home/BotSelect";
 import { effect, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
@@ -95,11 +96,7 @@ function mapRunStatusDot(status: BotRunRecord["status"]): string {
 }
 
 export function countDocStats(content: string | undefined): { lines: number; chars: number } {
-  const text = content ?? "";
-  if (text.length === 0) return { lines: 0, chars: 0 };
-  const normalized = text.endsWith("\n") ? text.slice(0, -1) : text;
-  const lines = normalized.length === 0 ? 0 : normalized.split("\n").length;
-  return { lines, chars: text.length };
+  return textStats(content ?? "", "drop-one");
 }
 
 export function BotSquadronTab(props: BotSquadronTabProps) {
@@ -307,7 +304,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                             {botPrimaryName(bot())}
                           </Text>
                           <Text style={{ fontSize: 12, color: palette().inkSubtle }}>
-                            {bot().role.replace(/\bbots?\b/gi, language() === "zh" ? "助手" : "assistant")}
+                            {bot().role.replaceAll(/\bbots?\b/gi, language() === "zh" ? "助手" : "assistant")}
                           </Text>
                         </View>
                       </View>

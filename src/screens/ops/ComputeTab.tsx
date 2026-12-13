@@ -1,3 +1,5 @@
+import { fieldStyle } from "../../primitives/fields";
+import { mapJobState } from "./job-state";
 import { actionError } from "../../i18n/feedback";
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
@@ -9,7 +11,6 @@ import {
   Segmented,
   StatusChip,
   V2Button,
-  type StatusTone,
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { opsT } from "./strings";
@@ -32,21 +33,6 @@ export interface ComputeTabProps {
   onCancelJob?: (jobId: string) => Promise<ComputeJob | void> | void;
   onGetJobLog?: (jobId: string) => Promise<string>;
   onInspectJobLog?: (job: ComputeJob, logText: string) => void;
-}
-
-function mapJobState(state: ComputeJob["state"]): { tone: StatusTone; label: string } {
-  switch (state) {
-    case "running":
-      return { tone: "working", label: opsT("jobStateRunning") };
-    case "succeeded":
-      return { tone: "ok", label: opsT("jobStateSucceeded") };
-    case "failed":
-      return { tone: "err", label: opsT("jobStateFailed") };
-    case "cancelled":
-      return { tone: "warn", label: opsT("jobStateCancelled") };
-    default:
-      return { tone: "idle", label: opsT("jobStateQueued") };
-  }
 }
 
 function formatPct(ratio: number): string {
@@ -157,17 +143,6 @@ export function ComputeTab(props: ComputeTabProps) {
     gap: 7,
   });
 
-  const inputStyle = () => ({
-    height: 32,
-    paddingHorizontal: 10,
-    borderRadius: RADIUS.control,
-    borderWidth: 1,
-    borderColor: palette().borderStrong,
-    backgroundColor: palette().surface,
-    color: palette().ink,
-    fontSize: 12,
-  });
-
   return (
     <View testID="ops-compute-tab" style={{ gap: 14 }}>
       {/* Card 1: Compute Hosts (No CPU%/MEM% charts!) */}
@@ -207,7 +182,7 @@ export function ComputeTab(props: ComputeTabProps) {
                 value={hostLabelDraft()}
                 placeholder={opsT("computeHostLabelPlaceholder")}
                 onChange={(e) => hostLabelDraft.set(e.value)}
-                style={{ ...inputStyle(), flex: 1, minWidth: 160 }}
+                style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1, minWidth: 160 }}
               />
               <Input
                 testID="ops-host-address-input"
@@ -215,7 +190,7 @@ export function ComputeTab(props: ComputeTabProps) {
                 placeholder={opsT("computeHostAddressPlaceholder")}
                 onChange={(e) => hostAddressDraft.set(e.value)}
                 onSubmit={handleAddHost}
-                style={{ ...inputStyle(), flex: 1, minWidth: 160, fontFamily: "monospace" }}
+                style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1, minWidth: 160, fontFamily: "monospace" }}
               />
             </View>
             <View style={rowStyle}>

@@ -1,3 +1,4 @@
+import { fieldStyle } from "../../primitives/fields";
 import { actionError } from "../../i18n/feedback";
 import { effect, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
@@ -150,17 +151,7 @@ export function PaperAskCard(props: PaperAskCardProps) {
           placeholder={lt("lit.askPlaceholder")}
           onChange={(e) => questionDraft.set(e.value)}
           onSubmit={() => submitQuestion(questionDraft())}
-          style={{
-            flex: 1,
-            height: 32,
-            paddingHorizontal: 10,
-            borderRadius: RADIUS.control,
-            borderWidth: 1,
-            borderColor: palette().borderStrong,
-            backgroundColor: palette().canvas,
-            color: palette().ink,
-            fontSize: TYPOGRAPHY.fontSize.sm,
-          }}
+          style={{ ...fieldStyle({ density: "compact" }), flex: 1 }}
         />
         <V2Button
           variant="primary"
@@ -589,17 +580,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                   selectionText.set(e.value);
                   if (translateError()) translateError.set(null);
                 }}
-                style={{
-                  minHeight: 68,
-                  paddingHorizontal: 10,
-                  paddingVertical: 8,
-                  borderRadius: RADIUS.control,
-                  borderWidth: 1,
-                  borderColor: palette().borderStrong,
-                  backgroundColor: palette().canvas,
-                  color: palette().ink,
-                  fontSize: TYPOGRAPHY.fontSize.sm,
-                }}
+                style={{ ...fieldStyle({ multiline: true }), minHeight: 68 }}
               />
 
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>

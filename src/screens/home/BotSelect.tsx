@@ -2,7 +2,7 @@ import { Image, Text, View } from "nsh";
 import { Select } from "nsh/base";
 import { language } from "../../i18n";
 import { homeStr } from "./strings";
-import { assistantInsect, assistantTheme, palette, RADIUS, type InsectId } from "../../theme";
+import { avatarBackgrounds, assistantInsect, assistantTheme, palette, RADIUS, type InsectId } from "../../theme";
 import bee from "./avatars/bee.png";
 import dragonfly from "./avatars/dragonfly.png";
 import beetle from "./avatars/beetle.png";
@@ -10,7 +10,6 @@ import mantis from "./avatars/mantis.png";
 import ant from "./avatars/ant.png";
 
 const portraits = { bee, dragonfly, beetle, mantis, ant };
-const backgrounds = { bee: "#FFF1CC", dragonfly: "#DDF3FB", beetle: "#E9E4F7", mantis: "#DDF3E6", ant: "#F8E6DD" };
 
 function title(id: InsectId) {
   return language() === "zh" ? assistantTheme(id).labelZh : assistantTheme(id).labelEn;
@@ -19,7 +18,7 @@ function title(id: InsectId) {
 export function BotAvatar(props: { id?: string; testID?: string }) {
   const id = () => assistantInsect(props.id ?? "bee");
   return <Image testID={props.testID ?? "avatar-" + id()} src={portraits[id()]}
-    style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: backgrounds[id()] }} />;
+    style={{ width: 24, height: 24, borderRadius: RADIUS.avatar, backgroundColor: avatarBackgrounds[id()] }} />;
 }
 
 function Portrait(props: { id: InsectId }) {

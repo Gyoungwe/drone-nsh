@@ -1,7 +1,10 @@
 import type { Theme } from "nsh";
 
 /** Quiet Monochrome v2 — 8-level geometric radius grammar (in points). */
+export const avatarBackgrounds = { bee: "#FFF1CC", dragonfly: "#DDF3FB", beetle: "#E9E4F7", mantis: "#DDF3E6", ant: "#F8E6DD" };
+
 export const RADIUS = {
+  avatar: 12,
   /** Centered modals & sheets (`EditorialModal` / `EditorialSheet`). */
   dialog: 18,
   /** Primary workspace & right rail (`WorkbenchShell` / `ResizableRail`). */

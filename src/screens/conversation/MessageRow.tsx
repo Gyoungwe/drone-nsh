@@ -1,3 +1,5 @@
+import { formatClock, formatDurationCompact } from "../../text";
+import { handoffStatusLabel, handoffStatusTone } from "./handoff";
 import { BotAvatar } from "../home/BotSelect";
 import { MessageAction } from "./MessageAction";
 import { sourceLabel, Sources } from "./Sources";
@@ -12,7 +14,7 @@ import type {
 } from "../../client";
 import { language } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
-import { Fold, MetaTag, StatusChip, type StatusTone } from "../../primitives";
+import { Fold, MetaTag, StatusChip } from "../../primitives";
 import { assistantTheme, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { StageProgressCard } from "./StageProgressCard";
 import { ct } from "./strings";
@@ -35,19 +37,6 @@ export interface MessageRowProps {
   readonly defaultBot?: InsectId;
   readonly onOpenSubagent?: (handoff: SubagentHandoffSnapshot) => void;
   readonly onOpenLink?: (url: string) => void;
-}
-
-function formatClock(ts: number): string {
-  const d = new Date(ts);
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return `${hh}:${mm}`;
-}
-
-function formatDurationCompact(ms?: number): string | null {
-  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return null;
-  if (ms < 1000) return `${Math.round(ms)}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
 }
 
 function resolveInsect(botId?: InsectId) {
@@ -111,32 +100,6 @@ function buildProcessSummary(steps: readonly ProcessTraceStep[]): string {
     parts.push(steps[0].label);
   }
   return parts.join(" · ");
-}
-
-function handoffStatusTone(status: SubagentHandoffSnapshot["status"], verdict?: string): StatusTone {
-  switch (status) {
-    case "running":
-      return "working";
-    case "completed":
-      return verdict && verdict !== "pass" ? "warn" : "ok";
-    case "blocked":
-      return "warn";
-    case "failed":
-      return "err";
-  }
-}
-
-function handoffStatusLabel(status: SubagentHandoffSnapshot["status"]): string {
-  switch (status) {
-    case "running":
-      return ct("conv.subagentStatusRunning");
-    case "completed":
-      return ct("conv.subagentStatusCompleted");
-    case "blocked":
-      return ct("conv.subagentStatusBlocked");
-    case "failed":
-      return ct("conv.subagentStatusFailed");
-  }
 }
 
 /**

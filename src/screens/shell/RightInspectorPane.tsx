@@ -1,3 +1,6 @@
+import { fieldStyle } from "../../primitives/fields";
+import { PAGE } from "../../theme/page";
+import { CardFrame } from "../../primitives/Frames";
 import { effect, Scroll, signal, Text, View, type JSX } from "nsh";
 import { Button, Input } from "nsh/base";
 import type {
@@ -91,7 +94,7 @@ export interface RightInspectorPaneProps {
   testID?: string;
 }
 
-const CARD_RADIUS = 12;
+
 
 const BREAKDOWN_COLORS: Record<ContextBreakdownSegment["key"], string> = {
   system: INSECT_COLORS.beetle.stroke,
@@ -106,42 +109,6 @@ function formatBytes(size?: number): string {
   if (size < 1024) return `${size} B`;
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function InspectorCard(props: {
-  readonly title: string;
-  readonly trailing?: JSX.Element;
-  readonly testID?: string;
-  readonly children?: JSX.Element;
-}) {
-  return (
-    <View
-      testID={props.testID}
-      style={{
-        borderRadius: CARD_RADIUS,
-        borderWidth: 1,
-        borderColor: palette().border,
-        backgroundColor: palette().surface,
-        padding: 12,
-        gap: 8,
-      }}
-    >
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-        }}
-      >
-        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
-          {props.title}
-        </Text>
-        {props.trailing}
-      </View>
-      {props.children}
-    </View>
-  );
 }
 
 /**
@@ -364,7 +331,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     <View
       testID={props.testID ?? "workbench-inspector"}
       style={{
-        width: props.inSheet ? "100%" : 296,
+        width: props.inSheet ? "100%" : PAGE.inspector,
         minHeight: props.inSheet ? 280 : undefined,
         flex: props.inSheet ? 1 : undefined,
         backgroundColor: palette().canvas,
@@ -437,12 +404,12 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
           style={{ flex: 1 }}
           contentStyle={{ paddingHorizontal: 12, paddingVertical: 12, gap: 10 }}
         >
-          <InspectorCard
+          <CardFrame density="compact"
             testID="inspector-custom-card"
             title={props.customTitle ?? shellStr("inspector.title")}
           >
             <View>{props.customSlot}</View>
-          </InspectorCard>
+          </CardFrame>
         </Scroll>
       </If>
 
@@ -453,7 +420,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
           style={{ flex: 1 }}
           contentStyle={{ paddingHorizontal: 12, paddingVertical: 12, gap: 10 }}
         >
-          <InspectorCard
+          <CardFrame density="compact"
             testID="inspector-files-panel"
             title={shellStr("inspector.sectionProjectFiles")}
             trailing={<MetaTag>{`${props.workspaceFiles.length}`}</MetaTag>}
@@ -478,9 +445,9 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                 "inspector-file",
               )}
             </View>
-          </InspectorCard>
+          </CardFrame>
 
-          <InspectorCard
+          <CardFrame density="compact"
             testID="inspector-projects-artifacts"
             title={shellStr("inspector.sectionProjectArtifacts")}
             trailing={<MetaTag>{`${projectArtifacts().length}`}</MetaTag>}
@@ -490,7 +457,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
               shellStr("inspector.artifactsEmpty"),
               "inspector-artifact-row",
             )}
-          </InspectorCard>
+          </CardFrame>
         </Scroll>
       </If>
 
@@ -503,7 +470,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
         >
           {/* Card 1: Memory Sedimentation Proposals (with source tag & inline refinement) */}
           <If when={pending().length > 0}>
-            <InspectorCard
+            <CardFrame density="compact"
               testID="inspector-kb-proposals"
               title={shellStr("inspector.kbProposalsTitle")}
               trailing={
@@ -614,16 +581,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                                     [prop().id]: e.value,
                                   })
                                 }
-                                style={{
-                                  height: 28,
-                                  paddingHorizontal: 8,
-                                  borderRadius: RADIUS.control,
-                                  borderWidth: 1,
-                                  borderColor: palette().border,
-                                  backgroundColor: palette().surface,
-                                  fontSize: TYPOGRAPHY.fontSize.xs,
-                                  color: palette().ink,
-                                }}
+                                style={fieldStyle({ density: "compact", tone: "surface" })}
                               />
                               <Input
                                 testID={`proposal-body-input-${prop().id}`}
@@ -635,17 +593,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                                     [prop().id]: e.value,
                                   })
                                 }
-                                style={{
-                                  minHeight: 54,
-                                  paddingHorizontal: 8,
-                                  paddingVertical: 6,
-                                  borderRadius: RADIUS.control,
-                                  borderWidth: 1,
-                                  borderColor: palette().border,
-                                  backgroundColor: palette().surface,
-                                  fontSize: TYPOGRAPHY.fontSize.xs,
-                                  color: palette().ink,
-                                }}
+                                style={{ ...fieldStyle({ multiline: true, tone: "surface" }), minHeight: 54 }}
                               />
                             </View>
                           </If>
@@ -684,12 +632,12 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                   }}
                 </Each>
               </View>
-            </InspectorCard>
+            </CardFrame>
           </If>
           <If when={Boolean(props.noteContext)}>
             <Each of={sections()} key={s => s.id}>
               {section => (
-                <InspectorCard testID={`note-${section().id}`} title={section().label}>
+                <CardFrame density="compact" testID={`note-${section().id}`} title={section().label}>
                   <If when={!section().items.length}>
                     <Text style={{ color: palette().inkSubtle, fontSize: 12 }}>{zh() ? "暂无" : "None"}</Text>
                   </If>
@@ -708,21 +656,21 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                         (zh() ? "展开全部 " : "Show all ") + section().items.length}
                     </V2Button>
                   </If>
-                </InspectorCard>
+                </CardFrame>
               )}
             </Each>
             <If when={sourceSessions().length > 0}>
-              <InspectorCard testID="note-sessions" title={zh() ? "引用会话" : "Referencing sessions"}>
+              <CardFrame density="compact" testID="note-sessions" title={zh() ? "引用会话" : "Referencing sessions"}>
                 <Each of={sourceSessions()} key={title => title}>
                   {title => <Text style={{ color: palette().ink, fontSize: 12 }}>{title()}</Text>}
                 </Each>
-              </InspectorCard>
+              </CardFrame>
             </If>
           </If>
 
           {/* Card 2: Pending Diff Preview — auto-hidden when clean! */}
           <If when={hasKnowledgeDiff()}>
-            <InspectorCard
+            <CardFrame density="compact"
               testID="inspector-kb-diff-section"
               title={shellStr("inspector.kbDiffTitle")}
             >
@@ -747,7 +695,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                   {props.knowledgeDiffText ?? ""}
                 </Text>
               </View>
-            </InspectorCard>
+            </CardFrame>
           </If>
         </Scroll>
       </If>
@@ -761,7 +709,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
         >
           {/* Card 1: Current Task / Todo — auto-hidden when idle with no todos */}
           <If when={hasActiveTaskOrTodo()}>
-            <InspectorCard
+            <CardFrame density="compact"
               testID="inspector-stage-section"
               title={shellStr("inspector.sectionStage")}
               trailing={
@@ -811,11 +759,11 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                   </View>
                 </If>
               </View>
-            </InspectorCard>
+            </CardFrame>
           </If>
 
           {/* Card 2: Workspace Files & Artifacts */}
-          <InspectorCard
+          <CardFrame density="compact"
             testID="inspector-files-panel"
             title={shellStr("inspector.sectionFiles")}
             trailing={<MetaTag>{`${props.workspaceFiles.length}`}</MetaTag>}
@@ -825,10 +773,10 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
               shellStr("inspector.filesEmpty"),
               "inspector-file",
             )}
-          </InspectorCard>
+          </CardFrame>
 
           {/* Card 3: Context Usage + Content Breakdown */}
-          <InspectorCard
+          <CardFrame density="compact"
             testID="inspector-context-panel"
             title={shellStr("inspector.sectionContext")}
             trailing={
@@ -961,11 +909,11 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                 </View>
               </If>
             </View>
-          </InspectorCard>
+          </CardFrame>
 
           {/* Legacy Compatibility Card: only rendered when caller still passes deprecated `onSaveMemory` */}
           <If when={showLegacyMemoryCard()}>
-            <InspectorCard
+            <CardFrame density="compact"
               testID="inspector-memory-section"
               title={shellStr("inspector.memoryTitle")}
               trailing={
@@ -1009,16 +957,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                       value={memTitleDraft()}
                       placeholder={shellStr("inspector.memoryTitlePlaceholder")}
                       onChange={(e) => memTitleDraft.set(e.value)}
-                      style={{
-                        height: 28,
-                        paddingHorizontal: 8,
-                        borderRadius: RADIUS.control,
-                        borderWidth: 1,
-                        borderColor: palette().border,
-                        backgroundColor: palette().surface,
-                        fontSize: TYPOGRAPHY.fontSize.xs,
-                        color: palette().ink,
-                      }}
+                      style={fieldStyle({ density: "compact", tone: "surface" })}
                     />
                     <Input
                       testID="inspector-memory-body-input"
@@ -1026,17 +965,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                       multiline={true}
                       placeholder={shellStr("inspector.memoryBodyPlaceholder")}
                       onChange={(e) => memBodyDraft.set(e.value)}
-                      style={{
-                        minHeight: 52,
-                        paddingHorizontal: 8,
-                        paddingVertical: 6,
-                        borderRadius: RADIUS.control,
-                        borderWidth: 1,
-                        borderColor: palette().border,
-                        backgroundColor: palette().surface,
-                        fontSize: TYPOGRAPHY.fontSize.xs,
-                        color: palette().ink,
-                      }}
+                      style={{ ...fieldStyle({ multiline: true, tone: "surface" }), minHeight: 52 }}
                     />
                     <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 6 }}>
                       <V2Button variant="ghost" size="xs" onPress={cancelMemoryEdit}>
@@ -1085,7 +1014,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                   )}
                 </Each>
               </View>
-            </InspectorCard>
+            </CardFrame>
           </If>
         </Scroll>
       </If>

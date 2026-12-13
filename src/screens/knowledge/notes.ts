@@ -32,7 +32,7 @@ function internalFields(yaml: string) {
     if (!list) continue;
     const value = field ? field[2]! : line.replace(/^\s*-\s+/, "");
     if (value.replace(/\s+#\s.*$/, "").split(/[,\[\]]/).some(token => {
-      const key = token.trim().replace(/^["']?#?|["']$/g, "");
+      const key = token.trim().replaceAll(/^["']?#?|["']$/g, "");
       return tags ? systemTag(key) : reserved.test(key);
     })) return true;
   }
@@ -42,7 +42,7 @@ function internalFields(yaml: string) {
 export function visibleNote(path: string, title: string, tags: readonly string[] = [], content = "") {
   const yaml = metadata(content);
   if (internalFields(yaml) || tags.some(systemTag)) return false;
-  const parts = path.replace(/\\/g, "/").split("/");
+  const parts = path.replaceAll("\\", "/").split("/");
   const base = parts.pop()!.replace(/\.md$/i, "");
   if (parts.some(p => folders.test(p))) return false;
   if (!parts.length && /^home$/i.test(base) && (/^schema:/im.test(yaml) || /pi-agent-managed:start/.test(content))) return false;
@@ -82,7 +82,7 @@ export function sections(raw: string, root = "", current = "") {
     else if (marker?.startsWith(fence) && line.trim() === marker) fence = "";
     const heading = !fence && /^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
     if (heading) items.push({ title: heading[2]!, depth: heading[1]!.length, markdown: "" });
-    items[items.length - 1]!.markdown += line + "\n";
+    items.at(-1)!.markdown += line + "\n";
   }
   return items.filter(item => item.markdown.trim());
 }
@@ -100,9 +100,9 @@ export function remoteImageLink(link: string) {
 function imageMarkdown(alt: string, raw: string, root: string, current: string) {
   const src = raw.trim().replace(/^<([^>]+)>$/, "$1");
   const remote = remoteUrl(src);
-  const label = alt.replace(/[!\[\]\\<>]/g, "");
+  const label = alt.replaceAll(/[!\[\]\\<>]/g, "");
   if (remote) {
-    const encoded = encodeURIComponent(remote).replace(/\(/g, "%28").replace(/\)/g, "%29");
+    const encoded = encodeURIComponent(remote).replaceAll("(", "%28").replaceAll(")", "%29");
     return "[" + kt("kb.loadImage") + (label ? " · " + label : "") + "](#image-" + encoded + ")";
   }
   const blocked = kt("kb.blockedImage");
@@ -120,7 +120,7 @@ function imageMarkdown(alt: string, raw: string, root: string, current: string) 
   }
   const file = SystemOs.vaultImage(root, parts.join("/"));
   if (!file) return blocked;
-  const url = file.split("/").map(p => encodeURIComponent(p).replace(/\)/g, "%29").replace(/\(/g, "%28")).join("/");
+  const url = file.split("/").map(p => encodeURIComponent(p).replaceAll(")", "%29").replaceAll("(", "%28")).join("/");
   return "![" + label + "](file://" + url + ")";
 }
 
@@ -132,7 +132,7 @@ export function noteBody(raw: string) {
 export function readingMarkdown(raw: string, root = "", current = "") {
   // Consume each image opener once. Unsupported reference/HTML forms must not
   // fall through to TextView's own image resolution or prefetch.
-  return noteBody(raw).replace(
+  return noteBody(raw).replaceAll(
       /!\[([^\[\]\n]*)\]\(([^)\n]*)\)|!?\[\[([^\]\n]+)\]\]|!\[|<img\b|\x60\x60\x60[\s\S]*?\x60\x60\x60|\x60[^\n\x60]*\x60/gi,
       (match, alt?: string, src?: string, body?: string) => {
         if (src !== undefined) return imageMarkdown(alt ?? "", src, root, current);
@@ -150,9 +150,9 @@ export function readingMarkdown(raw: string, root = "", current = "") {
         const label = alias?.trim() || name.split("/").pop() || name;
         return (
           "[" +
-          label.replace(/[[\]\\]/g, "\\$&") +
+          label.replaceAll(/[[\]\\]/g, "\\$&") +
           "](#wiki-" +
-          encodeURIComponent(name).replace(/\)/g, "%29").replace(/\(/g, "%28") +
+          encodeURIComponent(name).replaceAll(")", "%29").replaceAll("(", "%28") +
           ")"
         );
       },

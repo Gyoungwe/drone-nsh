@@ -1,8 +1,9 @@
+import { PAGE } from "../../theme/page";
 import { language } from "../../i18n";
 
 export const MAX_READING_WIDTH = 1040;
 export function railWidth(requested: number, available: number) {
-  return Math.max(296, Math.min(requested, available - 420));
+  return Math.max(PAGE.inspector, Math.min(requested, available - 420));
 }
 
 export function workspaceLabel(path: string) {
