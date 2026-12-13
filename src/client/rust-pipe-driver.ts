@@ -219,7 +219,7 @@ export class RustPipeDriver implements DroneClient {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error("Pipe invoke timeout: " + method));
-      }, this.#config.invokeTimeoutMs ?? (/^workspace\.pick|^knowledge\.pickVaultFolder$|reselectWorkspace|^sessions\.create$/.test(method) ? 125000 : 30000));
+      }, this.#config.invokeTimeoutMs ?? (/^workspace\.pick|^knowledge\.pickVaultFolder$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$/.test(method) ? 125000 : 30000));
       this.pending.set(id, { resolve: value => resolve(value as T), reject, timer });
       try {
         send(pipe, { type: "invoke", id, method, args });
@@ -303,6 +303,13 @@ export class RustPipeDriver implements DroneClient {
     importRecord: (...args) => this.invoke("literature.importRecord", args),
     translateSelection: (...args) => this.invoke("literature.translateSelection", args),
     askAboutPaper: (...args) => this.invoke("literature.askAboutPaper", args),
+    outline: (...args) => this.invoke("literature.outline", args),
+    searchInPaper: (...args) => this.invoke("literature.searchInPaper", args),
+    update: (...args) => this.invoke("literature.update", args),
+    remove: (...args) => this.invoke("literature.remove", args),
+    reverify: (...args) => this.invoke("literature.reverify", args),
+    generateSummary: (...args) => this.invoke("literature.generateSummary", args),
+    saveExcerptToVault: (...args) => this.invoke("literature.saveExcerptToVault", args),
     institutionStatus: (...args) => this.invoke("literature.institutionStatus", args),
     toggleInstitutionLogin: (...args) => this.invoke("literature.toggleInstitutionLogin", args),
   };

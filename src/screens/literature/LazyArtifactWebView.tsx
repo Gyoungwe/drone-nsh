@@ -11,6 +11,10 @@ export interface LazyArtifactWebViewProps {
   /** Strictly controls `<WebView>` lifecycle: `false` mounts 0 WebView nodes. */
   open: boolean;
   pdfHtml?: string;
+  /** Optional zoom factor (e.g. "0.75", "1", "fit", "1.25", "1.5") applied to rendered HTML. */
+  zoom?: string;
+  /** Optional search highlight term injected into the rendered HTML. */
+  highlightQuery?: string;
   onPassage?: (text: string) => void;
   /** Artifact title shown in the preview header bar. */
   title?: string;
@@ -62,6 +66,33 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
 
   const canMountWebView = () => props.open && props.kind === "pdf" && !!props.pdfHtml && !props.loading && !props.error;
   const pageImage = () => props.pdfHtml?.match(/<img src="(data:image\/jpeg;base64,[A-Za-z0-9+/=]+)"/)?.[1];
+
+  const decoratedHtml = (): string | undefined => {
+    const raw = props.pdfHtml;
+    if (!raw) return undefined;
+    const zoomStyle =
+      props.zoom && props.zoom !== "fit" && props.zoom !== "1"
+        ? `body{zoom:${props.zoom};}`
+        : props.zoom === "fit"
+          ? `.page{box-sizing:border-box !important;max-width:none !important;width:calc(100% - 24px) !important;padding:32px 36px 44px !important;}`
+          : "";
+    const highlightScript = props.highlightQuery?.trim()
+      ? `<script>(function(){var q=${JSON.stringify(props.highlightQuery.trim())};if(!q)return;var re=new RegExp(q.replace(/[.*+?^$()|[\\]\\\\]/g,"\\\\$&"),"gi");var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);var nodes=[];while(w.nextNode())nodes.push(w.currentNode);nodes.forEach(function(n){if(!n.parentElement||n.parentElement.tagName==="SCRIPT"||n.parentElement.tagName==="STYLE")return;if(re.test(n.nodeValue||"")){var s=document.createElement("span");s.innerHTML=(n.nodeValue||"").replace(re,function(m){return "<mark style=\\"background:#FDE68A;color:#111;padding:0 2px;border-radius:2px\\">"+m+"</mark>";});n.parentNode.replaceChild(s,n);}});var first=document.querySelector("mark");if(first&&first.scrollIntoView)first.scrollIntoView({block:"center"});})();</script>`
+      : "";
+    if (!zoomStyle && !highlightScript) return raw;
+    let html = raw;
+    if (zoomStyle) {
+      html = html.includes("</head>")
+        ? html.replace("</head>", `<style>${zoomStyle}</style></head>`)
+        : `<style>${zoomStyle}</style>${html}`;
+    }
+    if (highlightScript) {
+      html = html.includes("</body>")
+        ? html.replace("</body>", `${highlightScript}</body>`)
+        : `${html}${highlightScript}`;
+    }
+    return html;
+  };
 
   return (
     <View testID="lazy-artifact-host" style={props.fillHeight ? { flex: 1, minHeight: 0 } : undefined}>
@@ -197,7 +228,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
           <If when={canMountWebView() && loadState() !== "error"}>
             <WebView
               testID={props.testID ?? "lazy-artifact-webview"}
-              html={props.pdfHtml}
+              html={decoratedHtml()}
               onMessage={event => {
                 if (props.pdfHtml && typeof event.data === "string") props.onPassage?.(event.data.slice(0, 4000));
               }}

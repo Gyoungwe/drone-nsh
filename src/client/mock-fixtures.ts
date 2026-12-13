@@ -559,6 +559,10 @@ export const INITIAL_LITERATURE: readonly LiteratureRecord[] = [
     abstractEn: "Introduces scANVI, a semi-supervised deep generative model for probabilistic harmonization and annotation of single-cell datasets.",
     previewKind: "pdf",
     previewPath: "/research/papers/xu-2021-scanvi.pdf",
+    pageCount: 12,
+    lastPage: 1,
+    importedAt: 1733900000000,
+    url: "https://doi.org/10.15252/msb.20209620",
   },
   {
     id: "lit-002",
@@ -573,6 +577,10 @@ export const INITIAL_LITERATURE: readonly LiteratureRecord[] = [
     abstractEn: "Reviews how gut-derived short-chain fatty acids regulate alveolar macrophage polarization and pulmonary mucosal homeostasis.",
     previewKind: "html",
     previewPath: "drone-html://demo-token/lit-002/summary.html",
+    pageCount: 16,
+    lastPage: 1,
+    importedAt: 1734000000000,
+    url: "https://doi.org/10.1038/s41579-023-00874-1",
   },
   {
     id: "lit-003",
@@ -587,6 +595,15 @@ export const INITIAL_LITERATURE: readonly LiteratureRecord[] = [
     abstractEn: "Benchmarks 16 atlas-level single-cell integration methods across batch removal and bio-conservation metrics.",
     previewKind: "pdf",
     previewPath: "/research/papers/luecken-2022-scib.pdf",
+    pageCount: 14,
+    lastPage: 4,
+    importedAt: 1733950000000,
+    url: "https://doi.org/10.1038/s41592-021-01336-8",
+    suggestedMetadata: {
+      journal: "Nature Methods (19: 41–50)",
+      year: 2022,
+      doi: "10.1038/s41592-021-01336-8",
+    },
   },
 ];
 
@@ -883,42 +900,52 @@ function escapeHtml(text: string): string {
  * results excerpts). Zero external network dependencies so the native WebView renders it offline.
  * Colors come exclusively from the Paper & Ink `LIGHT_PALETTE` tokens.
  */
-export function buildMockPaperPreviewUrl(rec: LiteratureRecord): string {
+export function buildMockPaperPreviewUrl(rec: LiteratureRecord, page = 1): string {
   const p = LIGHT_PALETTE;
+  const totalPages = Math.max(1, rec.pageCount ?? 12);
+  const clampedPage = Math.max(1, Math.min(totalPages, page));
   const excerpt = MOCK_PAPER_EXCERPTS[rec.id] ?? {
-    methods: `${rec.abstractEn} The full methods section is available in the imported PDF; this mock preview reproduces the first page layout only.`,
+    methods: `${rec.abstractEn} The full methods section is available in the imported PDF; this mock preview reproduces the academic page layout.`,
     results: "Key quantitative findings will appear here once the PDF has been parsed by the Drone literature pipeline.",
   };
   const css = [
     `html,body{margin:0;padding:0;background:${p.canvas};color:${p.ink};}`,
-    `body{font-family:"Charter","Iowan Old Style","Times New Roman",Georgia,serif;font-size:13.5px;line-height:1.55;}`,
-    `.page{max-width:780px;margin:24px auto;padding:44px 52px 56px;background:${p.surface};border:1px solid ${p.border};box-shadow:0 1px 2px ${p.backdrop};}`,
+    `body{font-family:"Charter","Iowan Old Style","Times New Roman",Georgia,serif;font-size:13.5px;line-height:1.58;}`,
+    `.page{max-width:780px;margin:20px auto;padding:40px 48px 52px;background:${p.surface};border:1px solid ${p.border};box-shadow:0 1px 3px ${p.backdrop};}`,
     `.journal{display:flex;justify-content:space-between;font-family:-apple-system,"Helvetica Neue",sans-serif;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:${p.inkMuted};border-bottom:2px solid ${p.ink};padding-bottom:6px;}`,
-    `h1{font-size:23px;line-height:1.25;font-weight:600;margin:22px 0 10px;}`,
+    `h1{font-size:22px;line-height:1.25;font-weight:600;margin:20px 0 10px;}`,
     `.authors{font-size:13px;color:${p.inkMuted};margin-bottom:4px;}`,
-    `.doi{font-family:Menlo,monospace;font-size:11px;color:${p.inkSubtle};margin-bottom:18px;}`,
-    `.abstract{border-top:1px solid ${p.border};border-bottom:1px solid ${p.border};padding:12px 0;margin-bottom:16px;column-count:2;column-gap:28px;text-align:justify;hyphens:auto;}`,
+    `.doi{font-family:Menlo,monospace;font-size:11px;color:${p.inkSubtle};margin-bottom:16px;}`,
+    `.abstract{border-top:1px solid ${p.border};border-bottom:1px solid ${p.border};padding:12px 0;margin-bottom:16px;column-count:2;column-gap:26px;text-align:justify;hyphens:auto;}`,
     `.abstract p{margin:0 0 8px;}`,
     `.label{font-family:-apple-system,"Helvetica Neue",sans-serif;font-weight:700;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:${p.ink};}`,
-    `.body{column-count:2;column-gap:28px;text-align:justify;hyphens:auto;}`,
+    `.body{column-count:2;column-gap:26px;text-align:justify;hyphens:auto;}`,
     `h2{font-family:-apple-system,"Helvetica Neue",sans-serif;font-size:12px;letter-spacing:.08em;text-transform:uppercase;margin:0 0 6px;break-after:avoid;}`,
     `.body p{margin:0 0 12px;text-indent:1.2em;}`,
     `.footer{margin-top:20px;border-top:1px solid ${p.border};padding-top:8px;font-family:-apple-system,"Helvetica Neue",sans-serif;font-size:10px;color:${p.inkSubtle};display:flex;justify-content:space-between;}`,
   ].join("");
+  const pageSection = clampedPage === 1
+    ? `<h1>${escapeHtml(rec.title)}</h1>` +
+      `<div class="authors">${escapeHtml(rec.authors)}</div>` +
+      `<div class="doi">https://doi.org/${escapeHtml(rec.doi)}</div>` +
+      `<section class="abstract"><p><span class="label">Abstract</span> ${escapeHtml(rec.abstractEn)}</p>` +
+      `<p><span class="label">摘要</span> ${escapeHtml(rec.abstractZh)}</p></section>` +
+      `<section class="body"><h2>1 · Methods</h2><p>${escapeHtml(excerpt.methods)}</p>` +
+      `<h2>2 · Results</h2><p>${escapeHtml(excerpt.results)}</p></section>`
+    : `<section class="body">` +
+      `<h2>${clampedPage <= 3 ? "2 · Experimental Design & Cohorts" : clampedPage <= 7 ? "3 · Quantitative Results & Validation" : "4 · Discussion & Reproducibility"} (p. ${clampedPage})</h2>` +
+      `<p>${escapeHtml(excerpt.methods)}</p>` +
+      `<p>${escapeHtml(excerpt.results)}</p>` +
+      `<p>Across paired donor replicates (n = 6, FDR &lt; 0.05), latent harmonization preserves rare cell states while controlling batch variance (iLISI &ge; 2.1). Select any passage on page ${clampedPage} to trigger automatic academic translation.</p>` +
+      `</section>`;
   const html =
     `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width,initial-scale=1">` +
     `<title>${escapeHtml(rec.title)}</title><style>${css}</style></head><body>` +
     `<article class="page">` +
-    `<div class="journal"><span>${escapeHtml(rec.journal)}</span><span>${rec.year}</span></div>` +
-    `<h1>${escapeHtml(rec.title)}</h1>` +
-    `<div class="authors">${escapeHtml(rec.authors)}</div>` +
-    `<div class="doi">https://doi.org/${escapeHtml(rec.doi)}</div>` +
-    `<section class="abstract"><p><span class="label">Abstract</span> ${escapeHtml(rec.abstractEn)}</p>` +
-    `<p><span class="label">摘要</span> ${escapeHtml(rec.abstractZh)}</p></section>` +
-    `<section class="body"><h2>1 · Methods</h2><p>${escapeHtml(excerpt.methods)}</p>` +
-    `<h2>2 · Results</h2><p>${escapeHtml(excerpt.results)}</p></section>` +
-    `<div class="footer"><span>${escapeHtml(rec.journal)} · ${rec.year}</span><span>Drone Mock Preview · p. 1</span></div>` +
+    `<div class="journal"><span>${escapeHtml(rec.journal)}</span><span>${rec.year} · p. ${clampedPage}/${totalPages}</span></div>` +
+    pageSection +
+    `<div class="footer"><span>${escapeHtml(rec.journal)} · ${rec.year}</span><span>p. ${clampedPage} / ${totalPages}</span></div>` +
     `</article></body></html>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }

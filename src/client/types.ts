@@ -52,6 +52,79 @@ export interface KnowledgeRelationItem {
   readonly sharedTags?: readonly string[];
 }
 
+export interface LiteratureOutlineItem {
+  readonly title: string;
+  readonly page: number;
+  readonly level: number;
+}
+
+export interface LiteratureSearchHit {
+  readonly page: number;
+  readonly snippet: string;
+  readonly matchCount: number;
+}
+
+export interface LiteratureTranslationTerm {
+  readonly source: string;
+  readonly target: string;
+  readonly note?: string;
+}
+
+export interface LiteratureTranslateResult {
+  readonly translated: string;
+  readonly translatedText?: string;
+  readonly model: string;
+  readonly terms?: readonly LiteratureTranslationTerm[];
+}
+
+export interface LiteratureCitation {
+  readonly page?: number;
+  readonly label: string;
+  readonly snippet?: string;
+}
+
+export interface LiteratureAskOptions {
+  readonly passage?: string;
+  readonly page?: number;
+  readonly history?: readonly { readonly question: string; readonly answer: string }[];
+}
+
+export interface LiteratureAskResult {
+  readonly answer: string;
+  readonly citations: readonly (string | LiteratureCitation)[];
+  readonly model?: string;
+}
+
+export interface LiteratureUpdatePatch {
+  readonly title?: string;
+  readonly authors?: string;
+  readonly journal?: string;
+  readonly year?: number;
+  readonly doi?: string;
+  readonly category?: string;
+  readonly lastPage?: number;
+  readonly abstractZh?: string;
+  readonly abstractEn?: string;
+}
+
+export interface LiteratureSaveExcerptPayload {
+  readonly kind: "translation" | "qa" | "excerpt";
+  readonly title?: string;
+  readonly page?: number;
+  readonly sourceText?: string;
+  readonly translatedText?: string;
+  readonly terms?: readonly LiteratureTranslationTerm[];
+  readonly question?: string;
+  readonly answer?: string;
+  readonly citations?: readonly (string | LiteratureCitation)[];
+}
+
+export interface LiteratureSaveExcerptResult {
+  readonly path: string;
+  readonly title?: string;
+  readonly vaultName?: string;
+}
+
 export interface BuiltinExtensionInfo {
   id: string;
   name: string;
@@ -257,18 +330,29 @@ export interface DroneClient {
     search(query: string): Promise<LiteratureRecord[]>;
     list(): Promise<LiteratureRecord[]>;
     inspect(id: string): Promise<LiteratureRecord>;
-    previewUrl(id: string): Promise<string>;
-    previewPage?(id: string, page: number): Promise<{ html: string; pages: number }>;
+    previewUrl(id: string, page?: number): Promise<string>;
+    previewPage?(id: string, page: number): Promise<{ html: string; pages: number; page?: number }>;
     importPaths?(input: { paths: string[]; category?: string }): Promise<LiteratureRecord[]>;
     importRecord(input: { queryOrDoi: string; category?: string }): Promise<LiteratureRecord>;
     translateSelection(
       text: string,
       targetLang: "zh" | "en",
-    ): Promise<{ translated: string; model: string }>;
+    ): Promise<LiteratureTranslateResult>;
     askAboutPaper(
       paperId: string,
       question: string,
-    ): Promise<{ answer: string; citations: readonly string[] }>;
+      options?: LiteratureAskOptions,
+    ): Promise<LiteratureAskResult>;
+    outline?(id: string): Promise<LiteratureOutlineItem[]>;
+    searchInPaper?(id: string, query: string): Promise<LiteratureSearchHit[]>;
+    update?(id: string, patch: LiteratureUpdatePatch): Promise<LiteratureRecord>;
+    remove?(id: string): Promise<{ deleted?: boolean } | void>;
+    reverify?(id: string, options?: { applySuggested?: boolean }): Promise<LiteratureRecord>;
+    generateSummary?(id: string): Promise<LiteratureRecord>;
+    saveExcerptToVault?(
+      id: string,
+      payload: LiteratureSaveExcerptPayload,
+    ): Promise<LiteratureSaveExcerptResult>;
     institutionStatus(): Promise<InstitutionLoginStatus>;
     toggleInstitutionLogin(institution?: string): Promise<InstitutionLoginStatus>;
   };

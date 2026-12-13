@@ -28,10 +28,9 @@ describe("LiteratureScreen v2 (NSH-8d)", () => {
     const initialText = app.texts().join("\n").toLowerCase();
     expect(initialText).not.toContain("zotero");
 
-    // Detail pane has NO bottom zero-idle placeholder bar and only a single preview CTA
+    // Detail pane has NO bottom zero-idle placeholder bar and strictly 0 idle WebViews
     expect(app.shows("id:lazy-webview-placeholder")).toBe(false);
     expect(app.shows("id:lazy-webview-open-placeholder")).toBe(false);
-    expect(app.count("id:lit-open-preview-btn")).toBe(1);
     expect(app.count("id:lazy-artifact-webview")).toBe(0);
 
     // Dynamic category pills rendered from seeded records
@@ -71,36 +70,19 @@ describe("LiteratureScreen v2 (NSH-8d)", () => {
     expect(app.texts().join("\n")).toContain("DOI: 10.1038/s41586-026-00999-1");
   });
 
-  test("toggles top-right institution login status capsule between connected, disconnected, and custom institution", async () => {
+  test("hides institution login capsule and modal from the LiteratureScreen topbar", async () => {
     const app = await open("./literature/__v2_harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
     });
 
-    await app.waitFor("id:lit-institution-capsule");
-    await app.waitUntil(() => app.texts().join("\n").includes("机构已连 · 中国科学院大学 / CAS Library"));
-
-    // Open institution modal and disconnect
-    await app.press("id:lit-institution-capsule");
-    await app.waitFor("id:lit-institution-modal");
-    await app.press("id:lit-institution-toggle-btn");
-
-    await app.waitUntil(() => app.texts().join("\n").includes("机构登录"));
-    expect(app.texts().join("\n")).not.toContain("机构已连");
-
-    // Re-open institution modal and connect with a custom institution
-    await app.press("id:lit-institution-capsule");
-    await app.waitFor("id:lit-institution-modal");
-    await app.type("id:lit-institution-input", "Stanford Medical Library");
-    await app.press("id:lit-institution-toggle-btn");
-
-    await app.waitUntil(() =>
-      app.texts().join("\n").includes("机构已连 · Stanford Medical Library"),
-    );
+    await app.waitFor("id:lit-detail-title");
+    expect(app.shows("id:lit-institution-capsule")).toBe(false);
+    expect(app.shows("id:lit-institution-modal")).toBe(false);
   });
 
-  test("enters immersive dual-column PDF reader (1 WebView), runs selection translation & in-page Ask Dragonfly, and destroys WebView on return (0)", async () => {
+  test("enters immersive dual-column PDF reader (1 WebView), runs selection translation & 3-tab Ask Dragonfly, and destroys WebView on return (0)", async () => {
     const app = await open("./literature/__v2_harness__.tsx", {
       width: 1280,
       height: 820,
@@ -110,7 +92,11 @@ describe("LiteratureScreen v2 (NSH-8d)", () => {
     await app.waitFor("id:lit-detail-title");
     expect(app.count("id:lazy-artifact-webview")).toBe(0);
 
-    // Clicking "问蜻蜓" in detail pane opens in-page Ask Dragonfly without navigating away
+    // Select a local PDF (lit-001)
+    await app.press("id:lit-row-lit-001");
+    await app.waitFor("id:lit-open-preview-btn");
+
+    // Clicking "文献问答" in detail pane opens in-page Ask Dragonfly without navigating away
     await app.press("id:lit-ask-drone-btn");
     await app.waitFor("id:lit-detail-ask-card");
     expect(app.shows("id:literature-screen")).toBe(true);
@@ -123,20 +109,21 @@ describe("LiteratureScreen v2 (NSH-8d)", () => {
     await app.waitFor("id:lazy-artifact-webview");
     expect(app.count("id:lazy-artifact-webview")).toBe(1);
 
-    // Card 1: Selection translation (EN -> ZH via sample chip, then ZH -> EN)
+    // Tab 1: Selection translation (EN -> ZH via sample chip, then ZH -> EN)
     await app.press("id:lit-translate-sample-en");
-    await app.waitFor("id:lit-quote-selection");
-    await app.press("id:lit-quote-selection");
     await app.press("id:lit-translate-submit-btn");
     await app.waitFor("id:lit-translate-result");
     await app.waitFor("id:lit-translate-model-badge");
+    await app.waitFor("id:lit-translate-terms");
     expect(app.texts().join("\n")).toContain("【学术译文】");
 
     await app.press("id:lit-translate-sample-zh");
     await app.press("id:lit-translate-submit-btn");
     await app.waitUntil(() => app.texts().join("\n").includes("[Academic Translation]"));
 
-    // Card 2: In-page Ask Dragonfly (quick prompt + custom question, stays in reader view)
+    // Tab 2: In-page Ask Dragonfly (quick prompt + custom question, stays in reader view)
+    await app.press("id:lit-reader-right-tabs >> 问蜻蜓");
+    await app.waitFor("id:lit-ask-quick-innovation");
     await app.press("id:lit-ask-quick-innovation");
     await app.waitFor("id:lit-ask-citation");
     expect(app.texts().join("\n")).toContain("总结核心创新点");
@@ -147,7 +134,7 @@ describe("LiteratureScreen v2 (NSH-8d)", () => {
     await app.waitUntil(() => app.texts().join("\n").includes("批次校正的供体重复设计如何？"));
     expect(app.shows("id:literature-reader-view")).toBe(true);
 
-    // Click "← 返回文献列表" -> exits reader & immediately destroys WebView back to 0
+    // Click "← 返回文献库" -> exits reader & immediately destroys WebView back to 0
     await app.press("id:lit-reader-back-btn");
     await app.waitUntil(() => app.count("id:lazy-artifact-webview") === 0);
     expect(app.count("id:lazy-artifact-webview")).toBe(0);

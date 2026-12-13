@@ -815,20 +815,27 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       },
 
       async previewPage(id, page) {
-        const record = literatureRecords.find(item => item.id === id);
-        if (!record || record.previewKind !== "pdf" || page !== 1) throw new Error("无法打开原文");
-        return { pages: 1, html: decodeURIComponent(buildMockPaperPreviewUrl(record).split(",").slice(1).join(",")) };
+        const record = literatureRecords.find((item) => item.id === id);
+        const total = Math.max(1, record?.pageCount ?? 12);
+        if (!record || record.previewKind !== "pdf" || page < 1 || page > total) {
+          throw new Error("无法打开原文");
+        }
+        return {
+          page,
+          pages: total,
+          html: decodeURIComponent(buildMockPaperPreviewUrl(record, page).split(",").slice(1).join(",")),
+        };
       },
-      async previewUrl(id) {
+      async previewUrl(id, page = 1) {
         const rec = literatureRecords.find((r) => r.id === id);
         if (!rec) throw new Error(`Literature not found: ${id}`);
         // Mock mode: self-contained paper-layout HTML (no fictional file:// / drone-html:// URLs
         // that the native WKWebView cannot resolve).
-        return buildMockPaperPreviewUrl(rec);
+        return buildMockPaperPreviewUrl(rec, page);
       },
 
-      async importPaths({paths, category}) {
-        return Promise.all(paths.map(path => this.importRecord({queryOrDoi: path, category})));
+      async importPaths({ paths, category }) {
+        return Promise.all(paths.map((path) => this.importRecord({ queryOrDoi: path, category })));
       },
 
       async importRecord(input) {
@@ -849,6 +856,9 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           abstractEn: `Imported record "${raw}", pending Dragonfly bibliographic verification.`,
           previewKind: "pdf",
           previewPath: `/research/papers/${id}.pdf`,
+          pageCount: 10,
+          lastPage: 1,
+          importedAt: Date.now(),
         };
         literatureRecords.unshift(created);
         return { ...created };
@@ -861,15 +871,162 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           targetLang === "zh"
             ? `【学术译文】${clean}（已按生物信息学术语规范润色）`
             : `[Academic Translation] ${clean}`;
-        return { translated, model };
+        const terms =
+          targetLang === "zh"
+            ? [
+                { source: "harmonization", target: "跨批次整合对齐", note: "单细胞多批次校正术语" },
+                { source: "deep generative model", target: "深度生成模型" },
+                { source: "bio-conservation", target: "生物学变异保留" },
+              ]
+            : [
+                { source: "跨批次整合", target: "cross-batch harmonization" },
+                { source: "稀有细胞亚群", target: "rare cell subpopulation" },
+              ];
+        return { translated, translatedText: translated, model, terms };
       },
 
-      async askAboutPaper(paperId, question) {
+      async askAboutPaper(paperId, question, options) {
         const rec = literatureRecords.find((r) => r.id === paperId);
         if (!rec) throw new Error(`Literature not found: ${paperId}`);
+        const pageHint = options?.page ?? rec.lastPage ?? 1;
+        const passageNote = options?.passage?.trim()
+          ? `结合你引用的第 ${pageHint} 页选段，`
+          : "";
         return {
-          answer: `针对《${rec.title}》（${rec.journal}, ${rec.year}）关于「${question.trim()}」的核验：文中核心方法在批次校正与稀有亚群保真之间取得了平衡，建议在复现时重点检查供体样本量与协变量设置。`,
-          citations: [rec.doi, `${rec.journal} (${rec.year})`],
+          answer: `${passageNote}针对《${rec.title}》（${rec.journal}, ${rec.year}）关于「${question.trim()}」的核验：文中核心方法在批次校正与稀有亚群保真之间取得了平衡，建议在复现时重点检查供体样本量与协变量设置。`,
+          citations: [
+            { page: Math.min(3, rec.pageCount ?? 12), label: `p.${Math.min(3, rec.pageCount ?? 12)} · Methods`, snippet: "Latent space variational inference with paired donor covariates" },
+            { page: Math.min(7, rec.pageCount ?? 12), label: `p.${Math.min(7, rec.pageCount ?? 12)} · Results`, snippet: "Batch mixing (iLISI) and rare cell-type conservation benchmark" },
+          ],
+          model: settings.defaultModel,
+        };
+      },
+
+      async outline(id) {
+        const rec = literatureRecords.find((r) => r.id === id);
+        if (!rec) return [];
+        const total = Math.max(4, rec.pageCount ?? 12);
+        return [
+          { title: "Abstract & Summary", page: 1, level: 0 },
+          { title: "1. Introduction", page: 2, level: 0 },
+          { title: "2. Results", page: Math.min(3, total), level: 0 },
+          { title: "2.1 Cross-batch harmonization", page: Math.min(4, total), level: 1 },
+          { title: "2.2 Rare subpopulation conservation", page: Math.min(6, total), level: 1 },
+          { title: "3. Methods & Statistical Analysis", page: Math.min(8, total), level: 0 },
+          { title: "4. Discussion & Limitations", page: Math.min(10, total), level: 0 },
+          { title: "References", page: total, level: 0 },
+        ];
+      },
+
+      async searchInPaper(id, query) {
+        const rec = literatureRecords.find((r) => r.id === id);
+        const q = query.trim();
+        if (!rec || !q) return [];
+        const total = Math.max(4, rec.pageCount ?? 12);
+        return [
+          { page: 1, snippet: `…${q}… (${rec.abstractEn.slice(0, 72)})`, matchCount: 2 },
+          { page: Math.min(3, total), snippet: `Methods: evaluated ${q} across paired donor batches with FDR < 0.05.`, matchCount: 3 },
+          { page: Math.min(7, total), snippet: `Results: ${q} improved bio-conservation metrics while preserving rare states.`, matchCount: 1 },
+        ];
+      },
+
+      async update(id, patch) {
+        const idx = literatureRecords.findIndex((r) => r.id === id);
+        if (idx < 0) throw new Error(`Literature not found: ${id}`);
+        const prev = literatureRecords[idx]!;
+        const next: LiteratureRecord = {
+          ...prev,
+          ...(patch.title !== undefined ? { title: patch.title } : {}),
+          ...(patch.authors !== undefined ? { authors: patch.authors } : {}),
+          ...(patch.journal !== undefined ? { journal: patch.journal } : {}),
+          ...(patch.year !== undefined ? { year: patch.year } : {}),
+          ...(patch.doi !== undefined ? { doi: patch.doi } : {}),
+          ...(patch.category !== undefined ? { category: patch.category } : {}),
+          ...(patch.lastPage !== undefined ? { lastPage: patch.lastPage } : {}),
+          ...(patch.abstractZh !== undefined ? { abstractZh: patch.abstractZh } : {}),
+          ...(patch.abstractEn !== undefined ? { abstractEn: patch.abstractEn } : {}),
+        };
+        literatureRecords[idx] = next;
+        return { ...next };
+      },
+
+      async remove(id) {
+        const idx = literatureRecords.findIndex((r) => r.id === id);
+        if (idx < 0) throw new Error(`Literature not found: ${id}`);
+        literatureRecords.splice(idx, 1);
+        return { deleted: true };
+      },
+
+      async reverify(id, options) {
+        const idx = literatureRecords.findIndex((r) => r.id === id);
+        if (idx < 0) throw new Error(`Literature not found: ${id}`);
+        const prev = literatureRecords[idx]!;
+        const suggested = options?.applySuggested ? prev.suggestedMetadata : undefined;
+        const next: LiteratureRecord = {
+          ...prev,
+          ...(suggested?.title ? { title: suggested.title } : {}),
+          ...(suggested?.authors ? { authors: suggested.authors } : {}),
+          ...(suggested?.journal ? { journal: suggested.journal } : {}),
+          ...(suggested?.year ? { year: suggested.year } : {}),
+          ...(suggested?.doi ? { doi: suggested.doi } : {}),
+          verification: "verified",
+          suggestedMetadata: undefined,
+        };
+        literatureRecords[idx] = next;
+        return { ...next };
+      },
+
+      async generateSummary(id) {
+        const idx = literatureRecords.findIndex((r) => r.id === id);
+        if (idx < 0) throw new Error(`Literature not found: ${id}`);
+        const prev = literatureRecords[idx]!;
+        const next: LiteratureRecord = {
+          ...prev,
+          abstractZh:
+            prev.abstractZh.trim() ||
+            `【AI 生成摘要】本文《${prev.title}》围绕核心实验设计与统计推断框架展开系统验证，并提供了可复现的分析流程。`,
+          abstractEn:
+            prev.abstractEn.trim() ||
+            `[AI Summary] "${prev.title}" presents a systematic evaluation of experimental design, quantitative modeling, and reproducible validation.`,
+        };
+        literatureRecords[idx] = next;
+        return { ...next };
+      },
+
+      async saveExcerptToVault(id, payload) {
+        const rec = literatureRecords.find((r) => r.id === id);
+        if (!rec) throw new Error(`Literature not found: ${id}`);
+        const activeVault = vaults.find((v) => v.active);
+        const slug = rec.id.replace(/[^a-zA-Z0-9_-]/g, "-");
+        const relPath = `literature/${slug}-notes.md`;
+        const sectionTitle = payload.title ?? (payload.kind === "qa" ? "文献问答笔记" : "划词译文摘录");
+        const body = [
+          `# ${rec.title}`,
+          `- **Authors**: ${rec.authors}`,
+          `- **Journal**: ${rec.journal} (${rec.year})`,
+          `- **DOI**: ${rec.doi}`,
+          payload.page ? `- **Page**: p.${payload.page}` : "",
+          "",
+          `## ${sectionTitle}`,
+          payload.sourceText ? `> ${payload.sourceText}` : "",
+          payload.translatedText ? `\n${payload.translatedText}` : "",
+          payload.question ? `**Q:** ${payload.question}` : "",
+          payload.answer ? `**A:** ${payload.answer}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+        const existing = docs.get(relPath);
+        docs.set(relPath, {
+          path: relPath,
+          title: rec.title,
+          content: existing ? `${existing.content}\n\n---\n\n${body}` : body,
+          updatedAt: Date.now(),
+          tags: ["literature", rec.category ?? "reading-notes"],
+        });
+        return {
+          path: relPath,
+          title: rec.title,
+          vaultName: activeVault?.name ?? "肺肠轴知识库",
         };
       },
 

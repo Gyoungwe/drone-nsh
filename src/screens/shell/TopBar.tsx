@@ -17,6 +17,8 @@ export interface TopBarProps {
   onToggleInspector: () => void;
   /** Whether the active route supports the coplanar right inspector rail. */
   inspectorSupported?: boolean;
+  /** Hide the right inspector toggle icon completely on routes without a global inspector (e.g. Literature). */
+  hideInspectorToggle?: boolean;
   /** Optional breadcrumb prefix (e.g. current project or section). */
   breadcrumbPrefix?: string;
   /** Active session title or current route title. */
@@ -102,26 +104,28 @@ export function TopBar(props: TopBarProps) {
         </If>
       </View>
 
-      {/* Right: right inspector toggle */}
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 6,
-          flexShrink: 0,
-        }}
-      >
-        <V2Button
-          testID="topbar-toggle-inspector"
-          variant={props.inspectorSupported && props.inspectorOpen ? "secondary" : "ghost"}
-          size={props.compact ? "touch" : "xs"}
-          selected={props.inspectorOpen}
-          accessibilityLabel={shellStr("topbar.toggleInspector")}
-          onPress={props.onToggleInspector}
+      {/* Right: right inspector toggle (hidden on routes with no global inspector) */}
+      <If when={!props.hideInspectorToggle}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            flexShrink: 0,
+          }}
         >
-          {props.compact ? shellStr("topbar.openInspector") : props.inspectorOpen ? "◨" : "▤"}
-        </V2Button>
-      </View>
+          <V2Button
+            testID="topbar-toggle-inspector"
+            variant={props.inspectorSupported && props.inspectorOpen ? "secondary" : "ghost"}
+            size={props.compact ? "touch" : "xs"}
+            selected={props.inspectorOpen}
+            accessibilityLabel={shellStr("topbar.toggleInspector")}
+            onPress={props.onToggleInspector}
+          >
+            {props.compact ? shellStr("topbar.openInspector") : props.inspectorOpen ? "◨" : "▤"}
+          </V2Button>
+        </View>
+      </If>
     </View>
   );
 }

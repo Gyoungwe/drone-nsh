@@ -161,15 +161,14 @@ describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
     );
     expect(app.texts()).toContain("引文核验冲突");
 
-    // Restore all, search by DOI/keyword, & toggle year sort
+    // Restore all, search by DOI/keyword, & switch sort order
     await app.press("id:lit-verification-filters >> 全部");
     await app.type("id:lit-search-input", "scANVI");
     await app.waitUntil(() =>
       app.texts().includes("Probabilistic harmonization and annotation of single-cell transcriptomics data with deep generative models"),
     );
     await app.press("id:lit-search-clear");
-    await app.press("id:lit-year-sort-chip");
-    expect(app.texts()).toContain("年份 ↑");
+    await app.waitFor("id:lit-sort-select");
 
     // Ask Dragonfly callback
     await app.press("id:lit-ask-drone-btn");
@@ -186,37 +185,25 @@ describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
 
     await app.waitFor("id:lit-detail-title");
 
-    // 1. At rest: strictly 0 WebView nodes mounted
+    // 1. At rest: strictly 0 WebView nodes mounted; sorted first item (lit-002 HTML) offers browser open
     expect(app.count("id:lazy-artifact-webview")).toBe(0);
     expect(app.shows("id:lazy-artifact-webview")).toBe(false);
     expect(app.shows("id:lazy-webview-frame")).toBe(false);
+    expect(app.shows("id:lit-open-browser-btn")).toBe(true);
 
-    // 2. Click open preview -> resolves previewUrl and mounts exactly 1 WebView
+    // 2. Select local PDF (lit-001) and click open preview -> mounts exactly 1 WebView
+    await app.press("id:lit-row-lit-001");
+    await app.waitFor("id:lit-open-preview-btn");
     await app.press("id:lit-open-preview-btn");
     await app.waitFor("id:lazy-artifact-webview");
     expect(app.count("id:lazy-artifact-webview")).toBe(1);
     expect(app.shows("id:lazy-artifact-webview")).toBe(true);
 
-    // 3. Click close preview -> immediately unmounts & destroys WebView (back to 0)
-    await app.press("id:lazy-webview-close");
+    // 3. Click back button -> immediately unmounts & destroys WebView (back to 0)
+    await app.press("id:lit-reader-back-btn");
     await app.waitUntil(() => app.count("id:lazy-artifact-webview") === 0);
     expect(app.count("id:lazy-artifact-webview")).toBe(0);
     expect(app.shows("id:lazy-artifact-webview")).toBe(false);
-
-    // 4. Re-open preview, then switch paper -> WebView is automatically unmounted
-    await app.press("id:lit-open-preview-btn");
-    await app.waitFor("id:lazy-artifact-webview");
-    expect(app.count("id:lazy-artifact-webview")).toBe(1);
-
-    await app.press("id:lit-row-lit-003");
-    await app.waitUntil(() => app.count("id:lazy-artifact-webview") === 0);
-    expect(app.count("id:lazy-artifact-webview")).toBe(0);
-    expect(app.shows("id:lazy-artifact-webview")).toBe(false);
-    await app.press("id:lit-row-lit-002");
-    await app.waitFor("id:lit-open-preview-btn");
-    await app.press("id:lit-open-preview-btn");
-    await app.waitUntil(() => app.texts().includes("请先导入本地 PDF 文件再阅读原文。"));
-    expect(app.count("id:lazy-artifact-webview")).toBe(0);
   });
 });
 

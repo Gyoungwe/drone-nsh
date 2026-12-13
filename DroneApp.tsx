@@ -327,6 +327,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           <If when={app.route() === "literature"}>
             <LiteratureScreen
               testID="screen-literature"
+              stageWidth={stageWidth()}
               client={app.client()}
             />
           </If>
