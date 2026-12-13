@@ -4,7 +4,7 @@ import type { SettingsTabId } from "../screens/settings/helpers";
 import type { ShellRoute } from "../screens/shell";
 
 export const SAFE_USAGE_KEY_RE =
-  /^(?:@[a-zA-Z0-9._-]{1,38}\/[a-zA-Z0-9._-]{1,39}|[a-zA-Z0-9._:@-]{1,80})$/;
+  /^(?:@[a-zA-Z0-9._-]+\/[a-zA-Z0-9._:-]+|[a-zA-Z0-9._:@-]{1,80})$/;
 
 const FORBIDDEN_USAGE_KEYS = new Set([
   "__proto__",

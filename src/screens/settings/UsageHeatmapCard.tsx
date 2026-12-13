@@ -86,29 +86,35 @@ export function formatUsd(costUsd: number): string {
   return `$${costUsd.toFixed(2)}`;
 }
 
+function safeNonNeg(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 export function getDimensionValue(point: UsageDailyPoint, dim: HeatmapDimension): number {
   switch (dim) {
     case "tokens":
-      return point.tokens ?? 0;
+      return safeNonNeg(point.tokens);
     case "requests":
-      return point.requests ?? 0;
+      return safeNonNeg(point.requests);
     case "cost":
-      return point.costUsd ?? 0;
+      return safeNonNeg(point.costUsd);
     case "skills":
-      return point.skills;
+      return safeNonNeg(point.skills);
     case "mcp_connectors":
-      return point.mcp + point.connectors;
+      return safeNonNeg(point.mcp) + safeNonNeg(point.connectors);
     case "plugins_tools":
-      return point.plugins + point.tools;
+      return safeNonNeg(point.plugins) + safeNonNeg(point.tools);
     case "ui":
-      return point.ui;
+      return safeNonNeg(point.ui);
     default:
-      return point.tokens ?? 0;
+      return safeNonNeg(point.tokens);
   }
 }
 
 export function getHeatLevel(value: number, maxValue: number): 0 | 1 | 2 | 3 | 4 {
-  if (value <= 0 || maxValue <= 0) return 0;
+  if (!Number.isFinite(value) || !Number.isFinite(maxValue) || value <= 0 || maxValue <= 0) {
+    return 0;
+  }
   const ratio = value / maxValue;
   if (ratio <= 0.25) return 1;
   if (ratio <= 0.5) return 2;
@@ -123,7 +129,14 @@ function parseYmdParts(ymd: string): { year: number; month: number; day: number;
   const month = Number(m[2]);
   const day = Number(m[3]);
   const d = new Date(year, month - 1, day, 12, 0, 0);
-  if (!Number.isFinite(d.getTime())) return null;
+  if (
+    !Number.isFinite(d.getTime()) ||
+    d.getFullYear() !== year ||
+    d.getMonth() !== month - 1 ||
+    d.getDate() !== day
+  ) {
+    return null;
+  }
   return { year, month, day, dow: d.getDay() };
 }
 
@@ -234,17 +247,17 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
 
   const formatTokenSummary = (pt: UsageDailyPoint): string =>
     settingsT("usageHeatmapTokenSummary", {
-      tokens: formatCompactTokens(pt.tokens ?? 0),
-      requests: pt.requests ?? 0,
-      cost: formatUsd(pt.costUsd ?? 0),
+      tokens: formatCompactTokens(safeNonNeg(pt.tokens)),
+      requests: Math.floor(safeNonNeg(pt.requests)),
+      cost: formatUsd(safeNonNeg(pt.costUsd)),
     });
 
   const formatCapDetail = (pt: UsageDailyPoint): string =>
     settingsT("usageHeatmapDaySummary", {
-      skills: pt.skills,
-      mcpConn: pt.mcp + pt.connectors,
-      pluginTool: pt.plugins + pt.tools,
-      ui: pt.ui,
+      skills: Math.floor(safeNonNeg(pt.skills)),
+      mcpConn: Math.floor(safeNonNeg(pt.mcp) + safeNonNeg(pt.connectors)),
+      pluginTool: Math.floor(safeNonNeg(pt.plugins) + safeNonNeg(pt.tools)),
+      ui: Math.floor(safeNonNeg(pt.ui)),
     });
 
   const popoverCoords = () => {

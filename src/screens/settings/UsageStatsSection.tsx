@@ -95,6 +95,8 @@ function categoryBadgeLabel(cat: UsageCategory): string {
       return settingsT("usageCatTools");
     case "ui":
       return settingsT("usageCatUi");
+    default:
+      return settingsT("usageCatAll");
   }
 }
 
@@ -113,6 +115,15 @@ function categoryBarColor(cat: UsageCategory): string {
     case "ui":
       return "#525252";
   }
+}
+
+function safeNonNegInt(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+function safeBarPct(value: number, max: number): number {
+  if (!Number.isFinite(value) || !Number.isFinite(max) || value <= 0 || max <= 0) return 4;
+  return Math.min(100, Math.max(4, Math.round((value / max) * 100)));
 }
 
 function cacheHitPct(totalTokens: number, cacheReadTokens: number): number {
@@ -183,16 +194,18 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
     };
   });
 
-  const totals = () =>
-    report()?.totals ?? {
-      all: 0,
-      skills: 0,
-      mcp: 0,
-      connectors: 0,
-      plugins: 0,
-      tools: 0,
-      ui: 0,
+  const totals = () => {
+    const t = report()?.totals;
+    return {
+      all: safeNonNegInt(t?.all),
+      skills: safeNonNegInt(t?.skills),
+      mcp: safeNonNegInt(t?.mcp),
+      connectors: safeNonNegInt(t?.connectors),
+      plugins: safeNonNegInt(t?.plugins),
+      tools: safeNonNegInt(t?.tools),
+      ui: safeNonNegInt(t?.ui),
     };
+  };
 
   const tokenTotals = (): UsageTokenTotals => report()?.tokenTotals ?? EMPTY_TOKEN_TOTALS;
   const modelItems = (): readonly UsageModelItem[] => (report()?.models ?? []).slice(0, 12);
@@ -200,30 +213,32 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
   const maxModelTokens = (): number => {
     let max = 1;
     for (const m of modelItems()) {
-      if (m.totalTokens > max) max = m.totalTokens;
+      if (Number.isFinite(m.totalTokens) && m.totalTokens > max) max = m.totalTokens;
     }
     return max;
   };
 
+  const categoryItems = (rep: UsageStatsReport | null, cat: UsageCategory): readonly UsageCounterItem[] =>
+    rep?.[cat] ?? [];
+
   const rankingOptions = (): SegmentedOption<RankingFilter>[] => {
     const rep = report();
-    const allCount = rep
-      ? rep.skills.length +
-        rep.mcp.length +
-        rep.connectors.length +
-        rep.plugins.length +
-        rep.tools.length +
-        rep.ui.length
-      : 0;
+    const skillsLen = categoryItems(rep, "skills").length;
+    const mcpLen = categoryItems(rep, "mcp").length;
+    const connectorsLen = categoryItems(rep, "connectors").length;
+    const pluginsLen = categoryItems(rep, "plugins").length;
+    const toolsLen = categoryItems(rep, "tools").length;
+    const uiLen = categoryItems(rep, "ui").length;
+    const allCount = skillsLen + mcpLen + connectorsLen + pluginsLen + toolsLen + uiLen;
     return [
       { value: "models", label: settingsT("usageCatModels"), count: rep?.models?.length ?? 0, testID: "usage-cat-models" },
       { value: "all", label: settingsT("usageCatAll"), count: allCount, testID: "usage-cat-all" },
-      { value: "skills", label: settingsT("usageCatSkills"), count: rep?.skills.length ?? 0, testID: "usage-cat-skills" },
-      { value: "mcp", label: settingsT("usageCatMcp"), count: rep?.mcp.length ?? 0, testID: "usage-cat-mcp" },
-      { value: "connectors", label: settingsT("usageCatConnectors"), count: rep?.connectors.length ?? 0, testID: "usage-cat-connectors" },
-      { value: "plugins", label: settingsT("usageCatPlugins"), count: rep?.plugins.length ?? 0, testID: "usage-cat-plugins" },
-      { value: "tools", label: settingsT("usageCatTools"), count: rep?.tools.length ?? 0, testID: "usage-cat-tools" },
-      { value: "ui", label: settingsT("usageCatUi"), count: rep?.ui.length ?? 0, testID: "usage-cat-ui" },
+      { value: "skills", label: settingsT("usageCatSkills"), count: skillsLen, testID: "usage-cat-skills" },
+      { value: "mcp", label: settingsT("usageCatMcp"), count: mcpLen, testID: "usage-cat-mcp" },
+      { value: "connectors", label: settingsT("usageCatConnectors"), count: connectorsLen, testID: "usage-cat-connectors" },
+      { value: "plugins", label: settingsT("usageCatPlugins"), count: pluginsLen, testID: "usage-cat-plugins" },
+      { value: "tools", label: settingsT("usageCatTools"), count: toolsLen, testID: "usage-cat-tools" },
+      { value: "ui", label: settingsT("usageCatUi"), count: uiLen, testID: "usage-cat-ui" },
     ];
   };
 
@@ -237,12 +252,12 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
 
     if (filter === "all") {
       return [
-        ...collect("skills", rep.skills),
-        ...collect("mcp", rep.mcp),
-        ...collect("connectors", rep.connectors),
-        ...collect("plugins", rep.plugins),
-        ...collect("tools", rep.tools),
-        ...collect("ui", rep.ui),
+        ...collect("skills", categoryItems(rep, "skills")),
+        ...collect("mcp", categoryItems(rep, "mcp")),
+        ...collect("connectors", categoryItems(rep, "connectors")),
+        ...collect("plugins", categoryItems(rep, "plugins")),
+        ...collect("tools", categoryItems(rep, "tools")),
+        ...collect("ui", categoryItems(rep, "ui")),
       ]
         .sort((a, b) => {
           if (b.count !== a.count) return b.count - a.count;
@@ -251,13 +266,13 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
         })
         .slice(0, 12);
     }
-    return collect(filter, rep[filter]).slice(0, 12);
+    return collect(filter, categoryItems(rep, filter)).slice(0, 12);
   };
 
   const maxRankedCount = (): number => {
     let max = 1;
     for (const item of rankedItems()) {
-      if (item.count > max) max = item.count;
+      if (Number.isFinite(item.count) && item.count > max) max = item.count;
     }
     return max;
   };
@@ -276,6 +291,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
   };
 
   const confirmReset = async () => {
+    if (resetting()) return;
     const resetFn = props.client.settings.resetUsageStats;
     if (typeof resetFn !== "function") return;
     const targetCategory = resetScope();
@@ -322,7 +338,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
         dim: "requests" as HeatmapDimension,
         testID: "usage-total-requests",
         label: settingsT("usageMetricRequests"),
-        value: tt.requests.toLocaleString("en-US"),
+        value: safeNonNegInt(tt.requests).toLocaleString("en-US"),
         subline: "",
       },
       {
@@ -534,7 +550,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
 
               <Each of={modelItems()} key={(m) => m.key}>
                 {(m) => {
-                  const pct = () => Math.max(4, Math.round((m().totalTokens / maxModelTokens()) * 100));
+                  const pct = () => safeBarPct(m().totalTokens, maxModelTokens());
                   const hitPct = () => cacheHitPct(m().totalTokens, m().cacheReadTokens);
                   const timeStr = () => formatShortTimestamp(m().lastUsedAt);
                   return (
@@ -575,7 +591,9 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                               fontVariant: [...TYPOGRAPHY.tabularNums],
                             }}
                           >
-                            {settingsT("usageModelRequests", { count: m().requests.toLocaleString("en-US") })}
+                            {settingsT("usageModelRequests", {
+                              count: safeNonNegInt(m().requests).toLocaleString("en-US"),
+                            })}
                           </Text>
                           <Text
                             style={{
@@ -650,7 +668,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
 
               <Each of={rankedItems()} key={(item) => `${item.category}:${item.key}`}>
                 {(item) => {
-                  const pct = () => Math.max(4, Math.round((item().count / maxRankedCount()) * 100));
+                  const pct = () => safeBarPct(item().count, maxRankedCount());
                   const label = () => formatUsageKeyLabel(item().category, item().key, isZh());
                   const timeStr = () => formatShortTimestamp(item().lastUsedAt);
                   return (

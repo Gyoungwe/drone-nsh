@@ -1,7 +1,14 @@
 import { expect, open, test } from "nsh/test";
 import { createDroneClient, RustPipeDriver, type PipeTransport } from "../../client";
 import { isSafeUsageKey, isValidUsageCategory, trackUsageEvent } from "../../lib/usage-telemetry";
-import { formatCompactTokens, formatUsd } from "./UsageHeatmapCard";
+import {
+  buildHeatmapGrid,
+  formatCompactTokens,
+  formatHeatmapDateLabel,
+  formatUsd,
+  getDimensionValue,
+  getHeatLevel,
+} from "./UsageHeatmapCard";
 import { formatUsageKeyLabel } from "./UsageStatsSection";
 
 test("E2b-heatmap-ui: telemetry allowlist blocks a..b/paths/proto, formatters & Object.hasOwn protect toString", async () => {
@@ -16,6 +23,8 @@ test("E2b-heatmap-ui: telemetry allowlist blocks a..b/paths/proto, formatters & 
   expect(isSafeUsageKey("screen:chat")).toBe(true);
   expect(isSafeUsageKey("tab:settings:usage")).toBe(true);
   expect(isSafeUsageKey("@gyoungwe/pi-research")).toBe(true);
+  expect(isSafeUsageKey("@gyoungwe/pi-research:tool-v1")).toBe(true);
+  expect(isSafeUsageKey("@org/a-package-name-longer-than-thirty-nine-characters-ok")).toBe(true);
   expect(isSafeUsageKey("@gyoungwe:skill_v1.2")).toBe(true);
 
   // Forbidden / unsafe keys (double-dot traversal, paths, prompts, prototype pollution, length)
@@ -37,12 +46,43 @@ test("E2b-heatmap-ui: telemetry allowlist blocks a..b/paths/proto, formatters & 
   expect(formatUsageKeyLabel("ui", "constructor", false)).toBe("constructor");
   expect(formatUsageKeyLabel("ui", "screen:chat", true)).toBe("对话工作台");
 
-  // Compact token & USD formatters
+  // Compact token & USD formatters (including huge values and non-finite guards)
   expect(formatCompactTokens(21_400_000)).toBe("21.4M");
   expect(formatCompactTokens(380_000)).toBe("380K");
   expect(formatCompactTokens(920)).toBe("920");
+  expect(formatCompactTokens(1_500_000_000_000)).toBe("1500B");
+  expect(formatCompactTokens(Number.NaN)).toBe("0");
+  expect(formatCompactTokens(Number.POSITIVE_INFINITY)).toBe("0");
   expect(formatUsd(14.87)).toBe("$14.87");
   expect(formatUsd(0.42)).toBe("$0.42");
+  expect(formatUsd(1_234_567.89)).toBe("$1,234,568");
+  expect(formatUsd(Number.NaN)).toBe("$0.00");
+
+  // Heatmap edge cases: empty array, all-zero, NaN/Infinity, invalid calendar rollover
+  expect(buildHeatmapGrid([], true).weeks).toEqual([]);
+  expect(getHeatLevel(0, 0)).toBe(0);
+  expect(getHeatLevel(Number.NaN, 100)).toBe(0);
+  expect(getHeatLevel(100, Number.NaN)).toBe(0);
+  expect(getHeatLevel(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY)).toBe(0);
+  expect(getHeatLevel(-5, 100)).toBe(0);
+  expect(formatHeatmapDateLabel("2026-02-30", true)).toBe("2026-02-30");
+  const malformedPt = {
+    date: "2026-12-13",
+    total: Number.NaN,
+    skills: -1,
+    mcp: Number.NaN,
+    connectors: Number.POSITIVE_INFINITY,
+    plugins: 0,
+    tools: 0,
+    ui: 0,
+    tokens: Number.NaN,
+    requests: Number.NaN,
+    costUsd: -5,
+  };
+  expect(getDimensionValue(malformedPt, "tokens")).toBe(0);
+  expect(getDimensionValue(malformedPt, "cost")).toBe(0);
+  expect(getDimensionValue(malformedPt, "skills")).toBe(0);
+  expect(getDimensionValue(malformedPt, "mcp_connectors")).toBe(0);
 
   // Failing host RPC must never throw or reject unhandled
   const recorded: Array<{ category: string; key: string }> = [];
