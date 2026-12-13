@@ -29,7 +29,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const knowledgeRailForced = signal(false);
 
   const pendingProposalsCount = () =>
-    app.memoryProposals().filter((p) => p.status === "pending").length;
+    app.memoryProposals().filter((p) => p.status === "pending").length +
+    app.knowledgeProposals().filter((p) => p.status === "pending").length;
 
   const stageWidth = () => {
     const w = windowSize().width;
@@ -211,6 +212,9 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         knowledgeDiffText={app.knowledgeDiffText()}
         memoryProposals={app.memoryProposals()}
         onResolveMemoryProposal={app.resolveMemoryProposal}
+        knowledgeProposals={app.knowledgeProposals()}
+        onPreviewKnowledgeProposal={app.previewKnowledgeProposal}
+        onResolveKnowledgeProposal={app.resolveKnowledgeProposal}
         proposalError={app.proposalError()}
         onClearProposalError={app.clearProposalError}
         projects={app.projects()}
@@ -320,6 +324,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               onInspectorChange={(context) => knowledgeInspector.set(context)}
               client={app.client()}
               memoryRevision={app.memoryRevision()}
+              knowledgeRevision={app.knowledgeRevision()}
+              knowledgeFocusPath={app.knowledgeFocusPath()}
               onOpenInConversation={app.citeKnowledgeInConversation}
               onDiffPreviewChange={(diffText) => app.knowledgeDiffText.set(diffText)}
             />

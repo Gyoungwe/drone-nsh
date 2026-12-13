@@ -37,7 +37,9 @@ export type ViewportMode = "auto" | "desktop" | "compact";
 
 type InspectorBindings = Pick<import("./RightInspectorPane").RightInspectorPaneProps,
   "showLegacyMemory" | "memoryItems" | "onSaveMemory" | "noteContext" | "knowledgeDiffText" |
-  "memoryProposals" | "onResolveMemoryProposal" | "proposalError" | "onClearProposalError" |
+  "memoryProposals" | "onResolveMemoryProposal" |
+  "knowledgeProposals" | "defaultPreviewProposalId" | "onPreviewKnowledgeProposal" | "onResolveKnowledgeProposal" |
+  "proposalError" | "onClearProposalError" |
   "projects" | "activeProjectCwd" | "previewArtifact" | "artifactPreviewSlot" | "onCloseArtifactPreview">;
 
 export interface WorkbenchShellProps extends InspectorBindings {
@@ -262,6 +264,10 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       knowledgeDiffText={props.knowledgeDiffText}
       memoryProposals={props.memoryProposals}
       onResolveMemoryProposal={props.onResolveMemoryProposal}
+      knowledgeProposals={props.knowledgeProposals}
+      defaultPreviewProposalId={props.defaultPreviewProposalId}
+      onPreviewKnowledgeProposal={props.onPreviewKnowledgeProposal}
+      onResolveKnowledgeProposal={props.onResolveKnowledgeProposal}
       proposalError={props.proposalError}
       onClearProposalError={props.onClearProposalError}
       projects={props.projects}

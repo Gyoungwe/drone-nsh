@@ -52,6 +52,45 @@ export interface KnowledgeRelationItem {
   readonly sharedTags?: readonly string[];
 }
 
+export interface KnowledgeProposal {
+  id: string;
+  proposalHash: string;
+  title: string;
+  targetPath: string;
+  summary: string;
+  kind: "create" | "update";
+  sourceProjectCwd?: string;
+  sourceProjectName?: string;
+  sourceSessionTitle?: string;
+  modelReviewSummary?: string;
+  diffPreview?: string;
+  createdAt: string;
+  status: "pending" | "applied" | "rejected";
+}
+
+export interface KnowledgeProposalPreview {
+  id: string;
+  proposalHash: string;
+  title: string;
+  targetPath: string;
+  diffPreview: string;
+  proposedMarkdown: string;
+  currentMarkdown?: string;
+  modelReviewSummary?: string;
+  warnings?: string[];
+}
+
+export interface ResolveKnowledgeProposalOptions {
+  readonly proposalHash?: string;
+  readonly projectCwd?: string;
+}
+
+export interface KnowledgeProposalResolution {
+  id: string;
+  status: "applied" | "rejected";
+  targetPath?: string;
+}
+
 export interface LiteratureOutlineItem {
   readonly title: string;
   readonly page: number;
@@ -342,6 +381,13 @@ export interface DroneClient {
       vaultPath?: string,
       options?: { mode?: "auto-fix" | "check-only" },
     ): Promise<KnowledgeTidyReport>;
+    listProposals(projectCwd?: string): Promise<KnowledgeProposal[]>;
+    previewProposal(id: string, projectCwd?: string): Promise<KnowledgeProposalPreview>;
+    resolveProposal(
+      id: string,
+      decision: "accept" | "reject",
+      options?: ResolveKnowledgeProposalOptions,
+    ): Promise<KnowledgeProposalResolution>;
   };
 
   readonly literature: {

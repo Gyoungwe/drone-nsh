@@ -291,6 +291,9 @@ export class RustPipeDriver implements DroneClient {
     listVaults: (...args) => this.invoke("knowledge.listVaults", args),
     bindVault: (...args) => this.invoke("knowledge.bindVault", args),
     runTidy: (...args) => this.invoke("knowledge.runTidy", args),
+    listProposals: (...args) => this.invoke("knowledge.listProposals", args),
+    previewProposal: (...args) => this.invoke("knowledge.previewProposal", args),
+    resolveProposal: (...args) => this.invoke("knowledge.resolveProposal", args),
   };
 
   readonly literature: DroneClient["literature"] = {
