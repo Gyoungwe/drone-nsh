@@ -228,7 +228,7 @@ test("NSH-8a contracts (MockFixtureDriver): all 6-page extensions, mutations, an
   expect(patchedSch.enabled).toBe(false);
   expect(patchedSch.rhythm).toBe("每周二 10:00");
   const triggeredSch = await client.ops.triggerScheduleNow(newSch.id);
-  expect(triggeredSch.lastOutcome).toBe("pass");
+  expect(triggeredSch.lastOutcome).toBe("passed");
   await client.ops.deleteSchedule(newSch.id);
   expect((await client.ops.listSchedules()).some((s) => s.id === newSch.id)).toBe(false);
 

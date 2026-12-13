@@ -9,7 +9,8 @@ import type {
   DroneClient,
   ScheduleEntry,
 } from "../../client";
-import { UnderlineTabs, type UnderlineTabItem } from "../../primitives";
+import { actionError } from "../../i18n/feedback";
+import { InlineBanner, UnderlineTabs, type UnderlineTabItem } from "../../primitives";
 import { palette, type InsectId } from "../../theme";
 import { BotSquadronTab } from "./BotSquadronTab";
 import { ComputeTab } from "./ComputeTab";
@@ -21,9 +22,12 @@ export type SquadronTabId = "bots" | "schedules" | "compute";
 export interface SquadronScheduleScreenProps {
   client: DroneClient;
   models?: readonly ModelInfo[];
+  /** Center stage width in points for responsive narrow layout (< 720px). */
+  stageWidth?: number;
   activeTab?: SquadronTabId;
   onTabChange?: (tab: SquadronTabId) => void;
   onSelectBot?: (botId: InsectId) => void;
+  onChatWithBot?: (botId: InsectId) => void;
   onEditBotDoc?: (bot: BotSquadronMember, kind: "soul" | "memory") => void;
   onInspectJobLog?: (job: ComputeJob, logText: string, result?: boolean) => void;
   /** Refresh assignments after changes to models or bot documents. */
@@ -43,6 +47,8 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
   const hosts = signal<ComputeHost[]>([]);
   const jobs = signal<ComputeJob[]>([]);
   const loading = signal(false);
+  const opsLoadError = signal<string | null>(null);
+  const botsLoadError = signal<string | null>(null);
   const permissionRevision = signal(0);
   let opsEpoch = 0;
 
@@ -56,19 +62,31 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     const client = props.client;
     opsEpoch += 1;
     let cancelled = false;
+    opsLoadError.set(null);
 
-    void Promise.all([
+    void Promise.allSettled([
       client.ops.listSchedules(),
       client.ops.listHosts(),
       client.ops.listJobs(),
-    ])
-      .then(([nextSchedules, nextHosts, nextJobs]) => {
-        if (cancelled) return;
-        schedules.set(nextSchedules);
-        hosts.set(nextHosts);
-        jobs.set(nextJobs);
-      })
-      .catch(() => {});
+    ]).then(([schedRes, hostRes, jobRes]) => {
+      if (cancelled) return;
+      const errors: unknown[] = [];
+      if (schedRes.status === "fulfilled") schedules.set(schedRes.value);
+      else errors.push(schedRes.reason);
+      if (hostRes.status === "fulfilled") hosts.set(hostRes.value);
+      else errors.push(hostRes.reason);
+      if (jobRes.status === "fulfilled") jobs.set(jobRes.value);
+      else errors.push(jobRes.reason);
+      if (errors.length > 0) {
+        opsLoadError.set(
+          actionError(
+            errors[0],
+            "部分日程或算力数据加载失败，请检查宿主连接。",
+            "Some schedule or compute data failed to load. Check the host connection.",
+          ),
+        );
+      }
+    });
 
     const unsubscribe = client.events.subscribe((event) => {
       if (cancelled) return;
@@ -92,13 +110,24 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     void props.revision;
     permissionRevision();
     loading.set(true);
+    botsLoadError.set(null);
     let cancelled = false;
     void props.client.ops
       .listBots()
       .then((nextBots) => {
         if (!cancelled) bots.set(nextBots);
       })
-      .catch(() => {})
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          botsLoadError.set(
+            actionError(
+              err,
+              "编队数据加载失败，请检查宿主连接或记忆文件权限。",
+              "Failed to load squadron bots. Check the host connection or MEMORY.md permissions.",
+            ),
+          );
+        }
+      })
       .finally(() => {
         if (!cancelled) loading.set(false);
       });
@@ -107,10 +136,17 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     };
   });
 
+  const activeJobCount = () =>
+    jobs().filter((j) => j.state === "running" || j.state === "queued").length;
+
   const tabs = (): UnderlineTabItem<SquadronTabId>[] => [
     { id: "bots", label: opsT("tabBots"), count: bots().length },
     { id: "schedules", label: opsT("tabSchedules"), count: schedules().length },
-    { id: "compute", label: opsT("tabCompute"), count: jobs().length },
+    {
+      id: "compute",
+      label: opsT("tabCompute"),
+      count: activeJobCount() > 0 ? activeJobCount() : hosts().length,
+    },
   ];
 
   const saveBotModel = async (id: InsectId, model: string | null) => {
@@ -144,13 +180,21 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
           <Text style={{ fontSize: 12, color: palette().inkSubtle }}>{opsT("loading")}</Text>
         </If>
 
+        <If when={Boolean(botsLoadError() || opsLoadError())}>
+          <InlineBanner testID="ops-load-error-banner" tone="err">
+            {botsLoadError() ?? opsLoadError() ?? ""}
+          </InlineBanner>
+        </If>
+
         <Scroll style={{ flex: 1 }} contentStyle={{ paddingBottom: PAGE.scrollBottom, gap: PAGE.gap }}>
           <If when={currentTab() === "bots"}>
             <BotSquadronTab
               models={props.models}
+              stageWidth={props.stageWidth}
               onSaveModel={props.client.ops.setBotModel ? saveBotModel : undefined}
               bots={bots()}
               onSelectBot={(botId) => props.onSelectBot?.(botId)}
+              onChatWithBot={props.onChatWithBot}
               onEditBotDoc={props.onEditBotDoc}
               onSaveBotDoc={actions.handleSaveBotDoc}
             />
@@ -160,6 +204,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
               schedules={schedules()}
               onToggleSchedule={actions.handleToggleSchedule}
               onCreateSchedule={actions.handleCreateSchedule}
+              onUpdateSchedule={actions.handleUpdateSchedule}
               onUpdateScheduleRhythm={actions.handleUpdateScheduleRhythm}
               onTriggerScheduleNow={actions.handleTriggerScheduleNow}
               onDeleteSchedule={actions.handleDeleteSchedule}
@@ -170,6 +215,8 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
               hosts={hosts()}
               jobs={jobs()}
               onAddHost={actions.handleAddHost}
+              onUpdateHost={props.client.ops.updateHost ? actions.handleUpdateHost : undefined}
+              onDeleteHost={props.client.ops.deleteHost ? actions.handleDeleteHost : undefined}
               ops={props.client.ops}
               onCancelJob={actions.handleCancelJob}
               onGetJobLog={jobId => props.client.ops.getJobLog(jobId)}

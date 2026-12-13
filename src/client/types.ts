@@ -199,14 +199,25 @@ export interface ComputeJob {
   logSnippet?: string;
 }
 
+export interface ScheduleRunRecord {
+  readonly id: string;
+  readonly startedAt: string;
+  readonly finishedAt?: string;
+  readonly outcome: "passed" | "failed" | "running";
+  readonly summary?: string;
+}
+
 export interface ScheduleEntry {
   id: string;
   botId: InsectId;
   title: string;
+  task?: string;
   rhythm: string;
   enabled: boolean;
   nextRunAt: string;
-  lastOutcome?: "pass" | "issue" | "blocked";
+  lastRunAt?: string;
+  lastOutcome?: "passed" | "failed" | "running" | "idle" | "pass" | "issue" | "blocked";
+  recentRuns?: readonly ScheduleRunRecord[];
 }
 
 export interface ModelInfo {
@@ -532,6 +543,11 @@ export interface DroneClient {
       address: string;
       scheduler: "slurm" | "ssh";
     }): Promise<ComputeHost>;
+    updateHost?(
+      id: string,
+      patch: { label?: string; address?: string; scheduler?: "slurm" | "ssh" },
+    ): Promise<ComputeHost>;
+    deleteHost?(id: string): Promise<void>;
     testHost(id: string, fingerprint?: string): Promise<{ ok: boolean; latencyMs: number; message: string; direct?: boolean; fingerprint?: string; address?: string; changed?: boolean }>;
     prepareDirect(id: string, input: DirectInput): Promise<DirectReview>;
     reviewDirect(id: string, allow: boolean): Promise<ComputeJob | void>;
@@ -544,11 +560,12 @@ export interface DroneClient {
     createSchedule(input: {
       botId: InsectId;
       title: string;
+      task?: string;
       rhythm: string;
     }): Promise<ScheduleEntry>;
     updateSchedule(
       id: string,
-      patch: { enabled?: boolean; rhythm?: string; title?: string },
+      patch: { enabled?: boolean; rhythm?: string; title?: string; task?: string },
     ): Promise<ScheduleEntry>;
     triggerScheduleNow(id: string): Promise<ScheduleEntry>;
     deleteSchedule(id: string): Promise<void>;

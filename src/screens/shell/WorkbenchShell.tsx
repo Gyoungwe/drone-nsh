@@ -161,6 +161,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     props.route === "conversation" ||
     props.route === "projects" ||
     props.route === "knowledge" ||
+    props.route === "squadron" ||
     (props.route === "settings" && Boolean(props.hasCustomInspector));
 
   effect(() => {

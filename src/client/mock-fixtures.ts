@@ -785,8 +785,53 @@ export const INITIAL_JOBS: readonly ComputeJob[] = [
 ];
 
 export const INITIAL_SCHEDULES: readonly ScheduleEntry[] = [
-  { id: "sch-1", botId: "dragonfly", title: "每日 pubmed 肺肠轴新文献巡航", rhythm: "每天 08:30", enabled: true, nextRunAt: "明天 08:30", lastOutcome: "pass" },
-  { id: "sch-2", botId: "ant", title: "每周知识库孤立双链整理", rhythm: "每周五 18:00", enabled: true, nextRunAt: "周五 18:00", lastOutcome: "pass" },
+  {
+    id: "sch-1",
+    botId: "dragonfly",
+    title: "每日 pubmed 肺肠轴新文献巡航",
+    task: "检索过去 24 小时 PubMed 与 bioRxiv 中涉及 gut-lung axis / single-cell / IL17A 的新发表文献，核验 DOI 并写入知识库文献简报。",
+    rhythm: "每天 08:30",
+    enabled: true,
+    nextRunAt: new Date(Date.now() + 14 * 3_600_000).toISOString(),
+    lastRunAt: new Date(Date.now() - 10 * 3_600_000).toISOString(),
+    lastOutcome: "passed",
+    recentRuns: [
+      {
+        id: "sr-101",
+        startedAt: new Date(Date.now() - 10 * 3_600_000).toISOString(),
+        finishedAt: new Date(Date.now() - 10 * 3_600_000 + 82_000).toISOString(),
+        outcome: "passed",
+        summary: "命中 6 篇新文献，已完成 DOI 交叉核验并归档 3 篇高相关论文。",
+      },
+      {
+        id: "sr-100",
+        startedAt: new Date(Date.now() - 34 * 3_600_000).toISOString(),
+        finishedAt: new Date(Date.now() - 34 * 3_600_000 + 64_000).toISOString(),
+        outcome: "passed",
+        summary: "命中 2 篇预印本，无重复条目。",
+      },
+    ],
+  },
+  {
+    id: "sch-2",
+    botId: "ant",
+    title: "每周知识库孤立双链整理",
+    task: "扫描当前知识库中缺少反向链接与标签的笔记，生成可审阅的整理建议草稿，不直接覆盖正文。",
+    rhythm: "每周五 18:00",
+    enabled: true,
+    nextRunAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
+    lastRunAt: new Date(Date.now() - 4 * 86_400_000).toISOString(),
+    lastOutcome: "passed",
+    recentRuns: [
+      {
+        id: "sr-201",
+        startedAt: new Date(Date.now() - 4 * 86_400_000).toISOString(),
+        finishedAt: new Date(Date.now() - 4 * 86_400_000 + 45_000).toISOString(),
+        outcome: "passed",
+        summary: "巡检 42 篇笔记，提出 4 条双链补全与 2 条标签合并建议。",
+      },
+    ],
+  },
 ];
 
 export const INITIAL_MODELS: readonly ModelInfo[] = [

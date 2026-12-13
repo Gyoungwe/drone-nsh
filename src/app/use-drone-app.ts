@@ -64,6 +64,7 @@ export type CustomInspectorState =
       readonly kind: "bot-doc";
       readonly bot: BotSquadronMember;
       readonly docKind: "soul" | "memory";
+      readonly requestSeq?: number;
     }
   | {
       readonly kind: "job-log";
@@ -147,7 +148,15 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     canLeaveNote = guard;
     return () => { if (canLeaveNote === guard) canLeaveNote = undefined; };
   };
-  const leavingBlocked = () => route() === "knowledge" && canLeaveNote?.() === false;
+  let canCloseBotDoc: (() => boolean) | undefined;
+  const registerBotDocGuard = (guard: () => boolean) => {
+    canCloseBotDoc = guard;
+    return () => { if (canCloseBotDoc === guard) canCloseBotDoc = undefined; };
+  };
+  const botDocClosingBlocked = () =>
+    customInspector()?.kind === "bot-doc" && canCloseBotDoc?.() === false;
+  const leavingBlocked = () =>
+    (route() === "knowledge" && canLeaveNote?.() === false) || botDocClosingBlocked();
   const knowledgeDiffText = signal<string | null>(null);
   const fastBrainEnabled = signal(false);
   const needsJevKey = signal(false);
@@ -447,6 +456,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const openConversation = () => {
+    if (route() !== "conversation" && leavingBlocked()) return;
     const curId = activeSessionId();
     if (curId && sessions().some((s) => s.id === curId && !s.archived)) {
       applyRouteAndInspectorDefault("conversation");
@@ -461,7 +471,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const setRoute = (next: ShellRoute) => {
-    if (next !== "knowledge" && leavingBlocked()) return;
+    if (next !== "knowledge" && route() === "knowledge" && canLeaveNote?.() === false) return;
+    if (next !== route() && botDocClosingBlocked()) return;
     if (next === "conversation") {
       openConversation();
       return;
@@ -475,6 +486,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       return;
     }
     if (tab === "bots" || tab === "schedules" || tab === "compute") {
+      if (tab !== squadronTab() && botDocClosingBlocked()) return;
       squadronTab.set(tab);
     }
     setRoute("squadron");
@@ -866,23 +878,46 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     previewArtifact.set(null);
   };
 
+  let botDocRequestSeq = 0;
   const openBotDocEditor = (bot: BotSquadronMember, docKind: "soul" | "memory") => {
+    botDocRequestSeq += 1;
     batch(() => {
       artifactPreviewSeq += 1;
       previewArtifact.set(null);
-      customInspector.set({ kind: "bot-doc", bot, docKind });
+      customInspector.set({ kind: "bot-doc", bot, docKind, requestSeq: botDocRequestSeq });
       inspectorOpen.set(true);
     });
   };
 
   const saveBotDoc = async (botId: InsectId, docKind: "soul" | "memory", content: string) => {
     const cur = client();
-    await cur.ops.updateBotDoc(botId, docKind, content);
-    if (client() !== cur) return;
+    const updated = await cur.ops.updateBotDoc(botId, docKind, content);
+    if (client() !== cur) return updated;
+    const inspector = customInspector();
+    if (inspector?.kind === "bot-doc" && inspector.bot.id === updated.id) {
+      // Preserve inspector.docKind so an in-flight SOUL save resolving after switching
+      // to MEMORY never hijacks the inspector back to SOUL.
+      customInspector.set({ ...inspector, bot: updated });
+    }
     squadronRevision.update((n) => n + 1);
+    return updated;
+  };
+
+  const chatWithBot = (botId: InsectId) => {
+    if (leavingBlocked()) return;
+    activeBot.set(botId);
+    const existing = sessions().find((s) => !s.archived && s.botId === botId);
+    if (existing) {
+      openSession(existing.id);
+      return;
+    }
+    void createNewSession({ botId }).catch(() => {
+      applyRouteAndInspectorDefault("home");
+    });
   };
 
   const openJobLogInspector = (job: ComputeJob, logText: string, result = false) => {
+    if (botDocClosingBlocked()) return;
     batch(() => {
       artifactPreviewSeq += 1;
       previewArtifact.set(null);
@@ -892,6 +927,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const openSkillPreview = (skill: SkillCatalogEntry) => {
+    if (botDocClosingBlocked()) return;
     batch(() => {
       artifactPreviewSeq += 1;
       previewArtifact.set(null);
@@ -907,6 +943,12 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         inspectorOpen.set(false);
       }
     });
+  };
+
+  const requestCloseCustomInspector = () => {
+    if (botDocClosingBlocked()) return false;
+    closeCustomInspector();
+    return true;
   };
 
   const selectModel = (modelId: string) => {
@@ -1067,6 +1109,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     proposalError,
     clearProposalError,
     registerNoteGuard,
+    registerBotDocGuard,
+    botDocClosingBlocked,
+    requestCloseCustomInspector,
     knowledgeDiffText,
     fastBrainEnabled,
     updateAssistance,
@@ -1112,6 +1157,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     closeArtifactPreview,
     openBotDocEditor,
     saveBotDoc,
+    chatWithBot,
     openJobLogInspector,
     openSkillPreview,
     closeCustomInspector,
