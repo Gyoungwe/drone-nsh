@@ -291,7 +291,18 @@ export interface SkillCatalogEntry {
   readonly lastUsedAt?: string | null;
 }
 
-export type UsageCategory = "skills" | "tools" | "ui";
+export type UsageCategory = "skills" | "mcp" | "connectors" | "plugins" | "tools" | "ui";
+
+export interface UsageDailyPoint {
+  readonly date: string;
+  readonly total: number;
+  readonly skills: number;
+  readonly mcp: number;
+  readonly connectors: number;
+  readonly plugins: number;
+  readonly tools: number;
+  readonly ui: number;
+}
 
 export interface UsageCounterItem {
   readonly key: string;
@@ -311,11 +322,19 @@ export interface UsageStatsReport {
   readonly version: 1;
   readonly updatedAt: string | null;
   readonly totals: {
+    readonly all: number;
     readonly skills: number;
+    readonly mcp: number;
+    readonly connectors: number;
+    readonly plugins: number;
     readonly tools: number;
     readonly ui: number;
   };
+  readonly heatmap: readonly UsageDailyPoint[];
   readonly skills: readonly UsageCounterItem[];
+  readonly mcp: readonly UsageCounterItem[];
+  readonly connectors: readonly UsageCounterItem[];
+  readonly plugins: readonly UsageCounterItem[];
   readonly tools: readonly UsageCounterItem[];
   readonly ui: readonly UsageCounterItem[];
   readonly recommendations: readonly UsageRecommendation[];

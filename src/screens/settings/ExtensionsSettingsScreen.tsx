@@ -34,6 +34,7 @@ import { LinkSyncSection } from "./LinkSyncSection";
 import { ModelsProvidersSection } from "./ModelsProvidersSection";
 import { SkillsExtensionsSection } from "./SkillsExtensionsSection";
 import { settingsT } from "./strings";
+import { UsageStatsSection } from "./UsageStatsSection";
 
 export { validateWebdavUrl, type SettingsDomainId, type SettingsTabId };
 
@@ -47,6 +48,7 @@ export interface ExtensionsSettingsScreenProps {
   onDefaultModelChange?: (ref: string) => void;
   onModelsChanged?: (models: ModelInfo[]) => void;
   onPreviewSkill?: (skill: SkillCatalogEntry) => void;
+  initialUsageSelectedDate?: string | null;
   testID?: string;
 }
 
@@ -195,6 +197,11 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       badge: countAvailableIntegrations(integrations()),
     },
     {
+      id: "usage",
+      label: settingsT("navUsage"),
+      shortLabel: settingsT("navUsageShort"),
+    },
+    {
       id: "fastbrain",
       label: settingsT("navGeneral"),
       shortLabel: settingsT("navGeneralShort"),
@@ -272,6 +279,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
           onBuiltinExtensionsChange={(next) => builtinExtensions.set(next)}
           onLocalExtensionsChange={(next) => localExtensions.set(next)}
           onPreviewSkill={props.onPreviewSkill}
+          onOpenUsageStats={() => setDomain("usage")}
         />
       </If>
 
@@ -283,6 +291,19 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
           searchQuery={searchQuery()}
           onIntegrationsChange={(next) => integrations.set(next)}
           onConnectorsChange={(next) => connectors.set(next)}
+        />
+      </If>
+
+      <If when={currentDomain() === "usage"}>
+        <UsageStatsSection
+          client={props.client}
+          initialSelectedDate={props.initialUsageSelectedDate}
+          onUsageReset={() => {
+            void props.client.settings.listSkills().then(
+              (fresh) => skills.set(fresh),
+              () => skills.update((list) => list.map((s) => ({ ...s, usageCount: 0, lastUsedAt: null }))),
+            );
+          }}
         />
       </If>
 

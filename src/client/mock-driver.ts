@@ -70,6 +70,7 @@ import type {
   SubagentHandoffSnapshot,
   UsageCategory,
   UsageCounterItem,
+  UsageDailyPoint,
   UsageRecommendation,
   UsageStatsReport,
 } from "./types";
@@ -221,20 +222,148 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       ["scvi-batch-qc", { count: 11, lastUsedAt: "2026-12-13T11:15:00.000Z" }],
       ["nature-ref-verifier", { count: 6, lastUsedAt: "2026-12-12T18:30:00.000Z" }],
     ]),
+    mcp: new Map([
+      ["biomcp", { count: 24, lastUsedAt: "2026-12-13T12:42:00.000Z" }],
+      ["biocontext-kb", { count: 15, lastUsedAt: "2026-12-13T10:50:00.000Z" }],
+      ["pubmed-mcp", { count: 9, lastUsedAt: "2026-12-12T19:15:00.000Z" }],
+    ]),
+    connectors: new Map([
+      ["zotero", { count: 19, lastUsedAt: "2026-12-13T11:55:00.000Z" }],
+      ["benchling", { count: 12, lastUsedAt: "2026-12-12T21:10:00.000Z" }],
+      ["github", { count: 7, lastUsedAt: "2026-12-11T17:40:00.000Z" }],
+    ]),
+    plugins: new Map([
+      ["@gyoungwe/pi-research", { count: 28, lastUsedAt: "2026-12-13T12:38:00.000Z" }],
+      ["@gyoungwe/pi-knowledge", { count: 17, lastUsedAt: "2026-12-13T09:50:00.000Z" }],
+      ["@gyoungwe/pi-analysis", { count: 9, lastUsedAt: "2026-12-12T16:20:00.000Z" }],
+    ]),
     tools: new Map([
-      ["read_file", { count: 42, lastUsedAt: "2026-12-13T12:45:00.000Z" }],
-      ["run_python", { count: 29, lastUsedAt: "2026-12-13T12:30:00.000Z" }],
-      ["pubmed_search", { count: 15, lastUsedAt: "2026-12-13T10:12:00.000Z" }],
-      ["kb_search", { count: 9, lastUsedAt: "2026-12-12T20:05:00.000Z" }],
+      ["literature_search", { count: 42, lastUsedAt: "2026-12-13T12:45:00.000Z" }],
+      ["knowledge_search", { count: 29, lastUsedAt: "2026-12-13T12:30:00.000Z" }],
+      ["run_python", { count: 21, lastUsedAt: "2026-12-13T10:12:00.000Z" }],
+      ["read_file", { count: 15, lastUsedAt: "2026-12-12T20:05:00.000Z" }],
     ]),
     ui: new Map([
       ["screen:chat", { count: 34, lastUsedAt: "2026-12-13T12:50:00.000Z" }],
       ["screen:literature", { count: 16, lastUsedAt: "2026-12-13T11:45:00.000Z" }],
       ["screen:knowledge", { count: 12, lastUsedAt: "2026-12-13T09:30:00.000Z" }],
+      ["tab:settings:usage", { count: 9, lastUsedAt: "2026-12-13T12:49:00.000Z" }],
       ["tab:settings:skills", { count: 7, lastUsedAt: "2026-12-13T12:48:00.000Z" }],
       ["screen:projects", { count: 4, lastUsedAt: "2026-12-11T16:20:00.000Z" }],
     ]),
   };
+
+  interface MutableDailyPoint {
+    date: string;
+    total: number;
+    skills: number;
+    mcp: number;
+    connectors: number;
+    plugins: number;
+    tools: number;
+    ui: number;
+  }
+
+  function formatLocalYmd(d: Date): string {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function buildInitialHeatmap(): MutableDailyPoint[] {
+    const totalDays = 53 * 7; // 371 days
+    const anchor = new Date();
+    anchor.setHours(12, 0, 0, 0);
+    const points: MutableDailyPoint[] = [];
+
+    const hash01 = (seed: number): number => {
+      const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+      return x - Math.floor(x);
+    };
+
+    for (let i = 0; i < totalDays; i++) {
+      const offset = totalDays - 1 - i;
+      const d = new Date(anchor.getTime() - offset * 86_400_000);
+      const date = formatLocalYmd(d);
+      const weekIdx = Math.floor(i / 7);
+      const dow = d.getDay(); // 0=Sun..6=Sat
+      const isWeekend = dow === 0 || dow === 6;
+      const isMidWeek = dow >= 2 && dow <= 4;
+
+      if (offset === 0) {
+        points.push({
+          date,
+          skills: 12,
+          mcp: 5,
+          connectors: 3,
+          plugins: 6,
+          tools: 9,
+          ui: 7,
+          total: 42,
+        });
+        continue;
+      }
+
+      const r1 = hash01(i * 17 + 3);
+      const r2 = hash01(i * 31 + 11);
+      const r3 = hash01(i * 53 + 29);
+
+      // Realistic progression: quiet early months -> ramp-up -> dense active recent months
+      let activeProb = 0.08;
+      let scale = 0.3;
+      if (weekIdx >= 17 && weekIdx < 28) {
+        activeProb = isWeekend ? 0.28 : 0.62;
+        scale = isMidWeek ? 0.72 : 0.48;
+      } else if (weekIdx >= 28 && weekIdx < 40) {
+        activeProb = isWeekend ? 0.45 : 0.82;
+        scale = isMidWeek ? 1.05 : 0.75;
+      } else if (weekIdx >= 40) {
+        activeProb = isWeekend ? 0.58 : 0.92;
+        scale = isMidWeek ? 1.45 : 1.05;
+      }
+
+      if (r1 > activeProb) {
+        points.push({ date, total: 0, skills: 0, mcp: 0, connectors: 0, plugins: 0, tools: 0, ui: 0 });
+        continue;
+      }
+
+      const burst = r2 > 0.78 ? 1.55 : r2 > 0.4 ? 1.0 : 0.55;
+      const energy = Math.max(1, Math.round((4 + r3 * 22) * scale * burst));
+
+      // Distinct per-category rhythms so switching heatmap dimensions reveals clear category-specific patterns
+      const skillWave = hash01(i * 7 + 1);
+      const mcpWave = hash01(i * 11 + 2);
+      const connWave = hash01(i * 13 + 5);
+      const pluginWave = hash01(i * 19 + 7);
+      const toolWave = hash01(i * 23 + 9);
+      const uiWave = hash01(i * 29 + 13);
+
+      const skillsCount = skillWave > 0.35 ? Math.round(energy * (0.14 + skillWave * 0.28)) : 0;
+      const mcpSprint = weekIdx >= 32 && (weekIdx % 3 === 0 || mcpWave > 0.62);
+      const mcpCount = mcpSprint ? Math.max(1, Math.round(energy * (0.12 + mcpWave * 0.32))) : mcpWave > 0.72 ? Math.round(energy * 0.12) : 0;
+      const connectorsCount = connWave > 0.55 ? Math.round(energy * (0.06 + connWave * 0.18)) : 0;
+      const pluginsCount = pluginWave > 0.42 ? Math.round(energy * (0.1 + pluginWave * 0.22)) : 0;
+      const toolsCount = Math.max(1, Math.round(energy * (0.2 + toolWave * 0.18)));
+      const uiCount = Math.max(1, Math.round(energy * (0.12 + uiWave * 0.14)));
+      const total = skillsCount + mcpCount + connectorsCount + pluginsCount + toolsCount + uiCount;
+
+      points.push({
+        date,
+        total,
+        skills: skillsCount,
+        mcp: mcpCount,
+        connectors: connectorsCount,
+        plugins: pluginsCount,
+        tools: toolsCount,
+        ui: uiCount,
+      });
+    }
+
+    return points;
+  }
+
+  const heatmapStore: MutableDailyPoint[] = buildInitialHeatmap();
 
   function sortUsageItems(map: Map<string, { count: number; lastUsedAt: string }>): UsageCounterItem[] {
     return [...map.entries()]
@@ -248,24 +377,45 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
 
   function buildUsageStatsReport(): UsageStatsReport {
     const skillItems = sortUsageItems(usageStore.skills);
+    const mcpItems = sortUsageItems(usageStore.mcp);
+    const connectorItems = sortUsageItems(usageStore.connectors);
+    const pluginItems = sortUsageItems(usageStore.plugins);
     const toolItems = sortUsageItems(usageStore.tools);
     const uiItems = sortUsageItems(usageStore.ui);
 
+    const skillsTotal = skillItems.reduce((sum, item) => sum + item.count, 0);
+    const mcpTotal = mcpItems.reduce((sum, item) => sum + item.count, 0);
+    const connectorsTotal = connectorItems.reduce((sum, item) => sum + item.count, 0);
+    const pluginsTotal = pluginItems.reduce((sum, item) => sum + item.count, 0);
+    const toolsTotal = toolItems.reduce((sum, item) => sum + item.count, 0);
+    const uiTotal = uiItems.reduce((sum, item) => sum + item.count, 0);
+
     const totals = {
-      skills: skillItems.reduce((sum, item) => sum + item.count, 0),
-      tools: toolItems.reduce((sum, item) => sum + item.count, 0),
-      ui: uiItems.reduce((sum, item) => sum + item.count, 0),
+      all: skillsTotal + mcpTotal + connectorsTotal + pluginsTotal + toolsTotal + uiTotal,
+      skills: skillsTotal,
+      mcp: mcpTotal,
+      connectors: connectorsTotal,
+      plugins: pluginsTotal,
+      tools: toolsTotal,
+      ui: uiTotal,
     };
 
     let updatedAt: string | null = null;
-    for (const item of [...skillItems, ...toolItems, ...uiItems]) {
+    for (const item of [
+      ...skillItems,
+      ...mcpItems,
+      ...connectorItems,
+      ...pluginItems,
+      ...toolItems,
+      ...uiItems,
+    ]) {
       if (!updatedAt || item.lastUsedAt > updatedAt) {
         updatedAt = item.lastUsedAt;
       }
     }
 
     const recommendations: UsageRecommendation[] = [];
-    for (const item of skillItems.filter((i) => i.count >= 5).slice(0, 3)) {
+    for (const item of skillItems.filter((i) => i.count >= 5).slice(0, 2)) {
       recommendations.push({
         kind: "promote",
         category: "skills",
@@ -274,7 +424,25 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         reason: `高频技能（已调用 ${item.count} 次），建议置顶展示`,
       });
     }
-    for (const item of uiItems.filter((i) => i.count >= 5).slice(0, 3)) {
+    for (const item of mcpItems.filter((i) => i.count >= 10).slice(0, 1)) {
+      recommendations.push({
+        kind: "promote",
+        category: "mcp",
+        key: item.key,
+        count: item.count,
+        reason: `高频 MCP 服务（已调用 ${item.count} 次），建议保持常驻连接`,
+      });
+    }
+    for (const item of pluginItems.filter((i) => i.count >= 10).slice(0, 1)) {
+      recommendations.push({
+        kind: "promote",
+        category: "plugins",
+        key: item.key,
+        count: item.count,
+        reason: `核心科研插件（已触发 ${item.count} 次），建议随会话自动加载`,
+      });
+    }
+    for (const item of uiItems.filter((i) => i.count >= 10).slice(0, 2)) {
       recommendations.push({
         kind: "promote",
         category: "ui",
@@ -301,11 +469,17 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       }
     }
 
+    const heatmap: UsageDailyPoint[] = heatmapStore.map((pt) => ({ ...pt }));
+
     return {
       version: 1,
       updatedAt,
       totals,
+      heatmap,
       skills: skillItems,
+      mcp: mcpItems,
+      connectors: connectorItems,
+      plugins: pluginItems,
       tools: toolItems,
       ui: uiItems,
       recommendations,
@@ -2068,6 +2242,11 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         const count = (prev?.count ?? 0) + 1;
         const lastUsedAt = new Date().toISOString();
         bucket.set(input.key, { count, lastUsedAt });
+        const todayPt = heatmapStore[heatmapStore.length - 1];
+        if (todayPt) {
+          todayPt[input.category] += 1;
+          todayPt.total += 1;
+        }
         return {
           ok: true,
           category: input.category,
@@ -2080,10 +2259,26 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         const category = input?.category ?? "all";
         if (category === "all") {
           usageStore.skills.clear();
+          usageStore.mcp.clear();
+          usageStore.connectors.clear();
+          usageStore.plugins.clear();
           usageStore.tools.clear();
           usageStore.ui.clear();
+          for (const pt of heatmapStore) {
+            pt.total = 0;
+            pt.skills = 0;
+            pt.mcp = 0;
+            pt.connectors = 0;
+            pt.plugins = 0;
+            pt.tools = 0;
+            pt.ui = 0;
+          }
         } else if (isValidUsageCategory(category)) {
           usageStore[category].clear();
+          for (const pt of heatmapStore) {
+            pt[category] = 0;
+            pt.total = pt.skills + pt.mcp + pt.connectors + pt.plugins + pt.tools + pt.ui;
+          }
         } else {
           throw new Error("INVALID_ARGS: invalid reset category");
         }

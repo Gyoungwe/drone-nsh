@@ -5,10 +5,9 @@ import type {
   DroneClient,
   LocalExtensionEntry,
   SkillCatalogEntry,
-  UsageStatsReport,
 } from "../../client";
 import { language } from "../../i18n";
-import { trackUsageEvent } from "../../lib/usage-telemetry";
+import { toSafeUsageSlug, trackUsageEvent } from "../../lib/usage-telemetry";
 import {
   CountBadge,
   InlineBanner,
@@ -28,7 +27,6 @@ import {
   sanitizeSkillMarkdown,
 } from "./helpers";
 import { settingsT } from "./strings";
-import { UsageInsightsPanel } from "./UsageInsightsPanel";
 
 export interface SkillsExtensionsSectionProps {
   readonly client: DroneClient;
@@ -40,6 +38,7 @@ export interface SkillsExtensionsSectionProps {
   readonly onBuiltinExtensionsChange: (next: BuiltinExtensionInfo[]) => void;
   readonly onLocalExtensionsChange: (next: LocalExtensionEntry[]) => void;
   readonly onPreviewSkill?: (skill: SkillCatalogEntry) => void;
+  readonly onOpenUsageStats?: () => void;
 }
 
 interface SkillRepoGroup {
@@ -53,11 +52,6 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
   const expandedRepos = signal<string[]>([]);
   const userTouchedRepos = signal(false);
   const sortMode = signal<"repo" | "usage">("repo");
-  const insightsOpen = signal(false);
-  const usageReport = signal<UsageStatsReport | null>(null);
-  const loadingUsage = signal(false);
-  const resettingUsage = signal(false);
-  const usageUnsupported = signal(false);
   const updatingSkillId = signal<string | null>(null);
   const inlinePreviewSkill = signal<SkillCatalogEntry | null>(null);
   const updatingExtId = signal<string | null>(null);
@@ -66,33 +60,6 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
   const sectionNotice = signal<{ tone: "ok" | "err"; text: string } | null>(null);
 
   const query = () => props.searchQuery.trim().toLowerCase();
-
-  const refreshUsageReport = async () => {
-    const fetchStats = props.client.settings.getUsageStats;
-    if (typeof fetchStats !== "function") {
-      usageUnsupported.set(true);
-      usageReport.set(null);
-      return;
-    }
-    loadingUsage.set(true);
-    try {
-      const report = await fetchStats();
-      usageUnsupported.set(false);
-      usageReport.set(report);
-    } catch {
-      // Quiet degradation for older hosts that have not registered settings.getUsageStats
-      usageUnsupported.set(true);
-    } finally {
-      loadingUsage.set(false);
-    }
-  };
-
-  effect(() => {
-    const _client = props.client;
-    if (insightsOpen() && usageReport() === null && !loadingUsage()) {
-      void refreshUsageReport();
-    }
-  });
 
   const filteredSkills = (): SkillCatalogEntry[] => {
     const q = query();
@@ -176,49 +143,11 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
           item.id === sk.id ? { ...item, usageCount: nextCount, lastUsedAt: nowIso } : item,
         ),
       );
-      if (insightsOpen()) {
-        void Promise.resolve().then(() => refreshUsageReport());
-      }
     }
     if (props.onPreviewSkill) {
       props.onPreviewSkill(sk);
     } else {
       inlinePreviewSkill.set(sk);
-    }
-  };
-
-  const handleToggleInsights = () => {
-    const next = !insightsOpen();
-    insightsOpen.set(next);
-    if (next) {
-      void refreshUsageReport();
-    }
-  };
-
-  const handleResetUsageStats = async () => {
-    const resetFn = props.client.settings.resetUsageStats;
-    if (typeof resetFn !== "function") return;
-    resettingUsage.set(true);
-    sectionNotice.set(null);
-    try {
-      const nextReport = await resetFn({ category: "all" });
-      usageReport.set(nextReport);
-      try {
-        const freshSkills = await props.client.settings.listSkills();
-        props.onSkillsChange(freshSkills);
-      } catch {
-        props.onSkillsChange(
-          props.skills.map((item) => ({ ...item, usageCount: 0, lastUsedAt: null })),
-        );
-      }
-      sectionNotice.set({ tone: "ok", text: settingsT("usageResetDoneNotice") });
-    } catch (err) {
-      sectionNotice.set({
-        tone: "err",
-        text: extractErrorMessage(err, "清空使用统计失败", "Failed to reset usage stats"),
-      });
-    } finally {
-      resettingUsage.set(false);
     }
   };
 
@@ -255,10 +184,16 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
     try {
       await props.client.settings.setExtensionEnabled(id, enabled);
       if (isLocal) {
+        const target = props.localExtensions.find((e) => e.id === id);
+        const slug = toSafeUsageSlug(target?.label || id);
+        if (slug) trackUsageEvent(props.client, "plugins", slug);
         props.onLocalExtensionsChange(
           props.localExtensions.map((e) => (e.id === id ? { ...e, enabled } : e)),
         );
       } else {
+        const target = props.builtinExtensions.find((e) => e.id === id);
+        const slug = toSafeUsageSlug(target?.name || id);
+        if (slug) trackUsageEvent(props.client, "plugins", slug);
         props.onBuiltinExtensionsChange(
           props.builtinExtensions.map((e) => (e.id === id ? { ...e, enabled } : e)),
         );
@@ -276,6 +211,8 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
     sectionNotice.set(null);
     try {
       const updated = await props.client.settings.updateBuiltinExtension(ext.name);
+      const slug = toSafeUsageSlug(updated.name || ext.name);
+      if (slug) trackUsageEvent(props.client, "plugins", slug);
       props.onBuiltinExtensionsChange(
         props.builtinExtensions.map((e) => (e.id === updated.id || e.name === updated.name ? updated : e)),
       );
@@ -413,26 +350,18 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
               ]}
               onChange={(next) => sortMode.set(next)}
             />
-            <V2Button
-              testID="settings-usage-insights-toggle"
-              variant={insightsOpen() ? "primary" : "secondary"}
-              size="xs"
-              onPress={handleToggleInsights}
-            >
-              {settingsT("usageInsightsToggle")}
-            </V2Button>
+            <If when={Boolean(props.onOpenUsageStats)}>
+              <V2Button
+                testID="settings-open-usage-heatmap"
+                variant="ghost"
+                size="xs"
+                onPress={() => props.onOpenUsageStats?.()}
+              >
+                {settingsT("skillViewHeatmapLink")}
+              </V2Button>
+            </If>
           </View>
         </View>
-
-        <If when={insightsOpen()}>
-          <UsageInsightsPanel
-            report={usageReport()}
-            loading={loadingUsage()}
-            resetting={resettingUsage()}
-            unsupported={usageUnsupported()}
-            onReset={handleResetUsageStats}
-          />
-        </If>
 
         <If when={filteredSkills().length === 0}>
           <Text style={{ fontSize: 12, color: palette().inkSubtle }}>

@@ -19,6 +19,8 @@ export default function SettingsS332bHarness() {
       | "laya-cancel-and-unmount";
     stageWidth?: number;
     layaInitial?: "not_installed" | "ready";
+    initialTab?: SettingsTabId;
+    initialUsageSelectedDate?: string | null;
   };
 
   const client = createMockFixtureDriver({ streamChunkDelayMs: 5 });
@@ -172,7 +174,7 @@ export default function SettingsS332bHarness() {
     );
   }
 
-  const activeTab = signal<SettingsTabId>("models");
+  const activeTab = signal<SettingsTabId>(params.initialTab ?? "models");
   return (
     <View style={{ flex: 1, backgroundColor: palette().canvas }}>
       <ExtensionsSettingsScreen
@@ -182,6 +184,7 @@ export default function SettingsS332bHarness() {
         connectionState="connected"
         activeTab={activeTab()}
         onTabChange={(t) => activeTab.set(t)}
+        initialUsageSelectedDate={params.initialUsageSelectedDate}
       />
     </View>
   );

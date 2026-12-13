@@ -3,7 +3,8 @@ import type { SquadronTabId } from "../screens/ops";
 import type { SettingsTabId } from "../screens/settings/helpers";
 import type { ShellRoute } from "../screens/shell";
 
-export const SAFE_USAGE_KEY_RE = /^[a-zA-Z0-9._:@-]{1,80}$/;
+export const SAFE_USAGE_KEY_RE =
+  /^(?:@[a-zA-Z0-9._-]{1,38}\/[a-zA-Z0-9._-]{1,39}|[a-zA-Z0-9._:@-]{1,80})$/;
 
 const FORBIDDEN_USAGE_KEYS = new Set([
   "__proto__",
@@ -13,7 +14,16 @@ const FORBIDDEN_USAGE_KEYS = new Set([
   "..",
 ]);
 
-const VALID_CATEGORIES = new Set<UsageCategory>(["skills", "tools", "ui"]);
+export const USAGE_CATEGORIES: readonly UsageCategory[] = [
+  "skills",
+  "mcp",
+  "connectors",
+  "plugins",
+  "tools",
+  "ui",
+];
+
+const VALID_CATEGORIES = new Set<UsageCategory>(USAGE_CATEGORIES);
 
 export function isValidUsageCategory(category: unknown): category is UsageCategory {
   return typeof category === "string" && VALID_CATEGORIES.has(category as UsageCategory);
@@ -24,10 +34,26 @@ export function isValidUsageCategory(category: unknown): category is UsageCatego
  * Rejects paths, prompts, whitespace, prototype-pollution keys, and overlong strings.
  */
 export function isSafeUsageKey(key: unknown): key is string {
-  if (typeof key !== "string") return false;
+  if (typeof key !== "string" || key.length === 0 || key.length > 80) return false;
   if (!SAFE_USAGE_KEY_RE.test(key)) return false;
   if (FORBIDDEN_USAGE_KEYS.has(key)) return false;
   return true;
+}
+
+/**
+ * Normalizes a static service/plugin identifier into a safe usage key slug.
+ * Preserves valid scoped package names (`@scope/pkg`) and strips unsafe characters.
+ */
+export function toSafeUsageSlug(raw: string): string | null {
+  const trimmed: string = raw.trim();
+  if (!trimmed) return null;
+  if (isSafeUsageKey(trimmed)) return trimmed;
+  const cleaned = (raw.trim())
+    .toLowerCase()
+    .replace(/[^a-z0-9._:@-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+  return isSafeUsageKey(cleaned) ? cleaned : null;
 }
 
 /**
@@ -100,6 +126,9 @@ export function settingsTabToUsageKey(tab: SettingsTabId): string {
     case "mcp":
     case "connections":
       return "tab:settings:integrations";
+    case "usage":
+    case "stats":
+      return "tab:settings:usage";
     case "fastbrain":
       return "tab:settings:general";
     case "sync":
