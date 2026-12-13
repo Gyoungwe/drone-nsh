@@ -278,6 +278,29 @@ export interface ProviderAuthInfo {
   readonly accountHint?: string;
 }
 
+export type AuthorizeProviderResult =
+  | ProviderAuthInfo
+  | {
+      readonly ok: boolean;
+      readonly accountHint?: string | null;
+      readonly message?: string;
+      readonly provider?: string;
+      readonly connected?: boolean;
+    };
+
+export type LogoutProviderResult =
+  | ProviderAuthInfo[]
+  | ProviderAuthInfo
+  | { readonly ok: boolean };
+
+export interface PickedAttachment {
+  readonly id?: string;
+  readonly path: string;
+  readonly name: string;
+  readonly kind?: "image" | "file";
+  readonly sizeBytes?: number;
+}
+
 export interface SkillCatalogEntry {
   readonly id: string;
   readonly repo: string;
@@ -768,7 +791,7 @@ export interface DroneClient {
     get(sessionId: string): Promise<SessionDetail>;
     create(input: { cwd: string; title?: string; botId?: InsectId; modelRef?: string; thinkingLevel?: string }): Promise<SessionSummary>;
     reselectWorkspace?(sessionId: string): Promise<boolean>;
-    send(sessionId: string, text: string, attachments?: readonly string[], config?: { thinkingLevel?: string; modelRef?: string }): Promise<{ messageId: string }>;
+    send(sessionId: string, text: string, attachments?: readonly string[], config?: { thinkingLevel?: string; modelRef?: string; [key: string]: unknown }): Promise<{ messageId: string }>;
     abort(sessionId: string): Promise<void>;
     respondAsk(requestId: string, answers: Record<string, string | string[]>): Promise<void>;
     archive(sessionId: string): Promise<void>;
@@ -780,7 +803,7 @@ export interface DroneClient {
   readonly workspace: {
     pickProjectFolder?(): Promise<string | null>;
     pickLiterature?(folder: boolean): Promise<string[]>;
-    pickAttachment?(): Promise<{id:string; name:string; path:string; kind:"file"} | null>;
+    pickAttachment?(): Promise<PickedAttachment | null>;
     validateAttachments?(paths: readonly string[]): Promise<void>;
     listFiles(cwd: string, subPath?: string): Promise<WorkspaceEntry[]>;
     readFile(path: string): Promise<string>;
@@ -959,8 +982,8 @@ export interface DroneClient {
     get(): Promise<DroneSettingsSnapshot>;
     patch(patch: Partial<DroneSettingsSnapshot>): Promise<DroneSettingsSnapshot>;
     // Optional host capabilities. Credential entry stays in the host's authorization window.
-    authorizeProvider?(provider: string, kind: ProviderAuthInfo["authKind"]): Promise<ProviderAuthInfo>;
-    logoutProvider?(provider: string): Promise<ProviderAuthInfo[] | ProviderAuthInfo>;
+    authorizeProvider?(provider: string, kind?: ProviderAuthInfo["authKind"]): Promise<AuthorizeProviderResult>;
+    logoutProvider?(provider: string): Promise<LogoutProviderResult>;
     configureModel?(ref: string, patch: { contextWindow?: number; supportsVision?: boolean }): Promise<ModelInfo[]>;
     setExtensionEnabled?(id: string, enabled: boolean): Promise<void>;
     pickExtensionFolder?(): Promise<string | null>;

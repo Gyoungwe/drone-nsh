@@ -18,6 +18,7 @@ export function modelOptions(models: readonly ModelInfo[]) {
 }
 
 const providerLabels: Record<string, string> = {
+  antigravity: "Antigravity",
   "antigravity-acp": "Google Antigravity",
   "openai-codex": "OpenAI Codex",
   openai: "OpenAI",

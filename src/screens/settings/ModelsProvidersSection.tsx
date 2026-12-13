@@ -61,6 +61,7 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
   const isZh = () => language() === "zh";
   const selectedQuotaIdx = signal(0);
   const busyProvider = signal<string | null>(null);
+  const busyAction = signal<"authorize" | "logout" | null>(null);
   const testingProvider = signal<string | null>(null);
   const testResult = signal<ProviderTestResult | null>(null);
   const syncingProvider = signal<string | null>(null);
@@ -173,13 +174,27 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
       return;
     }
     busyProvider.set(provider.provider);
+    busyAction.set("authorize");
     statusNotice.set(null);
     try {
-      const updated = await props.client.settings.authorizeProvider(provider.provider, provider.authKind);
-      const next = props.providers.map((p) => (p.provider === updated.provider ? updated : p));
-      props.onProvidersChange(next);
-      const refreshedModels = await props.client.settings.listModels();
+      const result = await props.client.settings.authorizeProvider(provider.provider, provider.authKind);
+      if (result && "ok" in result && result.ok === false) {
+        statusNotice.set({
+          tone: "err",
+          text: result.message?.trim() || (isZh() ? "供应商授权未完成" : "Provider authorization failed"),
+        });
+        return;
+      }
+      const [refreshedProviders, refreshedModels] = await Promise.all([
+        props.client.settings.listProviders(),
+        props.client.settings.listModels(),
+      ]);
+      props.onProvidersChange(refreshedProviders);
       props.onModelsChange(refreshedModels);
+      statusNotice.set({
+        tone: "ok",
+        text: settingsT("providerLoggedIn", { provider: providerTitle(provider.provider, provider.label) }),
+      });
     } catch (err) {
       statusNotice.set({
         tone: "err",
@@ -187,6 +202,7 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
       });
     } finally {
       busyProvider.set(null);
+      busyAction.set(null);
     }
   };
 
@@ -202,14 +218,22 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
       return;
     }
     busyProvider.set(target.provider);
+    busyAction.set("logout");
     statusNotice.set(null);
     try {
-      const updated = await props.client.settings.logoutProvider(target.provider);
-      const next = Array.isArray(updated)
-        ? updated
-        : props.providers.map((p) => (p.provider === updated.provider ? updated : p));
-      props.onProvidersChange(next);
-      const refreshedModels = await props.client.settings.listModels();
+      const result = await props.client.settings.logoutProvider(target.provider);
+      if (result && typeof result === "object" && !Array.isArray(result) && "ok" in result && result.ok === false) {
+        statusNotice.set({
+          tone: "err",
+          text: isZh() ? "登出供应商失败" : "Failed to sign out provider",
+        });
+        return;
+      }
+      const [refreshedProviders, refreshedModels] = await Promise.all([
+        props.client.settings.listProviders(),
+        props.client.settings.listModels(),
+      ]);
+      props.onProvidersChange(refreshedProviders);
       props.onModelsChange(refreshedModels);
       statusNotice.set({
         tone: "ok",
@@ -222,6 +246,7 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
       });
     } finally {
       busyProvider.set(null);
+      busyAction.set(null);
     }
   };
 
@@ -566,7 +591,9 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                         disabled={isBusy()}
                         onPress={() => void handleAuthorize(prov())}
                       >
-                        {settingsT("providerRelogin")}
+                        {isBusy() && busyAction() === "authorize"
+                          ? settingsT("providerLoggingIn")
+                          : settingsT("providerRelogin")}
                       </V2Button>
                       <V2Button
                         testID={`settings-logout-${prov().provider}`}
@@ -575,7 +602,9 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                         disabled={isBusy()}
                         onPress={() => logoutTarget.set(prov())}
                       >
-                        {settingsT("providerLogout")}
+                        {isBusy() && busyAction() === "logout"
+                          ? settingsT("providerLoggingOut")
+                          : settingsT("providerLogout")}
                       </V2Button>
                     </If>
                     <If when={!prov().connected}>
@@ -586,7 +615,11 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                         disabled={isBusy()}
                         onPress={() => void handleAuthorize(prov())}
                       >
-                        {prov().authKind === "oauth" ? settingsT("providerLogin") : settingsT("providerApiKey")}
+                        {isBusy() && busyAction() === "authorize"
+                          ? settingsT("providerLoggingIn")
+                          : prov().authKind === "oauth"
+                            ? settingsT("providerLogin")
+                            : settingsT("providerApiKey")}
                       </V2Button>
                     </If>
                   </View>

@@ -729,22 +729,49 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return { ...summary };
       },
 
-      async send(sessionId, text) {
+      async send(sessionId, text, attachments, config) {
         const meta = sessions.find((s) => s.id === sessionId);
         if (!meta) throw new Error(`Session not found: ${sessionId}`);
+        const attachmentList = attachments ?? [];
+        const hasImageAttachment = attachmentList.some((p) => /\.(png|jpe?g|webp|gif)$/i.test(p));
+        const activeModelRef = typeof config?.modelRef === "string" && config.modelRef.trim()
+          ? config.modelRef.trim()
+          : settings.defaultModel;
+        if (hasImageAttachment && activeModelRef) {
+          const matchedModel = models.find(
+            (m) => `${m.provider}/${m.id}` === activeModelRef || m.id === activeModelRef,
+          );
+          if (matchedModel && matchedModel.supportsVision === false) {
+            throw Object.assign(
+              new Error(`Model ${matchedModel.label} does not support image input`),
+              { code: "VISION_UNSUPPORTED" },
+            );
+          }
+        }
         const msgs = messagesBySession.get(sessionId) ?? [];
+        const displayContent = text.trim()
+          ? text
+          : attachmentList.length > 0
+            ? `[已发送 ${attachmentList.length} 个附件]`
+            : text;
         msgs.push({
           id: `u-${Date.now()}`,
           role: "user",
-          content: text,
+          content: displayContent,
           createdAt: Date.now(),
         });
         const assistantId = `a-${Date.now() + 1}`;
-        const replyChunks = [
-          "已接收研究指令，正在比对参考图谱：",
-          `针对「${text.slice(0, 32)}」，拟批量校正结果显示 $\\mathrm{FDR} = 0.0032$，`,
-          "核心标记基因 `IL17A` / `CCR6` 在肺肠黏膜亚群中显著富集。",
-        ];
+        const replyChunks = hasImageAttachment
+          ? [
+              "已读取所附图片并完成视觉解析：",
+              `共接收 ${attachmentList.length} 张图像（${attachmentList.map((p) => p.split("/").pop() ?? p).join("、")}），`,
+              "UMAP 聚类边界清晰，核心亚群 `IL17A+` / `CCR6+` 分布与参考图谱一致。",
+            ]
+          : [
+              "已接收研究指令，正在比对参考图谱：",
+              `针对「${displayContent.slice(0, 32)}」，拟批量校正结果显示 $\\mathrm{FDR} = 0.0032$，`,
+              "核心标记基因 `IL17A` / `CCR6` 在肺肠黏膜亚群中显著富集。",
+            ];
         const startedAt = Date.now();
         const assistantMsg: ChatMessage = {
           id: assistantId,
@@ -874,6 +901,28 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     },
 
     workspace: {
+      async pickAttachment() {
+        pickedFolderSeq += 1;
+        const name = pickedFolderSeq === 1
+          ? "fig2b-umap-cluster.png"
+          : `cell-atlas-panel-${pickedFolderSeq}.png`;
+        return {
+          id: `att-img-${pickedFolderSeq}`,
+          path: `/Users/researcher/Desktop/${name}`,
+          name,
+          kind: "image" as const,
+          sizeBytes: 428_910,
+        };
+      },
+
+      async validateAttachments(paths) {
+        for (const p of paths) {
+          if (!p || !p.trim()) {
+            throw Object.assign(new Error("Invalid attachment path"), { code: "ATTACHMENT_UNREADABLE" });
+          }
+        }
+      },
+
       async listFiles(cwd, subPath) {
         const cleanCwd = cwd.replace(/\/+$/, "");
         const cleanSub = subPath ? subPath.replace(/^\/+|\/+$/g, "") : "";
@@ -1592,7 +1641,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         } else {
           institutionStatus = {
             loggedIn: true,
-            institution: institution ?? INITIAL_INSTITUTION_STATUS.institution ?? "CAS Library",
+            institution: institution ?? INITIAL_INSTITUTION_STATUS.institution ?? "Example University Library",
             accountHint: INITIAL_INSTITUTION_STATUS.accountHint ?? "researcher@lab.edu",
           };
         }
@@ -2169,10 +2218,39 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           integration: { ...nextEntry },
         };
       },
-      async authorizeProvider(id) {
+      async authorizeProvider(id, kind) {
         const i = providers.findIndex(p => p.provider === id);
         if (i < 0) throw new Error("Unknown provider");
-        return providers[i] = {...providers[i]!, connected:true};
+        const prev = providers[i]!;
+        const effectiveKind = kind ?? prev.authKind;
+        const defaultHints: Record<string, string> = {
+          antigravity: "researcher@example.edu · Antigravity OAuth",
+          "openai-codex": "researcher · Codex OAuth",
+          anthropic: "Researcher · Pro 5h/7d",
+          google: "researcher@example.edu",
+          deepseek: "sk-••••9f2a",
+        };
+        const accountHint =
+          prev.accountHint ??
+          defaultHints[id] ??
+          (effectiveKind === "oauth" ? "researcher@lab.edu · OAuth" : "sk-••••a92c");
+        const updated: ProviderAuthInfo = {
+          ...prev,
+          authKind: effectiveKind,
+          connected: true,
+          accountHint,
+        };
+        providers[i] = updated;
+        // Auto-enable default vision model for newly authorized provider if none is enabled yet
+        const provModels = models.filter((m) => m.provider === id);
+        if (provModels.length > 0 && !provModels.some((m) => m.enabled === true)) {
+          const preferred = provModels.find((m) => m.supportsVision) ?? provModels[0]!;
+          const mIdx = models.findIndex((m) => m.provider === preferred.provider && m.id === preferred.id);
+          if (mIdx >= 0) {
+            models[mIdx] = { ...models[mIdx]!, enabled: true };
+          }
+        }
+        return { ...updated, ok: true, accountHint };
       },
       async logoutProvider(id) {
         const i = providers.findIndex(p => p.provider === id);
