@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import {
+  isSafeHttpUrl,
   normalizeLocalLayaStatus,
   resolveSkillRepoUrl,
   sanitizeSkillMarkdown,
@@ -202,47 +203,203 @@ test("S3-32b: Mobile Link pairing code rotation, device revocation, readonly tog
   await app.waitUntil(() => app.texts().join("\n").includes("双向同步完成"));
 });
 
-test("S3-32b: LiteratureReaderView strictly filters out disabled models and never falls back to them", async () => {
-  const app = await open("./settings/__s3_32b_harness__.tsx", {
+test("S3-32b: LiteratureReaderView strictly filters out disabled & disconnected models and rolls back on patch failure", async () => {
+  // 1. All connected models disabled + one enabled model on a disconnected provider -> empty hint, zero leakage
+  const emptyApp = await open("./settings/__s3_32b_harness__.tsx", {
     width: 1120,
     height: 820,
     platform: "macos",
     host: { params: { mode: "lit-disabled-models" } },
   });
-  await app.waitFor("id:lit-translate-model-empty");
-  expect(app.shows("id:lit-translate-model-select")).toBe(false);
-  expect(app.texts().join("\n")).not.toContain("DeepSeek R1");
+  await emptyApp.waitFor("id:lit-translate-model-empty");
+  expect(emptyApp.shows("id:lit-translate-model-select")).toBe(false);
+  const emptyText = emptyApp.texts().join("\n");
+  expect(emptyText).not.toContain("DeepSeek R1");
+  expect(emptyText).not.toContain("GPT-5 Disconnected");
+
+  // 2. Patch failure rolls back selected model and surfaces error banner without leaking disabled/offline models
+  const rollbackApp = await open("./settings/__s3_32b_harness__.tsx", {
+    width: 1120,
+    height: 820,
+    platform: "macos",
+    host: { params: { mode: "lit-model-rollback" } },
+  });
+  await rollbackApp.waitFor("id:lit-translate-model-select");
+  await rollbackApp.waitUntil(() => rollbackApp.texts().join("\n").includes("Claude Sonnet 4.5"));
+  await rollbackApp.press("id:lit-translate-model-select");
+  const menuText = rollbackApp.texts().join("\n");
+  expect(menuText).toContain("Claude Opus 4.6");
+  expect(menuText).not.toContain("Claude Disabled");
+  expect(menuText).not.toContain("GPT-5 Offline");
+
+  await rollbackApp.press("Claude Opus 4.6");
+  await rollbackApp.waitUntil(() => rollbackApp.texts().join("\n").includes("保存翻译模型失败，请重试。"));
+  // Selection accurately rolled back to Claude Sonnet 4.5
+  await rollbackApp.waitUntil(() => rollbackApp.texts().join("\n").includes("Claude Sonnet 4.5"));
 });
 
-test("S3-32b security & host-contract alignment: sanitizeSkillMarkdown, resolveSkillRepoUrl, and normalizeLocalLayaStatus", () => {
+test("S3-32b: ModelsProvidersSection rolls back default/translation model selection on patch failure", async () => {
+  const app = await open("./settings/__s3_32b_harness__.tsx", {
+    width: 1120,
+    height: 860,
+    platform: "macos",
+    host: { params: { mode: "models-patch-rollback" } },
+  });
+  await app.waitFor("id:settings-translation-model-select");
+  await app.press("id:settings-translation-model-select");
+  await app.press("DeepSeek R1");
+  await app.waitFor("id:settings-models-notice");
+  expect(app.texts().join("\n")).toContain("Simulated settings patch failure");
+});
+
+test("S3-32b: TaskAssistance local_laya_progress cancels cleanly while downloading and unsubscribes on unmount", async () => {
+  const app = await open("./settings/__s3_32b_harness__.tsx", {
+    width: 960,
+    height: 700,
+    platform: "macos",
+    host: { params: { mode: "laya-cancel-and-unmount" } },
+  });
+  await app.waitFor("id:laya-install-btn");
+  await app.waitUntil(() => app.texts().includes("subs:1"));
+
+  // Start install -> transitions to downloading while installLocalLaya promise stays pending
+  await app.press("id:laya-install-btn");
+  await app.waitFor("id:laya-download-progress");
+  await app.waitFor("id:laya-cancel-btn");
+  expect(app.texts().join("\n")).toContain("35%");
+
+  // Cancel button MUST NOT be deadlocked while install is in flight
+  await app.press("id:laya-cancel-btn");
+  await app.waitFor("id:laya-install-btn");
+  expect(app.texts().includes("cancels:1")).toBe(true);
+
+  // Unmount TaskAssistance -> subscription MUST drop to 0 (zero memory leak)
+  await app.press("id:laya-toggle-mount");
+  await app.waitUntil(() => app.texts().includes("subs:0"));
+});
+
+test("S3-32b security & host-contract alignment: CommonMark sanitizeSkillMarkdown, isSafeHttpUrl, resolveSkillRepoUrl, and normalizeLocalLayaStatus", () => {
   const dirty = [
     "# Skill",
+    "![tracker](https://evil.test/pixel.png)",
+    "![ref][imgid]",
+    "![nested[alt]](https://evil.test/nested.png)",
+    "![parens](https://evil.test/a(b).png)",
+    "![multi\nline](https://evil.test/ml.png)",
+    "[![wrapped](https://evil.test/px.png)](https://example.org/docs)",
     "<script>alert(1)</script><img src=x onerror=alert(2)>",
+    "<IMG src=x onerror=alert(1)",
+    "<svg onload=alert(1)><iframe src=https://evil.test><style>body{display:none}</style>",
+    "<scr<script>ipt>alert(1)</script>",
     "[Safe](https://example.org/docs)",
+    "[Creds](https://user:pass@evil.test/docs)",
     "[XSS](javascript:alert(1))",
+    "[Tab](java\tscript:alert(1))",
+    "[Ent](&#106;avascript:alert(1))",
+    "[Hex](java&#x09;script:alert(1))",
+    "[Colon](javascript&colon;alert(1))",
     "[Local](file:///etc/passwd)",
     "[Data](data:text/html,boom)",
+    "[Proto](//evil.test/x)",
     "<javascript:alert(3)>",
+    "<https://example.org/auto>",
+    "",
+    "[imgid]: https://evil.test/track",
+    "[badref]: javascript:alert(1)",
+    "> [bqref]: javascript:alert(9)",
+    "",
     "```html\n<div>preserved code block</div>\n```",
+    "````md\n```\n<img src=https://code.invalid/4tick.png>\n````",
+    "~~~html\n<svg onload=literal()>\n~~~",
+    "```bad`info\n<IMG src=x onerror=alert(99)>\n![fence-bypass](https://evil.test/fence.png)\n```",
   ].join("\n");
   const clean = sanitizeSkillMarkdown(dirty);
+
+  // Safe links, autolinks, and valid code fences preserved
   expect(clean).toContain("[Safe](https://example.org/docs)");
-  expect(clean).toContain("XSS");
-  expect(clean).toContain("Local");
+  expect(clean).toContain("<https://example.org/auto>");
+  expect(clean).toContain("[image: wrapped]");
   expect(clean).toContain("<div>preserved code block</div>");
+  expect(clean).toContain("````md\n```\n<img src=https://code.invalid/4tick.png>\n````");
+  expect(clean).toContain("~~~html\n<svg onload=literal()>\n~~~");
+
+  // External images, raw/unclosed HTML, fence-escape, and dangerous/obfuscated protocols neutralized
+  expect(clean).not.toContain("![tracker]");
+  expect(clean).not.toContain("![ref]");
+  expect(clean).not.toContain("evil.test/pixel.png");
+  expect(clean).not.toContain("evil.test/nested.png");
+  expect(clean).not.toContain("evil.test/a(b).png");
+  expect(clean).not.toContain("evil.test/ml.png");
+  expect(clean).not.toContain("evil.test/px.png");
+  expect(clean).not.toContain("evil.test/fence.png");
   expect(clean).not.toContain("<script");
-  expect(clean).not.toContain("onerror");
-  expect(clean).not.toContain("javascript:");
+  expect(clean).not.toContain("<img src=x");
+  expect(clean).not.toContain("<IMG ");
+  expect(clean).not.toContain("<svg onload=alert(1)");
+  expect(clean).not.toContain("<iframe ");
+  expect(clean).not.toContain("<style>");
+  expect(clean).not.toContain("(javascript:alert(1))");
+  expect(clean).not.toContain("<javascript:alert(3)>");
+  expect(clean).not.toContain("java\tscript:");
+  expect(clean).not.toContain("&#106;avascript:");
+  expect(clean).not.toContain("java&#x09;script:");
+  expect(clean).not.toContain("javascript&colon;");
   expect(clean).not.toContain("file:///");
   expect(clean).not.toContain("data:text/html");
+  expect(clean).not.toContain("//evil.test/x");
+  expect(clean).not.toContain("user:pass@evil.test");
+  expect(clean).toContain("> [blocked ref: bqref]");
 
+  // isSafeHttpUrl strict checks
+  expect(isSafeHttpUrl("https://example.org/docs")).toBe("https://example.org/docs");
+  for (const bad of [
+    "javascript:alert(1)",
+    "java\tscript:alert(1)",
+    "&#106;avascript:alert(1)",
+    "data:text/html,boom",
+    "file:///etc/passwd",
+    "//evil.test/x",
+    "https://example.org/docs\n",
+    "https://user:pass@evil.test/repo",
+    "https:\\\\evil.test",
+  ]) {
+    expect(isSafeHttpUrl(bad)).toBe(null);
+  }
+
+  // resolveSkillRepoUrl strict allowlist & traversal/injection rejection
   expect(resolveSkillRepoUrl("Gyoungwe/drone-plugins")).toBe("https://github.com/Gyoungwe/drone-plugins");
   expect(resolveSkillRepoUrl("https://github.com/Gyoungwe/drone-plugins")).toBe(
     "https://github.com/Gyoungwe/drone-plugins",
   );
-  expect(resolveSkillRepoUrl("javascript:alert(1)")).toBe(null);
-  expect(resolveSkillRepoUrl("file:///etc/passwd")).toBe(null);
-  expect(resolveSkillRepoUrl("https://user:pass@evil.example/repo")).toBe(null);
+  expect(resolveSkillRepoUrl("https://github.com/Gyoungwe/drone-plugins.git")).toBe(
+    "https://github.com/Gyoungwe/drone-plugins",
+  );
+  expect(resolveSkillRepoUrl("https://gitlab.com/lab/skills")).toBe("https://gitlab.com/lab/skills");
+  for (const badRepo of [
+    "",
+    "../evil",
+    "owner/..",
+    "owner/repo..bad",
+    "./repo",
+    "owner/repo?inject=1",
+    "owner/repo#frag",
+    "https://github.com/owner/repo?inject=1",
+    "https://github.com/owner/repo/?inject=1",
+    "https://github.com/owner/repo#frag",
+    "https://github.com/owner/../other",
+    "https://github.com/owner/repo/tree/main",
+    "https://gitlab.com/lab/skills?q=1",
+    "https://gitlab.com/lab/skills#top",
+    "http://github.com/Gyoungwe/drone-plugins",
+    "javascript:alert(1)",
+    "javascript:alert('drone-plugins')",
+    "file:///etc/passwd",
+    "//evil.test/owner/repo",
+    "https://user:pass@evil.example/repo",
+    "owner/repo\nhttps://evil.test",
+  ]) {
+    expect(resolveSkillRepoUrl(badRepo)).toBe(null);
+  }
 
   const downloading = normalizeLocalLayaStatus({
     installed: false,

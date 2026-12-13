@@ -96,6 +96,15 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
 
   const availableModels = () => connectedModels(props.models, props.providers);
   const enabledModelOpts = () => modelOptions(availableModels());
+  const resolveEnabledModelValue = (...candidates: (string | undefined)[]) => {
+    const opts = enabledModelOpts();
+    for (const candidate of candidates) {
+      if (candidate && opts.some((o) => o.value === candidate)) return candidate;
+    }
+    return opts[0]?.value ?? null;
+  };
+  let defaultModelSeq = 0;
+  let translationModelSeq = 0;
 
   const query = () => props.searchQuery.trim().toLowerCase();
 
@@ -124,9 +133,14 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
   };
 
   const handleDefaultModelChange = (ref: string) => {
+    if (!enabledModelOpts().some((o) => o.value === ref)) return;
+    const prev = props.defaultModel;
+    const seq = ++defaultModelSeq;
     statusNotice.set(null);
     props.onDefaultModelChange(ref);
     void props.client.settings.patch({ defaultModel: ref }).catch((err) => {
+      if (seq !== defaultModelSeq) return;
+      props.onDefaultModelChange(prev);
       statusNotice.set({
         tone: "err",
         text: extractErrorMessage(err, "保存默认模型失败", "Failed to save default model"),
@@ -135,9 +149,14 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
   };
 
   const handleTranslationModelChange = (ref: string) => {
+    if (!enabledModelOpts().some((o) => o.value === ref)) return;
+    const prev = props.translationModel;
+    const seq = ++translationModelSeq;
     statusNotice.set(null);
     props.onTranslationModelChange(ref);
     void props.client.settings.patch({ translationModel: ref }).catch((err) => {
+      if (seq !== translationModelSeq) return;
+      props.onTranslationModelChange(prev);
       statusNotice.set({
         tone: "err",
         text: extractErrorMessage(err, "保存文献翻译模型失败", "Failed to save translation model"),
@@ -420,7 +439,7 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                 placeholder={settingsT("modelPlaceholder")}
                 size="sm"
                 triggerWidth={240}
-                value={props.defaultModel || enabledModelOpts()[0]?.value || null}
+                value={resolveEnabledModelValue(props.defaultModel)}
                 options={enabledModelOpts()}
                 onChange={handleDefaultModelChange}
               />
@@ -443,7 +462,7 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                 placeholder={settingsT("modelPlaceholder")}
                 size="sm"
                 triggerWidth={240}
-                value={props.translationModel || props.defaultModel || enabledModelOpts()[0]?.value || null}
+                value={resolveEnabledModelValue(props.translationModel, props.defaultModel)}
                 options={enabledModelOpts()}
                 onChange={handleTranslationModelChange}
               />

@@ -1,5 +1,6 @@
 import type { LocalLayaStatusView } from "../../client";
 import { language } from "../../i18n";
+import { safePreviewLinkUrl, sanitizeBotDocPreviewMarkdown } from "../ops/doc-preview";
 
 export type SettingsDomainId = "models" | "skills" | "integrations" | "fastbrain" | "sync";
 
@@ -106,75 +107,73 @@ export function normalizeSkillRepo(rawRepo: string): string {
   return trimmed;
 }
 
+const REPO_SEGMENT_RE = /^[a-z0-9](?:[a-z0-9_.-]*[a-z0-9])?$/i;
+
+function isCleanRepoSegment(segment: string): boolean {
+  return Boolean(segment) && !segment.includes("..") && REPO_SEGMENT_RE.test(segment);
+}
+
 export function isSafeHttpUrl(rawUrl: string): string | null {
-  const trimmed = rawUrl.trim();
-  if (!trimmed || /[\x00-\x1f\x7f\s]/.test(trimmed)) return null;
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return null;
-  }
-  if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || parsed.username || parsed.password) {
-    return null;
-  }
-  return parsed.href;
+  return safePreviewLinkUrl(rawUrl);
 }
 
 export function resolveSkillRepoUrl(rawRepo: string): string | null {
-  const normalized = normalizeSkillRepo(rawRepo);
-  const direct = isSafeHttpUrl(normalized);
-  if (direct) return direct;
-  if (/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i.test(normalized)) {
-    return `https://github.com/${normalized}`;
+  if (typeof rawRepo !== "string" || /[\u0000-\u001f\u007f]/u.test(rawRepo)) return null;
+  const trimmed = rawRepo.trim();
+  if (!trimmed || /\s/u.test(trimmed) || /[?#\\]/.test(trimmed) || trimmed.includes("..")) {
+    return null;
+  }
+
+  // Known first-party builtin/local shorthands resolve strictly to the official plugins repo.
+  if (
+    trimmed === "builtin" ||
+    trimmed === "local" ||
+    /^npm:@?gyoungwe\/[a-z0-9_.-]+$/i.test(trimmed) ||
+    /^@?gyoungwe\/drone[a-z0-9_.-]*$/i.test(trimmed)
+  ) {
+    return "https://github.com/Gyoungwe/drone-plugins";
+  }
+
+  // Protocol-relative URLs or any explicit scheme must be strictly https:// with no query/hash/traversal.
+  if (trimmed.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(trimmed)) {
+    const safe = isSafeHttpUrl(trimmed);
+    if (!safe) return null;
+    let parsed: URL;
+    try {
+      parsed = new URL(safe);
+    } catch {
+      return null;
+    }
+    if (parsed.protocol !== "https:" || parsed.search || parsed.hash) {
+      return null;
+    }
+    if (parsed.hostname.toLowerCase() === "github.com") {
+      const cleanedPath = parsed.pathname.replace(/\/+$/, "").replace(/\.git$/i, "");
+      const segments = cleanedPath.split("/").filter(Boolean);
+      if (segments.length !== 2 || !isCleanRepoSegment(segments[0]!) || !isCleanRepoSegment(segments[1]!)) {
+        return null;
+      }
+      return `https://github.com/${segments[0]!}/${segments[1]!}`;
+    }
+    return parsed.href;
+  }
+
+  // Clean owner/repo GitHub shorthand only.
+  const segments = trimmed.replace(/\.git$/i, "").split("/");
+  if (segments.length === 2 && isCleanRepoSegment(segments[0]!) && isCleanRepoSegment(segments[1]!)) {
+    return `https://github.com/${segments[0]!}/${segments[1]!}`;
   }
   return null;
 }
 
 /**
- * Sanitizes SKILL.md markdown before rendering in TextView:
- * - Preserves fenced code blocks and inline code spans verbatim;
- * - Strips dangerous HTML blocks (<script>, <style>, <iframe>) and raw HTML tags;
- * - Neutralizes markdown links/images whose target is not a safe http(s) URL (blocks javascript:, file:, data:, etc.).
+ * Sanitizes SKILL.md markdown before rendering in TextView using the shared
+ * CommonMark-grade state machine (neutralizes external image auto-fetches,
+ * raw/unclosed HTML, and dangerous/obfuscated link protocols while preserving
+ * fenced and inline code spans verbatim).
  */
 export function sanitizeSkillMarkdown(raw: string): string {
-  if (!raw) return "";
-  const codeBlocks: string[] = [];
-  let text = raw.replace(/```[\s\S]*?```/g, (block) => {
-    const idx = codeBlocks.length;
-    codeBlocks.push(block);
-    return `\u0000CODEBLOCK_${idx}\u0000`;
-  });
-  const inlineCode: string[] = [];
-  text = text.replace(/`[^`\n]+`/g, (span) => {
-    const idx = inlineCode.length;
-    inlineCode.push(span);
-    return `\u0000INLINECODE_${idx}\u0000`;
-  });
-
-  // Remove dangerous HTML containers and any raw HTML tags
-  text = text
-    .replace(/<(script|style|iframe|object|embed)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
-    .replace(/<\/?[a-z][a-z0-9-]*(?:\s+[^<>]*)?\/?>/gi, "");
-
-  // Sanitize markdown images and links: only allow safe http(s) URLs (or fragment anchors)
-  text = text.replace(/(!?)\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g, (_m, bang: string, label: string, rawTarget: string) => {
-    const target = rawTarget.replace(/^<|>$/g, "");
-    if (target.startsWith("#")) return `${bang}[${label}](${target})`;
-    const safe = isSafeHttpUrl(target);
-    if (safe) return `${bang}[${label}](${safe})`;
-    return label;
-  });
-
-  // Neutralize autolinks with non-http(s) protocols like <javascript:...> or <file:///...>
-  text = text.replace(/<([a-z][a-z0-9+.-]*:[^>\s]+)>/gi, (_m, uri: string) => {
-    const safe = isSafeHttpUrl(uri);
-    return safe ? `<${safe}>` : "";
-  });
-
-  text = text.replace(/\u0000INLINECODE_(\d+)\u0000/g, (_m, idx: string) => inlineCode[Number(idx)] ?? "");
-  text = text.replace(/\u0000CODEBLOCK_(\d+)\u0000/g, (_m, idx: string) => codeBlocks[Number(idx)] ?? "");
-  return text;
+  return sanitizeBotDocPreviewMarkdown(raw);
 }
 
 export interface NormalizedLocalLayaStatus {

@@ -477,6 +477,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
   const vaultBanner = signal<{ tone: "ok" | "warn"; text: string } | null>(null);
 
   let translateSeq = 0;
+  let modelPatchSeq = 0;
   let autoTimer: number | undefined;
   let searchSeq = 0;
   let outlineSeq = 0;
@@ -690,10 +691,13 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
   };
 
   const handleTranslationModelChange = (modelRef: string) => {
+    if (!modelOptions().some((o) => o.value === modelRef)) return;
     const prev = selectedTranslationModel();
+    const seq = ++modelPatchSeq;
     selectedTranslationModel.set(modelRef);
     translateError.set(null);
     void props.client.settings.patch({ translationModel: modelRef }).catch((err) => {
+      if (seq !== modelPatchSeq) return;
       selectedTranslationModel.set(prev);
       translateError.set(
         actionError(err, "保存翻译模型失败，请重试。", "Failed to save translation model."),

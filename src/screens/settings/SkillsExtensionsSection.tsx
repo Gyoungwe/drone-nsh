@@ -1,4 +1,4 @@
-import { effect, openUrl, Scroll, signal, Text, View } from "nsh";
+import { effect, Scroll, signal, Text, View } from "nsh";
 import { Button, Input, TextView } from "nsh/base";
 import type {
   BuiltinExtensionInfo,
@@ -16,6 +16,7 @@ import {
 } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { openSafePreviewLink } from "../ops/doc-preview";
 import {
   extensionName,
   extractErrorMessage,
@@ -333,7 +334,7 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
                       size="xs"
                       onPress={() => {
                         const url = group().repoUrl;
-                        if (url) void openUrl(url);
+                        if (url) openSafePreviewLink(url);
                       }}
                     >
                       {settingsT("skillOpenRepo")}
@@ -436,7 +437,9 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
               <Scroll style={{ maxHeight: 220, backgroundColor: palette().canvas, borderRadius: RADIUS.control, padding: 8 }}>
                 <TextView
                   markdown={sanitizeSkillMarkdown(inlinePreviewSkill()!.detailMarkdown)}
+                  onLinkPress={(e) => openSafePreviewLink(e.url)}
                   selectable={true}
+                  options={{ links: true }}
                   styles={{
                     heading1: { fontSize: 14, fontWeight: "600", color: palette().ink },
                     paragraph: { fontSize: 12, lineHeight: 18, color: palette().ink },

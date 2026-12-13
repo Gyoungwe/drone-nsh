@@ -179,19 +179,22 @@ export function TaskAssistance(props: {
       layaError.set(extractErrorMessage("", fallbackZh, fallbackEn));
       return;
     }
+    const seq = generation;
     layaAction.set(kind);
     layaError.set(null);
     try {
       const next = await action();
+      if (seq !== generation) return;
       const normalized = normalizeLocalLayaStatus(next);
       if (normalized) localLaya.set(normalized);
     } catch (err) {
+      if (seq !== generation) return;
       const code = (err as { code?: unknown } | null)?.code;
       if (code !== "CANCELLED") {
         layaError.set(extractErrorMessage(err, fallbackZh, fallbackEn));
       }
     } finally {
-      if (layaAction() === kind) layaAction.set(null);
+      if (seq === generation && layaAction() === kind) layaAction.set(null);
     }
   };
 

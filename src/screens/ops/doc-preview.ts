@@ -30,7 +30,12 @@ export function safePreviewLinkUrl(rawUrl: string): string | null {
   if (!trimmed || /\s/u.test(trimmed) || !EXPLICIT_HTTP_SCHEME_RE.test(trimmed)) return null;
   try {
     const parsed = new URL(trimmed);
-    if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || !parsed.hostname) {
+    if (
+      (parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
+      !parsed.hostname ||
+      parsed.username ||
+      parsed.password
+    ) {
       return null;
     }
     return parsed.toString();
@@ -216,23 +221,27 @@ function sanitizeReferenceDefinitions(paragraph: string): string {
   const parts = paragraph.split(/(\r?\n)/);
   for (let idx = 0; idx < parts.length; idx += 2) {
     const line = parts[idx]!;
-    const match = /^[ ]{0,3}\[([^\]]+)\]:[ \t]*(.*)$/.exec(line);
+    const match = /^([ ]{0,3}(?:>[ ]?)*)\[([^\]]+)\]:[ \t]*(.*)$/.exec(line);
     if (!match) continue;
-    const label = match[1]!;
-    const rest = match[2]!.trim();
+    const prefix = match[1]!;
+    const label = match[2]!;
+    const rest = match[3]!.trim();
     if (rest) {
       const dest = extractLinkDestination(rest);
       if (!isSafeMarkdownLinkDestination(dest)) {
-        parts[idx] = `[blocked ref: ${cleanImageAltLabel(label)}]`;
+        parts[idx] = `${prefix}[blocked ref: ${cleanImageAltLabel(label)}]`;
       }
       continue;
     }
     const nextLine = parts[idx + 2];
-    if (nextLine !== undefined && nextLine.trim()) {
-      const dest = extractLinkDestination(nextLine.trim());
-      if (!isSafeMarkdownLinkDestination(dest)) {
-        parts[idx] = `[blocked ref: ${cleanImageAltLabel(label)}]`;
-        parts[idx + 2] = "";
+    if (nextLine !== undefined) {
+      const nextStripped = nextLine.replace(/^[ ]{0,3}(?:>[ ]?)*/, "").trim();
+      if (nextStripped) {
+        const dest = extractLinkDestination(nextStripped);
+        if (!isSafeMarkdownLinkDestination(dest)) {
+          parts[idx] = `${prefix}[blocked ref: ${cleanImageAltLabel(label)}]`;
+          parts[idx + 2] = "";
+        }
       }
     }
   }

@@ -1,7 +1,7 @@
 import { SlotHeader } from "../primitives/Frames";
 import { actionError } from "../i18n/feedback";
 import { mapJobState } from "../screens/ops/job-state";
-import { effect, openUrl, Scroll, signal, Text, View } from "nsh";
+import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input, TextView } from "nsh/base";
 import type { BotSquadronMember, ComputeJob, SkillCatalogEntry } from "../client";
 import { language } from "../i18n";
@@ -578,7 +578,7 @@ export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
             size="xs"
             onPress={() => {
               const url = repoHref();
-              if (url) void openUrl(url);
+              if (url) openSafePreviewLink(url);
             }}
           >
             {isZh() ? "转到仓库 ↗" : "Open Repo ↗"}
@@ -632,6 +632,7 @@ export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
             <View testID="inspector-skill-detail">
               <TextView
                 markdown={safeMarkdown()}
+                onLinkPress={(e) => openSafePreviewLink(e.url)}
                 selectable={true}
                 options={{ math: true, alerts: true, links: true }}
                 styles={{
