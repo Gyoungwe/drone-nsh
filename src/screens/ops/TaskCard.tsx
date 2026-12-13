@@ -47,9 +47,15 @@ function elapsed(job: ComputeJob, now: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+function normalizedProgress(job: ComputeJob): number | undefined {
+  if (!active(job) || !Number.isFinite(job.progress) || job.progress <= 0) return undefined;
+  const ratio = job.progress > 1 ? job.progress / 100 : job.progress;
+  return ratio < 1 ? ratio : undefined;
+}
+
 function progressLabel(job: ComputeJob): string | null {
-  if (!active(job) || !(job.progress > 0 && job.progress < 1)) return null;
-  return `${Math.round(job.progress * 100)}%`;
+  const ratio = normalizedProgress(job);
+  return ratio === undefined ? null : `${Math.round(ratio * 100)}%`;
 }
 
 function useOutput(props: Props, expanded: () => boolean) {
@@ -105,13 +111,24 @@ function useOutput(props: Props, expanded: () => boolean) {
 
 function useCopyFlash() {
   const copied = signal(false);
+  let disposed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  effect(() => () => {
+    disposed = true;
+    if (timer !== undefined) clearTimeout(timer);
+  });
   const copy = (value: string) => {
     if (!value) return;
-    void Clipboard.writeText(value);
-    copied.set(true);
-    if (timer !== undefined) clearTimeout(timer);
-    timer = setTimeout(() => copied.set(false), 1800);
+    void Clipboard.writeText(value)
+      .then(() => {
+        if (disposed) return;
+        copied.set(true);
+        if (timer !== undefined) clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (!disposed) copied.set(false);
+        }, 1800);
+      })
+      .catch(() => {});
   };
   return { copied, copy };
 }
@@ -122,17 +139,26 @@ function TaskDetails(props: Props & { expanded: boolean }) {
   const outCopy = useCopyFlash();
   const cancelling = signal(false);
   const failed = signal(false);
+  let disposed = false;
+  effect(() => () => {
+    disposed = true;
+  });
 
   const run = async (result: boolean) => {
+    if (!result && cancelling()) return;
     failed.set(false);
     if (!result) cancelling.set(true);
     try {
-      if (result) props.result?.(props.job, await props.ops.getJobResult(props.job.id), true);
-      else await props.cancel(props.job.id);
+      if (result) {
+        const text = await props.ops.getJobResult(props.job.id);
+        if (!disposed) props.result?.(props.job, text, true);
+      } else {
+        await props.cancel(props.job.id);
+      }
     } catch {
-      failed.set(true);
+      if (!disposed) failed.set(true);
     } finally {
-      if (!result) cancelling.set(false);
+      if (!result && !disposed) cancelling.set(false);
     }
   };
 
@@ -274,7 +300,7 @@ export function TaskCard(props: Props) {
       }}
     >
       <If when={props.job.state === "running"}>
-        <HorizonStreamBar testID={"ops-job-stream-" + props.job.id} active={true} progress={props.job.progress} height={2} />
+        <HorizonStreamBar testID={"ops-job-stream-" + props.job.id} active={true} progress={normalizedProgress(props.job)} height={2} />
       </If>
       <Collapsible
         open={expanded()}

@@ -44,4 +44,24 @@ test("Running tasks & bots collapse into centered pill, expand on click, and hid
   await app.host.send("finish_bot", null);
   await app.waitUntil(() => !app.shows("id:active-child-child-bot-1"));
   expect(app.texts().join("")).toContain("2 个运行中");
+
+  // Cancel remaining 2 jobs -> pill vanishes completely at 0 running
+  for (const id of ["direct-remote", "scheduler"]) {
+    await app.press("id:ops-job-log-btn-" + id);
+    await app.waitFor("id:ops-job-cancel-btn-" + id);
+    await app.press("id:ops-job-cancel-btn-" + id);
+    await app.waitUntil(() => !app.shows("id:ops-job-row-" + id));
+  }
+  await app.waitUntil(() => !app.shows("id:session-tasks-pill"));
+
+  // Completed direct task card loads tail page first and prepends earlier chunk without losing tail
+  await app.press("id:ops-job-log-btn-direct-paged");
+  await app.waitFor("id:ops-job-more-btn-direct-paged");
+  expect(app.texts().join("\n")).toContain("TAIL_CHUNK");
+  await app.press("id:ops-job-more-btn-direct-paged");
+  await app.waitUntil(() => !app.shows("id:ops-job-more-btn-direct-paged"));
+  const combined = app.texts().join("\n");
+  expect(combined).toContain("HEAD_CHUNK");
+  expect(combined).toContain("TAIL_CHUNK");
+  expect(combined.indexOf("HEAD_CHUNK")).toBeLessThan(combined.indexOf("TAIL_CHUNK"));
 });

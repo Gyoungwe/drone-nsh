@@ -34,8 +34,13 @@ export function SessionTasks(props: SessionTasksProps) {
   const hasActive = signal(false);
   const zh = () => language() === "zh";
 
+  let mounted = true;
+  effect(() => () => {
+    mounted = false;
+  });
+
   const update = (job: ComputeJob) => {
-    if (!props.session || job.sessionId !== props.session) return;
+    if (!mounted || !props.session || job.sessionId !== props.session) return;
     jobs.update((items) => {
       if (!isActiveJob(job)) return items.filter((item) => item.id !== job.id);
       return items.some((item) => item.id === job.id)

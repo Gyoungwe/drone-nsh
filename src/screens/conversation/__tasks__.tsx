@@ -1,5 +1,6 @@
 import { host, mount, signal, Text, View } from "nsh";
 import { createMockFixtureDriver, type ComputeJob, type SubagentHandoffSnapshot } from "../../client";
+import { TaskCard } from "../ops/TaskCard";
 import { SessionTasks } from "./SessionTasks";
 
 function Harness() {
@@ -43,13 +44,26 @@ function Harness() {
   client.ops.listJobs = async () => [
     base,
     { ...base, id: "direct-remote", hostId: "lab", command: "python3 train.py --epochs 50" },
-    { ...base, id: "scheduler", command: undefined, name: "Workflow", hostId: "cluster", progress: 0.68 },
+    { ...base, id: "scheduler", command: undefined, name: "Workflow", hostId: "cluster", progress: 68 },
     { ...base, id: "direct-done", hostId: "local", command: "echo done", state: "succeeded", exitCode: 0, elapsed: "0:05" },
     { ...base, id: "manual", sessionId: undefined },
     { ...base, id: "other", sessionId: "elsewhere" },
   ];
   client.ops.getJobLog = async (id) => `output:${id}`;
+  client.ops.getJobPage = async (_id, cursor) =>
+    cursor
+      ? { text: "HEAD_CHUNK\n", cursor: undefined }
+      : { text: "TAIL_CHUNK\n", cursor: "32" };
   client.ops.cancelJob = async (id) => ({ ...base, id, state: "cancelled", exitCode: -15 });
+  const doneJob: ComputeJob = {
+    ...base,
+    id: "direct-paged",
+    command: "echo paged",
+    state: "succeeded",
+    exitCode: 0,
+    elapsed: "0:03",
+    progress: 1,
+  };
   host.on("finish_bot", () => {
     bots.update((list) => list.map((b) => (b.childSessionId === "child-bot-1" ? { ...b, status: "completed" } : b)));
   });
@@ -62,6 +76,7 @@ function Harness() {
         activeBots={bots()}
         onOpenSubagent={(h) => openedBot.set(h.childSessionId)}
       />
+      <TaskCard job={doneJob} ops={client.ops} cancel={() => undefined} />
     </View>
   );
 }
