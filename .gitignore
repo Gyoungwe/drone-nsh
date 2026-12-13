@@ -1,2 +1,10 @@
 .nsh/
 target/
+.local/
+.env
+.env.*
+*.pem
+*.key
+auth.json
+credentials.json
+.DS_Store
