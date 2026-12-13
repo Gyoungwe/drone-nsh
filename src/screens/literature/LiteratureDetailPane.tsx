@@ -35,8 +35,10 @@ export interface LiteratureDetailPaneProps {
  * Strictly zero idle WebView placeholders or duplicate preview buttons.
  */
 export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
-  const showZh = () => props.abstractMode === "zh" || props.abstractMode === "bilingual";
-  const showEn = () => props.abstractMode === "en" || props.abstractMode === "bilingual";
+  const hasZh = () => Boolean(props.paper?.abstractZh?.trim());
+  const hasEn = () => Boolean(props.paper?.abstractEn?.trim());
+  const showZh = () => hasZh() && (!hasEn() || props.abstractMode !== "en");
+  const showEn = () => hasEn() && (!hasZh() || props.abstractMode !== "zh");
 
   const verificationDescription = (paper: LiteratureRecord): string => {
     if (paper.verification === "verified") return lt("lit.verifyVerified");
@@ -167,6 +169,7 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
               borderTopColor: palette().border,
             }}
           >
+            <If when={hasZh() && hasEn()}>
             <Segmented<AbstractViewMode>
               testID="lit-abstract-segmented"
               label={lt("lit.abstractLabel")}
@@ -179,6 +182,10 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
                 { value: "bilingual", label: lt("lit.abstractBilingual") },
               ]}
             />
+            </If>
+            <If when={!hasZh() && !hasEn()}>
+              <Text style={{ fontSize: 12, color: palette().inkMuted }}>暂无摘要</Text>
+            </If>
 
             <View
               style={{

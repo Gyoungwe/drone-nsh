@@ -125,6 +125,8 @@ describe("LiteratureScreen v2 (NSH-8d)", () => {
 
     // Card 1: Selection translation (EN -> ZH via sample chip, then ZH -> EN)
     await app.press("id:lit-translate-sample-en");
+    await app.waitFor("id:lit-quote-selection");
+    await app.press("id:lit-quote-selection");
     await app.press("id:lit-translate-submit-btn");
     await app.waitFor("id:lit-translate-result");
     await app.waitFor("id:lit-translate-model-badge");

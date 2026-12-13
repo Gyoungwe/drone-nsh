@@ -1,5 +1,19 @@
 import { describe, expect, open, test } from "nsh/test";
 
+test("项目新建与迁移选择目录后仍可修改路径", async () => {
+  const app = await open("./projects/__harness__.tsx", { width: 1280, height: 820, platform: "macos" });
+  await app.press("id:project-migrate-toggle-btn");
+  await app.press("id:project-migrate-pick");
+  await app.press("id:project-migrate-cwd-btn");
+  await app.waitFor("/research/研究资料");
+  await app.press("id:project-create-open-btn");
+  await app.type("id:project-create-name-input", "新课题");
+  await app.press("id:project-create-pick");
+  await app.type("id:project-create-cwd-input", "/第二期");
+  await app.press("id:project-create-submit-btn");
+  await app.waitFor("/research/研究资料/第二期");
+});
+
 describe("NSH-8c ProjectsScreen & Knowledge/Memory Screen Upgrades", () => {
   test("ProjectsScreen collapses path migration by default, validates & migrates on expand, edits background, and renders recent batches", async () => {
     const app = await open("./projects/__harness__.tsx", {

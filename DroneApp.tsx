@@ -51,6 +51,21 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   });
 
   const isZh = () => language() === "zh";
+  const answeringTrust = signal(false);
+  const trustFailed = signal(false);
+  const answerTrust = async (decision: "deny" | "always") => {
+    const request = app.trustRequests()[0];
+    if (!request || answeringTrust()) return;
+    answeringTrust.set(true);
+    trustFailed.set(false);
+    try {
+      await app.client().ops.approveAction(request.requestId, decision);
+    } catch {
+      if (request === app.trustRequests()[0]) trustFailed.set(true);
+    } finally {
+      answeringTrust.set(false);
+    }
+  };
 
   const customInspectorTitle = () => {
     const custom = app.customInspector();
@@ -127,12 +142,33 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         </View>
       </If>
 
+      <If when={app.trustRequests().length > 0}>
+        <InlineBanner tone="warn" testID="project-trust"
+          title={trustFailed()
+            ? (isZh() ? "未能保存选择，请重试" : "Could not save your choice. Try again.")
+            : (isZh() ? "是否允许加载此项目的本地扩展和设置？" : "Allow this project’s local extensions and settings?")}
+          actions={
+            <View style={{ flexDirection: "row", gap: 6 }}>
+              <V2Button testID="project-trust-deny" variant="secondary" size="sm"
+                disabled={answeringTrust()} onPress={() => void answerTrust("deny")}>
+                {isZh() ? "不信任" : "Do not trust"}
+              </V2Button>
+              <V2Button testID="project-trust-always" variant="ghost" size="sm"
+                disabled={answeringTrust()} onPress={() => void answerTrust("always")}>
+                {isZh() ? "始终信任" : "Always trust"}
+              </V2Button>
+            </View>
+          }>
+          {app.trustRequests()[0]?.subject ?? ""}
+        </InlineBanner>
+      </If>
+
       {/* Unified Coplanar Paper & Ink Workbench Shell + 7 Native Views + Global StatusBar */}
       <WorkbenchShell
         testID="drone-workbench-shell"
         route={app.route()}
         onRouteChange={app.setRoute}
-        sessions={app.sessions()}
+        sessions={app.sessions().map(s => ({ ...s, cwd: app.displayCwd(s.cwd) }))}
         activeSessionId={app.activeSessionId()}
         activeProjectName={app.activeProject()?.name}
         onNewSession={() => {
@@ -143,7 +179,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           void app.archiveSession(id);
         }}
         workspaceFiles={app.workspaceFiles()}
-        workspacePath={app.activeCwd()}
+        workspacePath={app.displayCwd(app.activeCwd())}
         onSelectFile={app.openFilePreview}
         contextUsage={app.contextUsage()}
         stageSummary={app.stageSummary()}
@@ -182,15 +218,16 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         <View style={{ flex: 1, minHeight: 0 }}>
           <If when={app.route() === "home"}>
             <HomeScreen
+              client={app.client()}
               testID="screen-home"
+              project={app.activeProject()?.name}
+              workspaceFiles={app.workspaceFiles()}
               selectedBot={app.activeBot()}
               onSelectBot={(botId) => app.activeBot.set(botId)}
               models={app.models()}
               selectedModelId={app.selectedModelId()}
               onSelectModel={app.selectModel}
-              onSubmitPrompt={(payload) => {
-                void app.submitFromHome(payload);
-              }}
+              onSubmitPrompt={app.submitFromHome}
               recentSessions={app.sessions()}
               onOpenSession={app.openSession}
               submitting={app.submittingHome()}
@@ -214,9 +251,12 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
 
           <If when={app.route() === "conversation" && Boolean(app.activeSessionId())}>
             <ConversationScreen
+              takeFirstTurn={app.takeFirstTurn}
               testID="screen-conversation"
               client={app.client()}
               sessionId={app.activeSessionId()!}
+              project={app.activeProject()?.name}
+              workspaceFiles={app.workspaceFiles()}
               selectedBot={app.activeBot()}
               onSelectBot={(botId) => app.activeBot.set(botId)}
               models={app.models()}

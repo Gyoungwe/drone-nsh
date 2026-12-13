@@ -263,7 +263,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         const id = `sess-${Date.now()}-${sessions.length + 1}`;
         const summary: SessionSummary = {
           id,
-          title: input.title ?? "新科研任务",
+          title: input.title ?? "新会话",
           cwd: input.cwd,
           botId: input.botId ?? "bee",
           updatedAt: Date.now(),
@@ -606,6 +606,11 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return { ...rec };
       },
 
+      async previewPage(id, page) {
+        const record = literatureRecords.find(item => item.id === id);
+        if (!record || record.previewKind !== "pdf" || page !== 1) throw new Error("无法打开原文");
+        return { pages: 1, html: decodeURIComponent(buildMockPaperPreviewUrl(record).split(",").slice(1).join(",")) };
+      },
       async previewUrl(id) {
         const rec = literatureRecords.find((r) => r.id === id);
         if (!rec) throw new Error(`Literature not found: ${id}`);

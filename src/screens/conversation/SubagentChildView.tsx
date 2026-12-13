@@ -1,6 +1,9 @@
+import { BotAvatar } from "../home/BotSelect";
+import {childEvent} from "./turn";
 import { actionError } from "../../i18n/feedback";
 import { batch, effect, Scroll, signal, Text, View } from "nsh";
-import { Input, TextView } from "nsh/base";
+import { ConversationComposer } from "./ConversationComposer";
+import { TextView } from "nsh/base";
 import type {
   ChatMessage,
   DroneClient,
@@ -12,6 +15,7 @@ import { assistantTheme, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../.
 import { ct } from "./strings";
 
 export interface SubagentChildViewProps {
+  readonly parentSessionId: string;
   readonly client: DroneClient;
   readonly handoff: SubagentHandoffSnapshot;
   readonly onBack: () => void;
@@ -70,7 +74,6 @@ function statusLabel(status: SubagentHandoffSnapshot["status"]): string {
 export function SubagentChildView(props: SubagentChildViewProps) {
   const snapshot = signal<SubagentHandoffSnapshot>(props.handoff);
   const draft = signal("");
-  const isComposing = signal(false);
   const sending = signal(false);
   const errorText = signal<string | null>(null);
 
@@ -84,11 +87,21 @@ export function SubagentChildView(props: SubagentChildViewProps) {
       errorText.set(null);
     });
 
+    let changed=false;
+    const unsubscribe=activeClient.events.subscribe(event=>{
+      const next=childEvent(snapshot(),event);
+      if(next!==snapshot()){changed=true; snapshot.set(next);}
+      if(event.type==="tool_stage" && event.handoff?.childSessionId===incoming.childSessionId) {
+        if ((event.handoff.revision ?? Infinity) < (snapshot().revision ?? 0)) return;
+        changed=true;
+        snapshot.set({...snapshot(), ...event.handoff, childMessages:snapshot().childMessages});
+      }
+    });
     void activeClient.sessions
       .getChild(incoming.childSessionId)
       .then((fresh) => {
-        if (!cancelled && fresh) {
-          snapshot.set(fresh);
+        if (!cancelled && !changed && fresh) {
+          snapshot.set({ ...incoming, ...fresh, readOnly: incoming.readOnly || fresh.readOnly, status:incoming.status });
         }
       })
       .catch(() => {
@@ -97,17 +110,17 @@ export function SubagentChildView(props: SubagentChildViewProps) {
 
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   });
 
   const current = () => snapshot();
   const insect = () => resolveInsect(current().botId);
   const botLabel = () => (language() === "en" ? insect().labelEn : insect().labelZh);
-  const canSend = () => draft().trim().length > 0 && !isComposing() && !sending();
 
   const handleSend = async () => {
     const text = draft().trim();
-    if (!text || sending()) return;
+    if (!text || sending() || current().readOnly) return;
     const childId = current().childSessionId;
 
     batch(() => {
@@ -117,10 +130,12 @@ export function SubagentChildView(props: SubagentChildViewProps) {
     });
 
     try {
-      await props.client.sessions.sendToChild(childId, text);
-      const refreshed = await props.client.sessions.getChild(childId);
-      if (refreshed) {
-        snapshot.set(refreshed);
+      await props.client.sessions.sendToChild(childId, text, props.parentSessionId);
+      const previous = current();
+      const refreshed = await props.client.sessions.getChild(childId).catch(() => null);
+      if (current() !== previous) return;
+      if (refreshed && refreshed.childMessages.length > previous.childMessages.length) {
+        snapshot.set({ ...previous, ...refreshed });
       } else {
         const optimistic: ChatMessage = {
           id: `child-local-${Date.now()}`,
@@ -175,16 +190,7 @@ export function SubagentChildView(props: SubagentChildViewProps) {
             {ct("conv.subagentBack")}
           </V2Button>
           <Text style={{ fontSize: 12, color: palette().inkSubtle }}>/</Text>
-          <View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: RADIUS.pill,
-              backgroundColor: insect().fill,
-              borderWidth: 1.5,
-              borderColor: insect().stroke,
-            }}
-          />
+          <BotAvatar id={current().botId} />
           <Text
             style={{
               fontSize: 12,
@@ -301,16 +307,7 @@ export function SubagentChildView(props: SubagentChildViewProps) {
                   }}
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                    <View
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: RADIUS.pill,
-                        backgroundColor: resolveInsect(msg().botId ?? current().botId).fill,
-                        borderWidth: 1.5,
-                        borderColor: resolveInsect(msg().botId ?? current().botId).stroke,
-                      }}
-                    />
+                    <BotAvatar id={msg().botId ?? current().botId} />
                     <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
                       {language() === "en"
                         ? resolveInsect(msg().botId ?? current().botId).labelEn
@@ -326,6 +323,9 @@ export function SubagentChildView(props: SubagentChildViewProps) {
                       {formatClock(msg().createdAt)}
                     </Text>
                   </View>
+                  <Each of={msg().processSteps??[]} key={(s,i)=>s.id??String(i)}>
+                    {s=><Text style={{fontSize:12,color:palette().inkMuted}}>{s().label} {s().detail??""}</Text>}
+                  </Each>
                   <TextView
                     markdown={msg().content}
                     selectable={true}
@@ -367,55 +367,15 @@ export function SubagentChildView(props: SubagentChildViewProps) {
         </InlineBanner>
       </If>
 
-      {/* Direct Interject / Follow-up Input */}
-      <View
-        style={{
-          borderRadius: RADIUS.panel,
-          borderWidth: 1,
-          borderColor: palette().borderStrong,
-          backgroundColor: palette().surface,
-          padding: 10,
-          flexDirection: "row",
-          alignItems: "flex-end",
-          gap: 8,
-        }}
-      >
-        <Input
-          testID="subagent-input"
-          value={draft()}
-          multiline={true}
-          submitBehavior="submit"
-          returnKeyType="send"
-          placeholder={ct("conv.subagentPlaceholder")}
-          onChange={(e) => draft.set(e.value)}
-          onCompositionChange={(e) => isComposing.set(e.composing)}
-          onSubmit={() => {
-            if (canSend()) void handleSend();
-          }}
-          style={{
-            flex: 1,
-            minHeight: 38,
-            maxHeight: 110,
-            borderRadius: RADIUS.control,
-            borderWidth: 1,
-            borderColor: palette().border,
-            backgroundColor: palette().surfaceSubtle,
-            paddingHorizontal: 10,
-            paddingVertical: 8,
-            fontSize: 13,
-            color: palette().ink,
-          }}
-        />
-        <V2Button
-          variant="primary"
-          size="sm"
-          testID="subagent-send-btn"
-          disabled={!canSend()}
-          onPress={() => void handleSend()}
-        >
-          {ct("conv.subagentSend")}
-        </V2Button>
-      </View>
+      <If when={!!current().readOnly}>
+        <Text style={{ fontSize: 12, color: palette().inkMuted }}>此子会话仅供查阅</Text>
+      </If>
+      <If when={!current().readOnly}>
+        <ConversationComposer mode="child" testID="child-composer" draft={draft()}
+          onDraftChange={value => draft.set(value)} blocked={sending()} running={false}
+          queueCount={0} attachments={[]} onSend={() => void handleSend()} onAbort={() => {}}
+          quote={current().childMessages.filter(row => row.role === "assistant" && row.content).at(-1)?.content} />
+      </If>
     </View>
   );
 }

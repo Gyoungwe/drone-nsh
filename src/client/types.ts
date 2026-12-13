@@ -14,6 +14,7 @@ export type MobileAccessMode = "readonly" | "collaborate";
 export type PermissionDecision = "deny" | "once" | "session" | "always";
 
 export interface SessionSummary {
+  thinkingLevel?: string;
   id: string;
   title: string;
   cwd: string;
@@ -25,6 +26,11 @@ export interface SessionSummary {
 }
 
 export interface ProcessTraceStep {
+  readonly capability?: { kind: string; name: string; source: string; count: number };
+  readonly domains?: readonly string[];
+  readonly id?: string;
+  readonly sourceCount?: number;
+  readonly sources?: readonly { title: string; path?: string; scope?: "project" | "global" }[];
   readonly kind: "jev" | "thinking" | "tool" | "memory" | "knowledge";
   readonly label: string;
   readonly detail?: string;
@@ -33,6 +39,13 @@ export interface ProcessTraceStep {
 }
 
 export interface SubagentHandoffSnapshot {
+  revision?: number;
+  readOnly?: boolean;
+  failedChecks?: number;
+  task?: string;
+  verdict?: string;
+  artifactCount?: number;
+  checkCount?: number;
   readonly childSessionId: string;
   readonly botId: InsectId;
   readonly title: string;
@@ -97,6 +110,8 @@ export interface PermissionRequest {
   subject: string;
   risk: "low" | "medium" | "high";
   sessionOnly?: boolean;
+  explicit?: boolean;
+  sessionScope?: "ssh-host-routine";
   notes?: string;
 }
 
@@ -105,6 +120,8 @@ export interface SessionDetail {
   messages: readonly ChatMessage[];
   context: ContextUsageSnapshot;
   pendingAsk?: AskRequest;
+  pendingAsks?: readonly AskRequest[];
+  pendingPermissions?: readonly PermissionRequest[];
   pendingPermission?: PermissionRequest;
 }
 
@@ -388,8 +405,9 @@ export interface MobileLinkStatus {
 
 export type DroneEvent =
   | { type: "stream_delta"; sessionId: string; messageId: string; delta: string; done?: boolean }
-  | { type: "tool_stage"; sessionId: string; stage: string; phase: "running" | "done" | "error"; progress?: number }
+  | { type: "tool_stage"; messageId?: string; steps?: readonly ProcessTraceStep[]; handoff?: SubagentHandoffSnapshot; sessionId: string; stage: string; phase: "running" | "done" | "error"; progress?: number }
   | { type: "ask_request"; request: AskRequest }
+  | { type: "ask_resolved"; sessionId: string; requestId: string }
   | { type: "permission_request"; request: PermissionRequest }
   | { type: "permission_resolved"; requestId: string; decision: PermissionDecision }
   | { type: "job_updated"; job: ComputeJob }
@@ -404,17 +422,22 @@ export interface DroneClient {
   readonly sessions: {
     list(): Promise<SessionSummary[]>;
     get(sessionId: string): Promise<SessionDetail>;
-    create(input: { cwd: string; title?: string; botId?: InsectId }): Promise<SessionSummary>;
-    send(sessionId: string, text: string): Promise<{ messageId: string }>;
+    create(input: { cwd: string; title?: string; botId?: InsectId; modelRef?: string; thinkingLevel?: string }): Promise<SessionSummary>;
+    reselectWorkspace?(sessionId: string): Promise<boolean>;
+    send(sessionId: string, text: string, attachments?: readonly string[], config?: { thinkingLevel?: string; modelRef?: string }): Promise<{ messageId: string }>;
     abort(sessionId: string): Promise<void>;
     respondAsk(requestId: string, answers: Record<string, string | string[]>): Promise<void>;
     archive(sessionId: string): Promise<void>;
     contextUsage(sessionId: string): Promise<ContextUsageSnapshot>;
-    sendToChild(childSessionId: string, text: string): Promise<{ messageId: string }>;
+    sendToChild(childSessionId: string, text: string, parentSessionId?: string): Promise<{ messageId: string }>;
     getChild(childSessionId: string): Promise<SubagentHandoffSnapshot | null>;
   };
 
   readonly workspace: {
+    pickProjectFolder?(): Promise<string | null>;
+    pickLiterature?(folder: boolean): Promise<string[]>;
+    pickAttachment?(): Promise<{id:string; name:string; path:string; kind:"file"} | null>;
+    validateAttachments?(paths: readonly string[]): Promise<void>;
     listFiles(cwd: string, subPath?: string): Promise<WorkspaceEntry[]>;
     readFile(path: string): Promise<string>;
     writeFile(path: string, content: string): Promise<void>;
@@ -442,6 +465,7 @@ export interface DroneClient {
     list(): Promise<LiteratureRecord[]>;
     inspect(id: string): Promise<LiteratureRecord>;
     previewUrl(id: string): Promise<string>;
+    previewPage?(id: string, page: number): Promise<{ html: string; pages: number }>;
     importPaths?(input: { paths: string[]; category?: string }): Promise<LiteratureRecord[]>;
     importRecord(input: { queryOrDoi: string; category?: string }): Promise<LiteratureRecord>;
     translateSelection(

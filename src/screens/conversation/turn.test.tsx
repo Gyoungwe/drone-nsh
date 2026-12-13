@@ -1,0 +1,164 @@
+import { open, test, expect } from "nsh/test";
+
+test("能力签仅使用本轮已上报的调用及次数", () => {
+  const call = { kind:"tool", label:"调用工具", status:"done" } as const;
+  expect(badges([call]).length).toBe(0);
+  const labels = badges([
+    { ...call, capability: { kind:"mcp", name:"lookup", source:"papers", count:3 } },
+    { ...call, status:"running", capability:{kind:"skill", name:"review",source:"research",count:1} },
+  ]).map(item => item.label);
+  expect(labels).toContain("加载：papers · lookup MCP ×3");
+  expect(labels).toContain("正在展开：review 技能 ×1");
+});
+import { createMockFixtureDriver } from "../../client";
+import { createReviews } from "./ReviewDialogs";
+import { badges } from "./RouteBadges";
+
+test("保留路由提示和实际调用，重复工具只显示一个标签", () => {
+  const run = { kind: "tool", label: "执行分析", status: "done" } as const;
+  const labels = badges([
+    { kind: "jev", label: "任务分配", domains: ["writing-review", "literature-web"], status: "done" },
+    run, run,
+  ]).map(item => item.label);
+  expect(labels.join("|")).toBe("✎ 写作审稿|§ 文献|▶ 运行");
+});
+import { railWidth, sessionTitle, workspaceLabel } from "./layout";
+import { phase, recentSteps, receiptLabel, traceSummary, upsertTrace } from "./turn";
+
+test("只处理当前会话的提案，采纳后回读项目或全局记忆", async () => {
+  for (const scope of ["项目", "全局"]) {
+    const app = await open("./__proposal_harness__.tsx");
+    await app.waitFor("记到" + scope);
+    await app.press("记到" + scope);
+    await app.waitFor("已写入" + scope + "记忆");
+    expect(app.shows("忽略")).toBe(false);
+  }
+});
+
+test("连续审批按请求去重，断开清空，恢复只展示本会话尚未处理的请求", async () => {
+  const client = createMockFixtureDriver();
+  const session = "sess-lung-gut-01";
+  const detail = await client.sessions.get(session);
+  const reviews = createReviews();
+  reviews.restore(detail);
+  const request = { ...detail.pendingPermission!, requestId: "second" };
+  for (const sessionId of ["other", session, session])
+    reviews.receive({ type: "permission_request", request: { ...request, sessionId } }, session, client);
+  expect(reviews.pending().length).toBe(3);
+  const first = reviews.pending()[0]!;
+  await reviews.submit(first, () => client.ops.approveAction(first.requestId, "deny"));
+  expect(reviews.pending()[0]!.requestId).toBe("second");
+  reviews.receive({ type: "permission_resolved", requestId: "second", decision: "deny" }, session, client);
+  expect(reviews.processed()).toBe(2);
+  reviews.receive({ type: "connection_state", state: "disconnected" }, session, client);
+  expect(reviews.pending().length).toBe(0);
+  reviews.receive({ type: "connection_state", state: "connected" }, session, client);
+  await new Promise(resolve => setTimeout(resolve, 40));
+  expect(reviews.pending()[0]!.requestId).toBe(detail.pendingAsk!.requestId);
+});
+
+test("子助手完成回执保留任务，旧事件不会重新激活任务", () => {
+  const event = {
+    type: "tool_stage", sessionId: "parent", messageId: "turn", steps: [], stage: "子助手", phase: "running",
+    handoff: { childSessionId: "child", botId: "bee", title: "审核", task: "核对报告", status: "running",
+      stepCount: 0, childMessages: [], summary: "", revision: 1 },
+  } as const;
+  const rows = upsertTrace([], event);
+  const completed = upsertTrace(rows, { ...event, messageId: "next", handoff: {
+    ...event.handoff, task: undefined, status: "completed", revision: 2, artifactCount: 1, checkCount: 2, verdict: "pass",
+  } });
+  const result = upsertTrace(completed, event);
+  expect(result.length).toBe(1);
+  expect(result[0]!.subagentHandoff!.task).toBe("核对报告");
+  const child = result[0]!.subagentHandoff!;
+  expect(receiptLabel(child)).toBe("已完成 · 结论：通过 · 产物 1 份 · 检查 2 项");
+  expect(receiptLabel({...child, verdict:"issue"})).toContain("已完成 · 结论：有保留");
+  expect(receiptLabel({...child, verdict:"fail"})).toContain("已完成 · 结论：不通过");
+  expect(receiptLabel({...child, status:"failed", verdict:"issue"})).not.toContain("已完成");
+});
+
+test("过程按稳定 ID 合并，显示当前动作和来源数，完成折叠，错误保留", () => {
+  const event = {
+    type: "tool_stage",
+    messageId: "turn",
+    sessionId: "s",
+    stage: "读取文件",
+    phase: "running",
+    steps: [{ id: "read", label: "读取文件", kind: "tool", status: "running", sourceCount: 2 }],
+  } as const;
+  const rows = upsertTrace([], event);
+  expect(traceSummary(rows[0]!.processSteps!, true)).toContain("读取文件 · 2");
+  for (const status of ["done", "error"] as const) {
+    const steps = upsertTrace(rows, { ...event, steps: [{ ...event.steps[0], status }] })[0]!.processSteps!;
+    expect(steps.length).toBe(1);
+    expect(phase(steps)).toBe(status);
+  }
+});
+
+test("子助手只展示最近三步", () => {
+  const lines = recentSteps({
+    childSessionId: "child",
+    title: "资料",
+    botId: "bee",
+    status: "running",
+    summary: "",
+    stepCount: 4,
+    childMessages: ["一", "二", "三", "四"].map((content) => ({
+      id: content,
+      content,
+      role: "assistant",
+      createdAt: 0,
+    })),
+  });
+  expect(lines.join("")).toBe("二三四");
+});
+
+test("本轮记忆可由右栏打开原文",async()=>{
+ const app=await open("../../../__app_harness__.tsx",{width:1600,height:950,platform:"macos"});
+ await app.press("id:sidebar-session-open-sess-lung-gut-01");
+  await app.press("id:review-later");
+ await app.waitFor("id:turn-memory");
+ await app.wait(80);
+ expect(app.texts().join("|")).toContain("本轮记忆 · 1 条");
+ expect(app.texts()).toContain("知识库 · 1 篇");
+ await app.press("id:turn-memory >> text:scVI 跨组织整合标准参数");
+ await app.waitFor("id:source-original");
+ await app.press("← 返回本轮来源");
+ await app.press("id:turn-memory >> text:scVI 批次校正基准参数");
+ await app.wait(50);
+ expect(app.texts().join("|")).toContain("保留 condition 生物学差异");
+ await app.press("← 返回本轮来源");
+ await app.type("id:conversation-input", "新一轮");
+ await app.press("id:composer-send-btn");
+ await app.waitFor("id:turn-sources-empty");
+});
+
+test("默认标题和临时工作区", () => {
+  expect(sessionTitle("Untitled session")).toBe("新会话");
+  expect(workspaceLabel("/var/folders/T/nsh-test-1")).toBe("默认工作区");
+});
+
+test("拖宽右栏时阅读区最多 1040", async () => {
+  expect(railWidth(0, 1300)).toBe(296);
+  const app = await open("../../../__app_harness__.tsx", { width: 1800, height: 950, platform: "macos" });
+  await app.press("id:sidebar-session-open-sess-lung-gut-01");
+  await app.press("id:review-later");
+  await app.waitFor("id:conversation-message-list");
+  expect(app.layout("id:conversation-message-list")!.width).toBe(1040);
+  await app.drag("id:rail-resize", { x: -100 });
+  expect(app.layout("id:conversation-rail")!.width > 350).toBe(true);
+});
+
+test("附件失效时阻止发送，保留草稿并允许移除", async () => {
+  const app = await open("./__test_harness__.tsx");
+  await app.press("id:review-later");
+  await app.press("id:harness-toggle-slow");
+  await app.press("id:composer-attach-btn");
+  await app.type("id:conversation-input", "文件检查");
+  await app.press("id:composer-send-btn");
+  await app.wait(80);
+  expect(app.texts().join(" ")).toContain("无法读取附件");
+  expect(app.shows("id:attachment-chip-att-py")).toBe(true);
+  await app.press("id:attachment-remove-att-py");
+  expect(app.shows("id:conv-error-banner")).toBe(false);
+});

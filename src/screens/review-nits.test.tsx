@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { RustPipeDriver } from "../client/rust-pipe-driver";
 import { createDroneApp } from "../app/use-drone-app";
+import type { MockDroneClient } from "../client";
 import { pickerPaths, importLimitMessage } from "./literature/LiteratureScreen";
 import { settingsT } from "./settings/strings";
 import { language } from "../i18n";
@@ -23,6 +24,26 @@ test("the pipe factory receives no launch options", async () => {
   expect(JSON.parse(hello).type).toBe("hello");
   expect(hello.includes("extra")).toBe(false);
   expect(hello.includes("unused")).toBe(false);
+});
+
+test("project trust is actionable before a conversation exists and clears on denial", async () => {
+  const app = createDroneApp({kind:"mock"});
+  try {
+    await Promise.resolve();
+    const client = app.client() as MockDroneClient;
+    const request = {
+      requestId: "trust-1", sessionId: "", action: "project_trust",
+      subject: "/project", risk: "high" as const,
+    };
+    client.emitDemoEvent({type:"permission_request", request:{...request, action:"tool", sessionId:"s1"}});
+    expect(app.trustRequests().length).toBe(0);
+    client.emitDemoEvent({type:"permission_request", request});
+    expect(app.trustRequests()[0]?.subject).toBe("/project");
+    await client.ops.approveAction(request.requestId, "deny");
+    expect(app.trustRequests().length).toBe(0);
+  } finally {
+    app.dispose();
+  }
 });
 
 test("picker accepts cancellation and absolute paths only", () => {

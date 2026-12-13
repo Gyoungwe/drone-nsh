@@ -67,6 +67,12 @@ export const INITIAL_SUBAGENT_HANDOFFS: Record<string, SubagentHandoffSnapshot> 
         createdAt: Date.now() - 210_000,
       },
       {
+        processSteps: [
+          {kind:"tool",label:"检索引文",status:"done"},
+          {kind:"tool",label:"核对跨组织样本",status:"done"},
+          {kind:"knowledge",label:"查阅批次校正基准",status:"done"},
+          {kind:"thinking",label:"比较稀有亚群保真度",status:"done"},
+        ],
         id: "child-m2",
         role: "assistant",
         botId: "dragonfly",
@@ -205,6 +211,7 @@ export const INITIAL_MESSAGES: Record<string, ChatMessage[]> = {
         {
           kind: "memory",
           label: "召回项目记忆：scVI 批次校正基准参数",
+          sources: [{ title: "scVI 批次校正基准参数" }],
           detail: "n_latent=30, gene_likelihood='nb'",
           durationMs: 48,
           status: "done",
@@ -212,6 +219,7 @@ export const INITIAL_MESSAGES: Record<string, ChatMessage[]> = {
         {
           kind: "knowledge",
           label: "引用知识库：protocols/scvi-integration.md",
+          sources: [{ title: "scVI 跨组织整合标准参数", path: "protocols/scvi-integration.md" }],
           detail: "iLISI >= 2.1, cLISI <= 1.08",
           durationMs: 65,
           status: "done",

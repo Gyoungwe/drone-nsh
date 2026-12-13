@@ -44,10 +44,13 @@ const assistantRoles = new Map<string, InsectId>([
   ["literature", "dragonfly"], ["knowledge", "ant"],
 ]);
 
-export function assistantTheme(id: string) {
+export function assistantInsect(id: string): InsectId {
   const key = assistantRoles.get(id) ?? id;
-  return Object.prototype.hasOwnProperty.call(INSECT_COLORS, key)
-    ? INSECT_COLORS[key as InsectId] : INSECT_COLORS.bee;
+  return Object.prototype.hasOwnProperty.call(INSECT_COLORS, key) ? key as InsectId : "bee";
+}
+
+export function assistantTheme(id: string) {
+  return INSECT_COLORS[assistantInsect(id)];
 }
 
 export function assistantName(name: string, zh: boolean): string {

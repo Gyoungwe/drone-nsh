@@ -136,6 +136,7 @@ export function ContextMenu(props: ContextMenuProps) {
 }
 
 export interface FoldProps {
+  leading?: JSX.Element;
   summary: string;
   trailing?: JSX.Element;
   defaultOpen?: boolean;
@@ -183,10 +184,11 @@ export function Fold(props: FoldProps) {
           gap: 8,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <View style={{ flexDirection: "row", flexShrink: 1, flexWrap: "wrap", alignItems: "center", gap: 6 }}>
           <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
             {isOpen() ? "▾" : "▸"}
           </Text>
+          {props.leading}
           <Text style={{ fontSize: 12, fontWeight: "500", color: palette().inkMuted }}>
             {props.summary}
           </Text>

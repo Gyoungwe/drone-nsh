@@ -1,5 +1,6 @@
 import {
   computed,
+  PanResponder,
   horizontalSizeClass,
   signal,
   View,
@@ -16,6 +17,8 @@ import type {
   WorkspaceEntry,
 } from "../../client/types";
 import { t, type I18nKey } from "../../i18n";
+import {MemorySources} from "../conversation/Sources";
+import {railWidth,sessionTitle,workspaceLabel} from "../conversation/layout";
 import { HorizonStreamBar } from "../../motion";
 import { EditorialSheet } from "../../primitives";
 import { palette } from "../../theme";
@@ -149,6 +152,15 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   const desktopSidebarOpen = () =>
     props.sidebarOpen !== undefined ? props.sidebarOpen : internalSidebarOpen();
 
+  const requestedWidth=signal(296);
+  const width=()=>railWidth(requestedWidth(),windowSize().width-(desktopSidebarOpen()?248:0));
+  let start=296;
+  const pan=PanResponder.create({
+    onStartShouldSetPanResponder:()=>true,
+    onMoveShouldSetPanResponder:()=>true,
+    onPanResponderGrant:()=>{start=width();},
+    onPanResponderMove:(_,gesture)=>requestedWidth.set(railWidth(start-gesture.dx,windowSize().width-(desktopSidebarOpen()?248:0))),
+  });
   const desktopInspectorOpen = () =>
     props.inspectorOpen !== undefined
       ? props.inspectorOpen
@@ -179,7 +191,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
 
   const headerTitle = () =>
     props.route === "conversation"
-      ? (activeSession()?.title ?? t("nav.conversation"))
+      ? (sessionTitle(activeSession()?.title ?? t("nav.conversation")))
       : t(ROUTE_TITLES[props.route]);
 
   const breadcrumbPrefix = () => {
@@ -223,7 +235,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     <SidebarPane
       route={props.route}
       onRouteChange={handleRouteChange}
-      sessions={props.sessions}
+      sessions={props.sessions.map(s=>({...s,title:sessionTitle(s.title),cwd:workspaceLabel(s.cwd)}))}
       activeSessionId={props.activeSessionId}
       onNewSession={handleNewSession}
       onSelectSession={handleSelectSession}
@@ -241,7 +253,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       contextUsage={props.contextUsage}
       stageSummary={props.stageSummary}
       isRunning={isRunning()}
-      workspacePath={props.workspacePath ?? activeSession()?.cwd}
+      workspacePath={props.route==="conversation" ? workspaceLabel(props.workspacePath||activeSession()?.cwd||"") : props.workspacePath ?? activeSession()?.cwd}
       showLegacyMemory={props.showLegacyMemory}
       memoryItems={props.memoryItems}
       onSaveMemory={props.onSaveMemory}
@@ -299,7 +311,6 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
             breadcrumbPrefix={breadcrumbPrefix()}
             title={headerTitle()}
             isRunning={isRunning()}
-            onOpenCommandPalette={props.onOpenCommandPalette}
           />
 
           <If when={isRunning()}>
@@ -319,13 +330,24 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
         </View>
 
         <If when={!isCompact() && desktopInspectorOpen()}>
-          {renderInspector(false)}
+          <If when={props.route==="conversation"}>
+            <View testID="conversation-rail" style={{width:width(),borderLeftWidth:1,borderLeftColor:palette().border}}>
+              {renderInspector(true)}
+              <If when={!props.previewArtifact && !props.hasCustomInspector}>
+                <MemorySources session={props.activeSessionId}/>
+              </If>
+              <View testID="rail-resize" {...pan.panHandlers} style={{position:"absolute",top:0,bottom:0,left:-5,width:12,justifyContent:"center",alignItems:"center"}}>
+                <View style={{height:38,width:3,backgroundColor:palette().borderStrong,borderRadius:2}}/>
+              </View>
+            </View>
+          </If>
+          <If when={props.route!=="conversation"}>{renderInspector(false)}</If>
         </If>
       </View>
 
       {/* Global Bottom Plugin StatusBar (desktop) */}
       <If when={!isCompact() && (props.statusBarItems?.length ?? 0) > 0}>
-        <StatusBar items={props.statusBarItems ?? []} />
+        <StatusBar items={(props.statusBarItems ?? []).map(item=>item.id==="project" && workspaceLabel(item.label)!==item.label?{...item,label:workspaceLabel(item.label),detail:undefined}:item)} />
       </If>
 
       {/* Compact / Mobile Sheets */}
@@ -348,6 +370,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
           onClose={() => mobileInspectorOpen.set(false)}
         >
           {renderInspector(true)}
+          <If when={props.route==="conversation" && !props.previewArtifact}><MemorySources session={props.activeSessionId}/></If>
         </EditorialSheet>
       </If>
     </View>

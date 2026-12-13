@@ -219,7 +219,7 @@ export class RustPipeDriver implements DroneClient {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error("Pipe invoke timeout: " + method));
-      }, this.#config.invokeTimeoutMs ?? 30000);
+      }, this.#config.invokeTimeoutMs ?? (/^workspace\.pick|reselectWorkspace|^sessions\.create$/.test(method) ? 125000 : 30000));
       this.pending.set(id, { resolve: value => resolve(value as T), reject, timer });
       try {
         send(pipe, { type: "invoke", id, method, args });
@@ -257,6 +257,7 @@ export class RustPipeDriver implements DroneClient {
     list: (...args) => this.invoke("sessions.list", args),
     get: (...args) => this.invoke("sessions.get", args),
     create: (...args) => this.invoke("sessions.create", args),
+    reselectWorkspace: (...args) => this.invoke("sessions.reselectWorkspace", args),
     send: (...args) => this.invoke("sessions.send", args),
     abort: (...args) => this.invoke("sessions.abort", args),
     respondAsk: (...args) => this.invoke("sessions.respondAsk", args),
@@ -267,6 +268,10 @@ export class RustPipeDriver implements DroneClient {
   };
 
   readonly workspace: DroneClient["workspace"] = {
+    pickProjectFolder: () => this.invoke("workspace.pickProjectFolder", []),
+    pickLiterature: (folder) => this.invoke("workspace.pickLiterature", [folder]),
+    pickAttachment: () => this.invoke("workspace.pickAttachment", []),
+    validateAttachments: (...args) => this.invoke("workspace.validateAttachments", args),
     listFiles: (...args) => this.invoke("workspace.listFiles", args),
     readFile: (...args) => this.invoke("workspace.readFile", args),
     writeFile: (...args) => this.invoke("workspace.writeFile", args),
@@ -289,6 +294,7 @@ export class RustPipeDriver implements DroneClient {
     list: (...args) => this.invoke("literature.list", args),
     inspect: (...args) => this.invoke("literature.inspect", args),
     previewUrl: (...args) => this.invoke("literature.previewUrl", args),
+    previewPage: (...args) => this.invoke("literature.previewUrl", args),
     importPaths: (...args) => this.invoke("literature.importPaths", args),
     importRecord: (...args) => this.invoke("literature.importRecord", args),
     translateSelection: (...args) => this.invoke("literature.translateSelection", args),

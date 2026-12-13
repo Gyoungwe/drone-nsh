@@ -59,6 +59,7 @@ export interface SelectOption {
 }
 
 export interface SelectProps {
+  triggerWidth?: number;
   value: string | null;
   options: readonly SelectOption[];
   onChange: (value: string) => void;
@@ -100,7 +101,8 @@ export function Select(props: SelectProps) {
         <View
           style={{
             minHeight: height,
-            minWidth: 140,
+            minWidth: props.triggerWidth ?? 140,
+            width: props.triggerWidth,
             paddingHorizontal: 10,
             borderRadius: RADIUS.control,
             borderWidth: 1,
@@ -116,6 +118,9 @@ export function Select(props: SelectProps) {
           <Text
             style={{
               fontSize: (props.size ?? "md") === "sm" ? 12 : 13,
+              flexShrink: 1,
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
               color: props.value ? palette().ink : palette().inkSubtle,
             }}
           >

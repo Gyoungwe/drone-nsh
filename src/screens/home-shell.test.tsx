@@ -59,7 +59,7 @@ test("sidebar session search filtering and archiving", async () => {
   expect(app.shows("id:sidebar-session-sess-lung")).toBe(true);
 });
 
-test("HomeScreen editorial clock greeting, 6 scenario cards with bot matching, and MeadowLine", async () => {
+test("HomeScreen editorial clock greeting, assistant avatars, and MeadowLine", async () => {
   const app = await open(HARNESS, {
     width: 1280,
     height: 820,
@@ -73,10 +73,14 @@ test("HomeScreen editorial clock greeting, 6 scenario cards with bot matching, a
   expect(app.texts()).toContain("午后好，继续推进手头的实验与分析");
   expect(app.shows("id:home-meadow-line")).toBe(true);
 
-  // Clicking a bioinformatics scenario card matches its insect bot (beetle) and submits
-  await app.press("id:quick-prompt-sc-omics");
-  const joined = app.texts().join("\n");
-  expect(joined).toContain("submitted:beetle|anthropic/claude-sonnet-4|基于当前肺肠轴单细胞数据设计 Harmony");
+  expect(app.shows("id:research-quick-prompts")).toBe(false);
+  expect(app.shows("id:avatar-bee")).toBe(true);
+  await app.press("id:composer-bot-select");
+  for (const id of ["dragonfly", "beetle", "mantis", "ant"]) {
+    expect(app.shows("id:avatar-" + id)).toBe(true);
+  }
+  await app.press("文献助手");
+  expect(app.shows("id:avatar-dragonfly")).toBe(true);
 });
 
 test("ResearchComposer blocks submission during IME composition and submits after", async () => {
@@ -135,8 +139,8 @@ test("RightInspectorPane card-separated stage/files/context breakdown (no shared
   await app.press("id:inspector-artifact-close");
   expect(app.shows("id:inspector-artifact-preview")).toBe(false);
 
-  // Submitting a scenario card increments RollingNumber live
-  await app.press("id:quick-prompt-exp-stats");
+  await app.type("id:research-composer-input", "检查统计分析");
+  await app.press("id:composer-submit-btn");
   expect(app.texts()).toContain("44,000 tok");
   expect(app.texts()).toContain("22%");
 });

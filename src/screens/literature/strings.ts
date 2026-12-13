@@ -68,7 +68,7 @@ const ZH = {
   "lit.translateDirLabel": "翻译方向",
   "lit.translateDirEnZh": "英 → 中",
   "lit.translateDirZhEn": "中 → 英",
-  "lit.translatePlaceholder": "粘贴或点击上方示例摘取论文段落进行学术翻译…",
+  "lit.translatePlaceholder": "在本地论文中划选文字，或粘贴要翻译的段落…",
   "lit.translateSubmit": "翻译选段",
   "lit.translateSubmitting": "翻译中…",
   "lit.translateSampleEn": "摘取英文摘要",

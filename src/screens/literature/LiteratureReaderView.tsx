@@ -24,6 +24,7 @@ export interface PaperQaTurn {
 }
 
 export interface PaperAskCardProps {
+  passage?: string;
   client: DroneClient;
   paper: LiteratureRecord;
   history: readonly PaperQaTurn[];
@@ -138,6 +139,10 @@ export function PaperAskCard(props: PaperAskCardProps) {
       </View>
 
       {/* Question input + submit */}
+      <If when={!!props.passage?.trim()}>
+        <V2Button testID="lit-quote-selection" variant="ghost" size="sm"
+          onPress={() => questionDraft.set(questionDraft() + "「" + props.passage?.trim() + "」")}>引用选文</V2Button>
+      </If>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
         <Input
           testID="lit-ask-input"
@@ -235,7 +240,8 @@ export interface LiteratureReaderViewProps {
   client: DroneClient;
   paper: LiteratureRecord;
   records: readonly LiteratureRecord[];
-  previewUrl: string | null;
+  pdfPage?: { number: number; pages: number; html: string } | null;
+  onPage?: (number: number) => void;
   previewLoading?: boolean;
   previewError?: string | null;
   qaHistory: readonly PaperQaTurn[];
@@ -464,9 +470,26 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
             minHeight: 0,
           }}
         >
+          <If when={!!props.pdfPage}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, paddingVertical: 6 }}>
+              <V2Button testID="pdf-prev" variant="ghost" size="sm" disabled={props.pdfPage?.number === 1}
+                onPress={() => props.onPage?.(props.pdfPage!.number - 1)}>上一页</V2Button>
+              <Text style={{ fontSize: 12, color: palette().inkMuted }}>{props.pdfPage?.number + " / " + props.pdfPage?.pages}</Text>
+              <V2Button testID="pdf-next" variant="ghost" size="sm" disabled={props.pdfPage?.number === props.pdfPage?.pages}
+                onPress={() => props.onPage?.(props.pdfPage!.number + 1)}>下一页</V2Button>
+            </View>
+          </If>
           <LazyArtifactWebView
             open={true}
-            url={props.previewUrl}
+            pdfHtml={props.pdfPage?.html}
+            onPassage={text => {
+              translateSeq++;
+              translating.set(false);
+              translatedText.set(null);
+              translatedModel.set(null);
+              selectionText.set(text);
+              translateError.set(null);
+            }}
             title={props.paper.title}
             kind={props.paper.previewKind}
             loading={props.previewLoading}
@@ -533,6 +556,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
 
               {/* Quick selection passage chips */}
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                <If when={!!props.paper.abstractEn?.trim()}>
                 <ActionChip
                   testID="lit-translate-sample-en"
                   label={lt("lit.translateSampleEn")}
@@ -542,6 +566,8 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                     translateError.set(null);
                   }}
                 />
+                </If>
+                <If when={!!props.paper.abstractZh?.trim()}>
                 <ActionChip
                   testID="lit-translate-sample-zh"
                   label={lt("lit.translateSampleZh")}
@@ -551,6 +577,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                     translateError.set(null);
                   }}
                 />
+                </If>
               </View>
 
               <Input
@@ -628,6 +655,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
 
             {/* Card 2 · In-Page Ask Dragonfly */}
             <PaperAskCard
+              passage={selectionText()}
               client={props.client}
               paper={props.paper}
               history={props.qaHistory}
