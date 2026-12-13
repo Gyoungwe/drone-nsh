@@ -207,19 +207,27 @@ export interface InstitutionLoginStatus {
 
 export interface BotRunRecord {
   readonly id: string;
-  readonly taskTitle: string;
-  readonly status: "running" | "done" | "blocked";
-  readonly startedAt: string;
-  readonly durationText: string;
-  readonly summary: string;
+  readonly title?: string;
+  readonly taskTitle?: string;
+  readonly status: "running" | "done" | "failed" | "queued" | "blocked";
+  readonly startedAt?: string;
+  readonly finishedAt?: string;
+  readonly durationMs?: number;
+  readonly durationText?: string;
+  readonly summary?: string;
 }
 
 export interface BotHandoffRecord {
   readonly id: string;
-  readonly toBotId: InsectId;
+  readonly peerBotId?: InsectId | string;
+  readonly toBotId?: InsectId;
+  readonly peerName?: string;
+  readonly direction?: "in" | "out";
   readonly title: string;
-  readonly summary: string;
-  readonly at: string;
+  readonly status?: string;
+  readonly summary?: string;
+  readonly updatedAt?: string;
+  readonly at?: string;
 }
 
 export interface BotSquadronMember {
@@ -233,8 +241,8 @@ export interface BotSquadronMember {
   status: "idle" | "running" | "blocked" | "completed";
   progressText: string;
   handoffSummary?: string;
-  soulContent?: string;
-  memoryContent?: string;
+  soulContent: string;
+  memoryContent: string;
   recentRuns?: readonly BotRunRecord[];
   handoffs?: readonly BotHandoffRecord[];
 }

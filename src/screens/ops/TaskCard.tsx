@@ -12,6 +12,12 @@ type Props = {
   ops: DroneClient["ops"];
   cancel: (id: string) => Promise<ComputeJob | void> | void;
   result?: (job: ComputeJob, text: string, result: boolean) => void;
+  /** Human-readable compute host label (replaces raw hostId like `host-hpc-01`). */
+  hostLabel?: string;
+  /** Render as a flat hairline row (for ComputeTab single-layer list) instead of a standalone card. */
+  flat?: boolean;
+  /** Hairline top border when rendered inside a flat list (idx > 0). */
+  divided?: boolean;
   open?: boolean;
   onToggle?: (open: boolean) => void;
 };
@@ -19,7 +25,8 @@ type Props = {
 const zh = () => language() === "zh";
 const missing = () => (zh() ? "未提供" : "Not provided");
 const active = (job: ComputeJob) => job.state === "running" || job.state === "queued";
-const host = (job: ComputeJob) => (job.hostId === "local" ? (zh() ? "本机" : "Local") : job.hostId);
+const host = (job: ComputeJob, label?: string) =>
+  job.hostId === "local" ? (zh() ? "本机" : "Local") : (label || job.hostId);
 const mono = () => ({ fontFamily: "monospace", fontSize: 12, lineHeight: 18, color: palette().ink });
 const labelStyle = () => ({ fontSize: 11, fontWeight: "600" as const, color: palette().inkSubtle });
 const wellStyle = () => ({
@@ -175,7 +182,7 @@ function TaskDetails(props: Props & { expanded: boolean }) {
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
         <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkMuted, flex: 1 }}>
-          {host(props.job) + "  ·  " + (props.job.cwd ?? missing())}
+          {host(props.job, props.hostLabel) + "  ·  " + (props.job.cwd ?? missing())}
         </Text>
         <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
           <If when={active(props.job)}>
@@ -289,15 +296,26 @@ export function TaskCard(props: Props) {
   return (
     <View
       testID={"ops-job-row-" + props.job.id}
-      style={{
-        borderRadius: RADIUS.overlay,
-        borderWidth: 1,
-        borderColor: active(props.job) ? palette().borderStrong : palette().border,
-        backgroundColor: palette().surface,
-        paddingHorizontal: 12,
-        paddingVertical: 10,
-        gap: 8,
-      }}
+      style={
+        props.flat
+          ? {
+              borderTopWidth: props.divided ? 1 : 0,
+              borderTopColor: palette().border,
+              backgroundColor: palette().surface,
+              paddingHorizontal: 14,
+              paddingVertical: 11,
+              gap: 8,
+            }
+          : {
+              borderRadius: RADIUS.overlay,
+              borderWidth: 1,
+              borderColor: active(props.job) ? palette().borderStrong : palette().border,
+              backgroundColor: palette().surface,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              gap: 8,
+            }
+      }
     >
       <If when={props.job.state === "running"}>
         <HorizonStreamBar testID={"ops-job-stream-" + props.job.id} active={true} progress={normalizedProgress(props.job)} height={2} />
@@ -306,7 +324,16 @@ export function TaskCard(props: Props) {
         open={expanded()}
         reveal={true}
         revealSpring={MOTION_TOKENS.editorial}
-        content={<TaskDetails job={props.job} ops={props.ops} cancel={props.cancel} result={props.result} expanded={expanded()} />}
+        content={
+          <TaskDetails
+            job={props.job}
+            ops={props.ops}
+            cancel={props.cancel}
+            result={props.result}
+            hostLabel={props.hostLabel}
+            expanded={expanded()}
+          />
+        }
       >
         <View
           role="button"
@@ -337,7 +364,7 @@ export function TaskCard(props: Props) {
             >
               {title()}
             </Text>
-            <MetaTag>{host(props.job)}</MetaTag>
+            <MetaTag>{host(props.job, props.hostLabel)}</MetaTag>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 }}>
             <If when={pct() !== null}>

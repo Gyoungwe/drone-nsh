@@ -43,7 +43,7 @@ test("SquadronScheduleScreen: Bots tab edits SOUL/MEMORY with live line/char cou
   await app.type("id:ops-bot-doc-textarea", "\n- 新增严谨统计约束");
   await app.press("id:ops-bot-doc-save-btn");
   await app.waitFor("id:ops-bot-doc-saved-banner");
-  expect(app.texts().join("\n")).toContain("已保存 角色说明");
+  expect(app.texts().join("\n")).toContain("已保存 SOUL.md");
 
   // 3. Switch to beetle and verify its handoff to mantis + chat button
   await app.press("id:ops-bot-row-beetle");
@@ -90,9 +90,11 @@ test("SquadronScheduleScreen: Schedules tab creates, triggers now, edits rhythm,
   await app.press("id:ops-schedule-edit-save-sch-1");
   await app.waitUntil(() => app.texts().join("\n").includes("每天 07:45"));
 
-  // 4. Delete sch-2
+  // 4. Delete sch-2 (with inline two-step confirmation)
   await app.press("id:ops-schedule-delete-sch-2");
-  await app.waitUntil(() => !app.texts().join("\n").includes("每周知识库孤立双链整理"));
+  await app.waitFor("id:ops-schedule-delete-confirm-sch-2");
+  await app.press("id:ops-schedule-delete-confirm-sch-2");
+  await app.waitUntil(() => !app.shows("id:ops-schedule-row-sch-2"));
 });
 
 test("SquadronScheduleScreen: Compute tab omits CPU/MEM charts, tests/adds hosts, shows commands, views logs, and cancels jobs", async () => {

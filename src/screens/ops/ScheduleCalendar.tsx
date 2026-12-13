@@ -24,15 +24,29 @@ export function calendarRows(cursor: Date, unit: CalendarUnit) {
 
 export function eventTime(entry: ScheduleEntry, date: Date) {
   if (!entry.enabled) return "";
-  const due = new Date(entry.nextRunAt);
-  if (Number.isFinite(due.getTime())) {
-    if (dayAt(due, 0) > date) return "";
-    if (+dayAt(due, 0) === +date)
-      return [due.getHours(), due.getMinutes()].map((t) => String(t).padStart(2, "0")).join(":");
+  const trimmed = entry.rhythm.trim();
+  const dailyOrWeekly = /^(?:每天|每日|daily|工作日|每周([日一二三四五六]+))\s+(\d{1,2}:\d\d)$/i.exec(trimmed);
+  if (dailyOrWeekly) {
+    if (trimmed.startsWith("工作日")) {
+      const dow = date.getDay();
+      if (dow === 0 || dow === 6) return "";
+    } else if (dailyOrWeekly[1] && !dailyOrWeekly[1].includes("日一二三四五六"[date.getDay()]!)) {
+      return "";
+    }
+    return dailyOrWeekly[2]!;
   }
-  const rhythm = /^(?:每天|每日|daily|每周([日一二三四五六]+))\s+(\d\d:\d\d)$/.exec(entry.rhythm);
-  if (!rhythm || (rhythm[1] && !rhythm[1].includes("日一二三四五六"[date.getDay()]!))) return "";
-  return rhythm[2]!;
+  const monthly = /^每月\s*(\d{1,2})\s*[日号]\s+(\d{1,2}:\d\d)$/.exec(trimmed);
+  if (monthly) {
+    return date.getDate() === Number(monthly[1]) ? monthly[2]! : "";
+  }
+  if (/^(?:每(?:\s*\d+\s*)?小时|hourly)/i.test(trimmed)) {
+    return "00:00";
+  }
+  const due = new Date(entry.nextRunAt);
+  if (Number.isFinite(due.getTime()) && +dayAt(due, 0) === +date) {
+    return [due.getHours(), due.getMinutes()].map((t) => String(t).padStart(2, "0")).join(":");
+  }
+  return "";
 }
 
 export function ScheduleCalendar(props: {

@@ -21,9 +21,12 @@ export type SquadronTabId = "bots" | "schedules" | "compute";
 export interface SquadronScheduleScreenProps {
   client: DroneClient;
   models?: readonly ModelInfo[];
+  /** Center stage width in points for responsive narrow layout (< 720px). */
+  stageWidth?: number;
   activeTab?: SquadronTabId;
   onTabChange?: (tab: SquadronTabId) => void;
   onSelectBot?: (botId: InsectId) => void;
+  onChatWithBot?: (botId: InsectId) => void;
   onEditBotDoc?: (bot: BotSquadronMember, kind: "soul" | "memory") => void;
   onInspectJobLog?: (job: ComputeJob, logText: string, result?: boolean) => void;
   /** Refresh assignments after changes to models or bot documents. */
@@ -107,10 +110,17 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     };
   });
 
+  const activeJobCount = () =>
+    jobs().filter((j) => j.state === "running" || j.state === "queued").length;
+
   const tabs = (): UnderlineTabItem<SquadronTabId>[] => [
     { id: "bots", label: opsT("tabBots"), count: bots().length },
     { id: "schedules", label: opsT("tabSchedules"), count: schedules().length },
-    { id: "compute", label: opsT("tabCompute"), count: jobs().length },
+    {
+      id: "compute",
+      label: opsT("tabCompute"),
+      count: activeJobCount() > 0 ? activeJobCount() : hosts().length,
+    },
   ];
 
   const saveBotModel = async (id: InsectId, model: string | null) => {
@@ -148,9 +158,11 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
           <If when={currentTab() === "bots"}>
             <BotSquadronTab
               models={props.models}
+              stageWidth={props.stageWidth}
               onSaveModel={props.client.ops.setBotModel ? saveBotModel : undefined}
               bots={bots()}
               onSelectBot={(botId) => props.onSelectBot?.(botId)}
+              onChatWithBot={props.onChatWithBot}
               onEditBotDoc={props.onEditBotDoc}
               onSaveBotDoc={actions.handleSaveBotDoc}
             />
@@ -160,6 +172,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
               schedules={schedules()}
               onToggleSchedule={actions.handleToggleSchedule}
               onCreateSchedule={actions.handleCreateSchedule}
+              onUpdateSchedule={actions.handleUpdateSchedule}
               onUpdateScheduleRhythm={actions.handleUpdateScheduleRhythm}
               onTriggerScheduleNow={actions.handleTriggerScheduleNow}
               onDeleteSchedule={actions.handleDeleteSchedule}
@@ -170,6 +183,8 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
               hosts={hosts()}
               jobs={jobs()}
               onAddHost={actions.handleAddHost}
+              onUpdateHost={props.client.ops.updateHost ? actions.handleUpdateHost : undefined}
+              onDeleteHost={props.client.ops.deleteHost ? actions.handleDeleteHost : undefined}
               ops={props.client.ops}
               onCancelJob={actions.handleCancelJob}
               onGetJobLog={jobId => props.client.ops.getJobLog(jobId)}

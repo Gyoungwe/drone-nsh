@@ -66,6 +66,7 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
   const handleCreateSchedule = async (input: {
     botId: InsectId;
     title: string;
+    task?: string;
     rhythm: string;
   }) => {
     const { client, isCurrent } = begin();
@@ -74,12 +75,18 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
     return created;
   };
 
-  const handleUpdateScheduleRhythm = async (scheduleId: string, rhythm: string) => {
+  const handleUpdateSchedule = async (
+    scheduleId: string,
+    patch: { title?: string; task?: string; rhythm?: string; enabled?: boolean },
+  ) => {
     const { client, isCurrent } = begin();
-    const updated = await client.ops.updateSchedule(scheduleId, { rhythm });
+    const updated = await client.ops.updateSchedule(scheduleId, patch);
     if (isCurrent()) schedules.update((rows) => rows.map((entry) => (entry.id === updated.id ? updated : entry)));
     return updated;
   };
+
+  const handleUpdateScheduleRhythm = async (scheduleId: string, rhythm: string) =>
+    handleUpdateSchedule(scheduleId, { rhythm });
 
   const handleTriggerScheduleNow = async (scheduleId: string) => {
     const { client, isCurrent } = begin();
@@ -105,6 +112,28 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
     return created;
   };
 
+  const handleUpdateHost = async (
+    hostId: string,
+    patch: { label?: string; address?: string; scheduler?: "slurm" | "ssh" },
+  ) => {
+    const { client, isCurrent } = begin();
+    if (!client.ops.updateHost) {
+      throw new Error("Current host does not support editing compute hosts");
+    }
+    const updated = await client.ops.updateHost(hostId, patch);
+    if (isCurrent()) hosts.update((rows) => rows.map((h) => (h.id === updated.id ? updated : h)));
+    return updated;
+  };
+
+  const handleDeleteHost = async (hostId: string) => {
+    const { client, isCurrent } = begin();
+    if (!client.ops.deleteHost) {
+      throw new Error("Current host does not support deleting compute hosts");
+    }
+    await client.ops.deleteHost(hostId);
+    if (isCurrent()) hosts.update((rows) => rows.filter((h) => h.id !== hostId));
+  };
+
   const handleCancelJob = async (jobId: string) => {
     const { client, isCurrent } = begin();
     const updated = await client.ops.cancelJob(jobId);
@@ -116,10 +145,13 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
     handleSaveBotDoc,
     handleToggleSchedule,
     handleCreateSchedule,
+    handleUpdateSchedule,
     handleUpdateScheduleRhythm,
     handleTriggerScheduleNow,
     handleDeleteSchedule,
     handleAddHost,
+    handleUpdateHost,
+    handleDeleteHost,
     handleCancelJob,
   };
 }

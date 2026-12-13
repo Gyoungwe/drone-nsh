@@ -1172,6 +1172,29 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return { ...created };
       },
 
+      async updateHost(id, patch) {
+        const idx = hosts.findIndex((h) => h.id === id);
+        if (idx < 0) throw new Error(`Host not found: ${id}`);
+        const prev = hosts[idx]!;
+        const label = patch.label !== undefined ? patch.label.trim() : prev.label;
+        const address = patch.address !== undefined ? patch.address.trim() : prev.address;
+        if (!label || !address) throw new Error("Host label and address are required");
+        const updated: ComputeHost = {
+          ...prev,
+          label,
+          address,
+          scheduler: patch.scheduler !== undefined ? patch.scheduler : prev.scheduler,
+        };
+        hosts[idx] = updated;
+        return { ...updated };
+      },
+
+      async deleteHost(id) {
+        const idx = hosts.findIndex((h) => h.id === id);
+        if (idx < 0) throw new Error(`Host not found: ${id}`);
+        hosts.splice(idx, 1);
+      },
+
       async prepareDirect(id, input) {
         return { ...input, id: "direct-fixture", host: id };
       },
@@ -1209,23 +1232,29 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       },
 
       async listSchedules() {
-        return schedules.map((s) => ({ ...s }));
+        return schedules.map((s) => ({
+          ...s,
+          recentRuns: s.recentRuns ? s.recentRuns.map((r) => ({ ...r })) : undefined,
+        }));
       },
 
       async createSchedule(input) {
         const title = input.title.trim();
         const rhythm = input.rhythm.trim();
+        const task = input.task?.trim();
         if (!title || !rhythm) throw new Error("Schedule title and rhythm are required");
         const created: ScheduleEntry = {
           id: `sch-${Date.now()}-${schedules.length + 1}`,
           botId: input.botId,
           title,
+          ...(task ? { task } : {}),
           rhythm,
           enabled: true,
-          nextRunAt: rhythm,
+          nextRunAt: new Date(Date.now() + 6 * 3_600_000).toISOString(),
+          recentRuns: [],
         };
         schedules.push(created);
-        return { ...created };
+        return { ...created, recentRuns: [] };
       },
 
       async updateSchedule(id, patch) {
@@ -1235,25 +1264,41 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         const updated: ScheduleEntry = {
           ...prev,
           title: patch.title !== undefined ? patch.title : prev.title,
+          task: patch.task !== undefined ? patch.task : prev.task,
           rhythm: patch.rhythm !== undefined ? patch.rhythm : prev.rhythm,
           enabled: patch.enabled !== undefined ? patch.enabled : prev.enabled,
-          nextRunAt: patch.rhythm !== undefined ? patch.rhythm : prev.nextRunAt,
+          nextRunAt: patch.rhythm !== undefined ? new Date(Date.now() + 8 * 3_600_000).toISOString() : prev.nextRunAt,
         };
         schedules[idx] = updated;
-        return { ...updated };
+        return {
+          ...updated,
+          recentRuns: updated.recentRuns ? updated.recentRuns.map((r) => ({ ...r })) : undefined,
+        };
       },
 
       async triggerScheduleNow(id) {
         const idx = schedules.findIndex((s) => s.id === id);
         if (idx < 0) throw new Error(`Schedule not found: ${id}`);
         const prev = schedules[idx]!;
+        const nowIso = new Date().toISOString();
+        const run = {
+          id: `sr-now-${Date.now()}`,
+          startedAt: nowIso,
+          finishedAt: nowIso,
+          outcome: "passed" as const,
+          summary: "手动立即触发，已派发对应助手执行。",
+        };
         const updated: ScheduleEntry = {
           ...prev,
-          lastOutcome: "pass",
-          nextRunAt: `${prev.rhythm}（刚刚已触发）`,
+          lastRunAt: nowIso,
+          lastOutcome: "passed",
+          recentRuns: [run, ...(prev.recentRuns ?? [])].slice(0, 10),
         };
         schedules[idx] = updated;
-        return { ...updated };
+        return {
+          ...updated,
+          recentRuns: updated.recentRuns ? updated.recentRuns.map((r) => ({ ...r })) : undefined,
+        };
       },
 
       async deleteSchedule(id) {

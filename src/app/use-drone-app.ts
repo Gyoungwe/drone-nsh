@@ -877,9 +877,23 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
   const saveBotDoc = async (botId: InsectId, docKind: "soul" | "memory", content: string) => {
     const cur = client();
-    await cur.ops.updateBotDoc(botId, docKind, content);
-    if (client() !== cur) return;
+    const updated = await cur.ops.updateBotDoc(botId, docKind, content);
+    if (client() !== cur) return updated;
     squadronRevision.update((n) => n + 1);
+    return updated;
+  };
+
+  const chatWithBot = (botId: InsectId) => {
+    if (leavingBlocked()) return;
+    activeBot.set(botId);
+    const existing = sessions().find((s) => !s.archived && s.botId === botId);
+    if (existing) {
+      openSession(existing.id);
+      return;
+    }
+    void createNewSession({ botId }).catch(() => {
+      applyRouteAndInspectorDefault("home");
+    });
   };
 
   const openJobLogInspector = (job: ComputeJob, logText: string, result = false) => {
@@ -1112,6 +1126,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     closeArtifactPreview,
     openBotDocEditor,
     saveBotDoc,
+    chatWithBot,
     openJobLogInspector,
     openSkillPreview,
     closeCustomInspector,

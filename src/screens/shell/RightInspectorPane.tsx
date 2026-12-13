@@ -516,14 +516,19 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
         <Scroll
           testID="inspector-custom-panel"
           style={{ flex: 1 }}
-          contentStyle={{ paddingHorizontal: 12, paddingVertical: 12, gap: 10 }}
+          contentStyle={{ paddingHorizontal: 14, paddingVertical: 12, gap: 10 }}
         >
-          <CardFrame density="compact"
-            testID="inspector-custom-card"
-            title={props.customTitle ?? shellStr("inspector.title")}
-          >
-            <View>{props.customSlot}</View>
-          </CardFrame>
+          <If when={Boolean(props.customTitle)}>
+            <CardFrame density="compact"
+              testID="inspector-custom-card"
+              title={props.customTitle ?? shellStr("inspector.title")}
+            >
+              <View>{props.customSlot}</View>
+            </CardFrame>
+          </If>
+          <If when={!props.customTitle}>
+            <View testID="inspector-custom-card">{props.customSlot}</View>
+          </If>
         </Scroll>
       </If>
 
