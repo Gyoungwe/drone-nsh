@@ -37,11 +37,21 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     if (isCompactWidth(w)) return w;
     return Math.max(0, w - (app.sidebarOpen() ? PAGE.sidebar : 0) - inspectorWidth());
   };
+  let prevPendingCount = 0;
+  effect(() => {
+    const count = pendingProposalsCount();
+    if (prevPendingCount > 0 && count === 0) {
+      knowledgeRailForced.set(false);
+    }
+    prevPendingCount = count;
+  });
+
   effect(() => {
     if (app.route() !== "knowledge") {
       knowledgeRailForced.set(false);
       knowledgeInspector.set(null);
       app.knowledgeDiffText.set(null);
+      app.clearProposalError();
     }
   });
 

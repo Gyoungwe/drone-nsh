@@ -1,4 +1,4 @@
-import { host, mount, signal, Text, View, windowSize } from "nsh";
+import { effect, host, mount, signal, Text, View, windowSize } from "nsh";
 import { createMockFixtureDriver, type DroneClient } from "../../client";
 import { createDroneApp } from "../../app";
 import { applyDroneTheme, palette } from "../../theme";
@@ -12,6 +12,10 @@ function KnowledgeS326bHarness() {
   const params = (host.params ?? {}) as Record<string, unknown>;
   const failProposal = Boolean(params.failProposal);
   const startNoVault = Boolean(params.startNoVault);
+  const raceRelations = Boolean(params.raceRelations);
+  const failPickPrivate = Boolean(params.failPickPrivate);
+  const duplicateMemoryIds = Boolean(params.duplicateMemoryIds);
+  const defaultWorkspaceMode = Boolean(params.defaultWorkspaceMode);
   const forceNarrowStage = typeof params.stageWidth === "number" ? params.stageWidth : undefined;
 
   const client: DroneClient = createMockFixtureDriver({ streamChunkDelayMs: 5 });
@@ -42,28 +46,90 @@ function KnowledgeS326bHarness() {
 
   const baseRelations = client.knowledge.relations;
   client.knowledge.relations = async (relPath) => {
+    if (raceRelations) {
+      if (relPath === "protocols/scvi-integration.md") {
+        await new Promise((r) => setTimeout(r, 120));
+        return {
+          path: relPath,
+          backlinks: [{ path: "findings/stale-a.md", title: "STALE_BACKLINK_FROM_A", tags: [] }],
+          related: [],
+        };
+      }
+      if (relPath === "protocols/pseudobulk-deseq2.md") {
+        await new Promise((r) => setTimeout(r, 10));
+        return {
+          path: relPath,
+          backlinks: [{ path: "findings/fresh-b.md", title: "FRESH_BACKLINK_FOR_B", tags: [] }],
+          related: [],
+        };
+      }
+    }
     if (relPath === "protocols/scvi-integration.md") {
       return {
+        path: relPath,
         backlinks: [
           {
-            id: "kn-il17",
             path: "findings/il17-axis-markers.md",
             title: "IL17A+ 黏膜迁移亚群标志基因",
-            kind: "note",
+            tags: ["IL17A"],
           },
         ],
         related: [
           {
-            id: "kn-pseudobulk",
             path: "protocols/pseudobulk-deseq2.md",
             title: "拟批量差异表达核查清单",
-            kind: "note",
+            tags: ["DESeq2"],
+            sharedTags: ["scRNA-seq"],
           },
         ],
       };
     }
     return baseRelations ? baseRelations(relPath) : { backlinks: [], related: [] };
   };
+
+  const fallbackPickCalled = signal(false);
+  if (failPickPrivate) {
+    client.knowledge.pickVaultFolder = async () => {
+      throw Object.assign(new Error("Pi agent storage is private"), { code: "PRIVATE_PATH" });
+    };
+    client.workspace.pickProjectFolder = async () => {
+      fallbackPickCalled.set(true);
+      return "/should/not/be/called";
+    };
+  }
+
+  if (duplicateMemoryIds && client.memory) {
+    client.memory.list = async (scope, projectCwd) => {
+      if (scope === "global") {
+        return [{ id: "file:global:MEMORY.md", scope: "global", title: "Global Rule", content: "G", updatedAt: 1 }];
+      }
+      if (projectCwd === "/research/lung-gut-atlas") {
+        return [
+          {
+            id: "file:project:MEMORY.md",
+            scope: "project",
+            projectCwd,
+            title: "Project 1 Shared Ref ID",
+            content: "P1 body",
+            updatedAt: 2,
+          },
+        ];
+      }
+      if (projectCwd === "/research/virome-pipeline") {
+        return [
+          {
+            id: "file:project:MEMORY.md",
+            scope: "project",
+            projectCwd,
+            title: "Project 2 Shared Ref ID",
+            content: "P2 body",
+            updatedAt: 3,
+          },
+        ];
+      }
+      return [];
+    };
+  }
 
   if (startNoVault) {
     client.knowledge.listVaults = async () => [];
@@ -101,13 +167,23 @@ function KnowledgeS326bHarness() {
   const app = createDroneApp({ kind: "mock", streamChunkDelayMs: 5 });
   // Swap client methods on app's mock client for proposal error & resolution testing
   const appClient = app.client();
+  if (defaultWorkspaceMode) {
+    appClient.ops.listProjects = async () => [];
+    app.projects.set([]);
+    app.activeCwd.set("");
+  }
   if (appClient.memory) {
     const origResolve = appClient.memory.resolveProposal;
     appClient.memory.resolveProposal = async (id, action, options) => {
       if (failProposal) {
         throw new Error("Simulated proposal write failure");
       }
-      const cwd = typeof options === "string" ? options : (options?.projectCwd ?? "");
+      const cwd =
+        typeof options === "string"
+          ? options
+          : options?.projectCwd === undefined
+            ? "UNDEFINED"
+            : options.projectCwd;
       lastResolveCall.set(`resolve:${id}:${action}:${cwd}`);
       return origResolve(id, action, options);
     };
@@ -117,6 +193,14 @@ function KnowledgeS326bHarness() {
   const inspectorWidth = signal<number>(PAGE.inspector);
   const knowledgeRailForced = signal(false);
   const pendingCount = () => app.memoryProposals().filter((p) => p.status === "pending").length;
+  let prevPending = 0;
+  effect(() => {
+    const count = pendingCount();
+    if (prevPending > 0 && count === 0) {
+      knowledgeRailForced.set(false);
+    }
+    prevPending = count;
+  });
   const computedStageWidth = () => {
     if (forceNarrowStage !== undefined) return forceNarrowStage;
     const w = windowSize().width;
@@ -134,6 +218,9 @@ function KnowledgeS326bHarness() {
       </If>
       <If when={lastResolveCall().length > 0}>
         <Text testID="harness-resolve-call">{lastResolveCall()}</Text>
+      </If>
+      <If when={fallbackPickCalled()}>
+        <Text testID="harness-fallback-pick-called">FALLBACK_CALLED</Text>
       </If>
       <WorkbenchShell
         route="knowledge"

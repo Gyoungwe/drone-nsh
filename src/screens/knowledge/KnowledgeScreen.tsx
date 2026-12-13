@@ -68,6 +68,25 @@ function isNoVaultError(err: unknown): boolean {
   return code === "NOT_FOUND" && /vault/i.test(msg);
 }
 
+function isMethodNotFoundError(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  if (code === "METHOD_NOT_FOUND") return true;
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /METHOD_NOT_FOUND|method not found/i.test(msg);
+}
+
+function normalizeRelationNodes(
+  items: readonly { id?: string; path: string; title: string; kind?: "note" | "folder"; tags?: readonly string[] }[],
+): KnowledgeNode[] {
+  return items.map((item) => ({
+    id: item.id ?? item.path,
+    path: item.path,
+    title: item.title,
+    kind: item.kind ?? "note",
+    ...(item.tags ? { tags: [...item.tags] } : {}),
+  }));
+}
+
 /**
  * Drone NSH Knowledge & Memory screen (Paper Light):
  * - Top UnderlineTabs ("Knowledge Base" / "Shared Memory") + Pending Proposals shortcut on BOTH tabs.
@@ -153,26 +172,36 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
   });
 
   // Load backlinks & related notes (prefer dedicated host RPC `knowledge.relations`, fallback to search)
+  let relationsSeq = 0;
   effect(() => {
     const doc = activeDoc();
     const nodes = treeNodes();
     const client = props.client;
+    const seq = ++relationsSeq;
     related.set({ backlinks: [], related: [] });
     if (!doc) return;
     let cancelled = false;
+    const isStale = () =>
+      cancelled || seq !== relationsSeq || props.client !== client || activeDoc()?.path !== doc.path;
 
     const loadRelations = async () => {
       if (client.knowledge.relations) {
         try {
           const res = await client.knowledge.relations(doc.path);
-          if (!cancelled) related.set(res);
+          if (!isStale()) {
+            related.set({
+              backlinks: normalizeRelationNodes(res.backlinks),
+              related: normalizeRelationNodes(res.related),
+            });
+          }
           return;
         } catch {
+          if (isStale()) return;
           // Older host without knowledge.relations -> fall back cleanly below.
         }
       }
       const hits = await client.knowledge.search("[[").catch(() => [] as KnowledgeDocument[]);
-      if (!cancelled) {
+      if (!isStale()) {
         related.set(relations(doc, nodes, hits, showHidden()));
       }
     };
@@ -274,6 +303,8 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
     if (!targetPath) {
       activeDoc.set(null);
       selectedPath.set(null);
+      draftContent.set("");
+      props.onDiffPreviewChange?.(null);
       return;
     }
     await loadNote(targetPath, targetClient, true);
@@ -326,6 +357,8 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
         } else {
           activeDoc.set(null);
           selectedPath.set(null);
+          draftContent.set("");
+          props.onDiffPreviewChange?.(null);
         }
       })
       .catch((err) => {
@@ -345,17 +378,18 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
   const runSearchNow = (query: string) => {
     const trimmed = query.trim();
     const seq = ++searchSeq;
+    const targetClient = props.client;
     if (!trimmed) {
       searchResults.set([]);
       return;
     }
     void (async () => {
       try {
-        const hits = await props.client.knowledge.search(trimmed);
-        if (seq !== searchSeq) return;
+        const hits = await targetClient.knowledge.search(trimmed);
+        if (seq !== searchSeq || props.client !== targetClient) return;
         searchResults.set(showHidden() ? hits : hits.filter(visibleDocument));
       } catch {
-        if (seq !== searchSeq) return;
+        if (seq !== searchSeq || props.client !== targetClient) return;
         searchResults.set([]);
       }
     })();
@@ -435,12 +469,13 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
 
   const handleRenameNote = async (newRelPath: string) => {
     const doc = activeDoc();
-    if (!doc || mutatingNote() || !props.client.knowledge.renameNote) return;
+    const nextPath = newRelPath.trim();
+    if (!doc || !nextPath || nextPath === doc.path || mutatingNote() || !props.client.knowledge.renameNote) return;
     if (!canLeave()) return;
     mutatingNote.set(true);
     banner.set(null);
     try {
-      const renamed = await props.client.knowledge.renameNote(doc.path, newRelPath);
+      const renamed = await props.client.knowledge.renameNote(doc.path, nextPath);
       await refreshTree(props.client, renamed.path);
       banner.set({
         tone: "ok",
@@ -557,10 +592,12 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       if (props.client.knowledge.pickVaultFolder) {
         try {
           picked = await props.client.knowledge.pickVaultFolder();
-        } catch {
-          picked = props.client.workspace.pickProjectFolder
-            ? await props.client.workspace.pickProjectFolder()
-            : null;
+        } catch (err) {
+          if (isMethodNotFoundError(err) && props.client.workspace.pickProjectFolder) {
+            picked = await props.client.workspace.pickProjectFolder();
+          } else {
+            throw err;
+          }
         }
       } else if (props.client.workspace.pickProjectFolder) {
         picked = await props.client.workspace.pickProjectFolder();
@@ -711,9 +748,15 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
         </View>
       </SectionActions>
 
-      {/* Top-level Error Banner (when no active doc) */}
-      <If when={!activeDoc() && banner()?.tone === "err"}>
-        <InlineBanner tone="err" title={banner()?.title}>{banner()?.message ?? ""}</InlineBanner>
+      {/* Top-level Banner (when no active doc, e.g. load error or deleted last note confirmation) */}
+      <If when={!activeDoc() && banner() !== null}>
+        <InlineBanner
+          testID="knowledge-status-banner"
+          tone={banner()?.tone ?? "info"}
+          title={banner()?.title}
+        >
+          {banner()?.message ?? ""}
+        </InlineBanner>
       </If>
 
       {/* Tidy Report Banner (distinct title & stats for check-only vs auto-fix) */}

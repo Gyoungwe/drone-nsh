@@ -22,13 +22,18 @@ type MemoryScopeTarget =
   | { kind: "global" }
   | { kind: "project"; project: ProjectSpace };
 
+function memoryItemKey(item: Pick<MemoryItem, "scope" | "projectCwd" | "id">): string {
+  return `${item.scope}:${item.projectCwd ?? ""}:${item.id}`;
+}
+
 function mergeMemoryItems(groups: readonly (readonly MemoryItem[])[]): MemoryItem[] {
   const seen = new Set<string>();
   const out: MemoryItem[] = [];
   for (const list of groups) {
     for (const item of list) {
-      if (seen.has(item.id)) continue;
-      seen.add(item.id);
+      const key = memoryItemKey(item);
+      if (seen.has(key)) continue;
+      seen.add(key);
       out.push(item);
     }
   }
@@ -66,6 +71,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
   const confirmDeleteId = signal<string | null>(null);
 
   let loadSeq = 0;
+  let scopeRefreshSeq = 0;
 
   const reloadAll = async (targetClient = props.client) => {
     const seq = ++loadSeq;
@@ -101,9 +107,11 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
 
   const refreshProjectScope = async (project: ProjectSpace, targetClient = props.client) => {
     if (!targetClient.memory) return;
+    const baseLoadSeq = loadSeq;
+    const reqSeq = ++scopeRefreshSeq;
     try {
       const fresh = await targetClient.memory.list("project", project.cwd);
-      if (props.client !== targetClient) return;
+      if (baseLoadSeq !== loadSeq || reqSeq !== scopeRefreshSeq || props.client !== targetClient) return;
       allItems.update((prev) => {
         const others = prev.filter((m) => !(m.scope === "project" && m.projectCwd === project.cwd));
         return mergeMemoryItems([fresh, others]);
@@ -678,7 +686,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
             </View>
           </If>
 
-          <Each of={scopedItems()} key={(item) => item.id}>
+          <Each of={scopedItems()} key={(item) => memoryItemKey(item)}>
             {(item) => {
               const stats = () =>
                 textStats(editingId() === item().id ? editContent() : item().content, "keep");

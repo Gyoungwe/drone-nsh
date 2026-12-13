@@ -189,4 +189,98 @@ describe("S3-26b Knowledge & Memory Screen Redesign", () => {
     await app.waitFor("id:knowledge-empty-bind-btn");
     expect(app.texts().join("\n")).toContain("尚未绑定本地知识库");
   });
+
+  test("Fast note switch A->B prevents stale relations A from overwriting B", async () => {
+    const app = await open(HARNESS, {
+      width: 1440,
+      height: 900,
+      platform: "macos",
+      host: { params: { raceRelations: true } },
+    });
+
+    // Wait for auto-opened note A, then immediately switch to note B before A's 120ms relations resolves
+    await app.waitFor("id:knowledge-node-kn-pseudobulk");
+    await app.press("id:knowledge-node-kn-pseudobulk");
+    await app.waitUntil(() => app.texts().join("\n").includes("protocols/pseudobulk-deseq2.md"));
+
+    // Wait past A's 120ms delayed relations response and open Outline & Relations popover
+    await new Promise((r) => setTimeout(r, 180));
+    await app.press("id:knowledge-outline-popover-btn");
+    await app.waitFor("id:knowledge-popover-backlinks");
+    const text = app.texts().join("\n");
+    expect(text).toContain("FRESH_BACKLINK_FOR_B");
+    expect(text).not.toContain("STALE_BACKLINK_FROM_A");
+  });
+
+  test("Plan B right rail still auto-collapses after clicking Pending Proposals shortcut and clearing all proposals", async () => {
+    const app = await open(HARNESS, { width: 1440, height: 900, platform: "macos" });
+
+    await app.waitFor("id:knowledge-pending");
+    await app.press("id:knowledge-pending");
+    await app.waitFor("id:inspector-kb-proposals");
+
+    await app.press("id:proposal-open-prop-1");
+    await app.waitFor("id:proposal-dismiss-prop-1");
+    await app.press("id:proposal-dismiss-prop-1");
+
+    await app.press("id:proposal-open-prop-2");
+    await app.waitFor("id:proposal-dismiss-prop-2");
+    await app.press("id:proposal-dismiss-prop-2");
+
+    await app.waitUntil(() => !app.shows("id:knowledge-rail"));
+    expect(app.shows("id:inspector-kb-proposals")).toBe(false);
+  });
+
+  test("pickVaultFolder PRIVATE_PATH error surfaces bind error without falling back to pickProjectFolder", async () => {
+    const app = await open(HARNESS, {
+      width: 1440,
+      height: 900,
+      platform: "macos",
+      host: { params: { failPickPrivate: true } },
+    });
+
+    await app.waitFor("id:knowledge-vault-btn");
+    await app.press("id:knowledge-vault-btn");
+    await app.waitFor("id:knowledge-vault-pick-btn");
+    await app.press("id:knowledge-vault-pick-btn");
+
+    await app.waitFor("id:knowledge-vault-error");
+    expect(app.shows("id:harness-fallback-pick-called")).toBe(false);
+  });
+
+  test("SharedMemoryPane preserves distinct project entries that share the same host ref id", async () => {
+    const app = await open(HARNESS, {
+      width: 1440,
+      height: 900,
+      platform: "macos",
+      host: { params: { duplicateMemoryIds: true } },
+    });
+
+    await app.waitFor("id:knowledge-top-tabs");
+    await app.press("共享记忆");
+    await app.waitFor("id:memory-scope-project-proj-1");
+
+    await app.press("id:memory-scope-project-proj-1");
+    await app.waitUntil(() => app.texts().join("\n").includes("Project 1 Shared Ref ID"));
+
+    await app.press("id:memory-scope-project-proj-2");
+    await app.waitUntil(() => app.texts().join("\n").includes("Project 2 Shared Ref ID"));
+  });
+
+  test("Default workspace proposal acceptance passes undefined projectCwd instead of empty string", async () => {
+    const app = await open(HARNESS, {
+      width: 1440,
+      height: 900,
+      platform: "macos",
+      host: { params: { defaultWorkspaceMode: true } },
+    });
+
+    await app.waitFor("id:inspector-kb-proposals");
+    await app.press("id:proposal-open-prop-1");
+    await app.waitFor("id:proposal-accept-project-prop-1");
+    await app.press("id:proposal-accept-project-prop-1");
+
+    await app.waitFor("id:harness-resolve-call");
+    expect(app.texts().join("\n")).toContain("resolve:prop-1:accept_project:UNDEFINED");
+  });
 });

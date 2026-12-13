@@ -653,6 +653,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     });
   };
 
+  const sameMemoryKey = (a: Pick<MemoryItem, "scope" | "projectCwd" | "id">, b: Pick<MemoryItem, "scope" | "projectCwd" | "id">) =>
+    a.id === b.id && a.scope === b.scope && (a.projectCwd ?? "") === (b.projectCwd ?? "");
+
   const saveMemoryItem = (input: {
     id?: string;
     scope: "project" | "global";
@@ -673,9 +676,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         .then((saved) => {
           if (client() !== cur) return;
           memoryItems.update((list) => {
-            const exists = list.some((m) => m.id === saved.id);
+            const exists = list.some((m) => sameMemoryKey(m, saved));
             return exists
-              ? list.map((m) => (m.id === saved.id ? saved : m))
+              ? list.map((m) => (sameMemoryKey(m, saved) ? saved : m))
               : [saved, ...list];
           });
         })
@@ -689,7 +692,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         projectCwd: payload.projectCwd,
         updatedAt: Date.now(),
       };
-      memoryItems.update((list) => [saved, ...list.filter((m) => m.id !== saved.id)]);
+      memoryItems.update((list) => [saved, ...list.filter((m) => !sameMemoryKey(m, saved))]);
     }
   };
 
@@ -701,7 +704,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     const target = memoryProposals().find((p) => p.id === id);
     if (!target || target.status !== "pending" || resolvingProposalIds.has(id)) return;
 
-    const targetCwd = options?.projectCwd?.trim() || activeCwd();
+    const targetCwd = options?.projectCwd?.trim() || activeCwd().trim() || undefined;
     const resolvedOptions: ResolveProposalOptions = {
       projectCwd: action === "accept_project" ? targetCwd : undefined,
       editedTitle: options?.editedTitle,
@@ -725,7 +728,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
               ),
             );
             if (created) {
-              memoryItems.update((list) => [created, ...list.filter((m) => m.id !== created.id)]);
+              memoryItems.update((list) => [created, ...list.filter((m) => !sameMemoryKey(m, created))]);
             }
             if (action !== "dismiss") {
               memoryRevision.update((n) => n + 1);
@@ -764,7 +767,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
             projectCwd: scope === "project" ? resolvedOptions.projectCwd : undefined,
             updatedAt: Date.now(),
           };
-          memoryItems.update((list) => [created, ...list.filter((m) => m.id !== created.id)]);
+          memoryItems.update((list) => [created, ...list.filter((m) => !sameMemoryKey(m, created))]);
           memoryRevision.update((n) => n + 1);
         }
       });

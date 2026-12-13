@@ -43,6 +43,15 @@ export interface ResolveProposalOptions {
   readonly editedContent?: string;
 }
 
+export interface KnowledgeRelationItem {
+  readonly id?: string;
+  readonly path: string;
+  readonly title: string;
+  readonly kind?: "note" | "folder";
+  readonly tags?: readonly string[];
+  readonly sharedTags?: readonly string[];
+}
+
 export interface BuiltinExtensionInfo {
   id: string;
   name: string;
@@ -228,11 +237,12 @@ export interface DroneClient {
       content: string;
       tags?: readonly string[];
     }): Promise<KnowledgeDocument>;
-    renameNote?(oldRelPath: string, newRelPath: string): Promise<KnowledgeDocument>;
-    deleteNote?(relPath: string): Promise<void>;
+    renameNote?(oldRelPath: string, newRelPath: string): Promise<KnowledgeDocument | KnowledgeNode>;
+    deleteNote?(relPath: string): Promise<{ deleted: true; path: string } | void>;
     relations?(relPath: string): Promise<{
-      backlinks: KnowledgeNode[];
-      related: KnowledgeNode[];
+      path?: string;
+      backlinks: readonly KnowledgeRelationItem[];
+      related: readonly KnowledgeRelationItem[];
     }>;
     pickVaultFolder?(): Promise<string | null>;
     listVaults(): Promise<KnowledgeVaultInfo[]>;
