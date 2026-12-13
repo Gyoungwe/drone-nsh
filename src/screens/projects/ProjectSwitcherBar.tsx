@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
@@ -26,6 +26,11 @@ export function ProjectSwitcherBar(props: ProjectSwitcherBarProps) {
   const isZh = () => language() === "zh";
   const menuOpen = signal(false);
   const archivedOpen = signal(false);
+
+  effect(() => {
+    void props.selectedProject?.id;
+    menuOpen.set(false);
+  });
 
   return (
     <View

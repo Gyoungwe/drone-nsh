@@ -15,13 +15,41 @@ export function validateWorkspacePath(
   if (!trimmed) return { ok: false, reason: "empty" };
   if (
     trimmed.includes("\0") ||
-    !/^(?:~?\/|[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/.test(trimmed) ||
+    !/^(?:~?[\\/]|[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/.test(trimmed) ||
     trimmed.split(/[\\/]/).includes("..")
   ) {
     return { ok: false, reason: "invalid" };
   }
-  const normalized = trimmed.length > 1 ? trimmed.replace(/\/+$/, "") : trimmed;
+  const normalized =
+    trimmed === "/" || /^[A-Za-z]:[\\/]$/.test(trimmed)
+      ? trimmed
+      : trimmed.replace(/[\\/]+$/, "");
   return { ok: true, normalized };
+}
+
+/** Extract a workspace-relative subpath from a POSIX or Windows absolute/relative entry path. */
+export function toWorkspaceRelativeSubPath(cwd: string, subPath: string): string {
+  const cleanCwd = cwd.trim().replace(/[\\/]+$/, "");
+  const rawSub = subPath.trim();
+  if (!cleanCwd || !rawSub) return "";
+  if (rawSub === cleanCwd) return "";
+  if (rawSub.startsWith(`${cleanCwd}/`) || rawSub.startsWith(`${cleanCwd}\\`)) {
+    return rawSub.slice(cleanCwd.length + 1).replace(/^[\\/]+/, "");
+  }
+  return rawSub.replace(/^[\\/]+/, "");
+}
+
+/** Join a workspace root and an entry path safely across POSIX, Windows drive, and UNC paths. */
+export function resolveWorkspaceFilePath(cwd: string, entryPath: string): string {
+  const raw = entryPath.trim();
+  if (!raw) return cwd;
+  if (/^(?:\/|[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/.test(raw) || !cwd.trim()) {
+    return raw;
+  }
+  const cleanCwd = cwd.trim().replace(/[\\/]+$/, "");
+  const sep = cleanCwd.includes("\\") && !cleanCwd.includes("/") ? "\\" : "/";
+  const cleanRel = raw.replace(/^\.[\\/]/, "").replace(/^[\\/]+/, "");
+  return cleanRel ? `${cleanCwd}${sep}${cleanRel}` : cleanCwd;
 }
 
 /** Count active (non-archived) sessions belonging to a project's working directory. */

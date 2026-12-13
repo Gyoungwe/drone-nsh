@@ -1,4 +1,10 @@
 import { describe, expect, open, test } from "nsh/test";
+import { createDroneApp } from "../app/use-drone-app";
+import {
+  resolveWorkspaceFilePath,
+  toWorkspaceRelativeSubPath,
+  validateWorkspacePath,
+} from "./projects/project-helpers";
 
 describe("S3-24b ProjectsScreen & RightInspectorPane redesign", () => {
   test("Narrow viewport (<720px) collapses list pane into single-row top project switcher and supports switching & creating", async () => {
@@ -145,5 +151,57 @@ describe("S3-24b ProjectsScreen & RightInspectorPane redesign", () => {
     expect(app.shows("id:projects-list-pane")).toBe(false);
     expect(app.shows("id:project-new-session-btn")).toBe(true);
     expect(app.shows("id:project-bg-edit-btn")).toBe(true);
+  });
+
+  test("Preserves inline migration cwdDraft when project state updates and handles Windows/tilde/async-cwd path boundaries", async () => {
+    // 1. Windows tilde & trailing backslash normalization
+    expect(validateWorkspacePath("~\\studies\\lung\\")).toEqual({ ok: true, normalized: "~\\studies\\lung" });
+    expect(validateWorkspacePath("C:\\research\\atlas\\")).toEqual({ ok: true, normalized: "C:\\research\\atlas" });
+    expect(validateWorkspacePath("C:\\")).toEqual({ ok: true, normalized: "C:\\" });
+
+    // 2. Relative subpath extraction & file path join across POSIX, Windows drive, and UNC
+    expect(toWorkspaceRelativeSubPath("C:\\research\\atlas\\", "C:\\research\\atlas\\scripts")).toBe("scripts");
+    expect(toWorkspaceRelativeSubPath("/research/atlas/", "/research/atlas/scripts/sub")).toBe("scripts/sub");
+    expect(resolveWorkspaceFilePath("/research/atlas/", "scripts/run_scvi.py")).toBe("/research/atlas/scripts/run_scvi.py");
+    expect(resolveWorkspaceFilePath("C:\\research\\atlas\\", "scripts\\run_scvi.py")).toBe("C:\\research\\atlas\\scripts\\run_scvi.py");
+    expect(resolveWorkspaceFilePath("C:\\research\\atlas", "\\\\server\\share\\report.tsv")).toBe("\\\\server\\share\\report.tsv");
+
+    // 3. Stale async listWorkspaceSubdir result after rapid cwd switch returns empty
+    const drone = createDroneApp({ kind: "mock" });
+    try {
+      await Promise.resolve();
+      drone.selectProjectCwd("/research/lung-gut-atlas");
+      const curClient = drone.client();
+      const origListFiles = curClient.workspace.listFiles.bind(curClient.workspace);
+      let resolveSlow!: (entries: Array<{ path: string; name: string; kind: "file" }>) => void;
+      curClient.workspace.listFiles = (cwd, subPath) =>
+        subPath === "scripts"
+          ? new Promise((resolve) => {
+              resolveSlow = resolve;
+            })
+          : origListFiles(cwd, subPath);
+      const pending = drone.listWorkspaceSubdir("/research/lung-gut-atlas/scripts");
+      drone.selectProjectCwd("/research/virome-pipeline");
+      resolveSlow([{ path: "/research/lung-gut-atlas/scripts/stale.py", name: "stale.py", kind: "file" }]);
+      expect(await pending).toEqual([]);
+    } finally {
+      drone.dispose();
+    }
+
+    // 4. Typing a new migration path and toggling trusted switch must NOT wipe cwdDraft
+    const app = await open("./projects/__harness__.tsx", {
+      width: 1280,
+      height: 820,
+      platform: "macos",
+    });
+    await app.waitFor("id:project-migrate-toggle-btn");
+    await app.press("id:project-migrate-toggle-btn");
+    await app.waitFor("id:project-cwd-input");
+    await app.clear("id:project-cwd-input");
+    await app.type("id:project-cwd-input", "/research/custom-target");
+    await app.press("id:project-trusted-switch");
+    await app.waitUntil(() => app.texts().join("\n").includes("已取消工作区信任标记"));
+    await app.press("id:project-migrate-cwd-btn");
+    await app.waitUntil(() => app.texts().join("\n").includes("/research/custom-target"));
   });
 });

@@ -1,6 +1,7 @@
 import { PAGE, isCompactWidth } from "../../theme/page";
 import {
   computed,
+  effect,
   PanResponder,
   horizontalSizeClass,
   signal,
@@ -59,6 +60,12 @@ export interface WorkbenchShellProps extends InspectorBindings {
   workspaceFiles?: readonly WorkspaceEntry[];
   /** Callback when a workspace file is clicked. */
   onSelectFile?: (entry: WorkspaceEntry) => void;
+  /** Lazy subdirectory loader for expandable file trees in RightInspectorPane. */
+  onListSubdir?: (subPath: string) => Promise<WorkspaceEntry[]>;
+  /** Optional explicit recent deliverables for Projects mode inspector. */
+  recentArtifacts?: readonly WorkspaceEntry[];
+  /** Called whenever desktop right inspector width changes (including drag resize). */
+  onInspectorWidthChange?: (width: number) => void;
   /** Context window usage snapshot for RightInspectorPane. */
   contextUsage?: ContextUsageSnapshot;
   /** Active session stage summary text. */
@@ -140,6 +147,18 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     props.inspectorOpen !== undefined
       ? props.inspectorOpen
       : internalInspectorOpen() || Boolean(props.previewArtifact);
+
+  const resizableRail = () => props.route === "conversation" || props.route === "projects";
+
+  effect(() => {
+    const activeWidth =
+      !isCompact() && desktopInspectorOpen()
+        ? resizableRail()
+          ? width()
+          : PAGE.inspector
+        : 0;
+    props.onInspectorWidthChange?.(activeWidth);
+  });
 
   const toggleSidebar = () => {
     if (isCompact()) {
@@ -225,6 +244,8 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       mode={inspectorMode()}
       workspaceFiles={props.workspaceFiles ?? []}
       onSelectFile={props.onSelectFile}
+      onListSubdir={props.onListSubdir}
+      recentArtifacts={props.recentArtifacts}
       contextUsage={props.contextUsage}
       stageSummary={props.stageSummary}
       isRunning={isRunning()}
@@ -305,18 +326,25 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
         </View>
 
         <If when={!isCompact() && desktopInspectorOpen()}>
-          <If when={props.route==="conversation"}>
-            <View testID="conversation-rail" style={{width:width(),borderLeftWidth:1,borderLeftColor:palette().border}}>
+          <If when={resizableRail()}>
+            <View
+              testID={props.route === "conversation" ? "conversation-rail" : "projects-rail"}
+              style={{ width: width(), borderLeftWidth: 1, borderLeftColor: palette().border }}
+            >
               {renderInspector(true)}
-              <If when={!props.previewArtifact && !props.hasCustomInspector}>
-                <MemorySources session={props.activeSessionId}/>
+              <If when={props.route === "conversation" && !props.previewArtifact && !props.hasCustomInspector}>
+                <MemorySources session={props.activeSessionId} />
               </If>
-              <View testID="rail-resize" {...pan.panHandlers} style={{position:"absolute",top:0,bottom:0,left:-5,width:12,justifyContent:"center",alignItems:"center"}}>
-                <View style={{height:38,width:3,backgroundColor:palette().borderStrong,borderRadius:2}}/>
+              <View
+                testID="rail-resize"
+                {...pan.panHandlers}
+                style={{ position: "absolute", top: 0, bottom: 0, left: -5, width: 12, justifyContent: "center", alignItems: "center" }}
+              >
+                <View style={{ height: 38, width: 3, backgroundColor: palette().borderStrong, borderRadius: 2 }} />
               </View>
             </View>
           </If>
-          <If when={props.route!=="conversation"}>{renderInspector(false)}</If>
+          <If when={!resizableRail()}>{renderInspector(false)}</If>
         </If>
       </View>
 

@@ -134,7 +134,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
     if (proj) {
       if (selectedId() !== proj.id) selectedId.set(proj.id);
       if (!renaming()) nameDraft.set(proj.name);
-      cwdDraft.set(proj.cwd);
+      if (!migrateOpen()) cwdDraft.set(proj.cwd);
       if (!editingBg()) bgDraft.set(proj.background ?? "");
     }
   });
@@ -152,6 +152,8 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
     editingBg.set(false);
     confirmArchive.set(false);
     editingGoalId.set(null);
+    editingGoalDraft.set("");
+    newGoalDraft.set("");
     notice.set(null);
     nameDraft.set(proj.name);
     cwdDraft.set(proj.cwd);
@@ -243,12 +245,17 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
       return;
     }
     cwdDraft.set(check.normalized);
+    if (check.normalized === proj.cwd) {
+      migrateOpen.set(false);
+      return;
+    }
     const updated = await persistProjectPatch(
       proj,
       { cwd: check.normalized },
-      isZh()
-        ? `工作目录已迁移至 ${check.normalized}`
-        : `Working directory migrated to ${check.normalized}`,
+      (saved) =>
+        isZh()
+          ? `工作目录已迁移至 ${saved.cwd}`
+          : `Working directory migrated to ${saved.cwd}`,
     );
     if (updated) {
       migrateOpen.set(false);
@@ -298,6 +305,9 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
       renaming.set(false);
       migrateOpen.set(false);
       editingBg.set(false);
+      editingGoalId.set(null);
+      editingGoalDraft.set("");
+      newGoalDraft.set("");
       const nextProj = nextList.find((p) => !p.archived) ?? null;
       selectedId.set(nextProj?.id ?? null);
       if (nextProj) {
@@ -425,12 +435,14 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
     const title = editingGoalDraft().trim();
     if (!proj || !title) {
       editingGoalId.set(null);
+      editingGoalDraft.set("");
       return;
     }
     const nextGoals = (proj.goals ?? []).map((g) =>
       g.id === goalId ? { ...g, title } : g,
     );
     editingGoalId.set(null);
+    editingGoalDraft.set("");
     void persistProjectPatch(proj, { goals: nextGoals });
   };
 

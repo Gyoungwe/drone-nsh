@@ -39,6 +39,8 @@ export interface RightInspectorPaneProps {
   workspaceFiles: readonly WorkspaceEntry[];
   /** Callback when a workspace file row is clicked for preview. */
   onSelectFile?: (entry: WorkspaceEntry) => void;
+  /** Optional lazy directory loader for expanding `kind === "dir"` rows. */
+  onListSubdir?: (subPath: string) => Promise<WorkspaceEntry[]>;
   /** Real-time context window usage snapshot (with optional `breakdown` segments). */
   contextUsage?: ContextUsageSnapshot;
   /** Current session stage summary text (Card 1 auto-hides when idle and empty). */
@@ -153,6 +155,20 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
   const proposalTitleDrafts = signal<Record<string, string>>({});
   const proposalBodyDrafts = signal<Record<string, string>>({});
 
+  // Lazy directory tree expansion cache (auto-cleared on workspacePath switch with monotonic epoch guard)
+  const expandedDirs = signal<Record<string, boolean>>({});
+  const dirChildren = signal<Record<string, readonly WorkspaceEntry[]>>({});
+  const loadingDirs = signal<Record<string, boolean>>({});
+  let treeEpoch = 0;
+
+  effect(() => {
+    void props.workspacePath;
+    treeEpoch += 1;
+    expandedDirs.set({});
+    dirChildren.set({});
+    loadingDirs.set({});
+  });
+
   effect(() => {
     void props.mode;
     addingMemory.set(false);
@@ -183,8 +199,84 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     (props.memoryItems ?? []).filter((m) => m.scope === memoryScope());
 
   const projectArtifacts = (): readonly WorkspaceEntry[] => {
-    if (props.recentArtifacts) return props.recentArtifacts;
-    return props.workspaceFiles.filter((entry) => entry.kind === "file");
+    const raw = props.recentArtifacts ?? [];
+    if (raw.length <= 1) return raw;
+    const seen = new Set<string>();
+    return raw.filter((entry) => {
+      if (seen.has(entry.path)) return false;
+      seen.add(entry.path);
+      return true;
+    });
+  };
+
+  const toggleDir = (entry: WorkspaceEntry) => {
+    const path = entry.path;
+    const isExpanded = Boolean(expandedDirs()[path]);
+    expandedDirs.set({ ...expandedDirs(), [path]: !isExpanded });
+    if (isExpanded) return;
+    if (dirChildren()[path] !== undefined || loadingDirs()[path] || !props.onListSubdir) return;
+    const cwdSnap = props.workspacePath;
+    const epoch = treeEpoch;
+    loadingDirs.set({ ...loadingDirs(), [path]: true });
+    void props
+      .onListSubdir(path)
+      .then((children) => {
+        if (epoch !== treeEpoch || props.workspacePath !== cwdSnap) return;
+        dirChildren.set({ ...dirChildren(), [path]: children });
+      })
+      .catch(() => {
+        // Leave dirChildren[path] unset so transient failures can retry on next expand.
+      })
+      .finally(() => {
+        if (epoch !== treeEpoch || props.workspacePath !== cwdSnap) return;
+        const nextLoading = { ...loadingDirs() };
+        delete nextLoading[path];
+        loadingDirs.set(nextLoading);
+      });
+  };
+
+  interface FlattenedTreeRow {
+    readonly key: string;
+    readonly entry: WorkspaceEntry;
+    readonly depth: number;
+    readonly expanded: boolean;
+    readonly loading: boolean;
+  }
+
+  const flattenTree = (
+    entries: readonly WorkspaceEntry[],
+    expandable: boolean,
+  ): FlattenedTreeRow[] => {
+    const rows: FlattenedTreeRow[] = [];
+    const visited = new Set<string>();
+    const expandedMap = expandedDirs();
+    const childrenMap = dirChildren();
+    const loadingMap = loadingDirs();
+
+    const walk = (list: readonly WorkspaceEntry[], depth: number) => {
+      for (const entry of list) {
+        if (visited.has(entry.path)) continue;
+        visited.add(entry.path);
+        const isDir = entry.kind === "dir";
+        const isExpanded = expandable && isDir && Boolean(expandedMap[entry.path]);
+        rows.push({
+          key: entry.path,
+          entry,
+          depth,
+          expanded: isExpanded,
+          loading: Boolean(loadingMap[entry.path]),
+        });
+        if (isExpanded) {
+          const children = childrenMap[entry.path];
+          if (children && children.length > 0) {
+            walk(children, depth + 1);
+          }
+        }
+      }
+    };
+
+    walk(entries, 0);
+    return rows;
   };
 
   const startAddMemory = () => {
@@ -271,61 +363,77 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     entries: readonly WorkspaceEntry[],
     emptyText: string,
     idPrefix: string,
-  ) => (
-    <View style={{ gap: 2 }}>
-      <If when={entries.length === 0}>
-        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-          {emptyText}
-        </Text>
-      </If>
-      <Each of={entries} key={(entry) => entry.path}>
-        {(entry) => (
-          <Button
-            testID={`${idPrefix}-${entry().name}`}
-            onPress={() => props.onSelectFile?.(entry())}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
-              paddingHorizontal: 6,
-              paddingVertical: 5,
-              borderRadius: RADIUS.control,
-            }}
-          >
-            <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-                {entry().kind === "dir" ? "▸" : "·"}
-              </Text>
-              <Text
-                style={{
-                  flex: 1,
-                  fontSize: TYPOGRAPHY.fontSize.xs,
-                  fontFamily: "monospace",
-                  color: palette().ink,
-                  numberOfLines: 1,
-                  textOverflow: "ellipsis",
-                }}
-              >
-                {entry().name}
-              </Text>
-            </View>
-            <If when={entry().size !== undefined}>
-              <Text
-                style={{
-                  fontSize: 10,
-                  color: palette().inkSubtle,
-                  fontVariant: [...TYPOGRAPHY.tabularNums],
-                }}
-              >
-                {formatBytes(entry().size)}
-              </Text>
-            </If>
-          </Button>
-        )}
-      </Each>
-    </View>
-  );
+    expandable = false,
+  ) => {
+    const rows = () => flattenTree(entries, expandable);
+    return (
+      <View style={{ gap: 2 }}>
+        <If when={entries.length === 0}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
+            {emptyText}
+          </Text>
+        </If>
+        <Each of={rows()} key={(row) => row.key}>
+          {(row) => (
+            <Button
+              testID={`${idPrefix}-${row().entry.name}`}
+              onPress={() => {
+                const entry = row().entry;
+                if (entry.kind === "dir" && expandable) {
+                  toggleDir(entry);
+                } else {
+                  props.onSelectFile?.(entry);
+                }
+              }}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                paddingLeft: 6 + row().depth * 14,
+                paddingRight: 6,
+                paddingVertical: 5,
+                borderRadius: RADIUS.control,
+              }}
+            >
+              <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
+                  {row().entry.kind === "dir" ? (row().expanded ? "▾" : "▸") : "·"}
+                </Text>
+                <Text
+                  style={{
+                    flex: 1,
+                    fontSize: TYPOGRAPHY.fontSize.xs,
+                    fontFamily: "monospace",
+                    fontWeight: row().entry.kind === "dir" ? "500" : "400",
+                    color: palette().ink,
+                    numberOfLines: 1,
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {row().entry.name}
+                </Text>
+              </View>
+              <If when={row().loading}>
+                <Text style={{ fontSize: 10, color: palette().inkSubtle }}>…</Text>
+              </If>
+              <If when={!row().loading && row().entry.size !== undefined}>
+                <Text
+                  style={{
+                    fontSize: 10,
+                    color: palette().inkSubtle,
+                    fontVariant: [...TYPOGRAPHY.tabularNums],
+                  }}
+                >
+                  {formatBytes(row().entry.size)}
+                </Text>
+              </If>
+            </Button>
+          )}
+        </Each>
+      </View>
+    );
+  };
 
   return (
     <View
@@ -413,7 +521,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
         </Scroll>
       </If>
 
-      {/* Priority 3: Projects Mode Inspector (Directory Tree Card + Recent Deliverables Card) */}
+      {/* Priority 3: Projects Mode Inspector (Single Workspace Files Tree + Conditional Deliverables) */}
       <If when={!props.previewArtifact && isProjectsMode()}>
         <Scroll
           testID="inspector-projects-panel"
@@ -422,12 +530,13 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
         >
           <CardFrame density="compact"
             testID="inspector-files-panel"
-            title={shellStr("inspector.sectionProjectFiles")}
+            title={zh() ? "工作区文件" : "Workspace Files"}
             trailing={<MetaTag>{`${props.workspaceFiles.length}`}</MetaTag>}
           >
             <View style={{ gap: 6 }}>
               <If when={Boolean(props.workspacePath)}>
                 <Text
+                  testID="inspector-workspace-path"
                   style={{
                     fontSize: 10,
                     fontFamily: "monospace",
@@ -443,21 +552,25 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                 props.workspaceFiles,
                 shellStr("inspector.filesEmpty"),
                 "inspector-file",
+                true,
               )}
             </View>
           </CardFrame>
 
-          <CardFrame density="compact"
-            testID="inspector-projects-artifacts"
-            title={shellStr("inspector.sectionProjectArtifacts")}
-            trailing={<MetaTag>{`${projectArtifacts().length}`}</MetaTag>}
-          >
-            {renderFileRows(
-              projectArtifacts(),
-              shellStr("inspector.artifactsEmpty"),
-              "inspector-artifact-row",
-            )}
-          </CardFrame>
+          <If when={projectArtifacts().length > 0}>
+            <CardFrame density="compact"
+              testID="inspector-projects-artifacts"
+              title={shellStr("inspector.sectionProjectArtifacts")}
+              trailing={<MetaTag>{`${projectArtifacts().length}`}</MetaTag>}
+            >
+              {renderFileRows(
+                projectArtifacts(),
+                shellStr("inspector.artifactsEmpty"),
+                "inspector-artifact-row",
+                false,
+              )}
+            </CardFrame>
+          </If>
         </Scroll>
       </If>
 
@@ -772,6 +885,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
               props.workspaceFiles,
               shellStr("inspector.filesEmpty"),
               "inspector-file",
+              true,
             )}
           </CardFrame>
 
