@@ -386,6 +386,9 @@ export class RustPipeDriver implements DroneClient {
     saveWebdavCredentials: (...args) => this.invoke("settings.saveWebdavCredentials", args),
     testWebdav: () => this.invoke("settings.testWebdav", []),
     syncWebdavNow: () => this.invoke("settings.syncWebdavNow", []),
+    getUsageStats: () => this.invoke("settings.getUsageStats", []),
+    recordUsageEvent: (input) => this.invoke("settings.recordUsageEvent", [input]),
+    resetUsageStats: (input) => this.invoke("settings.resetUsageStats", input !== undefined ? [input] : []),
   };
 
   readonly memory: NonNullable<DroneClient["memory"]> = {

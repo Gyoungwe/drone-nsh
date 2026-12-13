@@ -5,12 +5,15 @@ import type {
   DroneClient,
   LocalExtensionEntry,
   SkillCatalogEntry,
+  UsageStatsReport,
 } from "../../client";
 import { language } from "../../i18n";
+import { trackUsageEvent } from "../../lib/usage-telemetry";
 import {
   CountBadge,
   InlineBanner,
   MetaTag,
+  Segmented,
   Switch,
   V2Button,
 } from "../../primitives";
@@ -25,6 +28,7 @@ import {
   sanitizeSkillMarkdown,
 } from "./helpers";
 import { settingsT } from "./strings";
+import { UsageInsightsPanel } from "./UsageInsightsPanel";
 
 export interface SkillsExtensionsSectionProps {
   readonly client: DroneClient;
@@ -48,6 +52,12 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
   const isZh = () => language() === "zh";
   const expandedRepos = signal<string[]>([]);
   const userTouchedRepos = signal(false);
+  const sortMode = signal<"repo" | "usage">("repo");
+  const insightsOpen = signal(false);
+  const usageReport = signal<UsageStatsReport | null>(null);
+  const loadingUsage = signal(false);
+  const resettingUsage = signal(false);
+  const usageUnsupported = signal(false);
   const updatingSkillId = signal<string | null>(null);
   const inlinePreviewSkill = signal<SkillCatalogEntry | null>(null);
   const updatingExtId = signal<string | null>(null);
@@ -57,15 +67,54 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
 
   const query = () => props.searchQuery.trim().toLowerCase();
 
-  const repoGroups = (): SkillRepoGroup[] => {
+  const refreshUsageReport = async () => {
+    const fetchStats = props.client.settings.getUsageStats;
+    if (typeof fetchStats !== "function") {
+      usageUnsupported.set(true);
+      usageReport.set(null);
+      return;
+    }
+    loadingUsage.set(true);
+    try {
+      const report = await fetchStats();
+      usageUnsupported.set(false);
+      usageReport.set(report);
+    } catch {
+      // Quiet degradation for older hosts that have not registered settings.getUsageStats
+      usageUnsupported.set(true);
+    } finally {
+      loadingUsage.set(false);
+    }
+  };
+
+  effect(() => {
+    const _client = props.client;
+    if (insightsOpen() && usageReport() === null && !loadingUsage()) {
+      void refreshUsageReport();
+    }
+  });
+
+  const filteredSkills = (): SkillCatalogEntry[] => {
     const q = query();
-    const map = new Map<string, SkillCatalogEntry[]>();
-    for (const sk of props.skills) {
+    return props.skills.filter((sk) => {
+      if (!q) return true;
       const normRepo = normalizeSkillRepo(sk.repo);
-      if (q) {
-        const hay = `${sk.name} ${normRepo} ${sk.summaryZh} ${sk.summaryEn}`.toLowerCase();
-        if (!hay.includes(q)) continue;
-      }
+      const hay = `${sk.name} ${normRepo} ${sk.summaryZh} ${sk.summaryEn}`.toLowerCase();
+      return hay.includes(q);
+    });
+  };
+
+  const sortedByUsageSkills = (): SkillCatalogEntry[] =>
+    [...filteredSkills()].sort((a, b) => {
+      const diff = (b.usageCount ?? 0) - (a.usageCount ?? 0);
+      if (diff !== 0) return diff;
+      return a.name.localeCompare(b.name);
+    });
+
+  const repoGroups = (): SkillRepoGroup[] => {
+    const map = new Map<string, SkillCatalogEntry[]>();
+    for (const sk of filteredSkills()) {
+      const normRepo = normalizeSkillRepo(sk.repo);
       const bucket = map.get(normRepo) ?? [];
       bucket.push(sk);
       map.set(normRepo, bucket);
@@ -118,10 +167,58 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
   };
 
   const handleSelectSkill = (sk: SkillCatalogEntry) => {
+    const tracked = trackUsageEvent(props.client, "skills", sk.name);
+    if (tracked) {
+      const nextCount = (sk.usageCount ?? 0) + 1;
+      const nowIso = new Date().toISOString();
+      props.onSkillsChange(
+        props.skills.map((item) =>
+          item.id === sk.id ? { ...item, usageCount: nextCount, lastUsedAt: nowIso } : item,
+        ),
+      );
+      if (insightsOpen()) {
+        void Promise.resolve().then(() => refreshUsageReport());
+      }
+    }
     if (props.onPreviewSkill) {
       props.onPreviewSkill(sk);
     } else {
       inlinePreviewSkill.set(sk);
+    }
+  };
+
+  const handleToggleInsights = () => {
+    const next = !insightsOpen();
+    insightsOpen.set(next);
+    if (next) {
+      void refreshUsageReport();
+    }
+  };
+
+  const handleResetUsageStats = async () => {
+    const resetFn = props.client.settings.resetUsageStats;
+    if (typeof resetFn !== "function") return;
+    resettingUsage.set(true);
+    sectionNotice.set(null);
+    try {
+      const nextReport = await resetFn({ category: "all" });
+      usageReport.set(nextReport);
+      try {
+        const freshSkills = await props.client.settings.listSkills();
+        props.onSkillsChange(freshSkills);
+      } catch {
+        props.onSkillsChange(
+          props.skills.map((item) => ({ ...item, usageCount: 0, lastUsedAt: null })),
+        );
+      }
+      sectionNotice.set({ tone: "ok", text: settingsT("usageResetDoneNotice") });
+    } catch (err) {
+      sectionNotice.set({
+        tone: "err",
+        text: extractErrorMessage(err, "清空使用统计失败", "Failed to reset usage stats"),
+      });
+    } finally {
+      resettingUsage.set(false);
     }
   };
 
@@ -286,123 +383,321 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
         />
       </If>
 
-      {/* 1. Skills Catalog (Grouped by Repository) */}
+      {/* 1. Skills Catalog (By Repository / By Usage) + Usage Insights */}
       <View style={{ gap: 10 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
-            {settingsT("sectionSkills")}
-          </Text>
-          <CountBadge count={props.skills.length} />
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 8,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
+              {settingsT("sectionSkills")}
+            </Text>
+            <CountBadge count={props.skills.length} />
+          </View>
+
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <Segmented<"repo" | "usage">
+              testID="settings-skills-sort"
+              size="sm"
+              label={settingsT("skillsSortAria")}
+              value={sortMode()}
+              options={[
+                { value: "repo", label: settingsT("skillsSortByRepo"), testID: "settings-skills-sort-repo" },
+                { value: "usage", label: settingsT("skillsSortByUsage"), testID: "settings-skills-sort-usage" },
+              ]}
+              onChange={(next) => sortMode.set(next)}
+            />
+            <V2Button
+              testID="settings-usage-insights-toggle"
+              variant={insightsOpen() ? "primary" : "secondary"}
+              size="xs"
+              onPress={handleToggleInsights}
+            >
+              {settingsT("usageInsightsToggle")}
+            </V2Button>
+          </View>
         </View>
 
-        <If when={repoGroups().length === 0}>
+        <If when={insightsOpen()}>
+          <UsageInsightsPanel
+            report={usageReport()}
+            loading={loadingUsage()}
+            resetting={resettingUsage()}
+            unsupported={usageUnsupported()}
+            onReset={handleResetUsageStats}
+          />
+        </If>
+
+        <If when={filteredSkills().length === 0}>
           <Text style={{ fontSize: 12, color: palette().inkSubtle }}>
             {settingsT("skillsEmpty")}
           </Text>
         </If>
 
-        <Each of={repoGroups()} key={(g) => g.repo}>
-          {(group, gIdx) => {
-            const expanded = () => isRepoExpanded(group().repo);
-            return (
-              <View
-                style={{
-                  borderTopWidth: gIdx() === 0 ? 0 : 1,
-                  borderTopColor: palette().border,
-                  paddingTop: gIdx() === 0 ? 0 : 10,
-                  gap: 6,
-                }}
-              >
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                  <Button
-                    testID={`settings-repo-toggle-${group().repo}`}
-                    onPress={() => toggleRepo(group().repo)}
-                    style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}
-                  >
-                    <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-                      {expanded() ? "▾" : "▸"}
-                    </Text>
-                    <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
-                      {group().repo}
-                    </Text>
-                    <CountBadge count={group().items.length} />
-                  </Button>
-                  <If when={Boolean(group().repoUrl)}>
-                    <V2Button
-                      testID={`settings-repo-open-${group().repo}`}
-                      variant="ghost"
-                      size="xs"
-                      onPress={() => {
-                        const url = group().repoUrl;
-                        if (url) openSafePreviewLink(url);
-                      }}
+        {/* Mode A: Grouped by Repository (Default) */}
+        <If when={sortMode() === "repo"}>
+          <Each of={repoGroups()} key={(g) => g.repo}>
+            {(group, gIdx) => {
+              const expanded = () => isRepoExpanded(group().repo);
+              return (
+                <View
+                  style={{
+                    borderTopWidth: gIdx() === 0 ? 0 : 1,
+                    borderTopColor: palette().border,
+                    paddingTop: gIdx() === 0 ? 0 : 10,
+                    gap: 6,
+                  }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    <Button
+                      testID={`settings-repo-toggle-${group().repo}`}
+                      onPress={() => toggleRepo(group().repo)}
+                      style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}
                     >
-                      {settingsT("skillOpenRepo")}
-                    </V2Button>
-                  </If>
-                </View>
+                      <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+                        {expanded() ? "▾" : "▸"}
+                      </Text>
+                      <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
+                        {group().repo}
+                      </Text>
+                      <CountBadge count={group().items.length} />
+                    </Button>
+                    <If when={Boolean(group().repoUrl)}>
+                      <V2Button
+                        testID={`settings-repo-open-${group().repo}`}
+                        variant="ghost"
+                        size="xs"
+                        onPress={() => {
+                          const url = group().repoUrl;
+                          if (url) openSafePreviewLink(url);
+                        }}
+                      >
+                        {settingsT("skillOpenRepo")}
+                      </V2Button>
+                    </If>
+                  </View>
 
-                <If when={expanded()}>
-                  <View style={{ paddingLeft: 16, gap: 2 }}>
-                    <Each of={group().items} key={(sk) => sk.id}>
-                      {(sk, sIdx) => (
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: 10,
-                            paddingVertical: 8,
-                            borderTopWidth: sIdx() === 0 ? 0 : 1,
-                            borderTopColor: palette().border,
-                          }}
-                        >
-                          <Button
-                            testID={`settings-skill-select-${sk().id}`}
-                            onPress={() => handleSelectSkill(sk())}
-                            style={{ flex: 1, gap: 3, minWidth: 0 }}
-                          >
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                              <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
-                                {sk().name}
-                              </Text>
-                              <If when={Boolean(sk().version)}>
-                                <MetaTag>{`v${sk().version}`}</MetaTag>
-                              </If>
-                            </View>
-                            <Text
+                  <If when={expanded()}>
+                    <View style={{ paddingLeft: 16, gap: 2 }}>
+                      <Each of={group().items} key={(sk) => sk.id}>
+                        {(sk, sIdx) => {
+                          const usageCount = () => sk().usageCount ?? 0;
+                          const isHot = () => usageCount() >= 5;
+                          return (
+                            <View
                               style={{
-                                fontSize: 11,
-                                color: palette().inkMuted,
-                                lineHeight: 16,
-                                numberOfLines: 2,
-                                textOverflow: "ellipsis",
+                                flexDirection: "row",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 10,
+                                paddingVertical: 8,
+                                borderTopWidth: sIdx() === 0 ? 0 : 1,
+                                borderTopColor: palette().border,
                               }}
                             >
-                              {isZh() ? sk().summaryZh : sk().summaryEn}
-                            </Text>
-                          </Button>
+                              <Button
+                                testID={`settings-skill-select-${sk().id}`}
+                                onPress={() => handleSelectSkill(sk())}
+                                style={{ flex: 1, gap: 3, minWidth: 0 }}
+                              >
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                  <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
+                                    {sk().name}
+                                  </Text>
+                                  <If when={Boolean(sk().version)}>
+                                    <MetaTag>{`v${sk().version}`}</MetaTag>
+                                  </If>
+                                </View>
+                                <Text
+                                  style={{
+                                    fontSize: 11,
+                                    color: palette().inkMuted,
+                                    lineHeight: 16,
+                                    numberOfLines: 2,
+                                    textOverflow: "ellipsis",
+                                  }}
+                                >
+                                  {isZh() ? sk().summaryZh : sk().summaryEn}
+                                </Text>
+                              </Button>
 
-                          <If when={Boolean(sk().updatable)}>
-                            <V2Button
-                              testID={`settings-skill-update-${sk().id}`}
-                              variant="secondary"
-                              size="xs"
-                              disabled={updatingSkillId() === sk().id}
-                              onPress={() => void handleUpdateSkill(sk())}
-                            >
-                              {updatingSkillId() === sk().id ? settingsT("updatingButton") : settingsT("updateButton")}
-                            </V2Button>
-                          </If>
-                        </View>
-                      )}
-                    </Each>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                <View
+                                  testID={`settings-skill-usage-${sk().id}`}
+                                  style={{
+                                    flexDirection: "row",
+                                    alignItems: "center",
+                                    gap: 4,
+                                    paddingHorizontal: usageCount() > 0 ? 8 : 4,
+                                    paddingVertical: 2,
+                                    borderRadius: RADIUS.pill,
+                                    backgroundColor:
+                                      usageCount() > 0 ? palette().surfaceSubtle : "transparent",
+                                    borderWidth: usageCount() > 0 ? 1 : 0,
+                                    borderColor: palette().border,
+                                  }}
+                                >
+                                  <If when={isHot()}>
+                                    <View
+                                      style={{
+                                        width: 5,
+                                        height: 5,
+                                        borderRadius: RADIUS.pill,
+                                        backgroundColor: palette().ok,
+                                      }}
+                                    />
+                                  </If>
+                                  <Text
+                                    style={{
+                                      fontSize: 10,
+                                      fontWeight: usageCount() > 0 ? "600" : "400",
+                                      color: usageCount() > 0 ? palette().ink : palette().inkSubtle,
+                                      fontVariant: [...TYPOGRAPHY.tabularNums],
+                                    }}
+                                  >
+                                    {usageCount() > 0
+                                      ? settingsT("skillUsageCount", { count: usageCount() })
+                                      : settingsT("skillUsageUnused")}
+                                  </Text>
+                                </View>
+
+                                <If when={Boolean(sk().updatable)}>
+                                  <V2Button
+                                    testID={`settings-skill-update-${sk().id}`}
+                                    variant="secondary"
+                                    size="xs"
+                                    disabled={updatingSkillId() === sk().id}
+                                    onPress={() => void handleUpdateSkill(sk())}
+                                  >
+                                    {updatingSkillId() === sk().id ? settingsT("updatingButton") : settingsT("updateButton")}
+                                  </V2Button>
+                                </If>
+                              </View>
+                            </View>
+                          );
+                        }}
+                      </Each>
+                    </View>
+                  </If>
+                </View>
+              );
+            }}
+          </Each>
+        </If>
+
+        {/* Mode B: Flat List Sorted by Usage Count DESC */}
+        <If when={sortMode() === "usage" && sortedByUsageSkills().length > 0}>
+          <View testID="settings-skills-usage-list" style={{ gap: 2 }}>
+            <Each of={sortedByUsageSkills()} key={(sk) => sk.id}>
+              {(sk, sIdx) => {
+                const usageCount = () => sk().usageCount ?? 0;
+                const isHot = () => usageCount() >= 5;
+                return (
+                  <View
+                    testID={`settings-skill-usage-row-${sIdx()}`}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                      paddingVertical: 8,
+                      borderTopWidth: sIdx() === 0 ? 0 : 1,
+                      borderTopColor: palette().border,
+                    }}
+                  >
+                    <Button
+                      testID={`settings-skill-select-${sk().id}`}
+                      onPress={() => handleSelectSkill(sk())}
+                      style={{ flex: 1, gap: 3, minWidth: 0 }}
+                    >
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
+                          {sk().name}
+                        </Text>
+                        <If when={Boolean(sk().version)}>
+                          <MetaTag>{`v${sk().version}`}</MetaTag>
+                        </If>
+                        <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+                          {normalizeSkillRepo(sk().repo)}
+                        </Text>
+                      </View>
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          color: palette().inkMuted,
+                          lineHeight: 16,
+                          numberOfLines: 2,
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {isZh() ? sk().summaryZh : sk().summaryEn}
+                      </Text>
+                    </Button>
+
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <View
+                        testID={`settings-skill-usage-${sk().id}`}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 4,
+                          paddingHorizontal: usageCount() > 0 ? 8 : 4,
+                          paddingVertical: 2,
+                          borderRadius: RADIUS.pill,
+                          backgroundColor:
+                            usageCount() > 0 ? palette().surfaceSubtle : "transparent",
+                          borderWidth: usageCount() > 0 ? 1 : 0,
+                          borderColor: palette().border,
+                        }}
+                      >
+                        <If when={isHot()}>
+                          <View
+                            style={{
+                              width: 5,
+                              height: 5,
+                              borderRadius: RADIUS.pill,
+                              backgroundColor: palette().ok,
+                            }}
+                          />
+                        </If>
+                        <Text
+                          style={{
+                            fontSize: 10,
+                            fontWeight: usageCount() > 0 ? "600" : "400",
+                            color: usageCount() > 0 ? palette().ink : palette().inkSubtle,
+                            fontVariant: [...TYPOGRAPHY.tabularNums],
+                          }}
+                        >
+                          {usageCount() > 0
+                            ? settingsT("skillUsageCount", { count: usageCount() })
+                            : settingsT("skillUsageUnused")}
+                        </Text>
+                      </View>
+
+                      <If when={Boolean(sk().updatable)}>
+                        <V2Button
+                          testID={`settings-skill-update-${sk().id}`}
+                          variant="secondary"
+                          size="xs"
+                          disabled={updatingSkillId() === sk().id}
+                          onPress={() => void handleUpdateSkill(sk())}
+                        >
+                          {updatingSkillId() === sk().id ? settingsT("updatingButton") : settingsT("updateButton")}
+                        </V2Button>
+                      </If>
+                    </View>
                   </View>
-                </If>
-              </View>
-            );
-          }}
-        </Each>
+                );
+              }}
+            </Each>
+          </View>
+        </If>
 
         {/* Inline Skill Preview Fallback (used when mounted outside WorkbenchShell, e.g. harness) */}
         <If when={inlinePreviewSkill() !== null && !props.onPreviewSkill}>

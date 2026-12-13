@@ -30,6 +30,7 @@ import {
   INITIAL_SKILLS,
   INITIAL_SUBAGENT_HANDOFFS,
 } from "./mock-fixtures";
+import { isSafeUsageKey, isValidUsageCategory } from "../lib/usage-telemetry";
 import { providerTitle } from "./model-options";
 import type {
   AskRequest,
@@ -67,6 +68,10 @@ import type {
   SessionSummary,
   SkillCatalogEntry,
   SubagentHandoffSnapshot,
+  UsageCategory,
+  UsageCounterItem,
+  UsageRecommendation,
+  UsageStatsReport,
 } from "./types";
 
 function cloneKnowledgeNode(node: KnowledgeNode): KnowledgeNode {
@@ -210,6 +215,111 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
   const connectors = [{id:"github",name:"GitHub",connected:false},{id:"google",name:"Google",connected:true}];
   const providers: ProviderAuthInfo[] = INITIAL_PROVIDERS.map((p) => ({ ...p }));
   const skills: SkillCatalogEntry[] = INITIAL_SKILLS.map((s) => ({ ...s }));
+  const usageStore: Record<UsageCategory, Map<string, { count: number; lastUsedAt: string }>> = {
+    skills: new Map([
+      ["nature-figure", { count: 18, lastUsedAt: "2026-12-13T12:40:00.000Z" }],
+      ["scvi-batch-qc", { count: 11, lastUsedAt: "2026-12-13T11:15:00.000Z" }],
+      ["nature-ref-verifier", { count: 6, lastUsedAt: "2026-12-12T18:30:00.000Z" }],
+    ]),
+    tools: new Map([
+      ["read_file", { count: 42, lastUsedAt: "2026-12-13T12:45:00.000Z" }],
+      ["run_python", { count: 29, lastUsedAt: "2026-12-13T12:30:00.000Z" }],
+      ["pubmed_search", { count: 15, lastUsedAt: "2026-12-13T10:12:00.000Z" }],
+      ["kb_search", { count: 9, lastUsedAt: "2026-12-12T20:05:00.000Z" }],
+    ]),
+    ui: new Map([
+      ["screen:chat", { count: 34, lastUsedAt: "2026-12-13T12:50:00.000Z" }],
+      ["screen:literature", { count: 16, lastUsedAt: "2026-12-13T11:45:00.000Z" }],
+      ["screen:knowledge", { count: 12, lastUsedAt: "2026-12-13T09:30:00.000Z" }],
+      ["tab:settings:skills", { count: 7, lastUsedAt: "2026-12-13T12:48:00.000Z" }],
+      ["screen:projects", { count: 4, lastUsedAt: "2026-12-11T16:20:00.000Z" }],
+    ]),
+  };
+
+  function sortUsageItems(map: Map<string, { count: number; lastUsedAt: string }>): UsageCounterItem[] {
+    return [...map.entries()]
+      .map(([key, val]) => ({ key, count: val.count, lastUsedAt: val.lastUsedAt }))
+      .sort((a, b) => {
+        if (b.count !== a.count) return b.count - a.count;
+        if (b.lastUsedAt !== a.lastUsedAt) return b.lastUsedAt.localeCompare(a.lastUsedAt);
+        return a.key.localeCompare(b.key);
+      });
+  }
+
+  function buildUsageStatsReport(): UsageStatsReport {
+    const skillItems = sortUsageItems(usageStore.skills);
+    const toolItems = sortUsageItems(usageStore.tools);
+    const uiItems = sortUsageItems(usageStore.ui);
+
+    const totals = {
+      skills: skillItems.reduce((sum, item) => sum + item.count, 0),
+      tools: toolItems.reduce((sum, item) => sum + item.count, 0),
+      ui: uiItems.reduce((sum, item) => sum + item.count, 0),
+    };
+
+    let updatedAt: string | null = null;
+    for (const item of [...skillItems, ...toolItems, ...uiItems]) {
+      if (!updatedAt || item.lastUsedAt > updatedAt) {
+        updatedAt = item.lastUsedAt;
+      }
+    }
+
+    const recommendations: UsageRecommendation[] = [];
+    for (const item of skillItems.filter((i) => i.count >= 5).slice(0, 3)) {
+      recommendations.push({
+        kind: "promote",
+        category: "skills",
+        key: item.key,
+        count: item.count,
+        reason: `高频技能（已调用 ${item.count} 次），建议置顶展示`,
+      });
+    }
+    for (const item of uiItems.filter((i) => i.count >= 5).slice(0, 3)) {
+      recommendations.push({
+        kind: "promote",
+        category: "ui",
+        key: item.key,
+        count: item.count,
+        reason: `高频界面模块（已访问 ${item.count} 次），建议保留快捷入口`,
+      });
+    }
+    if (totals.skills + totals.tools >= 10) {
+      let unusedCount = 0;
+      for (const sk of skills) {
+        if (unusedCount >= 5) break;
+        const entry = usageStore.skills.get(sk.name);
+        if (!entry || entry.count === 0) {
+          recommendations.push({
+            kind: "retire_candidate",
+            category: "skills",
+            key: sk.name,
+            count: 0,
+            reason: "已安装但尚未使用（0 次），可考虑精简或延后加载",
+          });
+          unusedCount += 1;
+        }
+      }
+    }
+
+    return {
+      version: 1,
+      updatedAt,
+      totals,
+      skills: skillItems,
+      tools: toolItems,
+      ui: uiItems,
+      recommendations,
+    };
+  }
+
+  function hydrateSkillUsage(sk: SkillCatalogEntry): SkillCatalogEntry {
+    const stat = usageStore.skills.get(sk.name);
+    return {
+      ...sk,
+      usageCount: stat?.count ?? 0,
+      lastUsedAt: stat?.lastUsedAt ?? null,
+    };
+  }
   const integrations: IntegrationToggleEntry[] = INITIAL_INTEGRATIONS.map((i) => ({ ...i }));
   let settings: DroneSettingsSnapshot = { ...INITIAL_SETTINGS };
   let localLaya: LocalLayaStatusView = {
@@ -1835,7 +1945,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       },
 
       async listSkills() {
-        return skills.map((s) => ({ ...s }));
+        return skills.map((s) => hydrateSkillUsage(s));
       },
 
       async updateSkill(id) {
@@ -1848,7 +1958,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           updatable: false,
         };
         skills[idx] = updated;
-        return { ...updated };
+        return hydrateSkillUsage(updated);
       },
 
       async listIntegrations() {
@@ -1945,6 +2055,39 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           message: msg,
           detail: msg,
         };
+      },
+      async getUsageStats() {
+        return buildUsageStatsReport();
+      },
+      async recordUsageEvent(input) {
+        if (!input || !isValidUsageCategory(input.category) || !isSafeUsageKey(input.key)) {
+          throw new Error("INVALID_ARGS: invalid usage event category or key");
+        }
+        const bucket = usageStore[input.category];
+        const prev = bucket.get(input.key);
+        const count = (prev?.count ?? 0) + 1;
+        const lastUsedAt = new Date().toISOString();
+        bucket.set(input.key, { count, lastUsedAt });
+        return {
+          ok: true,
+          category: input.category,
+          key: input.key,
+          count,
+          lastUsedAt,
+        };
+      },
+      async resetUsageStats(input) {
+        const category = input?.category ?? "all";
+        if (category === "all") {
+          usageStore.skills.clear();
+          usageStore.tools.clear();
+          usageStore.ui.clear();
+        } else if (isValidUsageCategory(category)) {
+          usageStore[category].clear();
+        } else {
+          throw new Error("INVALID_ARGS: invalid reset category");
+        }
+        return buildUsageStatsReport();
       },
     },
 

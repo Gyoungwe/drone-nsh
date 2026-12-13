@@ -286,6 +286,55 @@ export interface SkillCatalogEntry {
   readonly summaryEn: string;
   readonly detailMarkdown: string;
   readonly updatable?: boolean;
+  readonly usageCount?: number;
+  readonly lastUsedAt?: string | null;
+}
+
+export type UsageCategory = "skills" | "tools" | "ui";
+
+export interface UsageCounterItem {
+  readonly key: string;
+  readonly count: number;
+  readonly lastUsedAt: string;
+}
+
+export interface UsageRecommendation {
+  readonly kind: "promote" | "retire_candidate";
+  readonly category: UsageCategory;
+  readonly key: string;
+  readonly count: number;
+  readonly reason: string;
+}
+
+export interface UsageStatsReport {
+  readonly version: 1;
+  readonly updatedAt: string | null;
+  readonly totals: {
+    readonly skills: number;
+    readonly tools: number;
+    readonly ui: number;
+  };
+  readonly skills: readonly UsageCounterItem[];
+  readonly tools: readonly UsageCounterItem[];
+  readonly ui: readonly UsageCounterItem[];
+  readonly recommendations: readonly UsageRecommendation[];
+}
+
+export interface RecordUsageEventInput {
+  readonly category: UsageCategory;
+  readonly key: string;
+}
+
+export interface RecordUsageEventResult {
+  readonly ok: true;
+  readonly category: UsageCategory;
+  readonly key: string;
+  readonly count: number;
+  readonly lastUsedAt: string;
+}
+
+export interface ResetUsageStatsInput {
+  readonly category?: UsageCategory | "all";
 }
 
 export interface IntegrationToggleEntry {
@@ -688,6 +737,9 @@ export interface DroneClient {
     saveWebdavCredentials?(input: WebdavCredentialsInput): Promise<WebdavCredentialsResult>;
     testWebdav?(): Promise<WebdavTestResult>;
     syncWebdavNow?(): Promise<WebdavSyncResult>;
+    getUsageStats?(): Promise<UsageStatsReport>;
+    recordUsageEvent?(input: RecordUsageEventInput): Promise<RecordUsageEventResult>;
+    resetUsageStats?(input?: ResetUsageStatsInput): Promise<UsageStatsReport>;
   };
 
   readonly events: {

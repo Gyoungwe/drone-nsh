@@ -15,6 +15,7 @@ import type {
   SkillCatalogEntry,
 } from "../../client";
 import { connectedModels } from "../../client/model-options";
+import { settingsTabToUsageKey, trackUsageEvent } from "../../lib/usage-telemetry";
 import { InlineBanner, V2Button } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
@@ -61,8 +62,12 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
     props.activeTab !== undefined ? normalizeSettingsTab(props.activeTab) : internalTab();
 
   const setDomain = (next: SettingsDomainId) => {
+    const prev = currentDomain();
     if (props.activeTab === undefined) internalTab.set(next);
     props.onTabChange?.(next);
+    if (next !== prev) {
+      trackUsageEvent(props.client, "ui", settingsTabToUsageKey(next));
+    }
   };
 
   const searchQuery = signal("");
