@@ -1,0 +1,358 @@
+import { signal, Text, View } from "nsh";
+import { Button } from "nsh/base";
+import type { BotHandoffRecord, BotRunRecord } from "../../client";
+import { language } from "../../i18n";
+import { MetaTag, StatusChip, type StatusTone } from "../../primitives";
+import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import { opsT } from "./strings";
+
+const KNOWN_INSECTS = new Set<InsectId>(["bee", "dragonfly", "beetle", "mantis", "ant"]);
+
+function formatDurationMs(ms: number | undefined): string {
+  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return "";
+  const totalSec = Math.round(ms / 1000);
+  if (totalSec < 60) return `${totalSec}s`;
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return sec > 0 ? `${min}m ${String(sec).padStart(2, "0")}s` : `${min}m`;
+}
+
+function formatRunTimestamp(value: string | undefined): string {
+  if (!value) return "";
+  const parsed = new Date(value);
+  if (!Number.isFinite(parsed.getTime())) return value;
+  const now = new Date();
+  const sameDay =
+    parsed.getFullYear() === now.getFullYear() &&
+    parsed.getMonth() === now.getMonth() &&
+    parsed.getDate() === now.getDate();
+  const hhmm = `${String(parsed.getHours()).padStart(2, "0")}:${String(parsed.getMinutes()).padStart(2, "0")}`;
+  if (sameDay) return language() === "zh" ? `今天 ${hhmm}` : `Today ${hhmm}`;
+  return `${parsed.getMonth() + 1}/${parsed.getDate()} ${hhmm}`;
+}
+
+function mapRunStatus(status: BotRunRecord["status"]): { tone: StatusTone; label: string } {
+  const zh = language() === "zh";
+  switch (status) {
+    case "running":
+      return { tone: "working", label: zh ? "运行中" : "Running" };
+    case "failed":
+      return { tone: "err", label: zh ? "已失败" : "Failed" };
+    case "queued":
+      return { tone: "idle", label: zh ? "排队中" : "Queued" };
+    case "blocked":
+      return { tone: "warn", label: zh ? "待审批" : "Blocked" };
+    default:
+      return { tone: "ok", label: zh ? "已完成" : "Done" };
+  }
+}
+
+function resolvePeer(ho: BotHandoffRecord): { name: string; color?: { fill: string; stroke: string } } {
+  const zh = language() === "zh";
+  const rawId = ho.peerBotId ?? ho.toBotId;
+  if (rawId && KNOWN_INSECTS.has(rawId as InsectId)) {
+    const theme = assistantTheme(rawId as InsectId);
+    return {
+      name: ho.peerName || (zh ? theme.labelZh : theme.labelEn),
+      color: { fill: theme.fill, stroke: theme.stroke },
+    };
+  }
+  return { name: ho.peerName || String(rawId ?? (zh ? "协作助手" : "Peer")) };
+}
+
+export function BotActivitySections(props: {
+  runs: readonly BotRunRecord[];
+  handoffs: readonly BotHandoffRecord[];
+}) {
+  const expandedHandoffs = signal<Record<string, boolean>>({});
+  const zh = () => language() === "zh";
+
+  const toggleHandoff = (id: string) => {
+    expandedHandoffs.update((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  return (
+    <View style={{ gap: 16 }}>
+      {/* Recent Runs — Paper Light single-layer hairline section */}
+      <View testID="ops-bot-runs-card" style={{ gap: 8 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingBottom: 6,
+            borderBottomWidth: 1,
+            borderBottomColor: palette().border,
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
+            {opsT("botRunsHeading")}
+          </Text>
+          <Text
+            style={{
+              fontSize: 11,
+              color: palette().inkSubtle,
+              fontVariant: [...TYPOGRAPHY.tabularNums],
+            }}
+          >
+            {`${props.runs.length}`}
+          </Text>
+        </View>
+
+        <If when={props.runs.length === 0}>
+          <Text
+            testID="ops-bot-runs-empty"
+            style={{ fontSize: 12, color: palette().inkSubtle, paddingVertical: 6 }}
+          >
+            {opsT("botRunsEmpty")}
+          </Text>
+        </If>
+
+        <If when={props.runs.length > 0}>
+          <View
+            style={{
+              borderRadius: RADIUS.overlay,
+              borderWidth: 1,
+              borderColor: palette().border,
+              backgroundColor: palette().surface,
+            }}
+          >
+            <Each of={props.runs} key={(r) => r.id}>
+              {(run, idx) => {
+                const st = () => mapRunStatus(run().status);
+                const title = () => run().title || run().taskTitle || run().id;
+                const timeMeta = () => {
+                  const parts: string[] = [];
+                  const ts = formatRunTimestamp(run().startedAt);
+                  if (ts) parts.push(ts);
+                  const dur = run().durationText || formatDurationMs(run().durationMs);
+                  if (dur) parts.push(dur);
+                  return parts.join(" · ");
+                };
+
+                return (
+                  <View
+                    testID={`ops-bot-run-${run().id}`}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 9,
+                      gap: 4,
+                      borderTopWidth: idx() === 0 ? 0 : 1,
+                      borderTopColor: palette().border,
+                    }}
+                  >
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 160 }}>
+                        <StatusChip tone={st().tone}>{st().label}</StatusChip>
+                        <Text
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: "600",
+                            color: palette().ink,
+                            flex: 1,
+                          }}
+                        >
+                          {title()}
+                        </Text>
+                      </View>
+                      <If when={Boolean(timeMeta())}>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            color: palette().inkSubtle,
+                            fontVariant: [...TYPOGRAPHY.tabularNums],
+                          }}
+                        >
+                          {timeMeta()}
+                        </Text>
+                      </If>
+                    </View>
+                    <If when={Boolean(run().summary)}>
+                      <Text style={{ fontSize: 11.5, lineHeight: 17, color: palette().inkMuted }}>
+                        {run().summary ?? ""}
+                      </Text>
+                    </If>
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
+        </If>
+      </View>
+
+      {/* Assistant Handoffs — clickable expand/collapse summary */}
+      <View testID="ops-bot-handoffs-card" style={{ gap: 8 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingBottom: 6,
+            borderBottomWidth: 1,
+            borderBottomColor: palette().border,
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
+            {opsT("botHandoffsHeading")}
+          </Text>
+          <Text
+            style={{
+              fontSize: 11,
+              color: palette().inkSubtle,
+              fontVariant: [...TYPOGRAPHY.tabularNums],
+            }}
+          >
+            {`${props.handoffs.length}`}
+          </Text>
+        </View>
+
+        <If when={props.handoffs.length === 0}>
+          <Text
+            testID="ops-bot-handoffs-empty"
+            style={{ fontSize: 12, color: palette().inkSubtle, paddingVertical: 6 }}
+          >
+            {opsT("botHandoffsEmpty")}
+          </Text>
+        </If>
+
+        <If when={props.handoffs.length > 0}>
+          <View
+            style={{
+              borderRadius: RADIUS.overlay,
+              borderWidth: 1,
+              borderColor: palette().border,
+              backgroundColor: palette().surface,
+            }}
+          >
+            <Each of={props.handoffs} key={(h) => h.id}>
+              {(ho, idx) => {
+                const peer = () => resolvePeer(ho());
+                const dirLabel = () => {
+                  const dir = ho().direction ?? "out";
+                  return dir === "in"
+                    ? (zh() ? `接收自 ${peer().name}` : `From ${peer().name}`)
+                    : opsT("botHandoffTo", { bot: peer().name });
+                };
+                const isOpen = () => Boolean(expandedHandoffs()[ho().id]);
+                const timeText = () => formatRunTimestamp(ho().updatedAt || ho().at);
+
+                return (
+                  <View
+                    testID={`ops-bot-handoff-${ho().id}`}
+                    style={{
+                      borderTopWidth: idx() === 0 ? 0 : 1,
+                      borderTopColor: palette().border,
+                    }}
+                  >
+                    <Button
+                      testID={`ops-bot-handoff-toggle-${ho().id}`}
+                      accessibilityLabel={ho().title}
+                      onPress={() => toggleHandoff(ho().id)}
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 9,
+                        gap: 4,
+                      }}
+                    >
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 160 }}>
+                          <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+                            {isOpen() ? "▾" : "▸"}
+                          </Text>
+                          <If when={Boolean(peer().color)}>
+                            <View
+                              style={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: RADIUS.pill,
+                                backgroundColor: peer().color?.fill ?? palette().surfaceSubtle,
+                                borderWidth: 1.5,
+                                borderColor: peer().color?.stroke ?? palette().borderStrong,
+                                flexShrink: 0,
+                              }}
+                            />
+                          </If>
+                          <MetaTag>{dirLabel()}</MetaTag>
+                          <Text
+                            style={{
+                              fontSize: 12.5,
+                              fontWeight: "600",
+                              color: palette().ink,
+                              flex: 1,
+                            }}
+                          >
+                            {ho().title}
+                          </Text>
+                        </View>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                          <If when={Boolean(ho().status)}>
+                            <MetaTag>{ho().status ?? ""}</MetaTag>
+                          </If>
+                          <If when={Boolean(timeText())}>
+                            <Text
+                              style={{
+                                fontSize: 11,
+                                color: palette().inkSubtle,
+                                fontVariant: [...TYPOGRAPHY.tabularNums],
+                              }}
+                            >
+                              {timeText()}
+                            </Text>
+                          </If>
+                        </View>
+                      </View>
+                      <If when={!isOpen() && Boolean(ho().summary)}>
+                        <Text
+                          style={{
+                            fontSize: 11.5,
+                            color: palette().inkMuted,
+                            numberOfLines: 1,
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {ho().summary ?? ""}
+                        </Text>
+                      </If>
+                    </Button>
+
+                    <If when={isOpen()}>
+                      <View
+                        testID={`ops-bot-handoff-detail-${ho().id}`}
+                        style={{
+                          paddingHorizontal: 14,
+                          paddingBottom: 10,
+                          paddingTop: 2,
+                          gap: 4,
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, lineHeight: 18, color: palette().ink }}>
+                          {ho().summary || (zh() ? "暂无更多交接摘要" : "No additional handoff summary.")}
+                        </Text>
+                      </View>
+                    </If>
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
+        </If>
+      </View>
+    </View>
+  );
+}

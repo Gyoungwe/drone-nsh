@@ -1,5 +1,4 @@
-import { opsT } from "./src/screens/ops/strings";
-import { signal, effect, keymap, View, windowSize } from "nsh";
+import { computed, signal, effect, keymap, View, windowSize } from "nsh";
 import {
   ArtifactPreviewSlot,
   BotDocEditorSlot,
@@ -18,7 +17,7 @@ import { SquadronScheduleScreen } from "./src/screens/ops";
 import { ProjectsScreen } from "./src/screens/projects";
 import { ExtensionsSettingsScreen } from "./src/screens/settings";
 import { WorkbenchShell } from "./src/screens/shell";
-import { applyDroneTheme, assistantName, palette } from "./src/theme";
+import { applyDroneTheme, palette } from "./src/theme";
 import { isCompactWidth, PAGE } from "./src/theme/page";
 
 applyDroneTheme();
@@ -88,51 +87,50 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     }
   };
 
-  const customInspectorTitle = () => {
-    const custom = app.customInspector();
-    if (!custom) return undefined;
-    if (custom.kind === "bot-doc") {
-      const botName = assistantName(isZh() ? custom.bot.nameZh : custom.bot.nameEn, isZh());
-      const docName = custom.docKind === "soul" ? opsT("botRoleDoc") : opsT("botMemoryDoc");
-      return `${botName} · ${docName}`;
-    }
-    if (custom.kind === "job-log") {
-      if (custom.result) return isZh() ? `作业结果 · ${custom.job.name}` : `Result · ${custom.job.name}`;
-      return isZh() ? `作业日志 · ${custom.job.name}` : `Job Log · ${custom.job.name}`;
-    }
-    return isZh() ? `技能简介 · ${custom.skill.name}` : `Skill Guide · ${custom.skill.name}`;
-  };
+  const customInspectorTitle = () => undefined;
 
-  const renderCustomInspectorSlot = () => {
-    const custom = app.customInspector();
-    if (!custom) return undefined;
-    if (custom.kind === "bot-doc") {
-      return (
+  const hasCustomInspector = computed(() => Boolean(app.customInspector()));
+
+  const renderCustomInspectorSlot = () => (
+    <View>
+      <If when={app.customInspector()?.kind === "bot-doc"}>
         <BotDocEditorSlot
-          bot={custom.bot}
-          kind={custom.docKind}
+          bot={
+            app.customInspector()?.kind === "bot-doc"
+              ? (app.customInspector() as Extract<import("./src/app").CustomInspectorState, { kind: "bot-doc" }>).bot
+              : ({ id: "bee", nameZh: "", nameEn: "", role: "", status: "idle", progressText: "", soulContent: "", memoryContent: "" })
+          }
+          kind={
+            app.customInspector()?.kind === "bot-doc"
+              ? (app.customInspector() as Extract<import("./src/app").CustomInspectorState, { kind: "bot-doc" }>).docKind
+              : "soul"
+          }
+          requestSeq={
+            app.customInspector()?.kind === "bot-doc"
+              ? (app.customInspector() as Extract<import("./src/app").CustomInspectorState, { kind: "bot-doc" }>).requestSeq
+              : 0
+          }
+          registerCloseGuard={app.registerBotDocGuard}
           onSave={app.saveBotDoc}
           onClose={app.closeCustomInspector}
         />
-      );
-    }
-    if (custom.kind === "job-log") {
-      return (
+      </If>
+      <If when={app.customInspector()?.kind === "job-log"}>
         <JobLogPreviewSlot
-          job={custom.job}
-          result={custom.result}
-          logText={custom.logText}
+          job={(app.customInspector() as Extract<import("./src/app").CustomInspectorState, { kind: "job-log" }>).job}
+          result={(app.customInspector() as Extract<import("./src/app").CustomInspectorState, { kind: "job-log" }>).result}
+          logText={(app.customInspector() as Extract<import("./src/app").CustomInspectorState, { kind: "job-log" }>).logText}
           onClose={app.closeCustomInspector}
         />
-      );
-    }
-    return (
-      <SkillPreviewSlot
-        skill={custom.skill}
-        onClose={app.closeCustomInspector}
-      />
-    );
-  };
+      </If>
+      <If when={app.customInspector()?.kind === "skill"}>
+        <SkillPreviewSlot
+          skill={(app.customInspector() as Extract<import("./src/app").CustomInspectorState, { kind: "skill" }>).skill}
+          onClose={app.closeCustomInspector}
+        />
+      </If>
+    </View>
+  );
 
   return (
     <View
@@ -227,8 +225,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           ) : undefined
         }
         onCloseArtifactPreview={app.closeArtifactPreview}
-        hasCustomInspector={Boolean(app.customInspector())}
-        customInspectorSlot={renderCustomInspectorSlot()}
+        hasCustomInspector={hasCustomInspector()}
+        customInspectorSlot={hasCustomInspector() ? renderCustomInspectorSlot() : undefined}
         customInspectorTitle={customInspectorTitle()}
         sidebarOpen={app.sidebarOpen()}
         onSidebarOpenChange={(open) => app.sidebarOpen.set(open)}
@@ -240,12 +238,15 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
             Boolean(app.proposalError()))
         }
         onInspectorOpenChange={(open) => {
+          if (!open) {
+            if (!app.requestCloseCustomInspector()) {
+              app.inspectorOpen.set(true);
+              return;
+            }
+            app.closeArtifactPreview();
+          }
           app.inspectorOpen.set(open);
           if (app.route() === "knowledge") knowledgeRailForced.set(open);
-          if (!open) {
-            app.closeArtifactPreview();
-            app.customInspector.set(null);
-          }
         }}
         onOpenCommandPalette={app.openCommandPalette}
         statusBarItems={app.statusBarItems()}
@@ -337,9 +338,14 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               testID="screen-squadron"
               models={app.models()}
               client={app.client()}
+              stageWidth={stageWidth()}
               activeTab={app.squadronTab()}
-              onTabChange={(tab) => app.squadronTab.set(tab)}
+              onTabChange={(tab) => {
+                if (tab !== app.squadronTab() && app.botDocClosingBlocked()) return;
+                app.squadronTab.set(tab);
+              }}
               onSelectBot={(botId) => app.activeBot.set(botId)}
+              onChatWithBot={app.chatWithBot}
               onEditBotDoc={app.openBotDocEditor}
               onInspectJobLog={app.openJobLogInspector}
               revision={app.squadronRevision()}

@@ -150,7 +150,10 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       : internalInspectorOpen() || Boolean(props.previewArtifact);
 
   const resizableRail = () =>
-    props.route === "conversation" || props.route === "projects" || props.route === "knowledge";
+    props.route === "conversation" ||
+    props.route === "projects" ||
+    props.route === "knowledge" ||
+    props.route === "squadron";
 
   effect(() => {
     const activeWidth =

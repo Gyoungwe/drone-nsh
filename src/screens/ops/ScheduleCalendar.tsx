@@ -24,15 +24,39 @@ export function calendarRows(cursor: Date, unit: CalendarUnit) {
 
 export function eventTime(entry: ScheduleEntry, date: Date) {
   if (!entry.enabled) return "";
-  const due = new Date(entry.nextRunAt);
-  if (Number.isFinite(due.getTime())) {
-    if (dayAt(due, 0) > date) return "";
-    if (+dayAt(due, 0) === +date)
-      return [due.getHours(), due.getMinutes()].map((t) => String(t).padStart(2, "0")).join(":");
+  const trimmed = entry.rhythm.trim();
+  const daily = /^(?:每天|每日|daily)\s+(\d{1,2}:\d\d)$/i.exec(trimmed);
+  if (daily) return daily[1]!;
+  const weekdays = /^(?:工作日|每个工作日|weekdays)\s+(\d{1,2}:\d\d)$/i.exec(trimmed);
+  if (weekdays) {
+    const dow = date.getDay();
+    return dow === 0 || dow === 6 ? "" : weekdays[1]!;
   }
-  const rhythm = /^(?:每天|每日|daily|每周([日一二三四五六]+))\s+(\d\d:\d\d)$/.exec(entry.rhythm);
-  if (!rhythm || (rhythm[1] && !rhythm[1].includes("日一二三四五六"[date.getDay()]!))) return "";
-  return rhythm[2]!;
+  const weeklyZh = /^每周\s*(.+?)\s+(\d{1,2}:\d\d)$/.exec(trimmed);
+  if (weeklyZh?.[1] && weeklyZh[2]) {
+    const compact = weeklyZh[1].replaceAll(/[\s,，、/周星期]+/g, "").replaceAll("天", "日");
+    return compact.includes("日一二三四五六"[date.getDay()]!) ? weeklyZh[2] : "";
+  }
+  const weeklyEn = /^weekly\s+([a-z,\s]+?)\s+(\d{1,2}:\d\d)$/i.exec(trimmed);
+  if (weeklyEn?.[1] && weeklyEn[2]) {
+    const enDays = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+    const tokens = weeklyEn[1].toLowerCase().split(/[,\s]+/).filter(Boolean);
+    return tokens.includes(enDays[date.getDay()]!) ? weeklyEn[2] : "";
+  }
+  const monthly = /^(?:每月\s*(\d{1,2})\s*[日号]|monthly\s+(\d{1,2}))\s+(\d{1,2}:\d\d)$/i.exec(trimmed);
+  if (monthly?.[3]) {
+    const day = Number(monthly[1] ?? monthly[2]);
+    return date.getDate() === day ? monthly[3] : "";
+  }
+  const hourly = /^(?:每小时|hourly|每隔?\s*\d+\s*小时|every\s+\d+\s*hours?)(?:\s+(\d{1,2}:\d\d))?$/i.exec(trimmed);
+  if (hourly) {
+    return hourly[1] ?? "00:00";
+  }
+  const due = new Date(entry.nextRunAt);
+  if (Number.isFinite(due.getTime()) && +dayAt(due, 0) === +date) {
+    return [due.getHours(), due.getMinutes()].map((t) => String(t).padStart(2, "0")).join(":");
+  }
+  return "";
 }
 
 export function ScheduleCalendar(props: {

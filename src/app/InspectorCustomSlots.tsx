@@ -1,93 +1,411 @@
 import { SlotHeader } from "../primitives/Frames";
+import { actionError } from "../i18n/feedback";
 import { mapJobState } from "../screens/ops/job-state";
-import { opsT } from "../screens/ops/strings";
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input, TextView } from "nsh/base";
 import type { BotSquadronMember, ComputeJob, SkillCatalogEntry } from "../client";
 import { language } from "../i18n";
-import { MetaTag, StatusChip, V2Button } from "../primitives";
+import { InlineBanner, MetaTag, StatusChip, V2Button } from "../primitives";
 import { countDocStats } from "../screens/ops";
+import { openSafePreviewLink, sanitizeBotDocPreviewMarkdown } from "../screens/ops/doc-preview";
 import { assistantName, assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../theme";
 
 export interface BotDocEditorSlotProps {
   readonly bot: BotSquadronMember;
   readonly kind: "soul" | "memory";
+  readonly requestSeq?: number;
+  readonly registerCloseGuard?: (guard: () => boolean) => () => void;
   readonly onSave: (
     botId: InsectId,
     kind: "soul" | "memory",
     content: string,
-  ) => Promise<void> | void;
+  ) => Promise<BotSquadronMember | void> | void;
   readonly onClose: () => void;
 }
 
+type PendingDocGuard =
+  | { readonly type: "close" }
+  | {
+      readonly type: "switch";
+      readonly bot: BotSquadronMember;
+      readonly kind: "soul" | "memory";
+      readonly content: string;
+    };
+
 /**
- * Coplanar right-pane Markdown editor for a squadron insect's `SOUL.md` or `MEMORY.md`.
+ * Coplanar right-pane Markdown editor & previewer for a squadron insect's `SOUL.md` or `MEMORY.md`.
  */
 export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
   const isZh = () => language() === "zh";
-  const initialContent = () =>
-    props.kind === "soul" ? (props.bot.soulContent ?? "") : (props.bot.memoryContent ?? "");
+  const docContent = (bot: BotSquadronMember, kind: "soul" | "memory") =>
+    kind === "soul" ? (bot.soulContent ?? "") : (bot.memoryContent ?? "");
 
-  const draft = signal<string>(initialContent());
+  const activeBot = signal<BotSquadronMember>(props.bot);
+  const activeKind = signal<"soul" | "memory">(props.kind);
+  const baseline = signal<string>(docContent(props.bot, props.kind));
+  const draft = signal<string>(docContent(props.bot, props.kind));
+  const mode = signal<"edit" | "preview">("edit");
   const saving = signal<boolean>(false);
   const savedNotice = signal<string | null>(null);
+  const saveError = signal<string | null>(null);
+  const pendingGuard = signal<PendingDocGuard | null>(null);
+
+  const isDirty = () => draft() !== baseline();
+
+  const applyDocTarget = (bot: BotSquadronMember, kind: "soul" | "memory") => {
+    const content = docContent(bot, kind);
+    activeBot.set(bot);
+    activeKind.set(kind);
+    baseline.set(content);
+    draft.set(content);
+    savedNotice.set(null);
+    saveError.set(null);
+    pendingGuard.set(null);
+  };
+
+  let lastPropId = props.bot.id;
+  let lastPropKind = props.kind;
+  let lastPropSeq = props.requestSeq;
+  let lastPropContent = docContent(props.bot, props.kind);
 
   effect(() => {
-    void props.bot.id;
-    void props.kind;
-    draft.set(initialContent());
-    savedNotice.set(null);
+    const nextBot = props.bot;
+    const nextKind = props.kind;
+    const nextSeq = props.requestSeq;
+    const incoming = docContent(nextBot, nextKind);
+    const propTargetChanged =
+      nextBot.id !== lastPropId || nextKind !== lastPropKind || nextSeq !== lastPropSeq;
+    if (!propTargetChanged) {
+      if (
+        incoming !== lastPropContent &&
+        nextBot.id === activeBot().id &&
+        nextKind === activeKind()
+      ) {
+        lastPropContent = incoming;
+        activeBot.set(nextBot);
+        if (!isDirty()) {
+          baseline.set(incoming);
+          draft.set(incoming);
+        }
+      }
+      return;
+    }
+    lastPropId = nextBot.id;
+    lastPropKind = nextKind;
+    lastPropSeq = nextSeq;
+    lastPropContent = incoming;
+    if (nextBot.id === activeBot().id && nextKind === activeKind()) {
+      activeBot.set(nextBot);
+      if (pendingGuard()?.type === "switch") {
+        pendingGuard.set(null);
+      }
+      if (!isDirty()) {
+        baseline.set(incoming);
+        draft.set(incoming);
+      }
+      return;
+    }
+    if (saving() || isDirty()) {
+      pendingGuard.set({
+        type: "switch",
+        bot: nextBot,
+        kind: nextKind,
+        content: incoming,
+      });
+      return;
+    }
+    applyDocTarget(nextBot, nextKind);
   });
 
-  const fileName = () => (props.kind === "soul" ? opsT("botRoleDoc") : opsT("botMemoryDoc"));
-  const stats = () => countDocStats(draft());
-  const accent = () => assistantTheme(props.bot.id);
+  effect(() =>
+    props.registerCloseGuard?.(() => {
+      if (!saving() && !isDirty()) return true;
+      pendingGuard.set({ type: "close" });
+      return false;
+    }),
+  );
 
-  const handleSave = () => {
-    if (saving()) return;
+  const fileName = () => (activeKind() === "soul" ? "SOUL.md" : "MEMORY.md");
+  const subtitleHint = () =>
+    activeKind() === "soul"
+      ? (isZh() ? "角色说明" : "Role")
+      : (isZh() ? "长期记忆" : "Memory");
+  const stats = () => countDocStats(draft());
+  const accent = () => assistantTheme(activeBot().id);
+
+  let saveSeq = 0;
+
+  const executeSave = async (): Promise<{ ok: boolean; updated?: BotSquadronMember }> => {
+    if (saving()) return { ok: false };
+    const seq = ++saveSeq;
+    const targetBot = activeBot();
+    const targetKind = activeKind();
+    const contentToSave = draft();
     saving.set(true);
     savedNotice.set(null);
-    void Promise.resolve(props.onSave(props.bot.id, props.kind, draft()))
-      .then(() => {
-        savedNotice.set(isZh() ? "已保存并同步编队" : "Saved and synced");
-      })
-      .catch(() => {})
-      .finally(() => {
+    saveError.set(null);
+    try {
+      const updated = await Promise.resolve(props.onSave(targetBot.id, targetKind, contentToSave));
+      const updatedBot = updated && typeof updated === "object" ? updated : undefined;
+      if (activeBot().id !== targetBot.id || activeKind() !== targetKind) {
+        return { ok: true, updated: updatedBot };
+      }
+      const confirmed = updatedBot ? docContent(updatedBot, targetKind) : contentToSave;
+      if (updatedBot) {
+        activeBot.set(updatedBot);
+      }
+      baseline.set(confirmed);
+      // Only sync draft to confirmed when the user did not keep typing mid-save.
+      if (draft() === contentToSave) {
+        draft.set(confirmed);
+      }
+      savedNotice.set(
+        isZh()
+          ? `已保存 ${fileName()} 并同步编队`
+          : `Saved ${fileName()} and synced`,
+      );
+      return { ok: true, updated: updatedBot };
+    } catch (err: unknown) {
+      if (activeBot().id === targetBot.id && activeKind() === targetKind) {
+        saveError.set(
+          actionError(
+            err,
+            `保存 ${fileName()} 失败，草稿已保留，请检查连接后重试。`,
+            `Failed to save ${fileName()}. Your draft is preserved; check the connection and retry.`,
+          ),
+        );
+      }
+      return { ok: false };
+    } finally {
+      if (seq === saveSeq) {
         saving.set(false);
-      });
+      }
+    }
+  };
+
+  const handleRequestClose = () => {
+    if (saving() || isDirty()) {
+      pendingGuard.set({ type: "close" });
+      return;
+    }
+    props.onClose();
+  };
+
+  const handleGuardDiscard = () => {
+    if (saving()) return;
+    const guard = pendingGuard();
+    pendingGuard.set(null);
+    if (!guard) return;
+    if (guard.type === "close") {
+      baseline.set(draft());
+      props.onClose();
+      return;
+    }
+    applyDocTarget(guard.bot, guard.kind);
+  };
+
+  const handleGuardSaveAndContinue = async () => {
+    const guard = pendingGuard();
+    if (!guard) return;
+    const result = await executeSave();
+    if (!result.ok) return;
+    // If the user dismissed the guard or kept typing new edits mid-save, stay on current doc.
+    const latestGuard = pendingGuard();
+    if (!latestGuard || isDirty()) return;
+    pendingGuard.set(null);
+    if (latestGuard.type === "close") {
+      props.onClose();
+      return;
+    }
+    const nextBot =
+      result.updated && result.updated.id === latestGuard.bot.id
+        ? result.updated
+        : latestGuard.bot;
+    applyDocTarget(nextBot, latestGuard.kind);
   };
 
   return (
     <View testID="inspector-botdoc-slot" style={{ gap: 10 }}>
-      {/* Header row: insect dot + name + file tag + close */}
-      <SlotHeader closeID="inspector-botdoc-close" onClose={props.onClose}
-        title={assistantName(isZh() ? props.bot.nameZh : props.bot.nameEn, isZh())}
-        leading={<View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: accent().stroke }} />}
-        tag={<MetaTag>{fileName()}</MetaTag>} />
-
-      {/* Multiline Markdown editor */}
-      <Input
-        testID="inspector-botdoc-input"
-        value={draft()}
-        multiline={true}
-        onChange={(e) => {
-          draft.set(e.value);
-          savedNotice.set(null);
-        }}
-        style={{
-          minHeight: 280,
-          paddingHorizontal: 10,
-          paddingVertical: 8,
-          borderRadius: RADIUS.control,
-          borderWidth: 1,
-          borderColor: palette().border,
-          backgroundColor: palette().canvas,
-          fontFamily: "monospace",
-          fontSize: 11,
-          lineHeight: 17,
-          color: palette().ink,
-        }}
+      {/* Single clean header row: bot dot + name + filename tag + close */}
+      <SlotHeader
+        closeID="inspector-botdoc-close"
+        onClose={handleRequestClose}
+        title={assistantName(isZh() ? activeBot().nameZh : activeBot().nameEn, isZh())}
+        leading={
+          <View
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: accent().fill,
+              borderWidth: 1.5,
+              borderColor: accent().stroke,
+            }}
+          />
+        }
+        tag={<MetaTag>{`${fileName()} · ${subtitleHint()}`}</MetaTag>}
       />
+
+      {/* Mode toggle + dirty indicator */}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <V2Button
+            testID="inspector-botdoc-mode-edit"
+            variant={mode() === "edit" ? "primary" : "ghost"}
+            size="xs"
+            onPress={() => mode.set("edit")}
+          >
+            {isZh() ? "编辑" : "Edit"}
+          </V2Button>
+          <V2Button
+            testID="inspector-botdoc-mode-preview"
+            variant={mode() === "preview" ? "primary" : "ghost"}
+            size="xs"
+            onPress={() => mode.set("preview")}
+          >
+            {isZh() ? "预览" : "Preview"}
+          </V2Button>
+        </View>
+        <If when={isDirty()}>
+          <View
+            testID="inspector-botdoc-dirty"
+            style={{ flexDirection: "row", alignItems: "center", gap: 5 }}
+          >
+            <View
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: palette().warn,
+              }}
+            />
+            <Text style={{ fontSize: 11, color: palette().warn, fontWeight: "500" }}>
+              {isZh() ? "未保存更改" : "Unsaved changes"}
+            </Text>
+          </View>
+        </If>
+      </View>
+
+      {/* Unsaved changes guard */}
+      <If when={pendingGuard() !== null}>
+        <InlineBanner
+          testID="inspector-botdoc-unsaved-guard"
+          tone="warn"
+          title={
+            pendingGuard()?.type === "close"
+              ? (isZh() ? "关闭前有未保存的更改" : "Unsaved changes before closing")
+              : (isZh() ? "切换文档前有未保存的更改" : "Unsaved changes before switching")
+          }
+          actions={
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              <V2Button
+                testID="inspector-botdoc-guard-save"
+                variant="primary"
+                size="xs"
+                busy={saving()}
+                disabled={saving()}
+                onPress={() => void handleGuardSaveAndContinue()}
+              >
+                {isZh() ? "保存并继续" : "Save & continue"}
+              </V2Button>
+              <V2Button
+                testID="inspector-botdoc-guard-discard"
+                variant="secondary"
+                size="xs"
+                disabled={saving()}
+                onPress={handleGuardDiscard}
+              >
+                {isZh() ? "放弃更改" : "Discard"}
+              </V2Button>
+              <V2Button
+                testID="inspector-botdoc-guard-cancel"
+                variant="ghost"
+                size="xs"
+                disabled={saving()}
+                onPress={() => pendingGuard.set(null)}
+              >
+                {isZh() ? "继续编辑" : "Keep editing"}
+              </V2Button>
+            </View>
+          }
+        >
+          {isZh()
+            ? `当前正在编辑 ${fileName()}，放弃后修改内容将丢失。`
+            : `You are editing ${fileName()}. Discarding will lose your edits.`}
+        </InlineBanner>
+      </If>
+
+      {/* Error banner (never swallows save failures) */}
+      <If when={saveError() !== null}>
+        <InlineBanner testID="inspector-botdoc-error" tone="err">
+          {saveError() ?? ""}
+        </InlineBanner>
+      </If>
+
+      {/* Edit mode: monospace Markdown editor */}
+      <If when={mode() === "edit"}>
+        <Input
+          testID="inspector-botdoc-input"
+          value={draft()}
+          multiline={true}
+          onChange={(e) => {
+            draft.set(e.value);
+            if (savedNotice()) savedNotice.set(null);
+            if (saveError()) saveError.set(null);
+          }}
+          style={{
+            minHeight: 300,
+            paddingHorizontal: 11,
+            paddingVertical: 9,
+            borderRadius: RADIUS.control,
+            borderWidth: 1,
+            borderColor: palette().border,
+            backgroundColor: palette().surface,
+            fontFamily: "monospace",
+            fontSize: 11.5,
+            lineHeight: 18,
+            color: palette().ink,
+          }}
+        />
+      </If>
+
+      {/* Preview mode: unified Paper Light Markdown typography */}
+      <If when={mode() === "preview"}>
+        <Scroll
+          testID="inspector-botdoc-preview"
+          style={{
+            minHeight: 300,
+            maxHeight: 440,
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+            borderRadius: RADIUS.control,
+            borderWidth: 1,
+            borderColor: palette().border,
+            backgroundColor: palette().surface,
+          }}
+        >
+          <TextView
+            markdown={
+              draft().trim()
+                ? sanitizeBotDocPreviewMarkdown(draft())
+                : (isZh() ? "*（当前文档为空）*" : "*(Document is empty)*")
+            }
+            onLinkPress={(e) => openSafePreviewLink(e.url)}
+            selectable={true}
+            options={{ math: true, alerts: true, links: true }}
+            styles={{
+              paragraph: { color: palette().ink, fontSize: 12.5, lineHeight: 19 },
+            }}
+          />
+        </Scroll>
+      </If>
 
       {/* Footer: live lines/chars + Save button */}
       <View
@@ -96,6 +414,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
           alignItems: "center",
           justifyContent: "space-between",
           gap: 8,
+          paddingTop: 2,
         }}
       >
         <Text
@@ -114,20 +433,18 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
           testID="inspector-botdoc-save-btn"
           variant="primary"
           size="xs"
+          busy={saving()}
           disabled={saving()}
-          onPress={handleSave}
+          onPress={() => void executeSave()}
         >
           {saving() ? (isZh() ? "保存中…" : "Saving…") : (isZh() ? "保存" : "Save")}
         </V2Button>
       </View>
 
       <If when={Boolean(savedNotice())}>
-        <Text
-          testID="inspector-botdoc-saved"
-          style={{ fontSize: 11, color: palette().ok, fontWeight: "500" }}
-        >
+        <InlineBanner testID="inspector-botdoc-saved" tone="ok">
           {savedNotice() ?? ""}
-        </Text>
+        </InlineBanner>
       </If>
     </View>
   );
