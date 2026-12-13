@@ -16,7 +16,8 @@ export default function SettingsS332bHarness() {
       | "lit-disabled-models"
       | "lit-model-rollback"
       | "models-patch-rollback"
-      | "laya-cancel-and-unmount";
+      | "laya-cancel-and-unmount"
+      | "usage-unsupported";
     stageWidth?: number;
     layaInitial?: "not_installed" | "ready";
     initialTab?: SettingsTabId;
@@ -172,6 +173,14 @@ export default function SettingsS332bHarness() {
         </If>
       </View>
     );
+  }
+
+  if (params.mode === "usage-unsupported") {
+    let calls = 0;
+    client.settings.getUsageStats = async () => {
+      calls += 1;
+      throw new Error(`UNKNOWN_METHOD (${calls})`);
+    };
   }
 
   const activeTab = signal<SettingsTabId>(params.initialTab ?? "models");

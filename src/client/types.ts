@@ -302,6 +302,29 @@ export interface UsageDailyPoint {
   readonly plugins: number;
   readonly tools: number;
   readonly ui: number;
+  readonly tokens: number;
+  readonly requests: number;
+  readonly costUsd: number;
+}
+
+export interface UsageModelItem {
+  readonly key: string;
+  readonly requests: number;
+  readonly totalTokens: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheReadTokens: number;
+  readonly costUsd: number;
+  readonly lastUsedAt: string;
+}
+
+export interface UsageTokenTotals {
+  readonly totalTokens: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheReadTokens: number;
+  readonly requests: number;
+  readonly costUsd: number;
 }
 
 export interface UsageCounterItem {
@@ -330,6 +353,7 @@ export interface UsageStatsReport {
     readonly tools: number;
     readonly ui: number;
   };
+  readonly tokenTotals: UsageTokenTotals;
   readonly heatmap: readonly UsageDailyPoint[];
   readonly skills: readonly UsageCounterItem[];
   readonly mcp: readonly UsageCounterItem[];
@@ -337,6 +361,7 @@ export interface UsageStatsReport {
   readonly plugins: readonly UsageCounterItem[];
   readonly tools: readonly UsageCounterItem[];
   readonly ui: readonly UsageCounterItem[];
+  readonly models: readonly UsageModelItem[];
   readonly recommendations: readonly UsageRecommendation[];
 }
 

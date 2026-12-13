@@ -71,8 +71,10 @@ import type {
   UsageCategory,
   UsageCounterItem,
   UsageDailyPoint,
+  UsageModelItem,
   UsageRecommendation,
   UsageStatsReport,
+  UsageTokenTotals,
 } from "./types";
 
 function cloneKnowledgeNode(node: KnowledgeNode): KnowledgeNode {
@@ -262,7 +264,62 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     plugins: number;
     tools: number;
     ui: number;
+    tokens: number;
+    requests: number;
+    costUsd: number;
   }
+
+  const mockModels: readonly UsageModelItem[] = [
+    {
+      key: "anthropic/claude-sonnet-4-5",
+      requests: 1284,
+      totalTokens: 186_400_000,
+      inputTokens: 48_200_000,
+      outputTokens: 14_900_000,
+      cacheReadTokens: 123_300_000,
+      costUsd: 138.42,
+      lastUsedAt: "2026-12-13T12:48:00.000Z",
+    },
+    {
+      key: "deepseek/deepseek-flash",
+      requests: 946,
+      totalTokens: 112_800_000,
+      inputTokens: 31_400_000,
+      outputTokens: 9_600_000,
+      cacheReadTokens: 71_800_000,
+      costUsd: 18.65,
+      lastUsedAt: "2026-12-13T12:44:00.000Z",
+    },
+    {
+      key: "google/gemini-2.5-pro",
+      requests: 412,
+      totalTokens: 64_500_000,
+      inputTokens: 22_100_000,
+      outputTokens: 6_400_000,
+      cacheReadTokens: 36_000_000,
+      costUsd: 54.2,
+      lastUsedAt: "2026-12-13T11:30:00.000Z",
+    },
+    {
+      key: "openai/gpt-5",
+      requests: 198,
+      totalTokens: 28_900_000,
+      inputTokens: 9_800_000,
+      outputTokens: 3_100_000,
+      cacheReadTokens: 16_000_000,
+      costUsd: 31.18,
+      lastUsedAt: "2026-12-12T20:15:00.000Z",
+    },
+  ];
+
+  const mockTokenTotals: UsageTokenTotals = {
+    totalTokens: mockModels.reduce((s, m) => s + m.totalTokens, 0),
+    inputTokens: mockModels.reduce((s, m) => s + m.inputTokens, 0),
+    outputTokens: mockModels.reduce((s, m) => s + m.outputTokens, 0),
+    cacheReadTokens: mockModels.reduce((s, m) => s + m.cacheReadTokens, 0),
+    requests: mockModels.reduce((s, m) => s + m.requests, 0),
+    costUsd: Number(mockModels.reduce((s, m) => s + m.costUsd, 0).toFixed(2)),
+  };
 
   function formatLocalYmd(d: Date): string {
     const y = d.getFullYear();
@@ -301,6 +358,9 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           tools: 9,
           ui: 7,
           total: 42,
+          tokens: 21_400_000,
+          requests: 158,
+          costUsd: 14.87,
         });
         continue;
       }
@@ -324,7 +384,19 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       }
 
       if (r1 > activeProb) {
-        points.push({ date, total: 0, skills: 0, mcp: 0, connectors: 0, plugins: 0, tools: 0, ui: 0 });
+        points.push({
+          date,
+          total: 0,
+          skills: 0,
+          mcp: 0,
+          connectors: 0,
+          plugins: 0,
+          tools: 0,
+          ui: 0,
+          tokens: 0,
+          requests: 0,
+          costUsd: 0,
+        });
         continue;
       }
 
@@ -338,6 +410,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       const pluginWave = hash01(i * 19 + 7);
       const toolWave = hash01(i * 23 + 9);
       const uiWave = hash01(i * 29 + 13);
+      const tokWave = hash01(i * 37 + 17);
 
       const skillsCount = skillWave > 0.35 ? Math.round(energy * (0.14 + skillWave * 0.28)) : 0;
       const mcpSprint = weekIdx >= 32 && (weekIdx % 3 === 0 || mcpWave > 0.62);
@@ -348,6 +421,12 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       const uiCount = Math.max(1, Math.round(energy * (0.12 + uiWave * 0.14)));
       const total = skillsCount + mcpCount + connectorsCount + pluginsCount + toolsCount + uiCount;
 
+      // Realistic research token/request/cost profile (millions of tokens, tens-to-180 requests, $0.5-$20/day)
+      const tokens = Math.round((1_200_000 + energy * 480_000) * (0.55 + tokWave * 0.95));
+      const requests = Math.max(4, Math.round(total * (2.6 + hash01(i * 41 + 19) * 2.2)));
+      const costRatePerM = 0.45 + hash01(i * 43 + 23) * 0.45;
+      const costUsd = Number(((tokens / 1_000_000) * costRatePerM).toFixed(2));
+
       points.push({
         date,
         total,
@@ -357,6 +436,9 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         plugins: pluginsCount,
         tools: toolsCount,
         ui: uiCount,
+        tokens,
+        requests,
+        costUsd,
       });
     }
 
@@ -475,6 +557,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       version: 1,
       updatedAt,
       totals,
+      tokenTotals: { ...mockTokenTotals },
       heatmap,
       skills: skillItems,
       mcp: mcpItems,
@@ -482,6 +565,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       plugins: pluginItems,
       tools: toolItems,
       ui: uiItems,
+      models: mockModels.map((m) => ({ ...m })),
       recommendations,
     };
   }

@@ -35,6 +35,7 @@ export function isValidUsageCategory(category: unknown): category is UsageCatego
  */
 export function isSafeUsageKey(key: unknown): key is string {
   if (typeof key !== "string" || key.length === 0 || key.length > 80) return false;
+  if (key.includes("..")) return false;
   if (!SAFE_USAGE_KEY_RE.test(key)) return false;
   if (FORBIDDEN_USAGE_KEYS.has(key)) return false;
   return true;

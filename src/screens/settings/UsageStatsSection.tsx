@@ -4,8 +4,10 @@ import type {
   DroneClient,
   UsageCategory,
   UsageCounterItem,
+  UsageModelItem,
   UsageRecommendation,
   UsageStatsReport,
+  UsageTokenTotals,
 } from "../../client";
 import { language } from "../../i18n";
 import {
@@ -20,7 +22,12 @@ import {
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { extractErrorMessage } from "./helpers";
 import { settingsT } from "./strings";
-import { UsageHeatmapCard, type HeatmapDimension } from "./UsageHeatmapCard";
+import {
+  formatCompactTokens,
+  formatUsd,
+  UsageHeatmapCard,
+  type HeatmapDimension,
+} from "./UsageHeatmapCard";
 
 export interface UsageStatsSectionProps {
   readonly client: DroneClient;
@@ -28,7 +35,7 @@ export interface UsageStatsSectionProps {
   readonly initialSelectedDate?: string | null;
 }
 
-export type RankingFilter = "all" | UsageCategory;
+export type RankingFilter = "models" | "all" | UsageCategory;
 
 interface RankedUsageEntry extends UsageCounterItem {
   readonly category: UsageCategory;
@@ -55,7 +62,7 @@ const UI_KEY_LABELS: Readonly<Record<string, readonly [zh: string, en: string]>>
 };
 
 export function formatUsageKeyLabel(category: UsageCategory, key: string, zh: boolean): string {
-  if (category === "ui") {
+  if (category === "ui" && Object.hasOwn(UI_KEY_LABELS, key)) {
     const mapped = UI_KEY_LABELS[key];
     if (mapped) return zh ? mapped[0] : mapped[1];
   }
@@ -108,6 +115,22 @@ function categoryBarColor(cat: UsageCategory): string {
   }
 }
 
+function cacheHitPct(totalTokens: number, cacheReadTokens: number): number {
+  if (!Number.isFinite(totalTokens) || totalTokens <= 0 || !Number.isFinite(cacheReadTokens) || cacheReadTokens <= 0) {
+    return 0;
+  }
+  return Math.min(100, Math.round((cacheReadTokens / totalTokens) * 100));
+}
+
+const EMPTY_TOKEN_TOTALS: UsageTokenTotals = {
+  totalTokens: 0,
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheReadTokens: 0,
+  requests: 0,
+  costUsd: 0,
+};
+
 export function UsageStatsSection(props: UsageStatsSectionProps) {
   const isZh = () => language() === "zh";
   const report = signal<UsageStatsReport | null>(null);
@@ -116,34 +139,48 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
   const unsupported = signal(false);
   const notice = signal<{ tone: "ok" | "err"; text: string } | null>(null);
 
-  const heatmapDimension = signal<HeatmapDimension>("all");
-  const rankingFilter = signal<RankingFilter>("all");
+  const heatmapDimension = signal<HeatmapDimension>("tokens");
+  const rankingFilter = signal<RankingFilter>("models");
   const resetModalOpen = signal(false);
   const resetScope = signal<"all" | UsageCategory>("all");
 
-  const loadStats = async () => {
-    const fetchStats = props.client.settings.getUsageStats;
+  // Monotonic sequence & mounted guard to prevent stale getUsageStats responses from overwriting resetUsageStats or unmounted state.
+  let usageRequestSeq = 0;
+  let isMounted = true;
+
+  effect(() => {
+    const activeClient = props.client;
+    isMounted = true;
+    const seq = ++usageRequestSeq;
+    const fetchStats = activeClient.settings.getUsageStats;
     if (typeof fetchStats !== "function") {
       unsupported.set(true);
       report.set(null);
       loading.set(false);
-      return;
+      return () => {
+        isMounted = false;
+      };
     }
-    loading.set(true);
-    try {
-      const next = await fetchStats();
-      unsupported.set(false);
-      report.set(next);
-    } catch {
-      unsupported.set(true);
-    } finally {
-      loading.set(false);
-    }
-  };
 
-  effect(() => {
-    const _client = props.client;
-    void loadStats();
+    loading.set(true);
+    void fetchStats().then(
+      (next) => {
+        if (!isMounted || seq !== usageRequestSeq) return;
+        unsupported.set(false);
+        report.set(next);
+        loading.set(false);
+      },
+      () => {
+        if (!isMounted || seq !== usageRequestSeq) return;
+        // Older host without settings.getUsageStats: mark unsupported once and never retry-loop
+        unsupported.set(true);
+        loading.set(false);
+      },
+    );
+
+    return () => {
+      isMounted = false;
+    };
   });
 
   const totals = () =>
@@ -157,6 +194,17 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
       ui: 0,
     };
 
+  const tokenTotals = (): UsageTokenTotals => report()?.tokenTotals ?? EMPTY_TOKEN_TOTALS;
+  const modelItems = (): readonly UsageModelItem[] => (report()?.models ?? []).slice(0, 12);
+
+  const maxModelTokens = (): number => {
+    let max = 1;
+    for (const m of modelItems()) {
+      if (m.totalTokens > max) max = m.totalTokens;
+    }
+    return max;
+  };
+
   const rankingOptions = (): SegmentedOption<RankingFilter>[] => {
     const rep = report();
     const allCount = rep
@@ -168,6 +216,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
         rep.ui.length
       : 0;
     return [
+      { value: "models", label: settingsT("usageCatModels"), count: rep?.models?.length ?? 0, testID: "usage-cat-models" },
       { value: "all", label: settingsT("usageCatAll"), count: allCount, testID: "usage-cat-all" },
       { value: "skills", label: settingsT("usageCatSkills"), count: rep?.skills.length ?? 0, testID: "usage-cat-skills" },
       { value: "mcp", label: settingsT("usageCatMcp"), count: rep?.mcp.length ?? 0, testID: "usage-cat-mcp" },
@@ -182,6 +231,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
     const rep = report();
     if (!rep) return [];
     const filter = rankingFilter();
+    if (filter === "models") return [];
     const collect = (cat: UsageCategory, items: readonly UsageCounterItem[]): RankedUsageEntry[] =>
       items.map((item) => ({ ...item, category: cat }));
 
@@ -214,9 +264,14 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
 
   const recommendations = (): readonly UsageRecommendation[] => report()?.recommendations ?? [];
 
+  const isSpecificCapabilityFilter = (): boolean => {
+    const f = rankingFilter();
+    return f !== "all" && f !== "models";
+  };
+
   const openResetModal = () => {
     const current = rankingFilter();
-    resetScope.set(current === "all" ? "all" : current);
+    resetScope.set(current === "all" || current === "models" ? "all" : current);
     resetModalOpen.set(true);
   };
 
@@ -224,56 +279,70 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
     const resetFn = props.client.settings.resetUsageStats;
     if (typeof resetFn !== "function") return;
     const targetCategory = resetScope();
+    const seq = ++usageRequestSeq;
     resetModalOpen.set(false);
     resetting.set(true);
     notice.set(null);
     try {
       const next = await resetFn({ category: targetCategory });
+      if (!isMounted || seq !== usageRequestSeq) return;
       report.set(next);
       props.onUsageReset?.();
       notice.set({ tone: "ok", text: settingsT("usageResetDoneNotice") });
     } catch (err) {
+      if (!isMounted || seq !== usageRequestSeq) return;
       notice.set({
         tone: "err",
         text: extractErrorMessage(err, "清空使用统计失败", "Failed to reset usage stats"),
       });
     } finally {
-      resetting.set(false);
+      if (isMounted && seq === usageRequestSeq) {
+        resetting.set(false);
+      }
     }
   };
 
-  const metricCards = () => {
-    const t = totals();
+  const overviewCards = () => {
+    const tt = tokenTotals();
+    const cap = totals();
+    const hitPct = cacheHitPct(tt.totalTokens, tt.cacheReadTokens);
     return [
       {
-        id: "all" as HeatmapDimension,
+        dim: "tokens" as HeatmapDimension,
+        testID: "usage-total-tokens",
+        label: settingsT("usageMetricTokens"),
+        value: formatCompactTokens(tt.totalTokens),
+        subline: settingsT("usageMetricCacheHint", {
+          pct: hitPct,
+          input: formatCompactTokens(tt.inputTokens),
+          output: formatCompactTokens(tt.outputTokens),
+        }),
+      },
+      {
+        dim: "requests" as HeatmapDimension,
+        testID: "usage-total-requests",
+        label: settingsT("usageMetricRequests"),
+        value: tt.requests.toLocaleString("en-US"),
+        subline: "",
+      },
+      {
+        dim: "cost" as HeatmapDimension,
+        testID: "usage-total-cost",
+        label: settingsT("usageMetricCost"),
+        value: formatUsd(tt.costUsd),
+        subline: "",
+      },
+      {
+        dim: "skills" as HeatmapDimension,
         testID: "usage-total-all",
-        label: settingsT("usageMetricAll"),
-        value: t.all,
-      },
-      {
-        id: "skills" as HeatmapDimension,
-        testID: "usage-total-skills",
-        label: settingsT("usageMetricSkills"),
-        value: t.skills,
-      },
-      {
-        id: "mcp_connectors" as HeatmapDimension,
-        testID: "usage-total-mcp-conn",
-        label: settingsT("usageMetricMcpConn"),
-        value: t.mcp + t.connectors,
-      },
-      {
-        id: "plugins_tools" as HeatmapDimension,
-        testID: "usage-total-plugin-tool",
-        label: settingsT("usageMetricPluginTool"),
-        value: t.plugins + t.tools,
-      },
-      {
-        id: "ui" as HeatmapDimension,
-        testID: "usage-total-ui",
-        label: settingsT("usageMetricUi"),
-        value: t.ui,
+        label: settingsT("usageMetricCapabilities"),
+        value: String(cap.all),
+        subline: settingsT("usageHeatmapDaySummary", {
+          skills: cap.skills,
+          mcpConn: cap.mcp + cap.connectors,
+          pluginTool: cap.plugins + cap.tools,
+          ui: cap.ui,
+        }),
       },
     ];
   };
@@ -336,7 +405,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
       </If>
 
       <If when={!unsupported()}>
-        {/* 1. 53-Week Daily Usage Heatmap Card */}
+        {/* 1. Unified 53-Week Daily Usage Heatmap Card (Token / Requests / Cost + Skills / MCP / Plugins / UI) */}
         <UsageHeatmapCard
           heatmap={report()?.heatmap ?? []}
           dimension={heatmapDimension()}
@@ -344,7 +413,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
           initialSelectedDate={props.initialSelectedDate}
         />
 
-        {/* 2. Compact 5-Dimension Overview Strip */}
+        {/* 2. 4-Metric Overview Strip (Tokens, Requests, Cost, Capabilities) */}
         <View
           testID="usage-metrics-strip"
           style={{
@@ -357,15 +426,21 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
             overflow: "hidden",
           }}
         >
-          <Each of={metricCards()} key={(m) => m.id}>
+          <Each of={overviewCards()} key={(m) => m.testID}>
             {(m, idx) => {
-              const isSelected = () => heatmapDimension() === m().id;
+              const isSelected = () =>
+                m().dim === "skills"
+                  ? heatmapDimension() === "skills" ||
+                    heatmapDimension() === "mcp_connectors" ||
+                    heatmapDimension() === "plugins_tools" ||
+                    heatmapDimension() === "ui"
+                  : heatmapDimension() === m().dim;
               return (
                 <Button
-                  testID={`usage-metric-btn-${m().id}`}
-                  onPress={() => heatmapDimension.set(m().id)}
+                  testID={`usage-metric-btn-${m().dim}`}
+                  onPress={() => heatmapDimension.set(m().dim)}
                   style={{
-                    flex: 1,
+                    flex: m().subline ? 1.35 : 0.85,
                     paddingHorizontal: 14,
                     paddingVertical: 12,
                     gap: 3,
@@ -393,15 +468,28 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                       fontVariant: [...TYPOGRAPHY.tabularNums],
                     }}
                   >
-                    {String(m().value)}
+                    {m().value}
                   </Text>
+                  <If when={Boolean(m().subline)}>
+                    <Text
+                      style={{
+                        fontSize: 10,
+                        color: palette().inkSubtle,
+                        fontVariant: [...TYPOGRAPHY.tabularNums],
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {m().subline}
+                    </Text>
+                  </If>
                 </Button>
               );
             }}
           </Each>
         </View>
 
-        {/* 3. Full-Dimension Leaderboard */}
+        {/* 3. Models & 6-Category Leaderboard */}
         <View
           testID="usage-ranking-card"
           style={{
@@ -435,104 +523,223 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
             />
           </View>
 
-          <View testID="usage-bars-list" style={{ gap: 10 }}>
-            <If when={rankedItems().length === 0}>
-              <Text testID="usage-items-empty" style={{ fontSize: 12, color: palette().inkSubtle }}>
-                {settingsT("usageItemsEmpty")}
-              </Text>
-            </If>
+          {/* View A: Model Usage Leaderboard */}
+          <If when={rankingFilter() === "models"}>
+            <View testID="usage-models-list" style={{ gap: 11 }}>
+              <If when={modelItems().length === 0}>
+                <Text testID="usage-models-empty" style={{ fontSize: 12, color: palette().inkSubtle }}>
+                  {settingsT("usageModelsEmpty")}
+                </Text>
+              </If>
 
-            <Each of={rankedItems()} key={(item) => `${item.category}:${item.key}`}>
-              {(item) => {
-                const pct = () => Math.max(4, Math.round((item().count / maxRankedCount()) * 100));
-                const label = () => formatUsageKeyLabel(item().category, item().key, isZh());
-                const timeStr = () => formatShortTimestamp(item().lastUsedAt);
-                return (
-                  <View testID={`usage-bar-row-${item().key}`} style={{ gap: 5 }}>
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 10,
-                      }}
-                    >
-                      <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            fontWeight: "600",
-                            color: palette().ink,
-                            numberOfLines: 1,
-                            textOverflow: "ellipsis",
-                          }}
-                        >
-                          {label()}
-                        </Text>
-                        <MetaTag>{categoryBadgeLabel(item().category)}</MetaTag>
-                        <If when={label() !== item().key}>
+              <Each of={modelItems()} key={(m) => m.key}>
+                {(m) => {
+                  const pct = () => Math.max(4, Math.round((m().totalTokens / maxModelTokens()) * 100));
+                  const hitPct = () => cacheHitPct(m().totalTokens, m().cacheReadTokens);
+                  const timeStr = () => formatShortTimestamp(m().lastUsedAt);
+                  return (
+                    <View testID={`usage-model-row-${m().key}`} style={{ gap: 5 }}>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 10,
+                        }}
+                      >
+                        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
                           <Text
                             style={{
-                              fontSize: 10,
+                              fontSize: 12,
+                              fontWeight: "600",
                               fontFamily: "monospace",
-                              color: palette().inkSubtle,
+                              color: palette().ink,
                               numberOfLines: 1,
+                              textOverflow: "ellipsis",
                             }}
                           >
-                            {item().key}
+                            {m().key}
                           </Text>
-                        </If>
-                      </View>
+                          <If when={hitPct() > 0}>
+                            <MetaTag tone="accent">
+                              {settingsT("usageModelCacheBadge", { pct: hitPct() })}
+                            </MetaTag>
+                          </If>
+                        </View>
 
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                        <If when={Boolean(timeStr())}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
                           <Text
                             style={{
-                              fontSize: 10,
+                              fontSize: 11,
                               color: palette().inkSubtle,
                               fontVariant: [...TYPOGRAPHY.tabularNums],
                             }}
                           >
-                            {timeStr()}
+                            {settingsT("usageModelRequests", { count: m().requests.toLocaleString("en-US") })}
                           </Text>
-                        </If>
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            fontWeight: "600",
-                            color: palette().ink,
-                            fontVariant: [...TYPOGRAPHY.tabularNums],
-                            minWidth: 42,
-                            textAlign: "right",
-                          }}
-                        >
-                          {settingsT("skillUsageCount", { count: item().count })}
-                        </Text>
+                          <Text
+                            style={{
+                              fontSize: 11,
+                              fontWeight: "600",
+                              color: "#4349CC",
+                              fontVariant: [...TYPOGRAPHY.tabularNums],
+                              minWidth: 50,
+                              textAlign: "right",
+                            }}
+                          >
+                            {formatUsd(m().costUsd)}
+                          </Text>
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              fontWeight: "600",
+                              color: palette().ink,
+                              fontVariant: [...TYPOGRAPHY.tabularNums],
+                              minWidth: 74,
+                              textAlign: "right",
+                            }}
+                          >
+                            {`${formatCompactTokens(m().totalTokens)} token`}
+                          </Text>
+                          <If when={Boolean(timeStr())}>
+                            <Text
+                              style={{
+                                fontSize: 10,
+                                color: palette().inkSubtle,
+                                fontVariant: [...TYPOGRAPHY.tabularNums],
+                              }}
+                            >
+                              {timeStr()}
+                            </Text>
+                          </If>
+                        </View>
                       </View>
-                    </View>
 
-                    <View
-                      style={{
-                        height: 5,
-                        borderRadius: 3,
-                        backgroundColor: "#EFF1F6",
-                        overflow: "hidden",
-                      }}
-                    >
                       <View
                         style={{
                           height: 5,
-                          width: `${pct()}%`,
                           borderRadius: 3,
-                          backgroundColor: categoryBarColor(item().category),
+                          backgroundColor: "#EFF1F6",
+                          overflow: "hidden",
                         }}
-                      />
+                      >
+                        <View
+                          style={{
+                            height: 5,
+                            width: `${pct()}%`,
+                            borderRadius: 3,
+                            backgroundColor: "#4349CC",
+                          }}
+                        />
+                      </View>
                     </View>
-                  </View>
-                );
-              }}
-            </Each>
-          </View>
+                  );
+                }}
+              </Each>
+            </View>
+          </If>
+
+          {/* View B: 6-Category Capability Leaderboard */}
+          <If when={rankingFilter() !== "models"}>
+            <View testID="usage-bars-list" style={{ gap: 10 }}>
+              <If when={rankedItems().length === 0}>
+                <Text testID="usage-items-empty" style={{ fontSize: 12, color: palette().inkSubtle }}>
+                  {settingsT("usageItemsEmpty")}
+                </Text>
+              </If>
+
+              <Each of={rankedItems()} key={(item) => `${item.category}:${item.key}`}>
+                {(item) => {
+                  const pct = () => Math.max(4, Math.round((item().count / maxRankedCount()) * 100));
+                  const label = () => formatUsageKeyLabel(item().category, item().key, isZh());
+                  const timeStr = () => formatShortTimestamp(item().lastUsedAt);
+                  return (
+                    <View testID={`usage-bar-row-${item().key}`} style={{ gap: 5 }}>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 10,
+                        }}
+                      >
+                        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              fontWeight: "600",
+                              color: palette().ink,
+                              numberOfLines: 1,
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {label()}
+                          </Text>
+                          <MetaTag>{categoryBadgeLabel(item().category)}</MetaTag>
+                          <If when={label() !== item().key}>
+                            <Text
+                              style={{
+                                fontSize: 10,
+                                fontFamily: "monospace",
+                                color: palette().inkSubtle,
+                                numberOfLines: 1,
+                              }}
+                            >
+                              {item().key}
+                            </Text>
+                          </If>
+                        </View>
+
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                          <If when={Boolean(timeStr())}>
+                            <Text
+                              style={{
+                                fontSize: 10,
+                                color: palette().inkSubtle,
+                                fontVariant: [...TYPOGRAPHY.tabularNums],
+                              }}
+                            >
+                              {timeStr()}
+                            </Text>
+                          </If>
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              fontWeight: "600",
+                              color: palette().ink,
+                              fontVariant: [...TYPOGRAPHY.tabularNums],
+                              minWidth: 42,
+                              textAlign: "right",
+                            }}
+                          >
+                            {settingsT("skillUsageCount", { count: item().count })}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View
+                        style={{
+                          height: 5,
+                          borderRadius: 3,
+                          backgroundColor: "#EFF1F6",
+                          overflow: "hidden",
+                        }}
+                      >
+                        <View
+                          style={{
+                            height: 5,
+                            width: `${pct()}%`,
+                            borderRadius: 3,
+                            backgroundColor: categoryBarColor(item().category),
+                          }}
+                        />
+                      </View>
+                    </View>
+                  );
+                }}
+              </Each>
+            </View>
+          </If>
         </View>
 
         {/* 4. Automatic Optimization & Pruning Suggestions */}
@@ -648,7 +855,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
           </View>
         }
       >
-        <If when={rankingFilter() !== "all"}>
+        <If when={isSpecificCapabilityFilter()}>
           <Segmented<"all" | UsageCategory>
             testID="usage-reset-scope-seg"
             size="sm"

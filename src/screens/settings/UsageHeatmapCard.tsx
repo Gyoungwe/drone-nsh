@@ -6,7 +6,9 @@ import { palette, TYPOGRAPHY } from "../../theme";
 import { settingsT } from "./strings";
 
 export type HeatmapDimension =
-  | "all"
+  | "tokens"
+  | "requests"
+  | "cost"
   | "skills"
   | "mcp_connectors"
   | "plugins_tools"
@@ -61,8 +63,37 @@ const CELL_GAP = 4;
 const CELL_PITCH = CELL_SIZE + CELL_GAP;
 const WEEKDAY_LABEL_WIDTH = 34;
 
+export function formatCompactTokens(tokens: number): string {
+  if (!Number.isFinite(tokens) || tokens <= 0) return "0";
+  if (tokens >= 1_000_000_000) {
+    const v = tokens / 1_000_000_000;
+    return `${v >= 100 ? Math.round(v) : Number(v.toFixed(1))}B`;
+  }
+  if (tokens >= 1_000_000) {
+    const v = tokens / 1_000_000;
+    return `${v >= 100 ? Math.round(v) : Number(v.toFixed(1))}M`;
+  }
+  if (tokens >= 1_000) {
+    const v = tokens / 1_000;
+    return `${v >= 100 ? Math.round(v) : Number(v.toFixed(1))}K`;
+  }
+  return String(Math.round(tokens));
+}
+
+export function formatUsd(costUsd: number): string {
+  if (!Number.isFinite(costUsd) || costUsd <= 0) return "$0.00";
+  if (costUsd >= 1000) return `$${Math.round(costUsd).toLocaleString("en-US")}`;
+  return `$${costUsd.toFixed(2)}`;
+}
+
 export function getDimensionValue(point: UsageDailyPoint, dim: HeatmapDimension): number {
   switch (dim) {
+    case "tokens":
+      return point.tokens ?? 0;
+    case "requests":
+      return point.requests ?? 0;
+    case "cost":
+      return point.costUsd ?? 0;
     case "skills":
       return point.skills;
     case "mcp_connectors":
@@ -71,9 +102,8 @@ export function getDimensionValue(point: UsageDailyPoint, dim: HeatmapDimension)
       return point.plugins + point.tools;
     case "ui":
       return point.ui;
-    case "all":
     default:
-      return point.total;
+      return point.tokens ?? 0;
   }
 }
 
@@ -181,11 +211,13 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
     return grid().cellByDate.get(dateKey) ?? null;
   };
 
-  const dimensionOptions = (): readonly {
-    readonly id: HeatmapDimension;
-    readonly label: string;
-  }[] => [
-    { id: "all", label: settingsT("usageHeatmapDimAll") },
+  const tokenDimensions = (): readonly { readonly id: HeatmapDimension; readonly label: string }[] => [
+    { id: "tokens", label: settingsT("usageHeatmapDimTokens") },
+    { id: "requests", label: settingsT("usageHeatmapDimRequests") },
+    { id: "cost", label: settingsT("usageHeatmapDimCost") },
+  ];
+
+  const capabilityDimensions = (): readonly { readonly id: HeatmapDimension; readonly label: string }[] => [
     { id: "skills", label: settingsT("usageHeatmapDimSkills") },
     { id: "mcp_connectors", label: settingsT("usageHeatmapDimMcpConn") },
     { id: "plugins_tools", label: settingsT("usageHeatmapDimPluginTool") },
@@ -200,9 +232,15 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
       ? ["周一", "", "周三", "", "周五", "", "周日"]
       : ["Mon", "", "Wed", "", "Fri", "", "Sun"];
 
-  const formatDayDetail = (pt: UsageDailyPoint): string =>
+  const formatTokenSummary = (pt: UsageDailyPoint): string =>
+    settingsT("usageHeatmapTokenSummary", {
+      tokens: formatCompactTokens(pt.tokens ?? 0),
+      requests: pt.requests ?? 0,
+      cost: formatUsd(pt.costUsd ?? 0),
+    });
+
+  const formatCapDetail = (pt: UsageDailyPoint): string =>
     settingsT("usageHeatmapDaySummary", {
-      total: pt.total,
       skills: pt.skills,
       mcpConn: pt.mcp + pt.connectors,
       pluginTool: pt.plugins + pt.tools,
@@ -212,8 +250,8 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
   const popoverCoords = () => {
     const cell = activeCell();
     if (!cell) return null;
-    const estWidth = 356;
-    const estHeight = 64;
+    const estWidth = 344;
+    const estHeight = 84;
     const cellCenterX = cell.col * CELL_PITCH + CELL_SIZE / 2;
     const left = Math.max(0, Math.min(gridWidth() - estWidth, Math.round(cellCenterX - estWidth / 2)));
     const showBelow = cell.row <= 2;
@@ -221,6 +259,37 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
       ? cell.row * CELL_PITCH + CELL_SIZE + 8
       : Math.max(0, cell.row * CELL_PITCH - estHeight - 8);
     return { left, top };
+  };
+
+  const renderDimButton = (opt: () => { readonly id: HeatmapDimension; readonly label: string }) => {
+    const active = () => props.dimension === opt().id;
+    return (
+      <Button
+        testID={`heatmap-dim-${opt().id}`}
+        selected={active()}
+        onPress={() => props.onDimensionChange(opt().id)}
+        style={{
+          paddingHorizontal: 9,
+          paddingVertical: 5,
+          borderRadius: 7,
+          backgroundColor: active() ? "#FFFFFF" : "transparent",
+          boxShadow: active()
+            ? [{ x: 0, y: 1, blur: 3, color: "rgba(15, 23, 42, 0.08)" }]
+            : undefined,
+        }}
+      >
+        <Text
+          style={{
+            fontSize: 11.5,
+            fontWeight: active() ? "600" : "500",
+            color: active() ? palette().ink : "#64748B",
+            numberOfLines: 1,
+          }}
+        >
+          {opt().label}
+        </Text>
+      </Button>
+    );
   };
 
   return (
@@ -235,14 +304,14 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
         gap: 14,
       }}
     >
-      {/* Top Bar: Title + Subtitle (left) & Segmented Pill Dimension Switcher (right) */}
+      {/* Top Bar: Title + Subtitle (left) & Two-Group Segmented Pill Switcher (right) */}
       <View
         style={{
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
           flexWrap: "wrap",
-          gap: 12,
+          gap: 10,
         }}
       >
         <View style={{ gap: 2, minWidth: 180 }}>
@@ -260,42 +329,26 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
           style={{
             flexDirection: "row",
             alignItems: "center",
+            flexWrap: "wrap",
             backgroundColor: "#F1F2F6",
             borderRadius: 10,
             padding: 3,
             gap: 2,
           }}
         >
-          <Each of={dimensionOptions()} key={(opt) => opt.id}>
-            {(opt) => {
-              const active = () => props.dimension === opt().id;
-              return (
-                <Button
-                  testID={`heatmap-dim-${opt().id}`}
-                  selected={active()}
-                  onPress={() => props.onDimensionChange(opt().id)}
-                  style={{
-                    paddingHorizontal: 11,
-                    paddingVertical: 5,
-                    borderRadius: 7,
-                    backgroundColor: active() ? "#FFFFFF" : "transparent",
-                    boxShadow: active()
-                      ? [{ x: 0, y: 1, blur: 3, color: "rgba(15, 23, 42, 0.08)" }]
-                      : undefined,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: active() ? "600" : "500",
-                      color: active() ? palette().ink : "#64748B",
-                    }}
-                  >
-                    {opt().label}
-                  </Text>
-                </Button>
-              );
+          <Each of={tokenDimensions()} key={(opt) => opt.id}>
+            {(opt) => renderDimButton(opt)}
+          </Each>
+          <View
+            style={{
+              width: 1,
+              height: 14,
+              backgroundColor: "#D8DCE6",
+              marginHorizontal: 3,
             }}
+          />
+          <Each of={capabilityDimensions()} key={(opt) => opt.id}>
+            {(opt) => renderDimButton(opt)}
           </Each>
         </View>
       </View>
@@ -393,7 +446,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                             testID={pt() ? `heatmap-cell-${pt()!.date}` : undefined}
                             accessibilityLabel={
                               pt()
-                                ? `${formatHeatmapDateLabel(pt()!.date, isZh())} ${formatDayDetail(pt()!)}`
+                                ? `${formatHeatmapDateLabel(pt()!.date, isZh())} ${formatTokenSummary(pt()!)}`
                                 : undefined
                             }
                             onMouseEnter={
@@ -467,14 +520,25 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                     {formatHeatmapDateLabel(activeCell()!.point.date, isZh())}
                   </Text>
                   <Text
-                    testID="heatmap-popover-detail"
+                    testID="heatmap-popover-tokens"
                     style={{
                       fontSize: 12,
+                      fontWeight: "500",
+                      color: "#334155",
+                      fontVariant: [...TYPOGRAPHY.tabularNums],
+                    }}
+                  >
+                    {formatTokenSummary(activeCell()!.point)}
+                  </Text>
+                  <Text
+                    testID="heatmap-popover-detail"
+                    style={{
+                      fontSize: 11,
                       color: "#64748B",
                       fontVariant: [...TYPOGRAPHY.tabularNums],
                     }}
                   >
-                    {formatDayDetail(activeCell()!.point)}
+                    {formatCapDetail(activeCell()!.point)}
                   </Text>
                 </View>
               </If>
@@ -494,7 +558,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
           paddingTop: 2,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 200 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 220 }}>
           <If when={activeCell() !== null}>
             <Text
               testID="heatmap-selected-summary"
@@ -504,7 +568,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                 fontVariant: [...TYPOGRAPHY.tabularNums],
               }}
             >
-              {`${formatHeatmapDateLabel(activeCell()!.point.date, isZh())} · ${formatDayDetail(activeCell()!.point)}`}
+              {`${formatHeatmapDateLabel(activeCell()!.point.date, isZh())} · ${formatTokenSummary(activeCell()!.point)} · ${formatCapDetail(activeCell()!.point)}`}
             </Text>
           </If>
           <If when={activeCell() === null}>
