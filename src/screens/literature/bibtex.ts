@@ -4,8 +4,18 @@ import type {
   LiteratureTranslationTerm,
 } from "../../client";
 
+export function hasValidPaperYear(year: number | undefined | null): year is number {
+  return typeof year === "number" && Number.isFinite(year) && year > 0;
+}
+
+export function formatPaperYear(year: number | undefined | null): string {
+  return hasValidPaperYear(year) ? String(year) : "—";
+}
+
 function sanitizeYearDigits(year: number | string | undefined): string {
-  return String(year ?? "").replace(/[^0-9]/g, "");
+  if (typeof year === "number" && (!Number.isFinite(year) || year <= 0)) return "";
+  const digits = String(year ?? "").replace(/[^0-9]/g, "");
+  return Number(digits) > 0 ? digits : "";
 }
 
 function sanitizeBibTeXKey(record: LiteratureRecord): string {

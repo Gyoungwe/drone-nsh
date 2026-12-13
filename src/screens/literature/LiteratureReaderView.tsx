@@ -37,6 +37,7 @@ import { fieldStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import {
   formatBibTeX,
+  hasValidPaperYear,
   normalizeCitations,
   normalizeTerms,
 } from "./bibtex";
@@ -822,7 +823,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
   const paperOptions = () =>
     props.records.map((rec) => ({
       value: rec.id,
-      label: `${rec.year} · ${rec.title}`,
+      label: hasValidPaperYear(rec.year) ? `${rec.year} · ${rec.title}` : rec.title,
     }));
 
   const effectivePdfHtml = () =>
@@ -887,7 +888,13 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                 textOverflow: "ellipsis",
               }}
             >
-              {`${props.paper.journal} · ${props.paper.year} · DOI: ${props.paper.doi}`}
+              {[
+                props.paper.journal?.trim(),
+                hasValidPaperYear(props.paper.year) ? String(props.paper.year) : "",
+                props.paper.doi?.trim() ? `DOI: ${props.paper.doi.trim()}` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ") || "—"}
             </Text>
           </View>
         </View>
@@ -1461,8 +1468,12 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                       {props.paper.authors}
                     </Text>
                     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                      <MetaTag>{props.paper.journal}</MetaTag>
-                      <MetaTag>{String(props.paper.year)}</MetaTag>
+                      <If when={Boolean(props.paper.journal?.trim())}>
+                        <MetaTag>{props.paper.journal}</MetaTag>
+                      </If>
+                      <If when={hasValidPaperYear(props.paper.year)}>
+                        <MetaTag>{String(props.paper.year)}</MetaTag>
+                      </If>
                       <If when={Boolean(props.paper.doi)}>
                         <MetaTag>{`DOI: ${props.paper.doi}`}</MetaTag>
                       </If>
