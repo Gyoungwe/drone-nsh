@@ -539,8 +539,25 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const selectProjectCwd = (cwd: string) => {
     const cur = client();
     activeCwd.set(cwd);
+    if (!cwd.trim()) {
+      workspaceFiles.set([]);
+      if (previewArtifact()) closeArtifactPreview();
+    }
     void refreshWorkspaceFiles(cwd, cur);
     void refreshSessionsList(cur);
+  };
+
+  const listWorkspaceSubdir = async (subPath: string): Promise<WorkspaceEntry[]> => {
+    const cur = client();
+    const cwd = activeCwd().trim();
+    if (!cwd) return [];
+    const cleanCwd = cwd.replace(/\/+$/, "");
+    const rel = subPath.startsWith(`${cleanCwd}/`)
+      ? subPath.slice(cleanCwd.length + 1)
+      : subPath === cleanCwd
+        ? ""
+        : subPath;
+    return cur.workspace.listFiles(cwd, rel || undefined);
   };
 
   const selectProject = (project: ProjectSpace) => {
@@ -1071,6 +1088,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     saveMemoryItem,
     resolveMemoryProposal,
     openFilePreview,
+    listWorkspaceSubdir,
     openAttachmentPreview,
     closeArtifactPreview,
     openBotDocEditor,

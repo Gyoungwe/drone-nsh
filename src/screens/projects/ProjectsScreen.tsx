@@ -1,32 +1,32 @@
-import { fieldStyle } from "../../primitives/fields";
-import { CardFrame, SectionActions, selectableRowStyle } from "../../primitives/Frames";
-import { pageStyle, PAGE } from "../../theme/page";
-import { actionError } from "../../i18n/feedback";
-import { effect, Scroll, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { effect, signal, View, windowSize } from "nsh";
 import type {
   DroneClient,
   ProjectGoal,
-  ProjectRunBatch,
   ProjectSpace,
   SessionSummary,
 } from "../../client";
 import { language } from "../../i18n";
+import { actionError } from "../../i18n/feedback";
+import { pageStyle } from "../../theme/page";
+import { ProjectCreateModal } from "./ProjectCreateModal";
+import { ProjectDetailPane, type ProjectNotice } from "./ProjectDetailPane";
 import {
-  CountBadge,
-  EditorialModal,
-  InlineBanner,
-  MetaTag,
-  Switch,
-  V2Button,
-} from "../../primitives";
-import { assistantTheme, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+  formatProjectSaveError,
+  PROJECT_WIDE_STAGE_MIN,
+  validateWorkspacePath,
+} from "./project-helpers";
+import { ProjectListPane } from "./ProjectListPane";
+import { ProjectSwitcherBar } from "./ProjectSwitcherBar";
+
+export { validateWorkspacePath } from "./project-helpers";
 
 export interface ProjectsScreenProps {
   client: DroneClient;
   projects: readonly ProjectSpace[];
   activeCwd: string;
   sessions: readonly SessionSummary[];
+  /** Available center stage width (defaults to windowSize().width when rendered standalone). */
+  stageWidth?: number;
   onProjectsChange: (next: ProjectSpace[]) => void;
   onSelectProjectCwd: (cwd: string) => void;
   onSelectProject?: (project: ProjectSpace) => void;
@@ -35,47 +35,23 @@ export interface ProjectsScreenProps {
   testID?: string;
 }
 
-export function validateWorkspacePath(
-  raw: string,
-): { ok: true; normalized: string } | { ok: false; reason: "empty" | "invalid" } {
-  const trimmed = raw.trim();
-  if (!trimmed) return { ok: false, reason: "empty" };
-  if (
-    trimmed.includes("\0") ||
-    !/^(?:~?\/|[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/.test(trimmed) ||
-    trimmed.split(/[\\/]/).includes("..")
-  ) {
-    return { ok: false, reason: "invalid" };
-  }
-  const normalized = trimmed.length > 1 ? trimmed.replace(/\/+$/, "") : trimmed;
-  return { ok: true, normalized };
-}
-
-function batchDotColor(status: ProjectRunBatch["status"]): string {
-  const p = palette();
-  if (status === "running") return p.info;
-  if (status === "done") return p.ok;
-  return p.destructive;
-}
-
-function batchStatusLabel(status: ProjectRunBatch["status"], zh: boolean): string {
-  if (status === "running") return zh ? "运行中" : "Running";
-  if (status === "done") return zh ? "已完成" : "Done";
-  return zh ? "失败" : "Failed";
-}
-
 /**
- * First-class "Projects" screen:
- * Left project space list (+ New Project) | Right project control console with
- * collapsible path migration, trust toggle, archive confirmation,
- * Card 1 (Project Background + Recent Run Batches), Card 2 (Research Goals),
- * and Card 3 (Project Sessions).
+ * First-class "Projects" screen (Paper Light adaptive workspace):
+ * - Wide stage (>= 720px): 236px left project list (+ collapsible archived recovery) | breathable right detail surface.
+ * - Narrow stage (< 720px): compact single-row top project switcher + 100% width detail surface (zero clipping).
  */
 export function ProjectsScreen(props: ProjectsScreenProps) {
   const isZh = () => language() === "zh";
   const activeProjects = () => props.projects.filter((p) => !p.archived);
+  const archivedProjects = () => props.projects.filter((p) => Boolean(p.archived));
+  const isWide = () => (props.stageWidth ?? windowSize().width) >= PROJECT_WIDE_STAGE_MIN;
 
   const selectedId = signal<string | null>(activeProjects()[0]?.id ?? null);
+  const archivedExpanded = signal<boolean>(false);
+
+  // Rename / Migrate / Background / Archive state
+  const renaming = signal<boolean>(false);
+  const nameDraft = signal<string>("");
   const migrateOpen = signal<boolean>(false);
   const cwdDraft = signal<string>("");
   const editingBg = signal<boolean>(false);
@@ -97,14 +73,16 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
   const editingGoalId = signal<string | null>(null);
   const editingGoalDraft = signal<string>("");
 
-  const notice = signal<{ tone: "ok" | "err"; text: string } | null>(null);
+  const notice = signal<ProjectNotice | null>(null);
   let goalSeq = 0;
   const choosing = signal(false);
+
   async function chooseFolder(create: boolean) {
     if (choosing()) return;
     const client = props.client;
     const project = selectedId();
-    const current = () => client === props.client && (create ? createOpen() : migrateOpen() && project === selectedId());
+    const current = () =>
+      client === props.client && (create ? createOpen() : migrateOpen() && project === selectedId());
     choosing.set(true);
     try {
       if (!client.workspace.pickProjectFolder) throw Error();
@@ -119,7 +97,9 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
       }
     } catch {
       if (!current()) return;
-      const text = isZh() ? "无法使用该文件夹，请重新选择或手动输入路径。" : "Choose another folder or enter its path.";
+      const text = isZh()
+        ? "无法使用该文件夹，请重新选择或手动输入路径。"
+        : "Choose another folder or enter its path.";
       if (create) createError.set(text);
       else notice.set({ tone: "err", text });
     } finally {
@@ -130,6 +110,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
   effect(() => {
     void props.client;
     notice.set(null);
+    renaming.set(false);
     migrateOpen.set(false);
     editingBg.set(false);
     confirmArchive.set(false);
@@ -152,6 +133,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
     const proj = selectedProject();
     if (proj) {
       if (selectedId() !== proj.id) selectedId.set(proj.id);
+      if (!renaming()) nameDraft.set(proj.name);
       cwdDraft.set(proj.cwd);
       if (!editingBg()) bgDraft.set(proj.background ?? "");
     }
@@ -165,10 +147,13 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
 
   const selectProject = (proj: ProjectSpace) => {
     selectedId.set(proj.id);
+    renaming.set(false);
     migrateOpen.set(false);
     editingBg.set(false);
     confirmArchive.set(false);
+    editingGoalId.set(null);
     notice.set(null);
+    nameDraft.set(proj.name);
     cwdDraft.set(proj.cwd);
     bgDraft.set(proj.background ?? "");
     props.onSelectProjectCwd(proj.cwd);
@@ -178,12 +163,14 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
   const persistProjectPatch = async (
     proj: ProjectSpace,
     patch: {
+      name?: string;
       cwd?: string;
       goals?: readonly ProjectGoal[];
       trusted?: boolean;
       background?: string;
+      archived?: boolean;
     },
-    successMsg?: string,
+    successMsg?: string | ((updated: ProjectSpace) => string),
   ): Promise<ProjectSpace | null> => {
     const activeClient = props.client;
     try {
@@ -198,16 +185,42 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
         props.onSelectProject?.(updated);
       }
       if (successMsg) {
-        notice.set({ tone: "ok", text: successMsg });
+        const text = typeof successMsg === "function" ? successMsg(updated) : successMsg;
+        if (text) notice.set({ tone: "ok", text });
       }
       return updated;
     } catch (err) {
       if (props.client !== activeClient) return null;
       notice.set({
         tone: "err",
-        text: actionError(err, "项目未保存，请检查工作目录后重试。", "Check the project folder and try saving again."),
+        text: formatProjectSaveError(err, isZh(), patch.background !== undefined),
       });
       return null;
+    }
+  };
+
+  const handleSaveRename = async () => {
+    const proj = selectedProject();
+    if (!proj) return;
+    const trimmed = nameDraft().trim();
+    if (!trimmed) {
+      notice.set({
+        tone: "err",
+        text: isZh() ? "项目名称不能为空" : "Project name cannot be empty",
+      });
+      return;
+    }
+    if (trimmed === proj.name) {
+      renaming.set(false);
+      return;
+    }
+    const updated = await persistProjectPatch(
+      proj,
+      { name: trimmed },
+      isZh() ? `已重命名为「${trimmed}」` : `Renamed project to "${trimmed}"`,
+    );
+    if (updated) {
+      renaming.set(false);
     }
   };
 
@@ -245,10 +258,8 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
   const handleToggleTrusted = (trusted: boolean) => {
     const proj = selectedProject();
     if (!proj) return;
-    void persistProjectPatch(
-      proj,
-      { trusted },
-      trusted
+    void persistProjectPatch(proj, { trusted }, (updated) =>
+      updated.trusted
         ? isZh()
           ? "已标记为受信任工作区"
           : "Marked as trusted workspace"
@@ -279,9 +290,12 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
     try {
       await activeClient.ops.archiveProject(proj.id);
       if (props.client !== activeClient) return;
-      const nextList = props.projects.filter((p) => p.id !== proj.id);
+      const nextList = props.projects.map((p) =>
+        p.id === proj.id ? { ...p, archived: true } : p,
+      );
       props.onProjectsChange(nextList);
       confirmArchive.set(false);
+      renaming.set(false);
       migrateOpen.set(false);
       editingBg.set(false);
       const nextProj = nextList.find((p) => !p.archived) ?? null;
@@ -289,6 +303,8 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
       if (nextProj) {
         props.onSelectProjectCwd(nextProj.cwd);
         props.onSelectProject?.(nextProj);
+      } else {
+        props.onSelectProjectCwd("");
       }
       notice.set({
         tone: "ok",
@@ -302,6 +318,22 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
       });
     } finally {
       if (props.client === activeClient) archiving.set(false);
+    }
+  };
+
+  const handleRestoreProject = async (proj: ProjectSpace) => {
+    const restored = await persistProjectPatch(
+      proj,
+      { archived: false },
+      isZh() ? `已恢复项目「${proj.name}」` : `Restored project "${proj.name}"`,
+    );
+    if (restored) {
+      selectedId.set(restored.id);
+      nameDraft.set(restored.name);
+      cwdDraft.set(restored.cwd);
+      bgDraft.set(restored.background ?? "");
+      props.onSelectProjectCwd(restored.cwd);
+      props.onSelectProject?.(restored);
     }
   };
 
@@ -355,7 +387,13 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
       });
     } catch (err) {
       if (props.client !== activeClient) return;
-      createError.set(actionError(err, "项目未创建，请检查名称和工作目录。", "Check the project name and folder and try again."));
+      createError.set(
+        actionError(
+          err,
+          "项目未创建，请检查名称和工作目录。",
+          "Check the project name and folder and try again.",
+        ),
+      );
     } finally {
       if (props.client === activeClient) creating.set(false);
     }
@@ -396,766 +434,140 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
     void persistProjectPatch(proj, { goals: nextGoals });
   };
 
+  const handleDeleteGoal = (goalId: string) => {
+    const proj = selectedProject();
+    if (!proj) return;
+    if (editingGoalId() === goalId) {
+      editingGoalId.set(null);
+      editingGoalDraft.set("");
+    }
+    const nextGoals = (proj.goals ?? []).filter((g) => g.id !== goalId);
+    void persistProjectPatch(proj, { goals: nextGoals });
+  };
+
   return (
     <View
       testID={props.testID ?? "projects-screen"}
-      style={{ ...pageStyle(), flexDirection: "row" }}
+      style={{ ...pageStyle(), flexDirection: isWide() ? "row" : "column" }}
     >
-      {/* Left: Project list + New Project action */}
-      <View
-        testID="projects-list-pane"
-        style={{
-          width: PAGE.secondary,
-          flexShrink: 0,
-          gap: PAGE.gap,
+      <If when={isWide()}>
+        <ProjectListPane
+          activeProjects={activeProjects()}
+          archivedProjects={archivedProjects()}
+          selectedProjectId={selectedProject()?.id ?? null}
+          sessions={props.sessions}
+          archivedExpanded={archivedExpanded()}
+          onToggleArchived={() => archivedExpanded.set(!archivedExpanded())}
+          onSelectProject={selectProject}
+          onRestoreProject={(proj) => void handleRestoreProject(proj)}
+          onOpenCreate={handleOpenCreateModal}
+        />
+      </If>
+
+      <If when={!isWide()}>
+        <ProjectSwitcherBar
+          activeProjects={activeProjects()}
+          archivedProjects={archivedProjects()}
+          selectedProject={selectedProject()}
+          sessions={props.sessions}
+          onSelectProject={selectProject}
+          onRestoreProject={(proj) => void handleRestoreProject(proj)}
+          onOpenCreate={handleOpenCreateModal}
+        />
+      </If>
+
+      <ProjectDetailPane
+        project={selectedProject()}
+        sessions={projectSessions()}
+        archivedCount={archivedProjects().length}
+        notice={notice()}
+        renaming={renaming()}
+        nameDraft={nameDraft()}
+        onStartRename={() => {
+          nameDraft.set(selectedProject()?.name ?? "");
+          renaming.set(true);
         }}
-      >
-        <SectionActions>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink }}>
-              {isZh() ? "科研项目空间" : "Research Projects"}
-            </Text>
-            <CountBadge count={activeProjects().length} />
-          </View>
-          <V2Button
-            testID="project-create-open-btn"
-            variant="secondary"
-            size="xs"
-            onPress={handleOpenCreateModal}
-          >
-            {isZh() ? "+ 新建项目" : "+ New Project"}
-          </V2Button>
-        </SectionActions>
-
-        <Scroll style={{ flex: 1 }} contentStyle={{ gap: 8 }}>
-          <Each of={activeProjects()} key={(p) => p.id}>
-            {(proj) => {
-              const isSelected = () => selectedProject()?.id === proj().id;
-              return (
-                <Button
-                  testID={`project-card-${proj().id}`}
-                  selected={isSelected()}
-                  onPress={() => selectProject(proj())}
-                  style={{
-                    ...selectableRowStyle({ selected: isSelected() }),
-                    alignItems: "stretch",
-                  }}
-                >
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, flex: 1 }}>
-                      {proj().name}
-                    </Text>
-                    <CountBadge count={proj().sessionCount} />
-                  </View>
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      fontFamily: "monospace",
-                      color: palette().inkMuted,
-                      numberOfLines: 1,
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {proj().cwd}
-                  </Text>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                    <MetaTag tone={proj().trusted ? "accent" : "warn"}>
-                      {proj().trusted
-                        ? isZh()
-                          ? "受信任"
-                          : "Trusted"
-                        : isZh()
-                          ? "未信任"
-                          : "Untrusted"}
-                    </MetaTag>
-                    <MetaTag>
-                      {`${(proj().goals ?? []).filter((g) => g.done).length}/${(proj().goals ?? []).length} ${isZh() ? "目标" : "goals"}`}
-                    </MetaTag>
-                  </View>
-                </Button>
-              );
-            }}
-          </Each>
-        </Scroll>
-      </View>
-
-      {/* Right: Selected project details */}
-      <Scroll
-        testID="project-detail-pane"
-        style={{
-          flex: 1,
-          borderRadius: RADIUS.panel,
-          borderWidth: 1,
-          borderColor: palette().border,
-          backgroundColor: palette().surface,
+        onNameDraftChange={(v) => nameDraft.set(v)}
+        onSaveRename={() => void handleSaveRename()}
+        onCancelRename={() => {
+          nameDraft.set(selectedProject()?.name ?? "");
+          renaming.set(false);
         }}
-        contentStyle={{ padding: 16, paddingBottom: PAGE.scrollBottom, gap: PAGE.gap }}
-      >
-        <If when={selectedProject() === null}>
-          <View style={{ paddingVertical: 48, alignItems: "center", gap: 10 }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkMuted }}>
-              {isZh() ? "暂无活跃科研项目，点击左上角「+ 新建项目」开始。" : "No active research projects. Click '+ New Project' to create one."}
-            </Text>
-          </View>
-        </If>
+        migrateOpen={migrateOpen()}
+        cwdDraft={cwdDraft()}
+        choosing={choosing()}
+        onToggleMigrate={() => {
+          const next = !migrateOpen();
+          migrateOpen.set(next);
+          if (next) {
+            cwdDraft.set(selectedProject()?.cwd ?? "");
+            notice.set(null);
+          }
+        }}
+        onCwdDraftChange={(v) => cwdDraft.set(v)}
+        onPickMigrateFolder={() => void chooseFolder(false)}
+        onCancelMigrate={() => {
+          cwdDraft.set(selectedProject()?.cwd ?? "");
+          migrateOpen.set(false);
+        }}
+        onConfirmMigrate={() => void handleMigrateCwd()}
+        confirmArchive={confirmArchive()}
+        archiving={archiving()}
+        onToggleTrusted={handleToggleTrusted}
+        onRequestArchive={() => confirmArchive.set(true)}
+        onCancelArchive={() => confirmArchive.set(false)}
+        onConfirmArchive={() => void handleConfirmArchive()}
+        onCreateSession={props.onCreateSessionInProject}
+        onOpenSession={props.onOpenSession}
+        editingBg={editingBg()}
+        bgDraft={bgDraft()}
+        onStartEditBg={() => {
+          bgDraft.set(selectedProject()?.background ?? "");
+          editingBg.set(true);
+        }}
+        onBgDraftChange={(v) => bgDraft.set(v)}
+        onCancelEditBg={() => {
+          bgDraft.set(selectedProject()?.background ?? "");
+          editingBg.set(false);
+        }}
+        onSaveBg={() => void handleSaveBackground()}
+        newGoalDraft={newGoalDraft()}
+        editingGoalId={editingGoalId()}
+        editingGoalDraft={editingGoalDraft()}
+        onNewGoalDraftChange={(v) => newGoalDraft.set(v)}
+        onAddGoal={handleAddGoal}
+        onToggleGoal={handleToggleGoal}
+        onStartEditGoal={(goalId, title) => {
+          editingGoalId.set(goalId);
+          editingGoalDraft.set(title);
+        }}
+        onEditingGoalDraftChange={(v) => editingGoalDraft.set(v)}
+        onSaveGoalEdit={handleCommitGoalEdit}
+        onCancelGoalEdit={() => {
+          editingGoalId.set(null);
+          editingGoalDraft.set("");
+        }}
+        onDeleteGoal={handleDeleteGoal}
+        onOpenCreate={handleOpenCreateModal}
+      />
 
-        <If when={Boolean(selectedProject())}>
-          <View style={{ gap: 16 }}>
-            {/* Header + Path + Lifecycle Controls */}
-            <View style={{ gap: 10 }}>
-              <View
-                style={{
-                  flexDirection: "row",
-                  flexWrap: "wrap",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 10,
-                }}
-              >
-                <View style={{ gap: 4, flex: 1, minWidth: 220 }}>
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                    <Text
-                      testID="project-detail-name"
-                      style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}
-                    >
-                      {selectedProject()?.name ?? ""}
-                    </Text>
-                    <MetaTag testID="project-trusted-badge" tone={selectedProject()?.trusted ? "accent" : "warn"}>
-                      {selectedProject()?.trusted
-                        ? isZh()
-                          ? "受信任工作区"
-                          : "Trusted Workspace"
-                        : isZh()
-                          ? "未信任"
-                          : "Untrusted"}
-                    </MetaTag>
-                  </View>
-
-                  {/* Path + Collapsed Migrate Path Trigger */}
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                    <Text
-                      testID="project-detail-cwd"
-                      style={{
-                        fontSize: TYPOGRAPHY.fontSize.xs,
-                        fontFamily: "monospace",
-                        color: palette().inkSubtle,
-                      }}
-                    >
-                      {selectedProject()?.cwd ?? ""}
-                    </Text>
-                    <V2Button
-                      testID="project-migrate-toggle-btn"
-                      variant="ghost"
-                      size="xs"
-                      onPress={() => {
-                        const next = !migrateOpen();
-                        migrateOpen.set(next);
-                        if (next) {
-                          cwdDraft.set(selectedProject()?.cwd ?? "");
-                          notice.set(null);
-                        }
-                      }}
-                    >
-                      {migrateOpen()
-                        ? isZh()
-                          ? "收起迁移"
-                          : "Close Migration"
-                        : isZh()
-                          ? "迁移目录"
-                          : "Migrate Path"}
-                    </V2Button>
-                  </View>
-                </View>
-
-                {/* Lifecycle Actions: Trust Switch, Archive (with confirm), New Session */}
-                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-                  <Switch
-                    testID="project-trusted-switch"
-                    checked={Boolean(selectedProject()?.trusted)}
-                    label={isZh() ? "受信任工作区" : "Trusted"}
-                    onCheckedChange={handleToggleTrusted}
-                  />
-
-                  <If when={!confirmArchive()}>
-                    <V2Button
-                      testID="project-archive-btn"
-                      variant="ghost"
-                      size="xs"
-                      onPress={() => confirmArchive.set(true)}
-                    >
-                      {isZh() ? "归档" : "Archive"}
-                    </V2Button>
-                  </If>
-
-                  <If when={confirmArchive()}>
-                    <View
-                      testID="project-archive-confirm-bar"
-                      style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
-                    >
-                      <V2Button
-                        testID="project-archive-confirm-btn"
-                        variant="destructive"
-                        size="xs"
-                        disabled={archiving()}
-                        busy={archiving()}
-                        onPress={() => void handleConfirmArchive()}
-                      >
-                        {isZh() ? "确认归档" : "Confirm Archive"}
-                      </V2Button>
-                      <V2Button
-                        testID="project-archive-cancel-btn"
-                        variant="ghost"
-                        size="xs"
-                        disabled={archiving()}
-                        onPress={() => confirmArchive.set(false)}
-                      >
-                        {isZh() ? "取消" : "Cancel"}
-                      </V2Button>
-                    </View>
-                  </If>
-
-                  <V2Button
-                    testID="project-new-session-btn"
-                    variant="primary"
-                    size="sm"
-                    onPress={() => {
-                      const p = selectedProject();
-                      if (p) props.onCreateSessionInProject(p);
-                    }}
-                  >
-                    {isZh() ? "在此项目新建研究" : "New Research Here"}
-                  </V2Button>
-                </View>
-              </View>
-
-              {/* Inline Path Migration Editor (hidden by default; expanded on demand) */}
-              <If when={migrateOpen()}>
-                <View
-                  testID="project-migrate-inline-box"
-                  style={{
-                    flexDirection: "row",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    gap: 8,
-                    padding: 10,
-                    borderRadius: RADIUS.control,
-                    borderWidth: 1,
-                    borderColor: palette().borderStrong,
-                    backgroundColor: palette().canvas,
-                  }}
-                >
-                  <Input
-                    testID="project-cwd-input"
-                    value={cwdDraft()}
-                    placeholder="/research/..."
-                    onChange={(e) => cwdDraft.set(e.value)}
-                    onSubmit={() => void handleMigrateCwd()}
-                    style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1, minWidth: 160, fontFamily: "monospace" }}
-                  />
-                  <V2Button testID="project-migrate-pick" variant="secondary" size="sm"
-                    disabled={choosing()} onPress={() => void chooseFolder(false)}>
-                    {isZh() ? "选择文件夹" : "Select folder"}
-                  </V2Button>
-                  <V2Button
-                    testID="project-migrate-cancel-btn"
-                    variant="ghost"
-                    size="xs"
-                    onPress={() => {
-                      cwdDraft.set(selectedProject()?.cwd ?? "");
-                      migrateOpen.set(false);
-                    }}
-                  >
-                    {isZh() ? "取消" : "Cancel"}
-                  </V2Button>
-                  <V2Button
-                    testID="project-migrate-cwd-btn"
-                    variant="primary"
-                    size="xs"
-                    onPress={() => void handleMigrateCwd()}
-                  >
-                    {isZh() ? "确认迁移" : "Confirm"}
-                  </V2Button>
-                </View>
-              </If>
-            </View>
-
-            <If when={notice() !== null}>
-              <InlineBanner
-                testID="project-notice-banner"
-                tone={notice()?.tone ?? "ok"}
-                title={notice()?.text ?? ""}
-              />
-            </If>
-
-            {/* Card 1: Project Background Context & Recent Run Batches */}
-            <CardFrame testID="project-background-card">
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
-                    {isZh() ? "项目背景与运行批次" : "Project Context & Recent Batches"}
-                  </Text>
-                  <MetaTag>{isZh() ? "供项目助手参考" : "Project reference"}</MetaTag>
-                </View>
-
-                <If when={!editingBg()}>
-                  <V2Button
-                    testID="project-bg-edit-btn"
-                    variant="ghost"
-                    size="xs"
-                    onPress={() => {
-                      bgDraft.set(selectedProject()?.background ?? "");
-                      editingBg.set(true);
-                    }}
-                  >
-                    {isZh() ? "编辑背景" : "Edit Context"}
-                  </V2Button>
-                </If>
-                <If when={editingBg()}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                    <V2Button
-                      testID="project-bg-cancel-btn"
-                      variant="ghost"
-                      size="xs"
-                      onPress={() => {
-                        bgDraft.set(selectedProject()?.background ?? "");
-                        editingBg.set(false);
-                      }}
-                    >
-                      {isZh() ? "取消" : "Cancel"}
-                    </V2Button>
-                    <V2Button
-                      testID="project-bg-save-btn"
-                      variant="primary"
-                      size="xs"
-                      onPress={() => void handleSaveBackground()}
-                    >
-                      {isZh() ? "保存背景" : "Save"}
-                    </V2Button>
-                  </View>
-                </If>
-              </View>
-
-              <If when={!editingBg()}>
-                <Text
-                  testID="project-bg-text"
-                  style={{
-                    fontSize: TYPOGRAPHY.fontSize.sm,
-                    lineHeight: 20,
-                    color: selectedProject()?.background ? palette().inkMuted : palette().inkSubtle,
-                  }}
-                >
-                  {selectedProject()?.background?.trim()
-                    ? selectedProject()?.background
-                    : isZh()
-                      ? "点击「编辑背景」补充研究目标、方法和约束。"
-                      : "No project background yet. Click 'Edit Context' to describe this research workspace for agents."}
-                </Text>
-              </If>
-
-              <If when={editingBg()}>
-                <Input
-                  testID="project-bg-input"
-                  multiline={true}
-                  value={bgDraft()}
-                  placeholder={
-                    isZh()
-                      ? "填写样本设计、核心假设、协变量规范或分析目标…"
-                      : "Describe cohort design, hypotheses, covariates, or analysis standards…"
-                  }
-                  onChange={(e) => bgDraft.set(e.value)}
-                  style={{ ...fieldStyle({ multiline: true, tone: "surface" }), minHeight: 78, lineHeight: 20 }}
-                />
-              </If>
-
-              {/* Recent Run Batches */}
-              <View
-                testID="project-batches-section"
-                style={{
-                  paddingTop: 10,
-                  borderTopWidth: 1,
-                  borderTopColor: palette().border,
-                  gap: 8,
-                }}
-              >
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>
-                    {isZh() ? "近期运行批次" : "Recent Run Batches"}
-                  </Text>
-                  <CountBadge count={(selectedProject()?.recentBatches ?? []).length} />
-                </View>
-
-                <If when={(selectedProject()?.recentBatches ?? []).length === 0}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-                    {isZh() ? "暂无近期运行批次记录。" : "No recent run batches recorded."}
-                  </Text>
-                </If>
-
-                <View style={{ gap: 6 }}>
-                  <Each of={selectedProject()?.recentBatches ?? []} key={(b) => b.id}>
-                    {(batch) => (
-                      <View
-                        testID={`project-batch-${batch().id}`}
-                        style={{
-                          paddingHorizontal: 10,
-                          paddingVertical: 8,
-                          borderRadius: RADIUS.control,
-                          borderWidth: 1,
-                          borderColor: palette().border,
-                          backgroundColor: palette().surface,
-                          gap: 4,
-                        }}
-                      >
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: 8,
-                          }}
-                        >
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 0 }}>
-                            <View
-                              style={{
-                                width: 7,
-                                height: 7,
-                                borderRadius: RADIUS.pill,
-                                backgroundColor: batchDotColor(batch().status),
-                              }}
-                            />
-                            <Text
-                              style={{
-                                fontSize: TYPOGRAPHY.fontSize.sm,
-                                fontWeight: "500",
-                                color: palette().ink,
-                                flex: 1,
-                                numberOfLines: 1,
-                                textOverflow: "ellipsis",
-                              }}
-                            >
-                              {batch().title}
-                            </Text>
-                          </View>
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                            <MetaTag
-                              tone={
-                                batch().status === "running"
-                                  ? "accent"
-                                  : batch().status === "failed"
-                                    ? "warn"
-                                    : "default"
-                              }
-                            >
-                              {batchStatusLabel(batch().status, isZh())}
-                            </MetaTag>
-                            <Text
-                              style={{
-                                fontSize: 11,
-                                fontVariant: [...TYPOGRAPHY.tabularNums],
-                                color: palette().inkSubtle,
-                              }}
-                            >
-                              {batch().updatedAt}
-                            </Text>
-                          </View>
-                        </View>
-                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, paddingLeft: 14 }}>
-                          {batch().summary}
-                        </Text>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-              </View>
-            </CardFrame>
-
-            {/* Card 2: Research Goals Checklist */}
-            <CardFrame testID="project-goals-section">
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
-                  {isZh() ? "课题目标事项" : "Research Goals"}
-                </Text>
-                <MetaTag>
-                  {`${(selectedProject()?.goals ?? []).filter((g) => g.done).length} / ${(selectedProject()?.goals ?? []).length}`}
-                </MetaTag>
-              </View>
-
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Input
-                  testID="project-goal-add-input"
-                  value={newGoalDraft()}
-                  placeholder={isZh() ? "添加新的课题阶段目标…" : "Add a new research milestone…"}
-                  onChange={(e) => newGoalDraft.set(e.value)}
-                  onSubmit={handleAddGoal}
-                  style={{ ...fieldStyle({ tone: "surface" }), flex: 1 }}
-                />
-                <V2Button
-                  testID="project-goal-add-btn"
-                  variant="secondary"
-                  size="sm"
-                  disabled={!newGoalDraft().trim()}
-                  onPress={handleAddGoal}
-                >
-                  {isZh() ? "添加目标" : "Add Goal"}
-                </V2Button>
-              </View>
-
-              <View style={{ gap: 6 }}>
-                <Each of={selectedProject()?.goals ?? []} key={(g) => g.id}>
-                  {(goal) => (
-                    <View
-                      testID={`project-goal-${goal().id}`}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
-                        paddingHorizontal: 10,
-                        paddingVertical: 8,
-                        borderRadius: RADIUS.control,
-                        borderWidth: 1,
-                        borderColor: palette().border,
-                        backgroundColor: palette().surface,
-                      }}
-                    >
-                      <Button
-                        testID={`project-goal-toggle-${goal().id}`}
-                        onPress={() => handleToggleGoal(goal().id)}
-                        style={{
-                          width: 20,
-                          height: 20,
-                          borderRadius: RADIUS.tag,
-                          borderWidth: 1,
-                          borderColor: goal().done ? palette().ink : palette().borderStrong,
-                          backgroundColor: goal().done ? palette().ink : palette().surface,
-                          alignItems: "center",
-                          justifyContent: "center",
-                        }}
-                      >
-                        <Text style={{ fontSize: 11, color: palette().primaryForeground }}>
-                          {goal().done ? "✓" : ""}
-                        </Text>
-                      </Button>
-
-                      <If when={editingGoalId() === goal().id}>
-                        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6 }}>
-                          <Input
-                            testID={`project-goal-edit-input-${goal().id}`}
-                            value={editingGoalDraft()}
-                            onChange={(e) => editingGoalDraft.set(e.value)}
-                            onSubmit={() => handleCommitGoalEdit(goal().id)}
-                            style={{ ...fieldStyle({ density: "compact" }), flex: 1 }}
-                          />
-                          <V2Button
-                            testID={`project-goal-save-${goal().id}`}
-                            variant="primary"
-                            size="xs"
-                            onPress={() => handleCommitGoalEdit(goal().id)}
-                          >
-                            {isZh() ? "保存" : "Save"}
-                          </V2Button>
-                        </View>
-                      </If>
-
-                      <If when={editingGoalId() !== goal().id}>
-                        <Text
-                          style={{
-                            flex: 1,
-                            fontSize: TYPOGRAPHY.fontSize.sm,
-                            color: goal().done ? palette().inkSubtle : palette().ink,
-                          }}
-                        >
-                          {goal().title}
-                        </Text>
-                        <V2Button
-                          testID={`project-goal-edit-${goal().id}`}
-                          variant="ghost"
-                          size="xs"
-                          onPress={() => {
-                            editingGoalId.set(goal().id);
-                            editingGoalDraft.set(goal().title);
-                          }}
-                        >
-                          {isZh() ? "编辑" : "Edit"}
-                        </V2Button>
-                      </If>
-                    </View>
-                  )}
-                </Each>
-              </View>
-            </CardFrame>
-
-            {/* Card 3: Project Sessions */}
-            <CardFrame testID="project-sessions-section">
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
-                  {isZh() ? "项目旗下会话" : "Project Sessions"}
-                </Text>
-                <CountBadge count={projectSessions().length} />
-              </View>
-
-              <If when={projectSessions().length === 0}>
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-                  {isZh()
-                    ? "该项目暂无活跃会话，点击右上角「在此项目新建研究」即可开始。"
-                    : "No active sessions in this project yet."}
-                </Text>
-              </If>
-
-              <Each of={projectSessions()} key={(s) => s.id}>
-                {(sess) => {
-                  const insect = () => assistantTheme(sess().botId);
-                  return (
-                    <Button
-                      testID={`project-session-${sess().id}`}
-                      onPress={() => props.onOpenSession(sess().id)}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
-                        paddingHorizontal: 10,
-                        paddingVertical: 9,
-                        borderRadius: RADIUS.control,
-                        borderWidth: 1,
-                        borderColor: palette().border,
-                        backgroundColor: palette().surface,
-                      }}
-                    >
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
-                        <View
-                          style={{
-                            width: 7,
-                            height: 7,
-                            borderRadius: RADIUS.pill,
-                            backgroundColor: insect().fill,
-                            borderWidth: 1,
-                            borderColor: insect().stroke,
-                          }}
-                        />
-                        <Text
-                          style={{
-                            fontSize: TYPOGRAPHY.fontSize.sm,
-                            color: palette().ink,
-                            flex: 1,
-                            numberOfLines: 1,
-                            textOverflow: "ellipsis",
-                          }}
-                        >
-                          {sess().title}
-                        </Text>
-                      </View>
-                      <CountBadge count={sess().messageCount} />
-                    </Button>
-                  );
-                }}
-              </Each>
-            </CardFrame>
-          </View>
-        </If>
-      </Scroll>
-
-      {/* Create Project Modal */}
-      <EditorialModal
+      <ProjectCreateModal
         open={createOpen()}
-        testID="project-create-modal"
-        title={isZh() ? "新建科研项目空间" : "New Research Project"}
-        subtitle={
-          isZh()
-            ? "选择本地工作目录，可填写课题背景供项目助手参考。"
-            : "Bind a workspace directory and optional research context for agents."
-        }
+        name={createName()}
+        cwd={createCwd()}
+        background={createBg()}
+        trusted={createTrusted()}
+        error={createError()}
+        creating={creating()}
+        choosing={choosing()}
+        onNameChange={(v) => createName.set(v)}
+        onCwdChange={(v) => createCwd.set(v)}
+        onBackgroundChange={(v) => createBg.set(v)}
+        onTrustedChange={(v) => createTrusted.set(v)}
+        onPickFolder={() => void chooseFolder(true)}
+        onSubmit={() => void handleCreateProject()}
         onClose={() => createOpen.set(false)}
-        footer={
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <V2Button
-              testID="project-create-cancel-btn"
-              variant="ghost"
-              size="sm"
-              disabled={creating()}
-              onPress={() => createOpen.set(false)}
-            >
-              {isZh() ? "取消" : "Cancel"}
-            </V2Button>
-            <V2Button
-              testID="project-create-submit-btn"
-              variant="primary"
-              size="sm"
-              disabled={creating()}
-              busy={creating()}
-              onPress={() => void handleCreateProject()}
-            >
-              {isZh() ? "创建项目" : "Create Project"}
-            </V2Button>
-          </View>
-        }
-      >
-        <View style={{ gap: 10 }}>
-          <If when={createError() !== null}>
-            <InlineBanner
-              testID="project-create-error"
-              tone="err"
-              title={createError() ?? ""}
-            />
-          </If>
-
-          <View style={{ gap: 4 }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
-              {isZh() ? "项目名称" : "Project Name"}
-            </Text>
-            <Input
-              testID="project-create-name-input"
-              value={createName()}
-              placeholder={isZh() ? "例如：空间转录组肝肺轴队列" : "e.g. Spatial Liver-Lung Atlas"}
-              onChange={(e) => createName.set(e.value)}
-              style={fieldStyle()}
-            />
-          </View>
-
-          <View style={{ gap: 4 }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
-              {isZh() ? "工作目录路径（绝对路径或 ~/）" : "Workspace Path (absolute or ~/)"}
-            </Text>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Input
-              testID="project-create-cwd-input"
-              value={createCwd()}
-              placeholder="/research/spatial-liver-lung"
-              onChange={(e) => createCwd.set(e.value)}
-              style={{ ...fieldStyle(), flex: 1, minWidth: 0, fontFamily: "monospace" }}
-            />
-            <V2Button testID="project-create-pick" variant="secondary" size="sm"
-              disabled={choosing()} onPress={() => void chooseFolder(true)}>
-              {isZh() ? "选择文件夹" : "Select folder"}
-            </V2Button>
-            </View>
-          </View>
-
-          <View style={{ gap: 4 }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkMuted }}>
-              {isZh() ? "课题背景说明（可选）" : "Research Background (optional)"}
-            </Text>
-            <Input
-              testID="project-create-bg-input"
-              multiline={true}
-              value={createBg()}
-              placeholder={
-                isZh()
-                  ? "简述样本量、测序平台与核心科学问题…"
-                  : "Briefly describe sample size, sequencing platform, and key questions…"
-              }
-              onChange={(e) => createBg.set(e.value)}
-              style={{ ...fieldStyle({ multiline: true }), minHeight: 68 }}
-            />
-          </View>
-
-          <Switch
-            testID="project-create-trusted-switch"
-            checked={createTrusted()}
-            label={isZh() ? "标记为受信任工作区" : "Mark as trusted workspace"}
-            onCheckedChange={(v) => createTrusted.set(v)}
-          />
-        </View>
-      </EditorialModal>
+      />
     </View>
   );
 }

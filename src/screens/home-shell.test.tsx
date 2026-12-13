@@ -202,7 +202,7 @@ test("RightInspectorPane knowledge mode hides clean diff, supports inline propos
   expect(resolved).toContain("resolved:prop-1:accept_project:scVI 潜空间终版参数|n_latent=30 且启用早停");
   expect(kbApp.shows("id:proposal-open-prop-1")).toBe(false);
 
-  // 2. Projects mode renders directory tree + recent deliverables cards
+  // 2. Projects mode renders single deduplicated workspace files tree (hides duplicate artifacts card when recentArtifacts omitted)
   const projApp = await open(HARNESS, {
     width: 960,
     height: 760,
@@ -210,8 +210,9 @@ test("RightInspectorPane knowledge mode hides clean diff, supports inline propos
     host: { params: { standaloneInspectorMode: "projects" } },
   });
   expect(projApp.shows("id:inspector-projects-panel")).toBe(true);
-  expect(projApp.shows("id:inspector-projects-artifacts")).toBe(true);
-  await projApp.press("id:inspector-artifact-row-lisi_report.md");
+  expect(projApp.shows("id:inspector-files-panel")).toBe(true);
+  expect(projApp.shows("id:inspector-projects-artifacts")).toBe(false);
+  await projApp.press("id:inspector-file-lisi_report.md");
   expect(projApp.shows("id:inspector-artifact-preview")).toBe(true);
 
   // 3. Generic customSlot renders coplanar card with customTitle
