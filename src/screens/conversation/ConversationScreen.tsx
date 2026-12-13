@@ -1,3 +1,4 @@
+import { EmptyState } from "../../primitives/Frames";
 import { language } from "../../i18n";
 import {MAX_READING_WIDTH} from "./layout";
 import {useFiles} from "./files";
@@ -5,7 +6,7 @@ import {hydrateChild, upsertTrace, updateChildren} from "./turn";
 import { resetSource, turnMemory } from "./Sources";
 import { TurnProposals } from "./TurnProposals";
 import { actionError, taskLabel } from "../../i18n/feedback";
-import { batch, effect, List, signal, Text, View } from "nsh";
+import { batch, effect, List, signal, View } from "nsh";
 import {
   applyHistoryTokenDelta,
   type ChatMessage,
@@ -58,11 +59,6 @@ export interface ConversationScreenProps {
     renderMs: number;
   }) => void;
   readonly onMetricsChange?: (metrics: ConversationPerfMetrics) => void;
-  /**
-   * @deprecated Redundant header & stress button removed per NSH-8b spec;
-   * trigger 200-turn stress via `stressTrigger` / `⌘K` instead.
-   */
-  readonly showStressButton?: boolean;
   /** Monotonic counter to trigger 200-turn stress test externally (e.g. from CommandPalette). */
   readonly stressTrigger?: number;
   /** Active insect bot role for on-demand switching in the composer toolbar. */
@@ -543,7 +539,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
         batch(() => {
           sessionMeta.set(detail.meta);
           messages.set(detail.messages);
-          detail.messages.forEach(hydrate);
+          for (const message of detail.messages) hydrate(message);
           contextUsage.set(detail.context);
           running.set(detail.meta.running);
           reviews.restore(detail);
@@ -578,7 +574,11 @@ export function ConversationScreen(props: ConversationScreenProps) {
           if(event.messageId && event.steps){
             const updated=upsertTrace(messages(),event);
             messages.set(updated);
-            if(event.handoff) updated.filter(m=>m.subagentHandoff?.childSessionId===event.handoff?.childSessionId).forEach(hydrate);
+            if (event.handoff) {
+              for (const message of updated) {
+                if (message.subagentHandoff?.childSessionId === event.handoff.childSessionId) hydrate(message);
+              }
+            }
             break;
           }
           const elapsedMs =
@@ -690,22 +690,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
             }}
             style={{ flex: 1, minHeight: 0 }}
             contentStyle={{ paddingVertical: 4 }}
-            empty={
-              <View
-                style={{
-                  paddingVertical: 48,
-                  alignItems: "center",
-                  gap: 6,
-                }}
-              >
-                <Text style={{ fontSize: 15, fontWeight: "600", color: palette().ink }}>
-                  {ct("conv.emptyTitle")}
-                </Text>
-                <Text style={{ fontSize: 12, color: palette().inkMuted }}>
-                  {ct("conv.emptyHint")}
-                </Text>
-              </View>
-            }
+            empty={<EmptyState title={ct("conv.emptyTitle")} hint={ct("conv.emptyHint")} />}
             footer={
               <If when={activeStage() !== null}>
                 <View style={{ paddingTop: 6, paddingBottom: 8 }}>

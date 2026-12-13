@@ -1,3 +1,5 @@
+import { fieldStyle } from "../../primitives/fields";
+import { CardFrame, SectionActions, selectableRowStyle } from "../../primitives/Frames";
 import { pageStyle, PAGE } from "../../theme/page";
 import { actionError } from "../../i18n/feedback";
 import { effect, Scroll, signal, Text, View } from "nsh";
@@ -394,15 +396,6 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
     void persistProjectPatch(proj, { goals: nextGoals });
   };
 
-  const cardStyle = () => ({
-    padding: 16,
-    borderRadius: RADIUS.panel,
-    borderWidth: 1,
-    borderColor: palette().border,
-    backgroundColor: palette().canvas,
-    gap: 12,
-  });
-
   return (
     <View
       testID={props.testID ?? "projects-screen"}
@@ -412,12 +405,12 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
       <View
         testID="projects-list-pane"
         style={{
-          width: 280,
+          width: PAGE.secondary,
           flexShrink: 0,
           gap: PAGE.gap,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+        <SectionActions>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink }}>
               {isZh() ? "科研项目空间" : "Research Projects"}
@@ -432,7 +425,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
           >
             {isZh() ? "+ 新建项目" : "+ New Project"}
           </V2Button>
-        </View>
+        </SectionActions>
 
         <Scroll style={{ flex: 1 }} contentStyle={{ gap: 8 }}>
           <Each of={activeProjects()} key={(p) => p.id}>
@@ -444,12 +437,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
                   selected={isSelected()}
                   onPress={() => selectProject(proj())}
                   style={{
-                    borderRadius: RADIUS.overlay,
-                    borderWidth: 1,
-                    borderColor: isSelected() ? palette().borderStrong : palette().border,
-                    backgroundColor: isSelected() ? palette().surface : palette().surfaceSubtle,
-                    padding: 12,
-                    gap: 6,
+                    ...selectableRowStyle({ selected: isSelected() }),
                     alignItems: "stretch",
                   }}
                 >
@@ -501,7 +489,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
           borderColor: palette().border,
           backgroundColor: palette().surface,
         }}
-        contentStyle={{ padding: 20, gap: PAGE.gap }}
+        contentStyle={{ padding: 16, paddingBottom: PAGE.scrollBottom, gap: PAGE.gap }}
       >
         <If when={selectedProject() === null}>
           <View style={{ paddingVertical: 48, alignItems: "center", gap: 10 }}>
@@ -662,19 +650,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
                     placeholder="/research/..."
                     onChange={(e) => cwdDraft.set(e.value)}
                     onSubmit={() => void handleMigrateCwd()}
-                    style={{
-                      flex: 1,
-                      minWidth: 160,
-                      height: 32,
-                      paddingHorizontal: 10,
-                      borderRadius: RADIUS.control,
-                      borderWidth: 1,
-                      borderColor: palette().border,
-                      backgroundColor: palette().surface,
-                      fontFamily: "monospace",
-                      fontSize: TYPOGRAPHY.fontSize.xs,
-                      color: palette().ink,
-                    }}
+                    style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1, minWidth: 160, fontFamily: "monospace" }}
                   />
                   <V2Button testID="project-migrate-pick" variant="secondary" size="sm"
                     disabled={choosing()} onPress={() => void chooseFolder(false)}>
@@ -712,7 +688,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
             </If>
 
             {/* Card 1: Project Background Context & Recent Run Batches */}
-            <View testID="project-background-card" style={cardStyle()}>
+            <CardFrame testID="project-background-card">
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
@@ -787,17 +763,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
                       : "Describe cohort design, hypotheses, covariates, or analysis standards…"
                   }
                   onChange={(e) => bgDraft.set(e.value)}
-                  style={{
-                    minHeight: 78,
-                    padding: 10,
-                    borderRadius: RADIUS.control,
-                    borderWidth: 1,
-                    borderColor: palette().borderStrong,
-                    backgroundColor: palette().surface,
-                    fontSize: TYPOGRAPHY.fontSize.sm,
-                    lineHeight: 20,
-                    color: palette().ink,
-                  }}
+                  style={{ ...fieldStyle({ multiline: true, tone: "surface" }), minHeight: 78, lineHeight: 20 }}
                 />
               </If>
 
@@ -900,10 +866,10 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
                   </Each>
                 </View>
               </View>
-            </View>
+            </CardFrame>
 
             {/* Card 2: Research Goals Checklist */}
-            <View testID="project-goals-section" style={cardStyle()}>
+            <CardFrame testID="project-goals-section">
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
                   {isZh() ? "课题目标事项" : "Research Goals"}
@@ -920,17 +886,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
                   placeholder={isZh() ? "添加新的课题阶段目标…" : "Add a new research milestone…"}
                   onChange={(e) => newGoalDraft.set(e.value)}
                   onSubmit={handleAddGoal}
-                  style={{
-                    flex: 1,
-                    height: 34,
-                    paddingHorizontal: 10,
-                    borderRadius: RADIUS.control,
-                    borderWidth: 1,
-                    borderColor: palette().border,
-                    backgroundColor: palette().surface,
-                    fontSize: TYPOGRAPHY.fontSize.sm,
-                    color: palette().ink,
-                  }}
+                  style={{ ...fieldStyle({ tone: "surface" }), flex: 1 }}
                 />
                 <V2Button
                   testID="project-goal-add-btn"
@@ -987,17 +943,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
                             value={editingGoalDraft()}
                             onChange={(e) => editingGoalDraft.set(e.value)}
                             onSubmit={() => handleCommitGoalEdit(goal().id)}
-                            style={{
-                              flex: 1,
-                              height: 28,
-                              paddingHorizontal: 8,
-                              borderRadius: RADIUS.control,
-                              borderWidth: 1,
-                              borderColor: palette().borderStrong,
-                              backgroundColor: palette().canvas,
-                              fontSize: TYPOGRAPHY.fontSize.sm,
-                              color: palette().ink,
-                            }}
+                            style={{ ...fieldStyle({ density: "compact" }), flex: 1 }}
                           />
                           <V2Button
                             testID={`project-goal-save-${goal().id}`}
@@ -1036,10 +982,10 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
                   )}
                 </Each>
               </View>
-            </View>
+            </CardFrame>
 
             {/* Card 3: Project Sessions */}
-            <View testID="project-sessions-section" style={cardStyle()}>
+            <CardFrame testID="project-sessions-section">
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
                   {isZh() ? "项目旗下会话" : "Project Sessions"}
@@ -1103,7 +1049,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
                   );
                 }}
               </Each>
-            </View>
+            </CardFrame>
           </View>
         </If>
       </Scroll>
@@ -1161,16 +1107,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
               value={createName()}
               placeholder={isZh() ? "例如：空间转录组肝肺轴队列" : "e.g. Spatial Liver-Lung Atlas"}
               onChange={(e) => createName.set(e.value)}
-              style={{
-                height: 34,
-                paddingHorizontal: 10,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().borderStrong,
-                backgroundColor: palette().canvas,
-                fontSize: TYPOGRAPHY.fontSize.sm,
-                color: palette().ink,
-              }}
+              style={fieldStyle()}
             />
           </View>
 
@@ -1184,18 +1121,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
               value={createCwd()}
               placeholder="/research/spatial-liver-lung"
               onChange={(e) => createCwd.set(e.value)}
-              style={{
-                flex: 1, minWidth: 0,
-                height: 34,
-                paddingHorizontal: 10,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().borderStrong,
-                backgroundColor: palette().canvas,
-                fontFamily: "monospace",
-                fontSize: TYPOGRAPHY.fontSize.xs,
-                color: palette().ink,
-              }}
+              style={{ ...fieldStyle(), flex: 1, minWidth: 0, fontFamily: "monospace" }}
             />
             <V2Button testID="project-create-pick" variant="secondary" size="sm"
               disabled={choosing()} onPress={() => void chooseFolder(true)}>
@@ -1218,16 +1144,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
                   : "Briefly describe sample size, sequencing platform, and key questions…"
               }
               onChange={(e) => createBg.set(e.value)}
-              style={{
-                minHeight: 68,
-                padding: 10,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().border,
-                backgroundColor: palette().canvas,
-                fontSize: TYPOGRAPHY.fontSize.sm,
-                color: palette().ink,
-              }}
+              style={{ ...fieldStyle({ multiline: true }), minHeight: 68 }}
             />
           </View>
 

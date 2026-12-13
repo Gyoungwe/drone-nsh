@@ -1,8 +1,9 @@
+import { modalStyle } from "../../primitives/EditorialModal";
 import { batch, signal, Text, View, windowSize } from "nsh";
 import { Dialog } from "nsh/base";
 import type { AskRequest, DroneClient, DroneEvent, PermissionRequest, SessionDetail } from "../../client";
 import { V2Button } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { palette } from "../../theme";
 import { createAnswerDraft, InlineAskCard } from "./InlineAskCard";
 import { PermissionApprovalCard } from "./PermissionApprovalCard";
 
@@ -116,11 +117,9 @@ export function ReviewDialogs(props: { reviews: ReturnType<typeof createReviews>
             accessibilityLabel={title} closeOnBackdropPress={false} closeOnEscape={!reviews.busy()}
             closeOnSwipe={false} onOpenChange={event => { if (!event.open) defer(); }}
             backdropStyle={{ backgroundColor: palette().backdrop }}
-            style={{ width: "92%", maxWidth: 540, maxHeight: "94%", alignSelf: "center",
-              marginHorizontal: "auto", marginVertical: "auto", backgroundColor: palette().surface,
+            style={{ ...modalStyle(540), maxHeight: "94%",
               top: windowSize().width < 600 ? -44 : 0,
-              borderRadius: RADIUS.dialog, borderWidth: 1, borderColor: palette().border,
-              padding: windowSize().width < 480 ? 16 : 22, gap: 14 }}>
+              padding: windowSize().width < 480 ? 16 : 22 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
               <Text style={{ fontSize: 17, color: palette().ink, fontWeight: "600" }}>{title}</Text>
               <Text testID="review-position" style={{ fontSize: 12, color: palette().inkMuted }}>{position()}</Text>

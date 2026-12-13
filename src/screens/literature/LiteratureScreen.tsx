@@ -1,10 +1,12 @@
+import { fieldStyle } from "../../primitives/fields";
+import { SectionActions } from "../../primitives/Frames";
 import type { ViewRef } from "nsh";
 import { pageStyle, PAGE } from "../../theme/page";
 import { SystemOs } from "drone-host-nshm";
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
 import { effect, signal, Text, View, windowSize } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import type { DroneClient, InstitutionLoginStatus, LiteratureRecord } from "../../client";
 import {
   ActionChip,
@@ -473,7 +475,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
         <View style={{ flex: 1, gap: PAGE.gap, minHeight: 0 }}>
           {/* Top Header & Filters */}
           <View style={{ gap: 8, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: palette().border }}>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <SectionActions wrap>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}>
                   {lt("lit.title")}
@@ -488,17 +490,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
                     value={searchQuery()}
                     placeholder={lt("lit.searchPlaceholder")}
                     onChange={(e) => handleSearchChange(e.value)}
-                    style={{
-                      flex: 1,
-                      height: 30,
-                      paddingHorizontal: 10,
-                      borderRadius: RADIUS.control,
-                      borderWidth: 1,
-                      borderColor: palette().borderStrong,
-                      backgroundColor: palette().surface,
-                      color: palette().ink,
-                      fontSize: TYPOGRAPHY.fontSize.sm,
-                    }}
+                    style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1 }}
                   />
                   <If when={searchQuery().trim().length > 0}>
                     <V2Button variant="ghost" size="xs" testID="lit-search-clear" onPress={() => handleSearchChange("")}>
@@ -517,23 +509,9 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
                 </V2Button>
 
                 {/* Lightweight Top-Right Institution Login Status Capsule */}
-                <Button
-                  ref={node => { institutionButton = node; }}
-                  testID="lit-institution-capsule"
-                  onPress={openInstitutionModal}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 6,
-                    height: 30,
-                    paddingHorizontal: 10,
-                    borderRadius: RADIUS.pill,
-                    borderWidth: 1,
-                    borderColor: institutionStatus().loggedIn ? palette().borderStrong : palette().border,
-                    backgroundColor: palette().surface,
-                    maxWidth: 240,
-                  }}
-                >
+                <V2Button size="sm" maxWidth={240}
+                  buttonRef={node => { institutionButton = node; }}
+                  testID="lit-institution-capsule" onPress={openInstitutionModal}>
                   <View
                     testID="lit-institution-dot"
                     style={{
@@ -558,15 +536,14 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
                         })
                       : lt("lit.instLogin")}
                   </Text>
-                </Button>
+                </V2Button>
               </View>
-            </View>
+            </SectionActions>
 
             {/* Row 2: Dynamic Literature Category Bar */}
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
               <FilterPillGroup
                 testID="lit-category-filters"
-                mode="single"
                 ariaLabel={lt("lit.categoryLabel")}
                 items={categoryFilterItems()}
                 onToggle={(id) => {
@@ -580,7 +557,6 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
               <FilterPillGroup
                 testID="lit-verification-filters"
-                mode="single"
                 ariaLabel={lt("lit.filterLabel")}
                 items={filterItems()}
                 onToggle={(id) => {
@@ -691,16 +667,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
                 if (importError()) importError.set(null);
               }}
               onSubmit={handleImportSubmit}
-              style={{
-                height: 34,
-                paddingHorizontal: 10,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().borderStrong,
-                backgroundColor: palette().canvas,
-                color: palette().ink,
-                fontSize: TYPOGRAPHY.fontSize.sm,
-              }}
+              style={fieldStyle()}
             />
           </View>
 
@@ -724,16 +691,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
               value={importCategory()}
               placeholder={lt("lit.importCategoryPlaceholder")}
               onChange={(e) => importCategory.set(e.value)}
-              style={{
-                height: 32,
-                paddingHorizontal: 10,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().border,
-                backgroundColor: palette().canvas,
-                color: palette().ink,
-                fontSize: TYPOGRAPHY.fontSize.sm,
-              }}
+              style={fieldStyle({ density: "compact" })}
             />
           </View>
 
@@ -817,16 +775,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
               value={institutionDraft()}
               placeholder={lt("lit.instNamePlaceholder")}
               onChange={(e) => institutionDraft.set(e.value)}
-              style={{
-                height: 34,
-                paddingHorizontal: 10,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().borderStrong,
-                backgroundColor: palette().canvas,
-                color: palette().ink,
-                fontSize: TYPOGRAPHY.fontSize.sm,
-              }}
+              style={fieldStyle()}
             />
           </View>
 

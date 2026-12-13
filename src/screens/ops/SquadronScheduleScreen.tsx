@@ -1,3 +1,4 @@
+import { createOpsActions, mergeJob } from "./actions";
 import { pageStyle, PAGE } from "../../theme/page";
 import { effect, Scroll, signal, Text, View } from "nsh";
 import type {
@@ -43,6 +44,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
   const jobs = signal<ComputeJob[]>([]);
   const loading = signal(false);
   const permissionRevision = signal(0);
+  let opsEpoch = 0;
 
   const currentTab = () => props.activeTab ?? internalTab();
   const setTab = (next: SquadronTabId) => {
@@ -52,6 +54,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
 
   effect(() => {
     const client = props.client;
+    opsEpoch += 1;
     let cancelled = false;
 
     void Promise.all([
@@ -70,14 +73,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     const unsubscribe = client.events.subscribe((event) => {
       if (cancelled) return;
       if (event.type === "job_updated") {
-        const updated = event.job;
-        const current = jobs();
-        const exists = current.some((j) => j.id === updated.id);
-        jobs.set(
-          exists
-            ? current.map((j) => (j.id === updated.id ? { ...j, ...updated } : j))
-            : [updated, ...current],
-        );
+        jobs.update(rows => mergeJob(rows, event.job));
       } else if (event.type === "permission_resolved") {
         permissionRevision.update(n => n + 1);
       }
@@ -85,6 +81,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
 
     return () => {
       cancelled = true;
+      opsEpoch += 1;
       unsubscribe();
     };
   });
@@ -127,76 +124,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     bots.update(rows => rows.map(b => b.id === id ? updated : b));
   };
 
-  const handleSaveBotDoc = async (
-    botId: InsectId,
-    kind: "soul" | "memory",
-    content: string,
-  ): Promise<BotSquadronMember> => {
-    const updated = await props.client.ops.updateBotDoc(botId, kind, content);
-    bots.set(bots().map((b) => (b.id === updated.id ? updated : b)));
-    return updated;
-  };
-
-  const handleToggleSchedule = (scheduleId: string, enabled: boolean) => {
-    schedules.set(
-      schedules().map((entry) => (entry.id === scheduleId ? { ...entry, enabled } : entry)),
-    );
-    void props.client.ops
-      .updateSchedule(scheduleId, { enabled })
-      .then((updated) => {
-        schedules.set(schedules().map((entry) => (entry.id === updated.id ? updated : entry)));
-      })
-      .catch(() => {});
-  };
-
-  const handleCreateSchedule = async (input: {
-    botId: InsectId;
-    title: string;
-    rhythm: string;
-  }): Promise<ScheduleEntry> => {
-    const created = await props.client.ops.createSchedule(input);
-    schedules.set([...schedules(), created]);
-    return created;
-  };
-
-  const handleUpdateScheduleRhythm = async (
-    scheduleId: string,
-    rhythm: string,
-  ): Promise<ScheduleEntry> => {
-    const updated = await props.client.ops.updateSchedule(scheduleId, { rhythm });
-    schedules.set(schedules().map((entry) => (entry.id === updated.id ? updated : entry)));
-    return updated;
-  };
-
-  const handleTriggerScheduleNow = async (scheduleId: string): Promise<ScheduleEntry> => {
-    const updated = await props.client.ops.triggerScheduleNow(scheduleId);
-    schedules.set(schedules().map((entry) => (entry.id === updated.id ? updated : entry)));
-    return updated;
-  };
-
-  const handleDeleteSchedule = async (scheduleId: string): Promise<void> => {
-    await props.client.ops.deleteSchedule(scheduleId);
-    schedules.set(schedules().filter((entry) => entry.id !== scheduleId));
-  };
-
-  const handleAddHost = async (input: {
-    label: string;
-    address: string;
-    scheduler: "slurm" | "ssh";
-  }): Promise<ComputeHost> => {
-    const created = await props.client.ops.addHost(input);
-    hosts.set([...hosts(), created]);
-    return created;
-  };
-
-
-  const handleCancelJob = async (jobId: string): Promise<ComputeJob> => {
-    const updated = await props.client.ops.cancelJob(jobId);
-    jobs.set(jobs().map((j) => (j.id === updated.id ? updated : j)));
-    return updated;
-  };
-
-  const handleGetJobLog = (jobId: string) => props.client.ops.getJobLog(jobId);
+  const actions = createOpsActions(props, { bots, schedules, jobs, hosts, epoch: () => opsEpoch });
 
   return (
     <View
@@ -216,7 +144,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
           <Text style={{ fontSize: 12, color: palette().inkSubtle }}>{opsT("loading")}</Text>
         </If>
 
-        <Scroll style={{ flex: 1 }} contentStyle={{ paddingBottom: 20, gap: PAGE.gap }}>
+        <Scroll style={{ flex: 1 }} contentStyle={{ paddingBottom: PAGE.scrollBottom, gap: PAGE.gap }}>
           <If when={currentTab() === "bots"}>
             <BotSquadronTab
               models={props.models}
@@ -224,27 +152,27 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
               bots={bots()}
               onSelectBot={(botId) => props.onSelectBot?.(botId)}
               onEditBotDoc={props.onEditBotDoc}
-              onSaveBotDoc={handleSaveBotDoc}
+              onSaveBotDoc={actions.handleSaveBotDoc}
             />
           </If>
           <If when={currentTab() === "schedules"}>
             <SchedulesTab
               schedules={schedules()}
-              onToggleSchedule={handleToggleSchedule}
-              onCreateSchedule={handleCreateSchedule}
-              onUpdateScheduleRhythm={handleUpdateScheduleRhythm}
-              onTriggerScheduleNow={handleTriggerScheduleNow}
-              onDeleteSchedule={handleDeleteSchedule}
+              onToggleSchedule={actions.handleToggleSchedule}
+              onCreateSchedule={actions.handleCreateSchedule}
+              onUpdateScheduleRhythm={actions.handleUpdateScheduleRhythm}
+              onTriggerScheduleNow={actions.handleTriggerScheduleNow}
+              onDeleteSchedule={actions.handleDeleteSchedule}
             />
           </If>
           <If when={currentTab() === "compute"}>
             <ComputeTab
               hosts={hosts()}
               jobs={jobs()}
-              onAddHost={handleAddHost}
+              onAddHost={actions.handleAddHost}
               ops={props.client.ops}
-              onCancelJob={handleCancelJob}
-              onGetJobLog={handleGetJobLog}
+              onCancelJob={actions.handleCancelJob}
+              onGetJobLog={jobId => props.client.ops.getJobLog(jobId)}
               onInspectJobLog={props.onInspectJobLog}
             />
           </If>

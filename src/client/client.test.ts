@@ -332,7 +332,7 @@ test("Item #402: Mock literature previewUrl returns a self-contained paper-layou
     expect(url.startsWith(prefix)).toBe(true);
     const html = decodeURIComponent(url.slice(prefix.length));
     expect(html).toContain("<!doctype html>");
-    expect(html).toContain(rec.title.replace(/&/g, "&amp;"));
+    expect(html).toContain(rec.title.replaceAll("&", "&amp;"));
     expect(html).toContain(rec.doi);
     expect(html).toContain(String(rec.year));
     expect(html).toContain("column-count:2");

@@ -1,3 +1,4 @@
+import { PAGE, isCompactWidth } from "../../theme/page";
 import {
   computed,
   PanResponder,
@@ -9,9 +10,6 @@ import {
 } from "nsh";
 import type {
   ContextUsageSnapshot,
-  MemoryItem,
-  MemoryProposal,
-  ResolveProposalOptions,
   SessionSummary,
   StatusBarItem,
   WorkspaceEntry,
@@ -36,7 +34,11 @@ import { TopBar } from "./TopBar";
 export type { ArtifactPreviewInfo, InspectorMode, ShellRoute };
 export type ViewportMode = "auto" | "desktop" | "compact";
 
-export interface WorkbenchShellProps {
+type InspectorBindings = Pick<import("./RightInspectorPane").RightInspectorPaneProps,
+  "showLegacyMemory" | "memoryItems" | "onSaveMemory" | "noteContext" | "knowledgeDiffText" |
+  "memoryProposals" | "onResolveMemoryProposal" | "previewArtifact" | "artifactPreviewSlot" | "onCloseArtifactPreview">;
+
+export interface WorkbenchShellProps extends InspectorBindings {
   /** Active top-level route. */
   route: ShellRoute;
   /** Switch top-level route. */
@@ -63,34 +65,6 @@ export interface WorkbenchShellProps {
   stageSummary?: string;
   /** Active workspace directory path for inspector display. */
   workspacePath?: string;
-  /** Explicitly control legacy shared memory card visibility in RightInspectorPane. */
-  showLegacyMemory?: boolean;
-  /** Shared memory items for RightInspectorPane (A6). */
-  memoryItems?: readonly MemoryItem[];
-  /** Save/upsert shared memory item. */
-  onSaveMemory?: (item: {
-    id?: string;
-    scope: "project" | "global";
-    title: string;
-    content: string;
-  }) => void;
-  /** Knowledge route diff text preview. */
-  noteContext?: import("../knowledge/notes").NoteContext | null;
-  knowledgeDiffText?: string | null;
-  /** Knowledge route memory sedimentation proposals. */
-  memoryProposals?: readonly MemoryProposal[];
-  /** Resolve a memory proposal. */
-  onResolveMemoryProposal?: (
-    id: string,
-    action: "accept_project" | "accept_global" | "dismiss",
-    options?: ResolveProposalOptions,
-  ) => void;
-  /** Optional artifact preview info shown in RightInspectorPane. */
-  previewArtifact?: ArtifactPreviewInfo | null;
-  /** Preview body slot. */
-  artifactPreviewSlot?: JSX.Element;
-  /** Close artifact preview callback. */
-  onCloseArtifactPreview?: () => void;
   /** Whether a custom coplanar inspector slot is active. */
   hasCustomInspector?: boolean;
   /** Generic coplanar right-pane custom slot (Bot SOUL/MEMORY, HPC Logs, Skill Guide). */
@@ -146,20 +120,21 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     const mode = props.viewportMode ?? "auto";
     if (mode === "compact") return true;
     if (mode === "desktop") return false;
-    return horizontalSizeClass() === "compact" || windowSize().width < 760;
+    return horizontalSizeClass() === "compact" || isCompactWidth(windowSize().width);
   });
 
   const desktopSidebarOpen = () =>
     props.sidebarOpen !== undefined ? props.sidebarOpen : internalSidebarOpen();
 
-  const requestedWidth=signal(296);
-  const width=()=>railWidth(requestedWidth(),windowSize().width-(desktopSidebarOpen()?248:0));
-  let start=296;
+  const requestedWidth = signal<number>(PAGE.inspector);
+  const available = () => windowSize().width - (desktopSidebarOpen() ? PAGE.sidebar : 0);
+  const width=()=>railWidth(requestedWidth(),available());
+  let start: number = PAGE.inspector;
   const pan=PanResponder.create({
     onStartShouldSetPanResponder:()=>true,
     onMoveShouldSetPanResponder:()=>true,
     onPanResponderGrant:()=>{start=width();},
-    onPanResponderMove:(_,gesture)=>requestedWidth.set(railWidth(start-gesture.dx,windowSize().width-(desktopSidebarOpen()?248:0))),
+    onPanResponderMove:(_,gesture)=>requestedWidth.set(railWidth(start-gesture.dx,available())),
   });
   const desktopInspectorOpen = () =>
     props.inspectorOpen !== undefined

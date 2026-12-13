@@ -1,3 +1,4 @@
+import { pathTail } from "../text";
 import { noteBody } from "../screens/knowledge/notes";
 import { connectedModels, modelRef } from "../client/model-options";
 import { actionError, taskLabel } from "../i18n/feedback";
@@ -90,11 +91,6 @@ export function pickEnabledModelId(models: readonly ModelInfo[], preferred: stri
   const enabled = models.filter(m => m.enabled === true);
   const match = enabled.find(m => modelRef(m) === preferred) ?? enabled.find(m => m.id === preferred) ?? enabled[0];
   return match ? modelRef(match) : "";
-}
-
-function shortPathSegment(cwd: string): string {
-  const parts = cwd.split("/").filter(Boolean);
-  return parts[parts.length - 1] ?? cwd;
 }
 
 function defaultInspectorOpenForRoute(route: ShellRoute): boolean {
@@ -210,42 +206,28 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     return found?.label ?? curId;
   };
 
-  const refreshWorkspaceFiles = async (cwd: string, activeClient: DroneClient) => {
-    if (!cwd.trim()) {
-      if (client() === activeClient) workspaceFiles.set([]);
-      return;
-    }
+  const refreshIfCurrent = async <Value>(
+    activeClient: DroneClient, read: () => Promise<Value>, apply: (value: Value) => void,
+    current: () => boolean = () => true,
+  ) => {
     try {
-      const entries = await activeClient.workspace.listFiles(cwd);
-      if (client() === activeClient && activeCwd() === cwd) {
-        workspaceFiles.set(entries);
-      }
+      const value = await read();
+      if (client() === activeClient && current()) apply(value);
     } catch {
-      // Keep previous workspace entries if listing fails transiently
+      // Keep the last snapshot on transient read errors.
     }
   };
 
-  const refreshSessionContext = async (sessionId: string, activeClient: DroneClient) => {
-    try {
-      const usage = await activeClient.sessions.contextUsage(sessionId);
-      if (client() === activeClient && activeSessionId() === sessionId) {
-        contextUsage.set(usage);
-      }
-    } catch {
-      // Ignore transient context fetch errors
-    }
-  };
+  const refreshWorkspaceFiles = (cwd: string, activeClient: DroneClient) =>
+    refreshIfCurrent(activeClient, () => cwd.trim() ? activeClient.workspace.listFiles(cwd) : Promise.resolve([]),
+      entries => workspaceFiles.set(entries), () => activeCwd() === cwd);
 
-  const refreshSessionsList = async (activeClient: DroneClient) => {
-    try {
-      const list = await activeClient.sessions.list();
-      if (client() === activeClient) {
-        sessions.set(list);
-      }
-    } catch {
-      // Ignore transient session list errors
-    }
-  };
+  const refreshSessionContext = (sessionId: string, activeClient: DroneClient) =>
+    refreshIfCurrent(activeClient, () => activeClient.sessions.contextUsage(sessionId),
+      usage => contextUsage.set(usage), () => activeSessionId() === sessionId);
+
+  const refreshSessionsList = (activeClient: DroneClient) =>
+    refreshIfCurrent(activeClient, () => activeClient.sessions.list(), list => sessions.set(list));
 
   const handleClientEvent = (activeClient: DroneClient, event: DroneEvent) => {
     if (client() !== activeClient) return;
@@ -571,11 +553,11 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
   const forkFromMessage = (message: ChatMessage) => {
     const isZh = language() === "zh";
-    const snippet = message.content.replace(/\s+/g, " ").trim().slice(0, 32);
+    const snippet = message.content.replaceAll(/\s+/g, " ").trim().slice(0, 32);
     const title = isZh
       ? `分叉 · ${snippet || "新分支"}`
       : `Fork · ${snippet || "New Branch"}`;
-    const excerpt = message.content.replace(/\s+/g, " ").trim().slice(0, 180);
+    const excerpt = message.content.replaceAll(/\s+/g, " ").trim().slice(0, 180);
     const prompt = isZh
       ? `从上一会话该节点分叉继续分析：\n> ${excerpt}`
       : `Continue analysis forked from previous message:\n> ${excerpt}`;
@@ -627,7 +609,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const citeKnowledgeInConversation = (doc: KnowledgeDocument) => {
-    const excerpt = noteBody(doc.content).replace(/\s+/g, " ").trim().slice(0, 180);
+    const excerpt = noteBody(doc.content).replaceAll(/\s+/g, " ").trim().slice(0, 180);
     const isZh = language() === "zh";
     const prompt = isZh
       ? `请结合知识库文档「${doc.title}」（${doc.path}）继续分析：\n> ${excerpt}`
@@ -926,7 +908,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const statusBarItems = (): StatusBarItem[] => {
     const isZh = language() === "zh";
     const proj = activeProject();
-    const projShort = shortPathSegment(proj?.cwd ?? displayCwd(activeCwd()));
+    const projShort = pathTail(proj?.cwd ?? displayCwd(activeCwd()));
     const projLabel = proj?.name ?? (projShort || (isZh ? "默认工作区" : "Default workspace"));
 
     const q = accountQuota();

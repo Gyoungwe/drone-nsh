@@ -37,8 +37,12 @@ export function t(
 ): string {
   const lang = languageSignal();
   const template = DICTS[lang][key] ?? DICTS.en[key] ?? key;
+  return interpolate(template, vars);
+}
+
+export function interpolate(template: string, vars?: Readonly<Record<string, string | number>>) {
   if (!vars) return template;
-  return template.replace(/\{(\w+)\}/g, (_, name: string) => {
+  return template.replaceAll(/\{(\w+)\}/g, (_, name: string) => {
     const val = vars[name];
     return val === undefined ? `{${name}}` : String(val);
   });

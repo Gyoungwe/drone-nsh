@@ -1,3 +1,4 @@
+import { fieldStyle } from "../../primitives/fields";
 import { actionError } from "../../i18n/feedback";
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
@@ -37,6 +38,11 @@ export interface ComputeTabProps {
   onInspectJobLog?: (job: ComputeJob, logText: string, result?: boolean) => void;
 }
 
+/**
+ * Focused SSH/Slurm Compute tab (Paper & Ink):
+ * Deliberately omits noisy CPU%/MEM% charts to highlight host availability,
+ * connection checks, execution commands, live progress, logs, and cancellation.
+ */
 export function ComputeTab(props: ComputeTabProps) {
   const showAddHost = signal(false);
   const hostLabelDraft = signal("");
@@ -119,17 +125,6 @@ export function ComputeTab(props: ComputeTabProps) {
     gap: 7,
   });
 
-  const inputStyle = () => ({
-    height: 32,
-    paddingHorizontal: 10,
-    borderRadius: RADIUS.control,
-    borderWidth: 1,
-    borderColor: palette().borderStrong,
-    backgroundColor: palette().surface,
-    color: palette().ink,
-    fontSize: 12,
-  });
-
   return (
     <View testID="ops-compute-tab" style={{ gap: 14 }}>
       <EditorialModal open={!!trust()} title={zh() ? "确认主机指纹" : "Verify host key"}
@@ -184,7 +179,7 @@ export function ComputeTab(props: ComputeTabProps) {
                 value={hostLabelDraft()}
                 placeholder={opsT("computeHostLabelPlaceholder")}
                 onChange={(e) => hostLabelDraft.set(e.value)}
-                style={{ ...inputStyle(), flex: 1, minWidth: 160 }}
+                style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1, minWidth: 160 }}
               />
               <Input
                 testID="ops-host-address-input"
@@ -192,7 +187,7 @@ export function ComputeTab(props: ComputeTabProps) {
                 placeholder={opsT("computeHostAddressPlaceholder")}
                 onChange={(e) => hostAddressDraft.set(e.value)}
                 onSubmit={handleAddHost}
-                style={{ ...inputStyle(), flex: 1, minWidth: 160, fontFamily: "monospace" }}
+                style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1, minWidth: 160, fontFamily: "monospace" }}
               />
             </View>
             <View style={rowStyle}>

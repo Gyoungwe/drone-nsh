@@ -57,20 +57,7 @@ export function EditorialModal(props: EditorialModalProps) {
       backdropStyle={{
         backgroundColor: palette().backdrop,
       }}
-      style={{
-        width: "92%",
-        maxWidth,
-        maxHeight: "84%",
-        alignSelf: "center",
-        marginHorizontal: "auto",
-        marginVertical: "auto",
-        backgroundColor: palette().surface,
-        borderRadius: RADIUS.dialog,
-        borderWidth: 1,
-        borderColor: palette().border,
-        padding: 20,
-        gap: 14,
-      }}
+      style={modalStyle(maxWidth)}
     >
       <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
         <View style={{ flex: 1, gap: 4 }}>
@@ -220,4 +207,21 @@ export function EditorialSheet(props: EditorialSheetProps) {
       </View>
     </Sheet>
   );
+}
+
+export function modalStyle(maxWidth: number) {
+  return {
+    width: "92%",
+    maxWidth,
+    maxHeight: "84%",
+    alignSelf: "center",
+    marginHorizontal: "auto",
+    marginVertical: "auto",
+    backgroundColor: palette().surface,
+    borderRadius: RADIUS.dialog,
+    borderWidth: 1,
+    borderColor: palette().border,
+    padding: 20,
+    gap: 14,
+  } as const;
 }

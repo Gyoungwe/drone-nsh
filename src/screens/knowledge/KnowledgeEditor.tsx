@@ -1,3 +1,4 @@
+import { formatClock } from "../../text";
 import { sections, remoteImageLink } from "./notes";
 import { openUrl, type ViewRef, Scroll, signal, Text, View } from "nsh";
 import { Input, TextView } from "nsh/base";
@@ -46,9 +47,7 @@ export interface KnowledgeEditorProps {
 
 function formatUpdatedAt(ts: number): string {
   const d = new Date(ts);
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${hh}:${mm}`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${formatClock(ts)}`;
 }
 
 // Give standalone image placeholders a native keyboard-accessible button.

@@ -64,7 +64,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
   ).slice(0, 4);
   const commands = () => [
     ...(props.onAddAttachment ? [{ name: "attach", title: "添加附件", run: () => { props.onDraftChange(""); props.onAddAttachment?.(); } }] : []),
-    ...(props.quote ? [{ name: "quote", title: "引用上条回复", run: () => props.onDraftChange("> " + props.quote!.replace(/\n/g, "\n> ") + "\n\n") }] : []),
+    ...(props.quote ? [{ name: "quote", title: "引用上条回复", run: () => props.onDraftChange("> " + props.quote!.replaceAll("\n", "\n> ") + "\n\n") }] : []),
     { name: "clear", title: "清空草稿", run: () => props.onDraftChange("") },
   ].filter(item => item.name.startsWith(props.draft.slice(1)));
   const thinkingOptions = () => levels.map((value, index) => ({

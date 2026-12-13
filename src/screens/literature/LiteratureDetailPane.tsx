@@ -1,3 +1,4 @@
+import { CardFrame } from "../../primitives/Frames";
 import { Scroll, Text, View } from "nsh";
 import type { DroneClient, LiteratureRecord } from "../../client";
 import {
@@ -50,17 +51,7 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
     paper.previewKind === "pdf" ? lt("lit.btnOpenPdf") : lt("lit.btnOpenHtml");
 
   return (
-    <View
-      testID={props.testID ?? "literature-detail-pane"}
-      style={{
-        flex: 1,
-        borderRadius: RADIUS.panel,
-        borderWidth: 1,
-        borderColor: palette().border,
-        backgroundColor: palette().surface,
-        padding: 16,
-      }}
-    >
+    <CardFrame fill testID={props.testID ?? "literature-detail-pane"}>
       <If when={props.loading}>
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkMuted }}>
@@ -194,71 +185,11 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
               }}
             >
               <If when={showZh()}>
-                <View
-                  testID="lit-abstract-zh-box"
-                  style={{
-                    flex: 1,
-                    borderRadius: RADIUS.overlay,
-                    borderWidth: 1,
-                    borderColor: palette().border,
-                    backgroundColor: palette().canvas,
-                    padding: 12,
-                    gap: 4,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: TYPOGRAPHY.fontSize.xs,
-                      fontWeight: "600",
-                      color: palette().inkSubtle,
-                    }}
-                  >
-                    {lt("lit.zhHeading")}
-                  </Text>
-                  <Text
-                    style={{
-                      fontSize: TYPOGRAPHY.fontSize.sm,
-                      color: palette().ink,
-                      lineHeight: 20,
-                    }}
-                  >
-                    {props.paper?.abstractZh ?? ""}
-                  </Text>
-                </View>
+                <AbstractBlock testID="lit-abstract-zh-box" label={lt("lit.zhHeading")} text={props.paper?.abstractZh ?? ""} />
               </If>
 
               <If when={showEn()}>
-                <View
-                  testID="lit-abstract-en-box"
-                  style={{
-                    flex: 1,
-                    borderRadius: RADIUS.overlay,
-                    borderWidth: 1,
-                    borderColor: palette().border,
-                    backgroundColor: palette().canvas,
-                    padding: 12,
-                    gap: 4,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: TYPOGRAPHY.fontSize.xs,
-                      fontWeight: "600",
-                      color: palette().inkSubtle,
-                    }}
-                  >
-                    {lt("lit.enHeading")}
-                  </Text>
-                  <Text
-                    style={{
-                      fontSize: TYPOGRAPHY.fontSize.sm,
-                      color: palette().ink,
-                      lineHeight: 20,
-                    }}
-                  >
-                    {props.paper?.abstractEn ?? ""}
-                  </Text>
-                </View>
+                <AbstractBlock testID="lit-abstract-en-box" label={lt("lit.enHeading")} text={props.paper?.abstractEn ?? ""} />
               </If>
             </View>
           </View>
@@ -275,6 +206,14 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
           </If>
         </Scroll>
       </If>
-    </View>
+    </CardFrame>
   );
+}
+
+function AbstractBlock(props: { label: string; text: string; testID: string }) {
+  return <View testID={props.testID} style={{ flex: 1, borderRadius: RADIUS.overlay, borderWidth: 1,
+    borderColor: palette().border, backgroundColor: palette().canvas, padding: 12, gap: 4 }}>
+    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>{props.label}</Text>
+    <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().ink, lineHeight: 20 }}>{props.text}</Text>
+  </View>;
 }

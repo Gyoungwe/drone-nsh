@@ -1,3 +1,5 @@
+import { PAGE } from "../../theme/page";
+import { pathTail } from "../../text";
 import { Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { SessionSummary } from "../../client/types";
@@ -48,11 +50,6 @@ const NAV_ROUTES: readonly { id: Exclude<ShellRoute, "conversation">; i18nKey: I
 ];
 
 const NAV_ROW_HEIGHT = 32;
-
-function shortDirLabel(cwd: string): string {
-  const parts = cwd.split("/").filter(Boolean);
-  return parts[parts.length - 1] ?? cwd;
-}
 
 /**
  * Quiet Paper Light left sidebar rail (`248pt` desktop width, `1px` right hairline).
@@ -146,7 +143,7 @@ export function SidebarPane(props: SidebarPaneProps) {
                 textOverflow: "ellipsis",
               }}
             >
-              {shortDirLabel(session().cwd)}
+              {pathTail(session().cwd)}
             </Text>
           </View>
         </Button>
@@ -193,7 +190,7 @@ export function SidebarPane(props: SidebarPaneProps) {
     <View
       testID={props.testID ?? "workbench-sidebar"}
       style={{
-        width: props.inSheet ? "100%" : 248,
+        width: props.inSheet ? "100%" : PAGE.sidebar,
         flex: props.inSheet ? 1 : undefined,
         backgroundColor: palette().surfaceSubtle,
         borderRightWidth: props.inSheet ? 0 : 1,

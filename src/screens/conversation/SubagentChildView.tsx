@@ -1,3 +1,5 @@
+import { formatClock, formatDurationCompact } from "../../text";
+import { handoffStatusLabel, handoffStatusTone } from "./handoff";
 import { BotAvatar } from "../home/BotSelect";
 import {childEvent} from "./turn";
 import { actionError } from "../../i18n/feedback";
@@ -10,7 +12,7 @@ import type {
   SubagentHandoffSnapshot,
 } from "../../client";
 import { language } from "../../i18n";
-import { InlineBanner, MetaTag, StatusChip, type StatusTone, V2Button } from "../../primitives";
+import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { assistantTheme, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { ct } from "./strings";
 
@@ -25,45 +27,6 @@ export interface SubagentChildViewProps {
 
 function resolveInsect(botId?: InsectId) {
   return assistantTheme(botId ?? "dragonfly");
-}
-
-function formatDuration(ms?: number): string | null {
-  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return null;
-  if (ms < 1000) return `${Math.round(ms)}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
-}
-
-function formatClock(ts: number): string {
-  const d = new Date(ts);
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return `${hh}:${mm}`;
-}
-
-function statusToTone(status: SubagentHandoffSnapshot["status"]): StatusTone {
-  switch (status) {
-    case "running":
-      return "working";
-    case "completed":
-      return "ok";
-    case "blocked":
-      return "warn";
-    case "failed":
-      return "err";
-  }
-}
-
-function statusLabel(status: SubagentHandoffSnapshot["status"]): string {
-  switch (status) {
-    case "running":
-      return ct("conv.subagentStatusRunning");
-    case "completed":
-      return ct("conv.subagentStatusCompleted");
-    case "blocked":
-      return ct("conv.subagentStatusBlocked");
-    case "failed":
-      return ct("conv.subagentStatusFailed");
-  }
 }
 
 /**
@@ -214,14 +177,14 @@ export function SubagentChildView(props: SubagentChildViewProps) {
         </View>
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <StatusChip tone={statusToTone(current().status)} testID="subagent-child-status">
-            {statusLabel(current().status)}
+          <StatusChip tone={handoffStatusTone(current().status)} testID="subagent-child-status">
+            {handoffStatusLabel(current().status)}
           </StatusChip>
           <MetaTag>
             {ct("conv.subagentSteps", { count: current().stepCount })}
           </MetaTag>
-          <If when={formatDuration(current().durationMs) !== null}>
-            <MetaTag>{formatDuration(current().durationMs) ?? ""}</MetaTag>
+          <If when={formatDurationCompact(current().durationMs) !== null}>
+            <MetaTag>{formatDurationCompact(current().durationMs) ?? ""}</MetaTag>
           </If>
         </View>
       </View>
@@ -344,7 +307,7 @@ export function SubagentChildView(props: SubagentChildViewProps) {
                         }}
                       >
                         {[
-                          formatDuration(msg().durationMs),
+                          formatDurationCompact(msg().durationMs),
                           msg().tokens ? `${msg().tokens!.toLocaleString("en-US")} ${ct("conv.tokens")}` : null,
                           msg().costUsd !== undefined ? `$${msg().costUsd!.toFixed(4)}` : null,
                         ]

@@ -1,3 +1,4 @@
+import { interpolate } from "../../i18n";
 import { language } from "../../i18n";
 
 const OPS_ZH = {
@@ -178,9 +179,5 @@ export function opsT(
 ): string {
   const dict = language() === "zh" ? OPS_ZH : OPS_EN;
   const template = dict[key];
-  if (!vars) return template;
-  return template.replace(/\{(\w+)\}/g, (_, name: string) => {
-    const val = vars[name];
-    return val === undefined ? `{${name}}` : String(val);
-  });
+  return interpolate(template, vars);
 }

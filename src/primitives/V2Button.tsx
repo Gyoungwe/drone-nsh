@@ -13,6 +13,7 @@ export interface V2ButtonProps {
   busy?: boolean;
   selected?: boolean;
   iconOnly?: boolean;
+  maxWidth?: number;
   accessibilityLabel?: string;
   testID?: string;
   buttonRef?: (button: ViewRef) => void;
@@ -41,6 +42,7 @@ export function V2Button(props: V2ButtonProps) {
     const p = palette();
     const base: ViewStyle = {
       minHeight: metrics.minHeight,
+      maxWidth: props.maxWidth,
       paddingHorizontal: props.iconOnly ? Math.round(metrics.px * 0.65) : metrics.px,
       borderRadius: RADIUS.control,
       flexDirection: "row",

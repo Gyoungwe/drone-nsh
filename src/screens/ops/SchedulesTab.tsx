@@ -1,15 +1,16 @@
+import { fieldStyle } from "../../primitives/fields";
 import { ScheduleCalendar, type CalendarUnit } from "./ScheduleCalendar";
-import { signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { ScheduleEntry } from "../../client";
 import { language } from "../../i18n";
-import { MetaTag, Switch, V2Button } from "../../primitives";
+import { InlineBanner, MetaTag, Switch, V2Button } from "../../primitives";
 import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { opsT } from "./strings";
 
 export interface SchedulesTabProps {
   schedules: readonly ScheduleEntry[];
-  onToggleSchedule: (scheduleId: string, enabled: boolean) => void;
+  onToggleSchedule: (scheduleId: string, enabled: boolean) => Promise<void> | void;
   onCreateSchedule?: (input: {
     botId: InsectId;
     title: string;
@@ -36,8 +37,12 @@ function outcomeBadge(outcome: ScheduleEntry["lastOutcome"]): {
 }
 
 export function SchedulesTab(props: SchedulesTabProps) {
+  let alive = true;
+  effect(() => () => { alive = false; });
   const error = signal("");
-  const failed = () => error.set(language() === "zh" ? "操作未完成，请检查连接与日程时间。" : "Check your connection and schedule time.");
+  const failed = () => {
+    if (alive) error.set(language() === "zh" ? "操作未完成，请检查连接与日程时间。" : "Check your connection and schedule time.");
+  };
   const view = signal<CalendarUnit | "list">("list");
   const selected = signal("");
   const showCreateForm = signal(false);
@@ -47,6 +52,15 @@ export function SchedulesTab(props: SchedulesTabProps) {
 
   const editingId = signal<string | null>(null);
   const editRhythmDraft = signal("");
+
+  const toggle = async (id: string, enabled: boolean) => {
+    error.set("");
+    try {
+      await props.onToggleSchedule(id, enabled);
+    } catch {
+      failed();
+    }
+  };
 
   const handleCreate = () => {
     const title = draftTitle().trim();
@@ -59,6 +73,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
         rhythm,
       }),
     ).then(() => {
+      if (!alive) return;
       draftTitle.set("");
       draftRhythm.set("每天 08:30");
       showCreateForm.set(false);
@@ -75,25 +90,15 @@ export function SchedulesTab(props: SchedulesTabProps) {
     const nextRhythm = editRhythmDraft().trim();
     if (!nextRhythm) return;
     void Promise.resolve(props.onUpdateScheduleRhythm?.(scheduleId, nextRhythm)).then(() => {
+      if (!alive) return;
       editingId.set(null);
       error.set("");
     }).catch(failed);
   };
 
-  const inputStyle = () => ({
-    height: 32,
-    paddingHorizontal: 10,
-    borderRadius: RADIUS.control,
-    borderWidth: 1,
-    borderColor: palette().borderStrong,
-    backgroundColor: palette().surface,
-    color: palette().ink,
-    fontSize: 12,
-  });
-
   return (
     <View testID="ops-schedules-tab" style={{ gap: 10 }}>
-      <If when={Boolean(error())}><Text style={{color:palette().ink}}>{error()}</Text></If>
+      <If when={Boolean(error())}><InlineBanner tone="err" title={error()} /></If>
       <View
         style={{
           flexDirection: "row",
@@ -195,7 +200,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
               value={draftTitle()}
               placeholder={opsT("scheduleTitlePlaceholder")}
               onChange={(e) => draftTitle.set(e.value)}
-              style={{ ...inputStyle(), flex: 2, minWidth: 200 }}
+              style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 2, minWidth: 200 }}
             />
             <Input
               testID="ops-schedule-rhythm-input"
@@ -203,7 +208,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
               placeholder={opsT("scheduleRhythmPlaceholder")}
               onChange={(e) => draftRhythm.set(e.value)}
               onSubmit={handleCreate}
-              style={{ ...inputStyle(), flex: 1, minWidth: 140 }}
+              style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1, minWidth: 140 }}
             />
           </View>
 
@@ -287,7 +292,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
                   testID={`ops-schedule-switch-${entry().id}`}
                   checked={entry().enabled}
                   accessibilityLabel={entry().title}
-                  onCheckedChange={(checked) => props.onToggleSchedule(entry().id, checked)}
+                  onCheckedChange={(checked) => void toggle(entry().id, checked)}
                 />
               </View>
 
@@ -376,7 +381,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
                     placeholder={opsT("scheduleRhythmPlaceholder")}
                     onChange={(e) => editRhythmDraft.set(e.value)}
                     onSubmit={() => handleSaveEditTime(entry().id)}
-                    style={{ ...inputStyle(), flex: 1 }}
+                    style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1 }}
                   />
                   <V2Button
                     testID={`ops-schedule-edit-save-${entry().id}`}

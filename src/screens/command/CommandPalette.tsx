@@ -1,3 +1,4 @@
+import { EmptyState } from "../../primitives/Frames";
 import { effect, signal, Text, View } from "nsh";
 import { Command, type CommandEntry, type CommandGroup } from "nsh/base";
 import { EditorialModal } from "../../primitives";
@@ -193,19 +194,7 @@ export function CommandPalette(props: CommandPaletteProps) {
           backgroundColor: palette().border,
           marginVertical: 4,
         }}
-        empty={
-          <View
-            testID="command-palette-empty"
-            style={{ paddingVertical: 20, alignItems: "center", gap: 4 }}
-          >
-            <Text style={{ fontSize: 13, fontWeight: "500", color: palette().inkMuted }}>
-              {cmdT("emptyTitle")}
-            </Text>
-            <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-              {cmdT("emptyHint")}
-            </Text>
-          </View>
-        }
+        empty={<EmptyState density="compact" testID="command-palette-empty" title={cmdT("emptyTitle")} hint={cmdT("emptyHint")} />}
         footer={
           <View
             style={{
