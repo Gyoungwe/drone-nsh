@@ -96,13 +96,16 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
     lastPropContent = incoming;
     if (nextBot.id === activeBot().id && nextKind === activeKind()) {
       activeBot.set(nextBot);
+      if (pendingGuard()?.type === "switch") {
+        pendingGuard.set(null);
+      }
       if (!isDirty()) {
         baseline.set(incoming);
         draft.set(incoming);
       }
       return;
     }
-    if (isDirty()) {
+    if (saving() || isDirty()) {
       pendingGuard.set({
         type: "switch",
         bot: nextBot,
@@ -116,7 +119,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
 
   effect(() =>
     props.registerCloseGuard?.(() => {
-      if (!isDirty()) return true;
+      if (!saving() && !isDirty()) return true;
       pendingGuard.set({ type: "close" });
       return false;
     }),
@@ -130,8 +133,11 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
   const stats = () => countDocStats(draft());
   const accent = () => assistantTheme(activeBot().id);
 
-  const executeSave = async (): Promise<boolean> => {
-    if (saving()) return false;
+  let saveSeq = 0;
+
+  const executeSave = async (): Promise<{ ok: boolean; updated?: BotSquadronMember }> => {
+    if (saving()) return { ok: false };
+    const seq = ++saveSeq;
     const targetBot = activeBot();
     const targetKind = activeKind();
     const contentToSave = draft();
@@ -140,22 +146,25 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
     saveError.set(null);
     try {
       const updated = await Promise.resolve(props.onSave(targetBot.id, targetKind, contentToSave));
-      if (activeBot().id !== targetBot.id || activeKind() !== targetKind) return true;
-      const confirmed =
-        updated && typeof updated === "object"
-          ? docContent(updated, targetKind)
-          : contentToSave;
-      if (updated && typeof updated === "object") {
-        activeBot.set(updated);
+      const updatedBot = updated && typeof updated === "object" ? updated : undefined;
+      if (activeBot().id !== targetBot.id || activeKind() !== targetKind) {
+        return { ok: true, updated: updatedBot };
+      }
+      const confirmed = updatedBot ? docContent(updatedBot, targetKind) : contentToSave;
+      if (updatedBot) {
+        activeBot.set(updatedBot);
       }
       baseline.set(confirmed);
-      draft.set(confirmed);
+      // Only sync draft to confirmed when the user did not keep typing mid-save.
+      if (draft() === contentToSave) {
+        draft.set(confirmed);
+      }
       savedNotice.set(
         isZh()
           ? `已保存 ${fileName()} 并同步编队`
           : `Saved ${fileName()} and synced`,
       );
-      return true;
+      return { ok: true, updated: updatedBot };
     } catch (err: unknown) {
       if (activeBot().id === targetBot.id && activeKind() === targetKind) {
         saveError.set(
@@ -166,14 +175,16 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
           ),
         );
       }
-      return false;
+      return { ok: false };
     } finally {
-      saving.set(false);
+      if (seq === saveSeq) {
+        saving.set(false);
+      }
     }
   };
 
   const handleRequestClose = () => {
-    if (isDirty()) {
+    if (saving() || isDirty()) {
       pendingGuard.set({ type: "close" });
       return;
     }
@@ -181,6 +192,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
   };
 
   const handleGuardDiscard = () => {
+    if (saving()) return;
     const guard = pendingGuard();
     pendingGuard.set(null);
     if (!guard) return;
@@ -195,14 +207,21 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
   const handleGuardSaveAndContinue = async () => {
     const guard = pendingGuard();
     if (!guard) return;
-    const ok = await executeSave();
-    if (!ok) return;
+    const result = await executeSave();
+    if (!result.ok) return;
+    // If the user dismissed the guard or kept typing new edits mid-save, stay on current doc.
+    const latestGuard = pendingGuard();
+    if (!latestGuard || isDirty()) return;
     pendingGuard.set(null);
-    if (guard.type === "close") {
+    if (latestGuard.type === "close") {
       props.onClose();
       return;
     }
-    applyDocTarget(guard.bot, guard.kind);
+    const nextBot =
+      result.updated && result.updated.id === latestGuard.bot.id
+        ? result.updated
+        : latestGuard.bot;
+    applyDocTarget(nextBot, latestGuard.kind);
   };
 
   return (
@@ -309,6 +328,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
                 testID="inspector-botdoc-guard-cancel"
                 variant="ghost"
                 size="xs"
+                disabled={saving()}
                 onPress={() => pendingGuard.set(null)}
               >
                 {isZh() ? "继续编辑" : "Keep editing"}

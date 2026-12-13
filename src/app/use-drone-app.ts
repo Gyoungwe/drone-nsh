@@ -456,6 +456,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const openConversation = () => {
+    if (route() !== "conversation" && leavingBlocked()) return;
     const curId = activeSessionId();
     if (curId && sessions().some((s) => s.id === curId && !s.archived)) {
       applyRouteAndInspectorDefault("conversation");
@@ -485,6 +486,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       return;
     }
     if (tab === "bots" || tab === "schedules" || tab === "compute") {
+      if (tab !== squadronTab() && botDocClosingBlocked()) return;
       squadronTab.set(tab);
     }
     setRoute("squadron");
@@ -893,7 +895,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     if (client() !== cur) return updated;
     const inspector = customInspector();
     if (inspector?.kind === "bot-doc" && inspector.bot.id === updated.id) {
-      customInspector.set({ ...inspector, bot: updated, docKind });
+      // Preserve inspector.docKind so an in-flight SOUL save resolving after switching
+      // to MEMORY never hijacks the inspector back to SOUL.
+      customInspector.set({ ...inspector, bot: updated });
     }
     squadronRevision.update((n) => n + 1);
     return updated;
@@ -913,6 +917,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const openJobLogInspector = (job: ComputeJob, logText: string, result = false) => {
+    if (botDocClosingBlocked()) return;
     batch(() => {
       artifactPreviewSeq += 1;
       previewArtifact.set(null);
@@ -922,6 +927,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const openSkillPreview = (skill: SkillCatalogEntry) => {
+    if (botDocClosingBlocked()) return;
     batch(() => {
       artifactPreviewSeq += 1;
       previewArtifact.set(null);

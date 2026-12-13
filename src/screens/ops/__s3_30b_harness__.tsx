@@ -15,9 +15,13 @@ export function SquadronS330bHarness() {
   const client = createDroneClient({ kind: "mock" });
   const failDocSave = signal(false);
   const failAddHost = signal(false);
+  let docSaveDelayMs = 0;
 
   const origUpdateBotDoc = client.ops.updateBotDoc.bind(client.ops);
   client.ops.updateBotDoc = async (botId, kind, content) => {
+    if (docSaveDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, docSaveDelayMs));
+    }
     if (failDocSave()) throw new Error("Simulated save failure");
     return origUpdateBotDoc(botId, kind, content);
   };
@@ -35,6 +39,9 @@ export function SquadronS330bHarness() {
 
   host.on("set_fail_doc_save", (flag: unknown) => {
     failDocSave.set(Boolean(flag));
+  });
+  host.on("set_doc_save_delay", (ms: unknown) => {
+    docSaveDelayMs = typeof ms === "number" && ms > 0 ? ms : 0;
   });
   host.on("set_fail_add_host", (flag: unknown) => {
     failAddHost.set(Boolean(flag));

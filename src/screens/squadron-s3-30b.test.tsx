@@ -3,7 +3,7 @@ import { describe, expect, open, test } from "nsh/test";
 import type { BotSquadronMember, ComputeHost, ComputeJob, DroneClient, ScheduleEntry } from "../client";
 import { setLanguage } from "../i18n";
 import { createOpsActions } from "./ops/actions";
-import { safePreviewLinkUrl, sanitizeBotDocPreviewMarkdown } from "./ops/doc-preview";
+import { isSafePreviewUrl, safePreviewLinkUrl, sanitizeBotDocPreviewMarkdown } from "./ops/doc-preview";
 import {
   formatScheduleNextRun,
   formatSchedulePastTime,
@@ -64,26 +64,118 @@ describe("S3-30b Squadron, Schedules & Compute Paper Light redesign", () => {
       "![tracker](https://evil.invalid/pixel.png)",
       "![local](file:///etc/passwd)",
       "![ref][x]",
+      "![nested[alt]](https://evil.invalid/nested.png)",
+      "![parens](https://evil.invalid/a(b).png)",
+      "![multi\nline](https://evil.invalid/ml.png)",
+      "[![wrapped](https://evil.invalid/px.png)](https://pubmed.ncbi.nlm.nih.gov/123)",
+      "![<img src=x onerror=alert(1)>](https://evil.invalid/alt.png)",
       "<script>alert(1)</script><img src=x onerror=alert(1)>",
+      "<IMG SRC=https://evil.invalid/1><SVG ONLOAD=alert(1)><IFRAME src=https://evil.invalid>",
+      "<video src=x onerror=alert(1)><a href=\"https://evil.invalid/a\">bad</a>",
+      "<img alt=\">\" src=x onerror=alert(1)>",
+      "<x<img src=x onerror=alert(1)>",
+      "<img src=x onerror=alert(1)",
+      "[js](javascript:alert(1)) [tab](java\tscript:alert(1)) [ent](java&#x09;script:alert(1)) [dec](&#106;avascript:alert(1)) [col](javascript&colon;alert(1))",
+      "[data](data:text/html,<script>1</script>) [file](file:///etc/passwd) [proto](//evil.invalid/x)",
+      "<javascript:alert(1)> <file:///etc/passwd> <https://pubmed.ncbi.nlm.nih.gov/456>",
+      "p < 0.05 and completeness > 90%",
+      "> [!NOTE]",
+      "",
+      "[x]: https://evil.invalid/track",
+      "[badref]: javascript:alert(1)",
+      "[mlref]:",
+      "  data:text/html,<script>1</script>",
+      "",
       "`![keep-inline](https://code.invalid/a.png)`",
-      "```md\n<script>literal</script>\n```",
+      "`` `![keep-double](https://code.invalid/b.png)` ``",
+      "`cross-line\n![keep-cross](https://code.invalid/c.png)`",
+      "`unclosed ![must-strip](https://evil.invalid/unclosed.png) <img src=x>",
+      "",
+      "```md",
+      "<script>literal</script>",
+      "```",
+      "````md",
+      "```",
+      "<img src=https://code.invalid/4tick.png>",
+      "````",
+      "~~~html",
+      "<svg onload=literal()>",
+      "~~~",
+      "```bad`info",
+      "![fence-bypass](https://evil.invalid/fence.png)",
+      "```",
     ].join("\n");
     const safe = sanitizeBotDocPreviewMarkdown(raw);
+
+    // Every image & HTML & dangerous protocol vector outside code is neutralized
     expect(safe).not.toContain("![tracker]");
     expect(safe).not.toContain("![local]");
     expect(safe).not.toContain("![ref]");
+    expect(safe).not.toContain("![nested");
+    expect(safe).not.toContain("evil.invalid/nested.png");
+    expect(safe).not.toContain("evil.invalid/a(b).png");
+    expect(safe).not.toContain("evil.invalid/ml.png");
+    expect(safe).not.toContain("evil.invalid/px.png");
+    expect(safe).not.toContain("evil.invalid/fence.png");
+    expect(safe).not.toContain("evil.invalid/unclosed.png");
     expect(safe).not.toContain("<script>alert(1)");
-    expect(safe).not.toContain("<img ");
-    expect(safe).toContain("`![keep-inline](https://code.invalid/a.png)`");
-    expect(safe).toContain("```md\n<script>literal</script>\n```");
+    expect(safe).not.toContain("<img src=x");
+    expect(safe).not.toContain("<img alt=");
+    expect(safe).not.toContain("<IMG ");
+    expect(safe).not.toContain("<SVG ");
+    expect(safe).not.toContain("<IFRAME ");
+    expect(safe).not.toContain("<video ");
+    expect(safe).not.toContain("<a href=");
+    expect(safe).not.toContain("(javascript:alert(1))");
+    expect(safe).not.toContain("<javascript:alert(1)>");
+    expect(safe).not.toContain("java\tscript:alert(1)");
+    expect(safe).not.toContain("java&#x09;script:alert(1)");
+    expect(safe).not.toContain("&#106;avascript:alert(1)");
+    expect(safe).not.toContain("javascript&colon;alert(1)");
+    expect(safe).not.toContain("data:text/html");
+    expect(safe).not.toContain("(file:///etc/passwd)");
+    expect(safe).not.toContain("<file:///etc/passwd>");
+    expect(safe).not.toContain("//evil.invalid/x");
+    expect(safe).toContain("js tab ent dec col");
+    expect(safe).toContain("data file proto");
 
+    // Safe prose, safe links, safe autolinks, alerts, and code spans/fences remain intact
+    expect(safe).toContain("[image: wrapped]");
+    expect(safe).toContain("https://pubmed.ncbi.nlm.nih.gov/123");
+    expect(safe).toContain("<https://pubmed.ncbi.nlm.nih.gov/456>");
+    expect(safe).toContain("p < 0.05 and completeness > 90%");
+    expect(safe).toContain("> [!NOTE]");
+    expect(safe).toContain("`![keep-inline](https://code.invalid/a.png)`");
+    expect(safe).toContain("`` `![keep-double](https://code.invalid/b.png)` ``");
+    expect(safe).toContain("`cross-line\n![keep-cross](https://code.invalid/c.png)`");
+    expect(safe).toContain("```md\n<script>literal</script>\n```");
+    expect(safe).toContain("````md\n```\n<img src=https://code.invalid/4tick.png>\n````");
+    expect(safe).toContain("~~~html\n<svg onload=literal()>\n~~~");
+
+    // URL allowlist verification
     expect(safePreviewLinkUrl("https://pubmed.ncbi.nlm.nih.gov/123")).toBe(
       "https://pubmed.ncbi.nlm.nih.gov/123",
     );
     expect(safePreviewLinkUrl("http://localhost:8080/doc")).toBe("http://localhost:8080/doc");
-    expect(safePreviewLinkUrl("javascript:alert(1)")).toBe(null);
-    expect(safePreviewLinkUrl("file:///etc/passwd")).toBe(null);
-    expect(safePreviewLinkUrl("data:text/html,<script>1</script>")).toBe(null);
+    expect(isSafePreviewUrl("https://pubmed.ncbi.nlm.nih.gov/123")).toBe(true);
+    for (const badUrl of [
+      "",
+      "javascript:alert(1)",
+      "JAVASCRIPT:alert(1)",
+      "java\tscript:alert(1)",
+      "java\nscript:alert(1)",
+      "https://example.com\n",
+      "https://example.com/\x00",
+      "file:///etc/passwd",
+      "data:text/html,<script>1</script>",
+      "//evil.test/x",
+      "http:evil.test",
+      "https:\\\\evil.test",
+      "&#106;avascript:alert(1)",
+    ]) {
+      expect(safePreviewLinkUrl(badUrl)).toBe(null);
+      expect(isSafePreviewUrl(badUrl)).toBe(false);
+    }
   });
 
   test("ops actions update rows by original ID when schedule title or host address rename changes server ID", async () => {
@@ -254,6 +346,50 @@ describe("S3-30b Squadron, Schedules & Compute Paper Light redesign", () => {
     await app.host.send("set_fail_doc_save", false);
     await app.press("id:inspector-botdoc-save-btn");
     await app.waitFor("id:inspector-botdoc-saved");
+    expect(app.shows("id:inspector-botdoc-dirty")).toBe(false);
+  });
+
+  test("BotDocEditorSlot guards in-flight save races, preserves mid-save edits, and blocks rapid Bot A -> Bot B ghost overwrites", async () => {
+    const app = await open("./ops/__s3_30b_harness__.tsx", {
+      width: 1280,
+      height: 820,
+      host: {},
+    });
+
+    await app.waitFor("id:ops-bot-doc-soul");
+    await app.press("id:ops-bot-doc-soul");
+    await app.waitFor("id:inspector-botdoc-slot");
+
+    // 1. Rapid clean switch Bot A -> Bot B -> Bot A stays consistent
+    await app.press("id:ops-bot-row-beetle");
+    await app.waitFor("id:ops-bot-detail-beetle");
+    await app.press("id:ops-bot-doc-soul");
+    await app.waitUntil(() => app.texts().join("\n").includes("分析助手\nSOUL.md · 角色说明"));
+    await app.press("id:ops-bot-row-bee");
+    await app.waitFor("id:ops-bot-detail-bee");
+    await app.press("id:ops-bot-doc-soul");
+    await app.waitUntil(() => app.texts().join("\n").includes("主助手\nSOUL.md · 角色说明"));
+
+    // 2. Typing while an async save is in-flight preserves the newer edits (no silent wipe)
+    await app.host.send("set_doc_save_delay", 120);
+    await app.type("id:inspector-botdoc-input", "\n- batch-1");
+    await app.waitFor("id:inspector-botdoc-dirty");
+    await app.press("id:inspector-botdoc-save-btn");
+    // Type additional edits while save is still in-flight
+    await app.type("id:inspector-botdoc-input", "\n- batch-2-mid-save");
+    await app.waitFor("id:inspector-botdoc-saved");
+    // Newer edits remain dirty instead of being overwritten by stale confirmed snapshot
+    expect(app.shows("id:inspector-botdoc-dirty")).toBe(true);
+
+    // 3. Switching to MEMORY.md while save is in-flight triggers guard and does not ghost-overwrite
+    await app.press("id:inspector-botdoc-save-btn");
+    await app.press("id:ops-bot-doc-memory");
+    await app.waitFor("id:inspector-botdoc-unsaved-guard");
+    // Wait for in-flight save to finish, then click Discard/Keep or Save & continue cleanly
+    await app.waitFor("id:inspector-botdoc-saved");
+    await app.host.send("set_doc_save_delay", 0);
+    await app.press("id:inspector-botdoc-guard-save");
+    await app.waitUntil(() => app.texts().join("\n").includes("MEMORY.md · 长期记忆"));
     expect(app.shows("id:inspector-botdoc-dirty")).toBe(false);
   });
 

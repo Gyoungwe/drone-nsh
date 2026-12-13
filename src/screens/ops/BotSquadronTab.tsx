@@ -162,7 +162,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
   };
 
   const handleSelectRow = (bot: BotSquadronMember) => {
-    if (bot.id !== selectedBotId() && isInlineDirty()) {
+    if (bot.id !== selectedBotId() && (savingDoc() || isInlineDirty())) {
       pendingInlineAction.set({ type: "bot", bot });
       unsavedGuardOpen.set(true);
       return;
@@ -178,7 +178,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
       props.onEditBotDoc(bot, kind);
       return;
     }
-    if (isInlineDirty() && (bot.id !== selectedBotId() || kind !== editingKind())) {
+    if ((savingDoc() || isInlineDirty()) && (bot.id !== selectedBotId() || kind !== editingKind())) {
       pendingInlineAction.set({ type: "doc", bot, kind });
       unsavedGuardOpen.set(true);
       return;
@@ -187,7 +187,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
   };
 
   const handleCloseInlineDoc = () => {
-    if (isInlineDirty()) {
+    if (savingDoc() || isInlineDirty()) {
       pendingInlineAction.set({ type: "close" });
       unsavedGuardOpen.set(true);
       return;
@@ -199,6 +199,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
   };
 
   const handleDiscardInlineGuard = () => {
+    if (savingDoc()) return;
     const action = pendingInlineAction();
     unsavedGuardOpen.set(false);
     pendingInlineAction.set(null);
@@ -215,10 +216,13 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
     saveError.set(null);
   };
 
+  let inlineSaveSeq = 0;
+
   const handleSaveDoc = () => {
     const bot = selectedBot();
     const kind = editingKind();
     if (!bot || !kind || savingDoc()) return;
+    const seq = ++inlineSaveSeq;
     const contentToSave = docDraft();
     const filename = `${docFileName(kind)} · ${docSubtitle(kind)}`;
     savingDoc.set(true);
@@ -234,9 +238,11 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
               : (updated.memoryContent ?? "")
             : contentToSave;
         docBaseline.set(confirmed);
-        docDraft.set(confirmed);
-        unsavedGuardOpen.set(false);
-        pendingInlineAction.set(null);
+        if (docDraft() === contentToSave) {
+          docDraft.set(confirmed);
+          unsavedGuardOpen.set(false);
+          pendingInlineAction.set(null);
+        }
         saveNotice.set(opsT("botDocSaved", { file: filename }));
       })
       .catch((err: unknown) => {
@@ -250,7 +256,9 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
         );
       })
       .finally(() => {
-        savingDoc.set(false);
+        if (seq === inlineSaveSeq) {
+          savingDoc.set(false);
+        }
       });
   };
 
