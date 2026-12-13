@@ -33,6 +33,7 @@ import {
   type WorkspaceEntry,
 } from "../client";
 import { language, setLanguage, type Language } from "../i18n";
+import { routeToUsageKey, trackUsageEvent } from "../lib/usage-telemetry";
 import type { CommandPaletteActions, ScreenId } from "../screens/command";
 import type { AttachmentChipItem } from "../screens/conversation";
 import type { ResearchComposerSubmitPayload } from "../screens/home";
@@ -443,6 +444,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const applyRouteAndInspectorDefault = (next: ShellRoute) => {
+    const prev = route();
     batch(() => {
       route.set(next);
       inspectorOpen.set(defaultInspectorOpenForRoute(next));
@@ -452,6 +454,10 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         previewArtifact.set(null);
       }
     });
+    if (next !== prev) {
+      const uiKey = routeToUsageKey(next);
+      if (uiKey) trackUsageEvent(client(), "ui", uiKey);
+    }
     if (next === "projects" || next === "conversation") {
       void refreshWorkspaceFiles(activeCwd(), client());
     } else if (next === "knowledge") {
@@ -461,6 +467,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
   const openSession = (sessionId: string) => {
     if (leavingBlocked()) return;
+    const prev = route();
     const found = sessions().find((s) => s.id === sessionId);
     const targetCwd = found?.cwd || activeCwd();
     batch(() => {
@@ -474,6 +481,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       inspectorOpen.set(true);
     });
     const cur = client();
+    if (prev !== "conversation") {
+      trackUsageEvent(cur, "ui", "screen:chat");
+    }
     void refreshSessionContext(sessionId, cur);
     if (targetCwd) {
       void refreshWorkspaceFiles(targetCwd, cur);

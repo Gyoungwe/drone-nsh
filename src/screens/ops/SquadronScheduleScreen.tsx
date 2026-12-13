@@ -15,6 +15,7 @@ import { palette, type InsectId } from "../../theme";
 import { BotSquadronTab } from "./BotSquadronTab";
 import { ComputeTab } from "./ComputeTab";
 import { SchedulesTab } from "./SchedulesTab";
+import { squadronTabToUsageKey, trackUsageEvent } from "../../lib/usage-telemetry";
 import { opsT } from "./strings";
 
 export type SquadronTabId = "bots" | "schedules" | "compute";
@@ -54,8 +55,12 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
 
   const currentTab = () => props.activeTab ?? internalTab();
   const setTab = (next: SquadronTabId) => {
+    const prev = currentTab();
     if (props.activeTab === undefined) internalTab.set(next);
     props.onTabChange?.(next);
+    if (next !== prev) {
+      trackUsageEvent(props.client, "ui", squadronTabToUsageKey(next));
+    }
   };
 
   effect(() => {

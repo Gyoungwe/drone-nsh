@@ -6,6 +6,7 @@ import type {
   IntegrationToggleEntry,
 } from "../../client";
 import { language } from "../../i18n";
+import { toSafeUsageSlug, trackUsageEvent } from "../../lib/usage-telemetry";
 import {
   CountBadge,
   EditorialModal,
@@ -121,6 +122,10 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
     notice.set(null);
     try {
       const updated = await props.client.settings.toggleIntegration(item.id, enabled);
+      if (item.kind === "mcp") {
+        const slug = toSafeUsageSlug(item.name || item.id);
+        if (slug) trackUsageEvent(props.client, "mcp", slug);
+      }
       props.onIntegrationsChange(
         props.integrations.map((row) => (row.id === updated.id ? updated : row)),
       );
@@ -151,6 +156,8 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
     notice.set(null);
     try {
       const tools = await props.client.settings.listMcpTools(item.id);
+      const slug = toSafeUsageSlug(item.name || item.id);
+      if (slug) trackUsageEvent(props.client, "mcp", slug);
       toolsByServer.set({ ...toolsByServer(), [item.id]: tools });
     } catch (err) {
       notice.set({
@@ -284,6 +291,8 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
     notice.set(null);
     try {
       await props.client.settings.authorizeConnector(connector.id);
+      const slug = toSafeUsageSlug(connector.id || connector.name);
+      if (slug) trackUsageEvent(props.client, "connectors", slug);
       props.onConnectorsChange(
         props.connectors.map((c) => (c.id === connector.id ? { ...c, connected: true } : c)),
       );

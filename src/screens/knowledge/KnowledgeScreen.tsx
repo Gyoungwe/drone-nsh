@@ -31,6 +31,7 @@ import {
 } from "./KnowledgeTree";
 import { NoteSwitcherBar } from "./NoteSwitcherBar";
 import { SharedMemoryPane } from "./SharedMemoryPane";
+import { knowledgeTabToUsageKey, trackUsageEvent } from "../../lib/usage-telemetry";
 import { kt } from "./strings";
 
 export type KnowledgeTopTab = "vault" | "memory";
@@ -735,6 +736,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
             if (next === activeTab()) return;
             if (activeTab() === "vault" && !canLeave()) return;
             activeTab.set(next);
+            trackUsageEvent(props.client, "ui", knowledgeTabToUsageKey(next));
           }}
         />
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
