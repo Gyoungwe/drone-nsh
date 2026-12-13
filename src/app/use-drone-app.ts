@@ -202,7 +202,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const resolvingProposalIds = new Set<string>();
 
   const activeProject = (): ProjectSpace | null =>
-    projects().find((p) => p.cwd === activeCwd()) ?? projects()[0] ?? null;
+    projects().find((p) => !p.archived && p.cwd === activeCwd()) ?? null;
 
   const activeModelLabel = (): string => {
     const curId = selectedModelId();
@@ -376,7 +376,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         sessions.set(sessionList);
         const modelList = connectedModels(rawModels, providers);
         models.set(modelList);
-        if (!activeCwd() && projectList.length) activeCwd.set(projectList[0].cwd);
+        const firstActiveProject = projectList.find((p) => !p.archived);
+        if (!activeCwd() && firstActiveProject) activeCwd.set(firstActiveProject.cwd);
         projects.set(projectList);
         hosts.set(hostList);
         jobs.set(jobList);
@@ -564,6 +565,10 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     selectProjectCwd(project.cwd);
   };
 
+  const selectHomeProject = (project: ProjectSpace | null) => {
+    selectProjectCwd(project ? project.cwd : "");
+  };
+
   const forkFromMessage = (message: ChatMessage) => {
     const isZh = language() === "zh";
     const snippet = message.content.replace(/\s+/g, " ").trim().slice(0, 32);
@@ -595,6 +600,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         title,
         home: payload,
         botId: payload.botId,
+        cwd: payload.projectCwd,
       });
     } finally {
       submittingHome.set(false);
@@ -1071,6 +1077,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     createSessionInProject,
     selectProjectCwd,
     selectProject,
+    selectHomeProject,
     forkFromMessage,
     takeFirstTurn,
     submitFromHome,

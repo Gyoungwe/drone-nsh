@@ -211,6 +211,11 @@ export function MessageRow(props: MessageRowProps) {
   };
 
   const handoff = () => m().subagentHandoff ?? null;
+  const completedHandoff = () => {
+    const h = handoff();
+    if (!h || h.status === "running" || h.status === "blocked") return null;
+    return h;
+  };
 
   return (
     <View
@@ -473,12 +478,12 @@ export function MessageRow(props: MessageRowProps) {
             }}
           />
 
-          {/* Minimal 1-line Sub-Bot Receipt Row (clicks into coplanar SubagentChildView) */}
-          <If when={handoff() !== null}>
+          {/* Minimal 1-line Sub-Bot Receipt Row (completed/failed only; active bots live in bottom pill) */}
+          <If when={completedHandoff() !== null}>
             <Button
               testID={`msg-subagent-card-${m().id}`}
               onPress={() => {
-                const h = handoff();
+                const h = completedHandoff();
                 if (h) props.onOpenSubagent?.(h);
               }}
               style={{

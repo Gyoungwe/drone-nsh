@@ -223,6 +223,9 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               client={app.client()}
               testID="screen-home"
               project={app.activeProject()?.name}
+              projects={app.projects()}
+              selectedProjectId={app.activeProject()?.id ?? null}
+              onSelectProject={app.selectHomeProject}
               workspaceFiles={app.workspaceFiles()}
               selectedBot={app.activeBot()}
               onSelectBot={(botId) => app.activeBot.set(botId)}

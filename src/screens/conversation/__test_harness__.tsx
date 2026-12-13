@@ -155,6 +155,56 @@ function ConversationTestHarness() {
             });
           }}
         />
+        <ActionChip
+          label="spawn-running-bot"
+          testID="harness-spawn-running-bot"
+          onPress={() => {
+            mock.emitDemoEvent({
+              type: "tool_stage",
+              sessionId: activeSessionId(),
+              messageId: "msg-live-bot",
+              stage: "子助手运行中",
+              phase: "running",
+              steps: [],
+              handoff: {
+                childSessionId: "child-live-01",
+                botId: "dragonfly",
+                title: "文献核验",
+                task: "核验肺肠轴多组学基准与引文一致性",
+                status: "running",
+                stepCount: 2,
+                durationMs: 60_000,
+                summary: "正在核验基准指标",
+                childMessages: [],
+              },
+            });
+          }}
+        />
+        <ActionChip
+          label="finish-running-bot"
+          testID="harness-finish-running-bot"
+          onPress={() => {
+            mock.emitDemoEvent({
+              type: "tool_stage",
+              sessionId: activeSessionId(),
+              messageId: "msg-live-bot",
+              stage: "子助手已完成",
+              phase: "done",
+              steps: [],
+              handoff: {
+                childSessionId: "child-live-01",
+                botId: "dragonfly",
+                title: "文献核验",
+                task: "核验肺肠轴多组学基准与引文一致性",
+                status: "completed",
+                stepCount: 4,
+                durationMs: 90_000,
+                summary: "已核验全部引文",
+                childMessages: [],
+              },
+            });
+          }}
+        />
         <Text testID="harness-abort-count" style={{ fontSize: 10, color: palette().inkSubtle }}>
           {abortCounterText()}
         </Text>

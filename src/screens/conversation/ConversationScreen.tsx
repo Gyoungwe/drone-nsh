@@ -120,10 +120,19 @@ export function ConversationScreen(props: ConversationScreenProps) {
   );
   const copiedMessageId = signal<string | null>(null);
   const stressBadge = signal<{ count: number; renderMs: number } | null>(null);
+  const isActiveHandoff = (child?: SubagentHandoffSnapshot | null): child is SubagentHandoffSnapshot =>
+    Boolean(child && (child.status === "running" || child.status === "blocked"));
   const activeChildren = () => messages().flatMap(row => {
     const child = row.subagentHandoff;
-    return child && (child.status === "running" || child.status === "blocked") ? [child] : [];
+    return isActiveHandoff(child) ? [child] : [];
   });
+  const visibleMessages = () => messages().filter(row => !(
+    row.role === "assistant" &&
+    isActiveHandoff(row.subagentHandoff) &&
+    !row.content.trim() &&
+    !(row.processSteps && row.processSteps.length > 0) &&
+    !row.stage
+  ));
   const activeSubagent = signal<SubagentHandoffSnapshot | null>(null);
   const batchMetrics = signal<StreamBatcherMetrics>({
     receivedChunks: 0,
@@ -671,7 +680,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
             ref={list=>{if(restoreY!==null){const offset=restoreY;restoreY=null;requestAnimationFrame(()=>list.scrollToOffset({offset,animated:false}));}}}
             onScroll={e=>{scrollY=e.offset.y;}}
             testID="conversation-message-list"
-            each={messages()}
+            each={visibleMessages()}
             keyExtractor={(m) => m.id}
             estimatedItemSize={150}
             initialScrollAtEnd={true}
