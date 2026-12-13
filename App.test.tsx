@@ -277,16 +277,14 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   await app.press("id:assistance-mode >> 关闭");
   await app.waitUntil(() => app.texts().join("\n").includes("任务辅助已关闭"));
 
-  // 3. Extensions & Skills tab: local extension hot-load + skill click opens right-pane Chinese overview
-  await app.press("扩展");
+  // 3. Skills & Extensions domain: local extension hot-load + skill click opens right-pane Chinese overview
+  await app.press("id:settings-nav-skills");
   await app.waitFor("id:settings-tab-extensions");
   expect(app.texts().join("\n")).not.toContain("@gyoungwe/drone-harness");
   await app.type("id:settings-local-ext-input", "~/dev/spatial-qc-ext");
   await app.press("id:settings-local-ext-add-btn");
   await app.waitUntil(() => app.texts().join("\n").includes("spatial-qc-ext"));
 
-  await app.press("技能");
-  await app.press("id:settings-repo-toggle-drone-bio/bio-skills");
   await app.press("id:settings-skill-select-skill-nature-figure");
   await app.waitFor("id:inspector-skill-slot");
   await app.waitFor("id:inspector-skill-summary");
@@ -294,16 +292,15 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   await app.press("id:inspector-skill-close");
   await app.waitUntil(() => !app.shows("id:workbench-inspector"));
 
-  // 4. Models tab: disable deepseek-r1 & test provider connectivity
-  await app.press("模型配置");
+  // 4. Models & Providers domain: disable deepseek-r1 & test provider connectivity
+  await app.press("id:settings-nav-models");
   await app.waitFor("id:settings-tab-models");
   await app.press("id:settings-model-toggle-deepseek-r1");
-  await app.press("供应商");
   await app.press("id:settings-test-provider-btn");
   await app.waitFor("id:settings-test-result-banner");
   expect(app.texts().join("\n")).toContain("142 ms");
 
-  await app.press("互联与同步");
+  await app.press("id:settings-nav-sync");
   await app.waitFor("id:settings-tab-sync");
   expect(app.shows("id:settings-webdav-card")).toBe(true);
   expect(app.shows("id:settings-section-driver")).toBe(false);
@@ -451,7 +448,7 @@ test("assistant models are independent, persist across navigation and fall back 
   expect(app.texts()).toContain("DeepSeek R1");
 
   await app.press("id:sidebar-nav-settings");
-  await app.press("模型配置");
+  await app.press("id:settings-nav-models");
   await app.waitFor("id:settings-model-toggle-deepseek-r1");
   await app.press("id:settings-model-toggle-deepseek-r1");
   await app.press("id:sidebar-nav-squadron");

@@ -236,6 +236,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         onSidebarOpenChange={(open) => app.sidebarOpen.set(open)}
         inspectorOpen={
           app.inspectorOpen() &&
+          (app.route() !== "settings" || Boolean(app.customInspector())) &&
           (app.route() !== "knowledge" ||
             pendingProposalsCount() > 0 ||
             knowledgeRailForced() ||
@@ -361,11 +362,14 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           <If when={app.route() === "settings"}>
             <ExtensionsSettingsScreen
               testID="screen-settings"
+              stageWidth={stageWidth()}
               client={app.client()}
               connectionState={app.connectionState()}
               activeTab={app.settingsTab()}
               onTabChange={(tab) => {
-                if (tab !== "skills") app.customInspector.set(null);
+                if (tab !== "skills" && tab !== "extensions") {
+                  app.closeCustomInspector();
+                }
                 app.settingsTab.set(tab);
               }}
               onFastBrainChange={app.updateAssistance}

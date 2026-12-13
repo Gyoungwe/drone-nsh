@@ -8,6 +8,11 @@ import { language } from "../i18n";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../primitives";
 import { countDocStats } from "../screens/ops";
 import { openSafePreviewLink, sanitizeBotDocPreviewMarkdown } from "../screens/ops/doc-preview";
+import {
+  normalizeSkillRepo,
+  resolveSkillRepoUrl,
+  sanitizeSkillMarkdown,
+} from "../screens/settings/helpers";
 import { assistantName, assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../theme";
 
 export interface BotDocEditorSlotProps {
@@ -538,24 +543,54 @@ export interface SkillPreviewSlotProps {
  */
 export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
   const isZh = () => language() === "zh";
+  const repoLabel = () => normalizeSkillRepo(props.skill.repo);
+  const repoHref = () => resolveSkillRepoUrl(props.skill.repo);
+  const safeMarkdown = () => sanitizeSkillMarkdown(props.skill.detailMarkdown);
 
   return (
     <View testID="inspector-skill-slot" style={{ gap: 10 }}>
-      <SlotHeader closeID="inspector-skill-close" onClose={props.onClose}
-        titleID="inspector-skill-name" title={props.skill.name}
-        tag={<If when={Boolean(props.skill.version)}><MetaTag>{'v' + props.skill.version.slice(0,10)}</MetaTag></If>} />
+      <SlotHeader
+        closeID="inspector-skill-close"
+        onClose={props.onClose}
+        titleID="inspector-skill-name"
+        title={props.skill.name}
+        tag={
+          <If when={Boolean(props.skill.version)}>
+            <MetaTag>{"v" + props.skill.version.slice(0, 10)}</MetaTag>
+          </If>
+        }
+      />
 
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-        <MetaTag>{props.skill.repo}</MetaTag>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 6,
+          flexWrap: "wrap",
+        }}
+      >
+        <MetaTag>{repoLabel()}</MetaTag>
+        <If when={Boolean(repoHref())}>
+          <V2Button
+            testID="inspector-skill-repo-btn"
+            variant="ghost"
+            size="xs"
+            onPress={() => {
+              const url = repoHref();
+              if (url) openSafePreviewLink(url);
+            }}
+          >
+            {isZh() ? "转到仓库 ↗" : "Open Repo ↗"}
+          </V2Button>
+        </If>
       </View>
 
       <View
         style={{
-          borderRadius: RADIUS.control,
-          borderWidth: 1,
-          borderColor: palette().border,
-          backgroundColor: palette().canvas,
-          padding: 10,
+          borderTopWidth: 1,
+          borderTopColor: palette().border,
+          paddingTop: 10,
           gap: 4,
         }}
       >
@@ -574,27 +609,38 @@ export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
         </Text>
       </View>
 
-      <If when={Boolean(props.skill.detailMarkdown) && props.skill.detailMarkdown !== (isZh() ? props.skill.summaryZh : props.skill.summaryEn)}>
-        <View style={{ gap: 4 }}>
+      <If when={Boolean(safeMarkdown()) && safeMarkdown() !== (isZh() ? props.skill.summaryZh : props.skill.summaryEn)}>
+        <View
+          style={{
+            borderTopWidth: 1,
+            borderTopColor: palette().border,
+            paddingTop: 10,
+            gap: 6,
+          }}
+        >
           <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle }}>
-            {isZh() ? "技能详情" : "Documentation"}
+            {isZh() ? "技能文档 (SKILL.md)" : "Documentation (SKILL.md)"}
           </Text>
           <Scroll
             style={{
-              maxHeight: 360,
+              maxHeight: 520,
               borderRadius: RADIUS.control,
-              borderWidth: 1,
-              borderColor: palette().border,
               backgroundColor: palette().canvas,
               padding: 10,
             }}
           >
             <View testID="inspector-skill-detail">
               <TextView
-                markdown={props.skill.detailMarkdown}
+                markdown={safeMarkdown()}
+                onLinkPress={(e) => openSafePreviewLink(e.url)}
                 selectable={true}
                 options={{ math: true, alerts: true, links: true }}
-                styles={{ paragraph: { color: palette().ink, fontSize: 12, lineHeight: 18 } }}
+                styles={{
+                  heading1: { fontSize: 15, fontWeight: "600", lineHeight: 22, color: palette().ink },
+                  heading2: { fontSize: 13, fontWeight: "600", lineHeight: 19, color: palette().ink },
+                  heading3: { fontSize: 12, fontWeight: "600", lineHeight: 18, color: palette().ink },
+                  paragraph: { color: palette().ink, fontSize: 12, lineHeight: 18 },
+                }}
               />
             </View>
           </Scroll>

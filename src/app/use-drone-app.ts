@@ -181,7 +181,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const customInspector = signal<CustomInspectorState | null>(null);
 
   const squadronTab = signal<SquadronTabId>("bots");
-  const settingsTab = signal<SettingsTabId>("providers");
+  const settingsTab = signal<SettingsTabId>("models");
   const memoryRevision = signal(0);
   const knowledgeRevision = signal(0);
   const knowledgeFocusPath = signal<string | null>(null);

@@ -30,6 +30,7 @@ import {
   INITIAL_SKILLS,
   INITIAL_SUBAGENT_HANDOFFS,
 } from "./mock-fixtures";
+import { providerTitle } from "./model-options";
 import type {
   AskRequest,
   BotSquadronMember,
@@ -51,8 +52,10 @@ import type {
   KnowledgeVaultInfo,
   LiteratureRecord,
   LocalExtensionEntry,
+  LocalLayaStatusView,
   MemoryItem,
   MemoryProposal,
+  MobileLinkStatus,
   MockDriverConfig,
   ModelInfo,
   PermissionDecision,
@@ -209,9 +212,50 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
   const skills: SkillCatalogEntry[] = INITIAL_SKILLS.map((s) => ({ ...s }));
   const integrations: IntegrationToggleEntry[] = INITIAL_INTEGRATIONS.map((i) => ({ ...i }));
   let settings: DroneSettingsSnapshot = { ...INITIAL_SETTINGS };
-  const assistance: FastBrainStatus = {
-    installed: true, mode: settings.fastBrainEnabled ? "local" : null, keySet: false,
+  let localLaya: LocalLayaStatusView = {
+    installed: true,
+    state: "ready",
+    modelId: "drone-laya-zh-en-v1",
+    dir: "~/.drone/models/drone-laya-zh-en-v1",
+    repoId: "Gyoungwe/drone-laya-zh-en-v1",
+    percent: 100,
+    downloadedBytes: 642_000_000,
+    totalBytes: 642_000_000,
   };
+  let layaInstallTimer: ReturnType<typeof setTimeout> | null = null;
+  const assistance: FastBrainStatus = {
+    installed: true,
+    mode: settings.fastBrainEnabled ? "local" : null,
+    keySet: false,
+    model: settings.fastBrainModel ?? "jev-fast-v1",
+    availableModels: ["jev-fast-v1", "jev-reason-v1", "jev-bio-lite"],
+    latencyMs: settings.fastBrainLatencyMs ?? 12,
+    localLaya,
+  };
+  let pairingSeq = 1;
+  let mobileLink: MobileLinkStatus = {
+    enabled: true,
+    connectedDevices: 1,
+    accessMode: "collaborate",
+    gatewayOrigin: "http://127.0.0.1:4319",
+    pairingCode: "482-917",
+    pairingUrl: "https://link.drone.lab/pair?code=482917",
+    devices: [
+      { id: "dev-iphone-16", name: "Gyoungwe’s iPhone 16 Pro", lastSeenAt: "刚刚在线", online: true },
+      { id: "dev-ipad-lab", name: "Lab iPad Air (Wet-Lab)", lastSeenAt: "2 小时前", online: false },
+    ],
+  };
+  const readAssistance = (): FastBrainStatus => ({
+    ...assistance,
+    availableModels: assistance.availableModels ? [...assistance.availableModels] : undefined,
+    localLaya: { ...localLaya },
+  });
+  const readMobileLink = (): MobileLinkStatus => ({
+    ...mobileLink,
+    connectedDevices: (mobileLink.devices ?? []).filter((d) => d.online).length,
+    devices: (mobileLink.devices ?? []).map((d) => ({ ...d })),
+  });
+  let pickedFolderSeq = 0;
   const activeTimers = new Set<ReturnType<typeof setTimeout>>();
 
   const emit = (event: DroneEvent): void => {
@@ -1438,16 +1482,150 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     },
 
     settings: {
-      async getFastBrain() { return { ...assistance }; },
+      async getFastBrain() { return readAssistance(); },
       async setFastBrainMode(mode) {
         assistance.mode = mode;
         settings.fastBrainEnabled = mode !== null;
-        return { ...assistance };
+        return readAssistance();
       },
       async setFastBrainKey(key) {
         if (key !== null && !key.trim()) throw new Error("Empty credential");
         assistance.keySet = key !== null;
-        return { ...assistance };
+        return readAssistance();
+      },
+      async setFastBrainModel(model) {
+        const trimmed = model.trim();
+        if (!trimmed) throw new Error("Model cannot be empty");
+        assistance.model = trimmed;
+        settings.fastBrainModel = trimmed;
+        return readAssistance();
+      },
+      async testFastBrain() {
+        if (assistance.mode === "jev" && !assistance.keySet) {
+          throw new Error("Jev API key is not configured");
+        }
+        if (assistance.mode === "local" && !localLaya.installed) {
+          throw new Error("Local Laya model is not installed");
+        }
+        const latencyMs = assistance.mode === "local" ? 12 : 96;
+        assistance.latencyMs = latencyMs;
+        settings.fastBrainLatencyMs = latencyMs;
+        const msg =
+          assistance.mode === "local"
+            ? "本地 Laya 推理就绪（12 ms）"
+            : `Jev ${assistance.model} 连通正常（96 ms）`;
+        return {
+          ok: true,
+          latencyMs,
+          model: assistance.mode === "local" ? (localLaya.modelId ?? "drone-laya-zh-en-v1") : assistance.model,
+          message: msg,
+          detail: msg,
+        };
+      },
+      async getLocalLayaStatus() {
+        return { ...localLaya };
+      },
+      async installLocalLaya() {
+        if (layaInstallTimer) {
+          clearTimeout(layaInstallTimer);
+          activeTimers.delete(layaInstallTimer);
+          layaInstallTimer = null;
+        }
+        localLaya = {
+          installed: false,
+          state: "downloading",
+          modelId: "drone-laya-zh-en-v1",
+          repoId: "Gyoungwe/drone-laya-zh-en-v1",
+          fileName: "model-q4_k_m.gguf",
+          percent: 32,
+          downloadedBytes: 205_440_000,
+          totalBytes: 642_000_000,
+        };
+        assistance.localLaya = localLaya;
+        emit({
+          type: "local_laya_progress",
+          state: "downloading",
+          fileName: "model-q4_k_m.gguf",
+          percent: 32,
+          downloadedBytes: 205_440_000,
+          totalBytes: 642_000_000,
+          status: { ...localLaya },
+        });
+        layaInstallTimer = setTimeout(() => {
+          if (localLaya.state !== "downloading") return;
+          localLaya = {
+            installed: true,
+            state: "ready",
+            modelId: "drone-laya-zh-en-v1",
+            dir: "~/.drone/models/drone-laya-zh-en-v1",
+            repoId: "Gyoungwe/drone-laya-zh-en-v1",
+            fileName: "model-q4_k_m.gguf",
+            percent: 100,
+            downloadedBytes: 642_000_000,
+            totalBytes: 642_000_000,
+          };
+          assistance.localLaya = localLaya;
+          layaInstallTimer = null;
+          emit({
+            type: "local_laya_progress",
+            state: "ready",
+            fileName: "model-q4_k_m.gguf",
+            percent: 100,
+            downloadedBytes: 642_000_000,
+            totalBytes: 642_000_000,
+            status: { ...localLaya },
+          });
+        }, 60);
+        activeTimers.add(layaInstallTimer);
+        return { ...localLaya };
+      },
+      async cancelLocalLayaInstall() {
+        if (layaInstallTimer) {
+          clearTimeout(layaInstallTimer);
+          activeTimers.delete(layaInstallTimer);
+          layaInstallTimer = null;
+        }
+        localLaya = {
+          installed: false,
+          state: "not_installed",
+          modelId: "drone-laya-zh-en-v1",
+          repoId: "Gyoungwe/drone-laya-zh-en-v1",
+          percent: 0,
+        };
+        assistance.localLaya = localLaya;
+        emit({ type: "local_laya_progress", state: "not_installed", percent: 0, status: { ...localLaya } });
+        return { ...localLaya };
+      },
+      async uninstallLocalLaya() {
+        if (layaInstallTimer) {
+          clearTimeout(layaInstallTimer);
+          activeTimers.delete(layaInstallTimer);
+          layaInstallTimer = null;
+        }
+        localLaya = {
+          installed: false,
+          state: "not_installed",
+          modelId: "drone-laya-zh-en-v1",
+          repoId: "Gyoungwe/drone-laya-zh-en-v1",
+          percent: 0,
+        };
+        assistance.localLaya = localLaya;
+        emit({ type: "local_laya_progress", state: "not_installed", percent: 0, status: { ...localLaya } });
+        return { ...localLaya };
+      },
+      async importLocalLayaDir(dir) {
+        const resolved = dir?.trim() || "~/models/drone-laya-zh-en-v1";
+        localLaya = {
+          installed: true,
+          state: "ready",
+          modelId: "drone-laya-zh-en-v1",
+          dir: resolved,
+          repoId: "local-import",
+          percent: 100,
+        };
+        assistance.localLaya = localLaya;
+        emit({ type: "local_laya_progress", state: "ready", percent: 100, status: { ...localLaya } });
+        return { ...localLaya };
       },
       async get() {
         return { ...settings };
@@ -1470,6 +1648,12 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         if (i < 0) throw new Error("Unknown provider");
         return providers[i] = {...providers[i]!, connected:true};
       },
+      async logoutProvider(id) {
+        const i = providers.findIndex(p => p.provider === id);
+        if (i < 0) throw new Error("Unknown provider");
+        providers[i] = { ...providers[i]!, connected: false, accountHint: undefined };
+        return providers.map(p => ({ ...p }));
+      },
       async configureModel(ref, patch) {
         const i = models.findIndex(m => m.provider + "/" + m.id === ref);
         if (i < 0) throw new Error("Unknown model");
@@ -1481,13 +1665,101 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         if (!row) throw new Error("Unknown extension");
         row.enabled = enabled;
       },
-      async listMcpTools(id) {
-        return [{name: id + ".search", exposure: "按需调用"}];
+      async pickExtensionFolder() {
+        pickedFolderSeq += 1;
+        return `~/dev/picked-bio-ext-${pickedFolderSeq}`;
       },
-      async addMcpServer() {
-        const row = {id: String(Date.now()), kind:"mcp" as const, name:"Research catalog", detail:"stdio", enabled:false};
+      async listMcpTools(id) {
+        return [
+          { name: `${id}.search`, exposure: "deferred" },
+          { name: `${id}.fetch_fulltext`, exposure: "codemode" },
+          { name: `${id}.write_record`, exposure: "hidden" },
+        ];
+      },
+      async addMcpServer(input) {
+        if (!input) {
+          const row: IntegrationToggleEntry = {
+            id: String(Date.now()),
+            kind: "mcp",
+            name: "Research catalog",
+            detail: "stdio",
+            transport: "stdio",
+            command: "npx",
+            enabled: false,
+          };
+          integrations.push(row);
+          return { ...row };
+        }
+        const name = input.name.trim();
+        if (!name) throw new Error("MCP 服务器名称不能为空");
+        if (integrations.some((row) => row.kind === "mcp" && row.name.toLowerCase() === name.toLowerCase())) {
+          throw new Error(`MCP 服务器已存在：${name}`);
+        }
+        if (input.transport === "https") {
+          const url = input.url?.trim() ?? "";
+          if (!/^https:\/\/[^\s]+$/i.test(url)) {
+            throw new Error("HTTPS 传输必须提供有效的 https:// 地址");
+          }
+          const row: IntegrationToggleEntry = {
+            id: `int-mcp-${Date.now()}-${integrations.length + 1}`,
+            kind: "mcp",
+            name,
+            detail: `https · ${url}`,
+            transport: "https",
+            url,
+            enabled: true,
+          };
+          integrations.push(row);
+          return { ...row };
+        }
+        const command = input.command?.trim() ?? "";
+        if (!command) throw new Error("stdio 传输必须提供可执行命令");
+        const args = input.args?.filter((a) => a.trim().length > 0) ?? [];
+        const row: IntegrationToggleEntry = {
+          id: `int-mcp-${Date.now()}-${integrations.length + 1}`,
+          kind: "mcp",
+          name,
+          detail: `stdio · ${[command, ...args].join(" ")}`,
+          transport: "stdio",
+          command,
+          args,
+          env: input.env,
+          enabled: true,
+        };
         integrations.push(row);
-        return row;
+        return { ...row };
+      },
+      async updateMcpServer(name, patch) {
+        const idx = integrations.findIndex(
+          (row) => row.kind === "mcp" && (row.name === name || row.id === name),
+        );
+        if (idx < 0) throw new Error(`未找到 MCP 服务器：${name}`);
+        const prev = integrations[idx]!;
+        const transport = patch.transport ?? prev.transport ?? "stdio";
+        const nextUrl = patch.url !== undefined ? patch.url.trim() : prev.url;
+        const nextCmd = patch.command !== undefined ? patch.command.trim() : prev.command;
+        const nextArgs = patch.args !== undefined ? patch.args : prev.args;
+        if (transport === "https" && !/^https:\/\/[^\s]+$/i.test(nextUrl ?? "")) {
+          throw new Error("HTTPS 传输必须提供有效的 https:// 地址");
+        }
+        if (transport === "stdio" && !nextCmd) {
+          throw new Error("stdio 传输必须提供可执行命令");
+        }
+        const detail = transport === "https"
+          ? `https · ${nextUrl}`
+          : `stdio · ${[nextCmd ?? "", ...(nextArgs ?? [])].filter(Boolean).join(" ")}`;
+        const updated: IntegrationToggleEntry = {
+          ...prev,
+          transport,
+          url: transport === "https" ? nextUrl : undefined,
+          command: transport === "stdio" ? nextCmd : undefined,
+          args: transport === "stdio" ? nextArgs : undefined,
+          env: patch.env !== undefined ? patch.env : prev.env,
+          enabled: patch.enabled !== undefined ? patch.enabled : prev.enabled,
+          detail,
+        };
+        integrations[idx] = updated;
+        return { ...updated };
       },
       async removeMcpServer(id) {
         const i = integrations.findIndex(row => row.id === id);
@@ -1604,11 +1876,75 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       },
 
       async testProvider(provider) {
-        return { ok: true, latencyMs: 142, message: `${provider} 连通正常（Mock）` };
+        return { ok: true, latencyMs: 142, message: `${providerTitle(provider)} 连通正常（Mock）` };
       },
 
       async mobileLinkStatus() {
-        return { enabled: true, connectedDevices: 1, accessMode: "collaborate", gatewayOrigin: "http://127.0.0.1:4319" };
+        return readMobileLink();
+      },
+      async setMobileLinkPrefs(patch) {
+        mobileLink = {
+          ...mobileLink,
+          enabled: patch.enabled !== undefined ? patch.enabled : mobileLink.enabled,
+          accessMode: patch.accessMode !== undefined ? patch.accessMode : mobileLink.accessMode,
+        };
+        emit({ type: "access_mode", mode: mobileLink.accessMode });
+        return readMobileLink();
+      },
+      async rotateMobilePairing() {
+        pairingSeq += 1;
+        const code = `${String(480 + pairingSeq).slice(-3)}-${String(910 + pairingSeq * 7).slice(-3)}`;
+        mobileLink = {
+          ...mobileLink,
+          pairingCode: code,
+          pairingUrl: `https://link.drone.lab/pair?code=${code.replace("-", "")}`,
+        };
+        return readMobileLink();
+      },
+      async revokeMobileDevice(deviceId) {
+        mobileLink = {
+          ...mobileLink,
+          devices: (mobileLink.devices ?? []).filter((d) => d.id !== deviceId),
+        };
+        return readMobileLink();
+      },
+      async saveWebdavCredentials(input) {
+        const url = input.url.trim();
+        settings = {
+          ...settings,
+          webdavUrl: url,
+          webdavUsername: input.username.trim(),
+          webdavPasswordSet: Boolean(input.password?.trim() || settings.webdavPasswordSet),
+          webdavEnabled: input.enabled,
+        };
+        return {
+          ok: true,
+          url,
+          username: settings.webdavUsername ?? "",
+          passwordSet: settings.webdavPasswordSet,
+          enabled: input.enabled,
+          message: "WebDAV 凭证与同步配置已保存",
+        };
+      },
+      async testWebdav() {
+        if (!settings.webdavUrl?.trim()) {
+          throw new Error("请先配置 WebDAV 远端地址");
+        }
+        return { ok: true, latencyMs: 68, message: "WebDAV 远端目录可读写（68 ms）" };
+      },
+      async syncWebdavNow() {
+        if (!settings.webdavEnabled || !settings.webdavUrl?.trim()) {
+          throw new Error("请先启用 WebDAV 并填写远端地址");
+        }
+        const msg = "双向同步完成：上传 3 篇笔记，拉取 1 篇更新";
+        return {
+          ok: true,
+          uploaded: 3,
+          downloaded: 1,
+          syncedAt: "刚刚",
+          message: msg,
+          detail: msg,
+        };
       },
     },
 

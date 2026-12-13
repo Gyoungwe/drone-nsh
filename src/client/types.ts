@@ -12,10 +12,21 @@ export interface StatusBarItem {
   readonly testID?: string;
 }
 
+export interface AccountQuotaProviderItem {
+  readonly provider?: string;
+  readonly accountName: string;
+  readonly tier?: string;
+  readonly fiveHourRemainingPct: number;
+  readonly sevenDayRemainingPct: number;
+}
+
 export interface AccountQuotaSnapshot {
   accountName: string;
   fiveHourRemainingPct: number;
   sevenDayRemainingPct: number;
+  provider?: string;
+  tier?: string;
+  providers?: readonly AccountQuotaProviderItem[];
 }
 
 export interface MemoryItem {
@@ -283,12 +294,82 @@ export interface IntegrationToggleEntry {
   readonly name: string;
   readonly detail: string;
   readonly enabled: boolean;
+  readonly binaryPath?: string;
+  readonly version?: string;
+  readonly fullPermission?: boolean;
+  readonly fullPermissions?: boolean;
+  readonly toolRouting?: boolean;
+  readonly available?: boolean;
+  readonly routeCapabilities?: readonly string[];
+  readonly transport?: "https" | "stdio";
+  readonly url?: string;
+  readonly command?: string;
+  readonly args?: readonly string[];
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+export interface AddMcpServerInput {
+  readonly name: string;
+  readonly transport: "https" | "stdio";
+  readonly url?: string;
+  readonly command?: string;
+  readonly args?: readonly string[];
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+export interface UpdateMcpServerPatch {
+  readonly transport?: "https" | "stdio";
+  readonly url?: string;
+  readonly command?: string;
+  readonly args?: readonly string[];
+  readonly env?: Readonly<Record<string, string>>;
+  readonly enabled?: boolean;
+}
+
+export type LocalLayaInstallState =
+  | "not_installed"
+  | "not-installed"
+  | "downloading"
+  | "installing"
+  | "ready"
+  | "ready-idle"
+  | "running"
+  | "error";
+
+export interface LocalLayaInstallProgress {
+  readonly stage?: string;
+  readonly downloadedBytes?: number;
+  readonly totalBytes?: number;
+  readonly file?: string;
+}
+
+export interface LocalLayaStatusView {
+  readonly installed: boolean;
+  readonly state: LocalLayaInstallState;
+  readonly runtimeReady?: boolean;
+  readonly platformSupported?: boolean;
+  readonly modelId?: string | null;
+  readonly modelSource?: string | null;
+  readonly modelDir?: string | null;
+  readonly diskBytes?: number;
+  readonly dir?: string;
+  readonly repoId?: string;
+  readonly fileName?: string;
+  readonly percent?: number;
+  readonly downloadedBytes?: number;
+  readonly totalBytes?: number;
+  readonly progress?: LocalLayaInstallProgress;
+  readonly error?: string;
 }
 
 export interface FastBrainStatus {
   installed: boolean;
   mode: "local" | "jev" | null;
   keySet: boolean;
+  model?: string;
+  availableModels?: string[];
+  latencyMs?: number;
+  localLaya?: LocalLayaStatusView;
 }
 
 export interface DroneSettingsSnapshot {
@@ -301,7 +382,16 @@ export interface DroneSettingsSnapshot {
   fastBrainLatencyMs?: number;
   translationModel?: string;
   webdavUrl?: string;
+  webdavUsername?: string;
+  webdavPasswordSet?: boolean;
   webdavEnabled?: boolean;
+}
+
+export interface MobileDeviceInfo {
+  readonly id: string;
+  readonly name: string;
+  readonly lastSeenAt?: string | number;
+  readonly online: boolean;
 }
 
 export interface MobileLinkStatus {
@@ -309,6 +399,40 @@ export interface MobileLinkStatus {
   connectedDevices: number;
   accessMode: MobileAccessMode;
   gatewayOrigin?: string;
+  pairingCode?: string;
+  pairingUrl?: string;
+  devices?: MobileDeviceInfo[];
+}
+
+export interface WebdavCredentialsInput {
+  readonly url: string;
+  readonly username: string;
+  readonly password?: string;
+  readonly enabled: boolean;
+}
+
+export interface WebdavCredentialsResult {
+  readonly ok: boolean;
+  readonly url: string;
+  readonly username: string;
+  readonly passwordSet?: boolean;
+  readonly enabled: boolean;
+  readonly message?: string;
+}
+
+export interface WebdavTestResult {
+  readonly ok: boolean;
+  readonly latencyMs?: number;
+  readonly message: string;
+}
+
+export interface WebdavSyncResult {
+  readonly ok: boolean;
+  readonly uploaded?: number;
+  readonly downloaded?: number;
+  readonly message?: string;
+  readonly detail?: string;
+  readonly syncedAt?: string;
 }
 
 export type DroneEvent =
@@ -320,7 +444,18 @@ export type DroneEvent =
   | { type: "permission_resolved"; requestId: string; decision: PermissionDecision }
   | { type: "job_updated"; job: ComputeJob }
   | { type: "connection_state"; state: ConnectionState; detail?: string }
-  | { type: "access_mode"; mode: MobileAccessMode };
+  | { type: "access_mode"; mode: MobileAccessMode }
+  | {
+      type: "local_laya_progress";
+      state?: LocalLayaInstallState;
+      fileName?: string;
+      percent?: number;
+      downloadedBytes?: number;
+      totalBytes?: number;
+      message?: string;
+      error?: string;
+      status?: LocalLayaStatusView;
+    };
 
 export interface DroneClient {
   readonly driverKind: DriverKind;
@@ -513,13 +648,23 @@ export interface DroneClient {
     getFastBrain(): Promise<FastBrainStatus>;
     setFastBrainMode(mode: FastBrainStatus["mode"]): Promise<FastBrainStatus>;
     setFastBrainKey(key: string | null): Promise<FastBrainStatus>;
+    setFastBrainModel?(model: string): Promise<FastBrainStatus>;
+    testFastBrain?(): Promise<{ ok: boolean; latencyMs: number; message?: string; detail?: string; model?: string }>;
+    getLocalLayaStatus?(): Promise<LocalLayaStatusView>;
+    installLocalLaya?(): Promise<LocalLayaStatusView>;
+    cancelLocalLayaInstall?(): Promise<LocalLayaStatusView>;
+    uninstallLocalLaya?(): Promise<LocalLayaStatusView>;
+    importLocalLayaDir?(dir?: string): Promise<LocalLayaStatusView>;
     get(): Promise<DroneSettingsSnapshot>;
     patch(patch: Partial<DroneSettingsSnapshot>): Promise<DroneSettingsSnapshot>;
     // Optional host capabilities. Credential entry stays in the host's authorization window.
     authorizeProvider?(provider: string, kind: ProviderAuthInfo["authKind"]): Promise<ProviderAuthInfo>;
+    logoutProvider?(provider: string): Promise<ProviderAuthInfo[] | ProviderAuthInfo>;
     configureModel?(ref: string, patch: { contextWindow?: number; supportsVision?: boolean }): Promise<ModelInfo[]>;
     setExtensionEnabled?(id: string, enabled: boolean): Promise<void>;
-    addMcpServer?(): Promise<IntegrationToggleEntry>;
+    pickExtensionFolder?(): Promise<string | null>;
+    addMcpServer?(input?: AddMcpServerInput): Promise<IntegrationToggleEntry>;
+    updateMcpServer?(name: string, patch: UpdateMcpServerPatch): Promise<IntegrationToggleEntry>;
     removeMcpServer?(id: string): Promise<void>;
     listMcpTools?(id: string): Promise<{ name: string; exposure: string }[]>;
     listConnectors?(): Promise<{ id: string; name: string; connected: boolean }[]>;
@@ -534,9 +679,15 @@ export interface DroneClient {
     updateSkill(id: string): Promise<SkillCatalogEntry>;
     listIntegrations(): Promise<IntegrationToggleEntry[]>;
     toggleIntegration(id: string, enabled: boolean): Promise<IntegrationToggleEntry>;
-    updateBuiltinExtension(name: string): Promise<BuiltinExtensionInfo>;
+    updateBuiltinExtension(name: string): Promise<BuiltinExtensionInfo & { updated?: boolean; upToDate?: boolean; message?: string }>;
     testProvider(provider: string): Promise<{ ok: boolean; latencyMs: number; message: string }>;
     mobileLinkStatus(): Promise<MobileLinkStatus>;
+    setMobileLinkPrefs?(patch: { enabled?: boolean; accessMode?: MobileAccessMode }): Promise<MobileLinkStatus>;
+    rotateMobilePairing?(): Promise<MobileLinkStatus>;
+    revokeMobileDevice?(deviceId: string): Promise<MobileLinkStatus>;
+    saveWebdavCredentials?(input: WebdavCredentialsInput): Promise<WebdavCredentialsResult>;
+    testWebdav?(): Promise<WebdavTestResult>;
+    syncWebdavNow?(): Promise<WebdavSyncResult>;
   };
 
   readonly events: {

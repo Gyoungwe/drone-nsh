@@ -1,0 +1,160 @@
+import { signal, Text, View } from "nsh";
+import type { ConnectionState, DroneClient, DroneSettingsSnapshot, FastBrainStatus } from "../../client";
+import { language, setLanguage, type Language } from "../../i18n";
+import { InlineBanner, Segmented, Switch } from "../../primitives";
+import { palette } from "../../theme";
+import { extractErrorMessage } from "./helpers";
+import { settingsT } from "./strings";
+import { TaskAssistance } from "./TaskAssistance";
+
+export interface GeneralFastBrainSectionProps {
+  readonly client: DroneClient;
+  readonly connectionState: ConnectionState;
+  readonly autoCompact: boolean;
+  readonly permissionMode: DroneSettingsSnapshot["permissionMode"];
+  readonly onFastBrainChange?: (status: FastBrainStatus) => void;
+  readonly onAutoCompactChange: (next: boolean) => void;
+  readonly onPermissionModeChange: (next: DroneSettingsSnapshot["permissionMode"]) => void;
+}
+
+export function GeneralFastBrainSection(props: GeneralFastBrainSectionProps) {
+  const prefError = signal<string | null>(null);
+
+  const handleAutoCompact = (next: boolean) => {
+    prefError.set(null);
+    const prev = props.autoCompact;
+    props.onAutoCompactChange(next);
+    void props.client.settings.patch({ autoCompact: next }).catch((err) => {
+      props.onAutoCompactChange(prev);
+      prefError.set(extractErrorMessage(err, "保存自动上下文压缩设置失败", "Failed to save auto-compact setting"));
+    });
+  };
+
+  const handleLanguage = (next: Language) => {
+    prefError.set(null);
+    const prev = language();
+    setLanguage(next);
+    void props.client.settings.patch({ language: next }).catch((err) => {
+      setLanguage(prev);
+      prefError.set(extractErrorMessage(err, "保存界面语言失败", "Failed to save language preference"));
+    });
+  };
+
+  const handlePermissionMode = (next: DroneSettingsSnapshot["permissionMode"]) => {
+    prefError.set(null);
+    const prev = props.permissionMode;
+    props.onPermissionModeChange(next);
+    void props.client.settings.patch({ permissionMode: next }).catch((err) => {
+      props.onPermissionModeChange(prev);
+      prefError.set(extractErrorMessage(err, "保存权限档位失败", "Failed to save permission tier"));
+    });
+  };
+
+  return (
+    <View testID="settings-tab-fastbrain" style={{ gap: 20 }}>
+      {/* 1. Task Assistance (Local Laya HuggingFace + Jev Model Switcher) */}
+      <TaskAssistance
+        client={props.client}
+        connected={props.connectionState === "connected"}
+        onStatusChange={props.onFastBrainChange}
+      />
+
+      {/* 2. General Session Preferences (Lightweight Paper Light hairline rows) */}
+      <View
+        testID="settings-section-session"
+        style={{
+          borderTopWidth: 1,
+          borderTopColor: palette().border,
+          paddingTop: 16,
+          gap: 14,
+        }}
+      >
+        <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
+          {settingsT("sectionSession")}
+        </Text>
+
+        <If when={prefError() !== null}>
+          <InlineBanner
+            testID="settings-general-error"
+            tone="err"
+            title={prefError()!}
+          />
+        </If>
+
+        {/* Auto Context Compact */}
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ fontSize: 12, fontWeight: "500", color: palette().ink }}>
+              {settingsT("autoCompactLabel")}
+            </Text>
+            <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+              {settingsT("autoCompactDesc")}
+            </Text>
+          </View>
+          <Switch
+            testID="settings-autocompact-switch"
+            checked={props.autoCompact}
+            onCheckedChange={handleAutoCompact}
+            accessibilityLabel={settingsT("autoCompactLabel")}
+          />
+        </View>
+
+        {/* Interface Language (compact inline Segmented, NOT fullWidth) */}
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 10,
+            borderTopWidth: 1,
+            borderTopColor: palette().border,
+            paddingTop: 12,
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: "500", color: palette().ink }}>
+            {settingsT("languageLabel")}
+          </Text>
+          <Segmented<Language>
+            testID="settings-language-seg"
+            label={settingsT("languageLabel")}
+            value={language()}
+            onChange={handleLanguage}
+            options={[
+              { value: "zh", label: settingsT("languageZh") },
+              { value: "en", label: settingsT("languageEn") },
+            ]}
+          />
+        </View>
+
+        {/* Permission Tier (compact inline Segmented, NOT fullWidth) */}
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 10,
+            borderTopWidth: 1,
+            borderTopColor: palette().border,
+            paddingTop: 12,
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: "500", color: palette().ink }}>
+            {settingsT("permissionLabel")}
+          </Text>
+          <Segmented<DroneSettingsSnapshot["permissionMode"]>
+            testID="settings-permission-seg"
+            label={settingsT("permissionLabel")}
+            value={props.permissionMode}
+            onChange={handlePermissionMode}
+            options={[
+              { value: "default", label: settingsT("permissionDefault") },
+              { value: "full", label: settingsT("permissionFull") },
+            ]}
+          />
+        </View>
+      </View>
+    </View>
+  );
+}
