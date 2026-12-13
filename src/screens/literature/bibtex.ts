@@ -4,6 +4,10 @@ import type {
   LiteratureTranslationTerm,
 } from "../../client";
 
+function sanitizeYearDigits(year: number | string | undefined): string {
+  return String(year ?? "").replace(/[^0-9]/g, "");
+}
+
 function sanitizeBibTeXKey(record: LiteratureRecord): string {
   const firstAuthor = (record.authors.split(",")[0] ?? "paper")
     .trim()
@@ -13,25 +17,36 @@ function sanitizeBibTeXKey(record: LiteratureRecord): string {
   const firstWord = (record.title.split(/\s+/).find((w) => w.length > 3) ?? "work")
     .replace(/[^A-Za-z0-9]/g, "")
     .toLowerCase() || "work";
-  return `${firstAuthor}${record.year || "nd"}${firstWord}`;
+  const safeYear = sanitizeYearDigits(record.year) || "nd";
+  return `${firstAuthor}${safeYear}${firstWord}`;
 }
 
 function escapeBib(value: string): string {
   return value
-    .replace(/[\r\n]+/g, " ")
-    .replace(/[\\{}%&#_$]/g, (ch) => (ch === "\\" ? "\\textbackslash{}" : `\\${ch}`))
+    .replace(/\0/g, "")
+    .replace(/[\r\n\u2028\u2029]+/g, " ")
+    .replace(/[\\{}%&#_$^~]/g, (ch) => {
+      if (ch === "\\") return "\\textbackslash{}";
+      if (ch === "^") return "\\textasciicircum{}";
+      if (ch === "~") return "\\textasciitilde{}";
+      return `\\${ch}`;
+    })
     .trim();
 }
 
 function escapeBibIdentifier(value: string): string {
   return value
-    .replace(/[\r\n]+/g, " ")
+    .replace(/\0/g, "")
+    .replace(/[\r\n\u2028\u2029]+/g, " ")
     .replace(/[\\{}%]/g, (ch) => `\\${ch}`)
     .trim();
 }
 
 function sanitizeRisLine(value: string): string {
-  return value.replace(/[\r\n]+/g, " ").trim();
+  return value
+    .replace(/\0/g, "")
+    .replace(/[\r\n\u2028\u2029]+/g, " ")
+    .trim();
 }
 
 /**
@@ -44,7 +59,7 @@ export function formatBibTeX(record: LiteratureRecord): string {
     `  title = {${escapeBib(record.title)}},`,
     `  author = {${escapeBib(record.authors)}},`,
     `  journal = {${escapeBib(record.journal)}},`,
-    `  year = {${record.year}},`,
+    `  year = {${sanitizeYearDigits(record.year)}},`,
   ];
   if (record.doi.trim()) {
     lines.push(`  doi = {${escapeBibIdentifier(record.doi)}},`);
@@ -73,7 +88,7 @@ export function formatRIS(record: LiteratureRecord): string {
     `TI  - ${sanitizeRisLine(record.title)}`,
     ...authors.map((a) => `AU  - ${a}`),
     `JO  - ${sanitizeRisLine(record.journal)}`,
-    `PY  - ${record.year}`,
+    `PY  - ${sanitizeYearDigits(record.year)}`,
   ];
   if (record.doi.trim()) lines.push(`DO  - ${sanitizeRisLine(record.doi)}`);
   if (record.abstractEn.trim()) lines.push(`AB  - ${sanitizeRisLine(record.abstractEn)}`);

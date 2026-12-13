@@ -1486,32 +1486,111 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
   );
 }
 
+function decodeBasicEntities(value: string): string {
+  return value
+    .replace(/&#x([0-9a-f]+);?/gi, (_, hex: string) => {
+      const cp = Number.parseInt(hex, 16);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&#(\d+);?/g, (_, dec: string) => {
+      const cp = Number.parseInt(dec, 10);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    });
+}
+
+function sanitizeHtmlTagAttributes(html: string): string {
+  return html.replace(
+    /<([a-zA-Z][a-zA-Z0-9:-]*)((?:[\s/][^>]*)?)>/g,
+    (_full, tagName: string, rawAttrs: string) => {
+      if (!rawAttrs) return `<${tagName}>`;
+      const kept: string[] = [];
+      const attrPattern =
+        /([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+      let match: RegExpExecArray | null;
+      while ((match = attrPattern.exec(rawAttrs)) !== null) {
+        const name = match[1]!;
+        const lower = name.toLowerCase();
+        // Strip all inline event handlers (onclick, onerror, onload, ...)
+        if (lower.startsWith("on")) continue;
+        const val = match[2] ?? match[3] ?? match[4];
+        if (val !== undefined) {
+          const decodedCompact = decodeBasicEntities(val).replace(/[\u0000-\u0020]+/g, "");
+          if (
+            lower === "href" ||
+            lower === "src" ||
+            lower === "xlink:href" ||
+            lower === "action" ||
+            lower === "formaction"
+          ) {
+            if (/^(?:javascript|vbscript):/i.test(decodedCompact)) continue;
+            if (
+              /^data:/i.test(decodedCompact) &&
+              !/^data:image\/(?:jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(decodedCompact)
+            ) {
+              continue;
+            }
+          }
+          if (lower === "style" && /javascript:|expression\s*\(|@import/i.test(decodedCompact)) {
+            continue;
+          }
+          kept.push(`${name}="${val.replace(/"/g, "&quot;")}"`);
+        } else {
+          kept.push(name);
+        }
+      }
+      return kept.length > 0 ? `<${tagName} ${kept.join(" ")}>` : `<${tagName}>`;
+    },
+  );
+}
+
+function sanitizeStitchedHead(headSource: string): string {
+  const headMatch = /<head[^>]*>([\s\S]*?)<\/head>/i.exec(headSource);
+  const rawHead = headMatch ? headMatch[1]! : headSource;
+  const withoutScripts = rawHead.replace(/<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)/gi, "");
+  const safeMetas = (withoutScripts.match(/<meta\b[^>]*>/gi) ?? []).filter(
+    (tag) => !/\bhttp-equiv\s*=/i.test(tag) && !/\bon[a-z]+\s*=/i.test(tag),
+  );
+  const safeStyles = (withoutScripts.match(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi) ?? []).map(
+    (block) => {
+      const m = /<style\b[^>]*>([\s\S]*?)<\/style\s*>/i.exec(block);
+      return m ? `<style>${m[1]!}</style>` : "";
+    },
+  );
+  const joined = [...safeMetas, ...safeStyles].filter(Boolean).join("\n");
+  return joined || `<meta charset="utf-8">`;
+}
+
+function sanitizeStitchedPageBody(html: string): string {
+  const bodyMatch = /<body[^>]*>([\s\S]*?)<\/body>/i.exec(html);
+  const base = bodyMatch ? bodyMatch[1]! : html;
+  const stripped = base
+    .replace(/<!doctype[^>]*>/gi, "")
+    .replace(/<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)/gi, "")
+    .replace(/<style\b[^>]*>[\s\S]*?(?:<\/style\s*>|$)/gi, "")
+    .replace(
+      /<(iframe|object|applet|form|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,
+      "",
+    )
+    .replace(/<\/?(?:iframe|object|embed|applet|base|link|meta|form|noscript)\b[^>]*\/?>/gi, "")
+    .replace(/<\/?(?:html|head|body|section)\b[^>]*>/gi, "")
+    .trim();
+  return sanitizeHtmlTagAttributes(stripped);
+}
+
 /**
  * Stitches multiple single-page PDF HTML documents (supporting both real-host headless HTML
  * and mock `<head>`/`<body>` HTML) into a single continuous-scroll document with per-page
- * relative positioning and a unified text-layer align + selection handler.
+ * relative positioning, strict script/event-handler sanitization, and a unified text-layer
+ * align + selection handler.
  */
 export function stitchContinuousPdfHtml(pages: readonly string[], headSource: string): string {
-  const headMatch = /<head[^>]*>([\s\S]*?)<\/head>/i.exec(headSource);
-  const extractedHead = headMatch
-    ? headMatch[1]!
-    : [
-        ...(headSource.match(/<meta\b[^>]*>/gi) ?? []),
-        ...(headSource.match(/<style\b[^>]*>[\s\S]*?<\/style>/gi) ?? []),
-      ].join("\n") || `<meta charset="utf-8">`;
+  const extractedHead = sanitizeStitchedHead(headSource);
 
   const sections = pages
     .map((html, idx) => {
       if (!html) return "";
-      const bodyMatch = /<body[^>]*>([\s\S]*?)<\/body>/i.exec(html);
-      const inner = bodyMatch
-        ? bodyMatch[1]!
-        : html
-            .replace(/<!doctype[^>]*>/gi, "")
-            .replace(/<meta\b[^>]*>/gi, "")
-            .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "")
-            .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-            .trim();
+      const inner = sanitizeStitchedPageBody(html);
+      if (!inner) return "";
       return `<section id="page-${idx + 1}" data-page="${idx + 1}">${inner}</section>`;
     })
     .filter(Boolean)

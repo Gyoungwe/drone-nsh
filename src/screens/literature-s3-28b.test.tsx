@@ -8,7 +8,7 @@ import {
   normalizeCitations,
   normalizeTerms,
 } from "./literature/bibtex";
-import { buildHighlightScript } from "./literature/LazyArtifactWebView";
+import { buildHighlightScript, decoratePreviewHtml } from "./literature/LazyArtifactWebView";
 import { stitchContinuousPdfHtml } from "./literature/LiteratureReaderView";
 import { pickerPaths } from "./literature/LiteratureScreen";
 import { createMockFixtureDriver } from "../client/mock-driver";
@@ -124,6 +124,101 @@ describe("S3-28b LiteratureScreen comprehensive redesign", () => {
     }
     expect(emptyErrCode).toBe("INVALID_ARGS");
     driver.disconnect();
+  });
+
+  test("red-team XSS & injection hardening: highlight script, continuous HTML stitching, BibTeX/RIS & path boundaries", () => {
+    // Attack Vector 1: </script>, HTML comments, U+2028/U+2029, quotes/backticks, regex metacharacters & quantifiers
+    const vectors = [
+      "</script><img src=x onerror=alert(1)>",
+      "foo\u2028bar\u2029baz",
+      "<!-- comment --> `backtick` 'single' \"double\"",
+      "(a+)+$",
+      "a{5,2} \\cite{foo}",
+    ];
+    for (const v of vectors) {
+      const s = buildHighlightScript(v);
+      expect(s).not.toContain("innerHTML");
+      expect(s.slice(8, -9)).not.toContain("</script");
+      expect(s.slice(8, -9)).not.toContain("<!--");
+      expect(s.slice(8, -9)).not.toContain("-->");
+      expect(s).not.toContain("\u2028");
+      expect(s).not.toContain("\u2029");
+    }
+    // Verify `{` and `}` are escaped in the highlight regex builder so `a{5,2}` cannot throw SyntaxError
+    const braceScript = buildHighlightScript("a{5,2}");
+    expect(braceScript).toContain("[.*+?^${}()|[\\]\\\\]");
+    expect(braceScript).toContain("data-drone-hl");
+    expect(braceScript).toContain("op.normalize()");
+
+    // Attack Vector 1b & 2: decoratePreviewHtml prevents String.replace $`/$'/$& expansion XSS,
+    // preserves literal \\$& in highlight script, rejects CSS breakout in zoom, and targets last </body>
+    const sampleDoc =
+      '<!doctype html><html><head><meta charset="utf-8"></head><body><p>literal </body> text</p></body></html>';
+    const decorated = decoratePreviewHtml(sampleDoc, {
+      zoom: "1;}</style><script>alert(1)</script><style>body{",
+      highlightQuery: "$`;alert(1);// $& $' $$",
+    })!;
+    expect(decorated).not.toContain("<script>alert(1)</script>");
+    expect(decorated).not.toContain("body{zoom:");
+    expect(decorated).toContain('q="$`;alert(1);// $& $\' $$"');
+    expect(decorated).toContain('"\\\\$&"');
+    expect(decorated).not.toContain('"\\\\</body>"');
+    expect(decorated.endsWith("</script></body></html>")).toBe(true);
+    // Valid numeric zoom and fit zoom still apply cleanly
+    expect(decoratePreviewHtml(sampleDoc, { zoom: "1.25" })).toContain("<style>body{zoom:1.25;}</style></head>");
+    expect(decoratePreviewHtml(sampleDoc, { zoom: "fit" })).toContain("width:calc(100% - 24px) !important");
+
+    // Attack Vector 3: stitchContinuousPdfHtml strips scripts in <body>/<head>, event handlers, javascript: URIs, and structural breakouts
+    const maliciousHead =
+      '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=javascript:alert(1)"><script>alert("head")</script><style>.ok{color:#111}</style></head><body></body></html>';
+    const maliciousPage1 =
+      '<body><img src="data:image/jpeg;base64,AAA" onerror="alert(1)"><img/onload=alert(2) src="data:image/png;base64,BBB"><a href="javascript:alert(3)">link</a><script>alert("body")</script><iframe src="https://evil.test"></iframe></section><span>P1</span></body>';
+    const maliciousPage2 =
+      '<div onclick=alert(4)>P2</div><script>unclosed_script()';
+    const stitched = stitchContinuousPdfHtml([maliciousPage1, maliciousPage2], maliciousHead);
+    expect(stitched).not.toContain('alert("head")');
+    expect(stitched).not.toContain('alert("body")');
+    expect(stitched).not.toContain("unclosed_script");
+    expect(stitched).not.toContain("onerror");
+    expect(stitched).not.toContain("onload");
+    expect(stitched).not.toContain("onclick");
+    expect(stitched).not.toContain("javascript:");
+    expect(stitched).not.toContain("http-equiv");
+    expect(stitched).not.toContain("<iframe");
+    expect(stitched).toContain('src="data:image/jpeg;base64,AAA"');
+    expect(stitched).toContain('src="data:image/png;base64,BBB"');
+    expect(stitched).toContain(".ok{color:#111}");
+
+    // Attack Vector 4: pickerPaths rejects traversal (`..`), UNC (`//`), and NUL bytes on both POSIX and Windows
+    expect(() => pickerPaths('["/Users/alice/../secret.pdf"]')).toThrow();
+    expect(() => pickerPaths('["C:\\\\Users\\\\..\\\\secret.pdf"]')).toThrow();
+    expect(() => pickerPaths('["//server/share/paper.pdf"]')).toThrow();
+    expect(() => pickerPaths('["/Users/alice/paper\\u0000.pdf"]')).toThrow();
+    expect(pickerPaths('["/Users/alice/paper..v2.pdf"]')).toEqual(["/Users/alice/paper..v2.pdf"]);
+
+    // Attack Vector 5: BibTeX & RIS resist ^, ~, U+2028/U+2029, NUL, and newline injection
+    const base = INITIAL_LITERATURE[0]!;
+    const bibInject = formatBibTeX({
+      ...base,
+      title: "x^2 ~approx\u2028line2\u0000{end}",
+      doi: "10.1000/a\n}evil\u2029x",
+    });
+    expect(bibInject).toContain("\\textasciicircum{}");
+    expect(bibInject).toContain("\\textasciitilde{}");
+    expect(bibInject).not.toContain("\u2028");
+    expect(bibInject).not.toContain("\u2029");
+    expect(bibInject).not.toContain("\u0000");
+    expect(bibInject).not.toContain("\n}evil");
+
+    const risInject = formatRIS({
+      ...base,
+      title: "Paper\u2028ER  - \r\nTY  - BOOK\u0000",
+      authors: "Alice\nER  - , Bob",
+    });
+    expect(risInject).not.toContain("\u2028");
+    expect(risInject).not.toContain("\u0000");
+    expect(risInject.split("\n").filter((l) => l.startsWith("ER  -")).length).toBe(1);
+    expect(risInject.split("\n").filter((l) => l.startsWith("TY  -")).length).toBe(1);
   });
 
   test("initial load selects the 1st sorted row (Budden 2023), hides institution login, switches to Bookshelf, and handles empty search recovery", async () => {

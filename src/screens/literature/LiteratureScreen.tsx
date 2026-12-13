@@ -64,8 +64,9 @@ export function pickerPaths(json: string): string[] {
     !value.every(
       (path) =>
         typeof path === "string" &&
-        /^(?:\/|[A-Za-z]:[\\/])/.test(path) &&
-        !path.includes("\0"),
+        /^(?:\/(?!\/)|[A-Za-z]:[\\/])/.test(path) &&
+        !path.includes("\0") &&
+        !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path),
     )
   ) {
     throw new Error("Invalid picker response");
@@ -1007,7 +1008,15 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
             if (!/^file:\/\/(localhost)?\//i.test(uri)) continue;
             try {
               const decoded = decodeURIComponent(uri.replace(/^file:\/\/(localhost)?/i, ""));
-              files.push(decoded.replace(/^\/([A-Za-z]:\/)/, "$1"));
+              const normalized = decoded.replace(/^\/([A-Za-z]:\/)/, "$1");
+              if (
+                normalized.includes("\0") ||
+                !/^(?:\/(?!\/)|[A-Za-z]:[\\/])/.test(normalized) ||
+                /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(normalized)
+              ) {
+                continue;
+              }
+              files.push(normalized);
             } catch {
               continue;
             }
