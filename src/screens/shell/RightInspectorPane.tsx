@@ -6,9 +6,12 @@ import { Button, Input } from "nsh/base";
 import type {
   ContextBreakdownSegment,
   ContextUsageSnapshot,
+  KnowledgeProposal,
+  KnowledgeProposalPreview,
   MemoryItem,
   MemoryProposal,
   ProjectSpace,
+  ResolveKnowledgeProposalOptions,
   ResolveProposalOptions,
   WorkspaceEntry,
 } from "../../client/types";
@@ -16,6 +19,7 @@ import { language } from "../../i18n";
 import { HorizonStreamBar, RollingNumber } from "../../motion";
 import { InlineBanner, MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
 import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { KnowledgeProposalCard } from "./KnowledgeProposalCard";
 import { shellStr } from "./strings";
 
 export type InspectorMode = "conversation" | "projects" | "knowledge" | "custom";
@@ -82,6 +86,21 @@ export interface RightInspectorPaneProps {
     action: "accept_project" | "accept_global" | "dismiss",
     options?: ResolveProposalOptions,
   ) => void;
+  /** Knowledge route: Wiki / Knowledge sedimentation proposals. */
+  knowledgeProposals?: readonly KnowledgeProposal[];
+  /** Optional proposal ID whose diff preview should open automatically. */
+  defaultPreviewProposalId?: string;
+  /** Load full unified diff preview for a knowledge proposal. */
+  onPreviewKnowledgeProposal?: (
+    id: string,
+    projectCwd?: string,
+  ) => Promise<KnowledgeProposalPreview>;
+  /** Accept or reject a knowledge proposal (passes proposalHash & projectCwd). */
+  onResolveKnowledgeProposal?: (
+    id: string,
+    decision: "accept" | "reject",
+    options?: ResolveKnowledgeProposalOptions,
+  ) => Promise<boolean> | void;
   /** Optional error message when resolving a proposal fails. */
   proposalError?: string | null;
   /** Dismiss the proposal error banner. */
@@ -139,8 +158,18 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
   const memBodyDraft = signal("");
 
   // Inline proposal refinement & target project drafts (keyed by proposal id)
+  const proposalFilter = signal<"all" | "knowledge" | "memory">("all");
   const expandedProposal = signal<string | null>(null);
   const pending = () => (props.memoryProposals ?? []).filter(p => p.status === "pending");
+  const pendingKnowledge = () =>
+    (props.knowledgeProposals ?? []).filter((p) => p.status === "pending");
+  const totalPending = () => pendingKnowledge().length + pending().length;
+  const showKnowledgeList = () =>
+    (proposalFilter() === "all" || proposalFilter() === "knowledge") &&
+    pendingKnowledge().length > 0;
+  const showMemoryList = () =>
+    (proposalFilter() === "all" || proposalFilter() === "memory") &&
+    pending().length > 0;
   const zh = () => language() === "zh";
   const activeProjects = () => (props.projects ?? []).filter((p) => !p.archived);
   const editingProposalId = signal<string | null>(null);
@@ -585,7 +614,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
         </Scroll>
       </If>
 
-      {/* Priority 4: Knowledge Route Inspector — Plan B Minimalist Memory Proposal Inbox ONLY */}
+      {/* Priority 4: Knowledge Route Inspector — Plan B Minimalist Unified Proposal Inbox (Wiki + Memory) */}
       <If when={!props.previewArtifact && isKnowledgeMode()}>
         <Scroll
           testID="inspector-knowledge-panel"
@@ -606,10 +635,40 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
               {shellStr("inspector.kbProposalsTitle")}
             </Text>
-            <MetaTag tone={pending().length > 0 ? "accent" : "default"}>
-              {`${pending().length}`}
+            <MetaTag testID="inspector-kb-proposals-count" tone={totalPending() > 0 ? "accent" : "default"}>
+              {`${totalPending()}`}
             </MetaTag>
           </View>
+
+          {/* Lightweight Segmented Filter: All | Knowledge | Memory */}
+          <Segmented<"all" | "knowledge" | "memory">
+            testID="inspector-proposal-filter"
+            size="sm"
+            fullWidth
+            label={shellStr("inspector.kbProposalsTitle")}
+            value={proposalFilter()}
+            onChange={(next) => proposalFilter.set(next)}
+            options={[
+              {
+                value: "all",
+                label: shellStr("inspector.kbFilterAll"),
+                count: totalPending(),
+                testID: "proposal-filter-all",
+              },
+              {
+                value: "knowledge",
+                label: shellStr("inspector.kbFilterKnowledge"),
+                count: pendingKnowledge().length,
+                testID: "proposal-filter-knowledge",
+              },
+              {
+                value: "memory",
+                label: shellStr("inspector.kbFilterMemory"),
+                count: pending().length,
+                testID: "proposal-filter-memory",
+              },
+            ]}
+          />
 
           {/* Explicit Error Banner (never swallow resolve errors silently) */}
           <If when={Boolean(props.proposalError)}>
@@ -635,7 +694,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
           </If>
 
           {/* Empty Inbox */}
-          <If when={pending().length === 0}>
+          <If when={totalPending() === 0}>
             <View testID="inspector-kb-proposals-empty" style={{ paddingVertical: 24, alignItems: "center", gap: 4 }}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
                 {shellStr("inspector.kbProposalsEmpty")}
@@ -643,10 +702,29 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
             </View>
           </If>
 
-          {/* Paper Light Hairline-Separated Proposals List (zero nested card boxes) */}
-          <If when={pending().length > 0}>
+          {/* Paper Light Hairline-Separated Unified Proposals List (zero nested card boxes) */}
+          <If when={totalPending() > 0}>
             <View testID="inspector-kb-proposals" style={{ gap: 0 }}>
-              <Each of={pending()} key={(p) => p.id}>
+              {/* Knowledge / Wiki Proposals */}
+              <If when={showKnowledgeList()}>
+                <View testID="inspector-wiki-proposals" style={{ gap: 0 }}>
+                  <Each of={pendingKnowledge()} key={(p) => p.id}>
+                    {(kp) => (
+                      <KnowledgeProposalCard
+                        proposal={kp()}
+                        defaultPreviewOpen={props.defaultPreviewProposalId === kp().id}
+                        onPreview={props.onPreviewKnowledgeProposal}
+                        onResolve={props.onResolveKnowledgeProposal}
+                      />
+                    )}
+                  </Each>
+                </View>
+              </If>
+
+              {/* Memory Proposals */}
+              <If when={showMemoryList()}>
+                <View testID="inspector-memory-proposals" style={{ gap: 0 }}>
+                  <Each of={pending()} key={(p) => p.id}>
                 {(prop) => {
                   const isEditing = () => editingProposalId() === prop().id;
                   const isExpanded = () => expandedProposal() === prop().id;
@@ -899,6 +977,22 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                   );
                 }}
               </Each>
+                </View>
+              </If>
+
+              {/* Filtered-Empty Hint */}
+              <If when={!showKnowledgeList() && !showMemoryList()}>
+                <View
+                  testID="inspector-kb-proposals-filtered-empty"
+                  style={{ paddingVertical: 20, alignItems: "center" }}
+                >
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
+                    {proposalFilter() === "knowledge"
+                      ? shellStr("inspector.kbWikiEmpty")
+                      : shellStr("inspector.kbMemoryEmpty")}
+                  </Text>
+                </View>
+              </If>
             </View>
           </If>
         </Scroll>

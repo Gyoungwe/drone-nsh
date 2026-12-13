@@ -46,6 +46,8 @@ export interface KnowledgeScreenProps {
   pendingCount?: number;
   onShowPending?: () => void;
   memoryRevision?: number;
+  knowledgeRevision?: number;
+  knowledgeFocusPath?: string | null;
   initialTab?: KnowledgeTopTab;
   testID?: string;
 }
@@ -309,6 +311,33 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
     }
     await loadNote(targetPath, targetClient, true);
   };
+
+  // Refresh tree & active note whenever a wiki proposal is accepted
+  let lastKnowledgeRev = props.knowledgeRevision ?? 0;
+  effect(() => {
+    const rev = props.knowledgeRevision ?? 0;
+    if (!ready() || rev === lastKnowledgeRev) return;
+    lastKnowledgeRev = rev;
+    const focusPath = props.knowledgeFocusPath ?? selectedPath() ?? undefined;
+    const targetClient = props.client;
+    const doc = activeDoc();
+    const hasUnsavedDraft = Boolean(doc && doc.content !== draftContent());
+    const task = hasUnsavedDraft
+      ? readTree(targetClient).then((nodes) => {
+          if (props.client !== targetClient) return;
+          noVaultBound.set(false);
+          treeNodes.set(nodes);
+          expandedIds.set(collectTopFolderIds(nodes));
+        })
+      : refreshTree(targetClient, focusPath);
+    void task
+      .then(async () => {
+        if (props.client !== targetClient) return;
+        const nextVaults = await targetClient.knowledge.listVaults().catch(() => vaults());
+        if (props.client === targetClient) vaults.set(nextVaults);
+      })
+      .catch(() => undefined);
+  });
 
   // Bootstrap tree and vaults: auto-expand top folders and open first visible note
   effect(() => {

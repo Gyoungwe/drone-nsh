@@ -7,6 +7,7 @@ export interface SegmentedOption<T extends string = string> {
   label: string;
   count?: number;
   disabled?: boolean;
+  testID?: string;
 }
 
 export interface SegmentedProps<T extends string = string> {
@@ -48,6 +49,7 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
           const isSelected = () => props.value === opt().value;
           return (
             <Toggle
+              testID={opt().testID}
               pressed={isSelected()}
               disabled={opt().disabled}
               onChange={() => props.onChange(opt().value)}

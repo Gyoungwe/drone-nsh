@@ -12,8 +12,10 @@ import {
   INITIAL_INTEGRATIONS,
   INITIAL_JOBS,
   INITIAL_KNOWLEDGE_DOCS,
+  INITIAL_KNOWLEDGE_PROPOSALS,
   INITIAL_KNOWLEDGE_TREE,
   INITIAL_KNOWLEDGE_VAULTS,
+  type MockKnowledgeProposalFixture,
   INITIAL_LITERATURE,
   INITIAL_LOCAL_EXTENSIONS,
   INITIAL_MEMORY_ITEMS,
@@ -45,6 +47,8 @@ import type {
   IntegrationToggleEntry,
   KnowledgeDocument,
   KnowledgeNode,
+  KnowledgeProposal,
+  KnowledgeProposalPreview,
   KnowledgeVaultInfo,
   LiteratureRecord,
   LocalExtensionEntry,
@@ -161,6 +165,10 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     Object.entries(INITIAL_KNOWLEDGE_DOCS).map(([k, v]) => [k, { ...v, tags: [...v.tags] }]),
   );
   const vaults: KnowledgeVaultInfo[] = INITIAL_KNOWLEDGE_VAULTS.map((v) => ({ ...v }));
+  const knowledgeProposals: MockKnowledgeProposalFixture[] = INITIAL_KNOWLEDGE_PROPOSALS.map((p) => ({
+    ...p,
+    ...(p.warnings ? { warnings: [...p.warnings] } : {}),
+  }));
   const literatureRecords: LiteratureRecord[] = INITIAL_LITERATURE.map((r) => ({ ...r }));
   let institutionStatus: InstitutionLoginStatus = { ...INITIAL_INSTITUTION_STATUS };
   const workspaceFiles = new Map<string, string>([
@@ -829,6 +837,115 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           fixedCount: 3,
           summary: `已完成 ${target} 知识库体检：核查 ${checkedFiles} 篇笔记，已自动修复 2 处孤立双链与 1 处重复标签。`,
         };
+      },
+
+      async listProposals(projectCwd?: string): Promise<KnowledgeProposal[]> {
+        const filterCwd = projectCwd?.trim();
+        return knowledgeProposals
+          .filter((p) => p.status === "pending" && (!filterCwd || p.sourceProjectCwd === filterCwd))
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+          .map(({ proposedMarkdown: _pm, currentMarkdown: _cm, warnings: _w, ...proposal }) => ({
+            ...proposal,
+          }));
+      },
+
+      async previewProposal(id: string, _projectCwd?: string): Promise<KnowledgeProposalPreview> {
+        const prop = knowledgeProposals.find((p) => p.id === id);
+        if (!prop) {
+          throw Object.assign(new Error(`Knowledge proposal not found: ${id}`), { code: "NOT_FOUND" });
+        }
+        const liveCurrent = docs.get(prop.targetPath)?.content ?? prop.currentMarkdown;
+        const diffPreview =
+          prop.diffPreview ||
+          buildUnifiedDiff(prop.targetPath, liveCurrent ?? "", prop.proposedMarkdown);
+        return {
+          id: prop.id,
+          proposalHash: prop.proposalHash,
+          title: prop.title,
+          targetPath: prop.targetPath,
+          diffPreview,
+          proposedMarkdown: prop.proposedMarkdown,
+          ...(liveCurrent !== undefined ? { currentMarkdown: liveCurrent } : {}),
+          ...(prop.modelReviewSummary ? { modelReviewSummary: prop.modelReviewSummary } : {}),
+          ...(prop.warnings ? { warnings: [...prop.warnings] } : {}),
+        };
+      },
+
+      async resolveProposal(id, decision, options) {
+        const idx = knowledgeProposals.findIndex((p) => p.id === id);
+        if (idx < 0) {
+          throw Object.assign(new Error(`Knowledge proposal not found: ${id}`), { code: "NOT_FOUND" });
+        }
+        const prop = knowledgeProposals[idx]!;
+        if (prop.status !== "pending") {
+          throw Object.assign(new Error(`Knowledge proposal already ${prop.status}: ${id}`), {
+            code: "CONFLICT",
+          });
+        }
+        if (options?.proposalHash && options.proposalHash !== prop.proposalHash) {
+          throw Object.assign(
+            new Error("Proposal hash mismatch: proposal has been updated externally"),
+            { code: "CONFLICT" },
+          );
+        }
+
+        if (decision === "reject") {
+          knowledgeProposals[idx] = { ...prop, status: "rejected" };
+          return { id: prop.id, status: "rejected", targetPath: prop.targetPath };
+        }
+
+        const normalizedPath = prop.targetPath.replace(/\\/g, "/").replace(/^\/+/, "");
+        const existingDoc = docs.get(normalizedPath);
+        const nextDoc: KnowledgeDocument = {
+          path: normalizedPath,
+          title: prop.title || existingDoc?.title || normalizedPath,
+          content: prop.proposedMarkdown,
+          updatedAt: Date.now(),
+          tags: existingDoc ? [...existingDoc.tags] : ["Wiki提案", "规程"],
+        };
+        docs.set(normalizedPath, nextDoc);
+
+        const hasNoteInTree = (nodes: readonly KnowledgeNode[]): boolean =>
+          nodes.some((n) =>
+            n.kind === "note" ? n.path === normalizedPath : hasNoteInTree(n.children ?? []),
+          );
+
+        if (!hasNoteInTree(knowledgeTree)) {
+          const noteNode: KnowledgeNode = {
+            id: `kn-prop-${prop.id}`,
+            path: normalizedPath,
+            title: nextDoc.title,
+            kind: "note",
+            tags: [...nextDoc.tags],
+          };
+          const slashIdx = normalizedPath.indexOf("/");
+          if (slashIdx > 0) {
+            const folderPath = normalizedPath.slice(0, slashIdx);
+            const folder = knowledgeTree.find((n) => n.kind === "folder" && n.path === folderPath);
+            if (folder) {
+              const fIdx = knowledgeTree.indexOf(folder);
+              knowledgeTree[fIdx] = { ...folder, children: [...(folder.children ?? []), noteNode] };
+            } else {
+              knowledgeTree.push({
+                id: `kn-folder-${folderPath}`,
+                path: folderPath,
+                title: folderPath,
+                kind: "folder",
+                children: [noteNode],
+              });
+            }
+          } else {
+            knowledgeTree.push(noteNode);
+          }
+          const activeIdx = vaults.findIndex((v) => v.active);
+          if (activeIdx >= 0) {
+            const curVault = vaults[activeIdx]!;
+            vaults[activeIdx] = { ...curVault, noteCount: curVault.noteCount + 1 };
+          }
+        }
+
+        knowledgeProposals[idx] = { ...prop, status: "applied" };
+        return { id: prop.id, status: "applied", targetPath: normalizedPath };
       },
     },
 

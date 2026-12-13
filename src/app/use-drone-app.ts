@@ -17,12 +17,15 @@ import {
   type DroneEvent,
   type FastBrainStatus,
   type KnowledgeDocument,
+  type KnowledgeProposal,
+  type KnowledgeProposalPreview,
   type LiteratureRecord,
   type MemoryItem,
   type MemoryProposal,
   type ModelInfo,
   type PermissionRequest,
   type ProjectSpace,
+  type ResolveKnowledgeProposalOptions,
   type ResolveProposalOptions,
   type SessionSummary,
   type SkillCatalogEntry,
@@ -141,6 +144,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
   const memoryItems = signal<MemoryItem[]>([]);
   const memoryProposals = signal<MemoryProposal[]>([]);
+  const knowledgeProposals = signal<KnowledgeProposal[]>([]);
   const proposalError = signal<string | null>(null);
   const clearProposalError = () => proposalError.set(null);
   let canLeaveNote: (() => boolean) | undefined;
@@ -179,6 +183,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const squadronTab = signal<SquadronTabId>("bots");
   const settingsTab = signal<SettingsTabId>("models");
   const memoryRevision = signal(0);
+  const knowledgeRevision = signal(0);
+  const knowledgeFocusPath = signal<string | null>(null);
   const squadronRevision = signal(0);
   const commandOpen = signal(false);
 
@@ -211,6 +217,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
   let artifactPreviewSeq = 0;
   const resolvingProposalIds = new Set<string>();
+  const resolvingKnowledgeProposalIds = new Set<string>();
 
   const activeProject = (): ProjectSpace | null =>
     projects().find((p) => !p.archived && p.cwd === activeCwd()) ?? null;
@@ -244,6 +251,13 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const refreshSessionsList = (activeClient: DroneClient) =>
     refreshIfCurrent(activeClient, () => activeClient.sessions.list(), list => sessions.set(list));
 
+  const refreshKnowledgeProposals = (activeClient: DroneClient) =>
+    refreshIfCurrent(
+      activeClient,
+      () => activeClient.knowledge.listProposals(),
+      list => knowledgeProposals.set(list),
+    );
+
   const handleClientEvent = (activeClient: DroneClient, event: DroneEvent) => {
     if (client() !== activeClient) return;
 
@@ -275,6 +289,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       case "stream_delta": {
         if (event.done) {
           void refreshSessionsList(activeClient);
+          void refreshKnowledgeProposals(activeClient);
           if (event.sessionId === activeSessionId()) {
             void refreshSessionContext(event.sessionId, activeClient);
             void refreshWorkspaceFiles(activeCwd(), activeClient);
@@ -353,6 +368,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         jobList,
         memList,
         propList,
+        wikiPropList,
         quotaSnap,
       ] = await Promise.all([
         nextClient.sessions.list(),
@@ -365,6 +381,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         nextClient.ops.listJobs(),
         nextClient.memory?.list() ?? Promise.resolve([]),
         nextClient.memory?.listProposals() ?? Promise.resolve([]),
+        nextClient.knowledge.listProposals().catch(() => [] as KnowledgeProposal[]),
         nextClient.statusBar?.quota().catch(() => null) ?? null,
       ]);
       if (seq !== connectSeq || connectionState() !== "connected") return;
@@ -380,6 +397,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         jobs.set(jobList);
         memoryItems.set(memList);
         memoryProposals.set(propList);
+        knowledgeProposals.set(wikiPropList);
         accountQuota.set(quotaSnap);
         retryDelay = 2000;
         selectedModelId.set(pickEnabledModelId(modelList, settingsSnap.defaultModel));
@@ -432,6 +450,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     });
     if (next === "projects") {
       void refreshWorkspaceFiles(activeCwd(), client());
+    } else if (next === "knowledge") {
+      void refreshKnowledgeProposals(client());
     }
   };
 
@@ -786,6 +806,77 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     }
   };
 
+  const previewKnowledgeProposal = async (
+    id: string,
+    projectCwd?: string,
+  ): Promise<KnowledgeProposalPreview> => {
+    const target = knowledgeProposals().find((p) => p.id === id);
+    const resolvedCwd = projectCwd?.trim() || target?.sourceProjectCwd?.trim() || undefined;
+    return client().knowledge.previewProposal(id, resolvedCwd);
+  };
+
+  const resolveKnowledgeProposal = async (
+    id: string,
+    decision: "accept" | "reject",
+    options?: ResolveKnowledgeProposalOptions,
+  ): Promise<boolean> => {
+    const target = knowledgeProposals().find((p) => p.id === id);
+    if (!target || target.status !== "pending" || resolvingKnowledgeProposalIds.has(id)) {
+      return false;
+    }
+
+    const proposalHash = options?.proposalHash ?? target.proposalHash;
+    const projectCwd = options?.projectCwd?.trim() || target.sourceProjectCwd?.trim() || undefined;
+    const resolvedOptions: ResolveKnowledgeProposalOptions = {
+      ...(proposalHash ? { proposalHash } : {}),
+      ...(projectCwd ? { projectCwd } : {}),
+    };
+
+    proposalError.set(null);
+    const cur = client();
+    resolvingKnowledgeProposalIds.add(id);
+    try {
+      const res = await cur.knowledge.resolveProposal(id, decision, resolvedOptions);
+      if (client() !== cur) return false;
+      batch(() => {
+        knowledgeProposals.update((list) =>
+          list.map((p) =>
+            p.id === id
+              ? { ...p, status: decision === "reject" ? "rejected" : "applied" }
+              : p,
+          ),
+        );
+        if (decision === "accept") {
+          knowledgeFocusPath.set(res.targetPath ?? target.targetPath);
+          knowledgeRevision.update((n) => n + 1);
+        }
+      });
+      return true;
+    } catch (err) {
+      if (client() !== cur) return false;
+      const code = (err as { code?: unknown } | null)?.code;
+      const msg = err instanceof Error ? err.message : String(err ?? "");
+      const isConflict = code === "CONFLICT" || /conflict|hash mismatch|modified externally/i.test(msg);
+      proposalError.set(
+        isConflict
+          ? language() === "zh"
+            ? "知识提案发生冲突（CONFLICT）：提案已过期或目标笔记已被外部修改，请重新预览确认后再采纳。"
+            : "Proposal conflict (CONFLICT): the proposal or target note changed externally. Preview again before accepting."
+          : actionError(
+              err,
+              "无法处理该知识提案，请检查知识库路径与写入权限后重试。",
+              "Could not resolve knowledge proposal. Check the knowledge base path and write permissions.",
+            ),
+      );
+      if (isConflict) {
+        void refreshKnowledgeProposals(cur);
+      }
+      return false;
+    } finally {
+      resolvingKnowledgeProposalIds.delete(id);
+    }
+  };
+
   const openArtifactPath = async (info: {
     id: string;
     title: string;
@@ -1106,6 +1197,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     stageSummary,
     memoryItems,
     memoryProposals,
+    knowledgeProposals,
     proposalError,
     clearProposalError,
     registerNoteGuard,
@@ -1125,6 +1217,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     squadronTab,
     settingsTab,
     memoryRevision,
+    knowledgeRevision,
+    knowledgeFocusPath,
     squadronRevision,
     commandOpen,
     statusBarItems,
@@ -1151,6 +1245,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     askDroneAboutPaper,
     saveMemoryItem,
     resolveMemoryProposal,
+    previewKnowledgeProposal,
+    resolveKnowledgeProposal,
     openFilePreview,
     listWorkspaceSubdir,
     openAttachmentPreview,
