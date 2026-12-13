@@ -667,16 +667,6 @@ export function ConversationScreen(props: ConversationScreenProps) {
             </View>
           </If>
 
-          <If when={activeChildren().length > 0}>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
-              <Each of={activeChildren()} key={item => item.childSessionId}>
-                {item => <V2Button testID={"active-child-" + item().childSessionId} size="xs" variant="secondary"
-                  onPress={() => { restoreY = scrollY; activeSubagent.set(item()); }}>
-                  {(item().status === "blocked" ? "待回复 · " : "执行中 · ") + (item().task || item().title).slice(0, 18)}
-                </V2Button>}
-              </Each>
-            </View>
-          </If>
           <List
             ref={list=>{if(restoreY!==null){const offset=restoreY;restoreY=null;requestAnimationFrame(()=>list.scrollToOffset({offset,animated:false}));}}}
             onScroll={e=>{scrollY=e.offset.y;}}
@@ -735,7 +725,14 @@ export function ConversationScreen(props: ConversationScreenProps) {
               />
             )}
           </List>
-          <TurnProposals session={props.sessionId} client={props.client} cwd={sessionMeta()?.cwd} running={running()} />
+          <TurnProposals
+            session={props.sessionId}
+            client={props.client}
+            cwd={sessionMeta()?.cwd}
+            running={running()}
+            activeBots={activeChildren()}
+            onOpenSubagent={(handoff) => { restoreY = scrollY; activeSubagent.set(handoff); }}
+          />
 
           {/* Compact Error Banner + 1-Click Retry */}
           <If when={files.recovery()}>

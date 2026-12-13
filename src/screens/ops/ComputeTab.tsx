@@ -4,7 +4,7 @@ import { Input } from "nsh/base";
 import type { ComputeHost, ComputeJob, DroneClient } from "../../client";
 import { language } from "../../i18n";
 import { DirectTask } from "./DirectTask";
-import { HorizonStreamBar } from "../../motion";
+import { TaskCard } from "./TaskCard";
 import {
   InlineBanner,
   EditorialModal,
@@ -12,7 +12,6 @@ import {
   Segmented,
   StatusChip,
   V2Button,
-  type StatusTone,
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { opsT } from "./strings";
@@ -38,30 +37,6 @@ export interface ComputeTabProps {
   onInspectJobLog?: (job: ComputeJob, logText: string, result?: boolean) => void;
 }
 
-function mapJobState(state: ComputeJob["state"]): { tone: StatusTone; label: string } {
-  switch (state) {
-    case "running":
-      return { tone: "working", label: opsT("jobStateRunning") };
-    case "succeeded":
-      return { tone: "ok", label: opsT("jobStateSucceeded") };
-    case "failed":
-      return { tone: "err", label: opsT("jobStateFailed") };
-    case "cancelled":
-      return { tone: "warn", label: opsT("jobStateCancelled") };
-    default:
-      return { tone: "idle", label: opsT("jobStateQueued") };
-  }
-}
-
-function formatPct(ratio: number): string {
-  return `${Math.round(Math.max(0, Math.min(1, ratio)) * 100)}%`;
-}
-
-/**
- * Focused SSH/Slurm Compute tab (Paper & Ink):
- * Deliberately omits noisy CPU%/MEM% charts to highlight host availability,
- * connection checks, execution commands, live progress, logs, and cancellation.
- */
 export function ComputeTab(props: ComputeTabProps) {
   const showAddHost = signal(false);
   const hostLabelDraft = signal("");
@@ -70,12 +45,7 @@ export function ComputeTab(props: ComputeTabProps) {
 
   const testingHostId = signal<string | null>(null);
   const hostTestResults = signal<Record<string, HostTestResult>>({});
-
-  const expandedLogJobId = signal<string | null>(null);
-  const jobLogs = signal<Record<string, string>>({});
-
-  const hostLabelFor = (hostId: string): string =>
-    props.hosts.find((h) => h.id === hostId)?.label ?? "—";
+  const openJobIds = signal<Record<string, boolean>>({});
 
   const handleAddHost = () => {
     const label = hostLabelDraft().trim();
@@ -121,27 +91,6 @@ export function ComputeTab(props: ComputeTabProps) {
       .finally(() => {
         if (testingHostId() === hostId) testingHostId.set(null);
       });
-  };
-
-  const handleInspectLog = (job: ComputeJob, result = false) => {
-    if (expandedLogJobId() === job.id && !props.onInspectJobLog) {
-      expandedLogJobId.set(null);
-      return;
-    }
-    const loader = result ? props.ops.getJobResult(job.id) : props.onGetJobLog
-      ? props.onGetJobLog(job.id)
-      : Promise.resolve(job.logSnippet ?? job.name);
-    void loader.then((logText) => {
-      jobLogs.set({ ...jobLogs(), [job.id]: logText });
-      if (props.onInspectJobLog) {
-        props.onInspectJobLog(job, logText, result);
-        return;
-      }
-      expandedLogJobId.set(job.id);
-    }).catch(() => {
-      jobLogs.set({ ...jobLogs(), [job.id]: zh() ? "读取失败，请检查文件路径和主机连接。" : "Check the file path and host connection." });
-      expandedLogJobId.set(job.id);
-    });
   };
 
   const rowStyle = {
@@ -363,141 +312,17 @@ export function ComputeTab(props: ComputeTabProps) {
           </Text>
         </If>
 
-        <Each of={props.jobs} key={(j) => j.id}>
-          {(job) => {
-            const stateInfo = () => mapJobState(job().state);
-            const canCancel = () => job().state === "running" || job().state === "queued";
-            const isLogExpanded = () => expandedLogJobId() === job().id;
-            const currentLog = () => jobLogs()[job().id] ?? job().logSnippet ?? "";
-
-            return (
-              <View testID={`ops-job-row-${job().id}`} style={itemCardStyle()}>
-                <View style={rowStyle}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontWeight: "600",
-                        fontFamily: "monospace",
-                        color: palette().ink,
-                      }}
-                    >
-                      {job().name}
-                    </Text>
-                    <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-                      {hostLabelFor(job().hostId)}
-                    </Text>
-                  </View>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <Text
-                      testID={`ops-job-progress-${job().id}`}
-                      style={{
-                        fontSize: 11,
-                        fontWeight: "600",
-                        color: palette().ink,
-                        fontVariant: [...TYPOGRAPHY.tabularNums],
-                      }}
-                    >
-                      {formatPct(job().progress)}
-                    </Text>
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        color: palette().inkSubtle,
-                        fontVariant: [...TYPOGRAPHY.tabularNums],
-                      }}
-                    >
-                      {job().elapsed}
-                    </Text>
-                    <StatusChip tone={stateInfo().tone}>{stateInfo().label}</StatusChip>
-                  </View>
-                </View>
-
-                {/* Full monospace execution command */}
-                <If when={Boolean(job().command)}>
-                  <View
-                    testID={`ops-job-command-${job().id}`}
-                    style={{
-                      borderRadius: RADIUS.tag,
-                      borderWidth: 1,
-                      borderColor: palette().border,
-                      backgroundColor: palette().surface,
-                      paddingHorizontal: 9,
-                      paddingVertical: 6,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        fontFamily: "monospace",
-                        color: palette().inkMuted,
-                      }}
-                    >
-                      {`$ ${job().command ?? ""}`}
-                    </Text>
-                  </View>
-                </If>
-
-                <If when={job().state === "running"}>
-                  <HorizonStreamBar
-                    testID={`ops-job-stream-${job().id}`}
-                    active={true}
-                    progress={job().progress}
-                  />
-                </If>
-
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
-                  <V2Button
-                    testID={`ops-job-log-btn-${job().id}`}
-                    variant="secondary"
-                    size="xs"
-                    onPress={() => handleInspectLog(job())}
-                  >
-                    {isLogExpanded() ? opsT("computeHideLog") : opsT("computeViewLog")}
-                  </V2Button>
-                  <If when={!!job().hasResult && job().state === "succeeded"}>
-                    <V2Button variant="secondary" size="xs" onPress={() => handleInspectLog(job(), true)}>
-                      {zh() ? "取回结果" : "Preview result"}
-                    </V2Button>
-                  </If>
-                  <If when={canCancel()}>
-                    <V2Button
-                      testID={`ops-job-cancel-btn-${job().id}`}
-                      variant="ghost"
-                      size="xs"
-                      onPress={() => props.onCancelJob?.(job().id)}
-                    >
-                      {opsT("computeCancelJob")}
-                    </V2Button>
-                  </If>
-                </View>
-
-                {/* Inline monospace log panel */}
-                <If when={isLogExpanded()}>
-                  <View
-                    testID={`ops-job-log-panel-${job().id}`}
-                    style={{
-                      borderRadius: RADIUS.control,
-                      borderWidth: 1,
-                      borderColor: palette().borderStrong,
-                      backgroundColor: palette().surfaceSubtle,
-                      padding: 10,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        fontFamily: "monospace",
-                        color: palette().ink,
-                      }}
-                    >
-                      {currentLog()}
-                    </Text>
-                  </View>
-                </If>
-              </View>
-            );
-          }}
+        <Each of={props.jobs} key={job => job.id}>
+          {job => (
+            <TaskCard
+              job={job()}
+              ops={props.ops}
+              open={Boolean(openJobIds()[job().id])}
+              onToggle={next => openJobIds.update(map => ({ ...map, [job().id]: next }))}
+              cancel={id => props.onCancelJob?.(id)}
+              result={props.onInspectJobLog}
+            />
+          )}
         </Each>
       </View>
     </View>

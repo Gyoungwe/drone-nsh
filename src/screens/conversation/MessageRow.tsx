@@ -473,7 +473,7 @@ export function MessageRow(props: MessageRowProps) {
             }}
           />
 
-          {/* Compact Sub-Bot Handoff Card (clicks into coplanar SubagentChildView) */}
+          {/* Minimal 1-line Sub-Bot Receipt Row (clicks into coplanar SubagentChildView) */}
           <If when={handoff() !== null}>
             <Button
               testID={`msg-subagent-card-${m().id}`}
@@ -482,103 +482,75 @@ export function MessageRow(props: MessageRowProps) {
                 if (h) props.onOpenSubagent?.(h);
               }}
               style={{
-                borderRadius: RADIUS.overlay,
-                borderWidth: 1,
-                borderColor: palette().border,
-                backgroundColor: palette().surface,
-                paddingHorizontal: 12,
-                paddingVertical: 10,
-                gap: 6,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                paddingVertical: 6,
+                paddingHorizontal: 2,
               }}
             >
               <View
                 style={{
+                  flex: 1,
                   flexDirection: "row",
                   alignItems: "center",
-                  justifyContent: "space-between",
                   gap: 8,
+                  minWidth: 0,
                 }}
               >
-                <View
+                <View style={{ flexDirection: "row", alignItems: "center" }}>
+                  <BotAvatar id={handoff()?.botId} />
+                  <View
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: RADIUS.pill,
+                      marginLeft: -5,
+                      marginTop: 12,
+                      borderWidth: 1.5,
+                      borderColor: palette().canvas,
+                      backgroundColor:
+                        handoff()?.status === "failed"
+                          ? palette().destructive
+                          : handoff()?.status === "blocked"
+                            ? palette().warn
+                            : palette().ok,
+                    }}
+                  />
+                </View>
+                <Text
                   style={{
-                    flex: 1,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 6,
-                    minWidth: 0,
+                    fontSize: 13,
+                    fontWeight: "600",
+                    color: palette().ink,
+                    flexShrink: 0,
                   }}
                 >
-                  <BotAvatar id={handoff()?.botId} />
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: "600",
-                      color: palette().ink,
-                    }}
-                  >
-                    {language() === "en"
-                      ? resolveInsect(handoff()?.botId).labelEn
-                      : resolveInsect(handoff()?.botId).labelZh}
-                  </Text>
-                  <Text
-                    style={{
-                      flex: 1,
-                      fontSize: 12,
-                      color: palette().inkMuted,
-                      numberOfLines: 1,
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {handoff()?.task || handoff()?.title || "子任务"}
-                  </Text>
-                </View>
-
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <StatusChip tone={handoffStatusTone(handoff()?.status ?? "completed", handoff()?.verdict)}>
-                    {handoffStatusLabel(handoff()?.status ?? "completed")}
-                  </StatusChip>
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      fontFamily: "monospace",
-                      color: palette().inkSubtle,
-                      fontVariant: [...TYPOGRAPHY.tabularNums],
-                    }}
-                  >
-                    {[
-                      ct("conv.subagentSteps", { count: handoff()?.stepCount ?? 0 }),
-                      formatDurationCompact(handoff()?.durationMs),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </Text>
-                </View>
+                  {language() === "en"
+                    ? resolveInsect(handoff()?.botId).labelEn
+                    : resolveInsect(handoff()?.botId).labelZh}
+                </Text>
+                <Text
+                  style={{
+                    flex: 1,
+                    fontSize: 13,
+                    color: palette().inkMuted,
+                    numberOfLines: 1,
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {handoff()?.task || handoff()?.title || handoff()?.summary || "子任务"}
+                </Text>
               </View>
 
-              <Text
-                style={{
-                  fontSize: 12,
-                  lineHeight: 18,
-                  color: palette().inkMuted,
-                  numberOfLines: 2,
-                  textOverflow: "ellipsis",
-                }}
-              >
-                {handoff()?.summary ?? ""}
-              </Text>
-
-              <If when={handoff()?.status === "completed" || handoff()?.status === "failed"}>
-                <Text testID={"receipt-" + m().id} style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
-                  {receiptLabel(handoff())}
-                </Text>
-              </If>
-              <Each of={recentSteps(handoff())} key={(line,i)=>String(i)}>
-                {line=><Text style={{fontSize:12,color:palette().inkMuted,numberOfLines:1}}>{line()}</Text>}
-              </Each>
-              <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-                <Text style={{ fontSize: 11, fontWeight: "500", color: palette().ink }}>
-                  {ct("conv.subagentOpen")}
-                </Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                <If when={handoff()?.status === "completed" || handoff()?.status === "failed"}>
+                  <Text testID={"receipt-" + m().id} style={{ fontSize: 11, color: palette().inkSubtle }}>
+                    {receiptLabel(handoff())}
+                  </Text>
+                </If>
+                <Text style={{ fontSize: 15, color: palette().inkSubtle }}>{"›"}</Text>
               </View>
             </Button>
           </If>

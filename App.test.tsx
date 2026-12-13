@@ -91,11 +91,10 @@ test("E2E 2: 6-item sidebar, StatusBar quick jumps (Projects default-open inspec
   expect(app.texts().join("\n")).toContain("sbatch --gres=gpu:a100:4");
 
   await app.press("id:ops-job-log-btn-job-4821");
-  await app.waitFor("id:inspector-joblog-slot");
-  await app.waitFor("id:inspector-joblog-text");
-  expect(app.texts().join("\n")).toContain("Epoch 170/250");
-  await app.press("id:inspector-joblog-close");
-  await app.waitUntil(() => !app.shows("id:workbench-inspector"));
+  await app.waitFor("id:ops-job-log-panel-job-4821");
+  await app.waitUntil(() => app.texts().join("\n").includes("Epoch 170/250"));
+  await app.press("id:ops-job-log-btn-job-4821");
+  await app.waitUntil(() => !app.shows("id:ops-job-log-panel-job-4821"));
 
   // CommandPalette -> Knowledge & Memory (right inspector open by default)
   await app.press("id:sidebar-cmdk");

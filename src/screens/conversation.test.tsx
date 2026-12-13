@@ -145,10 +145,10 @@ test("Subagent handoff card opens coplanar SubagentChildView, supports sendToChi
   await app.press("id:review-later");
   await wait(40);
 
-  // Compact subagent handoff card rendered under assistant response
+  // Minimal 1-line subagent receipt row rendered under assistant response
   expect(app.shows("id:msg-subagent-card-msg-a1")).toBe(true);
   expect(app.texts().join("\n")).toContain("核验 scVI 稀有亚群保真与肺肠轴引文");
-  expect(app.texts().join("\n")).toContain("详情 →");
+  expect(app.texts().join("\n")).toContain("›");
 
   // Click card -> coplanar SubagentChildView replaces parent message list (zero overlay)
   await app.press("id:msg-subagent-card-msg-a1");
