@@ -96,14 +96,14 @@ test("E2E 2: 6-item sidebar, StatusBar quick jumps (Projects default-open inspec
   await app.press("id:ops-job-log-btn-job-4821");
   await app.waitUntil(() => !app.shows("id:ops-job-log-panel-job-4821"));
 
-  // CommandPalette -> Knowledge & Memory (right inspector open by default)
+  // CommandPalette -> Knowledge & Memory (Plan B minimalist proposal right inspector opens when proposals exist)
   await app.press("id:sidebar-cmdk");
   await app.waitFor("id:command-palette-root");
   await app.type("id:command-palette-root", "知识");
   await app.press("前往知识与记忆");
   await app.waitFor("id:screen-knowledge");
   expect(app.shows("id:command-palette-root")).toBe(false);
-  expect(app.shows("id:inspector-knowledge-panel")).toBe(false);
+  expect(app.shows("id:inspector-knowledge-panel")).toBe(true);
 
   // CommandPalette -> Literature via alias "lit" (outer right inspector collapsed)
   await app.press("id:sidebar-cmdk");
@@ -163,28 +163,28 @@ test("E2E 3: ProjectsScreen collapsible cwd migration/create/trust/archive & rig
   await app.press("id:project-archive-confirm-btn");
   await app.waitUntil(() => app.texts().join("\n").includes("已归档项目「空间代谢验证子课题」"));
 
-  // 2. KnowledgeScreen: Diff card hidden when clean, appears on edit; inline proposal refine & accept syncs SharedMemoryPane
+  // 2. KnowledgeScreen: auto-opens first note, Plan B minimalist proposal right rail, draft guard, & SharedMemoryPane sync
   await app.press("id:sidebar-nav-knowledge");
-  await app.waitFor("id:knowledge-toggle-folders");
-    await app.press("id:knowledge-toggle-folders");
-    await app.press("id:knowledge-node-kn-scvi");
-    await app.waitFor("id:knowledge-reader-view");
-    await app.waitFor("id:note-outline-0");
-    expect(app.shows("id:note-backlinks")).toBe(true);
-    expect(app.shows("id:note-related")).toBe(true);
-    expect(app.shows("id:note-sessions")).toBe(true);
-    await app.press("id:note-outline-0");
-    await app.press("源码模式");
-    await app.waitFor("id:knowledge-editor-input");
+  await app.waitFor("id:knowledge-reader-view");
   await app.waitFor("id:inspector-kb-proposals");
+  expect(app.shows("id:note-outline")).toBe(false);
+  expect(app.shows("id:note-backlinks")).toBe(false);
+  expect(app.shows("id:note-related")).toBe(false);
   expect(app.shows("id:inspector-kb-diff-section")).toBe(false);
 
+  // Top-bar Outline & Relations popover opens cleanly
+  await app.press("id:knowledge-outline-popover-btn");
+  await app.waitFor("id:knowledge-outline-popover");
+  await app.press("id:knowledge-outline-popover-close");
+
+  // Edit source draft -> route-leave guard protects unsaved changes
+  await app.press("源码模式");
+  await app.waitFor("id:knowledge-editor-input");
   await app.type("id:knowledge-editor-input", "\n- NSH-8f 记忆沉淀验证通过");
-  await app.waitFor("id:inspector-kb-diff-text");
   await app.press("id:sidebar-nav-home");
   await app.waitFor("id:knowledge-status-banner");
   expect(app.shows("id:screen-knowledge")).toBe(true);
-  expect(app.texts().join("\n")).toContain("NSH-8f 记忆沉淀验证通过");
+  expect(app.value("id:knowledge-editor-input")).toContain("NSH-8f 记忆沉淀验证通过");
 
   // Inline refine proposal prop-1 and accept to Global so SharedMemoryPane updates immediately
   await app.press("id:proposal-open-prop-1");
@@ -196,6 +196,8 @@ test("E2E 3: ProjectsScreen collapsible cwd migration/create/trust/archive & rig
   await app.press("id:proposal-accept-global-prop-1");
   await app.waitUntil(() => !app.shows("id:proposal-open-prop-1"));
 
+  // Reset draft before switching to Shared Memory tab (tab switch is protected by unsaved guard)
+  await app.press("id:knowledge-reset-btn");
   await app.press("id:knowledge-top-tabs >> 共享记忆");
   await app.waitFor("id:shared-memory-pane");
   await app.waitUntil(() => app.texts().join("\n").includes("scVI 批次整合精炼结论"));

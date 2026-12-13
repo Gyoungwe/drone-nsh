@@ -140,6 +140,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
   const memoryItems = signal<MemoryItem[]>([]);
   const memoryProposals = signal<MemoryProposal[]>([]);
+  const proposalError = signal<string | null>(null);
+  const clearProposalError = () => proposalError.set(null);
   let canLeaveNote: (() => boolean) | undefined;
   const registerNoteGuard = (guard: () => boolean) => {
     canLeaveNote = guard;
@@ -699,12 +701,14 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     const target = memoryProposals().find((p) => p.id === id);
     if (!target || target.status !== "pending" || resolvingProposalIds.has(id)) return;
 
+    const targetCwd = options?.projectCwd?.trim() || activeCwd();
     const resolvedOptions: ResolveProposalOptions = {
-      projectCwd: options?.projectCwd ?? activeCwd(),
+      projectCwd: action === "accept_project" ? targetCwd : undefined,
       editedTitle: options?.editedTitle,
       editedContent: options?.editedContent,
     };
 
+    proposalError.set(null);
     const cur = client();
     if (cur.memory) {
       resolvingProposalIds.add(id);
@@ -728,7 +732,16 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
             }
           });
         })
-        .catch(() => {})
+        .catch((err) => {
+          if (client() !== cur) return;
+          proposalError.set(
+            actionError(
+              err,
+              "无法处理该记忆提案，请检查目标项目目录和写入权限后重试。",
+              "Could not resolve memory proposal. Check the target project path and permissions.",
+            ),
+          );
+        })
         .finally(() => {
           resolvingProposalIds.delete(id);
         });
@@ -1048,6 +1061,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     stageSummary,
     memoryItems,
     memoryProposals,
+    proposalError,
+    clearProposalError,
     registerNoteGuard,
     knowledgeDiffText,
     fastBrainEnabled,

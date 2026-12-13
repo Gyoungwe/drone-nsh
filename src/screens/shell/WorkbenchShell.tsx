@@ -37,7 +37,8 @@ export type ViewportMode = "auto" | "desktop" | "compact";
 
 type InspectorBindings = Pick<import("./RightInspectorPane").RightInspectorPaneProps,
   "showLegacyMemory" | "memoryItems" | "onSaveMemory" | "noteContext" | "knowledgeDiffText" |
-  "memoryProposals" | "onResolveMemoryProposal" | "previewArtifact" | "artifactPreviewSlot" | "onCloseArtifactPreview">;
+  "memoryProposals" | "onResolveMemoryProposal" | "proposalError" | "onClearProposalError" |
+  "projects" | "activeProjectCwd" | "previewArtifact" | "artifactPreviewSlot" | "onCloseArtifactPreview">;
 
 export interface WorkbenchShellProps extends InspectorBindings {
   /** Active top-level route. */
@@ -148,7 +149,8 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       ? props.inspectorOpen
       : internalInspectorOpen() || Boolean(props.previewArtifact);
 
-  const resizableRail = () => props.route === "conversation" || props.route === "projects";
+  const resizableRail = () =>
+    props.route === "conversation" || props.route === "projects" || props.route === "knowledge";
 
   effect(() => {
     const activeWidth =
@@ -198,7 +200,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   const inspectorSupported = () =>
     props.route === "conversation" ||
     props.route === "projects" ||
-    (props.route === "knowledge" && Boolean(props.noteContext || props.memoryProposals?.some(p => p.status === "pending"))) ||
+    props.route === "knowledge" ||
     Boolean(props.hasCustomInspector);
 
   const inspectorMode = (): InspectorMode => {
@@ -257,6 +259,10 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       knowledgeDiffText={props.knowledgeDiffText}
       memoryProposals={props.memoryProposals}
       onResolveMemoryProposal={props.onResolveMemoryProposal}
+      proposalError={props.proposalError}
+      onClearProposalError={props.onClearProposalError}
+      projects={props.projects}
+      activeProjectCwd={props.activeProjectCwd}
       previewArtifact={props.previewArtifact}
       artifactPreviewSlot={props.artifactPreviewSlot}
       onCloseArtifactPreview={props.onCloseArtifactPreview}
@@ -328,7 +334,13 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
         <If when={!isCompact() && desktopInspectorOpen()}>
           <If when={resizableRail()}>
             <View
-              testID={props.route === "conversation" ? "conversation-rail" : "projects-rail"}
+              testID={
+                props.route === "conversation"
+                  ? "conversation-rail"
+                  : props.route === "knowledge"
+                    ? "knowledge-rail"
+                    : "projects-rail"
+              }
               style={{ width: width(), borderLeftWidth: 1, borderLeftColor: palette().border }}
             >
               {renderInspector(true)}

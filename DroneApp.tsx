@@ -27,7 +27,10 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const knowledgeInspector = signal<import("./src/screens/knowledge/notes").NoteContext | null>(null);
   const inspectorWidth = signal<number>(PAGE.inspector);
   const app = createDroneApp(config);
-  const pendingOpen = signal(false);
+  const knowledgeRailForced = signal(false);
+
+  const pendingProposalsCount = () =>
+    app.memoryProposals().filter((p) => p.status === "pending").length;
 
   const stageWidth = () => {
     const w = windowSize().width;
@@ -36,7 +39,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   };
   effect(() => {
     if (app.route() !== "knowledge") {
-      pendingOpen.set(false);
+      knowledgeRailForced.set(false);
       knowledgeInspector.set(null);
       app.knowledgeDiffText.set(null);
     }
@@ -200,6 +203,10 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         knowledgeDiffText={app.knowledgeDiffText()}
         memoryProposals={app.memoryProposals()}
         onResolveMemoryProposal={app.resolveMemoryProposal}
+        proposalError={app.proposalError()}
+        onClearProposalError={app.clearProposalError}
+        projects={app.projects()}
+        activeProjectCwd={app.activeCwd()}
         previewArtifact={app.previewArtifact()}
         artifactPreviewSlot={
           app.previewArtifact() ? (
@@ -215,10 +222,16 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         customInspectorTitle={customInspectorTitle()}
         sidebarOpen={app.sidebarOpen()}
         onSidebarOpenChange={(open) => app.sidebarOpen.set(open)}
-        inspectorOpen={app.inspectorOpen() && (app.route() !== "knowledge" || Boolean(knowledgeInspector()) || (pendingOpen() && app.memoryProposals().some(p => p.status === "pending")))}
+        inspectorOpen={
+          app.inspectorOpen() &&
+          (app.route() !== "knowledge" ||
+            pendingProposalsCount() > 0 ||
+            knowledgeRailForced() ||
+            Boolean(app.proposalError()))
+        }
         onInspectorOpenChange={(open) => {
           app.inspectorOpen.set(open);
-          if (app.route() === "knowledge") pendingOpen.set(open);
+          if (app.route() === "knowledge") knowledgeRailForced.set(open);
           if (!open) {
             app.closeArtifactPreview();
             app.customInspector.set(null);
@@ -286,9 +299,13 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           <If when={app.route() === "knowledge"}>
             <KnowledgeScreen
               testID="screen-knowledge"
+              stageWidth={stageWidth()}
               registerNoteGuard={app.registerNoteGuard}
-              pendingCount={app.memoryProposals().filter(p => p.status === "pending").length}
-              onShowPending={() => { pendingOpen.set(true); app.inspectorOpen.set(true); }}
+              pendingCount={pendingProposalsCount()}
+              onShowPending={() => {
+                knowledgeRailForced.set(true);
+                app.inspectorOpen.set(true);
+              }}
               onInspectorChange={(context) => knowledgeInspector.set(context)}
               client={app.client()}
               memoryRevision={app.memoryRevision()}

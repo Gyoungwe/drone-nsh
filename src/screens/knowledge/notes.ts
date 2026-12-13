@@ -73,10 +73,45 @@ export function visibleTree(nodes: readonly KnowledgeNode[], docs = new Map<stri
   return result;
 }
 
-export function sections(raw: string, root = "", current = "") {
+export function stripDuplicateH1(markdown: string, title?: string): string {
+  const normalizedTitle = (title ?? "").trim().toLowerCase();
+  if (!normalizedTitle) return markdown;
+  const lines = markdown.split(/\r?\n/);
+  let firstNonEmpty = 0;
+  while (firstNonEmpty < lines.length && !lines[firstNonEmpty]!.trim()) {
+    firstNonEmpty += 1;
+  }
+  if (firstNonEmpty >= lines.length) return markdown;
+  const match = /^ {0,3}#\s+(.+?)\s*#*\s*$/.exec(lines[firstNonEmpty]!);
+  if (!match) return markdown;
+  if (match[1]!.trim().toLowerCase() !== normalizedTitle) return markdown;
+  lines.splice(firstNonEmpty, 1);
+  while (firstNonEmpty < lines.length && !lines[firstNonEmpty]!.trim()) {
+    lines.splice(firstNonEmpty, 1);
+  }
+  return lines.join("\n");
+}
+
+export function extractSearchSnippet(content: string, query: string): string {
+  const body = noteBody(content);
+  const q = query.trim().toLowerCase();
+  const lines = body
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^#+\s*/, "").trim())
+    .filter(Boolean);
+  if (!lines.length) return "";
+  const hit = q ? lines.find((line) => line.toLowerCase().includes(q)) : lines[0];
+  const chosen = (hit ?? lines[0] ?? "").replaceAll(/\s+/g, " ").trim();
+  return chosen.length > 72 ? `${chosen.slice(0, 72)}…` : chosen;
+}
+
+export function sections(raw: string, root = "", current = "", stripTitle?: string) {
   const items = [{ title: "", depth: 0, markdown: "" }];
   let fence = "";
-  for (const line of readingMarkdown(raw, root, current).split("\n")) {
+  const rendered = stripTitle
+    ? stripDuplicateH1(readingMarkdown(raw, root, current), stripTitle)
+    : readingMarkdown(raw, root, current);
+  for (const line of rendered.split("\n")) {
     const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
     if (marker && !fence) fence = marker;
     else if (marker?.startsWith(fence) && line.trim() === marker) fence = "";

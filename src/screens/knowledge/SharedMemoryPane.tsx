@@ -11,6 +11,8 @@ import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 
 export interface SharedMemoryPaneProps {
   client: DroneClient;
+  /** Center stage available width for responsive layout (< 720px collapses left scope sidebar). */
+  stageWidth?: number;
   /** External revision counter (e.g. bumped when right-rail Memory Proposals are accepted). */
   memoryRevision?: number;
   testID?: string;
@@ -20,18 +22,33 @@ type MemoryScopeTarget =
   | { kind: "global" }
   | { kind: "project"; project: ProjectSpace };
 
+function mergeMemoryItems(groups: readonly (readonly MemoryItem[])[]): MemoryItem[] {
+  const seen = new Set<string>();
+  const out: MemoryItem[] = [];
+  for (const list of groups) {
+    for (const item of list) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
 /**
  * Shared Memory workspace (`MEMORY.md`):
- * Left scope selector (Global `MEMORY.md` + per-project memory spaces) |
- * Center full-text reader, live search filter, and inline create/edit/delete CRUD.
+ * Wide (>= 720px stage): 236px left scope selector | hairline-separated memory list.
+ * Narrow (< 720px stage): compact single-row top scope switcher | full-width memory list.
  */
 export function SharedMemoryPane(props: SharedMemoryPaneProps) {
   const isZh = () => language() === "zh";
-  const isWide = () => windowSize().width >= 760;
+  const effectiveWidth = () => props.stageWidth ?? windowSize().width;
+  const isWide = () => effectiveWidth() >= 720;
 
   const projects = signal<ProjectSpace[]>([]);
   const allItems = signal<MemoryItem[]>([]);
   const selectedScope = signal<MemoryScopeTarget>({ kind: "global" });
+  const scopeMenuOpen = signal<boolean>(false);
   const searchQuery = signal<string>("");
   const loading = signal<boolean>(false);
   const busy = signal<boolean>(false);
@@ -42,10 +59,11 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
   const newTitle = signal<string>("");
   const newContent = signal<string>("");
 
-  // Edit form state
+  // Edit & two-step delete confirmation state
   const editingId = signal<string | null>(null);
   const editTitle = signal<string>("");
   const editContent = signal<string>("");
+  const confirmDeleteId = signal<string | null>(null);
 
   let loadSeq = 0;
 
@@ -53,22 +71,57 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
     const seq = ++loadSeq;
     loading.set(true);
     try {
-      const [projList, memList] = await Promise.all([
-        targetClient.ops.listProjects(),
-        targetClient.memory ? targetClient.memory.list() : Promise.resolve([]),
-      ]);
-      if (seq !== loadSeq || props.client !== targetClient) return;
-      projects.set(projList.filter((p) => !p.archived));
+      const projList = await targetClient.ops.listProjects();
+      const activeProjects = projList.filter((p) => !p.archived);
+      let memList: MemoryItem[] = [];
+      if (targetClient.memory) {
+        const [globalList, ...projectLists] = await Promise.all([
+          targetClient.memory.list("global").catch(() => [] as MemoryItem[]),
+          ...activeProjects.map((proj) =>
+            targetClient.memory!.list("project", proj.cwd).catch(() => [] as MemoryItem[]),
+          ),
+        ]);
+        memList = mergeMemoryItems([globalList, ...projectLists]);
+      }
+      if (seq !== loadSeq || props.client !== targetClient) return false;
+      projects.set(activeProjects);
       allItems.set(memList);
       return true;
     } catch (err) {
-      if (seq !== loadSeq || props.client !== targetClient) return;
+      if (seq !== loadSeq || props.client !== targetClient) return false;
       notice.set({
         tone: "err",
         text: actionError(err, "暂时无法更新共享记忆，请重试。", "Could not refresh shared memory. Try again."),
       });
+      return false;
     } finally {
       if (seq === loadSeq && props.client === targetClient) loading.set(false);
+    }
+  };
+
+  const refreshProjectScope = async (project: ProjectSpace, targetClient = props.client) => {
+    if (!targetClient.memory) return;
+    try {
+      const fresh = await targetClient.memory.list("project", project.cwd);
+      if (props.client !== targetClient) return;
+      allItems.update((prev) => {
+        const others = prev.filter((m) => !(m.scope === "project" && m.projectCwd === project.cwd));
+        return mergeMemoryItems([fresh, others]);
+      });
+    } catch {
+      // Keep cached items if targeted refresh fails transiently.
+    }
+  };
+
+  const selectScope = (next: MemoryScopeTarget) => {
+    selectedScope.set(next);
+    scopeMenuOpen.set(false);
+    adding.set(false);
+    editingId.set(null);
+    confirmDeleteId.set(null);
+    notice.set(null);
+    if (next.kind === "project") {
+      void refreshProjectScope(next.project);
     }
   };
 
@@ -105,6 +158,14 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
     return isZh()
       ? `项目共享记忆 · ${target.project.name}`
       : `Project Memory · ${target.project.name}`;
+  };
+
+  const activeScopeShortLabel = () => {
+    const target = selectedScope();
+    if (target.kind === "global") {
+      return isZh() ? "全局共享记忆" : "Global Memory";
+    }
+    return target.project.name;
   };
 
   const runMutation = async (write: () => Promise<unknown>, reset: () => void, success: string) => {
@@ -172,9 +233,10 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
     }, isZh() ? `已更新记忆「${title}」` : `Updated memory "${title}"`);
   };
 
-  const handleDelete = async (item: MemoryItem) => {
+  const handleConfirmDelete = async (item: MemoryItem) => {
     if (!props.client.memory || busy()) return;
-    await runMutation(() => props.client.memory!.remove(item.id), () => {
+    await runMutation(() => props.client.memory!.remove(item.id, item.projectCwd), () => {
+      confirmDeleteId.set(null);
       if (editingId() === item.id) editingId.set(null);
     }, isZh() ? `已删除记忆「${item.title}」` : `Deleted memory "${item.title}"`);
   };
@@ -185,133 +247,274 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
       style={{
         flex: 1,
         flexDirection: isWide() ? "row" : "column",
-        gap: 14,
+        gap: 12,
       }}
     >
-      {/* Left: Global MEMORY.md + Project Memory Scopes */}
-      <View
-        testID="memory-scope-sidebar"
-        style={{
-          ...(isWide() ? { width: 270, flexShrink: 0 } : { maxHeight: 240 }),
-          backgroundColor: palette().surface,
-          borderRadius: RADIUS.panel,
-          borderWidth: 1,
-          borderColor: palette().border,
-          padding: 12,
-          gap: 10,
-        }}
-      >
-        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>
-          {isZh() ? "全局记忆" : "Global Memory"}
-        </Text>
-
-        <Button
-          testID="memory-scope-global"
-          selected={selectedScope().kind === "global"}
-          onPress={() => {
-            selectedScope.set({ kind: "global" });
-            adding.set(false);
-            editingId.set(null);
-            notice.set(null);
-          }}
+      {/* Narrow (< 720px): Compact single-row scope switcher + Add Memory */}
+      <If when={!isWide()}>
+        <View
+          testID="memory-narrow-switcher"
           style={{
-            ...selectableRowStyle({ selected: selectedScope().kind === "global" }),
-            alignItems: "stretch",
+            gap: 8,
+            paddingBottom: 8,
+            borderBottomWidth: 1,
+            borderBottomColor: palette().border,
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
-              {isZh() ? "全局共享记忆" : "Global Memory"}
-            </Text>
-            <CountBadge count={globalItems().length} />
-          </View>
-          <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle }}>
-            {isZh() ? "适用于所有项目" : "All projects"}
-          </Text>
-        </Button>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <Button
+              testID="memory-scope-switcher-trigger"
+              onPress={() => scopeMenuOpen.set(!scopeMenuOpen())}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                paddingHorizontal: 10,
+                paddingVertical: 7,
+                borderRadius: RADIUS.control,
+                borderWidth: 1,
+                borderColor: scopeMenuOpen() ? palette().borderStrong : palette().border,
+                backgroundColor: palette().surface,
+              }}
+            >
+              <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+                <Text
+                  style={{
+                    flex: 1,
+                    fontSize: TYPOGRAPHY.fontSize.sm,
+                    fontWeight: "600",
+                    color: palette().ink,
+                    numberOfLines: 1,
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {activeScopeShortLabel()}
+                </Text>
+                <CountBadge count={scopedItems().length} />
+              </View>
+              <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+                {scopeMenuOpen() ? "▴" : "▾"}
+              </Text>
+            </Button>
 
+            <V2Button
+              testID="memory-add-btn"
+              variant="primary"
+              size="xs"
+              onPress={() => {
+                scopeMenuOpen.set(false);
+                adding.set(!adding());
+                editingId.set(null);
+                confirmDeleteId.set(null);
+                notice.set(null);
+              }}
+            >
+              {adding()
+                ? isZh() ? "收起新增" : "Close"
+                : isZh() ? "+ 新增记忆" : "+ Add Memory"}
+            </V2Button>
+          </View>
+
+          <If when={scopeMenuOpen()}>
+            <View
+              testID="memory-scope-switcher-menu"
+              style={{
+                borderRadius: RADIUS.overlay,
+                borderWidth: 1,
+                borderColor: palette().borderStrong,
+                backgroundColor: palette().surface,
+                padding: 6,
+                gap: 4,
+              }}
+            >
+              <Button
+                testID="memory-scope-global"
+                selected={selectedScope().kind === "global"}
+                onPress={() => selectScope({ kind: "global" })}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  paddingHorizontal: 8,
+                  paddingVertical: 7,
+                  borderRadius: RADIUS.control,
+                  backgroundColor: selectedScope().kind === "global" ? palette().surfaceHover : "transparent",
+                }}
+              >
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
+                  {selectedScope().kind === "global"
+                    ? `✓ ${isZh() ? "全局共享记忆" : "Global Memory"}`
+                    : (isZh() ? "全局共享记忆" : "Global Memory")}
+                </Text>
+                <CountBadge count={globalItems().length} />
+              </Button>
+
+              <Each of={projects()} key={(p) => p.id}>
+                {(proj) => {
+                  const isSelected = () => {
+                    const s = selectedScope();
+                    return s.kind === "project" && s.project.id === proj().id;
+                  };
+                  return (
+                    <Button
+                      testID={`memory-scope-project-${proj().id}`}
+                      selected={isSelected()}
+                      onPress={() => selectScope({ kind: "project", project: proj() })}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        paddingHorizontal: 8,
+                        paddingVertical: 7,
+                        borderRadius: RADIUS.control,
+                        backgroundColor: isSelected() ? palette().surfaceHover : "transparent",
+                      }}
+                    >
+                      <Text
+                        style={{
+                          flex: 1,
+                          fontSize: TYPOGRAPHY.fontSize.sm,
+                          fontWeight: isSelected() ? "600" : "400",
+                          color: palette().ink,
+                          numberOfLines: 1,
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {isSelected() ? `✓ ${proj().name}` : proj().name}
+                      </Text>
+                      <CountBadge count={projectItems(proj().cwd).length} />
+                    </Button>
+                  );
+                }}
+              </Each>
+            </View>
+          </If>
+        </View>
+      </If>
+
+      {/* Wide (>= 720px): 236px Left Scope Sidebar (aligned with Projects & KnowledgeTree) */}
+      <If when={isWide()}>
         <View
+          testID="memory-scope-sidebar"
           style={{
-            paddingTop: 8,
-            borderTopWidth: 1,
-            borderTopColor: palette().border,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
+            width: 236,
+            flexShrink: 0,
+            backgroundColor: palette().surface,
+            borderRadius: RADIUS.panel,
+            borderWidth: 1,
+            borderColor: palette().border,
+            padding: 10,
+            gap: 8,
           }}
         >
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>
-            {isZh() ? "项目共享记忆" : "Project Memories"}
+            {isZh() ? "全局记忆" : "Global Memory"}
           </Text>
-          <CountBadge count={projects().length} />
-        </View>
 
-        <Scroll style={{ flex: 1 }} contentStyle={{ gap: 6 }}>
-          <Each of={projects()} key={(p) => p.id}>
-            {(proj) => {
-              const isSelected = () => {
-                const s = selectedScope();
-                return s.kind === "project" && s.project.id === proj().id;
-              };
-              return (
-                <Button
-                  testID={`memory-scope-project-${proj().id}`}
-                  selected={isSelected()}
-                  onPress={() => {
-                    selectedScope.set({ kind: "project", project: proj() });
-                    adding.set(false);
-                    editingId.set(null);
-                    notice.set(null);
-                  }}
-                  style={{
-                    ...selectableRowStyle({ selected: isSelected() }),
-                    alignItems: "stretch",
-                  }}
-                >
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+          <Button
+            testID="memory-scope-global"
+            selected={selectedScope().kind === "global"}
+            onPress={() => selectScope({ kind: "global" })}
+            style={{
+              ...selectableRowStyle({ selected: selectedScope().kind === "global" }),
+              alignItems: "stretch",
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
+                {isZh() ? "全局共享记忆" : "Global Memory"}
+              </Text>
+              <CountBadge count={globalItems().length} />
+            </View>
+            <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle }}>
+              {isZh() ? "适用于所有项目" : "All projects"}
+            </Text>
+          </Button>
+
+          <View
+            style={{
+              paddingTop: 8,
+              borderTopWidth: 1,
+              borderTopColor: palette().border,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>
+              {isZh() ? "项目共享记忆" : "Project Memories"}
+            </Text>
+            <CountBadge count={projects().length} />
+          </View>
+
+          <Scroll style={{ flex: 1 }} contentStyle={{ gap: 4 }}>
+            <Each of={projects()} key={(p) => p.id}>
+              {(proj) => {
+                const isSelected = () => {
+                  const s = selectedScope();
+                  return s.kind === "project" && s.project.id === proj().id;
+                };
+                return (
+                  <Button
+                    testID={`memory-scope-project-${proj().id}`}
+                    selected={isSelected()}
+                    onPress={() => selectScope({ kind: "project", project: proj() })}
+                    style={{
+                      ...selectableRowStyle({ selected: isSelected() }),
+                      alignItems: "stretch",
+                    }}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                      <Text
+                        style={{
+                          fontSize: TYPOGRAPHY.fontSize.sm,
+                          fontWeight: isSelected() ? "600" : "500",
+                          color: palette().ink,
+                          flex: 1,
+                          numberOfLines: 1,
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {proj().name}
+                      </Text>
+                      <CountBadge count={projectItems(proj().cwd).length} />
+                    </View>
                     <Text
                       style={{
-                        fontSize: TYPOGRAPHY.fontSize.sm,
-                        fontWeight: isSelected() ? "600" : "500",
-                        color: palette().ink,
-                        flex: 1,
+                        fontSize: 10,
+                        fontFamily: "monospace",
+                        color: palette().inkSubtle,
                         numberOfLines: 1,
                         textOverflow: "ellipsis",
                       }}
                     >
-                      {proj().name}
+                      {proj().cwd}
                     </Text>
-                    <CountBadge count={projectItems(proj().cwd).length} />
-                  </View>
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      fontFamily: "monospace",
-                      color: palette().inkSubtle,
-                      numberOfLines: 1,
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {proj().cwd}
-                  </Text>
-                </Button>
-              );
-            }}
-          </Each>
-        </Scroll>
-      </View>
+                  </Button>
+                );
+              }}
+            </Each>
+          </Scroll>
+        </View>
+      </If>
 
-      {/* Center: Memory Reader, Search Filter, and Inline CRUD */}
+      {/* Center: Paper Light Memory Workspace (Hairline-separated rows, no nested card boxes) */}
       <View
         testID="memory-workspace"
         style={{
           flex: 1,
+          minWidth: 0,
           backgroundColor: palette().surface,
           borderRadius: RADIUS.panel,
           borderWidth: 1,
           borderColor: palette().border,
-          padding: 16,
-          gap: 12,
+          paddingHorizontal: 18,
+          paddingVertical: 14,
+          gap: 10,
         }}
       >
         {/* Header */}
@@ -324,37 +527,44 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
             gap: 8,
           }}
         >
-          <View style={{ gap: 4, flex: 1, minWidth: 200 }}>
+          <View style={{ gap: 2, flex: 1, minWidth: 160 }}>
             <Text
               testID="memory-scope-title"
               style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}
             >
               {activeScopeTitle()}
             </Text>
-
           </View>
-          <V2Button
-            testID="memory-add-btn"
-            variant="primary"
-            size="sm"
-            onPress={() => {
-              adding.set(!adding());
-              editingId.set(null);
-              notice.set(null);
-            }}
-          >
-            {adding()
-              ? isZh()
-                ? "收起新增"
-                : "Close Form"
-              : isZh()
-                ? "+ 新增记忆"
-                : "+ Add Memory"}
-          </V2Button>
+          <If when={isWide()}>
+            <V2Button
+              testID="memory-add-btn"
+              variant="primary"
+              size="xs"
+              onPress={() => {
+                adding.set(!adding());
+                editingId.set(null);
+                confirmDeleteId.set(null);
+                notice.set(null);
+              }}
+            >
+              {adding()
+                ? isZh() ? "收起新增" : "Close Form"
+                : isZh() ? "+ 新增记忆" : "+ Add Memory"}
+            </V2Button>
+          </If>
         </View>
 
         {/* Search bar */}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            paddingBottom: 10,
+            borderBottomWidth: 1,
+            borderBottomColor: palette().border,
+          }}
+        >
           <Input
             testID="memory-search-input"
             value={searchQuery()}
@@ -382,16 +592,17 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
           />
         </If>
 
-        {/* Inline Add Memory Form */}
+        {/* Inline Add Memory Form (clean hairline block, no heavy double border) */}
         <If when={adding()}>
           <View
             testID="memory-create-form"
             style={{
-              padding: 12,
+              paddingVertical: 10,
+              paddingHorizontal: 12,
               borderRadius: RADIUS.control,
-              borderWidth: 1,
-              borderColor: palette().borderStrong,
               backgroundColor: palette().canvas,
+              borderWidth: 1,
+              borderColor: palette().border,
               gap: 8,
             }}
           >
@@ -451,8 +662,8 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
           </View>
         </If>
 
-        {/* Entries List */}
-        <Scroll testID="memory-items-list" style={{ flex: 1 }} contentStyle={{ gap: 10 }}>
+        {/* Entries List: Hairline bottom-divider rows (no nested card boxes) */}
+        <Scroll testID="memory-items-list" style={{ flex: 1 }} contentStyle={{ gap: 0 }}>
           <If when={!loading() && scopedItems().length === 0}>
             <View style={{ paddingVertical: 28, alignItems: "center" }}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkMuted }}>
@@ -461,7 +672,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
                     ? "未找到匹配的共享记忆条目。"
                     : "No matching memory entries."
                   : isZh()
-                    ? "当前作用域暂无共享记忆，点击右上角「+ 新增记忆」即可添加。"
+                    ? "当前作用域暂无共享记忆，点击「+ 新增记忆」即可添加。"
                     : "No memory entries in this scope yet."}
               </Text>
             </View>
@@ -471,17 +682,15 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
             {(item) => {
               const stats = () =>
                 textStats(editingId() === item().id ? editContent() : item().content, "keep");
+              const isConfirming = () => confirmDeleteId() === item().id;
               return (
                 <View
                   testID={`memory-item-${item().id}`}
                   style={{
-                    padding: 14,
-                    borderRadius: RADIUS.control,
-                    borderWidth: 1,
-                    borderColor:
-                      editingId() === item().id ? palette().borderStrong : palette().border,
-                    backgroundColor: palette().canvas,
-                    gap: 8,
+                    paddingVertical: 12,
+                    borderBottomWidth: 1,
+                    borderBottomColor: palette().border,
+                    gap: 6,
                   }}
                 >
                   <If when={editingId() === item().id}>
@@ -546,12 +755,13 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
                           gap: 8,
                         }}
                       >
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
                           <Text
                             style={{
                               fontSize: TYPOGRAPHY.fontSize.sm,
                               fontWeight: "600",
                               color: palette().ink,
+                              flexShrink: 1,
                             }}
                           >
                             {item().title}
@@ -570,28 +780,52 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
                           </Text>
                         </View>
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                          <V2Button
-                            testID={`memory-item-edit-${item().id}`}
-                            variant="ghost"
-                            size="xs"
-                            onPress={() => {
-                              editingId.set(item().id);
-                              editTitle.set(item().title);
-                              editContent.set(item().content);
-                              adding.set(false);
-                            }}
-                          >
-                            {isZh() ? "编辑" : "Edit"}
-                          </V2Button>
-                          <V2Button
-                            testID={`memory-item-delete-${item().id}`}
-                            variant="ghost"
-                            size="xs"
-                            disabled={busy()}
-                            onPress={() => void handleDelete(item())}
-                          >
-                            {isZh() ? "删除" : "Delete"}
-                          </V2Button>
+                          <If when={!isConfirming()}>
+                            <V2Button
+                              testID={`memory-item-edit-${item().id}`}
+                              variant="ghost"
+                              size="xs"
+                              onPress={() => {
+                                editingId.set(item().id);
+                                editTitle.set(item().title);
+                                editContent.set(item().content);
+                                confirmDeleteId.set(null);
+                                adding.set(false);
+                              }}
+                            >
+                              {isZh() ? "编辑" : "Edit"}
+                            </V2Button>
+                            <V2Button
+                              testID={`memory-item-delete-${item().id}`}
+                              variant="ghost"
+                              size="xs"
+                              disabled={busy()}
+                              onPress={() => confirmDeleteId.set(item().id)}
+                            >
+                              {isZh() ? "删除" : "Delete"}
+                            </V2Button>
+                          </If>
+                          <If when={isConfirming()}>
+                            <V2Button
+                              testID={`memory-item-delete-confirm-${item().id}`}
+                              variant="destructive"
+                              size="xs"
+                              disabled={busy()}
+                              busy={busy()}
+                              onPress={() => void handleConfirmDelete(item())}
+                            >
+                              {isZh() ? "确认删除" : "Confirm"}
+                            </V2Button>
+                            <V2Button
+                              testID={`memory-item-delete-cancel-${item().id}`}
+                              variant="ghost"
+                              size="xs"
+                              disabled={busy()}
+                              onPress={() => confirmDeleteId.set(null)}
+                            >
+                              {isZh() ? "取消" : "Cancel"}
+                            </V2Button>
+                          </If>
                         </View>
                       </View>
                       <Text
