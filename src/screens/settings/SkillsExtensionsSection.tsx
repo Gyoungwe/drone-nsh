@@ -3,6 +3,7 @@ import { Button, Input, TextView } from "nsh/base";
 import type {
   BuiltinExtensionInfo,
   DroneClient,
+  InstallSkillResult,
   LocalExtensionEntry,
   SkillCatalogEntry,
 } from "../../client";
@@ -10,6 +11,7 @@ import { language } from "../../i18n";
 import { toSafeUsageSlug, trackUsageEvent } from "../../lib/usage-telemetry";
 import {
   CountBadge,
+  EditorialModal,
   InlineBanner,
   MetaTag,
   Segmented,
@@ -26,6 +28,7 @@ import {
   resolveSkillRepoUrl,
   sanitizeSkillMarkdown,
 } from "./helpers";
+import { SkillCatalogModal } from "./SkillCatalogModal";
 import { settingsT } from "./strings";
 
 export interface SkillsExtensionsSectionProps {
@@ -39,6 +42,10 @@ export interface SkillsExtensionsSectionProps {
   readonly onLocalExtensionsChange: (next: LocalExtensionEntry[]) => void;
   readonly onPreviewSkill?: (skill: SkillCatalogEntry) => void;
   readonly onOpenUsageStats?: () => void;
+  readonly activeProjectCwd?: string;
+  readonly initialExpandedRepos?: readonly string[];
+  readonly initialCatalogOpen?: boolean;
+  readonly initialCatalogPreviewSpec?: { readonly source: string; readonly slug?: string };
 }
 
 interface SkillRepoGroup {
@@ -49,15 +56,26 @@ interface SkillRepoGroup {
 
 export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
   const isZh = () => language() === "zh";
-  const expandedRepos = signal<string[]>([]);
-  const userTouchedRepos = signal(false);
+  const expandedRepos = signal<string[]>(
+    props.initialExpandedRepos ? [...props.initialExpandedRepos] : [],
+  );
+  const userTouchedRepos = signal(Boolean(props.initialExpandedRepos?.length));
   const sortMode = signal<"repo" | "usage">("repo");
   const updatingSkillId = signal<string | null>(null);
   const inlinePreviewSkill = signal<SkillCatalogEntry | null>(null);
   const updatingExtId = signal<string | null>(null);
   const localExtPathDraft = signal<string>("");
   const addingLocal = signal(false);
+  const catalogOpen = signal(Boolean(props.initialCatalogOpen));
+  const pendingRemoveSkill = signal<SkillCatalogEntry | null>(null);
+  const removingSkill = signal(false);
   const sectionNotice = signal<{ tone: "ok" | "err"; text: string } | null>(null);
+
+  const isRemovableSkill = (sk: SkillCatalogEntry): boolean =>
+    Boolean(props.client.settings.removeSkill) &&
+    sk.source !== "builtin" &&
+    sk.removable !== false &&
+    (sk.removable === true || sk.source === "user" || sk.source === "project");
 
   const query = () => props.searchQuery.trim().toLowerCase();
 
@@ -169,6 +187,67 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
       });
     } finally {
       updatingSkillId.set(null);
+    }
+  };
+
+  const handleSkillInstalled = async (result: InstallSkillResult) => {
+    try {
+      const refreshed = await props.client.settings.listSkills();
+      props.onSkillsChange(refreshed);
+    } catch {
+      if (result.installedSkill) {
+        const exists = props.skills.some((s) => s.id === result.installedSkill!.id);
+        props.onSkillsChange(
+          exists
+            ? props.skills.map((s) =>
+                s.id === result.installedSkill!.id ? result.installedSkill! : s,
+              )
+            : [...props.skills, result.installedSkill],
+        );
+      }
+    }
+    if (result.sourceRepo) {
+      const norm = normalizeSkillRepo(result.sourceRepo);
+      expandedRepos.update((list) => (list.includes(norm) ? list : [...list, norm]));
+    }
+    sectionNotice.set({
+      tone: "ok",
+      text: settingsT("skillPreviewInstalledSuccess", {
+        name: result.name,
+        path: result.targetPath,
+      }),
+    });
+  };
+
+  const handleConfirmRemoveSkill = async () => {
+    const target = pendingRemoveSkill();
+    if (!target || !props.client.settings.removeSkill) return;
+    removingSkill.set(true);
+    sectionNotice.set(null);
+    try {
+      await props.client.settings.removeSkill({ id: target.id });
+      try {
+        const refreshed = await props.client.settings.listSkills();
+        props.onSkillsChange(refreshed);
+      } catch {
+        props.onSkillsChange(props.skills.filter((s) => s.id !== target.id));
+      }
+      if (inlinePreviewSkill()?.id === target.id) {
+        inlinePreviewSkill.set(null);
+      }
+      pendingRemoveSkill.set(null);
+      sectionNotice.set({
+        tone: "ok",
+        text: settingsT("skillUninstallSuccess", { name: target.name }),
+      });
+    } catch (err) {
+      pendingRemoveSkill.set(null);
+      sectionNotice.set({
+        tone: "err",
+        text: extractErrorMessage(err, "卸载技能失败", "Failed to uninstall skill"),
+      });
+    } finally {
+      removingSkill.set(false);
     }
   };
 
@@ -360,6 +439,14 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
                 {settingsT("skillViewHeatmapLink")}
               </V2Button>
             </If>
+            <V2Button
+              testID="settings-skills-discover-btn"
+              variant="primary"
+              size="xs"
+              onPress={() => catalogOpen.set(true)}
+            >
+              {settingsT("skillDiscoverBtn")}
+            </V2Button>
           </View>
         </View>
 
@@ -507,6 +594,17 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
                                     {updatingSkillId() === sk().id ? settingsT("updatingButton") : settingsT("updateButton")}
                                   </V2Button>
                                 </If>
+
+                                <If when={isRemovableSkill(sk())}>
+                                  <V2Button
+                                    testID={`settings-skill-remove-${sk().id}`}
+                                    variant="ghost"
+                                    size="xs"
+                                    onPress={() => pendingRemoveSkill.set(sk())}
+                                  >
+                                    {settingsT("skillUninstallBtn")}
+                                  </V2Button>
+                                </If>
                               </View>
                             </View>
                           );
@@ -618,6 +716,17 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
                           onPress={() => void handleUpdateSkill(sk())}
                         >
                           {updatingSkillId() === sk().id ? settingsT("updatingButton") : settingsT("updateButton")}
+                        </V2Button>
+                      </If>
+
+                      <If when={isRemovableSkill(sk())}>
+                        <V2Button
+                          testID={`settings-skill-remove-${sk().id}`}
+                          variant="ghost"
+                          size="xs"
+                          onPress={() => pendingRemoveSkill.set(sk())}
+                        >
+                          {settingsT("skillUninstallBtn")}
                         </V2Button>
                       </If>
                     </View>
@@ -840,6 +949,53 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
           </Each>
         </View>
       </View>
+
+      {/* Discover Scientific Skills Two-Stage Zero-Trust Modal */}
+      <SkillCatalogModal
+        open={catalogOpen()}
+        client={props.client}
+        activeProjectCwd={props.activeProjectCwd}
+        initialPreviewSpec={props.initialCatalogPreviewSpec}
+        onClose={() => catalogOpen.set(false)}
+        onInstalled={handleSkillInstalled}
+      />
+
+      {/* Uninstall User-Installed Skill Confirmation Modal */}
+      <EditorialModal
+        testID="settings-skill-remove-confirm-modal"
+        open={pendingRemoveSkill() !== null}
+        title={settingsT("skillUninstallConfirmTitle", {
+          name: pendingRemoveSkill()?.name ?? "",
+        })}
+        subtitle={settingsT("skillUninstallConfirmDesc")}
+        tone="danger"
+        size="sm"
+        onClose={() => {
+          if (!removingSkill()) pendingRemoveSkill.set(null);
+        }}
+        footer={
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <V2Button
+              testID="settings-skill-remove-cancel-btn"
+              variant="secondary"
+              size="sm"
+              disabled={removingSkill()}
+              onPress={() => pendingRemoveSkill.set(null)}
+            >
+              {settingsT("cancelButton")}
+            </V2Button>
+            <V2Button
+              testID="settings-skill-remove-confirm-btn"
+              variant="destructive"
+              size="sm"
+              disabled={removingSkill()}
+              onPress={() => void handleConfirmRemoveSkill()}
+            >
+              {settingsT("skillUninstallConfirmAction")}
+            </V2Button>
+          </View>
+        }
+      />
     </View>
   );
 }

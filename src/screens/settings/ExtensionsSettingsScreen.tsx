@@ -48,7 +48,11 @@ export interface ExtensionsSettingsScreenProps {
   onDefaultModelChange?: (ref: string) => void;
   onModelsChanged?: (models: ModelInfo[]) => void;
   onPreviewSkill?: (skill: SkillCatalogEntry) => void;
+  activeProjectCwd?: string;
   initialUsageSelectedDate?: string | null;
+  initialSkillsExpandedRepos?: readonly string[];
+  initialSkillCatalogOpen?: boolean;
+  initialSkillCatalogPreviewSpec?: { readonly source: string; readonly slug?: string };
   testID?: string;
 }
 
@@ -280,6 +284,10 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
           onLocalExtensionsChange={(next) => localExtensions.set(next)}
           onPreviewSkill={props.onPreviewSkill}
           onOpenUsageStats={() => setDomain("usage")}
+          activeProjectCwd={props.activeProjectCwd}
+          initialExpandedRepos={props.initialSkillsExpandedRepos}
+          initialCatalogOpen={props.initialSkillCatalogOpen}
+          initialCatalogPreviewSpec={props.initialSkillCatalogPreviewSpec}
         />
       </If>
 

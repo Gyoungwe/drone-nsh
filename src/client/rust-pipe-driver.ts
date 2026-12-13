@@ -219,7 +219,7 @@ export class RustPipeDriver implements DroneClient {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error("Pipe invoke timeout: " + method));
-      }, this.#config.invokeTimeoutMs ?? (/^workspace\.pick|^knowledge\.pickVaultFolder$|^settings\.pickExtensionFolder$|^settings\.importLocalLayaDir$|^settings\.installLocalLaya$|^settings\.syncWebdavNow$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$/.test(method) ? 125000 : 30000));
+      }, this.#config.invokeTimeoutMs ?? (/^workspace\.pick|^knowledge\.pickVaultFolder$|^settings\.pickExtensionFolder$|^settings\.importLocalLayaDir$|^settings\.installLocalLaya$|^settings\.installSkill$|^settings\.syncWebdavNow$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$/.test(method) ? 125000 : 30000));
       this.pending.set(id, { resolve: value => resolve(value as T), reject, timer });
       try {
         send(pipe, { type: "invoke", id, method, args });
@@ -375,6 +375,9 @@ export class RustPipeDriver implements DroneClient {
     syncUpstreamModels: (...args) => this.invoke("settings.syncUpstreamModels", args),
     listSkills: (...args) => this.invoke("settings.listSkills", args),
     updateSkill: (...args) => this.invoke("settings.updateSkill", args),
+    browseSkillCatalog: (params) => this.invoke("settings.browseSkillCatalog", params !== undefined ? [params] : []),
+    installSkill: (params) => this.invoke("settings.installSkill", [params]),
+    removeSkill: (params) => this.invoke("settings.removeSkill", [params]),
     listIntegrations: (...args) => this.invoke("settings.listIntegrations", args),
     toggleIntegration: (...args) => this.invoke("settings.toggleIntegration", args),
     updateBuiltinExtension: (...args) => this.invoke("settings.updateBuiltinExtension", args),

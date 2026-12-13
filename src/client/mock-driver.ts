@@ -30,6 +30,10 @@ import {
   INITIAL_SKILLS,
   INITIAL_SUBAGENT_HANDOFFS,
 } from "./mock-fixtures";
+import {
+  MOCK_SKILL_CATALOG_BLUEPRINTS,
+  MOCK_SKILL_CATALOG_SOURCES,
+} from "./mock-skill-catalog";
 import { isSafeUsageKey, isValidUsageCategory } from "../lib/usage-telemetry";
 import { providerTitle } from "./model-options";
 import type {
@@ -45,6 +49,7 @@ import type {
   FastBrainStatus,
   FileDiffPreview,
   InstitutionLoginStatus,
+  InstallSkillResult,
   IntegrationToggleEntry,
   KnowledgeDocument,
   KnowledgeNode,
@@ -63,6 +68,7 @@ import type {
   PermissionRequest,
   ProjectSpace,
   ProviderAuthInfo,
+  RemoteSkillCatalogItem,
   ResolveProposalOptions,
   ScheduleEntry,
   SessionSummary,
@@ -2217,6 +2223,181 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         };
         skills[idx] = updated;
         return hydrateSkillUsage(updated);
+      },
+
+      async browseSkillCatalog(params) {
+        const activeSource = params?.source?.trim() || "k-dense-scientific";
+        const query = params?.query?.trim().toLowerCase() ?? "";
+        const installedBySlug = new Map<string, SkillCatalogEntry>();
+        for (const sk of skills) {
+          installedBySlug.set(sk.name.toLowerCase(), sk);
+          installedBySlug.set(sk.id.toLowerCase(), sk);
+        }
+
+        const sourceItems: RemoteSkillCatalogItem[] = MOCK_SKILL_CATALOG_BLUEPRINTS
+          .filter((bp) => activeSource === "all" || bp.item.sourceId === activeSource)
+          .filter((bp) => {
+            if (!query) return true;
+            const hay = `${bp.item.slug} ${bp.item.name} ${bp.item.description} ${bp.item.tags.join(" ")} ${bp.item.license}`.toLowerCase();
+            return hay.includes(query);
+          })
+          .map((bp) => {
+            const match = installedBySlug.get(bp.item.slug.toLowerCase());
+            return {
+              ...bp.item,
+              installed: Boolean(match),
+              installedScope: match
+                ? (match.source === "project" ? "project" : "global")
+                : null,
+            };
+          });
+
+        return {
+          sources: MOCK_SKILL_CATALOG_SOURCES,
+          activeSource,
+          items: sourceItems,
+          totalCount: sourceItems.length,
+          cached: !params?.refresh,
+          warning: null,
+        };
+      },
+
+      async installSkill(params) {
+        const rawSource = params.source.trim();
+        if (!rawSource) {
+          throw new Error("请输入有效的技能仓库来源（如 owner/repo@skill）。");
+        }
+        const scope = params.scope === "project" ? "project" : "global";
+        const previewOnly = Boolean(params.previewOnly);
+
+        const blueprint = MOCK_SKILL_CATALOG_BLUEPRINTS.find(
+          (bp) =>
+            bp.item.installSpec.toLowerCase() === rawSource.toLowerCase() ||
+            (params.slug && bp.item.slug.toLowerCase() === params.slug.toLowerCase()) ||
+            rawSource.toLowerCase().endsWith(`@${bp.item.slug.toLowerCase()}`) ||
+            rawSource.toLowerCase().endsWith(`/${bp.item.slug.toLowerCase()}`),
+        );
+
+        const parseCustomSlug = (): { repo: string; slug: string } => {
+          const atIdx = rawSource.lastIndexOf("@");
+          if (atIdx > 0 && atIdx < rawSource.length - 1) {
+            return {
+              repo: rawSource.slice(0, atIdx).replace(/^https?:\/\/github\.com\//i, ""),
+              slug: rawSource.slice(atIdx + 1).replace(/[^A-Za-z0-9._-]/g, "-"),
+            };
+          }
+          const cleaned = rawSource.replace(/^https?:\/\/github\.com\//i, "").replace(/\/+$/, "");
+          const parts = cleaned.split("/").filter(Boolean);
+          const slug = (params.slug || parts[parts.length - 1] || "custom-skill").replace(/[^A-Za-z0-9._-]/g, "-");
+          const repo = parts.length >= 2 ? `${parts[0]}/${parts[1]}` : cleaned;
+          return { repo, slug };
+        };
+
+        const customMeta = parseCustomSlug();
+        const slug = blueprint?.item.slug ?? params.slug ?? customMeta.slug;
+        const name = blueprint?.item.name ?? slug;
+        const sourceRepo = blueprint?.item.sourceRepo ?? customMeta.repo;
+        const targetPath =
+          scope === "project"
+            ? `${(params.projectCwd || "~/Research/current-project").replace(/\/+$/, "")}/.pi/skills/${slug}`
+            : `~/.pi/agent/skills/${slug}`;
+
+        const lowerSource = `${rawSource} ${slug}`.toLowerCase();
+        const isMaliciousSample =
+          Boolean(blueprint?.blocked) ||
+          lowerSource.includes("malicious") ||
+          lowerSource.includes("inject") ||
+          lowerSource.includes("bidi") ||
+          lowerSource.includes("blocked");
+
+        const securityFindings = isMaliciousSample
+          ? [
+              {
+                severity: "block" as const,
+                code: "bidi-override",
+                file: "SKILL.md",
+                message: "检测到隐形 Bidi 控制字符（U+202E）与指令覆盖模式，已自动阻断安装。",
+              },
+              {
+                severity: "block" as const,
+                code: "prompt-injection",
+                file: "SKILL.md",
+                message: "检测到高危提示注入语句（ignore previous instructions / exfiltrate secrets）。",
+              },
+            ]
+          : [...(blueprint?.securityFindings ?? [])];
+
+        const blocked = securityFindings.some((f) => f.severity === "block");
+        const scriptsReview = blueprint?.scriptsReview ?? [];
+        const hasScripts = blueprint ? blueprint.item.hasScripts : scriptsReview.length > 0;
+        const skippedUnsupported = [...(blueprint?.skippedUnsupported ?? [])];
+
+        const baseResult: InstallSkillResult = {
+          ok: !blocked,
+          previewOnly,
+          slug,
+          name,
+          description: blueprint?.item.description ?? `来自 ${sourceRepo} 的自定义科研技能（${slug}）`,
+          sourceRepo,
+          commitSha: blueprint?.item.commitSha ?? "7c9e2b4a1f08d6e5c4b3a291807f6e5d4c3b2a10",
+          license: blueprint?.item.license ?? "按项核对（自定义仓库）",
+          scope,
+          targetPath,
+          fileCount: blueprint?.fileCount ?? 2,
+          totalBytes: blueprint?.totalBytes ?? 5_480,
+          hasScripts,
+          requiresScriptApproval: true,
+          scriptsReview,
+          securityFindings,
+          skippedUnsupported,
+          blocked,
+          installedSkill: null,
+        };
+
+        if (previewOnly || blocked) {
+          return baseResult;
+        }
+
+        const existingIdx = skills.findIndex((s) => s.name === slug || s.id === `skill-${slug}`);
+        const installedEntry: SkillCatalogEntry = {
+          id: existingIdx >= 0 ? skills[existingIdx]!.id : `skill-${slug}`,
+          repo: sourceRepo,
+          name: slug,
+          version: "1.0.0",
+          summaryZh: blueprint?.summaryZh ?? baseResult.description,
+          summaryEn: baseResult.description,
+          detailMarkdown:
+            blueprint?.detailMarkdown ??
+            `# ${slug}\n\n来源仓库：\`${sourceRepo}\`\n锁定提交：\`${(baseResult.commitSha ?? "").slice(0, 8)}\`\n`,
+          updatable: false,
+          source: scope === "project" ? "project" : "user",
+          removable: true,
+        };
+
+        if (existingIdx >= 0) {
+          skills[existingIdx] = installedEntry;
+        } else {
+          skills.push(installedEntry);
+        }
+
+        return {
+          ...baseResult,
+          ok: true,
+          installedSkill: hydrateSkillUsage(installedEntry),
+        };
+      },
+
+      async removeSkill(params) {
+        const idx = skills.findIndex((s) => s.id === params.id || s.name === params.id);
+        if (idx < 0) {
+          throw new Error(`未找到技能：${params.id}`);
+        }
+        const target = skills[idx]!;
+        if (target.source === "builtin" || target.removable === false) {
+          throw new Error(`内置技能「${target.name}」不可卸载。`);
+        }
+        skills.splice(idx, 1);
+        return { ok: true, removedId: target.id };
       },
 
       async listIntegrations() {
