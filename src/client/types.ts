@@ -287,8 +287,116 @@ export interface SkillCatalogEntry {
   readonly summaryEn: string;
   readonly detailMarkdown: string;
   readonly updatable?: boolean;
+  readonly source?: "builtin" | "user" | "project" | string;
+  readonly removable?: boolean;
   readonly usageCount?: number;
   readonly lastUsedAt?: string | null;
+}
+
+export type SkillCatalogSourceId =
+  | "k-dense-scientific"
+  | "anthropic-life-sciences"
+  | "anthropic-skills"
+  | "openai-skills"
+  | "pi-packages"
+  | "custom";
+
+export interface SkillCatalogSourceInfo {
+  readonly id: SkillCatalogSourceId;
+  readonly label: string;
+  readonly repo: string;
+  readonly description: string;
+  readonly license: string;
+  readonly kind: "agentskills" | "claude-marketplace" | "pi-packages";
+  readonly homepage: string;
+}
+
+export interface RemoteSkillCatalogItem {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly description: string;
+  readonly sourceId: string;
+  readonly sourceRepo: string;
+  readonly subdirPath: string;
+  readonly ref: string;
+  readonly commitSha?: string | null;
+  readonly license: string;
+  readonly tags: readonly string[];
+  readonly hasScripts: boolean;
+  readonly installed: boolean;
+  readonly installedScope?: "global" | "project" | null;
+  readonly homepageUrl: string;
+  readonly installSpec: string;
+}
+
+export interface SkillCatalogBrowseParams {
+  readonly source?: string;
+  readonly query?: string;
+  readonly refresh?: boolean;
+}
+
+export interface SkillCatalogBrowseResult {
+  readonly sources: readonly SkillCatalogSourceInfo[];
+  readonly activeSource: string;
+  readonly items: readonly RemoteSkillCatalogItem[];
+  readonly totalCount: number;
+  readonly cached: boolean;
+  readonly warning?: string | null;
+}
+
+export interface InstallSkillInput {
+  readonly source: string;
+  readonly slug?: string;
+  readonly scope?: "global" | "project";
+  readonly projectCwd?: string;
+  readonly previewOnly?: boolean;
+  readonly overwrite?: boolean;
+}
+
+export interface InstallSkillScriptFile {
+  readonly relativePath: string;
+  readonly sizeBytes: number;
+  readonly sha256: string;
+  readonly previewLines: readonly string[];
+}
+
+export interface InstallSkillFinding {
+  readonly severity: "block" | "warn";
+  readonly code: string;
+  readonly file: string;
+  readonly message: string;
+}
+
+export interface InstallSkillResult {
+  readonly ok: boolean;
+  readonly previewOnly: boolean;
+  readonly slug: string;
+  readonly name: string;
+  readonly description: string;
+  readonly sourceRepo?: string | null;
+  readonly commitSha?: string | null;
+  readonly license: string;
+  readonly scope: "global" | "project";
+  readonly targetPath: string;
+  readonly fileCount: number;
+  readonly totalBytes: number;
+  readonly hasScripts: boolean;
+  readonly requiresScriptApproval: true;
+  readonly scriptsReview: readonly InstallSkillScriptFile[];
+  readonly securityFindings: readonly InstallSkillFinding[];
+  readonly skippedUnsupported: readonly string[];
+  readonly blocked: boolean;
+  readonly installedSkill?: SkillCatalogEntry | null;
+}
+
+export interface RemoveSkillInput {
+  readonly id: string;
+}
+
+export interface RemoveSkillResult {
+  readonly ok: true;
+  readonly removedId: string;
 }
 
 export type UsageCategory = "skills" | "mcp" | "connectors" | "plugins" | "tools" | "ui";
@@ -771,6 +879,9 @@ export interface DroneClient {
     ): Promise<{ added: number; total: number; models: ModelInfo[] }>;
     listSkills(): Promise<SkillCatalogEntry[]>;
     updateSkill(id: string): Promise<SkillCatalogEntry>;
+    browseSkillCatalog?(params?: SkillCatalogBrowseParams): Promise<SkillCatalogBrowseResult>;
+    installSkill?(params: InstallSkillInput): Promise<InstallSkillResult>;
+    removeSkill?(params: RemoveSkillInput): Promise<RemoveSkillResult>;
     listIntegrations(): Promise<IntegrationToggleEntry[]>;
     toggleIntegration(id: string, enabled: boolean): Promise<IntegrationToggleEntry>;
     updateBuiltinExtension(name: string): Promise<BuiltinExtensionInfo & { updated?: boolean; upToDate?: boolean; message?: string }>;

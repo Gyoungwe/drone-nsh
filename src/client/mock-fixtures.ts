@@ -953,6 +953,7 @@ export const INITIAL_SKILLS: readonly SkillCatalogEntry[] = [
     detailMarkdown:
       "# nature-figure\n\n面向 *Nature* / *Cell* / *Science* 期刊投稿的多面板科研绘图规范。\n\n## 核心能力\n- 支持 Python/Matplotlib 与 R/ggplot2 双链路\n- 自动校验字号、误差线定义与 DPI 分辨率（≥300 DPI / 矢量 PDF）\n- 内置 Okabe-Ito 色盲友好调色板与统计显著性标注模板\n\n## 适用场景\n在单细胞图谱、差异表达火山图、多组学热图导出前自动执行视觉与统计核验。\n",
     updatable: true,
+    source: "builtin",
   },
   {
     id: "skill-nature-ref-verifier",
@@ -964,6 +965,7 @@ export const INITIAL_SKILLS: readonly SkillCatalogEntry[] = [
     detailMarkdown:
       "# nature-ref-verifier\n\n## 核验流程\n- 逐字段对比 Crossref / PubMed 的 DOI、卷期与页码偏差\n- 输出结构化核验报告并标记冲突条目\n- 支持一键同步修正至本地文献库\n",
     updatable: false,
+    source: "builtin",
   },
   {
     id: "skill-drone-scvi-qc",
@@ -975,6 +977,7 @@ export const INITIAL_SKILLS: readonly SkillCatalogEntry[] = [
     detailMarkdown:
       "# scvi-batch-qc\n\n## 质控红线\n- 自动评估 `iLISI ≥ 2.1` 与 `cLISI ≤ 1.08` 指标\n- 防止 Harmony 在强批次效应下过度平滑稀有亚群\n- 输出可复现 Jupyter / Python 审阅清单\n",
     updatable: true,
+    source: "user",
   },
   {
     id: "skill-kb-tidy",
@@ -986,6 +989,7 @@ export const INITIAL_SKILLS: readonly SkillCatalogEntry[] = [
     detailMarkdown:
       "# kb-tidy\n\n## 巡检项\n- 扫描 Markdown frontmatter 与双向链接\n- 生成可审阅 Diff 补丁，默认不破坏原始笔记\n",
     updatable: true,
+    source: "builtin",
   },
 ];
 
