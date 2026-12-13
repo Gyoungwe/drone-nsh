@@ -219,7 +219,7 @@ export class RustPipeDriver implements DroneClient {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error("Pipe invoke timeout: " + method));
-      }, this.#config.invokeTimeoutMs ?? (/^workspace\.pick|^knowledge\.pickVaultFolder$|^settings\.pickExtensionFolder$|^settings\.importLocalLayaDir$|^settings\.installLocalLaya$|^settings\.installSkill$|^settings\.syncWebdavNow$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$/.test(method) ? 125000 : 30000));
+      }, this.#config.invokeTimeoutMs ?? (/^workspace\.pick|^knowledge\.pickVaultFolder$|^settings\.pickExtensionFolder$|^settings\.importLocalLayaDir$|^settings\.installLocalLaya$|^settings\.installSkill$|^settings\.syncWebdavNow$|^settings\.authorizeConnector$|^settings\.authorizeProvider$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$/.test(method) ? 125000 : 30000));
       this.pending.set(id, { resolve: value => resolve(value as T), reject, timer });
       try {
         send(pipe, { type: "invoke", id, method, args });
@@ -369,6 +369,9 @@ export class RustPipeDriver implements DroneClient {
     listMcpTools: (...args) => this.invoke("settings.listMcpTools", args),
     listConnectors: (...args) => this.invoke("settings.listConnectors", args),
     authorizeConnector: (...args) => this.invoke("settings.authorizeConnector", args),
+    browseConnectorCatalog: (params) =>
+      this.invoke("settings.browseConnectorCatalog", params !== undefined ? [params] : []),
+    installCatalogConnector: (params) => this.invoke("settings.installCatalogConnector", [params]),
     listModels: (...args) => this.invoke("settings.listModels", args),
     listProviders: (...args) => this.invoke("settings.listProviders", args),
     toggleModelEnabled: (...args) => this.invoke("settings.toggleModelEnabled", args),

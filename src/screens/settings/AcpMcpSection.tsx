@@ -2,7 +2,9 @@ import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type {
   AddMcpServerInput,
+  ConnectorCatalogItem,
   DroneClient,
+  InstallCatalogConnectorResult,
   IntegrationToggleEntry,
 } from "../../client";
 import { language } from "../../i18n";
@@ -19,6 +21,7 @@ import {
 } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { ConnectorCatalogModal } from "./ConnectorCatalogModal";
 import { extractErrorMessage } from "./helpers";
 import { settingsT } from "./strings";
 
@@ -35,6 +38,8 @@ export interface AcpMcpSectionProps {
   readonly searchQuery: string;
   readonly onIntegrationsChange: (next: IntegrationToggleEntry[]) => void;
   readonly onConnectorsChange: (next: McpConnectorItem[]) => void;
+  readonly initialCatalogOpen?: boolean;
+  readonly initialCatalogConfirmId?: string;
 }
 
 interface McpToolItem {
@@ -77,6 +82,11 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
   const toolsByServer = signal<Record<string, readonly McpToolItem[]>>({});
   const loadingToolsId = signal<string | null>(null);
   const authConnectorId = signal<string | null>(null);
+
+  // Connector Catalog Modal & Post-Install OAuth Quick-Authorize Prompt
+  const catalogOpen = signal(Boolean(props.initialCatalogOpen));
+  const pendingOauthPrompt = signal<{ connectorId: string; name: string } | null>(null);
+  const authorizingPrompt = signal(false);
 
   // Add / Edit MCP Modal state
   const modalOpen = signal(false);
@@ -280,6 +290,7 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
   };
 
   const handleAuthorizeConnector = async (connector: McpConnectorItem) => {
+    if (authConnectorId() !== null || authorizingPrompt()) return;
     if (!props.client.settings.authorizeConnector) {
       notice.set({
         tone: "err",
@@ -306,6 +317,100 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
     }
   };
 
+  const handleCatalogInstalled = async (
+    item: ConnectorCatalogItem,
+    result: InstallCatalogConnectorResult,
+  ) => {
+    try {
+      const nextIntegrations = await props.client.settings.listIntegrations();
+      props.onIntegrationsChange(nextIntegrations);
+    } catch {
+      const createdEntry = result.entry ?? result.integration;
+      if (createdEntry) {
+        const exists = props.integrations.some((row) => row.id === createdEntry.id);
+        props.onIntegrationsChange(
+          exists
+            ? props.integrations.map((row) =>
+                row.id === createdEntry.id ? createdEntry : row,
+              )
+            : [...props.integrations, createdEntry],
+        );
+      }
+    }
+    if (props.client.settings.listConnectors) {
+      try {
+        const nextConnectors = await props.client.settings.listConnectors();
+        props.onConnectorsChange(nextConnectors);
+      } catch {
+        // Keep existing connectors list if refresh is unavailable
+      }
+    }
+
+    const isOauth = item.authKind === "oauth" || result.authKind === "oauth";
+    if (isOauth) {
+      const connectorId = result.connectorId ?? item.connectorId ?? result.serverName;
+      pendingOauthPrompt.set({ connectorId, name: item.name });
+      notice.set(null);
+    } else {
+      pendingOauthPrompt.set(null);
+      notice.set({
+        tone: "ok",
+        text: settingsT("connectorInstalledSuccess", {
+          name: item.name,
+          exposure: result.exposure,
+        }),
+      });
+    }
+  };
+
+  const handleQuickAuthorizeOauth = async () => {
+    const prompt = pendingOauthPrompt();
+    if (!prompt || authorizingPrompt() || authConnectorId() !== null) return;
+    if (!props.client.settings.authorizeConnector) {
+      notice.set({
+        tone: "err",
+        text: isZh() ? "当前后台暂不支持授权该连接器。" : "Connector authorization is unavailable.",
+      });
+      return;
+    }
+    authorizingPrompt.set(true);
+    notice.set(null);
+    try {
+      await props.client.settings.authorizeConnector(prompt.connectorId);
+      const slug = toSafeUsageSlug(prompt.connectorId || prompt.name);
+      if (slug) trackUsageEvent(props.client, "connectors", slug);
+      if (props.client.settings.listConnectors) {
+        try {
+          props.onConnectorsChange(await props.client.settings.listConnectors());
+        } catch {
+          props.onConnectorsChange(
+            props.connectors.map((c) =>
+              c.id === prompt.connectorId ? { ...c, connected: true } : c,
+            ),
+          );
+        }
+      } else {
+        props.onConnectorsChange(
+          props.connectors.map((c) =>
+            c.id === prompt.connectorId ? { ...c, connected: true } : c,
+          ),
+        );
+      }
+      pendingOauthPrompt.set(null);
+      notice.set({
+        tone: "ok",
+        text: settingsT("connectorOauthSuccess", { name: prompt.name }),
+      });
+    } catch (err) {
+      notice.set({
+        tone: "err",
+        text: extractErrorMessage(err, "OAuth 自动授权未完成", "OAuth authorization failed"),
+      });
+    } finally {
+      authorizingPrompt.set(false);
+    }
+  };
+
   return (
     <View testID="settings-tab-integrations" style={{ gap: 20 }}>
       <If when={notice() !== null}>
@@ -316,13 +421,81 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
         />
       </If>
 
-      {/* 1. Local ACP External Agents (Auto-Detected) */}
+      {/* Post-install OAuth 2.1 One-Click Loopback Authorization Prompt */}
+      <If when={pendingOauthPrompt() !== null}>
+        <View
+          testID="settings-connector-oauth-prompt"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 10,
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+            borderRadius: RADIUS.overlay,
+            borderWidth: 1,
+            borderColor: palette().info,
+            backgroundColor: palette().infoSurface,
+          }}
+        >
+          <View style={{ flex: 1, minWidth: 200, gap: 2 }}>
+            <Text style={{ fontSize: 12.5, fontWeight: "600", color: palette().ink }}>
+              {settingsT("connectorOauthPromptTitle", {
+                name: pendingOauthPrompt()!.name,
+              })}
+            </Text>
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <V2Button
+              testID="settings-connector-oauth-quick-btn"
+              variant="primary"
+              size="xs"
+              disabled={authorizingPrompt()}
+              onPress={() => void handleQuickAuthorizeOauth()}
+            >
+              {authorizingPrompt()
+                ? settingsT("connectorOauthAuthorizingBtn")
+                : settingsT("connectorOauthQuickBtn")}
+            </V2Button>
+            <V2Button
+              testID="settings-connector-oauth-dismiss-btn"
+              variant="ghost"
+              size="xs"
+              disabled={authorizingPrompt()}
+              onPress={() => pendingOauthPrompt.set(null)}
+            >
+              {settingsT("cancelButton")}
+            </V2Button>
+          </View>
+        </View>
+      </If>
+
+      {/* 1. Local ACP External Agents (Auto-Detected) + Discover Research Connectors Top-Bar Entry */}
       <View testID="settings-section-acp" style={{ gap: 10 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
-            {settingsT("sectionAcp")}
-          </Text>
-          <CountBadge count={acpAgents().length} />
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 8,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
+              {settingsT("sectionAcp")}
+            </Text>
+            <CountBadge count={acpAgents().length} />
+          </View>
+          <V2Button
+            testID="settings-connectors-discover-btn"
+            variant="primary"
+            size="xs"
+            onPress={() => catalogOpen.set(true)}
+          >
+            {settingsT("connectorDiscoverBtn")}
+          </V2Button>
         </View>
 
         <If when={acpAgents().length === 0}>
@@ -403,7 +576,7 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
           </View>
           <V2Button
             testID="settings-mcp-add-btn"
-            variant="primary"
+            variant="secondary"
             size="xs"
             onPress={openAddModal}
           >
@@ -708,6 +881,14 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
           </If>
         </View>
       </EditorialModal>
+      {/* Discover Research Connectors Catalog Modal */}
+      <ConnectorCatalogModal
+        open={catalogOpen()}
+        client={props.client}
+        initialConfirmId={props.initialCatalogConfirmId}
+        onClose={() => catalogOpen.set(false)}
+        onInstalled={handleCatalogInstalled}
+      />
     </View>
   );
 }
