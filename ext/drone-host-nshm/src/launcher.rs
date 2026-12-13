@@ -34,7 +34,7 @@ const WINDOWS_ENV_ALLOWLIST: &[&str] = &[
 const DEV_MANIFEST: [(&str, &str); 2] = [
     (
         CLI,
-        "8e1aa1f9652af5071a1f18cdaad3afdd53e29cb91797b3b3226791fed069ebbc",
+        "1c85d1e404bd2074b796661a01bcbb20ba0810b68356eed45a4cb0c92e456949",
     ),
     (
         REGISTER,
@@ -51,6 +51,7 @@ struct PortableLayout {
 
 #[derive(Debug, Deserialize)]
 struct HostManifest {
+    entry: Option<String>,
     #[serde(rename = "entrySha256")]
     entry_sha256: String,
 }
@@ -84,6 +85,12 @@ fn same_location(expected: &Path, actual: &Path) -> bool {
 fn open_readonly_locked(path: &Path) -> Result<fs::File, String> {
     let mut options = fs::OpenOptions::new();
     options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // Refuse symlink races and prevent blocking forever if swapped with a FIFO.
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
@@ -93,6 +100,17 @@ fn open_readonly_locked(path: &Path) -> Result<fs::File, String> {
     options
         .open(path)
         .map_err(|_| format!("Cannot open host file: {}", path.display()))
+}
+
+#[cfg(unix)]
+fn same_inode(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+#[cfg(not(unix))]
+fn same_inode(_a: &fs::Metadata, _b: &fs::Metadata) -> bool {
+    true
 }
 
 fn open_and_hash_regular_file(
@@ -139,8 +157,8 @@ fn open_and_hash_regular_file(
     let handle_meta = file
         .metadata()
         .map_err(|_| format!("Cannot inspect host file: {label}"))?;
-    if !handle_meta.is_file() {
-        return Err(format!("Refusing non-regular host file: {label}"));
+    if !handle_meta.is_file() || !same_inode(&meta, &handle_meta) || !same_inode(&after_meta, &handle_meta) {
+        return Err(format!("Refusing non-regular or replaced host file: {label}"));
     }
 
     let mut hash = Sha256::new();
@@ -195,6 +213,14 @@ fn verify_host_manifest_if_present(
     }
 
     let mut file = open_readonly_locked(&manifest_path)?;
+    let handle_meta = file
+        .metadata()
+        .map_err(|_| format!("Cannot inspect {HOST_MANIFEST_FILE}"))?;
+    if !handle_meta.is_file() || !same_inode(&meta, &handle_meta) {
+        return Err(format!(
+            "Refusing non-regular or replaced {HOST_MANIFEST_FILE}"
+        ));
+    }
     let mut raw = Vec::new();
     file.by_ref()
         .take(MAX_MANIFEST_BYTES + 1)
@@ -208,6 +234,13 @@ fn verify_host_manifest_if_present(
     let manifest: HostManifest = serde_json::from_slice(&raw).map_err(|_| {
         format!("Invalid {HOST_MANIFEST_FILE}: missing or malformed entrySha256")
     })?;
+    if let Some(entry_name) = manifest.entry.as_deref() {
+        if entry_name != PACKAGED_ENTRY {
+            return Err(format!(
+                "Unexpected entry in {HOST_MANIFEST_FILE}: {entry_name}"
+            ));
+        }
+    }
     if !is_valid_sha256_hex(&manifest.entry_sha256) {
         return Err(format!(
             "Malformed entrySha256 in {HOST_MANIFEST_FILE} (expected 64 lowercase hex chars)"
@@ -307,11 +340,27 @@ fn resolve_portable_layout_for_os(exe_path: &Path, os: &str) -> Option<PortableL
     })
 }
 
+fn strip_windows_verbatim(path: PathBuf) -> PathBuf {
+    if let Some(s) = path.to_str() {
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            if !rest.starts_with("UNC\\") {
+                return PathBuf::from(rest);
+            }
+        }
+    }
+    path
+}
+
 fn detect_portable_layout(exe_path: &Path, os: &str) -> Result<Option<PortableLayout>, String> {
     let canonical_exe = exe_path
         .canonicalize()
         .unwrap_or_else(|_| exe_path.to_path_buf());
-    let Some(layout) = resolve_portable_layout_for_os(&canonical_exe, os) else {
+    let normalized_exe = if os == "windows" {
+        strip_windows_verbatim(canonical_exe)
+    } else {
+        canonical_exe
+    };
+    let Some(layout) = resolve_portable_layout_for_os(&normalized_exe, os) else {
         return Ok(None);
     };
     let node_present = fs::symlink_metadata(&layout.node).is_ok();
@@ -357,33 +406,70 @@ fn verify_dev_manifest(root: &Path, skip: bool) -> Result<Vec<fs::File>, String>
     Ok(guards)
 }
 
-fn sanitize_path_component(value: &OsStr) -> Option<String> {
+const PINNED_WINDOWS_SYSTEM_ROOT: &str = r"C:\Windows";
+const PINNED_WINDOWS_COMSPEC: &str = r"C:\Windows\System32\cmd.exe";
+const DEFAULT_WINDOWS_PATHEXT: &str = ".COM;.EXE;.BAT;.CMD";
+
+fn sanitize_windows_drive_path(value: &OsStr) -> Option<String> {
     let text = value.to_str()?.trim();
-    if text.is_empty() || text.contains([';', '\n', '\r', '\0']) {
+    let bytes = text.as_bytes();
+    if bytes.len() < 3
+        || !bytes[0].is_ascii_alphabetic()
+        || bytes[1] != b':'
+        || bytes[2] != b'\\'
+        || text.starts_with(r"\\")
+        || text.contains([';', '\n', '\r', '\0', '"', '*', '?', '<', '>', '|'])
+    {
         return None;
     }
-    Some(text.to_string())
+    if text
+        .split(['\\', '/'])
+        .any(|segment| segment == "..")
+    {
+        return None;
+    }
+    Some(text.trim_end_matches('\\').to_string())
+}
+
+fn sanitize_windows_pathext(value: &OsStr) -> Option<String> {
+    let text = value.to_str()?.trim();
+    if text.is_empty() || text.len() > 128 {
+        return None;
+    }
+    let parts: Vec<&str> = text.split(';').filter(|p| !p.is_empty()).collect();
+    if parts.is_empty() {
+        return None;
+    }
+    for part in &parts {
+        if !part.starts_with('.')
+            || part.len() < 2
+            || !part[1..].bytes().all(|b| b.is_ascii_alphanumeric())
+        {
+            return None;
+        }
+    }
+    Some(parts.join(";"))
 }
 
 fn build_safe_path_for_os(os: &str, lookup: &impl Fn(&str) -> Option<OsString>) -> String {
     if os == "windows" {
-        let system_root = lookup("SystemRoot")
-            .and_then(|v| sanitize_path_component(&v))
-            .unwrap_or_else(|| r"C:\Windows".to_string());
+        // Pin system directories to C:\Windows (verified by GetSystemWindowsDirectoryW in spawn()).
+        // Never trust an inherited SystemRoot in PATH construction.
+        let system_root = PINNED_WINDOWS_SYSTEM_ROOT;
         let mut parts = vec![
             format!(r"{system_root}\System32"),
-            system_root.clone(),
+            system_root.to_string(),
             format!(r"{system_root}\System32\Wbem"),
             format!(r"{system_root}\System32\WindowsPowerShell\v1.0"),
         ];
         if let Some(local_app_data) =
-            lookup("LOCALAPPDATA").and_then(|v| sanitize_path_component(&v))
+            lookup("LOCALAPPDATA").and_then(|v| sanitize_windows_drive_path(&v))
         {
             parts.push(format!(r"{local_app_data}\Programs\Antigravity\bin"));
             parts.push(format!(r"{local_app_data}\Programs\Antigravity"));
         }
         if let Some(user_profile) =
-            lookup("USERPROFILE").and_then(|v| sanitize_path_component(&v))
+            lookup("USERPROFILE").and_then(|v| sanitize_windows_drive_path(&v))
         {
             parts.push(format!(r"{user_profile}\.local\bin"));
         }
@@ -405,12 +491,23 @@ fn apply_environment_for_os(
         UNIX_ENV_ALLOWLIST
     };
     for key in allowlist {
+        if os == "windows" && (*key == "SystemRoot" || *key == "ComSpec") {
+            continue;
+        }
+        if os == "windows" && *key == "PATHEXT" {
+            let safe_ext = lookup("PATHEXT")
+                .and_then(|v| sanitize_windows_pathext(&v))
+                .unwrap_or_else(|| DEFAULT_WINDOWS_PATHEXT.to_string());
+            cmd.env("PATHEXT", safe_ext);
+            continue;
+        }
         if let Some(value) = lookup(key) {
             cmd.env(key, value);
         }
     }
-    if os == "windows" && lookup("SystemRoot").is_none() {
-        cmd.env("SystemRoot", r"C:\Windows");
+    if os == "windows" {
+        cmd.env("SystemRoot", PINNED_WINDOWS_SYSTEM_ROOT);
+        cmd.env("ComSpec", PINNED_WINDOWS_COMSPEC);
     }
     cmd.env("PATH", build_safe_path_for_os(os, &lookup));
 }
@@ -775,6 +872,18 @@ mod tests {
             "unexpected err: {err}"
         );
 
+        // Mismatched entry name in host-manifest.json is rejected fail-closed.
+        fs::write(
+            &manifest_path,
+            format!(r#"{{"entry":"evil.mjs","entrySha256":"{expected}"}}"#),
+        )
+        .unwrap();
+        let err = verify_packaged_entry(&host_dir, &entry, Some(&expected)).unwrap_err();
+        assert!(
+            err.contains("Unexpected entry"),
+            "unexpected err: {err}"
+        );
+
         fs::remove_dir_all(host_dir).unwrap();
     }
 
@@ -892,6 +1001,39 @@ mod tests {
                 "forbidden Windows key leaked: {forbidden}"
             );
         }
+
+        // Poisoned Windows SystemRoot, ComSpec, UNC LOCALAPPDATA, traversal USERPROFILE, and PATHEXT must be neutralized.
+        let mut poisoned_win_env: HashMap<&str, OsString> = HashMap::new();
+        poisoned_win_env.insert("SystemRoot", OsString::from(r"C:\EvilRoot"));
+        poisoned_win_env.insert("ComSpec", OsString::from(r"C:\EvilRoot\evil.exe"));
+        poisoned_win_env.insert("LOCALAPPDATA", OsString::from(r"\\attacker.invalid\share"));
+        poisoned_win_env.insert("USERPROFILE", OsString::from(r"C:\Users\..\Evil"));
+        poisoned_win_env.insert("PATHEXT", OsString::from(".EXE;C:\\evil"));
+        let mut poisoned_cmd = Command::new("node.exe");
+        apply_environment_for_os(&mut poisoned_cmd, "windows", |k| {
+            poisoned_win_env.get(k).cloned()
+        });
+        let poisoned_map: HashMap<String, String> = poisoned_cmd
+            .get_envs()
+            .filter_map(|(k, v)| Some((k.to_str()?.to_string(), v?.to_str()?.to_string())))
+            .collect();
+        assert_eq!(poisoned_map.get("SystemRoot").map(String::as_str), Some(r"C:\Windows"));
+        assert_eq!(
+            poisoned_map.get("ComSpec").map(String::as_str),
+            Some(r"C:\Windows\System32\cmd.exe")
+        );
+        assert_eq!(
+            poisoned_map.get("PATHEXT").map(String::as_str),
+            Some(DEFAULT_WINDOWS_PATHEXT)
+        );
+        let poisoned_path = poisoned_map.get("PATH").unwrap();
+        assert!(!poisoned_path.contains("EvilRoot"));
+        assert!(!poisoned_path.contains("attacker.invalid"));
+        assert!(!poisoned_path.contains(".."));
+        assert_eq!(
+            strip_windows_verbatim(PathBuf::from(r"\\?\C:\Program Files\Drone\Drone.exe")),
+            PathBuf::from(r"C:\Program Files\Drone\Drone.exe")
+        );
     }
 
     #[test]
