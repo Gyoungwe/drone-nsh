@@ -42,6 +42,21 @@ export function isLocalPdf(kind: string, path: string) {
   return kind === "pdf" && /^(?:\/(?!\/)|[A-Za-z]:[\\/])/.test(path) && /\.pdf$/i.test(path);
 }
 
+/**
+ * Generates an XSS-safe inline script that highlights `query` across text nodes using DOM APIs only
+ * (never `innerHTML`, and escapes `<`, `>`, U+2028, U+2029 so `</script>` breakout is impossible).
+ */
+export function buildHighlightScript(rawQuery: string): string {
+  const query = rawQuery.trim();
+  if (!query) return "";
+  const safeJson = JSON.stringify(query)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+  return `<script>(function(){var q=${safeJson};if(!q)return;var re=new RegExp(q.replace(/[.*+?^$()|[\\]\\\\]/g,"\\\\$&"),"gi");var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);var nodes=[];while(w.nextNode())nodes.push(w.currentNode);nodes.forEach(function(n){var p=n.parentElement;if(!p||p.tagName==="SCRIPT"||p.tagName==="STYLE"||p.tagName==="MARK")return;var txt=n.nodeValue||"";re.lastIndex=0;if(!re.test(txt))return;re.lastIndex=0;var frag=document.createDocumentFragment();var last=0;var m;while((m=re.exec(txt))!==null){if(m[0].length===0){re.lastIndex++;continue;}if(m.index>last)frag.appendChild(document.createTextNode(txt.slice(last,m.index)));var mark=document.createElement("mark");mark.style.cssText="background:#FDE68A;color:#111;padding:0 2px;border-radius:2px";mark.textContent=m[0];frag.appendChild(mark);last=m.index+m[0].length;}if(last<txt.length)frag.appendChild(document.createTextNode(txt.slice(last)));n.parentNode.replaceChild(frag,n);});var first=document.querySelector("mark");if(first&&first.scrollIntoView)first.scrollIntoView({block:"center"});})();</script>`;
+}
+
 export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   const loadState = signal<"loading" | "ready" | "error">("loading");
   const webError = signal<string | null>(null);
@@ -77,7 +92,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
           ? `.page{box-sizing:border-box !important;max-width:none !important;width:calc(100% - 24px) !important;padding:32px 36px 44px !important;}`
           : "";
     const highlightScript = props.highlightQuery?.trim()
-      ? `<script>(function(){var q=${JSON.stringify(props.highlightQuery.trim())};if(!q)return;var re=new RegExp(q.replace(/[.*+?^$()|[\\]\\\\]/g,"\\\\$&"),"gi");var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);var nodes=[];while(w.nextNode())nodes.push(w.currentNode);nodes.forEach(function(n){if(!n.parentElement||n.parentElement.tagName==="SCRIPT"||n.parentElement.tagName==="STYLE")return;if(re.test(n.nodeValue||"")){var s=document.createElement("span");s.innerHTML=(n.nodeValue||"").replace(re,function(m){return "<mark style=\\"background:#FDE68A;color:#111;padding:0 2px;border-radius:2px\\">"+m+"</mark>";});n.parentNode.replaceChild(s,n);}});var first=document.querySelector("mark");if(first&&first.scrollIntoView)first.scrollIntoView({block:"center"});})();</script>`
+      ? buildHighlightScript(props.highlightQuery)
       : "";
     if (!zoomStyle && !highlightScript) return raw;
     let html = raw;

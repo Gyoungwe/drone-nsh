@@ -70,11 +70,16 @@ export interface LiteratureTranslationTerm {
   readonly note?: string;
 }
 
+export interface LiteratureHostTerm {
+  readonly term: string;
+  readonly meaning: string;
+}
+
 export interface LiteratureTranslateResult {
   readonly translated: string;
   readonly translatedText?: string;
   readonly model: string;
-  readonly terms?: readonly LiteratureTranslationTerm[];
+  readonly terms?: readonly (LiteratureTranslationTerm | LiteratureHostTerm)[];
 }
 
 export interface LiteratureCitation {
@@ -83,10 +88,15 @@ export interface LiteratureCitation {
   readonly snippet?: string;
 }
 
+export interface LiteratureAskTurn {
+  readonly role: "user" | "assistant";
+  readonly text: string;
+}
+
 export interface LiteratureAskOptions {
   readonly passage?: string;
   readonly page?: number;
-  readonly history?: readonly { readonly question: string; readonly answer: string }[];
+  readonly history?: readonly LiteratureAskTurn[];
 }
 
 export interface LiteratureAskResult {
@@ -108,15 +118,12 @@ export interface LiteratureUpdatePatch {
 }
 
 export interface LiteratureSaveExcerptPayload {
-  readonly kind: "translation" | "qa" | "excerpt";
   readonly title?: string;
+  readonly quote?: string;
+  readonly translation?: string;
+  readonly qaSummary?: string;
   readonly page?: number;
-  readonly sourceText?: string;
-  readonly translatedText?: string;
-  readonly terms?: readonly LiteratureTranslationTerm[];
-  readonly question?: string;
-  readonly answer?: string;
-  readonly citations?: readonly (string | LiteratureCitation)[];
+  readonly tags?: readonly string[];
 }
 
 export interface LiteratureSaveExcerptResult {
@@ -331,7 +338,7 @@ export interface DroneClient {
     list(): Promise<LiteratureRecord[]>;
     inspect(id: string): Promise<LiteratureRecord>;
     previewUrl(id: string, page?: number): Promise<string>;
-    previewPage?(id: string, page: number): Promise<{ html: string; pages: number; page?: number }>;
+    previewPage?(id: string, page: number): Promise<{ html: string; pages: number; pageCount?: number; page?: number; text?: string }>;
     importPaths?(input: { paths: string[]; category?: string }): Promise<LiteratureRecord[]>;
     importRecord(input: { queryOrDoi: string; category?: string }): Promise<LiteratureRecord>;
     translateSelection(

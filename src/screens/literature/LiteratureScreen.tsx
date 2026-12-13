@@ -62,7 +62,10 @@ export function pickerPaths(json: string): string[] {
   if (
     !Array.isArray(value) ||
     !value.every(
-      (path) => typeof path === "string" && path.startsWith("/") && !path.includes("\0"),
+      (path) =>
+        typeof path === "string" &&
+        /^(?:\/|[A-Za-z]:[\\/])/.test(path) &&
+        !path.includes("\0"),
     )
   ) {
     throw new Error("Invalid picker response");
@@ -377,6 +380,9 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
       return;
     }
 
+    if (activePreviewPaper && activePreviewPaper.id !== paper.id && activePreviewPage >= 1) {
+      persistLastPage(activePreviewPaper, activePreviewPage);
+    }
     const targetPage = Math.max(1, number ?? paper.lastPage ?? 1);
     const seq = ++previewSeq;
     const activeClient = props.client;
@@ -544,7 +550,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
       importError.set({ summary: lt("lit.importEmptyError") });
       return;
     }
-    const rawLooksLocal = /^(?:\/|~\/|\.{1,2}\/|file:|[a-z]:[\\/])|\.pdf$/i.test(raw);
+    const rawLooksLocal = /^(?:\/|~[\\/]?|\.{1,2}\/|file:|[a-z]:[\\/])|\.pdf$/i.test(raw);
     const local = selectedFiles.length > 0 || rawLooksLocal;
     const chosenCategory = importCategory().trim() || undefined;
     if (chosenCategory && chosenCategory.length > 128) {
@@ -636,7 +642,13 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
           previewError={previewError()}
           qaHistory={activeQaHistory()}
           onAppendQaTurn={handleAppendQaTurn}
-          onSelectPaper={(rec) => void inspectRecord(rec.id)}
+          onSelectPaper={(rec) => {
+            if (isLocalPdf(rec.previewKind, rec.previewPath)) {
+              handleOpenPreview(rec, undefined, readerInitialTab());
+            } else {
+              void inspectRecord(rec.id);
+            }
+          }}
           onClose={closePreview}
           testID="literature-reader-view"
         />
@@ -994,7 +1006,8 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
           for (const uri of uris) {
             if (!/^file:\/\/(localhost)?\//i.test(uri)) continue;
             try {
-              files.push(decodeURIComponent(uri.replace(/^file:\/\/(localhost)?/i, "")));
+              const decoded = decodeURIComponent(uri.replace(/^file:\/\/(localhost)?/i, ""));
+              files.push(decoded.replace(/^\/([A-Za-z]:\/)/, "$1"));
             } catch {
               continue;
             }

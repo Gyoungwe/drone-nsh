@@ -8,6 +8,10 @@ import {
   normalizeCitations,
   normalizeTerms,
 } from "./literature/bibtex";
+import { buildHighlightScript } from "./literature/LazyArtifactWebView";
+import { stitchContinuousPdfHtml } from "./literature/LiteratureReaderView";
+import { pickerPaths } from "./literature/LiteratureScreen";
+import { createMockFixtureDriver } from "../client/mock-driver";
 import { INITIAL_LITERATURE } from "../client/mock-fixtures";
 
 describe("S3-28b LiteratureScreen comprehensive redesign", () => {
@@ -58,9 +62,68 @@ describe("S3-28b LiteratureScreen comprehensive redesign", () => {
     const terms = normalizeTerms([
       { source: "harmonization", target: "跨批次整合" },
       { term: "iLISI", translation: "整合局部逆辛普森指数" },
+      { term: "pseudo-bulk", meaning: "伪批量聚合分析" },
     ]);
-    expect(terms.length).toBe(2);
+    expect(terms.length).toBe(3);
     expect(terms[1]?.source).toBe("iLISI");
+    expect(terms[2]).toEqual({ source: "pseudo-bulk", target: "伪批量聚合分析" });
+
+    // BibTeX & RIS special character & newline escaping
+    const tricky = {
+      ...first,
+      title: "100% RNA & DNA_seq #1 $test$\nNextLine {brace}",
+      journal: "J & A % Bio",
+      abstractEn: "Line 1\nLine 2",
+    };
+    const trickyBib = formatBibTeX(tricky);
+    expect(trickyBib).toContain("100\\% RNA \\& DNA\\_seq \\#1 \\$test\\$ NextLine \\{brace\\}");
+    expect(trickyBib).not.toContain("\nNextLine");
+    const trickyRis = formatRIS(tricky);
+    expect(trickyRis).toContain("TI  - 100% RNA & DNA_seq #1 $test$ NextLine {brace}");
+    expect(trickyRis).toContain("AB  - Line 1 Line 2");
+  });
+
+  test("security & cross-repo contract regressions: XSS-safe highlight, real-host continuous stitching, Windows picker, and Vault/Ask payloads", async () => {
+    // 1. Highlight script never uses innerHTML and neutralizes </script> breakout
+    const script = buildHighlightScript("</script><img src=x onerror=alert(1)>");
+    expect(script).not.toContain("innerHTML");
+    expect(script).not.toContain("</script><img");
+    expect(script).toContain("\\u003c/script\\u003e");
+
+    // 2. Real-host headless PDF HTML stitches cleanly with per-page relative sections
+    const hostPage1 =
+      '<!doctype html><meta charset="utf-8"><style>body{position:relative}span{position:absolute}</style><img src="data:image/jpeg;base64,AAA"><span data-width="0.5">P1</span><script>function align(){}</script>';
+    const hostPage2 =
+      '<!doctype html><meta charset="utf-8"><style>body{position:relative}span{position:absolute}</style><img src="data:image/jpeg;base64,BBB"><span data-width="0.5">P2</span><script>function align(){}</script>';
+    const stitched = stitchContinuousPdfHtml([hostPage1, hostPage2], hostPage1);
+    expect(stitched).toContain('section[data-page]{position:relative;');
+    expect(stitched).toContain('<section id="page-1" data-page="1">');
+    expect(stitched).toContain('<section id="page-2" data-page="2">');
+    expect(stitched).not.toContain('<section id="page-1" data-page="1"><!doctype');
+
+    // 3. pickerPaths accepts Windows absolute drive paths while rejecting traversal/NUL
+    expect(pickerPaths('["C:\\\\Users\\\\alice\\\\paper.pdf"]')).toEqual(["C:\\Users\\alice\\paper.pdf"]);
+
+    // 4. Mock driver enforces canonical S3-28a saveExcerptToVault payload shape (quote/translation/qaSummary)
+    const driver = createMockFixtureDriver({ streamChunkDelayMs: 1 });
+    await driver.connect();
+    const saved = await driver.literature.saveExcerptToVault!("lit-001", {
+      title: "Test Note",
+      quote: "Batch effect removal",
+      translation: "批次效应校正",
+      page: 2,
+      tags: ["scRNA-seq"],
+    });
+    expect(saved.path).toBe("Literature/lit-001-notes.md");
+
+    let emptyErrCode: string | undefined;
+    try {
+      await driver.literature.saveExcerptToVault!("lit-001", { page: 1 });
+    } catch (err) {
+      emptyErrCode = (err as { code?: string }).code;
+    }
+    expect(emptyErrCode).toBe("INVALID_ARGS");
+    driver.disconnect();
   });
 
   test("initial load selects the 1st sorted row (Budden 2023), hides institution login, switches to Bookshelf, and handles empty search recovery", async () => {
@@ -194,13 +257,29 @@ describe("S3-28b LiteratureScreen comprehensive redesign", () => {
     await app.waitFor("id:lit-vault-saved-banner");
     expect(app.texts().join("\n")).toContain("已写入知识库");
 
-    // Tab 2: Ask Dragonfly -> clickable p.N citation jumps PDF page
+    // Tab 2: Ask Dragonfly -> clickable p.N citation jumps PDF page & save Q&A to Vault
     await app.press("id:lit-translate-quote-ask-btn");
     await app.waitFor("id:lit-ask-quote-bar");
     await app.press("id:lit-ask-quick-stats");
     await app.waitFor("id:lit-ask-citation");
     await app.press("id:lit-ask-citation >> nth=0");
     await app.waitUntil(() => app.value("id:pdf-page-input") === "3");
+    await app.press("id:lit-ask-save-vault-btn");
+    await app.waitFor("id:lit-ask-vault-banner");
+    expect(app.texts().join("\n")).toContain("已写入知识库");
+
+    // Multi-turn Ask Dragonfly sends canonical {role,text} history without error
+    await app.press("id:lit-ask-quick-limits");
+    await app.waitUntil(() => app.texts().join("\n").includes("核查样本量与局限"));
+
+    // Switch to another local PDF inside reader -> stays in reader view (does not close reader!)
+    await app.press("id:lit-reader-paper-select");
+    await app.press("2021 · Probabilistic harmonization and annotation of single-cell transcriptomics data with deep generative models");
+    await app.waitUntil(() =>
+      app.texts().join("\n").includes("Probabilistic harmonization and annotation of single-cell transcriptomics data"),
+    );
+    expect(app.shows("id:literature-reader-view")).toBe(true);
+    expect(app.count("id:lazy-artifact-webview")).toBe(1);
 
     // Tab 3: Info & Outline -> clicking outline item jumps page
     await app.press("id:lit-reader-right-tabs >> 详情与大纲");

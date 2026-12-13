@@ -996,37 +996,48 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       async saveExcerptToVault(id, payload) {
         const rec = literatureRecords.find((r) => r.id === id);
         if (!rec) throw new Error(`Literature not found: ${id}`);
+        const hasContent = Boolean(
+          payload.quote?.trim() || payload.translation?.trim() || payload.qaSummary?.trim(),
+        );
+        if (!hasContent) {
+          throw Object.assign(new Error("Provide quote, translation, or qaSummary to save"), {
+            code: "INVALID_ARGS",
+          });
+        }
         const activeVault = vaults.find((v) => v.active);
+        if (!activeVault) {
+          throw Object.assign(new Error("Bind a knowledge vault first"), {
+            code: "VAULT_NOT_BOUND",
+          });
+        }
         const slug = rec.id.replace(/[^a-zA-Z0-9_-]/g, "-");
-        const relPath = `literature/${slug}-notes.md`;
-        const sectionTitle = payload.title ?? (payload.kind === "qa" ? "文献问答笔记" : "划词译文摘录");
+        const relPath = `Literature/${slug}-notes.md`;
+        const noteTitle = payload.title?.trim() || rec.title;
         const body = [
-          `# ${rec.title}`,
+          `# ${noteTitle}`,
           `- **Authors**: ${rec.authors}`,
           `- **Journal**: ${rec.journal} (${rec.year})`,
           `- **DOI**: ${rec.doi}`,
           payload.page ? `- **Page**: p.${payload.page}` : "",
           "",
-          `## ${sectionTitle}`,
-          payload.sourceText ? `> ${payload.sourceText}` : "",
-          payload.translatedText ? `\n${payload.translatedText}` : "",
-          payload.question ? `**Q:** ${payload.question}` : "",
-          payload.answer ? `**A:** ${payload.answer}` : "",
+          payload.quote ? `## Excerpt\n\n> ${payload.quote}` : "",
+          payload.translation ? `## Translation\n\n${payload.translation}` : "",
+          payload.qaSummary ? `## Q&A Summary\n\n${payload.qaSummary}` : "",
         ]
           .filter(Boolean)
-          .join("\n");
+          .join("\n\n");
         const existing = docs.get(relPath);
         docs.set(relPath, {
           path: relPath,
-          title: rec.title,
+          title: noteTitle,
           content: existing ? `${existing.content}\n\n---\n\n${body}` : body,
           updatedAt: Date.now(),
-          tags: ["literature", rec.category ?? "reading-notes"],
+          tags: ["literature", ...(payload.tags ?? []), ...(rec.category ? [rec.category] : [])],
         });
         return {
           path: relPath,
-          title: rec.title,
-          vaultName: activeVault?.name ?? "肺肠轴知识库",
+          title: noteTitle,
+          vaultName: activeVault.name,
         };
       },
 

@@ -113,10 +113,10 @@ export function PaperAskCard(props: PaperAskCardProps) {
     const activeClient = props.client;
     const passage = activePassage() || undefined;
     const page = props.page;
-    const historyPayload = props.history.slice(-6).map((t) => ({
-      question: t.question,
-      answer: t.answer,
-    }));
+    const historyPayload = props.history.slice(-6).flatMap((t) => [
+      { role: "user" as const, text: t.question },
+      { role: "assistant" as const, text: t.answer },
+    ]);
 
     asking.set(true);
     askError.set(null);
@@ -573,6 +573,24 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
     };
   });
 
+  // Invalidate pending/in-flight auto-translation on page flip to prevent stale cross-page races
+  let prevPageNumber: number | undefined;
+  effect(() => {
+    const nextPage = props.pdfPage?.number;
+    if (prevPageNumber === undefined) {
+      prevPageNumber = nextPage;
+      return;
+    }
+    if (nextPage === prevPageNumber) return;
+    prevPageNumber = nextPage;
+    if (autoTimer !== undefined) {
+      clearTimeout(autoTimer);
+      autoTimer = undefined;
+    }
+    translateSeq++;
+    translating.set(false);
+  });
+
   // Build continuous-scroll stitched HTML when scrollMode === "continuous"
   effect(() => {
     const mode = scrollMode();
@@ -596,17 +614,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
           ),
         );
         if (seq !== continuousSeq || props.paper.id !== paperId) return;
-        const articles = fetched
-          .map((html, idx) => {
-            const match = /<body[^>]*>([\s\S]*?)<\/body>/i.exec(html);
-            const inner = match ? match[1] : html;
-            return `<section id="page-${idx + 1}" data-page="${idx + 1}">${inner}</section>`;
-          })
-          .filter(Boolean)
-          .join("\n");
-        const headMatch = /<head[^>]*>([\s\S]*?)<\/head>/i.exec(pageInfo.html);
-        const head = headMatch ? headMatch[1] : `<meta charset="utf-8">`;
-        continuousHtml.set(`<!doctype html><html><head>${head}</head><body>${articles}</body></html>`);
+        continuousHtml.set(stitchContinuousPdfHtml(fetched, pageInfo.html));
       } catch {
         if (seq === continuousSeq) continuousHtml.set(null);
       }
@@ -622,6 +630,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
     if (overrideText !== undefined) selectionText.set(overrideText);
     const seq = ++translateSeq;
     const lang = targetLang();
+    const paperId = props.paper.id;
     const activeClient = props.client;
     translating.set(true);
     translateError.set(null);
@@ -630,12 +639,12 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
     void (async () => {
       try {
         const res = await activeClient.literature.translateSelection(raw, lang);
-        if (seq !== translateSeq || props.client !== activeClient) return;
+        if (seq !== translateSeq || props.paper.id !== paperId || props.client !== activeClient) return;
         translatedText.set(res.translatedText ?? res.translated);
         translatedModel.set(res.model || selectedTranslationModel() || null);
         translatedTerms.set(normalizeTerms(res.terms));
       } catch (err) {
-        if (seq === translateSeq && props.client === activeClient) {
+        if (seq === translateSeq && props.paper.id === paperId && props.client === activeClient) {
           translateError.set(
             actionError(
               err,
@@ -645,7 +654,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
           );
         }
       } finally {
-        if (seq === translateSeq && props.client === activeClient) {
+        if (seq === translateSeq && props.paper.id === paperId && props.client === activeClient) {
           translating.set(false);
         }
       }
@@ -704,27 +713,29 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
         const slug = paperId.replace(/[^a-zA-Z0-9_-]/g, "-");
         const path = `literature/${slug}-notes.md`;
         const content = [
-          `# ${props.paper.title}`,
-          payload.sourceText ? `> ${payload.sourceText}` : "",
-          payload.translatedText ?? "",
-          payload.question ? `**Q:** ${payload.question}` : "",
-          payload.answer ? `**A:** ${payload.answer}` : "",
+          `# ${payload.title || props.paper.title}`,
+          payload.quote ? `> ${payload.quote}` : "",
+          payload.translation ?? "",
+          payload.qaSummary ?? "",
         ]
           .filter(Boolean)
           .join("\n\n");
         await activeClient.knowledge.createNote({
           path,
-          title: props.paper.title,
+          title: payload.title || props.paper.title,
           content,
-          tags: ["literature"],
+          tags: ["literature", ...(payload.tags ?? [])],
         });
         vaultBanner.set({
           tone: "ok",
           text: lt("lit.savedToVaultBanner", { path }),
         });
       } catch (err) {
+        const errCode = (err as { code?: unknown } | null)?.code;
         const msg = err instanceof Error ? err.message : String(err ?? "");
-        const noVault = /no vault|vault not bound|NOT_FOUND/i.test(msg);
+        const noVault =
+          errCode === "VAULT_NOT_BOUND" ||
+          /no vault|vault not bound|bind a knowledge vault|NOT_FOUND/i.test(msg);
         vaultBanner.set({
           tone: "warn",
           text: noVault
@@ -1260,11 +1271,11 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                           disabled={savingVault()}
                           onPress={() =>
                             handleSaveToVault({
-                              kind: "translation",
+                              title: props.paper.title,
                               page: currentPage(),
-                              sourceText: selectionText().trim(),
-                              translatedText: translatedText() ?? "",
-                              terms: translatedTerms(),
+                              quote: selectionText().trim(),
+                              translation: translatedText() ?? "",
+                              ...(props.paper.category ? { tags: [props.paper.category] } : {}),
                             })
                           }
                         >
@@ -1306,15 +1317,22 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                   onClearPassage={() => selectionText.set("")}
                   savingVault={savingVault()}
                   vaultBanner={vaultBanner()}
-                  onSaveTurnToVault={(turn) =>
+                  onSaveTurnToVault={(turn) => {
+                    const cites = turn.citations.map((c) => c.label).filter(Boolean).join(", ");
+                    const qaSummary = [
+                      `**Q:** ${turn.question}`,
+                      `**A:** ${turn.answer}`,
+                      cites ? `**Citations:** ${cites}` : "",
+                    ]
+                      .filter(Boolean)
+                      .join("\n\n");
                     handleSaveToVault({
-                      kind: "qa",
+                      title: props.paper.title,
                       page: currentPage(),
-                      question: turn.question,
-                      answer: turn.answer,
-                      citations: turn.citations,
-                    })
-                  }
+                      qaSummary,
+                      ...(props.paper.category ? { tags: [props.paper.category] } : {}),
+                    });
+                  }}
                   testID="lit-ask-card"
                 />
               </If>
@@ -1466,4 +1484,40 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
       </View>
     </View>
   );
+}
+
+/**
+ * Stitches multiple single-page PDF HTML documents (supporting both real-host headless HTML
+ * and mock `<head>`/`<body>` HTML) into a single continuous-scroll document with per-page
+ * relative positioning and a unified text-layer align + selection handler.
+ */
+export function stitchContinuousPdfHtml(pages: readonly string[], headSource: string): string {
+  const headMatch = /<head[^>]*>([\s\S]*?)<\/head>/i.exec(headSource);
+  const extractedHead = headMatch
+    ? headMatch[1]!
+    : [
+        ...(headSource.match(/<meta\b[^>]*>/gi) ?? []),
+        ...(headSource.match(/<style\b[^>]*>[\s\S]*?<\/style>/gi) ?? []),
+      ].join("\n") || `<meta charset="utf-8">`;
+
+  const sections = pages
+    .map((html, idx) => {
+      if (!html) return "";
+      const bodyMatch = /<body[^>]*>([\s\S]*?)<\/body>/i.exec(html);
+      const inner = bodyMatch
+        ? bodyMatch[1]!
+        : html
+            .replace(/<!doctype[^>]*>/gi, "")
+            .replace(/<meta\b[^>]*>/gi, "")
+            .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "")
+            .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
+            .trim();
+      return `<section id="page-${idx + 1}" data-page="${idx + 1}">${inner}</section>`;
+    })
+    .filter(Boolean)
+    .join("\n");
+
+  const sectionStyle = `<style>section[data-page]{position:relative;margin-bottom:12px;}</style>`;
+  const script = `<script>function align(){document.querySelectorAll("section[data-page]").forEach(function(sec){var w=sec.clientWidth,s=Array.from(sec.querySelectorAll("span[data-width]")),k=s.map(function(e){return w*Number(e.dataset.width)/e.offsetWidth});s.forEach(function(e,i){if(Number.isFinite(k[i])&&k[i]>0)e.style.transform="scaleX("+k[i]+")"})})}window.onresize=align;align();document.onmouseup=function(){var t=String(getSelection()).trim();if(t&&window.nsh&&window.nsh.postMessage)window.nsh.postMessage(t.slice(0,4000))};</script>`;
+  return `<!doctype html><html><head>${extractedHead}${sectionStyle}</head><body>${sections}${script}</body></html>`;
 }

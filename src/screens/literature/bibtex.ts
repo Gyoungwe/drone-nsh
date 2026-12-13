@@ -17,7 +17,21 @@ function sanitizeBibTeXKey(record: LiteratureRecord): string {
 }
 
 function escapeBib(value: string): string {
-  return value.replace(/[{}]/g, (ch) => `\\${ch}`).trim();
+  return value
+    .replace(/[\r\n]+/g, " ")
+    .replace(/[\\{}%&#_$]/g, (ch) => (ch === "\\" ? "\\textbackslash{}" : `\\${ch}`))
+    .trim();
+}
+
+function escapeBibIdentifier(value: string): string {
+  return value
+    .replace(/[\r\n]+/g, " ")
+    .replace(/[\\{}%]/g, (ch) => `\\${ch}`)
+    .trim();
+}
+
+function sanitizeRisLine(value: string): string {
+  return value.replace(/[\r\n]+/g, " ").trim();
 }
 
 /**
@@ -33,10 +47,10 @@ export function formatBibTeX(record: LiteratureRecord): string {
     `  year = {${record.year}},`,
   ];
   if (record.doi.trim()) {
-    lines.push(`  doi = {${escapeBib(record.doi)}},`);
+    lines.push(`  doi = {${escapeBibIdentifier(record.doi)}},`);
   }
   if (record.url?.trim()) {
-    lines.push(`  url = {${escapeBib(record.url)}},`);
+    lines.push(`  url = {${escapeBibIdentifier(record.url)}},`);
   }
   lines.push("}");
   return lines.join("\n");
@@ -52,18 +66,18 @@ export function formatBibTeXBatch(records: readonly LiteratureRecord[]): string 
 export function formatRIS(record: LiteratureRecord): string {
   const authors = record.authors
     .split(/,|;|\band\b/i)
-    .map((a) => a.trim())
+    .map((a) => sanitizeRisLine(a))
     .filter(Boolean);
   const lines = [
     "TY  - JOUR",
-    `TI  - ${record.title.trim()}`,
+    `TI  - ${sanitizeRisLine(record.title)}`,
     ...authors.map((a) => `AU  - ${a}`),
-    `JO  - ${record.journal.trim()}`,
+    `JO  - ${sanitizeRisLine(record.journal)}`,
     `PY  - ${record.year}`,
   ];
-  if (record.doi.trim()) lines.push(`DO  - ${record.doi.trim()}`);
-  if (record.abstractEn.trim()) lines.push(`AB  - ${record.abstractEn.trim()}`);
-  if (record.category?.trim()) lines.push(`KW  - ${record.category.trim()}`);
+  if (record.doi.trim()) lines.push(`DO  - ${sanitizeRisLine(record.doi)}`);
+  if (record.abstractEn.trim()) lines.push(`AB  - ${sanitizeRisLine(record.abstractEn)}`);
+  if (record.category?.trim()) lines.push(`KW  - ${sanitizeRisLine(record.category)}`);
   lines.push("ER  - ");
   return lines.join("\n");
 }
@@ -242,9 +256,11 @@ export function normalizeTerms(raw: unknown): LiteratureTranslationTerm[] {
     const target =
       typeof obj.target === "string"
         ? obj.target.trim()
-        : typeof obj.translation === "string"
-          ? obj.translation.trim()
-          : "";
+        : typeof obj.meaning === "string"
+          ? obj.meaning.trim()
+          : typeof obj.translation === "string"
+            ? obj.translation.trim()
+            : "";
     const note = typeof obj.note === "string" && obj.note.trim() ? obj.note.trim() : undefined;
     if (source && target) {
       out.push({ source, target, ...(note ? { note } : {}) });
