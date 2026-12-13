@@ -2038,20 +2038,26 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
 
         const sourceItems: ConnectorCatalogItem[] = MOCK_CONNECTOR_CATALOG_ITEMS
           .filter((bp) => bp.sourceId === requestedSource)
-          .map((bp) => ({
-            ...bp,
-            args: bp.args ? [...bp.args] : undefined,
-            tags: bp.tags ? [...bp.tags] : undefined,
-            envHints: bp.envHints ? bp.envHints.map((h) => ({ ...h })) : undefined,
-            installed:
-              installedNames.has(bp.serverName.toLowerCase()) ||
-              installedNames.has(`mcp-${bp.serverName.toLowerCase()}`) ||
-              installedNames.has(bp.name.toLowerCase()),
-          }));
+          .map((bp) => {
+            const sn = bp.serverName ?? bp.id;
+            return {
+              ...bp,
+              serverName: sn,
+              args: bp.args ? [...bp.args] : undefined,
+              tags: bp.tags ? [...bp.tags] : undefined,
+              envHints: bp.envHints
+                ? bp.envHints.map((h) => (typeof h === "string" ? h : { ...h }))
+                : undefined,
+              installed:
+                installedNames.has(sn.toLowerCase()) ||
+                installedNames.has(`mcp-${sn.toLowerCase()}`) ||
+                installedNames.has(bp.name.toLowerCase()),
+            };
+          });
 
         const filtered = q
           ? sourceItems.filter((item) =>
-              `${item.name} ${item.serverName} ${item.description} ${item.category ?? ""} ${item.license} ${item.runtimeNote} ${(item.tags ?? []).join(" ")}`
+              `${item.name} ${item.serverName ?? item.id} ${item.description} ${item.category ?? ""} ${item.license} ${item.runtimeNote ?? ""} ${(item.tags ?? []).join(" ")}`
                 .toLowerCase()
                 .includes(q),
             )
@@ -2067,33 +2073,51 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         };
       },
       async installCatalogConnector(params) {
-        const exposure = params.exposure;
+        const bp = MOCK_CONNECTOR_CATALOG_ITEMS.find(
+          (item) =>
+            item.id === params.id ||
+            item.serverName === params.id ||
+            item.serverName === params.name,
+        );
+        const exposure = params.exposure ?? bp?.defaultExposure ?? "deferred";
         if (exposure !== "deferred" && exposure !== "codemode") {
           throw new Error(
             `不允许的暴露模式「${String(exposure)}」：连接器目录仅允许 deferred 或 codemode（禁止 direct）。`,
           );
         }
-        const bp = MOCK_CONNECTOR_CATALOG_ITEMS.find(
-          (item) => item.id === params.catalogId || item.serverName === params.catalogId,
-        );
-        if (!bp) {
-          throw new Error(`未找到连接器目录项：${params.catalogId}`);
+        const transport = params.transport ?? bp?.transport;
+        if (transport !== "streamable-http" && transport !== "stdio") {
+          throw new Error("不支持的连接器传输方式。");
         }
-        const serverName = (params.serverName?.trim() || bp.serverName).replace(/\s+/g, "-");
+        const serverName = (params.name?.trim() || bp?.serverName || params.id).replace(/\s+/g, "-");
+        if (!serverName) {
+          throw new Error("请提供有效的连接器名称。");
+        }
         const resolvedUrl =
-          bp.transport === "streamable-http" ? (params.url?.trim() || bp.url || "") : undefined;
-        if (bp.transport === "streamable-http") {
+          transport === "streamable-http" ? (params.url?.trim() || bp?.url || "") : undefined;
+        if (transport === "streamable-http") {
           if (!resolvedUrl || !/^https:\/\//i.test(resolvedUrl)) {
             throw new Error("云端连接器必须提供有效的 https:// 地址。");
           }
-          if (/\{[^}]+\}|<[^>]+>/.test(resolvedUrl)) {
+          if (/\{[^}]+\}|<[^>]+>|%7b[^%]+%7d|YOUR_/i.test(resolvedUrl)) {
             throw new Error("请先将占位域名替换为实验室实际地址后再接入。");
+          }
+          try {
+            const parsed = new URL(resolvedUrl);
+            if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash) {
+              throw new Error("invalid");
+            }
+          } catch {
+            throw new Error("云端连接器必须提供不含凭据与查询参数的有效 https:// 地址。");
           }
         }
         const resolvedCommand =
-          bp.transport === "stdio" ? (params.command?.trim() || bp.command || "uvx") : undefined;
+          transport === "stdio" ? (params.command?.trim() || bp?.command || "") : undefined;
+        if (transport === "stdio" && !resolvedCommand) {
+          throw new Error("本机 stdio 连接器必须提供可执行命令。");
+        }
         const resolvedArgs =
-          bp.transport === "stdio" ? (params.args ? [...params.args] : [...(bp.args ?? [])]) : undefined;
+          transport === "stdio" ? (params.args ? [...params.args] : [...(bp?.args ?? [])]) : undefined;
         const cleanEnv: Record<string, string> = {};
         if (params.env) {
           for (const [k, v] of Object.entries(params.env)) {
@@ -2105,7 +2129,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         const hasEnv = Object.keys(cleanEnv).length > 0;
         const entryId = `mcp-${serverName}`;
         const detail =
-          bp.transport === "streamable-http"
+          transport === "streamable-http"
             ? `https · ${resolvedUrl} · ${exposure}`
             : `stdio · ${resolvedCommand}${resolvedArgs && resolvedArgs.length > 0 ? ` ${resolvedArgs.join(" ")}` : ""} · ${exposure}`;
         const nextEntry: IntegrationToggleEntry = {
@@ -2114,8 +2138,8 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           name: serverName,
           detail,
           enabled: true,
-          transport: bp.transport === "streamable-http" ? "https" : "stdio",
-          ...(bp.transport === "streamable-http"
+          transport: transport === "streamable-http" ? "https" : "stdio",
+          ...(transport === "streamable-http"
             ? { url: resolvedUrl }
             : { command: resolvedCommand, args: resolvedArgs }),
           ...(hasEnv ? { env: cleanEnv } : {}),
@@ -2129,17 +2153,19 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           integrations.push(nextEntry);
         }
 
-        const connectorId = bp.authKind === "oauth" ? (bp.connectorId ?? serverName) : undefined;
+        const authKind = bp?.authKind;
+        const connectorId = authKind === "oauth" ? (bp?.connectorId ?? serverName) : undefined;
         if (connectorId && !connectors.some((c) => c.id === connectorId)) {
-          connectors.push({ id: connectorId, name: bp.name, connected: false });
+          connectors.push({ id: connectorId, name: bp?.name ?? serverName, connected: false });
         }
 
         return {
           ok: true,
           serverName,
           exposure,
+          entry: { ...nextEntry },
           ...(connectorId ? { connectorId } : {}),
-          authKind: bp.authKind,
+          ...(authKind ? { authKind } : {}),
           integration: { ...nextEntry },
         };
       },

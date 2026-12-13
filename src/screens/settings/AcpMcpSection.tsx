@@ -290,6 +290,7 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
   };
 
   const handleAuthorizeConnector = async (connector: McpConnectorItem) => {
+    if (authConnectorId() !== null || authorizingPrompt()) return;
     if (!props.client.settings.authorizeConnector) {
       notice.set({
         tone: "err",
@@ -324,14 +325,15 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
       const nextIntegrations = await props.client.settings.listIntegrations();
       props.onIntegrationsChange(nextIntegrations);
     } catch {
-      if (result.integration) {
-        const exists = props.integrations.some((row) => row.id === result.integration!.id);
+      const createdEntry = result.entry ?? result.integration;
+      if (createdEntry) {
+        const exists = props.integrations.some((row) => row.id === createdEntry.id);
         props.onIntegrationsChange(
           exists
             ? props.integrations.map((row) =>
-                row.id === result.integration!.id ? result.integration! : row,
+                row.id === createdEntry.id ? createdEntry : row,
               )
-            : [...props.integrations, result.integration],
+            : [...props.integrations, createdEntry],
         );
       }
     }
@@ -363,7 +365,7 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
 
   const handleQuickAuthorizeOauth = async () => {
     const prompt = pendingOauthPrompt();
-    if (!prompt || authorizingPrompt()) return;
+    if (!prompt || authorizingPrompt() || authConnectorId() !== null) return;
     if (!props.client.settings.authorizeConnector) {
       notice.set({
         tone: "err",

@@ -60,18 +60,25 @@ const DEFAULT_SOURCES: readonly ConnectorCatalogSourceInfo[] = [
   },
 ];
 
+export function resolveConnectorServerName(item: ConnectorCatalogItem): string {
+  const raw = (item.installedServerName || item.serverName || item.id).trim();
+  return raw.replace(/^curated:|^biocontext:|^official:/i, "");
+}
+
 export function isConnectorReadOnly(item: ConnectorCatalogItem): boolean {
   if (item.accessMode === "read-only") return true;
   if (item.accessMode === "read-write") return false;
   return Boolean(item.readOnly);
 }
 
+const UNRESOLVED_URL_TEMPLATE_RE = /\{[^}]+\}|<[^>]+>|%7b[^%]+%7d|YOUR_/i;
+
 export function needsEditableUrl(item: ConnectorCatalogItem): boolean {
   if (item.transport !== "streamable-http") return false;
   if (item.urlEditable) return true;
   const raw = item.url?.trim() ?? "";
   if (!raw) return true;
-  return /\{[^}]+\}|<[^>]+>|YOUR_/i.test(raw);
+  return UNRESOLVED_URL_TEMPLATE_RE.test(raw);
 }
 
 export function normalizeEnvHints(
@@ -223,7 +230,7 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
         const target = nextItems.find(
           (it) =>
             it.id === props.initialConfirmId ||
-            it.serverName === props.initialConfirmId,
+            resolveConnectorServerName(it) === props.initialConfirmId,
         );
         if (target) {
           initialConfirmTriggered = true;
@@ -246,6 +253,13 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
     }
   };
 
+  const clearConfirmDrafts = () => {
+    selectedItem.set(null);
+    urlDraft.set("");
+    envDraft.set({});
+    confirmError.set(null);
+  };
+
   effect(() => {
     const open = props.open;
     const src = activeSource();
@@ -253,6 +267,8 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
     if (!open) {
       browseSeq += 1;
       initialConfirmTriggered = false;
+      step.set("browse");
+      clearConfirmDrafts();
       return;
     }
     if (!isSupported()) return;
@@ -262,16 +278,14 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
   const resetToBrowse = () => {
     if (installing()) return;
     step.set("browse");
-    selectedItem.set(null);
-    confirmError.set(null);
+    clearConfirmDrafts();
   };
 
   const handleClose = () => {
     if (installing()) return;
     browseSeq += 1;
     step.set("browse");
-    selectedItem.set(null);
-    confirmError.set(null);
+    clearConfirmDrafts();
     props.onClose();
   };
 
@@ -294,7 +308,7 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
         );
         return;
       }
-      if (/\{[^}]+\}|<[^>]+>/.test(candidate)) {
+      if (UNRESOLVED_URL_TEMPLATE_RE.test(candidate)) {
         confirmError.set(
           isZh()
             ? "请先将地址中的占位域名（如 {tenant}）替换为实验室实际域名。"
@@ -302,7 +316,25 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
         );
         return;
       }
-      finalUrl = candidate;
+      try {
+        const parsed = new URL(candidate);
+        if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash) {
+          confirmError.set(
+            isZh()
+              ? "HTTPS 接入地址不能包含内嵌账号密码或查询参数。"
+              : "HTTPS endpoint URL must not include credentials or query parameters.",
+          );
+          return;
+        }
+        finalUrl = parsed.href;
+      } catch {
+        confirmError.set(
+          isZh()
+            ? "请填写格式正确的 https:// 接入地址。"
+            : "Enter a well-formed https:// endpoint URL.",
+        );
+        return;
+      }
     }
 
     const rawEnv = envDraft();
@@ -313,23 +345,28 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
       if (key && val) cleanEnv[key] = val;
     }
 
+    const serverName = resolveConnectorServerName(item);
     installing.set(true);
     try {
       const result = await props.client.settings.installCatalogConnector({
-        catalogId: item.id,
-        serverName: item.serverName,
+        id: item.id,
+        name: serverName,
+        transport: item.transport,
         exposure,
         ...(finalUrl ? { url: finalUrl } : {}),
+        ...(item.transport === "stdio" && item.command ? { command: item.command } : {}),
+        ...(item.transport === "stdio" && item.args && item.args.length > 0
+          ? { args: [...item.args] }
+          : {}),
         ...(Object.keys(cleanEnv).length > 0 ? { env: cleanEnv } : {}),
       });
-      const slug = toSafeUsageSlug(item.serverName || item.id);
+      const slug = toSafeUsageSlug(serverName || item.id);
       if (slug) {
         trackUsageEvent(props.client, "connectors", slug);
       }
       await props.onInstalled(item, result);
       step.set("browse");
-      selectedItem.set(null);
-      confirmError.set(null);
+      clearConfirmDrafts();
       props.onClose();
     } catch (err) {
       confirmError.set(
@@ -353,6 +390,7 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
   };
 
   const renderFiveSecurityBadges = (item: ConnectorCatalogItem, prefix: string) => {
+    const serverKey = resolveConnectorServerName(item);
     const readOnly = isConnectorReadOnly(item);
     const transportLabel =
       item.transport === "streamable-http"
@@ -367,19 +405,19 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
       <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 5 }}>
         {/* 1. Transport */}
         <PillBadge
-          testID={`${prefix}-transport-${item.serverName}`}
+          testID={`${prefix}-transport-${serverKey}`}
           label={transportLabel}
           tone="neutral"
         />
         {/* 2. Auth */}
         <PillBadge
-          testID={`${prefix}-auth-${item.serverName}`}
+          testID={`${prefix}-auth-${serverKey}`}
           label={authBadgeLabel(item.authKind)}
           tone={item.authKind === "oauth" ? "accent" : "neutral"}
         />
         {/* 3. Read / Write */}
         <PillBadge
-          testID={`${prefix}-access-${item.serverName}`}
+          testID={`${prefix}-access-${serverKey}`}
           label={
             readOnly
               ? settingsT("connectorAccessReadOnly")
@@ -389,12 +427,12 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
         />
         {/* 4. Exposure */}
         <PillBadge
-          testID={`${prefix}-exposure-${item.serverName}`}
+          testID={`${prefix}-exposure-${serverKey}`}
           label={exposureLabel}
           tone={item.defaultExposure === "codemode" ? "accent" : "neutral"}
         />
         {/* 5. License */}
-        <MetaTag testID={`${prefix}-license-${item.serverName}`}>
+        <MetaTag testID={`${prefix}-license-${serverKey}`}>
           {item.license}
         </MetaTag>
       </View>
@@ -472,7 +510,10 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
                   <Button
                     testID={`connector-catalog-source-${src().id}`}
                     onPress={() => {
-                      activeSource.set(src().id);
+                      if (activeSource() !== src().id) {
+                        items.set([]);
+                        activeSource.set(src().id);
+                      }
                       catalogWarning.set(null);
                       catalogError.set(null);
                     }}
@@ -611,9 +652,11 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
               contentStyle={{ gap: 9, paddingRight: 2 }}
             >
               <Each of={items()} key={(it) => it.id}>
-                {(item) => (
+                {(item) => {
+                  const serverKey = () => resolveConnectorServerName(item());
+                  return (
                   <View
-                    testID={`connector-catalog-card-${item().serverName}`}
+                    testID={`connector-catalog-card-${serverKey()}`}
                     style={{
                       paddingHorizontal: 13,
                       paddingVertical: 11,
@@ -655,7 +698,7 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
                           </If>
                           <If when={item().installed}>
                             <PillBadge
-                              testID={`connector-badge-installed-${item().serverName}`}
+                              testID={`connector-badge-installed-${serverKey()}`}
                               label={settingsT("connectorCatalogInstalledBadge")}
                               tone="ok"
                             />
@@ -673,7 +716,7 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
                       </View>
 
                       <V2Button
-                        testID={`connector-catalog-install-btn-${item().serverName}`}
+                        testID={`connector-catalog-install-btn-${serverKey()}`}
                         variant={item().installed ? "secondary" : "primary"}
                         size="xs"
                         onPress={() => openConfirmStep(item())}
@@ -688,17 +731,20 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
                     {renderFiveSecurityBadges(item(), "connector-badge")}
 
                     {/* Concise Runtime Note */}
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        color: palette().inkSubtle,
-                        lineHeight: 15,
-                      }}
-                    >
-                      {`${item().runtimeNote}`}
-                    </Text>
+                    <If when={Boolean(item().runtimeNote)}>
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          color: palette().inkSubtle,
+                          lineHeight: 15,
+                        }}
+                      >
+                        {item().runtimeNote!}
+                      </Text>
+                    </If>
                   </View>
-                )}
+                  );
+                }}
               </Each>
             </Scroll>
           </If>
@@ -747,7 +793,7 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
                     color: palette().inkSubtle,
                   }}
                 >
-                  {selectedItem()!.serverName}
+                  {resolveConnectorServerName(selectedItem()!)}
                 </Text>
               </View>
               <PillBadge
@@ -763,9 +809,11 @@ export function ConnectorCatalogModal(props: ConnectorCatalogModalProps) {
 
             {renderFiveSecurityBadges(selectedItem()!, "connector-confirm-badge")}
 
-            <Text style={{ fontSize: 11, color: palette().inkSubtle, lineHeight: 15 }}>
-              {selectedItem()!.runtimeNote}
-            </Text>
+            <If when={Boolean(selectedItem()!.runtimeNote)}>
+              <Text style={{ fontSize: 11, color: palette().inkSubtle, lineHeight: 15 }}>
+                {selectedItem()!.runtimeNote!}
+              </Text>
+            </If>
           </View>
 
           {/* Exposure Mode Selector — Strictly ONLY deferred / codemode (NO direct!) */}

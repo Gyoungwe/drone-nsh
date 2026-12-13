@@ -9,6 +9,7 @@ import {
   isConnectorReadOnly,
   needsEditableUrl,
   normalizeEnvHints,
+  resolveConnectorServerName,
 } from "./ConnectorCatalogModal";
 
 test("C2b-connector-catalog: mock-driver & RustPipeDriver align with browse/install RPC contract", async () => {
@@ -70,7 +71,10 @@ test("C2b-connector-catalog: mock-driver & RustPipeDriver align with browse/inst
   let directErr = "";
   try {
     await mock.settings.installCatalogConnector!({
-      catalogId: "curated:biomcp",
+      id: "curated:biomcp",
+      name: "biomcp",
+      transport: "streamable-http",
+      url: "https://biomcp.org/mcp",
       exposure: "direct" as unknown as ConnectorCatalogExposure,
     });
   } catch (err) {
@@ -80,18 +84,23 @@ test("C2b-connector-catalog: mock-driver & RustPipeDriver align with browse/inst
 
   // 3. Install BioMCP (deferred) & ToolUniverse (codemode) -> live updates listIntegrations & installed flag
   const installedBio = await mock.settings.installCatalogConnector!({
-    catalogId: "curated:biomcp",
-    serverName: "biomcp",
+    id: "curated:biomcp",
+    name: "biomcp",
+    transport: "streamable-http",
     exposure: "deferred",
     url: "https://biomcp.org/mcp",
   });
   expect(installedBio.ok).toBe(true);
   expect(installedBio.serverName).toBe("biomcp");
   expect(installedBio.exposure).toBe("deferred");
+  expect(installedBio.entry?.name).toBe("biomcp");
 
   const installedTU = await mock.settings.installCatalogConnector!({
-    catalogId: "curated:tooluniverse",
-    serverName: "tooluniverse",
+    id: "curated:tooluniverse",
+    name: "tooluniverse",
+    transport: "stdio",
+    command: "uvx",
+    args: ["tooluniverse-mcp"],
     exposure: "codemode",
   });
   expect(installedTU.ok).toBe(true);
@@ -107,8 +116,9 @@ test("C2b-connector-catalog: mock-driver & RustPipeDriver align with browse/inst
 
   // 4. OAuth connector install registers connector entry for authorizeConnector
   const installedBenchling = await mock.settings.installCatalogConnector!({
-    catalogId: "curated:benchling",
-    serverName: "benchling",
+    id: "curated:benchling",
+    name: "benchling",
+    transport: "streamable-http",
     exposure: "deferred",
     url: "https://my-lab.benchling.com/mcp",
   });
@@ -118,7 +128,22 @@ test("C2b-connector-catalog: mock-driver & RustPipeDriver align with browse/inst
   const connectorsAfter = await mock.settings.listConnectors!();
   expect(connectorsAfter.find((c) => c.id === "benchling")?.connected).toBe(true);
 
-  // 5. RustPipeDriver wire frames match locked C2a host RPC contract
+  // 5. RustPipeDriver wire frames match locked C2a host RPC contract (including transport/command/args)
+  expect(
+    resolveConnectorServerName({
+      id: "biocontext-kb",
+      name: "BioContextAI KB",
+      description: "KB",
+      sourceId: "curated-research",
+      transport: "streamable-http",
+      authKind: "none",
+      accessMode: "read-only",
+      defaultExposure: "deferred",
+      license: "Apache-2.0",
+      installed: false,
+    }),
+  ).toBe("biocontext-kb");
+
   const sentFrames: Array<{ method?: string; args?: unknown[] }> = [];
   let onLineFn!: (line: string) => void;
   const fakePipe: PipeTransport = {
@@ -149,8 +174,11 @@ test("C2b-connector-catalog: mock-driver & RustPipeDriver align with browse/inst
     refresh: true,
   });
   await driver.settings.installCatalogConnector!({
-    catalogId: "curated:zotero-mcp",
-    serverName: "zotero-mcp",
+    id: "zotero-mcp",
+    name: "zotero-mcp",
+    transport: "stdio",
+    command: "uvx",
+    args: ["zotero-mcp"],
     exposure: "deferred",
     env: { ZOTERO_API_KEY: "secret-key", ZOTERO_LIBRARY_ID: "424242" },
   });
@@ -165,8 +193,11 @@ test("C2b-connector-catalog: mock-driver & RustPipeDriver align with browse/inst
       method: "settings.installCatalogConnector",
       args: [
         {
-          catalogId: "curated:zotero-mcp",
-          serverName: "zotero-mcp",
+          id: "zotero-mcp",
+          name: "zotero-mcp",
+          transport: "stdio",
+          command: "uvx",
+          args: ["zotero-mcp"],
           exposure: "deferred",
           env: { ZOTERO_API_KEY: "secret-key", ZOTERO_LIBRARY_ID: "424242" },
         },
@@ -244,16 +275,32 @@ test("C2b-connector-catalog UI: 3-source browse, 5 security badges, deferred/cod
   expect(confirmZoteroText).toContain("不增加常驻系统 Token");
 
   await app.type("id:connector-confirm-env-ZOTERO_API_KEY", "zot-demo-key");
+  // Verify secret envDraft is cleared when returning to browse and reopening confirm
+  await app.press("id:connector-confirm-back-btn");
+  await app.waitFor("id:connector-catalog-browse-step");
+  await app.press("id:connector-catalog-install-btn-zotero-mcp");
+  await app.waitFor("id:connector-confirm-env-ZOTERO_API_KEY");
+  expect(app.texts().join("\n")).not.toContain("zot-demo-key");
+
+  await app.type("id:connector-confirm-env-ZOTERO_API_KEY", "zot-demo-key");
   await app.type("id:connector-confirm-env-ZOTERO_LIBRARY_ID", "987654");
   await app.press("id:connector-confirm-submit-btn");
   await app.waitFor("id:settings-integrations-notice");
   await app.waitFor("id:settings-integration-row-mcp-zotero-mcp");
 
-  // Re-open catalog -> clear search -> install BioMCP
+  // Re-open catalog -> clear search -> verify Benchling placeholder URL validation blocks submit
   await app.press("id:settings-connectors-discover-btn");
   await app.waitFor("id:connector-catalog-modal");
   await app.press("id:connector-catalog-search-clear");
+  await app.waitFor("id:connector-catalog-card-benchling");
+  await app.press("id:connector-catalog-install-btn-benchling");
+  await app.waitFor("id:connector-confirm-url-input");
+  await app.press("id:connector-confirm-submit-btn");
+  await app.waitFor("id:connector-confirm-error");
+  await app.press("id:connector-confirm-back-btn");
   await app.waitFor("id:connector-catalog-card-biomcp");
+
+  // Install BioMCP
   await app.press("id:connector-catalog-install-btn-biomcp");
   await app.waitFor("id:connector-confirm-step");
   await app.press("id:connector-confirm-submit-btn");

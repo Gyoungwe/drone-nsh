@@ -564,29 +564,31 @@ export interface ConnectorEnvHint {
 
 export interface ConnectorCatalogItem {
   readonly id: string;
-  readonly serverName: string;
+  readonly serverName?: string;
   readonly name: string;
   readonly description: string;
   readonly sourceId: ConnectorCatalogSourceId;
   readonly category?: string;
   readonly transport: ConnectorCatalogTransport;
   readonly authKind: ConnectorCatalogAuthKind;
-  readonly readOnly: boolean;
+  readonly readOnly?: boolean;
   readonly accessMode?: ConnectorCatalogAccessMode;
   readonly defaultExposure: ConnectorCatalogExposure;
   readonly license: string;
-  readonly runtimeNote: string;
+  readonly runtimeNote?: string | null;
+  readonly homepage?: string;
   readonly homepageUrl?: string;
-  readonly url?: string;
+  readonly url?: string | null;
   readonly urlEditable?: boolean;
   readonly urlPlaceholder?: string;
-  readonly command?: string;
+  readonly command?: string | null;
   readonly args?: readonly string[];
-  readonly envHints?: readonly ConnectorEnvHint[];
+  readonly envHints?: readonly (ConnectorEnvHint | string)[];
   readonly connectorId?: string;
   readonly tags?: readonly string[];
   readonly toolCountHint?: string;
   readonly installed: boolean;
+  readonly installedServerName?: string | null;
 }
 
 export interface ConnectorCatalogBrowseParams {
@@ -605,9 +607,10 @@ export interface ConnectorCatalogBrowseResult {
 }
 
 export interface InstallCatalogConnectorInput {
-  readonly catalogId: string;
-  readonly serverName?: string;
-  readonly exposure: ConnectorCatalogExposure;
+  readonly id: string;
+  readonly name: string;
+  readonly transport: ConnectorCatalogTransport;
+  readonly exposure?: ConnectorCatalogExposure;
   readonly url?: string;
   readonly command?: string;
   readonly args?: readonly string[];
@@ -618,6 +621,7 @@ export interface InstallCatalogConnectorResult {
   readonly ok: true;
   readonly serverName: string;
   readonly exposure: ConnectorCatalogExposure;
+  readonly entry?: IntegrationToggleEntry;
   readonly connectorId?: string;
   readonly authKind?: ConnectorCatalogAuthKind;
   readonly integration?: IntegrationToggleEntry;
