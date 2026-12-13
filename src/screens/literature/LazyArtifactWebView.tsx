@@ -11,6 +11,10 @@ export interface LazyArtifactWebViewProps {
   /** Strictly controls `<WebView>` lifecycle: `false` mounts 0 WebView nodes. */
   open: boolean;
   pdfHtml?: string;
+  /** Optional zoom factor (e.g. "0.75", "1", "fit", "1.25", "1.5") applied to rendered HTML. */
+  zoom?: string;
+  /** Optional search highlight term injected into the rendered HTML. */
+  highlightQuery?: string;
   onPassage?: (text: string) => void;
   /** Artifact title shown in the preview header bar. */
   title?: string;
@@ -38,6 +42,62 @@ export function isLocalPdf(kind: string, path: string) {
   return kind === "pdf" && /^(?:\/(?!\/)|[A-Za-z]:[\\/])/.test(path) && /\.pdf$/i.test(path);
 }
 
+/**
+ * Generates an XSS-safe inline script that highlights `query` across text nodes using DOM APIs only
+ * (never `innerHTML`, escapes `<`, `>`, U+2028, U+2029 so `</script>` / HTML-comment breakout is
+ * impossible, escapes all RegExp metacharacters including `{}` to prevent ReDoS / quantifier errors,
+ * and cleanly unwraps prior highlights before re-applying so repeated runs never nest `<mark>`).
+ */
+export function buildHighlightScript(rawQuery: string): string {
+  const query = rawQuery.trim();
+  if (!query) return "";
+  const safeJson = JSON.stringify(query)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+  return `<script>(function(){var q=${safeJson};if(!q||!document.body)return;var old=document.querySelectorAll('mark[data-drone-hl="1"]');for(var i=0;i<old.length;i++){var om=old[i],op=om.parentNode;if(op){op.replaceChild(document.createTextNode(om.textContent||""),om);op.normalize();}}var re=new RegExp(q.replace(/[.*+?^\${}()|[\\]\\\\]/g,"\\\\$&"),"gi");var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);var nodes=[];while(w.nextNode())nodes.push(w.currentNode);nodes.forEach(function(n){var p=n.parentElement;if(!p||(p.closest&&p.closest("script,style,noscript,textarea,title,mark"))||p.tagName==="SCRIPT"||p.tagName==="STYLE"||p.tagName==="NOSCRIPT"||p.tagName==="TEXTAREA"||p.tagName==="TITLE"||p.tagName==="MARK")return;var txt=n.nodeValue||"";re.lastIndex=0;if(!re.test(txt))return;re.lastIndex=0;var frag=document.createDocumentFragment();var last=0;var m;while((m=re.exec(txt))!==null){if(m[0].length===0){re.lastIndex++;continue;}if(m.index>last)frag.appendChild(document.createTextNode(txt.slice(last,m.index)));var mark=document.createElement("mark");mark.setAttribute("data-drone-hl","1");mark.style.cssText="background:#FDE68A;color:#111;padding:0 2px;border-radius:2px";mark.textContent=m[0];frag.appendChild(mark);last=m.index+m[0].length;}if(last<txt.length)frag.appendChild(document.createTextNode(txt.slice(last)));n.parentNode.replaceChild(frag,n);});var first=document.querySelector('mark[data-drone-hl="1"]');if(first&&first.scrollIntoView)first.scrollIntoView({block:"center"});})();</script>`;
+}
+
+function insertBeforeLastTag(html: string, closingTag: string, snippet: string): string {
+  const idx = html.toLowerCase().lastIndexOf(closingTag.toLowerCase());
+  if (idx === -1) return closingTag === "</head>" ? `${snippet}${html}` : `${html}${snippet}`;
+  return `${html.slice(0, idx)}${snippet}${html.slice(idx)}`;
+}
+
+/**
+ * Safely injects validated zoom CSS and XSS-hardened highlight script into preview HTML.
+ * Uses index-based slicing (never `String.prototype.replace` with a string replacement) so
+ * `$&`, `` $` ``, `$'`, and `$$` in search queries or script bodies can never expand into HTML.
+ */
+export function decoratePreviewHtml(
+  raw: string | undefined,
+  options: { zoom?: string; highlightQuery?: string },
+): string | undefined {
+  if (!raw) return undefined;
+  let zoomStyle = "";
+  if (options.zoom === "fit") {
+    zoomStyle = `.page{box-sizing:border-box !important;max-width:none !important;width:calc(100% - 24px) !important;padding:32px 36px 44px !important;}`;
+  } else if (options.zoom && options.zoom !== "1" && /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(options.zoom)) {
+    const parsed = Number(options.zoom);
+    if (Number.isFinite(parsed) && parsed >= 0.25 && parsed <= 5) {
+      zoomStyle = `body{zoom:${parsed};}`;
+    }
+  }
+  const highlightScript = options.highlightQuery?.trim()
+    ? buildHighlightScript(options.highlightQuery)
+    : "";
+  if (!zoomStyle && !highlightScript) return raw;
+  let html = raw;
+  if (zoomStyle) {
+    html = insertBeforeLastTag(html, "</head>", `<style>${zoomStyle}</style>`);
+  }
+  if (highlightScript) {
+    html = insertBeforeLastTag(html, "</body>", highlightScript);
+  }
+  return html;
+}
+
 export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   const loadState = signal<"loading" | "ready" | "error">("loading");
   const webError = signal<string | null>(null);
@@ -62,6 +122,12 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
 
   const canMountWebView = () => props.open && props.kind === "pdf" && !!props.pdfHtml && !props.loading && !props.error;
   const pageImage = () => props.pdfHtml?.match(/<img src="(data:image\/jpeg;base64,[A-Za-z0-9+/=]+)"/)?.[1];
+
+  const decoratedHtml = (): string | undefined =>
+    decoratePreviewHtml(props.pdfHtml, {
+      zoom: props.zoom,
+      highlightQuery: props.highlightQuery,
+    });
 
   return (
     <View testID="lazy-artifact-host" style={props.fillHeight ? { flex: 1, minHeight: 0 } : undefined}>
@@ -197,7 +263,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
           <If when={canMountWebView() && loadState() !== "error"}>
             <WebView
               testID={props.testID ?? "lazy-artifact-webview"}
-              html={props.pdfHtml}
+              html={decoratedHtml()}
               onMessage={event => {
                 if (props.pdfHtml && typeof event.data === "string") props.onPassage?.(event.data.slice(0, 4000));
               }}

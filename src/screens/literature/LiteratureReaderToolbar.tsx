@@ -1,0 +1,284 @@
+import { signal, Text, View } from "nsh";
+import { Input } from "nsh/base";
+import type { LiteratureSearchHit } from "../../client";
+import { Segmented, Select, V2Button } from "../../primitives";
+import { fieldStyle } from "../../primitives/fields";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { lt } from "./strings";
+
+export type PdfZoomPreset = "0.75" | "1" | "fit" | "1.25" | "1.5";
+export type PdfScrollMode = "single" | "continuous";
+
+export interface LiteratureReaderToolbarProps {
+  currentPage: number;
+  totalPages: number;
+  zoom: PdfZoomPreset;
+  scrollMode: PdfScrollMode;
+  searchOpen: boolean;
+  searchQuery: string;
+  searching: boolean;
+  searchHits: readonly LiteratureSearchHit[];
+  activeHitIndex: number;
+  onPageChange: (page: number) => void;
+  onZoomChange: (zoom: PdfZoomPreset) => void;
+  onScrollModeChange: (mode: PdfScrollMode) => void;
+  onToggleSearch: () => void;
+  onSearchQueryChange: (query: string) => void;
+  onSearchSubmit: () => void;
+  onStepHit: (delta: -1 | 1) => void;
+}
+
+/**
+ * Professional PDF Reader Toolbar:
+ * Zoom preset + Page number jump + Single/Continuous scroll toggle + ⌘F in-paper search bar.
+ */
+export function LiteratureReaderToolbar(props: LiteratureReaderToolbarProps) {
+  const pageDraft = signal<string>(String(props.currentPage));
+  const editingPage = signal<boolean>(false);
+
+  const displayPageValue = () =>
+    editingPage() ? pageDraft() : String(props.currentPage);
+
+  const commitPageJump = () => {
+    const parsed = Number.parseInt(pageDraft().trim(), 10);
+    editingPage.set(false);
+    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= Math.max(1, props.totalPages)) {
+      props.onPageChange(parsed);
+    } else {
+      pageDraft.set(String(props.currentPage));
+    }
+  };
+
+  const activeHit = () => props.searchHits[props.activeHitIndex] ?? null;
+
+  return (
+    <View testID="lit-reader-toolbar" style={{ gap: 6 }}>
+      {/* Main Toolbar Row */}
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          paddingHorizontal: 10,
+          paddingVertical: 6,
+          borderRadius: RADIUS.control,
+          borderWidth: 1,
+          borderColor: palette().border,
+          backgroundColor: palette().surface,
+        }}
+      >
+        {/* Left: Zoom + Scroll Mode */}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Select
+            testID="pdf-zoom-select"
+            label={lt("lit.readerZoomLabel")}
+            size="sm"
+            triggerWidth={84}
+            value={props.zoom}
+            onChange={(val) => props.onZoomChange(val as PdfZoomPreset)}
+            options={[
+              { value: "0.75", label: "75%" },
+              { value: "1", label: "100%" },
+              { value: "fit", label: lt("lit.readerZoomFit") },
+              { value: "1.25", label: "125%" },
+              { value: "1.5", label: "150%" },
+            ]}
+          />
+
+          <Segmented<PdfScrollMode>
+            testID="pdf-scroll-mode-segmented"
+            label={lt("lit.readerModeSingle")}
+            size="sm"
+            value={props.scrollMode}
+            onChange={props.onScrollModeChange}
+            options={[
+              { value: "single", label: lt("lit.readerModeSingle") },
+              { value: "continuous", label: lt("lit.readerModeContinuous") },
+            ]}
+          />
+        </View>
+
+        {/* Center: Page Jump Controls */}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <V2Button
+            testID="pdf-prev"
+            variant="ghost"
+            size="xs"
+            disabled={props.currentPage <= 1}
+            onPress={() => props.onPageChange(Math.max(1, props.currentPage - 1))}
+          >
+            ‹
+          </V2Button>
+          <Input
+            testID="pdf-page-input"
+            value={displayPageValue()}
+            onFocus={() => {
+              pageDraft.set(String(props.currentPage));
+              editingPage.set(true);
+            }}
+            onChange={(e) => {
+              editingPage.set(true);
+              pageDraft.set(e.value);
+            }}
+            onSubmit={commitPageJump}
+            onBlur={commitPageJump}
+            style={{
+              ...fieldStyle({ density: "compact" }),
+              width: 46,
+              textAlign: "center",
+              paddingHorizontal: 4,
+            }}
+          />
+          <Text
+            testID="pdf-page-total"
+            style={{
+              fontSize: TYPOGRAPHY.fontSize.xs,
+              fontVariant: [...TYPOGRAPHY.tabularNums],
+              color: palette().inkMuted,
+            }}
+          >
+            {`/ ${Math.max(1, props.totalPages)}`}
+          </Text>
+          <V2Button
+            testID="pdf-next"
+            variant="ghost"
+            size="xs"
+            disabled={props.currentPage >= Math.max(1, props.totalPages)}
+            onPress={() => props.onPageChange(Math.min(Math.max(1, props.totalPages), props.currentPage + 1))}
+          >
+            ›
+          </V2Button>
+        </View>
+
+        {/* Right: ⌘F Search Toggle */}
+        <V2Button
+          testID="pdf-search-toggle-btn"
+          variant={props.searchOpen ? "secondary" : "ghost"}
+          size="xs"
+          onPress={props.onToggleSearch}
+        >
+          {`⌘F ${lt("lit.readerSearchBtn")}`}
+        </V2Button>
+      </View>
+
+      {/* Expandable In-Paper Full-Text Search Bar */}
+      <If when={props.searchOpen}>
+        <View
+          testID="pdf-search-bar"
+          style={{
+            gap: 6,
+            paddingHorizontal: 10,
+            paddingVertical: 8,
+            borderRadius: RADIUS.control,
+            borderWidth: 1,
+            borderColor: palette().borderStrong,
+            backgroundColor: palette().surface,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Input
+              testID="pdf-search-input"
+              value={props.searchQuery}
+              placeholder={lt("lit.readerSearchPlaceholder")}
+              onChange={(e) => props.onSearchQueryChange(e.value)}
+              onSubmit={props.onSearchSubmit}
+              style={{ ...fieldStyle({ density: "compact" }), flex: 1 }}
+            />
+            <V2Button
+              testID="pdf-search-submit-btn"
+              variant="primary"
+              size="xs"
+              disabled={props.searching || !props.searchQuery.trim()}
+              onPress={props.onSearchSubmit}
+            >
+              {lt("lit.readerSearchBtn")}
+            </V2Button>
+            <If when={props.searchHits.length > 0}>
+              <Text
+                testID="pdf-search-hits"
+                style={{
+                  fontSize: TYPOGRAPHY.fontSize.xs,
+                  fontVariant: [...TYPOGRAPHY.tabularNums],
+                  color: palette().inkMuted,
+                }}
+              >
+                {lt("lit.readerSearchHits", {
+                  current: props.activeHitIndex + 1,
+                  total: props.searchHits.length,
+                })}
+              </Text>
+              <V2Button
+                testID="pdf-search-prev"
+                variant="ghost"
+                size="xs"
+                onPress={() => props.onStepHit(-1)}
+              >
+                ↑
+              </V2Button>
+              <V2Button
+                testID="pdf-search-next"
+                variant="ghost"
+                size="xs"
+                onPress={() => props.onStepHit(1)}
+              >
+                ↓
+              </V2Button>
+            </If>
+            <V2Button
+              testID="pdf-search-close-btn"
+              variant="ghost"
+              size="xs"
+              onPress={props.onToggleSearch}
+            >
+              ×
+            </V2Button>
+          </View>
+
+          <If when={activeHit() !== null}>
+            <View
+              testID="pdf-search-snippet"
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                paddingHorizontal: 8,
+                paddingVertical: 5,
+                borderRadius: 6,
+                backgroundColor: palette().canvas,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: TYPOGRAPHY.fontSize.xs,
+                  fontWeight: "600",
+                  color: palette().info,
+                }}
+              >
+                {`p.${activeHit()?.page ?? 1}`}
+              </Text>
+              <Text
+                style={{
+                  flex: 1,
+                  fontSize: TYPOGRAPHY.fontSize.xs,
+                  color: palette().inkMuted,
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {activeHit()?.snippet ?? ""}
+              </Text>
+            </View>
+          </If>
+
+          <If when={!props.searching && props.searchQuery.trim().length > 0 && props.searchHits.length === 0}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
+              {lt("lit.readerSearchNoHits")}
+            </Text>
+          </If>
+        </View>
+      </If>
+    </View>
+  );
+}

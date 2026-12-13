@@ -310,6 +310,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
             inspectorOpen={isCompact() ? mobileInspectorOpen() : desktopInspectorOpen()}
             onToggleInspector={toggleInspector}
             inspectorSupported={inspectorSupported()}
+            hideInspectorToggle={props.route === "literature"}
             breadcrumbPrefix={breadcrumbPrefix()}
             title={headerTitle()}
             isRunning={isRunning()}

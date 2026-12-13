@@ -171,6 +171,14 @@ export interface KnowledgeTidyReport {
   readonly summary: string;
 }
 
+export interface LiteratureSuggestedMetadata {
+  readonly title?: string;
+  readonly authors?: string;
+  readonly journal?: string;
+  readonly year?: number;
+  readonly doi?: string;
+}
+
 export interface LiteratureRecord {
   id: string;
   title: string;
@@ -184,6 +192,11 @@ export interface LiteratureRecord {
   previewKind: "pdf" | "html";
   previewPath: string;
   category?: string;
+  lastPage?: number;
+  pageCount?: number;
+  importedAt?: number;
+  url?: string;
+  suggestedMetadata?: LiteratureSuggestedMetadata;
 }
 
 export interface InstitutionLoginStatus {

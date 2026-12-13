@@ -203,14 +203,15 @@ test("E2E 3: ProjectsScreen collapsible cwd migration/create/trust/archive & rig
   await app.waitUntil(() => app.texts().join("\n").includes("scVI 批次整合精炼结论"));
 });
 
-test("E2E 4: LiteratureScreen categories, DOI import, zero Zotero, institution login, immersive PDF reader with translate & in-page Ask Dragonfly", async () => {
+test("E2E 4: LiteratureScreen categories, DOI import, zero Zotero, hidden institution login, immersive PDF reader with 3-tab translate & Ask Dragonfly", async () => {
   const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:screen-home");
 
   await app.press("id:sidebar-nav-literature");
   await app.waitFor("id:lit-detail-title");
   await app.waitFor("id:lit-category-filters");
-  await app.waitFor("id:lit-institution-capsule");
+  expect(app.shows("id:lit-institution-capsule")).toBe(false);
+  expect(app.shows("id:topbar-toggle-inspector")).toBe(false);
   expect(app.count("id:lazy-artifact-webview")).toBe(0);
   expect(app.texts().join("\n").toLowerCase()).not.toContain("zotero");
 
@@ -232,6 +233,8 @@ test("E2E 4: LiteratureScreen categories, DOI import, zero Zotero, institution l
   await app.waitFor("id:lit-translate-result");
   expect(app.texts().join("\n")).toContain("【学术译文】");
 
+  await app.press("id:lit-reader-right-tabs >> 问蜻蜓");
+  await app.waitFor("id:lit-ask-quick-innovation");
   await app.press("id:lit-ask-quick-innovation");
   await app.waitFor("id:lit-ask-citation");
   expect(app.shows("id:literature-reader-view")).toBe(true);
