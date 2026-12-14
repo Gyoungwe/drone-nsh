@@ -2,20 +2,11 @@ import { signal, Text, View, Scroll } from "nsh";
 import { Input } from "nsh/base";
 import type { DirectReview, DroneClient } from "../../client";
 import { language } from "../../i18n";
-import { EditorialModal, InlineBanner, V2Button } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { EditorialModal, fieldStyle, InlineBanner, V2Button } from "../../primitives";
+import { palette } from "../../theme";
 
 const copy = (zh: string, en: string) => (language() === "zh" ? zh : en);
-const control = () => ({
-  height: 36,
-  paddingHorizontal: 10,
-  fontSize: 13,
-  borderRadius: RADIUS.control,
-  borderWidth: 1,
-  borderColor: palette().borderStrong,
-  color: palette().ink,
-  backgroundColor: palette().surface,
-});
+const control = () => fieldStyle({ tone: "surface" });
 
 export interface DirectTaskProps {
   hostId: string;

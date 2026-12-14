@@ -1,274 +1,96 @@
 import type { InsectId } from "../theme";
+import type {
+  BotHandoffRecord as ProtocolBotHandoffRecord,
+  BotRunRecord as ProtocolBotRunRecord,
+  BotSquadronMember as ProtocolBotSquadronMember,
+  ChatMessage as ProtocolChatMessage,
+  LiteratureRecord as ProtocolLiteratureRecord,
+  SessionDetail as ProtocolSessionDetail,
+  SessionSummary as ProtocolSessionSummary,
+  SubagentHandoffSnapshot as ProtocolSubagentHandoffSnapshot,
+  TodoItem,
+} from "./protocol.generated";
 
 export type DriverKind = "mock" | "rust-pipe";
+export type SessionTodoItem = TodoItem;
 
-export type ConnectionState =
-  | "connecting"
-  | "connected"
-  | "reconnecting"
-  | "revoked"
-  | "disconnected";
-
-export type MobileAccessMode = "readonly" | "collaborate";
-
-export type PermissionDecision = "deny" | "once" | "session" | "always";
-
-export interface SessionSummary {
-  thinkingLevel?: string;
-  id: string;
-  title: string;
-  cwd: string;
+export interface SessionSummary extends Omit<ProtocolSessionSummary, "botId"> {
   botId: InsectId;
-  updatedAt: number;
-  messageCount: number;
-  running: boolean;
-  archived?: boolean;
+  model?: string;
 }
 
-export interface ProcessTraceStep {
-  readonly capability?: { kind: string; name: string; source: string; count: number };
-  readonly domains?: readonly string[];
-  readonly id?: string;
-  readonly sourceCount?: number;
-  readonly sources?: readonly { title: string; path?: string; scope?: "project" | "global" }[];
-  readonly kind: "jev" | "thinking" | "tool" | "memory" | "knowledge";
-  readonly label: string;
-  readonly detail?: string;
-  readonly durationMs?: number;
-  readonly status: "running" | "done" | "error";
-}
-
-export interface SubagentHandoffSnapshot {
-  revision?: number;
-  readOnly?: boolean;
-  failedChecks?: number;
-  task?: string;
-  verdict?: string;
-  artifactCount?: number;
-  checkCount?: number;
-  readonly childSessionId: string;
+export interface SubagentHandoffSnapshot
+  extends Omit<ProtocolSubagentHandoffSnapshot, "botId" | "childMessages"> {
   readonly botId: InsectId;
-  readonly title: string;
-  readonly status: "running" | "blocked" | "completed" | "failed";
-  readonly summary: string;
-  readonly stepCount: number;
-  readonly durationMs?: number;
   readonly childMessages: readonly ChatMessage[];
 }
 
-export interface ChatMessage {
-  id: string;
-  role: "user" | "assistant" | "system";
-  content: string;
-  createdAt: number;
+export interface ChatMessage
+  extends Omit<ProtocolChatMessage, "botId" | "subagentHandoff"> {
   botId?: InsectId;
-  tokens?: number;
-  durationMs?: number;
-  costUsd?: number;
-  processSteps?: readonly ProcessTraceStep[];
   subagentHandoff?: SubagentHandoffSnapshot;
-  stage?: {
-    phase: "running" | "done" | "error";
-    label: string;
-  };
 }
 
-export interface ContextBreakdownSegment {
-  readonly key: "system" | "tools" | "history" | "files" | "memory";
-  readonly labelZh: string;
-  readonly labelEn: string;
-  readonly tokens: number;
-  readonly ratio: number;
-  readonly itemCount?: number;
-}
-
-export interface ContextUsageSnapshot {
-  usedTokens: number;
-  maxTokens: number;
-  ratio: number;
-  readonly breakdown?: readonly ContextBreakdownSegment[];
-}
-
-export interface AskQuestionItem {
-  id: string;
-  prompt: string;
-  options: readonly string[];
-  multiSelect?: boolean;
-}
-
-export interface AskRequest {
-  requestId: string;
-  sessionId: string;
-  title: string;
-  questions: readonly AskQuestionItem[];
-}
-
-export interface PermissionRequest {
-  requestId: string;
-  sessionId: string;
-  action: string;
-  subject: string;
-  risk: "low" | "medium" | "high";
-  sessionOnly?: boolean;
-  explicit?: boolean;
-  sessionScope?: "ssh-host-routine";
-  notes?: string;
-}
-
-export interface SessionDetail {
+export interface SessionDetail
+  extends Omit<ProtocolSessionDetail, "meta" | "messages" | "todos" | "pendingAsks" | "pendingPermissions"> {
   meta: SessionSummary;
   messages: readonly ChatMessage[];
-  context: ContextUsageSnapshot;
-  pendingAsk?: AskRequest;
-  pendingAsks?: readonly AskRequest[];
-  pendingPermissions?: readonly PermissionRequest[];
-  pendingPermission?: PermissionRequest;
+  readonly todos?: readonly SessionTodoItem[];
+  pendingAsks?: readonly import("./protocol.generated").AskRequest[];
+  pendingPermissions?: readonly import("./protocol.generated").PermissionRequest[];
 }
 
-export interface WorkspaceEntry {
-  path: string;
-  name: string;
-  kind: "file" | "dir";
-  size?: number;
-}
-
-export interface FileDiffPreview {
-  path: string;
-  before: string;
-  after: string;
-  unifiedDiff: string;
-}
-
-export interface KnowledgeNode {
-  id: string;
-  path: string;
-  title: string;
-  kind: "folder" | "note";
-  tags?: readonly string[];
-  children?: readonly KnowledgeNode[];
-}
-
-export interface KnowledgeDocument {
-  path: string;
-  title: string;
-  content: string;
-  updatedAt: number;
-  tags: readonly string[];
-}
-
-export interface KnowledgeVaultInfo {
-  readonly id: string;
-  readonly name: string;
-  readonly path: string;
-  readonly noteCount: number;
-  readonly active: boolean;
-}
-
-export interface KnowledgeTidyReport {
-  readonly checkedFiles: number;
-  readonly issuesFound: number;
-  readonly fixedCount: number;
-  readonly summary: string;
-}
-
-export interface LiteratureSuggestedMetadata {
-  readonly title?: string;
-  readonly authors?: string;
-  readonly journal?: string;
-  readonly year?: number;
-  readonly doi?: string;
-}
-
-export interface LiteratureRecord {
-  id: string;
-  title: string;
-  authors: string;
-  journal: string;
-  year: number;
-  doi: string;
-  verification: "verified" | "pending" | "conflict";
-  abstractZh: string;
-  abstractEn: string;
-  previewKind: "pdf" | "html";
-  previewPath: string;
-  category?: string;
-  lastPage?: number;
-  pageCount?: number;
+export interface LiteratureRecord extends ProtocolLiteratureRecord {
   importedAt?: number;
   url?: string;
-  suggestedMetadata?: LiteratureSuggestedMetadata;
 }
 
-export interface InstitutionLoginStatus {
-  readonly loggedIn: boolean;
-  readonly institution?: string;
-  readonly accountHint?: string;
-}
-
-export interface BotRunRecord {
-  readonly id: string;
+export interface BotRunRecord extends Omit<ProtocolBotRunRecord, "title" | "status"> {
   readonly title?: string;
-  readonly taskTitle?: string;
-  readonly status: "running" | "done" | "failed" | "queued" | "blocked" | "skipped";
-  readonly startedAt?: string;
-  readonly finishedAt?: string;
-  readonly durationMs?: number;
-  readonly durationText?: string;
-  readonly summary?: string;
+  readonly status: ProtocolBotRunRecord["status"] | "blocked";
 }
 
-export interface BotHandoffRecord {
-  readonly id: string;
+export interface BotHandoffRecord
+  extends Omit<ProtocolBotHandoffRecord, "peerName" | "direction" | "status" | "peerBotId"> {
   readonly peerBotId?: InsectId | string;
   readonly toBotId?: InsectId;
   readonly peerName?: string;
   readonly direction?: "in" | "out";
-  readonly title: string;
   readonly status?: string;
-  readonly summary?: string;
-  readonly updatedAt?: string;
   readonly at?: string;
 }
 
-export interface BotSquadronMember {
-  /** Undefined on older hosts, null when following the workspace default. */
+export interface BotSquadronMember
+  extends Omit<ProtocolBotSquadronMember, "id" | "model" | "modelFallback" | "status" | "recentRuns" | "handoffs"> {
+  id: InsectId;
   model?: string | null;
   modelFallback?: boolean;
-  id: InsectId;
-  nameZh: string;
-  nameEn: string;
-  role: string;
-  status: "idle" | "running" | "blocked" | "completed";
-  progressText: string;
-  handoffSummary?: string;
-  soulContent: string;
-  memoryContent: string;
+  status: ProtocolBotSquadronMember["status"] | "completed";
   recentRuns?: readonly BotRunRecord[];
   handoffs?: readonly BotHandoffRecord[];
 }
 
-export interface ProjectGoal {
-  id: string;
-  title: string;
-  done: boolean;
-}
-
-export interface ProjectRunBatch {
-  readonly id: string;
-  readonly title: string;
-  readonly status: "running" | "done" | "failed";
-  readonly updatedAt: string;
-  readonly summary: string;
-}
-
-export interface ProjectSpace {
-  id: string;
-  name: string;
-  cwd: string;
-  trusted: boolean;
-  sessionCount: number;
-  goals?: readonly ProjectGoal[];
-  background?: string;
-  archived?: boolean;
-  recentBatches?: readonly ProjectRunBatch[];
-}
+export type {
+  ConnectionState,
+  MobileAccessMode,
+  PermissionDecision,
+  SlashCommandInfo,
+  ProcessTraceStep,
+  ContextBreakdownItem,
+  ContextBreakdownSegment,
+  ContextUsageSnapshot,
+  AskQuestionItem,
+  AskRequest,
+  PermissionRequest,
+  WorkspaceEntry,
+  FileDiffPreview,
+  KnowledgeNode,
+  KnowledgeDocument,
+  KnowledgeVaultInfo,
+  KnowledgeTidyReport,
+  LiteratureSuggestedMetadata,
+  InstitutionLoginStatus,
+  ProjectGoal,
+  ProjectRunBatch,
+  ProjectSpace,
+} from "./protocol.generated";

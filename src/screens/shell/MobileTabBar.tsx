@@ -1,15 +1,30 @@
 import { safeArea, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { t, type I18nKey } from "../../i18n";
+import { CountBadge } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import type { ShellRoute } from "./SidebarPane";
 import { shellStr } from "./strings";
 
+export interface MobileTabItem {
+  readonly id: string;
+  readonly label: string;
+  readonly badgeCount?: number;
+}
+
 export interface MobileTabBarProps {
-  /** Active top-level route. */
-  route: ShellRoute;
-  /** Switch route. */
-  onRouteChange: (route: ShellRoute) => void;
+  /** Active top-level route (used when `tabs` is not provided). */
+  route?: ShellRoute;
+  /** Switch route (used when `tabs` is not provided). */
+  onRouteChange?: (route: ShellRoute) => void;
+  /** Optional custom tab list (e.g. iPhone 16 Pro 4-tab layout). */
+  tabs?: readonly MobileTabItem[];
+  /** Active custom tab ID when `tabs` is provided. */
+  activeTabId?: string;
+  /** Select handler when `tabs` is provided. */
+  onSelectTab?: (id: string) => void;
+  /** Skip native bottom safe-area inset when mounted inside a preview device frame. */
+  inPreviewFrame?: boolean;
   testID?: string;
 }
 
@@ -29,6 +44,23 @@ const COMPACT_TABS: readonly {
  * Every touch target strictly enforces `minHeight >= 44pt` (`TYPOGRAPHY.touchMinHeight`).
  */
 export function MobileTabBar(props: MobileTabBarProps) {
+  const items = (): readonly MobileTabItem[] =>
+    props.tabs ??
+    COMPACT_TABS.map((tab) => ({
+      id: tab.id,
+      label: t(tab.i18nKey),
+    }));
+
+  const currentId = () => (props.tabs ? props.activeTabId : props.route);
+
+  const handleSelect = (id: string) => {
+    if (props.tabs) {
+      props.onSelectTab?.(id);
+    } else {
+      props.onRouteChange?.(id as ShellRoute);
+    }
+  };
+
   return (
     <View
       testID={props.testID ?? "mobile-tab-bar"}
@@ -39,18 +71,18 @@ export function MobileTabBar(props: MobileTabBarProps) {
         backgroundColor: palette().surface,
         borderTopWidth: 1,
         borderTopColor: palette().border,
-        paddingBottom: Math.max(4, safeArea().bottom),
+        paddingBottom: props.inPreviewFrame ? 2 : Math.max(4, safeArea().bottom),
       }}
     >
-      <Each of={COMPACT_TABS} key={(tab) => tab.id}>
+      <Each of={items()} key={(tab) => tab.id}>
         {(tab) => {
-          const isSelected = () => props.route === tab().id;
+          const isSelected = () => currentId() === tab().id;
           return (
             <Button
               testID={`mobile-tab-${tab().id}`}
               selected={isSelected()}
-              accessibilityLabel={t(tab().i18nKey)}
-              onPress={() => props.onRouteChange(tab().id)}
+              accessibilityLabel={tab().label}
+              onPress={() => handleSelect(tab().id)}
               style={{
                 flex: 1,
                 minHeight: TYPOGRAPHY.touchMinHeight,
@@ -61,16 +93,21 @@ export function MobileTabBar(props: MobileTabBarProps) {
                 paddingHorizontal: 4,
               }}
             >
-              <Text
-                style={{
-                  fontSize: TYPOGRAPHY.fontSize.xs,
-                  fontWeight: isSelected() ? "600" : "400",
-                  color: isSelected() ? palette().ink : palette().inkMuted,
-                  numberOfLines: 1,
-                }}
-              >
-                {t(tab().i18nKey)}
-              </Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <Text
+                  style={{
+                    fontSize: TYPOGRAPHY.fontSize.xs,
+                    fontWeight: isSelected() ? "600" : "400",
+                    color: isSelected() ? palette().ink : palette().inkMuted,
+                    numberOfLines: 1,
+                  }}
+                >
+                  {tab().label}
+                </Text>
+                <If when={(tab().badgeCount ?? 0) > 0}>
+                  <CountBadge count={tab().badgeCount!} />
+                </If>
+              </View>
             </Button>
           );
         }}

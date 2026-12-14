@@ -1,3 +1,4 @@
+import { createMockFixtureDriver } from "../../../tests/mocks";
 import { expect, open, test } from "nsh/test";
 import { createDroneClient, RustPipeDriver, type PipeTransport } from "../../client";
 import { formatBytesCompact } from "./SkillCatalogModal";
@@ -8,7 +9,7 @@ test("C1c-skill-catalog: mock-driver & RustPipeDriver align with browse/install/
   expect(formatBytesCompact(18_840)).toBe("18.4 KB");
   expect(formatBytesCompact(2 * 1024 * 1024)).toBe("2.00 MB");
 
-  const mock = createDroneClient({ kind: "mock" });
+  const mock = createMockFixtureDriver();
 
   // 1. Browse all 5 preset sources
   const kDense = await mock.settings.browseSkillCatalog!({ source: "k-dense-scientific" });
@@ -158,7 +159,7 @@ test("C1c-skill-catalog: mock-driver & RustPipeDriver align with browse/install/
 });
 
 test("C1c-skill-catalog UI: 5-source browse, scriptsReview preview, blocked disable, install & uninstall confirm", async () => {
-  const app = await open("./__s3_32b_harness__.tsx", {
+  const app = await open("../../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
     width: 1440,
     height: 900,
     platform: "macos",

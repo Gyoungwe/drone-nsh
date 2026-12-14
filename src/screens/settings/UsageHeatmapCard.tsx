@@ -1,8 +1,8 @@
 import { computed, Scroll, signal, Text, View, windowSize } from "nsh";
-import { Button } from "nsh/base";
 import type { UsageDailyPoint } from "../../client";
 import { language } from "../../i18n";
-import { palette, TYPOGRAPHY } from "../../theme";
+import { CardFrame, PopoverCard, Segmented } from "../../primitives";
+import { HEATMAP_SCALE, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { settingsT } from "./strings";
 
 export type HeatmapDimension =
@@ -16,13 +16,7 @@ export type HeatmapDimension =
 
 export type HeatmapScale = "year" | "month" | "day";
 
-export const HEATMAP_PALETTE = [
-  "#EFF1F6",
-  "#C7CBF5",
-  "#979EED",
-  "#6972E2",
-  "#4349CC",
-] as const;
+export const HEATMAP_PALETTE = HEATMAP_SCALE;
 
 export interface UsageHeatmapCardProps {
   readonly heatmap: readonly UsageDailyPoint[];
@@ -780,37 +774,6 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
     return { left, top };
   };
 
-  const renderDimButton = (opt: () => { readonly id: HeatmapDimension; readonly label: string }) => {
-    const active = () => props.dimension === opt().id;
-    return (
-      <Button
-        testID={`heatmap-dim-${opt().id}`}
-        selected={active()}
-        onPress={() => props.onDimensionChange(opt().id)}
-        style={{
-          paddingHorizontal: 9,
-          paddingVertical: 5,
-          borderRadius: 7,
-          backgroundColor: active() ? "#FFFFFF" : "transparent",
-          boxShadow: active()
-            ? [{ x: 0, y: 1, blur: 3, color: "rgba(15, 23, 42, 0.08)" }]
-            : undefined,
-        }}
-      >
-        <Text
-          style={{
-            fontSize: 11.5,
-            fontWeight: active() ? "600" : "500",
-            color: active() ? palette().ink : "#64748B",
-            numberOfLines: 1,
-          }}
-        >
-          {opt().label}
-        </Text>
-      </Button>
-    );
-  };
-
   const footerSummaryText = (): string | null => {
     const scale = activeScale();
     if (scale === "month") {
@@ -833,17 +796,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
       : settingsT("usageHeatmapHoverHint");
 
   return (
-    <View
-      testID="usage-heatmap-card"
-      style={{
-        borderRadius: 16,
-        borderWidth: 1,
-        borderColor: palette().border,
-        backgroundColor: palette().surface,
-        padding: 20,
-        gap: 14,
-      }}
-    >
+    <CardFrame testID="usage-heatmap-card">
       {/* Top Bar: Title + Dynamic Window Summary (left) & Year/Month/Day Scale Switcher (right) */}
       <View
         style={{
@@ -870,59 +823,24 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
           </Text>
         </View>
 
-        <View
+        <Segmented<HeatmapScale>
           testID="usage-heatmap-scale-switcher"
-          role="tablist"
-          accessibilityLabel={settingsT("usageHeatmapScaleAria")}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            backgroundColor: "#F1F2F6",
-            borderRadius: 9,
-            padding: 3,
-            gap: 2,
-          }}
-        >
-          <Each of={scaleOptions()} key={(opt) => opt.id}>
-            {(opt) => {
-              const active = () => activeScale() === opt().id;
-              return (
-                <Button
-                  testID={`heatmap-scale-${opt().id}`}
-                  role="tab"
-                  selected={active()}
-                  onPress={() => handleScaleChange(opt().id)}
-                  style={{
-                    paddingHorizontal: 11,
-                    paddingVertical: 4,
-                    borderRadius: 7,
-                    borderWidth: 1,
-                    borderColor: active() ? "#E2E5EE" : "transparent",
-                    backgroundColor: active() ? "#FFFFFF" : "transparent",
-                    boxShadow: active()
-                      ? [{ x: 0, y: 1, blur: 3, color: "rgba(15, 23, 42, 0.08)" }]
-                      : undefined,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 11.5,
-                      fontWeight: active() ? "600" : "500",
-                      color: active() ? palette().ink : "#64748B",
-                      numberOfLines: 1,
-                    }}
-                  >
-                    {opt().label}
-                  </Text>
-                </Button>
-              );
-            }}
-          </Each>
-        </View>
+          size="sm"
+          label={settingsT("usageHeatmapScaleAria")}
+          value={activeScale()}
+          options={scaleOptions().map((opt) => ({
+            value: opt.id,
+            label: opt.label,
+            testID: `heatmap-scale-${opt.id}`,
+          }))}
+          onChange={(next) => handleScaleChange(next)}
+        />
       </View>
 
       {/* Secondary Controls Row: Two-Group Dimension Pill Switcher */}
       <View
+        testID="usage-heatmap-dimension-switcher"
+        accessibilityLabel={settingsT("usageHeatmapDimAria")}
         style={{
           flexDirection: "row",
           alignItems: "center",
@@ -931,34 +849,28 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
           gap: 8,
         }}
       >
-        <View
-          testID="usage-heatmap-dimension-switcher"
-          accessibilityLabel={settingsT("usageHeatmapDimAria")}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            flexWrap: "wrap",
-            backgroundColor: "#F1F2F6",
-            borderRadius: 10,
-            padding: 3,
-            gap: 2,
-          }}
-        >
-          <Each of={tokenDimensions()} key={(opt) => opt.id}>
-            {(opt) => renderDimButton(opt)}
-          </Each>
-          <View
-            style={{
-              width: 1,
-              height: 14,
-              backgroundColor: "#D8DCE6",
-              marginHorizontal: 3,
-            }}
-          />
-          <Each of={capabilityDimensions()} key={(opt) => opt.id}>
-            {(opt) => renderDimButton(opt)}
-          </Each>
-        </View>
+        <Segmented<HeatmapDimension>
+          size="sm"
+          label={settingsT("usageHeatmapDimAria")}
+          value={props.dimension}
+          options={tokenDimensions().map((opt) => ({
+            value: opt.id,
+            label: opt.label,
+            testID: `heatmap-dim-${opt.id}`,
+          }))}
+          onChange={(next) => props.onDimensionChange(next)}
+        />
+        <Segmented<HeatmapDimension>
+          size="sm"
+          label={settingsT("usageHeatmapDimAria")}
+          value={props.dimension}
+          options={capabilityDimensions().map((opt) => ({
+            value: opt.id,
+            label: opt.label,
+            testID: `heatmap-dim-${opt.id}`,
+          }))}
+          onChange={(next) => props.onDimensionChange(next)}
+        />
       </View>
 
       {/* Scale Panel 1: Year — 53-Week × 7-Day Matrix */}
@@ -1079,10 +991,10 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                                 style={{
                                   width: metrics().cellSize,
                                   height: metrics().cellSize,
-                                  borderRadius: metrics().cellSize >= 12 ? 3.5 : 2.5,
+                                  borderRadius: RADIUS.none,
                                   backgroundColor: pt() ? HEATMAP_PALETTE[level()] : "transparent",
                                   borderWidth: isActive() ? 1.5 : 0,
-                                  borderColor: isActive() ? "#1E1B4B" : "transparent",
+                                  borderColor: isActive() ? palette().ink : "transparent",
                                 }}
                               />
                             );
@@ -1092,60 +1004,64 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                     )}
                   </Each>
 
-                  {/* Floating White Popover Card on Hover / Click */}
+                  {/* Floating Paper Popover Card on Hover / Click */}
                   <If when={activeCell() !== null && popoverCoords() !== null}>
-                    <View
+                    <PopoverCard
+                      open={true}
+                      placement="top"
                       testID="heatmap-popover"
-                      style={{
-                        position: "absolute",
-                        left: popoverCoords()!.left,
-                        top: popoverCoords()!.top,
-                        zIndex: 30,
-                        backgroundColor: "#FFFFFF",
-                        borderRadius: 12,
-                        borderWidth: 1,
-                        borderColor: "#E5E7EB",
-                        paddingHorizontal: 14,
-                        paddingVertical: 10,
-                        gap: 4,
-                        boxShadow: [
-                          { x: 0, y: 8, blur: 24, color: "rgba(15, 23, 42, 0.14)" },
-                          { x: 0, y: 2, blur: 6, color: "rgba(15, 23, 42, 0.06)" },
-                        ],
+                      onOpenChange={(open) => {
+                        if (!open) {
+                          selectedDate.set(null);
+                          hoveredDate.set(null);
+                        }
                       }}
+                      trigger={
+                        <View
+                          style={{
+                            position: "absolute",
+                            left: popoverCoords()!.left,
+                            top: popoverCoords()!.top,
+                            width: 1,
+                            height: 1,
+                          }}
+                        />
+                      }
                     >
-                      <Text
-                        testID="heatmap-popover-date"
-                        style={{
-                          fontSize: 13,
-                          fontWeight: "700",
-                          color: palette().ink,
-                        }}
-                      >
-                        {formatHeatmapDateLabel(activeCell()!.point.date, isZh())}
-                      </Text>
-                      <Text
-                        testID="heatmap-popover-tokens"
-                        style={{
-                          fontSize: 12,
-                          fontWeight: "500",
-                          color: "#334155",
-                          fontVariant: [...TYPOGRAPHY.tabularNums],
-                        }}
-                      >
-                        {formatTokenSummary(activeCell()!.point)}
-                      </Text>
-                      <Text
-                        testID="heatmap-popover-detail"
-                        style={{
-                          fontSize: 11,
-                          color: "#64748B",
-                          fontVariant: [...TYPOGRAPHY.tabularNums],
-                        }}
-                      >
-                        {formatCapDetail(activeCell()!.point)}
-                      </Text>
-                    </View>
+                      <View style={{ gap: 4 }}>
+                        <Text
+                          testID="heatmap-popover-date"
+                          style={{
+                            fontSize: 13,
+                            fontWeight: "700",
+                            color: palette().ink,
+                          }}
+                        >
+                          {formatHeatmapDateLabel(activeCell()!.point.date, isZh())}
+                        </Text>
+                        <Text
+                          testID="heatmap-popover-tokens"
+                          style={{
+                            fontSize: 12,
+                            fontWeight: "500",
+                            color: palette().inkMuted,
+                            fontVariant: [...TYPOGRAPHY.tabularNums],
+                          }}
+                        >
+                          {formatTokenSummary(activeCell()!.point)}
+                        </Text>
+                        <Text
+                          testID="heatmap-popover-detail"
+                          style={{
+                            fontSize: 11,
+                            color: palette().inkSubtle,
+                            fontVariant: [...TYPOGRAPHY.tabularNums],
+                          }}
+                        >
+                          {formatCapDetail(activeCell()!.point)}
+                        </Text>
+                      </View>
+                    </PopoverCard>
                   </If>
                 </View>
               </View>
@@ -1200,7 +1116,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                         style={{
                           flex: 1,
                           minWidth: 0,
-                          borderRadius: 10,
+                          borderRadius: RADIUS.overlay,
                           paddingHorizontal: 11,
                           paddingVertical: 9,
                           gap: 4,
@@ -1211,9 +1127,9 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                           borderColor: !bucket()
                             ? "transparent"
                             : isActive()
-                              ? "#1E1B4B"
+                              ? palette().ink
                               : bucket()!.level === 0
-                                ? "#E2E6F0"
+                                ? palette().border
                                 : "transparent",
                         }}
                       >
@@ -1230,7 +1146,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                               style={{
                                 fontSize: 11,
                                 fontWeight: "600",
-                                color: isDarkFill() ? "#FFFFFF" : "#1E293B",
+                                color: isDarkFill() ? palette().surface : palette().ink,
                                 numberOfLines: 1,
                               }}
                             >
@@ -1240,7 +1156,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                               style={{
                                 fontSize: 10,
                                 fontWeight: "500",
-                                color: isDarkFill() ? "rgba(255,255,255,0.84)" : "#475569",
+                                color: isDarkFill() ? palette().surfaceSubtle : palette().inkMuted,
                                 fontVariant: [...TYPOGRAPHY.tabularNums],
                                 numberOfLines: 1,
                               }}
@@ -1254,7 +1170,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                             style={{
                               fontSize: 15,
                               fontWeight: "700",
-                              color: isDarkFill() ? "#FFFFFF" : palette().ink,
+                              color: isDarkFill() ? palette().surface : palette().ink,
                               fontVariant: [...TYPOGRAPHY.tabularNums],
                               numberOfLines: 1,
                             }}
@@ -1265,7 +1181,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                           <Text
                             style={{
                               fontSize: 10,
-                              color: isDarkFill() ? "rgba(255,255,255,0.82)" : "#64748B",
+                              color: isDarkFill() ? palette().border : palette().inkSubtle,
                               fontVariant: [...TYPOGRAPHY.tabularNums],
                               numberOfLines: 1,
                             }}
@@ -1360,7 +1276,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                           flex: 1,
                           minWidth: 0,
                           height: 46,
-                          borderRadius: 8,
+                          borderRadius: RADIUS.control,
                           paddingHorizontal: 8,
                           paddingVertical: 6,
                           justifyContent: "space-between",
@@ -1371,11 +1287,11 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                           borderColor: !bucket()
                             ? "transparent"
                             : isActive()
-                              ? "#1E1B4B"
+                              ? palette().ink
                               : bucket()!.isLatest
-                                ? "#4349CC"
+                                ? palette().borderStrong
                                 : bucket()!.level === 0
-                                  ? "#E2E6F0"
+                                  ? palette().border
                                   : "transparent",
                         }}
                       >
@@ -1392,7 +1308,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                               style={{
                                 fontSize: 11,
                                 fontWeight: bucket()!.isLatest || bucket()!.day === 1 ? "700" : "600",
-                                color: isDarkFill() ? "#FFFFFF" : "#1E293B",
+                                color: isDarkFill() ? palette().surface : palette().ink,
                                 fontVariant: [...TYPOGRAPHY.tabularNums],
                                 numberOfLines: 1,
                               }}
@@ -1405,7 +1321,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                                 style={{
                                   fontSize: 9.5,
                                   fontWeight: "600",
-                                  color: isDarkFill() ? "#FFFFFF" : "#4349CC",
+                                  color: isDarkFill() ? palette().surface : palette().ink,
                                   numberOfLines: 1,
                                 }}
                               >
@@ -1419,10 +1335,10 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                               fontSize: 11,
                               fontWeight: "600",
                               color: isDarkFill()
-                                ? "rgba(255,255,255,0.92)"
+                                ? palette().surfaceSubtle
                                 : bucket()!.value > 0
-                                  ? "#334155"
-                                  : "#94A3B8",
+                                  ? palette().inkMuted
+                                  : palette().inkSubtle,
                               fontVariant: [...TYPOGRAPHY.tabularNums],
                               numberOfLines: 1,
                             }}
@@ -1496,7 +1412,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                 style={{
                   width: 11,
                   height: 11,
-                  borderRadius: 3,
+                  borderRadius: RADIUS.none,
                   backgroundColor: hex(),
                 }}
               />
@@ -1507,6 +1423,6 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
           </Text>
         </View>
       </View>
-    </View>
+    </CardFrame>
   );
 }

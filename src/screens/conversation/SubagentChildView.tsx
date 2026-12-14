@@ -331,7 +331,9 @@ export function SubagentChildView(props: SubagentChildViewProps) {
       </If>
 
       <If when={!!current().readOnly}>
-        <Text style={{ fontSize: 12, color: palette().inkMuted }}>此子会话仅供查阅</Text>
+        <Text style={{ fontSize: 12, color: palette().inkMuted }}>
+          {language() === "zh" ? "此子会话仅供查阅" : "This sub-session is read-only"}
+        </Text>
       </If>
       <If when={!current().readOnly}>
         <ConversationComposer mode="child" testID="child-composer" draft={draft()}

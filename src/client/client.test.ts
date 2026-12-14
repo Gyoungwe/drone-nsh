@@ -1,12 +1,7 @@
+import { createMockFixtureDriver, generateStressTurns, mockAppConfig } from "../../tests/mocks";
 import { expect, test } from "nsh/test";
 import { createDroneApp } from "../app";
-import {
-  createDroneClient,
-  createMockFixtureDriver,
-  applyHistoryTokenDelta,
-  generateStressTurns,
-  type DroneEvent,
-} from "./index";
+import { createDroneClient, applyHistoryTokenDelta, type DroneEvent } from "./index";
 
 test("MockFixtureDriver covers sessions, streaming, approval, knowledge diff, literature, ops, and 200-turn stress", async () => {
   const client = createMockFixtureDriver({ streamChunkDelayMs: 5 });
@@ -60,7 +55,7 @@ test("MockFixtureDriver covers sessions, streaming, approval, knowledge diff, li
 });
 
 test("NSH-7 mutations: idempotent proposal acceptance, project cwd session migration, and local extension path validation", async () => {
-  const app = createDroneApp({ kind: "mock", streamChunkDelayMs: 5 });
+  const app = createDroneApp(mockAppConfig({ streamChunkDelayMs: 5  }));
   await new Promise((r) => setTimeout(r, 30));
 
   // 1. Concurrent double-accept of the same proposal writes ONLY ONE MemoryItem
@@ -355,7 +350,7 @@ test("Item #402: Mock literature previewUrl returns a self-contained paper-layou
 });
 
 test("Item #402: unchecking the selected model persists the fallback so a reconnect does not restore the disabled model", async () => {
-  const app = createDroneApp({ kind: "mock", streamChunkDelayMs: 5 });
+  const app = createDroneApp(mockAppConfig({ streamChunkDelayMs: 5  }));
   await new Promise((r) => setTimeout(r, 30));
   const current = app.selectedModelId();
   const nextModels = await app.client().settings.toggleModelEnabled(current, false);

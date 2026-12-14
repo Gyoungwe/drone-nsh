@@ -16,8 +16,7 @@ import type {
 } from "../../client";
 import { connectedModels } from "../../client/model-options";
 import { settingsTabToUsageKey, trackUsageEvent } from "../../lib/usage-telemetry";
-import { InlineBanner, V2Button } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
+import { fieldStyle, InlineBanner, UnderlineTabs, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { isCompactWidth, PAGE, pageStyle } from "../../theme/page";
 import { AcpMcpSection, type McpConnectorItem } from "./AcpMcpSection";
@@ -48,6 +47,7 @@ export interface ExtensionsSettingsScreenProps {
   onDefaultModelChange?: (ref: string) => void;
   onModelsChanged?: (models: ModelInfo[]) => void;
   onPreviewSkill?: (skill: SkillCatalogEntry) => void;
+  onOpenMobilePreview?: () => void;
   activeProjectCwd?: string;
   initialUsageSelectedDate?: string | null;
   initialSkillsExpandedRepos?: readonly string[];
@@ -368,6 +368,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
             webdavPasswordSet.set(patch.passwordSet);
             webdavEnabled.set(patch.enabled);
           }}
+          onOpenMobilePreview={props.onOpenMobilePreview}
         />
       </If>
     </Scroll>
@@ -448,52 +449,17 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       {/* Narrow Layout (< 720px): Compact Single-Row Top Switcher + Search + Full-Width Workspace */}
       <If when={!isWide()}>
         <View style={{ flex: 1, minHeight: 0, gap: 12 }}>
-          <View
+          <UnderlineTabs<SettingsDomainId>
             testID="settings-compact-nav"
-            accessibilityLabel={settingsT("tabsAria")}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 4,
-              paddingBottom: 8,
-              borderBottomWidth: 1,
-              borderBottomColor: palette().border,
-            }}
-          >
-            <Each of={navItems()} key={(item) => item.id}>
-              {(item) => {
-                const active = () => currentDomain() === item().id;
-                return (
-                  <Button
-                    testID={`settings-nav-${item().id}`}
-                    selected={active()}
-                    onPress={() => setDomain(item().id)}
-                    style={{
-                      flex: 1,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      paddingVertical: 6,
-                      paddingHorizontal: 6,
-                      borderRadius: RADIUS.pill,
-                      backgroundColor: active() ? palette().primary : palette().surfaceSubtle,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        fontWeight: active() ? "600" : "500",
-                        color: active() ? palette().primaryForeground : palette().inkMuted,
-                        numberOfLines: 1,
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {item().shortLabel}
-                    </Text>
-                  </Button>
-                );
-              }}
-            </Each>
-          </View>
+            ariaLabel={settingsT("tabsAria")}
+            value={currentDomain()}
+            onChange={(id) => setDomain(id)}
+            tabs={navItems().map((item) => ({
+              id: item.id,
+              label: item.shortLabel,
+              testID: `settings-nav-${item.id}`,
+            }))}
+          />
 
           {renderSearchInput()}
 

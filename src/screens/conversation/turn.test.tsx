@@ -1,3 +1,4 @@
+import { createMockFixtureDriver } from "../../../tests/mocks";
 import { open, test, expect } from "nsh/test";
 
 test("能力签仅使用本轮已上报的调用及次数", () => {
@@ -10,7 +11,7 @@ test("能力签仅使用本轮已上报的调用及次数", () => {
   expect(labels).toContain("加载：papers · lookup MCP ×3");
   expect(labels).toContain("正在展开：review 技能 ×1");
 });
-import { createMockFixtureDriver } from "../../client";
+
 import { createReviews } from "./ReviewDialogs";
 import { badges } from "./RouteBadges";
 
@@ -20,14 +21,14 @@ test("保留路由提示和实际调用，重复工具只显示一个标签", ()
     { kind: "jev", label: "任务分配", domains: ["writing-review", "literature-web"], status: "done" },
     run, run,
   ]).map(item => item.label);
-  expect(labels.join("|")).toBe("✎ 写作审稿|§ 文献|▶ 运行");
+  expect(labels.join("|")).toBe("¶ 写作审稿|§ 文献|▶ 运行");
 });
 import { railWidth, sessionTitle, workspaceLabel } from "./layout";
 import { phase, recentSteps, receiptLabel, traceSummary, upsertTrace } from "./turn";
 
 test("只处理当前会话的提案，采纳后回读项目或全局记忆", async () => {
   for (const scope of ["项目", "全局"]) {
-    const app = await open("./__proposal_harness__.tsx");
+    const app = await open("../../../tests/harnesses/screens/conversation/__proposal_harness__.tsx");
     await app.waitFor("记到" + scope);
     await app.press("记到" + scope);
     await app.waitFor("已写入" + scope + "记忆");
@@ -95,6 +96,44 @@ test("过程按稳定 ID 合并，显示当前动作和来源数，完成折叠�
   }
 });
 
+test("upsertTrace 保持 jev 置顶第一行并实时更新 thinking detail", () => {
+  const base = {
+    type: "tool_stage",
+    messageId: "turn-jev",
+    sessionId: "s",
+    stage: "思考中",
+    phase: "running",
+  } as const;
+  let rows = upsertTrace([], {
+    ...base,
+    steps: [{ id: "think-1", kind: "thinking", label: "思考中", detail: "先检查样本批次", status: "running" }],
+  });
+  rows = upsertTrace(rows, {
+    ...base,
+    steps: [{ id: "tool-1", kind: "tool", label: "读取索引", detail: "capability-index/index.json", status: "done" }],
+  });
+  // Late-arriving jev step must be inserted at index 0
+  rows = upsertTrace(rows, {
+    ...base,
+    steps: [{ id: "jev-1", kind: "jev", label: "任务分配", status: "running" }],
+  });
+  expect(rows[0]!.processSteps!.map((s) => s.id)).toEqual(["jev-1", "think-1", "tool-1"]);
+
+  // Updating thinking detail and jev status preserves order and updates detail in-place
+  rows = upsertTrace(rows, {
+    ...base,
+    steps: [
+      { id: "think-1", kind: "thinking", label: "思考完成", detail: "先检查样本批次，再运行 scVI 评估", status: "done" },
+      { id: "jev-1", kind: "jev", label: "任务分配", status: "done" },
+    ],
+  });
+  const steps = rows[0]!.processSteps!;
+  expect(steps.map((s) => s.id)).toEqual(["jev-1", "think-1", "tool-1"]);
+  expect(steps[0]!.status).toBe("done");
+  expect(steps[1]!.detail).toBe("先检查样本批次，再运行 scVI 评估");
+  expect(steps[1]!.status).toBe("done");
+});
+
 test("子助手只展示最近三步", () => {
   const lines = recentSteps({
     childSessionId: "child",
@@ -150,7 +189,7 @@ test("拖宽右栏时阅读区最多 1040", async () => {
 });
 
 test("附件失效时阻止发送，保留草稿并允许移除", async () => {
-  const app = await open("./__test_harness__.tsx");
+  const app = await open("../../../tests/harnesses/screens/conversation/__test_harness__.tsx");
   await app.press("id:review-later");
   await app.press("id:harness-toggle-slow");
   await app.press("id:composer-attach-btn");
@@ -161,4 +200,69 @@ test("附件失效时阻止发送，保留草稿并允许移除", async () => {
   expect(app.shows("id:attachment-chip-att-py")).toBe(true);
   await app.press("id:attachment-remove-att-py");
   expect(app.shows("id:conv-error-banner")).toBe(false);
+});
+
+test("InlineAskCard 完整显示多行长 prompt、支持多选全选清空并提交正确 payload", async () => {
+  const app = await open("../../../tests/harnesses/screens/conversation/__ask_harness__.tsx", { width: 800, height: 820 });
+  await app.waitFor("id:ask-card-ask-mcp-long");
+
+  // Long multi-line prompt must expand naturally without 65px clipping
+  const promptBox = app.layout("id:ask-prompt-q-mcp")!;
+  expect(promptBox.clipped).toBe(false);
+  expect(promptBox.height > 100).toBe(true);
+  const fullText = app.texts().join("\n");
+  expect(fullText).toContain("1. PubMed MCP");
+  expect(fullText).toContain("4. AlphaFold DB MCP");
+
+  // Select all via ask-toggle-all-<qid>
+  expect(app.texts()).toContain("全选");
+  await app.press("id:ask-toggle-all-q-mcp");
+  expect(app.texts()).toContain("清空");
+  expect(app.texts()).toContain("提交答复（已选 4 项）");
+
+  // Clear all via ask-toggle-all-<qid>
+  await app.press("id:ask-toggle-all-q-mcp");
+  expect(app.texts()).toContain("全选");
+  expect(app.texts()).toContain("提交答复");
+
+  // Select all, toggle off one option, add note, and verify submitted payload
+  await app.press("id:ask-toggle-all-q-mcp");
+  await app.press("Ensembl 基因组坐标服务（Apache-2.0）");
+  expect(app.texts()).toContain("提交答复（已选 3 项）");
+  await app.type("id:ask-note-q-mcp", "仅限只读查询");
+  await app.press("id:ask-submit-ask-mcp-long");
+  await app.waitFor("id:ask-submitted-payload");
+
+  const payload = JSON.parse(app.texts().find((t) => t.startsWith("{"))!);
+  expect(payload).toEqual({
+    requestId: "ask-mcp-long",
+    answers: {
+      "q-mcp": [
+        "PubMed 文献检索服务（NCBI）",
+        "UniProt 蛋白注释服务（EMBL-EBI）",
+        "AlphaFold 结构预测库（CC BY 4.0）",
+        "仅限只读查询",
+      ],
+    },
+  });
+});
+
+test("RouteBadges 去重 tool_search 与查找工具，超 5 胶囊折叠 +N 且 Fold 不与右侧状态重叠", async () => {
+  const deduped = badges([
+    { kind: "tool", label: "查找工具", status: "done" },
+    { kind: "tool", label: "tool_search", status: "done", capability: { kind: "extension-tool", name: "tool_search", source: "core", count: 1 } },
+  ]).map((b) => b.label);
+  expect(deduped).not.toContain("查找工具");
+  expect(deduped).toContain("加载：tool_search 工具 ×1");
+
+  const app = await open("../../../tests/harnesses/screens/conversation/__fold_badges_harness__.tsx", { width: 640, height: 400 });
+  await app.waitFor("id:fold-route-test");
+  expect(app.shows("id:turn-route-overflow")).toBe(true);
+  expect(app.texts()).toContain("+3");
+  expect(app.texts()).not.toContain("查找工具");
+
+  const routeBox = app.layout("id:turn-route")!;
+  const trailingBox = app.layout("id:fold-trailing-status")!;
+  expect(trailingBox.clipped).toBe(false);
+  expect(routeBox.x + routeBox.width <= trailingBox.x + 1).toBe(true);
 });

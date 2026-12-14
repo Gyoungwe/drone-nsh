@@ -1,4 +1,4 @@
-import type { ViewRef } from "nsh";
+import type { ViewRef, ViewStyle } from "nsh";
 import { signal, Text, View, type JSX } from "nsh";
 import {
   Collapsible,
@@ -30,7 +30,6 @@ export function PopoverCard(props: PopoverCardProps) {
       defaultOpen={props.defaultOpen}
       placement={props.placement ?? "bottom"}
       offset={6}
-      testID={props.testID}
       trigger={props.trigger}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}
       popupStyle={{
@@ -42,7 +41,7 @@ export function PopoverCard(props: PopoverCardProps) {
         minWidth: 180,
       }}
     >
-      {props.children}
+      <View testID={props.testID}>{props.children}</View>
     </Popover>
   );
 }
@@ -137,8 +136,20 @@ export function ContextMenu(props: ContextMenuProps) {
 
 export interface FoldProps {
   leading?: JSX.Element;
-  summary: string;
+  summary?: string;
+  /** Optional custom header content rendered inside the toggleable header row instead of summary text. */
+  header?: JSX.Element;
   trailing?: JSX.Element;
+  /** Optional testID applied to the clickable toggle trigger. */
+  triggerTestID?: string;
+  /** Optional accessibilityLabel for the clickable toggle trigger. */
+  triggerLabel?: string;
+  /** Omit top border and default vertical padding when embedded inside a card/row. */
+  borderless?: boolean;
+  /** Hide default caret (e.g. for headless collapsible trays). */
+  hideCaret?: boolean;
+  /** Custom style for the revealed content wrapper. */
+  contentStyle?: ViewStyle;
   defaultOpen?: boolean;
   open?: boolean;
   onToggle?: (open: boolean) => void;
@@ -159,42 +170,73 @@ export function Fold(props: FoldProps) {
     props.onToggle?.(next);
   };
 
+  const hasHeader = () => Boolean(props.header || props.summary || props.leading || props.trailing);
+
   return (
     <Collapsible
       open={isOpen()}
       reveal={true}
       revealSpring={MOTION_TOKENS.editorial}
       testID={props.testID}
-      style={{
-        borderTopWidth: 1,
-        borderTopColor: palette().border,
-        paddingVertical: 8,
-        gap: 8,
-      }}
-      content={<View style={{ paddingTop: 4 }}>{props.children}</View>}
+      style={
+        props.borderless
+          ? { width: "100%" }
+          : {
+              borderTopWidth: 1,
+              borderTopColor: palette().border,
+              paddingVertical: 8,
+              gap: 8,
+            }
+      }
+      content={<View style={props.contentStyle ?? { paddingTop: 4 }}>{props.children}</View>}
     >
-      <View
-        role="button"
-        onPress={toggle}
-        accessibilityState={{ expanded: isOpen() }}
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-        }}
-      >
-        <View style={{ flexDirection: "row", flexShrink: 1, flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-          <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
-            {isOpen() ? "▾" : "▸"}
-          </Text>
-          {props.leading}
-          <Text style={{ fontSize: 12, fontWeight: "500", color: palette().inkMuted }}>
-            {props.summary}
-          </Text>
+      {hasHeader() ? (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          <View
+            role="button"
+            testID={props.triggerTestID}
+            accessibilityLabel={props.triggerLabel ?? props.summary}
+            onPress={toggle}
+            accessibilityState={{ expanded: isOpen() }}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              paddingVertical: 2,
+            }}
+          >
+            <If when={!props.hideCaret}>
+              <Text style={{ fontSize: 10, color: palette().inkSubtle, flexShrink: 0 }}>
+                {isOpen() ? "▾" : "▸"}
+              </Text>
+            </If>
+            {props.header ?? (
+              <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                {props.leading}
+                <If when={Boolean(props.summary)}>
+                  <Text style={{ fontSize: 12, fontWeight: "500", color: palette().inkMuted }}>
+                    {props.summary}
+                  </Text>
+                </If>
+              </View>
+            )}
+          </View>
+          <If when={Boolean(props.trailing)}>
+            <View style={{ flexShrink: 0 }}>{props.trailing}</View>
+          </If>
         </View>
-        {props.trailing}
-      </View>
+      ) : (
+        <View />
+      )}
     </Collapsible>
   );
 }

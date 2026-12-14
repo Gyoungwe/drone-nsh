@@ -12,13 +12,14 @@ import { toSafeUsageSlug, trackUsageEvent } from "../../lib/usage-telemetry";
 import {
   CountBadge,
   EditorialModal,
+  fieldStyle,
+  Fold,
   InlineBanner,
   MetaTag,
   Segmented,
   Switch,
   V2Button,
 } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { openSafePreviewLink } from "../ops/doc-preview";
 import {
@@ -462,29 +463,21 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
             {(group, gIdx) => {
               const expanded = () => isRepoExpanded(group().repo);
               return (
-                <View
-                  style={{
-                    borderTopWidth: gIdx() === 0 ? 0 : 1,
-                    borderTopColor: palette().border,
-                    paddingTop: gIdx() === 0 ? 0 : 10,
-                    gap: 6,
-                  }}
-                >
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <Button
-                      testID={`settings-repo-toggle-${group().repo}`}
-                      onPress={() => toggleRepo(group().repo)}
-                      style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}
-                    >
-                      <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-                        {expanded() ? "▾" : "▸"}
-                      </Text>
+                <Fold
+                  borderless={gIdx() === 0}
+                  open={expanded()}
+                  onToggle={() => toggleRepo(group().repo)}
+                  triggerTestID={`settings-repo-toggle-${group().repo}`}
+                  header={
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
                       <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
                         {group().repo}
                       </Text>
                       <CountBadge count={group().items.length} />
-                    </Button>
-                    <If when={Boolean(group().repoUrl)}>
+                    </View>
+                  }
+                  trailing={
+                    group().repoUrl ? (
                       <V2Button
                         testID={`settings-repo-open-${group().repo}`}
                         variant="ghost"
@@ -496,11 +489,10 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
                       >
                         {settingsT("skillOpenRepo")}
                       </V2Button>
-                    </If>
-                  </View>
-
-                  <If when={expanded()}>
-                    <View style={{ paddingLeft: 16, gap: 2 }}>
+                    ) : undefined
+                  }
+                >
+                  <View style={{ paddingLeft: 16, gap: 2 }}>
                       <Each of={group().items} key={(sk) => sk.id}>
                         {(sk, sIdx) => {
                           const usageCount = () => sk().usageCount ?? 0;
@@ -611,8 +603,7 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
                         }}
                       </Each>
                     </View>
-                  </If>
-                </View>
+                  </Fold>
               );
             }}
           </Each>

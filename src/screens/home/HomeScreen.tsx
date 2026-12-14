@@ -1,6 +1,6 @@
 import { pageStyle, PAGE } from "../../theme/page";
-import { Scroll, Text, View } from "nsh";
-import type { ModelInfo, ProjectSpace, SessionSummary } from "../../client/types";
+import { effect, Scroll, signal, Text, View } from "nsh";
+import type { ModelInfo, ProjectSpace, SessionSummary, SlashCommandInfo } from "../../client/types";
 import { MeadowLine } from "../../motion";
 import { ActionChip } from "../../primitives";
 import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
@@ -48,6 +48,32 @@ export interface HomeScreenProps {
  * Editorial serif clock & warm greeting -> centered ResearchComposer -> 0.55 opacity MeadowLine.
  */
 export function HomeScreen(props: HomeScreenProps) {
+  const slashCommands = signal<readonly SlashCommandInfo[]>([]);
+  const activeProjectCwd = () => {
+    const id = props.selectedProjectId;
+    return id ? props.projects?.find((p) => p.id === id)?.cwd : undefined;
+  };
+  effect(() => {
+    const activeClient = props.client;
+    const cwd = activeProjectCwd();
+    if (!activeClient?.sessions.listSlashCommands) {
+      slashCommands.set([]);
+      return;
+    }
+    let cancelled = false;
+    void activeClient.sessions
+      .listSlashCommands(undefined, cwd)
+      .then((list) => {
+        if (!cancelled && Array.isArray(list)) slashCommands.set(list);
+      })
+      .catch(() => {
+        if (!cancelled) slashCommands.set([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
+
   const recentList = () =>
     (props.recentSessions ?? []).filter((s) => !s.archived).slice(0, 2);
 
@@ -72,6 +98,7 @@ export function HomeScreen(props: HomeScreenProps) {
           selectedProjectId={props.selectedProjectId}
           onSelectProject={props.onSelectProject}
           workspaceFiles={props.workspaceFiles}
+          slashCommands={slashCommands()}
           selectedBot={props.selectedBot}
           onSelectBot={props.onSelectBot}
           models={props.models}

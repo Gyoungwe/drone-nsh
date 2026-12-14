@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 test("Running tasks & bots collapse into centered pill, expand on click, and hide once finished", async () => {
-  const app = await open("./conversation/__tasks__.tsx", { width: 960, height: 640, host: {} });
+  const app = await open("../../tests/harnesses/screens/conversation/__tasks__.tsx", { width: 960, height: 640, host: {} });
 
   // Collapsed by default: centered pill shows 4 running (3 jobs + 1 running bot; completed items excluded)
   await app.waitFor("id:session-tasks-pill");

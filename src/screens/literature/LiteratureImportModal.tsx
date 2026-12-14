@@ -157,7 +157,7 @@ export function LiteratureImportModal(props: LiteratureImportModalProps) {
                       gap: 8,
                       paddingHorizontal: 8,
                       paddingVertical: 5,
-                      borderRadius: 6,
+                      borderRadius: RADIUS.tag,
                       backgroundColor: palette().surface,
                       borderWidth: 1,
                       borderColor: palette().border,

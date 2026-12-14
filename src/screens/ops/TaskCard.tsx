@@ -1,9 +1,8 @@
 import { Clipboard, effect, Scroll, signal, Text, View } from "nsh";
-import { Collapsible } from "nsh/base";
 import type { ComputeJob, DroneClient } from "../../client";
 import { language } from "../../i18n";
-import { HorizonStreamBar, MOTION_TOKENS } from "../../motion";
-import { InlineBanner, MetaTag, StatusChip, type StatusTone, V2Button } from "../../primitives";
+import { HorizonStreamBar } from "../../motion";
+import { Fold, InlineBanner, MetaTag, StatusChip, type StatusTone, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { opsT } from "./strings";
 
@@ -320,37 +319,14 @@ export function TaskCard(props: Props) {
       <If when={props.job.state === "running"}>
         <HorizonStreamBar testID={"ops-job-stream-" + props.job.id} active={true} progress={normalizedProgress(props.job)} height={2} />
       </If>
-      <Collapsible
+      <Fold
+        borderless
         open={expanded()}
-        reveal={true}
-        revealSpring={MOTION_TOKENS.editorial}
-        content={
-          <TaskDetails
-            job={props.job}
-            ops={props.ops}
-            cancel={props.cancel}
-            result={props.result}
-            hostLabel={props.hostLabel}
-            expanded={expanded()}
-          />
-        }
-      >
-        <View
-          role="button"
-          testID={"ops-job-log-btn-" + props.job.id}
-          accessibilityState={{ expanded: expanded() }}
-          onPress={toggle}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-          }}
-        >
+        onToggle={toggle}
+        triggerTestID={"ops-job-log-btn-" + props.job.id}
+        contentStyle={{ paddingTop: 0 }}
+        header={
           <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
-            <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
-              {expanded() ? "▾" : "▸"}
-            </Text>
             <StatusChip tone={state(props.job)[0]}>{state(props.job)[1]}</StatusChip>
             <Text
               style={{
@@ -366,6 +342,8 @@ export function TaskCard(props: Props) {
             </Text>
             <MetaTag>{host(props.job, props.hostLabel)}</MetaTag>
           </View>
+        }
+        trailing={
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 }}>
             <If when={pct() !== null}>
               <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
@@ -388,8 +366,17 @@ export function TaskCard(props: Props) {
               </Text>
             </If>
           </View>
-        </View>
-      </Collapsible>
+        }
+      >
+        <TaskDetails
+          job={props.job}
+          ops={props.ops}
+          cancel={props.cancel}
+          result={props.result}
+          hostLabel={props.hostLabel}
+          expanded={expanded()}
+        />
+      </Fold>
     </View>
   );
 }

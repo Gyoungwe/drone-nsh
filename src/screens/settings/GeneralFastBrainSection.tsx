@@ -3,6 +3,7 @@ import type { ConnectionState, DroneClient, DroneSettingsSnapshot, FastBrainStat
 import { language, setLanguage, type Language } from "../../i18n";
 import { InlineBanner, Segmented, Switch } from "../../primitives";
 import { palette } from "../../theme";
+import { AppUpdatesCard } from "./AppUpdatesCard";
 import { extractErrorMessage } from "./helpers";
 import { settingsT } from "./strings";
 import { TaskAssistance } from "./TaskAssistance";
@@ -52,7 +53,13 @@ export function GeneralFastBrainSection(props: GeneralFastBrainSectionProps) {
 
   return (
     <View testID="settings-tab-fastbrain" style={{ gap: 20 }}>
-      {/* 1. Task Assistance (Local Laya HuggingFace + Jev Model Switcher) */}
+      {/* 1. Version & Signed Hot-Update / Homebrew Upgrade Panel */}
+      <AppUpdatesCard
+        client={props.client}
+        connected={props.connectionState === "connected"}
+      />
+
+      {/* 2. Task Assistance (Local Laya HuggingFace + Jev Model Switcher) */}
       <TaskAssistance
         client={props.client}
         connected={props.connectionState === "connected"}

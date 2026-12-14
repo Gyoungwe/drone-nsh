@@ -1,3 +1,4 @@
+import { createMockFixtureDriver } from "../../../tests/mocks";
 import { expect, open, test } from "nsh/test";
 import { createDroneClient, RustPipeDriver, type PipeTransport } from "../../client";
 import { isSafeUsageKey, isValidUsageCategory, trackUsageEvent } from "../../lib/usage-telemetry";
@@ -92,7 +93,7 @@ test("E2b-heatmap-ui: telemetry allowlist blocks a..b/paths/proto, formatters & 
 
   // Failing host RPC must never throw or reject unhandled
   const recorded: Array<{ category: string; key: string }> = [];
-  const mockClient = createDroneClient({ kind: "mock" });
+  const mockClient = createMockFixtureDriver();
   mockClient.settings.recordUsageEvent = async (input) => {
     recorded.push(input);
     throw new Error("UNKNOWN_METHOD: settings.recordUsageEvent");
@@ -113,13 +114,13 @@ test("E2b-heatmap-ui: telemetry allowlist blocks a..b/paths/proto, formatters & 
   ]);
 
   // Older host without recordUsageEvent method
-  const legacyClient = createDroneClient({ kind: "mock" });
+  const legacyClient = createMockFixtureDriver();
   delete (legacyClient.settings as { recordUsageEvent?: unknown }).recordUsageEvent;
   expect(trackUsageEvent(legacyClient, "ui", "screen:chat")).toBe(false);
 });
 
 test("E2b-heatmap-ui: mock-driver & RustPipeDriver align with Token/Request/Cost/Model host contract and reset preserves tokens", async () => {
-  const mock = createDroneClient({ kind: "mock" });
+  const mock = createMockFixtureDriver();
   const initialSkills = await mock.settings.listSkills();
   expect(initialSkills.find((s) => s.name === "nature-figure")?.usageCount).toBe(18);
   expect(initialSkills.find((s) => s.name === "kb-tidy")?.usageCount).toBe(0);
@@ -202,7 +203,7 @@ test("E2b-heatmap-ui: mock-driver & RustPipeDriver align with Token/Request/Cost
 });
 
 test("E2b-heatmap-ui: unified Token + 6-category 53-week heatmap, dual-line popover, model ranking & reset preserving tokens", async () => {
-  const app = await open("./__s3_32b_harness__.tsx", { width: 1400, height: 900, platform: "macos" });
+  const app = await open("../../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", { width: 1400, height: 900, platform: "macos" });
   await app.waitFor("id:settings-left-nav");
 
   // Switch to clean Skills page and jump via "查看热力图 →"
@@ -271,7 +272,7 @@ test("E2b-heatmap-ui: unified Token + 6-category 53-week heatmap, dual-line popo
 });
 
 test("E2b-heatmap-ui: older host without settings.getUsageStats degrades cleanly without retry loop", async () => {
-  const app = await open("./__s3_32b_harness__.tsx", {
+  const app = await open("../../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
     width: 1200,
     height: 800,
     platform: "macos",
@@ -306,7 +307,7 @@ test("P2-2: 53-week heatmap metrics fit cleanly at 1200x832 and 1440x900 without
   expect(mNarrow.fitsWithoutScroll).toBe(false);
 
   // Render at 1200x832 and verify all 53 weeks (including today's rightmost cell) and full KPI subline render
-  const app = await open("./__s3_32b_harness__.tsx", {
+  const app = await open("../../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
     width: 1200,
     height: 832,
     platform: "macos",
@@ -419,7 +420,7 @@ test("v0.40.1-heatmap-scale: pure aggregation for month/day handles cross-year, 
 });
 
 test("v0.40.1-heatmap-scale: UI switches 年 -> 月 -> 日 -> 年 with accurate subtitles and interactive selection", async () => {
-  const app = await open("./__s3_32b_harness__.tsx", {
+  const app = await open("../../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
     width: 1200,
     height: 832,
     platform: "macos",
@@ -467,4 +468,27 @@ test("v0.40.1-heatmap-scale: UI switches 年 -> 月 -> 日 -> 年 with accurate 
   await app.waitFor("id:usage-heatmap-grid");
   expect(app.shows("id:usage-heatmap-day-grid")).toBe(false);
   expect(app.texts().join("\n")).toContain("近 53 周");
+});
+
+test("UsageStatsSection: long model key truncates cleanly without cache badge overlapping request metrics", async () => {
+  const longKey = "Reclaude/reclaude-cli/claude-opus-5-5@personal";
+  const app = await open("../../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
+    width: 1080,
+    height: 832,
+    platform: "macos",
+    host: { params: { mode: "usage-long-model", initialTab: "usage" } },
+  });
+
+  await app.waitFor(`id:usage-model-row-${longKey}`);
+  const leftBox = app.layout(`id:usage-model-left-${longKey}`)!;
+  const nameBox = app.layout(`id:usage-model-name-${longKey}`)!;
+  const cacheBox = app.layout(`id:usage-model-cache-${longKey}`)!;
+  const metricsBox = app.layout(`id:usage-model-metrics-${longKey}`)!;
+
+  expect(nameBox.width).toBeGreaterThan(0);
+  expect(cacheBox.width).toBeGreaterThan(0);
+  expect(cacheBox.clipped).toBe(false);
+  expect(metricsBox.clipped).toBe(false);
+  expect(leftBox.x + leftBox.width <= metricsBox.x + 1).toBe(true);
+  expect(cacheBox.x + cacheBox.width <= metricsBox.x + 1).toBe(true);
 });

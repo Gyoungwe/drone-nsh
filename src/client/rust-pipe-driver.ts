@@ -1,4 +1,11 @@
 import { HostPipe, PdfNative } from "drone-host-nshm";
+import {
+  DEFAULT_HELLO_TIMEOUT_MS,
+  MAX_FRAME_BYTES,
+  PROTOCOL_VERSION,
+  type ClientToHostFrame,
+  type HostToClientFrame,
+} from "./protocol.generated";
 import type { DroneClient, DroneEvent, PipeTransport, RustPipeDriverConfig } from "./types";
 
 type Pending<T> = {
@@ -7,12 +14,7 @@ type Pending<T> = {
   timer: number;
 };
 
-type Frame =
-  | { type: "welcome"; protocolVersion: number; currentSeq: number; hostPid: number }
-  | { type: "result"; id: string; ok: boolean; data?: unknown; error?: string; code?: string }
-  | { type: "error"; error: string; code: string }
-  | { type: "host_call"; id: string; method: string; args: unknown[] }
-  | { type: "event"; seq: number; event: DroneEvent };
+type Frame = HostToClientFrame;
 
 function spawnHost(): PipeTransport {
   const child = HostPipe.spawn();
@@ -41,7 +43,7 @@ function spawnHost(): PipeTransport {
   };
 }
 
-const MAX_LINE_BYTES = 8 * 1024 * 1024;
+const MAX_LINE_BYTES = MAX_FRAME_BYTES;
 const MAX_STDIN_BYTES = 1024 * 1024;
 const encoder = new TextEncoder();
 
@@ -50,7 +52,7 @@ function exceedsBytes(text: string, limit: number) {
   return text.length > limit || (text.length * 3 > limit && encoder.encode(text).length > limit);
 }
 
-function send(pipe: PipeTransport, frame: unknown) {
+function send(pipe: PipeTransport, frame: ClientToHostFrame) {
   const line = JSON.stringify(frame) + "\n";
   if (exceedsBytes(line, MAX_STDIN_BYTES)) {
     throw new Error("Pipe request exceeds 1 MiB");
@@ -125,7 +127,7 @@ export class RustPipeDriver implements DroneClient {
     if (this.connection) return this.connection;
     const config = this.#config;
     const connection = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => this.stop("Pipe hello timeout"), config.helloTimeoutMs ?? 5000);
+      const timer = setTimeout(() => this.stop("Pipe hello timeout"), config.helloTimeoutMs ?? DEFAULT_HELLO_TIMEOUT_MS);
       this.hello = { resolve, reject, timer };
     });
     this.connection = connection;
@@ -159,7 +161,7 @@ export class RustPipeDriver implements DroneClient {
       if (this.#pipe === pipe) this.stop(error || "Pipe closed", code);
     });
     if (this.#pipe === pipe) send(pipe, {
-      type: "hello", protocolVersion: 1, lastSeq: this.lastSeq,
+      type: "hello", protocolVersion: PROTOCOL_VERSION, lastSeq: this.lastSeq,
       clientInfo: { name: "drone-nsh", version: "0.1.0" },
     });
   }
@@ -173,7 +175,7 @@ export class RustPipeDriver implements DroneClient {
   private receive(frame: Frame) {
     if (frame.type === "error") return this.stop(frame.error, frame.code);
     if (this.hello) {
-      if (frame.type !== "welcome" || frame.protocolVersion !== 1 ||
+      if (frame.type !== "welcome" || frame.protocolVersion !== PROTOCOL_VERSION ||
           !Number.isSafeInteger(frame.hostPid) || frame.hostPid <= 0 ||
           !Number.isSafeInteger(frame.currentSeq) || frame.currentSeq < 0) {
         throw new Error("Invalid pipe welcome");
@@ -220,9 +222,11 @@ export class RustPipeDriver implements DroneClient {
         this.pending.delete(id);
         reject(new Error("Pipe invoke timeout: " + method));
       }, this.#config.invokeTimeoutMs ?? (
-        /^settings\.authorizeProvider$/.test(method)
+        /^updates\.upgradeHomebrew$/.test(method)
+          ? 195000
+          : /^settings\.authorizeProvider$/.test(method)
           ? 180000
-          : /^workspace\.pick|^knowledge\.pickVaultFolder$|^settings\.pickExtensionFolder$|^settings\.importLocalLayaDir$|^settings\.installLocalLaya$|^settings\.installSkill$|^settings\.syncWebdavNow$|^settings\.authorizeConnector$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$/.test(method)
+          : /^workspace\.pick|^knowledge\.pickVaultFolder$|^settings\.pickExtensionFolder$|^settings\.importLocalLayaDir$|^settings\.installLocalLaya$|^settings\.installSkill$|^settings\.syncWebdavNow$|^settings\.authorizeConnector$|^settings\.exportFastBrainCorpus$|^updates\.applyHotUpdate$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$/.test(method)
             ? 125000
             : 30000
       ));
@@ -268,7 +272,11 @@ export class RustPipeDriver implements DroneClient {
     abort: (...args) => this.invoke("sessions.abort", args),
     respondAsk: (...args) => this.invoke("sessions.respondAsk", args),
     archive: (...args) => this.invoke("sessions.archive", args),
+    rename: (...args) => this.invoke("sessions.rename", args),
+    delete: (...args) => this.invoke("sessions.delete", args),
+    moveToProject: (...args) => this.invoke("sessions.moveToProject", args),
     contextUsage: (...args) => this.invoke("sessions.contextUsage", args),
+    listSlashCommands: (...args) => this.invoke("sessions.listSlashCommands", args),
     sendToChild: (...args) => this.invoke("sessions.sendToChild", args),
     getChild: (...args) => this.invoke("sessions.getChild", args),
   };
@@ -276,7 +284,8 @@ export class RustPipeDriver implements DroneClient {
   readonly workspace: DroneClient["workspace"] = {
     pickProjectFolder: () => this.invoke("workspace.pickProjectFolder", []),
     pickLiterature: (folder) => this.invoke("workspace.pickLiterature", [folder]),
-    pickAttachment: () => this.invoke("workspace.pickAttachment", []),
+    pickAttachment: (preselectedPath?: string) =>
+      this.invoke("workspace.pickAttachment", preselectedPath !== undefined ? [preselectedPath] : []),
     validateAttachments: (...args) => this.invoke("workspace.validateAttachments", args),
     listFiles: (...args) => this.invoke("workspace.listFiles", args),
     readFile: (...args) => this.invoke("workspace.readFile", args),
@@ -319,6 +328,9 @@ export class RustPipeDriver implements DroneClient {
     reverify: (...args) => this.invoke("literature.reverify", args),
     generateSummary: (...args) => this.invoke("literature.generateSummary", args),
     saveExcerptToVault: (...args) => this.invoke("literature.saveExcerptToVault", args),
+    listAnnotations: (...args) => this.invoke("literature.listAnnotations", args),
+    saveAnnotation: (...args) => this.invoke("literature.saveAnnotation", args),
+    deleteAnnotation: (...args) => this.invoke("literature.deleteAnnotation", args),
     institutionStatus: (...args) => this.invoke("literature.institutionStatus", args),
     toggleInstitutionLogin: (...args) => this.invoke("literature.toggleInstitutionLogin", args),
   };
@@ -356,6 +368,9 @@ export class RustPipeDriver implements DroneClient {
     setFastBrainMode: mode => this.invoke("settings.setFastBrainMode", [mode]),
     setFastBrainKey: key => this.invoke("settings.setFastBrainKey", [key]),
     setFastBrainModel: model => this.invoke("settings.setFastBrainModel", [model]),
+    setFastBrain: patch => this.invoke("settings.setFastBrain", [patch]),
+    exportFastBrainCorpus: input => this.invoke("settings.exportFastBrainCorpus", input !== undefined ? [input] : []),
+    clearFastBrainCorpus: () => this.invoke("settings.clearFastBrainCorpus", []),
     testFastBrain: () => this.invoke("settings.testFastBrain", []),
     getLocalLayaStatus: () => this.invoke("settings.getLocalLayaStatus", []),
     installLocalLaya: () => this.invoke("settings.installLocalLaya", []),
@@ -421,5 +436,12 @@ export class RustPipeDriver implements DroneClient {
   readonly statusBar: NonNullable<DroneClient["statusBar"]> = {
     listItems: (...args) => this.invoke("statusBar.listItems", args),
     quota: (...args) => this.invoke("statusBar.quota", args),
+  };
+
+  readonly updates: NonNullable<DroneClient["updates"]> = {
+    status: () => this.invoke("updates.status", []),
+    check: () => this.invoke("updates.check", []),
+    applyHotUpdate: () => this.invoke("updates.applyHotUpdate", []),
+    upgradeHomebrew: () => this.invoke("updates.upgradeHomebrew", []),
   };
 }

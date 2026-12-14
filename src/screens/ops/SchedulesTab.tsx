@@ -1,10 +1,19 @@
-import { fieldStyle } from "../../primitives/fields";
 import { ScheduleCalendar, type CalendarUnit } from "./ScheduleCalendar";
 import { effect, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import type { ScheduleEntry, ScheduleRunRecord } from "../../client";
 import { language } from "../../i18n";
-import { InlineBanner, MetaTag, StatusChip, Switch, V2Button, type StatusTone } from "../../primitives";
+import {
+  fieldStyle,
+  FilterPillGroup,
+  Fold,
+  InlineBanner,
+  MetaTag,
+  StatusChip,
+  Switch,
+  V2Button,
+  type StatusTone,
+} from "../../primitives";
 import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import {
   extractTimeFromRhythm,
@@ -102,7 +111,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
   const draftTitle = signal("");
   const draftTask = signal("");
   const draftTime = signal("08:30");
-  const draftRhythm = signal("每天 08:30");
+  const draftRhythm = signal(zh() ? "每天 08:30" : "daily 08:30");
 
   const editingId = signal<string | null>(null);
   const editTitleDraft = signal("");
@@ -228,39 +237,22 @@ export function SchedulesTab(props: SchedulesTabProps) {
     currentTime: () => string,
     onPick: (rhythm: string) => void,
   ) => (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-      <Each of={SCHEDULE_PRESETS} key={(p) => p.key}>
-        {(preset) => {
-          const built = () => preset().build(currentTime().trim() || "08:30");
-          const active = () => currentRhythm().trim() === built();
-          return (
-            <Button
-              testID={`${prefix}-${preset().key}`}
-              accessibilityLabel={zh() ? preset().labelZh : preset().labelEn}
-              onPress={() => onPick(built())}
-              style={{
-                paddingHorizontal: 9,
-                paddingVertical: 4,
-                borderRadius: RADIUS.pill,
-                borderWidth: 1,
-                borderColor: active() ? palette().ink : palette().border,
-                backgroundColor: active() ? palette().surfaceSubtle : palette().surface,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 11,
-                  fontWeight: active() ? "600" : "500",
-                  color: palette().ink,
-                }}
-              >
-                {zh() ? preset().labelZh : preset().labelEn}
-              </Text>
-            </Button>
-          );
-        }}
-      </Each>
-    </View>
+    <FilterPillGroup
+      ariaLabel={zh() ? "执行频率预设" : "Schedule presets"}
+      items={SCHEDULE_PRESETS.map((preset) => {
+        const built = preset.build(currentTime().trim() || "08:30");
+        return {
+          id: preset.key,
+          label: zh() ? preset.labelZh : preset.labelEn,
+          active: currentRhythm().trim() === built,
+          testID: `${prefix}-${preset.key}`,
+        };
+      })}
+      onToggle={(key) => {
+        const preset = SCHEDULE_PRESETS.find((p) => p.key === key);
+        if (preset) onPick(preset.build(currentTime().trim() || "08:30"));
+      }}
+    />
   );
 
   const renderScheduleRow = (entry: () => ScheduleEntry, idx: () => number) => {
@@ -445,7 +437,15 @@ export function SchedulesTab(props: SchedulesTabProps) {
         </View>
 
         {/* Expandable recent execution history */}
-        <If when={historyOpen()}>
+        <Fold
+          borderless
+          hideCaret
+          open={historyOpen()}
+          onToggle={(next) =>
+            expandedHistory.update((prev) => ({ ...prev, [entry().id]: next }))
+          }
+          contentStyle={{ paddingTop: 0 }}
+        >
           <View
             testID={`ops-schedule-history-${entry().id}`}
             style={{
@@ -499,7 +499,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
               }}
             </Each>
           </View>
-        </If>
+        </Fold>
 
         {/* Inline edit form: title + task prompt + quick frequency pills + rhythm */}
         <If when={isEditing()}>
@@ -670,46 +670,19 @@ export function SchedulesTab(props: SchedulesTabProps) {
             <Text style={{ fontSize: 11, color: palette().inkMuted }}>
               {opsT("scheduleBotLabel")}
             </Text>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              <Each of={BOT_IDS} key={(id) => id}>
-                {(id) => {
-                  const insect = () => assistantTheme(id());
-                  const active = () => draftBotId() === id();
-                  return (
-                    <Button
-                      testID={`ops-schedule-bot-${id()}`}
-                      accessibilityLabel={zh() ? insect().labelZh : insect().labelEn}
-                      onPress={() => draftBotId.set(id())}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 6,
-                        paddingHorizontal: 9,
-                        paddingVertical: 5,
-                        borderRadius: RADIUS.pill,
-                        borderWidth: 1,
-                        borderColor: active() ? palette().ink : palette().border,
-                        backgroundColor: active() ? palette().surfaceSubtle : palette().canvas,
-                      }}
-                    >
-                      <View
-                        style={{
-                          width: 7,
-                          height: 7,
-                          borderRadius: RADIUS.pill,
-                          backgroundColor: insect().fill,
-                          borderWidth: 1,
-                          borderColor: insect().stroke,
-                        }}
-                      />
-                      <Text style={{ fontSize: 11, color: palette().ink }}>
-                        {zh() ? insect().labelZh : insect().labelEn}
-                      </Text>
-                    </Button>
-                  );
-                }}
-              </Each>
-            </View>
+            <FilterPillGroup
+              ariaLabel={opsT("scheduleBotLabel")}
+              items={BOT_IDS.map((id) => {
+                const insect = assistantTheme(id);
+                return {
+                  id,
+                  label: zh() ? insect.labelZh : insect.labelEn,
+                  active: draftBotId() === id,
+                  testID: `ops-schedule-bot-${id}`,
+                };
+              })}
+              onToggle={(id) => draftBotId.set(id as InsectId)}
+            />
           </View>
 
           {/* Title & independent task prompt */}

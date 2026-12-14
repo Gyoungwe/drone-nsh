@@ -48,12 +48,22 @@ test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar,
   await app.press("id:subagent-back-btn");
   await app.waitFor("id:conversation-message-list");
 
-  // Click workspace file for read-only code preview ("产物名 + 返回")
+  // Click workspace file for multi-format code preview ("产物名 + 返回" + Rendered/Source toggle)
   if (app.texts().join("\n").includes("run_scvi.py")) {
     await app.press("run_scvi.py");
     await app.waitFor("id:artifact-preview-code");
+    expect(app.shows("id:artifact-preview-format-badge")).toBe(true);
+    expect(app.shows("id:artifact-preview-mode-toggle")).toBe(true);
+    expect(app.shows("id:artifact-preview-open-external")).toBe(true);
+    expect(app.texts().join("\n")).toContain("Python");
     expect(app.texts().join("\n")).toContain("scvi");
     expect(app.texts().join("\n")).toContain("← 返回");
+    // Toggle Rendered -> Source -> Rendered cleanly
+    await app.press("id:artifact-preview-mode-toggle");
+    await app.waitFor("id:artifact-preview-code");
+    expect(app.texts().join("\n")).toContain("渲染");
+    await app.press("id:artifact-preview-mode-toggle");
+    await app.waitFor("id:artifact-preview-code");
     await app.press("id:inspector-artifact-close");
     await app.waitFor("id:inspector-conversation-panel");
   }
@@ -233,7 +243,7 @@ test("E2E 4: LiteratureScreen categories, DOI import, zero Zotero, hidden instit
   await app.waitFor("id:lit-translate-result");
   expect(app.texts().join("\n")).toContain("【学术译文】");
 
-  await app.press("id:lit-reader-right-tabs >> 问蜻蜓");
+  await app.press("id:lit-reader-right-tabs >> 文献助手");
   await app.waitFor("id:lit-ask-quick-innovation");
   await app.press("id:lit-ask-quick-innovation");
   await app.waitFor("id:lit-ask-citation");
@@ -325,7 +335,7 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
 });
 
 test("Home creates the selected session and validates attachments before its first send", async () => {
-  const app = await open("./src/screens/home/__first_turn__.tsx", { width: 1280, height: 820, platform: "macos" });
+  const app = await open("./tests/harnesses/screens/home/__first_turn__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:composer-model-select");
   await app.press("id:composer-model-select");
   await app.press("Gemini 3.5 Pro");
@@ -342,7 +352,7 @@ test("Home creates the selected session and validates attachments before its fir
 });
 
 test("Home project picker switches target project and creates session under selected project cwd", async () => {
-  const app = await open("./src/screens/home/__first_turn__.tsx", { width: 1280, height: 820, platform: "macos" });
+  const app = await open("./tests/harnesses/screens/home/__first_turn__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:composer-project-select");
   expect(app.texts().join("\n")).toContain("项目 · 肺肠轴单细胞多组学");
 
@@ -357,7 +367,7 @@ test("Home project picker switches target project and creates session under sele
   expect(app.texts()).toContain("cwd:/research/virome-pipeline");
 
   // Also verify selecting "默认工作区" creates session with empty cwd ("")
-  const defaultApp = await open("./src/screens/home/__first_turn__.tsx", { width: 1280, height: 820, platform: "macos" });
+  const defaultApp = await open("./tests/harnesses/screens/home/__first_turn__.tsx", { width: 1280, height: 820, platform: "macos" });
   await defaultApp.waitFor("id:composer-project-select");
   await defaultApp.press("id:composer-project-select");
   await defaultApp.press("默认工作区");

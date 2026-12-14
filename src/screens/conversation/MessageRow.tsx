@@ -16,6 +16,8 @@ import { language } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
 import { Fold, MetaTag, StatusChip } from "../../primitives";
 import { assistantTheme, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { parseUserMessageAttachments } from "./attachment-format";
+import { isImageAttachment, openLocalAttachment } from "./files";
 import { StageProgressCard } from "./StageProgressCard";
 import { ct } from "./strings";
 
@@ -37,6 +39,7 @@ export interface MessageRowProps {
   readonly defaultBot?: InsectId;
   readonly onOpenSubagent?: (handoff: SubagentHandoffSnapshot) => void;
   readonly onOpenLink?: (url: string) => void;
+  readonly onOpenAttachment?: (attachment: { path: string; name: string }) => void;
 }
 
 function resolveInsect(botId?: InsectId) {
@@ -116,6 +119,7 @@ export function MessageRow(props: MessageRowProps) {
 
   const m = () => props.message();
   const isUser = () => m().role === "user";
+  const userParsed = () => parseUserMessageAttachments(m().content);
   const isAssistant = () => m().role === "assistant";
   const isStreaming = () =>
     isAssistant() && props.streamingMessageId?.() === m().id;
@@ -129,7 +133,7 @@ export function MessageRow(props: MessageRowProps) {
   const isProcessOpen = () => {
     const manual = processManualMap()[m().id+phase(processSteps())];
     if (manual !== undefined) return manual;
-    return hasProcessError();
+    return hasProcessError() || isProcessRunning();
   };
 
   const handleToggleProcess = (nextOpen: boolean) => {
@@ -234,15 +238,68 @@ export function MessageRow(props: MessageRowProps) {
                 {formatClock(m().createdAt)}
               </Text>
             </View>
-            <Text
-              style={{
-                fontSize: 14,
-                lineHeight: 22,
-                color: palette().ink,
-              }}
-            >
-              {m().content}
-            </Text>
+            <If when={userParsed().text.length > 0}>
+              <Text
+                style={{
+                  fontSize: 14,
+                  lineHeight: 22,
+                  color: palette().ink,
+                }}
+              >
+                {userParsed().text}
+              </Text>
+            </If>
+            <If when={userParsed().attachments.length > 0}>
+              <View
+                testID={`msg-attachments-${m().id}`}
+                style={{
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  gap: 6,
+                }}
+              >
+                <Each of={userParsed().attachments} key={(att) => att.path}>
+                  {(att, idx) => (
+                    <Button
+                      testID={`msg-attachment-${m().id}-${idx()}`}
+                      onPress={() => {
+                        if (props.onOpenAttachment) {
+                          props.onOpenAttachment({ path: att().path, name: att().name });
+                        } else {
+                          void openLocalAttachment(att().path);
+                        }
+                      }}
+                      style={{
+                        height: 24,
+                        paddingHorizontal: 8,
+                        borderRadius: RADIUS.pill,
+                        borderWidth: 1,
+                        borderColor: palette().border,
+                        backgroundColor: palette().infoSurface,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 4,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, color: palette().info }}>
+                        {isImageAttachment({ kind: "file", name: att().name, path: att().path }) ? "◫" : "▫"}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: "500",
+                          color: palette().info,
+                          textDecorationLine: "underline",
+                        }}
+                      >
+                        {att().displayName}
+                      </Text>
+                    </Button>
+                  )}
+                </Each>
+              </View>
+            </If>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
             <MessageAction action="copy" messageId={m().id} copied={isCopied()} onPress={handleCopy} />
@@ -371,7 +428,55 @@ export function MessageRow(props: MessageRowProps) {
                               {step().kind === "jev" && !step().id ? ct("conv.procJev") : sourceLabel(step())}
                             </Text>
                             <Sources step={step()} session={props.session} client={props.client} cwd={props.cwd}/>
-                            <If when={step().kind !== "jev" && Boolean(step().detail)}>
+                            <If when={step().kind === "thinking" && Boolean(step().detail)}>
+                              <View
+                                style={{
+                                  borderLeftWidth: 2,
+                                  borderLeftColor: palette().border,
+                                  paddingLeft: 8,
+                                  marginTop: 2,
+                                }}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: 12,
+                                    lineHeight: 18,
+                                    color: palette().inkMuted,
+                                  }}
+                                >
+                                  {step().detail ?? ""}
+                                </Text>
+                              </View>
+                            </If>
+                            <If when={step().kind === "tool" && Boolean(step().detail)}>
+                              <View
+                                style={{
+                                  backgroundColor: palette().surfaceSubtle,
+                                  borderRadius: RADIUS.tag,
+                                  paddingHorizontal: 6,
+                                  paddingVertical: 3,
+                                  marginTop: 2,
+                                }}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: 11,
+                                    fontFamily: "monospace",
+                                    color: palette().inkSubtle,
+                                  }}
+                                >
+                                  {step().detail ?? ""}
+                                </Text>
+                              </View>
+                            </If>
+                            <If
+                              when={
+                                step().kind !== "jev" &&
+                                step().kind !== "thinking" &&
+                                step().kind !== "tool" &&
+                                Boolean(step().detail)
+                              }
+                            >
                               <Text
                                 style={{
                                   fontSize: 11,
@@ -430,7 +535,7 @@ export function MessageRow(props: MessageRowProps) {
                     width: 2,
                     height: 14,
                     backgroundColor: palette().stream.mid,
-                    borderRadius: 1,
+                    borderRadius: RADIUS.none,
                   }}
                 />
               ) : undefined
@@ -508,7 +613,7 @@ export function MessageRow(props: MessageRowProps) {
                     textOverflow: "ellipsis",
                   }}
                 >
-                  {handoff()?.task || handoff()?.title || handoff()?.summary || "子任务"}
+                  {handoff()?.task || handoff()?.title || handoff()?.summary || (language() === "zh" ? "子任务" : "Subtask")}
                 </Text>
               </View>
 

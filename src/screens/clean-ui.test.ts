@@ -1,3 +1,4 @@
+import { createMockFixtureDriver } from "../../tests/mocks";
 import { signal } from "nsh";
 import { expect, test } from "nsh/test";
 import { createDroneClient, type ScheduleEntry, type ComputeHost, type ComputeJob, type BotSquadronMember } from "../client";
@@ -25,7 +26,7 @@ test("text stats distinguish terminal lines without changing UTF-16 counts", () 
 });
 
 test("both ops surfaces roll back failed toggles and propagate failure", async () => {
-  const client = createDroneClient({ kind: "mock" });
+  const client = createMockFixtureDriver();
   client.ops.updateSchedule = async () => { throw new Error("offline"); };
   const schedules = signal<ScheduleEntry[]>([
     { id: "daily", botId: "bee", title: "Research", enabled: true, rhythm: "daily", nextRunAt: "" },
@@ -42,11 +43,11 @@ test("both ops surfaces roll back failed toggles and propagate failure", async (
 test("ops actions scope pending locks and drop stale writes after client switch or lifecycle epoch change", async () => {
   let rejectToggleA!: (err: Error) => void;
   let resolveCreateA!: (entry: ScheduleEntry) => void;
-  const clientA = createDroneClient({ kind: "mock" });
+  const clientA = createMockFixtureDriver();
   clientA.ops.updateSchedule = () => new Promise((_, reject) => { rejectToggleA = reject; });
   clientA.ops.createSchedule = () => new Promise(resolve => { resolveCreateA = resolve; });
 
-  const clientB = createDroneClient({ kind: "mock" });
+  const clientB = createMockFixtureDriver();
   let bToggleCalls = 0;
   clientB.ops.updateSchedule = async (id, patch) => {
     bToggleCalls += 1;

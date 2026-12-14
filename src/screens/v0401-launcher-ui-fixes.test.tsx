@@ -3,7 +3,7 @@ import { canonicalProviderId, connectedModels, modelOptions, providerTitle } fro
 import type { ModelInfo, ProviderAuthInfo } from "../client";
 
 test("P1-2: cold start syncs pre-checked models to Home selector even if an unrelated startup RPC fails, and never leaks unchecked models", async () => {
-  const app = await open("./__v0401_harness__.tsx", {
+  const app = await open("../../tests/harnesses/screens/__v0401_harness__.tsx", {
     width: 1200,
     height: 832,
     platform: "macos",
@@ -70,7 +70,7 @@ test("P1-1: Antigravity google-antigravity alias matches models & Local Laya but
   expect(modelOptions(connected).map((o) => o.value)).toEqual(["antigravity/gemini-3.1-pro"]);
 
   // UI verification: Antigravity alias renders models under google-antigravity group AND Local Laya states render cleanly
-  const app = await open("./__v0401_harness__.tsx", {
+  const app = await open("../../tests/harnesses/screens/__v0401_harness__.tsx", {
     width: 1200,
     height: 832,
     platform: "macos",
@@ -98,7 +98,7 @@ test("P1-1: Antigravity google-antigravity alias matches models & Local Laya but
 });
 
 test("P1-1: Local Laya ready state renders test connection and uninstall buttons", async () => {
-  const app = await open("./__v0401_harness__.tsx", {
+  const app = await open("../../tests/harnesses/screens/__v0401_harness__.tsx", {
     width: 1200,
     height: 832,
     platform: "macos",

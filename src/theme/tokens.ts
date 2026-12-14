@@ -171,6 +171,86 @@ export const LIGHT_PALETTE: SemanticPalette = {
   },
 };
 
+/** 5-level Quiet Monochrome Paper & Ink heatmap intensity scale (warm paper -> editorial ink). */
+export const HEATMAP_SCALE = [
+  "#F0EFEA",
+  "#DAD8CE",
+  "#A8A69B",
+  "#57564F",
+  "#1C1B18",
+] as const;
+
+/** Semantic bar colors for the 6 usage telemetry categories. */
+export const USAGE_CATEGORY_COLORS = {
+  skills: "#3F3F46",
+  mcp: "#57534E",
+  connectors: LIGHT_PALETTE.info,
+  plugins: "#6B5B7B",
+  tools: LIGHT_PALETTE.ok,
+  ui: LIGHT_PALETTE.inkMuted,
+} as const;
+
+/** 4-color editorial highlighter tokens for literature PDF & refined text annotations. */
+export const LITERATURE_ANNOTATION_STYLES = {
+  yellow: {
+    dot: "#D97706",
+    fill: "rgba(253, 224, 71, 0.42)",
+    softBg: "rgba(254, 240, 138, 0.28)",
+    underline: "#B45309",
+    border: "#D97706",
+  },
+  green: {
+    dot: "#059669",
+    fill: "rgba(134, 239, 172, 0.40)",
+    softBg: "rgba(187, 247, 208, 0.26)",
+    underline: "#047857",
+    border: "#059669",
+  },
+  blue: {
+    dot: "#0284C7",
+    fill: "rgba(147, 197, 253, 0.40)",
+    softBg: "rgba(191, 219, 254, 0.26)",
+    underline: "#0369A1",
+    border: "#0284C7",
+  },
+  pink: {
+    dot: "#BE185D",
+    fill: "rgba(249, 168, 212, 0.40)",
+    softBg: "rgba(251, 207, 232, 0.26)",
+    underline: "#9D174D",
+    border: "#BE185D",
+  },
+} as const;
+
+/** 5 muted academic book-spine accent colors for LiteratureBookshelf cards. */
+export const BOOK_SPINE_COLORS = [
+  "#4A6B82",
+  "#4F7762",
+  "#8C6D46",
+  "#7B5B6E",
+  "#5D687A",
+] as const;
+
+/** Semantic colors for the right-inspector context composition breakdown bar. */
+export const CONTEXT_SEGMENT_COLORS = {
+  system: INSECT_COLORS.beetle.stroke,
+  tools: INSECT_COLORS.dragonfly.stroke,
+  skills: "#5B3A6B",
+  history: INSECT_COLORS.bee.stroke,
+  files: INSECT_COLORS.mantis.stroke,
+  memory: INSECT_COLORS.ant.stroke,
+} as const;
+
+/** Device bezel & framing tokens for the live iPhone preview modal. */
+export const DEVICE_PREVIEW_TOKENS = {
+  bezelBg: "#141414",
+  bezelBorder: "#3A3A38",
+  captionMuted: "#D4D4D0",
+  islandBg: LIGHT_PALETTE.ink,
+  outerRadius: RADIUS.dialog,
+  screenRadius: RADIUS.panel,
+} as const;
+
 /** Build the NSH native `Theme` (`cssVars`) mapping Quiet Monochrome v2 Paper & Ink Light tokens. */
 export function buildDroneNshTheme(): Theme {
   const lightVars = {

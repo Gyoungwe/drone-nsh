@@ -1,7 +1,7 @@
 import { describe, expect, open, test } from "nsh/test";
 import { extractSearchSnippet, sections, stripDuplicateH1 } from "./knowledge/notes";
 
-const HARNESS = "./knowledge/__s3_26b_harness__.tsx";
+const HARNESS = "../../tests/harnesses/screens/knowledge/__s3_26b_harness__.tsx";
 
 describe("S3-26b Knowledge & Memory Screen Redesign", () => {
   test("stripDuplicateH1 collapses matching H1 while preserving non-matching H1 and subheadings", () => {

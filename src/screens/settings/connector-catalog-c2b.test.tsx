@@ -1,3 +1,4 @@
+import { createMockFixtureDriver } from "../../../tests/mocks";
 import { expect, open, test } from "nsh/test";
 import {
   createDroneClient,
@@ -22,7 +23,7 @@ test("C2b-connector-catalog: mock-driver & RustPipeDriver align with browse/inst
     ["ZOTERO_LIBRARY_ID", false],
   ]);
 
-  const mock = createDroneClient({ kind: "mock" });
+  const mock = createMockFixtureDriver();
 
   // 1. Browse all 3 sources
   const curated = await mock.settings.browseConnectorCatalog!({ source: "curated-research" });
@@ -207,7 +208,7 @@ test("C2b-connector-catalog: mock-driver & RustPipeDriver align with browse/inst
 });
 
 test("C2b-connector-catalog UI: 3-source browse, 5 security badges, deferred/codemode only, Zotero envHints, BioMCP/ToolUniverse install & OAuth quick-auth", async () => {
-  const app = await open("./__s3_32b_harness__.tsx", {
+  const app = await open("../../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
     width: 1440,
     height: 900,
     platform: "macos",

@@ -1,7 +1,7 @@
 import { describe, expect, open, test } from "nsh/test";
 
 test("项目新建与迁移选择目录后仍可修改路径", async () => {
-  const app = await open("./projects/__harness__.tsx", { width: 1280, height: 820, platform: "macos" });
+  const app = await open("../../tests/harnesses/screens/projects/__harness__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.press("id:project-migrate-toggle-btn");
   await app.press("id:project-migrate-pick");
   await app.press("id:project-migrate-cwd-btn");
@@ -16,7 +16,7 @@ test("项目新建与迁移选择目录后仍可修改路径", async () => {
 
 describe("NSH-8c ProjectsScreen & Knowledge/Memory Screen Upgrades", () => {
   test("ProjectsScreen collapses path migration by default, validates & migrates on expand, edits background, and renders recent batches", async () => {
-    const app = await open("./projects/__harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/projects/__harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -63,7 +63,7 @@ describe("NSH-8c ProjectsScreen & Knowledge/Memory Screen Upgrades", () => {
   });
 
   test("ProjectsScreen supports full lifecycle: create project, toggle trusted switch, and archive with confirmation", async () => {
-    const app = await open("./projects/__harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/projects/__harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -99,7 +99,7 @@ describe("NSH-8c ProjectsScreen & Knowledge/Memory Screen Upgrades", () => {
   });
 
   test("KnowledgeScreen supports clean Read/Edit tabs, createNote, bindVault with post-bind tidy prompt, and kb-tidy banner", async () => {
-    const app = await open("./knowledge/__harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/knowledge/__harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -156,7 +156,7 @@ describe("NSH-8c ProjectsScreen & Knowledge/Memory Screen Upgrades", () => {
   });
 
   test("KnowledgeScreen switches to Shared Memory tab and supports global/project MEMORY.md CRUD and search", async () => {
-    const app = await open("./knowledge/__harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/knowledge/__harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",

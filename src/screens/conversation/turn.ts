@@ -53,7 +53,13 @@ export function upsertTrace(rows: readonly ChatMessage[], event: Stage): readonl
   const steps = [...(old.processSteps ?? [])];
   for (const step of event.steps ?? []) {
     const i = steps.findIndex((s) => s.id === step.id);
-    steps[i < 0 ? steps.length : i] = step;
+    if (i >= 0) {
+      steps[i] = step;
+    } else if (step.kind === "jev") {
+      steps.unshift(step);
+    } else {
+      steps.push(step);
+    }
   }
   const child = event.handoff;
   const previous = old.subagentHandoff;

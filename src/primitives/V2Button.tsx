@@ -13,6 +13,7 @@ export interface V2ButtonProps {
   busy?: boolean;
   selected?: boolean;
   iconOnly?: boolean;
+  height?: number;
   maxWidth?: number;
   accessibilityLabel?: string;
   testID?: string;
@@ -41,7 +42,8 @@ export function V2Button(props: V2ButtonProps) {
   const containerStyle = (): ViewStyle => {
     const p = palette();
     const base: ViewStyle = {
-      minHeight: metrics.minHeight,
+      minHeight: props.height ?? metrics.minHeight,
+      height: props.height,
       maxWidth: props.maxWidth,
       paddingHorizontal: props.iconOnly ? Math.round(metrics.px * 0.65) : metrics.px,
       borderRadius: RADIUS.control,
@@ -75,6 +77,7 @@ export function V2Button(props: V2ButtonProps) {
         return {
           ...base,
           minHeight: undefined,
+          height: undefined,
           paddingHorizontal: 2,
           backgroundColor: "transparent",
         };

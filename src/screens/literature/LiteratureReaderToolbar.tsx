@@ -5,15 +5,19 @@ import { Segmented, Select, V2Button } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { lt } from "./strings";
+import type { RefinedFontSize } from "./RefinedTextView";
 
 export type PdfZoomPreset = "0.75" | "1" | "fit" | "1.25" | "1.5";
 export type PdfScrollMode = "single" | "continuous";
+export type PdfViewMode = "original" | "refined";
 
 export interface LiteratureReaderToolbarProps {
   currentPage: number;
   totalPages: number;
   zoom: PdfZoomPreset;
   scrollMode: PdfScrollMode;
+  viewMode: PdfViewMode;
+  refinedFontSize?: RefinedFontSize;
   searchOpen: boolean;
   searchQuery: string;
   searching: boolean;
@@ -22,6 +26,8 @@ export interface LiteratureReaderToolbarProps {
   onPageChange: (page: number) => void;
   onZoomChange: (zoom: PdfZoomPreset) => void;
   onScrollModeChange: (mode: PdfScrollMode) => void;
+  onViewModeChange: (mode: PdfViewMode) => void;
+  onRefinedFontSizeChange?: (size: RefinedFontSize) => void;
   onToggleSearch: () => void;
   onSearchQueryChange: (query: string) => void;
   onSearchSubmit: () => void;
@@ -69,35 +75,64 @@ export function LiteratureReaderToolbar(props: LiteratureReaderToolbarProps) {
           backgroundColor: palette().surface,
         }}
       >
-        {/* Left: Zoom + Scroll Mode */}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Select
-            testID="pdf-zoom-select"
-            label={lt("lit.readerZoomLabel")}
+        {/* Left: View Mode (Original / Refined) + Zoom/Scroll or Font Size */}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          <Segmented<PdfViewMode>
+            testID="lit-reader-view-mode"
+            label={lt("lit.readerViewModeLabel")}
             size="sm"
-            triggerWidth={84}
-            value={props.zoom}
-            onChange={(val) => props.onZoomChange(val as PdfZoomPreset)}
+            value={props.viewMode}
+            onChange={props.onViewModeChange}
             options={[
-              { value: "0.75", label: "75%" },
-              { value: "1", label: "100%" },
-              { value: "fit", label: lt("lit.readerZoomFit") },
-              { value: "1.25", label: "125%" },
-              { value: "1.5", label: "150%" },
+              { value: "original", label: lt("lit.readerViewOriginal"), testID: "lit-view-mode-original" },
+              { value: "refined", label: lt("lit.readerViewRefined"), testID: "lit-view-mode-refined" },
             ]}
           />
 
-          <Segmented<PdfScrollMode>
-            testID="pdf-scroll-mode-segmented"
-            label={lt("lit.readerModeSingle")}
-            size="sm"
-            value={props.scrollMode}
-            onChange={props.onScrollModeChange}
-            options={[
-              { value: "single", label: lt("lit.readerModeSingle") },
-              { value: "continuous", label: lt("lit.readerModeContinuous") },
-            ]}
-          />
+          <If when={props.viewMode === "original"}>
+            <Select
+              testID="pdf-zoom-select"
+              label={lt("lit.readerZoomLabel")}
+              size="sm"
+              triggerWidth={84}
+              value={props.zoom}
+              onChange={(val) => props.onZoomChange(val as PdfZoomPreset)}
+              options={[
+                { value: "0.75", label: "75%" },
+                { value: "1", label: "100%" },
+                { value: "fit", label: lt("lit.readerZoomFit") },
+                { value: "1.25", label: "125%" },
+                { value: "1.5", label: "150%" },
+              ]}
+            />
+
+            <Segmented<PdfScrollMode>
+              testID="pdf-scroll-mode-segmented"
+              label={lt("lit.readerModeSingle")}
+              size="sm"
+              value={props.scrollMode}
+              onChange={props.onScrollModeChange}
+              options={[
+                { value: "single", label: lt("lit.readerModeSingle"), testID: "pdf-scroll-mode-single" },
+                { value: "continuous", label: lt("lit.readerModeContinuous"), testID: "pdf-scroll-mode-continuous" },
+              ]}
+            />
+          </If>
+
+          <If when={props.viewMode === "refined" && Boolean(props.onRefinedFontSizeChange)}>
+            <Segmented<RefinedFontSize>
+              testID="lit-refined-font-size"
+              label={lt("lit.readerFontSizeLabel")}
+              size="sm"
+              value={props.refinedFontSize ?? "md"}
+              onChange={(sz) => props.onRefinedFontSizeChange?.(sz)}
+              options={[
+                { value: "sm", label: lt("lit.readerFontSm"), testID: "lit-refined-font-sm" },
+                { value: "md", label: lt("lit.readerFontMd"), testID: "lit-refined-font-md" },
+                { value: "lg", label: lt("lit.readerFontLg"), testID: "lit-refined-font-lg" },
+              ]}
+            />
+          </If>
         </View>
 
         {/* Center: Page Jump Controls */}
@@ -245,7 +280,7 @@ export function LiteratureReaderToolbar(props: LiteratureReaderToolbarProps) {
                 gap: 6,
                 paddingHorizontal: 8,
                 paddingVertical: 5,
-                borderRadius: 6,
+                borderRadius: RADIUS.tag,
                 backgroundColor: palette().canvas,
               }}
             >

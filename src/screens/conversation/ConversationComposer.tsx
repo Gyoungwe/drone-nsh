@@ -1,13 +1,14 @@
-import { modelOptions as availableOptions, modelRef } from "../../client/model-options";
-import { Image, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { modelHasEmbeddedEffort, modelOptions as availableOptions, modelRef } from "../../client/model-options";
+import { computed, effect, Image, keymap, Scroll, signal, Text, View } from "nsh";
+import { Button, Input } from "nsh/base";
 import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
-import type { ModelInfo, ProjectSpace, WorkspaceEntry } from "../../client";
+import type { ModelInfo, ProjectSpace, SlashCommandInfo, WorkspaceEntry } from "../../client";
 import { BotSelect } from "../home/BotSelect";
-import { ActionChip, CountBadge, InlineBanner, Select, V2Button } from "../../primitives";
+import { ActionChip, fieldStyle, InlineBanner, Select, V2Button } from "../../primitives";
 import { palette, RADIUS, type InsectId } from "../../theme";
-import { isImageAttachment } from "./files";
+import { abbreviateFileName, extractDroppedFilePaths } from "./attachment-format";
+import { isImageAttachment, openLocalAttachment } from "./files";
 import { MAX_PENDING_QUEUE } from "./PendingQueueBar";
 import { ct } from "./strings";
 
@@ -22,6 +23,7 @@ export interface AttachmentChipItem {
 export interface ConversationComposerProps {
   readonly mode?: "home" | "child";
   readonly workspaceFiles?: readonly WorkspaceEntry[];
+  readonly slashCommands?: readonly SlashCommandInfo[];
   readonly project?: string;
   readonly projects?: readonly ProjectSpace[];
   readonly selectedProjectId?: string | null;
@@ -36,6 +38,7 @@ export interface ConversationComposerProps {
   readonly queueCount: number;
   readonly attachments: readonly AttachmentChipItem[];
   readonly onAddAttachment?: () => void;
+  readonly onDropFiles?: (uris: readonly string[]) => void;
   readonly onRemoveAttachment?: (id: string) => void;
   readonly onPreviewAttachment?: (attachment: AttachmentChipItem) => void;
   readonly onSend: () => void;
@@ -52,22 +55,160 @@ export interface ConversationComposerProps {
 const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const names = ["关闭", "最低", "低", "中", "高", "特高", "最大"];
 const DEFAULT_PROJECT_VALUE = "__default__";
+const MAX_VISIBLE_SLASH_COMMANDS = 12;
+const IMMEDIATE_BUILTIN_COMMANDS = new Set(["compact", "reload", "clear", "reset", "help", "status", "new"]);
+
+interface ComposerSlashEntry {
+  readonly name: string;
+  readonly description: string;
+  readonly source: SlashCommandInfo["source"] | "local";
+  readonly argumentHint?: string;
+  readonly run: () => void;
+}
+
+function isImmediateSlashCommand(cmd: SlashCommandInfo): boolean {
+  if (cmd.source === "skill" || cmd.name.startsWith("skill:")) return false;
+  if (cmd.argumentHint && cmd.argumentHint.trim().length > 0) return false;
+  return cmd.source === "builtin" && IMMEDIATE_BUILTIN_COMMANDS.has(cmd.name.toLowerCase());
+}
+
+function slashSourceBadge(source: ComposerSlashEntry["source"]): string {
+  const zh = language() === "zh";
+  switch (source) {
+    case "builtin":
+      return zh ? "内置" : "Built-in";
+    case "skill":
+      return zh ? "技能" : "Skill";
+    case "extension":
+      return zh ? "扩展" : "Ext";
+    case "prompt":
+      return zh ? "模板" : "Prompt";
+    case "local":
+      return zh ? "快捷" : "Quick";
+  }
+}
 
 export function ConversationComposer(props: ConversationComposerProps) {
   const isComposing = signal(false);
   const home = () => props.mode === "home";
   const child = () => props.mode === "child";
-  const permission = signal(false);
   const focused = signal(false);
   const mention = () => props.draft.match(/(?:^|\s)@([^\s@]*)$/)?.[1];
   const matches = () => (props.workspaceFiles ?? []).filter(item =>
     item.kind === "file" && item.name.toLowerCase().includes(mention()?.toLowerCase() ?? "")
   ).slice(0, 4);
-  const commands = () => [
-    ...(props.onAddAttachment ? [{ name: "attach", title: "添加附件", run: () => { props.onDraftChange(""); props.onAddAttachment?.(); } }] : []),
-    ...(props.quote ? [{ name: "quote", title: "引用上条回复", run: () => props.onDraftChange("> " + props.quote!.replaceAll("\n", "\n> ") + "\n\n") }] : []),
-    { name: "clear", title: "清空草稿", run: () => props.onDraftChange("") },
-  ].filter(item => item.name.startsWith(props.draft.slice(1)));
+  const commands = (): readonly ComposerSlashEntry[] => {
+    if (!props.draft.startsWith("/")) return [];
+    const rawQuery = props.draft.slice(1);
+    if (/\s/.test(rawQuery)) return [];
+    const query = rawQuery.trim().toLowerCase();
+
+    const localEntries: ComposerSlashEntry[] = [
+      ...(props.onAddAttachment
+        ? [{
+            name: "attach",
+            description: language() === "zh" ? "添加附件" : "Attach file",
+            source: "local" as const,
+            run: () => { props.onDraftChange(""); props.onAddAttachment?.(); },
+          }]
+        : []),
+      ...(props.quote
+        ? [{
+            name: "quote",
+            description: language() === "zh" ? "引用上条回复" : "Quote last reply",
+            source: "local" as const,
+            run: () => props.onDraftChange("> " + props.quote!.replaceAll("\n", "\n> ") + "\n\n"),
+          }]
+        : []),
+      {
+        name: "clear",
+        description: language() === "zh" ? "清空草稿" : "Clear draft",
+        source: "local" as const,
+        run: () => props.onDraftChange(""),
+      },
+    ];
+
+    const backendEntries: ComposerSlashEntry[] = (props.slashCommands ?? []).map((cmd) => ({
+      name: cmd.name,
+      description: cmd.description,
+      source: cmd.source,
+      argumentHint: cmd.argumentHint,
+      run: () => {
+        if (isImmediateSlashCommand(cmd)) {
+          props.onDraftChange("/" + cmd.name);
+          if (!home()) props.onSend();
+        } else {
+          props.onDraftChange("/" + cmd.name + " ");
+        }
+      },
+    }));
+
+    const sourceOrder: Record<ComposerSlashEntry["source"], number> = {
+      builtin: 0,
+      local: 1,
+      extension: 2,
+      skill: 3,
+      prompt: 4,
+    };
+
+    const seen = new Set<string>();
+    const merged: ComposerSlashEntry[] = [];
+    for (const entry of [...backendEntries, ...localEntries].sort(
+      (a, b) => sourceOrder[a.source] - sourceOrder[b.source],
+    )) {
+      const key = entry.name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (
+        !query ||
+        key.includes(query) ||
+        entry.description.toLowerCase().includes(query) ||
+        (entry.argumentHint?.toLowerCase().includes(query) ?? false)
+      ) {
+        merged.push(entry);
+      }
+    }
+    return merged.slice(0, MAX_VISIBLE_SLASH_COMMANDS);
+  };
+  const selectedSlashIndex = signal(0);
+  const slashMenuOpen = computed(() => props.draft.startsWith("/") && commands().length > 0);
+  const clampedSlashIndex = () => {
+    const len = commands().length;
+    if (len === 0) return 0;
+    return Math.min(Math.max(0, selectedSlashIndex()), len - 1);
+  };
+
+  effect(() => {
+    void props.draft;
+    selectedSlashIndex.set(0);
+  });
+
+  effect(() => {
+    if (!slashMenuOpen()) return;
+    return keymap.bind(
+      {
+        tab: () => {
+          const list = commands();
+          if (list.length === 0) return;
+          const cmd = list[clampedSlashIndex()];
+          if (cmd) {
+            props.onDraftChange("/" + cmd.name + " ");
+          }
+        },
+        down: () => {
+          const list = commands();
+          if (list.length === 0) return;
+          selectedSlashIndex.set((clampedSlashIndex() + 1) % list.length);
+        },
+        up: () => {
+          const list = commands();
+          if (list.length === 0) return;
+          selectedSlashIndex.set((clampedSlashIndex() - 1 + list.length) % list.length);
+        },
+      },
+      { when: "always", overFocused: true, repeat: true },
+    );
+  });
   const thinkingOptions = () => levels.map((value, index) => ({
     value, label: language() === "zh" ? "思考 · " + names[index] : "Thinking · " + value,
   }));
@@ -93,6 +234,34 @@ export function ConversationComposer(props: ConversationComposerProps) {
   };
   const hasImageAttachment = () => props.attachments.some((att) => isImageAttachment(att));
   const showVisionWarning = () => hasImageAttachment() && activeModel()?.supportsVision === false;
+  const showThinkingSelect = () => Boolean(props.onThinking) && !modelHasEmbeddedEffort(activeModel());
+  const enqueueLabel = () => {
+    const base = ct("conv.enqueue");
+    if (isQueueFull()) {
+      return language() === "zh"
+        ? `${base} (${props.queueCount}/${MAX_PENDING_QUEUE} · 已满)`
+        : `${base} (${props.queueCount}/${MAX_PENDING_QUEUE} · Full)`;
+    }
+    return `${base} (${props.queueCount}/${MAX_PENDING_QUEUE})`;
+  };
+  const handleDraftInput = (nextValue: string) => {
+    if (props.onDropFiles) {
+      const { paths, cleanedText } = extractDroppedFilePaths(nextValue);
+      if (paths.length > 0) {
+        props.onDropFiles(paths);
+        props.onDraftChange(cleanedText);
+        return;
+      }
+    }
+    props.onDraftChange(nextValue);
+  };
+  const handleAttachmentPress = (att: AttachmentChipItem) => {
+    if (props.onPreviewAttachment) {
+      props.onPreviewAttachment(att);
+      return;
+    }
+    void openLocalAttachment(att.path);
+  };
   const activeProjects = () => (props.projects ?? []).filter(p => !p.archived);
   const showProjectPicker = () => home() && Boolean(props.onSelectProject) && activeProjects().length > 0;
   const projectOptions = () => {
@@ -112,7 +281,12 @@ export function ConversationComposer(props: ConversationComposerProps) {
   };
 
   return (
-    <View style={{ gap: 8 }}>
+    <View
+      style={{ gap: 8 }}
+      onFileDrop={(event) => {
+        if (event.uris.length > 0) props.onDropFiles?.(event.uris);
+      }}
+    >
       <If when={showVisionWarning()}>
         <InlineBanner
           testID="composer-vision-warning"
@@ -133,7 +307,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
           gap: 8,
         }}
       >
-      {/* Lightweight attachment preview strip */}
+      {/* Lightweight attachment preview strip (abbreviated hyperlink pills) */}
       <If when={props.attachments.length > 0}>
         <View
           testID="composer-attachments"
@@ -148,13 +322,37 @@ export function ConversationComposer(props: ConversationComposerProps) {
             {(att) => (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                 <If when={isImageAttachment(att())}>
-                  <Image src={"file://" + encodeURI(att().path)} style={{ width: 44, height: 44, borderRadius: 6 }} />
+                  <Image src={"file://" + encodeURI(att().path)} style={{ width: 44, height: 44, borderRadius: RADIUS.tag }} />
                 </If>
-                <ActionChip
-                  label={isImageAttachment(att()) ? `🖼 ${att().name}` : att().name}
+                <Button
                   testID={`attachment-chip-${att().id}`}
-                  onPress={() => props.onPreviewAttachment?.(att())}
-                />
+                  onPress={() => handleAttachmentPress(att())}
+                  style={{
+                    height: 26,
+                    paddingHorizontal: 10,
+                    borderRadius: RADIUS.pill,
+                    borderWidth: 1,
+                    borderColor: palette().border,
+                    backgroundColor: palette().infoSurface,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 5,
+                  }}
+                >
+                  <Text style={{ fontSize: 11, color: palette().info }}>
+                    {isImageAttachment(att()) ? "◫" : "▫"}
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: "500",
+                      color: palette().info,
+                      textDecorationLine: "underline",
+                    }}
+                  >
+                    {abbreviateFileName(att().name)}
+                  </Text>
+                </Button>
                 <If when={Boolean(props.onRemoveAttachment)}>
                   <V2Button
                     variant="ghost"
@@ -173,12 +371,93 @@ export function ConversationComposer(props: ConversationComposerProps) {
       </If>
 
       <If when={props.draft.startsWith("/") && commands().length > 0}>
-        <View testID="composer-commands" style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
-          <Each of={commands()} key={item => item.name}>
-            {item => <V2Button testID={"slash-" + item().name} size="xs" variant="secondary" onPress={() => item().run()}>
-              {"/" + item().name + "  " + item().title}
-            </V2Button>}
-          </Each>
+        <View
+          testID="composer-commands"
+          style={{
+            borderBottomWidth: 1,
+            borderBottomColor: palette().border,
+            paddingBottom: 6,
+          }}
+        >
+          <Scroll style={{ maxHeight: 240 }} contentStyle={{ gap: 3 }}>
+            <Each of={commands()} key={item => item.name}>
+              {item => {
+                const isSelected = () => commands()[clampedSlashIndex()]?.name === item().name;
+                return (
+                <Button
+                  testID={"slash-" + item().name}
+                  onPress={() => item().run()}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    paddingHorizontal: 8,
+                    paddingVertical: 5,
+                    borderRadius: RADIUS.control,
+                    borderWidth: 1,
+                    borderColor: isSelected() ? palette().borderStrong : "transparent",
+                    backgroundColor: isSelected() ? palette().surfaceHover : palette().surfaceSubtle,
+                  }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: "600",
+                        fontFamily: "monospace",
+                        color: palette().ink,
+                        flexShrink: 0,
+                      }}
+                    >
+                      {"/" + item().name + (item().argumentHint ? " " + item().argumentHint : "")}
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        color: palette().inkMuted,
+                        flex: 1,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {item().description}
+                    </Text>
+                  </View>
+                  <View
+                    style={{
+                      paddingHorizontal: 6,
+                      paddingVertical: 1,
+                      borderRadius: RADIUS.tag,
+                      borderWidth: 1,
+                      borderColor: palette().border,
+                      backgroundColor: palette().surface,
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+                      {slashSourceBadge(item().source)}
+                    </Text>
+                  </View>
+                </Button>
+                );
+              }}
+            </Each>
+          </Scroll>
+          <View
+            testID="composer-commands-hint"
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "flex-end",
+              paddingTop: 4,
+              paddingHorizontal: 4,
+            }}
+          >
+            <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+              {ct("conv.slashKeyHint")}
+            </Text>
+          </View>
         </View>
       </If>
       <If when={mention() !== undefined}>
@@ -187,7 +466,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
             {item => <ActionChip label={item().name} onPress={() =>
               props.onDraftChange(props.draft.slice(0, props.draft.lastIndexOf("@")) + "@" + item().path + " ")} />}
           </Each>
-          <If when={!matches().length}><Text style={{color: palette().inkMuted, fontSize: 12}}>当前工作区没有匹配的文件</Text></If>
+          <If when={!matches().length}><Text style={{color: palette().inkMuted, fontSize: 12}}>{language() === "zh" ? "当前工作区没有匹配的文件" : "No matching files in workspace"}</Text></If>
         </View>
       </If>
       <Input
@@ -202,33 +481,41 @@ export function ConversationComposer(props: ConversationComposerProps) {
             ? ct("conv.inputPlaceholderRunning", { max: MAX_PENDING_QUEUE })
             : ct("conv.inputPlaceholder")
         }
-        onChange={(e) => props.onDraftChange(e.value)}
+        onChange={(e) => handleDraftInput(e.value)}
         onCompositionChange={(e) => isComposing.set(e.composing)}
         onSubmit={() => {
           if (!isComposing() && canSubmit()) props.onSend();
         }}
         style={{
+          ...fieldStyle({ multiline: true }),
           minHeight: home() ? 66 : 46, maxHeight: 140,
+          borderWidth: 0, paddingHorizontal: 0, paddingVertical: 0,
           backgroundColor: "transparent", fontSize: 14, lineHeight: 21,
-          color: palette().ink,
         }}
       />
 
-      <If when={isComposing()}><Text style={{ fontSize: 12, color: palette().inkMuted }}>{homeStr("composer.composing")}</Text></If>
-      <If when={permission()}>
-        <Text testID="approval-explanation" style={{ fontSize: 12, color: palette().inkMuted }}>
-          审批规则跟随当前会话。需要确认时，助手会先询问你。
-        </Text>
-      </If>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center",
-        borderTopWidth: 1, borderTopColor: palette().border, paddingTop: 8, gap: 6 }}>
-        <If when={!child()}>
-          <If when={showProjectPicker()}>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          borderTopWidth: 1,
+          borderTopColor: palette().border,
+          paddingTop: 8,
+          rowGap: 6,
+          columnGap: 6,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 }}>
+          <If when={!child() && showProjectPicker()}>
             <Select
               testID="composer-project-select"
               label={language() === "zh" ? "选择项目" : "Select project"}
               size="sm"
-              triggerWidth={144}
+              fitContent={true}
+              maxTriggerWidth={172}
+              triggerHeight={30}
               value={effectiveProjectValue()}
               options={projectOptions()}
               onChange={(value) => {
@@ -239,67 +526,91 @@ export function ConversationComposer(props: ConversationComposerProps) {
               }}
             />
           </If>
-          <If when={!showProjectPicker()}>
-            <Text style={{ maxWidth: 96, numberOfLines: 1, textOverflow: "ellipsis", fontSize: 12, color: palette().inkMuted }}>
-              {props.project || (language() === "zh" ? "默认工作区" : "Default workspace")}
-            </Text>
-          </If>
-        </If>
-        <If when={Boolean(props.selectedBot && props.onSelectBot)}>
-          <BotSelect testID={home() ? "composer-bot-select" : "conversation-bot-select"}
-            value={props.selectedBot ?? "bee"} onChange={value => props.onSelectBot?.(value)} />
-        </If>
-        <V2Button testID="composer-permission" variant="ghost" size="xs"
-          onPress={() => permission.set(!permission())}>按需审批</V2Button>
-        <View style={{ flexGrow: 1 }} />
-        <If when={home() || (modelOptions().length > 0 && Boolean(props.onSelectModel))}>
-          <Select testID={home() ? "composer-model-select" : "conversation-model-select"}
-            label={ct("conv.modelLabel")} size="sm" value={effectiveModelId()} triggerWidth={138}
-            placeholder="暂无可用模型" disabled={!modelOptions().length}
-            options={modelOptions()} onChange={value => props.onSelectModel?.(value)} />
-        </If>
-        <If when={!!props.onThinking}>
-          <Select testID="composer-thinking-select" label="思考强度" size="sm" triggerWidth={language() === "zh" ? 96 : 142}
-            value={props.thinking ?? "medium"} options={thinkingOptions()} onChange={value => props.onThinking?.(value)} />
-        </If>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-          <If when={Boolean(props.onAddAttachment)}>
-            <V2Button variant="secondary" size="sm" testID="composer-attach-btn"
-              accessibilityLabel="添加附件" onPress={() => props.onAddAttachment?.()}>＋</V2Button>
-          </If>
-          <If when={props.running}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <CountBadge
-                count={props.queueCount}
-                tone={isQueueFull() ? "warn" : "default"}
-              />
-              <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-                {`/${MAX_PENDING_QUEUE}`}
-              </Text>
-            </View>
+          <If when={Boolean(props.selectedBot && props.onSelectBot)}>
+            <BotSelect
+              testID={home() ? "composer-bot-select" : "conversation-bot-select"}
+              value={props.selectedBot ?? "bee"}
+              onChange={value => props.onSelectBot?.(value)}
+            />
           </If>
         </View>
 
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
-          <If when={props.running}>
-            <V2Button
-              variant="destructive"
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            gap: 6,
+            marginLeft: "auto",
+            flexShrink: 1,
+            minWidth: 0,
+          }}
+        >
+          <If when={home() || Boolean(props.onSelectModel)}>
+            <Select
+              testID={home() ? "composer-model-select" : "conversation-model-select"}
+              label={ct("conv.modelLabel")}
               size="sm"
-              testID="composer-stop-btn"
-              onPress={props.onAbort}
-            >
-              {ct("conv.stop")}
-            </V2Button>
+              fitContent={true}
+              maxTriggerWidth={260}
+              triggerHeight={30}
+              value={effectiveModelId()}
+              placeholder="暂无可用模型"
+              disabled={!modelOptions().length}
+              options={modelOptions()}
+              onChange={value => props.onSelectModel?.(value)}
+            />
           </If>
-          <V2Button
-            variant="primary"
-            size="sm"
-            testID={home() ? "composer-submit-btn" : child() ? "subagent-send-btn" : "composer-send-btn"}
-            disabled={!canSubmit()}
-            onPress={props.onSend}
-          >
-            {home() ? homeStr("composer.submit") : child() ? ct("conv.subagentSend") : props.running ? ct("conv.enqueue") : ct("conv.send")}
-          </V2Button>
+          <If when={showThinkingSelect()}>
+            <Select
+              testID="composer-thinking-select"
+              label="思考强度"
+              size="sm"
+              fitContent={true}
+              maxTriggerWidth={language() === "zh" ? 120 : 156}
+              triggerHeight={30}
+              value={props.thinking ?? "medium"}
+              options={thinkingOptions()}
+              onChange={value => props.onThinking?.(value)}
+            />
+          </If>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            <If when={Boolean(props.onAddAttachment)}>
+              <V2Button
+                variant="secondary"
+                size="sm"
+                iconOnly={true}
+                height={30}
+                testID="composer-attach-btn"
+                accessibilityLabel="添加附件"
+                onPress={() => props.onAddAttachment?.()}
+              >
+                ＋
+              </V2Button>
+            </If>
+            <If when={props.running}>
+              <V2Button
+                variant="destructive"
+                size="sm"
+                height={30}
+                testID="composer-stop-btn"
+                onPress={props.onAbort}
+              >
+                {ct("conv.stop")}
+              </V2Button>
+            </If>
+            <V2Button
+              variant={isQueueFull() ? "secondary" : "primary"}
+              size="sm"
+              height={30}
+              testID={home() ? "composer-submit-btn" : child() ? "subagent-send-btn" : "composer-send-btn"}
+              disabled={!canSubmit()}
+              onPress={props.onSend}
+            >
+              {home() ? homeStr("composer.submit") : child() ? ct("conv.subagentSend") : props.running ? enqueueLabel() : ct("conv.send")}
+            </V2Button>
+          </View>
         </View>
       </View>
       </View>

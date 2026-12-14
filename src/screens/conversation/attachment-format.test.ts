@@ -1,0 +1,125 @@
+import { expect, test } from "nsh/test";
+import { modelHasEmbeddedEffort } from "../../client/model-options";
+import {
+  abbreviateFileName,
+  decodeFileUri,
+  extractDroppedFilePaths,
+  parseUserMessageAttachments,
+} from "./attachment-format";
+
+test("abbreviateFileName preserves short names and middle-truncates long CJK and hash names", () => {
+  expect(abbreviateFileName("fig2b-umap-cluster.png")).toBe("fig2b-umap-cluster.png");
+  expect(abbreviateFileName("run_scvi.py")).toBe("run_scvi.py");
+
+  const longDocx = abbreviateFileName("方向一_益肝消积方 AI 方法学研究方案_优化版 (1).docx");
+  expect(Array.from(longDocx).length).toBeLessThanOrEqual(24);
+  expect(longDocx.startsWith("方向一_益肝消积")).toBe(true);
+  expect(longDocx.endsWith("(1).docx")).toBe(true);
+  expect(longDocx).toContain("…");
+
+  const longHash = abbreviateFileName("a909dea1d375cd07667dd20fbeed9217.png");
+  expect(Array.from(longHash).length).toBeLessThanOrEqual(24);
+  expect(longHash.startsWith("a909dea1")).toBe(true);
+  expect(longHash.endsWith("9217.png")).toBe(true);
+  expect(longHash).toContain("…");
+
+  const noExt = abbreviateFileName("very_long_filename_without_any_extension_at_all");
+  expect(Array.from(noExt).length).toBeLessThanOrEqual(24);
+  expect(noExt).toContain("…");
+});
+
+test("decodeFileUri and extractDroppedFilePaths handle encoded file:// URIs, escaped spaces, and inline local paths", () => {
+  expect(
+    decodeFileUri("file:///Users/alice/%E6%96%B9%E5%90%91%E4%B8%80%20(1).docx"),
+  ).toBe("/Users/alice/方向一 (1).docx");
+
+  const fromUri = extractDroppedFilePaths(
+    "file:///Users/alice/%E6%96%B9%E5%90%91%E4%B8%80%20(1).docx",
+  );
+  expect(fromUri.paths).toEqual(["/Users/alice/方向一 (1).docx"]);
+  expect(fromUri.cleanedText).toBe("");
+
+  const mixed = extractDroppedFilePaths(
+    "请分析 /Users/alice/Desktop/a909dea1d375cd07667dd20fbeed9217.png 的趋势",
+  );
+  expect(mixed.paths).toEqual(["/Users/alice/Desktop/a909dea1d375cd07667dd20fbeed9217.png"]);
+  expect(mixed.cleanedText).toBe("请分析 的趋势");
+
+  const escaped = extractDroppedFilePaths(
+    "/Users/alice/Documents/my\\ report\\ (1).pdf",
+  );
+  expect(escaped.paths).toEqual(["/Users/alice/Documents/my report (1).pdf"]);
+  expect(escaped.cleanedText).toBe("");
+
+  const plain = extractDroppedFilePaths("普通中文问题，不包含本地文件路径");
+  expect(plain.paths).toEqual([]);
+  expect(plain.cleanedText).toBe("普通中文问题，不包含本地文件路径");
+});
+
+test("parseUserMessageAttachments extracts [Attachments: ...] block and inline absolute paths as abbreviated links", () => {
+  const parsed = parseUserMessageAttachments(
+    "请解读这两份材料\n\n[Attachments: /Users/alice/a909dea1d375cd07667dd20fbeed9217.png, /Users/alice/方向一_益肝消积方 AI 方法学研究方案_优化版 (1).docx]",
+  );
+  expect(parsed.text).toBe("请解读这两份材料");
+  expect(parsed.attachments.length).toBe(2);
+  expect(parsed.attachments[0]!.path).toBe("/Users/alice/a909dea1d375cd07667dd20fbeed9217.png");
+  expect(parsed.attachments[0]!.displayName).toContain("…");
+  expect(parsed.attachments[0]!.displayName.endsWith("9217.png")).toBe(true);
+  expect(parsed.attachments[1]!.displayName.endsWith("(1).docx")).toBe(true);
+
+  const inline = parseUserMessageAttachments(
+    "帮我核查 /Users/alice/Desktop/a909dea1d375cd07667dd20fbeed9217.png 的坐标",
+  );
+  expect(inline.text).not.toContain("/Users/alice/Desktop/");
+  expect(inline.text).toContain("9217.png");
+  expect(inline.attachments.length).toBe(1);
+});
+
+test("modelHasEmbeddedEffort detects antigravity models and effort-suffixed model IDs", () => {
+  expect(modelHasEmbeddedEffort(undefined)).toBe(false);
+  expect(
+    modelHasEmbeddedEffort({
+      provider: "antigravity",
+      id: "gemini-4-neon-medium",
+      label: "Gemini 4 Neon (Medium)",
+      contextWindow: 200_000,
+      enabled: true,
+    }),
+  ).toBe(true);
+  expect(
+    modelHasEmbeddedEffort({
+      provider: "google-antigravity",
+      id: "gemini-3.1-pro",
+      label: "Gemini 3.1 Pro",
+      contextWindow: 200_000,
+      enabled: true,
+    }),
+  ).toBe(true);
+  expect(
+    modelHasEmbeddedEffort({
+      provider: "anthropic",
+      id: "claude-opus-5-5-high",
+      label: "Claude Opus 5.5 (High)",
+      contextWindow: 200_000,
+      enabled: true,
+    }),
+  ).toBe(true);
+  expect(
+    modelHasEmbeddedEffort({
+      provider: "deepseek",
+      id: "deepseek-r1",
+      label: "DeepSeek R1",
+      contextWindow: 128_000,
+      enabled: true,
+    }),
+  ).toBe(false);
+  expect(
+    modelHasEmbeddedEffort({
+      provider: "anthropic",
+      id: "claude-sonnet-4",
+      label: "Claude Sonnet 4",
+      contextWindow: 200_000,
+      enabled: true,
+    }),
+  ).toBe(false);
+});

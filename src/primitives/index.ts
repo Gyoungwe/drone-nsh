@@ -1,4 +1,12 @@
-export { Select, Switch, type SelectOption, type SelectProps, type SwitchProps } from "./Controls";
+export {
+  Checkbox,
+  Select,
+  Switch,
+  type CheckboxProps,
+  type SelectOption,
+  type SelectProps,
+  type SwitchProps,
+} from "./Controls";
 export {
   EditorialModal,
   EditorialSheet,
@@ -6,6 +14,14 @@ export {
   type EditorialModalProps,
   type EditorialSheetProps,
 } from "./EditorialModal";
+export { fieldStyle } from "./fields";
+export {
+  CardFrame,
+  EmptyState,
+  SectionActions,
+  selectableRowStyle,
+  SlotHeader,
+} from "./Frames";
 export {
   ActionChip,
   CountBadge,
@@ -20,6 +36,11 @@ export {
   type StatusChipProps,
   type StatusTone,
 } from "./Indicators";
+export {
+  NarrowSwitcherBar,
+  narrowSwitcherItemStyle,
+  type NarrowSwitcherBarProps,
+} from "./NarrowSwitcherBar";
 export {
   Segmented,
   UnderlineTabs,

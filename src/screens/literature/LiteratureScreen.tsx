@@ -120,7 +120,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
   // Zero-idle WebView state: strictly closed at rest, unmounted immediately on close/switch/unmount
   const previewOpen = signal<boolean>(false);
   const readerInitialTab = signal<ReaderRightTab>("translate");
-  const pdfPage = signal<{ number: number; pages: number; html: string } | null>(null);
+  const pdfPage = signal<{ number: number; pages: number; html: string; text?: string } | null>(null);
   const previewLoading = signal<boolean>(false);
   const previewError = signal<string | null>(null);
 
@@ -403,7 +403,31 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
     void (async () => {
       try {
         if (activeClient.literature.previewPage) {
-          const page = await activeClient.literature.previewPage(paper.id, targetPage);
+          const fetchPage = () => activeClient.literature.previewPage!(paper.id, targetPage);
+          let page;
+          try {
+            page = await fetchPage();
+          } catch (firstErr) {
+            const msg = firstErr instanceof Error ? firstErr.message : String(firstErr ?? "");
+            if (
+              /Pipe disconnected|Host pipe/i.test(msg) &&
+              seq === previewSeq &&
+              props.client === activeClient &&
+              inspectedPaper()?.id === paper.id
+            ) {
+              await new Promise((resolve) => setTimeout(resolve, 800));
+              if (
+                seq !== previewSeq ||
+                props.client !== activeClient ||
+                inspectedPaper()?.id !== paper.id
+              ) {
+                return;
+              }
+              page = await fetchPage();
+            } else {
+              throw firstErr;
+            }
+          }
           if (seq === previewSeq && props.client === activeClient) {
             if (!page.html) throw new Error();
             const resolvedPage = page.page ?? targetPage;
@@ -644,6 +668,16 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
           onPage={(number) => handleOpenPreview(inspectedPaper()!, number, readerInitialTab())}
           previewLoading={previewLoading()}
           previewError={previewError()}
+          onRetryPreview={() => {
+            const current = inspectedPaper();
+            if (current) {
+              handleOpenPreview(
+                current,
+                pdfPage()?.number ?? current.lastPage ?? 1,
+                readerInitialTab(),
+              );
+            }
+          }}
           qaHistory={activeQaHistory()}
           onAppendQaTurn={handleAppendQaTurn}
           onSelectPaper={(rec) => {

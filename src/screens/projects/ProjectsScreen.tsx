@@ -11,6 +11,7 @@ import { pageStyle } from "../../theme/page";
 import { ProjectCreateModal } from "./ProjectCreateModal";
 import { ProjectDetailPane, type ProjectNotice } from "./ProjectDetailPane";
 import {
+  buildDefaultProjectCwd,
   formatProjectSaveError,
   PROJECT_WIDE_STAGE_MIN,
   validateWorkspacePath,
@@ -63,6 +64,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
   const createOpen = signal<boolean>(false);
   const createName = signal<string>("");
   const createCwd = signal<string>("");
+  const createCwdCustomized = signal<boolean>(false);
   const createBg = signal<string>("");
   const createTrusted = signal<boolean>(true);
   const createError = signal<string | null>(null);
@@ -89,6 +91,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
       const path = await client.workspace.pickProjectFolder();
       if (!path || !current()) return;
       if (create) {
+        createCwdCustomized.set(true);
         createCwd.set(path);
         createError.set(null);
       } else {
@@ -350,10 +353,29 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
   const handleOpenCreateModal = () => {
     createName.set("");
     createCwd.set("");
+    createCwdCustomized.set(false);
     createBg.set("");
     createTrusted.set(true);
     createError.set(null);
     createOpen.set(true);
+  };
+
+  const handleCreateNameChange = (nextName: string) => {
+    createName.set(nextName);
+    if (!createCwdCustomized()) {
+      createCwd.set(buildDefaultProjectCwd(nextName));
+    }
+  };
+
+  const handleCreateCwdChange = (nextCwd: string) => {
+    createCwdCustomized.set(true);
+    createCwd.set(nextCwd);
+  };
+
+  const handleResetCreateCwd = () => {
+    createCwdCustomized.set(false);
+    createCwd.set(buildDefaultProjectCwd(createName()));
+    createError.set(null);
   };
 
   const handleCreateProject = async () => {
@@ -363,7 +385,11 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
       createError.set(isZh() ? "请输入项目名称" : "Please enter a project name");
       return;
     }
-    const pathCheck = validateWorkspacePath(createCwd());
+    const effectiveCwd =
+      !createCwd().trim() && !createCwdCustomized()
+        ? buildDefaultProjectCwd(name)
+        : createCwd();
+    const pathCheck = validateWorkspacePath(effectiveCwd);
     if (!pathCheck.ok) {
       createError.set(
         pathCheck.reason === "empty"
@@ -567,13 +593,15 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
         open={createOpen()}
         name={createName()}
         cwd={createCwd()}
+        cwdCustomized={createCwdCustomized()}
         background={createBg()}
         trusted={createTrusted()}
         error={createError()}
         creating={creating()}
         choosing={choosing()}
-        onNameChange={(v) => createName.set(v)}
-        onCwdChange={(v) => createCwd.set(v)}
+        onNameChange={handleCreateNameChange}
+        onCwdChange={handleCreateCwdChange}
+        onResetCwd={handleResetCreateCwd}
         onBackgroundChange={(v) => createBg.set(v)}
         onTrustedChange={(v) => createTrusted.set(v)}
         onPickFolder={() => void chooseFolder(true)}

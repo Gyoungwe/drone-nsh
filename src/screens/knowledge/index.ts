@@ -24,6 +24,11 @@ export {
   type KnowledgeTreeProps,
 } from "./KnowledgeTree";
 export {
+  ProposalCard,
+  type ProposalAction,
+  type ProposalCardProps,
+} from "./ProposalCard";
+export {
   SharedMemoryPane,
   type SharedMemoryPaneProps,
 } from "./SharedMemoryPane";

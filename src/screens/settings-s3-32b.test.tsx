@@ -48,7 +48,7 @@ test("S3-32b: DroneApp 5-domain settings eliminates right-rail ghost leak, suppo
 });
 
 test("S3-32b: Narrow viewport (<720px stage) renders compact top switcher with zero horizontal overflow", async () => {
-  const app = await open("./settings/__s3_32b_harness__.tsx", {
+  const app = await open("../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
     width: 680,
     height: 760,
     platform: "macos",
@@ -66,7 +66,7 @@ test("S3-32b: Narrow viewport (<720px stage) renders compact top switcher with z
 });
 
 test("S3-32b: Provider logout with confirmation, context window 128K/200K/1M presets, and multi-subscription quota switch", async () => {
-  const app = await open("./settings/__s3_32b_harness__.tsx", { width: 1120, height: 860, platform: "macos" });
+  const app = await open("../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", { width: 1120, height: 860, platform: "macos" });
   await app.waitFor("id:settings-quota-strip");
 
   // Switch quota subscription from Anthropic (78%) to Google (91%)
@@ -90,7 +90,7 @@ test("S3-32b: Provider logout with confirmation, context window 128K/200K/1M pre
 });
 
 test("S3-32b: ACP detection, MCP native modal (HTTPS & stdio + real error surfacing), and structured tool exposures", async () => {
-  const app = await open("./settings/__s3_32b_harness__.tsx", { width: 1120, height: 860, platform: "macos" });
+  const app = await open("../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", { width: 1120, height: 860, platform: "macos" });
   await app.press("id:settings-nav-integrations");
   await app.waitFor("id:settings-section-acp");
 
@@ -130,7 +130,7 @@ test("S3-32b: ACP detection, MCP native modal (HTTPS & stdio + real error surfac
 });
 
 test("S3-32b: Local Laya HuggingFace 1-click install / progress / uninstall / import and Jev model switcher", async () => {
-  const app = await open("./settings/__s3_32b_harness__.tsx", {
+  const app = await open("../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
     width: 1120,
     height: 860,
     platform: "macos",
@@ -171,7 +171,7 @@ test("S3-32b: Local Laya HuggingFace 1-click install / progress / uninstall / im
 });
 
 test("S3-32b: Mobile Link pairing code rotation, device revocation, readonly toggle, and WebDAV credentials/test/sync", async () => {
-  const app = await open("./settings/__s3_32b_harness__.tsx", { width: 1120, height: 860, platform: "macos" });
+  const app = await open("../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", { width: 1120, height: 860, platform: "macos" });
   await app.press("id:settings-nav-sync");
   await app.waitFor("id:settings-mobile-link-card");
 
@@ -205,7 +205,7 @@ test("S3-32b: Mobile Link pairing code rotation, device revocation, readonly tog
 
 test("S3-32b: LiteratureReaderView strictly filters out disabled & disconnected models and rolls back on patch failure", async () => {
   // 1. All connected models disabled + one enabled model on a disconnected provider -> empty hint, zero leakage
-  const emptyApp = await open("./settings/__s3_32b_harness__.tsx", {
+  const emptyApp = await open("../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
     width: 1120,
     height: 820,
     platform: "macos",
@@ -218,7 +218,7 @@ test("S3-32b: LiteratureReaderView strictly filters out disabled & disconnected 
   expect(emptyText).not.toContain("GPT-5 Disconnected");
 
   // 2. Patch failure rolls back selected model and surfaces error banner without leaking disabled/offline models
-  const rollbackApp = await open("./settings/__s3_32b_harness__.tsx", {
+  const rollbackApp = await open("../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
     width: 1120,
     height: 820,
     platform: "macos",
@@ -239,7 +239,7 @@ test("S3-32b: LiteratureReaderView strictly filters out disabled & disconnected 
 });
 
 test("S3-32b: ModelsProvidersSection rolls back default/translation model selection on patch failure", async () => {
-  const app = await open("./settings/__s3_32b_harness__.tsx", {
+  const app = await open("../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
     width: 1120,
     height: 860,
     platform: "macos",
@@ -253,7 +253,7 @@ test("S3-32b: ModelsProvidersSection rolls back default/translation model select
 });
 
 test("S3-32b: TaskAssistance local_laya_progress cancels cleanly while downloading and unsubscribes on unmount", async () => {
-  const app = await open("./settings/__s3_32b_harness__.tsx", {
+  const app = await open("../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
     width: 960,
     height: 700,
     platform: "macos",

@@ -9,6 +9,7 @@ export interface ProjectCreateModalProps {
   open: boolean;
   name: string;
   cwd: string;
+  cwdCustomized: boolean;
   background: string;
   trusted: boolean;
   error: string | null;
@@ -16,6 +17,7 @@ export interface ProjectCreateModalProps {
   choosing: boolean;
   onNameChange: (value: string) => void;
   onCwdChange: (value: string) => void;
+  onResetCwd: () => void;
   onBackgroundChange: (value: string) => void;
   onTrustedChange: (value: boolean) => void;
   onPickFolder: () => void;
@@ -33,8 +35,8 @@ export function ProjectCreateModal(props: ProjectCreateModalProps) {
       title={isZh() ? "新建科研项目空间" : "New Research Project"}
       subtitle={
         isZh()
-          ? "选择本地工作目录，可填写课题背景供项目助手参考。"
-          : "Bind a workspace directory and optional research context for agents."
+          ? "输入项目名称即可创建，默认自动建在 ~/Documents/Drone/Projects/ 子目录，也可自定义路径。"
+          : "Enter a project name to create immediately under ~/Documents/Drone/Projects/, or choose a custom folder."
       }
       onClose={props.onClose}
       footer={
@@ -91,7 +93,11 @@ export function ProjectCreateModal(props: ProjectCreateModalProps) {
             <Input
               testID="project-create-cwd-input"
               value={props.cwd}
-              placeholder="/research/spatial-liver-lung"
+              placeholder={
+                isZh()
+                  ? "~/Documents/Drone/Projects/<项目名称>"
+                  : "~/Documents/Drone/Projects/<project-name>"
+              }
               onChange={(e) => props.onCwdChange(e.value)}
               style={{ ...fieldStyle(), flex: 1, minWidth: 0, fontFamily: "monospace" }}
             />
@@ -104,6 +110,36 @@ export function ProjectCreateModal(props: ProjectCreateModalProps) {
             >
               {isZh() ? "选择文件夹" : "Select folder"}
             </V2Button>
+          </View>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+            }}
+          >
+            <If when={!props.cwdCustomized}>
+              <Text style={{ fontSize: 11, color: palette().inkMuted }}>
+                {isZh()
+                  ? "提交时将自动创建该子目录"
+                  : "This subfolder will be created automatically on submit"}
+              </Text>
+            </If>
+            <If when={props.cwdCustomized}>
+              <Text style={{ fontSize: 11, color: palette().inkMuted }}>
+                {isZh() ? "当前使用自定义目录" : "Using custom directory"}
+              </Text>
+              <V2Button
+                testID="project-create-reset-cwd-btn"
+                variant="link"
+                size="xs"
+                disabled={props.creating}
+                onPress={props.onResetCwd}
+              >
+                {isZh() ? "恢复默认目录" : "Reset to default"}
+              </V2Button>
+            </If>
           </View>
         </View>
 

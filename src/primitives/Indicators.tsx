@@ -66,6 +66,7 @@ export interface FilterPillItem {
   count?: number;
   active: boolean;
   disabled?: boolean;
+  testID?: string;
 }
 
 export interface FilterPillGroupProps {
@@ -94,6 +95,7 @@ export function FilterPillGroup(props: FilterPillGroupProps) {
       <Each of={props.items} key={(item) => item.id}>
         {(item) => (
           <Toggle
+            testID={item().testID}
             pressed={item().active}
             disabled={item().disabled}
             onChange={() => props.onToggle(item().id)}
@@ -217,6 +219,7 @@ export function MetaTag(props: MetaTagProps) {
         paddingHorizontal: 6,
         paddingVertical: 2,
         alignSelf: "flex-start",
+        flexShrink: 0,
       }}
     >
       <Text
@@ -233,7 +236,7 @@ export function MetaTag(props: MetaTagProps) {
 
   if (props.onPress) {
     return (
-      <Button testID={props.testID} onPress={props.onPress}>
+      <Button testID={props.testID} onPress={props.onPress} style={{ flexShrink: 0 }}>
         {inner}
       </Button>
     );

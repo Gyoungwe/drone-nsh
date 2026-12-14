@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import type { ScheduleEntry } from "../../client";
 import { language } from "../../i18n";
 import { V2Button } from "../../primitives";
-import { palette } from "../../theme";
+import { palette, RADIUS } from "../../theme";
 
 export type CalendarUnit = "month" | "week";
 const dayAt = (day: Date, offset: number) =>
@@ -125,7 +125,7 @@ export function ScheduleCalendar(props: {
                     minWidth: 0,
                     gap: 5,
                     padding: 7,
-                    borderRadius: 8,
+                    borderRadius: RADIUS.control,
                     borderWidth: 1,
                     borderColor: +day() === +dayAt(new Date(), 0) ? palette().ink : palette().border,
                     backgroundColor: palette().surface,
@@ -153,7 +153,7 @@ export function ScheduleCalendar(props: {
                         accessibilityLabel={entry().title}
                         style={{
                           padding: 5,
-                          borderRadius: 5,
+                          borderRadius: RADIUS.tag,
                           backgroundColor:
                             props.selected === entry().id ? palette().surfaceHover : palette().surfaceSubtle,
                         }}

@@ -5,7 +5,7 @@ import { Button, Input, TextView } from "nsh/base";
 import type { BotSquadronMember, ModelInfo } from "../../client";
 import { language } from "../../i18n";
 import { modelOptions } from "../../client/model-options";
-import { InlineBanner, Select, StatusChip, V2Button } from "../../primitives";
+import { fieldStyle, InlineBanner, Select, StatusChip, V2Button } from "../../primitives";
 import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { BotActivitySections } from "./BotActivitySections";
 import { BotSwitcherBar, botDisplayName, mapBotStatus } from "./BotSwitcherBar";
@@ -673,13 +673,10 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                               if (saveError()) saveError.set(null);
                             }}
                             style={{
+                              ...fieldStyle({ multiline: true, tone: "surface" }),
                               minHeight: 112,
                               padding: 10,
-                              borderRadius: RADIUS.control,
-                              borderWidth: 1,
                               borderColor: palette().border,
-                              backgroundColor: palette().surface,
-                              color: palette().ink,
                               fontFamily: "monospace",
                               fontSize: 12,
                             }}

@@ -1,8 +1,9 @@
 import { describe, expect, open, test } from "nsh/test";
+import { actionError } from "../i18n/feedback";
 
 describe("LiteratureScreen v2 (NSH-8d)", () => {
   test("drops multiple PDF paths and keeps them out of online search", async () => {
-    const app = await open("./literature/__v2_harness__.tsx", {width:1280,height:820,platform:"macos"});
+    const app = await open("../../tests/harnesses/screens/literature/__v2_harness__.tsx", {width:1280,height:820,platform:"macos"});
     await app.waitFor("id:lit-import-open-btn");
     await app.press("id:lit-import-open-btn");
     await app.waitFor("id:lit-pick-folder");
@@ -15,7 +16,7 @@ describe("LiteratureScreen v2 (NSH-8d)", () => {
   });
 
   test("supports dynamic category filtering stacked with verification filters, DOI/PDF import, and has zero Zotero buttons", async () => {
-    const app = await open("./literature/__v2_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/literature/__v2_harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -71,7 +72,7 @@ describe("LiteratureScreen v2 (NSH-8d)", () => {
   });
 
   test("hides institution login capsule and modal from the LiteratureScreen topbar", async () => {
-    const app = await open("./literature/__v2_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/literature/__v2_harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -83,7 +84,7 @@ describe("LiteratureScreen v2 (NSH-8d)", () => {
   });
 
   test("enters immersive dual-column PDF reader (1 WebView), runs selection translation & 3-tab Ask Dragonfly, and destroys WebView on return (0)", async () => {
-    const app = await open("./literature/__v2_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/literature/__v2_harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -122,7 +123,7 @@ describe("LiteratureScreen v2 (NSH-8d)", () => {
     await app.waitUntil(() => app.texts().join("\n").includes("[Academic Translation]"));
 
     // Tab 2: In-page Ask Dragonfly (quick prompt + custom question, stays in reader view)
-    await app.press("id:lit-reader-right-tabs >> 问蜻蜓");
+    await app.press("id:lit-reader-right-tabs >> 文献助手");
     await app.waitFor("id:lit-ask-quick-innovation");
     await app.press("id:lit-ask-quick-innovation");
     await app.waitFor("id:lit-ask-citation");
@@ -140,5 +141,35 @@ describe("LiteratureScreen v2 (NSH-8d)", () => {
     expect(app.count("id:lazy-artifact-webview")).toBe(0);
     expect(app.shows("id:literature-reader-view")).toBe(false);
     expect(app.shows("id:literature-table-container")).toBe(true);
+  });
+
+  test("shows localized PDF_PARSE_FAILED error with retry button and recovers on retry", async () => {
+    expect(actionError({ code: "FILE_NOT_FOUND" }, "fallback", "fallback")).toContain("找不到本地 PDF 原文件");
+    expect(actionError({ code: "INVALID_PATH" }, "fallback", "fallback")).toContain("PDF 文件路径无效");
+    expect(actionError({ code: "INVALID_FILE" }, "fallback", "fallback")).toContain("超出渲染上限");
+
+    const app = await open("../../tests/harnesses/screens/literature/__v2_harness__.tsx", {
+      width: 1280,
+      height: 820,
+      platform: "macos",
+      host: { params: { failFirstPreviewCode: "PDF_PARSE_FAILED" } },
+    });
+
+    await app.waitFor("id:lit-detail-title");
+    await app.press("id:lit-row-lit-001");
+    await app.waitFor("id:lit-open-preview-btn");
+
+    // First attempt fails with PDF_PARSE_FAILED -> shows precise error banner + Retry button
+    await app.press("id:lit-open-preview-btn");
+    await app.waitFor("id:lazy-webview-retry");
+    expect(app.texts().join("\n")).toContain(
+      "无法解析或渲染此 PDF 页面，可点击重试或检查原文件是否损坏。",
+    );
+
+    // Pressing Retry re-fetches and mounts the PDF WebView cleanly
+    await app.press("id:lazy-webview-retry");
+    await app.waitFor("id:lazy-artifact-webview");
+    expect(app.shows("id:lazy-webview-retry")).toBe(false);
+    expect(app.count("id:lazy-artifact-webview")).toBe(1);
   });
 });

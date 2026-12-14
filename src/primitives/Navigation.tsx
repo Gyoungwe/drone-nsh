@@ -100,6 +100,7 @@ export interface UnderlineTabItem<T extends string = string> {
   label: string;
   count?: number;
   disabled?: boolean;
+  testID?: string;
 }
 
 export interface UnderlineTabsProps<T extends string = string> {
@@ -139,6 +140,7 @@ export function UnderlineTabs<T extends string = string>(props: UnderlineTabsPro
           const isSelected = () => props.value === tab().id;
           return (
             <Tab
+              testID={tab().testID}
               selected={isSelected()}
               disabled={tab().disabled}
               onPress={() => props.onChange(tab().id)}

@@ -13,6 +13,11 @@ import { ConversationScreen } from "./src/screens/conversation";
 import { HomeScreen } from "./src/screens/home";
 import { KnowledgeScreen } from "./src/screens/knowledge";
 import { LiteratureScreen } from "./src/screens/literature";
+import {
+  MOBILE_VIEWPORT_MAX_WIDTH,
+  MobileAppShell,
+  MobilePreviewModal,
+} from "./src/screens/mobile";
 import { SquadronScheduleScreen } from "./src/screens/ops";
 import { ProjectsScreen } from "./src/screens/projects";
 import { ExtensionsSettingsScreen } from "./src/screens/settings";
@@ -27,6 +32,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const inspectorWidth = signal<number>(PAGE.inspector);
   const app = createDroneApp(config);
   const knowledgeRailForced = signal(false);
+  const mobilePreviewOpen = signal(false);
+  const isPhoneViewport = () => windowSize().width <= MOBILE_VIEWPORT_MAX_WIDTH;
 
   const pendingProposalsCount = () =>
     app.memoryProposals().filter((p) => p.status === "pending").length +
@@ -185,7 +192,31 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         </InlineBanner>
       </If>
 
+      {/* Native Narrow / iPhone 16 Pro Mobile Mode */}
+      <If when={isPhoneViewport()}>
+        <MobileAppShell
+          testID="drone-mobile-shell"
+          client={app.client()}
+          sessions={app.sessions()}
+          projects={app.projects()}
+          activeSessionId={app.activeSessionId()}
+          activeCwd={app.activeCwd()}
+          models={app.models()}
+          selectedModelId={app.selectedModelId()}
+          memoryProposals={app.memoryProposals()}
+          knowledgeProposals={app.knowledgeProposals()}
+          onSelectSession={app.openSession}
+          onNewSession={app.createNewSession}
+          onNewSessionInProject={app.createNewSessionInProject}
+          onSelectModel={app.selectModel}
+          onResolveMemoryProposal={app.resolveMemoryProposal}
+          onResolveKnowledgeProposal={app.resolveKnowledgeProposal}
+          displayCwd={app.displayCwd}
+        />
+      </If>
+
       {/* Unified Coplanar Paper & Ink Workbench Shell + 7 Native Views + Global StatusBar */}
+      <If when={!isPhoneViewport()}>
       <WorkbenchShell
         testID="drone-workbench-shell"
         route={app.route()}
@@ -196,10 +227,27 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         onNewSession={() => {
           void app.createNewSession();
         }}
+        onNewSessionInProject={(cwd) => {
+          void app.createNewSessionInProject(cwd);
+        }}
         onSelectSession={app.openSession}
         onArchiveSession={(id) => {
           void app.archiveSession(id);
         }}
+        onRenameSession={(id, title) => {
+          void app.renameSession(id, title);
+        }}
+        onDeleteSession={(id) => {
+          void app.deleteSession(id);
+        }}
+        onMoveSessionToProject={(id, targetCwd) => {
+          void app.moveSessionToProject(id, targetCwd);
+        }}
+        onRenameProject={(projectId, name) => {
+          void app.renameProject(projectId, name);
+        }}
+        onOpenProjectSpace={app.openProjectSpace}
+        onNewProject={() => app.setRoute("projects")}
         workspaceFiles={app.workspaceFiles()}
         workspacePath={app.displayCwd(app.activeCwd())}
         onSelectFile={app.openFilePreview}
@@ -207,6 +255,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         onInspectorWidthChange={(w) => inspectorWidth.set(w)}
         contextUsage={app.contextUsage()}
         stageSummary={app.stageSummary()}
+        todos={app.todos()}
         showLegacyMemory={false}
         noteContext={knowledgeInspector()}
         knowledgeDiffText={app.knowledgeDiffText()}
@@ -309,6 +358,14 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               onSelectModel={app.selectModel}
               onForkMessage={app.forkFromMessage}
               onOpenAttachment={app.openAttachmentPreview}
+              onContextUsageChange={(usage) => {
+                const sid = app.activeSessionId();
+                if (sid) app.syncContextUsage(sid, usage);
+              }}
+              onTodosChange={(items) => {
+                const sid = app.activeSessionId();
+                if (sid) app.syncSessionTodos(sid, items);
+              }}
             />
           </If>
 
@@ -376,6 +433,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               onDefaultModelChange={app.selectModel}
               onModelsChanged={app.handleModelsChanged}
               onPreviewSkill={app.openSkillPreview}
+              onOpenMobilePreview={() => mobilePreviewOpen.set(true)}
               activeProjectCwd={app.activeCwd()}
             />
           </If>
@@ -391,6 +449,29 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         activeScreen={app.route()}
         activeBotId={app.activeBot()}
       />
+
+      {/* Desktop iPhone 16 Pro (393×852) Live Interactive Mobile Preview Modal */}
+      <MobilePreviewModal
+        open={mobilePreviewOpen()}
+        onClose={() => mobilePreviewOpen.set(false)}
+        client={app.client()}
+        sessions={app.sessions()}
+        projects={app.projects()}
+        activeSessionId={app.activeSessionId()}
+        activeCwd={app.activeCwd()}
+        models={app.models()}
+        selectedModelId={app.selectedModelId()}
+        memoryProposals={app.memoryProposals()}
+        knowledgeProposals={app.knowledgeProposals()}
+        onSelectSession={app.openSession}
+        onNewSession={app.createNewSession}
+        onNewSessionInProject={app.createNewSessionInProject}
+        onSelectModel={app.selectModel}
+        onResolveMemoryProposal={app.resolveMemoryProposal}
+        onResolveKnowledgeProposal={app.resolveKnowledgeProposal}
+        displayCwd={app.displayCwd}
+      />
+      </If>
     </View>
   );
 }

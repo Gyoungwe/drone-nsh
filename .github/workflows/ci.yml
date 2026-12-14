@@ -102,6 +102,10 @@ jobs:
         shell: pwsh
         run: nsh --version
 
+      - name: Run structure and UI guardrails check
+        shell: pwsh
+        run: node scripts/check-structure.mjs
+
       - name: Run nsh check
         shell: pwsh
         run: nsh check

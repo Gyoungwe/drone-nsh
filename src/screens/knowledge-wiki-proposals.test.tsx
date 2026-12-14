@@ -1,7 +1,8 @@
+import { createMockFixtureDriver } from "../../tests/mocks";
 import { describe, expect, open, test } from "nsh/test";
-import { createMockFixtureDriver } from "../client";
 
-const HARNESS = "./knowledge/__s3_33b_harness__.tsx";
+
+const HARNESS = "../../tests/harnesses/screens/knowledge/__s3_33b_harness__.tsx";
 
 describe("S3-33b Knowledge / Wiki Proposals Unified Right Rail Inbox", () => {
   test("mock driver supports listProposals, previewProposal, proposalHash conflict check, and real vault write on accept", async () => {

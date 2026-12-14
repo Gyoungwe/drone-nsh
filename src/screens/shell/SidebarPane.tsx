@@ -1,12 +1,38 @@
-import { PAGE } from "../../theme/page";
-import { pathTail } from "../../text";
-import { Scroll, signal, Text, View } from "nsh";
+import { SystemOs } from "drone-host-nshm";
+import { openUrl, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import type { SessionSummary } from "../../client/types";
-import { t, type I18nKey } from "../../i18n";
+import type { ProjectSpace, SessionSummary } from "../../client/types";
+import { language, t, type I18nKey } from "../../i18n";
 import { SlidingIndicator } from "../../motion";
-import { ContextMenu, CountBadge, StatusChip, V2Button } from "../../primitives";
+import {
+  ContextMenu,
+  CountBadge,
+  EditorialModal,
+  fieldStyle,
+  StatusChip,
+  V2Button,
+  type ContextMenuItemSpec,
+} from "../../primitives";
+import { pathTail } from "../../text";
 import { assistantTheme, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { PAGE } from "../../theme/page";
+import {
+  DEFAULT_SIDEBAR_PROJECT_PREFS,
+  DEFAULT_VISIBLE_SESSIONS_PER_PROJECT,
+  groupSessionsByProject,
+  hideProjectGroup,
+  isProjectGroupExpanded,
+  loadSidebarProjectPrefs,
+  nextProjectSortMode,
+  normalizeProjectCwd,
+  restoreAllHiddenProjects,
+  saveSidebarProjectPrefs,
+  setProjectAlias,
+  toggleCollapsedGroup,
+  type ProjectSortMode,
+  type SidebarProjectGroup,
+  type SidebarProjectPrefs,
+} from "./sidebar-projects";
 import { shellStr } from "./strings";
 
 export type ShellRoute =
@@ -25,14 +51,32 @@ export interface SidebarPaneProps {
   onRouteChange: (route: ShellRoute) => void;
   /** All known research sessions (archived sessions are hidden automatically). */
   sessions: readonly SessionSummary[];
+  /** Registered project spaces used to group and label sessions. */
+  projects?: readonly ProjectSpace[];
   /** Currently selected session ID (if any). */
   activeSessionId?: string | null;
   /** Create a new research session. */
   onNewSession: () => void;
+  /** Create a new research session inside a specific project directory. */
+  onNewSessionInProject?: (cwd: string) => void;
   /** Select an existing session (opens conversation route). */
   onSelectSession: (sessionId: string) => void;
   /** Archive a session. */
   onArchiveSession: (sessionId: string) => void;
+  /** Rename a session title. */
+  onRenameSession?: (sessionId: string, title: string) => void;
+  /** Permanently delete a session. */
+  onDeleteSession?: (sessionId: string) => void;
+  /** Move a session to another project directory. */
+  onMoveSessionToProject?: (sessionId: string, targetCwd: string) => void;
+  /** Rename a registered project space. */
+  onRenameProject?: (projectId: string, name: string) => void;
+  /** Open the Projects screen focused on a specific project. */
+  onOpenProjectSpace?: (projectIdOrCwd: string) => void;
+  /** Trigger creating a new project (defaults to navigating to Projects route). */
+  onNewProject?: () => void;
+  /** Optional override for revealing a project directory in the OS file manager. */
+  onRevealProject?: (cwd: string) => void;
   /** Open Cmd+K command palette. */
   onOpenCommandPalette?: () => void;
   /** Compact/sheet mode flag (expands to full width inside EditorialSheet). */
@@ -46,43 +90,239 @@ const NAV_ROUTES: readonly { id: Exclude<ShellRoute, "conversation">; i18nKey: I
   { id: "knowledge", i18nKey: "nav.knowledge", glyph: "▤" },
   { id: "literature", i18nKey: "nav.literature", glyph: "§" },
   { id: "squadron", i18nKey: "nav.squadron", glyph: "◈" },
-  { id: "settings", i18nKey: "nav.settings", glyph: "⚙" },
+  { id: "settings", i18nKey: "nav.settings", glyph: "◎" },
 ];
 
 const NAV_ROW_HEIGHT = 32;
+
+function revealProjectDirectory(cwd: string) {
+  const trimmed = cwd.trim();
+  if (!trimmed) return;
+  const osAny = SystemOs as unknown as {
+    openPath?: (path: string) => unknown;
+    openLocalPath?: (path: string) => Promise<boolean>;
+  };
+  if (typeof osAny?.openPath === "function") {
+    try {
+      void Promise.resolve(osAny.openPath(trimmed)).catch(() => {});
+      return;
+    } catch {
+      // Fallback below
+    }
+  }
+  if (typeof osAny?.openLocalPath === "function") {
+    void osAny.openLocalPath(trimmed).catch(() => {
+      void openUrl(`file://${encodeURI(trimmed)}`).catch(() => {});
+    });
+    return;
+  }
+  void openUrl(`file://${encodeURI(trimmed)}`).catch(() => {});
+}
+
+function sortLabel(sort: ProjectSortMode): string {
+  if (sort === "name") return shellStr("sidebar.project.sortName");
+  if (sort === "count") return shellStr("sidebar.project.sortCount");
+  return shellStr("sidebar.project.sortRecent");
+}
 
 /**
  * Quiet Paper Light left sidebar rail (`248pt` desktop width, `1px` right hairline).
  * Top: Brand + New Research CTA + ⌘K.
  * Middle: 6 primary routes with 120fps SlidingIndicator.
- * Bottom: Searchable grouped sessions (clicking any session opens Conversation).
- * Bottom status clutter is moved to the global full-width `StatusBar`.
+ * Bottom: Searchable running sessions + collapsible project-grouped sessions accordion
+ * with full V2 context-menu management (rename/move/archive/delete session, new/open/reveal/rename/hide project).
  */
 export function SidebarPane(props: SidebarPaneProps) {
   const searchQuery = signal("");
+  const prefs = signal<SidebarProjectPrefs>(DEFAULT_SIDEBAR_PROJECT_PREFS);
+  const showAllGroups = signal<Readonly<Record<string, boolean>>>({});
 
-  const visibleSessions = () => {
-    const q = searchQuery().trim().toLowerCase();
-    return props.sessions.filter((s) => {
-      if (s.archived) return false;
-      if (!q) return true;
-      return s.title.toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q);
-    });
+  // Lightweight modal states for session & project actions
+  const renameSessionTarget = signal<SessionSummary | null>(null);
+  const renameSessionDraft = signal("");
+  const moveSessionTarget = signal<SessionSummary | null>(null);
+  const deleteSessionTarget = signal<SessionSummary | null>(null);
+  const renameProjectTarget = signal<SidebarProjectGroup | null>(null);
+  const renameProjectDraft = signal("");
+
+  let userMutatedPrefs = false;
+  void loadSidebarProjectPrefs().then((loaded) => {
+    if (!userMutatedPrefs) prefs.set(loaded);
+  });
+
+  const updatePrefs = (updater: (cur: SidebarProjectPrefs) => SidebarProjectPrefs) => {
+    userMutatedPrefs = true;
+    const next = updater(prefs());
+    prefs.set(next);
+    void saveSidebarProjectPrefs(next);
   };
 
-  const runningSessions = () =>
-    visibleSessions()
-      .filter((s) => s.running)
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+  const hasQuery = () => searchQuery().trim().length > 0;
 
-  const recentSessions = () =>
-    visibleSessions()
-      .filter((s) => !s.running)
+  const runningSessions = () => {
+    const q = searchQuery().trim().toLowerCase();
+    return props.sessions
+      .filter((s) => {
+        if (s.archived || !s.running) return false;
+        if (!q) return true;
+        return s.title.toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q);
+      })
       .sort((a, b) => b.updatedAt - a.updatedAt);
+  };
+
+  const groupedResult = () =>
+    groupSessionsByProject(props.sessions, props.projects ?? [], prefs(), {
+      query: searchQuery(),
+      locale: language() === "zh" ? "zh-CN" : "en-US",
+      dailyLabel: shellStr("sidebar.dailySpace"),
+    });
+
+  const moveTargetGroups = (): readonly SidebarProjectGroup[] => {
+    const target = moveSessionTarget();
+    if (!target) return [];
+    const targetNorm = normalizeProjectCwd(target.cwd);
+    const all = groupSessionsByProject(props.sessions, props.projects ?? [], prefs(), {
+      locale: language() === "zh" ? "zh-CN" : "en-US",
+      dailyLabel: shellStr("sidebar.dailySpace"),
+    }).groups;
+    return all.filter((g) => normalizeProjectCwd(g.cwd) !== targetNorm && !g.daily);
+  };
 
   const activeNavIndex = () => NAV_ROUTES.findIndex((r) => r.id === props.route);
 
-  const renderSessionRow = (session: () => SessionSummary) => {
+  const handleConfirmRenameSession = () => {
+    const target = renameSessionTarget();
+    const nextTitle = renameSessionDraft().trim();
+    if (target && nextTitle) {
+      props.onRenameSession?.(target.id, nextTitle);
+    }
+    renameSessionTarget.set(null);
+    renameSessionDraft.set("");
+  };
+
+  const handleConfirmRenameProject = () => {
+    const target = renameProjectTarget();
+    const nextName = renameProjectDraft().trim();
+    if (target && !target.daily && nextName) {
+      if (target.projectId && props.onRenameProject) {
+        props.onRenameProject(target.projectId, nextName);
+        if (prefs().aliases[target.key]) {
+          updatePrefs((cur) => setProjectAlias(cur, target.cwd, ""));
+        }
+      } else {
+        updatePrefs((cur) => setProjectAlias(cur, target.cwd, nextName));
+      }
+    }
+    renameProjectTarget.set(null);
+    renameProjectDraft.set("");
+  };
+
+  const handleConfirmDeleteSession = () => {
+    const target = deleteSessionTarget();
+    if (target) {
+      if (props.onDeleteSession) {
+        props.onDeleteSession(target.id);
+      } else {
+        props.onArchiveSession(target.id);
+      }
+    }
+    deleteSessionTarget.set(null);
+  };
+
+  const buildSessionMenuGroups = (session: SessionSummary): readonly (readonly ContextMenuItemSpec[])[] => {
+    const group1: ContextMenuItemSpec[] = [
+      {
+        id: `open-${session.id}`,
+        label: shellStr("sidebar.openSession"),
+        onSelect: () => props.onSelectSession(session.id),
+      },
+      {
+        id: `rename-${session.id}`,
+        label: shellStr("sidebar.renameSession"),
+        disabled: !props.onRenameSession,
+        onSelect: () => {
+          renameSessionDraft.set(session.title);
+          renameSessionTarget.set(session);
+        },
+      },
+    ];
+    const group2: ContextMenuItemSpec[] = [
+      {
+        id: `move-${session.id}`,
+        label: shellStr("sidebar.moveSession"),
+        disabled: !props.onMoveSessionToProject,
+        onSelect: () => moveSessionTarget.set(session),
+      },
+      {
+        id: `archive-${session.id}`,
+        label: shellStr("sidebar.archiveSession"),
+        onSelect: () => props.onArchiveSession(session.id),
+      },
+    ];
+    const group3: ContextMenuItemSpec[] = [
+      {
+        id: `delete-${session.id}`,
+        label: shellStr("sidebar.deleteSession"),
+        danger: true,
+        disabled: !props.onDeleteSession,
+        onSelect: () => deleteSessionTarget.set(session),
+      },
+    ];
+    return [group1, group2, group3];
+  };
+
+  const buildProjectMenuGroups = (group: SidebarProjectGroup): readonly (readonly ContextMenuItemSpec[])[] => {
+    const primary: ContextMenuItemSpec[] = [
+      {
+        id: `proj-new-${group.key}`,
+        label: shellStr("sidebar.project.newSession"),
+        onSelect: () => {
+          if (props.onNewSessionInProject) props.onNewSessionInProject(group.cwd);
+          else props.onNewSession();
+        },
+      },
+      {
+        id: `proj-open-${group.key}`,
+        label: shellStr("sidebar.project.openSpace"),
+        onSelect: () => {
+          if (props.onOpenProjectSpace) {
+            props.onOpenProjectSpace(group.projectId ?? group.cwd);
+          } else {
+            props.onRouteChange("projects");
+          }
+        },
+      },
+    ];
+    if (!group.daily && group.cwd) {
+      primary.push({
+        id: `proj-reveal-${group.key}`,
+        label: shellStr("sidebar.project.reveal"),
+        onSelect: () => {
+          if (props.onRevealProject) props.onRevealProject(group.cwd);
+          else revealProjectDirectory(group.cwd);
+        },
+      });
+    }
+    if (group.daily) return [primary];
+    const secondary: ContextMenuItemSpec[] = [
+      {
+        id: `proj-rename-${group.key}`,
+        label: shellStr("sidebar.project.rename"),
+        onSelect: () => {
+          renameProjectDraft.set(group.label);
+          renameProjectTarget.set(group);
+        },
+      },
+      {
+        id: `proj-hide-${group.key}`,
+        label: shellStr("sidebar.project.hide"),
+        onSelect: () => updatePrefs((cur) => hideProjectGroup(cur, group.cwd)),
+      },
+    ];
+    return [primary, secondary];
+  };
+
+  const renderSessionRow = (session: () => SessionSummary, showCwdSubtitle: boolean) => {
     const isSelected = () => props.route === "conversation" && props.activeSessionId === session().id;
     const insect = () => assistantTheme(session().botId);
 
@@ -95,7 +335,7 @@ export function SidebarPane(props: SidebarPaneProps) {
           justifyContent: "space-between",
           gap: 6,
           paddingHorizontal: 8,
-          paddingVertical: 7,
+          paddingVertical: showCwdSubtitle ? 6 : 5,
           borderRadius: RADIUS.control,
           backgroundColor: isSelected() ? palette().surfaceHover : "transparent",
         }}
@@ -135,16 +375,18 @@ export function SidebarPane(props: SidebarPaneProps) {
             >
               {session().title}
             </Text>
-            <Text
-              style={{
-                fontSize: 10,
-                color: palette().inkSubtle,
-                numberOfLines: 1,
-                textOverflow: "ellipsis",
-              }}
-            >
-              {pathTail(session().cwd)}
-            </Text>
+            <If when={showCwdSubtitle && Boolean(session().cwd)}>
+              <Text
+                style={{
+                  fontSize: 10,
+                  color: palette().inkSubtle,
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {pathTail(session().cwd)}
+              </Text>
+            </If>
           </View>
         </Button>
 
@@ -155,7 +397,6 @@ export function SidebarPane(props: SidebarPaneProps) {
               style={{ width: 6, height: 6, borderRadius: RADIUS.pill, backgroundColor: palette().stream.mid }}
             />
           </If>
-          <CountBadge count={session().messageCount} />
           <V2Button
             testID={`sidebar-session-archive-${session().id}`}
             variant="ghost"
@@ -171,17 +412,9 @@ export function SidebarPane(props: SidebarPaneProps) {
 
     return (
       <ContextMenu
+        testID={`sidebar-session-menu-${session().id}`}
         trigger={rowContent}
-        groups={[
-          [
-            {
-              id: `archive-${session().id}`,
-              label: shellStr("sidebar.archiveSession"),
-              danger: true,
-              onSelect: () => props.onArchiveSession(session().id),
-            },
-          ],
-        ]}
+        groups={buildSessionMenuGroups(session())}
       />
     );
   };
@@ -303,7 +536,7 @@ export function SidebarPane(props: SidebarPaneProps) {
         </View>
       </View>
 
-      {/* Session search filter + scrollable grouped session list */}
+      {/* Session search filter + scrollable project-grouped session list */}
       <View style={{ paddingHorizontal: 10, paddingTop: 10, paddingBottom: 4 }}>
         <Input
           testID="sidebar-session-search"
@@ -312,14 +545,11 @@ export function SidebarPane(props: SidebarPaneProps) {
           placeholder={shellStr("sidebar.searchPlaceholder")}
           onChange={(e) => searchQuery.set(e.value)}
           style={{
+            ...fieldStyle({ density: "compact", tone: "surface" }),
             height: 30,
             paddingHorizontal: 9,
-            borderRadius: RADIUS.control,
-            borderWidth: 1,
             borderColor: palette().border,
-            backgroundColor: palette().surface,
             fontSize: TYPOGRAPHY.fontSize.sm,
-            color: palette().ink,
           }}
         />
       </View>
@@ -333,40 +563,430 @@ export function SidebarPane(props: SidebarPaneProps) {
           gap: 10,
         }}
       >
+        {/* Running sessions section (pinned above projects) */}
         <If when={runningSessions().length > 0}>
-          <View testID="sidebar-group-running" style={{ gap: 4 }}>
+          <View testID="sidebar-group-running" style={{ gap: 3 }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 8 }}>
               <StatusChip tone="working">{shellStr("sidebar.group.running")}</StatusChip>
               <CountBadge count={runningSessions().length} />
             </View>
             <Each of={runningSessions()} key={(s) => s.id}>
-              {(session) => renderSessionRow(session)}
+              {(session) => renderSessionRow(session, true)}
             </Each>
           </View>
         </If>
 
-        <If when={recentSessions().length > 0}>
-          <View testID="sidebar-group-recent" style={{ gap: 4 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 8 }}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().inkSubtle }}>
-                {shellStr("sidebar.group.recent")}
+        {/* Projects accordion section header */}
+        <View testID="sidebar-group-projects" style={{ gap: 4 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              paddingHorizontal: 8,
+              paddingVertical: 2,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>
+                {shellStr("sidebar.group.projects")}
               </Text>
-              <CountBadge count={recentSessions().length} />
+              <CountBadge count={groupedResult().groups.length} />
             </View>
-            <Each of={recentSessions()} key={(s) => s.id}>
-              {(session) => renderSessionRow(session)}
-            </Each>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+              <V2Button
+                testID="sidebar-project-sort"
+                variant="ghost"
+                size="xs"
+                accessibilityLabel={shellStr("sidebar.project.sortLabel")}
+                onPress={() =>
+                  updatePrefs((cur) => ({ ...cur, sort: nextProjectSortMode(cur.sort) }))
+                }
+              >
+                {`⇅ ${sortLabel(prefs().sort)}`}
+              </V2Button>
+              <V2Button
+                testID="sidebar-new-project"
+                variant="ghost"
+                size="xs"
+                accessibilityLabel={shellStr("sidebar.project.newProject")}
+                onPress={() => {
+                  if (props.onNewProject) props.onNewProject();
+                  else props.onRouteChange("projects");
+                }}
+              >
+                +
+              </V2Button>
+            </View>
           </View>
-        </If>
 
-        <If when={visibleSessions().length === 0}>
-          <View style={{ paddingVertical: 18, alignItems: "center" }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkSubtle }}>
-              {shellStr("sidebar.empty")}
-            </Text>
-          </View>
-        </If>
+          {/* Project accordion groups */}
+          <Each of={groupedResult().groups} key={(g) => g.key}>
+            {(group, groupIdx) => {
+              const isExpanded = () =>
+                isProjectGroupExpanded(group(), prefs(), {
+                  activeSessionId: props.activeSessionId,
+                  hasQuery: hasQuery(),
+                });
+              const containsActive = () =>
+                Boolean(
+                  props.activeSessionId &&
+                    group().sessions.some((s) => s.id === props.activeSessionId),
+                );
+              const isShowingAll = () =>
+                hasQuery() || Boolean(showAllGroups()[group().key]);
+              const visibleGroupSessions = () =>
+                isShowingAll()
+                  ? group().sessions
+                  : group().sessions.slice(0, DEFAULT_VISIBLE_SESSIONS_PER_PROJECT);
+              const hasMoreSessions = () =>
+                !hasQuery() && group().sessions.length > DEFAULT_VISIBLE_SESSIONS_PER_PROJECT;
+
+              const projectHeaderRow = (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 4,
+                    paddingHorizontal: 6,
+                    paddingVertical: 5,
+                    borderRadius: RADIUS.control,
+                    backgroundColor: containsActive() ? palette().surface : "transparent",
+                  }}
+                >
+                  <Button
+                    testID={`sidebar-project-toggle-${groupIdx()}`}
+                    accessibilityState={{ expanded: isExpanded() }}
+                    onPress={() =>
+                      updatePrefs((cur) => toggleCollapsedGroup(cur, group().key))
+                    }
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 5,
+                    }}
+                  >
+                    <Text style={{ fontSize: 10, color: palette().inkSubtle, width: 10, textAlign: "center" }}>
+                      {isExpanded() ? "▾" : "▸"}
+                    </Text>
+                    <Text style={{ fontSize: 12, color: palette().inkSubtle, flexShrink: 0 }}>
+                      {group().daily ? "◇" : "▤"}
+                    </Text>
+                    <Text
+                      style={{
+                        flex: 1,
+                        fontSize: TYPOGRAPHY.fontSize.xs,
+                        fontWeight: containsActive() ? "600" : "500",
+                        color: containsActive() ? palette().ink : palette().inkMuted,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {group().label}
+                    </Text>
+                  </Button>
+
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
+                    <CountBadge count={group().sessions.length} />
+                    <V2Button
+                      testID={`sidebar-project-new-session-${groupIdx()}`}
+                      variant="ghost"
+                      size="xs"
+                      accessibilityLabel={`${shellStr("sidebar.project.newSession")}: ${group().label}`}
+                      onPress={() => {
+                        if (props.onNewSessionInProject) {
+                          props.onNewSessionInProject(group().cwd);
+                        } else {
+                          props.onNewSession();
+                        }
+                      }}
+                    >
+                      +
+                    </V2Button>
+                  </View>
+                </View>
+              );
+
+              return (
+                <View testID={`sidebar-project-group-${groupIdx()}`} style={{ gap: 2 }}>
+                  <ContextMenu
+                    testID={`sidebar-project-menu-${groupIdx()}`}
+                    trigger={projectHeaderRow}
+                    groups={buildProjectMenuGroups(group())}
+                  />
+
+                  <If when={isExpanded() && group().sessions.length > 0}>
+                    <View style={{ paddingLeft: 12, gap: 2 }}>
+                      <Each of={visibleGroupSessions()} key={(s) => s.id}>
+                        {(session) => renderSessionRow(session, false)}
+                      </Each>
+
+                      <If when={hasMoreSessions()}>
+                        <Button
+                          testID={`sidebar-project-show-all-${groupIdx()}`}
+                          onPress={() => {
+                            const key = group().key;
+                            showAllGroups.set({
+                              ...showAllGroups(),
+                              [key]: !showAllGroups()[key],
+                            });
+                          }}
+                          style={{
+                            paddingHorizontal: 8,
+                            paddingVertical: 4,
+                            borderRadius: RADIUS.control,
+                          }}
+                        >
+                          <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+                            {isShowingAll()
+                              ? shellStr("sidebar.project.collapse")
+                              : `${shellStr("sidebar.project.showAllPrefix")} ${group().sessions.length}${shellStr("sidebar.project.showAllSuffix") ? ` ${shellStr("sidebar.project.showAllSuffix")}` : ""}`}
+                          </Text>
+                        </Button>
+                      </If>
+                    </View>
+                  </If>
+                </View>
+              );
+            }}
+          </Each>
+
+          {/* Empty state */}
+          <If when={runningSessions().length === 0 && groupedResult().groups.length === 0}>
+            <View style={{ paddingVertical: 18, alignItems: "center" }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkSubtle }}>
+                {hasQuery() ? shellStr("sidebar.empty") : shellStr("sidebar.emptyProjects")}
+              </Text>
+            </View>
+          </If>
+
+          {/* Hidden projects restore footer */}
+          <If when={!hasQuery() && groupedResult().hiddenCount > 0}>
+            <Button
+              testID="sidebar-restore-hidden-projects"
+              onPress={() => updatePrefs((cur) => restoreAllHiddenProjects(cur))}
+              style={{
+                marginTop: 4,
+                paddingHorizontal: 8,
+                paddingVertical: 6,
+                borderRadius: RADIUS.control,
+                alignItems: "center",
+              }}
+            >
+              <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+                {`${shellStr("sidebar.project.hiddenPrefix")} ${groupedResult().hiddenCount} ${shellStr("sidebar.project.hiddenSuffix")}`}
+              </Text>
+            </Button>
+          </If>
+        </View>
       </Scroll>
+
+      {/* Rename Session Modal */}
+      <EditorialModal
+        testID="sidebar-rename-session-modal"
+        open={renameSessionTarget() !== null}
+        size="sm"
+        title={shellStr("sidebar.renameSessionTitle")}
+        onClose={() => {
+          renameSessionTarget.set(null);
+          renameSessionDraft.set("");
+        }}
+        footer={
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <V2Button
+              variant="secondary"
+              size="sm"
+              testID="sidebar-rename-session-cancel"
+              onPress={() => {
+                renameSessionTarget.set(null);
+                renameSessionDraft.set("");
+              }}
+            >
+              {shellStr("sidebar.modal.cancel")}
+            </V2Button>
+            <V2Button
+              variant="primary"
+              size="sm"
+              testID="sidebar-rename-session-confirm"
+              disabled={renameSessionDraft().trim().length === 0}
+              onPress={handleConfirmRenameSession}
+            >
+              {shellStr("sidebar.modal.confirm")}
+            </V2Button>
+          </View>
+        }
+      >
+        <Input
+          testID="sidebar-rename-session-input"
+          value={renameSessionDraft()}
+          placeholder={shellStr("sidebar.renameSessionPlaceholder")}
+          onChange={(e) => renameSessionDraft.set(e.value)}
+          onSubmit={handleConfirmRenameSession}
+          style={fieldStyle({ density: "compact" })}
+        />
+      </EditorialModal>
+
+      {/* Rename Project Modal */}
+      <EditorialModal
+        testID="sidebar-rename-project-modal"
+        open={renameProjectTarget() !== null}
+        size="sm"
+        title={shellStr("sidebar.project.renameTitle")}
+        onClose={() => {
+          renameProjectTarget.set(null);
+          renameProjectDraft.set("");
+        }}
+        footer={
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <V2Button
+              variant="secondary"
+              size="sm"
+              testID="sidebar-rename-project-cancel"
+              onPress={() => {
+                renameProjectTarget.set(null);
+                renameProjectDraft.set("");
+              }}
+            >
+              {shellStr("sidebar.modal.cancel")}
+            </V2Button>
+            <V2Button
+              variant="primary"
+              size="sm"
+              testID="sidebar-rename-project-confirm"
+              disabled={renameProjectDraft().trim().length === 0}
+              onPress={handleConfirmRenameProject}
+            >
+              {shellStr("sidebar.modal.confirm")}
+            </V2Button>
+          </View>
+        }
+      >
+        <Input
+          testID="sidebar-rename-project-input"
+          value={renameProjectDraft()}
+          placeholder={shellStr("sidebar.project.renamePlaceholder")}
+          onChange={(e) => renameProjectDraft.set(e.value)}
+          onSubmit={handleConfirmRenameProject}
+          style={fieldStyle({ density: "compact" })}
+        />
+      </EditorialModal>
+
+      {/* Move Session to Project Modal */}
+      <EditorialModal
+        testID="sidebar-move-session-modal"
+        open={moveSessionTarget() !== null}
+        size="sm"
+        title={shellStr("sidebar.moveSessionTitle")}
+        subtitle={moveSessionTarget()?.title}
+        onClose={() => moveSessionTarget.set(null)}
+        footer={
+          <V2Button
+            variant="secondary"
+            size="sm"
+            testID="sidebar-move-session-cancel"
+            onPress={() => moveSessionTarget.set(null)}
+          >
+            {shellStr("sidebar.modal.cancel")}
+          </V2Button>
+        }
+      >
+        <View style={{ gap: 6 }}>
+          <If when={moveTargetGroups().length === 0}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkSubtle }}>
+              {shellStr("sidebar.moveSessionEmpty")}
+            </Text>
+          </If>
+          <Each of={moveTargetGroups()} key={(g) => g.key}>
+            {(targetGroup, targetIdx) => (
+              <Button
+                testID={`sidebar-move-target-${targetIdx()}`}
+                onPress={() => {
+                  const session = moveSessionTarget();
+                  if (session) {
+                    props.onMoveSessionToProject?.(session.id, targetGroup().cwd);
+                  }
+                  moveSessionTarget.set(null);
+                }}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  paddingHorizontal: 10,
+                  paddingVertical: 8,
+                  borderRadius: RADIUS.control,
+                  borderWidth: 1,
+                  borderColor: palette().border,
+                  backgroundColor: palette().surfaceSubtle,
+                  gap: 8,
+                }}
+              >
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text
+                    style={{
+                      fontSize: TYPOGRAPHY.fontSize.sm,
+                      fontWeight: "500",
+                      color: palette().ink,
+                      numberOfLines: 1,
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {targetGroup().label}
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      color: palette().inkSubtle,
+                      numberOfLines: 1,
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {targetGroup().cwd}
+                  </Text>
+                </View>
+                <CountBadge count={targetGroup().sessions.length} />
+              </Button>
+            )}
+          </Each>
+        </View>
+      </EditorialModal>
+
+      {/* Delete Session Confirmation Modal */}
+      <EditorialModal
+        testID="sidebar-delete-session-modal"
+        open={deleteSessionTarget() !== null}
+        size="sm"
+        tone="danger"
+        title={shellStr("sidebar.deleteSessionTitle")}
+        subtitle={deleteSessionTarget()?.title}
+        onClose={() => deleteSessionTarget.set(null)}
+        footer={
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <V2Button
+              variant="secondary"
+              size="sm"
+              testID="sidebar-delete-session-cancel"
+              onPress={() => deleteSessionTarget.set(null)}
+            >
+              {shellStr("sidebar.modal.cancel")}
+            </V2Button>
+            <V2Button
+              variant="destructive"
+              size="sm"
+              testID="sidebar-delete-session-confirm"
+              onPress={handleConfirmDeleteSession}
+            >
+              {shellStr("sidebar.modal.deleteConfirm")}
+            </V2Button>
+          </View>
+        }
+      >
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkMuted, lineHeight: 20 }}>
+          {shellStr("sidebar.deleteSessionBody")}
+        </Text>
+      </EditorialModal>
     </View>
   );
 }

@@ -3,6 +3,7 @@
   "id": "ai.drone.desktop",
   "version": "1.0.0",
   "build": 1,
+  "icon": "assets/icon.png",
   "dependencies": {
     "drone-host-nshm": {
       "path": "ext/drone-host-nshm"

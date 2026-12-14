@@ -20,6 +20,26 @@ export function actionError(error: unknown, zh: string, en: string): string {
     return chinese ? "没有操作权限，请检查访问权限。" : "Check your access permissions and try again.";
   }
   if (code === "NOT_FOUND") return chinese ? "找不到所选内容，请刷新后再试。" : "This item is unavailable. Refresh and try again.";
+  if (code === "PDF_PARSE_FAILED") {
+    return chinese
+      ? "无法解析或渲染此 PDF 页面，可点击重试或检查原文件是否损坏。"
+      : "Could not render this PDF page. Try retrying or check if the file is corrupted.";
+  }
+  if (code === "FILE_NOT_FOUND") {
+    return chinese
+      ? "找不到本地 PDF 原文件，请确认文件未被删除后重新导入。"
+      : "Local PDF file not found. Re-import the paper.";
+  }
+  if (code === "INVALID_PATH") {
+    return chinese
+      ? "PDF 文件路径无效或原文件已被改动，请重新导入该文献。"
+      : "PDF path is invalid or the source file changed. Re-import the paper.";
+  }
+  if (code === "INVALID_FILE") {
+    return chinese
+      ? "该 PDF 页面图像过大超出渲染上限，请重试或换页查看。"
+      : "This PDF page is too large to render. Try again or switch pages.";
+  }
   if (code === "TIMEOUT" || (error instanceof Error && /timeout|timed out/i.test(error.message))) {
     return chinese ? "等待时间过长，请稍后重试。" : "The request took too long. Try again shortly.";
   }

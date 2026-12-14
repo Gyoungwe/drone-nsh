@@ -1,9 +1,8 @@
 import { Scroll, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { LiteratureRecord } from "../../client";
-import { EmptyState } from "../../primitives/Frames";
-import { MetaTag, StatusChip, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { Checkbox, EmptyState, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { BOOK_SPINE_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { formatPaperYear } from "./bibtex";
 import { isLocalPdf } from "./LazyArtifactWebView";
 import { verificationLabel, verificationTone } from "./LiteratureTable";
@@ -26,21 +25,13 @@ export interface LiteratureBookshelfProps {
   testID?: string;
 }
 
-const SPINE_COLORS = [
-  "#4A6B82", // muted slate blue
-  "#4F7762", // academic sage
-  "#8C6D46", // warm parchment ochre
-  "#7B5B6E", // muted plum
-  "#5D687A", // cool graphite blue
-] as const;
-
 function journalStripeColor(rec: LiteratureRecord): string {
   const key = `${rec.category ?? ""}|${rec.journal}`;
   let hash = 0;
   for (let i = 0; i < key.length; i++) {
     hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
   }
-  return SPINE_COLORS[hash % SPINE_COLORS.length]!;
+  return BOOK_SPINE_COLORS[hash % BOOK_SPINE_COLORS.length]!;
 }
 
 function readingProgressInfo(rec: LiteratureRecord): { label: string; ratio: number } | null {
@@ -172,31 +163,13 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                               }}
                             >
                               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
-                                <Button
+                                <Checkbox
                                   testID={`lit-check-${rec().id}`}
+                                  size="md"
+                                  checked={checked()}
                                   accessibilityLabel={rec().title}
-                                  onPress={() => props.onToggleCheck(rec().id)}
-                                  style={{
-                                    width: 18,
-                                    height: 18,
-                                    borderRadius: 4,
-                                    borderWidth: 1,
-                                    borderColor: checked() ? palette().ink : palette().borderStrong,
-                                    backgroundColor: checked() ? palette().ink : palette().surface,
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                  }}
-                                >
-                                  <Text
-                                    style={{
-                                      fontSize: 11,
-                                      fontWeight: "700",
-                                      color: checked() ? palette().primaryForeground : "transparent",
-                                    }}
-                                  >
-                                    ✓
-                                  </Text>
-                                </Button>
+                                  onCheckedChange={() => props.onToggleCheck(rec().id)}
+                                />
                                 <Text
                                   style={{
                                     fontSize: TYPOGRAPHY.fontSize.xs,

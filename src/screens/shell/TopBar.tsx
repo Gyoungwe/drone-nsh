@@ -67,7 +67,7 @@ export function TopBar(props: TopBarProps) {
           accessibilityLabel={shellStr("topbar.toggleSidebar")}
           onPress={props.onToggleSidebar}
         >
-          {props.compact ? shellStr("topbar.openSessions") : props.sidebarOpen ? "◧" : "☰"}
+          {props.compact ? shellStr("topbar.openSessions") : props.sidebarOpen ? "◧" : "≡"}
         </V2Button>
 
         <If when={Boolean(props.breadcrumbPrefix) && !props.compact}>

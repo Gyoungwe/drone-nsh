@@ -20,23 +20,24 @@ import {MemorySources} from "../conversation/Sources";
 import {railWidth,sessionTitle,workspaceLabel} from "../conversation/layout";
 import { HorizonStreamBar } from "../../motion";
 import { EditorialSheet } from "../../primitives";
-import { palette } from "../../theme";
+import { palette, RADIUS } from "../../theme";
 import { MobileTabBar } from "./MobileTabBar";
 import {
   RightInspectorPane,
   type ArtifactPreviewInfo,
   type InspectorMode,
+  type InspectorTodoItem,
 } from "./RightInspectorPane";
 import { SidebarPane, type ShellRoute } from "./SidebarPane";
 import { StatusBar } from "./StatusBar";
 import { shellStr } from "./strings";
 import { TopBar } from "./TopBar";
 
-export type { ArtifactPreviewInfo, InspectorMode, ShellRoute };
+export type { ArtifactPreviewInfo, InspectorMode, InspectorTodoItem, ShellRoute };
 export type ViewportMode = "auto" | "desktop" | "compact";
 
 type InspectorBindings = Pick<import("./RightInspectorPane").RightInspectorPaneProps,
-  "showLegacyMemory" | "memoryItems" | "onSaveMemory" | "noteContext" | "knowledgeDiffText" |
+  "todos" | "showLegacyMemory" | "memoryItems" | "onSaveMemory" | "noteContext" | "knowledgeDiffText" |
   "memoryProposals" | "onResolveMemoryProposal" |
   "knowledgeProposals" | "defaultPreviewProposalId" | "onPreviewKnowledgeProposal" | "onResolveKnowledgeProposal" |
   "proposalError" | "onClearProposalError" |
@@ -55,10 +56,24 @@ export interface WorkbenchShellProps extends InspectorBindings {
   activeProjectName?: string;
   /** Create a new research session. */
   onNewSession: () => void;
+  /** Create a new research session inside a specific project directory. */
+  onNewSessionInProject?: (cwd: string) => void;
   /** Select a session from the sidebar. */
   onSelectSession: (sessionId: string) => void;
   /** Archive a session. */
   onArchiveSession: (sessionId: string) => void;
+  /** Rename a session title. */
+  onRenameSession?: (sessionId: string, title: string) => void;
+  /** Permanently delete a session. */
+  onDeleteSession?: (sessionId: string) => void;
+  /** Move a session to another project directory. */
+  onMoveSessionToProject?: (sessionId: string, targetCwd: string) => void;
+  /** Rename a registered project space. */
+  onRenameProject?: (projectId: string, name: string) => void;
+  /** Open the Projects screen focused on a specific project. */
+  onOpenProjectSpace?: (projectIdOrCwd: string) => void;
+  /** Trigger creating a new project. */
+  onNewProject?: () => void;
   /** Workspace files shown in RightInspectorPane. */
   workspaceFiles?: readonly WorkspaceEntry[];
   /** Callback when a workspace file is clicked. */
@@ -235,15 +250,41 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     if (isCompact()) mobileSessionsOpen.set(false);
   };
 
+  const handleNewSessionInProject = (cwd: string) => {
+    if (props.onNewSessionInProject) {
+      props.onNewSessionInProject(cwd);
+    } else {
+      props.onNewSession();
+    }
+    if (isCompact()) mobileSessionsOpen.set(false);
+  };
+
+  const handleOpenProjectSpace = (projectIdOrCwd: string) => {
+    if (props.onOpenProjectSpace) {
+      props.onOpenProjectSpace(projectIdOrCwd);
+    } else {
+      props.onRouteChange("projects");
+    }
+    if (isCompact()) mobileSessionsOpen.set(false);
+  };
+
   const renderSidebar = (inSheet: boolean) => (
     <SidebarPane
       route={props.route}
       onRouteChange={handleRouteChange}
-      sessions={props.sessions.map(s=>({...s,title:sessionTitle(s.title),cwd:workspaceLabel(s.cwd)}))}
+      sessions={props.sessions.map((s) => ({ ...s, title: sessionTitle(s.title) }))}
+      projects={props.projects}
       activeSessionId={props.activeSessionId}
       onNewSession={handleNewSession}
+      onNewSessionInProject={handleNewSessionInProject}
       onSelectSession={handleSelectSession}
       onArchiveSession={props.onArchiveSession}
+      onRenameSession={props.onRenameSession}
+      onDeleteSession={props.onDeleteSession}
+      onMoveSessionToProject={props.onMoveSessionToProject}
+      onRenameProject={props.onRenameProject}
+      onOpenProjectSpace={handleOpenProjectSpace}
+      onNewProject={props.onNewProject}
       onOpenCommandPalette={props.onOpenCommandPalette}
       inSheet={inSheet}
     />
@@ -258,6 +299,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       recentArtifacts={props.recentArtifacts}
       contextUsage={props.contextUsage}
       stageSummary={props.stageSummary}
+      todos={props.todos}
       isRunning={isRunning()}
       workspacePath={props.route==="conversation" ? workspaceLabel(props.workspacePath||activeSession()?.cwd||"") : props.workspacePath ?? activeSession()?.cwd}
       showLegacyMemory={props.showLegacyMemory}
@@ -370,7 +412,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
                 {...pan.panHandlers}
                 style={{ position: "absolute", top: 0, bottom: 0, left: -5, width: 12, justifyContent: "center", alignItems: "center" }}
               >
-                <View style={{ height: 38, width: 3, backgroundColor: palette().borderStrong, borderRadius: 2 }} />
+                <View style={{ height: 38, width: 3, backgroundColor: palette().borderStrong, borderRadius: RADIUS.pill }} />
               </View>
             </View>
           </If>

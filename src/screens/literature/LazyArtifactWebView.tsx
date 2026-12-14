@@ -1,8 +1,10 @@
 import { actionError } from "../../i18n/feedback";
 import { effect, Image, Scroll, signal, Text, View, WebView } from "nsh";
+import type { LiteratureAnnotation } from "../../client";
 import { HorizonStreamBar } from "../../motion";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { buildAnnotationsScript } from "./annotations";
 import { lt } from "./strings";
 
 export type ArtifactPreviewKind = "pdf" | "html" | "mermaid";
@@ -15,6 +17,10 @@ export interface LazyArtifactWebViewProps {
   zoom?: string;
   /** Optional search highlight term injected into the rendered HTML. */
   highlightQuery?: string;
+  /** Optional saved annotations rendered onto PDF text spans via safe DOM APIs. */
+  annotations?: readonly LiteratureAnnotation[];
+  /** Current page number (used to scope annotations in single-page mode). */
+  currentPage?: number;
   onPassage?: (text: string) => void;
   /** Artifact title shown in the preview header bar. */
   title?: string;
@@ -24,6 +30,8 @@ export interface LazyArtifactWebViewProps {
   loading?: boolean;
   /** External error message if URL resolution failed. */
   error?: string | null;
+  /** Optional retry callback displayed in the error banner. */
+  onRetry?: () => void;
   /** Optional trigger callback; when provided and `open === false`, renders a lightweight placeholder bar. */
   onOpen?: () => void;
   /** Destroys and unmounts the `<WebView>` immediately. */
@@ -34,6 +42,8 @@ export interface LazyArtifactWebViewProps {
   hideHeader?: boolean;
   /** Stretch WebView to fill available vertical space (immersive reader mode). */
   fillHeight?: boolean;
+  /** Optional explicit height when `fillHeight` is false (defaults to 300). */
+  height?: number;
   /** Test ID applied directly to the mounted `<WebView>` element. */
   testID?: string;
 }
@@ -72,7 +82,12 @@ function insertBeforeLastTag(html: string, closingTag: string, snippet: string):
  */
 export function decoratePreviewHtml(
   raw: string | undefined,
-  options: { zoom?: string; highlightQuery?: string },
+  options: {
+    zoom?: string;
+    highlightQuery?: string;
+    annotations?: readonly LiteratureAnnotation[];
+    currentPage?: number;
+  },
 ): string | undefined {
   if (!raw) return undefined;
   let zoomStyle = "";
@@ -87,10 +102,17 @@ export function decoratePreviewHtml(
   const highlightScript = options.highlightQuery?.trim()
     ? buildHighlightScript(options.highlightQuery)
     : "";
-  if (!zoomStyle && !highlightScript) return raw;
+  const annotationsScript =
+    options.annotations && options.annotations.length > 0
+      ? buildAnnotationsScript(options.annotations, options.currentPage)
+      : "";
+  if (!zoomStyle && !highlightScript && !annotationsScript) return raw;
   let html = raw;
   if (zoomStyle) {
     html = insertBeforeLastTag(html, "</head>", `<style>${zoomStyle}</style>`);
+  }
+  if (annotationsScript) {
+    html = insertBeforeLastTag(html, "</body>", annotationsScript);
   }
   if (highlightScript) {
     html = insertBeforeLastTag(html, "</body>", highlightScript);
@@ -120,13 +142,20 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     }
   };
 
-  const canMountWebView = () => props.open && props.kind === "pdf" && !!props.pdfHtml && !props.loading && !props.error;
+  const canMountWebView = () =>
+    props.open &&
+    (props.kind === "pdf" || props.kind === "html" || props.kind === "mermaid") &&
+    !!props.pdfHtml &&
+    !props.loading &&
+    !props.error;
   const pageImage = () => props.pdfHtml?.match(/<img src="(data:image\/jpeg;base64,[A-Za-z0-9+/=]+)"/)?.[1];
 
   const decoratedHtml = (): string | undefined =>
     decoratePreviewHtml(props.pdfHtml, {
       zoom: props.zoom,
       highlightQuery: props.highlightQuery,
+      annotations: props.annotations,
+      currentPage: props.currentPage,
     });
 
   return (
@@ -249,7 +278,26 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
           {/* URL resolution error */}
           <If when={Boolean(props.error || webError())}>
             <View style={{ padding: 12 }}>
-              <InlineBanner tone="err" title={lt("lit.previewError")}>
+              <InlineBanner
+                tone="err"
+                title={lt("lit.previewError")}
+                actions={
+                  props.onRetry ? (
+                    <V2Button
+                      variant="secondary"
+                      size="xs"
+                      testID="lazy-webview-retry"
+                      onPress={() => {
+                        loadState.set("loading");
+                        webError.set(null);
+                        props.onRetry?.();
+                      }}
+                    >
+                      {lt("lit.previewRetry")}
+                    </V2Button>
+                  ) : undefined
+                }
+              >
                 {props.error ?? webError() ?? ""}
               </InlineBanner>
             </View>
@@ -288,7 +336,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
                       backgroundColor: palette().canvas,
                     }
                   : {
-                      height: 300,
+                      height: props.height ?? 300,
                       backgroundColor: palette().canvas,
                     }
               }

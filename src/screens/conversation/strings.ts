@@ -47,8 +47,11 @@ const ZH = {
   "conv.askTitle": "需要您的确认",
   "conv.askSingle": "单选",
   "conv.askMulti": "多选",
+  "conv.askSelectAll": "全选",
+  "conv.askClearAll": "清空",
   "conv.askNotePlaceholder": "补充说明（可选）…",
   "conv.askSubmit": "提交答复",
+  "conv.askSubmitCount": "提交答复（已选 {count} 项）",
   "conv.askSubmitted": "已提交答复",
   "conv.permTitleLow": "低风险操作确认",
   "conv.permTitleMedium": "中风险操作审批",
@@ -81,6 +84,11 @@ const ZH = {
   "conv.stressButton": "200 轮压测",
   "conv.stressBadge": "压测 {count} 条 · {ms} ms",
   "conv.batchTelemetry": "{chunks} 块 → {batches} 批",
+  "conv.jumpLatestRunning": "↓ 跳到最新回复",
+  "conv.jumpLatestIdle": "↓ 回到底部",
+  "conv.stageStartingAntigravity": "正在启动 Antigravity CLI 并建立会话…",
+  "conv.stageConnectingModel": "正在连接模型并准备回复…",
+  "conv.slashKeyHint": "Tab 快速填入 · ↑↓ 切换",
 } as const;
 
 export type ConvStringKey = keyof typeof ZH;
@@ -131,8 +139,11 @@ const EN: Record<ConvStringKey, string> = {
   "conv.askTitle": "Confirmation required",
   "conv.askSingle": "Single",
   "conv.askMulti": "Multi",
+  "conv.askSelectAll": "Select all",
+  "conv.askClearAll": "Clear",
   "conv.askNotePlaceholder": "Additional note (optional)…",
   "conv.askSubmit": "Submit answers",
+  "conv.askSubmitCount": "Submit ({count} selected)",
   "conv.askSubmitted": "Answers submitted",
   "conv.permTitleLow": "Low-risk action confirmation",
   "conv.permTitleMedium": "Medium-risk action approval",
@@ -165,6 +176,11 @@ const EN: Record<ConvStringKey, string> = {
   "conv.stressButton": "200-Turn Stress",
   "conv.stressBadge": "Stress {count} msgs · {ms} ms",
   "conv.batchTelemetry": "{chunks} chunks → {batches} batches",
+  "conv.jumpLatestRunning": "↓ Latest reply",
+  "conv.jumpLatestIdle": "↓ Jump to latest",
+  "conv.stageStartingAntigravity": "Starting Antigravity CLI session…",
+  "conv.stageConnectingModel": "Connecting to model…",
+  "conv.slashKeyHint": "Tab to fill · ↑↓ navigate",
 };
 
 /**

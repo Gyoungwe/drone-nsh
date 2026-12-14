@@ -3,6 +3,7 @@ import { effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { DroneClient, FastBrainStatus, LocalLayaStatusView } from "../../client";
 import {
+  fieldStyle,
   InlineBanner,
   MetaTag,
   Segmented,
@@ -19,6 +20,7 @@ import {
   type NormalizedLocalLayaStatus,
 } from "./helpers";
 import { settingsT as t } from "./strings";
+import { TaskAssistanceAdvancedFold } from "./TaskAssistanceAdvancedFold";
 
 type Choice = NonNullable<FastBrainStatus["mode"]> | "off";
 
@@ -41,15 +43,7 @@ export function TaskAssistance(props: {
   let generation = 0;
 
   const accept = (result: FastBrainStatus, seq = generation) => {
-    const next: FastBrainStatus = {
-      installed: result.installed,
-      mode: result.mode,
-      keySet: result.keySet,
-      model: result.model,
-      availableModels: result.availableModels,
-      latencyMs: result.latencyMs,
-      localLaya: result.localLaya,
-    };
+    const next: FastBrainStatus = { ...result };
     status.set(next);
     if (result.localLaya) {
       localLaya.set(normalizeLocalLayaStatus(result.localLaya));
@@ -491,15 +485,7 @@ export function TaskAssistance(props: {
                     }
                     update(props.client.settings.setFastBrainKey(text.trim()));
                   }}
-                  style={{
-                    height: 34,
-                    borderRadius: RADIUS.control,
-                    paddingHorizontal: 10,
-                    borderWidth: 1,
-                    borderColor: palette().borderStrong,
-                    backgroundColor: palette().canvas,
-                    color: palette().ink,
-                  }}
+                  style={fieldStyle()}
                 />
               </View>
             </If>
@@ -532,6 +518,13 @@ export function TaskAssistance(props: {
             title={testResult()!.text}
           />
         </If>
+
+        <TaskAssistanceAdvancedFold
+          client={props.client}
+          status={status()!}
+          busy={busy()}
+          onStatusUpdated={(updated) => { if (props.connected) accept(updated); }}
+        />
       </If>
 
       <If when={Boolean(error())}>

@@ -1,5 +1,3 @@
-import { fieldStyle } from "../../primitives/fields";
-import { EmptyState } from "../../primitives/Frames";
 import { formatClock, textStats } from "../../text";
 import { sections, remoteImageLink, type NoteContext } from "./notes";
 import { computed, effect, keymap, openUrl, type ViewRef, Scroll, signal, Text, View } from "nsh";
@@ -8,8 +6,11 @@ import type { KnowledgeDocument } from "../../client";
 import { language } from "../../i18n";
 import {
   EditorialModal,
+  EmptyState,
+  fieldStyle,
   InlineBanner,
   MetaTag,
+  PopoverCard,
   StatusChip,
   UnderlineTabs,
   V2Button,
@@ -226,16 +227,202 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
               >
                 {isDirty() ? kt("kb.statusDirty") : kt("kb.statusSynced")}
               </StatusChip>
-              <V2Button
-                testID="knowledge-outline-popover-btn"
-                variant={outlineOpen() ? "secondary" : "ghost"}
-                size="xs"
-                onPress={() => outlineOpen.set(!outlineOpen())}
+              <PopoverCard
+                open={outlineOpen()}
+                onOpenChange={(next) => outlineOpen.set(next)}
+                placement="bottom"
+                testID="knowledge-outline-popover"
+                trigger={
+                  <V2Button
+                    testID="knowledge-outline-popover-btn"
+                    variant={outlineOpen() ? "secondary" : "ghost"}
+                    size="xs"
+                  >
+                    {relationCount() > 0
+                      ? `${kt("kb.outlineAndRelations")} (${relationCount()})`
+                      : kt("kb.outlineAndRelations")}
+                  </V2Button>
+                }
               >
-                {relationCount() > 0
-                  ? `${kt("kb.outlineAndRelations")} (${relationCount()})`
-                  : kt("kb.outlineAndRelations")}
-              </V2Button>
+                <View style={{ width: 252, maxHeight: 360, gap: 10 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
+                      {kt("kb.outlineAndRelations")}
+                    </Text>
+                    <V2Button
+                      testID="knowledge-outline-popover-close"
+                      variant="ghost"
+                      size="xs"
+                      onPress={() => outlineOpen.set(false)}
+                    >
+                      {isZh() ? "关闭" : "Close"}
+                    </V2Button>
+                  </View>
+
+                  <Scroll style={{ maxHeight: 310 }} contentStyle={{ gap: 10 }}>
+                    {/* Outline Section — auto-hidden when empty */}
+                    <If when={outlineItems().length > 0}>
+                      <View testID="knowledge-popover-outline" style={{ gap: 4 }}>
+                        <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkSubtle }}>
+                          {kt("kb.outlineSection")}
+                        </Text>
+                        <Each of={outlineItems()} key={(_, i) => i}>
+                          {(item, idx) => (
+                            <Button
+                              testID={`knowledge-popover-outline-${idx()}`}
+                              onPress={() => {
+                                outlineOpen.set(false);
+                                item().jump();
+                              }}
+                              style={{
+                                paddingVertical: 4,
+                                paddingHorizontal: 6,
+                                paddingLeft: 6 + Math.max(0, item().depth - 1) * 10,
+                                borderRadius: RADIUS.control,
+                              }}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: 12,
+                                  color: palette().ink,
+                                  numberOfLines: 1,
+                                  textOverflow: "ellipsis",
+                                }}
+                              >
+                                {item().title}
+                              </Text>
+                            </Button>
+                          )}
+                        </Each>
+                      </View>
+                    </If>
+
+                    {/* Backlinks Section — auto-hidden when empty */}
+                    <If when={backlinkItems().length > 0}>
+                      <View
+                        testID="knowledge-popover-backlinks"
+                        style={{
+                          gap: 4,
+                          paddingTop: outlineItems().length > 0 ? 8 : 0,
+                          borderTopWidth: outlineItems().length > 0 ? 1 : 0,
+                          borderTopColor: palette().border,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkSubtle }}>
+                          {kt("kb.backlinksSection")}
+                        </Text>
+                        <Each of={backlinkItems()} key={(n) => n.path}>
+                          {(note, idx) => (
+                            <Button
+                              testID={`knowledge-popover-backlink-${idx()}`}
+                              onPress={() => {
+                                outlineOpen.set(false);
+                                props.noteContext?.open(note().path);
+                              }}
+                              style={{
+                                paddingVertical: 4,
+                                paddingHorizontal: 6,
+                                borderRadius: RADIUS.control,
+                              }}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: 12,
+                                  color: palette().ink,
+                                  numberOfLines: 1,
+                                  textOverflow: "ellipsis",
+                                }}
+                              >
+                                {`← ${note().title}`}
+                              </Text>
+                            </Button>
+                          )}
+                        </Each>
+                      </View>
+                    </If>
+
+                    {/* Related Notes Section — auto-hidden when empty */}
+                    <If when={relatedItems().length > 0}>
+                      <View
+                        testID="knowledge-popover-related"
+                        style={{
+                          gap: 4,
+                          paddingTop: outlineItems().length > 0 || backlinkItems().length > 0 ? 8 : 0,
+                          borderTopWidth: outlineItems().length > 0 || backlinkItems().length > 0 ? 1 : 0,
+                          borderTopColor: palette().border,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkSubtle }}>
+                          {kt("kb.relatedSection")}
+                        </Text>
+                        <Each of={relatedItems()} key={(n) => n.path}>
+                          {(note, idx) => (
+                            <Button
+                              testID={`knowledge-popover-related-${idx()}`}
+                              onPress={() => {
+                                outlineOpen.set(false);
+                                props.noteContext?.open(note().path);
+                              }}
+                              style={{
+                                paddingVertical: 4,
+                                paddingHorizontal: 6,
+                                borderRadius: RADIUS.control,
+                              }}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: 12,
+                                  color: palette().ink,
+                                  numberOfLines: 1,
+                                  textOverflow: "ellipsis",
+                                }}
+                              >
+                                {`↗ ${note().title}`}
+                              </Text>
+                            </Button>
+                          )}
+                        </Each>
+                      </View>
+                    </If>
+
+                    {/* Document Properties Section */}
+                    <View
+                      testID="knowledge-popover-properties"
+                      style={{
+                        gap: 4,
+                        paddingTop: relationCount() > 0 ? 8 : 0,
+                        borderTopWidth: relationCount() > 0 ? 1 : 0,
+                        borderTopColor: palette().border,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkSubtle }}>
+                        {kt("kb.docPropertiesSection")}
+                      </Text>
+                      <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkMuted }}>
+                        {props.document?.path ?? ""}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontVariant: [...TYPOGRAPHY.tabularNums],
+                          color: palette().inkSubtle,
+                        }}
+                      >
+                        {isZh()
+                          ? `${docStats().lines} 行 · ${docStats().chars} 字 · ${kt("kb.updatedAt", { time: formatUpdatedAt(props.document?.updatedAt ?? Date.now()) })}`
+                          : `${docStats().lines} lines · ${docStats().chars} chars · ${kt("kb.updatedAt", { time: formatUpdatedAt(props.document?.updatedAt ?? Date.now()) })}`}
+                      </Text>
+                      <If when={(props.document?.tags.length ?? 0) > 0}>
+                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, paddingTop: 2 }}>
+                          <Each of={props.document?.tags ?? []} key={(tag) => tag}>
+                            {(tag) => <MetaTag tone="accent">{tag()}</MetaTag>}
+                          </Each>
+                        </View>
+                      </If>
+                    </View>
+                  </Scroll>
+                </View>
+              </PopoverCard>
               <If when={Boolean(props.onOpenInConversation)}>
                 <V2Button
                   testID="knowledge-open-chat-btn"
@@ -443,206 +630,8 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
           </InlineBanner>
         </If>
 
-        {/* Reading / Source Canvas + Floating Outline & Relations Popover */}
+        {/* Reading / Source Canvas */}
         <View style={{ flex: 1, minHeight: 0, position: "relative" }}>
-          {/* Floating Lightweight Popover: Outline / Backlinks / Related / Properties */}
-          <If when={outlineOpen()}>
-            <View
-              testID="knowledge-outline-popover"
-              style={{
-                position: "absolute",
-                top: 2,
-                right: 0,
-                width: 276,
-                maxHeight: 380,
-                zIndex: 40,
-                backgroundColor: palette().surface,
-                borderRadius: RADIUS.overlay,
-                borderWidth: 1,
-                borderColor: palette().borderStrong,
-                padding: 12,
-                gap: 10,
-              }}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
-                  {kt("kb.outlineAndRelations")}
-                </Text>
-                <V2Button
-                  testID="knowledge-outline-popover-close"
-                  variant="ghost"
-                  size="xs"
-                  onPress={() => outlineOpen.set(false)}
-                >
-                  {isZh() ? "关闭" : "Close"}
-                </V2Button>
-              </View>
-
-              <Scroll style={{ maxHeight: 310 }} contentStyle={{ gap: 10 }}>
-                {/* Outline Section — auto-hidden when empty */}
-                <If when={outlineItems().length > 0}>
-                  <View testID="knowledge-popover-outline" style={{ gap: 4 }}>
-                    <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkSubtle }}>
-                      {kt("kb.outlineSection")}
-                    </Text>
-                    <Each of={outlineItems()} key={(_, i) => i}>
-                      {(item, idx) => (
-                        <Button
-                          testID={`knowledge-popover-outline-${idx()}`}
-                          onPress={() => {
-                            outlineOpen.set(false);
-                            item().jump();
-                          }}
-                          style={{
-                            paddingVertical: 4,
-                            paddingHorizontal: 6,
-                            paddingLeft: 6 + Math.max(0, item().depth - 1) * 10,
-                            borderRadius: RADIUS.control,
-                          }}
-                        >
-                          <Text
-                            style={{
-                              fontSize: 12,
-                              color: palette().ink,
-                              numberOfLines: 1,
-                              textOverflow: "ellipsis",
-                            }}
-                          >
-                            {item().title}
-                          </Text>
-                        </Button>
-                      )}
-                    </Each>
-                  </View>
-                </If>
-
-                {/* Backlinks Section — auto-hidden when empty */}
-                <If when={backlinkItems().length > 0}>
-                  <View
-                    testID="knowledge-popover-backlinks"
-                    style={{
-                      gap: 4,
-                      paddingTop: outlineItems().length > 0 ? 8 : 0,
-                      borderTopWidth: outlineItems().length > 0 ? 1 : 0,
-                      borderTopColor: palette().border,
-                    }}
-                  >
-                    <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkSubtle }}>
-                      {kt("kb.backlinksSection")}
-                    </Text>
-                    <Each of={backlinkItems()} key={(n) => n.path}>
-                      {(note, idx) => (
-                        <Button
-                          testID={`knowledge-popover-backlink-${idx()}`}
-                          onPress={() => {
-                            outlineOpen.set(false);
-                            props.noteContext?.open(note().path);
-                          }}
-                          style={{
-                            paddingVertical: 4,
-                            paddingHorizontal: 6,
-                            borderRadius: RADIUS.control,
-                          }}
-                        >
-                          <Text
-                            style={{
-                              fontSize: 12,
-                              color: palette().ink,
-                              numberOfLines: 1,
-                              textOverflow: "ellipsis",
-                            }}
-                          >
-                            {`← ${note().title}`}
-                          </Text>
-                        </Button>
-                      )}
-                    </Each>
-                  </View>
-                </If>
-
-                {/* Related Notes Section — auto-hidden when empty */}
-                <If when={relatedItems().length > 0}>
-                  <View
-                    testID="knowledge-popover-related"
-                    style={{
-                      gap: 4,
-                      paddingTop: outlineItems().length > 0 || backlinkItems().length > 0 ? 8 : 0,
-                      borderTopWidth: outlineItems().length > 0 || backlinkItems().length > 0 ? 1 : 0,
-                      borderTopColor: palette().border,
-                    }}
-                  >
-                    <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkSubtle }}>
-                      {kt("kb.relatedSection")}
-                    </Text>
-                    <Each of={relatedItems()} key={(n) => n.path}>
-                      {(note, idx) => (
-                        <Button
-                          testID={`knowledge-popover-related-${idx()}`}
-                          onPress={() => {
-                            outlineOpen.set(false);
-                            props.noteContext?.open(note().path);
-                          }}
-                          style={{
-                            paddingVertical: 4,
-                            paddingHorizontal: 6,
-                            borderRadius: RADIUS.control,
-                          }}
-                        >
-                          <Text
-                            style={{
-                              fontSize: 12,
-                              color: palette().ink,
-                              numberOfLines: 1,
-                              textOverflow: "ellipsis",
-                            }}
-                          >
-                            {`↗ ${note().title}`}
-                          </Text>
-                        </Button>
-                      )}
-                    </Each>
-                  </View>
-                </If>
-
-                {/* Document Properties Section */}
-                <View
-                  testID="knowledge-popover-properties"
-                  style={{
-                    gap: 4,
-                    paddingTop: relationCount() > 0 ? 8 : 0,
-                    borderTopWidth: relationCount() > 0 ? 1 : 0,
-                    borderTopColor: palette().border,
-                  }}
-                >
-                  <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkSubtle }}>
-                    {kt("kb.docPropertiesSection")}
-                  </Text>
-                  <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkMuted }}>
-                    {props.document?.path ?? ""}
-                  </Text>
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      fontVariant: [...TYPOGRAPHY.tabularNums],
-                      color: palette().inkSubtle,
-                    }}
-                  >
-                    {isZh()
-                      ? `${docStats().lines} 行 · ${docStats().chars} 字 · ${kt("kb.updatedAt", { time: formatUpdatedAt(props.document?.updatedAt ?? Date.now()) })}`
-                      : `${docStats().lines} lines · ${docStats().chars} chars · ${kt("kb.updatedAt", { time: formatUpdatedAt(props.document?.updatedAt ?? Date.now()) })}`}
-                  </Text>
-                  <If when={(props.document?.tags.length ?? 0) > 0}>
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, paddingTop: 2 }}>
-                      <Each of={props.document?.tags ?? []} key={(tag) => tag}>
-                        {(tag) => <MetaTag tone="accent">{tag()}</MetaTag>}
-                      </Each>
-                    </View>
-                  </If>
-                </View>
-              </Scroll>
-            </View>
-          </If>
-
           {/* Single paper surface scroll host (no inner nested gray box), kept alive across mode changes */}
           <Scroll
             testID="knowledge-scroll"
@@ -707,9 +696,13 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
                 onContentSizeChange={(event) => sourceHeight.set(Math.max(220, event.size.height + 16))}
                 onChange={(e) => { if (!props.applying) props.onDraftChange(e.value); }}
                 style={{
+                  ...fieldStyle({ multiline: true }),
                   minHeight: Math.max(sourceHeight(), props.draft.split("\n").length * 20),
+                  borderWidth: 0,
+                  backgroundColor: "transparent",
+                  paddingHorizontal: 0,
+                  paddingVertical: 0,
                   fontFamily: "monospace",
-                  color: palette().ink,
                   fontSize: TYPOGRAPHY.fontSize.sm,
                   lineHeight: 20,
                 }}

@@ -1,3 +1,4 @@
+import { mockAppConfig } from "../../tests/mocks";
 import { describe, expect, open, test } from "nsh/test";
 import { createDroneApp } from "../app/use-drone-app";
 import {
@@ -8,7 +9,7 @@ import {
 
 describe("S3-24b ProjectsScreen & RightInspectorPane redesign", () => {
   test("Narrow viewport (<720px) collapses list pane into single-row top project switcher and supports switching & creating", async () => {
-    const app = await open("./projects/__harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/projects/__harness__.tsx", {
       width: 640,
       height: 760,
       platform: "macos",
@@ -30,7 +31,7 @@ describe("S3-24b ProjectsScreen & RightInspectorPane redesign", () => {
   });
 
   test("Wide viewport shows 236px list, inline rename, goal cancel-edit & delete, archived restore, and archive-all empty state with preserved banner", async () => {
-    const app = await open("./projects/__harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/projects/__harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -167,7 +168,7 @@ describe("S3-24b ProjectsScreen & RightInspectorPane redesign", () => {
     expect(resolveWorkspaceFilePath("C:\\research\\atlas", "\\\\server\\share\\report.tsv")).toBe("\\\\server\\share\\report.tsv");
 
     // 3. Stale async listWorkspaceSubdir result after rapid cwd switch returns empty
-    const drone = createDroneApp({ kind: "mock" });
+    const drone = createDroneApp(mockAppConfig());
     try {
       await Promise.resolve();
       drone.selectProjectCwd("/research/lung-gut-atlas");
@@ -189,7 +190,7 @@ describe("S3-24b ProjectsScreen & RightInspectorPane redesign", () => {
     }
 
     // 4. Typing a new migration path and toggling trusted switch must NOT wipe cwdDraft
-    const app = await open("./projects/__harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/projects/__harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -203,5 +204,59 @@ describe("S3-24b ProjectsScreen & RightInspectorPane redesign", () => {
     await app.waitUntil(() => app.texts().join("\n").includes("已取消工作区信任标记"));
     await app.press("id:project-migrate-cwd-btn");
     await app.waitUntil(() => app.texts().join("\n").includes("/research/custom-target"));
+  });
+
+  test("Create project auto-fills default subfolder from name, supports custom override + reset, and rejects invalid custom paths", async () => {
+    const app = await open("../../tests/harnesses/screens/projects/__harness__.tsx", {
+      width: 1280,
+      height: 820,
+      platform: "macos",
+    });
+
+    await app.waitFor("id:projects-list-pane");
+
+    // 1. Core flow: only type project name without touching cwd input -> auto-fills ~/Documents/Drone/Projects/<name> and creates
+    await app.press("id:project-create-open-btn");
+    await app.waitFor("id:project-create-modal");
+    expect(app.shows("id:project-create-reset-cwd-btn")).toBe(false);
+    expect(app.texts().join("\n")).toContain("提交时将自动创建该子目录");
+
+    await app.type("id:project-create-name-input", "空间转录组肝肺轴");
+    await app.press("id:project-create-submit-btn");
+    await app.waitUntil(() =>
+      app.texts().join("\n").includes("~/Documents/Drone/Projects/空间转录组肝肺轴"),
+    );
+    expect(app.shows("id:project-create-modal")).toBe(false);
+    expect(app.texts().join("\n")).toContain("已创建科研项目「空间转录组肝肺轴」");
+
+    // 2. Custom override + invalid path rejection + reset to default restores auto-follow
+    await app.press("id:project-create-open-btn");
+    await app.waitFor("id:project-create-modal");
+    await app.type("id:project-create-name-input", "肿瘤微环境");
+
+    // Manually enter an invalid path -> rejected with error banner
+    await app.clear("id:project-create-cwd-input");
+    await app.type("id:project-create-cwd-input", "../bad");
+    await app.waitFor("id:project-create-reset-cwd-btn");
+    await app.press("id:project-create-submit-btn");
+    await app.waitFor("id:project-create-error");
+    expect(app.texts().join("\n")).toContain("..");
+
+    // Custom path should not be overwritten while customized
+    await app.type("id:project-create-name-input", "二期");
+    expect(app.shows("id:project-create-reset-cwd-btn")).toBe(true);
+
+    // Click '恢复默认目录' -> restores default path for current name, clears error, and re-enables auto-follow
+    await app.press("id:project-create-reset-cwd-btn");
+    await app.waitUntil(() => !app.shows("id:project-create-reset-cwd-btn"));
+    expect(app.shows("id:project-create-error")).toBe(false);
+
+    // Further name edits follow automatically again
+    await app.type("id:project-create-name-input", "队列");
+    await app.press("id:project-create-submit-btn");
+    await app.waitUntil(() =>
+      app.texts().join("\n").includes("~/Documents/Drone/Projects/肿瘤微环境二期队列"),
+    );
+    expect(app.shows("id:project-create-modal")).toBe(false);
   });
 });
