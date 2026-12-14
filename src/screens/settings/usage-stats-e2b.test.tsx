@@ -2,13 +2,18 @@ import { expect, open, test } from "nsh/test";
 import { createDroneClient, RustPipeDriver, type PipeTransport } from "../../client";
 import { isSafeUsageKey, isValidUsageCategory, trackUsageEvent } from "../../lib/usage-telemetry";
 import {
+  aggregateMonthlyBuckets,
+  buildDailyCalendarWeeks,
   buildHeatmapGrid,
   computeHeatmapMetrics,
+  computeHeatmapWindowSummary,
   formatCompactTokens,
   formatHeatmapDateLabel,
+  formatHeatmapMonthLabel,
   formatUsd,
   getDimensionValue,
   getHeatLevel,
+  sliceRecentDailyBuckets,
 } from "./UsageHeatmapCard";
 import { formatUsageKeyLabel } from "./UsageStatsSection";
 
@@ -313,4 +318,153 @@ test("P2-2: 53-week heatmap metrics fit cleanly at 1200x832 and 1440x900 without
   const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   await app.waitFor(`id:heatmap-cell-${todayYmd}`);
   expect(app.texts().join("\n")).toContain("插件/工具");
+});
+
+test("v0.40.1-heatmap-scale: pure aggregation for month/day handles cross-year, empty, all-zero, single-day peak & calendar alignment", async () => {
+  // Empty input
+  expect(aggregateMonthlyBuckets([], "tokens")).toEqual([]);
+  expect(sliceRecentDailyBuckets([], "tokens")).toEqual([]);
+  expect(buildDailyCalendarWeeks([])).toEqual([]);
+  expect(computeHeatmapWindowSummary("month", [], "tokens", true)).toEqual({
+    scale: "month",
+    totalValue: 0,
+    activeCount: 0,
+    peakLabel: null,
+    peakValue: 0,
+  });
+
+  // Helper to create a daily point
+  const mkDay = (date: string, tokens: number, requests = 0, costUsd = 0, skills = 0) => ({
+    date,
+    total: skills,
+    skills,
+    mcp: 0,
+    connectors: 0,
+    plugins: 0,
+    tools: 0,
+    ui: 0,
+    tokens,
+    requests,
+    costUsd,
+  });
+
+  // All-zero input
+  const allZero = [mkDay("2025-12-30", 0), mkDay("2025-12-31", 0), mkDay("2026-01-01", 0)];
+  const zeroMonths = aggregateMonthlyBuckets(allZero, "tokens");
+  expect(zeroMonths.length).toBe(2);
+  expect(zeroMonths[0]!.monthKey).toBe("2025-12");
+  expect(zeroMonths[1]!.monthKey).toBe("2026-01");
+  expect(zeroMonths.every((m) => m.level === 0 && m.activeDays === 0 && m.peakDate === null)).toBe(true);
+  const zeroDays = sliceRecentDailyBuckets(allZero, "tokens", 30);
+  expect(zeroDays.every((d) => d.level === 0 && d.value === 0)).toBe(true);
+  expect(zeroDays[2]!.isLatest).toBe(true);
+
+  // Cross-year boundary with 14 months -> capped to latest 12 months in ascending order
+  const crossYearPoints = [
+    mkDay("2025-01-15", 100),
+    mkDay("2025-02-15", 200),
+    mkDay("2025-03-15", 300),
+    mkDay("2025-04-15", 400),
+    mkDay("2025-05-15", 500),
+    mkDay("2025-06-15", 600),
+    mkDay("2025-07-15", 700),
+    mkDay("2025-08-15", 800),
+    mkDay("2025-09-15", 900),
+    mkDay("2025-10-15", 1000),
+    mkDay("2025-11-15", 1100),
+    mkDay("2025-12-20", 1200, 10, 1.5, 2),
+    mkDay("2025-12-31", 2800, 20, 3.0, 4),
+    mkDay("2026-01-01", 500, 5, 0.5, 1),
+    mkDay("2026-02-10", 1000, 8, 1.0, 3),
+  ];
+  const monthly = aggregateMonthlyBuckets(crossYearPoints, "tokens", 12);
+  expect(monthly.length).toBe(12);
+  expect(monthly[0]!.monthKey).toBe("2025-03");
+  expect(monthly[11]!.monthKey).toBe("2026-02");
+
+  const dec = monthly.find((m) => m.monthKey === "2025-12")!;
+  expect(dec.value).toBe(4000);
+  expect(dec.activeDays).toBe(2);
+  expect(dec.peakDate).toBe("2025-12-31");
+  expect(dec.peakValue).toBe(2800);
+  expect(dec.requests).toBe(30);
+  expect(dec.costUsd).toBe(4.5);
+  expect(dec.level).toBe(4); // max month in 12-month window
+  expect(formatHeatmapMonthLabel("2025-12", true)).toBe("2025年12月");
+  expect(formatHeatmapMonthLabel("2026-01", false)).toBe("Jan 2026");
+
+  // Single-day peak in 30-day slice & Monday-first calendar weeks
+  const thirtyFiveDays = Array.from({ length: 35 }, (_, idx) => {
+    const d = new Date(2026, 10, 10 + idx, 12, 0, 0);
+    const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    return mkDay(ymd, idx === 34 ? 9_000_000 : 0);
+  });
+  const recent30 = sliceRecentDailyBuckets(thirtyFiveDays, "tokens", 30);
+  expect(recent30.length).toBe(30);
+  expect(recent30[29]!.isLatest).toBe(true);
+  expect(recent30[29]!.level).toBe(4);
+  expect(recent30.slice(0, 29).every((d) => d.level === 0)).toBe(true);
+
+  const calWeeks = buildDailyCalendarWeeks(recent30);
+  expect(calWeeks.length).toBeGreaterThanOrEqual(5);
+  expect(calWeeks.every((row) => row.length === 7)).toBe(true);
+  const nonNullCount = calWeeks.flat().filter(Boolean).length;
+  expect(nonNullCount).toBe(30);
+
+  const daySummary = computeHeatmapWindowSummary("day", thirtyFiveDays, "tokens", true);
+  expect(daySummary.totalValue).toBe(9_000_000);
+  expect(daySummary.activeCount).toBe(1);
+  expect(daySummary.peakValue).toBe(9_000_000);
+  expect(daySummary.peakLabel).toBe("12月14日");
+});
+
+test("v0.40.1-heatmap-scale: UI switches 年 -> 月 -> 日 -> 年 with accurate subtitles and interactive selection", async () => {
+  const app = await open("./__s3_32b_harness__.tsx", {
+    width: 1200,
+    height: 832,
+    platform: "macos",
+    host: { params: { initialTab: "usage" } },
+  });
+
+  // Default scale is Year ("年")
+  await app.waitFor("id:usage-heatmap-scale-switcher");
+  await app.waitFor("id:heatmap-scale-year");
+  await app.waitFor("id:heatmap-scale-month");
+  await app.waitFor("id:heatmap-scale-day");
+  await app.waitFor("id:usage-heatmap-grid");
+  expect(app.texts().join("\n")).toContain("近 53 周");
+
+  // Switch to Month ("月")
+  await app.press("id:heatmap-scale-month");
+  await app.waitFor("id:usage-heatmap-month-grid");
+  expect(app.shows("id:usage-heatmap-grid")).toBe(false);
+  expect(app.texts().join("\n")).toContain("近 12 个月");
+
+  // Click current month card -> bottom summary shows monthly details
+  const now = new Date();
+  const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  await app.waitFor(`id:heatmap-month-${currentMonthKey}`);
+  await app.press(`id:heatmap-month-${currentMonthKey}`);
+  await app.waitFor("id:heatmap-selected-summary");
+  expect(app.texts().join("\n")).toContain(`${now.getFullYear()}年${now.getMonth() + 1}月`);
+
+  // Switch to Day ("日")
+  await app.press("id:heatmap-scale-day");
+  await app.waitFor("id:usage-heatmap-day-grid");
+  expect(app.shows("id:usage-heatmap-month-grid")).toBe(false);
+  expect(app.texts().join("\n")).toContain("近 30 天");
+  await app.waitFor("id:heatmap-day-today-badge");
+
+  // Click today's day cell -> bottom summary shows exact daily token/capability details
+  const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  await app.waitFor(`id:heatmap-day-${todayYmd}`);
+  await app.press(`id:heatmap-day-${todayYmd}`);
+  await app.waitFor("id:heatmap-selected-summary");
+  expect(app.texts().join("\n")).toContain("21.4M token · 158 个请求 · $14.87");
+
+  // Switch back to Year ("年")
+  await app.press("id:heatmap-scale-year");
+  await app.waitFor("id:usage-heatmap-grid");
+  expect(app.shows("id:usage-heatmap-day-grid")).toBe(false);
+  expect(app.texts().join("\n")).toContain("近 53 周");
 });
