@@ -200,3 +200,48 @@ test("附件失效时阻止发送，保留草稿并允许移除", async () => {
   await app.press("id:attachment-remove-att-py");
   expect(app.shows("id:conv-error-banner")).toBe(false);
 });
+
+test("InlineAskCard 完整显示多行长 prompt、支持多选全选清空并提交正确 payload", async () => {
+  const app = await open("./__ask_harness__.tsx", { width: 800, height: 820 });
+  await app.waitFor("id:ask-card-ask-mcp-long");
+
+  // Long multi-line prompt must expand naturally without 65px clipping
+  const promptBox = app.layout("id:ask-prompt-q-mcp")!;
+  expect(promptBox.clipped).toBe(false);
+  expect(promptBox.height > 100).toBe(true);
+  const fullText = app.texts().join("\n");
+  expect(fullText).toContain("1. PubMed MCP");
+  expect(fullText).toContain("4. AlphaFold DB MCP");
+
+  // Select all via ask-toggle-all-<qid>
+  expect(app.texts()).toContain("全选");
+  await app.press("id:ask-toggle-all-q-mcp");
+  expect(app.texts()).toContain("清空");
+  expect(app.texts()).toContain("提交答复（已选 4 项）");
+
+  // Clear all via ask-toggle-all-<qid>
+  await app.press("id:ask-toggle-all-q-mcp");
+  expect(app.texts()).toContain("全选");
+  expect(app.texts()).toContain("提交答复");
+
+  // Select all, toggle off one option, add note, and verify submitted payload
+  await app.press("id:ask-toggle-all-q-mcp");
+  await app.press("Ensembl 基因组坐标服务（Apache-2.0）");
+  expect(app.texts()).toContain("提交答复（已选 3 项）");
+  await app.type("id:ask-note-q-mcp", "仅限只读查询");
+  await app.press("id:ask-submit-ask-mcp-long");
+  await app.waitFor("id:ask-submitted-payload");
+
+  const payload = JSON.parse(app.texts().find((t) => t.startsWith("{"))!);
+  expect(payload).toEqual({
+    requestId: "ask-mcp-long",
+    answers: {
+      "q-mcp": [
+        "PubMed 文献检索服务（NCBI）",
+        "UniProt 蛋白注释服务（EMBL-EBI）",
+        "AlphaFold 结构预测库（CC BY 4.0）",
+        "仅限只读查询",
+      ],
+    },
+  });
+});

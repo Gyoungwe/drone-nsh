@@ -117,7 +117,7 @@ export function ReviewDialogs(props: { reviews: ReturnType<typeof createReviews>
             accessibilityLabel={title} closeOnBackdropPress={false} closeOnEscape={!reviews.busy()}
             closeOnSwipe={false} onOpenChange={event => { if (!event.open) defer(); }}
             backdropStyle={{ backgroundColor: palette().backdrop }}
-            style={{ ...modalStyle(540), maxHeight: "94%",
+            style={{ ...modalStyle(ask ? 600 : 540), maxHeight: "94%",
               top: windowSize().width < 600 ? -44 : 0,
               padding: windowSize().width < 480 ? 16 : 22 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
