@@ -457,3 +457,79 @@ test("running sub-bot lives only in bottom running pill and appears as 1-line re
   expect(finishedText).toContain("核验肺肠轴多组学基准与引文一致性");
   expect(finishedText).toContain("已完成");
 });
+
+test("sessions.send immediately refreshes and syncs onContextUsageChange and shows Antigravity startup stage before first delta", async () => {
+  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  await app.press("id:review-later");
+  await wait(40);
+
+  const beforeSync = app.texts().find((t) => t.startsWith("ctx:")) ?? "";
+  expect(beforeSync.startsWith("ctx:1:")).toBe(true);
+
+  // Switch to Antigravity model with delayed first delta
+  await app.press("id:harness-ag-pending");
+  await app.type("id:conversation-input", "继续");
+  await app.press("id:composer-send-btn");
+  await wait(30);
+
+  // Immediately shows Antigravity CLI startup stage before first stream_delta arrives
+  expect(app.shows("id:conv-active-stage")).toBe(true);
+  expect(app.texts().join("\n")).toContain("正在启动 Antigravity CLI 并建立会话…");
+
+  // Context usage is refreshed immediately after sessions.send resolves (before stream_delta done)
+  await app.waitUntil(() => {
+    const label = app.texts().find((t) => t.startsWith("ctx:")) ?? "";
+    return label.startsWith("ctx:2:") && label !== beforeSync;
+  });
+
+  // Once stream_delta arrives, startup stage clears cleanly
+  await wait(160);
+  expect(app.shows("id:conv-active-stage")).toBe(false);
+  expect(app.texts().join("\n")).toContain("Antigravity 已连接并开始回复。");
+});
+
+test("scrolling up in conversation reveals floating jump-to-latest button and clicking returns to bottom", async () => {
+  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 760 });
+  await app.press("id:review-later");
+  await wait(40);
+
+  // Load 200-turn dataset so list is tall and scrollable
+  await app.press("id:harness-trigger-stress");
+  await app.waitFor("id:conv-stress-badge");
+  await wait(60);
+
+  // Scroll upward away from bottom -> floating button appears
+  await app.scroll("id:conversation-message-list", -800);
+  await app.waitFor("id:conv-jump-latest-btn");
+  expect(app.shows("id:conv-jump-latest-btn")).toBe(true);
+  expect(app.texts().join("\n")).toContain("↓ 回到底部");
+
+  // Click floating button -> scrolls back to latest and hides button
+  await app.press("id:conv-jump-latest-btn");
+  await app.waitUntil(() => !app.shows("id:conv-jump-latest-btn"));
+  expect(app.shows("id:conv-jump-latest-btn")).toBe(false);
+});
+
+test("slash command palette supports ArrowDown/ArrowUp navigation and Tab quick fill into input", async () => {
+  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  await app.press("id:review-later");
+  await wait(60);
+
+  await app.type("id:conversation-input", "/");
+  await app.waitFor("id:composer-commands");
+  expect(app.shows("id:composer-commands-hint")).toBe(true);
+  expect(app.texts().join("\n")).toContain("Tab 快速填入 · ↑↓ 切换");
+
+  // Navigate to second item and press Tab to fill "/<cmd> " into input
+  await app.keyboard.press("down");
+  await wait(20);
+  await app.keyboard.press("tab");
+  await app.waitUntil(() => !app.shows("id:composer-commands"));
+  expect(app.shows("id:composer-commands")).toBe(false);
+
+  // Typing additional args and sending confirms Tab filled the slash command with trailing space
+  await app.type("id:conversation-input", "arg1");
+  await app.press("id:composer-send-btn");
+  await wait(120);
+  expect(app.texts().join("\n")).toContain("arg1");
+});

@@ -1,5 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
-import { createMockFixtureDriver, type DroneClient, type ModelInfo } from "../../client";
+import { applyHistoryTokenDelta, createMockFixtureDriver, type DroneClient, type ModelInfo } from "../../client";
 import { ActionChip } from "../../primitives";
 import { applyDroneTheme, type InsectId, palette } from "../../theme";
 import { ConversationScreen } from "./ConversationScreen";
@@ -22,6 +22,13 @@ const HARNESS_MODELS: readonly ModelInfo[] = [
     enabled: true,
   },
   {
+    provider: "antigravity",
+    id: "gemini-3-pro",
+    label: "Antigravity Gemini",
+    contextWindow: 200_000,
+    enabled: true,
+  },
+  {
     provider: "legacy",
     id: "disabled-legacy-v1",
     label: "Disabled Legacy v1",
@@ -41,13 +48,17 @@ function ConversationTestHarness() {
   const selectedModelId = signal("claude-sonnet-4");
   const failNextSend = signal(false);
   const slowStreamMode = signal(false);
+  const pendingSendMode = signal(false);
   const previewedAttachment = signal<string | null>(null);
   const stressInfo = signal<string | null>(null);
   const stressTrigger = signal(0);
   const forkedMessageId = signal<string | null>(null);
   const batchSummary = signal("batches:0");
   let abortCount = 0;
+  let contextSyncCount = 0;
+  let sendCount = 0;
   const abortCounterText = signal("aborts:0");
+  const contextSyncText = signal("ctx:0:0");
 
   // Wrap mock client so tests can deterministically trigger send failure or slow streaming
   const wrappedClient: DroneClient = {
@@ -63,6 +74,20 @@ function ConversationTestHarness() {
         if (failNextSend()) {
           failNextSend.set(false);
           throw new Error("Simulated network timeout (504)");
+        }
+        sendCount += 1;
+        if (pendingSendMode()) {
+          const messageId = `pending-msg-${Date.now()}`;
+          setTimeout(() => {
+            mock.emitDemoEvent({
+              type: "stream_delta",
+              sessionId,
+              messageId,
+              delta: "Antigravity 已连接并开始回复。",
+              done: true,
+            });
+          }, 140);
+          return { messageId };
         }
         if (slowStreamMode()) {
           const messageId = `slow-msg-${Date.now()}`;
@@ -83,6 +108,13 @@ function ConversationTestHarness() {
           return { messageId };
         }
         return mock.sessions.send(sessionId, text);
+      },
+      async contextUsage(sessionId) {
+        const base = await mock.sessions.contextUsage(sessionId);
+        if (sendCount > 0) {
+          return applyHistoryTokenDelta(base, sendCount * 1000);
+        }
+        return base;
       },
       async abort(sessionId) {
         abortCount += 1;
@@ -205,6 +237,17 @@ function ConversationTestHarness() {
             });
           }}
         />
+        <ActionChip
+          label="ag-pending"
+          testID="harness-ag-pending"
+          onPress={() => {
+            selectedModelId.set("antigravity/gemini-3-pro");
+            pendingSendMode.set(true);
+          }}
+        />
+        <Text testID="harness-context-sync" style={{ fontSize: 10, color: palette().inkSubtle }}>
+          {contextSyncText()}
+        </Text>
         <Text testID="harness-abort-count" style={{ fontSize: 10, color: palette().inkSubtle }}>
           {abortCounterText()}
         </Text>
@@ -242,6 +285,10 @@ function ConversationTestHarness() {
         onSelectModel={(id) => selectedModelId.set(id)}
         onForkMessage={(msg) => forkedMessageId.set(msg.id)}
         onOpenAttachment={(att) => previewedAttachment.set(att.path)}
+        onContextUsageChange={(usage) => {
+          contextSyncCount += 1;
+          contextSyncText.set(`ctx:${contextSyncCount}:${usage.usedTokens}`);
+        }}
         onMetricsChange={(m) =>
           batchSummary.set(`batches:${m.batcher.flushedBatches}:chunks:${m.batcher.receivedChunks}`)
         }

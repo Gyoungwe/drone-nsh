@@ -81,6 +81,11 @@ const ZH = {
   "conv.stressButton": "200 轮压测",
   "conv.stressBadge": "压测 {count} 条 · {ms} ms",
   "conv.batchTelemetry": "{chunks} 块 → {batches} 批",
+  "conv.jumpLatestRunning": "↓ 跳到最新回复",
+  "conv.jumpLatestIdle": "↓ 回到底部",
+  "conv.stageStartingAntigravity": "正在启动 Antigravity CLI 并建立会话…",
+  "conv.stageConnectingModel": "正在连接模型并准备回复…",
+  "conv.slashKeyHint": "Tab 快速填入 · ↑↓ 切换",
 } as const;
 
 export type ConvStringKey = keyof typeof ZH;
@@ -165,6 +170,11 @@ const EN: Record<ConvStringKey, string> = {
   "conv.stressButton": "200-Turn Stress",
   "conv.stressBadge": "Stress {count} msgs · {ms} ms",
   "conv.batchTelemetry": "{chunks} chunks → {batches} batches",
+  "conv.jumpLatestRunning": "↓ Latest reply",
+  "conv.jumpLatestIdle": "↓ Jump to latest",
+  "conv.stageStartingAntigravity": "Starting Antigravity CLI session…",
+  "conv.stageConnectingModel": "Connecting to model…",
+  "conv.slashKeyHint": "Tab to fill · ↑↓ navigate",
 };
 
 /**

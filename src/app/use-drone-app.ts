@@ -219,6 +219,11 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
   let artifactPreviewSeq = 0;
   let modelsRefreshSeq = 0;
+  let lastContextRefreshSessionId: string | null = null;
+  let lastContextRefreshAt = 0;
+  let contextRefreshInFlightSessionId: string | null = null;
+  let streamDeltaContextRefreshedFor: string | null = null;
+  const CONTEXT_EVENT_REFRESH_MIN_MS = 1200;
   const resolvingProposalIds = new Set<string>();
   const resolvingKnowledgeProposalIds = new Set<string>();
 
@@ -250,6 +255,42 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const refreshSessionContext = (sessionId: string, activeClient: DroneClient) =>
     refreshIfCurrent(activeClient, () => activeClient.sessions.contextUsage(sessionId),
       usage => contextUsage.set(usage), () => activeSessionId() === sessionId);
+
+  const needsContextBreakdown = () => {
+    const usage = contextUsage();
+    return !usage.breakdown || usage.usedTokens === 0;
+  };
+
+  const maybeRefreshSessionContext = (sessionId: string, activeClient: DroneClient) => {
+    if (activeSessionId() !== sessionId || !needsContextBreakdown()) return;
+    const now = Date.now();
+    if (
+      contextRefreshInFlightSessionId === sessionId ||
+      (lastContextRefreshSessionId === sessionId && now - lastContextRefreshAt < CONTEXT_EVENT_REFRESH_MIN_MS)
+    ) {
+      return;
+    }
+    lastContextRefreshSessionId = sessionId;
+    lastContextRefreshAt = now;
+    contextRefreshInFlightSessionId = sessionId;
+    void refreshSessionContext(sessionId, activeClient).finally(() => {
+      if (contextRefreshInFlightSessionId === sessionId) {
+        contextRefreshInFlightSessionId = null;
+      }
+    });
+  };
+
+  const syncContextUsage = (sessionId: string, usage: ContextUsageSnapshot) => {
+    if (activeSessionId() === sessionId) {
+      contextUsage.set(usage);
+    }
+  };
+
+  const refreshActiveContext = (sessionId: string) => {
+    if (activeSessionId() === sessionId) {
+      void refreshSessionContext(sessionId, client());
+    }
+  };
 
   const refreshSessionsList = (activeClient: DroneClient) =>
     refreshIfCurrent(activeClient, () => activeClient.sessions.list(), list => sessions.set(list));
@@ -300,6 +341,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
           const pct =
             event.progress !== undefined ? ` · ${Math.round(event.progress * 100)}%` : "";
           stageSummary.set(`${taskLabel(event.stage)}${pct}`);
+          if (needsContextBreakdown()) {
+            maybeRefreshSessionContext(event.sessionId, activeClient);
+          }
         }
         sessions.update((list) =>
           list.map((s) =>
@@ -311,12 +355,22 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
       case "stream_delta": {
         if (event.done) {
+          if (streamDeltaContextRefreshedFor === event.sessionId) {
+            streamDeltaContextRefreshedFor = null;
+          }
           void refreshSessionsList(activeClient);
           void refreshKnowledgeProposals(activeClient);
           if (event.sessionId === activeSessionId()) {
             void refreshSessionContext(event.sessionId, activeClient);
             void refreshWorkspaceFiles(activeCwd(), activeClient);
           }
+        } else if (
+          event.sessionId === activeSessionId() &&
+          streamDeltaContextRefreshedFor !== event.sessionId &&
+          !contextUsage().breakdown
+        ) {
+          streamDeltaContextRefreshedFor = event.sessionId;
+          maybeRefreshSessionContext(event.sessionId, activeClient);
         }
         break;
       }
@@ -495,6 +549,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
   const openSession = (sessionId: string) => {
     if (leavingBlocked()) return;
+    streamDeltaContextRefreshedFor = null;
     const prev = route();
     const found = sessions().find((s) => s.id === sessionId);
     const targetCwd = found?.cwd || activeCwd();
@@ -589,6 +644,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       thinkingLevel: options?.home?.thinkingLevel,
     });
     if (client() !== cur) return created;
+    streamDeltaContextRefreshedFor = null;
     if (options?.home) firstTurn = { sessionId: created.id, prompt: options.home };
     batch(() => {
       if (!cwd) defaultCwd.set(created.cwd);
@@ -1270,6 +1326,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     commandActions,
 
     // Actions
+    syncContextUsage,
+    refreshActiveContext,
     setRoute,
     openConversation,
     openSession,

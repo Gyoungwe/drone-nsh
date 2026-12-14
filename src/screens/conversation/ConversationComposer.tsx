@@ -1,5 +1,5 @@
 import { modelHasEmbeddedEffort, modelOptions as availableOptions, modelRef } from "../../client/model-options";
-import { Image, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, Image, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
@@ -170,6 +170,45 @@ export function ConversationComposer(props: ConversationComposerProps) {
     }
     return merged.slice(0, MAX_VISIBLE_SLASH_COMMANDS);
   };
+  const selectedSlashIndex = signal(0);
+  const slashMenuOpen = computed(() => props.draft.startsWith("/") && commands().length > 0);
+  const clampedSlashIndex = () => {
+    const len = commands().length;
+    if (len === 0) return 0;
+    return Math.min(Math.max(0, selectedSlashIndex()), len - 1);
+  };
+
+  effect(() => {
+    void props.draft;
+    selectedSlashIndex.set(0);
+  });
+
+  effect(() => {
+    if (!slashMenuOpen()) return;
+    return keymap.bind(
+      {
+        tab: () => {
+          const list = commands();
+          if (list.length === 0) return;
+          const cmd = list[clampedSlashIndex()];
+          if (cmd) {
+            props.onDraftChange("/" + cmd.name + " ");
+          }
+        },
+        down: () => {
+          const list = commands();
+          if (list.length === 0) return;
+          selectedSlashIndex.set((clampedSlashIndex() + 1) % list.length);
+        },
+        up: () => {
+          const list = commands();
+          if (list.length === 0) return;
+          selectedSlashIndex.set((clampedSlashIndex() - 1 + list.length) % list.length);
+        },
+      },
+      { when: "always", overFocused: true, repeat: true },
+    );
+  });
   const thinkingOptions = () => levels.map((value, index) => ({
     value, label: language() === "zh" ? "思考 · " + names[index] : "Thinking · " + value,
   }));
@@ -342,7 +381,9 @@ export function ConversationComposer(props: ConversationComposerProps) {
         >
           <Scroll style={{ maxHeight: 240 }} contentStyle={{ gap: 3 }}>
             <Each of={commands()} key={item => item.name}>
-              {item => (
+              {item => {
+                const isSelected = () => commands()[clampedSlashIndex()]?.name === item().name;
+                return (
                 <Button
                   testID={"slash-" + item().name}
                   onPress={() => item().run()}
@@ -354,7 +395,9 @@ export function ConversationComposer(props: ConversationComposerProps) {
                     paddingHorizontal: 8,
                     paddingVertical: 5,
                     borderRadius: RADIUS.control,
-                    backgroundColor: palette().surfaceSubtle,
+                    borderWidth: 1,
+                    borderColor: isSelected() ? palette().borderStrong : "transparent",
+                    backgroundColor: isSelected() ? palette().surfaceHover : palette().surfaceSubtle,
                   }}
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
@@ -397,9 +440,24 @@ export function ConversationComposer(props: ConversationComposerProps) {
                     </Text>
                   </View>
                 </Button>
-              )}
+                );
+              }}
             </Each>
           </Scroll>
+          <View
+            testID="composer-commands-hint"
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "flex-end",
+              paddingTop: 4,
+              paddingHorizontal: 4,
+            }}
+          >
+            <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+              {ct("conv.slashKeyHint")}
+            </Text>
+          </View>
         </View>
       </If>
       <If when={mention() !== undefined}>

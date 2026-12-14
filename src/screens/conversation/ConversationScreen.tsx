@@ -6,7 +6,8 @@ import {hydrateChild, upsertTrace, updateChildren} from "./turn";
 import { resetSource, turnMemory } from "./Sources";
 import { TurnProposals } from "./TurnProposals";
 import { actionError, taskLabel } from "../../i18n/feedback";
-import { batch, effect, List, signal, View } from "nsh";
+import { batch, effect, List, type ListRef, type ScrollEvent, signal, Text, View } from "nsh";
+import { Button } from "nsh/base";
 import {
   applyHistoryTokenDelta,
   type ChatMessage,
@@ -20,7 +21,7 @@ import {
   type SubagentHandoffSnapshot,
 } from "../../client";
 import { InlineBanner, MetaTag, V2Button } from "../../primitives";
-import { palette, type InsectId } from "../../theme";
+import { palette, RADIUS, type InsectId } from "../../theme";
 import { type AttachmentChipItem, ConversationComposer } from "./ConversationComposer";
 import { createReviews, ReviewDialogs } from "./ReviewDialogs";
 import { MessageRow } from "./MessageRow";
@@ -71,6 +72,8 @@ export interface ConversationScreenProps {
   readonly onSelectModel?: (modelId: string) => void;
   /** Triggered when the user clicks "从此处分叉" in a turn-end metadata row. */
   readonly onForkMessage?: (message: ChatMessage) => void;
+  /** Triggered whenever conversation context usage is loaded or refreshed. */
+  readonly onContextUsageChange?: (usage: ContextUsageSnapshot) => void;
   readonly testID?: string;
 }
 
@@ -103,8 +106,11 @@ export function ConversationScreen(props: ConversationScreenProps) {
   const errorMessage = signal<string | null>(null);
   const files=useFiles(props,value=>errorMessage.set(value));
   const {attachments}=files;
-  let scrollY=0;
-  let restoreY:number|null=null;
+  let listRef: ListRef | null = null;
+  let scrollY = 0;
+  let maxScrollY = 0;
+  let restoreY: number | null = null;
+  const awayFromBottom = signal(false);
   effect(()=>{
     const rows=messages();
     let start=rows.length;
@@ -142,6 +148,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
   let activeBatcher: StreamDeltaBatcher | null = null;
   let stageStartedAt: number | null = null;
+  let pendingConnectStage = false;
   let suppressAutoDequeue = false;
   let streamTerminated = false;
   let turnGen = 0;
@@ -223,6 +230,45 @@ export function ConversationScreen(props: ConversationScreenProps) {
     void dispatchPrompt(head.text, head.attachments ?? []);
   };
 
+  const isAntigravityModel = (ref?: string): boolean => {
+    if (!ref) return false;
+    if (ref.toLowerCase().startsWith("antigravity/")) return true;
+    const matched = (props.models ?? []).find(
+      (m) => `${m.provider}/${m.id}` === ref || m.id === ref,
+    );
+    return matched?.provider?.toLowerCase() === "antigravity";
+  };
+
+  const handleListScroll = (e: ScrollEvent) => {
+    const offsetY = e.offset?.y ?? 0;
+    scrollY = offsetY;
+    if (offsetY > maxScrollY) maxScrollY = offsetY;
+    const contentHeight = e.contentSize?.height ?? 0;
+    const viewportHeight = e.size?.height ?? 0;
+    const isAway =
+      contentHeight > 0 && viewportHeight > 0
+        ? contentHeight - (offsetY + viewportHeight) > 120
+        : maxScrollY - offsetY > 120;
+    if (awayFromBottom() !== isAway) {
+      awayFromBottom.set(isAway);
+    }
+  };
+
+  const handleJumpToLatest = () => {
+    const list = listRef;
+    if (list) {
+      if (typeof list.scrollToEnd === "function") {
+        list.scrollToEnd({ animated: true });
+      } else {
+        const lastIdx = visibleMessages().length - 1;
+        if (lastIdx >= 0 && typeof list.scrollToIndex === "function") {
+          list.scrollToIndex({ index: lastIdx, animated: true });
+        }
+      }
+    }
+    awayFromBottom.set(false);
+  };
+
   const dispatchPrompt = async (
     rawText: string,
     attached: readonly AttachmentChipItem[],
@@ -246,6 +292,10 @@ export function ConversationScreen(props: ConversationScreenProps) {
     suppressAutoDequeue = false;
     streamTerminated = false;
     stageStartedAt = Date.now();
+    pendingConnectStage = true;
+    const connectLabel = isAntigravityModel(activeModelRef)
+      ? ct("conv.stageStartingAntigravity")
+      : ct("conv.stageConnectingModel");
     const localUserMsgId = `local-u-${Date.now()}-${queueSeq++}`;
 
     batch(() => {
@@ -253,6 +303,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
       files.recovery.set(false);
       failedPrompt.set(null);
       running.set(true);
+      activeStage.set({ phase: "running", label: connectLabel });
       messages.set([
         ...messages(),
         {
@@ -278,6 +329,17 @@ export function ConversationScreen(props: ConversationScreenProps) {
         paths,
         { thinkingLevel: thinking(), modelRef: activeModelRef },
       );
+      if (props.sessionId === targetSessionId && props.client === targetClient) {
+        void targetClient.sessions
+          .contextUsage(targetSessionId)
+          .then((u) => {
+            if (props.sessionId === targetSessionId && props.client === targetClient) {
+              contextUsage.set(u);
+              props.onContextUsageChange?.(u);
+            }
+          })
+          .catch(() => {});
+      }
       if (
         props.sessionId !== targetSessionId ||
         props.client !== targetClient ||
@@ -312,10 +374,12 @@ export function ConversationScreen(props: ConversationScreenProps) {
         return;
       }
       const detail = actionError(err, "消息未发送，请重试。", "Message not sent. Try again.");
+      pendingConnectStage = false;
       batch(() => {
         messages.set(messages().filter((m) => m.id !== localUserMsgId));
         running.set(false);
         streamingMessageId.set(null);
+        activeStage.set(null);
         errorMessage.set(detail);
         const code=(err as {code?:string})?.code;
         files.recovery.set(code==="WORKSPACE_UNAVAILABLE");
@@ -372,14 +436,27 @@ export function ConversationScreen(props: ConversationScreenProps) {
     const targetClient = props.client;
     suppressAutoDequeue = true;
     streamTerminated = true;
+    pendingConnectStage = false;
     turnGen += 1;
     activeBatcher?.flushNow();
     batch(() => {
       running.set(false);
       streamingMessageId.set(null);
+      activeStage.set(null);
     });
     try {
       await targetClient.sessions.abort(targetSessionId);
+      if (props.sessionId === targetSessionId && props.client === targetClient) {
+        void targetClient.sessions
+          .contextUsage(targetSessionId)
+          .then((u) => {
+            if (props.sessionId === targetSessionId && props.client === targetClient) {
+              contextUsage.set(u);
+              props.onContextUsageChange?.(u);
+            }
+          })
+          .catch(() => {});
+      }
     } catch (err) {
       if (props.sessionId === targetSessionId && props.client === targetClient) {
         errorMessage.set(actionError(err, "未能停止当前任务，请重试。", "Could not stop this task. Try again."));
@@ -402,6 +479,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
     if (running()) {
       suppressAutoDequeue = true;
       streamTerminated = true;
+      pendingConnectStage = false;
       turnGen += 1;
       activeBatcher?.flushNow();
       try {
@@ -413,6 +491,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
       batch(() => {
         running.set(false);
         streamingMessageId.set(null);
+        activeStage.set(null);
       });
     }
 
@@ -507,6 +586,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
     suppressAutoDequeue = false;
     streamTerminated = false;
     stageStartedAt = null;
+    pendingConnectStage = false;
 
     batch(() => {
       activeSubagent.set(null);
@@ -516,8 +596,10 @@ export function ConversationScreen(props: ConversationScreenProps) {
       files.recovery.set(false);
       files.blocked.set(false);
       attachments.set(props.initialAttachments??[]);
-      scrollY=0;
-      restoreY=null;
+      scrollY = 0;
+      maxScrollY = 0;
+      restoreY = null;
+      awayFromBottom.set(false);
       streamingMessageId.set(null);
       pendingQueue.set([]);
       queueLimitNotice.set(false);
@@ -562,6 +644,9 @@ export function ConversationScreen(props: ConversationScreenProps) {
           errorMessage.set(null);
           failedPrompt.set(null);
         });
+        if (detail.context.usedTokens > 0 || detail.context.breakdown) {
+          props.onContextUsageChange?.(detail.context);
+        }
         notifyMetrics();
         const first = props.takeFirstTurn?.(sid);
         if (first) void dispatchPrompt(first.text, first.attachments);
@@ -581,10 +666,17 @@ export function ConversationScreen(props: ConversationScreenProps) {
         case "stream_delta":
           if (event.sessionId !== sid) return;
           if (streamTerminated && !event.done) return;
+          if (pendingConnectStage || event.done) {
+            pendingConnectStage = false;
+            activeStage.set(null);
+          }
           batcher.push(event);
           if (event.done) {
             void activeClient.sessions.contextUsage(sid).then((u) => {
-              if (!cancelled) contextUsage.set(u);
+              if (!cancelled) {
+                contextUsage.set(u);
+                props.onContextUsageChange?.(u);
+              }
             }).catch(() => {});
           }
           break;
@@ -592,6 +684,10 @@ export function ConversationScreen(props: ConversationScreenProps) {
         case "tool_stage": {
           if (event.sessionId !== sid) return;
           if(event.messageId && event.steps){
+            if (pendingConnectStage) {
+              pendingConnectStage = false;
+              activeStage.set(null);
+            }
             const updated=upsertTrace(messages(),event);
             messages.set(updated);
             if (event.handoff) {
@@ -601,6 +697,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
             }
             break;
           }
+          pendingConnectStage = false;
           const elapsedMs =
             stageStartedAt !== null ? Math.max(0, Date.now() - stageStartedAt) : undefined;
           const nextStage: StageSnapshot = {
@@ -718,61 +815,110 @@ export function ConversationScreen(props: ConversationScreenProps) {
             </View>
           </If>
 
-          <List
-            ref={list=>{if(restoreY!==null){const offset=restoreY;restoreY=null;requestAnimationFrame(()=>list.scrollToOffset({offset,animated:false}));}}}
-            onScroll={e=>{scrollY=e.offset.y;}}
-            testID="conversation-message-list"
-            each={visibleMessages()}
-            keyExtractor={(m) => m.id}
-            estimatedItemSize={150}
-            initialScrollAtEnd={true}
-            maintainVisibleContentPosition={{
-              autoscrollToBottomThreshold: 64,
-              animated: true,
-            }}
-            style={{ flex: 1, minHeight: 0 }}
-            contentStyle={{ paddingVertical: 4 }}
-            empty={<EmptyState title={ct("conv.emptyTitle")} hint={ct("conv.emptyHint")} />}
-            footer={
-              <If when={activeStage() !== null}>
-                <View style={{ paddingTop: 6, paddingBottom: 8 }}>
-                  <StageProgressCard
-                    testID="conv-active-stage"
-                    stage={activeStage() ?? { phase: "done", label: "" }}
-                  />
-                </View>
-              </If>
-            }
-          >
-            {(item) => (
-              <MessageRow
-                session={props.sessionId}
-                client={props.client}
-                cwd={sessionMeta()?.cwd}
-                message={item}
-                defaultBot={sessionMeta()?.botId ?? props.selectedBot}
-                streamingMessageId={streamingMessageId}
-                copiedMessageId={copiedMessageId}
-                onCopy={handleCopyMessage}
-                onResend={handleResendMessage}
-                onForkMessage={props.onForkMessage}
-                onOpenSubagent={(handoff) => {restoreY=scrollY;activeSubagent.set(handoff);}}
-                onOpenLink={props.onOpenLink}
-                onOpenAttachment={(att) => {
-                  if (props.onOpenAttachment) {
-                    props.onOpenAttachment({
-                      id: att.path,
-                      name: att.name,
-                      path: att.path,
-                      kind: classifyAttachmentKind(att.name || att.path),
-                    });
-                  } else {
-                    void openLocalAttachment(att.path);
-                  }
+          <View style={{ position: "relative", flex: 1, minHeight: 0 }}>
+            <List
+              ref={(list) => {
+                listRef = list;
+                if (restoreY !== null) {
+                  const offset = restoreY;
+                  restoreY = null;
+                  requestAnimationFrame(() => list.scrollToOffset({ offset, animated: false }));
+                }
+              }}
+              onScroll={handleListScroll}
+              testID="conversation-message-list"
+              each={visibleMessages()}
+              keyExtractor={(m) => m.id}
+              estimatedItemSize={150}
+              initialScrollAtEnd={true}
+              maintainVisibleContentPosition={{
+                autoscrollToBottomThreshold: 64,
+                animated: true,
+              }}
+              style={{ flex: 1, minHeight: 0 }}
+              contentStyle={{ paddingVertical: 4 }}
+              empty={<EmptyState title={ct("conv.emptyTitle")} hint={ct("conv.emptyHint")} />}
+              footer={
+                <If when={activeStage() !== null}>
+                  <View style={{ paddingTop: 6, paddingBottom: 8 }}>
+                    <StageProgressCard
+                      testID="conv-active-stage"
+                      stage={activeStage() ?? { phase: "done", label: "" }}
+                    />
+                  </View>
+                </If>
+              }
+            >
+              {(item) => (
+                <MessageRow
+                  session={props.sessionId}
+                  client={props.client}
+                  cwd={sessionMeta()?.cwd}
+                  message={item}
+                  defaultBot={sessionMeta()?.botId ?? props.selectedBot}
+                  streamingMessageId={streamingMessageId}
+                  copiedMessageId={copiedMessageId}
+                  onCopy={handleCopyMessage}
+                  onResend={handleResendMessage}
+                  onForkMessage={props.onForkMessage}
+                  onOpenSubagent={(handoff) => {restoreY=scrollY;activeSubagent.set(handoff);}}
+                  onOpenLink={props.onOpenLink}
+                  onOpenAttachment={(att) => {
+                    if (props.onOpenAttachment) {
+                      props.onOpenAttachment({
+                        id: att.path,
+                        name: att.name,
+                        path: att.path,
+                        kind: classifyAttachmentKind(att.name || att.path),
+                      });
+                    } else {
+                      void openLocalAttachment(att.path);
+                    }
+                  }}
+                />
+              )}
+            </List>
+            <If when={awayFromBottom() && visibleMessages().length > 0}>
+              <Button
+                testID="conv-jump-latest-btn"
+                onPress={handleJumpToLatest}
+                style={{
+                  position: "absolute",
+                  right: 12,
+                  bottom: 12,
+                  height: 30,
+                  paddingHorizontal: 12,
+                  borderRadius: RADIUS.pill,
+                  borderWidth: 1,
+                  borderColor: palette().borderStrong,
+                  backgroundColor: palette().surface,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
                 }}
-              />
-            )}
-          </List>
+              >
+                <If when={running()}>
+                  <View
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: RADIUS.pill,
+                      backgroundColor: palette().info,
+                    }}
+                  />
+                </If>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: "600",
+                    color: palette().ink,
+                  }}
+                >
+                  {running() ? ct("conv.jumpLatestRunning") : ct("conv.jumpLatestIdle")}
+                </Text>
+              </Button>
+            </If>
+          </View>
           <TurnProposals
             session={props.sessionId}
             client={props.client}

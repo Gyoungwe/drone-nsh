@@ -309,6 +309,10 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               onSelectModel={app.selectModel}
               onForkMessage={app.forkFromMessage}
               onOpenAttachment={app.openAttachmentPreview}
+              onContextUsageChange={(usage) => {
+                const sid = app.activeSessionId();
+                if (sid) app.syncContextUsage(sid, usage);
+              }}
             />
           </If>
 
