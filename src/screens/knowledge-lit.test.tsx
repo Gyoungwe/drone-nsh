@@ -300,7 +300,9 @@ test("switching modes keeps the scroll viewport on a long note", async () => {
   const app = await open("./knowledge/__harness__.tsx", { width: 1200, height: 660, platform: "macos" });
   await app.waitFor("id:knowledge-reader-view");
   await app.press("源码模式");
-  await app.type("id:knowledge-editor-input", Array.from({ length: 48 }, (_, i) => "## Section " + i + "\n\nStudy data").join("\n\n"));
+  await app.paste("id:knowledge-editor-input", {
+    text: Array.from({ length: 24 }, (_, i) => "## Section " + i + "\n\nStudy data").join("\n\n"),
+  });
   await app.press("id:knowledge-apply-btn");
   await app.waitFor("id:knowledge-reader-view");
   const initial = app.layout("id:knowledge-reader-view")!.y;

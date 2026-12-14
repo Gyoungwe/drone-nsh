@@ -20,7 +20,8 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  test:
+  test-matrix:
+    name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -117,3 +118,12 @@ jobs:
           if (Get-Command sccache -ErrorAction SilentlyContinue) {
             sccache --show-stats
           }
+
+  test:
+    name: test
+    needs: [test-matrix]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all platform tests to pass
+        run: test "${{ needs.test-matrix.result }}" = "success"

@@ -1,10 +1,21 @@
 import type { ModelInfo, ProviderAuthInfo } from "./types";
 
+const PROVIDER_ALIASES: Readonly<Record<string, string>> = {
+  "google-antigravity": "antigravity",
+};
+
+export function canonicalProviderId(id: string): string {
+  const trimmed = id.trim();
+  return PROVIDER_ALIASES[trimmed] ?? trimmed;
+}
+
 export const modelRef = (m: ModelInfo) => m.provider + "/" + m.id;
 
 export function connectedModels(models: readonly ModelInfo[], providers: readonly ProviderAuthInfo[]) {
-  const connected = new Set(providers.filter((p) => p.connected).map((p) => p.provider));
-  return models.filter((m) => connected.has(m.provider));
+  const connected = new Set(
+    providers.filter((p) => p.connected).map((p) => canonicalProviderId(p.provider)),
+  );
+  return models.filter((m) => connected.has(canonicalProviderId(m.provider)));
 }
 
 export function modelOptions(models: readonly ModelInfo[]) {
@@ -19,6 +30,7 @@ export function modelOptions(models: readonly ModelInfo[]) {
 
 const providerLabels: Record<string, string> = {
   antigravity: "Antigravity",
+  "google-antigravity": "Antigravity",
   "antigravity-acp": "Google Antigravity",
   "openai-codex": "OpenAI Codex",
   openai: "OpenAI",
@@ -30,5 +42,5 @@ const providerLabels: Record<string, string> = {
 export function providerTitle(id: string, name?: string) {
   const display = name?.trim().replace(/\s*\((?:ACP|(?:Pi )?OAuth)\)$/i, "");
   if (display && display !== id) return display;
-  return providerLabels[id] ?? id.split(/[-_]/).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+  return providerLabels[id] ?? providerLabels[canonicalProviderId(id)] ?? id.split(/[-_]/).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
