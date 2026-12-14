@@ -2,7 +2,7 @@ import { SectionActions } from "../../primitives/Frames";
 import { pageStyle, PAGE } from "../../theme/page";
 import { linkedNote, visibleDocument, visibleTree, relations, sections, type NoteContext } from "./notes";
 import { actionError } from "../../i18n/feedback";
-import { Storage, effect, signal, type ViewRef, Text, View, windowSize } from "nsh";
+import { Storage, computed, effect, signal, type ViewRef, Text, View, windowSize } from "nsh";
 import type {
   DroneClient,
   KnowledgeDocument,
@@ -149,7 +149,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
   const anchors = new Map<number, ViewRef>();
   const related = signal<Pick<NoteContext, "backlinks" | "related">>({ backlinks: [], related: [] });
 
-  const noteContext = (): NoteContext | null => {
+  const noteContext = computed<NoteContext | null>(() => {
     const doc = activeDoc();
     if (!doc || activeTab() !== "vault" || loadingDoc()) return null;
     const outline = sections(draftContent(), activeVault()?.path, doc.path, doc.title)
@@ -168,7 +168,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       outline,
       open: (path) => void loadNote(path),
     };
-  };
+  });
 
   effect(() => {
     props.onInspectorChange?.(noteContext());

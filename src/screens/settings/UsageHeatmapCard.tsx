@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View, windowSize } from "nsh";
+import { computed, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import type { UsageDailyPoint } from "../../client";
 import { language } from "../../i18n";
@@ -556,15 +556,24 @@ export function buildHeatmapGrid(points: readonly UsageDailyPoint[], zh: boolean
   return { weeks, monthLabels, cellByDate };
 }
 
+const EMPTY_HEATMAP_GRID: HeatmapGridModel = {
+  weeks: [],
+  monthLabels: [],
+  cellByDate: new Map(),
+};
+
 export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
   const isZh = () => language() === "zh";
   const internalScale = signal<HeatmapScale>(props.initialScale ?? "year");
-  const activeScale = (): HeatmapScale => props.scale ?? internalScale();
+  const activeScale = computed<HeatmapScale>(() => props.scale ?? internalScale());
 
   const hoveredDate = signal<string | null>(null);
   const selectedDate = signal<string | null>(props.initialSelectedDate ?? null);
   const hoveredMonth = signal<string | null>(null);
   const selectedMonth = signal<string | null>(null);
+
+  const activeDateKey = computed<string | null>(() => hoveredDate() ?? selectedDate());
+  const activeMonthKey = computed<string | null>(() => hoveredMonth() ?? selectedMonth());
 
   const handleScaleChange = (next: HeatmapScale) => {
     if (next === activeScale()) return;
@@ -574,38 +583,58 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
     props.onScaleChange?.(next);
   };
 
-  const grid = () => buildHeatmapGrid(props.heatmap, isZh());
-  const monthlyBuckets = () => aggregateMonthlyBuckets(props.heatmap, props.dimension, 12);
-  const recentDailyBuckets = () => sliceRecentDailyBuckets(props.heatmap, props.dimension, 30);
-  const dailyCalendarWeeks = () => buildDailyCalendarWeeks(recentDailyBuckets());
+  // Lazily compute only the active scale's derived structures so switching or mounting
+  // never pays O(N^2) work across inactive views or per-cell reactive reads.
+  const grid = computed<HeatmapGridModel>(() =>
+    activeScale() === "year" ? buildHeatmapGrid(props.heatmap, isZh()) : EMPTY_HEATMAP_GRID,
+  );
+  const monthlyBuckets = computed<readonly MonthlyHeatmapBucket[]>(() =>
+    activeScale() === "month" ? aggregateMonthlyBuckets(props.heatmap, props.dimension, 12) : [],
+  );
+  const recentDailyBuckets = computed<readonly DailyHeatmapBucket[]>(() =>
+    activeScale() === "day" ? sliceRecentDailyBuckets(props.heatmap, props.dimension, 30) : [],
+  );
+  const dailyCalendarWeeks = computed<readonly (readonly (DailyHeatmapBucket | null)[])[]>(() =>
+    activeScale() === "day" ? buildDailyCalendarWeeks(recentDailyBuckets()) : [],
+  );
 
-  const maxValue = () => {
-    let max = 0;
+  const yearLevelByDate = computed<ReadonlyMap<string, 0 | 1 | 2 | 3 | 4>>(() => {
+    if (activeScale() !== "year") return new Map();
     const dim = props.dimension;
+    let max = 0;
+    const rawValues: Array<readonly [string, number]> = [];
     for (const pt of props.heatmap) {
       const v = getDimensionValue(pt, dim);
       if (v > max) max = v;
+      rawValues.push([pt.date, v]);
     }
-    return max;
-  };
+    const levels = new Map<string, 0 | 1 | 2 | 3 | 4>();
+    for (const [date, v] of rawValues) {
+      levels.set(date, getHeatLevel(v, max));
+    }
+    return levels;
+  });
 
-  const activeCell = (): PositionedCell | null => {
-    const dateKey = hoveredDate() ?? selectedDate();
+  const activeCell = computed<PositionedCell | null>(() => {
+    if (activeScale() !== "year") return null;
+    const dateKey = activeDateKey();
     if (!dateKey) return null;
     return grid().cellByDate.get(dateKey) ?? null;
-  };
+  });
 
-  const activeDayBucket = (): DailyHeatmapBucket | null => {
-    const dateKey = hoveredDate() ?? selectedDate();
+  const activeDayBucket = computed<DailyHeatmapBucket | null>(() => {
+    if (activeScale() !== "day") return null;
+    const dateKey = activeDateKey();
     if (!dateKey) return null;
     return recentDailyBuckets().find((b) => b.point.date === dateKey) ?? null;
-  };
+  });
 
-  const activeMonthBucket = (): MonthlyHeatmapBucket | null => {
-    const monthKey = hoveredMonth() ?? selectedMonth();
+  const activeMonthBucket = computed<MonthlyHeatmapBucket | null>(() => {
+    if (activeScale() !== "month") return null;
+    const monthKey = activeMonthKey();
     if (!monthKey) return null;
     return monthlyBuckets().find((b) => b.monthKey === monthKey) ?? null;
-  };
+  });
 
   const scaleOptions = (): readonly { readonly id: HeatmapScale; readonly label: string }[] => [
     { id: "year", label: settingsT("usageHeatmapScaleYear") },
@@ -626,14 +655,19 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
     { id: "ui", label: settingsT("usageHeatmapDimUi") },
   ];
 
-  const effectiveCardWidth = () =>
-    props.availableWidth ?? Math.max(360, windowSize().width - 520);
-  const metrics = () => computeHeatmapMetrics(effectiveCardWidth(), grid().weeks.length);
+  const effectiveCardWidth = computed<number>(() =>
+    props.availableWidth ?? Math.max(360, windowSize().width - 520),
+  );
+  const metrics = computed<HeatmapLayoutMetrics>(() =>
+    computeHeatmapMetrics(effectiveCardWidth(), grid().weeks.length),
+  );
   const gridWidth = () => metrics().gridWidth;
   const gridHeight = () => metrics().gridHeight;
 
-  const monthCols = () => (effectiveCardWidth() >= 540 ? 4 : 3);
-  const monthRows = () => chunkItems(monthlyBuckets(), monthCols());
+  const monthCols = computed<number>(() => (effectiveCardWidth() >= 540 ? 4 : 3));
+  const monthRows = computed<readonly (readonly (MonthlyHeatmapBucket | null)[])[]>(() =>
+    activeScale() === "month" ? chunkItems(monthlyBuckets(), monthCols()) : [],
+  );
 
   const weekdayRowLabels = (): readonly string[] =>
     isZh()
@@ -670,9 +704,13 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
     }
   };
 
-  const windowSubtitle = (): string => {
+  const windowSummary = computed<HeatmapWindowSummary>(() =>
+    computeHeatmapWindowSummary(activeScale(), props.heatmap, props.dimension, isZh()),
+  );
+
+  const windowSubtitle = computed<string>(() => {
     const scale = activeScale();
-    const summary = computeHeatmapWindowSummary(scale, props.heatmap, props.dimension, isZh());
+    const summary = windowSummary();
     const windowName =
       scale === "year"
         ? settingsT("usageHeatmapWindowYear")
@@ -697,7 +735,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
       active: summary.activeCount,
       peak: summary.peakLabel,
     });
-  };
+  });
 
   const formatTokenSummary = (pt: { tokens: number; requests: number; costUsd: number }): string =>
     settingsT("usageHeatmapTokenSummary", {
@@ -1003,24 +1041,19 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                         <Each of={week()} key={(cell, rIdx) => (cell ? cell.date : `empty-${rIdx}`)}>
                           {(cell) => {
                             const pt = () => cell();
-                            const value = () => {
+                            const level = () => {
                               const p = pt();
-                              return p ? getDimensionValue(p, props.dimension) : 0;
+                              return p ? (yearLevelByDate().get(p.date) ?? 0) : 0;
                             };
-                            const level = () => getHeatLevel(value(), maxValue());
                             const isActive = () => {
                               const p = pt();
-                              return p !== null && activeCell()?.point.date === p.date;
+                              return p !== null && activeDateKey() === p.date;
                             };
 
                             return (
                               <View
                                 testID={pt() ? `heatmap-cell-${pt()!.date}` : undefined}
-                                accessibilityLabel={
-                                  pt()
-                                    ? `${formatHeatmapDateLabel(pt()!.date, isZh())} ${formatTokenSummary(pt()!)}`
-                                    : undefined
-                                }
+                                accessibilityLabel={pt()?.date}
                                 onMouseEnter={
                                   pt()
                                     ? () => hoveredDate.set(pt()!.date)

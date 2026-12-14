@@ -2,7 +2,7 @@ import { fieldStyle } from "../../primitives/fields";
 import { EmptyState } from "../../primitives/Frames";
 import { formatClock, textStats } from "../../text";
 import { sections, remoteImageLink, type NoteContext } from "./notes";
-import { effect, keymap, openUrl, type ViewRef, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, keymap, openUrl, type ViewRef, Scroll, signal, Text, View } from "nsh";
 import { Button, Input, TextView } from "nsh/base";
 import type { KnowledgeDocument } from "../../client";
 import { language } from "../../i18n";
@@ -109,7 +109,15 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
   const backlinkItems = () => props.noteContext?.backlinks ?? [];
   const relatedItems = () => props.noteContext?.related ?? [];
   const relationCount = () => outlineItems().length + backlinkItems().length + relatedItems().length;
-  const docStats = () => textStats(props.draft, "keep");
+  const docStats = computed(() => textStats(props.draft, "keep"));
+  const readerSections = computed(() =>
+    props.mode === "read"
+      ? sections(props.draft, props.vaultPath, props.document?.path, props.document?.title).map((part) => ({
+          ...part,
+          blocks: readerBlocks(part.markdown),
+        }))
+      : [],
+  );
 
   return (
     <View
@@ -647,12 +655,12 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
             <If when={props.mode === "read"}>
               <View testID="knowledge-reader-view" style={{ gap: 14 }}>
                 <Each
-                  of={sections(props.draft, props.vaultPath, props.document?.path, props.document?.title)}
+                  of={readerSections()}
                   key={(_, i) => i}
                 >
                   {(part, index) => (
                     <View ref={(node) => { props.anchors?.set(index(), node); }}>
-                      <Each of={readerBlocks(part().markdown)} key={(_, i) => i}>
+                      <Each of={part().blocks} key={(_, i) => i}>
                         {(block, position) => (
                           <View>
                             <If when={Boolean(block().url)}>
