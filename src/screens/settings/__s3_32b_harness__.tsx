@@ -17,7 +17,8 @@ export default function SettingsS332bHarness() {
       | "lit-model-rollback"
       | "models-patch-rollback"
       | "laya-cancel-and-unmount"
-      | "usage-unsupported";
+      | "usage-unsupported"
+      | "usage-long-model";
     stageWidth?: number;
     layaInitial?: "not_installed" | "ready";
     initialTab?: SettingsTabId;
@@ -182,6 +183,29 @@ export default function SettingsS332bHarness() {
     client.settings.getUsageStats = async () => {
       calls += 1;
       throw new Error(`UNKNOWN_METHOD (${calls})`);
+    };
+  }
+
+  if (params.mode === "usage-long-model") {
+    const origGetUsageStats = client.settings.getUsageStats!.bind(client.settings);
+    client.settings.getUsageStats = async () => {
+      const base = await origGetUsageStats();
+      return {
+        ...base,
+        models: [
+          {
+            key: "Reclaude/reclaude-cli/claude-opus-5-5@personal",
+            totalTokens: 98_500_000,
+            inputTokens: 15_000_000,
+            outputTokens: 1_800_000,
+            cacheReadTokens: 81_700_000,
+            requests: 856,
+            costUsd: 42.18,
+            lastUsedAt: new Date().toISOString(),
+          },
+          ...base.models,
+        ],
+      };
     };
   }
 

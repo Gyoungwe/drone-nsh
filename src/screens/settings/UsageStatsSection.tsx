@@ -565,13 +565,26 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                           gap: 10,
                         }}
                       >
-                        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
+                        <View
+                          testID={`usage-model-left-${m().key}`}
+                          style={{
+                            flex: 1,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 7,
+                            minWidth: 0,
+                            overflow: "hidden",
+                          }}
+                        >
                           <Text
+                            testID={`usage-model-name-${m().key}`}
                             style={{
                               fontSize: 12,
                               fontWeight: "600",
                               fontFamily: "monospace",
                               color: palette().ink,
+                              flexShrink: 1,
+                              minWidth: 0,
                               numberOfLines: 1,
                               textOverflow: "ellipsis",
                             }}
@@ -579,13 +592,16 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                             {m().key}
                           </Text>
                           <If when={hitPct() > 0}>
-                            <MetaTag tone="accent">
+                            <MetaTag testID={`usage-model-cache-${m().key}`} tone="accent">
                               {settingsT("usageModelCacheBadge", { pct: hitPct() })}
                             </MetaTag>
                           </If>
                         </View>
 
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                        <View
+                          testID={`usage-model-metrics-${m().key}`}
+                          style={{ flexDirection: "row", alignItems: "center", gap: 10, flexShrink: 0 }}
+                        >
                           <Text
                             style={{
                               fontSize: 11,
@@ -683,12 +699,23 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                           gap: 10,
                         }}
                       >
-                        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
+                        <View
+                          style={{
+                            flex: 1,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 7,
+                            minWidth: 0,
+                            overflow: "hidden",
+                          }}
+                        >
                           <Text
                             style={{
                               fontSize: 12,
                               fontWeight: "600",
                               color: palette().ink,
+                              flexShrink: 1,
+                              minWidth: 0,
                               numberOfLines: 1,
                               textOverflow: "ellipsis",
                             }}
@@ -702,7 +729,10 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                                 fontSize: 10,
                                 fontFamily: "monospace",
                                 color: palette().inkSubtle,
+                                flexShrink: 1,
+                                minWidth: 0,
                                 numberOfLines: 1,
+                                textOverflow: "ellipsis",
                               }}
                             >
                               {item().key}
@@ -710,7 +740,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                           </If>
                         </View>
 
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexShrink: 0 }}>
                           <If when={Boolean(timeStr())}>
                             <Text
                               style={{
@@ -808,6 +838,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                       paddingVertical: 2,
                       borderRadius: RADIUS.pill,
                       backgroundColor: isPromote() ? palette().okSurface : palette().warnSurface,
+                      flexShrink: 0,
                     }}
                   >
                     <Text
@@ -822,13 +853,24 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                         : settingsT("usageRecRetireBadge")}
                     </Text>
                   </View>
-                  <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: "600",
+                      color: palette().ink,
+                      flexShrink: 1,
+                      minWidth: 0,
+                      numberOfLines: 1,
+                      textOverflow: "ellipsis",
+                    }}
+                  >
                     {formatUsageKeyLabel(rec().category, rec().key, isZh())}
                   </Text>
                   <MetaTag>{categoryBadgeLabel(rec().category)}</MetaTag>
                   <Text
                     style={{
                       flex: 1,
+                      minWidth: 0,
                       fontSize: 11,
                       color: palette().inkMuted,
                       numberOfLines: 1,

@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { badges } from "./conversation/RouteBadges";
 import {
   type FlushedStreamBatch,
   StreamDeltaBatcher,
@@ -532,4 +533,76 @@ test("slash command palette supports ArrowDown/ArrowUp navigation and Tab quick 
   await app.press("id:composer-send-btn");
   await wait(120);
   expect(app.texts().join("\n")).toContain("arg1");
+});
+
+test("composer bottom bar uses fit-content 30px controls and RouteBadges maps all 15 Laya domains", async () => {
+  // 1. All 15 canonical Laya domains produce distinct badges
+  const all15Domains = [
+    "literature-web",
+    "writing-review",
+    "stats-ml",
+    "knowledge-base",
+    "data-compute",
+    "single-cell-omics",
+    "genomics",
+    "bio-databases",
+    "research-planning",
+    "figures-presentation",
+    "proteomics",
+    "structural-bio",
+    "drug-discovery",
+    "clinical-epidemiology",
+    "lab-protocols",
+  ] as const;
+
+  for (const domain of all15Domains) {
+    const result = badges([{ kind: "jev", label: "任务分配", domains: [domain], status: "done" }]);
+    expect(result.length).toBe(1);
+    expect(result[0]!.label.length).toBeGreaterThan(0);
+  }
+
+  // 2. Home composer selects fit content tightly (no fixed 208px/140px void) and align on a 30px height baseline
+  const homeApp = await open("./shell/__test_harness.tsx", {
+    width: 1280,
+    height: 820,
+    platform: "macos",
+    host: { params: { viewportMode: "desktop" } },
+  });
+  await homeApp.waitFor("id:composer-model-select");
+
+  const homeModelBox = homeApp.layout("id:composer-model-select")!;
+  const homeBotBox = homeApp.layout("id:composer-bot-select")!;
+  const homeSubmitBox = homeApp.layout("id:composer-submit-btn")!;
+
+  expect(homeModelBox.width).toBeLessThan(208);
+  expect(homeModelBox.height).toBe(30);
+  expect(homeBotBox.height).toBe(30);
+  expect(homeSubmitBox.height).toBe(30);
+
+  if (homeApp.shows("id:composer-project-select")) {
+    const projectBox = homeApp.layout("id:composer-project-select")!;
+    expect(projectBox.width).toBeLessThan(140);
+    expect(projectBox.height).toBe(30);
+  }
+
+  // 3. Conversation composer model, thinking, attach, and send controls all align at 30px height with fit-content width
+  const convApp = await open("./conversation/__test_harness__.tsx", {
+    width: 1280,
+    height: 900,
+    platform: "macos",
+  });
+  await convApp.press("id:review-later");
+  await wait(40);
+
+  const convModelBox = convApp.layout("id:conversation-model-select")!;
+  const convThinkingBox = convApp.layout("id:composer-thinking-select")!;
+  const convAttachBox = convApp.layout("id:composer-attach-btn")!;
+  const convSendBox = convApp.layout("id:composer-send-btn")!;
+
+  expect(convModelBox.width).toBeLessThan(208);
+  expect(convModelBox.height).toBe(30);
+  expect(convThinkingBox.width).toBeLessThan(120);
+  expect(convThinkingBox.height).toBe(30);
+  expect(convAttachBox.height).toBe(30);
+  expect(convSendBox.height).toBe(30);
 });

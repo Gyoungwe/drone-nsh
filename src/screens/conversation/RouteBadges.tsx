@@ -16,6 +16,11 @@ const domains = new Map<string, [InsectId, string]>([
   ["bio-databases", ["beetle", "▤ 生物数据库"]],
   ["research-planning", ["bee", "◎ 研究规划"]],
   ["figures-presentation", ["mantis", "▥ 图表"]],
+  ["proteomics", ["beetle", "◈ 蛋白质组"]],
+  ["structural-bio", ["beetle", "❖ 结构生物"]],
+  ["drug-discovery", ["mantis", "✦ 药物研发"]],
+  ["clinical-epidemiology", ["dragonfly", "✚ 临床流病"]],
+  ["lab-protocols", ["ant", "⚗ 实验方案"]],
 ]);
 
 const categories = new Map([

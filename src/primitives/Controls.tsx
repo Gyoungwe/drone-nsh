@@ -60,6 +60,9 @@ export interface SelectOption {
 
 export interface SelectProps {
   triggerWidth?: number;
+  fitContent?: boolean;
+  maxTriggerWidth?: number;
+  triggerHeight?: number;
   value: string | null;
   options: readonly SelectOption[];
   onChange: (value: string) => void;
@@ -76,7 +79,9 @@ export interface SelectProps {
  * Strict geometric grammar: `RADIUS.control` (8px) trigger, `RADIUS.overlay` (10px) popup.
  */
 export function Select(props: SelectProps) {
-  const height = (props.size ?? "md") === "sm" ? 30 : 36;
+  const defaultHeight = (props.size ?? "md") === "sm" ? 30 : 36;
+  const height = props.triggerHeight ?? defaultHeight;
+  const fitContent = Boolean(props.fitContent);
   const selectedLabel = () =>
     props.options.find((o) => o.value === props.value)?.label ?? props.placeholder ?? "";
 
@@ -99,26 +104,46 @@ export function Select(props: SelectProps) {
       }}
       trigger={
         <View
-          style={{
-            minHeight: height,
-            minWidth: props.triggerWidth ?? 140,
-            width: props.triggerWidth,
-            paddingHorizontal: 10,
-            borderRadius: RADIUS.control,
-            borderWidth: 1,
-            borderColor: palette().borderStrong,
-            backgroundColor: palette().surface,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 8,
-            opacity: props.disabled ? 0.45 : 1,
-          }}
+          style={
+            fitContent
+              ? {
+                  height,
+                  minWidth: 0,
+                  maxWidth: props.maxTriggerWidth,
+                  flexShrink: 1,
+                  paddingHorizontal: 10,
+                  borderRadius: RADIUS.control,
+                  borderWidth: 1,
+                  borderColor: palette().borderStrong,
+                  backgroundColor: palette().surface,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "flex-start",
+                  gap: 6,
+                  opacity: props.disabled ? 0.45 : 1,
+                }
+              : {
+                  minHeight: height,
+                  minWidth: props.triggerWidth ?? 140,
+                  width: props.triggerWidth,
+                  paddingHorizontal: 10,
+                  borderRadius: RADIUS.control,
+                  borderWidth: 1,
+                  borderColor: palette().borderStrong,
+                  backgroundColor: palette().surface,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  opacity: props.disabled ? 0.45 : 1,
+                }
+          }
         >
           <Text
             style={{
               fontSize: (props.size ?? "md") === "sm" ? 12 : 13,
               flexShrink: 1,
+              minWidth: 0,
               numberOfLines: 1,
               textOverflow: "ellipsis",
               color: props.value ? palette().ink : palette().inkSubtle,
@@ -126,7 +151,7 @@ export function Select(props: SelectProps) {
           >
             {selectedLabel()}
           </Text>
-          <Text style={{ fontSize: 10, color: palette().inkSubtle }}>▾</Text>
+          <Text style={{ fontSize: 10, color: palette().inkSubtle, flexShrink: 0 }}>▾</Text>
         </View>
       }
       popupStyle={{

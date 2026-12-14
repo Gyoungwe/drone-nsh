@@ -468,3 +468,26 @@ test("v0.40.1-heatmap-scale: UI switches 年 -> 月 -> 日 -> 年 with accurate 
   expect(app.shows("id:usage-heatmap-day-grid")).toBe(false);
   expect(app.texts().join("\n")).toContain("近 53 周");
 });
+
+test("UsageStatsSection: long model key truncates cleanly without cache badge overlapping request metrics", async () => {
+  const longKey = "Reclaude/reclaude-cli/claude-opus-5-5@personal";
+  const app = await open("./__s3_32b_harness__.tsx", {
+    width: 1080,
+    height: 832,
+    platform: "macos",
+    host: { params: { mode: "usage-long-model", initialTab: "usage" } },
+  });
+
+  await app.waitFor(`id:usage-model-row-${longKey}`);
+  const leftBox = app.layout(`id:usage-model-left-${longKey}`)!;
+  const nameBox = app.layout(`id:usage-model-name-${longKey}`)!;
+  const cacheBox = app.layout(`id:usage-model-cache-${longKey}`)!;
+  const metricsBox = app.layout(`id:usage-model-metrics-${longKey}`)!;
+
+  expect(nameBox.width).toBeGreaterThan(0);
+  expect(cacheBox.width).toBeGreaterThan(0);
+  expect(cacheBox.clipped).toBe(false);
+  expect(metricsBox.clipped).toBe(false);
+  expect(leftBox.x + leftBox.width <= metricsBox.x + 1).toBe(true);
+  expect(cacheBox.x + cacheBox.width <= metricsBox.x + 1).toBe(true);
+});

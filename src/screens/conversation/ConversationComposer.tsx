@@ -512,7 +512,9 @@ export function ConversationComposer(props: ConversationComposerProps) {
               testID="composer-project-select"
               label={language() === "zh" ? "选择项目" : "Select project"}
               size="sm"
-              triggerWidth={128}
+              fitContent={true}
+              maxTriggerWidth={172}
+              triggerHeight={30}
               value={effectiveProjectValue()}
               options={projectOptions()}
               onChange={(value) => {
@@ -549,8 +551,10 @@ export function ConversationComposer(props: ConversationComposerProps) {
               testID={home() ? "composer-model-select" : "conversation-model-select"}
               label={ct("conv.modelLabel")}
               size="sm"
+              fitContent={true}
+              maxTriggerWidth={260}
+              triggerHeight={30}
               value={effectiveModelId()}
-              triggerWidth={208}
               placeholder="暂无可用模型"
               disabled={!modelOptions().length}
               options={modelOptions()}
@@ -562,7 +566,9 @@ export function ConversationComposer(props: ConversationComposerProps) {
               testID="composer-thinking-select"
               label="思考强度"
               size="sm"
-              triggerWidth={language() === "zh" ? 96 : 142}
+              fitContent={true}
+              maxTriggerWidth={language() === "zh" ? 120 : 156}
+              triggerHeight={30}
               value={props.thinking ?? "medium"}
               options={thinkingOptions()}
               onChange={value => props.onThinking?.(value)}
@@ -573,6 +579,8 @@ export function ConversationComposer(props: ConversationComposerProps) {
               <V2Button
                 variant="secondary"
                 size="sm"
+                iconOnly={true}
+                height={30}
                 testID="composer-attach-btn"
                 accessibilityLabel="添加附件"
                 onPress={() => props.onAddAttachment?.()}
@@ -584,6 +592,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
               <V2Button
                 variant="destructive"
                 size="sm"
+                height={30}
                 testID="composer-stop-btn"
                 onPress={props.onAbort}
               >
@@ -593,6 +602,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
             <V2Button
               variant={isQueueFull() ? "secondary" : "primary"}
               size="sm"
+              height={30}
               testID={home() ? "composer-submit-btn" : child() ? "subagent-send-btn" : "composer-send-btn"}
               disabled={!canSubmit()}
               onPress={props.onSend}
