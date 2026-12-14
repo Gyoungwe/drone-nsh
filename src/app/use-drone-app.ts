@@ -46,6 +46,7 @@ import {
 import type { SettingsTabId } from "../screens/settings";
 import type { ArtifactPreviewInfo, ShellRoute } from "../screens/shell";
 import type { InsectId } from "../theme";
+import { detectArtifactFormat } from "./artifact-preview-format";
 
 export type BackendIssue = "missing" | "timeout" | "stopped" | "startup";
 
@@ -56,7 +57,7 @@ function classifyFailure(reason: string, wasReady: boolean): BackendIssue {
 }
 
 export interface ArtifactPreviewState extends ArtifactPreviewInfo {
-  readonly path?: string;
+  readonly path: string;
   readonly content?: string;
   readonly loading?: boolean;
   readonly error?: string | null;
@@ -81,15 +82,6 @@ export type CustomInspectorState =
       readonly kind: "skill";
       readonly skill: SkillCatalogEntry;
     };
-
-function isWebViewArtifact(path: string): { isWebView: boolean; kind: "pdf" | "html" } {
-  const lower = path.toLowerCase();
-  if (lower.endsWith(".pdf")) return { isWebView: true, kind: "pdf" };
-  if (lower.endsWith(".html") || lower.endsWith(".htm") || lower.startsWith("drone-html:")) {
-    return { isWebView: true, kind: "html" };
-  }
-  return { isWebView: false, kind: "html" };
-}
 
 function fileExtensionKind(name: string): string {
   const idx = name.lastIndexOf(".");
@@ -986,30 +978,35 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   }) => {
     const seq = ++artifactPreviewSeq;
     const cur = client();
-    const webCheck = isWebViewArtifact(info.path);
+    const fmt = detectArtifactFormat(info.path || info.title);
+    const displayKind = info.kind ?? fileExtensionKind(info.title || info.path);
     inspectorOpen.set(true);
 
-    if (webCheck.isWebView) {
+    // Binary, image, and PDF files are rendered directly from their local path (never read as UTF-8 text).
+    if (fmt.skipTextRead) {
       previewArtifact.set({
         id: info.id,
         title: info.title,
-        kind: info.kind ?? webCheck.kind.toUpperCase(),
+        kind: displayKind,
         subtitle: info.subtitle ?? info.path,
         path: info.path,
-        webviewUrl: info.path,
-        webviewKind: webCheck.kind,
+        webviewUrl: fmt.kind === "pdf" ? info.path : null,
+        webviewKind: fmt.kind === "pdf" ? "pdf" : undefined,
         loading: false,
         error: null,
       });
       return;
     }
 
+    const isHtml = fmt.kind === "html";
     previewArtifact.set({
       id: info.id,
       title: info.title,
-      kind: info.kind ?? fileExtensionKind(info.title),
+      kind: displayKind,
       subtitle: info.subtitle ?? info.path,
       path: info.path,
+      webviewUrl: isHtml ? info.path : null,
+      webviewKind: isHtml ? "html" : undefined,
       loading: true,
       error: null,
     });
@@ -1020,9 +1017,11 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         previewArtifact.set({
           id: info.id,
           title: info.title,
-          kind: info.kind ?? fileExtensionKind(info.title),
+          kind: displayKind,
           subtitle: info.subtitle ?? info.path,
           path: info.path,
+          webviewUrl: isHtml ? info.path : null,
+          webviewKind: isHtml ? "html" : undefined,
           content,
           loading: false,
           error: null,
@@ -1033,9 +1032,11 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         previewArtifact.set({
           id: info.id,
           title: info.title,
-          kind: info.kind ?? fileExtensionKind(info.title),
+          kind: displayKind,
           subtitle: info.subtitle ?? info.path,
           path: info.path,
+          webviewUrl: isHtml ? info.path : null,
+          webviewKind: isHtml ? "html" : undefined,
           loading: false,
           error: actionError(err, "无法预览文件，请检查文件是否可用。", "Check that the file is available for preview."),
         });

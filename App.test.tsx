@@ -48,12 +48,22 @@ test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar,
   await app.press("id:subagent-back-btn");
   await app.waitFor("id:conversation-message-list");
 
-  // Click workspace file for read-only code preview ("产物名 + 返回")
+  // Click workspace file for multi-format code preview ("产物名 + 返回" + Rendered/Source toggle)
   if (app.texts().join("\n").includes("run_scvi.py")) {
     await app.press("run_scvi.py");
     await app.waitFor("id:artifact-preview-code");
+    expect(app.shows("id:artifact-preview-format-badge")).toBe(true);
+    expect(app.shows("id:artifact-preview-mode-toggle")).toBe(true);
+    expect(app.shows("id:artifact-preview-open-external")).toBe(true);
+    expect(app.texts().join("\n")).toContain("Python");
     expect(app.texts().join("\n")).toContain("scvi");
     expect(app.texts().join("\n")).toContain("← 返回");
+    // Toggle Rendered -> Source -> Rendered cleanly
+    await app.press("id:artifact-preview-mode-toggle");
+    await app.waitFor("id:artifact-preview-code");
+    expect(app.texts().join("\n")).toContain("渲染");
+    await app.press("id:artifact-preview-mode-toggle");
+    await app.waitFor("id:artifact-preview-code");
     await app.press("id:inspector-artifact-close");
     await app.waitFor("id:inspector-conversation-panel");
   }

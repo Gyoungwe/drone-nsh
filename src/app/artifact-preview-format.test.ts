@@ -1,0 +1,195 @@
+import { describe, expect, test } from "nsh/test";
+import {
+  buildHtmlPreviewDocument,
+  detectArtifactFormat,
+  formatJsonContent,
+  parseDelimitedTable,
+  wrapCodeAsMarkdownFence,
+} from "./artifact-preview-format";
+
+describe("detectArtifactFormat", () => {
+  test("detects Markdown, Table, JSON/JSONL, and Code scientific formats accurately", () => {
+    const md = detectArtifactFormat("/research/notes/methods.md");
+    expect(md.kind).toBe("markdown");
+    expect(md.skipTextRead).toBe(false);
+    expect(md.supportsSourceToggle).toBe(true);
+
+    expect(detectArtifactFormat("paper.MDX").kind).toBe("markdown");
+    expect(detectArtifactFormat("README.markdown").kind).toBe("markdown");
+
+    const csv = detectArtifactFormat("/data/counts.csv");
+    expect(csv.kind).toBe("table");
+    expect(csv.delimiter).toBe(",");
+    expect(csv.supportsSourceToggle).toBe(true);
+
+    const tsv = detectArtifactFormat("/data/markers.tsv");
+    expect(tsv.kind).toBe("table");
+    expect(tsv.delimiter).toBe("\t");
+    expect(detectArtifactFormat("matrix.tab").delimiter).toBe("\t");
+
+    const json = detectArtifactFormat("/data/config.json");
+    expect(json.kind).toBe("json");
+    expect(json.isJsonl).toBe(false);
+    expect(json.language).toBe("json");
+
+    const jsonl = detectArtifactFormat("/data/traces.jsonl");
+    expect(jsonl.kind).toBe("json");
+    expect(jsonl.isJsonl).toBe(true);
+
+    const py = detectArtifactFormat("/scripts/run_scvi.py");
+    expect(py.kind).toBe("code");
+    expect(py.language).toBe("python");
+    expect(py.supportsSourceToggle).toBe(true);
+
+    const rUpper = detectArtifactFormat("/scripts/deseq2.R");
+    expect(rUpper.kind).toBe("code");
+    expect(rUpper.language).toBe("r");
+
+    const yaml = detectArtifactFormat("workflow.yaml");
+    expect(yaml.kind).toBe("code");
+    expect(yaml.language).toBe("yaml");
+
+    expect(detectArtifactFormat("pipeline.nf").language).toBe("groovy");
+    expect(detectArtifactFormat("rules.smk").language).toBe("python");
+    expect(detectArtifactFormat("manuscript.tex").language).toBe("latex");
+    expect(detectArtifactFormat("refs.bib").language).toBe("bibtex");
+    expect(detectArtifactFormat("/repo/Dockerfile").language).toBe("dockerfile");
+    expect(detectArtifactFormat("query.sql").language).toBe("sql");
+    expect(detectArtifactFormat("submit.sh").language).toBe("bash");
+  });
+
+  test("detects Image, PDF, HTML/SVG, Binary scientific formats, and Plain Text", () => {
+    const png = detectArtifactFormat("/figures/umap.png");
+    expect(png.kind).toBe("image");
+    expect(png.skipTextRead).toBe(true);
+    expect(png.supportsSourceToggle).toBe(false);
+    expect(detectArtifactFormat("fig2.JPEG").kind).toBe("image");
+    expect(detectArtifactFormat("plot.webp").kind).toBe("image");
+
+    const pdf = detectArtifactFormat("/papers/nature_2026.pdf");
+    expect(pdf.kind).toBe("pdf");
+    expect(pdf.skipTextRead).toBe(true);
+
+    const html = detectArtifactFormat("/reports/qc_report.html");
+    expect(html.kind).toBe("html");
+    expect(html.isSvg).toBe(false);
+    expect(html.skipTextRead).toBe(false);
+    expect(html.supportsSourceToggle).toBe(true);
+
+    const svg = detectArtifactFormat("/figures/pathway.svg");
+    expect(svg.kind).toBe("html");
+    expect(svg.isSvg).toBe(true);
+    expect(svg.language).toBe("xml");
+
+    for (const binFile of [
+      "draft.docx",
+      "supp_table.xlsx",
+      "slides.pptx",
+      "atlas.h5ad",
+      "seurat.rds",
+      "aligned.bam",
+      "expression.parquet",
+      "embeddings.npy",
+      "archive.tar.gz",
+    ]) {
+      const info = detectArtifactFormat(`/research/${binFile}`);
+      expect(info.kind).toBe("binary");
+      expect(info.skipTextRead).toBe(true);
+      expect(info.supportsSourceToggle).toBe(false);
+    }
+
+    const vcf = detectArtifactFormat("/variants/sample.vcf");
+    expect(vcf.kind).toBe("text");
+    expect(vcf.skipTextRead).toBe(false);
+    expect(detectArtifactFormat("notes.txt").kind).toBe("text");
+    expect(detectArtifactFormat("run.log").kind).toBe("text");
+    expect(detectArtifactFormat("genome.fasta").kind).toBe("text");
+  });
+});
+
+describe("parseDelimitedTable", () => {
+  test("handles RFC 4180 quoted commas, escaped quotes, embedded newlines, and BOM", () => {
+    const csv =
+      '\uFEFFgene,note,log2fc,pval\r\n' +
+      '"IL17A","expressed in ""Th17"", lung",2.41,0.0001\r\n' +
+      '"FOXP3","line1\nline2",1.12,0.023\r\n';
+    const parsed = parseDelimitedTable(csv, ",");
+    expect(parsed.headers).toEqual(["gene", "note", "log2fc", "pval"]);
+    expect(parsed.totalRows).toBe(2);
+    expect(parsed.totalCols).toBe(4);
+    expect(parsed.truncated).toBe(false);
+    expect(parsed.rows[0]).toEqual(["IL17A", 'expressed in "Th17", lung', "2.41", "0.0001"]);
+    expect(parsed.rows[1]).toEqual(["FOXP3", "line1\nline2", "1.12", "0.023"]);
+  });
+
+  test("parses TSV tab-delimited data cleanly", () => {
+    const tsv = "sample\tgroup\treads\nS1\tctrl\t120000\nS2\ttreated\t145000\n";
+    const parsed = parseDelimitedTable(tsv, "\t");
+    expect(parsed.headers).toEqual(["sample", "group", "reads"]);
+    expect(parsed.rows).toEqual([
+      ["S1", "ctrl", "120000"],
+      ["S2", "treated", "145000"],
+    ]);
+    expect(parsed.totalRows).toBe(2);
+    expect(parsed.totalCols).toBe(3);
+    expect(parsed.truncated).toBe(false);
+  });
+
+  test("truncates oversized tables safely by maxRows and maxCols", () => {
+    const header = Array.from({ length: 30 }, (_, i) => `col_${i}`).join(",");
+    const dataLines = Array.from(
+      { length: 200 },
+      (_, r) => Array.from({ length: 30 }, (_, c) => `${r}_${c}`).join(","),
+    );
+    const bigCsv = [header, ...dataLines].join("\n");
+    const parsed = parseDelimitedTable(bigCsv, ",", 150, 24);
+    expect(parsed.headers.length).toBe(24);
+    expect(parsed.rows.length).toBe(150);
+    expect(parsed.totalRows).toBe(200);
+    expect(parsed.totalCols).toBe(30);
+    expect(parsed.truncated).toBe(true);
+    expect(parsed.rows[149]?.[0]).toBe("149_0");
+  });
+
+  test("handles empty input without throwing", () => {
+    expect(parseDelimitedTable("", ",")).toEqual({
+      headers: [],
+      rows: [],
+      totalRows: 0,
+      totalCols: 0,
+      truncated: false,
+    });
+  });
+});
+
+describe("JSON, fenced code, and HTML/SVG helpers", () => {
+  test("pretty-prints JSON and JSONL and falls back gracefully on invalid JSON", () => {
+    const ok = formatJsonContent('{"b":2,"a":[1,2]}', false);
+    expect(ok.valid).toBe(true);
+    expect(ok.formatted).toContain('\n  "b": 2');
+
+    const bad = formatJsonContent("{broken", false);
+    expect(bad.valid).toBe(false);
+    expect(bad.formatted).toBe("{broken");
+
+    const jsonl = formatJsonContent('{"id":1}\n{"id":2}\n', true);
+    expect(jsonl.valid).toBe(true);
+    expect(jsonl.formatted).toContain('"id": 1');
+    expect(jsonl.formatted).toContain('"id": 2');
+  });
+
+  test("wrapCodeAsMarkdownFence avoids fence collision when code contains triple backticks", () => {
+    const code = 'const doc = "```python\\nprint(1)\\n```";';
+    const wrapped = wrapCodeAsMarkdownFence(code, "typescript");
+    expect(wrapped.startsWith("````typescript\n")).toBe(true);
+    expect(wrapped.endsWith("\n````")).toBe(true);
+  });
+
+  test("buildHtmlPreviewDocument wraps SVG in standalone HTML shell", () => {
+    const svg = '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>';
+    const doc = buildHtmlPreviewDocument(svg, true);
+    expect(doc).toContain("<!doctype html>");
+    expect(doc).toContain(svg);
+    expect(buildHtmlPreviewDocument("<h1>Hi</h1>", false)).toBe("<h1>Hi</h1>");
+  });
+});
