@@ -129,6 +129,7 @@ export interface RightInspectorPaneProps {
 const BREAKDOWN_COLORS: Record<ContextBreakdownSegment["key"], string> = {
   system: INSECT_COLORS.beetle.stroke,
   tools: INSECT_COLORS.dragonfly.stroke,
+  skills: "#5B3A6B",
   history: INSECT_COLORS.bee.stroke,
   files: INSECT_COLORS.mantis.stroke,
   memory: INSECT_COLORS.ant.stroke,
@@ -180,6 +181,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
 
   // Lazy directory tree expansion cache (auto-cleared on workspacePath switch with monotonic epoch guard)
   const expandedDirs = signal<Record<string, boolean>>({});
+  const expandedBreakdownKeys = signal<Record<string, boolean>>({});
   const dirChildren = signal<Record<string, readonly WorkspaceEntry[]>>({});
   const loadingDirs = signal<Record<string, boolean>>({});
   let treeEpoch = 0;
@@ -227,6 +229,11 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
       seen.add(entry.path);
       return true;
     });
+  };
+
+  const toggleBreakdownKey = (key: string) => {
+    const current = expandedBreakdownKeys();
+    expandedBreakdownKeys.set({ ...current, [key]: !current[key] });
   };
 
   const toggleDir = (entry: WorkspaceEntry) => {
@@ -1139,17 +1146,32 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                       const segColor = () => BREAKDOWN_COLORS[seg().key] ?? palette().inkMuted;
                       const barPct = () =>
                         Math.max(4, Math.min(100, Math.round(seg().ratio * 100)));
+                      const items = () => seg().items ?? [];
+                      const hasItems = () => items().length > 0;
+                      const isExpanded = () =>
+                        hasItems() && Boolean(expandedBreakdownKeys()[seg().key]);
                       return (
                         <View testID={`context-breakdown-${seg().key}`} style={{ gap: 3 }}>
-                          <View
+                          <Button
+                            testID={`context-breakdown-toggle-${seg().key}`}
+                            onPress={() => {
+                              if (hasItems()) toggleBreakdownKey(seg().key);
+                            }}
                             style={{
                               flexDirection: "row",
                               alignItems: "center",
                               justifyContent: "space-between",
                               gap: 6,
+                              paddingVertical: 1,
+                              borderRadius: RADIUS.tag,
                             }}
                           >
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flex: 1 }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flex: 1, minWidth: 0 }}>
+                              <If when={hasItems()}>
+                                <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+                                  {isExpanded() ? "▾" : "▸"}
+                                </Text>
+                              </If>
                               <View
                                 style={{
                                   width: 6,
@@ -1183,7 +1205,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                             >
                               {`${seg().tokens.toLocaleString("en-US")} tok`}
                             </Text>
-                          </View>
+                          </Button>
                           <View
                             style={{
                               height: 3,
@@ -1201,6 +1223,55 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                               }}
                             />
                           </View>
+                          <If when={isExpanded()}>
+                            <View
+                              testID={`context-breakdown-items-${seg().key}`}
+                              style={{
+                                marginTop: 2,
+                                marginLeft: 2,
+                                borderLeftWidth: 1.5,
+                                borderLeftColor: palette().border,
+                                paddingLeft: 8,
+                                gap: 3,
+                              }}
+                            >
+                              <Each of={items()} key={(item) => item.id}>
+                                {(item) => (
+                                  <View
+                                    style={{
+                                      flexDirection: "row",
+                                      alignItems: "center",
+                                      justifyContent: "space-between",
+                                      gap: 6,
+                                    }}
+                                  >
+                                    <Text
+                                      style={{
+                                        flex: 1,
+                                        fontSize: 11,
+                                        fontFamily: "monospace",
+                                        color: palette().inkMuted,
+                                        numberOfLines: 1,
+                                        textOverflow: "ellipsis",
+                                      }}
+                                    >
+                                      {item().label}
+                                    </Text>
+                                    <Text
+                                      style={{
+                                        fontSize: 10,
+                                        fontFamily: "monospace",
+                                        color: palette().inkSubtle,
+                                        fontVariant: [...TYPOGRAPHY.tabularNums],
+                                      }}
+                                    >
+                                      {`${item().tokens.toLocaleString("en-US")} tok`}
+                                    </Text>
+                                  </View>
+                                )}
+                              </Each>
+                            </View>
+                          </If>
                         </View>
                       );
                     }}

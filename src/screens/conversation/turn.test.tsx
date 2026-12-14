@@ -95,6 +95,44 @@ test("过程按稳定 ID 合并，显示当前动作和来源数，完成折叠�
   }
 });
 
+test("upsertTrace 保持 jev 置顶第一行并实时更新 thinking detail", () => {
+  const base = {
+    type: "tool_stage",
+    messageId: "turn-jev",
+    sessionId: "s",
+    stage: "思考中",
+    phase: "running",
+  } as const;
+  let rows = upsertTrace([], {
+    ...base,
+    steps: [{ id: "think-1", kind: "thinking", label: "思考中", detail: "先检查样本批次", status: "running" }],
+  });
+  rows = upsertTrace(rows, {
+    ...base,
+    steps: [{ id: "tool-1", kind: "tool", label: "读取索引", detail: "capability-index/index.json", status: "done" }],
+  });
+  // Late-arriving jev step must be inserted at index 0
+  rows = upsertTrace(rows, {
+    ...base,
+    steps: [{ id: "jev-1", kind: "jev", label: "任务分配", status: "running" }],
+  });
+  expect(rows[0]!.processSteps!.map((s) => s.id)).toEqual(["jev-1", "think-1", "tool-1"]);
+
+  // Updating thinking detail and jev status preserves order and updates detail in-place
+  rows = upsertTrace(rows, {
+    ...base,
+    steps: [
+      { id: "think-1", kind: "thinking", label: "思考完成", detail: "先检查样本批次，再运行 scVI 评估", status: "done" },
+      { id: "jev-1", kind: "jev", label: "任务分配", status: "done" },
+    ],
+  });
+  const steps = rows[0]!.processSteps!;
+  expect(steps.map((s) => s.id)).toEqual(["jev-1", "think-1", "tool-1"]);
+  expect(steps[0]!.status).toBe("done");
+  expect(steps[1]!.detail).toBe("先检查样本批次，再运行 scVI 评估");
+  expect(steps[1]!.status).toBe("done");
+});
+
 test("子助手只展示最近三步", () => {
   const lines = recentSteps({
     childSessionId: "child",

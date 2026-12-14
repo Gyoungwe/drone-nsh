@@ -55,7 +55,30 @@ const INITIAL_FILES: readonly WorkspaceEntry[] = [
 
 const HARNESS_BREAKDOWN: ContextUsageSnapshot["breakdown"] = [
   { key: "system", labelZh: "系统提示", labelEn: "System Prompt", tokens: 3_200, ratio: 0.016, itemCount: 3 },
-  { key: "tools", labelZh: "工具定义", labelEn: "Tool Schemas", tokens: 4_800, ratio: 0.024, itemCount: 14 },
+  {
+    key: "tools",
+    labelZh: "工具定义",
+    labelEn: "Tool Schemas",
+    tokens: 3_600,
+    ratio: 0.018,
+    itemCount: 2,
+    items: [
+      { id: "tool-bash", label: "bash", tokens: 2_100, kind: "tool" },
+      { id: "tool-codemode", label: "codemode", tokens: 1_500, kind: "tool" },
+    ],
+  },
+  {
+    key: "skills",
+    labelZh: "已载技能",
+    labelEn: "Loaded Skills",
+    tokens: 1_200,
+    ratio: 0.006,
+    itemCount: 2,
+    items: [
+      { id: "skill-research", label: "research-lookup", tokens: 720, kind: "skill" },
+      { id: "skill-delegate", label: "main-delegate", tokens: 480, kind: "skill" },
+    ],
+  },
   { key: "history", labelZh: "会话历史", labelEn: "Conversation History", tokens: 26_550, ratio: 0.133, itemCount: 8 },
   { key: "files", labelZh: "注入文件", labelEn: "Injected Files", tokens: 6_450, ratio: 0.032, itemCount: 2 },
   { key: "memory", labelZh: "共享记忆", labelEn: "Shared Memory", tokens: 1_680, ratio: 0.008, itemCount: 3 },

@@ -73,13 +73,21 @@ export interface ChatMessage {
   };
 }
 
+export interface ContextBreakdownItem {
+  readonly id: string;
+  readonly label: string;
+  readonly tokens: number;
+  readonly kind?: string;
+}
+
 export interface ContextBreakdownSegment {
-  readonly key: "system" | "tools" | "history" | "files" | "memory";
+  readonly key: "system" | "tools" | "skills" | "history" | "files" | "memory";
   readonly labelZh: string;
   readonly labelEn: string;
   readonly tokens: number;
   readonly ratio: number;
   readonly itemCount?: number;
+  readonly items?: readonly ContextBreakdownItem[];
 }
 
 export interface ContextUsageSnapshot {

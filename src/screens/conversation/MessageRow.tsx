@@ -129,7 +129,7 @@ export function MessageRow(props: MessageRowProps) {
   const isProcessOpen = () => {
     const manual = processManualMap()[m().id+phase(processSteps())];
     if (manual !== undefined) return manual;
-    return hasProcessError();
+    return hasProcessError() || isProcessRunning();
   };
 
   const handleToggleProcess = (nextOpen: boolean) => {
@@ -371,7 +371,55 @@ export function MessageRow(props: MessageRowProps) {
                               {step().kind === "jev" && !step().id ? ct("conv.procJev") : sourceLabel(step())}
                             </Text>
                             <Sources step={step()} session={props.session} client={props.client} cwd={props.cwd}/>
-                            <If when={step().kind !== "jev" && Boolean(step().detail)}>
+                            <If when={step().kind === "thinking" && Boolean(step().detail)}>
+                              <View
+                                style={{
+                                  borderLeftWidth: 2,
+                                  borderLeftColor: palette().border,
+                                  paddingLeft: 8,
+                                  marginTop: 2,
+                                }}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: 12,
+                                    lineHeight: 18,
+                                    color: palette().inkMuted,
+                                  }}
+                                >
+                                  {step().detail ?? ""}
+                                </Text>
+                              </View>
+                            </If>
+                            <If when={step().kind === "tool" && Boolean(step().detail)}>
+                              <View
+                                style={{
+                                  backgroundColor: palette().surfaceSubtle,
+                                  borderRadius: 4,
+                                  paddingHorizontal: 6,
+                                  paddingVertical: 3,
+                                  marginTop: 2,
+                                }}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: 11,
+                                    fontFamily: "monospace",
+                                    color: palette().inkSubtle,
+                                  }}
+                                >
+                                  {step().detail ?? ""}
+                                </Text>
+                              </View>
+                            </If>
+                            <If
+                              when={
+                                step().kind !== "jev" &&
+                                step().kind !== "thinking" &&
+                                step().kind !== "tool" &&
+                                Boolean(step().detail)
+                              }
+                            >
                               <Text
                                 style={{
                                   fontSize: 11,
