@@ -196,10 +196,27 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         onNewSession={() => {
           void app.createNewSession();
         }}
+        onNewSessionInProject={(cwd) => {
+          void app.createNewSessionInProject(cwd);
+        }}
         onSelectSession={app.openSession}
         onArchiveSession={(id) => {
           void app.archiveSession(id);
         }}
+        onRenameSession={(id, title) => {
+          void app.renameSession(id, title);
+        }}
+        onDeleteSession={(id) => {
+          void app.deleteSession(id);
+        }}
+        onMoveSessionToProject={(id, targetCwd) => {
+          void app.moveSessionToProject(id, targetCwd);
+        }}
+        onRenameProject={(projectId, name) => {
+          void app.renameProject(projectId, name);
+        }}
+        onOpenProjectSpace={app.openProjectSpace}
+        onNewProject={() => app.setRoute("projects")}
         workspaceFiles={app.workspaceFiles()}
         workspacePath={app.displayCwd(app.activeCwd())}
         onSelectFile={app.openFilePreview}

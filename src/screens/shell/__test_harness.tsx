@@ -3,6 +3,7 @@ import type {
   ContextUsageSnapshot,
   MemoryProposal,
   ModelInfo,
+  ProjectSpace,
   ResolveProposalOptions,
   SessionSummary,
   WorkspaceEntry,
@@ -39,6 +40,100 @@ const INITIAL_HARNESS_SESSIONS: readonly SessionSummary[] = [
   {
     id: "sess-virome",
     title: "宏病毒组 contig 组装核验",
+    cwd: "/research/virome-pipeline",
+    botId: "beetle",
+    updatedAt: 1_765_490_000_000,
+    messageCount: 3,
+    running: false,
+  },
+];
+
+const RICH_SIDEBAR_PROJECTS: readonly ProjectSpace[] = [
+  {
+    id: "proj-lung",
+    name: "肺肠轴多组学",
+    cwd: "/research/lung-gut-atlas",
+    trusted: true,
+    sessionCount: 6,
+    goals: [],
+  },
+  {
+    id: "proj-virome",
+    name: "宏病毒组分析",
+    cwd: "/research/virome-pipeline",
+    trusted: true,
+    sessionCount: 1,
+    goals: [],
+  },
+];
+
+const RICH_SIDEBAR_SESSIONS: readonly SessionSummary[] = [
+  {
+    id: "sess-daily-1",
+    title: "日常灵感记录",
+    cwd: "",
+    botId: "bee",
+    updatedAt: 1_765_400_000_000,
+    messageCount: 1,
+    running: false,
+  },
+  {
+    id: "sess-lung-1",
+    title: "肺肠轴批次校正 1",
+    cwd: "/research/lung-gut-atlas",
+    botId: "bee",
+    updatedAt: 1_765_500_006_000,
+    messageCount: 4,
+    running: false,
+  },
+  {
+    id: "sess-lung-2",
+    title: "肺肠轴差异基因 2",
+    cwd: "/research/lung-gut-atlas",
+    botId: "beetle",
+    updatedAt: 1_765_500_005_000,
+    messageCount: 3,
+    running: false,
+  },
+  {
+    id: "sess-lung-3",
+    title: "肺肠轴通路富集 3",
+    cwd: "/research/lung-gut-atlas",
+    botId: "dragonfly",
+    updatedAt: 1_765_500_004_000,
+    messageCount: 2,
+    running: false,
+  },
+  {
+    id: "sess-lung-4",
+    title: "肺肠轴空间映射 4",
+    cwd: "/research/lung-gut-atlas",
+    botId: "mantis",
+    updatedAt: 1_765_500_003_000,
+    messageCount: 2,
+    running: false,
+  },
+  {
+    id: "sess-lung-5",
+    title: "肺肠轴拟时序 5",
+    cwd: "/research/lung-gut-atlas",
+    botId: "ant",
+    updatedAt: 1_765_500_002_000,
+    messageCount: 1,
+    running: false,
+  },
+  {
+    id: "sess-lung-6",
+    title: "肺肠轴第6条历史会话",
+    cwd: "/research/lung-gut-atlas",
+    botId: "bee",
+    updatedAt: 1_765_500_001_000,
+    messageCount: 1,
+    running: false,
+  },
+  {
+    id: "sess-virome-1",
+    title: "宏病毒组 contig 核验",
     cwd: "/research/virome-pipeline",
     botId: "beetle",
     updatedAt: 1_765_490_000_000,
@@ -119,6 +214,7 @@ export default function HomeShellTestHarness() {
     withTodos?: boolean;
     withKnowledgeDiff?: boolean;
     contextMaxTokens?: number;
+    richSidebarProjects?: boolean;
   };
 
   if (params.standaloneInspectorMode) {
@@ -198,8 +294,16 @@ export default function HomeShellTestHarness() {
   const route = signal<ShellRoute>("home");
   const activeBot = signal<InsectId>("bee");
   const selectedModel = signal<string>(HARNESS_MODELS[0]!.id);
-  const sessions = signal<readonly SessionSummary[]>([...INITIAL_HARNESS_SESSIONS]);
-  const activeSessionId = signal<string | null>("sess-lung");
+  const sessions = signal<readonly SessionSummary[]>(
+    params.richSidebarProjects ? [...RICH_SIDEBAR_SESSIONS] : [...INITIAL_HARNESS_SESSIONS],
+  );
+  const projects = signal<readonly ProjectSpace[]>(
+    params.richSidebarProjects ? [...RICH_SIDEBAR_PROJECTS] : [],
+  );
+  const activeSessionId = signal<string | null>(
+    params.richSidebarProjects ? null : "sess-lung",
+  );
+  const lastProjectAction = signal<string>("");
   const contextUsage = signal<ContextUsageSnapshot>({
     usedTokens: 42_680,
     maxTokens: 200_000,
@@ -245,6 +349,50 @@ export default function HomeShellTestHarness() {
     }
   };
 
+  const handleRenameSession = (sessionId: string, title: string) => {
+    sessions.set(
+      sessions().map((s) => (s.id === sessionId ? { ...s, title } : s)),
+    );
+    lastProjectAction.set(`renamed:${sessionId}:${title}`);
+  };
+
+  const handleDeleteSession = (sessionId: string) => {
+    sessions.set(sessions().filter((s) => s.id !== sessionId));
+    if (activeSessionId() === sessionId) {
+      activeSessionId.set(null);
+    }
+    lastProjectAction.set(`deleted:${sessionId}`);
+  };
+
+  const handleMoveSessionToProject = (sessionId: string, targetCwd: string) => {
+    sessions.set(
+      sessions().map((s) => (s.id === sessionId ? { ...s, cwd: targetCwd, updatedAt: Date.now() } : s)),
+    );
+    lastProjectAction.set(`moved:${sessionId}:${targetCwd}`);
+  };
+
+  const handleNewSessionInProject = (cwd: string) => {
+    const newId = `sess-proj-${sessions().length + 1}`;
+    const created: SessionSummary = {
+      id: newId,
+      title: `新会话 (${cwd || "daily"})`,
+      cwd,
+      botId: activeBot(),
+      updatedAt: Date.now(),
+      messageCount: 0,
+      running: false,
+    };
+    sessions.set([created, ...sessions()]);
+    activeSessionId.set(newId);
+    route.set("conversation");
+    lastProjectAction.set(`new-in:${cwd}`);
+  };
+
+  const handleRenameProject = (projectId: string, name: string) => {
+    projects.set(projects().map((p) => (p.id === projectId ? { ...p, name } : p)));
+    lastProjectAction.set(`proj-renamed:${projectId}:${name}`);
+  };
+
   const handleSelectFile = (entry: WorkspaceEntry) => {
     lastClickedFile.set(entry.path);
     previewArtifact.set({
@@ -262,16 +410,26 @@ export default function HomeShellTestHarness() {
       route={route()}
       onRouteChange={(next) => route.set(next)}
       sessions={sessions()}
+      projects={projects()}
       activeSessionId={activeSessionId()}
       onNewSession={() => {
         activeSessionId.set(null);
         route.set("home");
       }}
+      onNewSessionInProject={handleNewSessionInProject}
       onSelectSession={(id) => {
         activeSessionId.set(id);
         route.set("conversation");
       }}
       onArchiveSession={handleArchiveSession}
+      onRenameSession={handleRenameSession}
+      onDeleteSession={handleDeleteSession}
+      onMoveSessionToProject={handleMoveSessionToProject}
+      onRenameProject={handleRenameProject}
+      onOpenProjectSpace={(idOrCwd) => {
+        lastProjectAction.set(`open-space:${idOrCwd}`);
+        route.set("projects");
+      }}
       workspaceFiles={INITIAL_FILES}
       onSelectFile={handleSelectFile}
       contextUsage={contextUsage()}
@@ -310,6 +468,9 @@ export default function HomeShellTestHarness() {
           </Text>
           <Text testID="diag-ops" style={{ fontSize: 10, color: palette().inkSubtle }}>
             {`ops:${opsOpenedCount()}`}
+          </Text>
+          <Text testID="diag-proj-action" style={{ fontSize: 10, color: palette().inkSubtle }}>
+            {`projAction:${lastProjectAction()}`}
           </Text>
         </View>
 

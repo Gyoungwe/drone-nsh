@@ -805,6 +805,9 @@ export interface DroneClient {
     abort(sessionId: string): Promise<void>;
     respondAsk(requestId: string, answers: Record<string, string | string[]>): Promise<void>;
     archive(sessionId: string): Promise<void>;
+    rename?(sessionId: string, title: string): Promise<{ sessionId: string; title: string }>;
+    delete?(sessionId: string): Promise<{ deleted: boolean; sessionId: string }>;
+    moveToProject?(sessionId: string, targetCwd: string): Promise<{ sessionId: string; cwd: string }>;
     contextUsage(sessionId: string): Promise<ContextUsageSnapshot>;
     listSlashCommands?(sessionId?: string, cwd?: string): Promise<SlashCommandInfo[]>;
     sendToChild(childSessionId: string, text: string, parentSessionId?: string): Promise<{ messageId: string }>;

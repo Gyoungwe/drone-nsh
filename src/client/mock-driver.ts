@@ -859,6 +859,34 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         if (meta) meta.archived = true;
       },
 
+      async rename(sessionId, title) {
+        const nextTitle = title.trim();
+        const meta = sessions.find((s) => s.id === sessionId);
+        if (!meta) throw new Error(`Session not found: ${sessionId}`);
+        if (nextTitle) {
+          meta.title = nextTitle;
+          meta.updatedAt = Date.now();
+        }
+        return { sessionId, title: meta.title };
+      },
+
+      async delete(sessionId) {
+        const idx = sessions.findIndex((s) => s.id === sessionId);
+        if (idx >= 0) sessions.splice(idx, 1);
+        messagesBySession.delete(sessionId);
+        pendingAsks.delete(sessionId);
+        pendingPerms.delete(sessionId);
+        return { deleted: idx >= 0, sessionId };
+      },
+
+      async moveToProject(sessionId, targetCwd) {
+        const meta = sessions.find((s) => s.id === sessionId);
+        if (!meta) throw new Error(`Session not found: ${sessionId}`);
+        meta.cwd = targetCwd;
+        meta.updatedAt = Date.now();
+        return { sessionId, cwd: targetCwd };
+      },
+
       async contextUsage(sessionId) {
         const msgs = messagesBySession.get(sessionId) ?? [];
         const historyTokens = msgs.reduce((sum, m) => sum + (m.tokens ?? Math.max(40, m.content.length)), 0);

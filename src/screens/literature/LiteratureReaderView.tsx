@@ -423,6 +423,7 @@ export interface LiteratureReaderViewProps {
   onPage?: (number: number) => void;
   previewLoading?: boolean;
   previewError?: string | null;
+  onRetryPreview?: () => void;
   qaHistory: readonly PaperQaTurn[];
   onAppendQaTurn: (paperId: string, turn: PaperQaTurn) => void;
   onSelectPaper: (record: LiteratureRecord) => void;
@@ -613,14 +614,20 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
     const total = Math.min(pageInfo.pages, 6);
     void (async () => {
       try {
-        const fetched = await Promise.all(
-          Array.from({ length: total }, (_, idx) =>
-            activeClient.literature
-              .previewPage!(paperId, idx + 1)
-              .then((res) => res.html)
-              .catch(() => ""),
-          ),
-        );
+        const fetched: string[] = [];
+        for (let start = 1; start <= total; start += 2) {
+          if (seq !== continuousSeq || props.paper.id !== paperId) return;
+          const batchNums = start + 1 <= total ? [start, start + 1] : [start];
+          const batchHtml = await Promise.all(
+            batchNums.map((pageNum) =>
+              activeClient.literature
+                .previewPage!(paperId, pageNum)
+                .then((res) => res.html)
+                .catch(() => ""),
+            ),
+          );
+          fetched.push(...batchHtml);
+        }
         if (seq !== continuousSeq || props.paper.id !== paperId) return;
         continuousHtml.set(stitchContinuousPdfHtml(fetched, pageInfo.html));
       } catch {
@@ -1000,6 +1007,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
             kind={props.paper.previewKind}
             loading={props.previewLoading}
             error={props.previewError}
+            onRetry={props.onRetryPreview}
             onClose={props.onClose}
             hideHeader={true}
             fillHeight={true}

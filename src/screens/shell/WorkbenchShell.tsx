@@ -56,10 +56,24 @@ export interface WorkbenchShellProps extends InspectorBindings {
   activeProjectName?: string;
   /** Create a new research session. */
   onNewSession: () => void;
+  /** Create a new research session inside a specific project directory. */
+  onNewSessionInProject?: (cwd: string) => void;
   /** Select a session from the sidebar. */
   onSelectSession: (sessionId: string) => void;
   /** Archive a session. */
   onArchiveSession: (sessionId: string) => void;
+  /** Rename a session title. */
+  onRenameSession?: (sessionId: string, title: string) => void;
+  /** Permanently delete a session. */
+  onDeleteSession?: (sessionId: string) => void;
+  /** Move a session to another project directory. */
+  onMoveSessionToProject?: (sessionId: string, targetCwd: string) => void;
+  /** Rename a registered project space. */
+  onRenameProject?: (projectId: string, name: string) => void;
+  /** Open the Projects screen focused on a specific project. */
+  onOpenProjectSpace?: (projectIdOrCwd: string) => void;
+  /** Trigger creating a new project. */
+  onNewProject?: () => void;
   /** Workspace files shown in RightInspectorPane. */
   workspaceFiles?: readonly WorkspaceEntry[];
   /** Callback when a workspace file is clicked. */
@@ -236,15 +250,41 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     if (isCompact()) mobileSessionsOpen.set(false);
   };
 
+  const handleNewSessionInProject = (cwd: string) => {
+    if (props.onNewSessionInProject) {
+      props.onNewSessionInProject(cwd);
+    } else {
+      props.onNewSession();
+    }
+    if (isCompact()) mobileSessionsOpen.set(false);
+  };
+
+  const handleOpenProjectSpace = (projectIdOrCwd: string) => {
+    if (props.onOpenProjectSpace) {
+      props.onOpenProjectSpace(projectIdOrCwd);
+    } else {
+      props.onRouteChange("projects");
+    }
+    if (isCompact()) mobileSessionsOpen.set(false);
+  };
+
   const renderSidebar = (inSheet: boolean) => (
     <SidebarPane
       route={props.route}
       onRouteChange={handleRouteChange}
-      sessions={props.sessions.map(s=>({...s,title:sessionTitle(s.title),cwd:workspaceLabel(s.cwd)}))}
+      sessions={props.sessions.map((s) => ({ ...s, title: sessionTitle(s.title) }))}
+      projects={props.projects}
       activeSessionId={props.activeSessionId}
       onNewSession={handleNewSession}
+      onNewSessionInProject={handleNewSessionInProject}
       onSelectSession={handleSelectSession}
       onArchiveSession={props.onArchiveSession}
+      onRenameSession={props.onRenameSession}
+      onDeleteSession={props.onDeleteSession}
+      onMoveSessionToProject={props.onMoveSessionToProject}
+      onRenameProject={props.onRenameProject}
+      onOpenProjectSpace={handleOpenProjectSpace}
+      onNewProject={props.onNewProject}
       onOpenCommandPalette={props.onOpenCommandPalette}
       inSheet={inSheet}
     />

@@ -24,6 +24,8 @@ export interface LazyArtifactWebViewProps {
   loading?: boolean;
   /** External error message if URL resolution failed. */
   error?: string | null;
+  /** Optional retry callback displayed in the error banner. */
+  onRetry?: () => void;
   /** Optional trigger callback; when provided and `open === false`, renders a lightweight placeholder bar. */
   onOpen?: () => void;
   /** Destroys and unmounts the `<WebView>` immediately. */
@@ -249,7 +251,26 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
           {/* URL resolution error */}
           <If when={Boolean(props.error || webError())}>
             <View style={{ padding: 12 }}>
-              <InlineBanner tone="err" title={lt("lit.previewError")}>
+              <InlineBanner
+                tone="err"
+                title={lt("lit.previewError")}
+                actions={
+                  props.onRetry ? (
+                    <V2Button
+                      variant="secondary"
+                      size="xs"
+                      testID="lazy-webview-retry"
+                      onPress={() => {
+                        loadState.set("loading");
+                        webError.set(null);
+                        props.onRetry?.();
+                      }}
+                    >
+                      {lt("lit.previewRetry")}
+                    </V2Button>
+                  ) : undefined
+                }
+              >
                 {props.error ?? webError() ?? ""}
               </InlineBanner>
             </View>

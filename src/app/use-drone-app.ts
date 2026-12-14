@@ -983,6 +983,33 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     }
   };
 
+  const createNewSessionInProject = async (cwd: string) => {
+    return createNewSession({ cwd });
+  };
+
+  const renameProject = async (projectId: string, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const cur = client();
+    const updated = await cur.ops.updateProject(projectId, { name: trimmed });
+    if (client() !== cur) return;
+    projects.update((list) =>
+      list.map((p) => (p.id === projectId ? { ...p, ...updated, name: updated.name || trimmed } : p)),
+    );
+  };
+
+  const openProjectSpace = (projectIdOrCwd: string) => {
+    if (leavingBlocked()) return;
+    const target = projects().find(
+      (p) => !p.archived && (p.id === projectIdOrCwd || p.cwd === projectIdOrCwd),
+    );
+    const nextCwd = target?.cwd ?? projectIdOrCwd;
+    if (nextCwd) {
+      selectProjectCwd(nextCwd);
+    }
+    setRoute("projects");
+  };
+
   const archiveSession = async (sessionId: string) => {
     const cur = client();
     await cur.sessions.archive(sessionId);
@@ -1001,6 +1028,71 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         }
       }
     });
+  };
+
+  const renameSession = async (sessionId: string, title: string) => {
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    const cur = client();
+    const res = cur.sessions.rename
+      ? await cur.sessions.rename(sessionId, trimmed)
+      : { sessionId, title: trimmed };
+    if (client() !== cur) return;
+    const finalTitle = res.title || trimmed;
+    sessions.update((list) =>
+      list.map((s) => (s.id === sessionId ? { ...s, title: finalTitle } : s)),
+    );
+    void refreshSessionsList(cur);
+  };
+
+  const deleteSession = async (sessionId: string) => {
+    const cur = client();
+    if (cur.sessions.delete) {
+      await cur.sessions.delete(sessionId);
+    } else {
+      await cur.sessions.archive(sessionId);
+    }
+    if (client() !== cur) return;
+    const nextList = sessions().filter((s) => s.id !== sessionId);
+    batch(() => {
+      sessions.set(nextList);
+      if (activeSessionId() === sessionId) {
+        const fallback = nextList.find((s) => !s.archived);
+        activeSessionId.set(fallback?.id ?? null);
+        todos.set([]);
+        if (!fallback && route() === "conversation") {
+          applyRouteAndInspectorDefault("home");
+        }
+      }
+    });
+    void refreshSessionsList(cur);
+  };
+
+  const moveSessionToProject = async (sessionId: string, targetCwd: string) => {
+    const cur = client();
+    if (!cur.sessions.moveToProject) return;
+    const wasActive = activeSessionId() === sessionId;
+    const res = await cur.sessions.moveToProject(sessionId, targetCwd);
+    if (client() !== cur) return;
+    const nextSessionId = res.sessionId || sessionId;
+    const nextCwd = res.cwd ?? targetCwd;
+    batch(() => {
+      sessions.update((list) =>
+        list.map((s) =>
+          s.id === sessionId ? { ...s, id: nextSessionId, cwd: nextCwd, updatedAt: Date.now() } : s,
+        ),
+      );
+      if (wasActive) {
+        activeSessionId.set(nextSessionId);
+        activeCwd.set(nextCwd);
+      }
+    });
+    void refreshSessionsList(cur);
+    void refreshIfCurrent(cur, () => cur.ops.listProjects(), (list) => projects.set(list));
+    if (wasActive) {
+      void refreshSessionContext(nextSessionId, cur);
+      void refreshWorkspaceFiles(nextCwd, cur);
+    }
   };
 
   const citeKnowledgeInConversation = (doc: KnowledgeDocument) => {
@@ -1619,7 +1711,10 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     openSquadron,
     openSettings,
     createNewSession,
+    createNewSessionInProject,
     createSessionInProject,
+    renameProject,
+    openProjectSpace,
     selectProjectCwd,
     selectProject,
     selectHomeProject,
@@ -1627,6 +1722,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     takeFirstTurn,
     submitFromHome,
     archiveSession,
+    renameSession,
+    deleteSession,
+    moveSessionToProject,
     selectModel,
     handleModelsChanged,
     citeKnowledgeInConversation,

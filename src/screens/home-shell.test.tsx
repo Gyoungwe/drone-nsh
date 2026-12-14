@@ -568,3 +568,64 @@ test("createDroneApp uses configured model contextWindow (1M) for empty sessions
     app.dispose();
   }
 });
+
+test("sidebar groups sessions by project with accordion collapse, >5 show-all, project new-session, and full session rename/move/delete/archive flows", async () => {
+  const app = await open(HARNESS, {
+    width: 1280,
+    height: 820,
+    platform: "macos",
+    host: { params: { viewportMode: "desktop", richSidebarProjects: true } },
+  });
+
+  // Group 0 = 日常空间 (pinned first), Group 1 = 肺肠轴多组学 (6 sessions), Group 2 = 宏病毒组分析 (1 session)
+  expect(app.shows("id:sidebar-project-group-0")).toBe(true);
+  expect(app.shows("id:sidebar-project-group-1")).toBe(true);
+  expect(app.shows("id:sidebar-project-group-2")).toBe(true);
+  expect(app.texts()).toContain("日常空间");
+  expect(app.texts()).toContain("肺肠轴多组学");
+  expect(app.texts()).toContain("宏病毒组分析");
+
+  // Default shows 5 sessions in 肺肠轴多组学, 6th session hidden until "展开全部 6 条" is clicked
+  expect(app.shows("id:sidebar-session-sess-lung-1")).toBe(true);
+  expect(app.shows("id:sidebar-session-sess-lung-6")).toBe(false);
+  expect(app.shows("id:sidebar-project-show-all-1")).toBe(true);
+  await app.press("id:sidebar-project-show-all-1");
+  expect(app.shows("id:sidebar-session-sess-lung-6")).toBe(true);
+  await app.press("id:sidebar-project-show-all-1");
+  expect(app.shows("id:sidebar-session-sess-lung-6")).toBe(false);
+
+  // Collapse & re-expand project group 1
+  await app.press("id:sidebar-project-toggle-1");
+  expect(app.shows("id:sidebar-session-sess-lung-1")).toBe(false);
+  await app.press("id:sidebar-project-toggle-1");
+  expect(app.shows("id:sidebar-session-sess-lung-1")).toBe(true);
+
+  // Quick '+' button on project group 2 creates a new session in /research/virome-pipeline
+  await app.press("id:sidebar-project-new-session-2");
+  expect(app.texts().join("\n")).toContain("projAction:new-in:/research/virome-pipeline");
+
+  // Right-click session -> Rename session modal
+  await app.rightClick("id:sidebar-session-sess-virome-1");
+  await app.press("重命名会话");
+  await app.waitFor("id:sidebar-rename-session-modal");
+  await app.clear("id:sidebar-rename-session-input");
+  await app.type("id:sidebar-rename-session-input", "宏病毒组重命名测试");
+  await app.press("id:sidebar-rename-session-confirm");
+  expect(app.texts()).toContain("宏病毒组重命名测试");
+  expect(app.texts().join("\n")).toContain("projAction:renamed:sess-virome-1:宏病毒组重命名测试");
+
+  // Right-click session -> Move to project modal
+  await app.rightClick("id:sidebar-session-sess-virome-1");
+  await app.press("移动到项目…");
+  await app.waitFor("id:sidebar-move-session-modal");
+  await app.press("id:sidebar-move-target-0");
+  expect(app.texts().join("\n")).toContain("projAction:moved:sess-virome-1:/research/lung-gut-atlas");
+
+  // Right-click session -> Delete session confirmation modal
+  await app.rightClick("id:sidebar-session-sess-daily-1");
+  await app.press("删除会话");
+  await app.waitFor("id:sidebar-delete-session-modal");
+  await app.press("id:sidebar-delete-session-confirm");
+  expect(app.shows("id:sidebar-session-sess-daily-1")).toBe(false);
+  expect(app.texts().join("\n")).toContain("projAction:deleted:sess-daily-1");
+});
