@@ -271,6 +271,78 @@ export interface ProjectSpace {
 	recentBatches?: readonly ProjectRunBatch[];
 }
 
+// --- types-updates.ts ---
+/** NSH signed hot-update and Homebrew upgrade protocol types (zero external dependencies). */
+
+export type InstallMethod = "homebrew-cask" | "dmg-portable" | "dev";
+
+export type UpdateProgressStage =
+	| "checking"
+	| "downloading"
+	| "verifying"
+	| "extracting"
+	| "switching"
+	| "done"
+	| "error";
+
+export interface UpdateProgressEvent {
+	readonly type: "update_progress";
+	readonly stage: UpdateProgressStage;
+	readonly percent: number;
+	readonly message: string;
+	readonly version?: string;
+}
+
+export interface UpdateCheckResult {
+	readonly currentVersion: string;
+	readonly latestVersion: string;
+	readonly updateAvailable: boolean;
+	readonly hotUpdateAvailable: boolean;
+	readonly homebrewUpgradeAvailable: boolean;
+	readonly installMethod: InstallMethod;
+	readonly releaseNotes: string;
+	readonly assetBytes: number | null;
+	readonly verified: boolean;
+	readonly reason?: string;
+	readonly checkedAt: string;
+}
+
+export interface UpdateStatusSnapshot {
+	readonly currentVersion: string;
+	readonly shellVersion: string;
+	readonly installMethod: InstallMethod;
+	readonly activeSlot: string | null;
+	readonly previousSlot: string | null;
+	readonly highWaterSeq: number;
+	readonly homebrewAvailable: boolean;
+	readonly lastCheckedAt: string | null;
+	readonly lastAppliedAt: string | null;
+	readonly lastResult: UpdateCheckResult | null;
+	readonly restartRecommended: boolean;
+}
+
+export interface HotUpdateApplyResult {
+	readonly ok: boolean;
+	readonly previousVersion: string;
+	readonly activeVersion: string;
+	readonly activeSlot: string | null;
+	readonly highWaterSeq: number;
+	readonly restartRecommended: boolean;
+	readonly steps: readonly string[];
+	readonly status: UpdateStatusSnapshot;
+	readonly reason?: string;
+}
+
+export interface HomebrewUpgradeResult {
+	readonly ok: boolean;
+	readonly command: readonly string[];
+	readonly stdout: string;
+	readonly stderr: string;
+	readonly exitCode: number;
+	readonly status: UpdateStatusSnapshot;
+	readonly reason?: string;
+}
+
 // --- host-types.ts ---
 export interface StatusBarItem {
 	readonly id: string;
@@ -482,6 +554,50 @@ export interface IntegrationToggleEntry {
 	readonly routeCapabilities?: readonly string[];
 }
 
+export type FastBrainDecisionPointKey =
+	| "catalogClassify"
+	| "turnRouting"
+	| "routineScreening"
+	| "recallGate"
+	| "recallRerank"
+	| "memoryWriteGate";
+
+export interface FastBrainDecisionPoint {
+	readonly key: FastBrainDecisionPointKey;
+	readonly label: string;
+	readonly labelZh: string;
+	readonly labelEn: string;
+	readonly enabled: boolean;
+}
+
+export interface FastBrainCorpusStats {
+	readonly total: number;
+	readonly withTeacher: number;
+	readonly withOutcome: number;
+	readonly byQuestion: Readonly<Record<string, number>>;
+}
+
+export type FastBrainCorpusExportMode = "clean-open" | "all";
+
+export interface FastBrainCorpusExportResult {
+	readonly canceled: boolean;
+	readonly path?: string;
+	readonly count: number;
+	readonly mode: FastBrainCorpusExportMode;
+}
+
+export interface FastBrainCorpusClearResult {
+	readonly cleared: number;
+	readonly corpusStats: FastBrainCorpusStats;
+}
+
+export interface FastBrainPatchInput {
+	readonly mode?: "local" | "jev" | null;
+	readonly model?: string;
+	readonly points?: Partial<Record<FastBrainDecisionPointKey, boolean>>;
+	readonly corpusCaptureEnabled?: boolean;
+}
+
 export interface FastBrainStatus {
 	installed: boolean;
 	mode: "local" | "jev" | null;
@@ -490,6 +606,10 @@ export interface FastBrainStatus {
 	availableModels?: string[];
 	latencyMs?: number;
 	localLaya?: LocalLayaStatusView;
+	points?: readonly FastBrainDecisionPoint[];
+	corpusCaptureEnabled?: boolean;
+	corpusDir?: string;
+	corpusStats?: FastBrainCorpusStats;
 }
 
 export interface DroneSettingsSnapshot {
@@ -548,7 +668,8 @@ export type DroneEvent =
 	| { type: "job_updated"; job: ComputeJob }
 	| { type: "connection_state"; state: ConnectionState; detail?: string }
 	| { type: "access_mode"; mode: MobileAccessMode }
-	| { type: "local_laya_progress"; status: LocalLayaStatusView };
+	| { type: "local_laya_progress"; status: LocalLayaStatusView }
+	| UpdateProgressEvent;
 
 export type HostCallInvoker = (method: string, args: unknown[], timeoutMs?: number) => Promise<unknown>;
 export type RpcHandler = (...args: unknown[]) => Promise<unknown> | unknown;

@@ -54,8 +54,14 @@ import type {
   DroneClient,
   DroneEvent,
   DroneSettingsSnapshot,
+  FastBrainCorpusStats,
+  FastBrainDecisionPoint,
   FastBrainStatus,
   FileDiffPreview,
+  HomebrewUpgradeResult,
+  HotUpdateApplyResult,
+  UpdateCheckResult,
+  UpdateStatusSnapshot,
   InstitutionLoginStatus,
   InstallSkillResult,
   IntegrationToggleEntry,
@@ -611,6 +617,27 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     totalBytes: 642_000_000,
   };
   let layaInstallTimer: ReturnType<typeof setTimeout> | null = null;
+  let fastBrainPoints: FastBrainDecisionPoint[] = [
+    { key: "catalogClassify", label: "Catalog Classification", labelZh: "扩展与技能分类", labelEn: "Catalog Classification", enabled: true },
+    { key: "turnRouting", label: "Turn Routing", labelZh: "对话轮次路由", labelEn: "Turn Routing", enabled: true },
+    { key: "routineScreening", label: "Routine Screening", labelZh: "例行巡检初筛", labelEn: "Routine Screening", enabled: true },
+    { key: "recallGate", label: "Recall Gate", labelZh: "记忆召回门控", labelEn: "Recall Gate", enabled: true },
+    { key: "recallRerank", label: "Recall Rerank", labelZh: "召回结果重排", labelEn: "Recall Rerank", enabled: true },
+    { key: "memoryWriteGate", label: "Memory Write Gate", labelZh: "记忆写入把关", labelEn: "Memory Write Gate", enabled: false },
+  ];
+  let corpusStats: FastBrainCorpusStats = {
+    total: 42,
+    withTeacher: 18,
+    withOutcome: 29,
+    byQuestion: {
+      catalogClassify: 9,
+      turnRouting: 14,
+      routineScreening: 6,
+      recallGate: 7,
+      recallRerank: 4,
+      memoryWriteGate: 2,
+    },
+  };
   const assistance: FastBrainStatus = {
     installed: true,
     mode: settings.fastBrainEnabled ? "local" : null,
@@ -619,7 +646,28 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     availableModels: ["jev-fast-v1", "jev-reason-v1", "jev-bio-lite"],
     latencyMs: settings.fastBrainLatencyMs ?? 12,
     localLaya,
+    points: fastBrainPoints,
+    corpusCaptureEnabled: true,
+    corpusDir: "~/.pi/agent/drone/decision-corpus/",
+    corpusStats,
   };
+  let updateStatus: UpdateStatusSnapshot = {
+    currentVersion: "0.40.0",
+    shellVersion: "0.40.0",
+    installMethod: "homebrew-cask",
+    activeSlot: "slot-a",
+    previousSlot: null,
+    highWaterSeq: 12,
+    homebrewAvailable: true,
+    lastCheckedAt: null,
+    lastAppliedAt: null,
+    lastResult: null,
+    restartRecommended: false,
+  };
+  const readUpdateStatus = (): UpdateStatusSnapshot => ({
+    ...updateStatus,
+    lastResult: updateStatus.lastResult ? { ...updateStatus.lastResult } : null,
+  });
   let pairingSeq = 1;
   let mobileLink: MobileLinkStatus = {
     enabled: true,
@@ -637,6 +685,11 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     ...assistance,
     availableModels: assistance.availableModels ? [...assistance.availableModels] : undefined,
     localLaya: { ...localLaya },
+    points: fastBrainPoints.map((p) => ({ ...p })),
+    corpusStats: {
+      ...corpusStats,
+      byQuestion: { ...corpusStats.byQuestion },
+    },
   });
   const readMobileLink = (): MobileLinkStatus => ({
     ...mobileLink,
@@ -2089,6 +2142,55 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         settings.fastBrainModel = trimmed;
         return readAssistance();
       },
+      async setFastBrain(patch) {
+        if (patch.mode !== undefined) {
+          assistance.mode = patch.mode;
+          settings.fastBrainEnabled = patch.mode !== null;
+        }
+        if (patch.model !== undefined && patch.model.trim()) {
+          assistance.model = patch.model.trim();
+          settings.fastBrainModel = patch.model.trim();
+        }
+        if (patch.points) {
+          fastBrainPoints = fastBrainPoints.map((p) =>
+            patch.points![p.key] !== undefined ? { ...p, enabled: Boolean(patch.points![p.key]) } : p,
+          );
+        }
+        if (patch.corpusCaptureEnabled !== undefined) {
+          assistance.corpusCaptureEnabled = Boolean(patch.corpusCaptureEnabled);
+        }
+        return readAssistance();
+      },
+      async exportFastBrainCorpus(input) {
+        const mode = input?.mode ?? "clean-open";
+        const count = mode === "clean-open" ? corpusStats.withTeacher : corpusStats.total;
+        return {
+          canceled: false,
+          path: `~/.pi/agent/drone/decision-corpus/export-${mode}.jsonl`,
+          count,
+          mode,
+        };
+      },
+      async clearFastBrainCorpus() {
+        const cleared = corpusStats.total;
+        corpusStats = {
+          total: 0,
+          withTeacher: 0,
+          withOutcome: 0,
+          byQuestion: {
+            catalogClassify: 0,
+            turnRouting: 0,
+            routineScreening: 0,
+            recallGate: 0,
+            recallRerank: 0,
+            memoryWriteGate: 0,
+          },
+        };
+        return {
+          cleared,
+          corpusStats: { ...corpusStats, byQuestion: { ...corpusStats.byQuestion } },
+        };
+      },
       async testFastBrain() {
         if (assistance.mode === "jev" && !assistance.keySet) {
           throw new Error("Jev API key is not configured");
@@ -3070,6 +3172,107 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
 
       async quota() {
         return { ...INITIAL_ACCOUNT_QUOTA };
+      },
+    },
+
+    updates: {
+      async status() {
+        return readUpdateStatus();
+      },
+
+      async check(): Promise<UpdateCheckResult> {
+        const checkedAt = new Date().toISOString();
+        const latestVersion = updateStatus.currentVersion === "0.40.1" ? "0.40.1" : "0.40.1";
+        const updateAvailable = updateStatus.currentVersion !== latestVersion;
+        const result: UpdateCheckResult = {
+          currentVersion: updateStatus.currentVersion,
+          latestVersion,
+          updateAvailable,
+          hotUpdateAvailable: updateAvailable,
+          homebrewUpgradeAvailable: updateAvailable && updateStatus.homebrewAvailable,
+          installMethod: updateStatus.installMethod,
+          releaseNotes: updateAvailable
+            ? "v0.40.1: Signed Ed25519 hot-update switcher, Laya 6-point flywheel controls, and PDF reader stability fixes."
+            : "Already running the latest release.",
+          assetBytes: updateAvailable ? 14_820_000 : null,
+          verified: true,
+          checkedAt,
+        };
+        updateStatus = { ...updateStatus, lastCheckedAt: checkedAt, lastResult: result };
+        return { ...result };
+      },
+
+      async applyHotUpdate(): Promise<HotUpdateApplyResult> {
+        const previousVersion = updateStatus.currentVersion;
+        const nextVersion = updateStatus.lastResult?.latestVersion ?? "0.40.1";
+        const nextSlot = updateStatus.activeSlot === "slot-a" ? "slot-b" : "slot-a";
+        const steps = [
+          `Downloading signed bundle v${nextVersion}`,
+          "Verifying Ed25519 signature",
+          `Extracting into ${nextSlot}`,
+          `Switching active slot to ${nextSlot}`,
+        ];
+        emit({ type: "update_progress", stage: "downloading", percent: 35, message: steps[0]!, version: nextVersion });
+        emit({ type: "update_progress", stage: "verifying", percent: 70, message: steps[1]!, version: nextVersion });
+        emit({ type: "update_progress", stage: "switching", percent: 95, message: steps[3]!, version: nextVersion });
+        const appliedAt = new Date().toISOString();
+        updateStatus = {
+          ...updateStatus,
+          currentVersion: nextVersion,
+          previousSlot: updateStatus.activeSlot,
+          activeSlot: nextSlot,
+          highWaterSeq: updateStatus.highWaterSeq + 1,
+          lastAppliedAt: appliedAt,
+          restartRecommended: true,
+          lastResult: updateStatus.lastResult
+            ? {
+                ...updateStatus.lastResult,
+                currentVersion: nextVersion,
+                updateAvailable: false,
+                hotUpdateAvailable: false,
+                homebrewUpgradeAvailable: false,
+              }
+            : null,
+        };
+        emit({ type: "update_progress", stage: "done", percent: 100, message: `Switched to v${nextVersion}`, version: nextVersion });
+        return {
+          ok: true,
+          previousVersion,
+          activeVersion: nextVersion,
+          activeSlot: nextSlot,
+          highWaterSeq: updateStatus.highWaterSeq,
+          restartRecommended: true,
+          steps,
+          status: readUpdateStatus(),
+        };
+      },
+
+      async upgradeHomebrew(): Promise<HomebrewUpgradeResult> {
+        const nextVersion = updateStatus.lastResult?.latestVersion ?? "0.40.1";
+        updateStatus = {
+          ...updateStatus,
+          currentVersion: nextVersion,
+          shellVersion: nextVersion,
+          lastAppliedAt: new Date().toISOString(),
+          restartRecommended: false,
+          lastResult: updateStatus.lastResult
+            ? {
+                ...updateStatus.lastResult,
+                currentVersion: nextVersion,
+                updateAvailable: false,
+                hotUpdateAvailable: false,
+                homebrewUpgradeAvailable: false,
+              }
+            : null,
+        };
+        return {
+          ok: true,
+          command: ["brew", "upgrade", "--cask", "drone"],
+          stdout: `==> Upgrading drone to ${nextVersion}\ndrone was successfully upgraded!`,
+          stderr: "",
+          exitCode: 0,
+          status: readUpdateStatus(),
+        };
       },
     },
 

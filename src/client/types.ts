@@ -29,48 +29,19 @@ import type {
 export type * from "./session-types";
 
 export type {
-  AccountQuotaProviderItem,
-  AccountQuotaSnapshot,
-  MemoryItem,
-  MemoryProposal,
-  ResolveProposalOptions,
-  KnowledgeProposal,
-  KnowledgeProposalPreview,
-  ResolveKnowledgeProposalOptions,
-  KnowledgeProposalResolution,
-  LiteratureOutlineItem,
-  LiteratureSearchHit,
-  LiteratureCitation,
-  LiteratureAskTurn,
-  LiteratureAskOptions,
-  LiteratureUpdatePatch,
-  LiteratureAnnotationKind,
-  LiteratureAnnotationColor,
-  LiteratureAnnotation,
-  ComputeHost,
-  ScheduleRunRecord,
-  SkillCatalogSourceId,
-  SkillCatalogSourceInfo,
-  RemoteSkillCatalogItem,
-  SkillCatalogBrowseParams,
-  SkillCatalogBrowseResult,
-  InstallSkillInput,
-  InstallSkillScriptFile,
-  InstallSkillFinding,
-  RemoveSkillInput,
-  RemoveSkillResult,
-  UsageCategory,
-  UsageDailyPoint,
-  UsageModelItem,
-  UsageTokenTotals,
-  UsageCounterItem,
-  UsageRecommendation,
-  UsageStatsReport,
-  RecordUsageEventResult,
-  ConnectorCatalogExposure,
-  InstallCatalogConnectorInput,
-  DroneSettingsSnapshot,
-  MobileLinkStatus,
+  AccountQuotaProviderItem, AccountQuotaSnapshot, MemoryItem, MemoryProposal, ResolveProposalOptions,
+  KnowledgeProposal, KnowledgeProposalPreview, ResolveKnowledgeProposalOptions, KnowledgeProposalResolution,
+  LiteratureOutlineItem, LiteratureSearchHit, LiteratureCitation, LiteratureAskTurn, LiteratureAskOptions,
+  LiteratureUpdatePatch, LiteratureAnnotationKind, LiteratureAnnotationColor, LiteratureAnnotation,
+  ComputeHost, ScheduleRunRecord, SkillCatalogSourceId, SkillCatalogSourceInfo, RemoteSkillCatalogItem,
+  SkillCatalogBrowseParams, SkillCatalogBrowseResult, InstallSkillInput, InstallSkillScriptFile,
+  InstallSkillFinding, RemoveSkillInput, RemoveSkillResult, UsageCategory, UsageDailyPoint, UsageModelItem,
+  UsageTokenTotals, UsageCounterItem, UsageRecommendation, UsageStatsReport, RecordUsageEventResult,
+  ConnectorCatalogExposure, InstallCatalogConnectorInput, DroneSettingsSnapshot, MobileLinkStatus,
+  InstallMethod, UpdateProgressStage, UpdateProgressEvent, UpdateCheckResult, UpdateStatusSnapshot,
+  HotUpdateApplyResult, HomebrewUpgradeResult, FastBrainDecisionPointKey, FastBrainDecisionPoint,
+  FastBrainCorpusStats, FastBrainCorpusExportMode, FastBrainCorpusExportResult,
+  FastBrainCorpusClearResult, FastBrainPatchInput,
 } from "./protocol.generated";
 
 import type {
@@ -129,6 +100,14 @@ import type {
   LocalLayaStatusView as ProtocolLocalLayaStatusView,
   FastBrainStatus as ProtocolFastBrainStatus,
   DroneEvent as ProtocolDroneEvent,
+  UpdateStatusSnapshot,
+  UpdateCheckResult,
+  HotUpdateApplyResult,
+  HomebrewUpgradeResult,
+  FastBrainPatchInput,
+  FastBrainCorpusExportMode,
+  FastBrainCorpusExportResult,
+  FastBrainCorpusClearResult,
 } from "./protocol.generated";
 
 export interface KnowledgeRelationItem extends Omit<ProtocolKnowledgeRelationItem, "tags"> {
@@ -645,11 +624,21 @@ export interface DroneClient {
     quota(): Promise<AccountQuotaSnapshot>;
   };
 
+  readonly updates?: {
+    status(): Promise<UpdateStatusSnapshot>;
+    check(): Promise<UpdateCheckResult>;
+    applyHotUpdate(): Promise<HotUpdateApplyResult>;
+    upgradeHomebrew(): Promise<HomebrewUpgradeResult>;
+  };
+
   readonly settings: {
     getFastBrain(): Promise<FastBrainStatus>;
     setFastBrainMode(mode: FastBrainStatus["mode"]): Promise<FastBrainStatus>;
     setFastBrainKey(key: string | null): Promise<FastBrainStatus>;
     setFastBrainModel?(model: string): Promise<FastBrainStatus>;
+    setFastBrain?(patch: FastBrainPatchInput): Promise<FastBrainStatus>;
+    exportFastBrainCorpus?(input?: { mode?: FastBrainCorpusExportMode }): Promise<FastBrainCorpusExportResult>;
+    clearFastBrainCorpus?(): Promise<FastBrainCorpusClearResult>;
     testFastBrain?(): Promise<{ ok: boolean; latencyMs: number; message?: string; detail?: string; model?: string }>;
     getLocalLayaStatus?(): Promise<LocalLayaStatusView>;
     installLocalLaya?(): Promise<LocalLayaStatusView>;

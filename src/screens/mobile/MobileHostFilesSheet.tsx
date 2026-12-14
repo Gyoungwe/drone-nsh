@@ -16,6 +16,7 @@ export interface MobileHostFilesSheetProps {
   readonly client: DroneClient;
   readonly rootCwd: string;
   readonly rootLabel?: string;
+  readonly contained?: boolean;
   readonly testID?: string;
 }
 
@@ -140,6 +141,7 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
   return (
     <EditorialSheet
       open={props.open}
+      contained={props.contained}
       side="bottom"
       hideHeader={true}
       padding={0}

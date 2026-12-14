@@ -175,6 +175,7 @@ export function MobileAppShell(props: MobileAppShellProps) {
       {/* In-Frame Sessions Switcher Drawer */}
       <MobileSessionsSheet
         open={sessionsSheetOpen()}
+        contained={props.inPreviewFrame}
         onClose={() => sessionsSheetOpen.set(false)}
         sessions={props.sessions}
         projects={props.projects}
@@ -200,6 +201,7 @@ export function MobileAppShell(props: MobileAppShellProps) {
       {/* In-Frame Host Files Remote Browser Drawer */}
       <MobileHostFilesSheet
         open={hostFilesSheetOpen()}
+        contained={props.inPreviewFrame}
         onClose={() => hostFilesSheetOpen.set(false)}
         client={props.client}
         rootCwd={currentHostFilesCwd()}

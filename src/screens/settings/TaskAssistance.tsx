@@ -20,6 +20,7 @@ import {
   type NormalizedLocalLayaStatus,
 } from "./helpers";
 import { settingsT as t } from "./strings";
+import { TaskAssistanceAdvancedFold } from "./TaskAssistanceAdvancedFold";
 
 type Choice = NonNullable<FastBrainStatus["mode"]> | "off";
 
@@ -42,15 +43,7 @@ export function TaskAssistance(props: {
   let generation = 0;
 
   const accept = (result: FastBrainStatus, seq = generation) => {
-    const next: FastBrainStatus = {
-      installed: result.installed,
-      mode: result.mode,
-      keySet: result.keySet,
-      model: result.model,
-      availableModels: result.availableModels,
-      latencyMs: result.latencyMs,
-      localLaya: result.localLaya,
-    };
+    const next: FastBrainStatus = { ...result };
     status.set(next);
     if (result.localLaya) {
       localLaya.set(normalizeLocalLayaStatus(result.localLaya));
@@ -525,6 +518,13 @@ export function TaskAssistance(props: {
             title={testResult()!.text}
           />
         </If>
+
+        <TaskAssistanceAdvancedFold
+          client={props.client}
+          status={status()!}
+          busy={busy()}
+          onStatusUpdated={(updated) => accept(updated)}
+        />
       </If>
 
       <If when={Boolean(error())}>

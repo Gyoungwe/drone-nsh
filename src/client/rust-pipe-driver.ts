@@ -222,9 +222,9 @@ export class RustPipeDriver implements DroneClient {
         this.pending.delete(id);
         reject(new Error("Pipe invoke timeout: " + method));
       }, this.#config.invokeTimeoutMs ?? (
-        /^settings\.authorizeProvider$/.test(method)
+        /^settings\.authorizeProvider$|^updates\.upgradeHomebrew$/.test(method)
           ? 180000
-          : /^workspace\.pick|^knowledge\.pickVaultFolder$|^settings\.pickExtensionFolder$|^settings\.importLocalLayaDir$|^settings\.installLocalLaya$|^settings\.installSkill$|^settings\.syncWebdavNow$|^settings\.authorizeConnector$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$/.test(method)
+          : /^workspace\.pick|^knowledge\.pickVaultFolder$|^settings\.pickExtensionFolder$|^settings\.importLocalLayaDir$|^settings\.installLocalLaya$|^settings\.installSkill$|^settings\.syncWebdavNow$|^settings\.authorizeConnector$|^settings\.exportFastBrainCorpus$|^updates\.applyHotUpdate$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$/.test(method)
             ? 125000
             : 30000
       ));
@@ -366,6 +366,9 @@ export class RustPipeDriver implements DroneClient {
     setFastBrainMode: mode => this.invoke("settings.setFastBrainMode", [mode]),
     setFastBrainKey: key => this.invoke("settings.setFastBrainKey", [key]),
     setFastBrainModel: model => this.invoke("settings.setFastBrainModel", [model]),
+    setFastBrain: patch => this.invoke("settings.setFastBrain", [patch]),
+    exportFastBrainCorpus: input => this.invoke("settings.exportFastBrainCorpus", input !== undefined ? [input] : []),
+    clearFastBrainCorpus: () => this.invoke("settings.clearFastBrainCorpus", []),
     testFastBrain: () => this.invoke("settings.testFastBrain", []),
     getLocalLayaStatus: () => this.invoke("settings.getLocalLayaStatus", []),
     installLocalLaya: () => this.invoke("settings.installLocalLaya", []),
@@ -431,5 +434,12 @@ export class RustPipeDriver implements DroneClient {
   readonly statusBar: NonNullable<DroneClient["statusBar"]> = {
     listItems: (...args) => this.invoke("statusBar.listItems", args),
     quota: (...args) => this.invoke("statusBar.quota", args),
+  };
+
+  readonly updates: NonNullable<DroneClient["updates"]> = {
+    status: () => this.invoke("updates.status", []),
+    check: () => this.invoke("updates.check", []),
+    applyHotUpdate: () => this.invoke("updates.applyHotUpdate", []),
+    upgradeHomebrew: () => this.invoke("updates.upgradeHomebrew", []),
   };
 }

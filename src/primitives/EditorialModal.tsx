@@ -148,6 +148,8 @@ export interface EditorialSheetProps {
   width?: number | `${number}%`;
   maxWidth?: number | `${number}%`;
   height?: number | `${number}%`;
+  /** Render inside the parent container instead of a top-level portal (e.g. desktop mobile preview bezel). */
+  contained?: boolean;
   footer?: JSX.Element;
   testID?: string;
   children?: JSX.Element;
@@ -160,6 +162,92 @@ export interface EditorialSheetProps {
 export function EditorialSheet(props: EditorialSheetProps) {
   const side = props.side ?? "right";
   const isHorizontal = side === "left" || side === "right";
+  const panelStyle = () => ({
+    width: props.width ?? (isHorizontal ? 380 : "100%"),
+    maxWidth: props.maxWidth ?? (isHorizontal ? "90%" : "100%"),
+    ...(props.height !== undefined ? { height: props.height } : isHorizontal ? { height: "100%" as const } : {}),
+    backgroundColor: palette().surface,
+    borderTopLeftRadius: side === "right" || side === "bottom" ? RADIUS.dialog : 0,
+    borderTopRightRadius: side === "left" || side === "bottom" ? RADIUS.dialog : 0,
+    borderBottomLeftRadius: side === "right" ? RADIUS.dialog : 0,
+    borderBottomRightRadius: side === "left" ? RADIUS.dialog : 0,
+    borderWidth: 1,
+    borderColor: palette().border,
+    padding: props.padding ?? 20,
+    gap: props.hideHeader ? 0 : 14,
+  });
+
+  const renderInner = () => (
+    <View testID={props.open ? props.testID : undefined} style={{ flex: 1, gap: props.hideHeader ? 0 : 14 }}>
+      <If when={!props.hideHeader && (Boolean(props.title) || Boolean(props.onClose))}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingBottom: 10,
+            borderBottomWidth: 1,
+            borderBottomColor: palette().border,
+          }}
+        >
+          <Text style={{ fontSize: 16, fontWeight: "600", color: palette().ink }}>
+            {props.title ?? ""}
+          </Text>
+          <If when={Boolean(props.onClose)}>
+            <V2Button
+              variant="ghost"
+              size="xs"
+              accessibilityLabel="Close"
+              onPress={() => props.onClose?.()}
+            >
+              ✕
+            </V2Button>
+          </If>
+        </View>
+      </If>
+      {props.children}
+    </View>
+  );
+
+  if (props.contained) {
+    return (
+      <If when={props.open}>
+        <View
+          testID={props.testID ? `${props.testID}-contained` : undefined}
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            zIndex: 40,
+            flexDirection: isHorizontal ? "row" : "column",
+            justifyContent: side === "left" ? "flex-start" : "flex-end",
+          }}
+        >
+          <View
+            role="button"
+            accessibilityLabel="Close"
+            onPress={() => {
+              if (props.closeOnBackdropClick ?? true) props.onClose?.();
+            }}
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: palette().backdrop,
+            }}
+          />
+          <View style={{ ...panelStyle(), overflow: "hidden", zIndex: 1 }}>
+            {renderInner()}
+            <If when={Boolean(props.footer)}>{props.footer}</If>
+          </View>
+        </View>
+      </If>
+    );
+  }
 
   return (
     <Sheet
@@ -176,51 +264,10 @@ export function EditorialSheet(props: EditorialSheetProps) {
       backdropStyle={{
         backgroundColor: palette().backdrop,
       }}
-      popupStyle={{
-        width: props.width ?? (isHorizontal ? 380 : "100%"),
-        maxWidth: props.maxWidth ?? (isHorizontal ? "90%" : "100%"),
-        ...(props.height !== undefined ? { height: props.height } : {}),
-        backgroundColor: palette().surface,
-        borderTopLeftRadius: side === "right" || side === "bottom" ? RADIUS.dialog : 0,
-        borderTopRightRadius: side === "left" || side === "bottom" ? RADIUS.dialog : 0,
-        borderBottomLeftRadius: side === "right" ? RADIUS.dialog : 0,
-        borderBottomRightRadius: side === "left" ? RADIUS.dialog : 0,
-        borderWidth: 1,
-        borderColor: palette().border,
-        padding: props.padding ?? 20,
-        gap: props.hideHeader ? 0 : 14,
-      }}
+      popupStyle={panelStyle()}
       footer={props.footer}
     >
-      <View testID={props.open ? props.testID : undefined} style={{ flex: 1, gap: props.hideHeader ? 0 : 14 }}>
-        <If when={!props.hideHeader && (Boolean(props.title) || Boolean(props.onClose))}>
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              paddingBottom: 10,
-              borderBottomWidth: 1,
-              borderBottomColor: palette().border,
-            }}
-          >
-            <Text style={{ fontSize: 16, fontWeight: "600", color: palette().ink }}>
-              {props.title ?? ""}
-            </Text>
-            <If when={Boolean(props.onClose)}>
-              <V2Button
-                variant="ghost"
-                size="xs"
-                accessibilityLabel="Close"
-                onPress={() => props.onClose?.()}
-              >
-                ✕
-              </V2Button>
-            </If>
-          </View>
-        </If>
-        {props.children}
-      </View>
+      {renderInner()}
     </Sheet>
   );
 }

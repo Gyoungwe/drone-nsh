@@ -19,6 +19,7 @@ export interface MobileSessionsSheetProps {
   readonly onSelectSession: (sessionId: string) => void;
   readonly onNewSession: () => void;
   readonly onNewSessionInProject?: (cwd: string) => void;
+  readonly contained?: boolean;
   readonly testID?: string;
 }
 
@@ -62,6 +63,7 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
   return (
     <EditorialSheet
       open={props.open}
+      contained={props.contained}
       side="left"
       hideHeader={true}
       padding={0}

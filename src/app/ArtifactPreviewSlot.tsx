@@ -1,14 +1,5 @@
 import { PdfNative } from "drone-host-nshm";
-import {
-  Clipboard,
-  effect,
-  Image,
-  Scroll,
-  signal,
-  Text,
-  View,
-  windowSize,
-} from "nsh";
+import { Clipboard, effect, Image, Scroll, signal, Text, View, windowSize } from "nsh";
 import { TextView } from "nsh/base";
 import { language } from "../i18n";
 import { MetaTag, V2Button } from "../primitives";
@@ -16,13 +7,7 @@ import { openLocalAttachment } from "../screens/conversation/files";
 import { LazyArtifactWebView } from "../screens/literature/LazyArtifactWebView";
 import { openSafePreviewLink, sanitizeBotDocPreviewMarkdown } from "../screens/ops/doc-preview";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
-import {
-  buildHtmlPreviewDocument,
-  detectArtifactFormat,
-  formatJsonContent,
-  parseDelimitedTable,
-  wrapCodeAsMarkdownFence,
-} from "./artifact-preview-format";
+import { buildHtmlPreviewDocument, detectArtifactFormat, formatJsonContent, parseDelimitedTable, wrapCodeAsMarkdownFence } from "./artifact-preview-format";
 import type { ArtifactPreviewState } from "./use-drone-app";
 
 export interface ArtifactPreviewSlotProps {
@@ -40,7 +25,16 @@ function stableHash(input: string): string {
 }
 
 function isAbsoluteLocalPath(path: string): boolean {
-  return /^(?:\/(?!\/)|[A-Za-z]:[\\/])/.test(path);
+  return /^(?:\/(?!\/)|[A-Za-z]:[\\/])/.test(path) && !path.includes("\0") && !path.split(/[\\/]/).includes("..");
+}
+
+function resolveSafePdfPreviewPath(filePath: string, page: number): string | null {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+  const rawBase = (env?.TMPDIR || env?.TEMP || env?.TMP || "").trim();
+  if (!rawBase || !isAbsoluteLocalPath(rawBase)) return null;
+  const sep = rawBase.includes("\\") ? "\\" : "/";
+  const base = rawBase.replace(/[\\/]+$/, "");
+  return `${base}${sep}drone-pdf-preview${sep}p-${stableHash(filePath)}-pg${page}.png`;
 }
 
 function toFileImageSrc(path: string): string {
@@ -103,8 +97,9 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
       return;
     }
 
+    const outPng = resolveSafePdfPreviewPath(filePath, page);
+    if (!outPng) { pdfPngPath.set(null); return; }
     try {
-      const outPng = `/tmp/drone-pdf-preview/p-${stableHash(filePath)}-pg${page}.png`;
       const raw = PdfNative.renderPageToPng(filePath, page, 960, outPng);
       const parsed = JSON.parse(raw) as Partial<PdfPageRenderResult>;
       if (parsed.ok && typeof parsed.path === "string" && parsed.path.length > 0) {

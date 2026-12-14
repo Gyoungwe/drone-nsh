@@ -37,7 +37,7 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
   const scrollMode = signal<PdfScrollMode>("single");
   const viewMode = signal<PdfViewMode>("original");
   const refinedFontSize = signal<RefinedFontSize>("md");
-  const continuousHtml = signal<string | null>(null);
+  const continuousFetched = signal<{ pages: ContinuousPdfPage[]; activeHtml: string; activePage: number; totalPages: number } | null>(null);
   const continuousWindow = signal<{ start: number; end: number; total: number } | null>(null);
   const continuousExpand = signal<{ extraBefore: number; extraAfter: number }>({
     extraBefore: 0,
@@ -184,7 +184,7 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
     vaultBanner.set(null);
     searchHits.set([]);
     activeHitIndex.set(0);
-    continuousHtml.set(null);
+    continuousFetched.set(null);
     continuousWindow.set(null);
     continuousExpand.set({ extraBefore: 0, extraAfter: 0 });
     noteComposerOpen.set(false);
@@ -241,16 +241,15 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
     translating.set(false);
   });
 
-  // Build continuous-scroll stitched HTML around current target page when scrollMode === "continuous"
+  // Build continuous-scroll page window around current target page (decoupled from annotations)
   effect(() => {
     const mode = scrollMode();
     const pageInfo = props.pdfPage;
     const paperId = props.paper.id;
     const activeClient = props.client;
     const expand = continuousExpand();
-    const currentAnns = annotations();
     if (mode !== "continuous" || !pageInfo || !activeClient.literature.previewPage) {
-      continuousHtml.set(null);
+      continuousFetched.set(null);
       continuousWindow.set(null);
       return;
     }
@@ -282,17 +281,9 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
           fetched.push(...batchPages);
         }
         if (seq !== continuousSeq || props.paper.id !== paperId) return;
-        continuousHtml.set(
-          stitchContinuousPdfHtml(
-            fetched,
-            pageInfo.html,
-            pageInfo.number,
-            currentAnns,
-            totalPagesCount,
-          ),
-        );
+        continuousFetched.set({ pages: fetched, activeHtml: pageInfo.html, activePage: pageInfo.number, totalPages: totalPagesCount });
       } catch {
-        if (seq === continuousSeq) continuousHtml.set(null);
+        if (seq === continuousSeq) continuousFetched.set(null);
       }
     })();
   });
@@ -303,10 +294,12 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
       value: rec.id,
       label: hasValidPaperYear(rec.year) ? `${rec.year} · ${rec.title}` : rec.title,
     }));
-  const effectivePdfHtml = () =>
-    scrollMode() === "continuous" && continuousHtml()
-      ? continuousHtml()!
+  const effectivePdfHtml = () => {
+    const fetched = scrollMode() === "continuous" ? continuousFetched() : null;
+    return fetched
+      ? stitchContinuousPdfHtml(fetched.pages, fetched.activeHtml, fetched.activePage, annotations(), fetched.totalPages)
       : props.pdfPage?.html;
+  };
 
   const handleTranslate = (overrideText?: string) => {
     const raw = (overrideText ?? selectionText()).trim();
