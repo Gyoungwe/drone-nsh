@@ -15,6 +15,7 @@ import type {
   ResolveProposalOptions,
   WorkspaceEntry,
 } from "../../client/types";
+import { DEFAULT_CONTEXT_WINDOW, formatContextLimit } from "../../client/model-options";
 import { language } from "../../i18n";
 import { HorizonStreamBar, RollingNumber } from "../../motion";
 import { InlineBanner, MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
@@ -218,7 +219,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
   });
 
   const usage = (): ContextUsageSnapshot =>
-    props.contextUsage ?? { usedTokens: 0, maxTokens: 200_000, ratio: 0 };
+    props.contextUsage ?? { usedTokens: 0, maxTokens: DEFAULT_CONTEXT_WINDOW, ratio: 0 };
 
   const quotaPercent = () => Math.min(100, Math.max(0, Math.round(usage().ratio * 100)));
   const breakdownSegments = (): readonly ContextBreakdownSegment[] => usage().breakdown ?? [];
@@ -1164,7 +1165,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                     fontVariant: [...TYPOGRAPHY.tabularNums],
                   }}
                 >
-                  {`${shellStr("inspector.contextMax")} ${Math.round(usage().maxTokens / 1000)}k`}
+                  {`${shellStr("inspector.contextMax")} ${formatContextLimit(usage().maxTokens)}`}
                 </Text>
               </View>
               <HorizonStreamBar

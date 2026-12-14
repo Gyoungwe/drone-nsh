@@ -29,6 +29,13 @@ const HARNESS_MODELS: readonly ModelInfo[] = [
     enabled: true,
   },
   {
+    provider: "antigravity",
+    id: "gemini-4-neon",
+    label: "Gemini 4 Neon",
+    contextWindow: 1_000_000,
+    enabled: true,
+  },
+  {
     provider: "legacy",
     id: "disabled-legacy-v1",
     label: "Disabled Legacy v1",
@@ -44,6 +51,7 @@ const HARNESS_MODELS: readonly ModelInfo[] = [
 function ConversationTestHarness() {
   const mock = createMockFixtureDriver({ streamChunkDelayMs: 35 });
   const activeSessionId = signal("sess-lung-gut-01");
+  const models = signal<readonly ModelInfo[]>(HARNESS_MODELS);
   const selectedBot = signal<InsectId>("bee");
   const selectedModelId = signal("claude-sonnet-4");
   const failNextSend = signal(false);
@@ -59,6 +67,7 @@ function ConversationTestHarness() {
   let sendCount = 0;
   const abortCounterText = signal("aborts:0");
   const contextSyncText = signal("ctx:0:0");
+  const contextMaxText = signal("ctxMax:0");
 
   // Wrap mock client so tests can deterministically trigger send failure or slow streaming
   const wrappedClient: DroneClient = {
@@ -70,6 +79,24 @@ function ConversationTestHarness() {
     },
     sessions: {
       ...mock.sessions,
+      async get(sessionId) {
+        if (sessionId === "sess-empty-zero") {
+          return {
+            meta: {
+              id: "sess-empty-zero",
+              title: "空会话",
+              cwd: "/research/lung-gut-atlas",
+              botId: "bee",
+              updatedAt: Date.now(),
+              messageCount: 0,
+              running: false,
+            },
+            messages: [],
+            context: { usedTokens: 0, maxTokens: 0, ratio: 0 },
+          };
+        }
+        return mock.sessions.get(sessionId);
+      },
       async send(sessionId, text) {
         if (failNextSend()) {
           failNextSend.set(false);
@@ -110,6 +137,9 @@ function ConversationTestHarness() {
         return mock.sessions.send(sessionId, text);
       },
       async contextUsage(sessionId) {
+        if (sessionId === "sess-empty-zero") {
+          return { usedTokens: 0, maxTokens: 0, ratio: 0 };
+        }
         const base = await mock.sessions.contextUsage(sessionId);
         if (sendCount > 0) {
           return applyHistoryTokenDelta(base, sendCount * 1000);
@@ -245,8 +275,29 @@ function ConversationTestHarness() {
             pendingSendMode.set(true);
           }}
         />
+        <ActionChip
+          label="empty-zero-ctx"
+          testID="harness-empty-zero-ctx"
+          onPress={() => {
+            activeSessionId.set("sess-empty-zero");
+          }}
+        />
+        <ActionChip
+          label="update-model-ctx-1m"
+          testID="harness-update-model-ctx-1m"
+          onPress={() => {
+            models.set(
+              models().map((m) =>
+                m.id === "claude-sonnet-4" ? { ...m, contextWindow: 1_000_000 } : m,
+              ),
+            );
+          }}
+        />
         <Text testID="harness-context-sync" style={{ fontSize: 10, color: palette().inkSubtle }}>
           {contextSyncText()}
+        </Text>
+        <Text testID="harness-context-max" style={{ fontSize: 10, color: palette().inkSubtle }}>
+          {contextMaxText()}
         </Text>
         <Text testID="harness-abort-count" style={{ fontSize: 10, color: palette().inkSubtle }}>
           {abortCounterText()}
@@ -280,7 +331,7 @@ function ConversationTestHarness() {
         flushIntervalMs={50}
         selectedBot={selectedBot()}
         onSelectBot={(bot) => selectedBot.set(bot)}
-        models={HARNESS_MODELS}
+        models={models()}
         selectedModelId={selectedModelId()}
         onSelectModel={(id) => selectedModelId.set(id)}
         onForkMessage={(msg) => forkedMessageId.set(msg.id)}
@@ -288,6 +339,7 @@ function ConversationTestHarness() {
         onContextUsageChange={(usage) => {
           contextSyncCount += 1;
           contextSyncText.set(`ctx:${contextSyncCount}:${usage.usedTokens}`);
+          contextMaxText.set(`ctxMax:${usage.maxTokens}`);
         }}
         onMetricsChange={(m) =>
           batchSummary.set(`batches:${m.batcher.flushedBatches}:chunks:${m.batcher.receivedChunks}`)

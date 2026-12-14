@@ -1,6 +1,12 @@
 import { pathTail } from "../text";
 import { noteBody } from "../screens/knowledge/notes";
-import { connectedModels, modelRef } from "../client/model-options";
+import {
+  connectedModels,
+  DEFAULT_CONTEXT_WINDOW,
+  modelRef,
+  resolveModelContextWindow,
+  withContextWindow,
+} from "../client/model-options";
 import { actionError, taskLabel } from "../i18n/feedback";
 import { batch, signal } from "nsh";
 import {
@@ -231,7 +237,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const workspaceFiles = signal<WorkspaceEntry[]>([]);
   const contextUsage = signal<ContextUsageSnapshot>({
     usedTokens: 0,
-    maxTokens: 200_000,
+    maxTokens: DEFAULT_CONTEXT_WINDOW,
     ratio: 0,
   });
   const stageSummary = signal<string | undefined>(undefined);
@@ -347,9 +353,36 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     refreshIfCurrent(activeClient, () => cwd.trim() ? activeClient.workspace.listFiles(cwd) : Promise.resolve([]),
       entries => workspaceFiles.set(entries), () => activeCwd() === cwd);
 
+  const resolveCurrentContextWindow = (
+    modelList: readonly ModelInfo[] = models(),
+    modelRefOrId: string = selectedModelId(),
+  ): number => resolveModelContextWindow(modelList, modelRefOrId) ?? DEFAULT_CONTEXT_WINDOW;
+
+  const createEmptyContextUsage = (
+    modelList: readonly ModelInfo[] = models(),
+    modelRefOrId: string = selectedModelId(),
+  ): ContextUsageSnapshot => ({
+    usedTokens: 0,
+    maxTokens: resolveCurrentContextWindow(modelList, modelRefOrId),
+    ratio: 0,
+  });
+
+  const normalizeAppContextUsage = (
+    usage: ContextUsageSnapshot,
+    modelList: readonly ModelInfo[] = models(),
+    modelRefOrId: string = selectedModelId(),
+  ): ContextUsageSnapshot => {
+    if (Number.isFinite(usage.maxTokens) && usage.maxTokens > 0) return usage;
+    return withContextWindow(usage, resolveCurrentContextWindow(modelList, modelRefOrId));
+  };
+
   const refreshSessionContext = (sessionId: string, activeClient: DroneClient) =>
-    refreshIfCurrent(activeClient, () => activeClient.sessions.contextUsage(sessionId),
-      usage => contextUsage.set(usage), () => activeSessionId() === sessionId);
+    refreshIfCurrent(
+      activeClient,
+      () => activeClient.sessions.contextUsage(sessionId),
+      (usage) => contextUsage.set(normalizeAppContextUsage(usage)),
+      () => activeSessionId() === sessionId,
+    );
 
   const needsContextBreakdown = () => {
     const usage = contextUsage();
@@ -377,7 +410,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
   const syncContextUsage = (sessionId: string, usage: ContextUsageSnapshot) => {
     if (activeSessionId() === sessionId) {
-      contextUsage.set(usage);
+      contextUsage.set(normalizeAppContextUsage(usage));
     }
   };
 
@@ -421,7 +454,12 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         models.set(modelList);
         loggedInAccountLabel.set(oauthAccount);
         const preferred = selectedModelId() || settingsSnap?.defaultModel || "";
-        selectedModelId.set(pickEnabledModelId(modelList, preferred));
+        const nextModelId = pickEnabledModelId(modelList, preferred);
+        selectedModelId.set(nextModelId);
+        const configuredWindow = resolveModelContextWindow(modelList, nextModelId);
+        if (configuredWindow !== undefined && contextUsage().usedTokens === 0 && !contextUsage().breakdown) {
+          contextUsage.set(withContextWindow(contextUsage(), configuredWindow));
+        }
       });
     } catch {
       // Keep the last snapshot on transient read errors.
@@ -617,7 +655,12 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         batch(() => {
           if (initialModelsSeq === modelsRefreshSeq) {
             models.set(modelList);
-            selectedModelId.set(pickEnabledModelId(modelList, settingsSnap?.defaultModel ?? ""));
+            const nextModelId = pickEnabledModelId(modelList, settingsSnap?.defaultModel ?? "");
+            selectedModelId.set(nextModelId);
+            const configuredWindow = resolveModelContextWindow(modelList, nextModelId);
+            if (configuredWindow !== undefined && contextUsage().usedTokens === 0 && !contextUsage().breakdown) {
+              contextUsage.set(withContextWindow(contextUsage(), configuredWindow));
+            }
           }
           loggedInAccountLabel.set(oauthAccount);
           if (settingsSnap?.fastBrainLatencyMs !== undefined) {
@@ -751,6 +794,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       stageSummary.set(undefined);
       if (switchingSession) {
         todos.set([]);
+        contextUsage.set(createEmptyContextUsage(models(), found?.model || selectedModelId()));
       }
       if (found) {
         activeBot.set(found.botId);
@@ -850,6 +894,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       activeSessionId.set(created.id);
       stageSummary.set(undefined);
       todos.set([]);
+      contextUsage.set(createEmptyContextUsage(models(), options?.home?.modelId || selectedModelId()));
       route.set("conversation");
       inspectorOpen.set(true);
     });
@@ -1357,6 +1402,10 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     }
     if (!models().some(m => m.enabled && modelRef(m) === modelId)) return;
     selectedModelId.set(modelId);
+    const configuredWindow = resolveModelContextWindow(models(), modelId);
+    if (configuredWindow !== undefined && contextUsage().maxTokens !== configuredWindow) {
+      contextUsage.set(withContextWindow(contextUsage(), configuredWindow));
+    }
     void client().settings.patch({ defaultModel: modelId }).catch(() => {});
   };
 
@@ -1367,7 +1416,18 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     const curId = selectedModelId();
     const nextId = pickEnabledModelId(nextModels, curId);
     // Persist the fallback so a reconnect does not restore the unchecked model
-    if (nextId !== curId) selectModel(nextId);
+    if (nextId !== curId) {
+      selectModel(nextId);
+    } else {
+      const configuredWindow = resolveModelContextWindow(nextModels, nextId);
+      if (configuredWindow !== undefined && contextUsage().maxTokens !== configuredWindow) {
+        contextUsage.set(withContextWindow(contextUsage(), configuredWindow));
+      }
+    }
+    const sid = activeSessionId();
+    if (sid) {
+      void refreshSessionContext(sid, client());
+    }
   };
 
   const applyLanguage = (lang: Language) => {

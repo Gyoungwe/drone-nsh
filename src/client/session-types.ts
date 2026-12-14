@@ -15,6 +15,7 @@ export type PermissionDecision = "deny" | "once" | "session" | "always";
 
 export interface SessionSummary {
   thinkingLevel?: string;
+  model?: string;
   id: string;
   title: string;
   cwd: string;

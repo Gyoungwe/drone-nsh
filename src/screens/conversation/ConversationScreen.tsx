@@ -21,6 +21,11 @@ import {
   type SlashCommandInfo,
   type SubagentHandoffSnapshot,
 } from "../../client";
+import {
+  DEFAULT_CONTEXT_WINDOW,
+  resolveModelContextWindow,
+  withContextWindow,
+} from "../../client/model-options";
 import { InlineBanner, MetaTag, V2Button } from "../../primitives";
 import { palette, RADIUS, type InsectId } from "../../theme";
 import { type AttachmentChipItem, ConversationComposer } from "./ConversationComposer";
@@ -91,9 +96,11 @@ export interface ConversationScreenProps {
 export function ConversationScreen(props: ConversationScreenProps) {
   const sessionMeta = signal<SessionSummary | null>(null);
   const messages = signal<readonly ChatMessage[]>([]);
+  const initialMaxTokens =
+    resolveModelContextWindow(props.models, props.selectedModelId) ?? DEFAULT_CONTEXT_WINDOW;
   const contextUsage = signal<ContextUsageSnapshot>({
     usedTokens: 0,
-    maxTokens: 200_000,
+    maxTokens: initialMaxTokens,
     ratio: 0,
   });
   const running = signal(false);
@@ -159,6 +166,71 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
   let queueSeq = 0;
   let lastStressTrigger = props.stressTrigger ?? 0;
+  let prevConfiguredWindow = resolveModelContextWindow(props.models, props.selectedModelId);
+
+  const resolveActiveModelRef = (meta?: SessionSummary | null): string | undefined =>
+    modelChoice() ?? props.selectedModelId ?? (meta ?? sessionMeta())?.model;
+
+  const resolveFallbackContextWindow = (
+    modelRefOrId?: string,
+    meta?: SessionSummary | null,
+  ): number =>
+    resolveModelContextWindow(props.models, modelRefOrId ?? resolveActiveModelRef(meta)) ??
+    DEFAULT_CONTEXT_WINDOW;
+
+  const normalizeUsage = (
+    usage: ContextUsageSnapshot,
+    modelRefOrId?: string,
+    meta?: SessionSummary | null,
+  ): ContextUsageSnapshot => {
+    if (Number.isFinite(usage.maxTokens) && usage.maxTokens > 0) return usage;
+    return withContextWindow(usage, resolveFallbackContextWindow(modelRefOrId, meta));
+  };
+
+  effect(() => {
+    const ref = resolveActiveModelRef();
+    const configuredWindow = resolveModelContextWindow(props.models, ref);
+    if (running()) return;
+    if (configuredWindow === undefined) {
+      prevConfiguredWindow = undefined;
+      return;
+    }
+    if (configuredWindow === prevConfiguredWindow) return;
+    prevConfiguredWindow = configuredWindow;
+    const cur = contextUsage();
+    if (cur.maxTokens === configuredWindow) return;
+    const next = withContextWindow(cur, configuredWindow);
+    contextUsage.set(next);
+    props.onContextUsageChange?.(next);
+  });
+
+  const handleModelChange = (value: string) => {
+    modelChoice.set(value);
+    props.onSelectModel?.(value);
+    const nextWindow = resolveModelContextWindow(props.models, value);
+    if (nextWindow !== undefined) {
+      prevConfiguredWindow = nextWindow;
+      const updated = withContextWindow(contextUsage(), nextWindow);
+      contextUsage.set(updated);
+      props.onContextUsageChange?.(updated);
+    }
+    const targetSessionId = props.sessionId;
+    const targetClient = props.client;
+    void targetClient.sessions
+      .contextUsage(targetSessionId)
+      .then((u) => {
+        if (props.sessionId !== targetSessionId || props.client !== targetClient) return;
+        if (modelChoice() !== value) return;
+        const latestWindow = resolveModelContextWindow(props.models, value);
+        const refreshed =
+          latestWindow !== undefined
+            ? withContextWindow(u, latestWindow)
+            : normalizeUsage(u, value);
+        contextUsage.set(refreshed);
+        props.onContextUsageChange?.(refreshed);
+      })
+      .catch(() => {});
+  };
 
   const notifyMetrics = () => {
     const m = activeBatcher?.getMetrics() ?? batchMetrics();
@@ -337,8 +409,9 @@ export function ConversationScreen(props: ConversationScreenProps) {
           .contextUsage(targetSessionId)
           .then((u) => {
             if (props.sessionId === targetSessionId && props.client === targetClient) {
-              contextUsage.set(u);
-              props.onContextUsageChange?.(u);
+              const normalized = normalizeUsage(u, activeModelRef);
+              contextUsage.set(normalized);
+              props.onContextUsageChange?.(normalized);
             }
           })
           .catch(() => {});
@@ -454,8 +527,9 @@ export function ConversationScreen(props: ConversationScreenProps) {
           .contextUsage(targetSessionId)
           .then((u) => {
             if (props.sessionId === targetSessionId && props.client === targetClient) {
-              contextUsage.set(u);
-              props.onContextUsageChange?.(u);
+              const normalized = normalizeUsage(u);
+              contextUsage.set(normalized);
+              props.onContextUsageChange?.(normalized);
             }
           })
           .catch(() => {});
@@ -552,12 +626,13 @@ export function ConversationScreen(props: ConversationScreenProps) {
       (sum, m) => sum + (m.tokens ?? Math.max(40, m.content.length)),
       0,
     );
+    const maxTokens = resolveFallbackContextWindow();
     batch(() => {
       messages.set(turns);
       contextUsage.set({
         usedTokens: totalTokens,
-        maxTokens: 200_000,
-        ratio: Math.min(1, totalTokens / 200_000),
+        maxTokens,
+        ratio: Math.min(1, totalTokens / maxTokens),
       });
     });
     const renderMs = Math.max(0, Date.now() - t0);
@@ -637,20 +712,19 @@ export function ConversationScreen(props: ConversationScreenProps) {
       .get(sid)
       .then((detail) => {
         if (cancelled) return;
+        const normalizedContext = normalizeUsage(detail.context, undefined, detail.meta);
         batch(() => {
           sessionMeta.set(detail.meta);
           messages.set(detail.messages);
           for (const message of detail.messages) hydrate(message);
-          contextUsage.set(detail.context);
+          contextUsage.set(normalizedContext);
           running.set(detail.meta.running);
           reviews.restore(detail);
           activeStage.set(null);
           errorMessage.set(null);
           failedPrompt.set(null);
         });
-        if (detail.context.usedTokens > 0 || detail.context.breakdown) {
-          props.onContextUsageChange?.(detail.context);
-        }
+        props.onContextUsageChange?.(normalizedContext);
         if (!receivedStreamTodos) {
           props.onTodosChange?.(detail.todos ?? []);
         }
@@ -684,8 +758,9 @@ export function ConversationScreen(props: ConversationScreenProps) {
           if (event.done) {
             void activeClient.sessions.contextUsage(sid).then((u) => {
               if (!cancelled) {
-                contextUsage.set(u);
-                props.onContextUsageChange?.(u);
+                const normalized = normalizeUsage(u);
+                contextUsage.set(normalized);
+                props.onContextUsageChange?.(normalized);
               }
             }).catch(() => {});
           }
@@ -1000,7 +1075,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
             onSelectBot={props.onSelectBot}
             models={props.models}
             selectedModelId={modelChoice() ?? props.selectedModelId}
-            onSelectModel={value => { modelChoice.set(value); props.onSelectModel?.(value); }}
+            onSelectModel={handleModelChange}
           />
         </View>
       </If>

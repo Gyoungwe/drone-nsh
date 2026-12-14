@@ -606,3 +606,33 @@ test("composer bottom bar uses fit-content 30px controls and RouteBadges maps al
   expect(convAttachBox.height).toBe(30);
   expect(convSendBox.height).toBe(30);
 });
+
+test("ConversationScreen syncs context maxTokens on model switch (1M), empty session fallback, and models update", async () => {
+  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  await app.press("id:review-later");
+  await wait(40);
+
+  // Initial model is Claude Sonnet 4 (200k)
+  expect(app.texts()).toContain("ctxMax:200000");
+
+  // 1. Switching model in composer to Gemini 4 Neon (1M) immediately updates maxTokens to 1_000_000
+  await app.press("id:conversation-model-select");
+  await app.press("Gemini 4 Neon");
+  await app.waitUntil(() => app.texts().includes("ctxMax:1000000"));
+  expect(app.texts()).toContain("ctxMax:1000000");
+
+  // 2. Empty session returning maxTokens: 0 falls back to selected model's 1_000_000 (not 200_000)
+  await app.press("id:harness-empty-zero-ctx");
+  await wait(50);
+  expect(app.texts()).toContain("ctxMax:1000000");
+
+  // 3. Switch back to Claude Sonnet 4 (200k), then simulate Settings updating its contextWindow to 1M
+  await app.press("id:conversation-model-select");
+  await app.press("Claude Sonnet 4");
+  await app.waitUntil(() => app.texts().includes("ctxMax:200000"));
+  expect(app.texts()).toContain("ctxMax:200000");
+
+  await app.press("id:harness-update-model-ctx-1m");
+  await app.waitUntil(() => app.texts().includes("ctxMax:1000000"));
+  expect(app.texts()).toContain("ctxMax:1000000");
+});

@@ -412,3 +412,159 @@ test("compact mobile viewport shows >=44pt bottom tab bar and EditorialSheet dra
   expect(app.texts()).toContain("文件与记忆");
   expect(app.shows("id:inspector-files-panel")).toBe(true);
 });
+
+test("RightInspectorPane formats 1M / 1.5M / 200k context limits accurately", async () => {
+  const oneMApp = await open(HARNESS, {
+    width: 960,
+    height: 760,
+    platform: "macos",
+    host: {
+      params: { standaloneInspectorMode: "conversation", contextMaxTokens: 1_000_000 },
+    },
+  });
+  expect(oneMApp.texts()).toContain("上限 1M");
+  expect(oneMApp.texts()).toContain("4%");
+
+  const binaryOneMApp = await open(HARNESS, {
+    width: 960,
+    height: 760,
+    platform: "macos",
+    host: {
+      params: { standaloneInspectorMode: "conversation", contextMaxTokens: 1_048_576 },
+    },
+  });
+  expect(binaryOneMApp.texts()).toContain("上限 1M");
+
+  const onePointFiveMApp = await open(HARNESS, {
+    width: 960,
+    height: 760,
+    platform: "macos",
+    host: {
+      params: { standaloneInspectorMode: "conversation", contextMaxTokens: 1_500_000 },
+    },
+  });
+  expect(onePointFiveMApp.texts()).toContain("上限 1.5M");
+
+  const twoHundredKApp = await open(HARNESS, {
+    width: 960,
+    height: 760,
+    platform: "macos",
+    host: {
+      params: { standaloneInspectorMode: "conversation", contextMaxTokens: 200_000 },
+    },
+  });
+  expect(twoHundredKApp.texts()).toContain("上限 200k");
+});
+
+test("createDroneApp uses configured model contextWindow (1M) for empty sessions and refreshes after handleModelsChanged", async () => {
+  let pushLine: ((line: string) => void) | undefined;
+  let contextUsageCalls = 0;
+  let serverContextMax = 0;
+
+  const pipeFactory = (): PipeTransport => ({
+    listen(onLine) {
+      pushLine = onLine;
+    },
+    write(raw) {
+      const frame = JSON.parse(raw) as { type: string; id?: string; method?: string };
+      if (frame.type === "hello") {
+        queueMicrotask(() => {
+          pushLine?.(JSON.stringify({ type: "welcome", protocolVersion: 1, currentSeq: 0, hostPid: 4242 }));
+        });
+        return;
+      }
+      if (frame.type === "invoke" && frame.id) {
+        let data: unknown = [];
+        if (frame.method === "sessions.list") {
+          data = [];
+        } else if (frame.method === "sessions.create") {
+          data = {
+            id: "sess-empty-1m",
+            title: "1M Session",
+            cwd: "/tmp/proj",
+            botId: "bee",
+            updatedAt: 1_765_500_200_000,
+            messageCount: 0,
+            running: false,
+          };
+        } else if (frame.method === "sessions.contextUsage") {
+          contextUsageCalls += 1;
+          data = {
+            usedTokens: 0,
+            maxTokens: serverContextMax,
+            ratio: 0,
+          };
+        } else if (frame.method === "settings.listModels") {
+          data = [
+            {
+              provider: "antigravity",
+              id: "gemini-4-neon",
+              label: "Gemini 4 Neon",
+              contextWindow: 1_000_000,
+              enabled: true,
+            },
+            {
+              provider: "anthropic",
+              id: "claude-sonnet-4",
+              label: "Claude Sonnet 4",
+              contextWindow: 200_000,
+              enabled: true,
+            },
+          ];
+        } else if (frame.method === "settings.listProviders") {
+          data = [
+            { provider: "antigravity", label: "Antigravity", authKind: "oauth", connected: true },
+            { provider: "anthropic", label: "Anthropic", authKind: "api-key", connected: true },
+          ];
+        } else if (frame.method === "settings.get") {
+          data = {
+            language: "zh",
+            defaultModel: "antigravity/gemini-4-neon",
+            autoCompact: true,
+            permissionMode: "default",
+          };
+        } else if (frame.method === "settings.getFastBrain" || frame.method === "statusBar.quota") {
+          data = null;
+        }
+        queueMicrotask(() => {
+          pushLine?.(JSON.stringify({ type: "result", id: frame.id, ok: true, data }));
+        });
+      }
+    },
+    close() {},
+  });
+
+  const app = createDroneApp({ kind: "rust-pipe", pipeFactory });
+  try {
+    for (let i = 0; i < 30 && app.selectedModelId() !== "antigravity/gemini-4-neon"; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(app.selectedModelId()).toBe("antigravity/gemini-4-neon");
+    expect(app.contextUsage().maxTokens).toBe(1_000_000);
+
+    // Creating a new empty session when backend returns maxTokens: 0 preserves 1M
+    await app.createNewSession();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(app.activeSessionId()).toBe("sess-empty-1m");
+    expect(app.contextUsage().maxTokens).toBe(1_000_000);
+
+    // Switching to 200k model updates contextUsage immediately
+    app.selectModel("anthropic/claude-sonnet-4");
+    expect(app.contextUsage().maxTokens).toBe(200_000);
+
+    // Simulating Settings configureModel -> handleModelsChanged updates to 1M and refreshes sessions.contextUsage
+    const callsBefore = contextUsageCalls;
+    serverContextMax = 1_000_000;
+    app.handleModelsChanged(
+      app.models().map((m) =>
+        m.id === "claude-sonnet-4" ? { ...m, contextWindow: 1_000_000 } : m,
+      ),
+    );
+    expect(app.contextUsage().maxTokens).toBe(1_000_000);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(contextUsageCalls).toBeGreaterThan(callsBefore);
+    expect(app.contextUsage().maxTokens).toBe(1_000_000);
+  } finally {
+    app.dispose();
+  }
+});

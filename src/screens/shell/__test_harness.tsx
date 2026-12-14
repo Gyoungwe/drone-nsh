@@ -118,6 +118,7 @@ export default function HomeShellTestHarness() {
     idleInspector?: boolean;
     withTodos?: boolean;
     withKnowledgeDiff?: boolean;
+    contextMaxTokens?: number;
   };
 
   if (params.standaloneInspectorMode) {
@@ -164,8 +165,8 @@ export default function HomeShellTestHarness() {
           }
           contextUsage={{
             usedTokens: 42_680,
-            maxTokens: 200_000,
-            ratio: 0.2134,
+            maxTokens: params.contextMaxTokens ?? 200_000,
+            ratio: 42_680 / (params.contextMaxTokens ?? 200_000),
             breakdown: HARNESS_BREAKDOWN,
           }}
           isRunning={params.idleInspector ? false : true}
