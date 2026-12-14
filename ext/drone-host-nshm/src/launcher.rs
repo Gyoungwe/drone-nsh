@@ -710,6 +710,24 @@ fn resolve_packaged_cwd_for_os(
     }
 }
 
+#[cfg(unix)]
+fn detach_controlling_terminal(cmd: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: `libc::setsid` is POSIX async-signal-safe. Creating a new session
+    // both detaches any inherited controlling terminal (preventing child tools like
+    // `agy`/`ssh` from stopping the entire host process group with SIGTTIN/SIGTTOU)
+    // and establishes a private process group with pgid == child.id() so
+    // `HostPipe::close` (`libc::kill(-group, SIGKILL)`) still reaps the entire tree.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+}
+
 fn spawn_packaged(layout: PortableLayout) -> Result<(std::process::Child, Vec<fs::File>), String> {
     let node = verify_packaged_node(&layout.node, std::env::consts::OS)?;
     let (guards, verified_hex) = verify_packaged_entry(
@@ -733,10 +751,7 @@ fn spawn_packaged(layout: PortableLayout) -> Result<(std::process::Child, Vec<fs
     cmd.arg("--disable-sigusr1").arg(&layout.entry);
 
     #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
+    detach_controlling_terminal(&mut cmd);
 
     validate_packaged_args(&cmd, &layout.entry)?;
     let child = cmd
@@ -764,10 +779,7 @@ fn spawn_development() -> Result<(std::process::Child, Vec<fs::File>), String> {
         .arg(&cli);
 
     #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
+    detach_controlling_terminal(&mut cmd);
 
     let skip = cfg!(debug_assertions)
         && root.join(".git").exists()
@@ -1368,5 +1380,43 @@ mod tests {
         validate_dev_args(&cmd, REGISTER, Path::new(CLI)).unwrap();
         cmd.arg("extra");
         assert!(validate_dev_args(&cmd, REGISTER, Path::new(CLI)).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn setsid_detaches_controlling_terminal_and_sets_pgid() {
+        use std::io::{BufRead, BufReader};
+
+        let mut cmd = Command::new("/bin/sh");
+        cmd.arg("-c")
+            .arg("if (exec 3</dev/tty) 2>/dev/null; then exit 42; fi; printf 'ready\\n'; IFS= read -r _ || true")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        detach_controlling_terminal(&mut cmd);
+
+        let mut child = cmd.spawn().expect("spawn detached /bin/sh");
+        let stdout = child.stdout.take().expect("child stdout");
+        let mut line = String::new();
+        BufReader::new(stdout)
+            .read_line(&mut line)
+            .expect("read ready signal");
+        assert_eq!(line.trim(), "ready", "child failed before ready (possibly opened /dev/tty)");
+
+        let pid = child.id() as libc::pid_t;
+        // SAFETY: `getpgid` and `getsid` are read-only queries on the live child PID and self (0).
+        let (pgid, sid, parent_sid) = unsafe {
+            (libc::getpgid(pid), libc::getsid(pid), libc::getsid(0))
+        };
+        assert_eq!(pgid, pid, "detached child must lead its own process group");
+        assert_eq!(sid, pid, "detached child must lead its own session");
+        assert_ne!(sid, parent_sid, "detached child must not share parent's session");
+
+        drop(child.stdin.take());
+        let status = child.wait().expect("wait detached /bin/sh");
+        assert!(
+            status.success(),
+            "detached child should exit cleanly after /dev/tty open fails: {status}"
+        );
     }
 }
