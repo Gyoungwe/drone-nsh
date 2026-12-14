@@ -93,9 +93,12 @@ test("ResearchComposer blocks submission during IME composition and submits afte
 
   await app.type("id:research-composer-input", "RNA-seq 批次效应检查");
 
-  // Enter IME composition state
+  // Enter IME composition state — must NOT render a layout-shifting composing banner
+  const beforeCompose = app.layout("id:research-composer-card");
   await app.compose("id:research-composer-input", "ceshi");
-  expect(app.texts()).toContain("输入法组合中…");
+  expect(app.texts()).not.toContain("输入法组合中…");
+  const duringCompose = app.layout("id:research-composer-card");
+  expect(duringCompose?.height).toBe(beforeCompose?.height);
 
   // Pressing Enter while composing must NOT submit
   await app.keyboard.press("enter");

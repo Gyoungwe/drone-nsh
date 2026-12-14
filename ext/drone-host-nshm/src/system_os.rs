@@ -4,8 +4,7 @@ use serde::Serialize;
 use std::fs::{self, OpenOptions};
 #[cfg(unix)]
 use std::io::{Read, Write};
-#[cfg(unix)]
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 #[cfg(target_os = "macos")]
 use std::process::Command;
 
@@ -265,6 +264,25 @@ fn parse_scutil_proxy_output(output: &str) -> SystemProxyInfo {
     }
 }
 
+fn validate_open_local_path(raw: &str) -> Result<PathBuf, String> {
+    if raw.trim().is_empty() {
+        return Err("file path must not be empty".into());
+    }
+    if raw.chars().any(|c| c.is_control()) {
+        return Err("file path must not contain control characters".into());
+    }
+    let path = Path::new(raw);
+    if !path.is_absolute() {
+        return Err("file path must be absolute".into());
+    }
+    let canonical = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
+    let meta = std::fs::metadata(&canonical).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("file path must point to a regular file".into());
+    }
+    Ok(canonical)
+}
+
 /// Native OS helpers for installation paths, `0600` secret file storage, and system proxy discovery.
 #[module]
 pub struct SystemOs;
@@ -289,6 +307,27 @@ impl SystemOs {
             return path.to_str().unwrap_or_default().to_owned();
         }
         String::new()
+    }
+
+    /// Shows the native OS file open dialog (AppKit NSOpenPanel on macOS,
+    /// IFileOpenDialog on Windows, GtkFileDialog on Linux) and returns a JSON array
+    /// of selected absolute file paths (empty array when cancelled).
+    pub async fn pick_attachment_paths() -> Result<String, String> {
+        let picked = pick_paths(nsh_core::file_dialog::OpenDialog::files().multiple(true)).await?;
+        let paths: Vec<String> = picked
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        serde_json::to_string(&paths).map_err(|e| e.to_string())
+    }
+
+    /// Validates that `path` is an existing absolute regular file without control characters,
+    /// then opens it in the system default application.
+    pub async fn open_local_path(path: String) -> Result<bool, String> {
+        let validated = validate_open_local_path(&path)?;
+        open_path(validated).await?;
+        Ok(true)
     }
 
     /// The nsh byte picker omits absolute paths. Never interpolate caller input into JXA.
@@ -521,5 +560,29 @@ mod tests {
         let live_json = SystemOs::resolve_system_proxy("https://api.openai.com".to_owned());
         let val: serde_json::Value = serde_json::from_str(&live_json).expect("valid proxy JSON");
         assert!(val.get("enabled").and_then(|v| v.as_bool()).is_some());
+    }
+
+    #[test]
+    fn open_local_path_validation_enforces_absolute_regular_file() {
+        assert!(validate_open_local_path("").is_err());
+        assert!(validate_open_local_path("   ").is_err());
+        assert!(validate_open_local_path("relative/file.txt").is_err());
+        assert!(validate_open_local_path("/tmp/bad\0file.txt").is_err());
+        assert!(validate_open_local_path("/tmp/bad\nfile.txt").is_err());
+
+        let dir = std::env::temp_dir().join(format!("drone-open-local-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(validate_open_local_path(dir.to_str().unwrap()).is_err());
+
+        let file = dir.join("sample.txt");
+        std::fs::write(&file, b"hello").unwrap();
+        let validated = validate_open_local_path(file.to_str().unwrap()).expect("valid regular file");
+        assert!(validated.is_absolute());
+        assert!(validated.is_file());
+
+        let missing = dir.join("missing.txt");
+        assert!(validate_open_local_path(missing.to_str().unwrap()).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

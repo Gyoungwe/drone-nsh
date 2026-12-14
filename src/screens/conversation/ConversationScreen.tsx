@@ -1,7 +1,7 @@
 import { EmptyState } from "../../primitives/Frames";
 import { language } from "../../i18n";
 import {MAX_READING_WIDTH} from "./layout";
-import { isImageAttachment, useFiles } from "./files";
+import { classifyAttachmentKind, isImageAttachment, openLocalAttachment, useFiles } from "./files";
 import {hydrateChild, upsertTrace, updateChildren} from "./turn";
 import { resetSource, turnMemory } from "./Sources";
 import { TurnProposals } from "./TurnProposals";
@@ -758,6 +758,18 @@ export function ConversationScreen(props: ConversationScreenProps) {
                 onForkMessage={props.onForkMessage}
                 onOpenSubagent={(handoff) => {restoreY=scrollY;activeSubagent.set(handoff);}}
                 onOpenLink={props.onOpenLink}
+                onOpenAttachment={(att) => {
+                  if (props.onOpenAttachment) {
+                    props.onOpenAttachment({
+                      id: att.path,
+                      name: att.name,
+                      path: att.path,
+                      kind: classifyAttachmentKind(att.name || att.path),
+                    });
+                  } else {
+                    void openLocalAttachment(att.path);
+                  }
+                }}
               />
             )}
           </List>
@@ -817,8 +829,15 @@ export function ConversationScreen(props: ConversationScreenProps) {
             attachments={attachments()}
             blocked={files.blocked()||files.picking()}
             onAddAttachment={()=>void files.pick()}
+            onDropFiles={(uris) => void files.dropFiles(uris)}
             onRemoveAttachment={files.remove}
-            onPreviewAttachment={(att) => props.onOpenAttachment?.(att)}
+            onPreviewAttachment={(att) => {
+              if (props.onOpenAttachment) {
+                props.onOpenAttachment(att);
+              } else {
+                void openLocalAttachment(att.path);
+              }
+            }}
             onSend={handleSendOrQueue}
             onAbort={() => void handleAbort()}
             selectedBot={props.selectedBot}

@@ -277,7 +277,8 @@ export class RustPipeDriver implements DroneClient {
   readonly workspace: DroneClient["workspace"] = {
     pickProjectFolder: () => this.invoke("workspace.pickProjectFolder", []),
     pickLiterature: (folder) => this.invoke("workspace.pickLiterature", [folder]),
-    pickAttachment: () => this.invoke("workspace.pickAttachment", []),
+    pickAttachment: (preselectedPath?: string) =>
+      this.invoke("workspace.pickAttachment", preselectedPath !== undefined ? [preselectedPath] : []),
     validateAttachments: (...args) => this.invoke("workspace.validateAttachments", args),
     listFiles: (...args) => this.invoke("workspace.listFiles", args),
     readFile: (...args) => this.invoke("workspace.readFile", args),

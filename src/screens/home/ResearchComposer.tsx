@@ -5,7 +5,7 @@ import { modelOptions } from "../../client/model-options";
 import type { DroneClient, WorkspaceEntry, ModelInfo, ProjectSpace, SlashCommandInfo } from "../../client";
 import { language } from "../../i18n";
 import { type InsectId } from "../../theme";
-import { useFiles } from "../conversation/files";
+import { openLocalAttachment, useFiles } from "../conversation/files";
 import type { AttachmentChipItem } from "../conversation/ConversationComposer";
 
 export interface ResearchComposerSubmitPayload {
@@ -83,7 +83,10 @@ export function ResearchComposer(props: ResearchComposerProps) {
         onSelectProject={props.projects ? handleSelectProject : undefined}
         workspaceFiles={props.workspaceFiles} slashCommands={props.slashCommands} draft={draft()} onDraftChange={value => draft.set(value)}
         running={false} queueCount={0} blocked={busy()} attachments={files.attachments()}
-        onAddAttachment={() => void files.pick()} onRemoveAttachment={files.remove}
+        onAddAttachment={() => void files.pick()}
+        onDropFiles={(uris) => void files.dropFiles(uris)}
+        onRemoveAttachment={files.remove}
+        onPreviewAttachment={(att) => void openLocalAttachment(att.path)}
         onSend={() => void commitSubmit()} onAbort={() => {}}
         selectedBot={props.selectedBot} onSelectBot={props.onSelectBot} models={props.models}
         selectedModelId={model()} onSelectModel={props.onSelectModel}

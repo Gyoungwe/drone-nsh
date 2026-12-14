@@ -954,8 +954,20 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     },
 
     workspace: {
-      async pickAttachment() {
+      async pickAttachment(preselectedPath?: string) {
         pickedFolderSeq += 1;
+        if (preselectedPath && preselectedPath.trim()) {
+          const clean = preselectedPath.trim();
+          const name = clean.split(/[\\/]/).pop() || clean;
+          const isImg = /\.(png|jpe?g|webp|gif)$/i.test(name);
+          return {
+            id: `att-mock-${pickedFolderSeq}`,
+            path: clean,
+            name,
+            kind: isImg ? ("image" as const) : ("file" as const),
+            sizeBytes: 12_800,
+          };
+        }
         const name = pickedFolderSeq === 1
           ? "fig2b-umap-cluster.png"
           : `cell-atlas-panel-${pickedFolderSeq}.png`;

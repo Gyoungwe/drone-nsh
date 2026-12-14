@@ -1,13 +1,14 @@
-import { modelOptions as availableOptions, modelRef } from "../../client/model-options";
+import { modelHasEmbeddedEffort, modelOptions as availableOptions, modelRef } from "../../client/model-options";
 import { Image, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
 import type { ModelInfo, ProjectSpace, SlashCommandInfo, WorkspaceEntry } from "../../client";
 import { BotSelect } from "../home/BotSelect";
-import { ActionChip, CountBadge, InlineBanner, Select, V2Button } from "../../primitives";
+import { ActionChip, InlineBanner, Select, V2Button } from "../../primitives";
 import { palette, RADIUS, type InsectId } from "../../theme";
-import { isImageAttachment } from "./files";
+import { abbreviateFileName, extractDroppedFilePaths } from "./attachment-format";
+import { isImageAttachment, openLocalAttachment } from "./files";
 import { MAX_PENDING_QUEUE } from "./PendingQueueBar";
 import { ct } from "./strings";
 
@@ -37,6 +38,7 @@ export interface ConversationComposerProps {
   readonly queueCount: number;
   readonly attachments: readonly AttachmentChipItem[];
   readonly onAddAttachment?: () => void;
+  readonly onDropFiles?: (uris: readonly string[]) => void;
   readonly onRemoveAttachment?: (id: string) => void;
   readonly onPreviewAttachment?: (attachment: AttachmentChipItem) => void;
   readonly onSend: () => void;
@@ -193,6 +195,34 @@ export function ConversationComposer(props: ConversationComposerProps) {
   };
   const hasImageAttachment = () => props.attachments.some((att) => isImageAttachment(att));
   const showVisionWarning = () => hasImageAttachment() && activeModel()?.supportsVision === false;
+  const showThinkingSelect = () => Boolean(props.onThinking) && !modelHasEmbeddedEffort(activeModel());
+  const enqueueLabel = () => {
+    const base = ct("conv.enqueue");
+    if (isQueueFull()) {
+      return language() === "zh"
+        ? `${base} (${props.queueCount}/${MAX_PENDING_QUEUE} · 已满)`
+        : `${base} (${props.queueCount}/${MAX_PENDING_QUEUE} · Full)`;
+    }
+    return `${base} (${props.queueCount}/${MAX_PENDING_QUEUE})`;
+  };
+  const handleDraftInput = (nextValue: string) => {
+    if (props.onDropFiles) {
+      const { paths, cleanedText } = extractDroppedFilePaths(nextValue);
+      if (paths.length > 0) {
+        props.onDropFiles(paths);
+        props.onDraftChange(cleanedText);
+        return;
+      }
+    }
+    props.onDraftChange(nextValue);
+  };
+  const handleAttachmentPress = (att: AttachmentChipItem) => {
+    if (props.onPreviewAttachment) {
+      props.onPreviewAttachment(att);
+      return;
+    }
+    void openLocalAttachment(att.path);
+  };
   const activeProjects = () => (props.projects ?? []).filter(p => !p.archived);
   const showProjectPicker = () => home() && Boolean(props.onSelectProject) && activeProjects().length > 0;
   const projectOptions = () => {
@@ -212,7 +242,12 @@ export function ConversationComposer(props: ConversationComposerProps) {
   };
 
   return (
-    <View style={{ gap: 8 }}>
+    <View
+      style={{ gap: 8 }}
+      onFileDrop={(event) => {
+        if (event.uris.length > 0) props.onDropFiles?.(event.uris);
+      }}
+    >
       <If when={showVisionWarning()}>
         <InlineBanner
           testID="composer-vision-warning"
@@ -233,7 +268,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
           gap: 8,
         }}
       >
-      {/* Lightweight attachment preview strip */}
+      {/* Lightweight attachment preview strip (abbreviated hyperlink pills) */}
       <If when={props.attachments.length > 0}>
         <View
           testID="composer-attachments"
@@ -250,11 +285,35 @@ export function ConversationComposer(props: ConversationComposerProps) {
                 <If when={isImageAttachment(att())}>
                   <Image src={"file://" + encodeURI(att().path)} style={{ width: 44, height: 44, borderRadius: 6 }} />
                 </If>
-                <ActionChip
-                  label={isImageAttachment(att()) ? `🖼 ${att().name}` : att().name}
+                <Button
                   testID={`attachment-chip-${att().id}`}
-                  onPress={() => props.onPreviewAttachment?.(att())}
-                />
+                  onPress={() => handleAttachmentPress(att())}
+                  style={{
+                    height: 26,
+                    paddingHorizontal: 10,
+                    borderRadius: RADIUS.pill,
+                    borderWidth: 1,
+                    borderColor: palette().border,
+                    backgroundColor: palette().infoSurface,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 5,
+                  }}
+                >
+                  <Text style={{ fontSize: 11, color: palette().info }}>
+                    {isImageAttachment(att()) ? "🖼" : "📎"}
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: "500",
+                      color: palette().info,
+                      textDecorationLine: "underline",
+                    }}
+                  >
+                    {abbreviateFileName(att().name)}
+                  </Text>
+                </Button>
                 <If when={Boolean(props.onRemoveAttachment)}>
                   <V2Button
                     variant="ghost"
@@ -364,7 +423,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
             ? ct("conv.inputPlaceholderRunning", { max: MAX_PENDING_QUEUE })
             : ct("conv.inputPlaceholder")
         }
-        onChange={(e) => props.onDraftChange(e.value)}
+        onChange={(e) => handleDraftInput(e.value)}
         onCompositionChange={(e) => isComposing.set(e.composing)}
         onSubmit={() => {
           if (!isComposing() && canSubmit()) props.onSend();
@@ -376,16 +435,26 @@ export function ConversationComposer(props: ConversationComposerProps) {
         }}
       />
 
-      <If when={isComposing()}><Text style={{ fontSize: 12, color: palette().inkMuted }}>{homeStr("composer.composing")}</Text></If>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center",
-        borderTopWidth: 1, borderTopColor: palette().border, paddingTop: 8, gap: 6 }}>
-        <If when={!child()}>
-          <If when={showProjectPicker()}>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          borderTopWidth: 1,
+          borderTopColor: palette().border,
+          paddingTop: 8,
+          rowGap: 6,
+          columnGap: 6,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 }}>
+          <If when={!child() && showProjectPicker()}>
             <Select
               testID="composer-project-select"
               label={language() === "zh" ? "选择项目" : "Select project"}
               size="sm"
-              triggerWidth={144}
+              triggerWidth={128}
               value={effectiveProjectValue()}
               options={projectOptions()}
               onChange={(value) => {
@@ -396,65 +465,83 @@ export function ConversationComposer(props: ConversationComposerProps) {
               }}
             />
           </If>
-          <If when={!showProjectPicker()}>
-            <Text style={{ maxWidth: 96, numberOfLines: 1, textOverflow: "ellipsis", fontSize: 12, color: palette().inkMuted }}>
-              {props.project || (language() === "zh" ? "默认工作区" : "Default workspace")}
-            </Text>
-          </If>
-        </If>
-        <If when={Boolean(props.selectedBot && props.onSelectBot)}>
-          <BotSelect testID={home() ? "composer-bot-select" : "conversation-bot-select"}
-            value={props.selectedBot ?? "bee"} onChange={value => props.onSelectBot?.(value)} />
-        </If>
-        <View style={{ flexGrow: 1 }} />
-        <If when={home() || Boolean(props.onSelectModel)}>
-          <Select testID={home() ? "composer-model-select" : "conversation-model-select"}
-            label={ct("conv.modelLabel")} size="sm" value={effectiveModelId()} triggerWidth={138}
-            placeholder="暂无可用模型" disabled={!modelOptions().length}
-            options={modelOptions()} onChange={value => props.onSelectModel?.(value)} />
-        </If>
-        <If when={!!props.onThinking}>
-          <Select testID="composer-thinking-select" label="思考强度" size="sm" triggerWidth={language() === "zh" ? 96 : 142}
-            value={props.thinking ?? "medium"} options={thinkingOptions()} onChange={value => props.onThinking?.(value)} />
-        </If>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-          <If when={Boolean(props.onAddAttachment)}>
-            <V2Button variant="secondary" size="sm" testID="composer-attach-btn"
-              accessibilityLabel="添加附件" onPress={() => props.onAddAttachment?.()}>＋</V2Button>
-          </If>
-          <If when={props.running}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <CountBadge
-                count={props.queueCount}
-                tone={isQueueFull() ? "warn" : "default"}
-              />
-              <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-                {`/${MAX_PENDING_QUEUE}`}
-              </Text>
-            </View>
+          <If when={Boolean(props.selectedBot && props.onSelectBot)}>
+            <BotSelect
+              testID={home() ? "composer-bot-select" : "conversation-bot-select"}
+              value={props.selectedBot ?? "bee"}
+              onChange={value => props.onSelectBot?.(value)}
+            />
           </If>
         </View>
 
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
-          <If when={props.running}>
-            <V2Button
-              variant="destructive"
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            gap: 6,
+            marginLeft: "auto",
+            flexShrink: 1,
+            minWidth: 0,
+          }}
+        >
+          <If when={home() || Boolean(props.onSelectModel)}>
+            <Select
+              testID={home() ? "composer-model-select" : "conversation-model-select"}
+              label={ct("conv.modelLabel")}
               size="sm"
-              testID="composer-stop-btn"
-              onPress={props.onAbort}
-            >
-              {ct("conv.stop")}
-            </V2Button>
+              value={effectiveModelId()}
+              triggerWidth={208}
+              placeholder="暂无可用模型"
+              disabled={!modelOptions().length}
+              options={modelOptions()}
+              onChange={value => props.onSelectModel?.(value)}
+            />
           </If>
-          <V2Button
-            variant="primary"
-            size="sm"
-            testID={home() ? "composer-submit-btn" : child() ? "subagent-send-btn" : "composer-send-btn"}
-            disabled={!canSubmit()}
-            onPress={props.onSend}
-          >
-            {home() ? homeStr("composer.submit") : child() ? ct("conv.subagentSend") : props.running ? ct("conv.enqueue") : ct("conv.send")}
-          </V2Button>
+          <If when={showThinkingSelect()}>
+            <Select
+              testID="composer-thinking-select"
+              label="思考强度"
+              size="sm"
+              triggerWidth={language() === "zh" ? 96 : 142}
+              value={props.thinking ?? "medium"}
+              options={thinkingOptions()}
+              onChange={value => props.onThinking?.(value)}
+            />
+          </If>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            <If when={Boolean(props.onAddAttachment)}>
+              <V2Button
+                variant="secondary"
+                size="sm"
+                testID="composer-attach-btn"
+                accessibilityLabel="添加附件"
+                onPress={() => props.onAddAttachment?.()}
+              >
+                ＋
+              </V2Button>
+            </If>
+            <If when={props.running}>
+              <V2Button
+                variant="destructive"
+                size="sm"
+                testID="composer-stop-btn"
+                onPress={props.onAbort}
+              >
+                {ct("conv.stop")}
+              </V2Button>
+            </If>
+            <V2Button
+              variant={isQueueFull() ? "secondary" : "primary"}
+              size="sm"
+              testID={home() ? "composer-submit-btn" : child() ? "subagent-send-btn" : "composer-send-btn"}
+              disabled={!canSubmit()}
+              onPress={props.onSend}
+            >
+              {home() ? homeStr("composer.submit") : child() ? ct("conv.subagentSend") : props.running ? enqueueLabel() : ct("conv.send")}
+            </V2Button>
+          </View>
         </View>
       </View>
       </View>

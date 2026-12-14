@@ -74,8 +74,9 @@ test("D3-0b: real workspace.pickAttachment replaces demo data, supports cancel n
   await app.waitFor("id:composer-attachments");
   await app.waitFor("id:attachment-chip-att-real-2");
   expect(app.texts().join("\n")).toContain("fig2b-umap-cluster.png");
-  // Vision-capable model (Gemini 3.1 Pro) -> NO vision warning banner
+  // Vision-capable Antigravity model (Gemini 3.1 Pro) -> NO vision warning banner & NO redundant thinking selector
   expect(app.shows("id:composer-vision-warning")).toBe(false);
+  expect(app.shows("id:composer-thinking-select")).toBe(false);
 
   // Image-only send (ZERO text typed in conversation-input!) -> submits cleanly & forwards real attachments[]
   await app.press("id:composer-send-btn");
@@ -97,8 +98,9 @@ test("D3-0b: pure-text model with image attachment displays vision switch banner
   await app.press("id:review-later");
   await wait(30);
 
-  // DeepSeek R1 (supportsVision: false) + PNG image attachment -> amber InlineBanner shown above composer
+  // DeepSeek R1 (supportsVision: false, non-Antigravity) -> vision warning banner AND thinking selector visible
   await app.waitFor("id:composer-vision-warning");
+  expect(app.shows("id:composer-thinking-select")).toBe(true);
   const warningText = app.texts().join("\n");
   expect(warningText).toContain("当前模型不支持图片识别");
   expect(warningText).toContain("Antigravity Gemini / Claude / GPT-5");
@@ -142,6 +144,7 @@ test("D3-0b: classifyAttachmentKind and RustPipeDriver JSON-RPC bindings forward
   await driver.settings.authorizeProvider!("antigravity", "oauth");
   await driver.settings.logoutProvider!("antigravity");
   await driver.workspace.pickAttachment!();
+  await driver.workspace.pickAttachment!("/tmp/preselected.docx");
   await driver.sessions.send("s-1", "请分析所附图片", ["/tmp/fig.png"], { modelRef: "antigravity/gemini-3.1-pro" });
   await driver.sessions.send("s-1", "纯文本提问", [], { modelRef: "antigravity/gemini-3.1-pro" });
 
@@ -150,19 +153,21 @@ test("D3-0b: classifyAttachmentKind and RustPipeDriver JSON-RPC bindings forward
     "settings.authorizeProvider",
     "settings.logoutProvider",
     "workspace.pickAttachment",
+    "workspace.pickAttachment",
     "sessions.send",
     "sessions.send",
   ]);
   expect(invokes[0]!.args).toEqual(["antigravity", "oauth"]);
   expect(invokes[1]!.args).toEqual(["antigravity"]);
   expect(invokes[2]!.args).toEqual([]);
-  expect(invokes[3]!.args).toEqual([
+  expect(invokes[3]!.args).toEqual(["/tmp/preselected.docx"]);
+  expect(invokes[4]!.args).toEqual([
     "s-1",
     "请分析所附图片",
     ["/tmp/fig.png"],
     { modelRef: "antigravity/gemini-3.1-pro" },
   ]);
-  expect(invokes[4]!.args).toEqual([
+  expect(invokes[5]!.args).toEqual([
     "s-1",
     "纯文本提问",
     [],

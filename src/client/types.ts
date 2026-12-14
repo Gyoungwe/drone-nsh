@@ -812,7 +812,7 @@ export interface DroneClient {
   readonly workspace: {
     pickProjectFolder?(): Promise<string | null>;
     pickLiterature?(folder: boolean): Promise<string[]>;
-    pickAttachment?(): Promise<PickedAttachment | null>;
+    pickAttachment?(preselectedPath?: string): Promise<PickedAttachment | null>;
     validateAttachments?(paths: readonly string[]): Promise<void>;
     listFiles(cwd: string, subPath?: string): Promise<WorkspaceEntry[]>;
     readFile(path: string): Promise<string>;
