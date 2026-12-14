@@ -20,6 +20,7 @@ import { language } from "../../i18n";
 import { HorizonStreamBar, RollingNumber } from "../../motion";
 import { InlineBanner, MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
 import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { filterVisibleEntries } from "./hidden-files";
 import { KnowledgeProposalCard } from "./KnowledgeProposalCard";
 import { shellStr } from "./strings";
 
@@ -199,6 +200,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
   const expandedBreakdownKeys = signal<Record<string, boolean>>({});
   const dirChildren = signal<Record<string, readonly WorkspaceEntry[]>>({});
   const loadingDirs = signal<Record<string, boolean>>({});
+  const showHiddenFiles = signal(false);
   let treeEpoch = 0;
 
   effect(() => {
@@ -207,6 +209,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     expandedDirs.set({});
     dirChildren.set({});
     loadingDirs.set({});
+    showHiddenFiles.set(false);
   });
 
   effect(() => {
@@ -289,18 +292,27 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     readonly loading: boolean;
   }
 
+  interface FlattenedTreeResult {
+    readonly rows: FlattenedTreeRow[];
+    readonly hiddenCount: number;
+  }
+
   const flattenTree = (
     entries: readonly WorkspaceEntry[],
     expandable: boolean,
-  ): FlattenedTreeRow[] => {
+  ): FlattenedTreeResult => {
     const rows: FlattenedTreeRow[] = [];
     const visited = new Set<string>();
     const expandedMap = expandedDirs();
     const childrenMap = dirChildren();
     const loadingMap = loadingDirs();
+    const includeHidden = showHiddenFiles();
+    let hiddenCount = 0;
 
     const walk = (list: readonly WorkspaceEntry[], depth: number) => {
-      for (const entry of list) {
+      const filtered = filterVisibleEntries(list, includeHidden);
+      hiddenCount += filtered.hiddenCount;
+      for (const entry of filtered.visible) {
         if (visited.has(entry.path)) continue;
         visited.add(entry.path);
         const isDir = entry.kind === "dir";
@@ -322,7 +334,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     };
 
     walk(entries, 0);
-    return rows;
+    return { rows, hiddenCount };
   };
 
   const startAddMemory = () => {
@@ -426,10 +438,12 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     idPrefix: string,
     expandable = false,
   ) => {
-    const rows = () => flattenTree(entries, expandable);
+    const treeState = () => flattenTree(entries, expandable);
+    const rows = () => treeState().rows;
+    const hiddenCount = () => treeState().hiddenCount;
     return (
       <View style={{ gap: 2 }}>
-        <If when={entries.length === 0}>
+        <If when={rows().length === 0}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
             {emptyText}
           </Text>
@@ -447,20 +461,37 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                 }
               }}
               style={{
+                minHeight: 34,
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "space-between",
                 gap: 8,
-                paddingLeft: 6 + row().depth * 14,
-                paddingRight: 6,
+                paddingLeft: 8 + row().depth * 14,
+                paddingRight: 10,
                 paddingVertical: 5,
                 borderRadius: RADIUS.control,
               }}
             >
               <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-                  {row().entry.kind === "dir" ? (row().expanded ? "▾" : "▸") : "·"}
-                </Text>
+                <View
+                  style={{
+                    width: 24,
+                    height: 24,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: RADIUS.tag,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: row().entry.kind === "dir" ? 13 : TYPOGRAPHY.fontSize.xs,
+                      fontWeight: row().entry.kind === "dir" ? "600" : "400",
+                      color: row().entry.kind === "dir" ? palette().inkMuted : palette().inkSubtle,
+                    }}
+                  >
+                    {row().entry.kind === "dir" ? (row().expanded ? "▾" : "▸") : "·"}
+                  </Text>
+                </View>
                 <Text
                   style={{
                     flex: 1,
@@ -492,6 +523,33 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
             </Button>
           )}
         </Each>
+        <If when={expandable && hiddenCount() > 0}>
+          <Button
+            testID="inspector-toggle-hidden-files"
+            onPress={() => showHiddenFiles.set(!showHiddenFiles())}
+            style={{
+              minHeight: 30,
+              marginTop: 4,
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              borderRadius: RADIUS.control,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: palette().surfaceSubtle,
+            }}
+          >
+            <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+              {showHiddenFiles()
+                ? zh()
+                  ? "隐藏 . 开头文件"
+                  : "Hide dotfiles"
+                : zh()
+                  ? `显示隐藏文件 (${hiddenCount()})`
+                  : `Show hidden files (${hiddenCount()})`}
+            </Text>
+          </Button>
+        </If>
       </View>
     );
   };
@@ -597,7 +655,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
           <CardFrame density="compact"
             testID="inspector-files-panel"
             title={zh() ? "工作区文件" : "Workspace Files"}
-            trailing={<MetaTag>{`${props.workspaceFiles.length}`}</MetaTag>}
+            trailing={<MetaTag>{`${filterVisibleEntries(props.workspaceFiles, showHiddenFiles()).visible.length}`}</MetaTag>}
           >
             <View style={{ gap: 6 }}>
               <If when={Boolean(props.workspacePath)}>
@@ -1125,7 +1183,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
           <CardFrame density="compact"
             testID="inspector-files-panel"
             title={shellStr("inspector.sectionFiles")}
-            trailing={<MetaTag>{`${props.workspaceFiles.length}`}</MetaTag>}
+            trailing={<MetaTag>{`${filterVisibleEntries(props.workspaceFiles, showHiddenFiles()).visible.length}`}</MetaTag>}
           >
             {renderFileRows(
               props.workspaceFiles,

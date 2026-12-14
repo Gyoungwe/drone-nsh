@@ -143,3 +143,76 @@ test("DroneApp integrates iPhone 16 Pro mobile mode (393x852) and Settings -> Li
   await desktopApp.press("id:mobile-preview-close");
   await desktopApp.waitUntil(() => !desktopApp.shows("id:mobile-preview-device-frame"));
 });
+
+test("MobileHostFilesSheet and MobileKnowledgeView hide dotfiles by default, enforce >=48pt touch rows, and expand collapsed knowledge folders", async () => {
+  const app = await open(HARNESS, {
+    width: IPHONE_16_PRO.width,
+    height: IPHONE_16_PRO.height,
+    platform: "ios",
+    host: { params: { mode: "shell", withHiddenEntries: true } },
+  });
+
+  await app.waitFor("id:mobile-app-shell");
+  await app.waitFor("id:mobile-chat-open-files");
+
+  // 1. MobileHostFilesSheet: dotfiles & node_modules hidden by default, >=48pt rows, toggle restores
+  await app.press("id:mobile-chat-open-files");
+  await app.waitFor("id:mobile-host-files-sheet");
+  await app.waitFor("id:mobile-host-file-dir-scripts");
+
+  const dirLayout = app.layout("id:mobile-host-file-dir-scripts");
+  expect(dirLayout).toBeDefined();
+  expect(dirLayout!.height).toBeGreaterThanOrEqual(48);
+
+  expect(app.shows("id:mobile-host-file-dir-.git")).toBe(false);
+  expect(app.shows("id:mobile-host-file-dir-node_modules")).toBe(false);
+  expect(app.shows("id:mobile-host-file-item-.DS_Store")).toBe(false);
+  expect(app.shows("id:mobile-host-files-toggle-hidden")).toBe(true);
+  expect(app.texts()).toContain("显示隐藏文件 (3)");
+
+  await app.press("id:mobile-host-files-toggle-hidden");
+  expect(app.shows("id:mobile-host-file-dir-.git")).toBe(true);
+  expect(app.shows("id:mobile-host-file-dir-node_modules")).toBe(true);
+  expect(app.shows("id:mobile-host-file-item-.DS_Store")).toBe(true);
+  expect(app.texts()).toContain("隐藏 . 开头文件");
+
+  await app.press("id:mobile-host-files-toggle-hidden");
+  expect(app.shows("id:mobile-host-file-dir-.git")).toBe(false);
+
+  await app.press("id:mobile-host-files-close");
+  await app.waitUntil(() => !app.shows("id:mobile-host-files-sheet"));
+
+  // 2. MobileKnowledgeView: .obsidian/.trash hidden by default, folders collapsed by default with >=48pt rows
+  await app.press("id:mobile-tab-knowledge");
+  await app.waitFor("id:mobile-view-knowledge");
+  await app.waitFor("id:mobile-knowledge-folder-kn-root-protocols");
+
+  const folderLayout = app.layout("id:mobile-knowledge-folder-kn-root-protocols");
+  expect(folderLayout).toBeDefined();
+  expect(folderLayout!.height).toBeGreaterThanOrEqual(48);
+
+  // Collapsed by default: child note is hidden until folder is tapped
+  expect(app.shows("id:mobile-note-item-kn-scvi")).toBe(false);
+  // Internal hidden folders (.obsidian, .trash) are filtered out by default
+  expect(app.shows("id:mobile-knowledge-folder-kn-obsidian")).toBe(false);
+  expect(app.shows("id:mobile-knowledge-folder-kn-trash")).toBe(false);
+  expect(app.shows("id:mobile-knowledge-toggle-hidden")).toBe(true);
+
+  // Tap folder row to expand and reveal child notes (>=48pt)
+  await app.press("id:mobile-knowledge-folder-kn-root-protocols");
+  await app.waitFor("id:mobile-note-item-kn-scvi");
+  const noteLayout = app.layout("id:mobile-note-item-kn-scvi");
+  expect(noteLayout).toBeDefined();
+  expect(noteLayout!.height).toBeGreaterThanOrEqual(48);
+
+  // Toggle hidden knowledge folders ON & OFF
+  await app.press("id:mobile-knowledge-toggle-hidden");
+  expect(app.shows("id:mobile-knowledge-folder-kn-obsidian")).toBe(true);
+  expect(app.shows("id:mobile-knowledge-folder-kn-trash")).toBe(true);
+  await app.press("id:mobile-knowledge-toggle-hidden");
+  expect(app.shows("id:mobile-knowledge-folder-kn-obsidian")).toBe(false);
+
+  // Tap note row opens note reader
+  await app.press("id:mobile-note-item-kn-scvi");
+  await app.waitFor("id:mobile-note-reader");
+});

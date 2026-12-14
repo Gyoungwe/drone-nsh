@@ -11,7 +11,58 @@ setLanguage("zh");
 
 function MobileIphone16ProHarness() {
   const mode = (host.params?.mode as "shell" | "preview" | undefined) ?? "shell";
-  const client = createDroneClient({ kind: "mock", streamChunkDelayMs: 5 });
+  const withHiddenEntries = Boolean(host.params?.withHiddenEntries);
+  const rawClient = createDroneClient({ kind: "mock", streamChunkDelayMs: 5 });
+  const client = withHiddenEntries
+    ? {
+        ...rawClient,
+        workspace: {
+          ...rawClient.workspace,
+          async listFiles(cwd: string, subPath?: string) {
+            const base = await rawClient.workspace.listFiles(cwd, subPath);
+            if (!subPath) {
+              return [
+                ...base,
+                { path: `${cwd}/.git`, name: ".git", kind: "dir" as const },
+                { path: `${cwd}/node_modules`, name: "node_modules", kind: "dir" as const },
+                { path: `${cwd}/.DS_Store`, name: ".DS_Store", kind: "file" as const, size: 4096 },
+              ];
+            }
+            return base;
+          },
+        },
+        knowledge: {
+          ...rawClient.knowledge,
+          async tree() {
+            const base = await rawClient.knowledge.tree();
+            return [
+              ...base,
+              {
+                id: "kn-obsidian",
+                path: ".obsidian",
+                title: ".obsidian",
+                kind: "folder" as const,
+                children: [
+                  {
+                    id: "kn-obsidian-app",
+                    path: ".obsidian/app.json",
+                    title: "app.json",
+                    kind: "note" as const,
+                  },
+                ],
+              },
+              {
+                id: "kn-trash",
+                path: ".trash",
+                title: ".trash",
+                kind: "folder" as const,
+                children: [],
+              },
+            ];
+          },
+        },
+      }
+    : rawClient;
 
   const sessions = signal<SessionSummary[]>([]);
   const projects = signal<ProjectSpace[]>([]);

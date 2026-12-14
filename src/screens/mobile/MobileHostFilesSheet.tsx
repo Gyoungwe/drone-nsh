@@ -8,6 +8,7 @@ import { language } from "../../i18n";
 import { MetaTag, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { pathTail } from "../../text";
+import { filterVisibleEntries } from "../shell/hidden-files";
 
 export interface MobileHostFilesSheetProps {
   readonly open: boolean;
@@ -37,10 +38,14 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
   const loading = signal(false);
   const error = signal<string | null>(null);
   const previewArtifact = signal<ArtifactPreviewState | null>(null);
+  const showHidden = signal(false);
   let loadSeq = 0;
   let readSeq = 0;
 
   const currentSubPath = () => segments().join("/");
+  const filteredResult = () => filterVisibleEntries(entries(), showHidden());
+  const visibleEntries = () => filteredResult().visible;
+  const hiddenCount = () => filteredResult().hiddenCount;
 
   // Reset navigation when sheet opens or root changes
   effect(() => {
@@ -52,6 +57,7 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
     }
     segments.set([]);
     previewArtifact.set(null);
+    showHidden.set(false);
   });
 
   // Load directory contents from host workspace
@@ -337,10 +343,10 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
                     testID="mobile-host-files-parent-btn"
                     onPress={() => navigateToLevel(segments().length - 2)}
                     style={{
-                      minHeight: TYPOGRAPHY.touchMinHeight,
+                      minHeight: 48,
                       flexDirection: "row",
                       alignItems: "center",
-                      paddingHorizontal: 12,
+                      paddingHorizontal: 14,
                       borderRadius: RADIUS.control,
                       backgroundColor: palette().surfaceSubtle,
                       gap: 8,
@@ -368,7 +374,7 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
                   </View>
                 </If>
 
-                <If when={!loading() && error() === null && entries().length === 0}>
+                <If when={!loading() && error() === null && visibleEntries().length === 0}>
                   <View style={{ paddingVertical: 28, alignItems: "center" }}>
                     <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkSubtle }}>
                       {isZh() ? "当前目录为空" : "This folder is empty"}
@@ -376,7 +382,7 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
                   </View>
                 </If>
 
-                <Each of={entries()} key={(entry) => entry.path}>
+                <Each of={visibleEntries()} key={(entry) => entry.path}>
                   {(entry) => {
                     const isDir = () => entry().kind === "dir";
                     const fmt = () => detectArtifactFormat(entry().name);
@@ -389,12 +395,12 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
                         }
                         onPress={() => handleOpenEntry(entry())}
                         style={{
-                          minHeight: TYPOGRAPHY.touchMinHeight,
+                          minHeight: 48,
                           flexDirection: "row",
                           alignItems: "center",
                           justifyContent: "space-between",
-                          paddingHorizontal: 12,
-                          paddingVertical: 8,
+                          paddingHorizontal: 14,
+                          paddingVertical: 10,
                           borderRadius: RADIUS.control,
                           borderWidth: 1,
                           borderColor: palette().border,
@@ -421,7 +427,9 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
                           </Text>
                         </View>
                         <If when={isDir()}>
-                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>›</Text>
+                          <View style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center" }}>
+                            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkSubtle }}>›</Text>
+                          </View>
                         </If>
                         <If when={!isDir()}>
                           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -443,6 +451,33 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
                     );
                   }}
                 </Each>
+
+                <If when={!loading() && error() === null && hiddenCount() > 0}>
+                  <Button
+                    testID="mobile-host-files-toggle-hidden"
+                    onPress={() => showHidden.set(!showHidden())}
+                    style={{
+                      minHeight: 44,
+                      marginTop: 4,
+                      paddingHorizontal: 14,
+                      paddingVertical: 8,
+                      borderRadius: RADIUS.control,
+                      backgroundColor: palette().surfaceSubtle,
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
+                      {showHidden()
+                        ? isZh()
+                          ? "隐藏 . 开头文件"
+                          : "Hide dotfiles"
+                        : isZh()
+                          ? `显示隐藏文件 (${hiddenCount()})`
+                          : `Show hidden files (${hiddenCount()})`}
+                    </Text>
+                  </Button>
+                </If>
               </Scroll>
             </View>
           </If>

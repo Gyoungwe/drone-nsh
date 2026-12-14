@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { createDroneApp } from "../app/use-drone-app";
 import type { PipeTransport } from "../client/types";
+import { filterVisibleEntries, isHiddenEntryName } from "./shell/hidden-files";
 
 const HARNESS = "./shell/__test_harness.tsx";
 
@@ -628,4 +629,78 @@ test("sidebar groups sessions by project with accordion collapse, >5 show-all, p
   await app.press("id:sidebar-delete-session-confirm");
   expect(app.shows("id:sidebar-session-sess-daily-1")).toBe(false);
   expect(app.texts().join("\n")).toContain("projAction:deleted:sess-daily-1");
+});
+
+test("hidden-files utility detects dotfiles and internal directories and counts hidden entries", () => {
+  expect(isHiddenEntryName(".git")).toBe(true);
+  expect(isHiddenEntryName(".DS_Store")).toBe(true);
+  expect(isHiddenEntryName(".obsidian/workspace.json")).toBe(true);
+  expect(isHiddenEntryName("notes/.trash/old.md")).toBe(true);
+  expect(isHiddenEntryName(".venv")).toBe(true);
+  expect(isHiddenEntryName(".drone")).toBe(true);
+  expect(isHiddenEntryName(".pi")).toBe(true);
+  expect(isHiddenEntryName("node_modules")).toBe(true);
+  expect(isHiddenEntryName("scripts/__pycache__/mod.pyc")).toBe(true);
+  expect(isHiddenEntryName("scvi_eval.py")).toBe(false);
+  expect(isHiddenEntryName("protocols/scvi-integration.md")).toBe(false);
+
+  const sample = [
+    { name: ".git", path: "/Users/alice/proj/.git" },
+    { name: ".DS_Store", path: "/Users/alice/proj/.DS_Store" },
+    { name: "node_modules", path: "/Users/alice/proj/node_modules" },
+    { name: "README.md", path: "/Users/alice/.workspace/proj/README.md" },
+  ];
+  const hiddenOff = filterVisibleEntries(sample, false);
+  expect(hiddenOff.visible.map((e) => e.name)).toEqual(["README.md"]);
+  expect(hiddenOff.hiddenCount).toBe(3);
+
+  const hiddenOn = filterVisibleEntries(sample, true);
+  expect(hiddenOn.visible.length).toBe(4);
+  expect(hiddenOn.hiddenCount).toBe(3);
+});
+
+test("RightInspectorPane hides dotfiles by default, expands directory via large hit target, and toggles hidden files", async () => {
+  const app = await open(HARNESS, {
+    width: 960,
+    height: 760,
+    platform: "macos",
+    host: {
+      params: { standaloneInspectorMode: "conversation", withHiddenFiles: true },
+    },
+  });
+
+  // Visible entries shown; dotfiles & node_modules hidden by default
+  expect(app.shows("id:inspector-file-scripts")).toBe(true);
+  expect(app.shows("id:inspector-file-scvi_eval.py")).toBe(true);
+  expect(app.shows("id:inspector-file-.git")).toBe(false);
+  expect(app.shows("id:inspector-file-.DS_Store")).toBe(false);
+  expect(app.shows("id:inspector-file-node_modules")).toBe(false);
+  expect(app.shows("id:inspector-toggle-hidden-files")).toBe(true);
+  expect(app.texts()).toContain("显示隐藏文件 (3)");
+
+  // Enlarged folder hit target (>= 34pt) expands subdir on full-row press and filters subdir dotfiles too
+  const dirLayout = app.layout("id:inspector-file-scripts");
+  expect(dirLayout).toBeDefined();
+  expect(dirLayout!.height).toBeGreaterThanOrEqual(34);
+
+  await app.press("id:inspector-file-scripts");
+  await app.waitFor("id:inspector-file-run_scvi.py");
+  expect(app.shows("id:inspector-file-.env")).toBe(false);
+  expect(app.shows("id:inspector-file-__pycache__")).toBe(false);
+  expect(app.texts()).toContain("显示隐藏文件 (5)");
+
+  // Toggle hidden files ON reveals root & subdir dotfiles/internal dirs
+  await app.press("id:inspector-toggle-hidden-files");
+  expect(app.shows("id:inspector-file-.git")).toBe(true);
+  expect(app.shows("id:inspector-file-.DS_Store")).toBe(true);
+  expect(app.shows("id:inspector-file-node_modules")).toBe(true);
+  expect(app.shows("id:inspector-file-.env")).toBe(true);
+  expect(app.shows("id:inspector-file-__pycache__")).toBe(true);
+  expect(app.texts()).toContain("隐藏 . 开头文件");
+
+  // Toggle hidden files OFF hides them again
+  await app.press("id:inspector-toggle-hidden-files");
+  expect(app.shows("id:inspector-file-.git")).toBe(false);
+  expect(app.shows("id:inspector-file-.env")).toBe(false);
+  expect(app.texts()).toContain("显示隐藏文件 (5)");
 });

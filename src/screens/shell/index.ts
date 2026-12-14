@@ -1,3 +1,9 @@
+export {
+  filterVisibleEntries,
+  isHiddenEntryName,
+  type FilteredEntriesResult,
+  type HiddenFilterEntry,
+} from "./hidden-files";
 export { MobileTabBar, type MobileTabBarProps } from "./MobileTabBar";
 export {
   RightInspectorPane,

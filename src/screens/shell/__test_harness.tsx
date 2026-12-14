@@ -148,6 +148,23 @@ const INITIAL_FILES: readonly WorkspaceEntry[] = [
   { path: "/research/lung-gut-atlas/lisi_report.md", name: "lisi_report.md", kind: "file", size: 12_400 },
 ];
 
+const INITIAL_FILES_WITH_HIDDEN: readonly WorkspaceEntry[] = [
+  { path: "/research/lung-gut-atlas/.git", name: ".git", kind: "dir" },
+  { path: "/research/lung-gut-atlas/node_modules", name: "node_modules", kind: "dir" },
+  { path: "/research/lung-gut-atlas/scripts", name: "scripts", kind: "dir" },
+  { path: "/research/lung-gut-atlas/.DS_Store", name: ".DS_Store", kind: "file", size: 6_148 },
+  { path: "/research/lung-gut-atlas/scvi_eval.py", name: "scvi_eval.py", kind: "file", size: 4_820 },
+  { path: "/research/lung-gut-atlas/lisi_report.md", name: "lisi_report.md", kind: "file", size: 12_400 },
+];
+
+const SUBDIR_FILES_WITH_HIDDEN: Record<string, readonly WorkspaceEntry[]> = {
+  "/research/lung-gut-atlas/scripts": [
+    { path: "/research/lung-gut-atlas/scripts/__pycache__", name: "__pycache__", kind: "dir" },
+    { path: "/research/lung-gut-atlas/scripts/.env", name: ".env", kind: "file", size: 128 },
+    { path: "/research/lung-gut-atlas/scripts/run_scvi.py", name: "run_scvi.py", kind: "file", size: 2_048 },
+  ],
+};
+
 const HARNESS_BREAKDOWN: ContextUsageSnapshot["breakdown"] = [
   { key: "system", labelZh: "系统提示", labelEn: "System Prompt", tokens: 3_200, ratio: 0.016, itemCount: 3 },
   {
@@ -215,6 +232,7 @@ export default function HomeShellTestHarness() {
     withKnowledgeDiff?: boolean;
     contextMaxTokens?: number;
     richSidebarProjects?: boolean;
+    withHiddenFiles?: boolean;
   };
 
   if (params.standaloneInspectorMode) {
@@ -254,8 +272,13 @@ export default function HomeShellTestHarness() {
         </View>
         <RightInspectorPane
           mode={mode}
-          workspaceFiles={INITIAL_FILES}
+          workspaceFiles={params.withHiddenFiles ? INITIAL_FILES_WITH_HIDDEN : INITIAL_FILES}
           workspacePath="/research/lung-gut-atlas"
+          onListSubdir={
+            params.withHiddenFiles
+              ? async (subPath) => [...(SUBDIR_FILES_WITH_HIDDEN[subPath] ?? [])]
+              : undefined
+          }
           onSelectFile={(entry) =>
             previewArtifact.set({ id: entry.path, title: entry.name, kind: entry.kind, subtitle: entry.path })
           }
