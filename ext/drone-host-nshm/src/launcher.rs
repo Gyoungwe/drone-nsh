@@ -34,7 +34,7 @@ const WINDOWS_ENV_ALLOWLIST: &[&str] = &[
 const DEV_MANIFEST: [(&str, &str); 2] = [
     (
         CLI,
-        "dff8429d8147fe73ca288d63d1b021fc010cc73e544b912a97c874b5dd001c35",
+        "54930b81b50b86050113fb1ebb52324a8789bf68ff9c3d2e28d7e00e561fb167",
     ),
     (
         REGISTER,
@@ -659,6 +659,33 @@ fn resolve_dev_node() -> Result<PathBuf, String> {
     Ok(actual)
 }
 
+fn sanitize_windows_home_path(value: &OsStr) -> Option<PathBuf> {
+    let cleaned = sanitize_windows_drive_path(value)?;
+    // Reject bare drive roots like "C:" (normalized from "C:\\") so cwd never becomes a filesystem root.
+    if cleaned.len() <= 3 || cleaned.as_bytes().get(2) != Some(&b'\\') {
+        return None;
+    }
+    Some(PathBuf::from(cleaned))
+}
+
+fn sanitize_unix_home_path(value: &OsStr) -> Option<PathBuf> {
+    let text = value.to_str()?.trim();
+    if text.is_empty() || text.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return None;
+    }
+    let path = Path::new(text);
+    if !path.is_absolute() || path.parent().is_none() {
+        return None;
+    }
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return None;
+    }
+    Some(path.to_path_buf())
+}
+
 fn resolve_packaged_cwd_for_os(
     os: &str,
     lookup: impl Fn(&str) -> Option<OsString>,
@@ -667,8 +694,7 @@ fn resolve_packaged_cwd_for_os(
 ) -> PathBuf {
     let candidate = if os == "windows" {
         lookup("USERPROFILE")
-            .and_then(|v| sanitize_windows_drive_path(&v))
-            .map(PathBuf::from)
+            .and_then(|v| sanitize_windows_home_path(&v))
             .or_else(|| {
                 let drive = lookup("HOMEDRIVE")?;
                 let path = lookup("HOMEPATH")?;
@@ -677,17 +703,10 @@ fn resolve_packaged_cwd_for_os(
                     drive.to_str()?.trim(),
                     path.to_str()?.trim()
                 ));
-                sanitize_windows_drive_path(&combined).map(PathBuf::from)
+                sanitize_windows_home_path(&combined)
             })
     } else {
-        lookup("HOME").and_then(|v| {
-            let path = PathBuf::from(v);
-            if path.is_absolute() {
-                Some(path)
-            } else {
-                None
-            }
-        })
+        lookup("HOME").and_then(|v| sanitize_unix_home_path(&v))
     };
     match candidate {
         Some(dir) if is_dir(&dir) => dir,
@@ -1264,12 +1283,14 @@ mod tests {
         assert_eq!(mac_cwd, PathBuf::from("/Users/researcher"));
         assert_ne!(mac_cwd, resources_host);
 
-        // macOS / Unix: relative or missing HOME falls back safely (never Resources/host).
-        unix_env.insert("HOME", OsString::from("relative/home"));
-        assert_eq!(
-            resolve_packaged_cwd_for_os("macos", |k| unix_env.get(k).cloned(), |_| true, fallback),
-            fallback
-        );
+        // macOS / Unix: root "/", traversal, control chars, relative or missing HOME fall back safely.
+        for bad_home in ["/", "/Users/researcher/../etc", "/Users/bad\nline", "relative/home"] {
+            unix_env.insert("HOME", OsString::from(bad_home));
+            assert_eq!(
+                resolve_packaged_cwd_for_os("macos", |k| unix_env.get(k).cloned(), |_| true, fallback),
+                fallback
+            );
+        }
         assert_eq!(
             resolve_packaged_cwd_for_os("macos", |_| None, |_| true, fallback),
             fallback
@@ -1303,25 +1324,29 @@ mod tests {
             PathBuf::from(r"C:\Users\researcher")
         );
 
-        // Windows: rejects poisoned traversal / UNC USERPROFILE and falls back safely.
+        // Windows: rejects bare drive root, poisoned traversal, and UNC USERPROFILE.
         let mut poisoned_win: HashMap<&str, OsString> = HashMap::new();
-        poisoned_win.insert("USERPROFILE", OsString::from(r"C:\Users\..\Evil"));
-        assert_eq!(
-            resolve_packaged_cwd_for_os("windows", |k| poisoned_win.get(k).cloned(), |_| true, fallback),
-            fallback
-        );
-        poisoned_win.insert("USERPROFILE", OsString::from(r"\\attacker.invalid\share"));
+        for bad_win in [r"C:\", r"C:\Users\..\Evil", r"\\attacker.invalid\share"] {
+            poisoned_win.insert("USERPROFILE", OsString::from(bad_win));
+            assert_eq!(
+                resolve_packaged_cwd_for_os("windows", |k| poisoned_win.get(k).cloned(), |_| true, fallback),
+                fallback
+            );
+        }
+        poisoned_win.remove("USERPROFILE");
+        poisoned_win.insert("HOMEDRIVE", OsString::from("C:"));
+        poisoned_win.insert("HOMEPATH", OsString::from(r"\"));
         assert_eq!(
             resolve_packaged_cwd_for_os("windows", |k| poisoned_win.get(k).cloned(), |_| true, fallback),
             fallback
         );
 
-        // DEV_MANIFEST cli.ts hash matches current Drone trunk.
+        // DEV_MANIFEST cli.ts hash matches current Drone cli.ts.
         assert_eq!(
             DEV_MANIFEST[0],
             (
                 CLI,
-                "dff8429d8147fe73ca288d63d1b021fc010cc73e544b912a97c874b5dd001c35"
+                "54930b81b50b86050113fb1ebb52324a8789bf68ff9c3d2e28d7e00e561fb167"
             )
         );
     }
