@@ -62,7 +62,7 @@ const DEFAULT_SOURCES: readonly ConnectorCatalogSourceInfo[] = [
 
 export function resolveConnectorServerName(item: ConnectorCatalogItem): string {
   const raw = (item.installedServerName || item.serverName || item.id).trim();
-  return raw.replace(/^curated:|^biocontext:|^official:/i, "");
+  return raw.replace(/^(?:curated|biocontext|official|github-mcp|github):/i, "");
 }
 
 export function isConnectorReadOnly(item: ConnectorCatalogItem): boolean {

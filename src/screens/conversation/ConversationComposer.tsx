@@ -1,9 +1,9 @@
 import { modelOptions as availableOptions, modelRef } from "../../client/model-options";
-import { Image, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { Image, Scroll, signal, Text, View } from "nsh";
+import { Button, Input } from "nsh/base";
 import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
-import type { ModelInfo, ProjectSpace, WorkspaceEntry } from "../../client";
+import type { ModelInfo, ProjectSpace, SlashCommandInfo, WorkspaceEntry } from "../../client";
 import { BotSelect } from "../home/BotSelect";
 import { ActionChip, CountBadge, InlineBanner, Select, V2Button } from "../../primitives";
 import { palette, RADIUS, type InsectId } from "../../theme";
@@ -22,6 +22,7 @@ export interface AttachmentChipItem {
 export interface ConversationComposerProps {
   readonly mode?: "home" | "child";
   readonly workspaceFiles?: readonly WorkspaceEntry[];
+  readonly slashCommands?: readonly SlashCommandInfo[];
   readonly project?: string;
   readonly projects?: readonly ProjectSpace[];
   readonly selectedProjectId?: string | null;
@@ -52,6 +53,38 @@ export interface ConversationComposerProps {
 const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const names = ["关闭", "最低", "低", "中", "高", "特高", "最大"];
 const DEFAULT_PROJECT_VALUE = "__default__";
+const MAX_VISIBLE_SLASH_COMMANDS = 12;
+const IMMEDIATE_BUILTIN_COMMANDS = new Set(["compact", "reload", "clear", "reset", "help", "status", "new"]);
+
+interface ComposerSlashEntry {
+  readonly name: string;
+  readonly description: string;
+  readonly source: SlashCommandInfo["source"] | "local";
+  readonly argumentHint?: string;
+  readonly run: () => void;
+}
+
+function isImmediateSlashCommand(cmd: SlashCommandInfo): boolean {
+  if (cmd.source === "skill" || cmd.name.startsWith("skill:")) return false;
+  if (cmd.argumentHint && cmd.argumentHint.trim().length > 0) return false;
+  return cmd.source === "builtin" && IMMEDIATE_BUILTIN_COMMANDS.has(cmd.name.toLowerCase());
+}
+
+function slashSourceBadge(source: ComposerSlashEntry["source"]): string {
+  const zh = language() === "zh";
+  switch (source) {
+    case "builtin":
+      return zh ? "内置" : "Built-in";
+    case "skill":
+      return zh ? "技能" : "Skill";
+    case "extension":
+      return zh ? "扩展" : "Ext";
+    case "prompt":
+      return zh ? "模板" : "Prompt";
+    case "local":
+      return zh ? "快捷" : "Quick";
+  }
+}
 
 export function ConversationComposer(props: ConversationComposerProps) {
   const isComposing = signal(false);
@@ -62,11 +95,79 @@ export function ConversationComposer(props: ConversationComposerProps) {
   const matches = () => (props.workspaceFiles ?? []).filter(item =>
     item.kind === "file" && item.name.toLowerCase().includes(mention()?.toLowerCase() ?? "")
   ).slice(0, 4);
-  const commands = () => [
-    ...(props.onAddAttachment ? [{ name: "attach", title: "添加附件", run: () => { props.onDraftChange(""); props.onAddAttachment?.(); } }] : []),
-    ...(props.quote ? [{ name: "quote", title: "引用上条回复", run: () => props.onDraftChange("> " + props.quote!.replaceAll("\n", "\n> ") + "\n\n") }] : []),
-    { name: "clear", title: "清空草稿", run: () => props.onDraftChange("") },
-  ].filter(item => item.name.startsWith(props.draft.slice(1)));
+  const commands = (): readonly ComposerSlashEntry[] => {
+    if (!props.draft.startsWith("/")) return [];
+    const rawQuery = props.draft.slice(1);
+    if (/\s/.test(rawQuery)) return [];
+    const query = rawQuery.trim().toLowerCase();
+
+    const localEntries: ComposerSlashEntry[] = [
+      ...(props.onAddAttachment
+        ? [{
+            name: "attach",
+            description: language() === "zh" ? "添加附件" : "Attach file",
+            source: "local" as const,
+            run: () => { props.onDraftChange(""); props.onAddAttachment?.(); },
+          }]
+        : []),
+      ...(props.quote
+        ? [{
+            name: "quote",
+            description: language() === "zh" ? "引用上条回复" : "Quote last reply",
+            source: "local" as const,
+            run: () => props.onDraftChange("> " + props.quote!.replaceAll("\n", "\n> ") + "\n\n"),
+          }]
+        : []),
+      {
+        name: "clear",
+        description: language() === "zh" ? "清空草稿" : "Clear draft",
+        source: "local" as const,
+        run: () => props.onDraftChange(""),
+      },
+    ];
+
+    const backendEntries: ComposerSlashEntry[] = (props.slashCommands ?? []).map((cmd) => ({
+      name: cmd.name,
+      description: cmd.description,
+      source: cmd.source,
+      argumentHint: cmd.argumentHint,
+      run: () => {
+        if (isImmediateSlashCommand(cmd)) {
+          props.onDraftChange("/" + cmd.name);
+          if (!home()) props.onSend();
+        } else {
+          props.onDraftChange("/" + cmd.name + " ");
+        }
+      },
+    }));
+
+    const sourceOrder: Record<ComposerSlashEntry["source"], number> = {
+      builtin: 0,
+      local: 1,
+      extension: 2,
+      skill: 3,
+      prompt: 4,
+    };
+
+    const seen = new Set<string>();
+    const merged: ComposerSlashEntry[] = [];
+    for (const entry of [...backendEntries, ...localEntries].sort(
+      (a, b) => sourceOrder[a.source] - sourceOrder[b.source],
+    )) {
+      const key = entry.name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (
+        !query ||
+        key.includes(query) ||
+        entry.description.toLowerCase().includes(query) ||
+        (entry.argumentHint?.toLowerCase().includes(query) ?? false)
+      ) {
+        merged.push(entry);
+      }
+    }
+    return merged.slice(0, MAX_VISIBLE_SLASH_COMMANDS);
+  };
   const thinkingOptions = () => levels.map((value, index) => ({
     value, label: language() === "zh" ? "思考 · " + names[index] : "Thinking · " + value,
   }));
@@ -172,12 +273,74 @@ export function ConversationComposer(props: ConversationComposerProps) {
       </If>
 
       <If when={props.draft.startsWith("/") && commands().length > 0}>
-        <View testID="composer-commands" style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
-          <Each of={commands()} key={item => item.name}>
-            {item => <V2Button testID={"slash-" + item().name} size="xs" variant="secondary" onPress={() => item().run()}>
-              {"/" + item().name + "  " + item().title}
-            </V2Button>}
-          </Each>
+        <View
+          testID="composer-commands"
+          style={{
+            borderBottomWidth: 1,
+            borderBottomColor: palette().border,
+            paddingBottom: 6,
+          }}
+        >
+          <Scroll style={{ maxHeight: 240 }} contentStyle={{ gap: 3 }}>
+            <Each of={commands()} key={item => item.name}>
+              {item => (
+                <Button
+                  testID={"slash-" + item().name}
+                  onPress={() => item().run()}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    paddingHorizontal: 8,
+                    paddingVertical: 5,
+                    borderRadius: RADIUS.control,
+                    backgroundColor: palette().surfaceSubtle,
+                  }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: "600",
+                        fontFamily: "monospace",
+                        color: palette().ink,
+                        flexShrink: 0,
+                      }}
+                    >
+                      {"/" + item().name + (item().argumentHint ? " " + item().argumentHint : "")}
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        color: palette().inkMuted,
+                        flex: 1,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {item().description}
+                    </Text>
+                  </View>
+                  <View
+                    style={{
+                      paddingHorizontal: 6,
+                      paddingVertical: 1,
+                      borderRadius: RADIUS.tag,
+                      borderWidth: 1,
+                      borderColor: palette().border,
+                      backgroundColor: palette().surface,
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+                      {slashSourceBadge(item().source)}
+                    </Text>
+                  </View>
+                </Button>
+              )}
+            </Each>
+          </Scroll>
         </View>
       </If>
       <If when={mention() !== undefined}>

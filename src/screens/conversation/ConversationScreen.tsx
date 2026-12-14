@@ -16,6 +16,7 @@ import {
   generateStressTurns,
   type ModelInfo,
   type SessionSummary,
+  type SlashCommandInfo,
   type SubagentHandoffSnapshot,
 } from "../../client";
 import { InlineBanner, MetaTag, V2Button } from "../../primitives";
@@ -94,6 +95,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
   const activeStage = signal<StageSnapshot | null>(null);
   const reviews = createReviews();
   const draft = signal("");
+  const slashCommands = signal<readonly SlashCommandInfo[]>([]);
   const thinking = signal<string | undefined>(undefined);
   const modelChoice = signal<string | undefined>(undefined);
   const pendingQueue = signal<readonly PendingQueueItem[]>([]);
@@ -509,6 +511,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
     batch(() => {
       activeSubagent.set(null);
       sessionMeta.set(null);
+      slashCommands.set([]);
       messages.set([]);
       files.recovery.set(false);
       files.blocked.set(false);
@@ -648,6 +651,28 @@ export function ConversationScreen(props: ConversationScreenProps) {
     };
   });
 
+  effect(() => {
+    const sid = props.sessionId;
+    const activeClient = props.client;
+    const cwd = sessionMeta()?.cwd;
+    if (!activeClient.sessions.listSlashCommands) {
+      slashCommands.set([]);
+      return;
+    }
+    let cancelled = false;
+    void activeClient.sessions
+      .listSlashCommands(sid, cwd)
+      .then((list) => {
+        if (!cancelled && Array.isArray(list)) slashCommands.set(list);
+      })
+      .catch(() => {
+        // Keep previously loaded slash commands if transient fetch fails
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
+
   return (
     <View
       testID={props.testID ?? "conversation-screen"}
@@ -782,6 +807,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
           {/* Native 4-Piece Composer (Bot + Enabled Model + Attach + Stop/Send) */}
           <ConversationComposer project={props.project} workspaceFiles={props.workspaceFiles}
+            slashCommands={slashCommands()}
             quote={messages().filter(row => row.role === "assistant" && row.content).at(-1)?.content}
             thinking={thinking() ?? sessionMeta()?.thinkingLevel} onThinking={value => thinking.set(value)}
             draft={draft()}

@@ -79,6 +79,7 @@ import type {
   ScheduleEntry,
   SessionSummary,
   SkillCatalogEntry,
+  SlashCommandInfo,
   SubagentHandoffSnapshot,
   UsageCategory,
   UsageCounterItem,
@@ -861,6 +862,57 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         const msgs = messagesBySession.get(sessionId) ?? [];
         const historyTokens = msgs.reduce((sum, m) => sum + (m.tokens ?? Math.max(40, m.content.length)), 0);
         return buildContextUsage(historyTokens, 200_000);
+      },
+
+      async listSlashCommands(_sessionId?: string, _cwd?: string): Promise<SlashCommandInfo[]> {
+        const base: SlashCommandInfo[] = [
+          {
+            name: "compact",
+            description: "压缩当前会话上下文，释放 Token 空间",
+            source: "builtin",
+          },
+          {
+            name: "reload",
+            description: "重新加载扩展、技能与工作区配置",
+            source: "builtin",
+          },
+          {
+            name: "name",
+            description: "重命名当前研究会话",
+            source: "builtin",
+            argumentHint: "<新名称>",
+          },
+          {
+            name: "bot",
+            description: "调度指定科研助手协同执行任务",
+            source: "extension",
+            argumentHint: "<助手> <任务>",
+          },
+          {
+            name: "mcp",
+            description: "查看或调用已接入的 MCP 连接器工具",
+            source: "extension",
+            argumentHint: "<服务名> [操作]",
+          },
+          {
+            name: "skill:capability-request",
+            description: "按需求检索并安装缺失的科研技能或 MCP 连接器",
+            source: "skill",
+            argumentHint: "<能力需求>",
+          },
+        ];
+        const seen = new Set(base.map((cmd) => cmd.name));
+        for (const sk of skills) {
+          const cmdName = `skill:${sk.name}`;
+          if (seen.has(cmdName)) continue;
+          seen.add(cmdName);
+          base.push({
+            name: cmdName,
+            description: sk.summaryZh || sk.summaryEn || sk.name,
+            source: "skill",
+          });
+        }
+        return base;
       },
 
       async getChild(childSessionId) {

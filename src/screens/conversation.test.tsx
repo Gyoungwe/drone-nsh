@@ -370,6 +370,39 @@ test("shared composer omits approval placeholder and offers quote commands", asy
   expect(app.shows("id:composer-commands")).toBe(false);
 });
 
+test("slash command palette merges backend & local commands, filters by substring, fills parameterized skills, and runs immediate builtins", async () => {
+  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  await app.press("id:review-later");
+  await wait(80);
+
+  // Typing "/" shows backend commands alongside local quick commands
+  await app.type("id:conversation-input", "/");
+  await wait(30);
+  expect(app.shows("id:composer-commands")).toBe(true);
+  expect(app.shows("id:slash-compact")).toBe(true);
+  expect(app.shows("id:slash-bot")).toBe(true);
+  expect(app.shows("id:slash-quote")).toBe(true);
+
+  // Substring filter "/cap" matches /skill:capability-request; clicking fills trailing space without sending
+  await app.clear("id:conversation-input");
+  await app.type("id:conversation-input", "/cap");
+  await wait(30);
+  expect(app.shows("id:slash-skill:capability-request")).toBe(true);
+  expect(app.shows("id:slash-compact")).toBe(false);
+  await app.press("id:slash-skill:capability-request");
+  await wait(30);
+  expect(app.shows("id:composer-commands")).toBe(false);
+
+  // Substring filter "/comp" matches /compact; clicking immediately dispatches in conversation mode
+  await app.clear("id:conversation-input");
+  await app.type("id:conversation-input", "/comp");
+  await wait(30);
+  expect(app.shows("id:slash-compact")).toBe(true);
+  await app.press("id:slash-compact");
+  await wait(220);
+  expect(app.texts().join("\n")).toContain("/compact");
+});
+
 test("narrow review dialog keeps choices within the window over a visible composer", async () => {
   const app = await open("./conversation/__test_harness__.tsx", { width: 420, height: 780 });
   await app.waitFor("id:review-dialog");

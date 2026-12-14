@@ -269,6 +269,7 @@ export class RustPipeDriver implements DroneClient {
     respondAsk: (...args) => this.invoke("sessions.respondAsk", args),
     archive: (...args) => this.invoke("sessions.archive", args),
     contextUsage: (...args) => this.invoke("sessions.contextUsage", args),
+    listSlashCommands: (...args) => this.invoke("sessions.listSlashCommands", args),
     sendToChild: (...args) => this.invoke("sessions.sendToChild", args),
     getChild: (...args) => this.invoke("sessions.getChild", args),
   };

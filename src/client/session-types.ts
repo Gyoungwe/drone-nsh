@@ -25,6 +25,13 @@ export interface SessionSummary {
   archived?: boolean;
 }
 
+export interface SlashCommandInfo {
+  readonly name: string;
+  readonly description: string;
+  readonly source: "builtin" | "extension" | "skill" | "prompt";
+  readonly argumentHint?: string;
+}
+
 export interface ProcessTraceStep {
   readonly capability?: { kind: string; name: string; source: string; count: number };
   readonly domains?: readonly string[];

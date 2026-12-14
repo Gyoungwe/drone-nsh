@@ -1,5 +1,5 @@
 import type { InsectId } from "../theme";
-import type { DriverKind, ConnectionState, MobileAccessMode, PermissionDecision, SessionSummary, ProcessTraceStep, SubagentHandoffSnapshot, ContextUsageSnapshot, AskRequest, PermissionRequest, SessionDetail, WorkspaceEntry, FileDiffPreview, KnowledgeNode, KnowledgeDocument, KnowledgeVaultInfo, KnowledgeTidyReport, LiteratureRecord, InstitutionLoginStatus, BotSquadronMember, ProjectGoal, ProjectSpace } from "./session-types";
+import type { DriverKind, ConnectionState, MobileAccessMode, PermissionDecision, SessionSummary, SlashCommandInfo, ProcessTraceStep, SubagentHandoffSnapshot, ContextUsageSnapshot, AskRequest, PermissionRequest, SessionDetail, WorkspaceEntry, FileDiffPreview, KnowledgeNode, KnowledgeDocument, KnowledgeVaultInfo, KnowledgeTidyReport, LiteratureRecord, InstitutionLoginStatus, BotSquadronMember, ProjectGoal, ProjectSpace } from "./session-types";
 export type * from "./session-types";
 
 export interface StatusBarItem {
@@ -322,7 +322,13 @@ export type SkillCatalogSourceId =
   | "anthropic-skills"
   | "openai-skills"
   | "pi-packages"
-  | "custom";
+  | "tooluniverse-skills"
+  | "deepmind-science-skills"
+  | "anthropic-knowledge-work"
+  | "posit-skills"
+  | "skills-sh"
+  | "custom"
+  | (string & {});
 
 export interface SkillCatalogSourceInfo {
   readonly id: SkillCatalogSourceId;
@@ -330,7 +336,7 @@ export interface SkillCatalogSourceInfo {
   readonly repo: string;
   readonly description: string;
   readonly license: string;
-  readonly kind: "agentskills" | "claude-marketplace" | "pi-packages";
+  readonly kind: "agentskills" | "claude-marketplace" | "pi-packages" | (string & {});
   readonly homepage: string;
 }
 
@@ -554,7 +560,9 @@ export interface UpdateMcpServerPatch {
 export type ConnectorCatalogSourceId =
   | "curated-research"
   | "biocontext-registry"
-  | "official-mcp-registry";
+  | "official-mcp-registry"
+  | "github-mcp-registry"
+  | (string & {});
 
 export type ConnectorCatalogTransport = "streamable-http" | "stdio";
 
@@ -796,6 +804,7 @@ export interface DroneClient {
     respondAsk(requestId: string, answers: Record<string, string | string[]>): Promise<void>;
     archive(sessionId: string): Promise<void>;
     contextUsage(sessionId: string): Promise<ContextUsageSnapshot>;
+    listSlashCommands?(sessionId?: string, cwd?: string): Promise<SlashCommandInfo[]>;
     sendToChild(childSessionId: string, text: string, parentSessionId?: string): Promise<{ messageId: string }>;
     getChild(childSessionId: string): Promise<SubagentHandoffSnapshot | null>;
   };
