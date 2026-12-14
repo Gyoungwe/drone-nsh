@@ -95,6 +95,94 @@ export function pickEnabledModelId(models: readonly ModelInfo[], preferred: stri
   return match ? modelRef(match) : "";
 }
 
+const GENERIC_ACCOUNT_NAMES = new Set([
+  "antigravity",
+  "google-antigravity",
+  "google",
+  "google gemini",
+  "anthropic",
+  "claude",
+  "openai",
+  "codex",
+  "openai-codex",
+  "copilot",
+  "github-copilot",
+  "oauth",
+  "api key",
+  "api-key",
+  "unknown",
+  "-",
+  "—",
+]);
+
+const EMAIL_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
+
+export function isGenericAccountName(name: string | null | undefined): boolean {
+  const trimmed = (name ?? "").trim();
+  if (!trimmed) return true;
+  const lower = trimmed.toLowerCase();
+  if (GENERIC_ACCOUNT_NAMES.has(lower)) return true;
+  if (/\boauth\b/i.test(lower) && !EMAIL_PATTERN.test(trimmed)) return true;
+  return false;
+}
+
+export function extractAccountFromHint(raw: string | null | undefined): string {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return "";
+  const emailMatch = trimmed.match(EMAIL_PATTERN);
+  if (emailMatch) return emailMatch[0];
+  const parts = trimmed
+    .split(/[·|]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  for (const part of parts) {
+    if (isGenericAccountName(part)) continue;
+    if (/^sk[-_•*]/i.test(part)) continue;
+    if (/^(pro|plus|team|enterprise)\b/i.test(part)) continue;
+    return part;
+  }
+  return "";
+}
+
+export function extractLoggedInAccountLabel(providers: readonly ProviderAuthInfo[]): string {
+  const oauthConnected = providers.filter((p) => p.connected && p.authKind !== "api-key");
+  let fallback = "";
+  for (const provider of oauthConnected) {
+    const candidates = [provider.accountHint, provider.authLabel];
+    for (const candidate of candidates) {
+      const extracted = extractAccountFromHint(candidate);
+      if (!extracted) continue;
+      if (EMAIL_PATTERN.test(extracted)) return extracted;
+      if (!fallback) fallback = extracted;
+    }
+  }
+  return fallback;
+}
+
+export function resolveAccountDisplayName(
+  quota: AccountQuotaSnapshot | null,
+  fallbackLabel: string,
+): string {
+  const quotaName = (quota?.accountName ?? "").trim();
+  if (quotaName && !isGenericAccountName(quotaName)) {
+    const emailMatch = quotaName.match(EMAIL_PATTERN);
+    return emailMatch ? emailMatch[0] : quotaName;
+  }
+  if (quota?.providers?.length) {
+    let providerFallback = "";
+    for (const item of quota.providers) {
+      const name = (item.accountName ?? "").trim();
+      if (!name || isGenericAccountName(name)) continue;
+      const emailMatch = name.match(EMAIL_PATTERN);
+      if (emailMatch) return emailMatch[0];
+      if (!providerFallback) providerFallback = name;
+    }
+    if (providerFallback) return providerFallback;
+  }
+  if (fallbackLabel.trim()) return fallbackLabel.trim();
+  return quotaName;
+}
+
 function defaultInspectorOpenForRoute(route: ShellRoute): boolean {
   return route === "conversation" || route === "projects" || route === "knowledge";
 }
@@ -168,6 +256,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
   const fastBrainLatencyMs = signal<number>(0);
   const accountQuota = signal<AccountQuotaSnapshot | null>(null);
+  const loggedInAccountLabel = signal<string>("");
 
   const sidebarOpen = signal(true);
   const inspectorOpen = signal(defaultInspectorOpenForRoute("home"));
@@ -304,8 +393,10 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       ]);
       if (client() !== activeClient || reqSeq !== modelsRefreshSeq || !rawModels || !providers) return;
       const modelList = connectedModels(rawModels, providers);
+      const oauthAccount = extractLoggedInAccountLabel(providers);
       batch(() => {
         models.set(modelList);
+        loggedInAccountLabel.set(oauthAccount);
         const preferred = selectedModelId() || settingsSnap?.defaultModel || "";
         selectedModelId.set(pickEnabledModelId(modelList, preferred));
       });
@@ -420,86 +511,166 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         return;
       }
       pendingClient = undefined;
+      retryDelay = 2000;
       batch(() => {
         client.set(nextClient);
         connectionState.set("connected");
         backendIssue.set(null);
       });
+      const isCurrent = () => seq === connectSeq && connectionState() === "connected";
       const initialRevision = assistanceRevision;
       const initialModelsSeq = ++modelsRefreshSeq;
-      const [
-        sessionList,
-        rawModels,
-        providers,
-        settingsSnap,
-        assistance,
-        projectList,
-        hostList,
-        jobList,
-        memList,
-        propList,
-        wikiPropList,
-        quotaSnap,
-      ] = await Promise.all([
-        nextClient.sessions.list().catch(() => [] as SessionSummary[]),
+
+      if (activeCwd()) {
+        void refreshWorkspaceFiles(activeCwd(), nextClient);
+      }
+
+      // Fast first-paint wave: each stream resolves & updates signals independently.
+      void nextClient.sessions
+        .list()
+        .catch(() => [] as SessionSummary[])
+        .then((sessionList) => {
+          if (!isCurrent()) return;
+          let newlySetCwd = "";
+          let contextSessionId: string | null = null;
+          batch(() => {
+            sessions.set(sessionList);
+            if (
+              activeSessionId() &&
+              !sessionList.some((s) => s.id === activeSessionId() && !s.archived)
+            ) {
+              activeSessionId.set(sessionList.find((s) => !s.archived)?.id ?? null);
+            }
+            const activeSession = sessionList.find(
+              (s) => s.id === activeSessionId() && !s.archived,
+            );
+            if (!activeCwd() && activeSession?.cwd) {
+              activeCwd.set(activeSession.cwd);
+              newlySetCwd = activeSession.cwd;
+            }
+            contextSessionId =
+              activeSessionId() ?? sessionList.find((s) => !s.archived)?.id ?? null;
+          });
+          if (newlySetCwd) {
+            void refreshWorkspaceFiles(newlySetCwd, nextClient);
+          }
+          if (contextSessionId) {
+            void refreshSessionContext(contextSessionId, nextClient);
+          }
+        });
+
+      void nextClient.ops
+        .listProjects()
+        .catch(() => [] as ProjectSpace[])
+        .then((projectList) => {
+          if (!isCurrent()) return;
+          let newlySetCwd = "";
+          batch(() => {
+            projects.set(projectList);
+            if (!activeCwd()) {
+              const firstActiveProject = projectList.find((p) => !p.archived);
+              if (firstActiveProject?.cwd) {
+                activeCwd.set(firstActiveProject.cwd);
+                newlySetCwd = firstActiveProject.cwd;
+              }
+            }
+          });
+          if (newlySetCwd) {
+            void refreshWorkspaceFiles(newlySetCwd, nextClient);
+          }
+        });
+
+      void Promise.all([
         nextClient.settings.listModels().catch(() => [] as ModelInfo[]),
         nextClient.settings.listProviders().catch(() => [] as ProviderAuthInfo[]),
         nextClient.settings.get().catch(() => null),
-        nextClient.settings.getFastBrain().catch(() => null),
-        nextClient.ops.listProjects().catch(() => [] as ProjectSpace[]),
-        nextClient.ops.listHosts().catch(() => [] as ComputeHost[]),
-        nextClient.ops.listJobs().catch(() => [] as ComputeJob[]),
-        (nextClient.memory?.list() ?? Promise.resolve([])).catch(() => [] as MemoryItem[]),
-        (nextClient.memory?.listProposals() ?? Promise.resolve([])).catch(() => [] as MemoryProposal[]),
-        nextClient.knowledge.listProposals().catch(() => [] as KnowledgeProposal[]),
-        nextClient.statusBar?.quota().catch(() => null) ?? null,
-      ]);
-      if (seq !== connectSeq || connectionState() !== "connected") return;
-
-      batch(() => {
-        sessions.set(sessionList);
+      ]).then(([rawModels, providers, settingsSnap]) => {
+        if (!isCurrent()) return;
         const modelList = connectedModels(rawModels, providers);
-        if (initialModelsSeq === modelsRefreshSeq) {
-          models.set(modelList);
-          selectedModelId.set(pickEnabledModelId(modelList, settingsSnap?.defaultModel ?? ""));
-        }
-        const firstActiveProject = projectList.find((p) => !p.archived);
-        const activeSession = sessionList.find((s) => s.id === activeSessionId() && !s.archived);
-        if (!activeCwd()) {
-          const fallbackCwd = activeSession?.cwd || firstActiveProject?.cwd || "";
-          if (fallbackCwd) activeCwd.set(fallbackCwd);
-        }
-        projects.set(projectList);
-        hosts.set(hostList);
-        jobs.set(jobList);
-        memoryItems.set(memList);
-        memoryProposals.set(propList);
-        knowledgeProposals.set(wikiPropList);
-        accountQuota.set(quotaSnap);
-        retryDelay = 2000;
-        if (initialRevision === assistanceRevision) {
-          if (assistance) updateAssistance(assistance);
-          else {
-            needsJevKey.set(false);
-            fastBrainEnabled.set(Boolean(settingsSnap?.fastBrainEnabled));
+        const oauthAccount = extractLoggedInAccountLabel(providers);
+        batch(() => {
+          if (initialModelsSeq === modelsRefreshSeq) {
+            models.set(modelList);
+            selectedModelId.set(pickEnabledModelId(modelList, settingsSnap?.defaultModel ?? ""));
           }
-        }
-        if (settingsSnap?.fastBrainLatencyMs !== undefined) {
-          fastBrainLatencyMs.set(settingsSnap.fastBrainLatencyMs);
-        }
-        if (
-          activeSessionId() &&
-          !sessionList.some((s) => s.id === activeSessionId() && !s.archived)
-        ) {
-          activeSessionId.set(sessionList.find((s) => !s.archived)?.id ?? null);
-        }
+          loggedInAccountLabel.set(oauthAccount);
+          if (settingsSnap?.fastBrainLatencyMs !== undefined) {
+            fastBrainLatencyMs.set(settingsSnap.fastBrainLatencyMs);
+          }
+          if (initialRevision === assistanceRevision && settingsSnap?.fastBrainEnabled !== undefined) {
+            fastBrainEnabled.set(Boolean(settingsSnap.fastBrainEnabled));
+          }
+        });
       });
 
-      void refreshWorkspaceFiles(activeCwd(), nextClient);
-      const firstActive = activeSessionId() ?? sessionList.find((s) => !s.archived)?.id ?? null;
-      if (firstActive) {
-        void refreshSessionContext(firstActive, nextClient);
+      // Background async wave: never blocks sidebar sessions, projects, or composer.
+      if (nextClient.statusBar) {
+        void nextClient.statusBar
+          .quota()
+          .catch(() => null)
+          .then((quotaSnap) => {
+            if (!isCurrent()) return;
+            accountQuota.set(quotaSnap);
+          });
+      } else {
+        accountQuota.set(null);
       }
+
+      void nextClient.settings
+        .getFastBrain()
+        .catch(() => null)
+        .then((assistance) => {
+          if (!isCurrent()) return;
+          if (initialRevision === assistanceRevision) {
+            if (assistance) {
+              updateAssistance(assistance);
+            } else {
+              needsJevKey.set(false);
+            }
+          }
+        });
+
+      void nextClient.ops
+        .listHosts()
+        .catch(() => [] as ComputeHost[])
+        .then((hostList) => {
+          if (!isCurrent()) return;
+          hosts.set(hostList);
+        });
+
+      void nextClient.ops
+        .listJobs()
+        .catch(() => [] as ComputeJob[])
+        .then((jobList) => {
+          if (!isCurrent()) return;
+          jobs.set(jobList);
+        });
+
+      if (nextClient.memory) {
+        void nextClient.memory
+          .list()
+          .catch(() => [] as MemoryItem[])
+          .then((memList) => {
+            if (!isCurrent()) return;
+            memoryItems.set(memList);
+          });
+
+        void nextClient.memory
+          .listProposals()
+          .catch(() => [] as MemoryProposal[])
+          .then((propList) => {
+            if (!isCurrent()) return;
+            memoryProposals.set(propList);
+          });
+      }
+
+      void nextClient.knowledge
+        .listProposals()
+        .catch(() => [] as KnowledgeProposal[])
+        .then((wikiPropList) => {
+          if (!isCurrent()) return;
+          knowledgeProposals.set(wikiPropList);
+        });
     } catch (err) {
       if (seq !== connectSeq) return;
       pendingClient = undefined;
@@ -1181,9 +1352,22 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     const projLabel = proj?.name ?? (projShort || (isZh ? "默认工作区" : "Default workspace"));
 
     const q = accountQuota();
-    const quotaLabel = !q?.accountName ? "—" : isZh
-      ? `账号 ${q.accountName} · 5h ${q.fiveHourRemainingPct}% · 7d ${q.sevenDayRemainingPct}%`
-      : `${q.accountName} · 5h ${q.fiveHourRemainingPct}% · 7d ${q.sevenDayRemainingPct}%`;
+    const resolvedAccount = resolveAccountDisplayName(q, loggedInAccountLabel());
+    const hasQuotaNumbers =
+      q !== null &&
+      typeof q.fiveHourRemainingPct === "number" &&
+      typeof q.sevenDayRemainingPct === "number";
+    const quotaLabel = resolvedAccount
+      ? hasQuotaNumbers
+        ? isZh
+          ? `账号 ${resolvedAccount} · 5h ${q.fiveHourRemainingPct}% · 7d ${q.sevenDayRemainingPct}%`
+          : `${resolvedAccount} · 5h ${q.fiveHourRemainingPct}% · 7d ${q.sevenDayRemainingPct}%`
+        : isZh
+          ? `账号 ${resolvedAccount}`
+          : resolvedAccount
+      : isZh
+        ? "未登录"
+        : "—";
 
     const allHosts = hosts();
     const onlineHosts = allHosts.filter((h) => h.online).length;
@@ -1209,6 +1393,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         tone: "neutral",
         onPress: () => setRoute("projects"),
         testID: "statusbar-project",
+        maxWidth: 280,
       },
       {
         id: "quota",
@@ -1216,6 +1401,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         label: quotaLabel,
         tone: "neutral",
         testID: "statusbar-quota",
+        maxWidth: 420,
       },
       {
         id: "compute",
@@ -1311,6 +1497,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     updateAssistance,
     fastBrainLatencyMs,
     accountQuota,
+    loggedInAccountLabel,
     submittingHome,
     sidebarOpen,
     inspectorOpen,

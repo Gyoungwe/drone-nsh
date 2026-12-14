@@ -10,6 +10,7 @@ export interface StatusBarItem {
   readonly tone?: "neutral" | "ok" | "working" | "warn" | "err";
   readonly onPress?: () => void;
   readonly testID?: string;
+  readonly maxWidth?: number;
 }
 
 export interface AccountQuotaProviderItem {
@@ -276,6 +277,7 @@ export interface ProviderAuthInfo {
   readonly authKind: "oauth" | "api-key";
   readonly connected: boolean;
   readonly accountHint?: string;
+  readonly authLabel?: string;
 }
 
 export type AuthorizeProviderResult =

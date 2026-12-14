@@ -34,6 +34,7 @@ export function StatusBar(props: StatusBarProps) {
 
   const renderSlot = (item: () => StatusBarItem) => {
     const dotColor = () => toneDotColor(item().tone);
+    const isLeft = () => item().align === "left";
     const content = (
       <View
         style={{
@@ -43,6 +44,10 @@ export function StatusBar(props: StatusBarProps) {
           paddingHorizontal: 6,
           height: 22,
           borderRadius: RADIUS.tag,
+          minWidth: 0,
+          flexShrink: isLeft() ? 1 : 0,
+          maxWidth: item().maxWidth,
+          overflow: isLeft() ? "hidden" : undefined,
         }}
       >
         <If when={dotColor() !== null}>
@@ -52,6 +57,7 @@ export function StatusBar(props: StatusBarProps) {
               height: 6,
               borderRadius: RADIUS.pill,
               backgroundColor: dotColor() ?? palette().idle,
+              flexShrink: 0,
             }}
           />
         </If>
@@ -62,6 +68,7 @@ export function StatusBar(props: StatusBarProps) {
             color: palette().inkMuted,
             fontVariant: [...TYPOGRAPHY.tabularNums],
             numberOfLines: 1,
+            flexShrink: isLeft() ? 1 : 0,
           }}
         >
           {item().label}
@@ -73,6 +80,7 @@ export function StatusBar(props: StatusBarProps) {
               color: palette().inkSubtle,
               fontVariant: [...TYPOGRAPHY.tabularNums],
               numberOfLines: 1,
+              flexShrink: isLeft() ? 1 : 0,
             }}
           >
             {item().detail ?? ""}
@@ -82,7 +90,14 @@ export function StatusBar(props: StatusBarProps) {
     );
 
     return (
-      <View style={{ flexDirection: "row", alignItems: "center" }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          minWidth: 0,
+          flexShrink: isLeft() ? 1 : 0,
+        }}
+      >
         <If when={Boolean(item().onPress)}>
           <Button
             testID={item().testID ?? `statusbar-item-${item().id}`}
@@ -91,13 +106,18 @@ export function StatusBar(props: StatusBarProps) {
             style={{
               borderRadius: RADIUS.tag,
               backgroundColor: "transparent",
+              minWidth: 0,
+              flexShrink: isLeft() ? 1 : 0,
             }}
           >
             {content}
           </Button>
         </If>
         <If when={!item().onPress}>
-          <View testID={item().testID ?? `statusbar-item-${item().id}`}>
+          <View
+            testID={item().testID ?? `statusbar-item-${item().id}`}
+            style={{ minWidth: 0, flexShrink: isLeft() ? 1 : 0 }}
+          >
             {content}
           </View>
         </If>
@@ -129,6 +149,7 @@ export function StatusBar(props: StatusBarProps) {
           gap: 6,
           flexShrink: 1,
           minWidth: 0,
+          overflow: "hidden",
         }}
       >
         <Each of={leftItems()} key={(it) => it.id}>
