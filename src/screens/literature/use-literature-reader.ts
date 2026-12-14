@@ -286,6 +286,9 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
         if (seq === continuousSeq) continuousFetched.set(null);
       }
     })();
+    return () => {
+      continuousSeq++;
+    };
   });
 
   const modelOptions = () => buildModelOptions(models());

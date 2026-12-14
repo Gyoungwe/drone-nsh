@@ -29,8 +29,8 @@ function isAbsoluteLocalPath(path: string): boolean {
 }
 
 function resolveSafePdfPreviewPath(filePath: string, page: number): string | null {
-  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
-  const rawBase = (env?.TMPDIR || env?.TEMP || env?.TMP || "").trim();
+  const proc = (globalThis as { process?: { dataDir?: string | null; env?: Record<string, string | undefined> } }).process;
+  const rawBase = (proc?.dataDir || proc?.env?.TMPDIR || proc?.env?.TEMP || proc?.env?.TMP || "").trim();
   if (!rawBase || !isAbsoluteLocalPath(rawBase)) return null;
   const sep = rawBase.includes("\\") ? "\\" : "/";
   const base = rawBase.replace(/[\\/]+$/, "");
@@ -39,7 +39,8 @@ function resolveSafePdfPreviewPath(filePath: string, page: number): string | nul
 
 function toFileImageSrc(path: string): string {
   const normalized = path.replace(/\\/g, "/");
-  return normalized.startsWith("file://") ? normalized : `file://${encodeURI(normalized)}`;
+  if (normalized.startsWith("file://")) return normalized;
+  return normalized.startsWith("/") ? `file://${encodeURI(normalized)}` : `file:///${encodeURI(normalized)}`;
 }
 
 interface PdfPageRenderResult {

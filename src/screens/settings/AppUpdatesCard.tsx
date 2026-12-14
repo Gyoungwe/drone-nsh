@@ -62,6 +62,8 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
   effect(() => {
     const client = props.client;
     const seq = ++generation;
+    loading.set(false);
+    action.set(null);
     status.set(null);
     checkResult.set(null);
     progress.set(null);
@@ -106,6 +108,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
     const seq = generation;
     action.set("check");
     banner.set(null);
+    progress.set(null);
     try {
       const res = await props.client.updates.check();
       if (seq !== generation) return;
@@ -135,6 +138,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
     const seq = generation;
     action.set("hot");
     banner.set(null);
+    progress.set(null);
     hotResult.set(null);
     try {
       const res = await props.client.updates.applyHotUpdate();
@@ -149,6 +153,11 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
             ? { ...prev, currentVersion: res.activeVersion, activeSlot: res.activeSlot, highWaterSeq: res.highWaterSeq, restartRecommended: res.restartRecommended }
             : prev,
         );
+        if (res.ok) {
+          checkResult.update((prev) =>
+            prev ? { ...prev, currentVersion: res.activeVersion, updateAvailable: false, hotUpdateAvailable: false } : prev,
+          );
+        }
       }
       if (res.ok) {
         const slotLabel = res.activeSlot ?? (isZh() ? "默认槽位" : "default");
@@ -181,6 +190,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
     const seq = generation;
     action.set("brew");
     banner.set(null);
+    progress.set(null);
     brewResult.set(null);
     try {
       const res = await props.client.updates.upgradeHomebrew();
@@ -231,6 +241,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
       const ver = formatVersion(checkResult()!.latestVersion);
       return isZh() ? `发现 ${ver}` : `${ver} available`;
     }
+    if (status()?.restartRecommended) return isZh() ? "待重启生效" : "Restart to apply";
     return isZh() ? "已是最新" : "Up to date";
   };
 
@@ -294,7 +305,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
           </If>
         </View>
 
-        <If when={action() === "hot" || (progress() !== null && progress()!.stage !== "done")}>
+        <If when={action() === "hot" || (progress() !== null && progress()!.stage !== "done" && progress()!.stage !== "error")}>
           <View testID="updates-progress-box" style={{ gap: 6 }}>
             <HorizonStreamBar active={true} progress={progress() ? clampPct(progress()!.percent) / 100 : undefined} height={2} />
             <If when={progress() !== null}>

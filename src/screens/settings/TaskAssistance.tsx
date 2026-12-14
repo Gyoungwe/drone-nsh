@@ -523,7 +523,7 @@ export function TaskAssistance(props: {
           client={props.client}
           status={status()!}
           busy={busy()}
-          onStatusUpdated={(updated) => accept(updated)}
+          onStatusUpdated={(updated) => { if (props.connected) accept(updated); }}
         />
       </If>
 

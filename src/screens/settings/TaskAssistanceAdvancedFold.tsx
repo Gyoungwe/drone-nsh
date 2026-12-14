@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import type {
   DroneClient,
   FastBrainCorpusExportMode,
@@ -23,6 +23,10 @@ export function TaskAssistanceAdvancedFold(props: TaskAssistanceAdvancedFoldProp
   const pendingKey = signal<string | null>(null);
   const confirmClear = signal(false);
   const feedback = signal<{ tone: "ok" | "err" | "info"; title: string } | null>(null);
+  let alive = true;
+  effect(() => () => {
+    alive = false;
+  });
 
   const points = (): readonly FastBrainDecisionPoint[] => props.status.points ?? [];
   const stats = () => props.status.corpusStats;
@@ -35,11 +39,12 @@ export function TaskAssistanceAdvancedFold(props: TaskAssistanceAdvancedFoldProp
     feedback.set(null);
     try {
       const updated = await props.client.settings.setFastBrain({ points: { [key]: next } });
+      if (!alive) return;
       props.onStatusUpdated(updated);
     } catch (err) {
-      feedback.set({ tone: "err", title: extractErrorMessage(err, "更新决策点开关失败", "Failed to update decision point") });
+      if (alive) feedback.set({ tone: "err", title: extractErrorMessage(err, "更新决策点开关失败", "Failed to update decision point") });
     } finally {
-      pendingKey.set(null);
+      if (alive) pendingKey.set(null);
     }
   };
 
@@ -49,11 +54,12 @@ export function TaskAssistanceAdvancedFold(props: TaskAssistanceAdvancedFoldProp
     feedback.set(null);
     try {
       const updated = await props.client.settings.setFastBrain({ corpusCaptureEnabled: next });
+      if (!alive) return;
       props.onStatusUpdated(updated);
     } catch (err) {
-      feedback.set({ tone: "err", title: extractErrorMessage(err, "更新脱敏语料采集开关失败", "Failed to update corpus capture setting") });
+      if (alive) feedback.set({ tone: "err", title: extractErrorMessage(err, "更新脱敏语料采集开关失败", "Failed to update corpus capture setting") });
     } finally {
-      pendingKey.set(null);
+      if (alive) pendingKey.set(null);
     }
   };
 
@@ -63,6 +69,7 @@ export function TaskAssistanceAdvancedFold(props: TaskAssistanceAdvancedFoldProp
     feedback.set(null);
     try {
       const res = await props.client.settings.exportFastBrainCorpus({ mode });
+      if (!alive) return;
       if (res.canceled) {
         feedback.set({ tone: "info", title: isZh() ? "已取消语料导出" : "Corpus export canceled" });
       } else {
@@ -75,28 +82,30 @@ export function TaskAssistanceAdvancedFold(props: TaskAssistanceAdvancedFoldProp
         });
       }
     } catch (err) {
-      feedback.set({ tone: "err", title: extractErrorMessage(err, "导出脱敏语料失败", "Failed to export corpus") });
+      if (alive) feedback.set({ tone: "err", title: extractErrorMessage(err, "导出脱敏语料失败", "Failed to export corpus") });
     } finally {
-      pendingKey.set(null);
+      if (alive) pendingKey.set(null);
     }
   };
 
   const handleClearCorpus = async () => {
     if (!props.client.settings.clearFastBrainCorpus || isBusy()) return;
+    const prevStatus = props.status;
     pendingKey.set("clear");
     feedback.set(null);
     try {
       const res = await props.client.settings.clearFastBrainCorpus();
+      if (!alive) return;
       confirmClear.set(false);
-      props.onStatusUpdated({ ...props.status, corpusStats: res.corpusStats });
+      props.onStatusUpdated({ ...prevStatus, corpusStats: res.corpusStats });
       feedback.set({
         tone: "ok",
         title: isZh() ? `已清空 ${res.cleared} 条本地脱敏语料` : `Cleared ${res.cleared} local corpus entries`,
       });
     } catch (err) {
-      feedback.set({ tone: "err", title: extractErrorMessage(err, "清空语料失败", "Failed to clear corpus") });
+      if (alive) feedback.set({ tone: "err", title: extractErrorMessage(err, "清空语料失败", "Failed to clear corpus") });
     } finally {
-      pendingKey.set(null);
+      if (alive) pendingKey.set(null);
     }
   };
 
