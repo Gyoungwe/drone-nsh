@@ -39,6 +39,7 @@ import {
   MOCK_SKILL_CATALOG_SOURCES,
 } from "./mock-skill-catalog";
 import { isSafeUsageKey, isValidUsageCategory } from "../lib/usage-telemetry";
+import { buildDefaultProjectCwd } from "../screens/projects/project-helpers";
 import { providerTitle } from "./model-options";
 import type {
   AskRequest,
@@ -1734,8 +1735,9 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
 
       async createProject(input) {
         const name = input.name.trim();
-        const cwd = input.cwd.trim();
-        if (!name || !cwd) throw new Error("Project name and cwd are required");
+        if (!name) throw new Error("Project name is required");
+        const cwd = (input.cwd ?? "").trim() || buildDefaultProjectCwd(name);
+        if (!cwd) throw new Error("Project cwd is required");
         const created: ProjectSpace = {
           id: `proj-${Date.now()}-${projects.length + 1}`,
           name,

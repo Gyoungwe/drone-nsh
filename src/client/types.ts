@@ -900,7 +900,7 @@ export interface DroneClient {
     listProjects(): Promise<ProjectSpace[]>;
     createProject(input: {
       name: string;
-      cwd: string;
+      cwd?: string;
       trusted?: boolean;
       background?: string;
     }): Promise<ProjectSpace>;

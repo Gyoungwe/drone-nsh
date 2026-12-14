@@ -8,6 +8,41 @@ export const PROJECT_LIST_WIDTH = 236;
 /** Minimum center stage width required to show dual-pane project list + detail. */
 export const PROJECT_WIDE_STAGE_MIN = 720;
 
+/** Default root directory displayed for newly created projects. */
+export const DEFAULT_PROJECTS_ROOT_DISPLAY = "~/Documents/Drone/Projects";
+
+const WINDOWS_RESERVED_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
+
+/**
+ * Sanitize a project name into a safe cross-platform single folder segment.
+ * Preserves CJK, Latin letters, and digits; strips control chars and forbidden path chars;
+ * trims leading/trailing dots, whitespace, and hyphens; collapses consecutive spaces/hyphens;
+ * caps length at 80 characters; returns "" for empty, ".", "..", or Windows reserved names.
+ */
+export function sanitizeProjectFolderSegment(name: string): string {
+  let cleaned = name
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/[/\\:*?"<>|]/g, "-")
+    .replace(/\s+/g, " ")
+    .replace(/-{2,}/g, "-")
+    .replace(/^[\s.-]+|[\s.-]+$/g, "");
+  if (cleaned.length > 80) {
+    cleaned = cleaned.slice(0, 80).replace(/^[\s.-]+|[\s.-]+$/g, "");
+  }
+  if (!cleaned || cleaned === "." || cleaned === ".." || WINDOWS_RESERVED_DEVICE_RE.test(cleaned)) {
+    return "";
+  }
+  return cleaned;
+}
+
+/** Build the default project working directory under ~/Documents/Drone/Projects/<segment>. */
+export function buildDefaultProjectCwd(name: string): string {
+  if (!name.trim()) return "";
+  const segment = sanitizeProjectFolderSegment(name) || "project";
+  return `${DEFAULT_PROJECTS_ROOT_DISPLAY}/${segment}`;
+}
+
 export function validateWorkspacePath(
   raw: string,
 ): { ok: true; normalized: string } | { ok: false; reason: "empty" | "invalid" } {
