@@ -1,5 +1,5 @@
 import type { InsectId } from "../theme";
-import type { DriverKind, ConnectionState, MobileAccessMode, PermissionDecision, SessionSummary, SlashCommandInfo, ProcessTraceStep, SubagentHandoffSnapshot, ContextUsageSnapshot, AskRequest, PermissionRequest, SessionDetail, WorkspaceEntry, FileDiffPreview, KnowledgeNode, KnowledgeDocument, KnowledgeVaultInfo, KnowledgeTidyReport, LiteratureRecord, InstitutionLoginStatus, BotSquadronMember, ProjectGoal, ProjectSpace } from "./session-types";
+import type { DriverKind, ConnectionState, MobileAccessMode, PermissionDecision, SessionSummary, SlashCommandInfo, ProcessTraceStep, SubagentHandoffSnapshot, ContextUsageSnapshot, AskRequest, PermissionRequest, SessionTodoItem, SessionDetail, WorkspaceEntry, FileDiffPreview, KnowledgeNode, KnowledgeDocument, KnowledgeVaultInfo, KnowledgeTidyReport, LiteratureRecord, InstitutionLoginStatus, BotSquadronMember, ProjectGoal, ProjectSpace } from "./session-types";
 export type * from "./session-types";
 
 export interface StatusBarItem {
@@ -770,7 +770,7 @@ export interface WebdavSyncResult {
 }
 
 export type DroneEvent =
-  | { type: "stream_delta"; sessionId: string; messageId: string; delta: string; done?: boolean }
+  | { type: "stream_delta"; sessionId: string; messageId: string; delta: string; done?: boolean; readonly todos?: readonly SessionTodoItem[] }
   | { type: "tool_stage"; messageId?: string; steps?: readonly ProcessTraceStep[]; handoff?: SubagentHandoffSnapshot; sessionId: string; stage: string; phase: "running" | "done" | "error"; progress?: number }
   | { type: "ask_request"; request: AskRequest }
   | { type: "ask_resolved"; sessionId: string; requestId: string }

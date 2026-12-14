@@ -207,6 +207,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         onInspectorWidthChange={(w) => inspectorWidth.set(w)}
         contextUsage={app.contextUsage()}
         stageSummary={app.stageSummary()}
+        todos={app.todos()}
         showLegacyMemory={false}
         noteContext={knowledgeInspector()}
         knowledgeDiffText={app.knowledgeDiffText()}
@@ -312,6 +313,10 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               onContextUsageChange={(usage) => {
                 const sid = app.activeSessionId();
                 if (sid) app.syncContextUsage(sid, usage);
+              }}
+              onTodosChange={(items) => {
+                const sid = app.activeSessionId();
+                if (sid) app.syncSessionTodos(sid, items);
               }}
             />
           </If>

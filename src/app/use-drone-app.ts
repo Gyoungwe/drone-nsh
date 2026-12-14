@@ -29,6 +29,7 @@ import {
   type ResolveKnowledgeProposalOptions,
   type ResolveProposalOptions,
   type SessionSummary,
+  type SessionTodoItem,
   type SkillCatalogEntry,
   type StatusBarItem,
   type WorkspaceEntry,
@@ -44,7 +45,7 @@ import {
   toWorkspaceRelativeSubPath,
 } from "../screens/projects/project-helpers";
 import type { SettingsTabId } from "../screens/settings";
-import type { ArtifactPreviewInfo, ShellRoute } from "../screens/shell";
+import type { ArtifactPreviewInfo, InspectorTodoItem, ShellRoute } from "../screens/shell";
 import type { InsectId } from "../theme";
 import { detectArtifactFormat } from "./artifact-preview-format";
 
@@ -187,6 +188,18 @@ function defaultInspectorOpenForRoute(route: ShellRoute): boolean {
   return route === "conversation" || route === "projects" || route === "knowledge";
 }
 
+export function mapSessionTodos(
+  items: readonly SessionTodoItem[] | undefined,
+): readonly InspectorTodoItem[] {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  return items.map((item, idx) => ({
+    id: `todo-${idx}`,
+    label: item.content,
+    done: item.status === "completed",
+    status: item.status,
+  }));
+}
+
 /**
  * Unified Drone NSH application controller (Quiet Paper Light).
  * Manages DroneClient lifecycle, 7-view routing, route-adaptive right inspector,
@@ -222,6 +235,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     ratio: 0,
   });
   const stageSummary = signal<string | undefined>(undefined);
+  const todos = signal<readonly InspectorTodoItem[]>([]);
   const submittingHome = signal(false);
 
   const memoryItems = signal<MemoryItem[]>([]);
@@ -367,6 +381,15 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     }
   };
 
+  const syncSessionTodos = (
+    sessionId: string,
+    items: readonly SessionTodoItem[] | undefined,
+  ) => {
+    if (activeSessionId() === sessionId) {
+      todos.set(mapSessionTodos(items));
+    }
+  };
+
   const refreshActiveContext = (sessionId: string) => {
     if (activeSessionId() === sessionId) {
       void refreshSessionContext(sessionId, client());
@@ -437,6 +460,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       }
 
       case "stream_delta": {
+        if (event.sessionId === activeSessionId() && Array.isArray(event.todos)) {
+          todos.set(mapSessionTodos(event.todos));
+        }
         if (event.done) {
           if (streamDeltaContextRefreshedFor === event.sessionId) {
             streamDeltaContextRefreshedFor = null;
@@ -691,6 +717,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       route.set(next);
       inspectorOpen.set(defaultInspectorOpenForRoute(next));
       customInspector.set(null);
+      if (next === "home") {
+        todos.set([]);
+      }
       if (next !== "conversation" && next !== "projects") {
         artifactPreviewSeq += 1;
         previewArtifact.set(null);
@@ -716,9 +745,13 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     const prev = route();
     const found = sessions().find((s) => s.id === sessionId);
     const targetCwd = found?.cwd || activeCwd();
+    const switchingSession = activeSessionId() !== sessionId;
     batch(() => {
       activeSessionId.set(sessionId);
       stageSummary.set(undefined);
+      if (switchingSession) {
+        todos.set([]);
+      }
       if (found) {
         activeBot.set(found.botId);
         if (found.cwd) activeCwd.set(found.cwd);
@@ -816,6 +849,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       sessions.update((list) => [created, ...list.filter((s) => s.id !== created.id)]);
       activeSessionId.set(created.id);
       stageSummary.set(undefined);
+      todos.set([]);
       route.set("conversation");
       inspectorOpen.set(true);
     });
@@ -916,6 +950,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       if (activeSessionId() === sessionId) {
         const fallback = nextList.find((s) => !s.archived);
         activeSessionId.set(fallback?.id ?? null);
+        todos.set([]);
         if (!fallback && route() === "conversation") {
           applyRouteAndInspectorDefault("home");
         }
@@ -1483,6 +1518,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     workspaceFiles,
     contextUsage,
     stageSummary,
+    todos,
     memoryItems,
     memoryProposals,
     knowledgeProposals,
@@ -1515,6 +1551,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
     // Actions
     syncContextUsage,
+    syncSessionTodos,
     refreshActiveContext,
     setRoute,
     openConversation,

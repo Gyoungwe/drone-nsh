@@ -35,6 +35,20 @@ export interface InspectorTodoItem {
   readonly id: string;
   readonly label: string;
   readonly done: boolean;
+  readonly status?: "pending" | "in_progress" | "completed";
+}
+
+function resolveTodoStatus(
+  item: InspectorTodoItem,
+): "pending" | "in_progress" | "completed" {
+  if (
+    item.status === "completed" ||
+    item.status === "in_progress" ||
+    item.status === "pending"
+  ) {
+    return item.status;
+  }
+  return item.done ? "completed" : "pending";
 }
 
 export interface RightInspectorPaneProps {
@@ -209,10 +223,14 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
   const quotaPercent = () => Math.min(100, Math.max(0, Math.round(usage().ratio * 100)));
   const breakdownSegments = (): readonly ContextBreakdownSegment[] => usage().breakdown ?? [];
 
+  const todoCount = () => props.todos?.length ?? 0;
+  const completedTodoCount = () =>
+    (props.todos ?? []).filter((item) => resolveTodoStatus(item) === "completed").length;
+
   const hasActiveTaskOrTodo = () =>
     Boolean(props.isRunning) ||
     Boolean(props.stageSummary && props.stageSummary.trim().length > 0) ||
-    (props.todos?.length ?? 0) > 0;
+    todoCount() > 0;
 
   const showLegacyMemoryCard = () =>
     Boolean(props.onSaveMemory) && props.showLegacyMemory !== false;
@@ -1018,9 +1036,16 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
               testID="inspector-stage-section"
               title={shellStr("inspector.sectionStage")}
               trailing={
-                <StatusChip tone={props.isRunning ? "working" : "ok"}>
-                  {props.isRunning ? shellStr("topbar.statusRunning") : shellStr("topbar.statusReady")}
-                </StatusChip>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <If when={todoCount() > 0}>
+                    <MetaTag testID="inspector-todo-progress">
+                      {`${completedTodoCount()}/${todoCount()}`}
+                    </MetaTag>
+                  </If>
+                  <StatusChip tone={props.isRunning ? "working" : "ok"}>
+                    {props.isRunning ? shellStr("topbar.statusRunning") : shellStr("topbar.statusReady")}
+                  </StatusChip>
+                </View>
               }
             >
               <View style={{ gap: 6 }}>
@@ -1036,30 +1061,58 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                     {props.stageSummary ?? ""}
                   </Text>
                 </If>
-                <If when={(props.todos?.length ?? 0) > 0}>
+                <If when={todoCount() > 0}>
                   <View testID="inspector-todo-list" style={{ gap: 4 }}>
                     <Each of={props.todos ?? []} key={(item) => item.id}>
-                      {(todo) => (
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                          <Text
-                            style={{
-                              fontSize: 11,
-                              color: todo().done ? palette().ok : palette().inkSubtle,
-                            }}
+                      {(todo) => {
+                        const status = () => resolveTodoStatus(todo());
+                        const icon = () =>
+                          status() === "completed"
+                            ? "✓"
+                            : status() === "in_progress"
+                              ? "◐"
+                              : "○";
+                        const iconColor = () =>
+                          status() === "completed"
+                            ? palette().ok
+                            : status() === "in_progress"
+                              ? palette().warn
+                              : palette().inkMuted;
+                        const labelColor = () =>
+                          status() === "completed"
+                            ? palette().inkSubtle
+                            : status() === "in_progress"
+                              ? palette().ink
+                              : palette().inkMuted;
+                        return (
+                          <View
+                            testID={`inspector-todo-item-${todo().id}`}
+                            style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}
                           >
-                            {todo().done ? "✓" : "○"}
-                          </Text>
-                          <Text
-                            style={{
-                              flex: 1,
-                              fontSize: TYPOGRAPHY.fontSize.xs,
-                              color: todo().done ? palette().inkSubtle : palette().ink,
-                            }}
-                          >
-                            {todo().label}
-                          </Text>
-                        </View>
-                      )}
+                            <Text
+                              style={{
+                                fontSize: 11,
+                                lineHeight: 16,
+                                color: iconColor(),
+                              }}
+                            >
+                              {icon()}
+                            </Text>
+                            <Text
+                              style={{
+                                flex: 1,
+                                minWidth: 0,
+                                fontSize: TYPOGRAPHY.fontSize.xs,
+                                lineHeight: 16,
+                                fontWeight: status() === "in_progress" ? "600" : "400",
+                                color: labelColor(),
+                              }}
+                            >
+                              {todo().label}
+                            </Text>
+                          </View>
+                        );
+                      }}
                     </Each>
                   </View>
                 </If>

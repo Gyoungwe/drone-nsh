@@ -3,6 +3,7 @@ export {
   RightInspectorPane,
   type ArtifactPreviewInfo,
   type InspectorMode,
+  type InspectorTodoItem,
   type RightInspectorPaneProps,
 } from "./RightInspectorPane";
 export { SidebarPane, type ShellRoute, type SidebarPaneProps } from "./SidebarPane";

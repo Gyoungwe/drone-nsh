@@ -26,17 +26,18 @@ import {
   RightInspectorPane,
   type ArtifactPreviewInfo,
   type InspectorMode,
+  type InspectorTodoItem,
 } from "./RightInspectorPane";
 import { SidebarPane, type ShellRoute } from "./SidebarPane";
 import { StatusBar } from "./StatusBar";
 import { shellStr } from "./strings";
 import { TopBar } from "./TopBar";
 
-export type { ArtifactPreviewInfo, InspectorMode, ShellRoute };
+export type { ArtifactPreviewInfo, InspectorMode, InspectorTodoItem, ShellRoute };
 export type ViewportMode = "auto" | "desktop" | "compact";
 
 type InspectorBindings = Pick<import("./RightInspectorPane").RightInspectorPaneProps,
-  "showLegacyMemory" | "memoryItems" | "onSaveMemory" | "noteContext" | "knowledgeDiffText" |
+  "todos" | "showLegacyMemory" | "memoryItems" | "onSaveMemory" | "noteContext" | "knowledgeDiffText" |
   "memoryProposals" | "onResolveMemoryProposal" |
   "knowledgeProposals" | "defaultPreviewProposalId" | "onPreviewKnowledgeProposal" | "onResolveKnowledgeProposal" |
   "proposalError" | "onClearProposalError" |
@@ -258,6 +259,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       recentArtifacts={props.recentArtifacts}
       contextUsage={props.contextUsage}
       stageSummary={props.stageSummary}
+      todos={props.todos}
       isRunning={isRunning()}
       workspacePath={props.route==="conversation" ? workspaceLabel(props.workspacePath||activeSession()?.cwd||"") : props.workspacePath ?? activeSession()?.cwd}
       showLegacyMemory={props.showLegacyMemory}

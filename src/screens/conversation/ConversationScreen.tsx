@@ -17,6 +17,7 @@ import {
   generateStressTurns,
   type ModelInfo,
   type SessionSummary,
+  type SessionTodoItem,
   type SlashCommandInfo,
   type SubagentHandoffSnapshot,
 } from "../../client";
@@ -74,6 +75,8 @@ export interface ConversationScreenProps {
   readonly onForkMessage?: (message: ChatMessage) => void;
   /** Triggered whenever conversation context usage is loaded or refreshed. */
   readonly onContextUsageChange?: (usage: ContextUsageSnapshot) => void;
+  /** Triggered whenever session todos are loaded from `sessions.get`. */
+  readonly onTodosChange?: (todos: readonly SessionTodoItem[]) => void;
   readonly testID?: string;
 }
 
@@ -629,6 +632,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
       if (row.subagentHandoff) void hydrateChild(activeClient,row.subagentHandoff,
         apply=>{if(!cancelled) messages.update(apply);});
     };
+    let receivedStreamTodos = false;
     void activeClient.sessions
       .get(sid)
       .then((detail) => {
@@ -646,6 +650,9 @@ export function ConversationScreen(props: ConversationScreenProps) {
         });
         if (detail.context.usedTokens > 0 || detail.context.breakdown) {
           props.onContextUsageChange?.(detail.context);
+        }
+        if (!receivedStreamTodos) {
+          props.onTodosChange?.(detail.todos ?? []);
         }
         notifyMetrics();
         const first = props.takeFirstTurn?.(sid);
@@ -665,6 +672,9 @@ export function ConversationScreen(props: ConversationScreenProps) {
       switch (event.type) {
         case "stream_delta":
           if (event.sessionId !== sid) return;
+          if (Array.isArray(event.todos)) {
+            receivedStreamTodos = true;
+          }
           if (streamTerminated && !event.done) return;
           if (pendingConnectStage || event.done) {
             pendingConnectStage = false;

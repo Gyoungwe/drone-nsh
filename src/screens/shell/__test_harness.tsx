@@ -97,8 +97,9 @@ const INITIAL_PROPOSALS: readonly MemoryProposal[] = [
 ];
 
 const HARNESS_TODOS: readonly InspectorTodoItem[] = [
-  { id: "todo-1", label: "汇总 124,860 细胞 iLISI/cLISI 指标", done: true },
-  { id: "todo-2", label: "导出 Fig. 2B 矢量坐标表", done: false },
+  { id: "todo-1", label: "汇总 124,860 细胞 iLISI/cLISI 指标", done: true, status: "completed" },
+  { id: "todo-2", label: "比对 scVI 与 Harmony 批次校正结果", done: false, status: "in_progress" },
+  { id: "todo-3", label: "导出 Fig. 2B 矢量坐标表", done: false, status: "pending" },
 ];
 
 /**

@@ -1,4 +1,6 @@
 import { expect, open, test } from "nsh/test";
+import { createDroneApp } from "../app/use-drone-app";
+import type { PipeTransport } from "../client/types";
 
 const HARNESS = "./shell/__test_harness.tsx";
 
@@ -162,7 +164,7 @@ test("RightInspectorPane auto-hides Task/Todo card when idle and shows todos whe
   expect(idleApp.shows("id:inspector-files-panel")).toBe(true);
   expect(idleApp.shows("id:inspector-context-breakdown")).toBe(true);
 
-  // Active todos present -> Card 1 visible with checklist items
+  // Active todos present -> Card 1 visible with three-state checklist items and progress counter even when idle
   const todoApp = await open(HARNESS, {
     width: 960,
     height: 760,
@@ -173,7 +175,148 @@ test("RightInspectorPane auto-hides Task/Todo card when idle and shows todos whe
   });
   expect(todoApp.shows("id:inspector-stage-section")).toBe(true);
   expect(todoApp.shows("id:inspector-todo-list")).toBe(true);
-  expect(todoApp.texts().join("\n")).toContain("导出 Fig. 2B 矢量坐标表");
+  expect(todoApp.shows("id:inspector-todo-progress")).toBe(true);
+  const todoTexts = todoApp.texts();
+  expect(todoTexts).toContain("1/3");
+  expect(todoTexts).toContain("✓");
+  expect(todoTexts).toContain("◐");
+  expect(todoTexts).toContain("○");
+  const joinedTodos = todoTexts.join("\n");
+  expect(joinedTodos).toContain("汇总 124,860 细胞 iLISI/cLISI 指标");
+  expect(joinedTodos).toContain("比对 scVI 与 Harmony 批次校正结果");
+  expect(joinedTodos).toContain("导出 Fig. 2B 矢量坐标表");
+});
+
+test("createDroneApp updates active session todos from stream_delta and clears on home/new session", async () => {
+  let pushLine: ((line: string) => void) | undefined;
+  let seq = 0;
+
+  const pipeFactory = (): PipeTransport => ({
+    listen(onLine) {
+      pushLine = onLine;
+    },
+    write(raw) {
+      const frame = JSON.parse(raw) as { type: string; id?: string; method?: string };
+      if (frame.type === "hello") {
+        queueMicrotask(() => {
+          pushLine?.(JSON.stringify({ type: "welcome", protocolVersion: 1, currentSeq: 0, hostPid: 4242 }));
+        });
+        return;
+      }
+      if (frame.type === "invoke" && frame.id) {
+        let data: unknown = [];
+        if (frame.method === "sessions.list") {
+          data = [
+            {
+              id: "sess-a",
+              title: "Session A",
+              cwd: "/tmp/proj",
+              botId: "bee",
+              updatedAt: 1_765_500_000_000,
+              messageCount: 2,
+              running: true,
+            },
+          ];
+        } else if (frame.method === "sessions.create") {
+          data = {
+            id: "sess-new",
+            title: "New Session",
+            cwd: "/tmp/proj",
+            botId: "bee",
+            updatedAt: 1_765_500_100_000,
+            messageCount: 0,
+            running: false,
+          };
+        } else if (frame.method === "sessions.contextUsage") {
+          data = { usedTokens: 0, maxTokens: 200_000, ratio: 0 };
+        } else if (frame.method === "settings.get") {
+          data = { language: "zh", defaultModel: "", autoCompact: true, permissionMode: "default" };
+        } else if (frame.method === "settings.getFastBrain" || frame.method === "statusBar.quota") {
+          data = null;
+        }
+        queueMicrotask(() => {
+          pushLine?.(JSON.stringify({ type: "result", id: frame.id, ok: true, data }));
+        });
+      }
+    },
+    close() {},
+  });
+
+  const app = createDroneApp({ kind: "rust-pipe", pipeFactory });
+  try {
+    // Wait for pipe welcome + initial sessions list
+    for (let i = 0; i < 20 && app.connectionState() !== "connected"; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(app.connectionState()).toBe("connected");
+
+    app.openSession("sess-a");
+    expect(app.todos()).toEqual([]);
+
+    // Hydrate from sessions.get detail.todos
+    app.syncSessionTodos("sess-a", [
+      { content: "拉取原始测序数据", status: "completed" },
+      { content: "运行质控脚本", status: "pending" },
+    ]);
+    expect(app.todos()).toEqual([
+      { id: "todo-0", label: "拉取原始测序数据", done: true, status: "completed" },
+      { id: "todo-1", label: "运行质控脚本", done: false, status: "pending" },
+    ]);
+
+    // Real-time stream_delta for active session replaces todos
+    pushLine?.(
+      JSON.stringify({
+        type: "event",
+        seq: ++seq,
+        event: {
+          type: "stream_delta",
+          sessionId: "sess-a",
+          messageId: "msg-1",
+          delta: "",
+          todos: [
+            { content: "拉取原始测序数据", status: "completed" },
+            { content: "运行质控脚本", status: "in_progress" },
+            { content: "生成报告图表", status: "pending" },
+          ],
+        },
+      }),
+    );
+    expect(app.todos()).toEqual([
+      { id: "todo-0", label: "拉取原始测序数据", done: true, status: "completed" },
+      { id: "todo-1", label: "运行质控脚本", done: false, status: "in_progress" },
+      { id: "todo-2", label: "生成报告图表", done: false, status: "pending" },
+    ]);
+
+    // stream_delta for another session must NOT overwrite active session todos
+    pushLine?.(
+      JSON.stringify({
+        type: "event",
+        seq: ++seq,
+        event: {
+          type: "stream_delta",
+          sessionId: "sess-other",
+          messageId: "msg-2",
+          delta: "",
+          todos: [{ content: "无关会话待办", status: "pending" }],
+        },
+      }),
+    );
+    expect(app.todos().length).toBe(3);
+
+    // Returning to home clears todos
+    app.setRoute("home");
+    expect(app.todos()).toEqual([]);
+
+    // Re-populate and verify creating a new empty session clears todos
+    app.openSession("sess-a");
+    app.syncSessionTodos("sess-a", [{ content: "临时步骤", status: "in_progress" }]);
+    expect(app.todos().length).toBe(1);
+    await app.createNewSession();
+    expect(app.activeSessionId()).toBe("sess-new");
+    expect(app.todos()).toEqual([]);
+  } finally {
+    app.dispose();
+  }
 });
 
 test("RightInspectorPane knowledge mode hides clean diff, supports inline proposal refinement, and projects/custom modes work", async () => {

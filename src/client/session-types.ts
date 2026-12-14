@@ -130,10 +130,16 @@ export interface PermissionRequest {
   notes?: string;
 }
 
+export interface SessionTodoItem {
+  readonly content: string;
+  readonly status: "pending" | "in_progress" | "completed";
+}
+
 export interface SessionDetail {
   meta: SessionSummary;
   messages: readonly ChatMessage[];
   context: ContextUsageSnapshot;
+  readonly todos?: readonly SessionTodoItem[];
   pendingAsk?: AskRequest;
   pendingAsks?: readonly AskRequest[];
   pendingPermissions?: readonly PermissionRequest[];
