@@ -179,21 +179,25 @@ export function Fold(props: FoldProps) {
         accessibilityState={{ expanded: isOpen() }}
         style={{
           flexDirection: "row",
-          alignItems: "center",
+          alignItems: "flex-start",
           justifyContent: "space-between",
           gap: 8,
         }}
       >
-        <View style={{ flexDirection: "row", flexShrink: 1, flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-          <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
+          <Text style={{ fontSize: 10, color: palette().inkSubtle, flexShrink: 0, marginTop: 3 }}>
             {isOpen() ? "▾" : "▸"}
           </Text>
-          {props.leading}
-          <Text style={{ fontSize: 12, fontWeight: "500", color: palette().inkMuted }}>
-            {props.summary}
-          </Text>
+          <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+            {props.leading}
+            <Text style={{ fontSize: 12, fontWeight: "500", color: palette().inkMuted }}>
+              {props.summary}
+            </Text>
+          </View>
         </View>
-        {props.trailing}
+        <If when={Boolean(props.trailing)}>
+          <View style={{ flexShrink: 0, alignSelf: "flex-start" }}>{props.trailing}</View>
+        </If>
       </View>
     </Collapsible>
   );

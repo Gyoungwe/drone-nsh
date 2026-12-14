@@ -245,3 +245,23 @@ test("InlineAskCard 完整显示多行长 prompt、支持多选全选清空并�
     },
   });
 });
+
+test("RouteBadges 去重 tool_search 与查找工具，超 5 胶囊折叠 +N 且 Fold 不与右侧状态重叠", async () => {
+  const deduped = badges([
+    { kind: "tool", label: "查找工具", status: "done" },
+    { kind: "tool", label: "tool_search", status: "done", capability: { kind: "extension-tool", name: "tool_search", source: "core", count: 1 } },
+  ]).map((b) => b.label);
+  expect(deduped).not.toContain("查找工具");
+  expect(deduped).toContain("加载：tool_search 工具 ×1");
+
+  const app = await open("./__fold_badges_harness__.tsx", { width: 640, height: 400 });
+  await app.waitFor("id:fold-route-test");
+  expect(app.shows("id:turn-route-overflow")).toBe(true);
+  expect(app.texts()).toContain("+3");
+  expect(app.texts()).not.toContain("查找工具");
+
+  const routeBox = app.layout("id:turn-route")!;
+  const trailingBox = app.layout("id:fold-trailing-status")!;
+  expect(trailingBox.clipped).toBe(false);
+  expect(routeBox.x + routeBox.width <= trailingBox.x + 1).toBe(true);
+});
