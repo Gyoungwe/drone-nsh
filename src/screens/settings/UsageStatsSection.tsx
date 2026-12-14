@@ -31,6 +31,7 @@ import {
 
 export interface UsageStatsSectionProps {
   readonly client: DroneClient;
+  readonly contentWidth?: number;
   readonly onUsageReset?: () => void;
   readonly initialSelectedDate?: string | null;
 }
@@ -427,6 +428,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
           dimension={heatmapDimension()}
           onDimensionChange={(next) => heatmapDimension.set(next)}
           initialSelectedDate={props.initialSelectedDate}
+          availableWidth={props.contentWidth}
         />
 
         {/* 2. 4-Metric Overview Strip (Tokens, Requests, Cost, Capabilities) */}
@@ -456,10 +458,10 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                   testID={`usage-metric-btn-${m().dim}`}
                   onPress={() => heatmapDimension.set(m().dim)}
                   style={{
-                    flex: m().subline ? 1.35 : 0.85,
-                    paddingHorizontal: 14,
+                    flex: m().subline ? 1.45 : 0.8,
+                    paddingHorizontal: 12,
                     paddingVertical: 12,
-                    gap: 3,
+                    gap: 4,
                     borderLeftWidth: idx() === 0 ? 0 : 1,
                     borderLeftColor: palette().border,
                     backgroundColor: isSelected() ? "#F5F6FF" : "transparent",
@@ -488,12 +490,12 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                   </Text>
                   <If when={Boolean(m().subline)}>
                     <Text
+                      testID={`${m().testID}-subline`}
                       style={{
                         fontSize: 10,
+                        lineHeight: 14,
                         color: palette().inkSubtle,
                         fontVariant: [...TYPOGRAPHY.tabularNums],
-                        numberOfLines: 1,
-                        textOverflow: "ellipsis",
                       }}
                     >
                       {m().subline}

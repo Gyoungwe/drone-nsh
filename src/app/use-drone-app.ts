@@ -25,6 +25,7 @@ import {
   type ModelInfo,
   type PermissionRequest,
   type ProjectSpace,
+  type ProviderAuthInfo,
   type ResolveKnowledgeProposalOptions,
   type ResolveProposalOptions,
   type SessionSummary,
@@ -217,6 +218,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     retryDelay = Math.min(retryDelay * 2, 30000);
   };
   let artifactPreviewSeq = 0;
+  let modelsRefreshSeq = 0;
   const resolvingProposalIds = new Set<string>();
   const resolvingKnowledgeProposalIds = new Set<string>();
 
@@ -258,6 +260,26 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       () => activeClient.knowledge.listProposals(),
       list => knowledgeProposals.set(list),
     );
+
+  const refreshModels = async (activeClient: DroneClient) => {
+    const reqSeq = ++modelsRefreshSeq;
+    try {
+      const [rawModels, providers, settingsSnap] = await Promise.all([
+        activeClient.settings.listModels().catch(() => null),
+        activeClient.settings.listProviders().catch(() => null),
+        activeClient.settings.get().catch(() => null),
+      ]);
+      if (client() !== activeClient || reqSeq !== modelsRefreshSeq || !rawModels || !providers) return;
+      const modelList = connectedModels(rawModels, providers);
+      batch(() => {
+        models.set(modelList);
+        const preferred = selectedModelId() || settingsSnap?.defaultModel || "";
+        selectedModelId.set(pickEnabledModelId(modelList, preferred));
+      });
+    } catch {
+      // Keep the last snapshot on transient read errors.
+    }
+  };
 
   const handleClientEvent = (activeClient: DroneClient, event: DroneEvent) => {
     if (client() !== activeClient) return;
@@ -358,6 +380,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         backendIssue.set(null);
       });
       const initialRevision = assistanceRevision;
+      const initialModelsSeq = ++modelsRefreshSeq;
       const [
         sessionList,
         rawModels,
@@ -372,16 +395,16 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         wikiPropList,
         quotaSnap,
       ] = await Promise.all([
-        nextClient.sessions.list(),
-        nextClient.settings.listModels(),
-        nextClient.settings.listProviders(),
-        nextClient.settings.get(),
+        nextClient.sessions.list().catch(() => [] as SessionSummary[]),
+        nextClient.settings.listModels().catch(() => [] as ModelInfo[]),
+        nextClient.settings.listProviders().catch(() => [] as ProviderAuthInfo[]),
+        nextClient.settings.get().catch(() => null),
         nextClient.settings.getFastBrain().catch(() => null),
-        nextClient.ops.listProjects(),
-        nextClient.ops.listHosts(),
-        nextClient.ops.listJobs(),
-        nextClient.memory?.list() ?? Promise.resolve([]),
-        nextClient.memory?.listProposals() ?? Promise.resolve([]),
+        nextClient.ops.listProjects().catch(() => [] as ProjectSpace[]),
+        nextClient.ops.listHosts().catch(() => [] as ComputeHost[]),
+        nextClient.ops.listJobs().catch(() => [] as ComputeJob[]),
+        (nextClient.memory?.list() ?? Promise.resolve([])).catch(() => [] as MemoryItem[]),
+        (nextClient.memory?.listProposals() ?? Promise.resolve([])).catch(() => [] as MemoryProposal[]),
         nextClient.knowledge.listProposals().catch(() => [] as KnowledgeProposal[]),
         nextClient.statusBar?.quota().catch(() => null) ?? null,
       ]);
@@ -390,7 +413,10 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       batch(() => {
         sessions.set(sessionList);
         const modelList = connectedModels(rawModels, providers);
-        models.set(modelList);
+        if (initialModelsSeq === modelsRefreshSeq) {
+          models.set(modelList);
+          selectedModelId.set(pickEnabledModelId(modelList, settingsSnap?.defaultModel ?? ""));
+        }
         const firstActiveProject = projectList.find((p) => !p.archived);
         const activeSession = sessionList.find((s) => s.id === activeSessionId() && !s.archived);
         if (!activeCwd()) {
@@ -405,15 +431,14 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
         knowledgeProposals.set(wikiPropList);
         accountQuota.set(quotaSnap);
         retryDelay = 2000;
-        selectedModelId.set(pickEnabledModelId(modelList, settingsSnap.defaultModel));
         if (initialRevision === assistanceRevision) {
           if (assistance) updateAssistance(assistance);
           else {
             needsJevKey.set(false);
-            fastBrainEnabled.set(Boolean(settingsSnap.fastBrainEnabled));
+            fastBrainEnabled.set(Boolean(settingsSnap?.fastBrainEnabled));
           }
         }
-        if (settingsSnap.fastBrainLatencyMs !== undefined) {
+        if (settingsSnap?.fastBrainLatencyMs !== undefined) {
           fastBrainLatencyMs.set(settingsSnap.fastBrainLatencyMs);
         }
         if (
@@ -462,6 +487,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       void refreshWorkspaceFiles(activeCwd(), client());
     } else if (next === "knowledge") {
       void refreshKnowledgeProposals(client());
+    }
+    if ((next === "home" || next === "conversation") && (prev === "settings" || models().length === 0)) {
+      void refreshModels(client());
     }
   };
 
@@ -1070,6 +1098,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const handleModelsChanged = (nextModels: ModelInfo[]) => {
+    modelsRefreshSeq += 1;
     models.set(nextModels);
     squadronRevision.update(n => n + 1);
     const curId = selectedModelId();

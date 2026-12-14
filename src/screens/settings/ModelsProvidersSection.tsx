@@ -7,7 +7,7 @@ import type {
   ModelInfo,
   ProviderAuthInfo,
 } from "../../client";
-import { connectedModels, modelOptions, modelRef, providerTitle } from "../../client/model-options";
+import { canonicalProviderId, connectedModels, modelOptions, modelRef, providerTitle } from "../../client/model-options";
 import { language } from "../../i18n";
 import {
   ActionChip,
@@ -117,15 +117,17 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
       if (title.includes(q) || p.provider.toLowerCase().includes(q) || (p.accountHint ?? "").toLowerCase().includes(q)) {
         return true;
       }
+      const canonical = canonicalProviderId(p.provider);
       return props.models.some(
-        (m) => m.provider === p.provider && (m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q)),
+        (m) => canonicalProviderId(m.provider) === canonical && (m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q)),
       );
     });
   };
 
   const modelsForProvider = (providerId: string) => {
     const q = query();
-    const list = props.models.filter((m) => m.provider === providerId);
+    const canonical = canonicalProviderId(providerId);
+    const list = props.models.filter((m) => canonicalProviderId(m.provider) === canonical);
     if (!q) return list;
     const matched = list.filter(
       (m) => m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q),

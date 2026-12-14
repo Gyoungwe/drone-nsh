@@ -34,7 +34,7 @@ const WINDOWS_ENV_ALLOWLIST: &[&str] = &[
 const DEV_MANIFEST: [(&str, &str); 2] = [
     (
         CLI,
-        "1c85d1e404bd2074b796661a01bcbb20ba0810b68356eed45a4cb0c92e456949",
+        "dff8429d8147fe73ca288d63d1b021fc010cc73e544b912a97c874b5dd001c35",
     ),
     (
         REGISTER,
@@ -659,6 +659,42 @@ fn resolve_dev_node() -> Result<PathBuf, String> {
     Ok(actual)
 }
 
+fn resolve_packaged_cwd_for_os(
+    os: &str,
+    lookup: impl Fn(&str) -> Option<OsString>,
+    is_dir: impl Fn(&Path) -> bool,
+    fallback: &Path,
+) -> PathBuf {
+    let candidate = if os == "windows" {
+        lookup("USERPROFILE")
+            .and_then(|v| sanitize_windows_drive_path(&v))
+            .map(PathBuf::from)
+            .or_else(|| {
+                let drive = lookup("HOMEDRIVE")?;
+                let path = lookup("HOMEPATH")?;
+                let combined = OsString::from(format!(
+                    "{}{}",
+                    drive.to_str()?.trim(),
+                    path.to_str()?.trim()
+                ));
+                sanitize_windows_drive_path(&combined).map(PathBuf::from)
+            })
+    } else {
+        lookup("HOME").and_then(|v| {
+            let path = PathBuf::from(v);
+            if path.is_absolute() {
+                Some(path)
+            } else {
+                None
+            }
+        })
+    };
+    match candidate {
+        Some(dir) if is_dir(&dir) => dir,
+        _ => fallback.to_path_buf(),
+    }
+}
+
 fn spawn_packaged(layout: PortableLayout) -> Result<(std::process::Child, Vec<fs::File>), String> {
     let node = verify_packaged_node(&layout.node, std::env::consts::OS)?;
     let (guards, verified_hex) = verify_packaged_entry(
@@ -667,8 +703,14 @@ fn spawn_packaged(layout: PortableLayout) -> Result<(std::process::Child, Vec<fs
         option_env!("DRONE_NSH_HOST_SHA256"),
     )?;
 
+    let cwd = resolve_packaged_cwd_for_os(
+        std::env::consts::OS,
+        |key| std::env::var_os(key),
+        |path| path.is_dir(),
+        &std::env::temp_dir(),
+    );
     let mut cmd = Command::new(&node);
-    cmd.current_dir(&layout.host_dir);
+    cmd.current_dir(&cwd);
     configure_stdio(&mut cmd);
     cmd.env("DRONE_NSH_PACKAGED", "1")
         .env("DRONE_NSH_HOST_BUNDLE_DIR", &layout.host_dir)
@@ -1203,6 +1245,85 @@ mod tests {
         let result = verify_dev_manifest(&root, false);
         fs::remove_dir_all(root).unwrap();
         assert_eq!(result.unwrap_err(), format!("Host SHA-256 mismatch: {CLI}"));
+    }
+
+    #[test]
+    fn packaged_cwd_resolves_home_on_unix_and_userprofile_on_windows() {
+        let fallback = Path::new("/tmp/drone-fallback");
+        let resources_host = Path::new("/Applications/Drone.app/Contents/Resources/host");
+
+        // macOS / Unix: resolves $HOME when present and existing directory (never Resources/host).
+        let mut unix_env: HashMap<&str, OsString> = HashMap::new();
+        unix_env.insert("HOME", OsString::from("/Users/researcher"));
+        let mac_cwd = resolve_packaged_cwd_for_os(
+            "macos",
+            |k| unix_env.get(k).cloned(),
+            |p| p == Path::new("/Users/researcher"),
+            fallback,
+        );
+        assert_eq!(mac_cwd, PathBuf::from("/Users/researcher"));
+        assert_ne!(mac_cwd, resources_host);
+
+        // macOS / Unix: relative or missing HOME falls back safely (never Resources/host).
+        unix_env.insert("HOME", OsString::from("relative/home"));
+        assert_eq!(
+            resolve_packaged_cwd_for_os("macos", |k| unix_env.get(k).cloned(), |_| true, fallback),
+            fallback
+        );
+        assert_eq!(
+            resolve_packaged_cwd_for_os("macos", |_| None, |_| true, fallback),
+            fallback
+        );
+
+        // Non-existent directory falls back safely.
+        unix_env.insert("HOME", OsString::from("/Users/missing"));
+        assert_eq!(
+            resolve_packaged_cwd_for_os("macos", |k| unix_env.get(k).cloned(), |_| false, fallback),
+            fallback
+        );
+
+        // Windows: resolves USERPROFILE when valid drive path.
+        let mut win_env: HashMap<&str, OsString> = HashMap::new();
+        win_env.insert("USERPROFILE", OsString::from(r"C:\Users\researcher"));
+        let win_cwd = resolve_packaged_cwd_for_os(
+            "windows",
+            |k| win_env.get(k).cloned(),
+            |p| p == Path::new(r"C:\Users\researcher"),
+            fallback,
+        );
+        assert_eq!(win_cwd, PathBuf::from(r"C:\Users\researcher"));
+        assert_ne!(win_cwd, Path::new(r"C:\Program Files\Drone\resources\host"));
+
+        // Windows: falls back to HOMEDRIVE + HOMEPATH when USERPROFILE is absent.
+        win_env.remove("USERPROFILE");
+        win_env.insert("HOMEDRIVE", OsString::from("C:"));
+        win_env.insert("HOMEPATH", OsString::from(r"\Users\researcher"));
+        assert_eq!(
+            resolve_packaged_cwd_for_os("windows", |k| win_env.get(k).cloned(), |_| true, fallback),
+            PathBuf::from(r"C:\Users\researcher")
+        );
+
+        // Windows: rejects poisoned traversal / UNC USERPROFILE and falls back safely.
+        let mut poisoned_win: HashMap<&str, OsString> = HashMap::new();
+        poisoned_win.insert("USERPROFILE", OsString::from(r"C:\Users\..\Evil"));
+        assert_eq!(
+            resolve_packaged_cwd_for_os("windows", |k| poisoned_win.get(k).cloned(), |_| true, fallback),
+            fallback
+        );
+        poisoned_win.insert("USERPROFILE", OsString::from(r"\\attacker.invalid\share"));
+        assert_eq!(
+            resolve_packaged_cwd_for_os("windows", |k| poisoned_win.get(k).cloned(), |_| true, fallback),
+            fallback
+        );
+
+        // DEV_MANIFEST cli.ts hash matches current Drone trunk.
+        assert_eq!(
+            DEV_MANIFEST[0],
+            (
+                CLI,
+                "dff8429d8147fe73ca288d63d1b021fc010cc73e544b912a97c874b5dd001c35"
+            )
+        );
     }
 
     #[test]

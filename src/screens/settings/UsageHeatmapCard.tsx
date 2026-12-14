@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import type { UsageDailyPoint } from "../../client";
 import { language } from "../../i18n";
@@ -27,6 +27,7 @@ export interface UsageHeatmapCardProps {
   readonly dimension: HeatmapDimension;
   readonly onDimensionChange: (next: HeatmapDimension) => void;
   readonly initialSelectedDate?: string | null;
+  readonly availableWidth?: number;
 }
 
 interface PositionedCell {
@@ -58,10 +59,61 @@ const MONTHS_EN = [
   "Dec",
 ] as const;
 
-const CELL_SIZE = 16;
-const CELL_GAP = 4;
-const CELL_PITCH = CELL_SIZE + CELL_GAP;
-const WEEKDAY_LABEL_WIDTH = 34;
+export interface HeatmapLayoutMetrics {
+  readonly cellSize: number;
+  readonly cellGap: number;
+  readonly cellPitch: number;
+  readonly weekdayLabelWidth: number;
+  readonly gridWidth: number;
+  readonly gridHeight: number;
+  readonly totalWidth: number;
+  readonly fitsWithoutScroll: boolean;
+}
+
+const MIN_CELL_SIZE = 8;
+const MAX_CELL_SIZE = 15;
+const CARD_HORIZONTAL_CHROME = 44; // 20px padding * 2 + 2px border + 2px margin
+
+/**
+ * Computes responsive cell & gap dimensions for the 53-week heatmap matrix
+ * (clamped between 8px and 15px cells so default 1200x832 and 1440x900 desktop
+ * windows display all 53 weeks and month labels with zero right-edge clipping,
+ * while very narrow viewports clamp at 8px and scroll horizontally).
+ */
+export function computeHeatmapMetrics(
+  availableCardWidth: number,
+  colCount: number,
+): HeatmapLayoutMetrics {
+  const cols = Math.max(1, colCount);
+  const innerWidth = Math.max(240, availableCardWidth - CARD_HORIZONTAL_CHROME);
+  const weekdayLabelWidth = innerWidth < 680 ? 28 : 34;
+  const gridBudget = Math.max(0, innerWidth - weekdayLabelWidth);
+
+  let cellGap = innerWidth >= 980 ? 4 : innerWidth >= 760 ? 3 : 2;
+  const rawCell = Math.floor((gridBudget - (cols - 1) * cellGap) / cols);
+  let cellSize = Math.max(MIN_CELL_SIZE, Math.min(MAX_CELL_SIZE, rawCell));
+
+  if (cols * cellSize + (cols - 1) * cellGap > gridBudget && cellGap > 2) {
+    cellGap = 2;
+    const retryCell = Math.floor((gridBudget - (cols - 1) * cellGap) / cols);
+    cellSize = Math.max(MIN_CELL_SIZE, Math.min(MAX_CELL_SIZE, retryCell));
+  }
+
+  const cellPitch = cellSize + cellGap;
+  const gridWidth = Math.max(cellSize, cols * cellPitch - cellGap);
+  const gridHeight = 7 * cellSize + 6 * cellGap;
+  const totalWidth = weekdayLabelWidth + gridWidth;
+  return {
+    cellSize,
+    cellGap,
+    cellPitch,
+    weekdayLabelWidth,
+    gridWidth,
+    gridHeight,
+    totalWidth,
+    fitsWithoutScroll: totalWidth <= innerWidth,
+  };
+}
 
 export function formatCompactTokens(tokens: number): string {
   if (!Number.isFinite(tokens) || tokens <= 0) return "0";
@@ -237,8 +289,11 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
     { id: "ui", label: settingsT("usageHeatmapDimUi") },
   ];
 
-  const gridWidth = () => Math.max(CELL_SIZE, grid().weeks.length * CELL_PITCH - CELL_GAP);
-  const gridHeight = 7 * CELL_SIZE + 6 * CELL_GAP;
+  const effectiveCardWidth = () =>
+    props.availableWidth ?? Math.max(360, windowSize().width - 520);
+  const metrics = () => computeHeatmapMetrics(effectiveCardWidth(), grid().weeks.length);
+  const gridWidth = () => metrics().gridWidth;
+  const gridHeight = () => metrics().gridHeight;
 
   const weekdayRowLabels = (): readonly string[] =>
     isZh()
@@ -263,14 +318,15 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
   const popoverCoords = () => {
     const cell = activeCell();
     if (!cell) return null;
+    const m = metrics();
     const estWidth = 344;
     const estHeight = 84;
-    const cellCenterX = cell.col * CELL_PITCH + CELL_SIZE / 2;
-    const left = Math.max(0, Math.min(gridWidth() - estWidth, Math.round(cellCenterX - estWidth / 2)));
+    const cellCenterX = cell.col * m.cellPitch + m.cellSize / 2;
+    const left = Math.max(0, Math.min(Math.max(0, m.gridWidth - estWidth), Math.round(cellCenterX - estWidth / 2)));
     const showBelow = cell.row <= 2;
     const top = showBelow
-      ? cell.row * CELL_PITCH + CELL_SIZE + 8
-      : Math.max(0, cell.row * CELL_PITCH - estHeight - 8);
+      ? cell.row * m.cellPitch + m.cellSize + 8
+      : Math.max(0, cell.row * m.cellPitch - estHeight - 8);
     return { left, top };
   };
 
@@ -366,20 +422,20 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
         </View>
       </View>
 
-      {/* 53-Week × 7-Day Matrix (horizontally scrollable on narrow screens) */}
+      {/* 53-Week × 7-Day Matrix (fluidly sized to fit desktop widths; horizontally scrollable on narrow screens) */}
       <Scroll
         horizontal={true}
         testID="usage-heatmap-scroll"
         style={{ width: "100%" }}
-        contentStyle={{ paddingVertical: 4 }}
+        contentStyle={{ paddingVertical: 4, paddingRight: 8 }}
       >
         <View style={{ gap: 6 }}>
           {/* Month Labels Row */}
           <View
             testID="usage-heatmap-months"
             style={{
-              marginLeft: WEEKDAY_LABEL_WIDTH,
-              width: gridWidth(),
+              marginLeft: metrics().weekdayLabelWidth,
+              width: gridWidth() + 12,
               height: 16,
               position: "relative",
             }}
@@ -389,9 +445,9 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                 <Text
                   style={{
                     position: "absolute",
-                    left: m().col * CELL_PITCH,
+                    left: m().col * metrics().cellPitch,
                     top: 0,
-                    fontSize: 11,
+                    fontSize: 10.5,
                     color: palette().inkSubtle,
                     numberOfLines: 1,
                   }}
@@ -407,20 +463,20 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
             <View
               testID="usage-heatmap-weekdays"
               style={{
-                width: WEEKDAY_LABEL_WIDTH,
-                gap: CELL_GAP,
-                paddingRight: 8,
+                width: metrics().weekdayLabelWidth,
+                gap: metrics().cellGap,
+                paddingRight: 6,
               }}
             >
               <Each of={weekdayRowLabels()} key={(_, idx) => `wd-${idx}`}>
                 {(label) => (
                   <View
                     style={{
-                      height: CELL_SIZE,
+                      height: metrics().cellSize,
                       justifyContent: "center",
                     }}
                   >
-                    <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+                    <Text style={{ fontSize: 10.5, color: palette().inkSubtle }}>
                       {label()}
                     </Text>
                   </View>
@@ -433,14 +489,14 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
               style={{
                 position: "relative",
                 width: gridWidth(),
-                height: gridHeight,
+                height: gridHeight(),
                 flexDirection: "row",
-                gap: CELL_GAP,
+                gap: metrics().cellGap,
               }}
             >
               <Each of={grid().weeks} key={(_, wIdx) => `week-${wIdx}`}>
                 {(week) => (
-                  <View style={{ flexDirection: "column", gap: CELL_GAP }}>
+                  <View style={{ flexDirection: "column", gap: metrics().cellGap }}>
                     <Each of={week()} key={(cell, rIdx) => (cell ? cell.date : `empty-${rIdx}`)}>
                       {(cell) => {
                         const pt = () => cell();
@@ -485,9 +541,9 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
                                 : undefined
                             }
                             style={{
-                              width: CELL_SIZE,
-                              height: CELL_SIZE,
-                              borderRadius: 3.5,
+                              width: metrics().cellSize,
+                              height: metrics().cellSize,
+                              borderRadius: metrics().cellSize >= 12 ? 3.5 : 2.5,
                               backgroundColor: pt() ? HEATMAP_PALETTE[level()] : "transparent",
                               borderWidth: isActive() ? 1.5 : 0,
                               borderColor: isActive() ? "#1E1B4B" : "transparent",

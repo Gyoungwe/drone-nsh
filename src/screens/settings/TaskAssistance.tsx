@@ -40,7 +40,7 @@ export function TaskAssistance(props: {
   const retry = signal(0);
   let generation = 0;
 
-  const accept = (result: FastBrainStatus) => {
+  const accept = (result: FastBrainStatus, seq = generation) => {
     const next: FastBrainStatus = {
       installed: result.installed,
       mode: result.mode,
@@ -51,7 +51,16 @@ export function TaskAssistance(props: {
       localLaya: result.localLaya,
     };
     status.set(next);
-    if (result.localLaya) localLaya.set(normalizeLocalLayaStatus(result.localLaya));
+    if (result.localLaya) {
+      localLaya.set(normalizeLocalLayaStatus(result.localLaya));
+    } else if (result.mode === "local" && !localLaya() && props.client.settings.getLocalLayaStatus) {
+      void props.client.settings
+        .getLocalLayaStatus()
+        .then((laya) => {
+          if (seq === generation) localLaya.set(normalizeLocalLayaStatus(laya));
+        })
+        .catch(() => {});
+    }
     props.onStatusChange?.(next);
   };
 

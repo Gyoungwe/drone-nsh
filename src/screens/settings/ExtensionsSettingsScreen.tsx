@@ -19,7 +19,7 @@ import { settingsTabToUsageKey, trackUsageEvent } from "../../lib/usage-telemetr
 import { InlineBanner, V2Button } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { PAGE, pageStyle } from "../../theme/page";
+import { isCompactWidth, PAGE, pageStyle } from "../../theme/page";
 import { AcpMcpSection, type McpConnectorItem } from "./AcpMcpSection";
 import { GeneralFastBrainSection } from "./GeneralFastBrainSection";
 import {
@@ -156,8 +156,23 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         },
       );
     }
-    safe(client.settings.listProviders(), (list) => providers.set(list));
-    safe(client.settings.listModels(), (list) => models.set(list));
+    let loadedProviders: ProviderAuthInfo[] | null = null;
+    let loadedModels: ModelInfo[] | null = null;
+    const syncLoadedCatalog = () => {
+      if (loadedProviders && loadedModels) {
+        props.onModelsChanged?.(connectedModels(loadedModels, loadedProviders));
+      }
+    };
+    safe(client.settings.listProviders(), (list) => {
+      providers.set(list);
+      loadedProviders = list;
+      syncLoadedCatalog();
+    });
+    safe(client.settings.listModels(), (list) => {
+      models.set(list);
+      loadedModels = list;
+      syncLoadedCatalog();
+    });
     safe(client.settings.listSkills(), (list) => skills.set(list));
     safe(client.extensions?.listBuiltin(), (list) => builtinExtensions.set(list));
     safe(client.extensions?.listLocal(), (list) => localExtensions.set(list));
@@ -182,6 +197,12 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
 
   const effectiveWidth = () => props.stageWidth ?? windowSize().width;
   const isWide = () => effectiveWidth() >= 720 && windowSize().width > 1080;
+  const contentWidth = () => {
+    const stage = Math.min(effectiveWidth(), PAGE.maxWidth);
+    const padX = isCompactWidth(windowSize().width) ? 24 : 40;
+    const inner = Math.max(320, stage - padX);
+    return isWide() ? Math.max(360, inner - 212 - 20) : inner;
+  };
 
   const navItems = (): NavItem[] => [
     {
@@ -309,6 +330,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       <If when={currentDomain() === "usage"}>
         <UsageStatsSection
           client={props.client}
+          contentWidth={contentWidth()}
           initialSelectedDate={props.initialUsageSelectedDate}
           onUsageReset={() => {
             void props.client.settings.listSkills().then(

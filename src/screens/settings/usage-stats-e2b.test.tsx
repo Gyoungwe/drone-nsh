@@ -3,6 +3,7 @@ import { createDroneClient, RustPipeDriver, type PipeTransport } from "../../cli
 import { isSafeUsageKey, isValidUsageCategory, trackUsageEvent } from "../../lib/usage-telemetry";
 import {
   buildHeatmapGrid,
+  computeHeatmapMetrics,
   formatCompactTokens,
   formatHeatmapDateLabel,
   formatUsd,
@@ -274,4 +275,42 @@ test("E2b-heatmap-ui: older host without settings.getUsageStats degrades cleanly
   await app.waitFor("id:settings-tab-usage");
   await app.waitFor("id:usage-unsupported-hint");
   expect(app.shows("id:usage-heatmap-card")).toBe(false);
+});
+
+test("P2-2: 53-week heatmap metrics fit cleanly at 1200x832 and 1440x900 without right-edge clipping", async () => {
+  // 1200x832 default desktop window: Settings content column is ~680px wide
+  const m1200 = computeHeatmapMetrics(680, 53);
+  expect(m1200.fitsWithoutScroll).toBe(true);
+  expect(m1200.cellSize).toBeGreaterThanOrEqual(8);
+  expect(m1200.totalWidth).toBeLessThanOrEqual(680 - 44);
+
+  // 1440x900 desktop window: Settings content column is ~920px wide
+  const m1440 = computeHeatmapMetrics(920, 53);
+  expect(m1440.fitsWithoutScroll).toBe(true);
+  expect(m1440.cellSize).toBeGreaterThanOrEqual(12);
+  expect(m1440.totalWidth).toBeLessThanOrEqual(920 - 44);
+
+  // Wide display clamps cellSize at max 15px
+  const mWide = computeHeatmapMetrics(1400, 53);
+  expect(mWide.fitsWithoutScroll).toBe(true);
+  expect(mWide.cellSize).toBe(15);
+
+  // Narrow viewport clamps cellSize at min 8px and enables horizontal scroll
+  const mNarrow = computeHeatmapMetrics(420, 53);
+  expect(mNarrow.cellSize).toBe(8);
+  expect(mNarrow.fitsWithoutScroll).toBe(false);
+
+  // Render at 1200x832 and verify all 53 weeks (including today's rightmost cell) and full KPI subline render
+  const app = await open("./__s3_32b_harness__.tsx", {
+    width: 1200,
+    height: 832,
+    platform: "macos",
+    host: { params: { initialTab: "usage" } },
+  });
+  await app.waitFor("id:usage-heatmap-grid");
+  await app.waitFor("id:usage-total-all-subline");
+  const now = new Date();
+  const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  await app.waitFor(`id:heatmap-cell-${todayYmd}`);
+  expect(app.texts().join("\n")).toContain("插件/工具");
 });
