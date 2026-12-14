@@ -1199,7 +1199,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                         style={{
                           width: 20,
                           height: 20,
-                          borderRadius: 10,
+                          borderRadius: RADIUS.pill,
                           backgroundColor: ANNOTATION_COLOR_STYLE[color()].dot,
                           borderWidth: activeAnnColor() === color() ? 2 : 1,
                           borderColor: activeAnnColor() === color() ? palette().ink : palette().border,
@@ -1388,7 +1388,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
               style={{
                 width: 3,
                 height: 44,
-                borderRadius: 2,
+                borderRadius: RADIUS.pill,
                 backgroundColor: palette().borderStrong,
               }}
             />
@@ -2055,7 +2055,7 @@ export function stitchContinuousPdfHtml(
     .filter(Boolean)
     .join("\n");
 
-  const sectionStyle = `<style>section[data-page]{position:relative;margin-bottom:16px;}.drone-page-badge{font:500 11px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;color:#64748b;padding:4px 10px;margin:0 0 6px;border-bottom:1px solid rgba(148,163,184,0.28);user-select:none;}</style>`;
+  const sectionStyle = `<style>section[data-page]{position:relative;margin-bottom:16px;}.drone-page-badge{font:500 11px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;color:${palette().inkSubtle};padding:4px 10px;margin:0 0 6px;border-bottom:1px solid ${palette().border};user-select:none;}</style>`;
   const safeFocus =
     typeof focusPage === "number" && Number.isFinite(focusPage) && focusPage >= 1
       ? Math.floor(focusPage)

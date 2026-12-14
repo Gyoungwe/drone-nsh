@@ -1,7 +1,8 @@
 import { Scroll, signal, windowSize, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { AskQuestionItem, AskRequest } from "../../client";
-import { MetaTag, V2Button } from "../../primitives";
+import { language } from "../../i18n";
+import { fieldStyle, MetaTag, V2Button } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import { ct } from "./strings";
 
@@ -179,7 +180,7 @@ export function InlineAskCard(props: InlineAskCardProps) {
                               width: 16,
                               height: 16,
                               flexShrink: 0,
-                              borderRadius: 4,
+                              borderRadius: RADIUS.tag,
                               borderWidth: 1.5,
                               alignItems: "center",
                               justifyContent: "center",
@@ -207,7 +208,7 @@ export function InlineAskCard(props: InlineAskCardProps) {
                               width: 16,
                               height: 16,
                               flexShrink: 0,
-                              borderRadius: 8,
+                              borderRadius: RADIUS.pill,
                               borderWidth: 1.5,
                               alignItems: "center",
                               justifyContent: "center",
@@ -220,7 +221,7 @@ export function InlineAskCard(props: InlineAskCardProps) {
                                 style={{
                                   width: 8,
                                   height: 8,
-                                  borderRadius: 4,
+                                  borderRadius: RADIUS.pill,
                                   backgroundColor: palette().ink,
                                 }}
                               />
@@ -251,15 +252,10 @@ export function InlineAskCard(props: InlineAskCardProps) {
                 placeholder={ct("conv.askNotePlaceholder")}
                 onChange={(e) => setNote(q().id, e.value)}
                 style={{
-                  minHeight: 34,
-                  borderRadius: RADIUS.control,
-                  borderWidth: 1,
+                  ...fieldStyle(),
                   borderColor: palette().border,
                   backgroundColor: palette().surfaceSubtle,
                   paddingHorizontal: 12,
-                  paddingVertical: 7,
-                  fontSize: 12,
-                  color: palette().ink,
                 }}
               />
             </View>
@@ -285,7 +281,7 @@ export function InlineAskCard(props: InlineAskCardProps) {
             disabled={!start()}
             onPress={() => page.set(start() / perPage() - 1)}
           >
-            上一页
+            {language() === "zh" ? "上一页" : "Previous"}
           </V2Button>
           <Text style={{ fontSize: 12, color: palette().inkMuted }}>
             {start() / perPage() + 1 + "/" + pages()}
@@ -297,7 +293,7 @@ export function InlineAskCard(props: InlineAskCardProps) {
             size="sm"
             onPress={() => page.set(start() / perPage() + 1)}
           >
-            下一页
+            {language() === "zh" ? "下一页" : "Next"}
           </V2Button>
         </If>
         <If when={start() + perPage() >= props.request.questions.length}>

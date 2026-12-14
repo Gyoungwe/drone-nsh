@@ -30,7 +30,6 @@ export function PopoverCard(props: PopoverCardProps) {
       defaultOpen={props.defaultOpen}
       placement={props.placement ?? "bottom"}
       offset={6}
-      testID={props.testID}
       trigger={props.trigger}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}
       popupStyle={{
@@ -42,7 +41,7 @@ export function PopoverCard(props: PopoverCardProps) {
         minWidth: 180,
       }}
     >
-      {props.children}
+      <View testID={props.testID}>{props.children}</View>
     </Popover>
   );
 }

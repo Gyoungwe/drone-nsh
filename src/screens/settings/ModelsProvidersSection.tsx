@@ -885,7 +885,7 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                                   style={{
                                     width: 15,
                                     height: 15,
-                                    borderRadius: 4,
+                                    borderRadius: RADIUS.tag,
                                     borderWidth: 1,
                                     borderColor: isEnabled() ? palette().primary : palette().borderStrong,
                                     backgroundColor: isEnabled() ? palette().primary : palette().surface,

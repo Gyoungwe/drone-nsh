@@ -280,7 +280,7 @@ export function LiteratureReaderToolbar(props: LiteratureReaderToolbarProps) {
                 gap: 6,
                 paddingHorizontal: 8,
                 paddingVertical: 5,
-                borderRadius: 6,
+                borderRadius: RADIUS.tag,
                 backgroundColor: palette().canvas,
               }}
             >

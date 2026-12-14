@@ -243,7 +243,7 @@ test("E2E 4: LiteratureScreen categories, DOI import, zero Zotero, hidden instit
   await app.waitFor("id:lit-translate-result");
   expect(app.texts().join("\n")).toContain("【学术译文】");
 
-  await app.press("id:lit-reader-right-tabs >> 问蜻蜓");
+  await app.press("id:lit-reader-right-tabs >> 文献助手");
   await app.waitFor("id:lit-ask-quick-innovation");
   await app.press("id:lit-ask-quick-innovation");
   await app.waitFor("id:lit-ask-citation");

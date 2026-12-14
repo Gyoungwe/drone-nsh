@@ -283,7 +283,7 @@ export function MessageRow(props: MessageRowProps) {
                       }}
                     >
                       <Text style={{ fontSize: 11, color: palette().info }}>
-                        {isImageAttachment({ kind: "file", name: att().name, path: att().path }) ? "🖼" : "📎"}
+                        {isImageAttachment({ kind: "file", name: att().name, path: att().path }) ? "◫" : "▫"}
                       </Text>
                       <Text
                         style={{
@@ -452,7 +452,7 @@ export function MessageRow(props: MessageRowProps) {
                               <View
                                 style={{
                                   backgroundColor: palette().surfaceSubtle,
-                                  borderRadius: 4,
+                                  borderRadius: RADIUS.tag,
                                   paddingHorizontal: 6,
                                   paddingVertical: 3,
                                   marginTop: 2,
@@ -535,7 +535,7 @@ export function MessageRow(props: MessageRowProps) {
                     width: 2,
                     height: 14,
                     backgroundColor: palette().stream.mid,
-                    borderRadius: 1,
+                    borderRadius: RADIUS.none,
                   }}
                 />
               ) : undefined
@@ -613,7 +613,7 @@ export function MessageRow(props: MessageRowProps) {
                     textOverflow: "ellipsis",
                   }}
                 >
-                  {handoff()?.task || handoff()?.title || handoff()?.summary || "子任务"}
+                  {handoff()?.task || handoff()?.title || handoff()?.summary || (language() === "zh" ? "子任务" : "Subtask")}
                 </Text>
               </View>
 

@@ -16,7 +16,7 @@ export function CardFrame(props: Frame & { title?: string; trailing?: JSX.Elemen
   const compact = props.density === "compact";
   return <View testID={props.testID} style={{
     ...(props.fill ? { flex: 1 } : {}),
-    borderRadius: compact ? 12 : RADIUS.panel, borderWidth: 1, borderColor: palette().border,
+    borderRadius: compact ? RADIUS.overlay : RADIUS.panel, borderWidth: 1, borderColor: palette().border,
     backgroundColor: palette().surface, padding: compact ? 12 : 16, gap: compact ? 8 : 12,
   }}>
     <If when={Boolean(props.title)}>

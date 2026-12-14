@@ -1,8 +1,7 @@
 import { Scroll, Text, View, windowSize } from "nsh";
-import { Dialog } from "nsh/base";
 import { language } from "../../i18n";
-import { V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { EditorialModal } from "../../primitives";
+import { DEVICE_PREVIEW_TOKENS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { IPHONE_16_PRO } from "./constants";
 import { MobileAppShell, type MobileAppShellProps } from "./MobileAppShell";
 
@@ -21,55 +20,18 @@ export interface MobilePreviewModalProps extends Omit<MobileAppShellProps, "inPr
  */
 export function MobilePreviewModal(props: MobilePreviewModalProps) {
   const isZh = () => language() === "zh";
-  const needsScroll = () => windowSize().height < IPHONE_16_PRO.height + 96;
+  const scrollHeight = () => Math.max(360, Math.min(windowSize().height - 140, IPHONE_16_PRO.height + 28));
 
   const renderDeviceBezel = () => (
     <View style={{ alignItems: "center", gap: 10 }}>
-      {/* Top Preview Chrome Header */}
-      <View
-        style={{
-          width: IPHONE_16_PRO.width + 20,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          paddingHorizontal: 6,
-        }}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text
-            testID="mobile-preview-device-label"
-            style={{
-              fontSize: TYPOGRAPHY.fontSize.sm,
-              fontWeight: "600",
-              color: palette().surface,
-              fontVariant: [...TYPOGRAPHY.tabularNums],
-            }}
-          >
-            {`${IPHONE_16_PRO.label} pt`}
-          </Text>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: "#D4D4D0" }}>
-            {isZh() ? "实时交互预览" : "Live Interactive"}
-          </Text>
-        </View>
-        <V2Button
-          testID="mobile-preview-close"
-          variant="secondary"
-          size="xs"
-          accessibilityLabel={isZh() ? "关闭手机端预览" : "Close mobile preview"}
-          onPress={props.onClose}
-        >
-          {isZh() ? "关闭 ✕" : "Close ✕"}
-        </V2Button>
-      </View>
-
       {/* Outer Titanium-style Bezel */}
       <View
         style={{
           padding: 10,
-          borderRadius: 48,
-          backgroundColor: "#141414",
+          borderRadius: DEVICE_PREVIEW_TOKENS.outerRadius,
+          backgroundColor: DEVICE_PREVIEW_TOKENS.bezelBg,
           borderWidth: 2,
-          borderColor: "#3A3A38",
+          borderColor: DEVICE_PREVIEW_TOKENS.bezelBorder,
         }}
       >
         {/* Exact 393 × 852 pt iPhone 16 Pro Logical Viewport */}
@@ -78,7 +40,7 @@ export function MobilePreviewModal(props: MobilePreviewModalProps) {
           style={{
             width: IPHONE_16_PRO.width,
             height: IPHONE_16_PRO.height,
-            borderRadius: 38,
+            borderRadius: DEVICE_PREVIEW_TOKENS.screenRadius,
             backgroundColor: palette().canvas,
             overflow: "hidden",
             flexDirection: "column",
@@ -113,7 +75,7 @@ export function MobilePreviewModal(props: MobilePreviewModalProps) {
                 width: 120,
                 height: 32,
                 borderRadius: RADIUS.pill,
-                backgroundColor: "#0A0A0A",
+                backgroundColor: DEVICE_PREVIEW_TOKENS.islandBg,
               }}
             />
             <Text
@@ -179,42 +141,22 @@ export function MobilePreviewModal(props: MobilePreviewModalProps) {
   );
 
   return (
-    <Dialog
+    <EditorialModal
       open={props.open}
-      role="dialog"
-      accessibilityLabel={IPHONE_16_PRO.label}
-      closeOnBackdropPress={true}
-      closeOnEscape={true}
-      animation="fade"
+      size="md"
+      title={`${IPHONE_16_PRO.label} pt`}
+      subtitle={isZh() ? "实时交互预览" : "Live Interactive"}
+      onClose={props.onClose}
+      closeTestID="mobile-preview-close"
       testID={props.testID ?? "mobile-preview-modal"}
-      onOpenChange={(e) => {
-        if (!e.open) props.onClose();
-      }}
-      backdropStyle={{
-        backgroundColor: "rgba(10, 10, 10, 0.72)",
-      }}
-      style={{
-        width: "100%",
-        height: "100%",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: "transparent",
-        paddingVertical: 16,
-        paddingHorizontal: 16,
-      }}
     >
-      <If when={needsScroll()}>
-        <Scroll
-          testID="mobile-preview-scroll"
-          style={{ width: "100%", maxHeight: "100%" }}
-          contentStyle={{ alignItems: "center", paddingVertical: 12 }}
-        >
-          {renderDeviceBezel()}
-        </Scroll>
-      </If>
-      <If when={!needsScroll()}>{renderDeviceBezel()}</If>
-    </Dialog>
+      <Scroll
+        testID="mobile-preview-scroll"
+        style={{ width: "100%", maxHeight: scrollHeight() }}
+        contentStyle={{ alignItems: "center", paddingVertical: 4 }}
+      >
+        {renderDeviceBezel()}
+      </Scroll>
+    </EditorialModal>
   );
 }

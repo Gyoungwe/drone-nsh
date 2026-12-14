@@ -20,7 +20,7 @@ import {MemorySources} from "../conversation/Sources";
 import {railWidth,sessionTitle,workspaceLabel} from "../conversation/layout";
 import { HorizonStreamBar } from "../../motion";
 import { EditorialSheet } from "../../primitives";
-import { palette } from "../../theme";
+import { palette, RADIUS } from "../../theme";
 import { MobileTabBar } from "./MobileTabBar";
 import {
   RightInspectorPane,
@@ -412,7 +412,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
                 {...pan.panHandlers}
                 style={{ position: "absolute", top: 0, bottom: 0, left: -5, width: 12, justifyContent: "center", alignItems: "center" }}
               >
-                <View style={{ height: 38, width: 3, backgroundColor: palette().borderStrong, borderRadius: 2 }} />
+                <View style={{ height: 38, width: 3, backgroundColor: palette().borderStrong, borderRadius: RADIUS.pill }} />
               </View>
             </View>
           </If>

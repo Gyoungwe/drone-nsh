@@ -1,8 +1,7 @@
-import { modalStyle } from "../../primitives/EditorialModal";
-import { batch, signal, Text, View, windowSize } from "nsh";
-import { Dialog } from "nsh/base";
+import { batch, signal, Text } from "nsh";
 import type { AskRequest, DroneClient, DroneEvent, PermissionRequest, SessionDetail } from "../../client";
-import { V2Button } from "../../primitives";
+import { language } from "../../i18n";
+import { EditorialModal, V2Button } from "../../primitives";
 import { palette } from "../../theme";
 import { createAnswerDraft, InlineAskCard } from "./InlineAskCard";
 import { PermissionApprovalCard } from "./PermissionApprovalCard";
@@ -102,32 +101,47 @@ export function createReviews() {
 
 export function ReviewDialogs(props: { reviews: ReturnType<typeof createReviews>; client: DroneClient }) {
   const reviews = props.reviews;
+  const isZh = () => language() === "zh";
   const defer = () => { if (!reviews.busy()) reviews.later.set(true); };
-  const position = () => "第 " + (reviews.processed() + 1) + "/" + (reviews.processed() + reviews.pending().length) + " 条";
+  const position = () => {
+    const cur = reviews.processed() + 1;
+    const total = reviews.processed() + reviews.pending().length;
+    return isZh() ? `第 ${cur}/${total} 条` : `${cur} of ${total}`;
+  };
   return (
     <Each of={reviews.pending().slice(0, 1)} key={key}>
       {entry => {
         const item = entry();
         const ask = "questions" in item;
         const draft = ask ? createAnswerDraft() : undefined;
-        const title = ask ? "待确认问题" : "操作审批";
+        const title = () =>
+          ask
+            ? (isZh() ? "待确认问题" : "Questions to confirm")
+            : (isZh() ? "操作审批" : "Action approval");
         return (
-          <Dialog open={!reviews.later()} testID="review-dialog" backdropTestID="review-backdrop"
-            autoFocus={true} animation="none" role={ask ? "dialog" : "alertdialog"}
-            accessibilityLabel={title} closeOnBackdropPress={false} closeOnEscape={!reviews.busy()}
-            closeOnSwipe={false} onOpenChange={event => { if (!event.open) defer(); }}
-            backdropStyle={{ backgroundColor: palette().backdrop }}
-            style={{ ...modalStyle(ask ? 600 : 540), maxHeight: "94%",
-              top: windowSize().width < 600 ? -44 : 0,
-              padding: windowSize().width < 480 ? 16 : 22 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-              <Text style={{ fontSize: 17, color: palette().ink, fontWeight: "600" }}>{title}</Text>
-              <Text testID="review-position" style={{ fontSize: 12, color: palette().inkMuted }}>{position()}</Text>
-              <View style={{ flex: 1 }} />
-              <V2Button testID="review-later" variant="ghost" size="sm" disabled={reviews.busy()} onPress={defer}>稍后</V2Button>
-            </View>
+          <EditorialModal
+            open={!reviews.later()}
+            testID="review-dialog"
+            backdropTestID="review-backdrop"
+            title={title()}
+            badgeText={position()}
+            badgeTestID="review-position"
+            tone={ask ? "default" : "danger"}
+            size={ask ? "lg" : "md"}
+            closeOnBackdropClick={false}
+            closeOnEscape={!reviews.busy()}
+            animation="none"
+            onClose={defer}
+            headerTrailing={
+              <V2Button testID="review-later" variant="ghost" size="sm" disabled={reviews.busy()} onPress={defer}>
+                {isZh() ? "稍后" : "Later"}
+              </V2Button>
+            }
+          >
             <If when={reviews.failed()}>
-              <Text style={{ color: palette().destructive, fontSize: 12 }}>操作未完成，请重试。</Text>
+              <Text style={{ color: palette().destructive, fontSize: 12 }}>
+                {isZh() ? "操作未完成，请重试。" : "Action did not complete. Please retry."}
+              </Text>
             </If>
             {ask ? (
               <InlineAskCard request={item} draft={draft} busy={reviews.busy()}
@@ -136,7 +150,7 @@ export function ReviewDialogs(props: { reviews: ReturnType<typeof createReviews>
               <PermissionApprovalCard request={item} busy={reviews.busy()}
                 onDecision={(id, decision) => reviews.submit(item, () => props.client.ops.approveAction(id, decision))} />
             )}
-          </Dialog>
+          </EditorialModal>
         );
       }}
     </Each>

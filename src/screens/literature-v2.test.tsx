@@ -123,7 +123,7 @@ describe("LiteratureScreen v2 (NSH-8d)", () => {
     await app.waitUntil(() => app.texts().join("\n").includes("[Academic Translation]"));
 
     // Tab 2: In-page Ask Dragonfly (quick prompt + custom question, stays in reader view)
-    await app.press("id:lit-reader-right-tabs >> 问蜻蜓");
+    await app.press("id:lit-reader-right-tabs >> 文献助手");
     await app.waitFor("id:lit-ask-quick-innovation");
     await app.press("id:lit-ask-quick-innovation");
     await app.waitFor("id:lit-ask-citation");

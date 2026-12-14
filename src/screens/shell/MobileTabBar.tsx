@@ -1,7 +1,7 @@
 import { safeArea, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { t, type I18nKey } from "../../i18n";
-import { palette, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import type { ShellRoute } from "./SidebarPane";
 import { shellStr } from "./strings";
 
@@ -108,7 +108,7 @@ export function MobileTabBar(props: MobileTabBarProps) {
                     style={{
                       minWidth: 16,
                       height: 16,
-                      borderRadius: 999,
+                      borderRadius: RADIUS.pill,
                       backgroundColor: palette().ink,
                       paddingHorizontal: 4,
                       alignItems: "center",

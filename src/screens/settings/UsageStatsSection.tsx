@@ -16,10 +16,11 @@ import {
   InlineBanner,
   MetaTag,
   Segmented,
+  StatusChip,
   V2Button,
   type SegmentedOption,
 } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { HEATMAP_SCALE, palette, RADIUS, TYPOGRAPHY, USAGE_CATEGORY_COLORS } from "../../theme";
 import { extractErrorMessage } from "./helpers";
 import { settingsT } from "./strings";
 import {
@@ -102,20 +103,7 @@ function categoryBadgeLabel(cat: UsageCategory): string {
 }
 
 function categoryBarColor(cat: UsageCategory): string {
-  switch (cat) {
-    case "skills":
-      return "#4349CC";
-    case "mcp":
-      return "#6972E2";
-    case "connectors":
-      return "#0284C7";
-    case "plugins":
-      return "#7C3AED";
-    case "tools":
-      return "#059669";
-    case "ui":
-      return "#525252";
-  }
+  return USAGE_CATEGORY_COLORS[cat];
 }
 
 function safeNonNegInt(value: unknown): number {
@@ -464,14 +452,14 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                     gap: 4,
                     borderLeftWidth: idx() === 0 ? 0 : 1,
                     borderLeftColor: palette().border,
-                    backgroundColor: isSelected() ? "#F5F6FF" : "transparent",
+                    backgroundColor: isSelected() ? palette().surfaceSubtle : "transparent",
                   }}
                 >
                   <Text
                     style={{
                       fontSize: 11,
                       fontWeight: isSelected() ? "600" : "400",
-                      color: isSelected() ? "#4349CC" : palette().inkSubtle,
+                      color: isSelected() ? palette().ink : palette().inkSubtle,
                       numberOfLines: 1,
                     }}
                   >
@@ -482,7 +470,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                     style={{
                       fontSize: 20,
                       fontWeight: "700",
-                      color: isSelected() ? "#312E81" : palette().ink,
+                      color: palette().ink,
                       fontVariant: [...TYPOGRAPHY.tabularNums],
                     }}
                   >
@@ -617,7 +605,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                             style={{
                               fontSize: 11,
                               fontWeight: "600",
-                              color: "#4349CC",
+                              color: palette().inkMuted,
                               fontVariant: [...TYPOGRAPHY.tabularNums],
                               minWidth: 50,
                               textAlign: "right",
@@ -654,8 +642,8 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                       <View
                         style={{
                           height: 5,
-                          borderRadius: 3,
-                          backgroundColor: "#EFF1F6",
+                          borderRadius: RADIUS.pill,
+                          backgroundColor: HEATMAP_SCALE[0],
                           overflow: "hidden",
                         }}
                       >
@@ -663,8 +651,8 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                           style={{
                             height: 5,
                             width: `${pct()}%`,
-                            borderRadius: 3,
-                            backgroundColor: "#4349CC",
+                            borderRadius: RADIUS.pill,
+                            backgroundColor: palette().ink,
                           }}
                         />
                       </View>
@@ -770,8 +758,8 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                       <View
                         style={{
                           height: 5,
-                          borderRadius: 3,
-                          backgroundColor: "#EFF1F6",
+                          borderRadius: RADIUS.pill,
+                          backgroundColor: HEATMAP_SCALE[0],
                           overflow: "hidden",
                         }}
                       >
@@ -779,7 +767,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                           style={{
                             height: 5,
                             width: `${pct()}%`,
-                            borderRadius: 3,
+                            borderRadius: RADIUS.pill,
                             backgroundColor: categoryBarColor(item().category),
                           }}
                         />
@@ -832,27 +820,11 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                     borderTopColor: palette().border,
                   }}
                 >
-                  <View
-                    style={{
-                      paddingHorizontal: 8,
-                      paddingVertical: 2,
-                      borderRadius: RADIUS.pill,
-                      backgroundColor: isPromote() ? palette().okSurface : palette().warnSurface,
-                      flexShrink: 0,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 10,
-                        fontWeight: "600",
-                        color: isPromote() ? palette().ok : palette().warn,
-                      }}
-                    >
-                      {isPromote()
-                        ? settingsT("usageRecPromoteBadge")
-                        : settingsT("usageRecRetireBadge")}
-                    </Text>
-                  </View>
+                  <StatusChip tone={isPromote() ? "ok" : "warn"}>
+                    {isPromote()
+                      ? settingsT("usageRecPromoteBadge")
+                      : settingsT("usageRecRetireBadge")}
+                  </StatusChip>
                   <Text
                     style={{
                       fontSize: 12,

@@ -102,7 +102,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
   const draftTitle = signal("");
   const draftTask = signal("");
   const draftTime = signal("08:30");
-  const draftRhythm = signal("每天 08:30");
+  const draftRhythm = signal(zh() ? "每天 08:30" : "daily 08:30");
 
   const editingId = signal<string | null>(null);
   const editTitleDraft = signal("");

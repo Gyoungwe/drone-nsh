@@ -314,7 +314,7 @@ export function MobileChatView(props: MobileChatViewProps) {
             borderRadius: RADIUS.control,
           }}
         >
-          <Text style={{ fontSize: 18, color: palette().ink }}>☰</Text>
+          <Text style={{ fontSize: 18, color: palette().ink }}>≡</Text>
         </Button>
 
         <View style={{ flex: 1, minWidth: 0, alignItems: "center" }}>
@@ -325,7 +325,7 @@ export function MobileChatView(props: MobileChatViewProps) {
                 style={{
                   width: 7,
                   height: 7,
-                  borderRadius: 999,
+                  borderRadius: RADIUS.pill,
                   backgroundColor: palette().ok,
                 }}
               />

@@ -3,6 +3,7 @@ import { effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { DroneClient, FastBrainStatus, LocalLayaStatusView } from "../../client";
 import {
+  fieldStyle,
   InlineBanner,
   MetaTag,
   Segmented,
@@ -491,15 +492,7 @@ export function TaskAssistance(props: {
                     }
                     update(props.client.settings.setFastBrainKey(text.trim()));
                   }}
-                  style={{
-                    height: 34,
-                    borderRadius: RADIUS.control,
-                    paddingHorizontal: 10,
-                    borderWidth: 1,
-                    borderColor: palette().borderStrong,
-                    backgroundColor: palette().canvas,
-                    color: palette().ink,
-                  }}
+                  style={fieldStyle()}
                 />
               </View>
             </If>

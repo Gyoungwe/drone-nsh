@@ -7,13 +7,13 @@ import {
   signal,
   Text,
   View,
-  WebView,
   windowSize,
 } from "nsh";
 import { TextView } from "nsh/base";
 import { language } from "../i18n";
 import { MetaTag, V2Button } from "../primitives";
 import { openLocalAttachment } from "../screens/conversation/files";
+import { LazyArtifactWebView } from "../screens/literature/LazyArtifactWebView";
 import { openSafePreviewLink, sanitizeBotDocPreviewMarkdown } from "../screens/ops/doc-preview";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 import {
@@ -673,26 +673,20 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
         </View>
       </If>
 
-      {/* 7. HTML / SVG sandboxed rendered preview */}
+      {/* 7. HTML / SVG sandboxed rendered preview (reuses LazyArtifactWebView with error recovery & progress bar) */}
       <If when={isContentReady() && fmt().kind === "html" && viewMode() === "rendered"}>
-        <View
-          testID="artifact-preview-html"
-          style={{
-            borderRadius: RADIUS.control,
-            borderWidth: 1,
-            borderColor: palette().border,
-            backgroundColor: palette().surface,
-            overflow: "hidden",
-          }}
-        >
-          <WebView
+        <View testID="artifact-preview-html">
+          <LazyArtifactWebView
+            open={true}
+            kind="html"
+            hideHeader={true}
+            height={Math.min(420, previewMaxHeight())}
+            pdfHtml={buildHtmlPreviewDocument(props.artifact.content ?? "", fmt().isSvg)}
             testID="artifact-preview-webview"
-            html={buildHtmlPreviewDocument(props.artifact.content ?? "", fmt().isSvg)}
-            incognito={true}
-            zoomable={true}
-            style={{
-              height: Math.min(420, previewMaxHeight()),
-              backgroundColor: palette().surface,
+            onClose={() => viewMode.set("source")}
+            onRetry={() => {
+              viewMode.set("source");
+              queueMicrotask(() => viewMode.set("rendered"));
             }}
           />
         </View>

@@ -257,7 +257,7 @@ export function LiteratureTable(props: LiteratureTableProps) {
                   style={{
                     width: 16,
                     height: 16,
-                    borderRadius: 4,
+                    borderRadius: RADIUS.tag,
                     borderWidth: 1,
                     borderColor: checked ? palette().ink : palette().borderStrong,
                     backgroundColor: checked ? palette().ink : palette().surface,

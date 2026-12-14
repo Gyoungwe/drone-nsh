@@ -42,6 +42,8 @@ export interface LazyArtifactWebViewProps {
   hideHeader?: boolean;
   /** Stretch WebView to fill available vertical space (immersive reader mode). */
   fillHeight?: boolean;
+  /** Optional explicit height when `fillHeight` is false (defaults to 300). */
+  height?: number;
   /** Test ID applied directly to the mounted `<WebView>` element. */
   testID?: string;
 }
@@ -329,7 +331,7 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
                       backgroundColor: palette().canvas,
                     }
                   : {
-                      height: 300,
+                      height: props.height ?? 300,
                       backgroundColor: palette().canvas,
                     }
               }

@@ -5,7 +5,7 @@ import { detectArtifactFormat } from "../../app/artifact-preview-format";
 import type { ArtifactPreviewState } from "../../app/use-drone-app";
 import type { DroneClient, WorkspaceEntry } from "../../client";
 import { language } from "../../i18n";
-import { MetaTag, V2Button } from "../../primitives";
+import { EditorialSheet, MetaTag, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { pathTail } from "../../text";
 import { filterVisibleEntries } from "../shell/hidden-files";
@@ -152,32 +152,22 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
   const rootTitle = () => props.rootLabel?.trim() || pathTail(props.rootCwd) || (isZh() ? "项目目录" : "Workspace");
 
   return (
-    <If when={props.open}>
+    <EditorialSheet
+      open={props.open}
+      side="bottom"
+      hideHeader={true}
+      padding={0}
+      height="92%"
+      onClose={props.onClose}
+      testID={props.testID ?? "mobile-host-files-sheet"}
+    >
       <View
-        testID={props.testID ?? "mobile-host-files-sheet"}
         style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          zIndex: 40,
-          backgroundColor: palette().backdrop,
-          justifyContent: "flex-end",
+          flex: 1,
+          backgroundColor: palette().surface,
+          overflow: "hidden",
         }}
       >
-        <View
-          style={{
-            flex: 1,
-            marginTop: 28,
-            backgroundColor: palette().surface,
-            borderTopLeftRadius: RADIUS.dialog,
-            borderTopRightRadius: RADIUS.dialog,
-            borderTopWidth: 1,
-            borderColor: palette().border,
-            overflow: "hidden",
-          }}
-        >
           {/* Header */}
           <View
             style={{
@@ -410,7 +400,7 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
                       >
                         <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
                           <Text style={{ fontSize: 13, color: palette().inkMuted }}>
-                            {isDir() ? "📁" : "📄"}
+                            {isDir() ? "▤" : "▫"}
                           </Text>
                           <Text
                             style={{
@@ -482,7 +472,6 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
             </View>
           </If>
         </View>
-      </View>
-    </If>
+    </EditorialSheet>
   );
 }

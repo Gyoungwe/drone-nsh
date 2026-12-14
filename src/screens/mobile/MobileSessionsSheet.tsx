@@ -2,8 +2,7 @@ import { Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
-import { CountBadge, V2Button } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
+import { CountBadge, EditorialSheet, fieldStyle, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { sessionTitle } from "../conversation/layout";
 import {
@@ -61,31 +60,23 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
   };
 
   return (
-    <If when={props.open}>
+    <EditorialSheet
+      open={props.open}
+      side="left"
+      hideHeader={true}
+      padding={0}
+      width={332}
+      maxWidth="84%"
+      onClose={props.onClose}
+      testID={props.testID ?? "mobile-sessions-sheet"}
+    >
       <View
-        testID={props.testID ?? "mobile-sessions-sheet"}
         style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          zIndex: 35,
-          backgroundColor: palette().backdrop,
-          flexDirection: "row",
+          flex: 1,
+          backgroundColor: palette().surface,
+          flexDirection: "column",
         }}
       >
-        <View
-          style={{
-            width: "84%",
-            maxWidth: 332,
-            height: "100%",
-            backgroundColor: palette().surface,
-            borderRightWidth: 1,
-            borderRightColor: palette().border,
-            flexDirection: "column",
-          }}
-        >
           {/* Header */}
           <View
             style={{
@@ -172,7 +163,7 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
                             style={{
                               width: 7,
                               height: 7,
-                              borderRadius: 999,
+                              borderRadius: RADIUS.pill,
                               backgroundColor: palette().ok,
                             }}
                           />
@@ -297,18 +288,7 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
               )}
             </Each>
           </Scroll>
-        </View>
-
-        {/* Tap backdrop to dismiss */}
-        <Button
-          testID="mobile-sessions-backdrop"
-          accessibilityLabel={isZh() ? "点击遮罩关闭" : "Dismiss sessions"}
-          onPress={props.onClose}
-          style={{ flex: 1, height: "100%" }}
-        >
-          <View />
-        </Button>
       </View>
-    </If>
+    </EditorialSheet>
   );
 }

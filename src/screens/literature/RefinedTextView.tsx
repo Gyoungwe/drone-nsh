@@ -183,7 +183,7 @@ export function RefinedTextView(props: RefinedTextViewProps) {
                         {(ann) => (
                           <MetaTag tone="accent">
                             {ann().note?.trim()
-                              ? `✎ ${ann().note!.trim().slice(0, 40)}`
+                              ? `¶ ${ann().note!.trim().slice(0, 40)}`
                               : ann().kind === "underline"
                                 ? lt("lit.annKindUnderline")
                                 : ann().kind === "bookmark"

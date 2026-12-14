@@ -921,7 +921,9 @@ export function ConversationScreen(props: ConversationScreenProps) {
       <If when={reviews.later() && reviews.pending().length > 0}>
         <View style={{ flexDirection: "row", justifyContent: "center" }}>
           <V2Button testID="review-resume" variant="secondary" size="sm" onPress={() => reviews.later.set(false)}>
-            {"待处理 · " + reviews.pending().length + " 条"}
+            {language() === "zh"
+              ? `待处理 · ${reviews.pending().length} 条`
+              : `Pending · ${reviews.pending().length}`}
           </V2Button>
         </View>
       </If>

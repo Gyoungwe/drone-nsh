@@ -75,7 +75,7 @@ export function MobileAppShell(props: MobileAppShellProps) {
     { id: "chat", label: isZh() ? "对话" : "Chat" },
     { id: "projects", label: isZh() ? "项目" : "Projects" },
     { id: "knowledge", label: isZh() ? "知识" : "Knowledge", badgeCount: pendingProposalsCount() },
-    { id: "literature", label: isZh() ? "文献" : "Papers" },
+    { id: "literature", label: isZh() ? "文献" : "Literature" },
   ];
 
   const openHostFilesFor = (cwd: string, label?: string) => {

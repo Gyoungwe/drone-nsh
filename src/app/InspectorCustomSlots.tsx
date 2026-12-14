@@ -1,11 +1,10 @@
-import { SlotHeader } from "../primitives/Frames";
 import { actionError } from "../i18n/feedback";
 import { mapJobState } from "../screens/ops/job-state";
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input, TextView } from "nsh/base";
 import type { BotSquadronMember, ComputeJob, SkillCatalogEntry } from "../client";
 import { language } from "../i18n";
-import { InlineBanner, MetaTag, StatusChip, V2Button } from "../primitives";
+import { fieldStyle, InlineBanner, MetaTag, SlotHeader, StatusChip, V2Button } from "../primitives";
 import { countDocStats } from "../screens/ops";
 import { openSafePreviewLink, sanitizeBotDocPreviewMarkdown } from "../screens/ops/doc-preview";
 import {
@@ -241,7 +240,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
             style={{
               width: 8,
               height: 8,
-              borderRadius: 4,
+              borderRadius: RADIUS.pill,
               backgroundColor: accent().fill,
               borderWidth: 1.5,
               borderColor: accent().stroke,
@@ -287,7 +286,7 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
               style={{
                 width: 6,
                 height: 6,
-                borderRadius: 3,
+                borderRadius: RADIUS.pill,
                 backgroundColor: palette().warn,
               }}
             />
@@ -366,17 +365,14 @@ export function BotDocEditorSlot(props: BotDocEditorSlotProps) {
             if (saveError()) saveError.set(null);
           }}
           style={{
+            ...fieldStyle({ multiline: true, tone: "surface" }),
             minHeight: 300,
             paddingHorizontal: 11,
             paddingVertical: 9,
-            borderRadius: RADIUS.control,
-            borderWidth: 1,
             borderColor: palette().border,
-            backgroundColor: palette().surface,
             fontFamily: "monospace",
             fontSize: 11.5,
             lineHeight: 18,
-            color: palette().ink,
           }}
         />
       </If>

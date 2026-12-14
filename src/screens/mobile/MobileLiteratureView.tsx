@@ -157,7 +157,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
                   style={{
                     width: 8,
                     height: 8,
-                    borderRadius: 999,
+                    borderRadius: RADIUS.pill,
                     backgroundColor: verificationColor(selectedPaper()!.verification),
                   }}
                 />
@@ -217,7 +217,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
               </Text>
             </View>
 
-            {/* Quick "问蜻蜓" Single-Page Q&A */}
+            {/* Quick Literature Assistant Single-Page Q&A */}
             <View
               testID="mobile-lit-ask-box"
               style={{
@@ -230,7 +230,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
               }}
             >
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
-                {isZh() ? "问蜻蜓 · 快捷问答" : "Ask Dragonfly"}
+                {isZh() ? "文献助手 · 快捷问答" : "Literature Assistant"}
               </Text>
               <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
                 <View style={{ flex: 1, minWidth: 0 }}>
@@ -362,7 +362,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
                         style={{
                           width: 7,
                           height: 7,
-                          borderRadius: 999,
+                          borderRadius: RADIUS.pill,
                           backgroundColor: verificationColor(r().verification),
                         }}
                       />

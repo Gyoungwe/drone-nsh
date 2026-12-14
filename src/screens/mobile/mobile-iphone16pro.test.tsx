@@ -81,7 +81,7 @@ test("MobileAppShell on iPhone 16 Pro (393x852): 4 tabs, session switcher, propo
   await app.waitUntil(() => app.shows("id:mobile-lit-card-lit-001"));
   await app.press("id:mobile-lit-card-lit-001");
   await app.waitFor("id:mobile-lit-reader");
-  expect(app.texts().join("\n")).toContain("问蜻蜓");
+  expect(app.texts().join("\n")).toContain("文献助手");
   await app.press("id:mobile-lit-reader-back");
   await app.waitFor("id:mobile-lit-card-lit-001");
 });

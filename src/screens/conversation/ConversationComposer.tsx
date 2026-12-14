@@ -5,7 +5,7 @@ import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
 import type { ModelInfo, ProjectSpace, SlashCommandInfo, WorkspaceEntry } from "../../client";
 import { BotSelect } from "../home/BotSelect";
-import { ActionChip, InlineBanner, Select, V2Button } from "../../primitives";
+import { ActionChip, fieldStyle, InlineBanner, Select, V2Button } from "../../primitives";
 import { palette, RADIUS, type InsectId } from "../../theme";
 import { abbreviateFileName, extractDroppedFilePaths } from "./attachment-format";
 import { isImageAttachment, openLocalAttachment } from "./files";
@@ -322,7 +322,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
             {(att) => (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                 <If when={isImageAttachment(att())}>
-                  <Image src={"file://" + encodeURI(att().path)} style={{ width: 44, height: 44, borderRadius: 6 }} />
+                  <Image src={"file://" + encodeURI(att().path)} style={{ width: 44, height: 44, borderRadius: RADIUS.tag }} />
                 </If>
                 <Button
                   testID={`attachment-chip-${att().id}`}
@@ -340,7 +340,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
                   }}
                 >
                   <Text style={{ fontSize: 11, color: palette().info }}>
-                    {isImageAttachment(att()) ? "🖼" : "📎"}
+                    {isImageAttachment(att()) ? "◫" : "▫"}
                   </Text>
                   <Text
                     style={{
@@ -466,7 +466,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
             {item => <ActionChip label={item().name} onPress={() =>
               props.onDraftChange(props.draft.slice(0, props.draft.lastIndexOf("@")) + "@" + item().path + " ")} />}
           </Each>
-          <If when={!matches().length}><Text style={{color: palette().inkMuted, fontSize: 12}}>当前工作区没有匹配的文件</Text></If>
+          <If when={!matches().length}><Text style={{color: palette().inkMuted, fontSize: 12}}>{language() === "zh" ? "当前工作区没有匹配的文件" : "No matching files in workspace"}</Text></If>
         </View>
       </If>
       <Input
@@ -487,9 +487,10 @@ export function ConversationComposer(props: ConversationComposerProps) {
           if (!isComposing() && canSubmit()) props.onSend();
         }}
         style={{
+          ...fieldStyle({ multiline: true }),
           minHeight: home() ? 66 : 46, maxHeight: 140,
+          borderWidth: 0, paddingHorizontal: 0, paddingVertical: 0,
           backgroundColor: "transparent", fontSize: 14, lineHeight: 21,
-          color: palette().ink,
         }}
       />
 

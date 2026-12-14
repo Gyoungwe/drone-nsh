@@ -19,7 +19,7 @@ import { DEFAULT_CONTEXT_WINDOW, formatContextLimit } from "../../client/model-o
 import { language } from "../../i18n";
 import { HorizonStreamBar, RollingNumber } from "../../motion";
 import { InlineBanner, MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
-import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { CONTEXT_SEGMENT_COLORS, INSECT_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { filterVisibleEntries } from "./hidden-files";
 import { KnowledgeProposalCard } from "./KnowledgeProposalCard";
 import { shellStr } from "./strings";
@@ -142,14 +142,7 @@ export interface RightInspectorPaneProps {
 
 
 
-const BREAKDOWN_COLORS: Record<ContextBreakdownSegment["key"], string> = {
-  system: INSECT_COLORS.beetle.stroke,
-  tools: INSECT_COLORS.dragonfly.stroke,
-  skills: "#5B3A6B",
-  history: INSECT_COLORS.bee.stroke,
-  files: INSECT_COLORS.mantis.stroke,
-  memory: INSECT_COLORS.ant.stroke,
-};
+const BREAKDOWN_COLORS: Record<ContextBreakdownSegment["key"], string> = CONTEXT_SEGMENT_COLORS;
 
 function formatBytes(size?: number): string {
   if (size === undefined) return "";

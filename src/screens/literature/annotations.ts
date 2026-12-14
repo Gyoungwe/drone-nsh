@@ -6,6 +6,7 @@ import type {
   LiteratureRecord,
   SaveLiteratureAnnotationInput,
 } from "../../client";
+import { LITERATURE_ANNOTATION_STYLES } from "../../theme";
 
 export const ANNOTATION_COLORS: readonly LiteratureAnnotationColor[] = [
   "yellow",
@@ -23,36 +24,7 @@ export const ANNOTATION_COLOR_STYLE: Record<
     readonly underline: string;
     readonly border: string;
   }
-> = {
-  yellow: {
-    dot: "#EAB308",
-    fill: "rgba(253, 224, 71, 0.42)",
-    softBg: "rgba(254, 240, 138, 0.28)",
-    underline: "#CA8A04",
-    border: "#EAB308",
-  },
-  green: {
-    dot: "#22C55E",
-    fill: "rgba(134, 239, 172, 0.40)",
-    softBg: "rgba(187, 247, 208, 0.26)",
-    underline: "#16A34A",
-    border: "#22C55E",
-  },
-  blue: {
-    dot: "#3B82F6",
-    fill: "rgba(147, 197, 253, 0.40)",
-    softBg: "rgba(191, 219, 254, 0.26)",
-    underline: "#2563EB",
-    border: "#3B82F6",
-  },
-  pink: {
-    dot: "#EC4899",
-    fill: "rgba(249, 168, 212, 0.40)",
-    softBg: "rgba(251, 207, 232, 0.26)",
-    underline: "#DB2777",
-    border: "#EC4899",
-  },
-};
+> = LITERATURE_ANNOTATION_STYLES;
 
 const STORAGE_PREFIX = "drone.literature.annotations.";
 

@@ -8,11 +8,11 @@ import {
   ContextMenu,
   CountBadge,
   EditorialModal,
+  fieldStyle,
   StatusChip,
   V2Button,
   type ContextMenuItemSpec,
 } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
 import { pathTail } from "../../text";
 import { assistantTheme, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
@@ -90,7 +90,7 @@ const NAV_ROUTES: readonly { id: Exclude<ShellRoute, "conversation">; i18nKey: I
   { id: "knowledge", i18nKey: "nav.knowledge", glyph: "▤" },
   { id: "literature", i18nKey: "nav.literature", glyph: "§" },
   { id: "squadron", i18nKey: "nav.squadron", glyph: "◈" },
-  { id: "settings", i18nKey: "nav.settings", glyph: "⚙" },
+  { id: "settings", i18nKey: "nav.settings", glyph: "◎" },
 ];
 
 const NAV_ROW_HEIGHT = 32;
@@ -545,14 +545,11 @@ export function SidebarPane(props: SidebarPaneProps) {
           placeholder={shellStr("sidebar.searchPlaceholder")}
           onChange={(e) => searchQuery.set(e.value)}
           style={{
+            ...fieldStyle({ density: "compact", tone: "surface" }),
             height: 30,
             paddingHorizontal: 9,
-            borderRadius: RADIUS.control,
-            borderWidth: 1,
             borderColor: palette().border,
-            backgroundColor: palette().surface,
             fontSize: TYPOGRAPHY.fontSize.sm,
-            color: palette().ink,
           }}
         />
       </View>
@@ -676,7 +673,7 @@ export function SidebarPane(props: SidebarPaneProps) {
                       {isExpanded() ? "▾" : "▸"}
                     </Text>
                     <Text style={{ fontSize: 12, color: palette().inkSubtle, flexShrink: 0 }}>
-                      {group().daily ? "☕" : "▤"}
+                      {group().daily ? "◇" : "▤"}
                     </Text>
                     <Text
                       style={{
