@@ -1,0 +1,249 @@
+import { effect, signal, Text, View } from "nsh";
+import { Button } from "nsh/base";
+import type { WorkspaceEntry } from "../../client/types";
+import { language } from "../../i18n";
+import { formatBytes } from "../../lib/format";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { filterVisibleEntries } from "./hidden-files";
+
+export interface FlattenedTreeRow {
+  readonly key: string;
+  readonly entry: WorkspaceEntry;
+  readonly depth: number;
+  readonly expanded: boolean;
+  readonly loading: boolean;
+}
+
+export interface FlattenedTreeResult {
+  readonly rows: FlattenedTreeRow[];
+  readonly hiddenCount: number;
+}
+
+export interface InspectorFileTreeController {
+  readonly showHiddenFiles: () => boolean;
+  readonly visibleCount: (entries: readonly WorkspaceEntry[]) => number;
+  readonly renderRows: (
+    entries: readonly WorkspaceEntry[],
+    emptyText: string,
+    idPrefix: string,
+    expandable?: boolean,
+  ) => import("nsh").JSX.Element;
+}
+
+export function createInspectorFileTree(opts: {
+  readonly getWorkspacePath: () => string | undefined;
+  readonly onSelectFile?: (entry: WorkspaceEntry) => void;
+  readonly onListSubdir?: (subPath: string) => Promise<WorkspaceEntry[]>;
+}): InspectorFileTreeController {
+  // Lazy directory tree expansion cache (auto-cleared on workspacePath switch with monotonic epoch guard)
+  const expandedDirs = signal<Record<string, boolean>>({});
+  const dirChildren = signal<Record<string, readonly WorkspaceEntry[]>>({});
+  const loadingDirs = signal<Record<string, boolean>>({});
+  const showHiddenFiles = signal(false);
+  let treeEpoch = 0;
+
+  effect(() => {
+    void opts.getWorkspacePath();
+    treeEpoch += 1;
+    expandedDirs.set({});
+    dirChildren.set({});
+    loadingDirs.set({});
+    showHiddenFiles.set(false);
+  });
+
+  const zh = () => language() === "zh";
+
+  const toggleDir = (entry: WorkspaceEntry) => {
+    const path = entry.path;
+    const isExpanded = Boolean(expandedDirs()[path]);
+    expandedDirs.set({ ...expandedDirs(), [path]: !isExpanded });
+    if (isExpanded) return;
+    if (dirChildren()[path] !== undefined || loadingDirs()[path] || !opts.onListSubdir) return;
+    const cwdSnap = opts.getWorkspacePath();
+    const epoch = treeEpoch;
+    loadingDirs.set({ ...loadingDirs(), [path]: true });
+    void opts
+      .onListSubdir(path)
+      .then((children) => {
+        if (epoch !== treeEpoch || opts.getWorkspacePath() !== cwdSnap) return;
+        dirChildren.set({ ...dirChildren(), [path]: children });
+      })
+      .catch(() => {
+        // Leave dirChildren[path] unset so transient failures can retry on next expand.
+      })
+      .finally(() => {
+        if (epoch !== treeEpoch || opts.getWorkspacePath() !== cwdSnap) return;
+        const nextLoading = { ...loadingDirs() };
+        delete nextLoading[path];
+        loadingDirs.set(nextLoading);
+      });
+  };
+
+  const flattenTree = (
+    entries: readonly WorkspaceEntry[],
+    expandable: boolean,
+  ): FlattenedTreeResult => {
+    const rows: FlattenedTreeRow[] = [];
+    const visited = new Set<string>();
+    const expandedMap = expandedDirs();
+    const childrenMap = dirChildren();
+    const loadingMap = loadingDirs();
+    const includeHidden = showHiddenFiles();
+    let hiddenCount = 0;
+
+    const walk = (list: readonly WorkspaceEntry[], depth: number) => {
+      const filtered = filterVisibleEntries(list, includeHidden);
+      hiddenCount += filtered.hiddenCount;
+      for (const entry of filtered.visible) {
+        if (visited.has(entry.path)) continue;
+        visited.add(entry.path);
+        const isDir = entry.kind === "dir";
+        const isExpanded = expandable && isDir && Boolean(expandedMap[entry.path]);
+        rows.push({
+          key: entry.path,
+          entry,
+          depth,
+          expanded: isExpanded,
+          loading: Boolean(loadingMap[entry.path]),
+        });
+        if (isExpanded) {
+          const children = childrenMap[entry.path];
+          if (children && children.length > 0) {
+            walk(children, depth + 1);
+          }
+        }
+      }
+    };
+
+    walk(entries, 0);
+    return { rows, hiddenCount };
+  };
+
+  const renderRows = (
+    entries: readonly WorkspaceEntry[],
+    emptyText: string,
+    idPrefix: string,
+    expandable = false,
+  ) => {
+    const treeState = () => flattenTree(entries, expandable);
+    const rows = () => treeState().rows;
+    const hiddenCount = () => treeState().hiddenCount;
+    return (
+      <View style={{ gap: 2 }}>
+        <If when={rows().length === 0}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
+            {emptyText}
+          </Text>
+        </If>
+        <Each of={rows()} key={(row) => row.key}>
+          {(row) => (
+            <Button
+              testID={`${idPrefix}-${row().entry.name}`}
+              onPress={() => {
+                const entry = row().entry;
+                if (entry.kind === "dir" && expandable) {
+                  toggleDir(entry);
+                } else {
+                  opts.onSelectFile?.(entry);
+                }
+              }}
+              style={{
+                minHeight: 34,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                paddingLeft: 8 + row().depth * 14,
+                paddingRight: 10,
+                paddingVertical: 5,
+                borderRadius: RADIUS.control,
+              }}
+            >
+              <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+                <View
+                  style={{
+                    width: 24,
+                    height: 24,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: RADIUS.tag,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: row().entry.kind === "dir" ? 13 : TYPOGRAPHY.fontSize.xs,
+                      fontWeight: row().entry.kind === "dir" ? "600" : "400",
+                      color: row().entry.kind === "dir" ? palette().inkMuted : palette().inkSubtle,
+                    }}
+                  >
+                    {row().entry.kind === "dir" ? (row().expanded ? "▾" : "▸") : "·"}
+                  </Text>
+                </View>
+                <Text
+                  style={{
+                    flex: 1,
+                    fontSize: TYPOGRAPHY.fontSize.xs,
+                    fontFamily: "monospace",
+                    fontWeight: row().entry.kind === "dir" ? "500" : "400",
+                    color: palette().ink,
+                    numberOfLines: 1,
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {row().entry.name}
+                </Text>
+              </View>
+              <If when={row().loading}>
+                <Text style={{ fontSize: 10, color: palette().inkSubtle }}>…</Text>
+              </If>
+              <If when={!row().loading && row().entry.size !== undefined}>
+                <Text
+                  style={{
+                    fontSize: 10,
+                    color: palette().inkSubtle,
+                    fontVariant: [...TYPOGRAPHY.tabularNums],
+                  }}
+                >
+                  {formatBytes(row().entry.size)}
+                </Text>
+              </If>
+            </Button>
+          )}
+        </Each>
+        <If when={expandable && hiddenCount() > 0}>
+          <Button
+            testID="inspector-toggle-hidden-files"
+            onPress={() => showHiddenFiles.set(!showHiddenFiles())}
+            style={{
+              minHeight: 30,
+              marginTop: 4,
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              borderRadius: RADIUS.control,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: palette().surfaceSubtle,
+            }}
+          >
+            <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+              {showHiddenFiles()
+                ? zh()
+                  ? "隐藏 . 开头文件"
+                  : "Hide dotfiles"
+                : zh()
+                  ? `显示隐藏文件 (${hiddenCount()})`
+                  : `Show hidden files (${hiddenCount()})`}
+            </Text>
+          </Button>
+        </If>
+      </View>
+    );
+  };
+
+  return {
+    showHiddenFiles,
+    visibleCount: (entries) => filterVisibleEntries(entries, showHiddenFiles()).visible.length,
+    renderRows,
+  };
+}

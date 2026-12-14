@@ -1,5 +1,6 @@
+import { createMockFixtureDriver } from "../../../tests/mocks";
 import { describe, expect, test } from "nsh/test";
-import { createMockFixtureDriver } from "../../client";
+
 import {
   buildDefaultProjectCwd,
   DEFAULT_PROJECTS_ROOT_DISPLAY,

@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 test("RightInspectorPane splits tools and skills breakdown segments and toggles item details", async () => {
-  const app = await open("./__test_harness.tsx", {
+  const app = await open("../../../tests/harnesses/screens/shell/__test_harness.tsx", {
     width: 960,
     height: 760,
     platform: "macos",

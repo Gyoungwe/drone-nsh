@@ -2,7 +2,7 @@ import { describe, expect, open, test } from "nsh/test";
 
 describe("ModelsProvidersSection collapse & hide controls (W4)", () => {
   test("collapses and expands individual providers and toggles all collapse/expand", async () => {
-    const app = await open("./__s3_32b_harness__.tsx", {
+    const app = await open("../../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
       width: 1120,
       height: 860,
       platform: "macos",
@@ -43,7 +43,7 @@ describe("ModelsProvidersSection collapse & hide controls (W4)", () => {
   });
 
   test("hides unwanted providers and restores individually or all via the bottom drawer", async () => {
-    const app = await open("./__s3_32b_harness__.tsx", {
+    const app = await open("../../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
       width: 1120,
       height: 860,
       platform: "macos",

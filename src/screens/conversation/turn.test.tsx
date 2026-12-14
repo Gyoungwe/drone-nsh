@@ -1,3 +1,4 @@
+import { createMockFixtureDriver } from "../../../tests/mocks";
 import { open, test, expect } from "nsh/test";
 
 test("能力签仅使用本轮已上报的调用及次数", () => {
@@ -10,7 +11,7 @@ test("能力签仅使用本轮已上报的调用及次数", () => {
   expect(labels).toContain("加载：papers · lookup MCP ×3");
   expect(labels).toContain("正在展开：review 技能 ×1");
 });
-import { createMockFixtureDriver } from "../../client";
+
 import { createReviews } from "./ReviewDialogs";
 import { badges } from "./RouteBadges";
 
@@ -27,7 +28,7 @@ import { phase, recentSteps, receiptLabel, traceSummary, upsertTrace } from "./t
 
 test("只处理当前会话的提案，采纳后回读项目或全局记忆", async () => {
   for (const scope of ["项目", "全局"]) {
-    const app = await open("./__proposal_harness__.tsx");
+    const app = await open("../../../tests/harnesses/screens/conversation/__proposal_harness__.tsx");
     await app.waitFor("记到" + scope);
     await app.press("记到" + scope);
     await app.waitFor("已写入" + scope + "记忆");
@@ -188,7 +189,7 @@ test("拖宽右栏时阅读区最多 1040", async () => {
 });
 
 test("附件失效时阻止发送，保留草稿并允许移除", async () => {
-  const app = await open("./__test_harness__.tsx");
+  const app = await open("../../../tests/harnesses/screens/conversation/__test_harness__.tsx");
   await app.press("id:review-later");
   await app.press("id:harness-toggle-slow");
   await app.press("id:composer-attach-btn");
@@ -202,7 +203,7 @@ test("附件失效时阻止发送，保留草稿并允许移除", async () => {
 });
 
 test("InlineAskCard 完整显示多行长 prompt、支持多选全选清空并提交正确 payload", async () => {
-  const app = await open("./__ask_harness__.tsx", { width: 800, height: 820 });
+  const app = await open("../../../tests/harnesses/screens/conversation/__ask_harness__.tsx", { width: 800, height: 820 });
   await app.waitFor("id:ask-card-ask-mcp-long");
 
   // Long multi-line prompt must expand naturally without 65px clipping
@@ -254,7 +255,7 @@ test("RouteBadges 去重 tool_search 与查找工具，超 5 胶囊折叠 +N 且
   expect(deduped).not.toContain("查找工具");
   expect(deduped).toContain("加载：tool_search 工具 ×1");
 
-  const app = await open("./__fold_badges_harness__.tsx", { width: 640, height: 400 });
+  const app = await open("../../../tests/harnesses/screens/conversation/__fold_badges_harness__.tsx", { width: 640, height: 400 });
   await app.waitFor("id:fold-route-test");
   expect(app.shows("id:turn-route-overflow")).toBe(true);
   expect(app.texts()).toContain("+3");

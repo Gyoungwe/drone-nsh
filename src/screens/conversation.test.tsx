@@ -63,7 +63,7 @@ test("StreamDeltaBatcher coalesces high-frequency chunks in 50ms window and trac
 });
 
 test("ConversationScreen removes redundant header/stress button, streams with 50ms batching, and supports abort", async () => {
-  const app = await open("./conversation/__test_harness__.tsx");
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx");
   await app.press("id:review-later");
   await wait(40);
 
@@ -100,7 +100,7 @@ test("ConversationScreen removes redundant header/stress button, streams with 50
 });
 
 test("MessageRow renders merged 1-line process bar (expand/collapse), turn-end meta row, and fork callback", async () => {
-  const app = await open("./conversation/__test_harness__.tsx", { width: 1250, height: 1200, platform: "macos" });
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx", { width: 1250, height: 1200, platform: "macos" });
   await app.press("id:review-later");
   await wait(40);
 
@@ -142,7 +142,7 @@ test("MessageRow renders merged 1-line process bar (expand/collapse), turn-end m
 });
 
 test("Subagent handoff card opens coplanar SubagentChildView, supports sendToChild interject, and returns to parent", async () => {
-  const app = await open("./conversation/__test_harness__.tsx");
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx");
   await app.press("id:review-later");
   await wait(40);
 
@@ -175,7 +175,7 @@ test("Subagent handoff card opens coplanar SubagentChildView, supports sendToChi
 });
 
 test("ConversationComposer model selector filters out disabled models (enabled === false)", async () => {
-  const app = await open("./conversation/__test_harness__.tsx");
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx");
   await app.press("id:review-later");
   await wait(40);
 
@@ -188,7 +188,7 @@ test("ConversationComposer model selector filters out disabled models (enabled =
 });
 
 test("approval precedes questions, submission advances once and preserves the draft on Escape", async () => {
-  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 820 });
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx", { width: 1280, height: 820 });
   await app.waitFor("id:review-dialog");
   expect(app.texts()).toContain("第 1/2 条");
   await app.press("id:perm-session-perm-slurm-01");
@@ -202,7 +202,7 @@ test("approval precedes questions, submission advances once and preserves the dr
 });
 
 test("Escape defers without granting and returning restores the outstanding approval", async () => {
-  const app = await open("./conversation/__test_harness__.tsx");
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx");
   await app.waitFor("id:review-dialog");
   await app.keyboard.press("escape");
   await app.waitFor("id:review-resume");
@@ -217,7 +217,7 @@ test("Escape defers without granting and returning restores the outstanding appr
 });
 
 test("PendingQueueBar supports up-to-3 queueing, cap warning, recall, remove, and steer", async () => {
-  const app = await open("./conversation/__test_harness__.tsx");
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx");
   await app.press("id:review-later");
   await wait(40);
 
@@ -268,7 +268,7 @@ test("PendingQueueBar supports up-to-3 queueing, cap warning, recall, remove, an
 });
 
 test("ConversationScreen shows failure banner with 1-click retry and attachment preview", async () => {
-  const app = await open("./conversation/__test_harness__.tsx");
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx");
   await app.press("id:review-later");
   await wait(40);
 
@@ -299,7 +299,7 @@ test("ConversationScreen shows failure banner with 1-click retry and attachment 
 });
 
 test("ConversationScreen 200-turn stress test via stressTrigger loads 400 formula/code messages without errors", async () => {
-  const app = await open("./conversation/__test_harness__.tsx");
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx");
   await app.press("id:review-later");
   await wait(40);
 
@@ -321,7 +321,7 @@ test("ConversationScreen 200-turn stress test via stressTrigger loads 400 formul
 });
 
 test("ConversationScreen isolates session switch, avoids tool_stage error deadlock, and guards IME composition", async () => {
-  const app = await open("./conversation/__test_harness__.tsx");
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx");
   await app.press("id:review-later");
   await wait(40);
 
@@ -361,7 +361,7 @@ test("ConversationScreen isolates session switch, avoids tool_stage error deadlo
 });
 
 test("shared composer omits approval placeholder and offers quote commands", async () => {
-  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx", { width: 1280, height: 900 });
   await app.press("id:review-later");
   await wait(60);
   expect(app.shows("id:composer-permission")).toBe(false);
@@ -372,7 +372,7 @@ test("shared composer omits approval placeholder and offers quote commands", asy
 });
 
 test("slash command palette merges backend & local commands, filters by substring, fills parameterized skills, and runs immediate builtins", async () => {
-  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx", { width: 1280, height: 900 });
   await app.press("id:review-later");
   await wait(80);
 
@@ -405,7 +405,7 @@ test("slash command palette merges backend & local commands, filters by substrin
 });
 
 test("narrow review dialog keeps choices within the window over a visible composer", async () => {
-  const app = await open("./conversation/__test_harness__.tsx", { width: 420, height: 780 });
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx", { width: 420, height: 780 });
   await app.waitFor("id:review-dialog");
   const visible = (id: string) => {
     const action = app.layout("id:" + id)!;
@@ -421,7 +421,7 @@ test("narrow review dialog keeps choices within the window over a visible compos
 });
 
 test("assistant picker and inline child session use the original portraits", async () => {
-  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 1080 });
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx", { width: 1280, height: 1080 });
   await app.press("id:review-later");
   await wait(50);
   expect(app.shows("id:avatar-dragonfly")).toBe(true);
@@ -433,7 +433,7 @@ test("assistant picker and inline child session use the original portraits", asy
 });
 
 test("running sub-bot lives only in bottom running pill and appears as 1-line receipt row once completed", async () => {
-  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx", { width: 1280, height: 900 });
   await app.press("id:review-later");
   await wait(40);
 
@@ -460,7 +460,7 @@ test("running sub-bot lives only in bottom running pill and appears as 1-line re
 });
 
 test("sessions.send immediately refreshes and syncs onContextUsageChange and shows Antigravity startup stage before first delta", async () => {
-  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx", { width: 1280, height: 900 });
   await app.press("id:review-later");
   await wait(40);
 
@@ -490,7 +490,7 @@ test("sessions.send immediately refreshes and syncs onContextUsageChange and sho
 });
 
 test("scrolling up in conversation reveals floating jump-to-latest button and clicking returns to bottom", async () => {
-  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 760 });
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx", { width: 1280, height: 760 });
   await app.press("id:review-later");
   await wait(40);
 
@@ -512,7 +512,7 @@ test("scrolling up in conversation reveals floating jump-to-latest button and cl
 });
 
 test("slash command palette supports ArrowDown/ArrowUp navigation and Tab quick fill into input", async () => {
-  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx", { width: 1280, height: 900 });
   await app.press("id:review-later");
   await wait(60);
 
@@ -562,7 +562,7 @@ test("composer bottom bar uses fit-content 30px controls and RouteBadges maps al
   }
 
   // 2. Home composer selects fit content tightly (no fixed 208px/140px void) and align on a 30px height baseline
-  const homeApp = await open("./shell/__test_harness.tsx", {
+  const homeApp = await open("../../tests/harnesses/screens/shell/__test_harness.tsx", {
     width: 1280,
     height: 820,
     platform: "macos",
@@ -586,7 +586,7 @@ test("composer bottom bar uses fit-content 30px controls and RouteBadges maps al
   }
 
   // 3. Conversation composer model, thinking, attach, and send controls all align at 30px height with fit-content width
-  const convApp = await open("./conversation/__test_harness__.tsx", {
+  const convApp = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx", {
     width: 1280,
     height: 900,
     platform: "macos",
@@ -608,7 +608,7 @@ test("composer bottom bar uses fit-content 30px controls and RouteBadges maps al
 });
 
 test("ConversationScreen syncs context maxTokens on model switch (1M), empty session fallback, and models update", async () => {
-  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx", { width: 1280, height: 900 });
   await app.press("id:review-later");
   await wait(40);
 
@@ -638,7 +638,7 @@ test("ConversationScreen syncs context maxTokens on model switch (1M), empty ses
 });
 
 test("idle conversation seamlessly takes over backend-initiated wake-up tool_stage and stream_delta", async () => {
-  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx", { width: 1280, height: 900 });
   await app.press("id:review-later");
   await wait(40);
 
@@ -665,7 +665,7 @@ test("idle conversation seamlessly takes over backend-initiated wake-up tool_sta
 });
 
 test("backend wake-up after user abort is not swallowed while stale tail of aborted message stays ignored", async () => {
-  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx", { width: 1280, height: 900 });
   await app.press("id:review-later");
   await wait(40);
 
@@ -716,7 +716,7 @@ test("backend wake-up after user abort is not swallowed while stale tail of abor
 });
 
 test("system wake-up notice in history renders as centered system MetaTag rather than a user bubble", async () => {
-  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  const app = await open("../../tests/harnesses/screens/conversation/__test_harness__.tsx", { width: 1280, height: 900 });
   await app.press("id:review-later");
   await wait(40);
 

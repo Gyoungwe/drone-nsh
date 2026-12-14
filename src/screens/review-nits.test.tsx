@@ -1,7 +1,8 @@
+import { mockAppConfig } from "../../tests/mocks";
 import { expect, open, test } from "nsh/test";
 import { RustPipeDriver } from "../client/rust-pipe-driver";
 import { createDroneApp } from "../app/use-drone-app";
-import type { MockDroneClient } from "../client";
+import type { MockDroneClient } from "../../tests/mocks";
 import { pickerPaths, importLimitMessage } from "./literature/LiteratureScreen";
 import { settingsT } from "./settings/strings";
 import { language } from "../i18n";
@@ -27,7 +28,7 @@ test("the pipe factory receives no launch options", async () => {
 });
 
 test("project trust is actionable before a conversation exists and clears on denial", async () => {
-  const app = createDroneApp({kind:"mock"});
+  const app = createDroneApp(mockAppConfig());
   try {
     await Promise.resolve();
     const client = app.client() as MockDroneClient;
@@ -57,7 +58,7 @@ test("picker accepts cancellation and absolute paths only", () => {
 });
 
 test("import keeps over-limit errors in the dialog and Escape closes it", async () => {
-  const app = await open("./literature/__v2_harness__.tsx", {width:1280,height:820,platform:"macos"});
+  const app = await open("../../tests/harnesses/screens/literature/__v2_harness__.tsx", {width:1280,height:820,platform:"macos"});
   await app.press("id:lit-import-open-btn");
   await app.dropFiles("id:lit-pick-pdf", Array.from({length:257}, (_,i) => "file:///papers/"+i+".pdf"));
   expect(app.texts().join(" ")).toContain("256 个 PDF");
@@ -72,11 +73,11 @@ test("import keeps over-limit errors in the dialog and Escape closes it", async 
 });
 
 test("model updates invalidate the mounted squadron without navigating", async () => {
-  const app = createDroneApp({kind:"mock"});
+  const app = createDroneApp(mockAppConfig());
   const rev = app.squadronRevision();
   app.handleModelsChanged([]);
   expect(app.squadronRevision()).toBe(rev + 1);
-  const screen = await open("./ops/__v2_harness__.tsx", {
+  const screen = await open("../../tests/harnesses/screens/ops/__v2_harness__.tsx", {
     width: 1280, height: 820, platform: "macos", host: { params: { modelService: "refresh" } },
   });
   await screen.waitFor("id:bot-model-select");
@@ -97,7 +98,7 @@ test("provider action uses the current locale", () => {
 });
 
 test("dialog gives its close button focus and restores the opener on Escape", async () => {
-  const app = await open("./knowledge/__harness__.tsx", {width:1280,height:820,platform:"macos"});
+  const app = await open("../../tests/harnesses/screens/knowledge/__harness__.tsx", {width:1280,height:820,platform:"macos"});
   await app.waitFor("id:knowledge-new-note-btn");
   await app.press("id:knowledge-new-note-btn");
   await app.waitFor("id:knowledge-create-note-modal");

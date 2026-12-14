@@ -8,6 +8,7 @@ import type {
   SkillCatalogSourceInfo,
 } from "../../client";
 import { language } from "../../i18n";
+import { formatBytesCompact } from "../../lib/format";
 import { toSafeUsageSlug, trackUsageEvent } from "../../lib/usage-telemetry";
 import {
   CardFrame,
@@ -82,12 +83,7 @@ const DEFAULT_SOURCES: readonly SkillCatalogSourceInfo[] = [
   },
 ];
 
-export function formatBytesCompact(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
+export { formatBytesCompact };
 
 export function SkillCatalogModal(props: SkillCatalogModalProps) {
   const isZh = () => language() === "zh";

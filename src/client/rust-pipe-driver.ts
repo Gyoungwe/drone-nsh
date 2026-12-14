@@ -1,4 +1,11 @@
 import { HostPipe, PdfNative } from "drone-host-nshm";
+import {
+  DEFAULT_HELLO_TIMEOUT_MS,
+  MAX_FRAME_BYTES,
+  PROTOCOL_VERSION,
+  type ClientToHostFrame,
+  type HostToClientFrame,
+} from "./protocol.generated";
 import type { DroneClient, DroneEvent, PipeTransport, RustPipeDriverConfig } from "./types";
 
 type Pending<T> = {
@@ -7,12 +14,7 @@ type Pending<T> = {
   timer: number;
 };
 
-type Frame =
-  | { type: "welcome"; protocolVersion: number; currentSeq: number; hostPid: number }
-  | { type: "result"; id: string; ok: boolean; data?: unknown; error?: string; code?: string }
-  | { type: "error"; error: string; code: string }
-  | { type: "host_call"; id: string; method: string; args: unknown[] }
-  | { type: "event"; seq: number; event: DroneEvent };
+type Frame = HostToClientFrame;
 
 function spawnHost(): PipeTransport {
   const child = HostPipe.spawn();
@@ -41,7 +43,7 @@ function spawnHost(): PipeTransport {
   };
 }
 
-const MAX_LINE_BYTES = 8 * 1024 * 1024;
+const MAX_LINE_BYTES = MAX_FRAME_BYTES;
 const MAX_STDIN_BYTES = 1024 * 1024;
 const encoder = new TextEncoder();
 
@@ -50,7 +52,7 @@ function exceedsBytes(text: string, limit: number) {
   return text.length > limit || (text.length * 3 > limit && encoder.encode(text).length > limit);
 }
 
-function send(pipe: PipeTransport, frame: unknown) {
+function send(pipe: PipeTransport, frame: ClientToHostFrame) {
   const line = JSON.stringify(frame) + "\n";
   if (exceedsBytes(line, MAX_STDIN_BYTES)) {
     throw new Error("Pipe request exceeds 1 MiB");
@@ -125,7 +127,7 @@ export class RustPipeDriver implements DroneClient {
     if (this.connection) return this.connection;
     const config = this.#config;
     const connection = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => this.stop("Pipe hello timeout"), config.helloTimeoutMs ?? 5000);
+      const timer = setTimeout(() => this.stop("Pipe hello timeout"), config.helloTimeoutMs ?? DEFAULT_HELLO_TIMEOUT_MS);
       this.hello = { resolve, reject, timer };
     });
     this.connection = connection;
@@ -159,7 +161,7 @@ export class RustPipeDriver implements DroneClient {
       if (this.#pipe === pipe) this.stop(error || "Pipe closed", code);
     });
     if (this.#pipe === pipe) send(pipe, {
-      type: "hello", protocolVersion: 1, lastSeq: this.lastSeq,
+      type: "hello", protocolVersion: PROTOCOL_VERSION, lastSeq: this.lastSeq,
       clientInfo: { name: "drone-nsh", version: "0.1.0" },
     });
   }
@@ -173,7 +175,7 @@ export class RustPipeDriver implements DroneClient {
   private receive(frame: Frame) {
     if (frame.type === "error") return this.stop(frame.error, frame.code);
     if (this.hello) {
-      if (frame.type !== "welcome" || frame.protocolVersion !== 1 ||
+      if (frame.type !== "welcome" || frame.protocolVersion !== PROTOCOL_VERSION ||
           !Number.isSafeInteger(frame.hostPid) || frame.hostPid <= 0 ||
           !Number.isSafeInteger(frame.currentSeq) || frame.currentSeq < 0) {
         throw new Error("Invalid pipe welcome");

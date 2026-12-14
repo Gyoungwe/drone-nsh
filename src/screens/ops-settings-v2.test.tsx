@@ -23,7 +23,7 @@ test("countDocStats computes accurate line and character counts", () => {
 });
 
 test("SquadronScheduleScreen: Bots tab edits SOUL/MEMORY with live line/char counts, displays runs & handoffs", async () => {
-  const app = await open("./ops/__v2_harness__.tsx", { width: 1120, height: 820 });
+  const app = await open("../../tests/harnesses/screens/ops/__v2_harness__.tsx", { width: 1120, height: 820 });
   await app.waitFor("id:ops-bot-row-bee");
 
   // 1. Default selected bot (bee) shows SOUL.md & MEMORY.md stats, recent runs, and handoffs
@@ -54,7 +54,7 @@ test("SquadronScheduleScreen: Bots tab edits SOUL/MEMORY with live line/char cou
 });
 
 test("SquadronScheduleScreen: Schedules tab creates, triggers now, edits rhythm, toggles, and deletes schedules", async () => {
-  const app = await open("./ops/__v2_harness__.tsx", { width: 1120, height: 820 });
+  const app = await open("../../tests/harnesses/screens/ops/__v2_harness__.tsx", { width: 1120, height: 820 });
   await app.waitFor("id:squadron-screen-tabs");
 
   await app.press("日程");
@@ -98,7 +98,7 @@ test("SquadronScheduleScreen: Schedules tab creates, triggers now, edits rhythm,
 });
 
 test("SquadronScheduleScreen: Compute tab omits CPU/MEM charts, tests/adds hosts, shows commands, views logs, and cancels jobs", async () => {
-  const app = await open("./ops/__v2_harness__.tsx", { width: 1120, height: 820 });
+  const app = await open("../../tests/harnesses/screens/ops/__v2_harness__.tsx", { width: 1120, height: 820 });
   await app.waitFor("id:squadron-screen-tabs");
 
   await app.press("算力");
@@ -136,7 +136,7 @@ test("SquadronScheduleScreen: Compute tab omits CPU/MEM charts, tests/adds hosts
 });
 
 test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quota/sync, skills/extensions, ACP/MCP, fastbrain/session, and link/WebDAV", async () => {
-  const app = await open("./ops/__v2_harness__.tsx", { width: 1120, height: 820 });
+  const app = await open("../../tests/harnesses/screens/ops/__v2_harness__.tsx", { width: 1120, height: 820 });
   await app.press("id:v2-open-settings");
   await app.waitFor("id:settings-tab-models");
 
@@ -233,7 +233,7 @@ test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quot
 
 test("missing and rejected assistant model settings use readable feedback", async () => {
   for (const modelService of ["missing", "error"]) {
-    const app = await open("./ops/__v2_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/ops/__v2_harness__.tsx", {
       width: 1200, height: 840, platform: "macos", host: { params: { modelService } },
     });
     await app.waitFor("id:bot-model-select");
@@ -249,7 +249,7 @@ test("missing and rejected assistant model settings use readable feedback", asyn
 });
 
 async function openAssistance(assistance = "installed") {
-  const app = await open("./ops/__v2_harness__.tsx", {
+  const app = await open("../../tests/harnesses/screens/ops/__v2_harness__.tsx", {
     width: 1120, height: 820, platform: "macos", host: { params: { assistance } },
   });
   await app.press("id:v2-open-settings");

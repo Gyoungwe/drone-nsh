@@ -7,7 +7,7 @@ const readPrefixed = (texts: readonly string[], prefix: string): string =>
   texts.find((t) => t.startsWith(prefix))?.slice(prefix.length) ?? "";
 
 test("D3-0b: Antigravity OAuth login & logout refresh both providers and models and auto-enable vision model", async () => {
-  const app = await open("./__d3_0b_harness__.tsx", {
+  const app = await open("../../tests/harnesses/screens/__d3_0b_harness__.tsx", {
     width: 1280,
     height: 860,
     platform: "macos",
@@ -51,7 +51,7 @@ test("D3-0b: Antigravity OAuth login & logout refresh both providers and models 
 });
 
 test("D3-0b: real workspace.pickAttachment replaces demo data, supports cancel no-op and image-only submit passing attachments[]", async () => {
-  const app = await open("./__d3_0b_harness__.tsx", {
+  const app = await open("../../tests/harnesses/screens/__d3_0b_harness__.tsx", {
     width: 1280,
     height: 860,
     platform: "macos",
@@ -87,7 +87,7 @@ test("D3-0b: real workspace.pickAttachment replaces demo data, supports cancel n
 });
 
 test("D3-0b: pure-text model with image attachment displays vision switch banner and handles backend VISION_UNSUPPORTED", async () => {
-  const app = await open("./__d3_0b_harness__.tsx", {
+  const app = await open("../../tests/harnesses/screens/__d3_0b_harness__.tsx", {
     width: 1280,
     height: 860,
     platform: "macos",

@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { IPHONE_16_PRO } from "./constants";
 
-const HARNESS = "./__iphone16pro_harness__.tsx";
+const HARNESS = "../../../tests/harnesses/screens/mobile/__iphone16pro_harness__.tsx";
 
 test("IPHONE_16_PRO constant defines exact 393x852 pt dimensions and safe areas", () => {
   expect(IPHONE_16_PRO.width).toBe(393);

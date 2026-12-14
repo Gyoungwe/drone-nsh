@@ -1,3 +1,4 @@
+import { mockAppConfig } from "../../tests/mocks";
 import { describe, expect, open, test } from "nsh/test";
 import { createDroneApp } from "../app/use-drone-app";
 import { setLanguage } from "../i18n";
@@ -31,7 +32,7 @@ describe("S3-35b E2E UI polish regressions", () => {
     expect(bib).toContain("year = {},");
     expect(bib).not.toContain("year = {0}");
 
-    const app = await open("./__s3_35b_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/__s3_35b_harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -79,7 +80,7 @@ describe("S3-35b E2E UI polish regressions", () => {
       formatRunSummary("skipped", "background-off: background jobs are switched off for this workspace"),
     ).toContain("后台任务未开启");
 
-    const app = await open("./__s3_35b_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/__s3_35b_harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -141,7 +142,7 @@ describe("S3-35b E2E UI polish regressions", () => {
       ]),
     ).toBe(3);
 
-    const app = await open("./__s3_35b_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/__s3_35b_harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -162,7 +163,7 @@ describe("S3-35b E2E UI polish regressions", () => {
 
   test("P2-6: Opening a session or returning to conversation refreshes workspace files without wiping active project cwd", async () => {
     const listedCwds: string[] = [];
-    const app = createDroneApp({ kind: "mock" });
+    const app = createDroneApp(mockAppConfig());
     for (let i = 0; i < 50 && app.connectionState() !== "connected"; i++) {
       await new Promise((r) => setTimeout(r, 10));
     }

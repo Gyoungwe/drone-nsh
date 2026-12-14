@@ -48,7 +48,7 @@ describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
   });
 
   test("KnowledgeScreen expands/collapses tree folders and performs live search", async () => {
-    const app = await open("./knowledge/__harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/knowledge/__harness__.tsx", {
       width: 1280,
       height: 800,
       platform: "macos",
@@ -83,7 +83,7 @@ describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
   });
 
   test("KnowledgeScreen previews an unsaved source draft and renders the saved note", async () => {
-    const app = await open("./knowledge/__harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/knowledge/__harness__.tsx", {
       width: 1280,
       height: 800,
       platform: "macos",
@@ -131,7 +131,7 @@ describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
   });
 
   test("LiteratureScreen filters by verification status, sorts by year, and switches bilingual abstracts", async () => {
-    const app = await open("./literature/__harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/literature/__harness__.tsx", {
       width: 1280,
       height: 800,
       platform: "macos",
@@ -177,7 +177,7 @@ describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
   });
 
   test("LazyArtifactWebView enforces strict zero-idle WebView lifecycle (0 -> 1 -> 0)", async () => {
-    const app = await open("./literature/__harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/literature/__harness__.tsx", {
       width: 1280,
       height: 800,
       platform: "macos",
@@ -208,7 +208,7 @@ describe("KnowledgeScreen & LiteratureScreen (NSH-4)", () => {
 });
 
 test("reading an alias opens its note in place without rendering YAML", async () => {
-  const app = await open("./knowledge/__harness__.tsx", { width:1280,height:820,platform:"macos" });
+  const app = await open("../../tests/harnesses/screens/knowledge/__harness__.tsx", { width:1280,height:820,platform:"macos" });
   await app.waitFor("id:knowledge-new-note-btn");
   await app.press("id:knowledge-new-note-btn");
   await app.type("id:knowledge-new-note-path-input", "index.md");
@@ -261,7 +261,7 @@ test("image URLs need a click and local paths cannot escape the vault", () => {
 
 test("the hidden notes switch persists and restores a filtered tree", async () => {
   const options = {width:1280, height:820, platform:"macos" as const};
-  const app = await open("./knowledge/__harness__.tsx", options);
+  const app = await open("../../tests/harnesses/screens/knowledge/__harness__.tsx", options);
   await app.waitFor("id:knowledge-toggle-folders");
   expect(app.shows("id:knowledge-node-private")).toBe(false);
   await app.press("id:knowledge-show-hidden");
@@ -273,7 +273,7 @@ test("the hidden notes switch persists and restores a filtered tree", async () =
   expect(app.openedUrls().length).toBe(0);
   await app.press("id:knowledge-remote-0-0");
   expect(app.openedUrls()).toEqual(["https://example.invalid/chart.png"]);
-  const next = await open("./knowledge/__harness__.tsx", {...options, storage: app.storage()});
+  const next = await open("../../tests/harnesses/screens/knowledge/__harness__.tsx", {...options, storage: app.storage()});
   await next.waitFor("id:knowledge-node-private");
   await next.press("id:knowledge-show-hidden");
   await next.waitUntil(() => !next.shows("id:knowledge-node-private"));
@@ -297,7 +297,7 @@ test("supplier headings prefer the host display name with known fallbacks", () =
 });
 
 test("switching modes keeps the scroll viewport on a long note", async () => {
-  const app = await open("./knowledge/__harness__.tsx", { width: 1200, height: 660, platform: "macos" });
+  const app = await open("../../tests/harnesses/screens/knowledge/__harness__.tsx", { width: 1200, height: 660, platform: "macos" });
   await app.waitFor("id:knowledge-reader-view");
   await app.press("源码模式");
   await app.paste("id:knowledge-editor-input", {

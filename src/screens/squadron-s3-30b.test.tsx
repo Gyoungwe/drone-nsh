@@ -300,7 +300,7 @@ describe("S3-30b Squadron, Schedules & Compute Paper Light redesign", () => {
   });
 
   test("Right inspector SOUL.md/MEMORY.md editor supports preview toggle, save error preservation, and unsaved close guard", async () => {
-    const app = await open("./ops/__s3_30b_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/ops/__s3_30b_harness__.tsx", {
       width: 1280,
       height: 820,
       host: {},
@@ -350,7 +350,7 @@ describe("S3-30b Squadron, Schedules & Compute Paper Light redesign", () => {
   });
 
   test("BotDocEditorSlot guards in-flight save races, preserves mid-save edits, and blocks rapid Bot A -> Bot B ghost overwrites", async () => {
-    const app = await open("./ops/__s3_30b_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/ops/__s3_30b_harness__.tsx", {
       width: 1280,
       height: 820,
       host: {},
@@ -394,7 +394,7 @@ describe("S3-30b Squadron, Schedules & Compute Paper Light redesign", () => {
   });
 
   test("SchedulesTab supports human-readable countdown, presets, task instructions, validation, history expand, and delete confirmation", async () => {
-    const app = await open("./ops/__s3_30b_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/ops/__s3_30b_harness__.tsx", {
       width: 1280,
       height: 820,
       host: {},
@@ -441,7 +441,7 @@ describe("S3-30b Squadron, Schedules & Compute Paper Light redesign", () => {
   });
 
   test("ComputeTab shows friendly host names, always-visible direct task entry, host edit/delete, and addHost error banner", async () => {
-    const app = await open("./ops/__s3_30b_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/ops/__s3_30b_harness__.tsx", {
       width: 1280,
       height: 820,
       host: {},

@@ -5,7 +5,7 @@ import {
   resolveAccountDisplayName,
 } from "./use-drone-app";
 
-const HARNESS = "./__startup_harness__.tsx";
+const HARNESS = "../../tests/harnesses/app/__startup_harness__.tsx";
 
 test("sidebar sessions render immediately without waiting for hung statusBar.quota, and StatusBar shows cached OAuth email", async () => {
   const startedAt = Date.now();

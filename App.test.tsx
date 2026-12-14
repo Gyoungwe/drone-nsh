@@ -335,7 +335,7 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
 });
 
 test("Home creates the selected session and validates attachments before its first send", async () => {
-  const app = await open("./src/screens/home/__first_turn__.tsx", { width: 1280, height: 820, platform: "macos" });
+  const app = await open("./tests/harnesses/screens/home/__first_turn__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:composer-model-select");
   await app.press("id:composer-model-select");
   await app.press("Gemini 3.5 Pro");
@@ -352,7 +352,7 @@ test("Home creates the selected session and validates attachments before its fir
 });
 
 test("Home project picker switches target project and creates session under selected project cwd", async () => {
-  const app = await open("./src/screens/home/__first_turn__.tsx", { width: 1280, height: 820, platform: "macos" });
+  const app = await open("./tests/harnesses/screens/home/__first_turn__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:composer-project-select");
   expect(app.texts().join("\n")).toContain("项目 · 肺肠轴单细胞多组学");
 
@@ -367,7 +367,7 @@ test("Home project picker switches target project and creates session under sele
   expect(app.texts()).toContain("cwd:/research/virome-pipeline");
 
   // Also verify selecting "默认工作区" creates session with empty cwd ("")
-  const defaultApp = await open("./src/screens/home/__first_turn__.tsx", { width: 1280, height: 820, platform: "macos" });
+  const defaultApp = await open("./tests/harnesses/screens/home/__first_turn__.tsx", { width: 1280, height: 820, platform: "macos" });
   await defaultApp.waitFor("id:composer-project-select");
   await defaultApp.press("id:composer-project-select");
   await defaultApp.press("默认工作区");

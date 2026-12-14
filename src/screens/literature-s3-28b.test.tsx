@@ -11,8 +11,8 @@ import {
 import { buildHighlightScript, decoratePreviewHtml } from "./literature/LazyArtifactWebView";
 import { stitchContinuousPdfHtml } from "./literature/LiteratureReaderView";
 import { pickerPaths } from "./literature/LiteratureScreen";
-import { createMockFixtureDriver } from "../client/mock-driver";
-import { INITIAL_LITERATURE } from "../client/mock-fixtures";
+import { createMockFixtureDriver } from "../../tests/mocks/mock-driver";
+import { INITIAL_LITERATURE } from "../../tests/mocks/mock-fixtures";
 
 describe("S3-28b LiteratureScreen comprehensive redesign", () => {
   test("formatImportError maps host error codes to precise Chinese guidance without swallowing details", () => {
@@ -222,7 +222,7 @@ describe("S3-28b LiteratureScreen comprehensive redesign", () => {
   });
 
   test("initial load selects the 1st sorted row (Budden 2023), hides institution login, switches to Bookshelf, and handles empty search recovery", async () => {
-    const app = await open("./literature/__v2_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/literature/__v2_harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -278,7 +278,7 @@ describe("S3-28b LiteratureScreen comprehensive redesign", () => {
   });
 
   test("metadata edit, conflict reverify, delete with inline confirmation, and batch BibTeX export", async () => {
-    const app = await open("./literature/__v2_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/literature/__v2_harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -319,7 +319,7 @@ describe("S3-28b LiteratureScreen comprehensive redesign", () => {
   });
 
   test("immersive PDF reader supports 3-tab right rail, glossary, Vault save, clickable p.N citations, outline jump, search, and continuous scroll", async () => {
-    const app = await open("./literature/__v2_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/literature/__v2_harness__.tsx", {
       width: 1440,
       height: 900,
       platform: "macos",

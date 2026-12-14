@@ -14,7 +14,7 @@ test("CommandPalette fuzzy-filters bilingual aliases (lit/slurm, zero dark comma
   expect(filterCommands(catalog, "压测").some((c) => c.id === "bench:stress-200")).toBe(false);
 
   // Interactive headless CommandPalette test
-  const app = await open("./ops/__harness__.tsx", { width: 960, height: 760, host: {} });
+  const app = await open("../../tests/harnesses/screens/ops/__harness__.tsx", { width: 960, height: 760, host: {} });
 
   await app.press("id:open-cmd-btn");
   await app.waitFor("id:command-palette-modal");

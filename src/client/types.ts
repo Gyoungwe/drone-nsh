@@ -1,119 +1,307 @@
 import type { InsectId } from "../theme";
-import type { DriverKind, ConnectionState, MobileAccessMode, PermissionDecision, SessionSummary, SlashCommandInfo, ProcessTraceStep, SubagentHandoffSnapshot, ContextUsageSnapshot, AskRequest, PermissionRequest, SessionTodoItem, SessionDetail, WorkspaceEntry, FileDiffPreview, KnowledgeNode, KnowledgeDocument, KnowledgeVaultInfo, KnowledgeTidyReport, LiteratureRecord, InstitutionLoginStatus, BotSquadronMember, ProjectGoal, ProjectSpace } from "./session-types";
+import type {
+  DriverKind,
+  ConnectionState,
+  MobileAccessMode,
+  PermissionDecision,
+  SessionSummary,
+  SlashCommandInfo,
+  ProcessTraceStep,
+  SubagentHandoffSnapshot,
+  ContextUsageSnapshot,
+  AskRequest,
+  PermissionRequest,
+  SessionTodoItem,
+  SessionDetail,
+  WorkspaceEntry,
+  FileDiffPreview,
+  KnowledgeNode,
+  KnowledgeDocument,
+  KnowledgeVaultInfo,
+  KnowledgeTidyReport,
+  LiteratureRecord,
+  InstitutionLoginStatus,
+  BotSquadronMember,
+  ProjectGoal,
+  ProjectSpace,
+} from "./session-types";
+
 export type * from "./session-types";
 
-export interface StatusBarItem {
-  readonly id: string;
-  readonly align: "left" | "right";
-  readonly label: string;
-  readonly detail?: string;
-  readonly tone?: "neutral" | "ok" | "working" | "warn" | "err";
+export type {
+  AccountQuotaProviderItem,
+  AccountQuotaSnapshot,
+  MemoryItem,
+  MemoryProposal,
+  ResolveProposalOptions,
+  KnowledgeProposal,
+  KnowledgeProposalPreview,
+  ResolveKnowledgeProposalOptions,
+  KnowledgeProposalResolution,
+  LiteratureOutlineItem,
+  LiteratureSearchHit,
+  LiteratureCitation,
+  LiteratureAskTurn,
+  LiteratureAskOptions,
+  LiteratureUpdatePatch,
+  LiteratureAnnotationKind,
+  LiteratureAnnotationColor,
+  LiteratureAnnotation,
+  ComputeHost,
+  ScheduleRunRecord,
+  SkillCatalogSourceId,
+  SkillCatalogSourceInfo,
+  RemoteSkillCatalogItem,
+  SkillCatalogBrowseParams,
+  SkillCatalogBrowseResult,
+  InstallSkillInput,
+  InstallSkillScriptFile,
+  InstallSkillFinding,
+  RemoveSkillInput,
+  RemoveSkillResult,
+  UsageCategory,
+  UsageDailyPoint,
+  UsageModelItem,
+  UsageTokenTotals,
+  UsageCounterItem,
+  UsageRecommendation,
+  UsageStatsReport,
+  RecordUsageEventResult,
+  ConnectorCatalogExposure,
+  InstallCatalogConnectorInput,
+  DroneSettingsSnapshot,
+  MobileLinkStatus,
+} from "./protocol.generated";
+
+import type {
+  AccountQuotaSnapshot,
+  MemoryItem,
+  MemoryProposal,
+  ResolveProposalOptions,
+  KnowledgeRelationItem as ProtocolKnowledgeRelationItem,
+  KnowledgeProposal,
+  KnowledgeProposalPreview,
+  ResolveKnowledgeProposalOptions,
+  KnowledgeProposalResolution,
+  LiteratureOutlineItem,
+  LiteratureSearchHit,
+  LiteratureCitation,
+  LiteratureAskOptions,
+  LiteratureUpdatePatch,
+  LiteratureAnnotationKind,
+  LiteratureAnnotationColor,
+  LiteratureAnnotation,
+  ComputeHost,
+  ComputeJob as ProtocolComputeJob,
+  SkillCatalogBrowseParams,
+  SkillCatalogBrowseResult,
+  InstallSkillInput,
+  InstallSkillResult as ProtocolInstallSkillResult,
+  RemoveSkillInput,
+  RemoveSkillResult,
+  UsageCategory,
+  UsageStatsReport,
+  RecordUsageEventResult,
+  ConnectorCatalogSourceId as ProtocolConnectorCatalogSourceId,
+  ConnectorCatalogExposure,
+  ConnectorCatalogBrowseParams as ProtocolConnectorCatalogBrowseParams,
+  InstallCatalogConnectorInput,
+  DroneSettingsSnapshot,
+  MobileLinkStatus,
+  ConnectorTransport,
+  ConnectorAuthKind,
+  ConnectorAccessMode,
+  LocalLayaRuntimeState,
+  MobileLinkDevice,
+  StatusBarItem as ProtocolStatusBarItem,
+  BuiltinExtensionInfo as ProtocolBuiltinExtensionInfo,
+  LocalExtensionEntry as ProtocolLocalExtensionEntry,
+  ScheduleEntry as ProtocolScheduleEntry,
+  ModelInfo as ProtocolModelInfo,
+  ProviderAuthInfo as ProtocolProviderAuthInfo,
+  SkillCatalogEntry as ProtocolSkillCatalogEntry,
+  IntegrationToggleEntry as ProtocolIntegrationToggleEntry,
+  ConnectorCatalogSourceInfo as ProtocolConnectorCatalogSourceInfo,
+  ConnectorCatalogItem as ProtocolConnectorCatalogItem,
+  ConnectorCatalogBrowseResult as ProtocolConnectorCatalogBrowseResult,
+  InstallCatalogConnectorResult as ProtocolInstallCatalogConnectorResult,
+  LocalLayaInstallProgress as ProtocolLocalLayaInstallProgress,
+  LocalLayaStatusView as ProtocolLocalLayaStatusView,
+  FastBrainStatus as ProtocolFastBrainStatus,
+  DroneEvent as ProtocolDroneEvent,
+} from "./protocol.generated";
+
+export interface KnowledgeRelationItem extends Omit<ProtocolKnowledgeRelationItem, "tags"> {
+  readonly tags?: readonly string[];
+}
+
+export interface ComputeJob extends ProtocolComputeJob {
+  hasResult?: boolean;
+}
+
+export type ConnectorCatalogSourceId = ProtocolConnectorCatalogSourceId | (string & {});
+
+export interface ConnectorCatalogBrowseParams
+  extends Omit<ProtocolConnectorCatalogBrowseParams, "source"> {
+  readonly source?: ConnectorCatalogSourceId;
+}
+
+export interface StatusBarItem extends ProtocolStatusBarItem {
   readonly onPress?: () => void;
   readonly testID?: string;
   readonly maxWidth?: number;
 }
 
-export interface AccountQuotaProviderItem {
-  readonly provider?: string;
-  readonly accountName: string;
-  readonly tier?: string;
-  readonly fiveHourRemainingPct: number;
-  readonly sevenDayRemainingPct: number;
+export interface BuiltinExtensionInfo extends Omit<ProtocolBuiltinExtensionInfo, "source"> {
+  source?: ProtocolBuiltinExtensionInfo["source"];
 }
 
-export interface AccountQuotaSnapshot {
-  accountName: string;
-  fiveHourRemainingPct: number;
-  sevenDayRemainingPct: number;
-  provider?: string;
-  tier?: string;
-  providers?: readonly AccountQuotaProviderItem[];
+export interface LocalExtensionEntry extends Omit<ProtocolLocalExtensionEntry, "source"> {
+  source?: ProtocolLocalExtensionEntry["source"];
 }
 
-export interface MemoryItem {
-  id: string;
-  scope: "project" | "global";
-  title: string;
-  content: string;
-  projectCwd?: string;
-  updatedAt: number;
+export interface ScheduleEntry extends Omit<ProtocolScheduleEntry, "botId" | "lastOutcome"> {
+  botId: InsectId;
+  lastOutcome?: ProtocolScheduleEntry["lastOutcome"] | "pass" | "issue" | "blocked";
 }
 
-export interface MemoryProposal {
-  id: string;
-  sourcePath: string;
-  sourceSessionTitle?: string;
-  title: string;
-  summary: string;
-  suggestedScope: "project" | "global";
-  status: "pending" | "accepted" | "dismissed";
+export interface ModelInfo extends Omit<ProtocolModelInfo, "providerName"> {
+  providerName?: string;
 }
 
-export interface ResolveProposalOptions {
-  readonly projectCwd?: string;
-  readonly editedTitle?: string;
-  readonly editedContent?: string;
+export interface ProviderAuthInfo extends ProtocolProviderAuthInfo {
+  readonly authLabel?: string;
 }
 
-export interface KnowledgeRelationItem {
-  readonly id?: string;
-  readonly path: string;
-  readonly title: string;
-  readonly kind?: "note" | "folder";
+export interface SkillCatalogEntry extends Omit<ProtocolSkillCatalogEntry, "summarySource"> {
+  readonly summarySource?: ProtocolSkillCatalogEntry["summarySource"];
+}
+
+export interface InstallSkillResult extends Omit<ProtocolInstallSkillResult, "installedSkill"> {
+  readonly installedSkill?: SkillCatalogEntry | null;
+}
+
+export interface IntegrationToggleEntry extends ProtocolIntegrationToggleEntry {
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+export interface ConnectorCatalogSourceInfo extends Omit<ProtocolConnectorCatalogSourceInfo, "id"> {
+  readonly id: ConnectorCatalogSourceId;
+  readonly license?: string;
+}
+
+export type ConnectorCatalogTransport = ConnectorTransport;
+export type ConnectorCatalogAuthKind = ConnectorAuthKind;
+export type ConnectorCatalogAccessMode = ConnectorAccessMode;
+
+export interface ConnectorEnvHint {
+  readonly key: string;
+  readonly label?: string;
+  readonly required?: boolean;
+  readonly secret?: boolean;
+  readonly placeholder?: string;
+  readonly description?: string;
+}
+
+export interface ConnectorCatalogItem
+  extends Omit<
+    ProtocolConnectorCatalogItem,
+    "sourceId" | "category" | "envHints" | "readOnly" | "serverName" | "homepage"
+  > {
+  readonly sourceId: ConnectorCatalogSourceId;
+  readonly serverName?: string;
+  readonly readOnly?: boolean;
+  readonly homepage?: string;
+  readonly homepageUrl?: string;
+  readonly category?: string;
+  readonly envHints?: readonly (ConnectorEnvHint | string)[];
+  readonly connectorId?: string;
   readonly tags?: readonly string[];
-  readonly sharedTags?: readonly string[];
+  readonly toolCountHint?: string;
 }
 
-export interface KnowledgeProposal {
-  id: string;
-  proposalHash: string;
-  title: string;
-  targetPath: string;
-  summary: string;
-  kind: "create" | "update";
-  sourceProjectCwd?: string;
-  sourceProjectName?: string;
-  sourceSessionTitle?: string;
-  modelReviewSummary?: string;
-  diffPreview?: string;
-  createdAt: string;
-  status: "pending" | "applied" | "rejected";
+export interface ConnectorCatalogBrowseResult
+  extends Omit<ProtocolConnectorCatalogBrowseResult, "sources" | "items" | "activeSource"> {
+  readonly sources: readonly ConnectorCatalogSourceInfo[];
+  readonly activeSource: ConnectorCatalogSourceId;
+  readonly items: readonly ConnectorCatalogItem[];
 }
 
-export interface KnowledgeProposalPreview {
-  id: string;
-  proposalHash: string;
-  title: string;
-  targetPath: string;
-  diffPreview: string;
-  proposedMarkdown: string;
-  currentMarkdown?: string;
-  modelReviewSummary?: string;
-  warnings?: string[];
+export interface InstallCatalogConnectorResult
+  extends Omit<ProtocolInstallCatalogConnectorResult, "entry" | "integration"> {
+  readonly entry?: IntegrationToggleEntry;
+  readonly connectorId?: string;
+  readonly authKind?: ConnectorCatalogAuthKind;
+  readonly integration?: IntegrationToggleEntry;
 }
 
-export interface ResolveKnowledgeProposalOptions {
-  readonly proposalHash?: string;
-  readonly projectCwd?: string;
+export type LocalLayaInstallState =
+  | LocalLayaRuntimeState
+  | "not_installed"
+  | "downloading"
+  | "ready";
+
+export interface LocalLayaInstallProgress
+  extends Partial<Omit<ProtocolLocalLayaInstallProgress, "stage">> {
+  readonly stage?: string;
 }
 
-export interface KnowledgeProposalResolution {
-  id: string;
-  status: "applied" | "rejected";
-  targetPath?: string;
+export interface LocalLayaStatusView
+  extends Omit<
+    ProtocolLocalLayaStatusView,
+    "state" | "runtimeReady" | "platformSupported" | "modelId" | "modelSource" | "modelDir" | "diskBytes" | "progress"
+  > {
+  readonly state: LocalLayaInstallState;
+  readonly runtimeReady?: boolean;
+  readonly platformSupported?: boolean;
+  readonly modelId?: string | null;
+  readonly modelSource?: string | null;
+  readonly modelDir?: string | null;
+  readonly diskBytes?: number;
+  readonly dir?: string;
+  readonly repoId?: string;
+  readonly fileName?: string;
+  readonly percent?: number;
+  readonly downloadedBytes?: number;
+  readonly totalBytes?: number;
+  readonly progress?: LocalLayaInstallProgress;
 }
 
-export interface LiteratureOutlineItem {
-  readonly title: string;
-  readonly page: number;
-  readonly level: number;
+export interface FastBrainStatus extends Omit<ProtocolFastBrainStatus, "localLaya"> {
+  localLaya?: LocalLayaStatusView;
 }
 
-export interface LiteratureSearchHit {
-  readonly page: number;
-  readonly snippet: string;
-  readonly matchCount: number;
-}
+export type DroneEvent =
+  | Exclude<ProtocolDroneEvent, { type: "stream_delta" | "tool_stage" | "local_laya_progress" }>
+  | {
+      type: "stream_delta";
+      sessionId: string;
+      messageId: string;
+      delta: string;
+      done?: boolean;
+      readonly todos?: readonly SessionTodoItem[];
+    }
+  | {
+      type: "tool_stage";
+      messageId?: string;
+      steps?: readonly ProcessTraceStep[];
+      handoff?: SubagentHandoffSnapshot;
+      sessionId: string;
+      stage: string;
+      phase: "running" | "done" | "error";
+      progress?: number;
+    }
+  | {
+      type: "local_laya_progress";
+      state?: LocalLayaInstallState;
+      fileName?: string;
+      percent?: number;
+      downloadedBytes?: number;
+      totalBytes?: number;
+      message?: string;
+      error?: string;
+      status?: LocalLayaStatusView;
+    };
 
 export interface LiteratureTranslationTerm {
   readonly source: string;
@@ -133,39 +321,10 @@ export interface LiteratureTranslateResult {
   readonly terms?: readonly (LiteratureTranslationTerm | LiteratureHostTerm)[];
 }
 
-export interface LiteratureCitation {
-  readonly page?: number;
-  readonly label: string;
-  readonly snippet?: string;
-}
-
-export interface LiteratureAskTurn {
-  readonly role: "user" | "assistant";
-  readonly text: string;
-}
-
-export interface LiteratureAskOptions {
-  readonly passage?: string;
-  readonly page?: number;
-  readonly history?: readonly LiteratureAskTurn[];
-}
-
 export interface LiteratureAskResult {
   readonly answer: string;
   readonly citations: readonly (string | LiteratureCitation)[];
   readonly model?: string;
-}
-
-export interface LiteratureUpdatePatch {
-  readonly title?: string;
-  readonly authors?: string;
-  readonly journal?: string;
-  readonly year?: number;
-  readonly doi?: string;
-  readonly category?: string;
-  readonly lastPage?: number;
-  readonly abstractZh?: string;
-  readonly abstractEn?: string;
 }
 
 export interface LiteratureSaveExcerptPayload {
@@ -183,21 +342,6 @@ export interface LiteratureSaveExcerptResult {
   readonly vaultName?: string;
 }
 
-export type LiteratureAnnotationKind = "highlight" | "underline" | "note" | "bookmark";
-export type LiteratureAnnotationColor = "yellow" | "green" | "blue" | "pink";
-
-export interface LiteratureAnnotation {
-  readonly id: string;
-  readonly paperId: string;
-  readonly page: number;
-  readonly kind: LiteratureAnnotationKind;
-  readonly color: LiteratureAnnotationColor;
-  readonly quote: string;
-  readonly note?: string;
-  readonly createdAt: number;
-  readonly updatedAt: number;
-}
-
 export interface SaveLiteratureAnnotationInput {
   readonly id?: string;
   readonly paperId?: string;
@@ -206,32 +350,6 @@ export interface SaveLiteratureAnnotationInput {
   readonly color: LiteratureAnnotationColor;
   readonly quote: string;
   readonly note?: string;
-}
-
-export interface BuiltinExtensionInfo {
-  id: string;
-  name: string;
-  version: string;
-  description: string;
-  enabled: boolean;
-}
-
-export interface LocalExtensionEntry {
-  id: string;
-  path: string;
-  label: string;
-  enabled: boolean;
-  loadedAt: number;
-}
-
-export interface ComputeHost {
-  id: string;
-  label: string;
-  address: string;
-  scheduler: "slurm" | "ssh";
-  online: boolean;
-  cpuUsage: number;
-  memUsage: number;
 }
 
 export interface DirectInput {
@@ -245,64 +363,6 @@ export interface DirectInput {
 export interface DirectReview extends DirectInput {
   id: string;
   host: string;
-}
-
-export interface ComputeJob {
-  sessionId?: string;
-  started?: number;
-  finished?: number;
-  exitCode?: number;
-  cwd?: string;
-  hasResult?: boolean;
-  id: string;
-  hostId: string;
-  name: string;
-  state: "queued" | "running" | "succeeded" | "failed" | "cancelled";
-  progress: number;
-  elapsed: string;
-  command?: string;
-  logSnippet?: string;
-}
-
-export interface ScheduleRunRecord {
-  readonly id: string;
-  readonly startedAt: string;
-  readonly finishedAt?: string;
-  readonly outcome: "passed" | "failed" | "running" | "skipped";
-  readonly summary?: string;
-}
-
-export interface ScheduleEntry {
-  id: string;
-  botId: InsectId;
-  title: string;
-  task?: string;
-  rhythm: string;
-  enabled: boolean;
-  nextRunAt: string;
-  lastRunAt?: string;
-  lastOutcome?: "passed" | "failed" | "running" | "idle" | "pass" | "issue" | "blocked" | "skipped";
-  lastError?: string;
-  recentRuns?: readonly ScheduleRunRecord[];
-}
-
-export interface ModelInfo {
-  providerName?: string;
-  provider: string;
-  id: string;
-  label: string;
-  contextWindow: number;
-  enabled?: boolean;
-  supportsVision?: boolean;
-}
-
-export interface ProviderAuthInfo {
-  readonly provider: string;
-  readonly label: string;
-  readonly authKind: "oauth" | "api-key";
-  readonly connected: boolean;
-  readonly accountHint?: string;
-  readonly authLabel?: string;
 }
 
 export type AuthorizeProviderResult =
@@ -328,242 +388,13 @@ export interface PickedAttachment {
   readonly sizeBytes?: number;
 }
 
-export interface SkillCatalogEntry {
-  readonly id: string;
-  readonly repo: string;
-  readonly name: string;
-  readonly version: string;
-  readonly summaryZh: string;
-  readonly summaryEn: string;
-  readonly detailMarkdown: string;
-  readonly updatable?: boolean;
-  readonly source?: "builtin" | "user" | "project" | string;
-  readonly removable?: boolean;
-  readonly usageCount?: number;
-  readonly lastUsedAt?: string | null;
-}
-
-export type SkillCatalogSourceId =
-  | "k-dense-scientific"
-  | "anthropic-life-sciences"
-  | "anthropic-skills"
-  | "openai-skills"
-  | "pi-packages"
-  | "tooluniverse-skills"
-  | "deepmind-science-skills"
-  | "anthropic-knowledge-work"
-  | "posit-skills"
-  | "skills-sh"
-  | "custom"
-  | (string & {});
-
-export interface SkillCatalogSourceInfo {
-  readonly id: SkillCatalogSourceId;
-  readonly label: string;
-  readonly repo: string;
-  readonly description: string;
-  readonly license: string;
-  readonly kind: "agentskills" | "claude-marketplace" | "pi-packages" | (string & {});
-  readonly homepage: string;
-}
-
-export interface RemoteSkillCatalogItem {
-  readonly id: string;
-  readonly slug: string;
-  readonly name: string;
-  readonly description: string;
-  readonly sourceId: string;
-  readonly sourceRepo: string;
-  readonly subdirPath: string;
-  readonly ref: string;
-  readonly commitSha?: string | null;
-  readonly license: string;
-  readonly tags: readonly string[];
-  readonly hasScripts: boolean;
-  readonly installed: boolean;
-  readonly installedScope?: "global" | "project" | null;
-  readonly homepageUrl: string;
-  readonly installSpec: string;
-}
-
-export interface SkillCatalogBrowseParams {
-  readonly source?: string;
-  readonly query?: string;
-  readonly refresh?: boolean;
-}
-
-export interface SkillCatalogBrowseResult {
-  readonly sources: readonly SkillCatalogSourceInfo[];
-  readonly activeSource: string;
-  readonly items: readonly RemoteSkillCatalogItem[];
-  readonly totalCount: number;
-  readonly cached: boolean;
-  readonly warning?: string | null;
-}
-
-export interface InstallSkillInput {
-  readonly source: string;
-  readonly slug?: string;
-  readonly scope?: "global" | "project";
-  readonly projectCwd?: string;
-  readonly previewOnly?: boolean;
-  readonly overwrite?: boolean;
-}
-
-export interface InstallSkillScriptFile {
-  readonly relativePath: string;
-  readonly sizeBytes: number;
-  readonly sha256: string;
-  readonly previewLines: readonly string[];
-}
-
-export interface InstallSkillFinding {
-  readonly severity: "block" | "warn";
-  readonly code: string;
-  readonly file: string;
-  readonly message: string;
-}
-
-export interface InstallSkillResult {
-  readonly ok: boolean;
-  readonly previewOnly: boolean;
-  readonly slug: string;
-  readonly name: string;
-  readonly description: string;
-  readonly sourceRepo?: string | null;
-  readonly commitSha?: string | null;
-  readonly license: string;
-  readonly scope: "global" | "project";
-  readonly targetPath: string;
-  readonly fileCount: number;
-  readonly totalBytes: number;
-  readonly hasScripts: boolean;
-  readonly requiresScriptApproval: true;
-  readonly scriptsReview: readonly InstallSkillScriptFile[];
-  readonly securityFindings: readonly InstallSkillFinding[];
-  readonly skippedUnsupported: readonly string[];
-  readonly blocked: boolean;
-  readonly installedSkill?: SkillCatalogEntry | null;
-}
-
-export interface RemoveSkillInput {
-  readonly id: string;
-}
-
-export interface RemoveSkillResult {
-  readonly ok: true;
-  readonly removedId: string;
-}
-
-export type UsageCategory = "skills" | "mcp" | "connectors" | "plugins" | "tools" | "ui";
-
-export interface UsageDailyPoint {
-  readonly date: string;
-  readonly total: number;
-  readonly skills: number;
-  readonly mcp: number;
-  readonly connectors: number;
-  readonly plugins: number;
-  readonly tools: number;
-  readonly ui: number;
-  readonly tokens: number;
-  readonly requests: number;
-  readonly costUsd: number;
-}
-
-export interface UsageModelItem {
-  readonly key: string;
-  readonly requests: number;
-  readonly totalTokens: number;
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  readonly cacheReadTokens: number;
-  readonly costUsd: number;
-  readonly lastUsedAt: string;
-}
-
-export interface UsageTokenTotals {
-  readonly totalTokens: number;
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  readonly cacheReadTokens: number;
-  readonly requests: number;
-  readonly costUsd: number;
-}
-
-export interface UsageCounterItem {
-  readonly key: string;
-  readonly count: number;
-  readonly lastUsedAt: string;
-}
-
-export interface UsageRecommendation {
-  readonly kind: "promote" | "retire_candidate";
-  readonly category: UsageCategory;
-  readonly key: string;
-  readonly count: number;
-  readonly reason: string;
-}
-
-export interface UsageStatsReport {
-  readonly version: 1;
-  readonly updatedAt: string | null;
-  readonly totals: {
-    readonly all: number;
-    readonly skills: number;
-    readonly mcp: number;
-    readonly connectors: number;
-    readonly plugins: number;
-    readonly tools: number;
-    readonly ui: number;
-  };
-  readonly tokenTotals: UsageTokenTotals;
-  readonly heatmap: readonly UsageDailyPoint[];
-  readonly skills: readonly UsageCounterItem[];
-  readonly mcp: readonly UsageCounterItem[];
-  readonly connectors: readonly UsageCounterItem[];
-  readonly plugins: readonly UsageCounterItem[];
-  readonly tools: readonly UsageCounterItem[];
-  readonly ui: readonly UsageCounterItem[];
-  readonly models: readonly UsageModelItem[];
-  readonly recommendations: readonly UsageRecommendation[];
-}
-
 export interface RecordUsageEventInput {
   readonly category: UsageCategory;
   readonly key: string;
 }
 
-export interface RecordUsageEventResult {
-  readonly ok: true;
-  readonly category: UsageCategory;
-  readonly key: string;
-  readonly count: number;
-  readonly lastUsedAt: string;
-}
-
 export interface ResetUsageStatsInput {
   readonly category?: UsageCategory | "all";
-}
-
-export interface IntegrationToggleEntry {
-  readonly id: string;
-  readonly kind: "mcp" | "acp";
-  readonly name: string;
-  readonly detail: string;
-  readonly enabled: boolean;
-  readonly binaryPath?: string;
-  readonly version?: string;
-  readonly fullPermission?: boolean;
-  readonly fullPermissions?: boolean;
-  readonly toolRouting?: boolean;
-  readonly available?: boolean;
-  readonly routeCapabilities?: readonly string[];
-  readonly transport?: "https" | "stdio";
-  readonly url?: string;
-  readonly command?: string;
-  readonly args?: readonly string[];
-  readonly env?: Readonly<Record<string, string>>;
 }
 
 export interface AddMcpServerInput {
@@ -584,184 +415,7 @@ export interface UpdateMcpServerPatch {
   readonly enabled?: boolean;
 }
 
-export type ConnectorCatalogSourceId =
-  | "curated-research"
-  | "biocontext-registry"
-  | "official-mcp-registry"
-  | "github-mcp-registry"
-  | (string & {});
-
-export type ConnectorCatalogTransport = "streamable-http" | "stdio";
-
-export type ConnectorCatalogAuthKind =
-  | "none"
-  | "oauth"
-  | "api-key"
-  | "local-runtime";
-
-export type ConnectorCatalogAccessMode = "read-only" | "read-write";
-
-export type ConnectorCatalogExposure = "deferred" | "codemode";
-
-export interface ConnectorCatalogSourceInfo {
-  readonly id: ConnectorCatalogSourceId;
-  readonly label: string;
-  readonly description: string;
-  readonly homepage: string;
-  readonly license?: string;
-}
-
-export interface ConnectorEnvHint {
-  readonly key: string;
-  readonly label?: string;
-  readonly required?: boolean;
-  readonly secret?: boolean;
-  readonly placeholder?: string;
-  readonly description?: string;
-}
-
-export interface ConnectorCatalogItem {
-  readonly id: string;
-  readonly serverName?: string;
-  readonly name: string;
-  readonly description: string;
-  readonly sourceId: ConnectorCatalogSourceId;
-  readonly category?: string;
-  readonly transport: ConnectorCatalogTransport;
-  readonly authKind: ConnectorCatalogAuthKind;
-  readonly readOnly?: boolean;
-  readonly accessMode?: ConnectorCatalogAccessMode;
-  readonly defaultExposure: ConnectorCatalogExposure;
-  readonly license: string;
-  readonly runtimeNote?: string | null;
-  readonly homepage?: string;
-  readonly homepageUrl?: string;
-  readonly url?: string | null;
-  readonly urlEditable?: boolean;
-  readonly urlPlaceholder?: string;
-  readonly command?: string | null;
-  readonly args?: readonly string[];
-  readonly envHints?: readonly (ConnectorEnvHint | string)[];
-  readonly connectorId?: string;
-  readonly tags?: readonly string[];
-  readonly toolCountHint?: string;
-  readonly installed: boolean;
-  readonly installedServerName?: string | null;
-}
-
-export interface ConnectorCatalogBrowseParams {
-  readonly source?: ConnectorCatalogSourceId;
-  readonly query?: string;
-  readonly refresh?: boolean;
-}
-
-export interface ConnectorCatalogBrowseResult {
-  readonly sources: readonly ConnectorCatalogSourceInfo[];
-  readonly activeSource: ConnectorCatalogSourceId;
-  readonly items: readonly ConnectorCatalogItem[];
-  readonly totalCount: number;
-  readonly cached: boolean;
-  readonly warning?: string | null;
-}
-
-export interface InstallCatalogConnectorInput {
-  readonly id: string;
-  readonly name: string;
-  readonly transport: ConnectorCatalogTransport;
-  readonly exposure?: ConnectorCatalogExposure;
-  readonly url?: string;
-  readonly command?: string;
-  readonly args?: readonly string[];
-  readonly env?: Readonly<Record<string, string>>;
-}
-
-export interface InstallCatalogConnectorResult {
-  readonly ok: true;
-  readonly serverName: string;
-  readonly exposure: ConnectorCatalogExposure;
-  readonly entry?: IntegrationToggleEntry;
-  readonly connectorId?: string;
-  readonly authKind?: ConnectorCatalogAuthKind;
-  readonly integration?: IntegrationToggleEntry;
-}
-
-export type LocalLayaInstallState =
-  | "not_installed"
-  | "not-installed"
-  | "downloading"
-  | "installing"
-  | "ready"
-  | "ready-idle"
-  | "running"
-  | "error";
-
-export interface LocalLayaInstallProgress {
-  readonly stage?: string;
-  readonly downloadedBytes?: number;
-  readonly totalBytes?: number;
-  readonly file?: string;
-}
-
-export interface LocalLayaStatusView {
-  readonly installed: boolean;
-  readonly state: LocalLayaInstallState;
-  readonly runtimeReady?: boolean;
-  readonly platformSupported?: boolean;
-  readonly modelId?: string | null;
-  readonly modelSource?: string | null;
-  readonly modelDir?: string | null;
-  readonly diskBytes?: number;
-  readonly dir?: string;
-  readonly repoId?: string;
-  readonly fileName?: string;
-  readonly percent?: number;
-  readonly downloadedBytes?: number;
-  readonly totalBytes?: number;
-  readonly progress?: LocalLayaInstallProgress;
-  readonly error?: string;
-}
-
-export interface FastBrainStatus {
-  installed: boolean;
-  mode: "local" | "jev" | null;
-  keySet: boolean;
-  model?: string;
-  availableModels?: string[];
-  latencyMs?: number;
-  localLaya?: LocalLayaStatusView;
-}
-
-export interface DroneSettingsSnapshot {
-  language: "zh" | "en";
-  defaultModel: string;
-  autoCompact: boolean;
-  permissionMode: "default" | "full";
-  fastBrainEnabled?: boolean;
-  fastBrainModel?: string;
-  fastBrainLatencyMs?: number;
-  translationModel?: string;
-  webdavUrl?: string;
-  webdavUsername?: string;
-  webdavPasswordSet?: boolean;
-  webdavEnabled?: boolean;
-}
-
-export interface MobileDeviceInfo {
-  readonly id: string;
-  readonly name: string;
-  readonly lastSeenAt?: string | number;
-  readonly online: boolean;
-}
-
-export interface MobileLinkStatus {
-  enabled: boolean;
-  connectedDevices: number;
-  accessMode: MobileAccessMode;
-  gatewayOrigin?: string;
-  pairingCode?: string;
-  pairingUrl?: string;
-  devices?: MobileDeviceInfo[];
-}
+export type MobileDeviceInfo = MobileLinkDevice;
 
 export interface WebdavCredentialsInput {
   readonly url: string;
@@ -793,28 +447,6 @@ export interface WebdavSyncResult {
   readonly detail?: string;
   readonly syncedAt?: string;
 }
-
-export type DroneEvent =
-  | { type: "stream_delta"; sessionId: string; messageId: string; delta: string; done?: boolean; readonly todos?: readonly SessionTodoItem[] }
-  | { type: "tool_stage"; messageId?: string; steps?: readonly ProcessTraceStep[]; handoff?: SubagentHandoffSnapshot; sessionId: string; stage: string; phase: "running" | "done" | "error"; progress?: number }
-  | { type: "ask_request"; request: AskRequest }
-  | { type: "ask_resolved"; sessionId: string; requestId: string }
-  | { type: "permission_request"; request: PermissionRequest }
-  | { type: "permission_resolved"; requestId: string; decision: PermissionDecision }
-  | { type: "job_updated"; job: ComputeJob }
-  | { type: "connection_state"; state: ConnectionState; detail?: string }
-  | { type: "access_mode"; mode: MobileAccessMode }
-  | {
-      type: "local_laya_progress";
-      state?: LocalLayaInstallState;
-      fileName?: string;
-      percent?: number;
-      downloadedBytes?: number;
-      totalBytes?: number;
-      message?: string;
-      error?: string;
-      status?: LocalLayaStatusView;
-    };
 
 export interface DroneClient {
   readonly driverKind: DriverKind;
@@ -1085,11 +717,12 @@ export interface RustPipeDriverConfig {
   pipeFactory?: () => PipeTransport;
 }
 
-export interface MockDriverConfig {
-  kind: "mock";
-  streamChunkDelayMs?: number;
+export interface CustomClientConfig {
+  kind: "custom";
+  client: DroneClient;
+  clientFactory?: () => DroneClient;
 }
 
 export type DroneClientConfig =
-  | MockDriverConfig
-  | RustPipeDriverConfig;
+  | RustPipeDriverConfig
+  | CustomClientConfig;

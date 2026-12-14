@@ -3,7 +3,7 @@ import { createDroneApp } from "../app/use-drone-app";
 import type { PipeTransport } from "../client/types";
 import { filterVisibleEntries, isHiddenEntryName } from "./shell/hidden-files";
 
-const HARNESS = "./shell/__test_harness.tsx";
+const HARNESS = "../../tests/harnesses/screens/shell/__test_harness.tsx";
 
 test("desktop 3-pane collapse/expand, slim TopBar without bots, 6-item sidebar, and global StatusBar", async () => {
   const app = await open(HARNESS, {

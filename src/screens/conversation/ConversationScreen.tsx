@@ -12,7 +12,6 @@ import {
   type ContextUsageSnapshot,
   type DroneClient,
   type DroneEvent,
-  generateStressTurns,
   type ModelInfo,
   type SessionSummary,
   type SessionTodoItem,
@@ -67,6 +66,8 @@ export interface ConversationScreenProps {
   readonly onMetricsChange?: (metrics: ConversationPerfMetrics) => void;
   /** Monotonic counter to trigger 200-turn stress test externally (e.g. from CommandPalette). */
   readonly stressTrigger?: number;
+  /** Optional synthetic turn generator injected by stress-test harnesses. */
+  readonly buildStressTurns?: (count: number) => ChatMessage[];
   /** Active insect bot role for on-demand switching in the composer toolbar. */
   readonly selectedBot?: InsectId;
   readonly onSelectBot?: (botId: InsectId) => void;
@@ -635,7 +636,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
   const handleLoadStress200 = () => {
     const t0 = Date.now();
-    const turns = generateStressTurns(200);
+    const turns = props.buildStressTurns?.(200) ?? [];
     const totalTokens = turns.reduce(
       (sum, m) => sum + (m.tokens ?? Math.max(40, m.content.length)),
       0,

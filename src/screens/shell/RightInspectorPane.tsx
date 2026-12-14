@@ -1,8 +1,5 @@
-import { PAGE } from "../../theme/page";
-import { effect, Scroll, signal, Text, View, type JSX } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Scroll, Text, View, type JSX } from "nsh";
 import type {
-  ContextBreakdownSegment,
   ContextUsageSnapshot,
   KnowledgeProposal,
   KnowledgeProposalPreview,
@@ -13,23 +10,17 @@ import type {
   ResolveProposalOptions,
   WorkspaceEntry,
 } from "../../client/types";
-import { DEFAULT_CONTEXT_WINDOW, formatContextLimit } from "../../client/model-options";
 import { language } from "../../i18n";
-import { HorizonStreamBar, RollingNumber } from "../../motion";
+import { CardFrame, MetaTag, V2Button } from "../../primitives";
+import { palette, TYPOGRAPHY } from "../../theme";
+import { PAGE } from "../../theme/page";
+import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
 import {
-  CardFrame,
-  fieldStyle,
-  Fold,
-  InlineBanner,
-  MetaTag,
-  Segmented,
-  StatusChip,
-  V2Button,
-} from "../../primitives";
-import { CONTEXT_SEGMENT_COLORS, INSECT_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { ProposalCard } from "../knowledge/ProposalCard";
-import { filterVisibleEntries } from "./hidden-files";
-import { KnowledgeProposalCard } from "./KnowledgeProposalCard";
+  InspectorContextCard,
+  InspectorLegacyMemoryCard,
+  InspectorTaskCard,
+} from "./InspectorTaskAndContext";
+import { createInspectorFileTree } from "./InspectorWorkspaceTree";
 import { shellStr } from "./strings";
 
 export type InspectorMode = "conversation" | "projects" | "knowledge" | "custom";
@@ -46,19 +37,6 @@ export interface InspectorTodoItem {
   readonly label: string;
   readonly done: boolean;
   readonly status?: "pending" | "in_progress" | "completed";
-}
-
-function resolveTodoStatus(
-  item: InspectorTodoItem,
-): "pending" | "in_progress" | "completed" {
-  if (
-    item.status === "completed" ||
-    item.status === "in_progress" ||
-    item.status === "pending"
-  ) {
-    return item.status;
-  }
-  return item.done ? "completed" : "pending";
 }
 
 export interface RightInspectorPaneProps {
@@ -148,17 +126,6 @@ export interface RightInspectorPaneProps {
   testID?: string;
 }
 
-
-
-const BREAKDOWN_COLORS: Record<ContextBreakdownSegment["key"], string> = CONTEXT_SEGMENT_COLORS;
-
-function formatBytes(size?: number): string {
-  if (size === undefined) return "";
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 /**
  * Quiet Paper Light coplanar right inspector rail (`296pt` desktop width, `1px` left hairline)
  * with paper-ink `1px` rounded cards (`12px` radius, crisp white surface on warm paper canvas):
@@ -166,81 +133,16 @@ function formatBytes(size?: number): string {
  * - Custom slot mode: renders `customTitle` + `customSlot` coplanar (Bot docs, HPC logs, Skill guide).
  * - Conversation mode: auto-hiding Task/Todo card + Workspace Files card + Context Usage & Breakdown card.
  * - Projects mode: Workspace Directory Tree card + Recent Deliverables card.
- * - Knowledge mode: Memory Sedimentation Proposals card (with inline title/body refinement) + auto-hiding Diff card.
+ * - Knowledge mode: Unified Wiki + Memory Proposal Inbox.
  */
 export function RightInspectorPane(props: RightInspectorPaneProps) {
-  const memoryScope = signal<"project" | "global">("project");
-  const editingMemoryId = signal<string | null>(null);
-  const addingMemory = signal(false);
-  const memTitleDraft = signal("");
-  const memBodyDraft = signal("");
-
-  // Inline proposal refinement & target project drafts (keyed by proposal id)
-  const proposalFilter = signal<"all" | "knowledge" | "memory">("all");
-  const expandedProposal = signal<string | null>(null);
-  const pending = () => (props.memoryProposals ?? []).filter(p => p.status === "pending");
-  const pendingKnowledge = () =>
-    (props.knowledgeProposals ?? []).filter((p) => p.status === "pending");
-  const totalPending = () => pendingKnowledge().length + pending().length;
-  const showKnowledgeList = () =>
-    (proposalFilter() === "all" || proposalFilter() === "knowledge") &&
-    pendingKnowledge().length > 0;
-  const showMemoryList = () =>
-    (proposalFilter() === "all" || proposalFilter() === "memory") &&
-    pending().length > 0;
   const zh = () => language() === "zh";
-  const activeProjects = () => (props.projects ?? []).filter((p) => !p.archived);
-  const editingProposalId = signal<string | null>(null);
-  const proposalTitleDrafts = signal<Record<string, string>>({});
-  const proposalBodyDrafts = signal<Record<string, string>>({});
-  const proposalTargetCwds = signal<Record<string, string>>({});
 
-  // Lazy directory tree expansion cache (auto-cleared on workspacePath switch with monotonic epoch guard)
-  const expandedDirs = signal<Record<string, boolean>>({});
-  const expandedBreakdownKeys = signal<Record<string, boolean>>({});
-  const dirChildren = signal<Record<string, readonly WorkspaceEntry[]>>({});
-  const loadingDirs = signal<Record<string, boolean>>({});
-  const showHiddenFiles = signal(false);
-  let treeEpoch = 0;
-
-  effect(() => {
-    void props.workspacePath;
-    treeEpoch += 1;
-    expandedDirs.set({});
-    dirChildren.set({});
-    loadingDirs.set({});
-    showHiddenFiles.set(false);
+  const fileTree = createInspectorFileTree({
+    getWorkspacePath: () => props.workspacePath,
+    onSelectFile: (entry) => props.onSelectFile?.(entry),
+    onListSubdir: props.onListSubdir ? (subPath) => props.onListSubdir!(subPath) : undefined,
   });
-
-  effect(() => {
-    void props.mode;
-    addingMemory.set(false);
-    editingMemoryId.set(null);
-    memTitleDraft.set("");
-    memBodyDraft.set("");
-    editingProposalId.set(null);
-  });
-
-  const usage = (): ContextUsageSnapshot =>
-    props.contextUsage ?? { usedTokens: 0, maxTokens: DEFAULT_CONTEXT_WINDOW, ratio: 0 };
-
-  const quotaPercent = () => Math.min(100, Math.max(0, Math.round(usage().ratio * 100)));
-  const breakdownSegments = (): readonly ContextBreakdownSegment[] => usage().breakdown ?? [];
-
-  const todoCount = () => props.todos?.length ?? 0;
-  const completedTodoCount = () =>
-    (props.todos ?? []).filter((item) => resolveTodoStatus(item) === "completed").length;
-
-  const hasActiveTaskOrTodo = () =>
-    Boolean(props.isRunning) ||
-    Boolean(props.stageSummary && props.stageSummary.trim().length > 0) ||
-    todoCount() > 0;
-
-  const showLegacyMemoryCard = () =>
-    Boolean(props.onSaveMemory) && props.showLegacyMemory !== false;
-
-  const filteredMemory = () =>
-    (props.memoryItems ?? []).filter((m) => m.scope === memoryScope());
 
   const projectArtifacts = (): readonly WorkspaceEntry[] => {
     const raw = props.recentArtifacts ?? [];
@@ -253,304 +155,11 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     });
   };
 
-  const toggleBreakdownKey = (key: string) => {
-    const current = expandedBreakdownKeys();
-    expandedBreakdownKeys.set({ ...current, [key]: !current[key] });
-  };
-
-  const toggleDir = (entry: WorkspaceEntry) => {
-    const path = entry.path;
-    const isExpanded = Boolean(expandedDirs()[path]);
-    expandedDirs.set({ ...expandedDirs(), [path]: !isExpanded });
-    if (isExpanded) return;
-    if (dirChildren()[path] !== undefined || loadingDirs()[path] || !props.onListSubdir) return;
-    const cwdSnap = props.workspacePath;
-    const epoch = treeEpoch;
-    loadingDirs.set({ ...loadingDirs(), [path]: true });
-    void props
-      .onListSubdir(path)
-      .then((children) => {
-        if (epoch !== treeEpoch || props.workspacePath !== cwdSnap) return;
-        dirChildren.set({ ...dirChildren(), [path]: children });
-      })
-      .catch(() => {
-        // Leave dirChildren[path] unset so transient failures can retry on next expand.
-      })
-      .finally(() => {
-        if (epoch !== treeEpoch || props.workspacePath !== cwdSnap) return;
-        const nextLoading = { ...loadingDirs() };
-        delete nextLoading[path];
-        loadingDirs.set(nextLoading);
-      });
-  };
-
-  interface FlattenedTreeRow {
-    readonly key: string;
-    readonly entry: WorkspaceEntry;
-    readonly depth: number;
-    readonly expanded: boolean;
-    readonly loading: boolean;
-  }
-
-  interface FlattenedTreeResult {
-    readonly rows: FlattenedTreeRow[];
-    readonly hiddenCount: number;
-  }
-
-  const flattenTree = (
-    entries: readonly WorkspaceEntry[],
-    expandable: boolean,
-  ): FlattenedTreeResult => {
-    const rows: FlattenedTreeRow[] = [];
-    const visited = new Set<string>();
-    const expandedMap = expandedDirs();
-    const childrenMap = dirChildren();
-    const loadingMap = loadingDirs();
-    const includeHidden = showHiddenFiles();
-    let hiddenCount = 0;
-
-    const walk = (list: readonly WorkspaceEntry[], depth: number) => {
-      const filtered = filterVisibleEntries(list, includeHidden);
-      hiddenCount += filtered.hiddenCount;
-      for (const entry of filtered.visible) {
-        if (visited.has(entry.path)) continue;
-        visited.add(entry.path);
-        const isDir = entry.kind === "dir";
-        const isExpanded = expandable && isDir && Boolean(expandedMap[entry.path]);
-        rows.push({
-          key: entry.path,
-          entry,
-          depth,
-          expanded: isExpanded,
-          loading: Boolean(loadingMap[entry.path]),
-        });
-        if (isExpanded) {
-          const children = childrenMap[entry.path];
-          if (children && children.length > 0) {
-            walk(children, depth + 1);
-          }
-        }
-      }
-    };
-
-    walk(entries, 0);
-    return { rows, hiddenCount };
-  };
-
-  const startAddMemory = () => {
-    editingMemoryId.set(null);
-    memTitleDraft.set("");
-    memBodyDraft.set("");
-    addingMemory.set(true);
-  };
-
-  const startEditMemory = (item: MemoryItem) => {
-    editingMemoryId.set(item.id);
-    memoryScope.set(item.scope);
-    memTitleDraft.set(item.title);
-    memBodyDraft.set(item.content);
-    addingMemory.set(true);
-  };
-
-  const cancelMemoryEdit = () => {
-    addingMemory.set(false);
-    editingMemoryId.set(null);
-    memTitleDraft.set("");
-    memBodyDraft.set("");
-  };
-
-  const commitMemory = () => {
-    const title = memTitleDraft().trim();
-    const content = memBodyDraft().trim();
-    if (!title || !content) return;
-    props.onSaveMemory?.({
-      id: editingMemoryId() ?? undefined,
-      scope: memoryScope(),
-      title,
-      content,
-    });
-    cancelMemoryEdit();
-  };
-
-  const toggleEditProposal = (proposal: MemoryProposal) => {
-    if (editingProposalId() === proposal.id) {
-      editingProposalId.set(null);
-      return;
-    }
-    if (proposalTitleDrafts()[proposal.id] === undefined) {
-      proposalTitleDrafts.set({ ...proposalTitleDrafts(), [proposal.id]: proposal.title });
-    }
-    if (proposalBodyDrafts()[proposal.id] === undefined) {
-      proposalBodyDrafts.set({ ...proposalBodyDrafts(), [proposal.id]: proposal.summary });
-    }
-    editingProposalId.set(proposal.id);
-  };
-
-  const targetProjectForProposal = (proposalId: string): ProjectSpace | null => {
-    const list = activeProjects();
-    if (!list.length) return null;
-    const chosenCwd = proposalTargetCwds()[proposalId]?.trim() || props.activeProjectCwd?.trim() || "";
-    return list.find((p) => p.cwd === chosenCwd) ?? list[0] ?? null;
-  };
-
-  const resolveProposal = (
-    proposal: MemoryProposal,
-    action: "accept_project" | "accept_global" | "dismiss",
-  ) => {
-    const editedTitle = proposalTitleDrafts()[proposal.id];
-    const editedContent = proposalBodyDrafts()[proposal.id];
-    const hasEdits =
-      (editedTitle !== undefined && editedTitle.trim() !== proposal.title) ||
-      (editedContent !== undefined && editedContent.trim() !== proposal.summary);
-    const selectedProject = targetProjectForProposal(proposal.id);
-    const resolvedProjectCwd =
-      proposalTargetCwds()[proposal.id]?.trim() ||
-      selectedProject?.cwd?.trim() ||
-      props.activeProjectCwd?.trim() ||
-      props.workspacePath?.trim() ||
-      undefined;
-
-    if (hasEdits || (action === "accept_project" && resolvedProjectCwd)) {
-      props.onResolveMemoryProposal?.(proposal.id, action, {
-        projectCwd: action === "accept_project" ? resolvedProjectCwd : undefined,
-        editedTitle: hasEdits ? (editedTitle?.trim() || proposal.title) : undefined,
-        editedContent: hasEdits ? (editedContent?.trim() || proposal.summary) : undefined,
-      });
-    } else {
-      props.onResolveMemoryProposal?.(proposal.id, action);
-    }
-    if (editingProposalId() === proposal.id) {
-      editingProposalId.set(null);
-    }
-  };
-
   const hasCustomSlot = () => props.mode === "custom" || Boolean(props.customSlot);
   const isKnowledgeMode = () => !hasCustomSlot() && props.mode === "knowledge";
   const isProjectsMode = () => !hasCustomSlot() && props.mode === "projects";
   const isConversationMode = () =>
     !hasCustomSlot() && !isKnowledgeMode() && !isProjectsMode();
-
-  const renderFileRows = (
-    entries: readonly WorkspaceEntry[],
-    emptyText: string,
-    idPrefix: string,
-    expandable = false,
-  ) => {
-    const treeState = () => flattenTree(entries, expandable);
-    const rows = () => treeState().rows;
-    const hiddenCount = () => treeState().hiddenCount;
-    return (
-      <View style={{ gap: 2 }}>
-        <If when={rows().length === 0}>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-            {emptyText}
-          </Text>
-        </If>
-        <Each of={rows()} key={(row) => row.key}>
-          {(row) => (
-            <Button
-              testID={`${idPrefix}-${row().entry.name}`}
-              onPress={() => {
-                const entry = row().entry;
-                if (entry.kind === "dir" && expandable) {
-                  toggleDir(entry);
-                } else {
-                  props.onSelectFile?.(entry);
-                }
-              }}
-              style={{
-                minHeight: 34,
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 8,
-                paddingLeft: 8 + row().depth * 14,
-                paddingRight: 10,
-                paddingVertical: 5,
-                borderRadius: RADIUS.control,
-              }}
-            >
-              <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
-                <View
-                  style={{
-                    width: 24,
-                    height: 24,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderRadius: RADIUS.tag,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: row().entry.kind === "dir" ? 13 : TYPOGRAPHY.fontSize.xs,
-                      fontWeight: row().entry.kind === "dir" ? "600" : "400",
-                      color: row().entry.kind === "dir" ? palette().inkMuted : palette().inkSubtle,
-                    }}
-                  >
-                    {row().entry.kind === "dir" ? (row().expanded ? "▾" : "▸") : "·"}
-                  </Text>
-                </View>
-                <Text
-                  style={{
-                    flex: 1,
-                    fontSize: TYPOGRAPHY.fontSize.xs,
-                    fontFamily: "monospace",
-                    fontWeight: row().entry.kind === "dir" ? "500" : "400",
-                    color: palette().ink,
-                    numberOfLines: 1,
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {row().entry.name}
-                </Text>
-              </View>
-              <If when={row().loading}>
-                <Text style={{ fontSize: 10, color: palette().inkSubtle }}>…</Text>
-              </If>
-              <If when={!row().loading && row().entry.size !== undefined}>
-                <Text
-                  style={{
-                    fontSize: 10,
-                    color: palette().inkSubtle,
-                    fontVariant: [...TYPOGRAPHY.tabularNums],
-                  }}
-                >
-                  {formatBytes(row().entry.size)}
-                </Text>
-              </If>
-            </Button>
-          )}
-        </Each>
-        <If when={expandable && hiddenCount() > 0}>
-          <Button
-            testID="inspector-toggle-hidden-files"
-            onPress={() => showHiddenFiles.set(!showHiddenFiles())}
-            style={{
-              minHeight: 30,
-              marginTop: 4,
-              paddingHorizontal: 10,
-              paddingVertical: 4,
-              borderRadius: RADIUS.control,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: palette().surfaceSubtle,
-            }}
-          >
-            <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-              {showHiddenFiles()
-                ? zh()
-                  ? "隐藏 . 开头文件"
-                  : "Hide dotfiles"
-                : zh()
-                  ? `显示隐藏文件 (${hiddenCount()})`
-                  : `Show hidden files (${hiddenCount()})`}
-            </Text>
-          </Button>
-        </If>
-      </View>
-    );
-  };
 
   return (
     <View
@@ -630,7 +239,8 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
           contentStyle={{ paddingHorizontal: 14, paddingVertical: 12, gap: 10 }}
         >
           <If when={Boolean(props.customTitle)}>
-            <CardFrame density="compact"
+            <CardFrame
+              density="compact"
               testID="inspector-custom-card"
               title={props.customTitle ?? shellStr("inspector.title")}
             >
@@ -650,10 +260,11 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
           style={{ flex: 1 }}
           contentStyle={{ paddingHorizontal: 12, paddingVertical: 12, gap: 10 }}
         >
-          <CardFrame density="compact"
+          <CardFrame
+            density="compact"
             testID="inspector-files-panel"
             title={zh() ? "工作区文件" : "Workspace Files"}
-            trailing={<MetaTag>{`${filterVisibleEntries(props.workspaceFiles, showHiddenFiles()).visible.length}`}</MetaTag>}
+            trailing={<MetaTag>{`${fileTree.visibleCount(props.workspaceFiles)}`}</MetaTag>}
           >
             <View style={{ gap: 6 }}>
               <If when={Boolean(props.workspacePath)}>
@@ -670,7 +281,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                   {props.workspacePath ?? ""}
                 </Text>
               </If>
-              {renderFileRows(
+              {fileTree.renderRows(
                 props.workspaceFiles,
                 shellStr("inspector.filesEmpty"),
                 "inspector-file",
@@ -680,12 +291,13 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
           </CardFrame>
 
           <If when={projectArtifacts().length > 0}>
-            <CardFrame density="compact"
+            <CardFrame
+              density="compact"
               testID="inspector-projects-artifacts"
               title={shellStr("inspector.sectionProjectArtifacts")}
               trailing={<MetaTag>{`${projectArtifacts().length}`}</MetaTag>}
             >
-              {renderFileRows(
+              {fileTree.renderRows(
                 projectArtifacts(),
                 shellStr("inspector.artifactsEmpty"),
                 "inspector-artifact-row",
@@ -696,267 +308,44 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
         </Scroll>
       </If>
 
-      {/* Priority 4: Knowledge Route Inspector — Plan B Minimalist Unified Proposal Inbox (Wiki + Memory) */}
+      {/* Priority 4: Knowledge Route Inspector — Unified Wiki + Memory Proposal Inbox */}
       <If when={!props.previewArtifact && isKnowledgeMode()}>
-        <Scroll
-          testID="inspector-knowledge-panel"
-          style={{ flex: 1 }}
-          contentStyle={{ paddingHorizontal: 14, paddingVertical: 12, gap: 10 }}
-        >
-          {/* Minimalist Header */}
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              paddingBottom: 8,
-              borderBottomWidth: 1,
-              borderBottomColor: palette().border,
-            }}
-          >
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
-              {shellStr("inspector.kbProposalsTitle")}
-            </Text>
-            <MetaTag testID="inspector-kb-proposals-count" tone={totalPending() > 0 ? "accent" : "default"}>
-              {`${totalPending()}`}
-            </MetaTag>
-          </View>
-
-          {/* Lightweight Segmented Filter: All | Knowledge | Memory */}
-          <Segmented<"all" | "knowledge" | "memory">
-            testID="inspector-proposal-filter"
-            size="sm"
-            fullWidth
-            label={shellStr("inspector.kbProposalsTitle")}
-            value={proposalFilter()}
-            onChange={(next) => proposalFilter.set(next)}
-            options={[
-              {
-                value: "all",
-                label: shellStr("inspector.kbFilterAll"),
-                count: totalPending(),
-                testID: "proposal-filter-all",
-              },
-              {
-                value: "knowledge",
-                label: shellStr("inspector.kbFilterKnowledge"),
-                count: pendingKnowledge().length,
-                testID: "proposal-filter-knowledge",
-              },
-              {
-                value: "memory",
-                label: shellStr("inspector.kbFilterMemory"),
-                count: pending().length,
-                testID: "proposal-filter-memory",
-              },
-            ]}
-          />
-
-          {/* Explicit Error Banner (never swallow resolve errors silently) */}
-          <If when={Boolean(props.proposalError)}>
-            <InlineBanner
-              testID="inspector-proposal-error"
-              tone="err"
-              title={zh() ? "提案处理失败" : "Proposal Failed"}
-              actions={
-                props.onClearProposalError ? (
-                  <V2Button
-                    testID="inspector-proposal-error-dismiss"
-                    variant="ghost"
-                    size="xs"
-                    onPress={props.onClearProposalError}
-                  >
-                    {zh() ? "关闭" : "Dismiss"}
-                  </V2Button>
-                ) : undefined
-              }
-            >
-              {props.proposalError ?? ""}
-            </InlineBanner>
-          </If>
-
-          {/* Empty Inbox */}
-          <If when={totalPending() === 0}>
-            <View testID="inspector-kb-proposals-empty" style={{ paddingVertical: 24, alignItems: "center", gap: 4 }}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-                {shellStr("inspector.kbProposalsEmpty")}
-              </Text>
-            </View>
-          </If>
-
-          {/* Paper Light Hairline-Separated Unified Proposals List (zero nested card boxes) */}
-          <If when={totalPending() > 0}>
-            <View testID="inspector-kb-proposals" style={{ gap: 0 }}>
-              {/* Knowledge / Wiki Proposals */}
-              <If when={showKnowledgeList()}>
-                <View testID="inspector-wiki-proposals" style={{ gap: 0 }}>
-                  <Each of={pendingKnowledge()} key={(p) => p.id}>
-                    {(kp) => (
-                      <KnowledgeProposalCard
-                        proposal={kp()}
-                        defaultPreviewOpen={props.defaultPreviewProposalId === kp().id}
-                        onPreview={props.onPreviewKnowledgeProposal}
-                        onResolve={props.onResolveKnowledgeProposal}
-                      />
-                    )}
-                  </Each>
-                </View>
-              </If>
-
-              {/* Memory Proposals */}
-              <If when={showMemoryList()}>
-                <View testID="inspector-memory-proposals" style={{ gap: 0 }}>
-                  <Each of={pending()} key={(p) => p.id}>
-                    {(prop) => (
-                      <ProposalCard
-                        variant="inspector"
-                        proposal={prop()}
-                        expanded={expandedProposal() === prop().id}
-                        onToggleExpand={(open) => expandedProposal.set(open ? prop().id : null)}
-                        editing={editingProposalId() === prop().id}
-                        onToggleEdit={() => toggleEditProposal(prop())}
-                        titleDraft={proposalTitleDrafts()[prop().id]}
-                        bodyDraft={proposalBodyDrafts()[prop().id]}
-                        onTitleDraftChange={(v) =>
-                          proposalTitleDrafts.set({ ...proposalTitleDrafts(), [prop().id]: v })
-                        }
-                        onBodyDraftChange={(v) =>
-                          proposalBodyDrafts.set({ ...proposalBodyDrafts(), [prop().id]: v })
-                        }
-                        activeProjects={activeProjects()}
-                        targetProject={targetProjectForProposal(prop().id)}
-                        onSelectTargetProject={(proj) =>
-                          proposalTargetCwds.set({ ...proposalTargetCwds(), [prop().id]: proj.cwd })
-                        }
-                        onResolve={(action) => resolveProposal(prop(), action)}
-                      />
-                    )}
-                  </Each>
-                </View>
-              </If>
-
-              {/* Filtered-Empty Hint */}
-              <If when={!showKnowledgeList() && !showMemoryList()}>
-                <View
-                  testID="inspector-kb-proposals-filtered-empty"
-                  style={{ paddingVertical: 20, alignItems: "center" }}
-                >
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-                    {proposalFilter() === "knowledge"
-                      ? shellStr("inspector.kbWikiEmpty")
-                      : shellStr("inspector.kbMemoryEmpty")}
-                  </Text>
-                </View>
-              </If>
-            </View>
-          </If>
-        </Scroll>
+        <InspectorProposalsPanel
+          modeKey={props.mode}
+          memoryProposals={props.memoryProposals}
+          onResolveMemoryProposal={props.onResolveMemoryProposal}
+          knowledgeProposals={props.knowledgeProposals}
+          defaultPreviewProposalId={props.defaultPreviewProposalId}
+          onPreviewKnowledgeProposal={props.onPreviewKnowledgeProposal}
+          onResolveKnowledgeProposal={props.onResolveKnowledgeProposal}
+          proposalError={props.proposalError}
+          onClearProposalError={props.onClearProposalError}
+          projects={props.projects}
+          activeProjectCwd={props.activeProjectCwd}
+          workspacePath={props.workspacePath}
+        />
       </If>
 
-      {/* Priority 5: Conversation Default Inspector (Card-Separated: Auto-Hiding Task + Files + Context Breakdown) */}
+      {/* Priority 5: Conversation Default Inspector (Auto-Hiding Task + Files + Context Breakdown) */}
       <If when={!props.previewArtifact && isConversationMode()}>
         <Scroll
           testID="inspector-conversation-panel"
           style={{ flex: 1 }}
           contentStyle={{ paddingHorizontal: 12, paddingVertical: 12, gap: 10 }}
         >
-          {/* Card 1: Current Task / Todo — auto-hidden when idle with no todos */}
-          <If when={hasActiveTaskOrTodo()}>
-            <CardFrame density="compact"
-              testID="inspector-stage-section"
-              title={shellStr("inspector.sectionStage")}
-              trailing={
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <If when={todoCount() > 0}>
-                    <MetaTag testID="inspector-todo-progress">
-                      {`${completedTodoCount()}/${todoCount()}`}
-                    </MetaTag>
-                  </If>
-                  <StatusChip tone={props.isRunning ? "working" : "ok"}>
-                    {props.isRunning ? shellStr("topbar.statusRunning") : shellStr("topbar.statusReady")}
-                  </StatusChip>
-                </View>
-              }
-            >
-              <View style={{ gap: 6 }}>
-                <If when={Boolean(props.stageSummary && props.stageSummary.trim().length > 0)}>
-                  <Text
-                    testID="inspector-stage-summary"
-                    style={{
-                      fontSize: TYPOGRAPHY.fontSize.xs,
-                      lineHeight: 18,
-                      color: palette().inkMuted,
-                    }}
-                  >
-                    {props.stageSummary ?? ""}
-                  </Text>
-                </If>
-                <If when={todoCount() > 0}>
-                  <View testID="inspector-todo-list" style={{ gap: 4 }}>
-                    <Each of={props.todos ?? []} key={(item) => item.id}>
-                      {(todo) => {
-                        const status = () => resolveTodoStatus(todo());
-                        const icon = () =>
-                          status() === "completed"
-                            ? "✓"
-                            : status() === "in_progress"
-                              ? "◐"
-                              : "○";
-                        const iconColor = () =>
-                          status() === "completed"
-                            ? palette().ok
-                            : status() === "in_progress"
-                              ? palette().warn
-                              : palette().inkMuted;
-                        const labelColor = () =>
-                          status() === "completed"
-                            ? palette().inkSubtle
-                            : status() === "in_progress"
-                              ? palette().ink
-                              : palette().inkMuted;
-                        return (
-                          <View
-                            testID={`inspector-todo-item-${todo().id}`}
-                            style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}
-                          >
-                            <Text
-                              style={{
-                                fontSize: 11,
-                                lineHeight: 16,
-                                color: iconColor(),
-                              }}
-                            >
-                              {icon()}
-                            </Text>
-                            <Text
-                              style={{
-                                flex: 1,
-                                minWidth: 0,
-                                fontSize: TYPOGRAPHY.fontSize.xs,
-                                lineHeight: 16,
-                                fontWeight: status() === "in_progress" ? "600" : "400",
-                                color: labelColor(),
-                              }}
-                            >
-                              {todo().label}
-                            </Text>
-                          </View>
-                        );
-                      }}
-                    </Each>
-                  </View>
-                </If>
-              </View>
-            </CardFrame>
-          </If>
+          <InspectorTaskCard
+            isRunning={props.isRunning}
+            stageSummary={props.stageSummary}
+            todos={props.todos}
+          />
 
-          {/* Card 2: Workspace Files & Artifacts */}
-          <CardFrame density="compact"
+          <CardFrame
+            density="compact"
             testID="inspector-files-panel"
             title={shellStr("inspector.sectionFiles")}
-            trailing={<MetaTag>{`${filterVisibleEntries(props.workspaceFiles, showHiddenFiles()).visible.length}`}</MetaTag>}
+            trailing={<MetaTag>{`${fileTree.visibleCount(props.workspaceFiles)}`}</MetaTag>}
           >
-            {renderFileRows(
+            {fileTree.renderRows(
               props.workspaceFiles,
               shellStr("inspector.filesEmpty"),
               "inspector-file",
@@ -964,304 +353,14 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
             )}
           </CardFrame>
 
-          {/* Card 3: Context Usage + Content Breakdown */}
-          <CardFrame density="compact"
-            testID="inspector-context-panel"
-            title={shellStr("inspector.sectionContext")}
-            trailing={
-              <RollingNumber
-                testID="inspector-quota-percent"
-                value={quotaPercent()}
-                suffix="%"
-                fontSize={11}
-                color={quotaPercent() >= 80 ? palette().warn : palette().inkMuted}
-              />
-            }
-          >
-            <View style={{ gap: 8 }}>
-              <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" }}>
-                <RollingNumber
-                  testID="inspector-used-tokens"
-                  value={usage().usedTokens}
-                  suffix=" tok"
-                  fontSize={15}
-                  color={palette().ink}
-                />
-                <Text
-                  style={{
-                    fontSize: 10,
-                    color: palette().inkSubtle,
-                    fontVariant: [...TYPOGRAPHY.tabularNums],
-                  }}
-                >
-                  {`${shellStr("inspector.contextMax")} ${formatContextLimit(usage().maxTokens)}`}
-                </Text>
-              </View>
-              <HorizonStreamBar
-                testID="inspector-context-bar"
-                active={true}
-                progress={usage().ratio}
-                height={2.5}
-              />
+          <InspectorContextCard contextUsage={props.contextUsage} />
 
-              {/* Context Content Breakdown by Category */}
-              <If when={breakdownSegments().length > 0}>
-                <View
-                  testID="inspector-context-breakdown"
-                  style={{
-                    paddingTop: 6,
-                    borderTopWidth: 1,
-                    borderTopColor: palette().border,
-                    gap: 7,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 10,
-                      fontWeight: "600",
-                      color: palette().inkSubtle,
-                    }}
-                  >
-                    {shellStr("inspector.contextBreakdownTitle")}
-                  </Text>
-                  <Each of={breakdownSegments()} key={(seg) => seg.key}>
-                    {(seg) => {
-                      const segColor = () => BREAKDOWN_COLORS[seg().key] ?? palette().inkMuted;
-                      const barPct = () =>
-                        Math.max(4, Math.min(100, Math.round(seg().ratio * 100)));
-                      const items = () => seg().items ?? [];
-                      const hasItems = () => items().length > 0;
-                      const isExpanded = () =>
-                        hasItems() && Boolean(expandedBreakdownKeys()[seg().key]);
-                      return (
-                        <View testID={`context-breakdown-${seg().key}`} style={{ gap: 3 }}>
-                          <Fold
-                            borderless
-                            hideCaret={!hasItems()}
-                            open={isExpanded()}
-                            onToggle={() => {
-                              if (hasItems()) toggleBreakdownKey(seg().key);
-                            }}
-                            triggerTestID={`context-breakdown-toggle-${seg().key}`}
-                            contentStyle={{ paddingTop: 0 }}
-                            header={
-                              <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flex: 1, minWidth: 0 }}>
-                                <View
-                                  style={{
-                                    width: 6,
-                                    height: 6,
-                                    borderRadius: RADIUS.pill,
-                                    backgroundColor: segColor(),
-                                  }}
-                                />
-                                <Text style={{ fontSize: 11, color: palette().ink }}>
-                                  {language() === "en" ? seg().labelEn : seg().labelZh}
-                                </Text>
-                                <If when={seg().itemCount !== undefined}>
-                                  <Text
-                                    style={{
-                                      fontSize: 10,
-                                      color: palette().inkSubtle,
-                                      fontVariant: [...TYPOGRAPHY.tabularNums],
-                                    }}
-                                  >
-                                    {`${seg().itemCount} ${shellStr("inspector.contextItemsUnit")}`}
-                                  </Text>
-                                </If>
-                              </View>
-                            }
-                            trailing={
-                              <Text
-                                style={{
-                                  fontSize: 11,
-                                  fontFamily: "monospace",
-                                  color: palette().inkMuted,
-                                  fontVariant: [...TYPOGRAPHY.tabularNums],
-                                }}
-                              >
-                                {`${seg().tokens.toLocaleString("en-US")} tok`}
-                              </Text>
-                            }
-                          >
-                            <View
-                              testID={`context-breakdown-items-${seg().key}`}
-                              style={{
-                                marginTop: 4,
-                                marginLeft: 2,
-                                borderLeftWidth: 1.5,
-                                borderLeftColor: palette().border,
-                                paddingLeft: 8,
-                                gap: 3,
-                              }}
-                            >
-                              <Each of={items()} key={(item) => item.id}>
-                                {(item) => (
-                                  <View
-                                    style={{
-                                      flexDirection: "row",
-                                      alignItems: "center",
-                                      justifyContent: "space-between",
-                                      gap: 6,
-                                    }}
-                                  >
-                                    <Text
-                                      style={{
-                                        flex: 1,
-                                        fontSize: 11,
-                                        fontFamily: "monospace",
-                                        color: palette().inkMuted,
-                                        numberOfLines: 1,
-                                        textOverflow: "ellipsis",
-                                      }}
-                                    >
-                                      {item().label}
-                                    </Text>
-                                    <Text
-                                      style={{
-                                        fontSize: 10,
-                                        fontFamily: "monospace",
-                                        color: palette().inkSubtle,
-                                        fontVariant: [...TYPOGRAPHY.tabularNums],
-                                      }}
-                                    >
-                                      {`${item().tokens.toLocaleString("en-US")} tok`}
-                                    </Text>
-                                  </View>
-                                )}
-                              </Each>
-                            </View>
-                          </Fold>
-                          <View
-                            style={{
-                              height: 3,
-                              borderRadius: RADIUS.pill,
-                              backgroundColor: palette().surfaceSubtle,
-                              overflow: "hidden",
-                            }}
-                          >
-                            <View
-                              style={{
-                                height: 3,
-                                width: `${barPct()}%`,
-                                borderRadius: RADIUS.pill,
-                                backgroundColor: segColor(),
-                              }}
-                            />
-                          </View>
-                        </View>
-                      );
-                    }}
-                  </Each>
-                </View>
-              </If>
-            </View>
-          </CardFrame>
-
-          {/* Legacy Compatibility Card: only rendered when caller still passes deprecated `onSaveMemory` */}
-          <If when={showLegacyMemoryCard()}>
-            <CardFrame density="compact"
-              testID="inspector-memory-section"
-              title={shellStr("inspector.memoryTitle")}
-              trailing={
-                <V2Button
-                  testID="inspector-memory-add-btn"
-                  variant="ghost"
-                  size="xs"
-                  onPress={startAddMemory}
-                >
-                  {shellStr("inspector.memoryAdd")}
-                </V2Button>
-              }
-            >
-              <View style={{ gap: 8 }}>
-                <Segmented<"project" | "global">
-                  testID="inspector-memory-scope"
-                  label={shellStr("inspector.memoryTitle")}
-                  size="sm"
-                  value={memoryScope()}
-                  options={[
-                    { value: "project", label: shellStr("inspector.memoryScopeProject") },
-                    { value: "global", label: shellStr("inspector.memoryScopeGlobal") },
-                  ]}
-                  onChange={(next) => memoryScope.set(next)}
-                />
-
-                <If when={addingMemory()}>
-                  <View
-                    testID="inspector-memory-editor"
-                    style={{
-                      borderRadius: RADIUS.control,
-                      borderWidth: 1,
-                      borderColor: palette().borderStrong,
-                      backgroundColor: palette().canvas,
-                      padding: 8,
-                      gap: 6,
-                    }}
-                  >
-                    <Input
-                      testID="inspector-memory-title-input"
-                      value={memTitleDraft()}
-                      placeholder={shellStr("inspector.memoryTitlePlaceholder")}
-                      onChange={(e) => memTitleDraft.set(e.value)}
-                      style={fieldStyle({ density: "compact", tone: "surface" })}
-                    />
-                    <Input
-                      testID="inspector-memory-body-input"
-                      value={memBodyDraft()}
-                      multiline={true}
-                      placeholder={shellStr("inspector.memoryBodyPlaceholder")}
-                      onChange={(e) => memBodyDraft.set(e.value)}
-                      style={{ ...fieldStyle({ multiline: true, tone: "surface" }), minHeight: 52 }}
-                    />
-                    <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 6 }}>
-                      <V2Button variant="ghost" size="xs" onPress={cancelMemoryEdit}>
-                        {shellStr("inspector.memoryCancel")}
-                      </V2Button>
-                      <V2Button
-                        testID="inspector-memory-save-btn"
-                        variant="primary"
-                        size="xs"
-                        disabled={!memTitleDraft().trim() || !memBodyDraft().trim()}
-                        onPress={commitMemory}
-                      >
-                        {shellStr("inspector.memorySave")}
-                      </V2Button>
-                    </View>
-                  </View>
-                </If>
-
-                <If when={filteredMemory().length === 0}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-                    {shellStr("inspector.memoryEmpty")}
-                  </Text>
-                </If>
-
-                <Each of={filteredMemory()} key={(m) => m.id}>
-                  {(item) => (
-                    <Button
-                      testID={`inspector-memory-item-${item().id}`}
-                      onPress={() => startEditMemory(item())}
-                      style={{
-                        borderRadius: RADIUS.control,
-                        borderWidth: 1,
-                        borderColor: palette().border,
-                        backgroundColor: palette().canvas,
-                        padding: 8,
-                        gap: 3,
-                      }}
-                    >
-                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
-                        {item().title}
-                      </Text>
-                      <Text style={{ fontSize: 11, lineHeight: 16, color: palette().inkMuted }}>
-                        {item().content}
-                      </Text>
-                    </Button>
-                  )}
-                </Each>
-              </View>
-            </CardFrame>
-          </If>
+          <InspectorLegacyMemoryCard
+            modeKey={props.mode}
+            memoryItems={props.memoryItems}
+            onSaveMemory={props.onSaveMemory}
+            showLegacyMemory={props.showLegacyMemory}
+          />
         </Scroll>
       </If>
     </View>

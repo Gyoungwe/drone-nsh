@@ -1,8 +1,9 @@
+import { createMockFixtureDriver } from "../../../tests/mocks";
 import { describe, expect, open, test } from "nsh/test";
-import { createMockFixtureDriver, type LiteratureAnnotation } from "../../client";
+import { type LiteratureAnnotation } from "../../client";
 import { buildAnnotationsScript, parseRefinedBlocks } from "./annotations";
 import { computeContinuousWindow, stitchContinuousPdfHtml } from "./LiteratureReaderView";
-import { INITIAL_LITERATURE } from "../../client/mock-fixtures";
+import { INITIAL_LITERATURE } from "../../../tests/mocks/mock-fixtures";
 
 describe("Literature continuous outline jump, annotations, and refined text mode (W4)", () => {
   test("computeContinuousWindow and stitchContinuousPdfHtml anchor #page-10 with badges and XSS-safe annotations", () => {
@@ -118,7 +119,7 @@ describe("Literature continuous outline jump, annotations, and refined text mode
   });
 
   test("continuous outline jump to p.10, original <-> refined text toggle, and annotation lifecycle", async () => {
-    const app = await open("./__v2_harness__.tsx", {
+    const app = await open("../../../tests/harnesses/screens/literature/__v2_harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",

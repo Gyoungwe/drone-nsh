@@ -3,7 +3,7 @@ import { actionError } from "../i18n/feedback";
 
 describe("LiteratureScreen v2 (NSH-8d)", () => {
   test("drops multiple PDF paths and keeps them out of online search", async () => {
-    const app = await open("./literature/__v2_harness__.tsx", {width:1280,height:820,platform:"macos"});
+    const app = await open("../../tests/harnesses/screens/literature/__v2_harness__.tsx", {width:1280,height:820,platform:"macos"});
     await app.waitFor("id:lit-import-open-btn");
     await app.press("id:lit-import-open-btn");
     await app.waitFor("id:lit-pick-folder");
@@ -16,7 +16,7 @@ describe("LiteratureScreen v2 (NSH-8d)", () => {
   });
 
   test("supports dynamic category filtering stacked with verification filters, DOI/PDF import, and has zero Zotero buttons", async () => {
-    const app = await open("./literature/__v2_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/literature/__v2_harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -72,7 +72,7 @@ describe("LiteratureScreen v2 (NSH-8d)", () => {
   });
 
   test("hides institution login capsule and modal from the LiteratureScreen topbar", async () => {
-    const app = await open("./literature/__v2_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/literature/__v2_harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -84,7 +84,7 @@ describe("LiteratureScreen v2 (NSH-8d)", () => {
   });
 
   test("enters immersive dual-column PDF reader (1 WebView), runs selection translation & 3-tab Ask Dragonfly, and destroys WebView on return (0)", async () => {
-    const app = await open("./literature/__v2_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/literature/__v2_harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -148,7 +148,7 @@ describe("LiteratureScreen v2 (NSH-8d)", () => {
     expect(actionError({ code: "INVALID_PATH" }, "fallback", "fallback")).toContain("PDF 文件路径无效");
     expect(actionError({ code: "INVALID_FILE" }, "fallback", "fallback")).toContain("超出渲染上限");
 
-    const app = await open("./literature/__v2_harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/literature/__v2_harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",

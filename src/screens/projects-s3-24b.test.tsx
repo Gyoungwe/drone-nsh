@@ -1,3 +1,4 @@
+import { mockAppConfig } from "../../tests/mocks";
 import { describe, expect, open, test } from "nsh/test";
 import { createDroneApp } from "../app/use-drone-app";
 import {
@@ -8,7 +9,7 @@ import {
 
 describe("S3-24b ProjectsScreen & RightInspectorPane redesign", () => {
   test("Narrow viewport (<720px) collapses list pane into single-row top project switcher and supports switching & creating", async () => {
-    const app = await open("./projects/__harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/projects/__harness__.tsx", {
       width: 640,
       height: 760,
       platform: "macos",
@@ -30,7 +31,7 @@ describe("S3-24b ProjectsScreen & RightInspectorPane redesign", () => {
   });
 
   test("Wide viewport shows 236px list, inline rename, goal cancel-edit & delete, archived restore, and archive-all empty state with preserved banner", async () => {
-    const app = await open("./projects/__harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/projects/__harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -167,7 +168,7 @@ describe("S3-24b ProjectsScreen & RightInspectorPane redesign", () => {
     expect(resolveWorkspaceFilePath("C:\\research\\atlas", "\\\\server\\share\\report.tsv")).toBe("\\\\server\\share\\report.tsv");
 
     // 3. Stale async listWorkspaceSubdir result after rapid cwd switch returns empty
-    const drone = createDroneApp({ kind: "mock" });
+    const drone = createDroneApp(mockAppConfig());
     try {
       await Promise.resolve();
       drone.selectProjectCwd("/research/lung-gut-atlas");
@@ -189,7 +190,7 @@ describe("S3-24b ProjectsScreen & RightInspectorPane redesign", () => {
     }
 
     // 4. Typing a new migration path and toggling trusted switch must NOT wipe cwdDraft
-    const app = await open("./projects/__harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/projects/__harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
@@ -206,7 +207,7 @@ describe("S3-24b ProjectsScreen & RightInspectorPane redesign", () => {
   });
 
   test("Create project auto-fills default subfolder from name, supports custom override + reset, and rejects invalid custom paths", async () => {
-    const app = await open("./projects/__harness__.tsx", {
+    const app = await open("../../tests/harnesses/screens/projects/__harness__.tsx", {
       width: 1280,
       height: 820,
       platform: "macos",
