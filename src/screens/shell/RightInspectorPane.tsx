@@ -1,6 +1,4 @@
-import { fieldStyle } from "../../primitives/fields";
 import { PAGE } from "../../theme/page";
-import { CardFrame } from "../../primitives/Frames";
 import { effect, Scroll, signal, Text, View, type JSX } from "nsh";
 import { Button, Input } from "nsh/base";
 import type {
@@ -18,8 +16,18 @@ import type {
 import { DEFAULT_CONTEXT_WINDOW, formatContextLimit } from "../../client/model-options";
 import { language } from "../../i18n";
 import { HorizonStreamBar, RollingNumber } from "../../motion";
-import { InlineBanner, MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
+import {
+  CardFrame,
+  fieldStyle,
+  Fold,
+  InlineBanner,
+  MetaTag,
+  Segmented,
+  StatusChip,
+  V2Button,
+} from "../../primitives";
 import { CONTEXT_SEGMENT_COLORS, INSECT_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { ProposalCard } from "../knowledge/ProposalCard";
 import { filterVisibleEntries } from "./hidden-files";
 import { KnowledgeProposalCard } from "./KnowledgeProposalCard";
 import { shellStr } from "./strings";
@@ -186,7 +194,6 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
   const proposalTitleDrafts = signal<Record<string, string>>({});
   const proposalBodyDrafts = signal<Record<string, string>>({});
   const proposalTargetCwds = signal<Record<string, string>>({});
-  const pickingTargetForId = signal<string | null>(null);
 
   // Lazy directory tree expansion cache (auto-cleared on workspacePath switch with monotonic epoch guard)
   const expandedDirs = signal<Record<string, boolean>>({});
@@ -412,8 +419,6 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     } else {
       props.onResolveMemoryProposal?.(proposal.id, action);
     }
-    if (pickingTargetForId() === proposal.id) pickingTargetForId.set(null);
-
     if (editingProposalId() === proposal.id) {
       editingProposalId.set(null);
     }
@@ -802,258 +807,31 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
               <If when={showMemoryList()}>
                 <View testID="inspector-memory-proposals" style={{ gap: 0 }}>
                   <Each of={pending()} key={(p) => p.id}>
-                {(prop) => {
-                  const isEditing = () => editingProposalId() === prop().id;
-                  const isExpanded = () => expandedProposal() === prop().id;
-                  const draftTitle = () =>
-                    proposalTitleDrafts()[prop().id] ??
-                    (prop().title === prop().id ? (zh() ? "新增记忆" : "New memory") : prop().title);
-                  const draftBody = () => proposalBodyDrafts()[prop().id] ?? prop().summary;
-                  const targetProj = () => targetProjectForProposal(prop().id);
-                  const isPickingProject = () => pickingTargetForId() === prop().id;
-
-                  return (
-                    <View
-                      testID={`memory-proposal-${prop().id}`}
-                      style={{
-                        paddingVertical: 10,
-                        borderBottomWidth: 1,
-                        borderBottomColor: palette().border,
-                        gap: 8,
-                      }}
-                    >
-                      <Button
-                        testID={`proposal-open-${prop().id}`}
-                        onPress={() => expandedProposal.set(isExpanded() ? null : prop().id)}
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 6,
-                        }}
-                      >
-                        <Text
-                          style={{
-                            flex: 1,
-                            fontSize: TYPOGRAPHY.fontSize.sm,
-                            fontWeight: "600",
-                            color: palette().ink,
-                          }}
-                        >
-                          {(isExpanded() ? "▾ " : "▸ ") + draftTitle()}
-                        </Text>
-                        <MetaTag tone={prop().suggestedScope === "global" ? "accent" : "default"}>
-                          {prop().suggestedScope === "project"
-                            ? shellStr("inspector.memoryScopeProject")
-                            : shellStr("inspector.memoryScopeGlobal")}
-                        </MetaTag>
-                      </Button>
-
-                      <If when={isExpanded()}>
-                        <View style={{ gap: 8, paddingLeft: 10 }}>
-                          {/* Source Session + Refine Button */}
-                          <View
-                            style={{
-                              flexDirection: "row",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: 6,
-                            }}
-                          >
-                            <If when={Boolean(prop().sourceSessionTitle)}>
-                              <Text
-                                style={{
-                                  flex: 1,
-                                  fontSize: 11,
-                                  color: palette().inkSubtle,
-                                  numberOfLines: 1,
-                                  textOverflow: "ellipsis",
-                                }}
-                              >
-                                {`${shellStr("inspector.kbProposalSource")} · ${prop().sourceSessionTitle ?? ""}`}
-                              </Text>
-                            </If>
-                            <V2Button
-                              testID={`proposal-edit-${prop().id}`}
-                              variant="ghost"
-                              size="xs"
-                              onPress={() => toggleEditProposal(prop())}
-                            >
-                              {isEditing()
-                                ? shellStr("inspector.kbProposalDoneEdit")
-                                : shellStr("inspector.kbProposalEdit")}
-                            </V2Button>
-                          </View>
-
-                          {/* Clean Hairline-Bar Summary Preview (no nested box) */}
-                          <View
-                            testID={`proposal-diff-${prop().id}`}
-                            style={{
-                              paddingLeft: 8,
-                              borderLeftWidth: 2,
-                              borderLeftColor: palette().ok,
-                              gap: 2,
-                            }}
-                          >
-                            <Text style={{ fontSize: 12, lineHeight: 18, color: palette().inkMuted }}>
-                              {draftBody()}
-                            </Text>
-                          </View>
-
-                          {/* Inline Title & Body Refinement */}
-                          <If when={isEditing()}>
-                            <View style={{ gap: 6 }}>
-                              <Input
-                                testID={`proposal-title-input-${prop().id}`}
-                                value={draftTitle()}
-                                onChange={(e) =>
-                                  proposalTitleDrafts.set({
-                                    ...proposalTitleDrafts(),
-                                    [prop().id]: e.value,
-                                  })
-                                }
-                                style={fieldStyle({ density: "compact", tone: "surface" })}
-                              />
-                              <Input
-                                testID={`proposal-body-input-${prop().id}`}
-                                value={draftBody()}
-                                multiline={true}
-                                onChange={(e) =>
-                                  proposalBodyDrafts.set({
-                                    ...proposalBodyDrafts(),
-                                    [prop().id]: e.value,
-                                  })
-                                }
-                                style={{ ...fieldStyle({ multiline: true, tone: "surface" }), minHeight: 54 }}
-                              />
-                            </View>
-                          </If>
-
-                          {/* Explicit Target Project Selector / Confirmation */}
-                          <If when={activeProjects().length > 0}>
-                            <View style={{ gap: 4 }}>
-                              <Button
-                                testID={`proposal-target-project-${prop().id}`}
-                                onPress={() => {
-                                  if (activeProjects().length > 1) {
-                                    pickingTargetForId.set(isPickingProject() ? null : prop().id);
-                                  }
-                                }}
-                                style={{
-                                  flexDirection: "row",
-                                  alignItems: "center",
-                                  justifyContent: "space-between",
-                                  paddingHorizontal: 8,
-                                  paddingVertical: 5,
-                                  borderRadius: RADIUS.control,
-                                  backgroundColor: palette().surfaceSubtle,
-                                  gap: 6,
-                                }}
-                              >
-                                <Text
-                                  style={{
-                                    flex: 1,
-                                    fontSize: 11,
-                                    color: palette().inkMuted,
-                                    numberOfLines: 1,
-                                    textOverflow: "ellipsis",
-                                  }}
-                                >
-                                  {`${zh() ? "目标项目" : "Target"} · ${targetProj()?.name ?? ""}`}
-                                </Text>
-                                <If when={activeProjects().length > 1}>
-                                  <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
-                                    {isPickingProject() ? "▴" : "▾"}
-                                  </Text>
-                                </If>
-                              </Button>
-
-                              <If when={isPickingProject()}>
-                                <View
-                                  testID={`proposal-target-menu-${prop().id}`}
-                                  style={{
-                                    borderRadius: RADIUS.control,
-                                    borderWidth: 1,
-                                    borderColor: palette().border,
-                                    backgroundColor: palette().surface,
-                                    padding: 4,
-                                    gap: 2,
-                                  }}
-                                >
-                                  <Each of={activeProjects()} key={(p) => p.id}>
-                                    {(proj) => {
-                                      const selected = () => targetProj()?.id === proj().id;
-                                      return (
-                                        <Button
-                                          testID={`proposal-target-option-${prop().id}-${proj().id}`}
-                                          selected={selected()}
-                                          onPress={() => {
-                                            proposalTargetCwds.set({
-                                              ...proposalTargetCwds(),
-                                              [prop().id]: proj().cwd,
-                                            });
-                                            pickingTargetForId.set(null);
-                                          }}
-                                          style={{
-                                            paddingHorizontal: 8,
-                                            paddingVertical: 5,
-                                            borderRadius: RADIUS.control,
-                                            backgroundColor: selected() ? palette().surfaceHover : "transparent",
-                                          }}
-                                        >
-                                          <Text
-                                            style={{
-                                              fontSize: 11,
-                                              fontWeight: selected() ? "600" : "400",
-                                              color: palette().ink,
-                                              numberOfLines: 1,
-                                              textOverflow: "ellipsis",
-                                            }}
-                                          >
-                                            {selected() ? `✓ ${proj().name}` : proj().name}
-                                          </Text>
-                                        </Button>
-                                      );
-                                    }}
-                                  </Each>
-                                </View>
-                              </If>
-                            </View>
-                          </If>
-
-                          {/* Resolution Actions */}
-                          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 2 }}>
-                            <V2Button
-                              testID={`proposal-accept-project-${prop().id}`}
-                              variant="secondary"
-                              size="xs"
-                              onPress={() => resolveProposal(prop(), "accept_project")}
-                            >
-                              {shellStr("inspector.kbAcceptProject")}
-                            </V2Button>
-                            <V2Button
-                              testID={`proposal-accept-global-${prop().id}`}
-                              variant="secondary"
-                              size="xs"
-                              onPress={() => resolveProposal(prop(), "accept_global")}
-                            >
-                              {shellStr("inspector.kbAcceptGlobal")}
-                            </V2Button>
-                            <V2Button
-                              testID={`proposal-dismiss-${prop().id}`}
-                              variant="ghost"
-                              size="xs"
-                              onPress={() => resolveProposal(prop(), "dismiss")}
-                            >
-                              {shellStr("inspector.kbDismiss")}
-                            </V2Button>
-                          </View>
-                        </View>
-                      </If>
-                    </View>
-                  );
-                }}
-              </Each>
+                    {(prop) => (
+                      <ProposalCard
+                        variant="inspector"
+                        proposal={prop()}
+                        expanded={expandedProposal() === prop().id}
+                        onToggleExpand={(open) => expandedProposal.set(open ? prop().id : null)}
+                        editing={editingProposalId() === prop().id}
+                        onToggleEdit={() => toggleEditProposal(prop())}
+                        titleDraft={proposalTitleDrafts()[prop().id]}
+                        bodyDraft={proposalBodyDrafts()[prop().id]}
+                        onTitleDraftChange={(v) =>
+                          proposalTitleDrafts.set({ ...proposalTitleDrafts(), [prop().id]: v })
+                        }
+                        onBodyDraftChange={(v) =>
+                          proposalBodyDrafts.set({ ...proposalBodyDrafts(), [prop().id]: v })
+                        }
+                        activeProjects={activeProjects()}
+                        targetProject={targetProjectForProposal(prop().id)}
+                        onSelectTargetProject={(proj) =>
+                          proposalTargetCwds.set({ ...proposalTargetCwds(), [prop().id]: proj.cwd })
+                        }
+                        onResolve={(action) => resolveProposal(prop(), action)}
+                      />
+                    )}
+                  </Each>
                 </View>
               </If>
 
@@ -1257,82 +1035,58 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                         hasItems() && Boolean(expandedBreakdownKeys()[seg().key]);
                       return (
                         <View testID={`context-breakdown-${seg().key}`} style={{ gap: 3 }}>
-                          <Button
-                            testID={`context-breakdown-toggle-${seg().key}`}
-                            onPress={() => {
+                          <Fold
+                            borderless
+                            hideCaret={!hasItems()}
+                            open={isExpanded()}
+                            onToggle={() => {
                               if (hasItems()) toggleBreakdownKey(seg().key);
                             }}
-                            style={{
-                              flexDirection: "row",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: 6,
-                              paddingVertical: 1,
-                              borderRadius: RADIUS.tag,
-                            }}
-                          >
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flex: 1, minWidth: 0 }}>
-                              <If when={hasItems()}>
-                                <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
-                                  {isExpanded() ? "▾" : "▸"}
-                                </Text>
-                              </If>
-                              <View
-                                style={{
-                                  width: 6,
-                                  height: 6,
-                                  borderRadius: RADIUS.pill,
-                                  backgroundColor: segColor(),
-                                }}
-                              />
-                              <Text style={{ fontSize: 11, color: palette().ink }}>
-                                {language() === "en" ? seg().labelEn : seg().labelZh}
-                              </Text>
-                              <If when={seg().itemCount !== undefined}>
-                                <Text
+                            triggerTestID={`context-breakdown-toggle-${seg().key}`}
+                            contentStyle={{ paddingTop: 0 }}
+                            header={
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flex: 1, minWidth: 0 }}>
+                                <View
                                   style={{
-                                    fontSize: 10,
-                                    color: palette().inkSubtle,
-                                    fontVariant: [...TYPOGRAPHY.tabularNums],
+                                    width: 6,
+                                    height: 6,
+                                    borderRadius: RADIUS.pill,
+                                    backgroundColor: segColor(),
                                   }}
-                                >
-                                  {`${seg().itemCount} ${shellStr("inspector.contextItemsUnit")}`}
+                                />
+                                <Text style={{ fontSize: 11, color: palette().ink }}>
+                                  {language() === "en" ? seg().labelEn : seg().labelZh}
                                 </Text>
-                              </If>
-                            </View>
-                            <Text
-                              style={{
-                                fontSize: 11,
-                                fontFamily: "monospace",
-                                color: palette().inkMuted,
-                                fontVariant: [...TYPOGRAPHY.tabularNums],
-                              }}
-                            >
-                              {`${seg().tokens.toLocaleString("en-US")} tok`}
-                            </Text>
-                          </Button>
-                          <View
-                            style={{
-                              height: 3,
-                              borderRadius: RADIUS.pill,
-                              backgroundColor: palette().surfaceSubtle,
-                              overflow: "hidden",
-                            }}
+                                <If when={seg().itemCount !== undefined}>
+                                  <Text
+                                    style={{
+                                      fontSize: 10,
+                                      color: palette().inkSubtle,
+                                      fontVariant: [...TYPOGRAPHY.tabularNums],
+                                    }}
+                                  >
+                                    {`${seg().itemCount} ${shellStr("inspector.contextItemsUnit")}`}
+                                  </Text>
+                                </If>
+                              </View>
+                            }
+                            trailing={
+                              <Text
+                                style={{
+                                  fontSize: 11,
+                                  fontFamily: "monospace",
+                                  color: palette().inkMuted,
+                                  fontVariant: [...TYPOGRAPHY.tabularNums],
+                                }}
+                              >
+                                {`${seg().tokens.toLocaleString("en-US")} tok`}
+                              </Text>
+                            }
                           >
-                            <View
-                              style={{
-                                height: 3,
-                                width: `${barPct()}%`,
-                                borderRadius: RADIUS.pill,
-                                backgroundColor: segColor(),
-                              }}
-                            />
-                          </View>
-                          <If when={isExpanded()}>
                             <View
                               testID={`context-breakdown-items-${seg().key}`}
                               style={{
-                                marginTop: 2,
+                                marginTop: 4,
                                 marginLeft: 2,
                                 borderLeftWidth: 1.5,
                                 borderLeftColor: palette().border,
@@ -1376,7 +1130,24 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                                 )}
                               </Each>
                             </View>
-                          </If>
+                          </Fold>
+                          <View
+                            style={{
+                              height: 3,
+                              borderRadius: RADIUS.pill,
+                              backgroundColor: palette().surfaceSubtle,
+                              overflow: "hidden",
+                            }}
+                          >
+                            <View
+                              style={{
+                                height: 3,
+                                width: `${barPct()}%`,
+                                borderRadius: RADIUS.pill,
+                                backgroundColor: segColor(),
+                              }}
+                            />
+                          </View>
                         </View>
                       );
                     }}

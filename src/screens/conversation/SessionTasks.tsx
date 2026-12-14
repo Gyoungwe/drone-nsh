@@ -1,9 +1,8 @@
 import { effect, signal, Text, View } from "nsh";
-import { Collapsible } from "nsh/base";
 import type { ComputeJob, DroneClient, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
-import { HorizonStreamBar, MOTION_TOKENS } from "../../motion";
-import { StatusChip } from "../../primitives";
+import { HorizonStreamBar } from "../../motion";
+import { ActionChip, Fold, StatusChip } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { BotAvatar } from "../home/BotSelect";
 import { TaskCard } from "../ops/TaskCard";
@@ -101,133 +100,113 @@ export function SessionTasks(props: SessionTasksProps) {
           paddingVertical: 6,
         }}
       >
-        <Collapsible
+        <Fold
+          borderless
+          hideCaret
           open={trayOpen()}
-          reveal={true}
-          revealSpring={MOTION_TOKENS.editorial}
-          style={{ width: "100%" }}
-          content={
-            <View testID="session-tasks-list" style={{ width: "100%", gap: 8, paddingBottom: 4 }}>
-              <Each of={runningBots()} key={(bot) => bot.childSessionId}>
-                {(bot) => (
+          onToggle={(next) => trayOpen.set(next)}
+          contentStyle={{ width: "100%" }}
+        >
+          <View testID="session-tasks-list" style={{ width: "100%", gap: 8, paddingBottom: 4 }}>
+            <Each of={runningBots()} key={(bot) => bot.childSessionId}>
+              {(bot) => (
+                <View
+                  role="button"
+                  testID={"active-child-" + bot().childSessionId}
+                  onPress={() => props.onOpenSubagent?.(bot())}
+                  style={{
+                    borderRadius: RADIUS.overlay,
+                    borderWidth: 1,
+                    borderColor: palette().borderStrong,
+                    backgroundColor: palette().surface,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    gap: 8,
+                  }}
+                >
+                  <If when={bot().status === "running"}>
+                    <HorizonStreamBar active={true} height={2} />
+                  </If>
                   <View
-                    role="button"
-                    testID={"active-child-" + bot().childSessionId}
-                    onPress={() => props.onOpenSubagent?.(bot())}
                     style={{
-                      borderRadius: RADIUS.overlay,
-                      borderWidth: 1,
-                      borderColor: palette().borderStrong,
-                      backgroundColor: palette().surface,
-                      paddingHorizontal: 12,
-                      paddingVertical: 10,
-                      gap: 8,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
                     }}
                   >
-                    <If when={bot().status === "running"}>
-                      <HorizonStreamBar active={true} height={2} />
-                    </If>
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 10,
-                      }}
-                    >
-                      <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
-                        <BotAvatar id={bot().botId} />
-                        <StatusChip tone={bot().status === "blocked" ? "warn" : "working"}>
-                          {bot().status === "blocked"
-                            ? (zh() ? "待回复" : "Waiting")
-                            : (zh() ? "运行中" : "Running")}
-                        </StatusChip>
-                        <Text
-                          style={{
-                            flex: 1,
-                            fontSize: 12,
-                            fontWeight: "600",
-                            color: palette().ink,
-                            numberOfLines: 1,
-                            textOverflow: "ellipsis",
-                          }}
-                        >
-                          {bot().task || bot().title}
-                        </Text>
-                      </View>
-                      <If when={formatBotDuration(bot().durationMs, zh()) !== ""}>
-                        <Text
-                          style={{
-                            fontSize: 11,
-                            fontFamily: "monospace",
-                            color: palette().inkSubtle,
-                            fontVariant: [...TYPOGRAPHY.tabularNums],
-                          }}
-                        >
-                          {formatBotDuration(bot().durationMs, zh())}
-                        </Text>
-                      </If>
+                    <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
+                      <BotAvatar id={bot().botId} />
+                      <StatusChip tone={bot().status === "blocked" ? "warn" : "working"}>
+                        {bot().status === "blocked"
+                          ? (zh() ? "待回复" : "Waiting")
+                          : (zh() ? "运行中" : "Running")}
+                      </StatusChip>
+                      <Text
+                        style={{
+                          flex: 1,
+                          fontSize: 12,
+                          fontWeight: "600",
+                          color: palette().ink,
+                          numberOfLines: 1,
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {bot().task || bot().title}
+                      </Text>
                     </View>
+                    <If when={formatBotDuration(bot().durationMs, zh()) !== ""}>
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontFamily: "monospace",
+                          color: palette().inkSubtle,
+                          fontVariant: [...TYPOGRAPHY.tabularNums],
+                        }}
+                      >
+                        {formatBotDuration(bot().durationMs, zh())}
+                      </Text>
+                    </If>
                   </View>
-                )}
-              </Each>
+                </View>
+              )}
+            </Each>
 
-              <Each of={runningJobs()} key={(item) => item.id}>
-                {(job) => (
-                  <TaskCard
-                    job={job()}
-                    ops={props.client.ops}
-                    open={Boolean(openIds()[job().id])}
-                    onToggle={(next) => openIds.update((map) => ({ ...map, [job().id]: next }))}
-                    cancel={async (id) => update(await props.client.ops.cancelJob(id))}
-                  />
-                )}
-              </Each>
-            </View>
-          }
-        >
-          <View />
-        </Collapsible>
+            <Each of={runningJobs()} key={(item) => item.id}>
+              {(job) => (
+                <TaskCard
+                  job={job()}
+                  ops={props.client.ops}
+                  open={Boolean(openIds()[job().id])}
+                  onToggle={(next) => openIds.update((map) => ({ ...map, [job().id]: next }))}
+                  cancel={async (id) => update(await props.client.ops.cancelJob(id))}
+                />
+              )}
+            </Each>
+          </View>
+        </Fold>
 
-        <View
-          role="button"
+        <ActionChip
           testID="session-tasks-pill"
-          accessibilityState={{ expanded: trayOpen() }}
+          active={trayOpen()}
+          label={zh() ? `${totalRunning()} 个运行中` : `${totalRunning()} running`}
           onPress={() => trayOpen.set(!trayOpen())}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            borderRadius: RADIUS.pill,
-            borderWidth: 1,
-            borderColor: trayOpen() ? palette().ink : palette().borderStrong,
-            backgroundColor: palette().surface,
-            paddingHorizontal: 14,
-            paddingVertical: 6,
-          }}
-        >
-          <View
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: RADIUS.pill,
-              backgroundColor: hasBlockedBot() ? palette().warn : palette().ok,
-            }}
-          />
-          <Text
-            style={{
-              fontSize: 12,
-              fontWeight: "500",
-              color: palette().ink,
-              fontVariant: [...TYPOGRAPHY.tabularNums],
-            }}
-          >
-            {zh() ? `${totalRunning()} 个运行中` : `${totalRunning()} running`}
-          </Text>
-          <Text style={{ fontSize: 12, color: palette().inkMuted }}>
-            {trayOpen() ? "⌄" : "⌃"}
-          </Text>
-        </View>
+          icon={
+            <View
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: RADIUS.pill,
+                backgroundColor: hasBlockedBot() ? palette().warn : palette().ok,
+              }}
+            />
+          }
+          trailing={
+            <Text style={{ fontSize: 11, color: palette().inkMuted }}>
+              {trayOpen() ? "⌄" : "⌃"}
+            </Text>
+          }
+        />
       </View>
     </If>
   );

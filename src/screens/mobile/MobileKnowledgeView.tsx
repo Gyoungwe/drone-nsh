@@ -8,9 +8,9 @@ import type {
   MemoryProposal,
 } from "../../client";
 import { language } from "../../i18n";
-import { MetaTag, Segmented, V2Button } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
+import { CardFrame, EmptyState, fieldStyle, MetaTag, Segmented, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { ProposalCard } from "../knowledge/ProposalCard";
 import { isHiddenEntryName } from "../shell/hidden-files";
 
 export interface MobileKnowledgeViewProps {
@@ -576,87 +576,26 @@ export function MobileKnowledgeView(props: MobileKnowledgeViewProps) {
               contentStyle={{ padding: 14, gap: 12 }}
             >
               <If when={filteredMemProposals().length === 0 && filteredKnowProposals().length === 0}>
-                <View testID="mobile-proposals-empty" style={{ paddingVertical: 36, alignItems: "center" }}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkSubtle }}>
-                    {isZh() ? "暂无待审提案" : "No pending proposals"}
-                  </Text>
-                </View>
+                <EmptyState
+                  testID="mobile-proposals-empty"
+                  title={isZh() ? "暂无待审提案" : "No pending proposals"}
+                />
               </If>
 
               <Each of={filteredMemProposals()} key={(p) => p.id}>
                 {(p) => (
-                  <View
-                    testID={`mobile-proposal-card-${p().id}`}
-                    style={{
-                      backgroundColor: palette().surface,
-                      borderRadius: RADIUS.panel,
-                      borderWidth: 1,
-                      borderColor: palette().border,
-                      padding: 14,
-                      gap: 10,
-                    }}
-                  >
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                      <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink }}>
-                        {p().title}
-                      </Text>
-                      <MetaTag>{p().suggestedScope === "global" ? (isZh() ? "全局" : "Global") : (isZh() ? "项目" : "Project")}</MetaTag>
-                    </View>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkMuted, lineHeight: 20 }}>
-                      {p().summary}
-                    </Text>
-                    <View style={{ gap: 8, paddingTop: 2 }}>
-                      <V2Button
-                        testID={`mobile-proposal-accept-project-${p().id}`}
-                        variant="primary"
-                        size="touch"
-                        disabled={resolvingId() === p().id}
-                        onPress={() => void resolveMem(p().id, "accept_project")}
-                      >
-                        {isZh() ? "采纳到项目" : "Accept to Project"}
-                      </V2Button>
-                      <View style={{ flexDirection: "row", gap: 8 }}>
-                        <View style={{ flex: 1 }}>
-                          <V2Button
-                            testID={`mobile-proposal-accept-global-${p().id}`}
-                            variant="secondary"
-                            size="touch"
-                            disabled={resolvingId() === p().id}
-                            onPress={() => void resolveMem(p().id, "accept_global")}
-                          >
-                            {isZh() ? "采纳到全局" : "Accept Global"}
-                          </V2Button>
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <V2Button
-                            testID={`mobile-proposal-dismiss-${p().id}`}
-                            variant="ghost"
-                            size="touch"
-                            disabled={resolvingId() === p().id}
-                            onPress={() => void resolveMem(p().id, "dismiss")}
-                          >
-                            {isZh() ? "忽略" : "Dismiss"}
-                          </V2Button>
-                        </View>
-                      </View>
-                    </View>
-                  </View>
+                  <ProposalCard
+                    variant="mobile"
+                    proposal={p()}
+                    busy={resolvingId() === p().id}
+                    onResolve={(action) => void resolveMem(p().id, action)}
+                  />
                 )}
               </Each>
 
               <Each of={filteredKnowProposals()} key={(p) => p.id}>
                 {(p) => (
-                  <View
-                    testID={`mobile-kproposal-card-${p().id}`}
-                    style={{
-                      backgroundColor: palette().surface,
-                      borderRadius: RADIUS.panel,
-                      borderWidth: 1,
-                      borderColor: palette().border,
-                      padding: 14,
-                      gap: 10,
-                    }}
-                  >
+                  <CardFrame testID={`mobile-kproposal-card-${p().id}`}>
                     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                       <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink }}>
                         {p().title}
@@ -690,7 +629,7 @@ export function MobileKnowledgeView(props: MobileKnowledgeViewProps) {
                         </V2Button>
                       </View>
                     </View>
-                  </View>
+                  </CardFrame>
                 )}
               </Each>
             </Scroll>

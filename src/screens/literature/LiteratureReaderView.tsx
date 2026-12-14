@@ -368,31 +368,13 @@ export function PaperAskCard(props: PaperAskCardProps) {
                   <Each of={turn().citations} key={(c) => `${c.page ?? 0}-${c.label}`}>
                     {(citation) => (
                       <If when={Boolean(citation().page && props.onJumpToPage)}>
-                        <Button
+                        <ActionChip
                           testID="lit-ask-citation"
-                          accessibilityLabel={citation().label}
+                          label={citation().label}
                           onPress={() => {
                             if (citation().page) props.onJumpToPage?.(citation().page!);
                           }}
-                          style={{
-                            paddingHorizontal: 8,
-                            paddingVertical: 3,
-                            borderRadius: RADIUS.pill,
-                            borderWidth: 1,
-                            borderColor: palette().info,
-                            backgroundColor: palette().surface,
-                          }}
-                        >
-                          <Text
-                            style={{
-                              fontSize: 11,
-                              fontWeight: "600",
-                              color: palette().info,
-                            }}
-                          >
-                            {citation().label}
-                          </Text>
-                        </Button>
+                        />
                       </If>
                     )}
                   </Each>

@@ -1,7 +1,8 @@
 import { safeArea, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { t, type I18nKey } from "../../i18n";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { CountBadge } from "../../primitives";
+import { palette, TYPOGRAPHY } from "../../theme";
 import type { ShellRoute } from "./SidebarPane";
 import { shellStr } from "./strings";
 
@@ -104,28 +105,7 @@ export function MobileTabBar(props: MobileTabBarProps) {
                   {tab().label}
                 </Text>
                 <If when={(tab().badgeCount ?? 0) > 0}>
-                  <View
-                    style={{
-                      minWidth: 16,
-                      height: 16,
-                      borderRadius: RADIUS.pill,
-                      backgroundColor: palette().ink,
-                      paddingHorizontal: 4,
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 10,
-                        fontWeight: "600",
-                        color: palette().primaryForeground,
-                        fontVariant: [...TYPOGRAPHY.tabularNums],
-                      }}
-                    >
-                      {String(tab().badgeCount)}
-                    </Text>
-                  </View>
+                  <CountBadge count={tab().badgeCount!} />
                 </If>
               </View>
             </Button>

@@ -2,7 +2,7 @@ import { Scroll, signal, windowSize, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { AskQuestionItem, AskRequest } from "../../client";
 import { language } from "../../i18n";
-import { fieldStyle, MetaTag, V2Button } from "../../primitives";
+import { Checkbox, fieldStyle, MetaTag, V2Button } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import { ct } from "./strings";
 
@@ -121,20 +121,14 @@ export function InlineAskCard(props: InlineAskCardProps) {
                   {q().multiSelect ? ct("conv.askMulti") : ct("conv.askSingle")}
                 </MetaTag>
                 <If when={q().multiSelect && q().options.length >= 2}>
-                  <Button
+                  <V2Button
                     testID={`ask-toggle-all-${q().id}`}
+                    variant="ghost"
+                    size="xs"
                     onPress={() => toggleAll(q())}
-                    style={{
-                      paddingHorizontal: 4,
-                      paddingVertical: 2,
-                      borderRadius: RADIUS.tag,
-                      backgroundColor: "transparent",
-                    }}
                   >
-                    <Text style={{ fontSize: 12, fontWeight: "500", color: palette().inkMuted }}>
-                      {isAllSelected(q()) ? ct("conv.askClearAll") : ct("conv.askSelectAll")}
-                    </Text>
-                  </Button>
+                    {isAllSelected(q()) ? ct("conv.askClearAll") : ct("conv.askSelectAll")}
+                  </V2Button>
                 </If>
               </View>
 
@@ -175,32 +169,7 @@ export function InlineAskCard(props: InlineAskCardProps) {
                         }}
                       >
                         <If when={q().multiSelect}>
-                          <View
-                            style={{
-                              width: 16,
-                              height: 16,
-                              flexShrink: 0,
-                              borderRadius: RADIUS.tag,
-                              borderWidth: 1.5,
-                              alignItems: "center",
-                              justifyContent: "center",
-                              borderColor: selected() ? palette().ink : palette().borderStrong,
-                              backgroundColor: selected() ? palette().ink : palette().surface,
-                            }}
-                          >
-                            <If when={selected()}>
-                              <Text
-                                style={{
-                                  fontSize: 11,
-                                  lineHeight: 12,
-                                  fontWeight: "700",
-                                  color: palette().primaryForeground,
-                                }}
-                              >
-                                ✓
-                              </Text>
-                            </If>
-                          </View>
+                          <Checkbox decorative checked={selected()} size="sm" />
                         </If>
                         <If when={!q().multiSelect}>
                           <View

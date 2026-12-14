@@ -11,10 +11,19 @@ import type {
 } from "../../client";
 import { modelRef } from "../../client/model-options";
 import { language } from "../../i18n";
-import { MetaTag, V2Button } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
+import {
+  ActionChip,
+  CardFrame,
+  EmptyState,
+  fieldStyle,
+  Fold,
+  MetaTag,
+  V2Button,
+} from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { InlineAskCard } from "../conversation/InlineAskCard";
 import { sessionTitle } from "../conversation/layout";
+import { PermissionApprovalCard } from "../conversation/PermissionApprovalCard";
 
 export interface MobileChatViewProps {
   readonly client: DroneClient;
@@ -41,9 +50,7 @@ function shortModelLabel(models: readonly ModelInfo[], selectedId: string): stri
 
 /**
  * Single-column full-width mobile conversation stream tailored for 393×852 pt.
- * Features compact header (sessions drawer, title/status, host files, new),
- * collapsible process bars, thumb-sized approval & ask_user cards, and a
- * clutter-free bottom composer with model pill + send/stop.
+ * Reuses shared PermissionApprovalCard, InlineAskCard, Fold, and ActionChip primitives.
  */
 export function MobileChatView(props: MobileChatViewProps) {
   const isZh = () => language() === "zh";
@@ -56,12 +63,9 @@ export function MobileChatView(props: MobileChatViewProps) {
   const sending = signal(false);
   const actionBusy = signal(false);
   const expandedProcessIds = signal<Record<string, boolean>>({});
-  const askSelections = signal<Record<string, Record<string, string[]>>>({});
-  const askNotes = signal<Record<string, Record<string, string>>>({});
   const modelPickerOpen = signal(false);
   let loadSeq = 0;
 
-  // Load session detail whenever activeSessionId changes
   effect(() => {
     const sid = props.activeSessionId;
     if (!sid) {
@@ -99,7 +103,6 @@ export function MobileChatView(props: MobileChatViewProps) {
     );
   });
 
-  // Subscribe to live streaming, tool stages, permission & ask events
   effect(() => {
     const unsub = props.client.events.subscribe((event) => {
       const sid = props.activeSessionId;
@@ -221,47 +224,15 @@ export function MobileChatView(props: MobileChatViewProps) {
     }
   };
 
-  const toggleAskOption = (requestId: string, questionId: string, option: string, multi?: boolean) => {
-    askSelections.update((all) => {
-      const reqMap = { ...(all[requestId] ?? {}) };
-      const prev = reqMap[questionId] ?? [];
-      reqMap[questionId] = multi
-        ? prev.includes(option)
-          ? prev.filter((o) => o !== option)
-          : [...prev, option]
-        : prev[0] === option
-          ? []
-          : [option];
-      return { ...all, [requestId]: reqMap };
-    });
-  };
-
-  const setAskNote = (requestId: string, questionId: string, value: string) => {
-    askNotes.update((all) => ({
-      ...all,
-      [requestId]: { ...(all[requestId] ?? {}), [questionId]: value },
-    }));
-  };
-
-  const handleSubmitAsk = async (req: AskRequest) => {
+  const handleSubmitAsk = async (
+    requestId: string,
+    answers: Record<string, string | string[]>,
+  ) => {
     if (actionBusy()) return;
-    const reqSel = askSelections()[req.requestId] ?? {};
-    const reqNote = askNotes()[req.requestId] ?? {};
-    const answers: Record<string, string | string[]> = {};
-    for (const q of req.questions) {
-      const picked = reqSel[q.id] ?? [];
-      const note = (reqNote[q.id] ?? "").trim();
-      if (q.multiSelect) {
-        answers[q.id] = note ? [...picked, note] : picked;
-      } else {
-        const primary = picked[0] ?? "";
-        answers[q.id] = primary && note ? `${primary} (${note})` : primary || note;
-      }
-    }
     actionBusy.set(true);
     try {
-      await props.client.sessions.respondAsk(req.requestId, answers);
-      pendingAsks.update((prev) => prev.filter((a) => a.requestId !== req.requestId));
+      await props.client.sessions.respondAsk(requestId, answers);
+      pendingAsks.update((prev) => prev.filter((a) => a.requestId !== requestId));
     } finally {
       actionBusy.set(false);
     }
@@ -302,20 +273,16 @@ export function MobileChatView(props: MobileChatViewProps) {
           gap: 6,
         }}
       >
-        <Button
+        <V2Button
           testID="mobile-chat-open-sessions"
+          variant="ghost"
+          size="touch"
+          iconOnly
           accessibilityLabel={isZh() ? "切换会话" : "Switch session"}
           onPress={props.onOpenSessions}
-          style={{
-            minWidth: TYPOGRAPHY.touchMinHeight,
-            minHeight: TYPOGRAPHY.touchMinHeight,
-            alignItems: "center",
-            justifyContent: "center",
-            borderRadius: RADIUS.control,
-          }}
         >
           <Text style={{ fontSize: 18, color: palette().ink }}>≡</Text>
-        </Button>
+        </V2Button>
 
         <View style={{ flex: 1, minWidth: 0, alignItems: "center" }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, maxWidth: "100%" }}>
@@ -358,36 +325,25 @@ export function MobileChatView(props: MobileChatViewProps) {
         </View>
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-          <Button
+          <V2Button
             testID="mobile-chat-open-files"
+            variant="ghost"
+            size="touch"
             accessibilityLabel={isZh() ? "宿主机文件" : "Host files"}
             onPress={props.onOpenHostFiles}
-            style={{
-              minHeight: TYPOGRAPHY.touchMinHeight,
-              paddingHorizontal: 8,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: RADIUS.control,
-            }}
           >
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().inkMuted }}>
-              {isZh() ? "文件" : "Files"}
-            </Text>
-          </Button>
-          <Button
+            {isZh() ? "文件" : "Files"}
+          </V2Button>
+          <V2Button
             testID="mobile-chat-new-session"
+            variant="ghost"
+            size="touch"
+            iconOnly
             accessibilityLabel={isZh() ? "新建会话" : "New session"}
             onPress={() => void props.onNewSession()}
-            style={{
-              minWidth: TYPOGRAPHY.touchMinHeight,
-              minHeight: TYPOGRAPHY.touchMinHeight,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: RADIUS.control,
-            }}
           >
             <Text style={{ fontSize: 18, fontWeight: "500", color: palette().ink }}>+</Text>
-          </Button>
+          </V2Button>
         </View>
       </View>
 
@@ -398,39 +354,22 @@ export function MobileChatView(props: MobileChatViewProps) {
         contentStyle={{ paddingHorizontal: 14, paddingVertical: 14, gap: 12 }}
       >
         <If when={loading() && messages().length === 0}>
-          <View style={{ paddingVertical: 32, alignItems: "center" }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkSubtle }}>
-              {isZh() ? "正在加载对话…" : "Loading conversation…"}
-            </Text>
-          </View>
+          <EmptyState
+            density="compact"
+            title={isZh() ? "正在加载对话…" : "Loading conversation…"}
+          />
         </If>
 
         <If when={!loading() && messages().length === 0}>
-          <View
+          <EmptyState
             testID="mobile-chat-empty"
-            style={{
-              paddingVertical: 36,
-              paddingHorizontal: 16,
-              alignItems: "center",
-              gap: 10,
-            }}
-          >
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}>
-              {isZh() ? "随时推进你的研究" : "Continue your research"}
-            </Text>
-            <Text
-              style={{
-                fontSize: TYPOGRAPHY.fontSize.sm,
-                color: palette().inkMuted,
-                textAlign: "center",
-                lineHeight: 20,
-              }}
-            >
-              {isZh()
+            title={isZh() ? "随时推进你的研究" : "Continue your research"}
+            hint={
+              isZh()
                 ? "直接发送指令、审批实验任务，或点右上角浏览宿主机文件。"
-                : "Send a prompt, approve actions, or browse host files from the top right."}
-            </Text>
-          </View>
+                : "Send a prompt, approve actions, or browse host files from the top right."
+            }
+          />
         </If>
 
         <Each of={messages()} key={(m) => m.id}>
@@ -454,46 +393,25 @@ export function MobileChatView(props: MobileChatViewProps) {
                       borderRadius: RADIUS.control,
                       borderWidth: 1,
                       borderColor: palette().border,
-                      overflow: "hidden",
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
                     }}
                   >
-                    <Button
-                      testID={`mobile-msg-process-${m().id}`}
-                      onPress={() => toggleProcess(m().id)}
-                      style={{
-                        minHeight: 36,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        paddingHorizontal: 10,
-                        gap: 6,
-                      }}
+                    <Fold
+                      borderless
+                      open={processOpen()}
+                      onToggle={() => toggleProcess(m().id)}
+                      triggerTestID={`mobile-msg-process-${m().id}`}
+                      summary={
+                        m().stage?.label ||
+                        (isZh()
+                          ? `思考与工具 · ${steps().length} 步`
+                          : `Thinking & tools · ${steps().length} steps`)
+                      }
                     >
-                      <Text
-                        style={{
-                          flex: 1,
-                          minWidth: 0,
-                          fontSize: TYPOGRAPHY.fontSize.xs,
-                          color: palette().inkMuted,
-                          numberOfLines: 1,
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {m().stage?.label ||
-                          (isZh()
-                            ? `思考与工具 · ${steps().length} 步`
-                            : `Thinking & tools · ${steps().length} steps`)}
-                      </Text>
-                      <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
-                        {processOpen() ? "▴" : "▾"}
-                      </Text>
-                    </Button>
-                    <If when={processOpen()}>
                       <View
                         testID={`mobile-msg-process-steps-${m().id}`}
                         style={{
-                          paddingHorizontal: 10,
-                          paddingBottom: 8,
                           gap: 4,
                           borderTopWidth: 1,
                           borderTopColor: palette().border,
@@ -521,7 +439,7 @@ export function MobileChatView(props: MobileChatViewProps) {
                           )}
                         </Each>
                       </View>
-                    </If>
+                    </Fold>
                   </View>
                 </If>
 
@@ -551,157 +469,29 @@ export function MobileChatView(props: MobileChatViewProps) {
           }}
         </Each>
 
-        {/* Full-width thumb-friendly Approval Cards */}
+        {/* Shared Approval Cards */}
         <Each of={pendingPermissions()} key={(p) => p.requestId}>
           {(p) => (
-            <View
-              testID={`mobile-perm-card-${p().requestId}`}
-              style={{
-                backgroundColor: palette().surface,
-                borderRadius: RADIUS.panel,
-                borderWidth: 1,
-                borderColor: palette().borderStrong,
-                padding: 14,
-                gap: 10,
-              }}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <MetaTag tone={p().risk === "low" ? "default" : "warn"}>
-                  {p().risk === "high"
-                    ? isZh() ? "高风险审批" : "High risk"
-                    : p().risk === "medium"
-                      ? isZh() ? "需确认" : "Approval"
-                      : isZh() ? "低风险" : "Low risk"}
-                </MetaTag>
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
-                  {p().action}
-                </Text>
-              </View>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink, lineHeight: 20 }}>
-                {p().subject}
-              </Text>
-              <If when={Boolean(p().notes)}>
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, lineHeight: 18 }}>
-                  {p().notes}
-                </Text>
-              </If>
-              <View style={{ gap: 8, paddingTop: 4 }}>
-                <V2Button
-                  testID={`mobile-perm-once-${p().requestId}`}
-                  variant="primary"
-                  size="touch"
-                  disabled={actionBusy()}
-                  onPress={() => void handlePermissionDecision(p().requestId, "once")}
-                >
-                  {isZh() ? "允许一次" : "Allow Once"}
-                </V2Button>
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  <View style={{ flex: 1 }}>
-                    <V2Button
-                      testID={`mobile-perm-session-${p().requestId}`}
-                      variant="secondary"
-                      size="touch"
-                      disabled={actionBusy()}
-                      onPress={() => void handlePermissionDecision(p().requestId, "session")}
-                    >
-                      {isZh() ? "本会话允许" : "Allow Session"}
-                    </V2Button>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <V2Button
-                      testID={`mobile-perm-deny-${p().requestId}`}
-                      variant="destructive"
-                      size="touch"
-                      disabled={actionBusy()}
-                      onPress={() => void handlePermissionDecision(p().requestId, "deny")}
-                    >
-                      {isZh() ? "拒绝" : "Deny"}
-                    </V2Button>
-                  </View>
-                </View>
-              </View>
-            </View>
+            <CardFrame testID={`mobile-perm-card-${p().requestId}`}>
+              <PermissionApprovalCard
+                request={p()}
+                busy={actionBusy()}
+                onDecision={(id, decision) => void handlePermissionDecision(id, decision)}
+              />
+            </CardFrame>
           )}
         </Each>
 
-        {/* Full-width thumb-friendly Ask Cards (ask_user) */}
+        {/* Shared Ask Cards (ask_user) */}
         <Each of={pendingAsks()} key={(a) => a.requestId}>
           {(a) => (
-            <View
-              testID={`mobile-ask-card-${a().requestId}`}
-              style={{
-                backgroundColor: palette().surface,
-                borderRadius: RADIUS.panel,
-                borderWidth: 1,
-                borderColor: palette().borderStrong,
-                padding: 14,
-                gap: 12,
-              }}
-            >
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink }}>
-                {a().title}
-              </Text>
-              <Each of={a().questions} key={(q) => q.id}>
-                {(q) => (
-                  <View style={{ gap: 8 }}>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().ink, lineHeight: 20 }}>
-                      {q().prompt}
-                    </Text>
-                    <View style={{ gap: 6 }}>
-                      <Each of={q().options} key={(opt) => opt}>
-                        {(opt) => {
-                          const picked = () =>
-                            (askSelections()[a().requestId]?.[q().id] ?? []).includes(opt());
-                          return (
-                            <Button
-                              testID={`mobile-ask-opt-${a().requestId}-${q().id}-${opt()}`}
-                              selected={picked()}
-                              onPress={() => toggleAskOption(a().requestId, q().id, opt(), q().multiSelect)}
-                              style={{
-                                minHeight: TYPOGRAPHY.touchMinHeight,
-                                paddingHorizontal: 12,
-                                paddingVertical: 8,
-                                borderRadius: RADIUS.control,
-                                borderWidth: 1,
-                                borderColor: picked() ? palette().ink : palette().border,
-                                backgroundColor: picked() ? palette().surfaceHover : palette().canvas,
-                                justifyContent: "center",
-                              }}
-                            >
-                              <Text
-                                style={{
-                                  fontSize: TYPOGRAPHY.fontSize.sm,
-                                  fontWeight: picked() ? "600" : "400",
-                                  color: palette().ink,
-                                }}
-                              >
-                                {picked() ? "✓ " : ""}{opt()}
-                              </Text>
-                            </Button>
-                          );
-                        }}
-                      </Each>
-                    </View>
-                    <Input
-                      testID={`mobile-ask-note-${a().requestId}-${q().id}`}
-                      value={askNotes()[a().requestId]?.[q().id] ?? ""}
-                      onChange={(e) => setAskNote(a().requestId, q().id, e.value)}
-                      placeholder={isZh() ? "补充说明（可选）…" : "Optional note…"}
-                      style={fieldStyle({ density: "compact" })}
-                    />
-                  </View>
-                )}
-              </Each>
-              <V2Button
-                testID={`mobile-ask-submit-${a().requestId}`}
-                variant="primary"
-                size="touch"
-                disabled={actionBusy()}
-                onPress={() => void handleSubmitAsk(a())}
-              >
-                {isZh() ? "提交回答" : "Submit Answer"}
-              </V2Button>
-            </View>
+            <CardFrame testID={`mobile-ask-card-${a().requestId}`}>
+              <InlineAskCard
+                request={a()}
+                busy={actionBusy()}
+                onSubmit={(id, answers) => void handleSubmitAsk(id, answers)}
+              />
+            </CardFrame>
           )}
         </Each>
       </Scroll>
@@ -778,34 +568,13 @@ export function MobileChatView(props: MobileChatViewProps) {
         }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <Button
+          <ActionChip
             testID="mobile-model-pill"
+            caret
+            active={modelPickerOpen()}
+            label={shortModelLabel(props.models, props.selectedModelId)}
             onPress={() => modelPickerOpen.update((v) => !v)}
-            style={{
-              minHeight: 28,
-              paddingHorizontal: 10,
-              borderRadius: RADIUS.pill,
-              borderWidth: 1,
-              borderColor: palette().border,
-              backgroundColor: palette().surfaceSubtle,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 4,
-              maxWidth: 240,
-            }}
-          >
-            <Text
-              style={{
-                fontSize: TYPOGRAPHY.fontSize.xs,
-                color: palette().inkMuted,
-                numberOfLines: 1,
-                textOverflow: "ellipsis",
-              }}
-            >
-              {shortModelLabel(props.models, props.selectedModelId)}
-            </Text>
-            <Text style={{ fontSize: 10, color: palette().inkSubtle }}>▾</Text>
-          </Button>
+          />
         </View>
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>

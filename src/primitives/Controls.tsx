@@ -1,5 +1,5 @@
 import { Text, View } from "nsh";
-import { Select as BaseSelect, Switch as BaseSwitch } from "nsh/base";
+import { Button, Select as BaseSelect, Switch as BaseSwitch } from "nsh/base";
 import { palette, RADIUS } from "../theme";
 
 export interface SwitchProps {
@@ -48,6 +48,88 @@ export function Switch(props: SwitchProps) {
         <Text style={{ fontSize: 13, color: palette().ink }}>{props.label}</Text>
       </If>
     </BaseSwitch>
+  );
+}
+
+export interface CheckboxProps {
+  checked: boolean;
+  onCheckedChange?: (checked: boolean) => void;
+  label?: string;
+  size?: "sm" | "md";
+  disabled?: boolean;
+  decorative?: boolean;
+  accessibilityLabel?: string;
+  testID?: string;
+}
+
+/**
+ * Square selection checkbox (`RADIUS.tag` = 6px).
+ * Supports standalone toggle mode (with optional label) or decorative mode inside a selectable row.
+ */
+export function Checkbox(props: CheckboxProps) {
+  const dim = props.size === "md" ? 18 : 16;
+  const checkFontSize = props.size === "md" ? 11 : 10;
+
+  const box = (
+    <View
+      testID={props.decorative ? props.testID : undefined}
+      style={{
+        width: dim,
+        height: dim,
+        flexShrink: 0,
+        borderRadius: RADIUS.tag,
+        borderWidth: 1,
+        borderColor: props.checked ? palette().primary : palette().borderStrong,
+        backgroundColor: props.checked ? palette().primary : palette().surface,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Text
+        style={{
+          fontSize: checkFontSize,
+          lineHeight: checkFontSize + 1,
+          fontWeight: "700",
+          color: props.checked ? palette().primaryForeground : "transparent",
+        }}
+      >
+        ✓
+      </Text>
+    </View>
+  );
+
+  if (props.decorative || !props.onCheckedChange) {
+    return box;
+  }
+
+  return (
+    <Button
+      testID={props.testID}
+      disabled={props.disabled}
+      selected={props.checked}
+      accessibilityLabel={props.accessibilityLabel}
+      onPress={() => props.onCheckedChange?.(!props.checked)}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        flexShrink: 1,
+        opacity: props.disabled ? 0.45 : 1,
+      }}
+    >
+      {box}
+      <If when={Boolean(props.label)}>
+        <Text
+          style={{
+            fontSize: 12,
+            fontWeight: props.checked ? "600" : "400",
+            color: props.checked ? palette().ink : palette().inkMuted,
+          }}
+        >
+          {props.label}
+        </Text>
+      </If>
+    </Button>
   );
 }
 

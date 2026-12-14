@@ -1,5 +1,5 @@
 import { signal, Storage, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import type {
   AccountQuotaProviderItem,
   AccountQuotaSnapshot,
@@ -11,7 +11,10 @@ import { canonicalProviderId, connectedModels, modelOptions, modelRef, providerT
 import { language } from "../../i18n";
 import {
   ActionChip,
+  Checkbox,
   EditorialModal,
+  fieldStyle,
+  Fold,
   InlineBanner,
   MetaTag,
   Select,
@@ -19,7 +22,6 @@ import {
   Switch,
   V2Button,
 } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { clampPct, extractErrorMessage, formatContextWindow } from "./helpers";
 import { settingsT } from "./strings";
@@ -697,128 +699,114 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                   gap: 10,
                 }}
               >
-                {/* Provider header row */}
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                    <Button
-                      testID={`provider-collapse-${prov().provider}`}
-                      accessibilityLabel={
-                        isCollapsed() ? settingsT("providerExpandAll") : settingsT("providerCollapseAll")
-                      }
-                      onPress={() => toggleProviderCollapsed(prov().provider)}
-                      style={{
-                        width: 24,
-                        height: 24,
-                        borderRadius: RADIUS.control,
-                        borderWidth: 1,
-                        borderColor: palette().border,
-                        backgroundColor: palette().surfaceSubtle,
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <Text style={{ fontSize: 12, color: palette().inkMuted }}>
-                        {isCollapsed() ? "▸" : "▾"}
+                <Fold
+                  borderless
+                  open={!isCollapsed()}
+                  onToggle={() => toggleProviderCollapsed(prov().provider)}
+                  triggerTestID={`provider-collapse-${prov().provider}`}
+                  triggerLabel={
+                    isCollapsed() ? settingsT("providerExpandAll") : settingsT("providerCollapseAll")
+                  }
+                  contentStyle={{ gap: 10, paddingTop: 10 }}
+                  header={
+                    <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, flex: 1, minWidth: 0 }}>
+                      <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
+                        {providerTitle(prov().provider, prov().label)}
                       </Text>
-                    </Button>
-                    <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
-                      {providerTitle(prov().provider, prov().label)}
-                    </Text>
-                    <MetaTag>
-                      {prov().authKind === "oauth" ? settingsT("authOauth") : settingsT("authApiKey")}
-                    </MetaTag>
-                    <StatusChip tone={prov().connected ? "ok" : "idle"}>
-                      {prov().connected ? settingsT("authConnected") : settingsT("authDisconnected")}
-                    </StatusChip>
-                    <If when={allProvModels().length > 0}>
-                      <MetaTag testID={`provider-summary-${prov().provider}`}>
-                        {settingsT("providerEnabledSummary", {
-                          enabled: enabledCount(),
-                          total: allProvModels().length,
-                        })}
+                      <MetaTag>
+                        {prov().authKind === "oauth" ? settingsT("authOauth") : settingsT("authApiKey")}
                       </MetaTag>
-                    </If>
-                    <If when={Boolean(prov().accountHint)}>
-                      <Text
-                        testID={`settings-provider-hint-${prov().provider}`}
-                        style={{ fontSize: 11, color: palette().inkSubtle }}
-                      >
-                        {prov().accountHint!}
-                      </Text>
-                    </If>
-                  </View>
-
-                  <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-                    <If when={prov().connected}>
+                      <StatusChip tone={prov().connected ? "ok" : "idle"}>
+                        {prov().connected ? settingsT("authConnected") : settingsT("authDisconnected")}
+                      </StatusChip>
+                      <If when={allProvModels().length > 0}>
+                        <MetaTag testID={`provider-summary-${prov().provider}`}>
+                          {settingsT("providerEnabledSummary", {
+                            enabled: enabledCount(),
+                            total: allProvModels().length,
+                          })}
+                        </MetaTag>
+                      </If>
+                      <If when={Boolean(prov().accountHint)}>
+                        <Text
+                          testID={`settings-provider-hint-${prov().provider}`}
+                          style={{ fontSize: 11, color: palette().inkSubtle }}
+                        >
+                          {prov().accountHint!}
+                        </Text>
+                      </If>
+                    </View>
+                  }
+                  trailing={
+                    <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+                      <If when={prov().connected}>
+                        <V2Button
+                          testID={idx() === 0 ? "settings-test-provider-btn" : `settings-test-provider-${prov().provider}`}
+                          variant="secondary"
+                          size="xs"
+                          disabled={isTesting() || isBusy()}
+                          onPress={() => void handleTestProvider(prov().provider)}
+                        >
+                          {isTesting() ? settingsT("testingButton") : settingsT("testButton")}
+                        </V2Button>
+                        <V2Button
+                          testID={`settings-sync-models-${prov().provider}`}
+                          variant="secondary"
+                          size="xs"
+                          disabled={isSyncing() || isBusy()}
+                          onPress={() => void handleSyncUpstream(prov().provider)}
+                        >
+                          {isSyncing() ? settingsT("syncingUpstreamButton") : settingsT("syncUpstreamButton")}
+                        </V2Button>
+                        <V2Button
+                          testID={`settings-reauth-${prov().provider}`}
+                          variant="ghost"
+                          size="xs"
+                          disabled={isBusy()}
+                          onPress={() => void handleAuthorize(prov())}
+                        >
+                          {isBusy() && busyAction() === "authorize"
+                            ? settingsT("providerLoggingIn")
+                            : settingsT("providerRelogin")}
+                        </V2Button>
+                        <V2Button
+                          testID={`settings-logout-${prov().provider}`}
+                          variant="ghost"
+                          size="xs"
+                          disabled={isBusy()}
+                          onPress={() => logoutTarget.set(prov())}
+                        >
+                          {isBusy() && busyAction() === "logout"
+                            ? settingsT("providerLoggingOut")
+                            : settingsT("providerLogout")}
+                        </V2Button>
+                      </If>
+                      <If when={!prov().connected}>
+                        <V2Button
+                          testID={`settings-auth-${prov().provider}`}
+                          variant="primary"
+                          size="xs"
+                          disabled={isBusy()}
+                          onPress={() => void handleAuthorize(prov())}
+                        >
+                          {isBusy() && busyAction() === "authorize"
+                            ? settingsT("providerLoggingIn")
+                            : prov().authKind === "oauth"
+                              ? settingsT("providerLogin")
+                              : settingsT("providerApiKey")}
+                        </V2Button>
+                      </If>
                       <V2Button
-                        testID={idx() === 0 ? "settings-test-provider-btn" : `settings-test-provider-${prov().provider}`}
-                        variant="secondary"
-                        size="xs"
-                        disabled={isTesting() || isBusy()}
-                        onPress={() => void handleTestProvider(prov().provider)}
-                      >
-                        {isTesting() ? settingsT("testingButton") : settingsT("testButton")}
-                      </V2Button>
-                      <V2Button
-                        testID={`settings-sync-models-${prov().provider}`}
-                        variant="secondary"
-                        size="xs"
-                        disabled={isSyncing() || isBusy()}
-                        onPress={() => void handleSyncUpstream(prov().provider)}
-                      >
-                        {isSyncing() ? settingsT("syncingUpstreamButton") : settingsT("syncUpstreamButton")}
-                      </V2Button>
-                      <V2Button
-                        testID={`settings-reauth-${prov().provider}`}
+                        testID={`provider-hide-${prov().provider}`}
                         variant="ghost"
                         size="xs"
-                        disabled={isBusy()}
-                        onPress={() => void handleAuthorize(prov())}
+                        onPress={() => hideProvider(prov().provider)}
                       >
-                        {isBusy() && busyAction() === "authorize"
-                          ? settingsT("providerLoggingIn")
-                          : settingsT("providerRelogin")}
+                        {settingsT("providerHideButton")}
                       </V2Button>
-                      <V2Button
-                        testID={`settings-logout-${prov().provider}`}
-                        variant="ghost"
-                        size="xs"
-                        disabled={isBusy()}
-                        onPress={() => logoutTarget.set(prov())}
-                      >
-                        {isBusy() && busyAction() === "logout"
-                          ? settingsT("providerLoggingOut")
-                          : settingsT("providerLogout")}
-                      </V2Button>
-                    </If>
-                    <If when={!prov().connected}>
-                      <V2Button
-                        testID={`settings-auth-${prov().provider}`}
-                        variant="primary"
-                        size="xs"
-                        disabled={isBusy()}
-                        onPress={() => void handleAuthorize(prov())}
-                      >
-                        {isBusy() && busyAction() === "authorize"
-                          ? settingsT("providerLoggingIn")
-                          : prov().authKind === "oauth"
-                            ? settingsT("providerLogin")
-                            : settingsT("providerApiKey")}
-                      </V2Button>
-                    </If>
-                    <V2Button
-                      testID={`provider-hide-${prov().provider}`}
-                      variant="ghost"
-                      size="xs"
-                      onPress={() => hideProvider(prov().provider)}
-                    >
-                      {settingsT("providerHideButton")}
-                    </V2Button>
-                  </View>
-                </View>
-
-                {/* Collapsible Body: Test/Sync feedback + Inline Model Capsules */}
-                <If when={!isCollapsed()}>
+                    </View>
+                  }
+                >
                   {/* Inline Test / Sync feedback banners */}
                   <If when={provTest() !== null}>
                     <InlineBanner
@@ -871,42 +859,12 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                                 borderColor: isEnabled() ? palette().borderStrong : palette().border,
                               }}
                             >
-                              <Button
+                              <Checkbox
                                 testID={`settings-model-toggle-${m().id}`}
-                                onPress={() => void handleToggleModel(m())}
-                                style={{
-                                  flexDirection: "row",
-                                  alignItems: "center",
-                                  gap: 8,
-                                  flexShrink: 1,
-                                }}
-                              >
-                                <View
-                                  style={{
-                                    width: 15,
-                                    height: 15,
-                                    borderRadius: RADIUS.tag,
-                                    borderWidth: 1,
-                                    borderColor: isEnabled() ? palette().primary : palette().borderStrong,
-                                    backgroundColor: isEnabled() ? palette().primary : palette().surface,
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                  }}
-                                >
-                                  <If when={isEnabled()}>
-                                    <Text style={{ fontSize: 10, fontWeight: "700", color: palette().primaryForeground }}>✓</Text>
-                                  </If>
-                                </View>
-                                <Text
-                                  style={{
-                                    fontSize: 12,
-                                    fontWeight: isEnabled() ? "600" : "400",
-                                    color: isEnabled() ? palette().ink : palette().inkMuted,
-                                  }}
-                                >
-                                  {m().label}
-                                </Text>
-                              </Button>
+                                checked={isEnabled()}
+                                label={m().label}
+                                onCheckedChange={() => void handleToggleModel(m())}
+                              />
 
                               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                                 <If when={Boolean(m().supportsVision)}>
@@ -987,7 +945,7 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                     </Each>
                   </View>
                   </If>
-                </If>
+                </Fold>
               </View>
             );
           }}
@@ -995,94 +953,67 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
 
         {/* Collapsible Hidden Providers Restore Drawer */}
         <If when={hiddenProvidersList().length > 0}>
-          <View
-            style={{
-              borderTopWidth: 1,
-              borderTopColor: palette().border,
-              paddingTop: 12,
-              gap: 8,
-            }}
+          <Fold
+            triggerTestID="providers-hidden-drawer"
+            open={hiddenDrawerOpen()}
+            onToggle={(next) => hiddenDrawerOpen.set(next)}
+            summary={settingsT("providerHiddenDrawer", { count: hiddenProvidersList().length })}
           >
-            <Button
-              testID="providers-hidden-drawer"
-              onPress={() => hiddenDrawerOpen.set(!hiddenDrawerOpen())}
+            <View
+              testID="providers-hidden-drawer-body"
               style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                paddingHorizontal: 10,
-                paddingVertical: 8,
+                gap: 6,
+                padding: 10,
                 borderRadius: RADIUS.control,
                 borderWidth: 1,
                 borderColor: palette().border,
-                backgroundColor: palette().surfaceSubtle,
+                backgroundColor: palette().surface,
               }}
             >
-              <Text style={{ fontSize: 12, fontWeight: "500", color: palette().inkMuted }}>
-                {settingsT("providerHiddenDrawer", { count: hiddenProvidersList().length })}
-              </Text>
-              <Text style={{ fontSize: 12, color: palette().inkSubtle }}>
-                {hiddenDrawerOpen() ? "▾" : "▸"}
-              </Text>
-            </Button>
-
-            <If when={hiddenDrawerOpen()}>
-              <View
-                testID="providers-hidden-drawer-body"
-                style={{
-                  gap: 6,
-                  padding: 10,
-                  borderRadius: RADIUS.control,
-                  borderWidth: 1,
-                  borderColor: palette().border,
-                  backgroundColor: palette().surface,
-                }}
-              >
-                <Each of={hiddenProvidersList()} key={(hp) => `hidden-row-${hp.provider}`}>
-                  {(hp) => (
-                    <View
-                      testID={`provider-hidden-row-${hp().provider}`}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
-                        paddingVertical: 4,
-                      }}
-                    >
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                        <Text style={{ fontSize: 12, fontWeight: "500", color: palette().ink }}>
-                          {providerTitle(hp().provider, hp().label)}
-                        </Text>
-                        <StatusChip tone={hp().connected ? "ok" : "idle"}>
-                          {hp().connected ? settingsT("authConnected") : settingsT("authDisconnected")}
-                        </StatusChip>
-                      </View>
-                      <V2Button
-                        testID={`provider-restore-${hp().provider}`}
-                        variant="secondary"
-                        size="xs"
-                        onPress={() => restoreProvider(hp().provider)}
-                      >
-                        {settingsT("providerShowButton")}
-                      </V2Button>
-                    </View>
-                  )}
-                </Each>
-
-                <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingTop: 4 }}>
-                  <V2Button
-                    testID="providers-restore-all"
-                    variant="ghost"
-                    size="xs"
-                    onPress={restoreAllProviders}
+              <Each of={hiddenProvidersList()} key={(hp) => `hidden-row-${hp.provider}`}>
+                {(hp) => (
+                  <View
+                    testID={`provider-hidden-row-${hp().provider}`}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      paddingVertical: 4,
+                    }}
                   >
-                    {settingsT("providerRestoreAll")}
-                  </V2Button>
-                </View>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <Text style={{ fontSize: 12, fontWeight: "500", color: palette().ink }}>
+                        {providerTitle(hp().provider, hp().label)}
+                      </Text>
+                      <StatusChip tone={hp().connected ? "ok" : "idle"}>
+                        {hp().connected ? settingsT("authConnected") : settingsT("authDisconnected")}
+                      </StatusChip>
+                    </View>
+                    <V2Button
+                      testID={`provider-restore-${hp().provider}`}
+                      variant="secondary"
+                      size="xs"
+                      onPress={() => restoreProvider(hp().provider)}
+                    >
+                      {settingsT("providerShowButton")}
+                    </V2Button>
+                  </View>
+                )}
+              </Each>
+
+              <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingTop: 4 }}>
+                <V2Button
+                  testID="providers-restore-all"
+                  variant="ghost"
+                  size="xs"
+                  onPress={restoreAllProviders}
+                >
+                  {settingsT("providerRestoreAll")}
+                </V2Button>
               </View>
-            </If>
-          </View>
+            </View>
+          </Fold>
         </If>
       </View>
 

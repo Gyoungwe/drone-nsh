@@ -1,7 +1,7 @@
 import { Scroll, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { LiteratureRecord } from "../../client";
-import { EmptyState, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { Checkbox, EmptyState, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { BOOK_SPINE_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { formatPaperYear } from "./bibtex";
 import { isLocalPdf } from "./LazyArtifactWebView";
@@ -163,31 +163,13 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                               }}
                             >
                               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
-                                <Button
+                                <Checkbox
                                   testID={`lit-check-${rec().id}`}
+                                  size="md"
+                                  checked={checked()}
                                   accessibilityLabel={rec().title}
-                                  onPress={() => props.onToggleCheck(rec().id)}
-                                  style={{
-                                    width: 18,
-                                    height: 18,
-                                    borderRadius: RADIUS.tag,
-                                    borderWidth: 1,
-                                    borderColor: checked() ? palette().ink : palette().borderStrong,
-                                    backgroundColor: checked() ? palette().ink : palette().surface,
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                  }}
-                                >
-                                  <Text
-                                    style={{
-                                      fontSize: 11,
-                                      fontWeight: "700",
-                                      color: checked() ? palette().primaryForeground : "transparent",
-                                    }}
-                                  >
-                                    ✓
-                                  </Text>
-                                </Button>
+                                  onCheckedChange={() => props.onToggleCheck(rec().id)}
+                                />
                                 <Text
                                   style={{
                                     fontSize: TYPOGRAPHY.fontSize.xs,

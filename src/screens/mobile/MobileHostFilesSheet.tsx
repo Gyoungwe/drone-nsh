@@ -272,52 +272,26 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
                   borderBottomColor: palette().border,
                 }}
               >
-                <Button
+                <V2Button
                   testID="mobile-host-files-crumb-root"
+                  variant={segments().length === 0 ? "secondary" : "ghost"}
+                  size="sm"
                   onPress={() => navigateToLevel(-1)}
-                  style={{
-                    minHeight: 32,
-                    paddingHorizontal: 8,
-                    borderRadius: RADIUS.control,
-                    backgroundColor: segments().length === 0 ? palette().surface : "transparent",
-                    justifyContent: "center",
-                  }}
                 >
-                  <Text
-                    style={{
-                      fontSize: TYPOGRAPHY.fontSize.xs,
-                      fontWeight: segments().length === 0 ? "600" : "400",
-                      color: segments().length === 0 ? palette().ink : palette().inkMuted,
-                    }}
-                  >
-                    {rootTitle()}
-                  </Text>
-                </Button>
+                  {rootTitle()}
+                </V2Button>
                 <Each of={segments()} key={(seg, idx) => `${idx}-${seg}`}>
                   {(seg, idx) => (
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                       <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>/</Text>
-                      <Button
+                      <V2Button
                         testID={`mobile-host-files-crumb-${seg()}`}
+                        variant={idx() === segments().length - 1 ? "secondary" : "ghost"}
+                        size="sm"
                         onPress={() => navigateToLevel(idx())}
-                        style={{
-                          minHeight: 32,
-                          paddingHorizontal: 8,
-                          borderRadius: RADIUS.control,
-                          backgroundColor: idx() === segments().length - 1 ? palette().surface : "transparent",
-                          justifyContent: "center",
-                        }}
                       >
-                        <Text
-                          style={{
-                            fontSize: TYPOGRAPHY.fontSize.xs,
-                            fontWeight: idx() === segments().length - 1 ? "600" : "400",
-                            color: idx() === segments().length - 1 ? palette().ink : palette().inkMuted,
-                          }}
-                        >
-                          {seg()}
-                        </Text>
-                      </Button>
+                        {seg()}
+                      </V2Button>
                     </View>
                   )}
                 </Each>
@@ -329,23 +303,15 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
                 contentStyle={{ padding: 10, gap: 4 }}
               >
                 <If when={segments().length > 0}>
-                  <Button
+                  <V2Button
                     testID="mobile-host-files-parent-btn"
+                    variant="secondary"
+                    size="touch"
+                    height={48}
                     onPress={() => navigateToLevel(segments().length - 2)}
-                    style={{
-                      minHeight: 48,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      paddingHorizontal: 14,
-                      borderRadius: RADIUS.control,
-                      backgroundColor: palette().surfaceSubtle,
-                      gap: 8,
-                    }}
                   >
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkMuted }}>
-                      {isZh() ? "↑ 返回上一级" : "↑ Parent folder"}
-                    </Text>
-                  </Button>
+                    {isZh() ? "↑ 返回上一级" : "↑ Parent folder"}
+                  </V2Button>
                 </If>
 
                 <If when={loading()}>

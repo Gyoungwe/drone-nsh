@@ -1,8 +1,7 @@
 import { signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import type { BotHandoffRecord, BotRunRecord } from "../../client";
 import { language } from "../../i18n";
-import { MetaTag, StatusChip, type StatusTone } from "../../primitives";
+import { Fold, MetaTag, StatusChip, type StatusTone } from "../../primitives";
 import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { opsT } from "./strings";
 
@@ -267,56 +266,59 @@ export function BotActivitySections(props: {
                     style={{
                       borderTopWidth: idx() === 0 ? 0 : 1,
                       borderTopColor: palette().border,
+                      paddingHorizontal: 12,
+                      paddingVertical: 6,
                     }}
                   >
-                    <Button
-                      testID={`ops-bot-handoff-toggle-${ho().id}`}
-                      accessibilityLabel={ho().title}
-                      onPress={() => toggleHandoff(ho().id)}
-                      style={{
-                        paddingHorizontal: 12,
-                        paddingVertical: 9,
-                        gap: 4,
-                      }}
-                    >
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 8,
-                          flexWrap: "wrap",
-                        }}
-                      >
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 160 }}>
-                          <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
-                            {isOpen() ? "▾" : "▸"}
-                          </Text>
-                          <If when={Boolean(peer().color)}>
-                            <View
+                    <Fold
+                      borderless
+                      open={isOpen()}
+                      onToggle={() => toggleHandoff(ho().id)}
+                      triggerTestID={`ops-bot-handoff-toggle-${ho().id}`}
+                      triggerLabel={ho().title}
+                      header={
+                        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <If when={Boolean(peer().color)}>
+                              <View
+                                style={{
+                                  width: 8,
+                                  height: 8,
+                                  borderRadius: RADIUS.pill,
+                                  backgroundColor: peer().color?.fill ?? palette().surfaceSubtle,
+                                  borderWidth: 1.5,
+                                  borderColor: peer().color?.stroke ?? palette().borderStrong,
+                                  flexShrink: 0,
+                                }}
+                              />
+                            </If>
+                            <MetaTag>{dirLabel()}</MetaTag>
+                            <Text
                               style={{
-                                width: 8,
-                                height: 8,
-                                borderRadius: RADIUS.pill,
-                                backgroundColor: peer().color?.fill ?? palette().surfaceSubtle,
-                                borderWidth: 1.5,
-                                borderColor: peer().color?.stroke ?? palette().borderStrong,
-                                flexShrink: 0,
+                                fontSize: 12.5,
+                                fontWeight: "600",
+                                color: palette().ink,
+                                flex: 1,
                               }}
-                            />
+                            >
+                              {ho().title}
+                            </Text>
+                          </View>
+                          <If when={!isOpen() && Boolean(ho().summary)}>
+                            <Text
+                              style={{
+                                fontSize: 11.5,
+                                color: palette().inkMuted,
+                                numberOfLines: 1,
+                                textOverflow: "ellipsis",
+                              }}
+                            >
+                              {ho().summary ?? ""}
+                            </Text>
                           </If>
-                          <MetaTag>{dirLabel()}</MetaTag>
-                          <Text
-                            style={{
-                              fontSize: 12.5,
-                              fontWeight: "600",
-                              color: palette().ink,
-                              flex: 1,
-                            }}
-                          >
-                            {ho().title}
-                          </Text>
                         </View>
+                      }
+                      trailing={
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                           <If when={Boolean(ho().status)}>
                             <MetaTag>{ho().status ?? ""}</MetaTag>
@@ -333,27 +335,13 @@ export function BotActivitySections(props: {
                             </Text>
                           </If>
                         </View>
-                      </View>
-                      <If when={!isOpen() && Boolean(ho().summary)}>
-                        <Text
-                          style={{
-                            fontSize: 11.5,
-                            color: palette().inkMuted,
-                            numberOfLines: 1,
-                            textOverflow: "ellipsis",
-                          }}
-                        >
-                          {ho().summary ?? ""}
-                        </Text>
-                      </If>
-                    </Button>
-
-                    <If when={isOpen()}>
+                      }
+                    >
                       <View
                         testID={`ops-bot-handoff-detail-${ho().id}`}
                         style={{
                           paddingHorizontal: 14,
-                          paddingBottom: 10,
+                          paddingBottom: 6,
                           paddingTop: 2,
                           gap: 4,
                         }}
@@ -362,7 +350,7 @@ export function BotActivitySections(props: {
                           {ho().summary || (zh() ? "暂无更多交接摘要" : "No additional handoff summary.")}
                         </Text>
                       </View>
-                    </If>
+                    </Fold>
                   </View>
                 );
               }}

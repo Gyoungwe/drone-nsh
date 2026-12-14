@@ -1,12 +1,18 @@
-import { fieldStyle } from "../../primitives/fields";
 import { textStats } from "../../text";
-import { selectableRowStyle } from "../../primitives/Frames";
 import { actionError } from "../../i18n/feedback";
 import { effect, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { DroneClient, MemoryItem, ProjectSpace } from "../../client";
 import { language } from "../../i18n";
-import { CountBadge, InlineBanner, V2Button } from "../../primitives";
+import {
+  CountBadge,
+  fieldStyle,
+  InlineBanner,
+  NarrowSwitcherBar,
+  narrowSwitcherItemStyle,
+  selectableRowStyle,
+  V2Button,
+} from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 
 export interface SharedMemoryPaneProps {
@@ -260,54 +266,15 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
     >
       {/* Narrow (< 720px): Compact single-row scope switcher + Add Memory */}
       <If when={!isWide()}>
-        <View
+        <NarrowSwitcherBar
           testID="memory-narrow-switcher"
-          style={{
-            gap: 8,
-            paddingBottom: 8,
-            borderBottomWidth: 1,
-            borderBottomColor: palette().border,
-          }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <Button
-              testID="memory-scope-switcher-trigger"
-              onPress={() => scopeMenuOpen.set(!scopeMenuOpen())}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 8,
-                paddingHorizontal: 10,
-                paddingVertical: 7,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: scopeMenuOpen() ? palette().borderStrong : palette().border,
-                backgroundColor: palette().surface,
-              }}
-            >
-              <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
-                <Text
-                  style={{
-                    flex: 1,
-                    fontSize: TYPOGRAPHY.fontSize.sm,
-                    fontWeight: "600",
-                    color: palette().ink,
-                    numberOfLines: 1,
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {activeScopeShortLabel()}
-                </Text>
-                <CountBadge count={scopedItems().length} />
-              </View>
-              <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
-                {scopeMenuOpen() ? "▴" : "▾"}
-              </Text>
-            </Button>
-
+          triggerTestID="memory-scope-switcher-trigger"
+          menuTestID="memory-scope-switcher-menu"
+          label={activeScopeShortLabel()}
+          count={scopedItems().length}
+          open={scopeMenuOpen()}
+          onOpenChange={(next) => scopeMenuOpen.set(next)}
+          trailingAction={
             <V2Button
               testID="memory-add-btn"
               variant="primary"
@@ -324,84 +291,53 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
                 ? isZh() ? "收起新增" : "Close"
                 : isZh() ? "+ 新增记忆" : "+ Add Memory"}
             </V2Button>
-          </View>
+          }
+        >
+          <Button
+            testID="memory-scope-global"
+            selected={selectedScope().kind === "global"}
+            onPress={() => selectScope({ kind: "global" })}
+            style={narrowSwitcherItemStyle(selectedScope().kind === "global")}
+          >
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
+              {selectedScope().kind === "global"
+                ? `✓ ${isZh() ? "全局共享记忆" : "Global Memory"}`
+                : (isZh() ? "全局共享记忆" : "Global Memory")}
+            </Text>
+            <CountBadge count={globalItems().length} />
+          </Button>
 
-          <If when={scopeMenuOpen()}>
-            <View
-              testID="memory-scope-switcher-menu"
-              style={{
-                borderRadius: RADIUS.overlay,
-                borderWidth: 1,
-                borderColor: palette().borderStrong,
-                backgroundColor: palette().surface,
-                padding: 6,
-                gap: 4,
-              }}
-            >
-              <Button
-                testID="memory-scope-global"
-                selected={selectedScope().kind === "global"}
-                onPress={() => selectScope({ kind: "global" })}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  paddingHorizontal: 8,
-                  paddingVertical: 7,
-                  borderRadius: RADIUS.control,
-                  backgroundColor: selectedScope().kind === "global" ? palette().surfaceHover : "transparent",
-                }}
-              >
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
-                  {selectedScope().kind === "global"
-                    ? `✓ ${isZh() ? "全局共享记忆" : "Global Memory"}`
-                    : (isZh() ? "全局共享记忆" : "Global Memory")}
-                </Text>
-                <CountBadge count={globalItems().length} />
-              </Button>
-
-              <Each of={projects()} key={(p) => p.id}>
-                {(proj) => {
-                  const isSelected = () => {
-                    const s = selectedScope();
-                    return s.kind === "project" && s.project.id === proj().id;
-                  };
-                  return (
-                    <Button
-                      testID={`memory-scope-project-${proj().id}`}
-                      selected={isSelected()}
-                      onPress={() => selectScope({ kind: "project", project: proj() })}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
-                        paddingHorizontal: 8,
-                        paddingVertical: 7,
-                        borderRadius: RADIUS.control,
-                        backgroundColor: isSelected() ? palette().surfaceHover : "transparent",
-                      }}
-                    >
-                      <Text
-                        style={{
-                          flex: 1,
-                          fontSize: TYPOGRAPHY.fontSize.sm,
-                          fontWeight: isSelected() ? "600" : "400",
-                          color: palette().ink,
-                          numberOfLines: 1,
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {isSelected() ? `✓ ${proj().name}` : proj().name}
-                      </Text>
-                      <CountBadge count={projectItems(proj().cwd).length} />
-                    </Button>
-                  );
-                }}
-              </Each>
-            </View>
-          </If>
-        </View>
+          <Each of={projects()} key={(p) => p.id}>
+            {(proj) => {
+              const isSelected = () => {
+                const s = selectedScope();
+                return s.kind === "project" && s.project.id === proj().id;
+              };
+              return (
+                <Button
+                  testID={`memory-scope-project-${proj().id}`}
+                  selected={isSelected()}
+                  onPress={() => selectScope({ kind: "project", project: proj() })}
+                  style={narrowSwitcherItemStyle(isSelected())}
+                >
+                  <Text
+                    style={{
+                      flex: 1,
+                      fontSize: TYPOGRAPHY.fontSize.sm,
+                      fontWeight: isSelected() ? "600" : "400",
+                      color: palette().ink,
+                      numberOfLines: 1,
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {isSelected() ? `✓ ${proj().name}` : proj().name}
+                  </Text>
+                  <CountBadge count={projectItems(proj().cwd).length} />
+                </Button>
+              );
+            }}
+          </Each>
+        </NarrowSwitcherBar>
       </If>
 
       {/* Wide (>= 720px): 236px Left Scope Sidebar (aligned with Projects & KnowledgeTree) */}

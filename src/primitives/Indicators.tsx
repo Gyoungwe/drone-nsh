@@ -66,6 +66,7 @@ export interface FilterPillItem {
   count?: number;
   active: boolean;
   disabled?: boolean;
+  testID?: string;
 }
 
 export interface FilterPillGroupProps {
@@ -94,6 +95,7 @@ export function FilterPillGroup(props: FilterPillGroupProps) {
       <Each of={props.items} key={(item) => item.id}>
         {(item) => (
           <Toggle
+            testID={item().testID}
             pressed={item().active}
             disabled={item().disabled}
             onChange={() => props.onToggle(item().id)}

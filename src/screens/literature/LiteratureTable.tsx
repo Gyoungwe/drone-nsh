@@ -1,14 +1,12 @@
-import { EmptyState } from "../../primitives/Frames";
 import { Text, View } from "nsh";
 import {
-  Button,
   DataTable,
   type DataTableCell,
   type DataTableColumn,
   type DataTableSort,
 } from "nsh/base";
 import type { LiteratureRecord } from "../../client";
-import { StatusChip, V2Button, type StatusTone } from "../../primitives";
+import { Checkbox, EmptyState, StatusChip, V2Button, type StatusTone } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { formatPaperYear } from "./bibtex";
 import { lt } from "./strings";
@@ -250,31 +248,13 @@ export function LiteratureTable(props: LiteratureTableProps) {
                   backgroundColor: rowBg,
                 }}
               >
-                <Button
+                <Checkbox
                   testID={`lit-check-${rec.id}`}
+                  size="sm"
+                  checked={checked}
                   accessibilityLabel={rec.title}
-                  onPress={() => props.onToggleCheck?.(rec.id)}
-                  style={{
-                    width: 16,
-                    height: 16,
-                    borderRadius: RADIUS.tag,
-                    borderWidth: 1,
-                    borderColor: checked ? palette().ink : palette().borderStrong,
-                    backgroundColor: checked ? palette().ink : palette().surface,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 10,
-                      fontWeight: "700",
-                      color: checked ? palette().primaryForeground : "transparent",
-                    }}
-                  >
-                    ✓
-                  </Text>
-                </Button>
+                  onCheckedChange={() => props.onToggleCheck?.(rec.id)}
+                />
               </View>
             );
           }

@@ -1,4 +1,3 @@
-import { EmptyState } from "../../primitives/Frames";
 import { language } from "../../i18n";
 import {MAX_READING_WIDTH} from "./layout";
 import { classifyAttachmentKind, isImageAttachment, openLocalAttachment, useFiles } from "./files";
@@ -7,7 +6,6 @@ import { resetSource, turnMemory } from "./Sources";
 import { TurnProposals } from "./TurnProposals";
 import { actionError, taskLabel } from "../../i18n/feedback";
 import { batch, effect, List, type ListRef, type ScrollEvent, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import {
   applyHistoryTokenDelta,
   type ChatMessage,
@@ -26,7 +24,7 @@ import {
   resolveModelContextWindow,
   withContextWindow,
 } from "../../client/model-options";
-import { InlineBanner, MetaTag, V2Button } from "../../primitives";
+import { ActionChip, EmptyState, InlineBanner, MetaTag, V2Button } from "../../primitives";
 import { palette, RADIUS, type InsectId } from "../../theme";
 import { type AttachmentChipItem, ConversationComposer } from "./ConversationComposer";
 import { createReviews, ReviewDialogs } from "./ReviewDialogs";
@@ -1016,44 +1014,26 @@ export function ConversationScreen(props: ConversationScreenProps) {
               )}
             </List>
             <If when={awayFromBottom() && visibleMessages().length > 0}>
-              <Button
-                testID="conv-jump-latest-btn"
-                onPress={handleJumpToLatest}
-                style={{
-                  position: "absolute",
-                  right: 12,
-                  bottom: 12,
-                  height: 30,
-                  paddingHorizontal: 12,
-                  borderRadius: RADIUS.pill,
-                  borderWidth: 1,
-                  borderColor: palette().borderStrong,
-                  backgroundColor: palette().surface,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 6,
-                }}
-              >
-                <If when={running()}>
-                  <View
-                    style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: RADIUS.pill,
-                      backgroundColor: palette().info,
-                    }}
-                  />
-                </If>
-                <Text
-                  style={{
-                    fontSize: 12,
-                    fontWeight: "600",
-                    color: palette().ink,
-                  }}
-                >
-                  {running() ? ct("conv.jumpLatestRunning") : ct("conv.jumpLatestIdle")}
-                </Text>
-              </Button>
+              <View style={{ position: "absolute", right: 12, bottom: 12 }}>
+                <ActionChip
+                  testID="conv-jump-latest-btn"
+                  active={running()}
+                  label={running() ? ct("conv.jumpLatestRunning") : ct("conv.jumpLatestIdle")}
+                  onPress={handleJumpToLatest}
+                  icon={
+                    running() ? (
+                      <View
+                        style={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: RADIUS.pill,
+                          backgroundColor: palette().info,
+                        }}
+                      />
+                    ) : undefined
+                  }
+                />
+              </View>
             </If>
           </View>
           <TurnProposals
