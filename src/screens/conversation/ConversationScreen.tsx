@@ -273,7 +273,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
       const { messageId } = await targetClient.sessions.send(
         targetSessionId,
         fullText,
-        paths.length > 0 ? paths : undefined,
+        paths,
         { thinkingLevel: thinking(), modelRef: activeModelRef },
       );
       if (

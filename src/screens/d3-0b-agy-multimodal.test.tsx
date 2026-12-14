@@ -143,12 +143,14 @@ test("D3-0b: classifyAttachmentKind and RustPipeDriver JSON-RPC bindings forward
   await driver.settings.logoutProvider!("antigravity");
   await driver.workspace.pickAttachment!();
   await driver.sessions.send("s-1", "请分析所附图片", ["/tmp/fig.png"], { modelRef: "antigravity/gemini-3.1-pro" });
+  await driver.sessions.send("s-1", "纯文本提问", [], { modelRef: "antigravity/gemini-3.1-pro" });
 
   const invokes = sentFrames.filter((f) => f.type === "invoke");
   expect(invokes.map((f) => f.method)).toEqual([
     "settings.authorizeProvider",
     "settings.logoutProvider",
     "workspace.pickAttachment",
+    "sessions.send",
     "sessions.send",
   ]);
   expect(invokes[0]!.args).toEqual(["antigravity", "oauth"]);
@@ -158,6 +160,12 @@ test("D3-0b: classifyAttachmentKind and RustPipeDriver JSON-RPC bindings forward
     "s-1",
     "请分析所附图片",
     ["/tmp/fig.png"],
+    { modelRef: "antigravity/gemini-3.1-pro" },
+  ]);
+  expect(invokes[4]!.args).toEqual([
+    "s-1",
+    "纯文本提问",
+    [],
     { modelRef: "antigravity/gemini-3.1-pro" },
   ]);
 
