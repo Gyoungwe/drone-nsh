@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { signal, Storage, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type {
   AccountQuotaProviderItem,
@@ -57,6 +57,20 @@ const CONTEXT_PRESETS = [
   { id: "1m", label: "1M", tokens: 1_000_000 },
 ] as const;
 
+const COLLAPSED_PROVIDERS_KEY = "drone.settings.collapsedProviders";
+const HIDDEN_PROVIDERS_KEY = "drone.settings.hiddenProviders";
+
+function parseStringSet(raw: string | null): ReadonlySet<string> {
+  if (!raw) return new Set();
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((item): item is string => typeof item === "string" && item.length > 0));
+  } catch {
+    return new Set();
+  }
+}
+
 export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
   const isZh = () => language() === "zh";
   const selectedQuotaIdx = signal(0);
@@ -72,6 +86,57 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
   const ctxDraft = signal<string>("");
   const visionDraft = signal<boolean>(false);
   const savingModel = signal(false);
+  const collapsedProviders = signal<ReadonlySet<string>>(new Set());
+  const hiddenProviders = signal<ReadonlySet<string>>(new Set());
+  const hiddenDrawerOpen = signal<boolean>(false);
+
+  void Storage.getItem(COLLAPSED_PROVIDERS_KEY)
+    .then((raw) => {
+      const next = parseStringSet(raw);
+      if (next.size > 0) collapsedProviders.set(next);
+    })
+    .catch(() => {});
+
+  void Storage.getItem(HIDDEN_PROVIDERS_KEY)
+    .then((raw) => {
+      const next = parseStringSet(raw);
+      if (next.size > 0) hiddenProviders.set(next);
+    })
+    .catch(() => {});
+
+  const persistSet = (key: string, set: ReadonlySet<string>) => {
+    void Storage.setItem(key, JSON.stringify([...set])).catch(() => {});
+  };
+
+  const toggleProviderCollapsed = (providerId: string) => {
+    const next = new Set(collapsedProviders());
+    if (next.has(providerId)) next.delete(providerId);
+    else next.add(providerId);
+    collapsedProviders.set(next);
+    persistSet(COLLAPSED_PROVIDERS_KEY, next);
+  };
+
+  const hideProvider = (providerId: string) => {
+    const next = new Set(hiddenProviders());
+    next.add(providerId);
+    hiddenProviders.set(next);
+    persistSet(HIDDEN_PROVIDERS_KEY, next);
+  };
+
+  const restoreProvider = (providerId: string) => {
+    const next = new Set(hiddenProviders());
+    next.delete(providerId);
+    hiddenProviders.set(next);
+    persistSet(HIDDEN_PROVIDERS_KEY, next);
+    if (next.size === 0) hiddenDrawerOpen.set(false);
+  };
+
+  const restoreAllProviders = () => {
+    const empty = new Set<string>();
+    hiddenProviders.set(empty);
+    hiddenDrawerOpen.set(false);
+    persistSet(HIDDEN_PROVIDERS_KEY, empty);
+  };
 
   const quotaEntries = (): AccountQuotaProviderItem[] => {
     const q = props.quota;
@@ -109,19 +174,58 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
 
   const query = () => props.searchQuery.trim().toLowerCase();
 
+  const matchesProviderQuery = (p: ProviderAuthInfo, q: string): boolean => {
+    if (!q) return true;
+    const title = providerTitle(p.provider, p.label).toLowerCase();
+    if (title.includes(q) || p.provider.toLowerCase().includes(q) || (p.accountHint ?? "").toLowerCase().includes(q)) {
+      return true;
+    }
+    const canonical = canonicalProviderId(p.provider);
+    return props.models.some(
+      (m) => canonicalProviderId(m.provider) === canonical && (m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q)),
+    );
+  };
+
   const filteredProviders = () => {
     const q = query();
-    if (!q) return props.providers;
-    return props.providers.filter((p) => {
-      const title = providerTitle(p.provider, p.label).toLowerCase();
-      if (title.includes(q) || p.provider.toLowerCase().includes(q) || (p.accountHint ?? "").toLowerCase().includes(q)) {
-        return true;
-      }
-      const canonical = canonicalProviderId(p.provider);
-      return props.models.some(
-        (m) => canonicalProviderId(m.provider) === canonical && (m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q)),
-      );
-    });
+    const hidden = hiddenProviders();
+    return props.providers.filter((p) => !hidden.has(p.provider) && matchesProviderQuery(p, q));
+  };
+
+  const hiddenProvidersList = () => {
+    const hidden = hiddenProviders();
+    return props.providers.filter((p) => hidden.has(p.provider));
+  };
+
+  const matchingHiddenProviders = () => {
+    const q = query();
+    if (!q) return [];
+    const hidden = hiddenProviders();
+    return props.providers.filter((p) => hidden.has(p.provider) && matchesProviderQuery(p, q));
+  };
+
+  const allVisibleCollapsed = () => {
+    const visible = filteredProviders();
+    if (visible.length === 0) return false;
+    const collapsed = collapsedProviders();
+    return visible.every((p) => collapsed.has(p.provider));
+  };
+
+  const handleToggleAllCollapse = () => {
+    const visible = filteredProviders();
+    const next = new Set(collapsedProviders());
+    if (allVisibleCollapsed()) {
+      for (const p of visible) next.delete(p.provider);
+    } else {
+      for (const p of visible) next.add(p.provider);
+    }
+    collapsedProviders.set(next);
+    persistSet(COLLAPSED_PROVIDERS_KEY, next);
+  };
+
+  const allModelsForProvider = (providerId: string) => {
+    const canonical = canonicalProviderId(providerId);
+    return props.models.filter((m) => canonicalProviderId(m.provider) === canonical);
   };
 
   const modelsForProvider = (providerId: string) => {
@@ -519,13 +623,62 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
           gap: 12,
         }}
       >
-        <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
-          {settingsT("providerAuthTitle")}
-        </Text>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+          <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
+            {settingsT("providerAuthTitle")}
+          </Text>
+          <If when={filteredProviders().length > 0}>
+            <V2Button
+              testID="providers-toggle-all-collapse"
+              variant="ghost"
+              size="xs"
+              onPress={handleToggleAllCollapse}
+            >
+              {allVisibleCollapsed() ? settingsT("providerExpandAll") : settingsT("providerCollapseAll")}
+            </V2Button>
+          </If>
+        </View>
+
+        <If when={matchingHiddenProviders().length > 0}>
+          <View
+            testID="providers-hidden-search-hint"
+            style={{
+              gap: 6,
+              padding: 10,
+              borderRadius: RADIUS.control,
+              borderWidth: 1,
+              borderColor: palette().border,
+              backgroundColor: palette().surfaceSubtle,
+            }}
+          >
+            <Each of={matchingHiddenProviders()} key={(p) => `hidden-match-${p.provider}`}>
+              {(hp) => (
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <Text style={{ fontSize: 12, color: palette().inkMuted }}>
+                    {settingsT("providerHiddenSearchHint", {
+                      provider: providerTitle(hp().provider, hp().label),
+                    })}
+                  </Text>
+                  <V2Button
+                    testID={`provider-restore-search-${hp().provider}`}
+                    variant="secondary"
+                    size="xs"
+                    onPress={() => restoreProvider(hp().provider)}
+                  >
+                    {settingsT("providerHiddenRestoreAction")}
+                  </V2Button>
+                </View>
+              )}
+            </Each>
+          </View>
+        </If>
 
         <Each of={filteredProviders()} key={(p) => p.provider}>
           {(prov, idx) => {
             const provModels = () => modelsForProvider(prov().provider);
+            const allProvModels = () => allModelsForProvider(prov().provider);
+            const enabledCount = () => allProvModels().filter((m) => m.enabled === true).length;
+            const isCollapsed = () => collapsedProviders().has(prov().provider);
             const isBusy = () => busyProvider() === prov().provider;
             const isTesting = () => testingProvider() === prov().provider;
             const isSyncing = () => syncingProvider() === prov().provider;
@@ -547,6 +700,27 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                 {/* Provider header row */}
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
                   <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                    <Button
+                      testID={`provider-collapse-${prov().provider}`}
+                      accessibilityLabel={
+                        isCollapsed() ? settingsT("providerExpandAll") : settingsT("providerCollapseAll")
+                      }
+                      onPress={() => toggleProviderCollapsed(prov().provider)}
+                      style={{
+                        width: 24,
+                        height: 24,
+                        borderRadius: RADIUS.control,
+                        borderWidth: 1,
+                        borderColor: palette().border,
+                        backgroundColor: palette().surfaceSubtle,
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, color: palette().inkMuted }}>
+                        {isCollapsed() ? "▸" : "▾"}
+                      </Text>
+                    </Button>
                     <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
                       {providerTitle(prov().provider, prov().label)}
                     </Text>
@@ -556,6 +730,14 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                     <StatusChip tone={prov().connected ? "ok" : "idle"}>
                       {prov().connected ? settingsT("authConnected") : settingsT("authDisconnected")}
                     </StatusChip>
+                    <If when={allProvModels().length > 0}>
+                      <MetaTag testID={`provider-summary-${prov().provider}`}>
+                        {settingsT("providerEnabledSummary", {
+                          enabled: enabledCount(),
+                          total: allProvModels().length,
+                        })}
+                      </MetaTag>
+                    </If>
                     <If when={Boolean(prov().accountHint)}>
                       <Text
                         testID={`settings-provider-hint-${prov().provider}`}
@@ -624,38 +806,48 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                             : settingsT("providerApiKey")}
                       </V2Button>
                     </If>
+                    <V2Button
+                      testID={`provider-hide-${prov().provider}`}
+                      variant="ghost"
+                      size="xs"
+                      onPress={() => hideProvider(prov().provider)}
+                    >
+                      {settingsT("providerHideButton")}
+                    </V2Button>
                   </View>
                 </View>
 
-                {/* Inline Test / Sync feedback banners */}
-                <If when={provTest() !== null}>
-                  <InlineBanner
-                    testID="settings-test-result-banner"
-                    tone={provTest()!.ok ? "ok" : "err"}
-                    title={
-                      provTest()!.ok
-                        ? settingsT("testOkTitle", { ms: provTest()!.latencyMs })
-                        : settingsT("testErrTitle", { ms: provTest()!.latencyMs })
-                    }
-                  >
-                    {provTest()!.message}
-                  </InlineBanner>
-                </If>
-                <If when={provSync() !== null}>
-                  <InlineBanner
-                    testID={`settings-sync-banner-${prov().provider}`}
-                    tone="ok"
-                    title={settingsT("syncResultText", {
-                      provider: providerTitle(prov().provider, prov().label),
-                      added: provSync()!.added,
-                      total: provSync()!.total,
-                    })}
-                  />
-                </If>
+                {/* Collapsible Body: Test/Sync feedback + Inline Model Capsules */}
+                <If when={!isCollapsed()}>
+                  {/* Inline Test / Sync feedback banners */}
+                  <If when={provTest() !== null}>
+                    <InlineBanner
+                      testID="settings-test-result-banner"
+                      tone={provTest()!.ok ? "ok" : "err"}
+                      title={
+                        provTest()!.ok
+                          ? settingsT("testOkTitle", { ms: provTest()!.latencyMs })
+                          : settingsT("testErrTitle", { ms: provTest()!.latencyMs })
+                      }
+                    >
+                      {provTest()!.message}
+                    </InlineBanner>
+                  </If>
+                  <If when={provSync() !== null}>
+                    <InlineBanner
+                      testID={`settings-sync-banner-${prov().provider}`}
+                      tone="ok"
+                      title={settingsT("syncResultText", {
+                        provider: providerTitle(prov().provider, prov().label),
+                        added: provSync()!.added,
+                        total: provSync()!.total,
+                      })}
+                    />
+                  </If>
 
-                {/* Inline Model Capsules underneath connected provider */}
-                <If when={prov().connected && provModels().length > 0}>
-                  <View style={{ gap: 6, paddingLeft: 2 }}>
+                  {/* Inline Model Capsules underneath connected provider */}
+                  <If when={prov().connected && provModels().length > 0}>
+                    <View testID={`provider-models-list-${prov().provider}`} style={{ gap: 6, paddingLeft: 2 }}>
                     <Each of={provModels()} key={(m) => modelRef(m)}>
                       {(m) => {
                         const ref = () => modelRef(m());
@@ -794,11 +986,104 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                       }}
                     </Each>
                   </View>
+                  </If>
                 </If>
               </View>
             );
           }}
         </Each>
+
+        {/* Collapsible Hidden Providers Restore Drawer */}
+        <If when={hiddenProvidersList().length > 0}>
+          <View
+            style={{
+              borderTopWidth: 1,
+              borderTopColor: palette().border,
+              paddingTop: 12,
+              gap: 8,
+            }}
+          >
+            <Button
+              testID="providers-hidden-drawer"
+              onPress={() => hiddenDrawerOpen.set(!hiddenDrawerOpen())}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                paddingHorizontal: 10,
+                paddingVertical: 8,
+                borderRadius: RADIUS.control,
+                borderWidth: 1,
+                borderColor: palette().border,
+                backgroundColor: palette().surfaceSubtle,
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: "500", color: palette().inkMuted }}>
+                {settingsT("providerHiddenDrawer", { count: hiddenProvidersList().length })}
+              </Text>
+              <Text style={{ fontSize: 12, color: palette().inkSubtle }}>
+                {hiddenDrawerOpen() ? "▾" : "▸"}
+              </Text>
+            </Button>
+
+            <If when={hiddenDrawerOpen()}>
+              <View
+                testID="providers-hidden-drawer-body"
+                style={{
+                  gap: 6,
+                  padding: 10,
+                  borderRadius: RADIUS.control,
+                  borderWidth: 1,
+                  borderColor: palette().border,
+                  backgroundColor: palette().surface,
+                }}
+              >
+                <Each of={hiddenProvidersList()} key={(hp) => `hidden-row-${hp.provider}`}>
+                  {(hp) => (
+                    <View
+                      testID={`provider-hidden-row-${hp().provider}`}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        paddingVertical: 4,
+                      }}
+                    >
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                        <Text style={{ fontSize: 12, fontWeight: "500", color: palette().ink }}>
+                          {providerTitle(hp().provider, hp().label)}
+                        </Text>
+                        <StatusChip tone={hp().connected ? "ok" : "idle"}>
+                          {hp().connected ? settingsT("authConnected") : settingsT("authDisconnected")}
+                        </StatusChip>
+                      </View>
+                      <V2Button
+                        testID={`provider-restore-${hp().provider}`}
+                        variant="secondary"
+                        size="xs"
+                        onPress={() => restoreProvider(hp().provider)}
+                      >
+                        {settingsT("providerShowButton")}
+                      </V2Button>
+                    </View>
+                  )}
+                </Each>
+
+                <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingTop: 4 }}>
+                  <V2Button
+                    testID="providers-restore-all"
+                    variant="ghost"
+                    size="xs"
+                    onPress={restoreAllProviders}
+                  >
+                    {settingsT("providerRestoreAll")}
+                  </V2Button>
+                </View>
+              </View>
+            </If>
+          </View>
+        </If>
       </View>
 
       {/* Logout Confirmation Modal */}

@@ -48,6 +48,7 @@ export interface ExtensionsSettingsScreenProps {
   onDefaultModelChange?: (ref: string) => void;
   onModelsChanged?: (models: ModelInfo[]) => void;
   onPreviewSkill?: (skill: SkillCatalogEntry) => void;
+  onOpenMobilePreview?: () => void;
   activeProjectCwd?: string;
   initialUsageSelectedDate?: string | null;
   initialSkillsExpandedRepos?: readonly string[];
@@ -368,6 +369,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
             webdavPasswordSet.set(patch.passwordSet);
             webdavEnabled.set(patch.enabled);
           }}
+          onOpenMobilePreview={props.onOpenMobilePreview}
         />
       </If>
     </Scroll>

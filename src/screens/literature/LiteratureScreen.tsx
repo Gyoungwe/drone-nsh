@@ -120,7 +120,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
   // Zero-idle WebView state: strictly closed at rest, unmounted immediately on close/switch/unmount
   const previewOpen = signal<boolean>(false);
   const readerInitialTab = signal<ReaderRightTab>("translate");
-  const pdfPage = signal<{ number: number; pages: number; html: string } | null>(null);
+  const pdfPage = signal<{ number: number; pages: number; html: string; text?: string } | null>(null);
   const previewLoading = signal<boolean>(false);
   const previewError = signal<string | null>(null);
 

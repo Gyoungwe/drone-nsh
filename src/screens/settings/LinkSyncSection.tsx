@@ -29,6 +29,7 @@ export interface LinkSyncSectionProps {
     passwordSet: boolean;
     enabled: boolean;
   }) => void;
+  readonly onOpenMobilePreview?: () => void;
 }
 
 export function LinkSyncSection(props: LinkSyncSectionProps) {
@@ -275,6 +276,19 @@ export function LinkSyncSection(props: LinkSyncSectionProps) {
             onCheckedChange={(v) => void handleToggleMobile(v)}
             accessibilityLabel={settingsT("mobileLinkEnabled")}
           />
+        </View>
+
+        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <V2Button
+            testID="open-iphone16pro-preview"
+            variant="secondary"
+            size="sm"
+            onPress={() => props.onOpenMobilePreview?.()}
+          >
+            {isZh()
+              ? "打开 iPhone 16 Pro 手机端预览 (393×852)"
+              : "Open iPhone 16 Pro Mobile Preview (393×852)"}
+          </V2Button>
         </View>
 
         <If when={mobileNotice() !== null}>

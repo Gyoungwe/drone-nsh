@@ -12,6 +12,8 @@ import {
 import { Button, Input } from "nsh/base";
 import type {
   DroneClient,
+  LiteratureAnnotation,
+  LiteratureAnnotationColor,
   LiteratureCitation,
   LiteratureOutlineItem,
   LiteratureRecord,
@@ -43,14 +45,26 @@ import {
 } from "./bibtex";
 import { LazyArtifactWebView } from "./LazyArtifactWebView";
 import {
+  ANNOTATION_COLORS,
+  ANNOTATION_COLOR_STYLE,
+  buildAnnotationsScript,
+  deletePaperAnnotation,
+  formatAnnotationsMarkdown,
+  loadPaperAnnotations,
+  savePaperAnnotation,
+} from "./annotations";
+import { LiteratureAnnotationsTab } from "./LiteratureAnnotationsTab";
+import {
   LiteratureReaderToolbar,
   type PdfScrollMode,
+  type PdfViewMode,
   type PdfZoomPreset,
 } from "./LiteratureReaderToolbar";
+import { RefinedTextView, type RefinedFontSize } from "./RefinedTextView";
 import { lt } from "./strings";
 
 export type TranslationDirection = "zh" | "en";
-export type ReaderRightTab = "translate" | "ask" | "outline";
+export type ReaderRightTab = "translate" | "ask" | "outline" | "annotations";
 
 export interface PaperQaTurn {
   readonly id: string;
@@ -419,7 +433,7 @@ export interface LiteratureReaderViewProps {
   records: readonly LiteratureRecord[];
   stageWidth?: number;
   initialTab?: ReaderRightTab;
-  pdfPage?: { number: number; pages: number; html: string } | null;
+  pdfPage?: { number: number; pages: number; html: string; text?: string } | null;
   onPage?: (number: number) => void;
   previewLoading?: boolean;
   previewError?: string | null;
@@ -448,12 +462,25 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
   // PDF viewer toolbar state
   const zoom = signal<PdfZoomPreset>("fit");
   const scrollMode = signal<PdfScrollMode>("single");
+  const viewMode = signal<PdfViewMode>("original");
+  const refinedFontSize = signal<RefinedFontSize>("md");
   const continuousHtml = signal<string | null>(null);
+  const continuousWindow = signal<{ start: number; end: number; total: number } | null>(null);
+  const continuousExpand = signal<{ extraBefore: number; extraAfter: number }>({
+    extraBefore: 0,
+    extraAfter: 0,
+  });
   const searchOpen = signal<boolean>(false);
   const searchQuery = signal<string>("");
   const searching = signal<boolean>(false);
   const searchHits = signal<readonly LiteratureSearchHit[]>([]);
   const activeHitIndex = signal<number>(0);
+
+  // Annotations state
+  const annotations = signal<readonly LiteratureAnnotation[]>([]);
+  const noteComposerOpen = signal<boolean>(false);
+  const noteDraft = signal<string>("");
+  const activeAnnColor = signal<LiteratureAnnotationColor>("yellow");
 
   // Outline state
   const outlineItems = signal<readonly LiteratureOutlineItem[]>([]);
@@ -483,6 +510,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
   let autoTimer: number | undefined;
   let searchSeq = 0;
   let outlineSeq = 0;
+  let annotationSeq = 0;
   let continuousSeq = 0;
   let dragStartWidth = 390;
 
@@ -555,6 +583,17 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
     searchHits.set([]);
     activeHitIndex.set(0);
     continuousHtml.set(null);
+    continuousWindow.set(null);
+    continuousExpand.set({ extraBefore: 0, extraAfter: 0 });
+    noteComposerOpen.set(false);
+    noteDraft.set("");
+
+    const annSeq = ++annotationSeq;
+    void loadPaperAnnotations(activeClient, paperId).then((loaded) => {
+      if (annSeq === annotationSeq && props.paper.id === paperId) {
+        annotations.set(loaded);
+      }
+    });
 
     const seq = ++outlineSeq;
     outlineLoading.set(true);
@@ -600,36 +639,56 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
     translating.set(false);
   });
 
-  // Build continuous-scroll stitched HTML when scrollMode === "continuous"
+  // Build continuous-scroll stitched HTML around current target page when scrollMode === "continuous"
   effect(() => {
     const mode = scrollMode();
     const pageInfo = props.pdfPage;
     const paperId = props.paper.id;
     const activeClient = props.client;
+    const expand = continuousExpand();
+    const currentAnns = annotations();
     if (mode !== "continuous" || !pageInfo || !activeClient.literature.previewPage) {
       continuousHtml.set(null);
+      continuousWindow.set(null);
       return;
     }
     const seq = ++continuousSeq;
-    const total = Math.min(pageInfo.pages, 6);
+    const totalPagesCount = Math.max(1, pageInfo.pages);
+    const baseWindow = computeContinuousWindow(pageInfo.number, totalPagesCount);
+    const startPage = Math.max(1, baseWindow.start - expand.extraBefore);
+    const endPage = Math.min(totalPagesCount, baseWindow.end + expand.extraAfter);
+    continuousWindow.set({ start: startPage, end: endPage, total: totalPagesCount });
+
     void (async () => {
       try {
-        const fetched: string[] = [];
-        for (let start = 1; start <= total; start += 2) {
+        const fetched: ContinuousPdfPage[] = [];
+        for (let p = startPage; p <= endPage; p += 2) {
           if (seq !== continuousSeq || props.paper.id !== paperId) return;
-          const batchNums = start + 1 <= total ? [start, start + 1] : [start];
-          const batchHtml = await Promise.all(
-            batchNums.map((pageNum) =>
-              activeClient.literature
+          const batchNums = p + 1 <= endPage ? [p, p + 1] : [p];
+          const batchPages = await Promise.all(
+            batchNums.map(async (pageNum): Promise<ContinuousPdfPage> => {
+              if (pageNum === pageInfo.number && pageInfo.html) {
+                return { page: pageNum, html: pageInfo.html };
+              }
+              const html = await activeClient.literature
                 .previewPage!(paperId, pageNum)
                 .then((res) => res.html)
-                .catch(() => ""),
-            ),
+                .catch(() => "");
+              return { page: pageNum, html };
+            }),
           );
-          fetched.push(...batchHtml);
+          fetched.push(...batchPages);
         }
         if (seq !== continuousSeq || props.paper.id !== paperId) return;
-        continuousHtml.set(stitchContinuousPdfHtml(fetched, pageInfo.html));
+        continuousHtml.set(
+          stitchContinuousPdfHtml(
+            fetched,
+            pageInfo.html,
+            pageInfo.number,
+            currentAnns,
+            totalPagesCount,
+          ),
+        );
       } catch {
         if (seq === continuousSeq) continuousHtml.set(null);
       }
@@ -696,6 +755,106 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
     autoTimer = setTimeout(() => {
       handleTranslate(clean);
     }, 300) as unknown as number;
+  };
+
+  const handleSelectionFromRefined = (text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    selectionText.set(clean);
+    translateError.set(null);
+    if (rightTab() === "translate" && autoTranslate()) {
+      if (autoTimer !== undefined) clearTimeout(autoTimer);
+      autoTimer = setTimeout(() => {
+        handleTranslate(clean);
+      }, 300) as unknown as number;
+    }
+  };
+
+  const handleCreateAnnotation = (
+    kind: LiteratureAnnotation["kind"],
+    color: LiteratureAnnotationColor,
+    overrideNote?: string,
+  ) => {
+    const quote =
+      kind === "bookmark"
+        ? selectionText().trim() || lt("lit.annBookmarkQuote", { page: currentPage() })
+        : selectionText().trim();
+    if (!quote) return;
+    activeAnnColor.set(color);
+    const paperId = props.paper.id;
+    const activeClient = props.client;
+    const pageNum = currentPage();
+    void savePaperAnnotation(
+      activeClient,
+      paperId,
+      {
+        paperId,
+        page: pageNum,
+        kind,
+        color,
+        quote,
+        ...(overrideNote !== undefined ? { note: overrideNote } : {}),
+      },
+      annotations(),
+    ).then(({ list }) => {
+      if (props.paper.id === paperId) {
+        annotations.set(list);
+      }
+    });
+    if (kind === "note") {
+      noteComposerOpen.set(false);
+      noteDraft.set("");
+    }
+  };
+
+  const handleUpdateAnnotationNote = (ann: LiteratureAnnotation, nextNote: string) => {
+    const paperId = props.paper.id;
+    const activeClient = props.client;
+    void savePaperAnnotation(
+      activeClient,
+      paperId,
+      {
+        id: ann.id,
+        paperId,
+        page: ann.page,
+        kind: ann.kind,
+        color: ann.color,
+        quote: ann.quote,
+        note: nextNote,
+      },
+      annotations(),
+    ).then(({ list }) => {
+      if (props.paper.id === paperId) {
+        annotations.set(list);
+      }
+    });
+  };
+
+  const handleDeleteAnnotation = (annotationId: string) => {
+    const paperId = props.paper.id;
+    const activeClient = props.client;
+    void deletePaperAnnotation(activeClient, paperId, annotationId, annotations()).then((list) => {
+      if (props.paper.id === paperId) {
+        annotations.set(list);
+      }
+    });
+  };
+
+  const handleJumpToPage = (page: number) => {
+    const clamped = Math.max(1, Math.min(totalPages(), page));
+    continuousExpand.set({ extraBefore: 0, extraAfter: 0 });
+    props.onPage?.(clamped);
+  };
+
+  const handleExportAnnotationsToVault = () => {
+    const list = annotations();
+    if (list.length === 0) return;
+    handleSaveToVault({
+      title: `${props.paper.title} · Notes`,
+      page: currentPage(),
+      qaSummary: formatAnnotationsMarkdown(props.paper, list),
+      ...(props.paper.category ? { tags: [props.paper.category, "annotations"] } : { tags: ["annotations"] }),
+    });
   };
 
   const handleTranslationModelChange = (modelRef: string) => {
@@ -976,14 +1135,21 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
             totalPages={totalPages()}
             zoom={zoom()}
             scrollMode={scrollMode()}
+            viewMode={viewMode()}
+            refinedFontSize={refinedFontSize()}
             searchOpen={searchOpen()}
             searchQuery={searchQuery()}
             searching={searching()}
             searchHits={searchHits()}
             activeHitIndex={activeHitIndex()}
-            onPageChange={(p) => props.onPage?.(p)}
+            onPageChange={handleJumpToPage}
             onZoomChange={(z) => zoom.set(z)}
-            onScrollModeChange={(m) => scrollMode.set(m)}
+            onScrollModeChange={(m) => {
+              continuousExpand.set({ extraBefore: 0, extraAfter: 0 });
+              scrollMode.set(m);
+            }}
+            onViewModeChange={(m) => viewMode.set(m)}
+            onRefinedFontSizeChange={(sz) => refinedFontSize.set(sz)}
             onToggleSearch={() => {
               const next = !searchOpen();
               searchOpen.set(next);
@@ -997,22 +1163,214 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
             onStepHit={handleStepHit}
           />
 
-          <LazyArtifactWebView
-            open={true}
-            pdfHtml={effectivePdfHtml()}
-            zoom={zoom()}
-            highlightQuery={searchOpen() && searchHits().length > 0 ? searchQuery() : undefined}
-            onPassage={handleSelectionFromPdf}
-            title={props.paper.title}
-            kind={props.paper.previewKind}
-            loading={props.previewLoading}
-            error={props.previewError}
-            onRetry={props.onRetryPreview}
-            onClose={props.onClose}
-            hideHeader={true}
-            fillHeight={true}
-            testID="lazy-artifact-webview"
-          />
+          {/* Compact Quick Annotation Bar (shown when text is selected) */}
+          <If when={selectionText().trim().length > 0}>
+            <View
+              testID="lit-annotation-bar"
+              style={{
+                gap: 6,
+                paddingHorizontal: 10,
+                paddingVertical: 7,
+                borderRadius: RADIUS.control,
+                borderWidth: 1,
+                borderColor: palette().borderStrong,
+                backgroundColor: palette().surface,
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                }}
+              >
+                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
+                    {lt("lit.annBarHighlight")}
+                  </Text>
+                  <Each of={ANNOTATION_COLORS} key={(c) => c}>
+                    {(color) => (
+                      <Button
+                        testID={`lit-ann-hl-${color()}`}
+                        accessibilityLabel={`${lt("lit.annBarHighlight")} ${color()}`}
+                        onPress={() => handleCreateAnnotation("highlight", color())}
+                        style={{
+                          width: 20,
+                          height: 20,
+                          borderRadius: 10,
+                          backgroundColor: ANNOTATION_COLOR_STYLE[color()].dot,
+                          borderWidth: activeAnnColor() === color() ? 2 : 1,
+                          borderColor: activeAnnColor() === color() ? palette().ink : palette().border,
+                        }}
+                      />
+                    )}
+                  </Each>
+
+                  <View style={{ width: 1, height: 14, backgroundColor: palette().border }} />
+
+                  <V2Button
+                    testID="lit-ann-underline"
+                    variant="ghost"
+                    size="xs"
+                    onPress={() => handleCreateAnnotation("underline", activeAnnColor())}
+                  >
+                    {lt("lit.annBarUnderline")}
+                  </V2Button>
+                  <V2Button
+                    testID="lit-ann-note-toggle"
+                    variant={noteComposerOpen() ? "secondary" : "ghost"}
+                    size="xs"
+                    onPress={() => noteComposerOpen.set(!noteComposerOpen())}
+                  >
+                    {lt("lit.annBarNote")}
+                  </V2Button>
+                  <V2Button
+                    testID="lit-ann-bookmark"
+                    variant="ghost"
+                    size="xs"
+                    onPress={() => handleCreateAnnotation("bookmark", activeAnnColor())}
+                  >
+                    {lt("lit.annBarBookmark")}
+                  </V2Button>
+                </View>
+
+                <V2Button
+                  testID="lit-ann-bar-close"
+                  variant="ghost"
+                  size="xs"
+                  onPress={() => {
+                    selectionText.set("");
+                    noteComposerOpen.set(false);
+                    noteDraft.set("");
+                  }}
+                >
+                  ×
+                </V2Button>
+              </View>
+
+              <If when={noteComposerOpen()}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Input
+                    testID="lit-ann-note-input"
+                    value={noteDraft()}
+                    placeholder={lt("lit.annBarNotePlaceholder")}
+                    onChange={(e) => noteDraft.set(e.value)}
+                    onSubmit={() => {
+                      if (noteDraft().trim()) {
+                        handleCreateAnnotation("note", activeAnnColor(), noteDraft().trim());
+                      }
+                    }}
+                    style={{ ...fieldStyle({ density: "compact" }), flex: 1 }}
+                  />
+                  <V2Button
+                    testID="lit-ann-note-save"
+                    variant="primary"
+                    size="xs"
+                    disabled={!noteDraft().trim()}
+                    onPress={() =>
+                      handleCreateAnnotation("note", activeAnnColor(), noteDraft().trim())
+                    }
+                  >
+                    {lt("lit.annBarSave")}
+                  </V2Button>
+                </View>
+              </If>
+            </View>
+          </If>
+
+          {/* Continuous Mode Top Window Control (for >12 page documents) */}
+          <If
+            when={
+              viewMode() === "original" &&
+              scrollMode() === "continuous" &&
+              Boolean(continuousWindow()) &&
+              continuousWindow()!.start > 1
+            }
+          >
+            <View style={{ alignItems: "center" }}>
+              <V2Button
+                testID="pdf-continuous-load-prev"
+                variant="ghost"
+                size="xs"
+                onPress={() => {
+                  const cur = continuousExpand();
+                  continuousExpand.set({ ...cur, extraBefore: cur.extraBefore + 4 });
+                }}
+              >
+                {lt("lit.readerContinuousLoadPrev", {
+                  start: 1,
+                  end: Math.max(1, (continuousWindow()?.start ?? 2) - 1),
+                })}
+              </V2Button>
+            </View>
+          </If>
+
+          {/* Original Layout WebView */}
+          <If when={viewMode() === "original"}>
+            <LazyArtifactWebView
+              open={true}
+              pdfHtml={effectivePdfHtml()}
+              zoom={zoom()}
+              highlightQuery={searchOpen() && searchHits().length > 0 ? searchQuery() : undefined}
+              annotations={scrollMode() === "single" ? annotations() : undefined}
+              currentPage={scrollMode() === "single" ? currentPage() : undefined}
+              onPassage={handleSelectionFromPdf}
+              title={props.paper.title}
+              kind={props.paper.previewKind}
+              loading={props.previewLoading}
+              error={props.previewError}
+              onRetry={props.onRetryPreview}
+              onClose={props.onClose}
+              hideHeader={true}
+              fillHeight={true}
+              testID="lazy-artifact-webview"
+            />
+          </If>
+
+          {/* Continuous Mode Bottom Window Control (for >12 page documents) */}
+          <If
+            when={
+              viewMode() === "original" &&
+              scrollMode() === "continuous" &&
+              Boolean(continuousWindow()) &&
+              continuousWindow()!.end < continuousWindow()!.total
+            }
+          >
+            <View style={{ alignItems: "center" }}>
+              <V2Button
+                testID="pdf-continuous-load-next"
+                variant="ghost"
+                size="xs"
+                onPress={() => {
+                  const cur = continuousExpand();
+                  continuousExpand.set({ ...cur, extraAfter: cur.extraAfter + 4 });
+                }}
+              >
+                {lt("lit.readerContinuousLoadNext", {
+                  start: Math.min(totalPages(), (continuousWindow()?.end ?? 1) + 1),
+                  end: totalPages(),
+                })}
+              </V2Button>
+            </View>
+          </If>
+
+          {/* Refined Text Academic Reflow Reading Mode */}
+          <If when={viewMode() === "refined"}>
+            <RefinedTextView
+              paper={props.paper}
+              page={currentPage()}
+              totalPages={totalPages()}
+              text={props.pdfPage?.text}
+              html={props.pdfPage?.html}
+              fontSize={refinedFontSize()}
+              selectedText={selectionText()}
+              annotations={annotations()}
+              onSelectText={handleSelectionFromRefined}
+              testID="lit-refined-view"
+            />
+          </If>
         </View>
 
         {/* Draggable Vertical Rail Resizer (Wide Desktop) */}
@@ -1061,9 +1419,14 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
               value={rightTab()}
               onChange={(tab) => rightTab.set(tab)}
               options={[
-                { value: "translate", label: lt("lit.readerTabTranslate") },
-                { value: "ask", label: lt("lit.readerTabAsk") },
-                { value: "outline", label: lt("lit.readerTabOutline") },
+                { value: "translate", label: lt("lit.readerTabTranslate"), testID: "lit-tab-translate" },
+                { value: "ask", label: lt("lit.readerTabAsk"), testID: "lit-tab-ask" },
+                { value: "outline", label: lt("lit.readerTabOutline"), testID: "lit-tab-outline" },
+                {
+                  value: "annotations",
+                  label: lt("lit.readerTabAnnotationsCount", { count: annotations().length }),
+                  testID: "lit-tab-annotations",
+                },
               ]}
             />
 
@@ -1351,7 +1714,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                   paper={props.paper}
                   history={props.qaHistory}
                   onAppendTurn={props.onAppendQaTurn}
-                  onJumpToPage={(page) => props.onPage?.(page)}
+                  onJumpToPage={handleJumpToPage}
                   onClearPassage={() => selectionText.set("")}
                   savingVault={savingVault()}
                   vaultBanner={vaultBanner()}
@@ -1409,7 +1772,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                             return (
                               <Button
                                 testID={`lit-outline-item-${idx()}`}
-                                onPress={() => props.onPage?.(item().page)}
+                                onPress={() => handleJumpToPage(item().page)}
                                 style={{
                                   flexDirection: "row",
                                   alignItems: "center",
@@ -1520,6 +1883,20 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                   </View>
                 </View>
               </If>
+              {/* TAB 4 · Annotations (Highlights / Underlines / Notes / Bookmarks) */}
+              <If when={rightTab() === "annotations"}>
+                <LiteratureAnnotationsTab
+                  annotations={annotations()}
+                  currentPage={currentPage()}
+                  savingVault={savingVault()}
+                  vaultBanner={vaultBanner()}
+                  onJumpToPage={handleJumpToPage}
+                  onUpdateNote={handleUpdateAnnotationNote}
+                  onDelete={handleDeleteAnnotation}
+                  onAddBookmark={() => handleCreateAnnotation("bookmark", activeAnnColor())}
+                  onExportToVault={handleExportAnnotationsToVault}
+                />
+              </If>
             </Scroll>
           </View>
         </If>
@@ -1619,26 +1996,76 @@ function sanitizeStitchedPageBody(html: string): string {
   return sanitizeHtmlTagAttributes(stripped);
 }
 
+export interface ContinuousPdfPage {
+  readonly page: number;
+  readonly html: string;
+}
+
+/**
+ * Computes the continuous-scroll page window centered around `targetPage`:
+ * - Documents with <= 12 pages load all pages [1, totalPages].
+ * - Larger documents load [max(1, targetPage - 2), min(totalPages, targetPage + 5)].
+ */
+export function computeContinuousWindow(
+  targetPage: number,
+  totalPages: number,
+): { readonly start: number; readonly end: number; readonly hasPrev: boolean; readonly hasNext: boolean } {
+  const safeTotal = Math.max(1, Math.floor(totalPages));
+  const safeTarget = Math.max(1, Math.min(safeTotal, Math.floor(targetPage)));
+  if (safeTotal <= 12) {
+    return { start: 1, end: safeTotal, hasPrev: false, hasNext: false };
+  }
+  const start = Math.max(1, safeTarget - 2);
+  const end = Math.min(safeTotal, safeTarget + 5);
+  return { start, end, hasPrev: start > 1, hasNext: end < safeTotal };
+}
+
 /**
  * Stitches multiple single-page PDF HTML documents (supporting both real-host headless HTML
  * and mock `<head>`/`<body>` HTML) into a single continuous-scroll document with per-page
- * relative positioning, strict script/event-handler sanitization, and a unified text-layer
- * align + selection handler.
+ * relative positioning, page header labels, focusPage scroll anchor, saved annotations,
+ * strict script/event-handler sanitization, and a unified text-layer align + selection handler.
  */
-export function stitchContinuousPdfHtml(pages: readonly string[], headSource: string): string {
+export function stitchContinuousPdfHtml(
+  pages: readonly (string | ContinuousPdfPage)[],
+  headSource: string,
+  focusPage?: number,
+  annotations?: readonly LiteratureAnnotation[],
+  totalPages?: number,
+): string {
   const extractedHead = sanitizeStitchedHead(headSource);
+  const normalized: ContinuousPdfPage[] = pages.map((entry, idx) =>
+    typeof entry === "string" ? { page: idx + 1, html: entry } : entry,
+  );
+  const resolvedTotal = Math.max(
+    totalPages ?? 0,
+    normalized.reduce((acc, item) => Math.max(acc, item.page), 0),
+    1,
+  );
 
-  const sections = pages
-    .map((html, idx) => {
+  const sections = normalized
+    .map(({ page, html }) => {
       if (!html) return "";
       const inner = sanitizeStitchedPageBody(html);
       if (!inner) return "";
-      return `<section id="page-${idx + 1}" data-page="${idx + 1}">${inner}</section>`;
+      const safePage = Math.max(1, Math.floor(page));
+      const badge = `<div class="drone-page-badge" data-drone-page-badge="1">第 ${safePage} / ${resolvedTotal} 页</div>`;
+      return `<section id="page-${safePage}" data-page="${safePage}">${badge}${inner}</section>`;
     })
     .filter(Boolean)
     .join("\n");
 
-  const sectionStyle = `<style>section[data-page]{position:relative;margin-bottom:12px;}</style>`;
+  const sectionStyle = `<style>section[data-page]{position:relative;margin-bottom:16px;}.drone-page-badge{font:500 11px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;color:#64748b;padding:4px 10px;margin:0 0 6px;border-bottom:1px solid rgba(148,163,184,0.28);user-select:none;}</style>`;
+  const safeFocus =
+    typeof focusPage === "number" && Number.isFinite(focusPage) && focusPage >= 1
+      ? Math.floor(focusPage)
+      : null;
+  const focusScript =
+    safeFocus !== null
+      ? `<script>(function(){function scrollFocus(){var el=document.getElementById("page-${safeFocus}");if(el&&el.scrollIntoView){el.scrollIntoView({behavior:"instant",block:"start"});}}scrollFocus();if(typeof requestAnimationFrame==="function"){requestAnimationFrame(scrollFocus);}})();</script>`
+      : "";
+  const annotationsScript =
+    annotations && annotations.length > 0 ? buildAnnotationsScript(annotations) : "";
   const script = `<script>function align(){document.querySelectorAll("section[data-page]").forEach(function(sec){var w=sec.clientWidth,s=Array.from(sec.querySelectorAll("span[data-width]")),k=s.map(function(e){return w*Number(e.dataset.width)/e.offsetWidth});s.forEach(function(e,i){if(Number.isFinite(k[i])&&k[i]>0)e.style.transform="scaleX("+k[i]+")"})})}window.onresize=align;align();document.onmouseup=function(){var t=String(getSelection()).trim();if(t&&window.nsh&&window.nsh.postMessage)window.nsh.postMessage(t.slice(0,4000))};</script>`;
-  return `<!doctype html><html><head>${extractedHead}${sectionStyle}</head><body>${sections}${script}</body></html>`;
+  return `<!doctype html><html><head>${extractedHead}${sectionStyle}</head><body>${sections}${annotationsScript}${script}${focusScript}</body></html>`;
 }

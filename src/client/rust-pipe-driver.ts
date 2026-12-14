@@ -324,6 +324,9 @@ export class RustPipeDriver implements DroneClient {
     reverify: (...args) => this.invoke("literature.reverify", args),
     generateSummary: (...args) => this.invoke("literature.generateSummary", args),
     saveExcerptToVault: (...args) => this.invoke("literature.saveExcerptToVault", args),
+    listAnnotations: (...args) => this.invoke("literature.listAnnotations", args),
+    saveAnnotation: (...args) => this.invoke("literature.saveAnnotation", args),
+    deleteAnnotation: (...args) => this.invoke("literature.deleteAnnotation", args),
     institutionStatus: (...args) => this.invoke("literature.institutionStatus", args),
     toggleInstitutionLogin: (...args) => this.invoke("literature.toggleInstitutionLogin", args),
   };

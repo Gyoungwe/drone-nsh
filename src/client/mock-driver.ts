@@ -43,6 +43,7 @@ import { buildDefaultProjectCwd } from "../screens/projects/project-helpers";
 import { providerTitle } from "./model-options";
 import type {
   AskRequest,
+  LiteratureAnnotation,
   BotSquadronMember,
   BuiltinExtensionInfo,
   ChatMessage,
@@ -192,6 +193,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     ...(p.warnings ? { warnings: [...p.warnings] } : {}),
   }));
   const literatureRecords: LiteratureRecord[] = INITIAL_LITERATURE.map((r) => ({ ...r }));
+  const literatureAnnotations = new Map<string, LiteratureAnnotation[]>();
   let institutionStatus: InstitutionLoginStatus = { ...INITIAL_INSTITUTION_STATUS };
   const workspaceFiles = new Map<string, string>([
     [
@@ -1507,6 +1509,17 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           page,
           pages: total,
           html: decodeURIComponent(buildMockPaperPreviewUrl(record, page).split(",").slice(1).join(",")),
+          text: [
+            page === 1 ? `${record.title}\n\nAbstract` : `Section ${page}. Results & Quantitative Analysis (Page ${page})`,
+            page === 1
+              ? record.abstractEn
+              : `On page ${page}, we evaluated cross-batch harmonization across ${record.journal} cohorts using latent variational inference and paired donor covariates (FDR < 0.05).`,
+            page === 1 && record.abstractZh
+              ? record.abstractZh
+              : `Statistical validation confirmed robust bio-conservation of rare cell subpopulations while eliminating technical batch variance across independent sequencing runs.`,
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
         };
       },
       async previewUrl(id, page = 1) {
@@ -1722,6 +1735,55 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           title: noteTitle,
           vaultName: activeVault.name,
         };
+      },
+
+      async listAnnotations(paperId) {
+        const list = literatureAnnotations.get(paperId) ?? [];
+        return [...list]
+          .sort((a, b) => a.page - b.page || a.createdAt - b.createdAt)
+          .map((item) => ({ ...item }));
+      },
+
+      async saveAnnotation(paperId, input) {
+        const existing = literatureAnnotations.get(paperId) ?? [];
+        const now = Date.now();
+        const existingIdx = input.id ? existing.findIndex((item) => item.id === input.id) : -1;
+        if (existingIdx >= 0) {
+          const prev = existing[existingIdx]!;
+          const updated: LiteratureAnnotation = {
+            ...prev,
+            page: input.page,
+            kind: input.kind,
+            color: input.color,
+            quote: input.quote,
+            ...(input.note !== undefined ? { note: input.note } : {}),
+            updatedAt: now,
+          };
+          const next = [...existing];
+          next[existingIdx] = updated;
+          literatureAnnotations.set(paperId, next);
+          return { ...updated };
+        }
+        const created: LiteratureAnnotation = {
+          id: input.id || `ann-${now}-${existing.length + 1}`,
+          paperId,
+          page: input.page,
+          kind: input.kind,
+          color: input.color,
+          quote: input.quote,
+          ...(input.note !== undefined ? { note: input.note } : {}),
+          createdAt: now,
+          updatedAt: now,
+        };
+        literatureAnnotations.set(paperId, [...existing, created]);
+        return { ...created };
+      },
+
+      async deleteAnnotation(paperId, annotationId) {
+        const existing = literatureAnnotations.get(paperId) ?? [];
+        const next = existing.filter((item) => item.id !== annotationId);
+        literatureAnnotations.set(paperId, next);
+        return { deleted: next.length < existing.length };
       },
 
       async institutionStatus() {

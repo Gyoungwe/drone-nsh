@@ -183,6 +183,31 @@ export interface LiteratureSaveExcerptResult {
   readonly vaultName?: string;
 }
 
+export type LiteratureAnnotationKind = "highlight" | "underline" | "note" | "bookmark";
+export type LiteratureAnnotationColor = "yellow" | "green" | "blue" | "pink";
+
+export interface LiteratureAnnotation {
+  readonly id: string;
+  readonly paperId: string;
+  readonly page: number;
+  readonly kind: LiteratureAnnotationKind;
+  readonly color: LiteratureAnnotationColor;
+  readonly quote: string;
+  readonly note?: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface SaveLiteratureAnnotationInput {
+  readonly id?: string;
+  readonly paperId?: string;
+  readonly page: number;
+  readonly kind: LiteratureAnnotationKind;
+  readonly color: LiteratureAnnotationColor;
+  readonly quote: string;
+  readonly note?: string;
+}
+
 export interface BuiltinExtensionInfo {
   id: string;
   name: string;
@@ -890,6 +915,12 @@ export interface DroneClient {
       id: string,
       payload: LiteratureSaveExcerptPayload,
     ): Promise<LiteratureSaveExcerptResult>;
+    listAnnotations?(paperId: string): Promise<LiteratureAnnotation[]>;
+    saveAnnotation?(
+      paperId: string,
+      input: SaveLiteratureAnnotationInput,
+    ): Promise<LiteratureAnnotation>;
+    deleteAnnotation?(paperId: string, annotationId: string): Promise<{ deleted?: boolean } | void>;
     institutionStatus(): Promise<InstitutionLoginStatus>;
     toggleInstitutionLogin(institution?: string): Promise<InstitutionLoginStatus>;
   };

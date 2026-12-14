@@ -1,8 +1,10 @@
 import { actionError } from "../../i18n/feedback";
 import { effect, Image, Scroll, signal, Text, View, WebView } from "nsh";
+import type { LiteratureAnnotation } from "../../client";
 import { HorizonStreamBar } from "../../motion";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { buildAnnotationsScript } from "./annotations";
 import { lt } from "./strings";
 
 export type ArtifactPreviewKind = "pdf" | "html" | "mermaid";
@@ -15,6 +17,10 @@ export interface LazyArtifactWebViewProps {
   zoom?: string;
   /** Optional search highlight term injected into the rendered HTML. */
   highlightQuery?: string;
+  /** Optional saved annotations rendered onto PDF text spans via safe DOM APIs. */
+  annotations?: readonly LiteratureAnnotation[];
+  /** Current page number (used to scope annotations in single-page mode). */
+  currentPage?: number;
   onPassage?: (text: string) => void;
   /** Artifact title shown in the preview header bar. */
   title?: string;
@@ -74,7 +80,12 @@ function insertBeforeLastTag(html: string, closingTag: string, snippet: string):
  */
 export function decoratePreviewHtml(
   raw: string | undefined,
-  options: { zoom?: string; highlightQuery?: string },
+  options: {
+    zoom?: string;
+    highlightQuery?: string;
+    annotations?: readonly LiteratureAnnotation[];
+    currentPage?: number;
+  },
 ): string | undefined {
   if (!raw) return undefined;
   let zoomStyle = "";
@@ -89,10 +100,17 @@ export function decoratePreviewHtml(
   const highlightScript = options.highlightQuery?.trim()
     ? buildHighlightScript(options.highlightQuery)
     : "";
-  if (!zoomStyle && !highlightScript) return raw;
+  const annotationsScript =
+    options.annotations && options.annotations.length > 0
+      ? buildAnnotationsScript(options.annotations, options.currentPage)
+      : "";
+  if (!zoomStyle && !highlightScript && !annotationsScript) return raw;
   let html = raw;
   if (zoomStyle) {
     html = insertBeforeLastTag(html, "</head>", `<style>${zoomStyle}</style>`);
+  }
+  if (annotationsScript) {
+    html = insertBeforeLastTag(html, "</body>", annotationsScript);
   }
   if (highlightScript) {
     html = insertBeforeLastTag(html, "</body>", highlightScript);
@@ -129,6 +147,8 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     decoratePreviewHtml(props.pdfHtml, {
       zoom: props.zoom,
       highlightQuery: props.highlightQuery,
+      annotations: props.annotations,
+      currentPage: props.currentPage,
     });
 
   return (
