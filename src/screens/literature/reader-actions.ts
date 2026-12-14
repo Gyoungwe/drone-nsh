@@ -68,9 +68,12 @@ export function createReaderActions(deps: ReaderActionDeps) {
         ...(overrideNote !== undefined ? { note: overrideNote } : {}),
       },
       deps.annotations(),
-    ).then(({ list }) => {
+    ).then(({ saved }) => {
       if (deps.getPaper().id === paperId) {
-        deps.annotations.set(list);
+        deps.annotations.update((prev) => {
+          const idx = prev.findIndex((item) => item.id === saved.id);
+          return idx >= 0 ? prev.map((item, i) => (i === idx ? saved : item)) : [...prev, saved];
+        });
       }
     });
     if (kind === "note") {
@@ -95,9 +98,12 @@ export function createReaderActions(deps: ReaderActionDeps) {
         note: nextNote,
       },
       deps.annotations(),
-    ).then(({ list }) => {
+    ).then(({ saved }) => {
       if (deps.getPaper().id === paperId) {
-        deps.annotations.set(list);
+        deps.annotations.update((prev) => {
+          const idx = prev.findIndex((item) => item.id === saved.id);
+          return idx >= 0 ? prev.map((item, i) => (i === idx ? saved : item)) : [...prev, saved];
+        });
       }
     });
   };
@@ -106,9 +112,9 @@ export function createReaderActions(deps: ReaderActionDeps) {
     const paperId = deps.getPaper().id;
     const activeClient = deps.getClient();
     void deletePaperAnnotation(activeClient, paperId, annotationId, deps.annotations()).then(
-      (list) => {
+      () => {
         if (deps.getPaper().id === paperId) {
-          deps.annotations.set(list);
+          deps.annotations.update((prev) => prev.filter((item) => item.id !== annotationId));
         }
       },
     );
@@ -133,15 +139,19 @@ export function createReaderActions(deps: ReaderActionDeps) {
       try {
         if (activeClient.literature.saveExcerptToVault) {
           const res = await activeClient.literature.saveExcerptToVault(paperId, payload);
-          deps.vaultBanner.set({
-            tone: "ok",
-            text: lt("lit.savedToVaultBanner", { path: res.path }),
-          });
+          if (deps.getPaper().id === paperId) {
+            deps.vaultBanner.set({
+              tone: "ok",
+              text: lt("lit.savedToVaultBanner", { path: res.path }),
+            });
+          }
           return;
         }
         const vaults = await activeClient.knowledge.listVaults();
         if (!vaults.some((v) => v.active)) {
-          deps.vaultBanner.set({ tone: "warn", text: lt("lit.saveToVaultNoVault") });
+          if (deps.getPaper().id === paperId) {
+            deps.vaultBanner.set({ tone: "warn", text: lt("lit.saveToVaultNoVault") });
+          }
           return;
         }
         const slug = paperId.replace(/[^a-zA-Z0-9_-]/g, "-");
@@ -160,11 +170,14 @@ export function createReaderActions(deps: ReaderActionDeps) {
           content,
           tags: ["literature", ...(payload.tags ?? [])],
         });
-        deps.vaultBanner.set({
-          tone: "ok",
-          text: lt("lit.savedToVaultBanner", { path }),
-        });
+        if (deps.getPaper().id === paperId) {
+          deps.vaultBanner.set({
+            tone: "ok",
+            text: lt("lit.savedToVaultBanner", { path }),
+          });
+        }
       } catch (err) {
+        if (deps.getPaper().id !== paperId) return;
         const errCode = (err as { code?: unknown } | null)?.code;
         const msg = err instanceof Error ? err.message : String(err ?? "");
         const noVault =
@@ -177,7 +190,9 @@ export function createReaderActions(deps: ReaderActionDeps) {
             : actionError(err, "写入知识库失败，请稍后重试。", "Failed to save to Knowledge Vault."),
         });
       } finally {
-        deps.savingVault.set(false);
+        if (deps.getPaper().id === paperId) {
+          deps.savingVault.set(false);
+        }
       }
     })();
   };

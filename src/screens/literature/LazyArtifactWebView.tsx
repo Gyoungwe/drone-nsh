@@ -142,7 +142,12 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     }
   };
 
-  const canMountWebView = () => props.open && props.kind === "pdf" && !!props.pdfHtml && !props.loading && !props.error;
+  const canMountWebView = () =>
+    props.open &&
+    (props.kind === "pdf" || props.kind === "html" || props.kind === "mermaid") &&
+    !!props.pdfHtml &&
+    !props.loading &&
+    !props.error;
   const pageImage = () => props.pdfHtml?.match(/<img src="(data:image\/jpeg;base64,[A-Za-z0-9+/=]+)"/)?.[1];
 
   const decoratedHtml = (): string | undefined =>

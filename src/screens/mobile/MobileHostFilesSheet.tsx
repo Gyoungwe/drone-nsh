@@ -52,6 +52,7 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
     void props.open;
     void props.rootCwd;
     if (!props.open) {
+      readSeq += 1;
       previewArtifact.set(null);
       return;
     }
@@ -102,51 +103,36 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
       segments.update((prev) => [...prev, entry.name]);
       return;
     }
-    const fmt = detectArtifactFormat(entry.path || entry.name);
+    const rawPath = entry.path || entry.name;
+    const baseCwd = (props.rootCwd || "").replace(/\/+$/, "");
+    const absPath = rawPath.startsWith("/") ? rawPath : baseCwd ? `${baseCwd}/${rawPath.replace(/^\/+/, "")}` : rawPath;
+    const fmt = detectArtifactFormat(absPath);
     const seq = ++readSeq;
     const baseState: ArtifactPreviewState = {
-      id: entry.path,
-      title: entry.name,
-      kind: isZh() ? fmt.labelZh : fmt.labelEn,
-      path: entry.path,
-      loading: true,
-      error: null,
+      id: absPath, title: entry.name, kind: isZh() ? fmt.labelZh : fmt.labelEn,
+      path: absPath, loading: !fmt.skipTextRead, error: null,
     };
     previewArtifact.set(baseState);
-
-    void props.client.workspace.readFile(entry.path).then(
+    if (fmt.skipTextRead) return;
+    void props.client.workspace.readFile(absPath).then(
       (content) => {
         if (seq !== readSeq) return;
-        previewArtifact.set({
-          ...baseState,
-          content,
-          loading: false,
-          error: null,
-        });
+        previewArtifact.set({ ...baseState, content, loading: false, error: null });
       },
       (err) => {
         if (seq !== readSeq) return;
         previewArtifact.set({
-          ...baseState,
-          loading: false,
-          error:
-            err instanceof Error && err.message
-              ? err.message
-              : isZh()
-                ? "无法读取文件内容"
-                : "Failed to read file",
+          ...baseState, loading: false,
+          error: err instanceof Error && err.message ? err.message : isZh() ? "无法读取文件内容" : "Failed to read file",
         });
       },
     );
   };
 
+  const closePreview = () => { readSeq += 1; previewArtifact.set(null); };
   const navigateToLevel = (index: number) => {
-    previewArtifact.set(null);
-    if (index < 0) {
-      segments.set([]);
-    } else {
-      segments.set(segments().slice(0, index + 1));
-    }
+    closePreview();
+    segments.set(index < 0 ? [] : segments().slice(0, index + 1));
   };
 
   const rootTitle = () => props.rootLabel?.trim() || pathTail(props.rootCwd) || (isZh() ? "项目目录" : "Workspace");
@@ -235,21 +221,13 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
                   borderBottomColor: palette().border,
                 }}
               >
-                <V2Button
-                  testID="mobile-host-file-preview-back"
-                  variant="ghost"
-                  size="sm"
-                  onPress={() => previewArtifact.set(null)}
-                >
+                <V2Button testID="mobile-host-file-preview-back" variant="ghost" size="sm" onPress={closePreview}>
                   {isZh() ? "← 返回目录" : "← Back"}
                 </V2Button>
                 <MetaTag>{previewArtifact()!.kind || ""}</MetaTag>
               </View>
               <View style={{ flex: 1, minHeight: 0, paddingHorizontal: 10, paddingVertical: 8 }}>
-                <ArtifactPreviewSlot
-                  artifact={previewArtifact()!}
-                  onClose={() => previewArtifact.set(null)}
-                />
+                <ArtifactPreviewSlot artifact={previewArtifact()!} onClose={closePreview} />
               </View>
             </View>
           </If>

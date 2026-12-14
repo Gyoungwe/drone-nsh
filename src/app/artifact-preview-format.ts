@@ -575,10 +575,4 @@ export function wrapCodeAsMarkdownFence(code: string, language = ""): string {
   return `${fence}${lang}\n${code}\n${fence}`;
 }
 
-/**
- * Wraps raw SVG markup into a clean standalone HTML document for sandboxed WebView preview.
- */
-export function buildHtmlPreviewDocument(rawContent: string, isSvg = false): string {
-  if (!isSvg) return rawContent;
-  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:12px;background:#ffffff;display:flex;justify-content:center;align-items:flex-start;box-sizing:border-box;}svg{max-width:100%;height:auto;}</style></head><body>${rawContent}</body></html>`;
-}
+export { buildSandboxedHtmlPreview as buildHtmlPreviewDocument } from "../screens/literature/reader-continuous-pdf";

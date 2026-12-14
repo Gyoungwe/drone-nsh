@@ -189,7 +189,15 @@ describe("JSON, fenced code, and HTML/SVG helpers", () => {
     const svg = '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>';
     const doc = buildHtmlPreviewDocument(svg, true);
     expect(doc).toContain("<!doctype html>");
+    expect(doc).toContain("Content-Security-Policy");
     expect(doc).toContain(svg);
-    expect(buildHtmlPreviewDocument("<h1>Hi</h1>", false)).toBe("<h1>Hi</h1>");
+    const htmlDoc = buildHtmlPreviewDocument(
+      '<h1>Hi</h1><scr<script></script>ipt>alert(1)</script><a href="javascript&colon;alert(1)" onclick="x()">x</a>',
+      false,
+    );
+    expect(htmlDoc).toContain("Content-Security-Policy");
+    expect(htmlDoc).toContain("<h1>Hi</h1>");
+    expect(htmlDoc).not.toMatch(/<script/i);
+    expect(htmlDoc).not.toMatch(/onclick|javascript/i);
   });
 });

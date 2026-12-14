@@ -2,6 +2,18 @@ import type { LiteratureAnnotation } from "../../client";
 import { palette } from "../../theme";
 import { buildAnnotationsScript } from "./annotations";
 
+const NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  colon: ":",
+  tab: "\t",
+  newline: "\n",
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+
 function decodeBasicEntities(value: string): string {
   return value
     .replace(/&#x([0-9a-f]+);?/gi, (_, hex: string) => {
@@ -11,7 +23,28 @@ function decodeBasicEntities(value: string): string {
     .replace(/&#(\d+);?/g, (_, dec: string) => {
       const cp = Number.parseInt(dec, 10);
       return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
-    });
+    })
+    .replace(/&([a-z]+);?/gi, (full, name: string) => NAMED_ENTITIES[name.toLowerCase()] ?? full);
+}
+
+function stripPatternLoop(input: string, patterns: readonly RegExp[]): string {
+  let current = input;
+  for (let pass = 0; pass < 8; pass += 1) {
+    let next = current;
+    for (const pattern of patterns) {
+      next = next.replace(pattern, "");
+    }
+    if (next === current) break;
+    current = next;
+  }
+  return current;
+}
+
+function sanitizeCssBlock(css: string): string {
+  return css
+    .replace(/@import\b[^;]*(?:;|$)/gi, "")
+    .replace(/expression\s*\([^)]*\)/gi, "")
+    .replace(/url\s*\(\s*(['"]?)(?!data:image\/(?:png|jpeg|jpg|webp|gif);base64,)[^)]*\1\s*\)/gi, "none");
 }
 
 function sanitizeHtmlTagAttributes(html: string): string {
@@ -19,11 +52,13 @@ function sanitizeHtmlTagAttributes(html: string): string {
     /<([a-zA-Z][a-zA-Z0-9:-]*)((?:[\s/][^>]*)?)>/g,
     (_full, tagName: string, rawAttrs: string) => {
       if (!rawAttrs) return `<${tagName}>`;
+      const selfClose = /\/\s*$/.test(rawAttrs) ? "/" : "";
+      const attrSource = selfClose ? rawAttrs.replace(/\/\s*$/, "") : rawAttrs;
       const kept: string[] = [];
       const attrPattern =
         /([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
       let match: RegExpExecArray | null;
-      while ((match = attrPattern.exec(rawAttrs)) !== null) {
+      while ((match = attrPattern.exec(attrSource)) !== null) {
         const name = match[1]!;
         const lower = name.toLowerCase();
         // Strip all inline event handlers (onclick, onerror, onload, ...)
@@ -38,15 +73,18 @@ function sanitizeHtmlTagAttributes(html: string): string {
             lower === "action" ||
             lower === "formaction"
           ) {
-            if (/^(?:javascript|vbscript):/i.test(decodedCompact)) continue;
-            if (
-              /^data:/i.test(decodedCompact) &&
-              !/^data:image\/(?:jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(decodedCompact)
-            ) {
-              continue;
+            const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(decodedCompact);
+            if (hasScheme) {
+              const allowedData =
+                /^data:image\/(?:jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(decodedCompact);
+              const allowedHttp = /^https?:/i.test(decodedCompact);
+              if (!allowedData && !allowedHttp) continue;
             }
           }
-          if (lower === "style" && /javascript:|expression\s*\(|@import/i.test(decodedCompact)) {
+          if (
+            lower === "style" &&
+            /javascript:|vbscript:|expression\s*\(|@import|url\s*\(/i.test(decodedCompact)
+          ) {
             continue;
           }
           kept.push(`${name}="${val.replace(/"/g, "&quot;")}"`);
@@ -54,7 +92,7 @@ function sanitizeHtmlTagAttributes(html: string): string {
           kept.push(name);
         }
       }
-      return kept.length > 0 ? `<${tagName} ${kept.join(" ")}>` : `<${tagName}>`;
+      return kept.length > 0 ? `<${tagName} ${kept.join(" ")}${selfClose}>` : `<${tagName}${selfClose}>`;
     },
   );
 }
@@ -62,14 +100,17 @@ function sanitizeHtmlTagAttributes(html: string): string {
 function sanitizeStitchedHead(headSource: string): string {
   const headMatch = /<head[^>]*>([\s\S]*?)<\/head>/i.exec(headSource);
   const rawHead = headMatch ? headMatch[1]! : headSource;
-  const withoutScripts = rawHead.replace(/<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)/gi, "");
+  const withoutScripts = stripPatternLoop(rawHead, [
+    /<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)/gi,
+    /<\/?script\b[^>]*>/gi,
+  ]);
   const safeMetas = (withoutScripts.match(/<meta\b[^>]*>/gi) ?? []).filter(
     (tag) => !/\bhttp-equiv\s*=/i.test(tag) && !/\bon[a-z]+\s*=/i.test(tag),
   );
   const safeStyles = (withoutScripts.match(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi) ?? []).map(
     (block) => {
       const m = /<style\b[^>]*>([\s\S]*?)<\/style\s*>/i.exec(block);
-      return m ? `<style>${m[1]!}</style>` : "";
+      return m ? `<style>${sanitizeCssBlock(m[1]!)}</style>` : "";
     },
   );
   const joined = [...safeMetas, ...safeStyles].filter(Boolean).join("\n");
@@ -79,18 +120,39 @@ function sanitizeStitchedHead(headSource: string): string {
 function sanitizeStitchedPageBody(html: string): string {
   const bodyMatch = /<body[^>]*>([\s\S]*?)<\/body>/i.exec(html);
   const base = bodyMatch ? bodyMatch[1]! : html;
-  const stripped = base
-    .replace(/<!doctype[^>]*>/gi, "")
-    .replace(/<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)/gi, "")
-    .replace(/<style\b[^>]*>[\s\S]*?(?:<\/style\s*>|$)/gi, "")
-    .replace(
-      /<(iframe|object|applet|form|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,
-      "",
-    )
-    .replace(/<\/?(?:iframe|object|embed|applet|base|link|meta|form|noscript)\b[^>]*\/?>/gi, "")
-    .replace(/<\/?(?:html|head|body|section)\b[^>]*>/gi, "")
-    .trim();
+  const stripped = stripPatternLoop(base, [
+    /<!doctype[^>]*>/gi,
+    /<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)/gi,
+    /<\/?script\b[^>]*>/gi,
+    /<style\b[^>]*>[\s\S]*?(?:<\/style\s*>|$)/gi,
+    /<(iframe|object|applet|form|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,
+    /<\/?(?:iframe|object|embed|applet|base|link|meta|form|noscript)\b[^>]*\/?>/gi,
+    /<\/?(?:html|head|body|section)\b[^>]*>/gi,
+  ]).trim();
   return sanitizeHtmlTagAttributes(stripped);
+}
+
+export function sanitizeHtmlPreviewFragment(raw: string): string {
+  const stripped = stripPatternLoop(raw, [
+    /<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)/gi,
+    /<\/?script\b[^>]*>/gi,
+    /<(iframe|object|applet|form|foreignObject)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,
+    /<\/?(?:iframe|object|embed|applet|base|form|foreignObject)\b[^>]*\/?>/gi,
+    /<meta\b[^>]*http-equiv\s*=[^>]*>/gi,
+  ]).replace(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi, (_full, css: string) => `<style>${sanitizeCssBlock(css)}</style>`);
+  return sanitizeHtmlTagAttributes(stripped);
+}
+
+const PREVIEW_CSP_META =
+  '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; base-uri \'none\'; form-action \'none\'">';
+
+export function buildSandboxedHtmlPreview(rawContent: string, isSvg = false): string {
+  const safe = sanitizeHtmlPreviewFragment(rawContent);
+  if (isSvg) {
+    return `<!doctype html><html><head><meta charset="utf-8">${PREVIEW_CSP_META}<style>html,body{margin:0;padding:12px;background:#ffffff;display:flex;justify-content:center;align-items:flex-start;box-sizing:border-box;}svg{max-width:100%;height:auto;}</style></head><body>${safe}</body></html>`;
+  }
+  if (/<head\b[^>]*>/i.test(safe)) return safe.replace(/<head\b[^>]*>/i, (tag) => `${tag}${PREVIEW_CSP_META}`);
+  return `<!doctype html><html><head><meta charset="utf-8">${PREVIEW_CSP_META}</head><body>${safe}</body></html>`;
 }
 
 export interface ContinuousPdfPage {

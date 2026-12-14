@@ -146,7 +146,7 @@ export function MobileKnowledgeView(props: MobileKnowledgeViewProps) {
     const client = props.client;
     let cancelled = false;
     loadingNotes.set(true);
-    void client.knowledge.tree().then(
+    void client.knowledge.tree({ includeHidden: true }).then(
       (tree) => {
         if (cancelled) return;
         rawTree.set([...tree]);
@@ -251,36 +251,21 @@ export function MobileKnowledgeView(props: MobileKnowledgeViewProps) {
         await props.client.memory.resolveProposal(id, action);
       }
       localMemProposals.update((prev) =>
-        prev.map((p) =>
-          p.id === id
-            ? { ...p, status: action === "dismiss" ? "dismissed" : "accepted" }
-            : p,
-        ),
+        prev.map((p) => (p.id === id ? { ...p, status: action === "dismiss" ? "dismissed" : "accepted" } : p)),
       );
-    } finally {
-      resolvingId.set(null);
-    }
+    } catch {} finally { resolvingId.set(null); }
   };
 
   const resolveKnow = async (id: string, decision: "accept" | "reject") => {
     if (resolvingId()) return;
     resolvingId.set(id);
     try {
-      if (props.onResolveKnowledgeProposal) {
-        await props.onResolveKnowledgeProposal(id, decision);
-      } else {
-        await props.client.knowledge.resolveProposal(id, decision);
-      }
+      if (props.onResolveKnowledgeProposal) await props.onResolveKnowledgeProposal(id, decision);
+      else await props.client.knowledge.resolveProposal(id, decision);
       localKnowProposals.update((prev) =>
-        prev.map((p) =>
-          p.id === id
-            ? { ...p, status: decision === "accept" ? "applied" : "rejected" }
-            : p,
-        ),
+        prev.map((p) => (p.id === id ? { ...p, status: decision === "accept" ? "applied" : "rejected" } : p)),
       );
-    } finally {
-      resolvingId.set(null);
-    }
+    } catch {} finally { resolvingId.set(null); }
   };
 
   return (

@@ -195,47 +195,32 @@ export function MobileChatView(props: MobileChatViewProps) {
         { id: optimisticId, role: "user", content: text, createdAt: Date.now() },
       ]);
       streaming.set(true);
-      await props.client.sessions.send(sid, text, undefined, {
-        modelRef: props.selectedModelId || undefined,
-      });
-    } finally {
-      sending.set(false);
-    }
+      await props.client.sessions.send(sid, text, undefined, { modelRef: props.selectedModelId || undefined });
+    } catch { streaming.set(false); } finally { sending.set(false); }
   };
 
   const handleStop = async () => {
     const sid = props.activeSessionId;
     if (!sid) return;
-    await props.client.sessions.abort(sid);
-    streaming.set(false);
+    try { await props.client.sessions.abort(sid); } catch {} finally { streaming.set(false); }
   };
 
-  const handlePermissionDecision = async (
-    requestId: string,
-    decision: PermissionDecision,
-  ) => {
+  const handlePermissionDecision = async (requestId: string, decision: PermissionDecision) => {
     if (actionBusy()) return;
     actionBusy.set(true);
     try {
       await props.client.ops.approveAction(requestId, decision);
       pendingPermissions.update((prev) => prev.filter((p) => p.requestId !== requestId));
-    } finally {
-      actionBusy.set(false);
-    }
+    } catch {} finally { actionBusy.set(false); }
   };
 
-  const handleSubmitAsk = async (
-    requestId: string,
-    answers: Record<string, string | string[]>,
-  ) => {
+  const handleSubmitAsk = async (requestId: string, answers: Record<string, string | string[]>) => {
     if (actionBusy()) return;
     actionBusy.set(true);
     try {
       await props.client.sessions.respondAsk(requestId, answers);
       pendingAsks.update((prev) => prev.filter((a) => a.requestId !== requestId));
-    } finally {
-      actionBusy.set(false);
-    }
+    } catch {} finally { actionBusy.set(false); }
   };
 
   const enabledModels = () => {
