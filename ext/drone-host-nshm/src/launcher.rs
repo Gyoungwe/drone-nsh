@@ -670,20 +670,16 @@ fn sanitize_windows_home_path(value: &OsStr) -> Option<PathBuf> {
 
 fn sanitize_unix_home_path(value: &OsStr) -> Option<PathBuf> {
     let text = value.to_str()?.trim();
-    if text.is_empty() || text.bytes().any(|b| b < 0x20 || b == 0x7f) {
-        return None;
-    }
-    let path = Path::new(text);
-    if !path.is_absolute() || path.parent().is_none() {
-        return None;
-    }
-    if path
-        .components()
-        .any(|c| matches!(c, std::path::Component::ParentDir))
+    if text.is_empty()
+        || !text.starts_with('/')
+        || text.trim_matches('/').is_empty()
+        || text.contains(['\\', '\0'])
+        || text.bytes().any(|b| b < 0x20 || b == 0x7f)
+        || text.split('/').any(|seg| seg == "..")
     {
         return None;
     }
-    Some(path.to_path_buf())
+    Some(PathBuf::from(text))
 }
 
 fn resolve_packaged_cwd_for_os(
@@ -1283,8 +1279,15 @@ mod tests {
         assert_eq!(mac_cwd, PathBuf::from("/Users/researcher"));
         assert_ne!(mac_cwd, resources_host);
 
-        // macOS / Unix: root "/", traversal, control chars, relative or missing HOME fall back safely.
-        for bad_home in ["/", "/Users/researcher/../etc", "/Users/bad\nline", "relative/home"] {
+        // macOS / Unix: root "/", repeated slashes, traversal, control chars, backslash, relative or missing HOME fall back safely.
+        for bad_home in [
+            "/",
+            "///",
+            "/Users/researcher/../etc",
+            "/Users/bad\nline",
+            "/Users\\evil",
+            "relative/home",
+        ] {
             unix_env.insert("HOME", OsString::from(bad_home));
             assert_eq!(
                 resolve_packaged_cwd_for_os("macos", |k| unix_env.get(k).cloned(), |_| true, fallback),
