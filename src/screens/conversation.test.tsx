@@ -636,3 +636,98 @@ test("ConversationScreen syncs context maxTokens on model switch (1M), empty ses
   await app.waitUntil(() => app.texts().includes("ctxMax:1000000"));
   expect(app.texts()).toContain("ctxMax:1000000");
 });
+
+test("idle conversation seamlessly takes over backend-initiated wake-up tool_stage and stream_delta", async () => {
+  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  await app.press("id:review-later");
+  await wait(40);
+
+  // Session starts idle
+  expect(app.shows("id:composer-stop-btn")).toBe(false);
+  expect(app.shows("id:msg-row-a-wake-1")).toBe(false);
+
+  // Backend pushes tool_stage (thinking: running) for brand-new messageId without frontend sessions.send
+  await app.press("id:harness-wake-idle-stage");
+  await app.waitFor("id:msg-row-a-wake-1");
+  expect(app.shows("id:msg-row-a-wake-1")).toBe(true);
+  expect(app.shows("id:msg-process-bar-a-wake-1")).toBe(true);
+  expect(app.shows("id:composer-stop-btn")).toBe(true);
+  expect(app.texts().join("\n")).toContain("汇总子助手回执");
+
+  // Backend follows up with stream_delta chunks and done: true
+  await app.press("id:harness-wake-idle-stream");
+  await app.waitUntil(() => app.texts().join("\n").includes("已确认 3 处关键指标一致。"));
+  await app.waitUntil(() => !app.shows("id:composer-stop-btn"));
+
+  const finalText = app.texts().join("\n");
+  expect(finalText).toContain("子助手回执汇总：已确认 3 处关键指标一致。");
+  expect(app.shows("id:composer-stop-btn")).toBe(false);
+});
+
+test("backend wake-up after user abort is not swallowed while stale tail of aborted message stays ignored", async () => {
+  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  await app.press("id:review-later");
+  await wait(40);
+
+  // Start a slow stream and abort it so streamTerminated = true and terminatedMessageId is recorded
+  await app.press("id:harness-toggle-slow");
+  await app.type("id:conversation-input", "触发可中止的长任务");
+  await app.press("id:composer-send-btn");
+  await wait(70);
+  expect(app.shows("id:composer-stop-btn")).toBe(true);
+
+  await app.press("id:composer-stop-btn");
+  await wait(40);
+  expect(app.shows("id:composer-stop-btn")).toBe(false);
+
+  // Stale tail chunk for the aborted messageId must be ignored
+  await app.press("id:harness-emit-stale-tail");
+  await wait(80);
+  expect(app.texts().join("\n")).not.toContain("旧流残余尾包不应出现");
+  expect(app.shows("id:composer-stop-btn")).toBe(false);
+
+  // Backend wakes up with a different messageId (a-wake-2) via tool_stage + stream_delta
+  await app.press("id:harness-wake-after-abort");
+  await app.waitFor("id:msg-row-a-wake-2");
+  await app.waitUntil(() => app.texts().join("\n").includes("子助手结果已完整送达。"));
+  await app.waitUntil(() => !app.shows("id:composer-stop-btn"));
+
+  const afterWake2 = app.texts().join("\n");
+  expect(afterWake2).toContain("中止后新唤醒回复：子助手结果已完整送达。");
+  expect(afterWake2).not.toContain("旧流残余尾包不应出现");
+
+  // Also verify direct stream_delta-only wake-up after a second abort (a-wake-3)
+  await app.press("id:harness-toggle-slow");
+  await app.type("id:conversation-input", "第二次中止测试");
+  await app.press("id:composer-send-btn");
+  await wait(70);
+  await app.press("id:composer-stop-btn");
+  await wait(40);
+  expect(app.shows("id:composer-stop-btn")).toBe(false);
+
+  await app.press("id:harness-emit-stale-tail");
+  await wait(80);
+  expect(app.texts().join("\n")).not.toContain("旧流残余尾包不应出现");
+
+  await app.press("id:harness-wake-delta-only");
+  await app.waitUntil(() => app.texts().join("\n").includes("未经 tool_stage 也正常接管。"));
+  await app.waitUntil(() => !app.shows("id:composer-stop-btn"));
+  expect(app.texts().join("\n")).toContain("纯流式唤醒正文：未经 tool_stage 也正常接管。");
+});
+
+test("system wake-up notice in history renders as centered system MetaTag rather than a user bubble", async () => {
+  const app = await open("./conversation/__test_harness__.tsx", { width: 1280, height: 900 });
+  await app.press("id:review-later");
+  await wait(40);
+
+  await app.press("id:harness-system-wake-session");
+  await app.waitFor("id:msg-row-sys-wake-1");
+
+  const texts = app.texts();
+  expect(texts.join("\n")).toContain("子助手回执已送达（run-123 · 已完成），已自动唤醒主助手汇总");
+  // Not rendered as a user bubble (no user label, no copy/resend buttons, no assistant meta row)
+  expect(texts).not.toContain("你");
+  expect(app.shows("id:msg-copy-sys-wake-1")).toBe(false);
+  expect(app.shows("id:msg-resend-sys-wake-1")).toBe(false);
+  expect(app.shows("id:msg-meta-sys-wake-1")).toBe(false);
+});

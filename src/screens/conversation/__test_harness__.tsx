@@ -65,6 +65,7 @@ function ConversationTestHarness() {
   let abortCount = 0;
   let contextSyncCount = 0;
   let sendCount = 0;
+  let lastSlowMessageId: string | null = null;
   const abortCounterText = signal("aborts:0");
   const contextSyncText = signal("ctx:0:0");
   const contextMaxText = signal("ctxMax:0");
@@ -95,6 +96,28 @@ function ConversationTestHarness() {
             context: { usedTokens: 0, maxTokens: 0, ratio: 0 },
           };
         }
+        if (sessionId === "sess-system-wake") {
+          return {
+            meta: {
+              id: "sess-system-wake",
+              title: "系统唤醒会话",
+              cwd: "/research/lung-gut-atlas",
+              botId: "bee",
+              updatedAt: Date.now(),
+              messageCount: 1,
+              running: false,
+            },
+            messages: [
+              {
+                id: "sys-wake-1",
+                role: "system",
+                content: "子助手回执已送达（run-123 · 已完成），已自动唤醒主助手汇总",
+                createdAt: Date.now() - 1000,
+              },
+            ],
+            context: { usedTokens: 1200, maxTokens: 200_000, ratio: 0.006 },
+          };
+        }
         return mock.sessions.get(sessionId);
       },
       async send(sessionId, text) {
@@ -118,6 +141,7 @@ function ConversationTestHarness() {
         }
         if (slowStreamMode()) {
           const messageId = `slow-msg-${Date.now()}`;
+          lastSlowMessageId = messageId;
           mock.emitDemoEvent({
             type: "tool_stage",
             sessionId,
@@ -139,6 +163,9 @@ function ConversationTestHarness() {
       async contextUsage(sessionId) {
         if (sessionId === "sess-empty-zero") {
           return { usedTokens: 0, maxTokens: 0, ratio: 0 };
+        }
+        if (sessionId === "sess-system-wake") {
+          return { usedTokens: 1200, maxTokens: 200_000, ratio: 0.006 };
         }
         const base = await mock.sessions.contextUsage(sessionId);
         if (sendCount > 0) {
@@ -291,6 +318,133 @@ function ConversationTestHarness() {
                 m.id === "claude-sonnet-4" ? { ...m, contextWindow: 1_000_000 } : m,
               ),
             );
+          }}
+        />
+        <ActionChip
+          label="wake-idle-stage"
+          testID="harness-wake-idle-stage"
+          onPress={() => {
+            mock.emitDemoEvent({
+              type: "tool_stage",
+              sessionId: activeSessionId(),
+              messageId: "a-wake-1",
+              stage: "思考中",
+              phase: "running",
+              steps: [
+                {
+                  id: "think-wake-1",
+                  kind: "thinking",
+                  label: "汇总子助手回执",
+                  detail: "正在整合 run-123 结论",
+                  status: "running",
+                },
+              ],
+            });
+          }}
+        />
+        <ActionChip
+          label="wake-idle-stream"
+          testID="harness-wake-idle-stream"
+          onPress={() => {
+            const sid = activeSessionId();
+            mock.emitDemoEvent({
+              type: "stream_delta",
+              sessionId: sid,
+              messageId: "a-wake-1",
+              delta: "子助手回执汇总：",
+              done: false,
+            });
+            setTimeout(() => {
+              mock.emitDemoEvent({
+                type: "stream_delta",
+                sessionId: sid,
+                messageId: "a-wake-1",
+                delta: "已确认 3 处关键指标一致。",
+                done: true,
+              });
+            }, 60);
+          }}
+        />
+        <ActionChip
+          label="emit-stale-tail"
+          testID="harness-emit-stale-tail"
+          onPress={() => {
+            if (!lastSlowMessageId) return;
+            mock.emitDemoEvent({
+              type: "stream_delta",
+              sessionId: activeSessionId(),
+              messageId: lastSlowMessageId,
+              delta: "旧流残余尾包不应出现",
+              done: false,
+            });
+          }}
+        />
+        <ActionChip
+          label="wake-after-abort"
+          testID="harness-wake-after-abort"
+          onPress={() => {
+            const sid = activeSessionId();
+            mock.emitDemoEvent({
+              type: "tool_stage",
+              sessionId: sid,
+              messageId: "a-wake-2",
+              stage: "思考中",
+              phase: "running",
+              steps: [
+                {
+                  id: "think-wake-2",
+                  kind: "thinking",
+                  label: "唤醒后继续汇总",
+                  status: "running",
+                },
+              ],
+            });
+            mock.emitDemoEvent({
+              type: "stream_delta",
+              sessionId: sid,
+              messageId: "a-wake-2",
+              delta: "中止后新唤醒回复：",
+              done: false,
+            });
+            setTimeout(() => {
+              mock.emitDemoEvent({
+                type: "stream_delta",
+                sessionId: sid,
+                messageId: "a-wake-2",
+                delta: "子助手结果已完整送达。",
+                done: true,
+              });
+            }, 60);
+          }}
+        />
+        <ActionChip
+          label="wake-delta-only"
+          testID="harness-wake-delta-only"
+          onPress={() => {
+            const sid = activeSessionId();
+            mock.emitDemoEvent({
+              type: "stream_delta",
+              sessionId: sid,
+              messageId: "a-wake-3",
+              delta: "纯流式唤醒正文：",
+              done: false,
+            });
+            setTimeout(() => {
+              mock.emitDemoEvent({
+                type: "stream_delta",
+                sessionId: sid,
+                messageId: "a-wake-3",
+                delta: "未经 tool_stage 也正常接管。",
+                done: true,
+              });
+            }, 60);
+          }}
+        />
+        <ActionChip
+          label="system-wake-session"
+          testID="harness-system-wake-session"
+          onPress={() => {
+            activeSessionId.set("sess-system-wake");
           }}
         />
         <Text testID="harness-context-sync" style={{ fontSize: 10, color: palette().inkSubtle }}>

@@ -161,6 +161,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
   let pendingConnectStage = false;
   let suppressAutoDequeue = false;
   let streamTerminated = false;
+  let terminatedMessageId: string | null = null;
   let turnGen = 0;
   let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -277,6 +278,9 @@ export function ConversationScreen(props: ConversationScreenProps) {
       contextUsage.set(applyHistoryTokenDelta(contextUsage(), addedTokens));
 
       if (flushed.done || streamTerminated) {
+        if (streamTerminated && terminatedMessageId === null && flushed.messageId) {
+          terminatedMessageId = flushed.messageId;
+        }
         messages.update(rows=>rows.filter(m=>m.role!=="assistant"||Boolean(m.content.trim()||m.subagentHandoff||m.processSteps?.length)));
         streamingMessageId.set(null);
         running.set(false);
@@ -366,6 +370,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
     suppressAutoDequeue = false;
     streamTerminated = false;
+    terminatedMessageId = null;
     stageStartedAt = Date.now();
     pendingConnectStage = true;
     const connectLabel = isAntigravityModel(activeModelRef)
@@ -422,6 +427,15 @@ export function ConversationScreen(props: ConversationScreenProps) {
         turnGen !== myTurnGen ||
         streamTerminated
       ) {
+        if (
+          props.sessionId === targetSessionId &&
+          props.client === targetClient &&
+          streamTerminated &&
+          terminatedMessageId === null &&
+          messageId
+        ) {
+          terminatedMessageId = messageId;
+        }
         return;
       }
       const exists = messages().some((m) => m.id === messageId);
@@ -512,6 +526,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
     const targetClient = props.client;
     suppressAutoDequeue = true;
     streamTerminated = true;
+    terminatedMessageId = streamingMessageId();
     pendingConnectStage = false;
     turnGen += 1;
     activeBatcher?.flushNow();
@@ -556,6 +571,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
     if (running()) {
       suppressAutoDequeue = true;
       streamTerminated = true;
+      terminatedMessageId = streamingMessageId();
       pendingConnectStage = false;
       turnGen += 1;
       activeBatcher?.flushNow();
@@ -663,6 +679,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
     turnGen += 1;
     suppressAutoDequeue = false;
     streamTerminated = false;
+    terminatedMessageId = null;
     stageStartedAt = null;
     pendingConnectStage = false;
 
@@ -749,7 +766,17 @@ export function ConversationScreen(props: ConversationScreenProps) {
           if (Array.isArray(event.todos)) {
             receivedStreamTodos = true;
           }
-          if (streamTerminated && !event.done) return;
+          if (streamTerminated && !event.done) {
+            const isFreshWakeMessage =
+              Boolean(event.messageId) &&
+              event.messageId !== terminatedMessageId &&
+              !messages().some((m) => m.id === event.messageId) &&
+              Boolean(event.delta);
+            if (!isFreshWakeMessage) return;
+            streamTerminated = false;
+            terminatedMessageId = null;
+            activeStage.set(null);
+          }
           if (pendingConnectStage || event.done) {
             pendingConnectStage = false;
             activeStage.set(null);
@@ -768,13 +795,34 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
         case "tool_stage": {
           if (event.sessionId !== sid) return;
-          if(event.messageId && event.steps){
+          if (event.messageId && event.steps) {
             if (pendingConnectStage) {
               pendingConnectStage = false;
               activeStage.set(null);
             }
-            const updated=upsertTrace(messages(),event);
-            messages.set(updated);
+            const isStaleTerminated =
+              streamTerminated &&
+              terminatedMessageId !== null &&
+              event.messageId === terminatedMessageId;
+            if (isStaleTerminated) break;
+            const updated = upsertTrace(messages(), event);
+            const shouldWake =
+              !event.handoff &&
+              event.steps.some((s) => s.status === "running") &&
+              !running() &&
+              event.messageId !== terminatedMessageId;
+            if (shouldWake) {
+              streamTerminated = false;
+              terminatedMessageId = null;
+              batch(() => {
+                activeStage.set(null);
+                messages.set(updated);
+                running.set(true);
+                streamingMessageId.set(event.messageId!);
+              });
+            } else {
+              messages.set(updated);
+            }
             if (event.handoff) {
               for (const message of updated) {
                 if (message.subagentHandoff?.childSessionId === event.handoff.childSessionId) hydrate(message);
@@ -793,6 +841,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
           };
           if (event.phase === "error") {
             streamTerminated = true;
+            terminatedMessageId = streamingMessageId();
             suppressAutoDequeue = true;
             batcher.flushNow();
             batch(() => {
@@ -805,6 +854,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
               activeStage.set(nextStage);
               if (event.phase === "running") {
                 streamTerminated = false;
+                terminatedMessageId = null;
                 running.set(true);
               }
             });
