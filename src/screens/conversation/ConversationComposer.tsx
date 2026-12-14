@@ -57,7 +57,6 @@ export function ConversationComposer(props: ConversationComposerProps) {
   const isComposing = signal(false);
   const home = () => props.mode === "home";
   const child = () => props.mode === "child";
-  const permission = signal(false);
   const focused = signal(false);
   const mention = () => props.draft.match(/(?:^|\s)@([^\s@]*)$/)?.[1];
   const matches = () => (props.workspaceFiles ?? []).filter(item =>
@@ -215,11 +214,6 @@ export function ConversationComposer(props: ConversationComposerProps) {
       />
 
       <If when={isComposing()}><Text style={{ fontSize: 12, color: palette().inkMuted }}>{homeStr("composer.composing")}</Text></If>
-      <If when={permission()}>
-        <Text testID="approval-explanation" style={{ fontSize: 12, color: palette().inkMuted }}>
-          审批规则跟随当前会话。需要确认时，助手会先询问你。
-        </Text>
-      </If>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center",
         borderTopWidth: 1, borderTopColor: palette().border, paddingTop: 8, gap: 6 }}>
         <If when={!child()}>
@@ -249,10 +243,8 @@ export function ConversationComposer(props: ConversationComposerProps) {
           <BotSelect testID={home() ? "composer-bot-select" : "conversation-bot-select"}
             value={props.selectedBot ?? "bee"} onChange={value => props.onSelectBot?.(value)} />
         </If>
-        <V2Button testID="composer-permission" variant="ghost" size="xs"
-          onPress={() => permission.set(!permission())}>按需审批</V2Button>
         <View style={{ flexGrow: 1 }} />
-        <If when={home() || (modelOptions().length > 0 && Boolean(props.onSelectModel))}>
+        <If when={home() || Boolean(props.onSelectModel)}>
           <Select testID={home() ? "composer-model-select" : "conversation-model-select"}
             label={ct("conv.modelLabel")} size="sm" value={effectiveModelId()} triggerWidth={138}
             placeholder="暂无可用模型" disabled={!modelOptions().length}

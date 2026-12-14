@@ -579,6 +579,11 @@ export function ConversationScreen(props: ConversationScreenProps) {
           if (event.sessionId !== sid) return;
           if (streamTerminated && !event.done) return;
           batcher.push(event);
+          if (event.done) {
+            void activeClient.sessions.contextUsage(sid).then((u) => {
+              if (!cancelled) contextUsage.set(u);
+            }).catch(() => {});
+          }
           break;
 
         case "tool_stage": {

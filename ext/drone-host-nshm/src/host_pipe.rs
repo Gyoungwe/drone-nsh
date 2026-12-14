@@ -37,8 +37,8 @@ impl HostPipe {
     /// Launch the installed host. All launch policy lives in Rust.
     pub fn spawn() -> Result<Self, String> {
         let (child, guards) = crate::launcher::spawn()?;
-        let (tx, writes) = mpsc::sync_channel::<String>(8);
-        let (output, rx) = mpsc::sync_channel(8);
+        let (tx, writes) = mpsc::sync_channel::<String>(128);
+        let (output, rx) = mpsc::sync_channel(128);
         let mut pipe = Self {
             child: Some(child),
             tx,
