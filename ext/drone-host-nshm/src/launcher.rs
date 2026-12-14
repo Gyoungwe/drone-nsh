@@ -34,7 +34,7 @@ const WINDOWS_ENV_ALLOWLIST: &[&str] = &[
 const DEV_MANIFEST: [(&str, &str); 2] = [
     (
         CLI,
-        "54930b81b50b86050113fb1ebb52324a8789bf68ff9c3d2e28d7e00e561fb167",
+        "41bfc83713caf208071fe12db9182d859d72719cf10eb843cdb14d49822b0396",
     ),
     (
         REGISTER,
@@ -1349,7 +1349,7 @@ mod tests {
             DEV_MANIFEST[0],
             (
                 CLI,
-                "54930b81b50b86050113fb1ebb52324a8789bf68ff9c3d2e28d7e00e561fb167"
+                "41bfc83713caf208071fe12db9182d859d72719cf10eb843cdb14d49822b0396"
             )
         );
     }
