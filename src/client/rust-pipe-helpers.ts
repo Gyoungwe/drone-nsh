@@ -9,31 +9,62 @@ export const MAX_LINE_BYTES = MAX_FRAME_BYTES;
 export const MAX_STDIN_BYTES = 1024 * 1024;
 const encoder = new TextEncoder();
 
-export function spawnHost(): PipeTransport {
-  const child = HostPipe.spawn();
-  let timer: number | undefined;
+export interface NativeHostPipe {
+  nextBatch(): Promise<string[]>;
+  write(line: string): void;
+  dispose(): void;
+}
+
+export function createHostPipeTransport(child: NativeHostPipe): PipeTransport {
+  let closed = false;
+  let listening = false;
+  let exited = false;
   return {
     listen(onLine, onExit) {
-      timer = setInterval(() => {
+      if (listening || closed) return;
+      listening = true;
+      void (async () => {
         try {
-          for (let i = 0; i < 32 && timer !== undefined; i++) {
-            const line = child.nextLine();
-            if (!line) break;
-            onLine(line);
+          while (!closed) {
+            const batch = await child.nextBatch();
+            if (closed) return;
+            for (const line of batch) {
+              if (closed) return;
+              if (line) onLine(line);
+            }
           }
         } catch (error) {
-          onExit(error instanceof Error ? error.message : "Pipe closed");
+          if (!closed && !exited) {
+            exited = true;
+            const message =
+              error instanceof Error && error.message
+                ? error.message
+                : typeof error === "string" && error
+                  ? error
+                  : "Pipe closed";
+            try {
+              onExit(message);
+            } catch {
+              // Prevent unhandled rejection from floating async loop if onExit throws.
+            }
+          }
         }
-      }, 16);
+      })();
     },
-    write(text) { child.write(text); },
+    write(text) {
+      child.write(text);
+    },
     close() {
-      if (timer !== undefined) clearInterval(timer);
-      timer = undefined;
+      if (closed) return;
+      closed = true;
       // Drop the native queues immediately as well as reaping the child.
       child.dispose();
     },
   };
+}
+
+export function spawnHost(): PipeTransport {
+  return createHostPipeTransport(HostPipe.spawn());
 }
 
 // A UTF-16 code unit needs at most three UTF-8 bytes. Avoid encoding short events twice.
