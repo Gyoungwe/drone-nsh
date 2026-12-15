@@ -2,17 +2,32 @@ import { platform } from "nsh";
 import type { TextViewStyles } from "nsh/base";
 import { RADIUS, type SemanticPalette } from "./tokens";
 
-/** Academic editorial serif font stacks (macOS vs Windows vs cross-platform fallback). */
+/** Claude-style restrained system sans-serif font stacks (macOS vs Windows vs fallback). */
+export const EDITORIAL_SANS_FONT_MACOS =
+  '"-apple-system", "PingFang SC", "Helvetica Neue", sans-serif';
+export const EDITORIAL_SANS_FONT_WINDOWS =
+  '"Microsoft YaHei UI", "Segoe UI", sans-serif';
+export const EDITORIAL_SANS_FONT_DEFAULT =
+  '"-apple-system", "PingFang SC", "Noto Sans CJK SC", "Helvetica Neue", sans-serif';
+
+/** Academic editorial serif font stacks (retained for optional serif typography). */
 export const EDITORIAL_SERIF_FONT_MACOS =
-  '"New York", "Georgia", "Songti SC", "PingFang SC", serif';
+  '"Georgia", "PingFang SC", "Songti SC", serif';
 export const EDITORIAL_SERIF_FONT_WINDOWS =
-  '"Georgia", "Noto Serif SC", "SimSun", "Microsoft YaHei", serif';
+  '"Georgia", "Noto Serif SC", "Microsoft YaHei UI", serif';
 export const EDITORIAL_SERIF_FONT_DEFAULT =
-  '"New York", "Georgia", "Noto Serif SC", "Songti SC", "PingFang SC", serif';
+  '"Georgia", "Noto Serif SC", "PingFang SC", serif';
 
 /** Monospace code / gene-symbol / tabular-data font stack. */
 export const EDITORIAL_MONO_FONT =
   '"SF Mono", "Menlo", "Cascadia Mono", "JetBrains Mono", monospace';
+
+/** Resolve the platform-tuned Claude-style sans-serif body font stack. */
+export function editorialSansFont(os: string = platform.os): string {
+  if (os === "macos" || os === "ios") return EDITORIAL_SANS_FONT_MACOS;
+  if (os === "windows") return EDITORIAL_SANS_FONT_WINDOWS;
+  return EDITORIAL_SANS_FONT_DEFAULT;
+}
 
 /** Resolve the platform-tuned academic editorial serif font stack. */
 export function editorialSerifFont(os: string = platform.os): string {
@@ -22,9 +37,10 @@ export function editorialSerifFont(os: string = platform.os): string {
 }
 
 /**
- * Shared academic-editorial `TextViewStyles` for conversation responses and knowledge-base
- * reading views. Pairs warm CJK/Latin serif prose with crisp monospace code, tabular-num
- * scientific tables, bordered callouts, and structured H1–H4 hierarchy.
+ * Shared Claude-grade conversation & knowledge-base `TextViewStyles` (Option B: Aligned Serif).
+ * Pairs warm editorial Latin serif (`Georgia`) with optically matched CJK (`PingFang SC` on
+ * macOS, `Noto Serif SC` / `Microsoft YaHei UI` on Windows), strictly aligning body, lists,
+ * blockquotes, and tables while eliminating H4 inversion and harsh inline-code borders.
  */
 export function createEditorialMarkdownStyles(
   p: SemanticPalette,
@@ -54,15 +70,12 @@ export function createEditorialMarkdownStyles(
     },
     heading1: {
       fontFamily: serif,
-      fontSize: 20,
+      fontSize: 19.5,
       lineHeight: 28,
       fontWeight: "700",
       color: p.ink,
-      marginTop: 18,
-      marginBottom: 6,
-      paddingBottom: 6,
-      borderBottomWidth: 1,
-      borderBottomColor: p.border,
+      marginTop: 14,
+      marginBottom: 4,
     },
     heading2: {
       fontFamily: serif,
@@ -70,25 +83,22 @@ export function createEditorialMarkdownStyles(
       lineHeight: 24,
       fontWeight: "700",
       color: p.ink,
-      marginTop: 16,
+      marginTop: 14,
       marginBottom: 4,
-      paddingBottom: 5,
-      borderBottomWidth: 1,
-      borderBottomColor: p.border,
     },
     heading3: {
       fontFamily: serif,
-      fontSize: 15,
+      fontSize: 15.5,
       lineHeight: 22,
       fontWeight: "600",
       color: p.ink,
       marginTop: 12,
-      marginBottom: 3,
+      marginBottom: 2,
     },
     heading4: {
       fontFamily: serif,
-      fontSize: 13.5,
-      lineHeight: 20,
+      fontSize: 15,
+      lineHeight: 21,
       fontWeight: "600",
       color: p.inkMuted,
       marginTop: 10,
@@ -109,11 +119,9 @@ export function createEditorialMarkdownStyles(
     },
     code: {
       fontFamily: EDITORIAL_MONO_FONT,
-      fontSize: "0.87em",
+      fontSize: 13,
       color: p.ink,
       backgroundColor: p.surfaceSubtle,
-      borderWidth: 1,
-      borderColor: p.border,
       borderRadius: RADIUS.tag,
       paddingHorizontal: 5,
       paddingVertical: 1,
@@ -134,12 +142,15 @@ export function createEditorialMarkdownStyles(
     },
     codeBlockCode: {
       fontFamily: EDITORIAL_MONO_FONT,
-      fontSize: 12.5,
-      lineHeight: 19,
+      fontSize: 13,
+      lineHeight: 20,
       color: p.ink,
       fontVariant: ["tabular-nums"],
     },
     blockquote: {
+      fontFamily: serif,
+      fontSize: 15,
+      lineHeight: 25,
       borderLeftWidth: 3,
       borderLeftColor: p.borderStrong,
       backgroundColor: p.surfaceSubtle,
@@ -192,11 +203,16 @@ export function createEditorialMarkdownStyles(
     },
     listMarker: {
       color: p.inkSubtle,
-      fontFamily: EDITORIAL_MONO_FONT,
-      fontSize: 13,
+      fontFamily: serif,
+      fontSize: 15,
+      lineHeight: 25,
       fontVariant: ["tabular-nums"],
     },
     listItemContent: {
+      fontFamily: serif,
+      fontSize: 15,
+      lineHeight: 25,
+      color: p.ink,
       gap: 4,
     },
     table: {
@@ -221,8 +237,8 @@ export function createEditorialMarkdownStyles(
     },
     tableHeaderCell: {
       fontFamily: serif,
-      fontSize: 13,
-      lineHeight: 19,
+      fontSize: 13.5,
+      lineHeight: 20,
       fontWeight: "600",
       color: p.ink,
       paddingHorizontal: 10,
@@ -231,9 +247,9 @@ export function createEditorialMarkdownStyles(
       borderRightColor: p.border,
     },
     tableCell: {
-      fontFamily: EDITORIAL_MONO_FONT,
-      fontSize: 12.5,
-      lineHeight: 19,
+      fontFamily: serif,
+      fontSize: 13.5,
+      lineHeight: 20,
       color: p.ink,
       fontVariant: ["tabular-nums"],
       paddingHorizontal: 10,
