@@ -725,6 +725,7 @@ export interface NshRpcV0403Methods {
 	"ops.clearFinishedJobs": () => Promise<OpsClearFinishedJobsResult>;
 	"settings.checkSkillRepoUpdates": () => Promise<SkillRepoUpdateCheckResult>;
 	"settings.updateSkillRepo": (input: SkillRepoUpdateInput | string) => Promise<SkillRepoUpdateResult>;
+	"settings.translateSkills": (input?: SkillTranslateInput) => Promise<SkillTranslateResult>;
 	"settings.listMcpServers": () => Promise<IntegrationToggleEntry[]>;
 	"settings.refreshMcpServer": (input: { name: string } | string) => Promise<McpServerRefreshResult>;
 	"settings.checkLocalLayaUpdate": () => Promise<LocalLayaUpdateCheckResult>;
@@ -1124,6 +1125,20 @@ export interface SkillRepoUpdateResult {
 	readonly skipped: readonly string[];
 	readonly failed: ReadonlyArray<{ readonly name: string; readonly error: string }>;
 	readonly commit?: string;
+}
+
+export interface SkillTranslateInput {
+	readonly batchSize?: number;
+	readonly skillIds?: readonly string[];
+}
+
+export interface SkillTranslateResult {
+	readonly translatedCount: number;
+	readonly remainingCount: number;
+	readonly totalPendingBefore: number;
+	readonly modelRef: string | null;
+	readonly error?: string;
+	readonly updatedSkills: readonly SkillCatalogEntry[];
 }
 
 // --- types-telemetry.ts ---

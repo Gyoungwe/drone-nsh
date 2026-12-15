@@ -9,6 +9,7 @@ import {
 } from "nsh/base";
 import { MOTION_TOKENS } from "../motion";
 import { palette, RADIUS } from "../theme";
+import { ExpandToggleBadge } from "./ExpandToggleBadge";
 
 export interface PopoverCardProps {
   open?: boolean;
@@ -148,6 +149,8 @@ export interface FoldProps {
   borderless?: boolean;
   /** Hide default caret (e.g. for headless collapsible trays). */
   hideCaret?: boolean;
+  /** Use compact 20×20 toggle badge instead of default 22×22. */
+  compactCaret?: boolean;
   /** Custom style for the revealed content wrapper. */
   contentStyle?: ViewStyle;
   defaultOpen?: boolean;
@@ -210,14 +213,16 @@ export function Fold(props: FoldProps) {
               minWidth: 0,
               flexDirection: "row",
               alignItems: "center",
-              gap: 6,
+              gap: 8,
               paddingVertical: 2,
             }}
           >
             <If when={!props.hideCaret}>
-              <Text style={{ fontSize: 10, color: palette().inkSubtle, flexShrink: 0 }}>
-                {isOpen() ? "▾" : "▸"}
-              </Text>
+              <ExpandToggleBadge
+                expanded={isOpen()}
+                size={props.compactCaret ? "sm" : "md"}
+                testID={props.triggerTestID ? `${props.triggerTestID}-caret` : undefined}
+              />
             </If>
             {props.header ?? (
               <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>

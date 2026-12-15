@@ -12,6 +12,7 @@ import {
   resolveSkillRepoUrl,
   sanitizeSkillMarkdown,
 } from "../screens/settings/helpers";
+import { SkillZhSummaryBanner } from "../screens/settings/SkillTranslateControl";
 import { assistantName, assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../theme";
 
 export interface BotDocEditorSlotProps {
@@ -593,16 +594,7 @@ export function SkillPreviewSlot(props: SkillPreviewSlotProps) {
         <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle }}>
           {isZh() ? "功能简介" : "Overview"}
         </Text>
-        <Text
-          testID="inspector-skill-summary"
-          style={{
-            fontSize: TYPOGRAPHY.fontSize.xs,
-            lineHeight: 18,
-            color: palette().ink,
-          }}
-        >
-          {isZh() ? props.skill.summaryZh : props.skill.summaryEn}
-        </Text>
+        <SkillZhSummaryBanner skill={props.skill} testID="inspector-skill-summary" />
       </View>
 
       <If when={Boolean(safeMarkdown()) && safeMarkdown() !== (isZh() ? props.skill.summaryZh : props.skill.summaryEn)}>

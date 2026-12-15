@@ -2880,6 +2880,38 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         };
       },
 
+      async translateSkills(input) {
+        const batchSize = Math.max(1, input?.batchSize ?? 16);
+        const filterIds = input?.skillIds ? new Set(input.skillIds) : null;
+        const pendingIdx: number[] = [];
+        for (let i = 0; i < skills.length; i++) {
+          const sk = skills[i]!;
+          if (sk.summarySource !== "original") continue;
+          if (filterIds && !filterIds.has(sk.id)) continue;
+          pendingIdx.push(i);
+        }
+        const totalPendingBefore = pendingIdx.length;
+        const slice = pendingIdx.slice(0, batchSize);
+        const updatedSkills: SkillCatalogEntry[] = [];
+        for (const idx of slice) {
+          const sk = skills[idx]!;
+          const next: SkillCatalogEntry = {
+            ...sk,
+            summaryZh: `中文简介：${sk.summaryEn || sk.name}`,
+            summarySource: "generated",
+          };
+          skills[idx] = next;
+          updatedSkills.push(next);
+        }
+        return {
+          translatedCount: updatedSkills.length,
+          remainingCount: Math.max(0, totalPendingBefore - updatedSkills.length),
+          totalPendingBefore,
+          modelRef: settings.translationModel || settings.defaultModel || "mock/summary",
+          updatedSkills,
+        };
+      },
+
       async browseSkillCatalog(params) {
         const activeSource = params?.source?.trim() || "k-dense-scientific";
         const query = params?.query?.trim().toLowerCase() ?? "";
