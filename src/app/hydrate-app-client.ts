@@ -34,6 +34,7 @@ export function hydrateAppClient(opts: {
   readonly initialRevision: number;
   readonly initialModelsSeq: number;
   readonly getModelsRefreshSeq: () => number;
+  readonly commitSessionsList?: (list: SessionSummary[]) => SessionSummary[] | null;
   readonly refreshWorkspaceFiles: (cwd: string, activeClient: DroneClient) => Promise<void>;
   readonly refreshSessionContext: (sessionId: string, activeClient: DroneClient) => Promise<void>;
 }) {
@@ -47,12 +48,16 @@ export function hydrateAppClient(opts: {
   void nextClient.sessions
     .list()
     .catch(() => [] as SessionSummary[])
-    .then((sessionList) => {
+    .then((rawSessionList) => {
       if (!isCurrent()) return;
+      const committed = opts.commitSessionsList
+        ? opts.commitSessionsList(rawSessionList)
+        : rawSessionList;
+      const sessionList = committed ?? state.sessions();
       let newlySetCwd = "";
       let contextSessionId: string | null = null;
       batch(() => {
-        state.sessions.set(sessionList);
+        if (committed) state.sessions.set(committed);
         if (
           state.activeSessionId() &&
           !sessionList.some((s) => s.id === state.activeSessionId() && !s.archived)
