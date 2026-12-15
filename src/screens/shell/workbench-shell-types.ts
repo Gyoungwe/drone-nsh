@@ -73,6 +73,8 @@ export interface WorkbenchShellProps extends InspectorBindings {
   onListSubdir?: (subPath: string) => Promise<WorkspaceEntry[]>;
   /** Optional explicit recent deliverables for Projects mode inspector. */
   recentArtifacts?: readonly WorkspaceEntry[];
+  /** Called whenever desktop left sidebar width changes (including drag resize). */
+  onSidebarWidthChange?: (width: number) => void;
   /** Called whenever desktop right inspector width changes (including drag resize). */
   onInspectorWidthChange?: (width: number) => void;
   /** Context window usage snapshot for RightInspectorPane. */

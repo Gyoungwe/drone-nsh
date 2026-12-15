@@ -1,15 +1,14 @@
 import { pageStyle, PAGE } from "../../theme/page";
-import { effect, Scroll, signal, Text, View } from "nsh";
-import type { ModelInfo, ProjectSpace, SessionSummary, SlashCommandInfo } from "../../client/types";
+import { effect, Scroll, signal, View } from "nsh";
+import type { LiteratureRecord, ModelInfo, ProjectSpace, SessionSummary, SlashCommandInfo } from "../../client/types";
 import { MeadowLine } from "../../motion";
-import { ActionChip } from "../../primitives";
-import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import type { InsectId } from "../../theme";
 import { EditorialClock } from "./EditorialClock";
+import { HomeLaunchCards } from "./HomeLaunchCards";
 import {
   ResearchComposer,
   type ResearchComposerSubmitPayload,
 } from "./ResearchComposer";
-import { homeStr } from "./strings";
 
 export interface HomeScreenProps {
   project?: string;
@@ -29,10 +28,18 @@ export interface HomeScreenProps {
   onSelectModel: (modelId: string) => void;
   /** Called when a new research prompt is submitted from the composer. */
   onSubmitPrompt: (payload: ResearchComposerSubmitPayload) => void;
-  /** Optional recent sessions shown as quiet one-click resume chips. */
+  /** Optional recent sessions shown in the Continue Research launch card. */
   recentSessions?: readonly SessionSummary[];
-  /** Called when a recent session chip is clicked. */
+  /** Called when a recent session card is clicked. */
   onOpenSession?: (sessionId: string) => void;
+  /** Pending knowledge & memory proposals count for the Knowledge launch card. */
+  pendingProposalsCount?: number;
+  /** Quick jump to Knowledge screen. */
+  onOpenKnowledge?: () => void;
+  /** Quick jump to Literature screen. */
+  onOpenLiterature?: () => void;
+  /** Whether this keep-alive screen is currently visible. */
+  active?: boolean;
   client?: import("../../client").DroneClient;
   /** Optional fixed date for EditorialClock (useful in tests). */
   now?: Date;
@@ -43,17 +50,25 @@ export interface HomeScreenProps {
   testID?: string;
 }
 
+const LITERATURE_SWR_TTL_MS = 30_000;
+
 /**
- * Quiet Monochrome v2 Research Home Screen:
- * Editorial serif clock & warm greeting -> centered ResearchComposer -> 0.55 opacity MeadowLine.
+ * Drone v0.41 Research Home Screen:
+ * Editorial serif clock & warm greeting -> centered ResearchComposer -> 3 serif launch cards -> MeadowLine.
  */
 export function HomeScreen(props: HomeScreenProps) {
   const slashCommands = signal<readonly SlashCommandInfo[]>([]);
+  const recentPaper = signal<LiteratureRecord | null>(null);
+  const paperCount = signal<number>(0);
+  let lastLitFetchAt = 0;
+
   const activeProjectCwd = () => {
     const id = props.selectedProjectId;
     return id ? props.projects?.find((p) => p.id === id)?.cwd : undefined;
   };
+
   effect(() => {
+    if (props.active === false) return;
     const activeClient = props.client;
     const cwd = activeProjectCwd();
     if (!activeClient?.sessions.listSlashCommands) {
@@ -74,8 +89,27 @@ export function HomeScreen(props: HomeScreenProps) {
     };
   });
 
-  const recentList = () =>
-    (props.recentSessions ?? []).filter((s) => !s.archived).slice(0, 2);
+  // SWR fetch for Literature launch card summary
+  effect(() => {
+    if (props.active === false) return;
+    const activeClient = props.client;
+    if (!activeClient?.literature?.list) return;
+    const now = Date.now();
+    if (lastLitFetchAt > 0 && now - lastLitFetchAt < LITERATURE_SWR_TTL_MS) return;
+    lastLitFetchAt = now;
+    let cancelled = false;
+    void activeClient.literature
+      .list()
+      .then((list) => {
+        if (cancelled || !Array.isArray(list)) return;
+        paperCount.set(list.length);
+        recentPaper.set(list[0] ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  });
 
   return (
     <View
@@ -93,7 +127,8 @@ export function HomeScreen(props: HomeScreenProps) {
       >
         <EditorialClock now={props.now} compact={props.compact} />
 
-        <ResearchComposer project={props.project}
+        <ResearchComposer
+          project={props.project}
           projects={props.projects}
           selectedProjectId={props.selectedProjectId}
           onSelectProject={props.onSelectProject}
@@ -109,54 +144,16 @@ export function HomeScreen(props: HomeScreenProps) {
           client={props.client}
         />
 
-        {/* Quiet recent-session resume strip (Zero Box-in-Box) */}
-        <If when={recentList().length > 0 && Boolean(props.onOpenSession)}>
-          <View
-            testID="home-recent-sessions"
-            style={{
-              width: "100%",
-              maxWidth: 720,
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 8,
-            }}
-          >
-            <Text
-              style={{
-                fontSize: TYPOGRAPHY.fontSize.xs,
-                color: palette().inkSubtle,
-              }}
-            >
-              {homeStr("home.recent")}
-            </Text>
-            <Each of={recentList()} key={(s) => s.id}>
-              {(session) => {
-                const colors = () => assistantTheme(session().botId);
-                return (
-                  <ActionChip
-                    testID={`home-resume-${session().id}`}
-                    label={session().title}
-                    icon={
-                      <View
-                        style={{
-                          width: 6,
-                          height: 6,
-                          borderRadius: RADIUS.pill,
-                          backgroundColor: colors().fill,
-                          borderWidth: 1,
-                          borderColor: colors().stroke,
-                        }}
-                      />
-                    }
-                    onPress={() => props.onOpenSession?.(session().id)}
-                  />
-                );
-              }}
-            </Each>
-          </View>
-        </If>
+        <HomeLaunchCards
+          recentSessions={props.recentSessions}
+          pendingProposalsCount={props.pendingProposalsCount}
+          recentPaper={recentPaper()}
+          paperCount={paperCount()}
+          onOpenSession={props.onOpenSession}
+          onOpenKnowledge={props.onOpenKnowledge}
+          onOpenLiterature={props.onOpenLiterature}
+          compact={props.compact}
+        />
       </Scroll>
 
       {/* Quiet botanical horizon closure (opacity 0.55, 1px hairline) */}

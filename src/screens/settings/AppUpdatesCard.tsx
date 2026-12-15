@@ -366,7 +366,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
           </If>
         </View>
 
-        <If when={checkResult() !== null && checkResult()!.updateAvailable}>
+        <If when={checkResult() !== null && (checkResult()!.updateAvailable || Boolean(checkResult()!.reason))}>
           <UpdateCheckDetailsBox result={checkResult()!} isZh={isZh()} />
         </If>
 

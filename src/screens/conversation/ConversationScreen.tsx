@@ -1,3 +1,4 @@
+import { buildOptimisticMessages, isOptimisticSessionId } from "../../app/optimistic-session";
 import { language } from "../../i18n";
 import {MAX_READING_WIDTH} from "./layout";
 import { classifyAttachmentKind, isImageAttachment, openLocalAttachment, useFiles } from "./files";
@@ -664,6 +665,15 @@ export function ConversationScreen(props: ConversationScreenProps) {
       });
     });
 
+    if (isOptimisticSessionId(sid)) {
+      const opt = props.optimisticEntry;
+      if (opt) {
+        messages.set(buildOptimisticMessages(opt));
+        running.set(opt.status === "initializing");
+      }
+      return;
+    }
+
     const batcher = new StreamDeltaBatcher({
       flushIntervalMs: props.flushIntervalMs ?? 50,
       onFlush: applyFlushedBatch,
@@ -1013,28 +1023,30 @@ export function ConversationScreen(props: ConversationScreenProps) {
             onOpenSubagent={(handoff) => { restoreY = scrollY; activeSubagent.set(handoff); }}
           />
 
+          {/* Optimistic 0ms session initialization / error retry strip (Perf P4-FE) */}
+          <If when={isOptimisticSessionId(props.sessionId) && Boolean(props.optimisticEntry)}>
+            <InlineBanner
+              testID={props.optimisticEntry?.status === "error" ? "conv-optimistic-error" : "conv-optimistic-initializing"}
+              tone={props.optimisticEntry?.status === "error" ? "err" : "info"}
+              title={props.optimisticEntry?.status === "error"
+                ? (props.optimisticEntry.errorMessage ?? (language() === "zh" ? "初始化研究会话失败" : "Failed to initialize session"))
+                : (language() === "zh" ? "正在初始化研究会话…" : "Initializing research session…")}
+              actions={props.optimisticEntry?.status === "error" && props.onRetryOptimistic ? (
+                <V2Button testID="conv-optimistic-retry-btn" variant="secondary" size="xs" onPress={() => props.onRetryOptimistic?.(props.sessionId)}>
+                  {ct("conv.retry")}
+                </V2Button>
+              ) : undefined}
+            />
+          </If>
+
           {/* Compact Error Banner + 1-Click Retry */}
           <If when={files.recovery()}>
             <V2Button testID="select-original-workspace" variant="secondary" onPress={()=>void files.reselect(handleRetry)}>{language()==="zh"?"重新选择工作区":"Select workspace again"}</V2Button>
           </If>
           <If when={errorMessage() !== null}>
-            <InlineBanner
-              tone="err"
-              title={ct("conv.errorTitle")}
-              testID="conv-error-banner"
-              actions={
-                failedPrompt() ? (
-                  <V2Button
-                    variant="secondary"
-                    size="xs"
-                    testID="conv-retry-btn"
-                    onPress={handleRetry}
-                  >
-                    {ct("conv.retry")}
-                  </V2Button>
-                ) : undefined
-              }
-            >
+            <InlineBanner tone="err" title={ct("conv.errorTitle")} testID="conv-error-banner" actions={failedPrompt() ? (
+              <V2Button variant="secondary" size="xs" testID="conv-retry-btn" onPress={handleRetry}>{ct("conv.retry")}</V2Button>
+            ) : undefined}>
               {errorMessage() ?? ""}
             </InlineBanner>
           </If>
@@ -1076,6 +1088,16 @@ export function ConversationScreen(props: ConversationScreenProps) {
             models={props.models}
             selectedModelId={modelChoice() ?? props.selectedModelId}
             onSelectModel={handleModelChange}
+            workspacePath={props.workspacePath ?? sessionMeta()?.cwd}
+            computeHost={props.computeHost}
+            todoDone={props.todoDone}
+            todoTotal={props.todoTotal}
+            contextUsage={contextUsage()}
+            onCompact={() => {
+              if (!running() && !isOptimisticSessionId(props.sessionId)) {
+                void dispatchPrompt("/compact", []);
+              }
+            }}
           />
         </View>
       </If>

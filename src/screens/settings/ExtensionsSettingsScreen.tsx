@@ -55,6 +55,7 @@ export interface ExtensionsSettingsScreenProps {
   initialSkillCatalogPreviewSpec?: { readonly source: string; readonly slug?: string };
   initialConnectorCatalogOpen?: boolean;
   initialConnectorCatalogConfirmId?: string;
+  active?: boolean;
   testID?: string;
 }
 
@@ -110,27 +111,25 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   const webdavEnabled = signal<boolean>(false);
 
   const reportLoadFailure = (err: unknown) => {
-    loadError.set(
-      extractErrorMessage(err, "部分设置数据读取失败，请检查后台连接。", "Some settings failed to load."),
-    );
+    loadError.set(extractErrorMessage(err, "部分设置数据读取失败，请检查后台连接。", "Some settings failed to load."));
   };
 
+  let lastFetchedAt = 0;
+  let lastFetchedClient: DroneClient | null = null;
   effect(() => {
+    if (props.active === false) return;
     const client = props.client;
     if (props.connectionState !== "connected") return;
+    const now = Date.now();
+    if (lastFetchedClient === client && lastFetchedAt > 0 && now - lastFetchedAt < 30_000) return;
+    lastFetchedClient = client;
+    lastFetchedAt = now;
     let cancelled = false;
     loadError.set(null);
 
     const safe = <T,>(p: Promise<T> | undefined, onValue: (v: T) => void) => {
       if (!p) return;
-      void p.then(
-        (v) => {
-          if (!cancelled) onValue(v);
-        },
-        (err) => {
-          if (!cancelled) reportLoadFailure(err);
-        },
-      );
+      void p.then((v) => { if (!cancelled) onValue(v); }, (err) => { if (!cancelled) reportLoadFailure(err); });
     };
 
     safe(client.settings.get(), (snap) => {

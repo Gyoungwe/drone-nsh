@@ -16,6 +16,7 @@ import type { SettingsTabId } from "../screens/settings";
 import type { ShellRoute } from "../screens/shell";
 import type { InsectId } from "../theme";
 import { defaultInspectorOpenForRoute, type DroneAppState } from "./app-helpers";
+import { bindOptimisticSessionActions } from "./optimistic-session";
 import type { AppClientSync } from "./use-app-client-sync";
 
 export function createAppSessionActions(
@@ -90,55 +91,24 @@ export function createAppSessionActions(
     if (prev !== "conversation") {
       trackUsageEvent(cur, "ui", "screen:chat");
     }
-    void sync.refreshSessionContext(sessionId, cur);
+    // Perf P3: ConversationScreen calls `sessions.get(sessionId)` which already returns
+    // `context` & `todos`; avoid firing a duplicate concurrent `contextUsage` RPC here.
     if (targetCwd) {
       void sync.refreshWorkspaceFiles(targetCwd, cur);
     }
   };
 
-  const createNewSession = async (options?: {
-    title?: string;
-    initialPrompt?: string;
-    home?: ResearchComposerSubmitPayload;
-    botId?: InsectId;
-    cwd?: string;
-  }) => {
-    if (state.leavingBlocked()) return;
-    const cur = state.client();
-    const bot = options?.botId ?? state.activeBot();
-    const cwd = options?.cwd ?? state.activeCwd();
-    const created = await cur.sessions.create({
-      cwd,
-      title: options?.title,
-      botId: bot,
-      modelRef: options?.home?.modelId || undefined,
-      thinkingLevel: options?.home?.thinkingLevel,
-    });
-    if (state.client() !== cur) return created;
-    sync.resetStreamContextFlag();
-    if (options?.home) firstTurn = { sessionId: created.id, prompt: options.home };
-    batch(() => {
-      if (!cwd) state.defaultCwd.set(created.cwd);
-      state.activeBot.set(bot);
-      state.activeCwd.set(cwd);
-      state.sessions.update((list) => [created, ...list.filter((s) => s.id !== created.id)]);
-      state.activeSessionId.set(created.id);
-      state.stageSummary.set(undefined);
-      state.todos.set([]);
-      state.contextUsage.set(
-        sync.createEmptyContextUsage(state.models(), options?.home?.modelId || state.selectedModelId()),
-      );
-      state.route.set("conversation");
-      state.inspectorOpen.set(true);
-    });
-    void sync.refreshSessionContext(created.id, cur);
-    void sync.refreshWorkspaceFiles(cwd, cur);
-
-    if (options?.initialPrompt) {
-      void cur.sessions.send(created.id, options.initialPrompt).catch(() => {});
-    }
-    return created;
-  };
+  const {
+    createNewSession,
+    optimisticEntry,
+    retryOptimisticSession,
+    dismissOptimisticSession,
+  } = bindOptimisticSessionActions(state, sync, {
+    onSetFirstTurn: (sessionId, prompt) => {
+      firstTurn = { sessionId, prompt };
+    },
+    onFallbackHome: () => applyRouteAndInspectorDefault("home"),
+  });
 
   const openConversation = () => {
     if (state.route() !== "conversation" && state.leavingBlocked()) return;
@@ -418,6 +388,9 @@ export function createAppSessionActions(
     openSettings,
     takeFirstTurn,
     createNewSession,
+    optimisticEntry,
+    retryOptimisticSession,
+    dismissOptimisticSession,
     createNewSessionInProject,
     createSessionInProject,
     renameProject,

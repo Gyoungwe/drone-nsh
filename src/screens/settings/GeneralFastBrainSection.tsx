@@ -2,7 +2,14 @@ import { signal, Text, View } from "nsh";
 import type { ConnectionState, DroneClient, DroneSettingsSnapshot, FastBrainStatus } from "../../client";
 import { language, setLanguage, type Language } from "../../i18n";
 import { InlineBanner, Segmented, Switch } from "../../primitives";
-import { palette } from "../../theme";
+import {
+  droneThemePreset,
+  palette,
+  RADIUS,
+  setDroneThemePreset,
+  surfaceProps,
+  type DroneThemePreset,
+} from "../../theme";
 import { AppUpdatesCard } from "./AppUpdatesCard";
 import { extractErrorMessage } from "./helpers";
 import { settingsT } from "./strings";
@@ -51,8 +58,49 @@ export function GeneralFastBrainSection(props: GeneralFastBrainSectionProps) {
     });
   };
 
+  const isZh = () => language() === "zh";
+
   return (
     <View testID="settings-tab-fastbrain" style={{ gap: 20 }}>
+      {/* 0. Appearance & Interface (0-restart Soft Light Glass / Warm Alabaster switcher) */}
+      <View
+        testID="settings-section-appearance"
+        style={{
+          ...surfaceProps("card"),
+          borderWidth: 1,
+          borderRadius: RADIUS.panel,
+          padding: 14,
+          gap: 10,
+        }}
+      >
+        <View style={{ gap: 2 }}>
+          <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
+            {isZh() ? "外观与界面" : "Appearance & Interface"}
+          </Text>
+          <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+            {isZh()
+              ? "实时零重启切换工作台视觉材质，主阅读区始终保持低眩光柔纸底色。"
+              : "Switch workbench material instantly without restart; reading stage stays low-glare."}
+          </Text>
+        </View>
+        <Segmented<DroneThemePreset>
+          testID="settings-theme-preset-seg"
+          label={isZh() ? "外观与界面" : "Appearance & Interface"}
+          value={droneThemePreset()}
+          onChange={(next) => setDroneThemePreset(next)}
+          options={[
+            {
+              value: "light-glass",
+              label: isZh() ? "浅色液态玻璃（推荐）" : "Soft Light Glass (Recommended)",
+            },
+            {
+              value: "warm-alabaster",
+              label: isZh() ? "温润亚麻（纯净护眼）" : "Warm Alabaster (Matte)",
+            },
+          ]}
+        />
+      </View>
+
       {/* 1. Version & Signed Hot-Update / Homebrew Upgrade Panel */}
       <AppUpdatesCard
         client={props.client}

@@ -431,9 +431,13 @@ test("main screens share centered page bounds and expand with the workbench", as
       await app.waitFor("id:screen-" + route);
       const stage = app.layout("id:workbench-stage")!;
       const page = app.layout("id:screen-" + route)!;
-      expect(Math.abs(page.width - Math.min(stage.width, 1440)) < 2).toBe(true);
-      expect(Math.abs(page.x - stage.x - (stage.width - page.width) / 2) < 2).toBe(true);
-      expect(page.y).toBe(app.layout("id:workbench-topbar")!.height);
+      // Floating-card stage has a 1px hairline border + 6px breathing margin below TopBar
+      const innerStageWidth = stage.width - 2;
+      expect(Math.abs(page.width - Math.min(innerStageWidth, 1440)) <= 2).toBe(true);
+      expect(Math.abs(page.x - (stage.x + 1) - (innerStageWidth - page.width) / 2) <= 2).toBe(true);
+      const topBarBottom = app.layout("id:workbench-topbar")!.height;
+      expect(page.y).toBeGreaterThanOrEqual(topBarBottom);
+      expect(page.y).toBeLessThanOrEqual(topBarBottom + 10);
     }
   }
 });

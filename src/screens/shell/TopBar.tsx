@@ -1,7 +1,11 @@
-import { Text, View } from "nsh";
+import { Text, View, windowSize } from "nsh";
+import { TitleBar } from "nsh/base";
+import { titleBar as desktopTitleBar } from "nsh/desktop";
+import type { SessionSummary } from "../../client/types";
 import { StatusChip, UiIcon, V2Button } from "../../primitives";
-import { palette, TYPOGRAPHY } from "../../theme";
+import { palette, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
+import { ActiveSessionTabs } from "./ActiveSessionTabs";
 import { shellStr } from "./strings";
 
 export interface TopBarProps {
@@ -25,31 +29,43 @@ export interface TopBarProps {
   title: string;
   /** Whether the active session is currently running/streaming. */
   isRunning?: boolean;
+  /** Current top-level route name. */
+  route?: string;
+  /** Sessions available for quick-switch capsule tabs. */
+  sessions?: readonly SessionSummary[];
+  /** Currently active session ID. */
+  activeSessionId?: string | null;
+  /** Session IDs dismissed from the quick-switch strip. */
+  dismissedSessionTabIds?: ReadonlySet<string>;
+  /** Click a session tab to switch immediately. */
+  onSelectSession?: (sessionId: string) => void;
+  /** Dismiss a session tab from the top bar strip. */
+  onDismissSessionTab?: (sessionId: string) => void;
   testID?: string;
 }
 
 /**
- * Full-width Quiet Paper Light coplanar top bar (1px bottom hairline, zero elevation shadow).
- * Anchors the left & right panel toggles at invariant outer window corners (Orca-aligned),
- * using symmetric borderless `ghost` buttons with thin-stroke `<UiIcon>` glyphs.
+ * Integrated 42px native hidden-titlebar TopBar:
+ * - Uses NSH `TitleBar` on desktop to avoid macOS traffic lights / Windows caption controls.
+ * - Background is draggable (`windowDrag: true`), while every button & session tab sets `windowDrag: false`.
+ * - Applies `surfaceProps("chrome")` for native Liquid Glass / Warm Alabaster parity.
  */
 export function TopBar(props: TopBarProps) {
-  return (
+  const maxTabs = () => (windowSize().width >= 1280 ? 5 : 4);
+  const chromeStyle = () => surfaceProps("chrome");
+
+  const barContent = () => (
     <View
-      testID={props.testID ?? "workbench-topbar"}
       style={{
-        minHeight: props.compact ? TYPOGRAPHY.touchMinHeight + 2 : 46,
-        paddingHorizontal: props.compact ? 10 : 12,
-        backgroundColor: palette().canvas,
-        borderBottomWidth: 1,
-        borderBottomColor: palette().border,
+        flex: 1,
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "space-between",
         gap: 10,
+        minWidth: 0,
       }}
     >
-      {/* Left: fixed-position left sidebar toggle + breadcrumb + title + running chip */}
+      {/* Left: sidebar toggle + breadcrumb + title + running chip */}
       <View
         style={{
           flexDirection: "row",
@@ -59,26 +75,28 @@ export function TopBar(props: TopBarProps) {
           minWidth: 0,
         }}
       >
-        <V2Button
-          testID="topbar-toggle-sidebar"
-          variant="ghost"
-          size={props.compact ? "touch" : "xs"}
-          iconOnly={!props.compact}
-          selected={props.sidebarOpen}
-          accessibilityLabel={shellStr("topbar.toggleSidebar")}
-          onPress={props.onToggleSidebar}
-        >
-          {props.compact ? (
-            shellStr("topbar.openSessions")
-          ) : (
-            <UiIcon
-              name="panel-left"
-              size={15}
-              color={props.sidebarOpen ? palette().ink : palette().inkSubtle}
-              strokeWidth={1.6}
-            />
-          )}
-        </V2Button>
+        <View desktop={{ windowDrag: false }}>
+          <V2Button
+            testID="topbar-toggle-sidebar"
+            variant="ghost"
+            size={props.compact ? "touch" : "xs"}
+            iconOnly={!props.compact}
+            selected={props.sidebarOpen}
+            accessibilityLabel={shellStr("topbar.toggleSidebar")}
+            onPress={props.onToggleSidebar}
+          >
+            {props.compact ? (
+              shellStr("topbar.openSessions")
+            ) : (
+              <UiIcon
+                name="panel-left"
+                size={15}
+                color={props.sidebarOpen ? palette().ink : palette().inkSubtle}
+                strokeWidth={1.6}
+              />
+            )}
+          </V2Button>
+        </View>
 
         <If when={!props.compact}>
           <View
@@ -125,38 +143,106 @@ export function TopBar(props: TopBarProps) {
         </If>
       </View>
 
-      {/* Right: fixed-position symmetric right inspector toggle (borderless ghost, zero box/scrim) */}
-      <If when={!props.hideInspectorToggle}>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            flexShrink: 0,
-          }}
-        >
-          <V2Button
-            testID="topbar-toggle-inspector"
-            variant="ghost"
-            size={props.compact ? "touch" : "xs"}
-            iconOnly={!props.compact}
-            selected={props.inspectorOpen}
-            accessibilityLabel={shellStr("topbar.toggleInspector")}
-            onPress={props.onToggleInspector}
+      {/* Center-Right: active session quick-switch capsule tabs + right inspector toggle */}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          flexShrink: 1,
+          minWidth: 0,
+        }}
+      >
+        <If when={!props.compact && Boolean(props.onSelectSession) && (props.sessions?.length ?? 0) > 0}>
+          <ActiveSessionTabs
+            sessions={props.sessions ?? []}
+            activeSessionId={props.activeSessionId}
+            activeRoute={props.route ?? "home"}
+            dismissedIds={props.dismissedSessionTabIds}
+            maxTabs={maxTabs()}
+            onSelectSession={(id) => props.onSelectSession?.(id)}
+            onDismissTab={props.onDismissSessionTab}
+          />
+        </If>
+
+        <If when={!props.hideInspectorToggle}>
+          <View
+            desktop={{ windowDrag: false }}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              flexShrink: 0,
+            }}
           >
-            {props.compact ? (
-              shellStr("topbar.openInspector")
-            ) : (
-              <UiIcon
-                name="panel-right"
-                size={15}
-                color={props.inspectorOpen ? palette().ink : palette().inkSubtle}
-                strokeWidth={1.6}
-              />
-            )}
-          </V2Button>
-        </View>
-      </If>
+            <V2Button
+              testID="topbar-toggle-inspector"
+              variant="ghost"
+              size={props.compact ? "touch" : "xs"}
+              iconOnly={!props.compact}
+              selected={props.inspectorOpen}
+              accessibilityLabel={shellStr("topbar.toggleInspector")}
+              onPress={props.onToggleInspector}
+            >
+              {props.compact ? (
+                shellStr("topbar.openInspector")
+              ) : (
+                <UiIcon
+                  name="panel-right"
+                  size={15}
+                  color={props.inspectorOpen ? palette().ink : palette().inkSubtle}
+                  strokeWidth={1.6}
+                />
+              )}
+            </V2Button>
+          </View>
+        </If>
+      </View>
     </View>
+  );
+
+  if (props.compact) {
+    return (
+      <View
+        testID={props.testID ?? "workbench-topbar"}
+        style={{
+          ...chromeStyle(),
+          minHeight: TYPOGRAPHY.touchMinHeight + 2,
+          paddingHorizontal: 10,
+          borderBottomWidth: 1,
+          flexDirection: "row",
+          alignItems: "center",
+        }}
+      >
+        {barContent()}
+      </View>
+    );
+  }
+
+  const tb = () => {
+    try {
+      return desktopTitleBar();
+    } catch {
+      return { height: PAGE.titleBarHeight, left: 0, right: 0 };
+    }
+  };
+
+  return (
+    <TitleBar
+      testID={props.testID ?? "workbench-topbar"}
+      desktop={{ windowDrag: true }}
+      style={{
+        ...chromeStyle(),
+        minHeight: Math.max(PAGE.titleBarHeight, tb().height),
+        height: Math.max(PAGE.titleBarHeight, tb().height),
+        paddingLeft: tb().left > 0 ? tb().left + 8 : 12,
+        paddingRight: tb().right > 0 ? tb().right + 8 : 12,
+        borderBottomWidth: 1,
+        flexDirection: "row",
+        alignItems: "center",
+      }}
+    >
+      {barContent()}
+    </TitleBar>
   );
 }

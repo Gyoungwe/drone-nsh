@@ -3,11 +3,12 @@ import { computed, effect, Image, keymap, Scroll, signal, Text, View } from "nsh
 import { Button, Input } from "nsh/base";
 import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
-import type { ModelInfo, ProjectSpace, SlashCommandInfo, WorkspaceEntry } from "../../client";
+import type { ContextUsageSnapshot, ModelInfo, ProjectSpace, SlashCommandInfo, WorkspaceEntry } from "../../client";
 import { BotSelect } from "../home/BotSelect";
 import { ActionChip, fieldStyle, InlineBanner, Select, V2Button } from "../../primitives";
-import { palette, RADIUS, type InsectId } from "../../theme";
+import { palette, RADIUS, surfaceProps, type InsectId } from "../../theme";
 import { abbreviateFileName, extractDroppedFilePaths } from "./attachment-format";
+import { ComposerContextBar } from "./ComposerContextBar";
 import { ComposerModelSelect } from "./ComposerModelSelect";
 import { isImageAttachment, openLocalAttachment } from "./files";
 import { MAX_PENDING_QUEUE } from "./PendingQueueBar";
@@ -50,6 +51,12 @@ export interface ConversationComposerProps {
   readonly models?: readonly ModelInfo[];
   readonly selectedModelId?: string;
   readonly onSelectModel?: (modelId: string) => void;
+  readonly workspacePath?: string;
+  readonly computeHost?: string;
+  readonly todoDone?: number;
+  readonly todoTotal?: number;
+  readonly contextUsage?: ContextUsageSnapshot;
+  readonly onCompact?: () => void;
   readonly testID?: string;
 }
 
@@ -75,22 +82,15 @@ function isImmediateSlashCommand(cmd: SlashCommandInfo): boolean {
 
 function slashSourceBadge(source: ComposerSlashEntry["source"]): string {
   const zh = language() === "zh";
-  switch (source) {
-    case "builtin":
-      return zh ? "内置" : "Built-in";
-    case "skill":
-      return zh ? "技能" : "Skill";
-    case "extension":
-      return zh ? "扩展" : "Ext";
-    case "prompt":
-      return zh ? "模板" : "Prompt";
-    case "local":
-      return zh ? "快捷" : "Quick";
-  }
+  const labels = zh
+    ? { builtin: "内置", skill: "技能", extension: "扩展", prompt: "模板", local: "快捷" }
+    : { builtin: "Built-in", skill: "Skill", extension: "Ext", prompt: "Prompt", local: "Quick" };
+  return labels[source];
 }
 
 export function ConversationComposer(props: ConversationComposerProps) {
   const isComposing = signal(false);
+  const dragOver = signal(false);
   const home = () => props.mode === "home";
   const child = () => props.mode === "child";
   const focused = signal(false);
@@ -283,29 +283,37 @@ export function ConversationComposer(props: ConversationComposerProps) {
 
   return (
     <View
-      style={{ gap: 8 }}
+      style={{ gap: 6 }}
+      onFileDragEnter={() => dragOver.set(true)}
+      onFileDragLeave={() => dragOver.set(false)}
       onFileDrop={(event) => {
+        dragOver.set(false);
         if (event.uris.length > 0) props.onDropFiles?.(event.uris);
       }}
     >
+      <If when={!home() && !child()}>
+        <ComposerContextBar
+          workspacePath={props.workspacePath}
+          computeHost={props.computeHost}
+          todoDone={props.todoDone}
+          todoTotal={props.todoTotal}
+          contextUsage={props.contextUsage}
+          onCompact={props.onCompact}
+        />
+      </If>
       <If when={showVisionWarning()}>
-        <InlineBanner
-          testID="composer-vision-warning"
-          tone="warn"
-          title={ct("conv.visionUnsupportedTitle")}
-        >
+        <InlineBanner testID="composer-vision-warning" tone="warn" title={ct("conv.visionUnsupportedTitle")}>
           {ct("conv.visionUnsupportedHint")}
         </InlineBanner>
       </If>
       <View
         testID={props.testID ?? "conversation-composer"}
         style={{
+          ...surfaceProps("floating"),
           borderRadius: RADIUS.panel,
-          borderWidth: 1,
-          borderColor: focused() ? palette().borderStrong : palette().border,
-          backgroundColor: palette().surface,
-          paddingHorizontal: 12, paddingVertical: 10,
-          gap: 8,
+          borderWidth: dragOver() ? 2 : 1,
+          borderColor: dragOver() ? palette().primary : focused() ? palette().borderStrong : palette().border,
+          paddingHorizontal: 12, paddingVertical: 10, gap: 8,
         }}
       >
       {/* Lightweight attachment preview strip (abbreviated hyperlink pills) */}
@@ -571,37 +579,16 @@ export function ConversationComposer(props: ConversationComposerProps) {
           </If>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
             <If when={Boolean(props.onAddAttachment)}>
-              <V2Button
-                variant="secondary"
-                size="sm"
-                iconOnly={true}
-                height={30}
-                testID="composer-attach-btn"
-                accessibilityLabel="添加附件"
-                onPress={() => props.onAddAttachment?.()}
-              >
+              <V2Button variant="secondary" size="sm" iconOnly={true} height={30} testID="composer-attach-btn" accessibilityLabel="添加附件" onPress={() => props.onAddAttachment?.()}>
                 ＋
               </V2Button>
             </If>
             <If when={props.running}>
-              <V2Button
-                variant="destructive"
-                size="sm"
-                height={30}
-                testID="composer-stop-btn"
-                onPress={props.onAbort}
-              >
+              <V2Button variant="destructive" size="sm" height={30} testID="composer-stop-btn" onPress={props.onAbort}>
                 {ct("conv.stop")}
               </V2Button>
             </If>
-            <V2Button
-              variant={isQueueFull() ? "secondary" : "primary"}
-              size="sm"
-              height={30}
-              testID={home() ? "composer-submit-btn" : child() ? "subagent-send-btn" : "composer-send-btn"}
-              disabled={!canSubmit()}
-              onPress={props.onSend}
-            >
+            <V2Button variant={isQueueFull() ? "secondary" : "primary"} size="sm" height={30} testID={home() ? "composer-submit-btn" : child() ? "subagent-send-btn" : "composer-send-btn"} disabled={!canSubmit()} onPress={props.onSend}>
               {home() ? homeStr("composer.submit") : child() ? ct("conv.subagentSend") : props.running ? enqueueLabel() : ct("conv.send")}
             </V2Button>
           </View>

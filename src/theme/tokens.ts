@@ -1,5 +1,3 @@
-import type { Theme } from "nsh";
-
 /** Quiet Monochrome v2 — 8-level geometric radius grammar (in points). */
 export const avatarBackgrounds = { bee: "#FFF1CC", dragonfly: "#DDF3FB", beetle: "#E9E4F7", mantis: "#DDF3E6", ant: "#F8E6DD" };
 
@@ -79,10 +77,20 @@ export const TYPOGRAPHY = {
   touchMinHeight: 44,
 } as const;
 
-/** Semantic palette for Quiet Monochrome Research Workbench v2 (Paper & Ink Light only). */
+/** Semantic chip token pair for inline @entity chips. */
+export interface SemanticChipTone {
+  readonly bg: string;
+  readonly fg: string;
+}
+
+/** Semantic palette for Drone v0.41 ("Warm Alabaster" & "Soft Light Glass"). */
 export interface SemanticPalette {
   readonly scheme: "light";
+  readonly shellBackdrop: string;
+  readonly shellBackdropGradient?: string;
+  readonly chromeSurface: string;
   readonly canvas: string;
+  readonly stageCard: string;
   readonly surface: string;
   readonly surfaceSubtle: string;
   readonly surfaceHover: string;
@@ -107,6 +115,13 @@ export interface SemanticPalette {
   readonly info: string;
   readonly infoSurface: string;
   readonly idle: string;
+  readonly chips: {
+    readonly note: SemanticChipTone;
+    readonly paper: SemanticChipTone;
+    readonly script: SemanticChipTone;
+  };
+  readonly heatmapScale: readonly [string, string, string, string, string];
+  readonly chartSeries: readonly [string, string, string, string, string];
   readonly stream: {
     readonly tail: string;
     readonly mid: string;
@@ -125,60 +140,156 @@ export interface SemanticPalette {
   };
 }
 
-/** Paper & Ink (Light) semantic palette. */
-export const LIGHT_PALETTE: SemanticPalette = {
+/** 5-level OKLab Warm Alabaster heatmap scale (linen -> mineral pine). */
+export const HEATMAP_SCALE = [
+  "#E8E5DC",
+  "#C7DFD7",
+  "#8EC0B2",
+  "#529686",
+  "#256960",
+] as const;
+
+/** 5-level Soft Light Glass heatmap scale (mist -> sea teal). */
+export const LIGHT_GLASS_HEATMAP_SCALE = [
+  "#E4E9EC",
+  "#C4DCDF",
+  "#8AC1CA",
+  "#4E93A1",
+  "#2B6B73",
+] as const;
+
+/** Botanical mineral 5-series chart palette (Warm Alabaster). */
+export const CHART_SERIES = [
+  "#3D8479",
+  "#4D75A3",
+  "#836CA8",
+  "#BC8442",
+  "#6E747E",
+] as const;
+
+/** Mist-sea 5-series chart palette (Soft Light Glass). */
+export const LIGHT_GLASS_CHART_SERIES = [
+  "#4B80A6",
+  "#3D8B78",
+  "#8070B2",
+  "#C08844",
+  "#6D7682",
+] as const;
+
+/** Shared low-glare inline @entity semantic chip colors. */
+export const SEMANTIC_CHIPS = {
+  note: { bg: "#E6F0EE", fg: "#1F5C54" },
+  paper: { bg: "#E9EEF5", fg: "#35537A" },
+  script: { bg: "#F4ECE1", fg: "#855A2A" },
+} as const;
+
+/** Preset A: Warm Alabaster (low-glare solid linen matte surfaces). */
+export const WARM_ALABASTER_PALETTE: SemanticPalette = {
   scheme: "light",
-  canvas: "#FAFAF8",
-  surface: "#FFFFFF",
-  surfaceSubtle: "#F4F4F0",
-  surfaceHover: "#ECECE6",
-  popover: "#FFFFFF",
-  backdrop: "rgba(15, 23, 42, 0.20)",
-  ink: "#0A0A0A",
-  inkMuted: "#525252",
-  inkSubtle: "#737373",
-  border: "#E5E5E0",
-  borderStrong: "#CFCFC7",
-  primary: "#0A0A0A",
-  primaryForeground: "#FAFAF8",
-  secondary: "#F4F4F0",
-  secondaryForeground: "#0A0A0A",
-  destructive: "#C62828",
-  destructiveForeground: "#FFFFFF",
-  destructiveSurface: "#FEF2F2",
-  ok: "#059669",
-  okSurface: "#ECFDF5",
-  warn: "#D97706",
-  warnSurface: "#FFFBEB",
-  info: "#0284C7",
-  infoSurface: "#F0F9FF",
-  idle: "#A3A3A3",
+  shellBackdrop: "#EAE7DF",
+  chromeSurface: "#F1EFE8",
+  canvas: "#FAF8F3",
+  stageCard: "#FAF8F3",
+  surface: "#F4F2EB",
+  surfaceSubtle: "#ECE9E0",
+  surfaceHover: "#E5E2D7",
+  popover: "#FAF8F3",
+  backdrop: "rgba(31, 30, 26, 0.22)",
+  ink: "#1F1E1A",
+  inkMuted: "#5A574E",
+  inkSubtle: "#7A766B",
+  border: "#DDD9CE",
+  borderStrong: "#C9C4B6",
+  primary: "#256960",
+  primaryForeground: "#FAF8F3",
+  secondary: "#ECE9E0",
+  secondaryForeground: "#1F1E1A",
+  destructive: "#B83B3B",
+  destructiveForeground: "#FAF8F3",
+  destructiveSurface: "#F9ECEC",
+  ok: "#256960",
+  okSurface: "#E6F0EE",
+  warn: "#B47422",
+  warnSurface: "#F7EFE2",
+  info: "#35537A",
+  infoSurface: "#E9EEF5",
+  idle: "#9A968B",
+  chips: SEMANTIC_CHIPS,
+  heatmapScale: HEATMAP_SCALE,
+  chartSeries: CHART_SERIES,
   stream: {
-    tail: "rgba(5, 150, 105, 0)",
-    mid: "#10B981",
-    head: "#F59E0B",
-    core: "#FFFBEB",
-    halo: "rgba(245, 158, 11, 0.38)",
+    tail: "rgba(37, 105, 96, 0)",
+    mid: "#3D8479",
+    head: "#BC8442",
+    core: "#FAF8F3",
+    halo: "rgba(188, 132, 66, 0.34)",
   },
   sun: {
-    stroke: "#D97706",
-    glow: "rgba(217, 119, 6, 0.10)",
+    stroke: "#BC8442",
+    glow: "rgba(188, 132, 66, 0.10)",
   },
   meadow: {
-    line: "#A3A39C",
-    grass: "#8A8A82",
-    silhouette: "#787870",
+    line: "#A5A196",
+    grass: "#8D897E",
+    silhouette: "#7A766B",
   },
 };
 
-/** 5-level Quiet Monochrome Paper & Ink heatmap intensity scale (warm paper -> editorial ink). */
-export const HEATMAP_SCALE = [
-  "#F0EFEA",
-  "#DAD8CE",
-  "#A8A69B",
-  "#57564F",
-  "#1C1B18",
-] as const;
+/** Preset B: Soft Light Glass (macOS 26/27 native Liquid Glass chrome + warm low-glare reading stage). */
+export const LIGHT_GLASS_PALETTE: SemanticPalette = {
+  scheme: "light",
+  shellBackdrop: "#EAECEF",
+  shellBackdropGradient: "linear-gradient(135deg, #EAE8E2 0%, #E7ECF0 50%, #ECEAE3 100%)",
+  chromeSurface: "rgba(244, 243, 238, 0.88)",
+  canvas: "#FAF8F3",
+  stageCard: "rgba(250, 248, 243, 0.88)",
+  surface: "rgba(253, 252, 249, 0.78)",
+  surfaceSubtle: "rgba(236, 233, 224, 0.78)",
+  surfaceHover: "rgba(229, 226, 215, 0.82)",
+  popover: "rgba(251, 250, 247, 0.96)",
+  backdrop: "rgba(31, 30, 26, 0.20)",
+  ink: "#1F1E1A",
+  inkMuted: "#5A574E",
+  inkSubtle: "#7A766B",
+  border: "rgba(210, 208, 198, 0.72)",
+  borderStrong: "rgba(186, 183, 172, 0.88)",
+  primary: "#2B6B73",
+  primaryForeground: "#FAF8F3",
+  secondary: "rgba(236, 233, 224, 0.78)",
+  secondaryForeground: "#1F1E1A",
+  destructive: "#B83B3B",
+  destructiveForeground: "#FAF8F3",
+  destructiveSurface: "#F9ECEC",
+  ok: "#2B6B73",
+  okSurface: "#E5F0F1",
+  warn: "#B47422",
+  warnSurface: "#F7EFE2",
+  info: "#35537A",
+  infoSurface: "#E9EEF5",
+  idle: "#9A968B",
+  chips: SEMANTIC_CHIPS,
+  heatmapScale: LIGHT_GLASS_HEATMAP_SCALE,
+  chartSeries: LIGHT_GLASS_CHART_SERIES,
+  stream: {
+    tail: "rgba(43, 107, 115, 0)",
+    mid: "#3D8B78",
+    head: "#C08844",
+    core: "#FAF8F3",
+    halo: "rgba(192, 136, 68, 0.34)",
+  },
+  sun: {
+    stroke: "#C08844",
+    glow: "rgba(192, 136, 68, 0.10)",
+  },
+  meadow: {
+    line: "#9EA3A8",
+    grass: "#868C92",
+    silhouette: "#70777F",
+  },
+};
+
+/** Backward-compatible static light palette alias (Warm Alabaster). */
+export const LIGHT_PALETTE: SemanticPalette = WARM_ALABASTER_PALETTE;
 
 /** Semantic bar colors for the 6 usage telemetry categories. */
 export const USAGE_CATEGORY_COLORS = {
@@ -250,49 +361,3 @@ export const DEVICE_PREVIEW_TOKENS = {
   outerRadius: RADIUS.dialog,
   screenRadius: RADIUS.panel,
 } as const;
-
-/** Build the NSH native `Theme` (`cssVars`) mapping Quiet Monochrome v2 Paper & Ink Light tokens. */
-export function buildDroneNshTheme(): Theme {
-  const lightVars = {
-    background: LIGHT_PALETTE.canvas,
-    foreground: LIGHT_PALETTE.ink,
-    card: LIGHT_PALETTE.surface,
-    "card-foreground": LIGHT_PALETTE.ink,
-    popover: LIGHT_PALETTE.popover,
-    "popover-foreground": LIGHT_PALETTE.ink,
-    primary: LIGHT_PALETTE.primary,
-    "primary-foreground": LIGHT_PALETTE.primaryForeground,
-    secondary: LIGHT_PALETTE.secondary,
-    "secondary-foreground": LIGHT_PALETTE.secondaryForeground,
-    muted: LIGHT_PALETTE.surfaceSubtle,
-    "muted-foreground": LIGHT_PALETTE.inkMuted,
-    accent: LIGHT_PALETTE.surfaceHover,
-    "accent-foreground": LIGHT_PALETTE.ink,
-    destructive: LIGHT_PALETTE.destructive,
-    border: LIGHT_PALETTE.border,
-    input: LIGHT_PALETTE.borderStrong,
-    ring: LIGHT_PALETTE.ink,
-    sidebar: LIGHT_PALETTE.surfaceSubtle,
-    "sidebar-foreground": LIGHT_PALETTE.ink,
-    "sidebar-border": LIGHT_PALETTE.border,
-    "sidebar-accent": LIGHT_PALETTE.surfaceHover,
-    "sidebar-accent-foreground": LIGHT_PALETTE.ink,
-    "sidebar-primary": LIGHT_PALETTE.primary,
-    "sidebar-primary-foreground": LIGHT_PALETTE.primaryForeground,
-    "sidebar-ring": LIGHT_PALETTE.ink,
-    "chart-1": INSECT_COLORS.bee.stroke,
-    "chart-2": INSECT_COLORS.dragonfly.stroke,
-    "chart-3": INSECT_COLORS.beetle.stroke,
-    "chart-4": INSECT_COLORS.mantis.stroke,
-    "chart-5": INSECT_COLORS.ant.stroke,
-  };
-  return {
-    cssVars: {
-      theme: {
-        radius: `${RADIUS.control}px`,
-      },
-      light: lightVars,
-      dark: lightVars,
-    },
-  };
-}

@@ -4,6 +4,8 @@ import {
   BotDocEditorSlot,
   createDroneApp,
   JobLogPreviewSlot,
+  KeepAliveSlot,
+  registerDesktopChrome,
   SkillPreviewSlot,
 } from "./src/app";
 import { language } from "./src/i18n";
@@ -29,6 +31,7 @@ applyDroneTheme();
 
 export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const knowledgeInspector = signal<import("./src/screens/knowledge/notes").NoteContext | null>(null);
+  const sidebarWidth = signal<number>(PAGE.sidebar);
   const inspectorWidth = signal<number>(PAGE.inspector);
   const app = createDroneApp(config);
   const knowledgeRailForced = signal(false);
@@ -42,7 +45,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const stageWidth = () => {
     const w = windowSize().width;
     if (isCompactWidth(w)) return w;
-    return Math.max(0, w - (app.sidebarOpen() ? PAGE.sidebar : 0) - inspectorWidth());
+    return Math.max(0, w - (app.sidebarOpen() ? sidebarWidth() : 0) - inspectorWidth());
   };
   let prevPendingCount = 0;
   effect(() => {
@@ -63,6 +66,17 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   });
 
   effect(() => () => app.dispose());
+
+  // Register native desktop application menu & Dock menu (when supported)
+  registerDesktopChrome({
+    onNewSession: () => {
+      void app.createNewSession();
+    },
+    onToggleCommandPalette: () => app.toggleCommandPalette(),
+    onToggleSidebar: () => app.sidebarOpen.update((v) => !v),
+    onToggleInspector: () => app.inspectorOpen.update((v) => !v),
+    onRouteChange: app.setRoute,
+  });
 
   // Register native desktop/hardware-keyboard shortcuts (Quiet Paper Light, no dark-mode toggle)
   keymap.bind({
@@ -252,6 +266,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         workspacePath={app.displayCwd(app.activeCwd())}
         onSelectFile={app.openFilePreview}
         onListSubdir={app.listWorkspaceSubdir}
+        onSidebarWidthChange={(w) => sidebarWidth.set(w)}
         onInspectorWidthChange={(w) => inspectorWidth.set(w)}
         contextUsage={app.contextUsage()}
         stageSummary={app.stageSummary()}
@@ -306,10 +321,11 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         statusBarItems={app.statusBarItems()}
       >
         <View style={{ flex: 1, minHeight: 0 }}>
-          <If when={app.route() === "home"}>
+          <KeepAliveSlot testID="keepalive-home" active={app.route() === "home"}>
             <HomeScreen
               client={app.client()}
               testID="screen-home"
+              active={app.route() === "home"}
               project={app.activeProject()?.name}
               projects={app.projects()}
               selectedProjectId={app.activeProject()?.id ?? null}
@@ -323,11 +339,14 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               onSubmitPrompt={app.submitFromHome}
               recentSessions={app.sessions()}
               onOpenSession={app.openSession}
+              pendingProposalsCount={pendingProposalsCount()}
+              onOpenKnowledge={() => app.setRoute("knowledge")}
+              onOpenLiterature={() => app.setRoute("literature")}
               submitting={app.submittingHome()}
             />
-          </If>
+          </KeepAliveSlot>
 
-          <If when={app.route() === "projects"}>
+          <KeepAliveSlot testID="keepalive-projects" active={app.route() === "projects"}>
             <ProjectsScreen
               testID="screen-projects"
               client={app.client()}
@@ -341,15 +360,26 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               onOpenSession={app.openSession}
               onCreateSessionInProject={app.createSessionInProject}
             />
-          </If>
+          </KeepAliveSlot>
 
-          <If when={app.route() === "conversation" && Boolean(app.activeSessionId())}>
+          <KeepAliveSlot
+            testID="keepalive-conversation"
+            active={app.route() === "conversation"}
+            canMount={Boolean(app.activeSessionId())}
+          >
             <ConversationScreen
               takeFirstTurn={app.takeFirstTurn}
               testID="screen-conversation"
+              active={app.route() === "conversation"}
               client={app.client()}
-              sessionId={app.activeSessionId()!}
+              sessionId={app.activeSessionId() ?? ""}
               project={app.activeProject()?.name}
+              workspacePath={app.displayCwd(app.activeCwd())}
+              computeHost={app.hosts().find((h) => h.online)?.label}
+              todoDone={app.todos().filter((t) => t.done).length}
+              todoTotal={app.todos().length}
+              optimisticEntry={app.optimisticEntry(app.activeSessionId())}
+              onRetryOptimistic={app.retryOptimisticSession}
               workspaceFiles={app.workspaceFiles()}
               selectedBot={app.activeBot()}
               onSelectBot={(botId) => app.activeBot.set(botId)}
@@ -367,9 +397,9 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
                 if (sid) app.syncSessionTodos(sid, items);
               }}
             />
-          </If>
+          </KeepAliveSlot>
 
-          <If when={app.route() === "knowledge"}>
+          <KeepAliveSlot testID="keepalive-knowledge" active={app.route() === "knowledge"}>
             <KnowledgeScreen
               testID="screen-knowledge"
               stageWidth={stageWidth()}
@@ -387,17 +417,18 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               onOpenInConversation={app.citeKnowledgeInConversation}
               onDiffPreviewChange={(diffText) => app.knowledgeDiffText.set(diffText)}
             />
-          </If>
+          </KeepAliveSlot>
 
-          <If when={app.route() === "literature"}>
+          <KeepAliveSlot testID="keepalive-literature" active={app.route() === "literature"}>
             <LiteratureScreen
               testID="screen-literature"
+              active={app.route() === "literature"}
               stageWidth={stageWidth()}
               client={app.client()}
             />
-          </If>
+          </KeepAliveSlot>
 
-          <If when={app.route() === "squadron"}>
+          <KeepAliveSlot testID="keepalive-squadron" active={app.route() === "squadron"}>
             <SquadronScheduleScreen
               testID="screen-squadron"
               models={app.models()}
@@ -414,11 +445,12 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               onInspectJobLog={app.openJobLogInspector}
               revision={app.squadronRevision()}
             />
-          </If>
+          </KeepAliveSlot>
 
-          <If when={app.route() === "settings"}>
+          <KeepAliveSlot testID="keepalive-settings" active={app.route() === "settings"}>
             <ExtensionsSettingsScreen
               testID="screen-settings"
+              active={app.route() === "settings"}
               stageWidth={stageWidth()}
               client={app.client()}
               connectionState={app.connectionState()}
@@ -436,7 +468,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               onOpenMobilePreview={() => mobilePreviewOpen.set(true)}
               activeProjectCwd={app.activeCwd()}
             />
-          </If>
+          </KeepAliveSlot>
         </View>
       </WorkbenchShell>
 
