@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import type { WorkspaceEntry } from "../../client/types";
 import { language } from "../../i18n";
 import { formatBytes } from "../../lib/format";
-import { Switch } from "../../primitives";
+import { Switch, UiIcon } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { filterVisibleEntries } from "./hidden-files";
 
@@ -140,6 +140,11 @@ export function createInspectorFileTree(opts: {
           {(row) => (
             <Button
               testID={`${idPrefix}-${row().entry.name}`}
+              accessibilityState={
+                row().entry.kind === "dir" && expandable
+                  ? { expanded: row().expanded }
+                  : undefined
+              }
               onPress={() => {
                 const entry = row().entry;
                 if (entry.kind === "dir" && expandable) {
@@ -154,38 +159,106 @@ export function createInspectorFileTree(opts: {
                 alignItems: "center",
                 justifyContent: "space-between",
                 gap: 8,
-                paddingLeft: 8 + row().depth * 14,
+                paddingLeft: 8 + row().depth * 16,
                 paddingRight: 10,
                 paddingVertical: 5,
                 borderRadius: RADIUS.control,
+                backgroundColor:
+                  row().entry.kind === "dir" && row().expanded
+                    ? palette().surfaceSubtle
+                    : "transparent",
               }}
+              hoverStyle={{ backgroundColor: palette().surfaceHover }}
             >
               <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
-                <View
-                  style={{
-                    width: 24,
-                    height: 24,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderRadius: RADIUS.tag,
-                  }}
-                >
-                  <Text
+                <If when={row().entry.kind === "dir" && expandable}>
+                  <View
+                    testID={`${idPrefix}-toggle-${row().entry.name}`}
                     style={{
-                      fontSize: row().entry.kind === "dir" ? 13 : TYPOGRAPHY.fontSize.xs,
-                      fontWeight: row().entry.kind === "dir" ? "600" : "400",
-                      color: row().entry.kind === "dir" ? palette().inkMuted : palette().inkSubtle,
+                      width: 22,
+                      height: 22,
+                      borderRadius: RADIUS.tag,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                      borderWidth: 1,
+                      backgroundColor: row().expanded ? palette().primary : palette().surfaceSubtle,
+                      borderColor: row().expanded ? palette().primary : palette().borderStrong,
                     }}
                   >
-                    {row().entry.kind === "dir" ? (row().expanded ? "▾" : "▸") : "·"}
-                  </Text>
-                </View>
+                    <If when={row().expanded}>
+                      <UiIcon
+                        name="chevron-down"
+                        size={14}
+                        strokeWidth={2.2}
+                        color={palette().primaryForeground}
+                        testID={`${idPrefix}-toggle-icon-${row().entry.name}-expanded`}
+                      />
+                    </If>
+                    <If when={!row().expanded}>
+                      <UiIcon
+                        name="chevron-right"
+                        size={14}
+                        strokeWidth={2.2}
+                        color={palette().ink}
+                        testID={`${idPrefix}-toggle-icon-${row().entry.name}-collapsed`}
+                      />
+                    </If>
+                  </View>
+                  <If when={row().expanded}>
+                    <UiIcon
+                      name="folder-open"
+                      size={15}
+                      strokeWidth={1.75}
+                      color={palette().ink}
+                      testID={`${idPrefix}-icon-${row().entry.name}-open`}
+                    />
+                  </If>
+                  <If when={!row().expanded}>
+                    <UiIcon
+                      name="folder"
+                      size={15}
+                      strokeWidth={1.65}
+                      color={palette().inkMuted}
+                      testID={`${idPrefix}-icon-${row().entry.name}-closed`}
+                    />
+                  </If>
+                </If>
+                <If when={row().entry.kind === "dir" && !expandable}>
+                  <UiIcon
+                    name="folder"
+                    size={14}
+                    strokeWidth={1.65}
+                    color={palette().inkMuted}
+                    testID={`${idPrefix}-icon-${row().entry.name}-folder`}
+                  />
+                </If>
+                <If when={row().entry.kind !== "dir"}>
+                  <View
+                    style={{
+                      width: expandable ? 22 : 16,
+                      height: 22,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <UiIcon
+                      name="file-text"
+                      size={14}
+                      strokeWidth={1.55}
+                      color={palette().inkSubtle}
+                      testID={`${idPrefix}-icon-${row().entry.name}-file`}
+                    />
+                  </View>
+                </If>
                 <Text
                   style={{
                     flex: 1,
                     fontSize: TYPOGRAPHY.fontSize.xs,
                     fontFamily: "monospace",
-                    fontWeight: row().entry.kind === "dir" ? "500" : "400",
+                    fontWeight:
+                      row().entry.kind === "dir" ? (row().expanded ? "600" : "500") : "400",
                     color: palette().ink,
                     numberOfLines: 1,
                     textOverflow: "ellipsis",
