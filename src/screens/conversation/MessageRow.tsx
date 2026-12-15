@@ -410,8 +410,7 @@ export function MessageRow(props: MessageRowProps) {
                 alignItems: "center",
                 justifyContent: "space-between",
                 gap: 10,
-                paddingVertical: 6,
-                paddingHorizontal: 2,
+                paddingVertical: 6, paddingLeft: 2, paddingRight: 12,
               }}
             >
               <View
@@ -487,7 +486,7 @@ export function MessageRow(props: MessageRowProps) {
               alignItems: "center",
               justifyContent: "space-between",
               gap: 8,
-              paddingTop: 2,
+              paddingTop: 2, paddingRight: 14,
             }}
           >
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>

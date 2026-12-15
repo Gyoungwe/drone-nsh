@@ -329,7 +329,12 @@ export function registerDesktopIntegration(
           trayApi?.set?.(null);
           trayActive = false;
         }
-      } catch { /* ignore */ }
+      } catch {
+        if (keepInTray) {
+          trayActive = false;
+          try { appApi?.setQuitMode?.("platform"); } catch { /* ignore */ }
+        }
+      }
     });
 
     effect(() => {

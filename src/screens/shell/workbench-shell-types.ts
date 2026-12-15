@@ -132,6 +132,8 @@ export interface WorkbenchShellProps extends InspectorBindings {
   onTearOutPanel?: (panel: DockPanelId, screenPoint: { x: number; y: number } | null) => void;
   /** Optional callback when a DockArea preset is applied. */
   onDockPresetChange?: (preset: DockPresetId) => void;
+  /** Optional callback when the set of open DockArea panels changes. */
+  onDockPanelsChange?: (panels: readonly DockPanelId[]) => void;
   /** Force viewport layout mode ("auto" | "desktop" | "compact") for responsive testing. */
   viewportMode?: ViewportMode;
   /** Active screen mounted inside the center stage. */

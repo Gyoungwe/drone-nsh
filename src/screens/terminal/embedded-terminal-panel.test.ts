@@ -139,3 +139,30 @@ test("parseSshHostAddress splits host:port and bracketed IPv6:port safely and re
   expect(captured).toEqual({ target: "lab@hpc.edu", port: 2222 });
   ctrl.disposeAll();
 });
+
+test("EmbeddedTerminalPanel controller falls back to $HOME ('') when project cwd does not exist locally", () => {
+  const attemptedCwds: string[] = [];
+  let fallbackRec: MockPtyRecord | null = null;
+  const ctrl = createTerminalTabController({
+    spawnLocal: (cwd) => {
+      attemptedCwds.push(cwd);
+      if (cwd === "/research/lung-gut-atlas") {
+        throw new Error("Working directory does not exist");
+      }
+      fallbackRec = makeMockSession("local-home", cwd, "gaoyangwei@mac ~ % ");
+      return fallbackRec.session;
+    },
+  });
+
+  const tab = ctrl.openLocalTab("/research/lung-gut-atlas");
+  expect(attemptedCwds).toEqual(["/research/lung-gut-atlas", ""]);
+  expect(tab.session).not.toBeNull();
+  expect(tab.error).toBeNull();
+  expect(tab.cwd).toBe("");
+  expect(tab.title).toBe("shell");
+  expect(tab.fallbackNotice).toBe("/research/lung-gut-atlas");
+  expect(ctrl.readCleanRecentOutput(tab.id)?.output).toContain("gaoyangwei@mac");
+
+  ctrl.disposeAll();
+  expect(fallbackRec!.closed).toBe(true);
+});

@@ -50,6 +50,9 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const literatureRevision = signal(0);
   const terminalOpen = signal(false);
   const quickCaptureOpen = signal(false);
+  const dockPanels = signal<ReadonlySet<import("./src/screens/shell/DockLayoutManager").DockPanelId>>(new Set(["stage"]));
+  const dockHasLiterature = () => dockPanels().has("literature") && app.route() !== "literature";
+  const dockHasKnowledge = () => dockPanels().has("knowledge") && app.route() !== "knowledge";
   const isPhoneViewport = () => windowSize().width <= MOBILE_VIEWPORT_MAX_WIDTH;
 
   const pendingProposalsCount = () =>
@@ -415,6 +418,43 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         onInspectorOpenChange={setInspectorOpen}
         terminalOpen={terminalOpen()}
         onTerminalOpenChange={(open) => terminalOpen.set(open)}
+        onDockPanelsChange={(panels) => dockPanels.set(new Set(panels))}
+        literatureDockSlot={
+          dockHasLiterature() ? (
+            <LiteratureScreen
+              testID="dock-screen-literature"
+              active={dockHasLiterature()}
+              onCatalogChanged={() => literatureRevision.update((n) => n + 1)}
+              stageWidth={Math.max(420, Math.round(stageWidth() * 0.55))}
+              client={app.client()}
+              onAskDroneAboutPaper={linkage.handleAskDroneAboutPaper}
+              onOpenInKnowledge={linkage.handleOpenKnowledgeNote}
+              onNotify={linkage.handleLiteratureNotify}
+            />
+          ) : undefined
+        }
+        knowledgeDockSlot={
+          dockHasKnowledge() ? (
+            <KnowledgeScreen
+              testID="dock-screen-knowledge"
+              active={dockHasKnowledge()}
+              stageWidth={Math.max(380, Math.round(stageWidth() * 0.45))}
+              registerNoteGuard={app.registerNoteGuard}
+              pendingCount={pendingProposalsCount()}
+              onShowPending={() => {
+                knowledgeRailForced.set(true);
+                app.inspectorOpen.set(true);
+              }}
+              onInspectorChange={(context) => knowledgeInspector.set(context)}
+              client={app.client()}
+              memoryRevision={app.memoryRevision()}
+              knowledgeRevision={app.knowledgeRevision()}
+              knowledgeFocusPath={app.knowledgeFocusPath()}
+              onOpenInConversation={app.citeKnowledgeInConversation}
+              onDiffPreviewChange={(diffText) => app.knowledgeDiffText.set(diffText)}
+            />
+          ) : undefined
+        }
         terminalDockSlot={
           terminalOpen() ? (
             <EmbeddedTerminalPanel

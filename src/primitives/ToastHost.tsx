@@ -125,7 +125,17 @@ export function ToastHost(props: ToastHostProps = {}) {
 
   return (
     <If when={visibleToasts().length > 0}>
-      <Overlay testID={props.testID ?? "drone-toast-overlay"}>
+      <Overlay
+        testID={props.testID ?? "drone-toast-overlay"}
+        style={{
+          position: "absolute",
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+          pointerEvents: "box-none",
+        }}
+      >
         <View
           style={{
             pointerEvents: "box-none",
@@ -134,8 +144,8 @@ export function ToastHost(props: ToastHostProps = {}) {
             height: "100%",
             justifyContent: "flex-end",
             alignItems: "flex-end",
-            paddingRight: 18,
-            paddingBottom: 18,
+            paddingRight: 16,
+            paddingBottom: 38,
           }}
         >
           <ToastStack

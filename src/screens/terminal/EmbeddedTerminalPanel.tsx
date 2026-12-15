@@ -17,6 +17,7 @@ export interface EmbeddedTerminalTab {
   readonly session: TerminalSession | null;
   readonly exited?: boolean;
   readonly error?: string | null;
+  readonly fallbackNotice?: string | null;
 }
 
 export interface TerminalSpawnDeps {
@@ -75,6 +76,12 @@ export function parseSshHostAddress(raw: string): { readonly target: string; rea
   return { target: trimmed, port: 0 };
 }
 
+const MISSING_DIR_RE = /working directory does not exist|no such file or directory|not a directory|cannot find the path/i;
+
+function isMissingDirectoryError(message: string): boolean {
+  return MISSING_DIR_RE.test(message);
+}
+
 /** Deterministic multi-tab PTY lifecycle controller (zero orphan processes on close/unmount). */
 export function createTerminalTabController(deps: TerminalSpawnDeps = {}): TerminalTabController {
   const spawnLocal = deps.spawnLocal ?? ((cwd, cols, rows) => spawnLocalTerminal(cwd, cols, rows));
@@ -92,23 +99,37 @@ export function createTerminalTabController(deps: TerminalSpawnDeps = {}): Termi
         if (ref) ref.write(chunk);
         else pendingBuffers.set(tabId, ((pendingBuffers.get(tabId) ?? "") + chunk).slice(-16384));
       },
-      (reason) => tabs.set(tabs().map((t) => (t.id === tabId ? { ...t, exited: true, error: reason ?? null } : t))),
+      (reason) => tabs.update((prev) => prev.map((t) => (t.id === tabId ? { ...t, exited: true, error: reason ?? null } : t))),
     );
   };
 
   const openLocalTab = (cwd = ""): EmbeddedTerminalTab => {
     const id = `term-local-${++seq}`;
-    const tail = cwd ? cwd.split(/[\\/]/).filter(Boolean).pop() || cwd : "shell";
+    let effectiveCwd = cwd;
     let session: TerminalSession | null = null;
     let error: string | null = null;
+    let fallbackNotice: string | null = null;
     try {
       session = spawnLocal(cwd, 80, 24);
       wireSession(id, session);
     } catch (err) {
-      error = err instanceof Error ? err.message : String(err);
+      const msg = err instanceof Error ? err.message : String(err);
+      if (cwd && isMissingDirectoryError(msg)) {
+        try {
+          session = spawnLocal("", 80, 24);
+          wireSession(id, session);
+          effectiveCwd = "";
+          fallbackNotice = cwd;
+        } catch (retryErr) {
+          error = retryErr instanceof Error ? retryErr.message : String(retryErr);
+        }
+      } else {
+        error = msg;
+      }
     }
-    const tab: EmbeddedTerminalTab = { id, title: tail, kind: "local", cwd, session, error };
-    tabs.set([...tabs(), tab]);
+    const tail = effectiveCwd ? effectiveCwd.split(/[\\/]/).filter(Boolean).pop() || effectiveCwd : "shell";
+    const tab: EmbeddedTerminalTab = { id, title: tail, kind: "local", cwd: effectiveCwd, session, error, fallbackNotice };
+    tabs.update((prev) => [...prev, tab]);
     activeTabId.set(id);
     return tab;
   };
@@ -126,7 +147,7 @@ export function createTerminalTabController(deps: TerminalSpawnDeps = {}): Termi
       error = err instanceof Error ? err.message : String(err);
     }
     const tab: EmbeddedTerminalTab = { id, title: `ssh ${label}`, kind: "ssh", hostLabel: label, session, error };
-    tabs.set([...tabs(), tab]);
+    tabs.update((prev) => [...prev, tab]);
     activeTabId.set(id);
     return tab;
   };
@@ -186,8 +207,12 @@ export function EmbeddedTerminalPanel(props: EmbeddedTerminalPanelProps) {
   const isZh = () => language() === "zh";
 
   const initialCwd = props.activeCwd ?? "";
+  let initialOpened = false;
   effect(() => {
-    ctrl.openLocalTab(initialCwd);
+    if (!initialOpened) {
+      initialOpened = true;
+      ctrl.openLocalTab(initialCwd);
+    }
     return () => ctrl.disposeAll();
   });
 
@@ -270,11 +295,20 @@ export function EmbeddedTerminalPanel(props: EmbeddedTerminalPanelProps) {
 
         <Each of={ctrl.tabs()} key={(t) => t.id}>
           {(tab) => (
-            <View style={{ flex: 1, minHeight: 0, display: ctrl.activeTabId() === tab().id ? "flex" : "none" }}>
+            <View style={{ flex: 1, minHeight: 0, flexDirection: "column", display: ctrl.activeTabId() === tab().id ? "flex" : "none" }}>
               <If when={Boolean(tab().error && !tab().session)}>
                 <View style={{ padding: 12, gap: 4 }}>
                   <Text style={{ fontSize: scaledFontSize(12), fontWeight: "600", color: tt().foreground }}>{`${tab().title} (${props.activeCwd || "~"})`}</Text>
                   <Text style={{ fontSize: 11.5, color: palette().inkMuted }}>{tab().error ?? ""}</Text>
+                </View>
+              </If>
+              <If when={Boolean(tab().fallbackNotice)}>
+                <View testID={`terminal-fallback-notice-${tab().id}`} style={{ paddingHorizontal: 10, paddingVertical: 4, backgroundColor: palette().surfaceSubtle, borderBottomWidth: 1, borderBottomColor: tt().border, flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Text style={{ fontSize: 11, color: palette().inkMuted }}>
+                    {isZh()
+                      ? `项目目录 ${tab().fallbackNotice} 在本机不存在，已自动回退至本地主目录（~）启动 Shell`
+                      : `Directory ${tab().fallbackNotice} does not exist locally; started shell in home (~).`}
+                  </Text>
                 </View>
               </If>
               <If when={Boolean(tab().session)}>
