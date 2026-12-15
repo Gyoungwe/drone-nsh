@@ -378,5 +378,7 @@ export class RustPipeDriver implements DroneClient {
     check: () => this.invoke("updates.check", []),
     applyHotUpdate: () => this.invoke("updates.applyHotUpdate", []),
     upgradeHomebrew: () => this.invoke("updates.upgradeHomebrew", []),
+    setUpdateChannel: (channel) => this.invoke("updates.setChannel", [channel]),
+    restartApp: () => this.invoke("updates.restartApp", []),
   };
 }

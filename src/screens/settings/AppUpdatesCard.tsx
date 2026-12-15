@@ -3,50 +3,31 @@ import type {
   DroneClient,
   HomebrewUpgradeResult,
   HotUpdateApplyResult,
-  InstallMethod,
+  UpdateChannel,
   UpdateCheckResult,
   UpdateProgressEvent,
   UpdateStatusSnapshot,
 } from "../../client";
 import { language } from "../../i18n";
-import { HorizonStreamBar } from "../../motion";
 import { CardFrame, InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { clampPct, extractErrorMessage, formatBytes } from "./helpers";
+import { palette, TYPOGRAPHY } from "../../theme";
+import { extractErrorMessage } from "./helpers";
+import {
+  formatCheckedAt,
+  formatUpdateVersion,
+  installMethodLabel,
+  RollingStatusTags,
+  UpdateActivityLogs,
+  UpdateChannelToggle,
+  UpdateCheckDetailsBox,
+} from "./UpdateChannelToggle";
 
 export interface AppUpdatesCardProps {
   readonly client: DroneClient;
   readonly connected: boolean;
 }
 
-function formatVersion(version: string | null | undefined): string {
-  if (!version) return "--";
-  return version.startsWith("v") ? version : `v${version}`;
-}
-
-function installMethodLabel(method: InstallMethod, isZh: boolean): string {
-  if (method === "homebrew-cask") return "Homebrew Cask";
-  if (method === "dmg-portable") return isZh ? "便携版 DMG" : "Portable DMG";
-  if (method === "windows-portable") return isZh ? "Windows 便携版" : "Windows Portable";
-  return isZh ? "开发版" : "Development";
-}
-
-function formatCheckedAt(iso: string | null | undefined, isZh: boolean): string {
-  if (!iso) return isZh ? "尚未检查" : "Never checked";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-const codeBoxStyle = () => ({
-  backgroundColor: palette().canvas,
-  borderRadius: RADIUS.control,
-  borderWidth: 1,
-  borderColor: palette().border,
-  padding: 10,
-  gap: 4,
-});
+const formatVersion = formatUpdateVersion;
 
 export function AppUpdatesCard(props: AppUpdatesCardProps) {
   const isZh = () => language() === "zh";
@@ -56,7 +37,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
   const hotResult = signal<HotUpdateApplyResult | null>(null);
   const brewResult = signal<HomebrewUpgradeResult | null>(null);
   const loading = signal(false);
-  const action = signal<"check" | "hot" | "brew" | null>(null);
+  const action = signal<"check" | "hot" | "brew" | "channel" | "restart" | null>(null);
   const banner = signal<{ tone: "ok" | "warn" | "err" | "info"; title: string; detail?: string } | null>(null);
   let generation = 0;
 
@@ -104,8 +85,8 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
     });
   });
 
-  const handleCheck = async () => {
-    if (!props.client.updates || action() !== null) return;
+  const handleCheck = async (skipBusyGuard = false) => {
+    if (!props.client.updates || (!skipBusyGuard && action() !== null)) return;
     const seq = generation;
     action.set("check");
     banner.set(null);
@@ -115,7 +96,15 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
       if (seq !== generation) return;
       checkResult.set(res);
       status.update((prev) =>
-        prev ? { ...prev, currentVersion: res.currentVersion, lastCheckedAt: res.checkedAt, lastResult: res } : prev,
+        prev
+          ? {
+              ...prev,
+              currentVersion: res.currentVersion,
+              channel: res.channel ?? prev.channel,
+              lastCheckedAt: res.checkedAt,
+              lastResult: res,
+            }
+          : prev,
       );
       if (!res.updateAvailable) {
         banner.set({
@@ -128,6 +117,57 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
     } catch (err) {
       if (seq === generation) {
         banner.set({ tone: "err", title: extractErrorMessage(err, "检查更新失败", "Failed to check for updates") });
+      }
+    } finally {
+      if (seq === generation) action.set(null);
+    }
+  };
+
+  const handleSetChannel = async (next: UpdateChannel) => {
+    if (!props.client.updates || action() !== null) return;
+    const seq = generation;
+    action.set("channel");
+    banner.set(null);
+    try {
+      const snap = await props.client.updates.setUpdateChannel(next);
+      if (seq !== generation) return;
+      status.set(snap);
+      checkResult.set(null);
+      await handleCheck(true);
+    } catch (err) {
+      if (seq === generation) {
+        banner.set({ tone: "err", title: extractErrorMessage(err, "切换更新通道失败", "Failed to switch update channel") });
+        action.set(null);
+      }
+    }
+  };
+
+  const handleRestartApp = async () => {
+    if (!props.client.updates || action() !== null) return;
+    const seq = generation;
+    action.set("restart");
+    banner.set(null);
+    try {
+      const res = await props.client.updates.restartApp();
+      if (seq !== generation) return;
+      if (res.ok) {
+        banner.set({
+          tone: "ok",
+          title: isZh() ? "正在重启 Drone…" : "Restarting Drone...",
+          detail: res.message || undefined,
+        });
+      } else {
+        banner.set({
+          tone: "warn",
+          title:
+            res.message ||
+            (isZh() ? "当前环境不支持自动重启，请手动重启应用生效。" : "Automatic restart is unavailable; please restart Drone manually."),
+          detail: res.reason,
+        });
+      }
+    } catch (err) {
+      if (seq === generation) {
+        banner.set({ tone: "err", title: extractErrorMessage(err, "重启应用失败", "Failed to restart Drone") });
       }
     } finally {
       if (seq === generation) action.set(null);
@@ -228,18 +268,19 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
   const busy = () => action() !== null;
   const canHotUpdate = () => Boolean(checkResult()?.hotUpdateAvailable);
   const showBrewBtn = () => Boolean(status()?.installMethod === "homebrew-cask" || status()?.homebrewAvailable);
-  const brewOutput = () => {
-    const r = brewResult();
-    return r ? [r.stdout, r.stderr].filter((s) => Boolean(s && s.trim())).join("\n").trim() : "";
-  };
   const statusChipTone = () =>
     action() !== null ? "working" : checkResult()?.updateAvailable || status()?.restartRecommended ? "warn" : "ok";
   const statusChipLabel = () => {
-    if (action() === "check") return isZh() ? "检查中" : "Checking";
+    if (action() === "check" || action() === "channel") return isZh() ? "检查中" : "Checking";
     if (action() === "hot") return isZh() ? "热更新中" : "Updating";
     if (action() === "brew") return isZh() ? "升级中" : "Upgrading";
+    if (action() === "restart") return isZh() ? "正在重启" : "Restarting";
     if (checkResult()?.updateAvailable) {
-      const ver = formatVersion(checkResult()!.latestVersion);
+      const res = checkResult()!;
+      if (res.channel === "rolling" && res.latestSeq) {
+        return isZh() ? `发现热更 #${res.latestSeq}` : `Hot #${res.latestSeq}`;
+      }
+      const ver = formatVersion(res.latestVersion);
       return isZh() ? `发现 ${ver}` : `${ver} available`;
     }
     if (status()?.restartRecommended) return isZh() ? "待重启生效" : "Restart to apply";
@@ -275,6 +316,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
               <MetaTag testID="updates-active-slot">
                 {`${isZh() ? "槽位" : "Slot"} ${status()!.activeSlot ?? "--"}`}
               </MetaTag>
+              <RollingStatusTags status={status()!} isZh={isZh()} />
             </If>
           </View>
           <Text testID="updates-last-checked" style={{ fontSize: 11, color: palette().inkSubtle }}>
@@ -283,6 +325,13 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
               : `${isZh() ? "上次检查：" : "Checked: "}${formatCheckedAt(status()?.lastCheckedAt, isZh())}`}
           </Text>
         </View>
+
+        <UpdateChannelToggle
+          channel={status()?.channel ?? "stable"}
+          disabled={busy() || loading()}
+          isZh={isZh()}
+          onChange={(next) => void handleSetChannel(next)}
+        />
 
         <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
           <V2Button testID="updates-check-btn" variant="secondary" size="sm" disabled={busy() || loading()} onPress={() => void handleCheck()}>
@@ -299,6 +348,17 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
               {action() === "hot" ? (isZh() ? "正在应用热更新…" : "Applying Hot Update...") : (isZh() ? "一键签名热更新" : "Apply Signed Hot Update")}
             </V2Button>
           </If>
+          <If when={Boolean(status()?.restartRecommended)}>
+            <V2Button
+              testID="updates-restart-btn"
+              variant="primary"
+              size="sm"
+              disabled={busy()}
+              onPress={() => void handleRestartApp()}
+            >
+              {action() === "restart" ? (isZh() ? "正在重启…" : "Restarting...") : (isZh() ? "立即重启生效" : "Restart Now to Apply")}
+            </V2Button>
+          </If>
           <If when={showBrewBtn()}>
             <V2Button testID="updates-upgrade-brew-btn" variant="secondary" size="sm" disabled={busy()} onPress={() => void handleUpgradeHomebrew()}>
               {action() === "brew" ? (isZh() ? "Homebrew 升级中…" : "Upgrading via Homebrew...") : (isZh() ? "Homebrew 一键升级" : "Upgrade via Homebrew")}
@@ -306,59 +366,16 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
           </If>
         </View>
 
-        <If when={action() === "hot" || (progress() !== null && progress()!.stage !== "done" && progress()!.stage !== "error")}>
-          <View testID="updates-progress-box" style={{ gap: 6 }}>
-            <HorizonStreamBar active={true} progress={progress() ? clampPct(progress()!.percent) / 100 : undefined} height={2} />
-            <If when={progress() !== null}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <Text style={{ fontSize: 11, color: palette().inkMuted }}>{progress()!.message}</Text>
-                <Text style={{ fontSize: 11, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                  {`${clampPct(progress()!.percent)}%`}
-                </Text>
-              </View>
-            </If>
-          </View>
-        </If>
-
         <If when={checkResult() !== null && checkResult()!.updateAvailable}>
-          <View testID="updates-check-details" style={codeBoxStyle()}>
-            <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-              <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
-                {`${isZh() ? "最新版本" : "Latest"} ${formatVersion(checkResult()!.latestVersion)}`}
-              </Text>
-              <StatusChip testID="updates-verify-chip" tone={checkResult()!.verified ? "ok" : "warn"}>
-                {checkResult()!.verified ? (isZh() ? "Ed25519 已验签" : "Ed25519 Verified") : (isZh() ? "未验签警告" : "Unverified")}
-              </StatusChip>
-              <If when={Boolean(checkResult()!.assetBytes)}>
-                <MetaTag>{formatBytes(checkResult()!.assetBytes ?? undefined)}</MetaTag>
-              </If>
-            </View>
-            <If when={Boolean(checkResult()!.releaseNotes)}>
-              <Text style={{ fontSize: 12, color: palette().inkMuted, lineHeight: 18 }}>{checkResult()!.releaseNotes}</Text>
-            </If>
-          </View>
+          <UpdateCheckDetailsBox result={checkResult()!} isZh={isZh()} />
         </If>
 
-        <If when={Boolean(hotResult()?.steps?.length)}>
-          <View testID="updates-hot-steps" style={codeBoxStyle()}>
-            <Each of={hotResult()!.steps} key="index">
-              {(step) => (
-                <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkMuted }}>{`• ${step()}`}</Text>
-              )}
-            </Each>
-          </View>
-        </If>
-
-        <If when={Boolean(brewOutput())}>
-          <View testID="updates-brew-output" style={codeBoxStyle()}>
-            <If when={Boolean(brewResult()?.command?.length)}>
-              <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle }}>
-                {`$ ${brewResult()!.command.join(" ")}`}
-              </Text>
-            </If>
-            <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkMuted }}>{brewOutput()}</Text>
-          </View>
-        </If>
+        <UpdateActivityLogs
+          hotRunning={action() === "hot"}
+          progress={progress()}
+          hotResult={hotResult()}
+          brewResult={brewResult()}
+        />
 
         <If when={banner() !== null}>
           <InlineBanner testID="updates-banner" tone={banner()!.tone} title={banner()!.title}>

@@ -54,8 +54,8 @@ export type {
   InstallSkillFinding, RemoveSkillInput, RemoveSkillResult, UsageCategory, UsageDailyPoint, UsageModelItem,
   UsageTokenTotals, UsageCounterItem, UsageRecommendation, UsageStatsReport, RecordUsageEventResult,
   ConnectorCatalogExposure, InstallCatalogConnectorInput, DroneSettingsSnapshot, MobileLinkStatus,
-  InstallMethod, UpdateProgressStage, UpdateProgressEvent, UpdateCheckResult, UpdateStatusSnapshot,
-  HotUpdateApplyResult, HomebrewUpgradeResult, FastBrainDecisionPointKey, FastBrainDecisionPoint,
+  InstallMethod, UpdateChannel, UpdateProgressStage, UpdateProgressEvent, UpdateCheckResult, UpdateStatusSnapshot,
+  HotUpdateApplyResult, HomebrewUpgradeResult, AppRestartResult, FastBrainDecisionPointKey, FastBrainDecisionPoint,
   FastBrainCorpusStats, FastBrainCorpusExportMode, FastBrainCorpusExportResult,
   FastBrainCorpusClearResult, FastBrainPatchInput,
 } from "./protocol.generated";
@@ -114,10 +114,12 @@ import type {
   InstallCatalogConnectorResult as ProtocolInstallCatalogConnectorResult,
   FastBrainStatus as ProtocolFastBrainStatus,
   DroneEvent as ProtocolDroneEvent,
+  UpdateChannel,
   UpdateStatusSnapshot,
   UpdateCheckResult,
   HotUpdateApplyResult,
   HomebrewUpgradeResult,
+  AppRestartResult,
   FastBrainPatchInput,
   FastBrainCorpusExportMode,
   FastBrainCorpusExportResult,
@@ -605,6 +607,8 @@ export interface DroneClient {
     check(): Promise<UpdateCheckResult>;
     applyHotUpdate(): Promise<HotUpdateApplyResult>;
     upgradeHomebrew(): Promise<HomebrewUpgradeResult>;
+    setUpdateChannel(channel: UpdateChannel): Promise<UpdateStatusSnapshot>;
+    restartApp(): Promise<AppRestartResult>;
   };
 
   readonly settings: {

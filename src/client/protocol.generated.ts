@@ -294,6 +294,8 @@ export interface ProjectSpace {
 
 export type InstallMethod = "homebrew-cask" | "dmg-portable" | "windows-portable" | "dev";
 
+export type UpdateChannel = "stable" | "rolling";
+
 export type UpdateProgressStage =
 	| "checking"
 	| "downloading"
@@ -323,6 +325,10 @@ export interface UpdateCheckResult {
 	readonly verified: boolean;
 	readonly reason?: string;
 	readonly checkedAt: string;
+	readonly channel?: UpdateChannel;
+	readonly latestSeq?: number | null;
+	readonly latestCommitSha?: string | null;
+	readonly hasUiBundle?: boolean;
 }
 
 export interface UpdateStatusSnapshot {
@@ -337,6 +343,10 @@ export interface UpdateStatusSnapshot {
 	readonly lastAppliedAt: string | null;
 	readonly lastResult: UpdateCheckResult | null;
 	readonly restartRecommended: boolean;
+	readonly channel?: UpdateChannel;
+	readonly activeSeq?: number;
+	readonly activeCommitSha?: string | null;
+	readonly uiHotApplied?: boolean;
 }
 
 export interface HotUpdateApplyResult {
@@ -348,6 +358,15 @@ export interface HotUpdateApplyResult {
 	readonly restartRecommended: boolean;
 	readonly steps: readonly string[];
 	readonly status: UpdateStatusSnapshot;
+	readonly reason?: string;
+	readonly uiApplied?: boolean;
+	readonly uiSkippedReason?: string;
+}
+
+export interface AppRestartResult {
+	readonly ok: boolean;
+	readonly method: "macos-open" | "windows-relaunch" | "unsupported";
+	readonly message: string;
 	readonly reason?: string;
 }
 
@@ -730,6 +749,8 @@ export interface NshRpcV0403Methods {
 	"settings.refreshMcpServer": (input: { name: string } | string) => Promise<McpServerRefreshResult>;
 	"settings.checkLocalLayaUpdate": () => Promise<LocalLayaUpdateCheckResult>;
 	"settings.updateLocalLaya": () => Promise<LocalLayaStatusView>;
+	"updates.setChannel": (channel: UpdateChannel) => Promise<UpdateStatusSnapshot>;
+	"updates.restartApp": () => Promise<AppRestartResult>;
 }
 
 export type HostCallInvoker = (method: string, args: unknown[], timeoutMs?: number) => Promise<unknown>;
