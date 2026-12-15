@@ -25,6 +25,7 @@ export function SkillTranslateControl(props: SkillTranslateControlProps) {
   const translatedDone = signal(0);
   let cancelled = false;
   let disposed = false;
+  let inFlight = false;
 
   effect(() => () => {
     disposed = true;
@@ -40,10 +41,11 @@ export function SkillTranslateControl(props: SkillTranslateControlProps) {
     (untranslatedCount() > 0 || translating());
 
   const handleStartTranslate = async () => {
-    if (translating() || !props.client.settings.translateSkills) return;
+    if (inFlight || translating() || !props.client.settings.translateSkills) return;
     const initialPending = untranslatedCount();
     if (initialPending <= 0) return;
 
+    inFlight = true;
     cancelled = false;
     stopping.set(false);
     translating.set(true);
@@ -53,15 +55,25 @@ export function SkillTranslateControl(props: SkillTranslateControlProps) {
 
     let doneCount = 0;
     let hadError = false;
+    let completedAll = false;
+    let prevRemaining = Number.POSITIVE_INFINITY;
+    const maxBatches = Math.min(200, Math.max(20, initialPending + 5));
     try {
-      while (!cancelled && !disposed) {
+      for (let batchIndex = 0; batchIndex < maxBatches && !cancelled && !disposed; batchIndex += 1) {
         const res = await props.client.settings.translateSkills({ batchSize: 16 });
         if (disposed) break;
 
+        if (batchIndex === 0 && res.totalPendingBefore > 0) {
+          translateTotal.set(Math.max(initialPending, res.totalPendingBefore));
+        }
+
         if (res.updatedSkills.length > 0) {
           props.onMergeUpdatedSkills(res.updatedSkills);
-          doneCount += res.translatedCount;
+          doneCount += res.translatedCount > 0 ? res.translatedCount : res.updatedSkills.length;
           translatedDone.set(doneCount);
+          if (doneCount > translateTotal()) {
+            translateTotal.set(doneCount);
+          }
         }
 
         if (res.error) {
@@ -70,7 +82,14 @@ export function SkillTranslateControl(props: SkillTranslateControlProps) {
           break;
         }
 
-        if (res.remainingCount <= 0 || res.translatedCount <= 0) {
+        const madeProgress =
+          res.updatedSkills.length > 0 &&
+          res.translatedCount > 0 &&
+          res.remainingCount < prevRemaining;
+        prevRemaining = res.remainingCount;
+
+        if (res.remainingCount <= 0 || !madeProgress) {
+          completedAll = res.remainingCount <= 0;
           if (doneCount > 0) {
             props.onNotice({
               tone: "ok",
@@ -89,8 +108,9 @@ export function SkillTranslateControl(props: SkillTranslateControlProps) {
         });
       }
     } finally {
+      inFlight = false;
       if (!disposed) {
-        if (cancelled && !hadError && doneCount > 0) {
+        if (cancelled && !completedAll && !hadError && doneCount > 0) {
           props.onNotice({
             tone: "ok",
             text: `已停止翻译，已完成并缓存 ${doneCount} 条技能中文简介`,

@@ -6,7 +6,7 @@ import { SkillsExtensionsSection } from "../../../../src/screens/settings/Skills
 import { applyDroneTheme, palette } from "../../../../src/theme";
 import { createMockFixtureDriver } from "../../../mocks";
 
-type TranslateHarnessMode = "batch-two" | "error" | "stop" | "models";
+type TranslateHarnessMode = "batch-two" | "error" | "stop" | "stalled" | "models";
 
 function buildSkills(): SkillCatalogEntry[] {
   return [
@@ -18,6 +18,8 @@ function buildSkills(): SkillCatalogEntry[] {
       summaryZh: "Differential gene expression analysis with DESeq2.",
       summaryEn: "Differential gene expression analysis with DESeq2.",
       summarySource: "original",
+      usageCount: 7,
+      lastUsedAt: "2026-12-14T10:00:00.000Z",
       detailMarkdown: "# bulk-rnaseq\n\nOriginal English SKILL.md guide for DESeq2 workflows.",
       source: "user",
       removable: true,
@@ -106,6 +108,16 @@ export default function SkillsTranslateHarness() {
       };
     }
 
+    if (mode === "stalled") {
+      return {
+        translatedCount: 1,
+        remainingCount: pendingQueue.length,
+        totalPendingBefore: pendingQueue.length,
+        modelRef: "anthropic/claude-haiku-4-5",
+        updatedSkills: [],
+      };
+    }
+
     if (mode === "stop") {
       await new Promise((resolve) => setTimeout(resolve, 140));
       const before = pendingQueue.length;
@@ -131,11 +143,14 @@ export default function SkillsTranslateHarness() {
     const take = nextCall === 1 ? 2 : 1;
     const batch = pendingQueue.slice(0, take);
     pendingQueue = pendingQueue.slice(take);
-    const updated = batch.map((s) => ({
-      ...s,
-      summaryZh: translatedZhMap[s.id] ?? s.summaryZh,
-      summarySource: "generated" as const,
-    }));
+    const updated = batch.map((s) => {
+      const { usageCount: _u, lastUsedAt: _l, ...rest } = s;
+      return {
+        ...rest,
+        summaryZh: translatedZhMap[s.id] ?? s.summaryZh,
+        summarySource: "generated" as const,
+      };
+    });
     return {
       translatedCount: updated.length,
       remainingCount: pendingQueue.length,

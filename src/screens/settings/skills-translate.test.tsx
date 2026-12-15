@@ -26,6 +26,7 @@ describe("Item #480: Translation & Summary model + Skills batch translation", ()
     expect(texts).toContain("单细胞 RNA-seq 质控与双细胞过滤。");
     expect(texts).toContain("蛋白质结构预测与 pLDDT 置信度评估。");
     expect(texts).toContain("已完成 3 条技能中文简介翻译并缓存");
+    expect(texts).toContain("7 次");
 
     // Click a translated skill to verify preview shows zh summary banner + original detailMarkdown
     await app.press("id:settings-skill-select-sk-1");
@@ -77,6 +78,22 @@ describe("Item #480: Translation & Summary model + Skills batch translation", ()
     expect(texts).toContain("使用 DESeq2 进行转录组差异表达分析。");
     expect(texts).toContain("翻译简介 (2)");
     expect(texts).toContain("已停止翻译，已完成并缓存 1 条技能中文简介");
+  });
+
+  test("terminates cleanly without infinite loop if backend returns empty updatedSkills with non-zero remainingCount", async () => {
+    const app = await open(HARNESS, {
+      width: 1120,
+      height: 820,
+      platform: "macos",
+      host: { params: { mode: "stalled", language: "zh" } },
+    });
+
+    await app.waitFor("id:skills-translate-btn");
+    await app.press("id:skills-translate-btn");
+
+    await app.waitUntil(() => app.texts().join("\n").includes("calls:1"));
+    await app.waitFor("id:skills-translate-btn");
+    expect(app.texts().join("\n")).toContain("calls:1");
   });
 
   test("Models & Providers page shows unified 翻译与轻量摘要模型 label and description", async () => {

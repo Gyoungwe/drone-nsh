@@ -83,10 +83,20 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
   const handleMergeTranslatedSkills = (updated: readonly SkillCatalogEntry[]) => {
     if (updated.length === 0) return;
     const byId = new Map(updated.map((s) => [s.id, s]));
-    props.onSkillsChange(props.skills.map((s) => byId.get(s.id) ?? s));
+    const mergeSkill = (prev: SkillCatalogEntry, next: SkillCatalogEntry): SkillCatalogEntry => ({
+      ...next,
+      usageCount: next.usageCount ?? prev.usageCount,
+      lastUsedAt: next.lastUsedAt !== undefined ? next.lastUsedAt : prev.lastUsedAt,
+    });
+    props.onSkillsChange(
+      props.skills.map((s) => {
+        const next = byId.get(s.id);
+        return next ? mergeSkill(s, next) : s;
+      }),
+    );
     const currentPreview = inlinePreviewSkill();
     if (currentPreview && byId.has(currentPreview.id)) {
-      inlinePreviewSkill.set(byId.get(currentPreview.id)!);
+      inlinePreviewSkill.set(mergeSkill(currentPreview, byId.get(currentPreview.id)!));
     }
   };
 
