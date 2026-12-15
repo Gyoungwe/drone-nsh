@@ -85,6 +85,8 @@ test("E2b-heatmap-ui: telemetry allowlist blocks a..b/paths/proto, formatters & 
     tokens: Number.NaN,
     requests: Number.NaN,
     costUsd: -5,
+    sessions: 0,
+    toolCalls: 0,
   };
   expect(getDimensionValue(malformedPt, "tokens")).toBe(0);
   expect(getDimensionValue(malformedPt, "cost")).toBe(0);
@@ -347,6 +349,8 @@ test("v0.40.1-heatmap-scale: pure aggregation for month/day handles cross-year, 
     tokens,
     requests,
     costUsd,
+    sessions: 0,
+    toolCalls: 0,
   });
 
   // All-zero input
