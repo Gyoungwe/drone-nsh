@@ -22,6 +22,7 @@ import {
   type DroneAppState,
 } from "./app-helpers";
 import { hydrateAppClient } from "./hydrate-app-client";
+import { createSessionRunningTracker, streamDeltaRunningUpdate, toolStageIndicatesRunning } from "./session-running-state";
 
 const CONTEXT_EVENT_REFRESH_MIN_MS = 1200;
 
@@ -37,6 +38,12 @@ export function createAppClientSync(state: DroneAppState) {
   let lastContextRefreshAt = 0;
   let contextRefreshInFlightSessionId: string | null = null;
   let streamDeltaContextRefreshedFor: string | null = null;
+  const runningTracker = createSessionRunningTracker();
+
+  const markSessionRunning = (sessionId: string, running: boolean) => {
+    const prev = state.sessions(), next = runningTracker.record(prev, sessionId, running);
+    if (next !== prev) state.sessions.set(next);
+  };
 
   const cancelRetry = () => {
     if (retryTimer !== undefined) clearTimeout(retryTimer);
@@ -157,12 +164,13 @@ export function createAppClientSync(state: DroneAppState) {
     }
   };
 
-  const refreshSessionsList = (activeClient: DroneClient) =>
-    refreshIfCurrent(
-      activeClient,
-      () => activeClient.sessions.list(),
-      (list) => state.sessions.set(list),
-    );
+  const refreshSessionsList = (activeClient: DroneClient) => {
+    const token = runningTracker.beginRefresh();
+    return refreshIfCurrent(activeClient, () => activeClient.sessions.list(), (list) => {
+      const merged = runningTracker.commitRefresh(token, list);
+      if (merged) state.sessions.set(merged);
+    });
+  };
 
   const refreshKnowledgeProposals = (activeClient: DroneClient) =>
     refreshIfCurrent(
@@ -229,11 +237,7 @@ export function createAppClientSync(state: DroneAppState) {
             maybeRefreshSessionContext(event.sessionId, activeClient);
           }
         }
-        state.sessions.update((list) =>
-          list.map((s) =>
-            s.id === event.sessionId ? { ...s, running: event.phase === "running" } : s,
-          ),
-        );
+        if (toolStageIndicatesRunning(event)) markSessionRunning(event.sessionId, true);
         break;
       }
 
@@ -241,6 +245,8 @@ export function createAppClientSync(state: DroneAppState) {
         if (event.sessionId === state.activeSessionId() && Array.isArray(event.todos)) {
           state.todos.set(mapSessionTodos(event.todos));
         }
+        const nextRunning = streamDeltaRunningUpdate(event);
+        if (nextRunning !== null) markSessionRunning(event.sessionId, nextRunning);
         if (event.done) {
           if (streamDeltaContextRefreshedFor === event.sessionId) {
             streamDeltaContextRefreshedFor = null;
@@ -282,6 +288,7 @@ export function createAppClientSync(state: DroneAppState) {
     const prev = state.client();
     const nextClient = isInitialBoot ? prev : createDroneClient(state.defaultConfig);
     const seq = ++connectSeq;
+    runningTracker.reset();
 
     if (unsubscribeEvents) {
       unsubscribeEvents();
