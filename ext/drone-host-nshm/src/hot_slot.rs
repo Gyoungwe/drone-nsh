@@ -251,7 +251,7 @@ pub(crate) fn resolve_hot_slots_dir_for_os(
                 ));
                 launcher::sanitize_windows_home_path(&combined)
             })?;
-        let base = home.to_str()?.trim_end_matches('\\');
+        let base = home.to_str()?.trim_end_matches(['\\', '/']);
         Some(PathBuf::from(format!(
             r"{base}\.pi\agent\drone\nsh\hot-slots"
         )))
@@ -449,6 +449,8 @@ pub(crate) fn resolve_verified_hot_slot_in(
     }
 
     // 6. Verify packaged entry & host-manifest.json with locked handles and streaming SHA-256.
+    // Packaged Node unconditionally requires host-manifest.json, so require both locked handles here
+    // rather than spawning a broken hot slot only to crash on boot.
     let slot_entry = slot_dir.join(launcher::PACKAGED_ENTRY);
     let (guards, verified_hex) = match launcher::verify_packaged_entry(
         &slot_dir,
@@ -458,6 +460,9 @@ pub(crate) fn resolve_verified_hot_slot_in(
         Ok(v) => v,
         Err(err) => return skip(err),
     };
+    if guards.len() < 2 {
+        return skip("missing host-manifest.json in hot slot");
+    }
 
     Some(VerifiedHotSlot {
         slot_id: active_slot,
@@ -779,6 +784,13 @@ mod tests {
                 r"C:\Users\researcher\.pi\agent\drone\nsh\hot-slots"
             ))
         );
+        win_env.insert("USERPROFILE", OsString::from(r"C:\Users\researcher/"));
+        assert_eq!(
+            resolve_hot_slots_dir_for_os("windows", |k| win_env.get(k).cloned()),
+            Some(PathBuf::from(
+                r"C:\Users\researcher\.pi\agent\drone\nsh\hot-slots"
+            ))
+        );
 
         win_env.remove("USERPROFILE");
         win_env.insert("HOMEDRIVE", OsString::from("D:"));
@@ -802,5 +814,25 @@ mod tests {
             resolve_hot_slots_dir_for_os("windows", |k| poisoned_win.get(k).cloned()),
             None
         );
+    }
+
+    #[test]
+    fn missing_host_manifest_in_hot_slot_is_rejected_before_spawn() {
+        let slots_dir = make_temp_dir("missing-host-manifest");
+        let sk = test_signing_key(37);
+        let pk = sk.verifying_key().to_bytes();
+        let (slot_dir, _) = create_signed_slot(
+            &slots_dir,
+            "slot-no-hm",
+            &sk,
+            "0.40.3",
+            "0.40.0",
+            b"export {};\n",
+        );
+
+        fs::remove_file(slot_dir.join("host-manifest.json")).unwrap();
+        assert!(resolve_verified_hot_slot_in(&slots_dir, "0.40.2", &pk).is_none());
+
+        fs::remove_dir_all(slots_dir).unwrap();
     }
 }

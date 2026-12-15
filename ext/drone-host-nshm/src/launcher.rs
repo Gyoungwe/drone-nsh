@@ -32,6 +32,14 @@ pub(crate) fn is_hot_slot_bypassed() -> bool {
     HOT_SLOT_BYPASSED.load(Ordering::Acquire)
 }
 
+#[cfg(test)]
+pub(crate) static HOT_SLOT_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+pub(crate) fn reset_hot_slot_bypassed_for_test() {
+    HOT_SLOT_BYPASSED.store(false, Ordering::SeqCst);
+}
+
 /// Upper bound for streaming SHA-256 of the bundled host entry (64 MiB).
 const MAX_HOST_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 /// Upper bound for reading optional `host-manifest.json` (1 MiB).
@@ -1523,12 +1531,13 @@ mod tests {
 
     #[test]
     fn hot_slot_bypass_flag_and_packaged_command_envs() {
-        HOT_SLOT_BYPASSED.store(false, Ordering::SeqCst);
+        let _guard = HOT_SLOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        reset_hot_slot_bypassed_for_test();
         assert!(!is_hot_slot_bypassed());
         mark_hot_slot_failed();
         assert!(is_hot_slot_bypassed());
         // Reset so other tests in the process see a clean default state.
-        HOT_SLOT_BYPASSED.store(false, Ordering::SeqCst);
+        reset_hot_slot_bypassed_for_test();
 
         let entry = Path::new("/tmp/slot-a/nsh-host.mjs");
         let cmd_win = build_packaged_command(
