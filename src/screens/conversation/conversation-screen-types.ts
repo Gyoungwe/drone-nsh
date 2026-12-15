@@ -7,6 +7,7 @@ import type {
   SubagentHandoffSnapshot,
   WorkspaceEntry,
 } from "../../client";
+import type { OptimisticSessionEntry } from "../../app/optimistic-session";
 import type { InsectId } from "../../theme";
 import type { ResearchComposerSubmitPayload } from "../home";
 import type { AttachmentChipItem } from "./ConversationComposer";
@@ -55,6 +56,16 @@ export interface ConversationScreenProps {
   readonly onContextUsageChange?: (usage: ContextUsageSnapshot) => void;
   /** Triggered whenever session todos are loaded from `sessions.get`. */
   readonly onTodosChange?: (todos: readonly SessionTodoItem[]) => void;
+  /** Whether this keep-alive screen is currently active. */
+  readonly active?: boolean;
+  /** Current workspace path & compute host for single-line ComposerContextBar. */
+  readonly workspacePath?: string;
+  readonly computeHost?: string;
+  readonly todoDone?: number;
+  readonly todoTotal?: number;
+  /** Active optimistic session state while `sessions.create` is in flight or failed. */
+  readonly optimisticEntry?: OptimisticSessionEntry | null;
+  readonly onRetryOptimistic?: (pendingCreateId: string) => void;
   readonly testID?: string;
 }
 

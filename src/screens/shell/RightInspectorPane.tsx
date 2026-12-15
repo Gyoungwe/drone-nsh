@@ -12,7 +12,7 @@ import type {
 } from "../../client/types";
 import { language } from "../../i18n";
 import { CardFrame, MetaTag, V2Button } from "../../primitives";
-import { palette, TYPOGRAPHY } from "../../theme";
+import { palette, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
 import {
@@ -165,10 +165,10 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     <View
       testID={props.testID ?? "workbench-inspector"}
       style={{
+        ...(props.inSheet ? { backgroundColor: "transparent" } : surfaceProps("chrome")),
         width: props.inSheet ? "100%" : PAGE.inspector,
-        minHeight: props.inSheet ? 280 : undefined,
+        minHeight: props.inSheet ? 280 : 0,
         flex: props.inSheet ? 1 : undefined,
-        backgroundColor: palette().canvas,
         borderLeftWidth: props.inSheet ? 0 : 1,
         borderLeftColor: palette().border,
       }}

@@ -43,10 +43,11 @@ export type LiteratureSortMode = "year-desc" | "year-asc" | "title-asc" | "impor
 
 export interface LiteratureScreenProps {
   client: DroneClient;
-  /** Available center stage width (from WorkbenchShell/DroneApp, sidebar already subtracted). */
   stageWidth?: number;
   initialViewMode?: LiteratureViewMode;
   onAskDroneAboutPaper?: (paper: LiteratureRecord) => void;
+  active?: boolean;
+  onCatalogChanged?: () => void;
   testID?: string;
 }
 
@@ -470,6 +471,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
   const handlePaperDeleted = (paperId: string) => {
     const remaining = allRecords().filter((r) => r.id !== paperId);
     allRecords.set(remaining);
+    props.onCatalogChanged?.();
     const nextChecked = new Set(checkedIds());
     nextChecked.delete(paperId);
     checkedIds.set(nextChecked);
@@ -617,6 +619,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
           verificationFilter.set("all");
         }
         importOpen.set(false);
+        props.onCatalogChanged?.();
         void inspectRecord(created.id);
       } catch (err) {
         if (props.client === activeClient) {
@@ -633,26 +636,16 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
   const tableCompact = () => effectiveStageWidth() < 1040;
   const detailPaneWidth = () =>
     isWide() ? Math.round(effectiveStageWidth() * 0.44) : effectiveStageWidth();
-  const inReaderMode = () => previewOpen() && inspectedPaper() !== null;
-  const hasActiveFilter = () =>
-    debouncedQuery().trim().length > 0 ||
-    categoryFilter() !== "all" ||
-    verificationFilter() !== "all";
-
+  // Strict 0-idle WebView redline: unmount PDF WebView & cancel in-flight loads when hidden in KeepAliveSlot
+  effect(() => { if (props.active === false) closePreview(); });
+  const inReaderMode = () => props.active !== false && previewOpen() && inspectedPaper() !== null;
+  const hasActiveFilter = () => debouncedQuery().trim().length > 0 || categoryFilter() !== "all" || verificationFilter() !== "all";
   const activeQaHistory = (): readonly PaperQaTurn[] => {
     const paper = inspectedPaper();
-    if (!paper) return [];
-    return qaByPaper()[paper.id] ?? [];
+    return paper ? (qaByPaper()[paper.id] ?? []) : [];
   };
-
-  const importQuickCategories = (): string[] => {
-    const existing = availableCategories();
-    const merged = new Set<string>([...existing, ...DEFAULT_CATEGORIES]);
-    return [...merged];
-  };
-
-  const yearSortDirection = (): YearSortDirection =>
-    sortMode() === "year-asc" ? "asc" : "desc";
+  const importQuickCategories = (): string[] => [...new Set<string>([...availableCategories(), ...DEFAULT_CATEGORIES])];
+  const yearSortDirection = (): YearSortDirection => (sortMode() === "year-asc" ? "asc" : "desc");
 
   return (
     <View testID={props.testID ?? "literature-screen"} style={pageStyle()}>

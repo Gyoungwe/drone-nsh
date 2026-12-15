@@ -16,7 +16,7 @@ import {
   type UiIconName,
 } from "../../primitives";
 import { pathTail } from "../../text";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import {
   DEFAULT_SIDEBAR_PROJECT_PREFS,
@@ -84,6 +84,8 @@ export interface SidebarPaneProps {
   onOpenCommandPalette?: () => void;
   /** Compact/sheet mode flag (expands to full width inside EditorialSheet). */
   inSheet?: boolean;
+  /** Fill parent ResizablePanel width on desktop. */
+  fillWidth?: boolean;
   testID?: string;
 }
 
@@ -452,10 +454,11 @@ export function SidebarPane(props: SidebarPaneProps) {
     <View
       testID={props.testID ?? "workbench-sidebar"}
       style={{
-        width: props.inSheet ? "100%" : PAGE.sidebar,
-        flex: props.inSheet ? 1 : undefined,
-        backgroundColor: palette().surfaceSubtle,
-        borderRightWidth: props.inSheet ? 0 : 1,
+        ...(props.inSheet ? { backgroundColor: palette().surfaceSubtle } : surfaceProps("chrome")),
+        width: props.inSheet || props.fillWidth ? "100%" : PAGE.sidebar,
+        flex: 1,
+        minHeight: 0,
+        borderRightWidth: props.inSheet || props.fillWidth ? 0 : 1,
         borderRightColor: palette().border,
       }}
     >

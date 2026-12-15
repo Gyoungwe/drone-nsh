@@ -305,6 +305,8 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   // 4. Models & Providers domain: disable deepseek-r1 & test provider connectivity
   await app.press("id:settings-nav-models");
   await app.waitFor("id:settings-tab-models");
+  await app.press("id:provider-collapse-deepseek");
+  await app.waitFor("id:settings-model-toggle-deepseek-r1");
   await app.press("id:settings-model-toggle-deepseek-r1");
   await app.press("id:settings-test-provider-btn");
   await app.waitFor("id:settings-test-result-banner");
@@ -431,9 +433,13 @@ test("main screens share centered page bounds and expand with the workbench", as
       await app.waitFor("id:screen-" + route);
       const stage = app.layout("id:workbench-stage")!;
       const page = app.layout("id:screen-" + route)!;
-      expect(Math.abs(page.width - Math.min(stage.width, 1440)) < 2).toBe(true);
-      expect(Math.abs(page.x - stage.x - (stage.width - page.width) / 2) < 2).toBe(true);
-      expect(page.y).toBe(app.layout("id:workbench-topbar")!.height);
+      // Floating-card stage has a 1px hairline border + 6px breathing margin below TopBar
+      const innerStageWidth = stage.width - 2;
+      expect(Math.abs(page.width - Math.min(innerStageWidth, 1440)) <= 2).toBe(true);
+      expect(Math.abs(page.x - (stage.x + 1) - (innerStageWidth - page.width) / 2) <= 2).toBe(true);
+      const topBarBottom = app.layout("id:workbench-topbar")!.height;
+      expect(page.y).toBeGreaterThanOrEqual(topBarBottom);
+      expect(page.y).toBeLessThanOrEqual(topBarBottom + 10);
     }
   }
 });
@@ -459,6 +465,7 @@ test("assistant models are independent, persist across navigation and fall back 
 
   await app.press("id:sidebar-nav-settings");
   await app.press("id:settings-nav-models");
+  await app.press("id:provider-collapse-deepseek");
   await app.waitFor("id:settings-model-toggle-deepseek-r1");
   await app.press("id:settings-model-toggle-deepseek-r1");
   await app.press("id:sidebar-nav-squadron");

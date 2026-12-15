@@ -1,4 +1,4 @@
-import { cleanup, signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import { language } from "../../i18n";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { homeStr, type HomeStringKey } from "./strings";
@@ -6,6 +6,8 @@ import { homeStr, type HomeStringKey } from "./strings";
 export interface EditorialClockProps {
   /** Optional fixed date for deterministic rendering/tests. */
   now?: Date;
+  /** Whether the hosting keep-alive screen is active (pauses 30s tick while hidden). */
+  active?: boolean;
   /** Compact mode slightly reduces hero type scale. */
   compact?: boolean;
   testID?: string;
@@ -48,12 +50,14 @@ function formatEditorialDate(date: Date, lang: "zh" | "en"): string {
 export function EditorialClock(props: EditorialClockProps) {
   const tick = signal<Date>(props.now ?? new Date());
 
-  if (!props.now) {
+  effect(() => {
+    if (props.now || props.active === false) return;
+    tick.set(new Date());
     const timer = setInterval(() => {
       tick.set(new Date());
     }, 30_000);
-    cleanup(() => clearInterval(timer));
-  }
+    return () => clearInterval(timer);
+  });
 
   const currentDate = () => props.now ?? tick();
   const period = (): DayPeriod => resolveDayPeriod(currentDate().getHours());

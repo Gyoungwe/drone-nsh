@@ -1,6 +1,6 @@
 import { Text, View, type JSX } from "nsh";
 import { Dialog, Sheet } from "nsh/base";
-import { palette, RADIUS } from "../theme";
+import { palette, RADIUS, surfaceProps } from "../theme";
 import { V2Button } from "./V2Button";
 
 export interface EditorialModalAction {
@@ -163,16 +163,15 @@ export function EditorialSheet(props: EditorialSheetProps) {
   const side = props.side ?? "right";
   const isHorizontal = side === "left" || side === "right";
   const panelStyle = () => ({
+    ...surfaceProps("floating"),
     width: props.width ?? (isHorizontal ? 380 : "100%"),
     maxWidth: props.maxWidth ?? (isHorizontal ? "90%" : "100%"),
     ...(props.height !== undefined ? { height: props.height } : isHorizontal ? { height: "100%" as const } : {}),
-    backgroundColor: palette().surface,
     borderTopLeftRadius: side === "right" || side === "bottom" ? RADIUS.dialog : 0,
     borderTopRightRadius: side === "left" || side === "bottom" ? RADIUS.dialog : 0,
     borderBottomLeftRadius: side === "right" ? RADIUS.dialog : 0,
     borderBottomRightRadius: side === "left" ? RADIUS.dialog : 0,
     borderWidth: 1,
-    borderColor: palette().border,
     padding: props.padding ?? 20,
     gap: props.hideHeader ? 0 : 14,
   });
@@ -274,16 +273,15 @@ export function EditorialSheet(props: EditorialSheetProps) {
 
 export function modalStyle(maxWidth: number) {
   return {
+    ...surfaceProps("floating"),
     width: "92%",
     maxWidth,
     maxHeight: "84%",
     alignSelf: "center",
     marginHorizontal: "auto",
     marginVertical: "auto",
-    backgroundColor: palette().surface,
     borderRadius: RADIUS.dialog,
     borderWidth: 1,
-    borderColor: palette().border,
     padding: 20,
     gap: 14,
   } as const;

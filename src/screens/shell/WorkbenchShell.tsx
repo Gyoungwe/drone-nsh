@@ -1,20 +1,27 @@
-import { PAGE, isCompactWidth } from "../../theme/page";
+import { isNarrowShellWidth, PAGE } from "../../theme/page";
 import {
   computed,
   effect,
   horizontalSizeClass,
   keymap,
-  PanResponder,
   signal,
   View,
   windowSize,
 } from "nsh";
+import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { t } from "../../i18n";
-import {MemorySources} from "../conversation/Sources";
-import {railWidth,sessionTitle,workspaceLabel} from "../conversation/layout";
 import { HorizonStreamBar } from "../../motion";
 import { EditorialSheet } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { palette, RADIUS, shellBackdropStyle, surfaceProps } from "../../theme";
+import { MemorySources } from "../conversation/Sources";
+import { sessionTitle, workspaceLabel } from "../conversation/layout";
+import {
+  clampLeftSidebarWidth,
+  clampRightInspectorWidth,
+  loadPersistedPanelWidths,
+  saveLeftSidebarWidth,
+  saveRightInspectorWidth,
+} from "./layout-persistence";
 import { MobileTabBar } from "./MobileTabBar";
 import {
   RightInspectorPane,
@@ -36,37 +43,36 @@ import {
 export type { ArtifactPreviewInfo, InspectorMode, InspectorTodoItem, ShellRoute, ViewportMode, WorkbenchShellProps };
 
 /**
- * Unified Drone NSH Workbench Shell (Quiet Paper Light):
- * - Desktop: coplanar 3-pane workbench (6-item left rail + ultra-slim topbar & stage + adaptive right inspector)
- *   seated cleanly above a 27px full-width global plugin `StatusBar`.
- * - Compact / Mobile: bottom 44pt+ tab bar + EditorialSheet drawers.
+ * Unified Drone v0.41 Native Workbench Shell ("Warm Alabaster x Soft Light Glass"):
+ * - Desktop: 42px integrated hidden-titlebar TopBar with active session capsule tabs,
+ *   native dual-side `ResizablePanelGroup` (persisted widths), and 14px floating-card stage.
+ * - Compact (< 900px): bottom 44pt+ tab bar + EditorialSheet drawers.
  */
 export function WorkbenchShell(props: WorkbenchShellProps) {
   const internalSidebarOpen = signal(props.defaultSidebarOpen ?? true);
   const internalInspectorOpen = signal(props.defaultInspectorOpen ?? false);
   const mobileSessionsOpen = signal(false);
   const mobileInspectorOpen = signal(false);
+  const leftWidth = signal<number>(PAGE.sidebar);
+  const rightWidth = signal<number>(PAGE.inspector);
+  const dismissedTabIds = signal<ReadonlySet<string>>(new Set());
+
+  // Hydrate persisted left/right panel widths from Storage once
+  void loadPersistedPanelWidths().then(({ left, right }) => {
+    if (left !== null) leftWidth.set(left);
+    if (right !== null) rightWidth.set(right);
+  });
 
   const isCompact = computed(() => {
     const mode = props.viewportMode ?? "auto";
     if (mode === "compact") return true;
     if (mode === "desktop") return false;
-    return horizontalSizeClass() === "compact" || isCompactWidth(windowSize().width);
+    return horizontalSizeClass() === "compact" || isNarrowShellWidth(windowSize().width);
   });
 
   const desktopSidebarOpen = () =>
     props.sidebarOpen !== undefined ? props.sidebarOpen : internalSidebarOpen();
 
-  const requestedWidth = signal<number>(PAGE.inspector);
-  const available = () => windowSize().width - (desktopSidebarOpen() ? PAGE.sidebar : 0);
-  const width=()=>railWidth(requestedWidth(),available());
-  let start: number = PAGE.inspector;
-  const pan=PanResponder.create({
-    onStartShouldSetPanResponder:()=>true,
-    onMoveShouldSetPanResponder:()=>true,
-    onPanResponderGrant:()=>{start=width();},
-    onPanResponderMove:(_,gesture)=>requestedWidth.set(railWidth(start-gesture.dx,available())),
-  });
   const inspectorSupported = () =>
     props.route === "conversation" ||
     props.route === "projects" ||
@@ -80,21 +86,12 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       : internalInspectorOpen() || Boolean(props.previewArtifact);
   };
 
-  const resizableRail = () =>
-    props.route === "conversation" ||
-    props.route === "projects" ||
-    props.route === "knowledge" ||
-    props.route === "squadron" ||
-    (props.route === "settings" && Boolean(props.hasCustomInspector));
+  effect(() => {
+    props.onSidebarWidthChange?.(!isCompact() && desktopSidebarOpen() ? leftWidth() : 0);
+  });
 
   effect(() => {
-    const activeWidth =
-      !isCompact() && desktopInspectorOpen()
-        ? resizableRail()
-          ? width()
-          : PAGE.inspector
-        : 0;
-    props.onInspectorWidthChange?.(activeWidth);
+    props.onInspectorWidthChange?.(!isCompact() && desktopInspectorOpen() ? rightWidth() : 0);
   });
 
   const toggleSidebar = () => {
@@ -133,7 +130,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
 
   const headerTitle = () =>
     props.route === "conversation"
-      ? (sessionTitle(activeSession()?.title ?? t("nav.conversation")))
+      ? sessionTitle(activeSession()?.title ?? t("nav.conversation"))
       : t(ROUTE_TITLES[props.route]);
 
   const breadcrumbPrefix = () => {
@@ -153,8 +150,19 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   const isRunning = () => Boolean(activeSession()?.running);
 
   const handleSelectSession = (sessionId: string) => {
+    if (dismissedTabIds().has(sessionId)) {
+      const next = new Set(dismissedTabIds());
+      next.delete(sessionId);
+      dismissedTabIds.set(next);
+    }
     props.onSelectSession(sessionId);
     if (isCompact()) mobileSessionsOpen.set(false);
+  };
+
+  const handleDismissSessionTab = (sessionId: string) => {
+    const next = new Set(dismissedTabIds());
+    next.add(sessionId);
+    dismissedTabIds.set(next);
   };
 
   const handleNewSession = () => {
@@ -204,6 +212,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       onNewProject={props.onNewProject}
       onOpenCommandPalette={props.onOpenCommandPalette}
       inSheet={inSheet}
+      fillWidth={!inSheet}
     />
   );
 
@@ -218,7 +227,11 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       stageSummary={props.stageSummary}
       todos={props.todos}
       isRunning={isRunning()}
-      workspacePath={props.route==="conversation" ? workspaceLabel(props.workspacePath||activeSession()?.cwd||"") : props.workspacePath ?? activeSession()?.cwd}
+      workspacePath={
+        props.route === "conversation"
+          ? workspaceLabel(props.workspacePath || activeSession()?.cwd || "")
+          : (props.workspacePath ?? activeSession()?.cwd)
+      }
       showLegacyMemory={props.showLegacyMemory}
       memoryItems={props.memoryItems}
       onSaveMemory={props.onSaveMemory}
@@ -247,14 +260,14 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     <View
       testID={props.testID ?? "workbench-shell"}
       style={{
+        ...shellBackdropStyle(),
         flex: 1,
         width: "100%",
         height: "100%",
-        backgroundColor: palette().canvas,
         flexDirection: "column",
       }}
     >
-      {/* Full-width Coplanar TopBar (fixed outer left/right panel toggles, zero jump) */}
+      {/* Integrated 42px Native TitleBar TopBar with active session capsule tabs */}
       <TopBar
         compact={isCompact()}
         sidebarOpen={isCompact() ? mobileSessionsOpen() : desktopSidebarOpen()}
@@ -266,70 +279,145 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
         breadcrumbPrefix={breadcrumbPrefix()}
         title={headerTitle()}
         isRunning={isRunning()}
+        route={props.route}
+        sessions={props.sessions}
+        activeSessionId={props.activeSessionId}
+        dismissedSessionTabIds={dismissedTabIds()}
+        onSelectSession={handleSelectSession}
+        onDismissSessionTab={handleDismissSessionTab}
       />
 
-      {/* Main 3-Pane Coplanar Body (desktop push/split with zero scrim) */}
-      <View
-        style={{
-          flex: 1,
-          minHeight: 0,
-          flexDirection: isCompact() ? "column" : "row",
-        }}
-      >
-        <If when={!isCompact() && desktopSidebarOpen()}>
-          {renderSidebar(false)}
-        </If>
+      {/* Desktop: Native 3-Pane ResizablePanelGroup with Floating-Card Stage */}
+      <If when={!isCompact()}>
+        <View style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
+          <ResizablePanelGroup
+            testID="workbench-split-group"
+            axis="horizontal"
+            handleStyle={{ backgroundColor: "transparent", width: 1 }}
+            renderHandle={(ctx) => {
+              const isRightHandle =
+                desktopInspectorOpen() &&
+                ((desktopSidebarOpen() && ctx.index === 1) ||
+                  (!desktopSidebarOpen() && ctx.index === 0));
+              return (
+                <View
+                  testID={isRightHandle ? "rail-resize" : "sidebar-resize"}
+                  style={{
+                    height: 36,
+                    width: 3,
+                    borderRadius: RADIUS.pill,
+                    backgroundColor: palette().borderStrong,
+                  }}
+                />
+              );
+            }}
+          >
+            <ResizablePanel
+              testID="workbench-left-panel"
+              visible={desktopSidebarOpen()}
+              fixed={true}
+              size={leftWidth()}
+              minSize={PAGE.sidebarMin}
+              maxSize={PAGE.sidebarMax}
+              onResize={(e) => {
+                const clamped = clampLeftSidebarWidth(e.size);
+                leftWidth.set(clamped);
+                saveLeftSidebarWidth(clamped);
+              }}
+              style={{ flexDirection: "column", minHeight: 0, overflow: "hidden" }}
+            >
+              {renderSidebar(false)}
+            </ResizablePanel>
 
+            <ResizablePanel
+              testID="workbench-center-panel"
+              minSize={PAGE.stageMin}
+              style={{
+                flexDirection: "column",
+                minWidth: 0,
+                minHeight: 0,
+                padding: 6,
+              }}
+            >
+              <View
+                testID="workbench-stage"
+                style={{
+                  ...surfaceProps("stage"),
+                  flex: 1,
+                  flexDirection: "column",
+                  minWidth: 0,
+                  minHeight: 0,
+                  borderRadius: RADIUS.panel,
+                  borderWidth: 1,
+                  overflow: "hidden",
+                }}
+              >
+                <If when={isRunning()}>
+                  <HorizonStreamBar testID="workbench-running-stream" active={true} height={2} />
+                </If>
+                <View style={{ flex: 1, minHeight: 0 }}>{props.children}</View>
+              </View>
+            </ResizablePanel>
+
+            <ResizablePanel
+              testID={resolveRailTestID(props.route)}
+              visible={desktopInspectorOpen()}
+              fixed={true}
+              size={rightWidth()}
+              minSize={PAGE.inspectorMin}
+              maxSize={PAGE.inspectorMax}
+              onResize={(e) => {
+                const clamped = clampRightInspectorWidth(e.size);
+                rightWidth.set(clamped);
+                saveRightInspectorWidth(clamped);
+              }}
+              style={{
+                ...surfaceProps("chrome"),
+                flexDirection: "column",
+                minHeight: 0,
+                borderLeftWidth: 1,
+                overflow: "hidden",
+              }}
+            >
+              <View style={{ flex: 1, minHeight: 0 }}>
+                {renderInspector(true)}
+                <If when={props.route === "conversation" && !props.previewArtifact && !props.hasCustomInspector}>
+                  <MemorySources session={props.activeSessionId} />
+                </If>
+              </View>
+            </ResizablePanel>
+          </ResizablePanelGroup>
+        </View>
+      </If>
+
+      {/* Compact (< 900px): Single-column stage + bottom tab bar */}
+      <If when={isCompact()}>
         <View
           testID="workbench-stage"
           style={{
+            ...surfaceProps("stage"),
             flex: 1,
             minWidth: 0,
-            backgroundColor: palette().canvas,
+            minHeight: 0,
           }}
         >
           <If when={isRunning()}>
             <HorizonStreamBar testID="workbench-running-stream" active={true} height={2} />
           </If>
-
-          <View style={{ flex: 1, minHeight: 0 }}>
-            {props.children}
-          </View>
-
-          <If when={isCompact()}>
-            <MobileTabBar
-              route={props.route}
-              onRouteChange={handleRouteChange}
-            />
-          </If>
+          <View style={{ flex: 1, minHeight: 0 }}>{props.children}</View>
+          <MobileTabBar route={props.route} onRouteChange={handleRouteChange} />
         </View>
-
-        <If when={!isCompact() && desktopInspectorOpen()}>
-          <If when={resizableRail()}>
-            <View
-              testID={resolveRailTestID(props.route)}
-              style={{ width: width(), borderLeftWidth: 1, borderLeftColor: palette().border }}
-            >
-              {renderInspector(true)}
-              <If when={props.route === "conversation" && !props.previewArtifact && !props.hasCustomInspector}>
-                <MemorySources session={props.activeSessionId} />
-              </If>
-              <View
-                testID="rail-resize"
-                {...pan.panHandlers}
-                style={{ position: "absolute", top: 0, bottom: 0, left: -5, width: 12, justifyContent: "center", alignItems: "center" }}
-              >
-                <View style={{ height: 38, width: 3, backgroundColor: palette().borderStrong, borderRadius: RADIUS.pill }} />
-              </View>
-            </View>
-          </If>
-          <If when={!resizableRail()}>{renderInspector(false)}</If>
-        </If>
-      </View>
+      </If>
 
       {/* Global Bottom Plugin StatusBar (desktop) */}
       <If when={!isCompact() && (props.statusBarItems?.length ?? 0) > 0}>
-        <StatusBar items={(props.statusBarItems ?? []).map(item=>item.id==="project" && workspaceLabel(item.label)!==item.label?{...item,label:workspaceLabel(item.label),detail:undefined}:item)} />
+        <StatusBar
+          items={(props.statusBarItems ?? []).map((item) =>
+            item.id === "project" && workspaceLabel(item.label) !== item.label
+              ? { ...item, label: workspaceLabel(item.label), detail: undefined }
+              : item,
+          )}
+        />
       </If>
 
       {/* Compact / Mobile Sheets */}
@@ -352,7 +440,9 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
           onClose={() => mobileInspectorOpen.set(false)}
         >
           {renderInspector(true)}
-          <If when={props.route==="conversation" && !props.previewArtifact}><MemorySources session={props.activeSessionId}/></If>
+          <If when={props.route === "conversation" && !props.previewArtifact}>
+            <MemorySources session={props.activeSessionId} />
+          </If>
         </EditorialSheet>
       </If>
     </View>

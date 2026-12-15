@@ -49,7 +49,7 @@ export interface KnowledgeScreenProps {
   memoryRevision?: number;
   knowledgeRevision?: number;
   knowledgeFocusPath?: string | null;
-  initialTab?: KnowledgeTopTab;
+  initialTab?: KnowledgeTopTab; active?: boolean;
   testID?: string;
 }
 
@@ -874,7 +874,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
 
           <View style={{ flex: 1, minWidth: 0 }}>
             <KnowledgeEditor
-              vaultPath={activeVault()?.path}
+              active={props.active} vaultPath={activeVault()?.path}
               noVaultBound={noVaultBound()}
               onBindVault={openVaultModal}
               anchors={anchors}

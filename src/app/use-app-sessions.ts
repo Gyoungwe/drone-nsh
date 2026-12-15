@@ -16,6 +16,7 @@ import type { SettingsTabId } from "../screens/settings";
 import type { ShellRoute } from "../screens/shell";
 import type { InsectId } from "../theme";
 import { defaultInspectorOpenForRoute, type DroneAppState } from "./app-helpers";
+import { bindOptimisticSessionActions, isOptimisticSessionId } from "./optimistic-session";
 import type { AppClientSync } from "./use-app-client-sync";
 
 export function createAppSessionActions(
@@ -26,12 +27,12 @@ export function createAppSessionActions(
     readonly invalidateArtifactPreview: () => void;
   },
 ) {
-  let firstTurn: { sessionId: string; prompt: ResearchComposerSubmitPayload } | undefined;
+  const firstTurns = new Map<string, ResearchComposerSubmitPayload>();
 
   const takeFirstTurn = (sessionId: string) => {
-    if (firstTurn?.sessionId !== sessionId) return;
-    const { prompt } = firstTurn;
-    firstTurn = undefined;
+    const prompt = firstTurns.get(sessionId);
+    if (!prompt) return;
+    firstTurns.delete(sessionId);
     return prompt;
   };
 
@@ -90,55 +91,24 @@ export function createAppSessionActions(
     if (prev !== "conversation") {
       trackUsageEvent(cur, "ui", "screen:chat");
     }
-    void sync.refreshSessionContext(sessionId, cur);
+    // Perf P3: ConversationScreen calls `sessions.get(sessionId)` which already returns
+    // `context` & `todos`; avoid firing a duplicate concurrent `contextUsage` RPC here.
     if (targetCwd) {
       void sync.refreshWorkspaceFiles(targetCwd, cur);
     }
   };
 
-  const createNewSession = async (options?: {
-    title?: string;
-    initialPrompt?: string;
-    home?: ResearchComposerSubmitPayload;
-    botId?: InsectId;
-    cwd?: string;
-  }) => {
-    if (state.leavingBlocked()) return;
-    const cur = state.client();
-    const bot = options?.botId ?? state.activeBot();
-    const cwd = options?.cwd ?? state.activeCwd();
-    const created = await cur.sessions.create({
-      cwd,
-      title: options?.title,
-      botId: bot,
-      modelRef: options?.home?.modelId || undefined,
-      thinkingLevel: options?.home?.thinkingLevel,
-    });
-    if (state.client() !== cur) return created;
-    sync.resetStreamContextFlag();
-    if (options?.home) firstTurn = { sessionId: created.id, prompt: options.home };
-    batch(() => {
-      if (!cwd) state.defaultCwd.set(created.cwd);
-      state.activeBot.set(bot);
-      state.activeCwd.set(cwd);
-      state.sessions.update((list) => [created, ...list.filter((s) => s.id !== created.id)]);
-      state.activeSessionId.set(created.id);
-      state.stageSummary.set(undefined);
-      state.todos.set([]);
-      state.contextUsage.set(
-        sync.createEmptyContextUsage(state.models(), options?.home?.modelId || state.selectedModelId()),
-      );
-      state.route.set("conversation");
-      state.inspectorOpen.set(true);
-    });
-    void sync.refreshSessionContext(created.id, cur);
-    void sync.refreshWorkspaceFiles(cwd, cur);
-
-    if (options?.initialPrompt) {
-      void cur.sessions.send(created.id, options.initialPrompt).catch(() => {});
-    }
-    return created;
-  };
+  const {
+    createNewSession,
+    optimisticEntry,
+    retryOptimisticSession,
+    dismissOptimisticSession,
+  } = bindOptimisticSessionActions(state, sync, {
+    onSetFirstTurn: (sessionId, prompt) => {
+      firstTurns.set(sessionId, prompt);
+    },
+    onFallbackHome: () => applyRouteAndInspectorDefault("home"),
+  });
 
   const openConversation = () => {
     if (state.route() !== "conversation" && state.leavingBlocked()) return;
@@ -286,6 +256,10 @@ export function createAppSessionActions(
   };
 
   const archiveSession = async (sessionId: string) => {
+    if (isOptimisticSessionId(sessionId)) {
+      dismissOptimisticSession(sessionId);
+      return;
+    }
     const cur = state.client();
     await cur.sessions.archive(sessionId);
     if (state.client() !== cur) return;
@@ -306,6 +280,7 @@ export function createAppSessionActions(
   };
 
   const renameSession = async (sessionId: string, title: string) => {
+    if (isOptimisticSessionId(sessionId)) return;
     const trimmed = title.trim();
     if (!trimmed) return;
     const cur = state.client();
@@ -321,6 +296,10 @@ export function createAppSessionActions(
   };
 
   const deleteSession = async (sessionId: string) => {
+    if (isOptimisticSessionId(sessionId)) {
+      dismissOptimisticSession(sessionId);
+      return;
+    }
     const cur = state.client();
     if (cur.sessions.delete) {
       await cur.sessions.delete(sessionId);
@@ -344,6 +323,7 @@ export function createAppSessionActions(
   };
 
   const moveSessionToProject = async (sessionId: string, targetCwd: string) => {
+    if (isOptimisticSessionId(sessionId)) return;
     const cur = state.client();
     if (!cur.sessions.moveToProject) return;
     const wasActive = state.activeSessionId() === sessionId;
@@ -418,6 +398,9 @@ export function createAppSessionActions(
     openSettings,
     takeFirstTurn,
     createNewSession,
+    optimisticEntry,
+    retryOptimisticSession,
+    dismissOptimisticSession,
     createNewSessionInProject,
     createSessionInProject,
     renameProject,

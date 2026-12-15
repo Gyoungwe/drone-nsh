@@ -38,7 +38,7 @@ export interface KnowledgeEditorProps {
   noteContext?: NoteContext | null;
   draft: string;
   onLink?: (url: string) => void;
-  mode: KnowledgeEditorMode;
+  mode: KnowledgeEditorMode; active?: boolean;
   loading?: boolean;
   applying?: boolean;
   mutatingNote?: boolean;
@@ -91,7 +91,7 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
 
   // Bind Cmd+S / Ctrl+S in source mode to save immediately
   effect(() => {
-    if (props.mode !== "edit" || !props.document) return;
+    if (props.active === false || props.mode !== "edit" || !props.document) return;
     return keymap.bind({
       "mod+s": () => {
         if (isDirty() && !props.applying) {

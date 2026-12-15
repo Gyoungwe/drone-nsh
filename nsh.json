@@ -10,6 +10,8 @@
     }
   },
   "capabilities": {
+    "application": true,
+    "windows": true,
     "webview": { "hosts": [] },
     "clipboard": true,
     "openUrl": { "schemes": ["https", "http"] }
