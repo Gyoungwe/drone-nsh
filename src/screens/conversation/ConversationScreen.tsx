@@ -37,52 +37,14 @@ import {
 } from "./stream-buffer";
 import { ct } from "./strings";
 import { SubagentChildView } from "./SubagentChildView";
+import {
+  type ConversationPerfMetrics,
+  type ConversationScreenProps,
+  filterVisibleMessages,
+  selectActiveChildren,
+} from "./conversation-screen-types";
 
-export interface ConversationPerfMetrics {
-  readonly batcher: StreamBatcherMetrics;
-  readonly messageCount: number;
-  readonly stressRenderMs?: number;
-}
-
-export interface ConversationScreenProps {
-  project?: string;
-  workspaceFiles?: readonly import("../../client").WorkspaceEntry[];
-  readonly client: DroneClient;
-  readonly sessionId: string;
-  /** Coalescing window in ms for `StreamDeltaBatcher` (default 50). */
-  readonly flushIntervalMs?: number;
-  readonly takeFirstTurn?: (id: string) => import("../home").ResearchComposerSubmitPayload | undefined;
-  readonly initialAttachments?: readonly AttachmentChipItem[];
-  /** Triggered when the user clicks an attachment chip (e.g. open right-rail preview). */
-  readonly onOpenAttachment?: (attachment: AttachmentChipItem) => void;
-  /** Triggered when a Markdown link in an assistant message is pressed. */
-  readonly onOpenLink?: (url: string) => void;
-  /** Triggered after the built-in 200-turn stress dataset is injected. */
-  readonly onLoadStress200?: (info: {
-    turnCount: number;
-    messageCount: number;
-    renderMs: number;
-  }) => void;
-  readonly onMetricsChange?: (metrics: ConversationPerfMetrics) => void;
-  /** Monotonic counter to trigger 200-turn stress test externally (e.g. from CommandPalette). */
-  readonly stressTrigger?: number;
-  /** Optional synthetic turn generator injected by stress-test harnesses. */
-  readonly buildStressTurns?: (count: number) => ChatMessage[];
-  /** Active insect bot role for on-demand switching in the composer toolbar. */
-  readonly selectedBot?: InsectId;
-  readonly onSelectBot?: (botId: InsectId) => void;
-  /** Available models for the composer quick selector (only `enabled === true` shown). */
-  readonly models?: readonly ModelInfo[];
-  readonly selectedModelId?: string;
-  readonly onSelectModel?: (modelId: string) => void;
-  /** Triggered when the user clicks "从此处分叉" in a turn-end metadata row. */
-  readonly onForkMessage?: (message: ChatMessage) => void;
-  /** Triggered whenever conversation context usage is loaded or refreshed. */
-  readonly onContextUsageChange?: (usage: ContextUsageSnapshot) => void;
-  /** Triggered whenever session todos are loaded from `sessions.get`. */
-  readonly onTodosChange?: (todos: readonly SessionTodoItem[]) => void;
-  readonly testID?: string;
-}
+export type { ConversationPerfMetrics, ConversationScreenProps } from "./conversation-screen-types";
 
 
 
@@ -133,19 +95,8 @@ export function ConversationScreen(props: ConversationScreenProps) {
   );
   const copiedMessageId = signal<string | null>(null);
   const stressBadge = signal<{ count: number; renderMs: number } | null>(null);
-  const isActiveHandoff = (child?: SubagentHandoffSnapshot | null): child is SubagentHandoffSnapshot =>
-    Boolean(child && (child.status === "running" || child.status === "blocked"));
-  const activeChildren = () => messages().flatMap(row => {
-    const child = row.subagentHandoff;
-    return isActiveHandoff(child) ? [child] : [];
-  });
-  const visibleMessages = () => messages().filter(row => !(
-    row.role === "assistant" &&
-    isActiveHandoff(row.subagentHandoff) &&
-    !row.content.trim() &&
-    !(row.processSteps && row.processSteps.length > 0) &&
-    !row.stage
-  ));
+  const activeChildren = () => selectActiveChildren(messages());
+  const visibleMessages = () => filterVisibleMessages(messages());
   const activeSubagent = signal<SubagentHandoffSnapshot | null>(null);
   const batchMetrics = signal<StreamBatcherMetrics>({
     receivedChunks: 0,

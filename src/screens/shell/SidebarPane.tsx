@@ -36,6 +36,7 @@ import {
   type SidebarProjectPrefs,
 } from "./sidebar-projects";
 import { shellStr } from "./strings";
+import { SidebarProjectHeader } from "./SidebarRowActions";
 
 export type ShellRoute =
   | "home"
@@ -673,87 +674,23 @@ export function SidebarPane(props: SidebarPaneProps) {
               const hasMoreSessions = () =>
                 !hasQuery() && group().sessions.length > DEFAULT_VISIBLE_SESSIONS_PER_PROJECT;
 
-              const projectHovered = signal(false);
-              const showProjectAdd = () => projectHovered() || containsActive();
-
               const projectHeaderRow = (
-                <View
-                  onMouseEnter={() => projectHovered.set(true)}
-                  onMouseLeave={() => projectHovered.set(false)}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 4,
-                    paddingHorizontal: 6,
-                    paddingVertical: 5,
-                    borderRadius: RADIUS.control,
-                    backgroundColor: containsActive() ? palette().surface : "transparent",
-                  }}
-                  hoverStyle={{ backgroundColor: palette().surfaceHover }}
-                >
-                  <Button
-                    testID={`sidebar-project-toggle-${groupIdx()}`}
-                    accessibilityState={{ expanded: isExpanded() }}
-                    onPress={() =>
-                      updatePrefs((cur) => toggleCollapsedGroup(cur, group().key))
+                <SidebarProjectHeader
+                  groupIndex={groupIdx()}
+                  label={group().label}
+                  daily={group().daily}
+                  sessionCount={group().sessions.length}
+                  expanded={isExpanded()}
+                  containsActive={containsActive()}
+                  onToggle={() => updatePrefs((cur) => toggleCollapsedGroup(cur, group().key))}
+                  onNewSession={() => {
+                    if (props.onNewSessionInProject) {
+                      props.onNewSessionInProject(group().cwd);
+                    } else {
+                      props.onNewSession();
                     }
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 5,
-                    }}
-                  >
-                    <UiIcon
-                      name={isExpanded() ? "chevron-down" : "chevron-right"}
-                      size={12}
-                      color={palette().inkSubtle}
-                      strokeWidth={1.6}
-                    />
-                    <UiIcon
-                      name={group().daily ? "sparkles" : isExpanded() ? "folder-open" : "folder"}
-                      size={13}
-                      color={containsActive() ? palette().ink : palette().inkSubtle}
-                      strokeWidth={1.5}
-                    />
-                    <Text
-                      style={{
-                        flex: 1,
-                        fontSize: TYPOGRAPHY.fontSize.xs,
-                        fontWeight: containsActive() ? "600" : "500",
-                        color: containsActive() ? palette().ink : palette().inkMuted,
-                        numberOfLines: 1,
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {group().label}
-                    </Text>
-                  </Button>
-
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
-                    <CountBadge count={group().sessions.length} />
-                    <View style={{ opacity: showProjectAdd() ? 1 : 0 }}>
-                      <V2Button
-                        testID={`sidebar-project-new-session-${groupIdx()}`}
-                        variant="ghost"
-                        size="xs"
-                        iconOnly
-                        accessibilityLabel={`${shellStr("sidebar.project.newSession")}: ${group().label}`}
-                        onPress={() => {
-                          if (props.onNewSessionInProject) {
-                            props.onNewSessionInProject(group().cwd);
-                          } else {
-                            props.onNewSession();
-                          }
-                        }}
-                      >
-                        <UiIcon name="plus" size={13} color={palette().inkSubtle} strokeWidth={1.6} />
-                      </V2Button>
-                    </View>
-                  </View>
-                </View>
+                  }}
+                />
               );
 
               return (

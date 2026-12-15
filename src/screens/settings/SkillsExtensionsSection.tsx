@@ -33,6 +33,7 @@ import {
   sanitizeSkillMarkdown,
 } from "./helpers";
 import { SkillCatalogModal } from "./SkillCatalogModal";
+import { SkillRepoUpdateBar, SkillRowItem } from "./SkillRepoUpdateBar";
 import { settingsT } from "./strings";
 
 export interface SkillsExtensionsSectionProps {
@@ -613,185 +614,30 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
                   }
                   trailing={
                     group().repoUrl ? (
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                        <If when={Boolean(getRepoUpdateInfo(group().repo)?.updateAvailable)}>
-                          <StatusChip tone="warn">
-                            {isZh() ? "有更新" : "Update"}
-                          </StatusChip>
-                        </If>
-                        <If
-                          when={
-                            !getRepoUpdateInfo(group().repo)?.updateAvailable &&
-                            Boolean(getRepoUpdateInfo(group().repo)?.installedCommit)
-                          }
-                        >
-                          <MetaTag>
-                            {(getRepoUpdateInfo(group().repo)?.installedCommit ?? "").slice(0, 7)}
-                          </MetaTag>
-                        </If>
-                        <If when={Boolean(props.client.settings.updateSkillRepo)}>
-                          <V2Button
-                            testID={`settings-repo-update-${group().repo}`}
-                            variant={getRepoUpdateInfo(group().repo)?.updateAvailable ? "primary" : "secondary"}
-                            size="xs"
-                            busy={updatingRepo() === group().repo}
-                            disabled={Boolean(updatingRepo())}
-                            onPress={() => void handleUpdateRepo(group().repo)}
-                          >
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                              <UiIcon
-                                name="refresh-cw"
-                                size={11}
-                                color={
-                                  getRepoUpdateInfo(group().repo)?.updateAvailable
-                                    ? palette().primaryForeground
-                                    : palette().inkMuted
-                                }
-                              />
-                              <Text
-                                style={{
-                                  fontSize: 11,
-                                  color: getRepoUpdateInfo(group().repo)?.updateAvailable
-                                    ? palette().primaryForeground
-                                    : palette().ink,
-                                }}
-                              >
-                                {updatingRepo() === group().repo
-                                  ? settingsT("updatingButton")
-                                  : settingsT("updateButton")}
-                              </Text>
-                            </View>
-                          </V2Button>
-                        </If>
-                        <V2Button
-                          testID={`settings-repo-open-${group().repo}`}
-                          variant="secondary"
-                          size="xs"
-                          onPress={() => {
-                            const url = group().repoUrl;
-                            if (url) openSafePreviewLink(url);
-                          }}
-                        >
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                            <Text style={{ fontSize: 11, color: palette().ink }}>
-                              {isZh() ? "仓库" : "Repo"}
-                            </Text>
-                            <UiIcon name="external-link" size={11} color={palette().inkMuted} />
-                          </View>
-                        </V2Button>
-                      </View>
+                      <SkillRepoUpdateBar
+                        repo={group().repo}
+                        repoUrl={group().repoUrl!}
+                        updateInfo={getRepoUpdateInfo(group().repo)}
+                        canUpdateRepo={Boolean(props.client.settings.updateSkillRepo)}
+                        updatingRepo={updatingRepo()}
+                        onUpdateRepo={(repo) => void handleUpdateRepo(repo)}
+                      />
                     ) : undefined
                   }
                 >
                   <View style={{ paddingLeft: 16, paddingBottom: 4, gap: 2 }}>
                       <Each of={group().items} key={(sk) => sk.id}>
-                        {(sk, sIdx) => {
-                          const usageCount = () => sk().usageCount ?? 0;
-                          const isHot = () => usageCount() >= 5;
-                          return (
-                            <View
-                              style={{
-                                flexDirection: "row",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                gap: 10,
-                                paddingVertical: 8,
-                                borderTopWidth: sIdx() === 0 ? 0 : 1,
-                                borderTopColor: palette().border,
-                              }}
-                            >
-                              <Button
-                                testID={`settings-skill-select-${sk().id}`}
-                                onPress={() => handleSelectSkill(sk())}
-                                style={{ flex: 1, gap: 3, minWidth: 0 }}
-                              >
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                                  <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
-                                    {sk().name}
-                                  </Text>
-                                  <If when={Boolean(sk().version)}>
-                                    <MetaTag>{`v${sk().version}`}</MetaTag>
-                                  </If>
-                                </View>
-                                <Text
-                                  style={{
-                                    fontSize: 11,
-                                    color: palette().inkMuted,
-                                    lineHeight: 16,
-                                    numberOfLines: 2,
-                                    textOverflow: "ellipsis",
-                                  }}
-                                >
-                                  {isZh() ? sk().summaryZh : sk().summaryEn}
-                                </Text>
-                              </Button>
-
-                              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                                <View
-                                  testID={`settings-skill-usage-${sk().id}`}
-                                  style={{
-                                    flexDirection: "row",
-                                    alignItems: "center",
-                                    gap: 4,
-                                    paddingHorizontal: usageCount() > 0 ? 8 : 4,
-                                    paddingVertical: 2,
-                                    borderRadius: RADIUS.pill,
-                                    backgroundColor:
-                                      usageCount() > 0 ? palette().surfaceSubtle : "transparent",
-                                    borderWidth: usageCount() > 0 ? 1 : 0,
-                                    borderColor: palette().border,
-                                  }}
-                                >
-                                  <If when={isHot()}>
-                                    <View
-                                      style={{
-                                        width: 5,
-                                        height: 5,
-                                        borderRadius: RADIUS.pill,
-                                        backgroundColor: palette().ok,
-                                      }}
-                                    />
-                                  </If>
-                                  <Text
-                                    style={{
-                                      fontSize: 10,
-                                      fontWeight: usageCount() > 0 ? "600" : "400",
-                                      color: usageCount() > 0 ? palette().ink : palette().inkSubtle,
-                                      fontVariant: [...TYPOGRAPHY.tabularNums],
-                                    }}
-                                  >
-                                    {usageCount() > 0
-                                      ? settingsT("skillUsageCount", { count: usageCount() })
-                                      : settingsT("skillUsageUnused")}
-                                  </Text>
-                                </View>
-
-                                <If when={Boolean(sk().updatable)}>
-                                  <V2Button
-                                    testID={`settings-skill-update-${sk().id}`}
-                                    variant="secondary"
-                                    size="xs"
-                                    disabled={updatingSkillId() === sk().id}
-                                    onPress={() => void handleUpdateSkill(sk())}
-                                  >
-                                    {updatingSkillId() === sk().id ? settingsT("updatingButton") : settingsT("updateButton")}
-                                  </V2Button>
-                                </If>
-
-                                <If when={isRemovableSkill(sk())}>
-                                  <V2Button
-                                    testID={`settings-skill-remove-${sk().id}`}
-                                    variant="ghost"
-                                    size="xs"
-                                    onPress={() => pendingRemoveSkill.set(sk())}
-                                  >
-                                    {settingsT("skillUninstallBtn")}
-                                  </V2Button>
-                                </If>
-                              </View>
-                            </View>
-                          );
-                        }}
+                        {(sk, sIdx) => (
+                          <SkillRowItem
+                            skill={sk()}
+                            index={sIdx()}
+                            updating={updatingSkillId() === sk().id}
+                            removable={isRemovableSkill(sk())}
+                            onSelect={() => handleSelectSkill(sk())}
+                            onUpdate={() => void handleUpdateSkill(sk())}
+                            onRequestRemove={() => pendingRemoveSkill.set(sk())}
+                          />
+                        )}
                       </Each>
                     </View>
                   </Fold>
@@ -804,117 +650,19 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
         <If when={sortMode() === "usage" && sortedByUsageSkills().length > 0}>
           <View testID="settings-skills-usage-list" style={{ gap: 2 }}>
             <Each of={sortedByUsageSkills()} key={(sk) => sk.id}>
-              {(sk, sIdx) => {
-                const usageCount = () => sk().usageCount ?? 0;
-                const isHot = () => usageCount() >= 5;
-                return (
-                  <View
-                    testID={`settings-skill-usage-row-${sIdx()}`}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 10,
-                      paddingVertical: 8,
-                      borderTopWidth: sIdx() === 0 ? 0 : 1,
-                      borderTopColor: palette().border,
-                    }}
-                  >
-                    <Button
-                      testID={`settings-skill-select-${sk().id}`}
-                      onPress={() => handleSelectSkill(sk())}
-                      style={{ flex: 1, gap: 3, minWidth: 0 }}
-                    >
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                        <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
-                          {sk().name}
-                        </Text>
-                        <If when={Boolean(sk().version)}>
-                          <MetaTag>{`v${sk().version}`}</MetaTag>
-                        </If>
-                        <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
-                          {normalizeSkillRepo(sk().repo)}
-                        </Text>
-                      </View>
-                      <Text
-                        style={{
-                          fontSize: 11,
-                          color: palette().inkMuted,
-                          lineHeight: 16,
-                          numberOfLines: 2,
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {isZh() ? sk().summaryZh : sk().summaryEn}
-                      </Text>
-                    </Button>
-
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <View
-                        testID={`settings-skill-usage-${sk().id}`}
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 4,
-                          paddingHorizontal: usageCount() > 0 ? 8 : 4,
-                          paddingVertical: 2,
-                          borderRadius: RADIUS.pill,
-                          backgroundColor:
-                            usageCount() > 0 ? palette().surfaceSubtle : "transparent",
-                          borderWidth: usageCount() > 0 ? 1 : 0,
-                          borderColor: palette().border,
-                        }}
-                      >
-                        <If when={isHot()}>
-                          <View
-                            style={{
-                              width: 5,
-                              height: 5,
-                              borderRadius: RADIUS.pill,
-                              backgroundColor: palette().ok,
-                            }}
-                          />
-                        </If>
-                        <Text
-                          style={{
-                            fontSize: 10,
-                            fontWeight: usageCount() > 0 ? "600" : "400",
-                            color: usageCount() > 0 ? palette().ink : palette().inkSubtle,
-                            fontVariant: [...TYPOGRAPHY.tabularNums],
-                          }}
-                        >
-                          {usageCount() > 0
-                            ? settingsT("skillUsageCount", { count: usageCount() })
-                            : settingsT("skillUsageUnused")}
-                        </Text>
-                      </View>
-
-                      <If when={Boolean(sk().updatable)}>
-                        <V2Button
-                          testID={`settings-skill-update-${sk().id}`}
-                          variant="secondary"
-                          size="xs"
-                          disabled={updatingSkillId() === sk().id}
-                          onPress={() => void handleUpdateSkill(sk())}
-                        >
-                          {updatingSkillId() === sk().id ? settingsT("updatingButton") : settingsT("updateButton")}
-                        </V2Button>
-                      </If>
-
-                      <If when={isRemovableSkill(sk())}>
-                        <V2Button
-                          testID={`settings-skill-remove-${sk().id}`}
-                          variant="ghost"
-                          size="xs"
-                          onPress={() => pendingRemoveSkill.set(sk())}
-                        >
-                          {settingsT("skillUninstallBtn")}
-                        </V2Button>
-                      </If>
-                    </View>
-                  </View>
-                );
-              }}
+              {(sk, sIdx) => (
+                <SkillRowItem
+                  skill={sk()}
+                  index={sIdx()}
+                  rowTestID={`settings-skill-usage-row-${sIdx()}`}
+                  showRepoName={true}
+                  updating={updatingSkillId() === sk().id}
+                  removable={isRemovableSkill(sk())}
+                  onSelect={() => handleSelectSkill(sk())}
+                  onUpdate={() => void handleUpdateSkill(sk())}
+                  onRequestRemove={() => pendingRemoveSkill.set(sk())}
+                />
+              )}
             </Each>
           </View>
         </If>

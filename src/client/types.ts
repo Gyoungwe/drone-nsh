@@ -27,6 +27,21 @@ import type {
 } from "./session-types";
 
 export type * from "./session-types";
+export type * from "./types-v0403";
+
+import type {
+  LocalLayaInstallState,
+  LocalLayaStatusView,
+  AddMcpServerInput,
+  UpdateMcpServerPatch,
+  OpsDeleteJobResult,
+  OpsClearFinishedJobsResult,
+  SkillRepoUpdateCheckResult,
+  SkillRepoUpdateResult,
+  McpToolInfo,
+  McpServerRefreshResult,
+  LocalLayaUpdateCheckResult,
+} from "./types-v0403";
 
 export type {
   AccountQuotaProviderItem, AccountQuotaSnapshot, MemoryItem, MemoryProposal, ResolveProposalOptions,
@@ -42,9 +57,6 @@ export type {
   HotUpdateApplyResult, HomebrewUpgradeResult, FastBrainDecisionPointKey, FastBrainDecisionPoint,
   FastBrainCorpusStats, FastBrainCorpusExportMode, FastBrainCorpusExportResult,
   FastBrainCorpusClearResult, FastBrainPatchInput,
-  OpsDeleteJobInput, OpsDeleteJobResult, OpsClearFinishedJobsResult,
-  SkillRepoUpdateCheckItem, SkillRepoUpdateCheckResult, SkillRepoUpdateInput, SkillRepoUpdateResult,
-  McpToolInfo, McpServerRefreshResult, LocalLayaUpdateCheckResult,
 } from "./protocol.generated";
 
 import type {
@@ -85,7 +97,6 @@ import type {
   ConnectorTransport,
   ConnectorAuthKind,
   ConnectorAccessMode,
-  LocalLayaRuntimeState,
   MobileLinkDevice,
   StatusBarItem as ProtocolStatusBarItem,
   BuiltinExtensionInfo as ProtocolBuiltinExtensionInfo,
@@ -99,8 +110,6 @@ import type {
   ConnectorCatalogItem as ProtocolConnectorCatalogItem,
   ConnectorCatalogBrowseResult as ProtocolConnectorCatalogBrowseResult,
   InstallCatalogConnectorResult as ProtocolInstallCatalogConnectorResult,
-  LocalLayaInstallProgress as ProtocolLocalLayaInstallProgress,
-  LocalLayaStatusView as ProtocolLocalLayaStatusView,
   FastBrainStatus as ProtocolFastBrainStatus,
   DroneEvent as ProtocolDroneEvent,
   UpdateStatusSnapshot,
@@ -111,13 +120,6 @@ import type {
   FastBrainCorpusExportMode,
   FastBrainCorpusExportResult,
   FastBrainCorpusClearResult,
-  OpsDeleteJobResult,
-  OpsClearFinishedJobsResult,
-  SkillRepoUpdateCheckResult,
-  SkillRepoUpdateResult,
-  McpToolInfo,
-  McpServerRefreshResult,
-  LocalLayaUpdateCheckResult,
 } from "./protocol.generated";
 
 export interface KnowledgeRelationItem extends Omit<ProtocolKnowledgeRelationItem, "tags"> {
@@ -222,38 +224,6 @@ export interface InstallCatalogConnectorResult
   readonly connectorId?: string;
   readonly authKind?: ConnectorCatalogAuthKind;
   readonly integration?: IntegrationToggleEntry;
-}
-
-export type LocalLayaInstallState =
-  | LocalLayaRuntimeState
-  | "not_installed"
-  | "downloading"
-  | "ready";
-
-export interface LocalLayaInstallProgress
-  extends Partial<Omit<ProtocolLocalLayaInstallProgress, "stage">> {
-  readonly stage?: string;
-}
-
-export interface LocalLayaStatusView
-  extends Omit<
-    ProtocolLocalLayaStatusView,
-    "state" | "runtimeReady" | "platformSupported" | "modelId" | "modelSource" | "modelDir" | "diskBytes" | "progress"
-  > {
-  readonly state: LocalLayaInstallState;
-  readonly runtimeReady?: boolean;
-  readonly platformSupported?: boolean;
-  readonly modelId?: string | null;
-  readonly modelSource?: string | null;
-  readonly modelDir?: string | null;
-  readonly diskBytes?: number;
-  readonly dir?: string;
-  readonly repoId?: string;
-  readonly fileName?: string;
-  readonly percent?: number;
-  readonly downloadedBytes?: number;
-  readonly totalBytes?: number;
-  readonly progress?: LocalLayaInstallProgress;
 }
 
 export interface FastBrainStatus extends Omit<ProtocolFastBrainStatus, "localLaya"> {
@@ -390,25 +360,6 @@ export interface RecordUsageEventInput {
 
 export interface ResetUsageStatsInput {
   readonly category?: UsageCategory | "all";
-}
-
-export interface AddMcpServerInput {
-  readonly name: string;
-  readonly transport: "https" | "stdio";
-  readonly url?: string;
-  readonly command?: string;
-  readonly args?: readonly string[];
-  readonly env?: Readonly<Record<string, string>>;
-}
-
-export interface UpdateMcpServerPatch {
-  readonly transport?: "https" | "stdio";
-  readonly url?: string;
-  readonly command?: string;
-  readonly args?: readonly string[];
-  readonly env?: Readonly<Record<string, string>>;
-  readonly enabled?: boolean;
-  readonly exposure?: "codemode" | "deferred" | "hidden" | "direct";
 }
 
 export type MobileDeviceInfo = MobileLinkDevice;

@@ -1,11 +1,16 @@
-import { HostPipe, PdfNative } from "drone-host-nshm";
 import {
   DEFAULT_HELLO_TIMEOUT_MS,
-  MAX_FRAME_BYTES,
   PROTOCOL_VERSION,
-  type ClientToHostFrame,
   type HostToClientFrame,
 } from "./protocol.generated";
+import {
+  MAX_LINE_BYTES,
+  exceedsBytes,
+  renderPdfPages,
+  resolveInvokeTimeoutMs,
+  sendFrame as send,
+  spawnHost,
+} from "./rust-pipe-helpers";
 import type { DroneClient, DroneEvent, PipeTransport, RustPipeDriverConfig } from "./types";
 
 type Pending<T> = {
@@ -15,78 +20,6 @@ type Pending<T> = {
 };
 
 type Frame = HostToClientFrame;
-
-function spawnHost(): PipeTransport {
-  const child = HostPipe.spawn();
-  let timer: number | undefined;
-  return {
-    listen(onLine, onExit) {
-      timer = setInterval(() => {
-        try {
-          for (let i = 0; i < 32 && timer !== undefined; i++) {
-            const line = child.nextLine();
-            if (!line) break;
-            onLine(line);
-          }
-        } catch (error) {
-          onExit(error instanceof Error ? error.message : "Pipe closed");
-        }
-      }, 16);
-    },
-    write(text) { child.write(text); },
-    close() {
-      if (timer !== undefined) clearInterval(timer);
-      timer = undefined;
-      // Drop the native queues immediately as well as reaping the child.
-      child.dispose();
-    },
-  };
-}
-
-const MAX_LINE_BYTES = MAX_FRAME_BYTES;
-const MAX_STDIN_BYTES = 1024 * 1024;
-const encoder = new TextEncoder();
-
-// A UTF-16 code unit needs at most three UTF-8 bytes. Avoid encoding short events twice.
-function exceedsBytes(text: string, limit: number) {
-  return text.length > limit || (text.length * 3 > limit && encoder.encode(text).length > limit);
-}
-
-function send(pipe: PipeTransport, frame: ClientToHostFrame) {
-  const line = JSON.stringify(frame) + "\n";
-  if (exceedsBytes(line, MAX_STDIN_BYTES)) {
-    throw new Error("Pipe request exceeds 1 MiB");
-  }
-  pipe.write(line);
-}
-
-// os.renderPdfPages extends PdfPageRenderParams with a host-owned staging directory.
-// The backend validates the PDF source and reads and unlinks these PNGs locally.
-function renderPdfPages(args: unknown[]) {
-  const request = args[0] as Record<string, unknown> | undefined;
-  if (args.length !== 1 || !request || request.format !== "png" ||
-      typeof request.path !== "string" || typeof request.outputDir !== "string" ||
-      typeof request.dpi !== "number" || typeof request.maxEdgePx !== "number" ||
-      !Number.isInteger(request.maxEdgePx) || !Array.isArray(request.pages) ||
-      !request.pages.length || request.pages.length > 4 ||
-      request.pages.some(page => !Number.isInteger(page) || page < 1 || page > 10000)) {
-    throw new Error("Invalid PDF request");
-  }
-  const { path, outputDir, dpi, maxEdgePx } = request;
-  let totalPages = 0;
-  let totalBytes = 0;
-  const pages = request.pages.map((page: number) => {
-    const image = JSON.parse(PdfNative.renderStagedPage(path, page, maxEdgePx, dpi, outputDir));
-    totalPages = image.pageCount;
-    totalBytes += image.bytes;
-    if (image.bytes > 4 * 1024 * 1024 || totalBytes > 12 * 1024 * 1024) {
-      throw new Error("PDF output too large");
-    }
-    return { page, mimeType: "image/png", path: image.path,
-      width: image.width, height: image.height, bytes: image.bytes };
-  });
-  return { totalPages, pages };
-}
 
 export class RustPipeDriver implements DroneClient {
   readonly driverKind = "rust-pipe";
@@ -221,15 +154,7 @@ export class RustPipeDriver implements DroneClient {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error("Pipe invoke timeout: " + method));
-      }, this.#config.invokeTimeoutMs ?? (
-        /^updates\.upgradeHomebrew$/.test(method)
-          ? 195000
-          : /^settings\.authorizeProvider$/.test(method)
-          ? 180000
-          : /^workspace\.pick|^knowledge\.pickVaultFolder$|^settings\.pickExtensionFolder$|^settings\.importLocalLayaDir$|^settings\.installLocalLaya$|^settings\.updateLocalLaya$|^settings\.installSkill$|^settings\.updateSkillRepo$|^settings\.syncWebdavNow$|^settings\.authorizeConnector$|^settings\.exportFastBrainCorpus$|^updates\.applyHotUpdate$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$/.test(method)
-            ? 125000
-            : 30000
-      ));
+      }, resolveInvokeTimeoutMs(method, this.#config.invokeTimeoutMs));
       this.pending.set(id, { resolve: value => resolve(value as T), reject, timer });
       try {
         send(pipe, { type: "invoke", id, method, args });

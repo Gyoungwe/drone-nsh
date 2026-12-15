@@ -5,14 +5,13 @@ import { Input } from "nsh/base";
 import type { ComputeHost, ComputeJob, DroneClient } from "../../client";
 import { language } from "../../i18n";
 import { DirectTask } from "./DirectTask";
-import { TaskCard } from "./TaskCard";
+import { type ComputeJobFilter, ComputeJobsSection } from "./ComputeJobRowActions";
 import {
   InlineBanner,
   EditorialModal,
   MetaTag,
   Segmented,
   StatusChip,
-  UiIcon,
   V2Button,
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
@@ -46,7 +45,7 @@ export interface ComputeTabProps {
   onInspectJobLog?: (job: ComputeJob, logText: string, result?: boolean) => void;
 }
 
-type JobFilter = "all" | "active" | "finished";
+type JobFilter = ComputeJobFilter;
 
 /**
  * Focused SSH/Slurm Compute & Jobs tab (Paper Light):
@@ -726,113 +725,25 @@ export function ComputeTab(props: ComputeTabProps) {
       </View>
 
       {/* Section 2: Execution Commands & Job Queue — Flat single-layer hairline list */}
-      <View testID="ops-compute-jobs-card" style={{ gap: 10 }}>
-        <View
-          style={{
-            ...rowStyle,
-            paddingBottom: 6,
-            borderBottomWidth: 1,
-            borderBottomColor: palette().border,
-          }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <Text style={{ fontSize: 12.5, fontWeight: "600", color: palette().ink }}>
-              {opsT("computeJobsHeading")}
-            </Text>
-            <View style={{ flexDirection: "row", gap: 4 }}>
-              <Each of={["all", "active", "finished"] as const} key={(f) => f}>
-                {(f) => (
-                  <V2Button
-                    testID={`ops-jobs-filter-${f()}`}
-                    size="xs"
-                    variant={jobFilter() === f() ? "primary" : "ghost"}
-                    onPress={() => jobFilter.set(f())}
-                  >
-                    {zh()
-                      ? { all: "全部", active: "运行中", finished: "已结束" }[f()]
-                      : { all: "All", active: "Active", finished: "Finished" }[f()]}
-                  </V2Button>
-                )}
-              </Each>
-            </View>
-          </View>
-
-          {/* Right actions: Clear finished + Direct Task */}
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <If when={canClearFinished()}>
-              <V2Button
-                testID="ops-jobs-clear-finished-btn"
-                variant="secondary"
-                size="xs"
-                busy={clearingFinished()}
-                disabled={clearingFinished() || finishedJobCount() === 0}
-                onPress={() => void handleClearFinishedJobs()}
-              >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                  <UiIcon name="trash-2" size={12} color={palette().inkMuted} />
-                  <Text style={{ fontSize: 12, color: palette().ink }}>
-                    {zh() ? "清空已结束" : "Clear finished"}
-                  </Text>
-                </View>
-              </V2Button>
-            </If>
-            <If when={defaultDirectHost() !== undefined}>
-              <DirectTask
-                hostId={defaultDirectHost()!.id}
-                hostLabel={defaultDirectHost()!.label}
-                ops={props.ops}
-                testID="ops-direct-task-topbar-btn"
-                buttonLabel={zh() ? "+ 新建直连任务" : "+ New Direct Task"}
-              />
-            </If>
-          </View>
-        </View>
-
-        <If when={filteredJobs().length === 0}>
-          <View
-            style={{
-              borderRadius: RADIUS.panel,
-              borderWidth: 1,
-              borderColor: palette().border,
-              backgroundColor: palette().surface,
-              padding: 16,
-            }}
-          >
-            <Text style={{ fontSize: 12, color: palette().inkSubtle }}>
-              {opsT("computeEmptyJobs")}
-            </Text>
-          </View>
-        </If>
-
-        <If when={filteredJobs().length > 0}>
-          <View
-            style={{
-              borderRadius: RADIUS.panel,
-              borderWidth: 1,
-              borderColor: palette().border,
-              backgroundColor: palette().surface,
-            }}
-          >
-            <Each of={filteredJobs()} key={(job) => job.id}>
-              {(job, idx) => (
-                <TaskCard
-                  job={job()}
-                  ops={props.ops}
-                  hostLabel={hostNameMap()[job().hostId]}
-                  flat={true}
-                  divided={idx() > 0}
-                  open={Boolean(openJobIds()[job().id])}
-                  onToggle={(next) => openJobIds.update((map) => ({ ...map, [job().id]: next }))}
-                  cancel={(id) => props.onCancelJob?.(id)}
-                  onDelete={canDeleteJob() ? handleDeleteJob : undefined}
-                  deleting={deletingJobId() === job().id}
-                  result={props.onInspectJobLog}
-                />
-              )}
-            </Each>
-          </View>
-        </If>
-      </View>
+      <ComputeJobsSection
+        jobs={filteredJobs()}
+        ops={props.ops}
+        hostNameMap={hostNameMap()}
+        defaultDirectHost={defaultDirectHost()}
+        jobFilter={jobFilter()}
+        onJobFilterChange={(next) => jobFilter.set(next)}
+        canClearFinished={canClearFinished()}
+        clearingFinished={clearingFinished()}
+        finishedJobCount={finishedJobCount()}
+        onClearFinished={() => void handleClearFinishedJobs()}
+        openJobIds={openJobIds()}
+        onToggleJob={(jobId, next) => openJobIds.update((map) => ({ ...map, [jobId]: next }))}
+        onCancelJob={props.onCancelJob}
+        canDeleteJob={canDeleteJob()}
+        deletingJobId={deletingJobId()}
+        onDeleteJob={handleDeleteJob}
+        onInspectJobLog={props.onInspectJobLog}
+      />
     </View>
   );
 }
