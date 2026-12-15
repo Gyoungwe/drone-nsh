@@ -213,6 +213,7 @@ export class RustPipeDriver implements DroneClient {
       this.invoke("workspace.pickAttachment", preselectedPath !== undefined ? [preselectedPath] : []),
     validateAttachments: (...args) => this.invoke("workspace.validateAttachments", args),
     listFiles: (...args) => this.invoke("workspace.listFiles", args),
+    searchFiles: (...args) => this.invoke("workspace.searchFiles", args),
     readFile: (...args) => this.invoke("workspace.readFile", args),
     writeFile: (...args) => this.invoke("workspace.writeFile", args),
     diff: (...args) => this.invoke("workspace.diff", args),
@@ -348,7 +349,7 @@ export class RustPipeDriver implements DroneClient {
     saveWebdavCredentials: (...args) => this.invoke("settings.saveWebdavCredentials", args),
     testWebdav: () => this.invoke("settings.testWebdav", []),
     syncWebdavNow: () => this.invoke("settings.syncWebdavNow", []),
-    getUsageStats: () => this.invoke("settings.getUsageStats", []),
+    getUsageStats: (input) => this.invoke("settings.getUsageStats", input !== undefined ? [input] : []),
     recordUsageEvent: (input) => this.invoke("settings.recordUsageEvent", [input]),
     resetUsageStats: (input) => this.invoke("settings.resetUsageStats", input !== undefined ? [input] : []),
   };

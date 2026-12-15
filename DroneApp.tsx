@@ -8,8 +8,10 @@ import {
   registerDesktopChrome,
   SkillPreviewSlot,
 } from "./src/app";
+import { createWave2Linkage } from "./src/app/wave2-linkage";
 import { language } from "./src/i18n";
 import { InlineBanner, V2Button } from "./src/primitives";
+import { droneToast, ToastHost } from "./src/primitives/ToastHost";
 import { CommandPalette } from "./src/screens/command";
 import { ConversationScreen } from "./src/screens/conversation";
 import { HomeScreen } from "./src/screens/home";
@@ -24,7 +26,8 @@ import { SquadronScheduleScreen } from "./src/screens/ops";
 import { ProjectsScreen } from "./src/screens/projects";
 import { ExtensionsSettingsScreen } from "./src/screens/settings";
 import { WorkbenchShell } from "./src/screens/shell";
-import { applyDroneTheme, palette } from "./src/theme";
+import { EmbeddedTerminalPanel } from "./src/screens/terminal/EmbeddedTerminalPanel";
+import { applyDroneTheme, palette, stepDroneFontSize } from "./src/theme";
 import { isCompactWidth, PAGE } from "./src/theme/page";
 
 applyDroneTheme();
@@ -37,6 +40,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const knowledgeRailForced = signal(false);
   const mobilePreviewOpen = signal(false);
   const literatureRevision = signal(0);
+  const terminalOpen = signal(false);
   const isPhoneViewport = () => windowSize().width <= MOBILE_VIEWPORT_MAX_WIDTH;
 
   const pendingProposalsCount = () =>
@@ -80,6 +84,17 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     if (app.route() === "knowledge") knowledgeRailForced.set(open);
   };
 
+  const linkage = createWave2Linkage({
+    client: app.client,
+    activeSessionId: app.activeSessionId,
+    route: app.route,
+    setRoute: app.setRoute,
+    setKnowledgeFocusPath: (p) => app.knowledgeFocusPath.set(p),
+    setInspectorOpen,
+    openFilePreview: app.openFilePreview,
+    createNewSession: app.createNewSession,
+  });
+
   // Register native desktop application menu & Dock menu (when supported)
   registerDesktopChrome({
     onNewSession: () => {
@@ -88,11 +103,21 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     onToggleCommandPalette: () => app.toggleCommandPalette(),
     onToggleSidebar: () => app.sidebarOpen.update((v) => !v),
     onToggleInspector: () => {
-      if (app.route() === "literature" || (app.route() === "settings" && !app.customInspector())) return;
+      if (app.route() === "settings" && !app.customInspector()) return;
       setInspectorOpen(!app.inspectorOpen());
     },
     onRouteChange: app.setRoute,
   });
+
+  const notifyFontScale = (delta: -1 | 1 | 0) => {
+    const next = stepDroneFontSize(delta);
+    droneToast.push({
+      id: "global-font-scale",
+      title: language() === "zh" ? `全局字号：${next}px` : `Global font size: ${next}px`,
+      tone: "info",
+      durationMs: 1800,
+    });
+  };
 
   // Register native desktop/hardware-keyboard shortcuts (Quiet Paper Light, no dark-mode toggle)
   keymap.bind({
@@ -106,6 +131,9 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     "mod+n": () => {
       void app.createNewSession();
     },
+    "mod+=": () => notifyFontScale(1),
+    "mod+-": () => notifyFontScale(-1),
+    "mod+0": () => notifyFontScale(0),
   });
 
   const isZh = () => language() === "zh";
@@ -287,6 +315,14 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         contextUsage={app.contextUsage()}
         stageSummary={app.stageSummary()}
         todos={app.todos()}
+        onMentionFile={linkage.handleMentionFile}
+        linkedNotes={linkage.linkedNotes()}
+        matchedMemories={app.memoryItems()}
+        linkedPapers={linkage.linkedPapers()}
+        onSelectLink={linkage.handleSelectInspectorLink}
+        computeHosts={app.hosts()}
+        computeJobs={app.jobs()}
+        onSendJobToAssistant={linkage.handleSendJobToAssistant}
         showLegacyMemory={false}
         noteContext={knowledgeInspector()}
         knowledgeDiffText={app.knowledgeDiffText()}
@@ -323,6 +359,18 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
             Boolean(app.proposalError()))
         }
         onInspectorOpenChange={setInspectorOpen}
+        terminalOpen={terminalOpen()}
+        onTerminalOpenChange={(open) => terminalOpen.set(open)}
+        terminalDockSlot={
+          terminalOpen() ? (
+            <EmbeddedTerminalPanel
+              activeCwd={app.activeCwd()}
+              computeHosts={app.hosts()}
+              onSendOutputToChat={linkage.handleTerminalTroubleshoot}
+              onHideDock={() => terminalOpen.set(false)}
+            />
+          ) : undefined
+        }
         onOpenCommandPalette={app.openCommandPalette}
         statusBarItems={app.statusBarItems()}
       >
@@ -387,6 +435,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               todoTotal={app.todos().length}
               optimisticEntry={app.optimisticEntry(app.activeSessionId())}
               onRetryOptimistic={app.retryOptimisticSession}
+              pendingQuote={linkage.pendingQuote()}
               workspaceFiles={app.workspaceFiles()}
               selectedBot={app.activeBot()}
               onSelectBot={(botId) => app.activeBot.set(botId)}
@@ -434,6 +483,9 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               onCatalogChanged={() => literatureRevision.update((n) => n + 1)}
               stageWidth={stageWidth()}
               client={app.client()}
+              onAskDroneAboutPaper={linkage.handleAskDroneAboutPaper}
+              onOpenInKnowledge={linkage.handleOpenKnowledgeNote}
+              onNotify={linkage.handleLiteratureNotify}
             />
           </KeepAliveSlot>
 
@@ -481,7 +533,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         </View>
       </WorkbenchShell>
 
-      {/* Global Centered CommandPalette (Paper & Ink Light) */}
+      {/* Global Centered Object-Level CommandPalette (Soft Light Glass / Warm Alabaster) */}
       <CommandPalette
         testID="global-command-palette"
         open={app.commandOpen()}
@@ -489,6 +541,24 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         actions={app.commandActions}
         activeScreen={app.route()}
         activeBotId={app.activeBot()}
+        client={app.client()}
+        sessions={app.sessions()}
+        projects={app.projects()}
+        workspaceFiles={app.workspaceFiles()}
+        activeCwd={app.activeCwd()}
+        assetActions={{
+          onSelectSession: app.openSession,
+          onOpenProject: app.openProjectSpace,
+          onOpenNote: (path) => {
+            app.knowledgeFocusPath.set(path);
+            app.setRoute("knowledge");
+          },
+          onOpenPaper: () => app.setRoute("literature"),
+          onOpenScript: (path, name) => app.openFilePreview({ name, path, kind: "file" }),
+          onOpenJob: () => app.openSquadron("compute"),
+          onCiteEntity: linkage.handleCommandCite,
+          onOpenRightSplit: linkage.handleCommandRightSplit,
+        }}
       />
 
       {/* Desktop iPhone 16 Pro (393×852) Live Interactive Mobile Preview Modal */}
@@ -513,6 +583,9 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         displayCwd={app.displayCwd}
       />
       </If>
+
+      {/* Global Bottom-Right Notification Stack (max 3, surfaceProps("floating")) */}
+      <ToastHost testID="drone-global-toast-host" />
     </View>
   );
 }

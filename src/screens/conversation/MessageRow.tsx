@@ -20,7 +20,18 @@ import {
   TYPOGRAPHY,
 } from "../../theme";
 import { parseUserMessageAttachments } from "./attachment-format";
+import {
+  DeliveryArtifactCard,
+  type DeliveryArtifactItem,
+  type DeliveryOpenMode,
+  extractDeliveryArtifacts,
+} from "./DeliveryArtifactCard";
 import { isImageAttachment, openLocalAttachment } from "./files";
+import {
+  INLINE_ENTITY_EXTENSIONS,
+  type InlineEntityRef,
+  renderInlineEntityCustomNode,
+} from "./InlineEntityChips";
 import { StageProgressCard } from "./StageProgressCard";
 import { ct } from "./strings";
 
@@ -130,6 +141,26 @@ export function MessageRow(props: MessageRowProps) {
     const h = handoff();
     if (!h || h.status === "running" || h.status === "blocked") return null;
     return h;
+  };
+  const deliverables = () => (isAssistant() ? extractDeliveryArtifacts(m(), props.cwd) : []);
+
+  const handleOpenInlineEntity = (entity: InlineEntityRef, resolvedPath?: string) => {
+    const targetPath = resolvedPath || entity.target;
+    if (props.onOpenAttachment) {
+      props.onOpenAttachment({ path: targetPath, name: entity.label });
+    } else if (props.onOpenLink) {
+      props.onOpenLink(targetPath);
+    } else {
+      void openLocalAttachment(targetPath);
+    }
+  };
+
+  const handleOpenDeliverable = (artifact: DeliveryArtifactItem, _mode: DeliveryOpenMode) => {
+    if (props.onOpenAttachment) {
+      props.onOpenAttachment({ path: artifact.resolvedPath, name: artifact.name });
+    } else {
+      void openLocalAttachment(artifact.resolvedPath);
+    }
   };
 
   return (
@@ -324,7 +355,7 @@ export function MessageRow(props: MessageRowProps) {
             />
           </If>
 
-          {/* Native Markdown + RaTeX math + Tree-sitter highlighted code */}
+          {/* Native Markdown + RaTeX math + Tree-sitter highlighted code + Inline Entity Chips */}
           <TextView
             markdown={m().content}
             selectable={true}
@@ -334,6 +365,14 @@ export function MessageRow(props: MessageRowProps) {
               links: true,
               streaming: isStreaming(),
             }}
+            extensions={INLINE_ENTITY_EXTENSIONS}
+            renderCustom={(node) =>
+              renderInlineEntityCustomNode(node, {
+                client: props.client,
+                cwd: props.cwd,
+                onOpenEntity: handleOpenInlineEntity,
+              })
+            }
             codeBlockActions={[{ id: "copy" }]}
             streamingCaret={
               isStreaming() ? (
@@ -349,6 +388,13 @@ export function MessageRow(props: MessageRowProps) {
             }
             onLinkPress={(e) => props.onOpenLink?.(e.url)}
             styles={createEditorialMarkdownStyles(palette())}
+          />
+
+          {/* ClawsGO-style horizontal serif deliverable cards */}
+          <DeliveryArtifactCard
+            messageId={m().id}
+            artifacts={deliverables()}
+            onOpenArtifact={handleOpenDeliverable}
           />
 
           {/* Minimal 1-line Sub-Bot Receipt Row (completed/failed only; active bots live in bottom pill) */}

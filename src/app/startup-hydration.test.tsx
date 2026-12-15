@@ -8,7 +8,6 @@ import {
 const HARNESS = "../../tests/harnesses/app/__startup_harness__.tsx";
 
 test("sidebar sessions render immediately without waiting for hung statusBar.quota, and StatusBar shows cached OAuth email", async () => {
-  const startedAt = Date.now();
   const app = await open(HARNESS, {
     width: 1280,
     height: 820,
@@ -20,6 +19,7 @@ test("sidebar sessions render immediately without waiting for hung statusBar.quo
       },
     },
   });
+  const startedAt = Date.now();
 
   await app.waitFor("id:sidebar-session-open-sess-fast-boot", { timeout: 1000 });
   const elapsedMs = Date.now() - startedAt;

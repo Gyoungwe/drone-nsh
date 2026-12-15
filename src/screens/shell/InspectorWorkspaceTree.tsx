@@ -1,9 +1,15 @@
-import { effect, signal, Text, View } from "nsh";
+import { Clipboard, effect, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { WorkspaceEntry } from "../../client/types";
 import { language } from "../../i18n";
 import { formatBytes } from "../../lib/format";
-import { ExpandToggleBadge, Switch, UiIcon } from "../../primitives";
+import {
+  ContextMenu,
+  ExpandToggleBadge,
+  Switch,
+  UiIcon,
+  type ContextMenuItemSpec,
+} from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { filterVisibleEntries } from "./hidden-files";
 
@@ -35,6 +41,8 @@ export function createInspectorFileTree(opts: {
   readonly getWorkspacePath: () => string | undefined;
   readonly onSelectFile?: (entry: WorkspaceEntry) => void;
   readonly onListSubdir?: (subPath: string) => Promise<WorkspaceEntry[]>;
+  readonly onMentionFile?: (entry: WorkspaceEntry) => void;
+  readonly onCopyPath?: (entry: WorkspaceEntry) => void;
 }): InspectorFileTreeController {
   // Lazy directory tree expansion cache (auto-cleared on workspacePath switch with monotonic epoch guard)
   const expandedDirs = signal<Record<string, boolean>>({});
@@ -120,6 +128,47 @@ export function createInspectorFileTree(opts: {
     return { rows, hiddenCount };
   };
 
+  const buildEntryMenuGroups = (
+    entry: WorkspaceEntry,
+    expandable: boolean,
+  ): readonly (readonly ContextMenuItemSpec[])[] => {
+    const primary: ContextMenuItemSpec[] = [];
+    if (opts.onMentionFile) {
+      primary.push({
+        id: "mention",
+        label: zh() ? "引用到当前对话" : "Reference in current chat",
+        onSelect: () => opts.onMentionFile?.(entry),
+      });
+    }
+    primary.push({
+      id: "preview",
+      label:
+        entry.kind === "dir" && expandable
+          ? zh()
+            ? "展开 / 收起目录"
+            : "Toggle folder"
+          : zh()
+            ? "在右栏预览"
+            : "Preview in right pane",
+      disabled: entry.kind !== "dir" && !opts.onSelectFile,
+      onSelect: () => {
+        if (entry.kind === "dir" && expandable) toggleDir(entry);
+        else opts.onSelectFile?.(entry);
+      },
+    });
+    const secondary: ContextMenuItemSpec[] = [
+      {
+        id: "copy-path",
+        label: zh() ? "复制路径" : "Copy path",
+        onSelect: () => {
+          if (opts.onCopyPath) opts.onCopyPath(entry);
+          else void Clipboard.writeText(entry.path).catch(() => {});
+        },
+      },
+    ];
+    return [primary, secondary];
+  };
+
   const renderRows = (
     entries: readonly WorkspaceEntry[],
     emptyText: string,
@@ -138,123 +187,129 @@ export function createInspectorFileTree(opts: {
         </If>
         <Each of={rows()} key={(row) => row.key}>
           {(row) => (
-            <Button
-              testID={`${idPrefix}-${row().entry.name}`}
-              accessibilityState={
-                row().entry.kind === "dir" && expandable
-                  ? { expanded: row().expanded }
-                  : undefined
-              }
-              onPress={() => {
-                const entry = row().entry;
-                if (entry.kind === "dir" && expandable) {
-                  toggleDir(entry);
-                } else {
-                  opts.onSelectFile?.(entry);
-                }
-              }}
-              style={{
-                minHeight: 34,
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 8,
-                paddingLeft: 8 + row().depth * 16,
-                paddingRight: 10,
-                paddingVertical: 5,
-                borderRadius: RADIUS.control,
-                backgroundColor:
-                  row().entry.kind === "dir" && row().expanded
-                    ? palette().surfaceSubtle
-                    : "transparent",
-              }}
-              hoverStyle={{ backgroundColor: palette().surfaceHover }}
-            >
-              <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
-                <If when={row().entry.kind === "dir" && expandable}>
-                  <ExpandToggleBadge
-                    expanded={row().expanded}
-                    testID={`${idPrefix}-toggle-${row().entry.name}`}
-                    expandedIconTestID={`${idPrefix}-toggle-icon-${row().entry.name}-expanded`}
-                    collapsedIconTestID={`${idPrefix}-toggle-icon-${row().entry.name}-collapsed`}
-                  />
-                  <If when={row().expanded}>
-                    <UiIcon
-                      name="folder-open"
-                      size={15}
-                      strokeWidth={1.75}
-                      color={palette().ink}
-                      testID={`${idPrefix}-icon-${row().entry.name}-open`}
-                    />
-                  </If>
-                  <If when={!row().expanded}>
-                    <UiIcon
-                      name="folder"
-                      size={15}
-                      strokeWidth={1.65}
-                      color={palette().inkMuted}
-                      testID={`${idPrefix}-icon-${row().entry.name}-closed`}
-                    />
-                  </If>
-                </If>
-                <If when={row().entry.kind === "dir" && !expandable}>
-                  <UiIcon
-                    name="folder"
-                    size={14}
-                    strokeWidth={1.65}
-                    color={palette().inkMuted}
-                    testID={`${idPrefix}-icon-${row().entry.name}-folder`}
-                  />
-                </If>
-                <If when={row().entry.kind !== "dir"}>
-                  <View
-                    style={{
-                      width: expandable ? 22 : 16,
-                      height: 22,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
-                    }}
-                  >
-                    <UiIcon
-                      name="file-text"
-                      size={14}
-                      strokeWidth={1.55}
-                      color={palette().inkSubtle}
-                      testID={`${idPrefix}-icon-${row().entry.name}-file`}
-                    />
+            <ContextMenu
+              testID={`${idPrefix}-menu-${row().entry.name}`}
+              groups={buildEntryMenuGroups(row().entry, expandable)}
+              trigger={
+                <Button
+                  testID={`${idPrefix}-${row().entry.name}`}
+                  accessibilityState={
+                    row().entry.kind === "dir" && expandable
+                      ? { expanded: row().expanded }
+                      : undefined
+                  }
+                  onPress={() => {
+                    const entry = row().entry;
+                    if (entry.kind === "dir" && expandable) {
+                      toggleDir(entry);
+                    } else {
+                      opts.onSelectFile?.(entry);
+                    }
+                  }}
+                  style={{
+                    minHeight: 34,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    paddingLeft: 8 + row().depth * 16,
+                    paddingRight: 10,
+                    paddingVertical: 5,
+                    borderRadius: RADIUS.control,
+                    backgroundColor:
+                      row().entry.kind === "dir" && row().expanded
+                        ? palette().surfaceSubtle
+                        : "transparent",
+                  }}
+                  hoverStyle={{ backgroundColor: palette().surfaceHover }}
+                >
+                  <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+                    <If when={row().entry.kind === "dir" && expandable}>
+                      <ExpandToggleBadge
+                        expanded={row().expanded}
+                        testID={`${idPrefix}-toggle-${row().entry.name}`}
+                        expandedIconTestID={`${idPrefix}-toggle-icon-${row().entry.name}-expanded`}
+                        collapsedIconTestID={`${idPrefix}-toggle-icon-${row().entry.name}-collapsed`}
+                      />
+                      <If when={row().expanded}>
+                        <UiIcon
+                          name="folder-open"
+                          size={15}
+                          strokeWidth={1.75}
+                          color={palette().ink}
+                          testID={`${idPrefix}-icon-${row().entry.name}-open`}
+                        />
+                      </If>
+                      <If when={!row().expanded}>
+                        <UiIcon
+                          name="folder"
+                          size={15}
+                          strokeWidth={1.65}
+                          color={palette().inkMuted}
+                          testID={`${idPrefix}-icon-${row().entry.name}-closed`}
+                        />
+                      </If>
+                    </If>
+                    <If when={row().entry.kind === "dir" && !expandable}>
+                      <UiIcon
+                        name="folder"
+                        size={14}
+                        strokeWidth={1.65}
+                        color={palette().inkMuted}
+                        testID={`${idPrefix}-icon-${row().entry.name}-folder`}
+                      />
+                    </If>
+                    <If when={row().entry.kind !== "dir"}>
+                      <View
+                        style={{
+                          width: expandable ? 22 : 16,
+                          height: 22,
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <UiIcon
+                          name="file-text"
+                          size={14}
+                          strokeWidth={1.55}
+                          color={palette().inkSubtle}
+                          testID={`${idPrefix}-icon-${row().entry.name}-file`}
+                        />
+                      </View>
+                    </If>
+                    <Text
+                      style={{
+                        flex: 1,
+                        fontSize: TYPOGRAPHY.fontSize.xs,
+                        fontFamily: "monospace",
+                        fontWeight:
+                          row().entry.kind === "dir" ? (row().expanded ? "600" : "500") : "400",
+                        color: palette().ink,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {row().entry.name}
+                    </Text>
                   </View>
-                </If>
-                <Text
-                  style={{
-                    flex: 1,
-                    fontSize: TYPOGRAPHY.fontSize.xs,
-                    fontFamily: "monospace",
-                    fontWeight:
-                      row().entry.kind === "dir" ? (row().expanded ? "600" : "500") : "400",
-                    color: palette().ink,
-                    numberOfLines: 1,
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {row().entry.name}
-                </Text>
-              </View>
-              <If when={row().loading}>
-                <Text style={{ fontSize: 10, color: palette().inkSubtle }}>…</Text>
-              </If>
-              <If when={!row().loading && row().entry.size !== undefined}>
-                <Text
-                  style={{
-                    fontSize: 10,
-                    color: palette().inkSubtle,
-                    fontVariant: [...TYPOGRAPHY.tabularNums],
-                  }}
-                >
-                  {formatBytes(row().entry.size)}
-                </Text>
-              </If>
-            </Button>
+                  <If when={row().loading}>
+                    <Text style={{ fontSize: 10, color: palette().inkSubtle }}>…</Text>
+                  </If>
+                  <If when={!row().loading && row().entry.size !== undefined}>
+                    <Text
+                      style={{
+                        fontSize: 10,
+                        color: palette().inkSubtle,
+                        fontVariant: [...TYPOGRAPHY.tabularNums],
+                      }}
+                    >
+                      {formatBytes(row().entry.size)}
+                    </Text>
+                  </If>
+                </Button>
+              }
+            />
           )}
         </Each>
         <If when={expandable && hiddenCount() > 0}>

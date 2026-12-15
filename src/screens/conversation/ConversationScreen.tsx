@@ -1,29 +1,16 @@
 import { buildOptimisticMessages, isOptimisticSessionId } from "../../app/optimistic-session";
+import { getSessionMessageLru, mergeSessionMessages } from "../../app/session-message-lru";
+import { formatMentionsForPrompt, type MentionReference } from "../../app/use-global-asset-index";
 import { language } from "../../i18n";
-import {MAX_READING_WIDTH} from "./layout";
+import { MAX_READING_WIDTH } from "./layout";
 import { classifyAttachmentKind, isImageAttachment, openLocalAttachment, useFiles } from "./files";
-import {hydrateChild, upsertHandoff, upsertTrace, updateChildren} from "./turn";
+import { hydrateChild, upsertHandoff, upsertTrace, updateChildren } from "./turn";
 import { resetSource, turnMemory } from "./Sources";
 import { TurnProposals } from "./TurnProposals";
 import { actionError, taskLabel } from "../../i18n/feedback";
 import { batch, effect, List, type ListRef, type ScrollEvent, signal, Text, View } from "nsh";
-import {
-  applyHistoryTokenDelta,
-  type ChatMessage,
-  type ContextUsageSnapshot,
-  type DroneClient,
-  type DroneEvent,
-  type ModelInfo,
-  type SessionSummary,
-  type SessionTodoItem,
-  type SlashCommandInfo,
-  type SubagentHandoffSnapshot,
-} from "../../client";
-import {
-  DEFAULT_CONTEXT_WINDOW,
-  resolveModelContextWindow,
-  withContextWindow,
-} from "../../client/model-options";
+import { applyHistoryTokenDelta, type ChatMessage, type ContextUsageSnapshot, type DroneClient, type DroneEvent, type ModelInfo, type SessionSummary, type SessionTodoItem, type SlashCommandInfo, type SubagentHandoffSnapshot } from "../../client";
+import { DEFAULT_CONTEXT_WINDOW, resolveModelContextWindow, withContextWindow } from "../../client/model-options";
 import { ActionChip, EmptyState, InlineBanner, MetaTag, V2Button } from "../../primitives";
 import { palette, RADIUS, type InsectId } from "../../theme";
 import { type AttachmentChipItem, ConversationComposer } from "./ConversationComposer";
@@ -31,19 +18,10 @@ import { createReviews, ReviewDialogs } from "./ReviewDialogs";
 import { MessageRow } from "./MessageRow";
 import { MAX_PENDING_QUEUE, PendingQueueBar, type PendingQueueItem } from "./PendingQueueBar";
 import { StageProgressCard, type StageSnapshot } from "./StageProgressCard";
-import {
-  type FlushedStreamBatch,
-  type StreamBatcherMetrics,
-  StreamDeltaBatcher,
-} from "./stream-buffer";
+import { type FlushedStreamBatch, type StreamBatcherMetrics, StreamDeltaBatcher } from "./stream-buffer";
 import { ct } from "./strings";
 import { SubagentChildView } from "./SubagentChildView";
-import {
-  type ConversationPerfMetrics,
-  type ConversationScreenProps,
-  filterVisibleMessages,
-  selectActiveChildren,
-} from "./conversation-screen-types";
+import { type ConversationPerfMetrics, type ConversationScreenProps, filterVisibleMessages, selectActiveChildren } from "./conversation-screen-types";
 
 export type { ConversationPerfMetrics, ConversationScreenProps } from "./conversation-screen-types";
 
@@ -70,6 +48,19 @@ export function ConversationScreen(props: ConversationScreenProps) {
   const activeStage = signal<StageSnapshot | null>(null);
   const reviews = createReviews();
   const draft = signal("");
+  const mentions = signal<readonly MentionReference[]>([]);
+  let lastQuoteSeq = 0;
+  effect(() => {
+    const q = props.pendingQuote;
+    if (!q || q.seq <= lastQuoteSeq) return;
+    lastQuoteSeq = q.seq;
+    if (q.mention && !mentions().some((m) => m.id === q.mention!.id)) {
+      mentions.set([...mentions(), q.mention]);
+    }
+    if (q.text) {
+      draft.set(draft().trim() ? `${draft()}\n\n${q.text}` : q.text);
+    }
+  });
   const slashCommands = signal<readonly SlashCommandInfo[]>([]);
   const thinking = signal<string | undefined>(undefined);
   const modelChoice = signal<string | undefined>(undefined);
@@ -439,9 +430,11 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
   const handleSendOrQueue = () => {
     if (isOptimisticSessionId(props.sessionId)) return;
-    const text = draft().trim();
+    const rawText = draft().trim();
+    const currentMentions = mentions();
     const currentAttachments = attachments();
-    if (!text && currentAttachments.length === 0) return;
+    if (!rawText && currentAttachments.length === 0 && currentMentions.length === 0) return;
+    const text = formatMentionsForPrompt(currentMentions, rawText);
 
     if (running()) {
       const queue = pendingQueue();
@@ -450,16 +443,9 @@ export function ConversationScreen(props: ConversationScreenProps) {
         return;
       }
       batch(() => {
-        pendingQueue.set([
-          ...queue,
-          {
-            id: `q-${Date.now()}-${queueSeq++}`,
-            text,
-            createdAt: Date.now(),
-            attachments: currentAttachments,
-          },
-        ]);
+        pendingQueue.set([...queue, { id: `q-${Date.now()}-${queueSeq++}`, text, createdAt: Date.now(), attachments: currentAttachments }]);
         draft.set("");
+        mentions.set([]);
         attachments.set([]);
         queueLimitNotice.set(false);
       });
@@ -468,6 +454,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
     batch(() => {
       draft.set("");
+      mentions.set([]);
       attachments.set([]);
       queueLimitNotice.set(false);
     });
@@ -637,11 +624,16 @@ export function ConversationScreen(props: ConversationScreenProps) {
     stageStartedAt = null;
     pendingConnectStage = false;
 
+    const lru = getSessionMessageLru(activeClient);
+    const cachedSession = !isOptimisticSessionId(sid) ? lru.get(sid) : undefined;
     batch(() => {
       activeSubagent.set(null);
-      sessionMeta.set(null);
+      sessionMeta.set(cachedSession?.meta ?? null);
       slashCommands.set([]);
-      messages.set([]);
+      messages.set(cachedSession?.messages ?? []);
+      running.set(Boolean(cachedSession?.meta?.running));
+      contextUsage.set(cachedSession?.context ?? { usedTokens: 0, maxTokens: initialMaxTokens, ratio: 0 });
+      mentions.set([]);
       files.recovery.set(false);
       files.blocked.set(false);
       attachments.set(props.initialAttachments??[]);
@@ -659,14 +651,9 @@ export function ConversationScreen(props: ConversationScreenProps) {
       modelChoice.set(undefined);
       errorMessage.set(null);
       failedPrompt.set(null);
-      batchMetrics.set({
-        receivedChunks: 0,
-        flushedBatches: 0,
-        avgBatchSize: 0,
-        maxBatchSize: 0,
-        pendingBuffers: 0,
-      });
+      batchMetrics.set({ receivedChunks: 0, flushedBatches: 0, avgBatchSize: 0, maxBatchSize: 0, pendingBuffers: 0 });
     });
+    if (cachedSession?.todos) props.onTodosChange?.(cachedSession.todos);
 
     if (isOptimisticSessionId(sid)) return;
 
@@ -686,10 +673,12 @@ export function ConversationScreen(props: ConversationScreenProps) {
       .then((detail) => {
         if (cancelled) return;
         const normalizedContext = normalizeUsage(detail.context, undefined, detail.meta);
+        const mergedMessages = mergeSessionMessages(messages(), detail.messages, streamingMessageId());
+        lru.set(sid, { meta: detail.meta, messages: mergedMessages, context: normalizedContext, todos: detail.todos, updatedAt: Date.now() });
         batch(() => {
           sessionMeta.set(detail.meta);
-          messages.set(detail.messages);
-          for (const message of detail.messages) hydrate(message);
+          messages.set(mergedMessages);
+          for (const message of mergedMessages) hydrate(message);
           contextUsage.set(normalizedContext);
           running.set(detail.meta.running);
           reviews.restore(detail);
@@ -841,6 +830,12 @@ export function ConversationScreen(props: ConversationScreenProps) {
     });
 
     return () => {
+      batcher.flushNow();
+      if (!isOptimisticSessionId(sid)) {
+        const persisted = messages().filter((m) => !m.id.startsWith("local-u-"));
+        if (persisted.length > 0) lru.set(sid, { meta: sessionMeta(), messages: persisted, context: contextUsage(), updatedAt: Date.now() });
+        else lru.invalidate(sid);
+      }
       turnMemory.set(null);
       resetSource();
       cancelled = true;
@@ -1065,7 +1060,15 @@ export function ConversationScreen(props: ConversationScreenProps) {
           />
 
           {/* Native 4-Piece Composer (Bot + Enabled Model + Attach + Stop/Send) */}
-          <ConversationComposer active={props.active} project={props.project} workspaceFiles={props.workspaceFiles}
+          <ConversationComposer active={props.active} client={props.client} project={props.project} workspaceFiles={props.workspaceFiles}
+            mentions={mentions()}
+            onAddMention={(ref) => { if (!mentions().some((m) => m.id === ref.id)) mentions.set([...mentions(), ref]); }}
+            onRemoveMention={(id) => mentions.set(mentions().filter((m) => m.id !== id))}
+            onPreviewMention={(ref) => {
+              const target = ref.path ?? ref.label;
+              if (props.onOpenAttachment) props.onOpenAttachment({ id: ref.id, name: ref.label, path: target, kind: classifyAttachmentKind(target) });
+              else void openLocalAttachment(target);
+            }}
             slashCommands={slashCommands()}
             quote={messages().filter(row => row.role === "assistant" && row.content).at(-1)?.content}
             thinking={thinking() ?? sessionMeta()?.thinkingLevel} onThinking={value => thinking.set(value)}
@@ -1093,6 +1096,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
             selectedModelId={modelChoice() ?? props.selectedModelId}
             onSelectModel={handleModelChange}
             workspacePath={props.workspacePath ?? sessionMeta()?.cwd}
+            searchCwd={sessionMeta()?.cwd || props.workspacePath}
             computeHost={props.computeHost}
             todoDone={props.todoDone}
             todoTotal={props.todoTotal}

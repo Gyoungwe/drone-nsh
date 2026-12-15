@@ -6,6 +6,7 @@ import type {
   WorkspaceEntry,
 } from "../../client/types";
 import type { I18nKey } from "../../i18n";
+import type { DockPanelId, DockPresetId } from "./DockLayoutManager";
 import type { RightInspectorPaneProps } from "./RightInspectorPane";
 import type { ShellRoute } from "./SidebarPane";
 
@@ -14,6 +15,18 @@ export type ViewportMode = "auto" | "desktop" | "compact";
 type InspectorBindings = Pick<
   RightInspectorPaneProps,
   | "todos"
+  | "subagents"
+  | "onMentionFile"
+  | "onCopyFilePath"
+  | "onCompactContext"
+  | "linkedNotes"
+  | "matchedMemories"
+  | "linkedPapers"
+  | "onSelectLink"
+  | "computeHosts"
+  | "computeJobs"
+  | "onSendJobToAssistant"
+  | "onRefreshCompute"
   | "showLegacyMemory"
   | "memoryItems"
   | "onSaveMemory"
@@ -105,6 +118,20 @@ export interface WorkbenchShellProps extends InspectorBindings {
   inspectorOpen?: boolean;
   /** Controlled desktop right inspector toggle callback. */
   onInspectorOpenChange?: (open: boolean) => void;
+  /** Controlled bottom Terminal dock open state (toggled via Cmd+`). */
+  terminalOpen?: boolean;
+  /** Callback when bottom Terminal dock open state changes. */
+  onTerminalOpenChange?: (open: boolean) => void;
+  /** Optional custom slot rendered in the coplanar literature DockArea panel. */
+  literatureDockSlot?: JSX.Element;
+  /** Optional custom slot rendered in the coplanar knowledge DockArea panel. */
+  knowledgeDockSlot?: JSX.Element;
+  /** Optional custom slot rendered in the bottom Terminal DockArea panel (Wave 3 `<Terminal>`). */
+  terminalDockSlot?: JSX.Element;
+  /** Callback when a DockArea tab is dragged outside the main window to tear into a detached `<Window>`. */
+  onTearOutPanel?: (panel: DockPanelId, screenPoint: { x: number; y: number } | null) => void;
+  /** Optional callback when a DockArea preset is applied. */
+  onDockPresetChange?: (preset: DockPresetId) => void;
   /** Force viewport layout mode ("auto" | "desktop" | "compact") for responsive testing. */
   viewportMode?: ViewportMode;
   /** Active screen mounted inside the center stage. */

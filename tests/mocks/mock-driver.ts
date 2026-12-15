@@ -577,7 +577,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       }
     }
 
-    const heatmap: UsageDailyPoint[] = heatmapStore.map((pt) => ({ ...pt }));
+    const heatmap: UsageDailyPoint[] = heatmapStore.map((pt) => ({ sessions: 0, toolCalls: 0, ...pt }));
 
     return {
       version: 1,

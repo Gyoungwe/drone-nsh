@@ -27,13 +27,9 @@ import {
 } from "./bibtex";
 import { isLocalPdf } from "./LazyArtifactWebView";
 import { LiteratureBookshelf } from "./LiteratureBookshelf";
-import { LiteratureDetailPane, type AbstractViewMode } from "./LiteratureDetailPane";
+import { LiteratureDetailPane, type AbstractViewMode, type AskDronePaperContext, type LiteratureNotice } from "./LiteratureDetailPane";
 import { LiteratureImportModal } from "./LiteratureImportModal";
-import {
-  LiteratureReaderView,
-  type PaperQaTurn,
-  type ReaderRightTab,
-} from "./LiteratureReaderView";
+import { LiteratureReaderView, type PaperQaTurn, type ReaderRightTab } from "./LiteratureReaderView";
 import { LiteratureTable, type YearSortDirection } from "./LiteratureTable";
 import { lt } from "./strings";
 
@@ -45,7 +41,9 @@ export interface LiteratureScreenProps {
   client: DroneClient;
   stageWidth?: number;
   initialViewMode?: LiteratureViewMode;
-  onAskDroneAboutPaper?: (paper: LiteratureRecord) => void;
+  onAskDroneAboutPaper?: (paper: LiteratureRecord, context?: AskDronePaperContext) => void;
+  onOpenInKnowledge?: (notePath: string) => void;
+  onNotify?: (notice: LiteratureNotice) => void;
   active?: boolean;
   onCatalogChanged?: () => void;
   testID?: string;
@@ -680,6 +678,9 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
               void inspectRecord(rec.id);
             }
           }}
+          onAskDroneAboutPaper={props.onAskDroneAboutPaper}
+          onOpenInKnowledge={props.onOpenInKnowledge}
+          onNotify={props.onNotify}
           onClose={closePreview}
           testID="literature-reader-view"
         />
@@ -1009,6 +1010,8 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
                   onOpenInlineAsk={() => inlineAskOpen.set(true)}
                   onAppendQaTurn={handleAppendQaTurn}
                   onAskDroneAboutPaper={props.onAskDroneAboutPaper}
+                  onOpenInKnowledge={props.onOpenInKnowledge}
+                  onNotify={props.onNotify}
                   onPaperUpdated={handlePaperUpdated}
                   onPaperDeleted={handlePaperDeleted}
                 />

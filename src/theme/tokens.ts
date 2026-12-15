@@ -83,6 +83,19 @@ export interface SemanticChipTone {
   readonly fg: string;
 }
 
+/** Low-glare soft-mist warm-paper terminal palette (16 muted ANSI colors, never harsh pure black). */
+export interface TerminalThemeTokens {
+  readonly background: string;
+  readonly foreground: string;
+  readonly cursor: string;
+  readonly selection: string;
+  readonly border: string;
+  readonly ansi: readonly [
+    string, string, string, string, string, string, string, string,
+    string, string, string, string, string, string, string, string,
+  ];
+}
+
 /** Semantic palette for Drone v0.41 ("Warm Alabaster" & "Soft Light Glass"). */
 export interface SemanticPalette {
   readonly scheme: "light";
@@ -138,6 +151,7 @@ export interface SemanticPalette {
     readonly grass: string;
     readonly silhouette: string;
   };
+  readonly terminalTheme: TerminalThemeTokens;
 }
 
 /** 5-level OKLab Warm Alabaster heatmap scale (linen -> mineral pine). */
@@ -182,6 +196,36 @@ export const SEMANTIC_CHIPS = {
   paper: { bg: "#E9EEF5", fg: "#35537A" },
   script: { bg: "#F4ECE1", fg: "#855A2A" },
 } as const;
+
+/** Low-glare warm-paper terminal palette for Warm Alabaster (no harsh black). */
+export const WARM_ALABASTER_TERMINAL_THEME: TerminalThemeTokens = {
+  background: "#F3F0E7",
+  foreground: "#23211C",
+  cursor: "#256960",
+  selection: "rgba(37, 105, 96, 0.18)",
+  border: "#DDD9CE",
+  ansi: [
+    "#2C2A24", "#A64444", "#2F6F5E", "#9C6B24",
+    "#3B5F8A", "#725B93", "#2A7276", "#6D695E",
+    "#5A574E", "#BD5454", "#3E8773", "#B58134",
+    "#4D75A3", "#8870AB", "#3A888C", "#1F1E1A",
+  ],
+};
+
+/** Low-glare soft-mist terminal palette for Soft Light Glass (no harsh black). */
+export const LIGHT_GLASS_TERMINAL_THEME: TerminalThemeTokens = {
+  background: "rgba(244, 243, 238, 0.90)",
+  foreground: "#1F2224",
+  cursor: "#2B6B73",
+  selection: "rgba(43, 107, 115, 0.18)",
+  border: "rgba(210, 208, 198, 0.72)",
+  ansi: [
+    "#2B2F33", "#A8474B", "#317362", "#9F6E2A",
+    "#3D6892", "#6E5D9B", "#2B6B73", "#6C727A",
+    "#555C63", "#C0585C", "#3D8B78", "#BA8438",
+    "#4B80A6", "#8070B2", "#3C858E", "#1F1E1A",
+  ],
+};
 
 /** Preset A: Warm Alabaster (low-glare solid linen matte surfaces). */
 export const WARM_ALABASTER_PALETTE: SemanticPalette = {
@@ -233,6 +277,7 @@ export const WARM_ALABASTER_PALETTE: SemanticPalette = {
     grass: "#8D897E",
     silhouette: "#7A766B",
   },
+  terminalTheme: WARM_ALABASTER_TERMINAL_THEME,
 };
 
 /** Preset B: Soft Light Glass (macOS 26/27 native Liquid Glass chrome + warm low-glare reading stage). */
@@ -286,6 +331,7 @@ export const LIGHT_GLASS_PALETTE: SemanticPalette = {
     grass: "#868C92",
     silhouette: "#70777F",
   },
+  terminalTheme: LIGHT_GLASS_TERMINAL_THEME,
 };
 
 /** Backward-compatible static light palette alias (Warm Alabaster). */

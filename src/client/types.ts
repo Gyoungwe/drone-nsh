@@ -51,8 +51,10 @@ export type {
   LiteratureUpdatePatch, LiteratureAnnotationKind, LiteratureAnnotationColor, LiteratureAnnotation,
   ComputeHost, ScheduleRunRecord, SkillCatalogSourceId, SkillCatalogSourceInfo, RemoteSkillCatalogItem,
   SkillCatalogBrowseParams, SkillCatalogBrowseResult, InstallSkillInput, InstallSkillScriptFile,
-  InstallSkillFinding, RemoveSkillInput, RemoveSkillResult, UsageCategory, UsageDailyPoint, UsageModelItem,
-  UsageTokenTotals, UsageCounterItem, UsageRecommendation, UsageStatsReport, RecordUsageEventResult,
+  InstallSkillFinding, RemoveSkillInput, RemoveSkillResult, UsageCategory, UsageStatsRange, UsageStatsQuery,
+  UsageDailyPoint, UsageModelItem, UsageTokenTotals, UsageCounterItem, UsageRecommendation, UsageSessionsOverview,
+  UsageToolsSummary, UsageTokenBreakdown, UsageTimingBreakdown, UsageProjectRankItem, UsageCommandRankItem,
+  UsageRankings, UsageStatsReport, UsageStatsPayload, RecordUsageEventResult, WorkspaceSearchFileEntry,
   ConnectorCatalogExposure, InstallCatalogConnectorInput, DroneSettingsSnapshot, MobileLinkStatus,
   InstallMethod, UpdateChannel, UpdateProgressStage, UpdateProgressEvent, UpdateCheckResult, UpdateStatusSnapshot,
   HotUpdateApplyResult, HomebrewUpgradeResult, AppRestartResult, FastBrainDecisionPointKey, FastBrainDecisionPoint,
@@ -62,6 +64,8 @@ export type {
 
 import type {
   AccountQuotaSnapshot,
+  WorkspaceSearchFileEntry,
+  UsageStatsQuery,
   MemoryItem,
   MemoryProposal,
   ResolveProposalOptions,
@@ -432,6 +436,7 @@ export interface DroneClient {
     pickAttachment?(preselectedPath?: string): Promise<PickedAttachment | null>;
     validateAttachments?(paths: readonly string[]): Promise<void>;
     listFiles(cwd: string, subPath?: string): Promise<WorkspaceEntry[]>;
+    searchFiles?(cwd: string, query: string, limit?: number): Promise<WorkspaceSearchFileEntry[]>;
     readFile(path: string): Promise<string>;
     writeFile(path: string, content: string): Promise<void>;
     diff(path: string, nextContent: string): Promise<FileDiffPreview>;
@@ -670,7 +675,7 @@ export interface DroneClient {
     saveWebdavCredentials?(input: WebdavCredentialsInput): Promise<WebdavCredentialsResult>;
     testWebdav?(): Promise<WebdavTestResult>;
     syncWebdavNow?(): Promise<WebdavSyncResult>;
-    getUsageStats?(): Promise<UsageStatsReport>;
+    getUsageStats?(input?: UsageStatsQuery): Promise<UsageStatsReport>;
     recordUsageEvent?(input: RecordUsageEventInput): Promise<RecordUsageEventResult>;
     resetUsageStats?(input?: ResetUsageStatsInput): Promise<UsageStatsReport>;
   };

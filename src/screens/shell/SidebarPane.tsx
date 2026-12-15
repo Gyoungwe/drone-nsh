@@ -4,17 +4,7 @@ import { Button, Input } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client/types";
 import { language, t, type I18nKey } from "../../i18n";
 import { SlidingIndicator } from "../../motion";
-import {
-  ContextMenu,
-  CountBadge,
-  EditorialModal,
-  fieldStyle,
-  StatusChip,
-  UiIcon,
-  V2Button,
-  type ContextMenuItemSpec,
-  type UiIconName,
-} from "../../primitives";
+import { ContextMenu, CountBadge, EditorialModal, fieldStyle, StatusChip, UiIcon, V2Button, type ContextMenuItemSpec, type UiIconName } from "../../primitives";
 import { pathTail } from "../../text";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
@@ -89,13 +79,12 @@ export interface SidebarPaneProps {
   testID?: string;
 }
 
-const NAV_ROUTES: readonly { id: Exclude<ShellRoute, "conversation">; i18nKey: I18nKey; icon: UiIconName }[] = [
+const NAV_ROUTES: readonly { id: Exclude<ShellRoute, "conversation" | "settings">; i18nKey: I18nKey; icon: UiIconName }[] = [
   { id: "home", i18nKey: "nav.home", icon: "home" },
   { id: "projects", i18nKey: "nav.projects", icon: "folder" },
   { id: "knowledge", i18nKey: "nav.knowledge", icon: "layers" },
   { id: "literature", i18nKey: "nav.literature", icon: "book-open" },
   { id: "squadron", i18nKey: "nav.squadron", icon: "bot" },
-  { id: "settings", i18nKey: "nav.settings", icon: "settings" },
 ];
 
 const NAV_ROW_HEIGHT = 32;
@@ -769,6 +758,17 @@ export function SidebarPane(props: SidebarPaneProps) {
           </If>
         </View>
       </Scroll>
+
+      {/* Bottom-left anchored independent System Settings button */}
+      <View testID="sidebar-system-settings-footer" style={{ paddingHorizontal: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: palette().border }}>
+        <Button testID="sidebar-nav-settings" selected={props.route === "settings"} accessibilityLabel={language() === "zh" ? "系统设置" : "System Settings"} onPress={() => props.onRouteChange("settings")} style={{ height: NAV_ROW_HEIGHT + 2, paddingHorizontal: 10, borderRadius: RADIUS.control, backgroundColor: props.route === "settings" ? palette().surfaceHover : "transparent", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }} hoverStyle={{ backgroundColor: palette().surfaceHover }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <UiIcon name="settings" size={14} color={props.route === "settings" ? palette().primary : palette().inkSubtle} strokeWidth={1.6} />
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: props.route === "settings" ? "600" : "500", color: props.route === "settings" ? palette().ink : palette().inkMuted }}>{language() === "zh" ? "系统设置" : "System Settings"}</Text>
+          </View>
+          <Text style={{ fontSize: 10.5, color: palette().inkSubtle }}>⌘,</Text>
+        </Button>
+      </View>
 
       {/* Rename Session Modal */}
       <EditorialModal

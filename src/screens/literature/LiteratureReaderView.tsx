@@ -4,6 +4,7 @@ import { Segmented, Select, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { hasValidPaperYear } from "./bibtex";
 import { LiteratureAnnotationsTab } from "./LiteratureAnnotationsTab";
+import type { AskDronePaperContext, LiteratureNotice } from "./LiteratureDetailPane";
 import { PaperAskCard, type PaperAskCardProps, type PaperQaTurn } from "./PaperAskCard";
 import {
   computeContinuousWindow,
@@ -41,6 +42,9 @@ export interface LiteratureReaderViewProps {
   qaHistory: readonly PaperQaTurn[];
   onAppendQaTurn: (paperId: string, turn: PaperQaTurn) => void;
   onSelectPaper: (record: LiteratureRecord) => void;
+  onAskDroneAboutPaper?: (paper: LiteratureRecord, context?: AskDronePaperContext) => void;
+  onOpenInKnowledge?: (notePath: string) => void;
+  onNotify?: (notice: LiteratureNotice) => void;
   onClose: () => void;
   testID?: string;
 }
@@ -392,6 +396,8 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                 <LiteratureAnnotationsTab
                   annotations={r.annotations()}
                   currentPage={r.currentPage()}
+                  paper={props.paper}
+                  client={props.client}
                   savingVault={r.savingVault()}
                   vaultBanner={r.vaultBanner()}
                   onJumpToPage={r.handleJumpToPage}
@@ -399,6 +405,9 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                   onDelete={r.handleDeleteAnnotation}
                   onAddBookmark={() => r.handleCreateAnnotation("bookmark", r.activeAnnColor())}
                   onExportToVault={r.handleExportAnnotationsToVault}
+                  onAskDroneAboutPaper={props.onAskDroneAboutPaper}
+                  onOpenInKnowledge={props.onOpenInKnowledge}
+                  onNotify={props.onNotify}
                 />
               </If>
             </Scroll>

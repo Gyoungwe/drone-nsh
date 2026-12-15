@@ -196,6 +196,21 @@ export interface WorkspaceEntry {
 	size?: number;
 }
 
+export interface WorkspaceSearchFileEntry {
+	readonly path: string;
+	readonly name: string;
+	readonly size: number;
+}
+
+export interface NshRpcV041Methods {
+	"workspace.searchFiles": (
+		cwd: string,
+		query: string,
+		limit?: number,
+	) => Promise<WorkspaceSearchFileEntry[]>;
+	"settings.getUsageStats": (input?: UsageStatsQuery) => Promise<UsageStatsReport>;
+}
+
 export interface FileDiffPreview {
 	path: string;
 	before: string;
@@ -1307,6 +1322,13 @@ export interface TelemetryExportResult {
 // --- types-usage.ts ---
 export type UsageCategory = "skills" | "mcp" | "connectors" | "plugins" | "tools" | "ui";
 
+export type UsageStatsRange = "7d" | "30d" | "all";
+
+export interface UsageStatsQuery {
+	readonly range?: UsageStatsRange;
+	readonly date?: string;
+}
+
 export interface UsageCounterItem {
 	readonly key: string;
 	readonly count: number;
@@ -1325,6 +1347,8 @@ export interface UsageDailyPoint {
 	readonly tokens: number;
 	readonly requests: number;
 	readonly costUsd: number;
+	readonly sessions: number;
+	readonly toolCalls: number;
 }
 
 export interface UsageModelItem {
@@ -1355,9 +1379,67 @@ export interface UsageRecommendation {
 	readonly reason: string;
 }
 
+export interface UsageSessionsOverview {
+	readonly total: number;
+	readonly archived: number;
+	readonly turns: number;
+	readonly pricedSessions: number;
+}
+
+export interface UsageToolsSummary {
+	readonly calls: number;
+	readonly execDurationMs: number;
+	readonly errors: number;
+}
+
+export interface UsageTokenBreakdown {
+	readonly estimatedBreakdown: true;
+	readonly totalTokens: number;
+	readonly toolCallsAndResults: number;
+	readonly modelThinking: number;
+	readonly systemAndTools: number;
+	readonly userAndContext: number;
+	readonly modelReply: number;
+}
+
+export interface UsageTimingBreakdown {
+	readonly granular: boolean;
+	readonly activeDurationMs: number;
+	readonly modelRequests: number;
+	readonly modelTotalMs: number;
+	readonly toolExecMs: number;
+	readonly otherMs: number;
+	readonly avgOutputTokPerSec: number;
+	readonly firstTokenMs?: number;
+	readonly thinkingMs?: number;
+	readonly toolArgsMs?: number;
+	readonly outputMs?: number;
+}
+
+export interface UsageProjectRankItem {
+	readonly key: string;
+	readonly name: string;
+	readonly sessions: number;
+	readonly tokens: number;
+}
+
+export interface UsageCommandRankItem {
+	readonly name: string;
+	readonly count: number;
+}
+
+export interface UsageRankings {
+	readonly projects: readonly UsageProjectRankItem[];
+	readonly skills: readonly UsageCounterItem[];
+	readonly tools: readonly UsageCounterItem[];
+	readonly commands: readonly UsageCommandRankItem[];
+}
+
 export interface UsageStatsReport {
 	readonly version: 1;
 	readonly updatedAt: string | null;
+	readonly range?: UsageStatsRange;
+	readonly selectedDate?: string | null;
 	readonly totals: {
 		readonly all: number;
 		readonly skills: number;
@@ -1368,6 +1450,11 @@ export interface UsageStatsReport {
 		readonly ui: number;
 	};
 	readonly tokenTotals: UsageTokenTotals;
+	readonly sessions?: UsageSessionsOverview;
+	readonly toolsSummary?: UsageToolsSummary;
+	readonly tokenBreakdown?: UsageTokenBreakdown;
+	readonly timing?: UsageTimingBreakdown;
+	readonly rankings?: UsageRankings;
 	readonly heatmap: readonly UsageDailyPoint[];
 	readonly skills: readonly UsageCounterItem[];
 	readonly mcp: readonly UsageCounterItem[];
@@ -1378,6 +1465,8 @@ export interface UsageStatsReport {
 	readonly models: readonly UsageModelItem[];
 	readonly recommendations: readonly UsageRecommendation[];
 }
+
+export type UsageStatsPayload = UsageStatsReport;
 
 export interface RecordUsageEventResult {
 	readonly ok: true;

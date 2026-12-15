@@ -1,10 +1,18 @@
-import { EmptyState } from "../../primitives/Frames";
-import { effect, signal, Text, View } from "nsh";
+import { effect, keymap, signal, Text, View } from "nsh";
 import { Command, type CommandEntry, type CommandGroup } from "nsh/base";
+import type { DroneClient, ProjectSpace, SessionSummary, WorkspaceEntry } from "../../client";
+import { language } from "../../i18n";
 import { EditorialModal } from "../../primitives";
-import { INSECT_COLORS, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
+import { EmptyState } from "../../primitives/Frames";
+import { droneToast } from "../../primitives/ToastHost";
+import { INSECT_COLORS, palette, RADIUS, scaledFontSize, surfaceProps, TYPOGRAPHY, type InsectId } from "../../theme";
 import {
   buildCommandCatalog,
+  buildObjectCommandItems,
+  dispatchCommandAction,
+  type CommandAssetActions,
+  type CommandAssetSources,
+  type CommandEntityKind,
   type CommandPaletteActions,
   type CommandSpec,
   type ScreenId,
@@ -17,52 +25,221 @@ export interface CommandPaletteProps {
   actions: CommandPaletteActions;
   activeScreen?: ScreenId;
   activeBotId?: InsectId;
+  client?: DroneClient;
+  sessions?: readonly SessionSummary[];
+  projects?: readonly ProjectSpace[];
+  workspaceFiles?: readonly WorkspaceEntry[];
+  activeCwd?: string;
+  assetActions?: CommandAssetActions;
   testID?: string;
 }
 
+const SCRIPT_EXT_RE = /\.(r|py|sh|nf|wdl|smk|pl|awk|sql|ts|tsx|js|mjs)$/i;
+
+export function flattenKnowledgeTree(
+  nodes: readonly { path: string; title?: string; name?: string; kind: string; children?: readonly any[] }[],
+  out: { path: string; title: string }[] = [],
+): { path: string; title: string }[] {
+  for (const node of nodes) {
+    if (node.kind === "note" || node.kind === "file") {
+      const rawTitle = node.title || node.name || node.path.split("/").pop() || node.path;
+      out.push({ path: node.path, title: rawTitle.replace(/\.md$/i, "") });
+    } else if (Array.isArray(node.children)) {
+      flattenKnowledgeTree(node.children, out);
+    }
+    if (out.length >= 24) break;
+  }
+  return out;
+}
+
+export function normalizeCommandRemoteScripts(res: unknown): { path: string; name: string }[] {
+  const rawList: unknown[] = Array.isArray(res)
+    ? res
+    : Array.isArray((res as { files?: unknown[] } | null)?.files)
+      ? (res as { files: unknown[] }).files
+      : Array.isArray((res as { paths?: unknown[] } | null)?.paths)
+        ? (res as { paths: unknown[] }).paths
+        : [];
+  const out: { path: string; name: string }[] = [];
+  for (const entry of rawList) {
+    const path = typeof entry === "string" ? entry : typeof (entry as { path?: unknown } | null)?.path === "string" ? (entry as { path: string }).path : "";
+    if (!path || !SCRIPT_EXT_RE.test(path)) continue;
+    const name =
+      typeof (entry as { name?: unknown } | null)?.name === "string" && (entry as { name: string }).name
+        ? (entry as { name: string }).name
+        : path.split("/").pop() || path;
+    out.push({ path, name });
+  }
+  return out;
+}
+
+function entityBadgeStyle(kind: CommandEntityKind | undefined): { bg: string; fg: string; labelZh: string; labelEn: string } | null {
+  const p = palette();
+  if (kind === "note") return { ...p.chips.note, labelZh: "笔记", labelEn: "Note" };
+  if (kind === "paper") return { ...p.chips.paper, labelZh: "文献", labelEn: "Paper" };
+  if (kind === "script") return { ...p.chips.script, labelZh: "脚本", labelEn: "Script" };
+  if (kind === "session") return { bg: p.surfaceSubtle, fg: p.primary, labelZh: "会话", labelEn: "Chat" };
+  if (kind === "project") return { bg: p.surfaceSubtle, fg: p.inkMuted, labelZh: "项目", labelEn: "Project" };
+  if (kind === "job") return { bg: p.warnSurface, fg: p.warn, labelZh: "作业", labelEn: "Job" };
+  return null;
+}
+
 /**
- * Raycast/Linear-grade Cmd+K Command Palette built on `EditorialModal` + `nsh/base` `<Command>`.
- * Supports bilingual + pinyin alias filtering, full keyboard navigation, and instant auto-close.
+ * Object-level Cmd+K Global Neural Hub built on `EditorialModal` + `nsh/base` `<Command>` (`surfaceProps("floating")`).
+ * Aggregates Commands + Active Sessions + Projects + Knowledge Notes + Literature Papers + Bio Scripts + Compute Jobs.
+ * Supports `Enter` (open), `Shift+Enter` (insert `@` citation + toast), and `Opt+Enter` (open in right split).
  */
 export function CommandPalette(props: CommandPaletteProps) {
   const query = signal("");
+  const highlightedId = signal<string | null>(null);
+  const remoteNotes = signal<{ path: string; title: string; summary?: string }[]>([]);
+  const remotePapers = signal<{ id: string; title: string; authors?: string[]; year?: number; pdfPath?: string }[]>([]);
+  const remoteScripts = signal<{ path: string; name: string }[]>([]);
+  const remoteJobs = signal<{ id: string; name: string; status: string; hostLabel?: string }[]>([]);
+  const isZh = () => language() === "zh";
+  let fetchSeq = 0;
 
   effect(() => {
+    const seq = ++fetchSeq;
     if (!props.open) {
       query.set("");
+      highlightedId.set(null);
+      return;
     }
+    const client = props.client;
+    if (!client) return;
+
+    void client.knowledge?.tree?.().then((res) => {
+      if (seq !== fetchSeq) return;
+      const tree = Array.isArray(res) ? res : (res as { tree?: any[] })?.tree ?? [];
+      remoteNotes.set(flattenKnowledgeTree(tree));
+    }).catch(() => {});
+
+    void client.literature?.list?.().then((res) => {
+      if (seq !== fetchSeq) return;
+      const items = (res as { items?: any[] })?.items ?? (Array.isArray(res) ? res : []);
+      remotePapers.set(items.map((p: any) => ({
+        id: String(p.id ?? p.key ?? p.title ?? ""),
+        title: String(p.title ?? "Untitled"),
+        authors: Array.isArray(p.authors)
+          ? p.authors
+          : typeof p.authors === "string" && p.authors.trim()
+            ? [p.authors.trim()]
+            : undefined,
+        year: typeof p.year === "number" ? p.year : undefined,
+        pdfPath:
+          (typeof p.managedPath === "string" && p.managedPath) ||
+          (typeof p.sourcePath === "string" && p.sourcePath) ||
+          (typeof p.previewPath === "string" && p.previewPath) ||
+          (typeof p.pdfPath === "string" && p.pdfPath) ||
+          undefined,
+      })));
+    }).catch(() => {});
+
+    void client.ops?.listJobs?.().then((res) => {
+      if (seq !== fetchSeq) return;
+      const jobs = (res as { jobs?: any[] })?.jobs ?? (Array.isArray(res) ? res : []);
+      remoteJobs.set(jobs.map((j: any) => ({
+        id: String(j.id ?? ""),
+        name: String(j.name ?? j.command ?? j.id ?? "Job"),
+        status: String(j.state ?? j.status ?? "unknown"),
+        hostLabel:
+          typeof j.hostLabel === "string"
+            ? j.hostLabel
+            : typeof j.hostId === "string"
+              ? j.hostId
+              : undefined,
+      })));
+    }).catch(() => {});
+
+    const searchFiles = client.workspace?.searchFiles;
+    if (typeof searchFiles === "function" && props.activeCwd) {
+      void searchFiles(props.activeCwd, "", 30).then((res) => {
+        if (seq !== fetchSeq) return;
+        remoteScripts.set(normalizeCommandRemoteScripts(res));
+      }).catch(() => {});
+    }
+
+    return () => {
+      fetchSeq += 1;
+    };
   });
 
-  const catalog = (): CommandSpec[] =>
-    buildCommandCatalog(props.actions, {
+  const localScripts = (): { path: string; name: string }[] => {
+    const merged = remoteScripts();
+    if (merged.length > 0) return merged;
+    return (props.workspaceFiles ?? [])
+      .filter((f) => f.kind === "file" && SCRIPT_EXT_RE.test(f.name))
+      .map((f) => ({ path: f.path, name: f.name }));
+  };
+
+  const catalog = (): CommandSpec[] => {
+    const base = buildCommandCatalog(props.actions, {
       activeScreen: props.activeScreen,
       activeBotId: props.activeBotId,
     });
+    const sources: CommandAssetSources = {
+      sessions: props.sessions,
+      projects: props.projects,
+      notes: remoteNotes(),
+      papers: remotePapers(),
+      scripts: localScripts(),
+      jobs: remoteJobs(),
+    };
+    const objects = buildObjectCommandItems(sources, props.assetActions ?? {}, isZh());
+    return [...base, ...objects];
+  };
 
-  const lookupById = (id: string): CommandSpec | undefined =>
-    catalog().find((item) => item.id === id);
+  const lookupById = (id: string | null): CommandSpec | undefined =>
+    id ? catalog().find((item) => item.id === id) : undefined;
+
+  const closePalette = () => {
+    query.set("");
+    highlightedId.set(null);
+    props.onClose();
+  };
 
   const handleSelect = (event: { id: string }) => {
     const target = lookupById(event.id);
-    query.set("");
-    props.onClose();
-    target?.run();
+    closePalette();
+    dispatchCommandAction(target, "open");
   };
 
-  const handleCancel = () => {
-    query.set("");
-    props.onClose();
-  };
+  effect(() => {
+    if (!props.open) return;
+    return keymap.bind(
+      {
+        "shift+enter": () => {
+          const target = lookupById(highlightedId());
+          if (!target?.onCite) return;
+          closePalette();
+          dispatchCommandAction(target, "cite");
+          droneToast.push({
+            title: isZh() ? `已引用 @${target.label}` : `Cited @${target.label}`,
+            description: isZh() ? "已插入当前科研对话上下文。" : "Inserted into current conversation.",
+            tone: "success",
+            durationMs: 2600,
+          });
+        },
+        "alt+enter": () => {
+          const target = lookupById(highlightedId());
+          if (!target?.onOpenRightSplit) return;
+          closePalette();
+          dispatchCommandAction(target, "split");
+          droneToast.push({
+            title: isZh() ? `已在右侧分屏打开「${target.label}」` : `Opened "${target.label}" in right split`,
+            tone: "info",
+            durationMs: 2400,
+          });
+        },
+      },
+      { when: "always", overFocused: true },
+    );
+  });
 
   const renderGroup = (group: CommandGroup) => (
     <View style={{ paddingHorizontal: 10, paddingTop: 8, paddingBottom: 4 }}>
-      <Text
-        style={{
-          fontSize: 10,
-          fontWeight: "600",
-          color: palette().inkSubtle,
-        }}
-      >
+      <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkSubtle }}>
         {group.heading}
       </Text>
     </View>
@@ -71,61 +248,38 @@ export function CommandPalette(props: CommandPaletteProps) {
   const renderItem = (entry: CommandEntry) => {
     const spec = lookupById(entry.id);
     const insectColor = spec?.insectId ? INSECT_COLORS[spec.insectId] : null;
+    const badge = entityBadgeStyle(spec?.entityKind);
 
     return (
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 10,
-          width: "100%",
-        }}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, width: "100%" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
           <If when={insectColor !== null}>
-            <View
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: RADIUS.pill,
-                backgroundColor: insectColor?.fill ?? palette().idle,
-                borderWidth: 1,
-                borderColor: insectColor?.stroke ?? palette().borderStrong,
-              }}
-            />
+            <View style={{ width: 8, height: 8, borderRadius: RADIUS.pill, backgroundColor: insectColor?.fill ?? palette().idle, borderWidth: 1, borderColor: insectColor?.stroke ?? palette().borderStrong }} />
           </If>
-          <Text
-            style={{
-              fontSize: 13,
-              fontWeight: entry.checked ? "600" : "400",
-              color: palette().ink,
-            }}
-          >
-            {entry.label}
-          </Text>
+          <If when={badge !== null}>
+            <View style={{ paddingHorizontal: 5, paddingVertical: 1, borderRadius: RADIUS.tag, backgroundColor: badge?.bg ?? palette().surfaceSubtle, flexShrink: 0 }}>
+              <Text style={{ fontSize: 10, fontWeight: "600", color: badge?.fg ?? palette().inkMuted }}>
+                {badge ? (isZh() ? badge.labelZh : badge.labelEn) : ""}
+              </Text>
+            </View>
+          </If>
+          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+            <Text style={{ fontSize: scaledFontSize(13), fontWeight: entry.checked ? "600" : "400", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+              {entry.label}
+            </Text>
+            <If when={Boolean(spec?.subtitle)}>
+              <Text style={{ fontSize: 11, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                {spec?.subtitle ?? ""}
+              </Text>
+            </If>
+          </View>
           <If when={entry.checked}>
             <Text style={{ fontSize: 11, color: palette().ok }}>✓</Text>
           </If>
         </View>
         <If when={Boolean(entry.shortcutLabel)}>
-          <View
-            style={{
-              borderRadius: RADIUS.tag,
-              borderWidth: 1,
-              borderColor: palette().border,
-              backgroundColor: palette().surfaceSubtle,
-              paddingHorizontal: 6,
-              paddingVertical: 1,
-            }}
-          >
-            <Text
-              style={{
-                fontSize: 10,
-                color: palette().inkSubtle,
-                fontVariant: [...TYPOGRAPHY.tabularNums],
-              }}
-            >
+          <View style={{ borderRadius: RADIUS.tag, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surfaceSubtle, paddingHorizontal: 6, paddingVertical: 1 }}>
+            <Text style={{ fontSize: 10, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
               {entry.shortcutLabel ?? ""}
             </Text>
           </View>
@@ -141,8 +295,9 @@ export function CommandPalette(props: CommandPaletteProps) {
       badgeText="⌘K"
       size="md"
       testID={props.testID ?? "command-palette-modal"}
-      onClose={handleCancel}
+      onClose={closePalette}
     >
+      <If when={props.open}>
       <Command
         testID="command-palette-root"
         items={catalog()}
@@ -151,67 +306,40 @@ export function CommandPalette(props: CommandPaletteProps) {
         filterable={true}
         autoFocus={true}
         separator={true}
-        placeholder={cmdT("searchPlaceholder")}
+        placeholder={isZh() ? "搜索指令、会话、项目、笔记、论文、脚本或算力作业…" : "Search commands, sessions, projects, notes, papers, scripts, jobs…"}
         accessibilityLabel={cmdT("listAria")}
         searchAccessibilityLabel={cmdT("searchAria")}
         onQueryChange={(e) => query.set(e.query)}
+        onHighlightChange={(e) => highlightedId.set(e.highlighted)}
         onSelect={handleSelect}
-        onCancel={handleCancel}
+        onCancel={closePalette}
         renderGroup={renderGroup}
         renderItem={renderItem}
         searchBarStyle={{
+          ...surfaceProps("floating"),
           flexDirection: "row",
           alignItems: "center",
           borderRadius: RADIUS.control,
           borderWidth: 1,
-          borderColor: palette().borderStrong,
-          backgroundColor: palette().surfaceSubtle,
           paddingHorizontal: 10,
           minHeight: 36,
           gap: 8,
         }}
         searchPrefix={<Text style={{ fontSize: 12, color: palette().inkSubtle }}>⌘</Text>}
-        searchStyle={{
-          flex: 1,
-          fontSize: 13,
-          color: palette().ink,
-          placeholderColor: palette().inkSubtle,
-          paddingVertical: 6,
-        }}
-        listStyle={{
-          maxHeight: 340,
-          marginTop: 8,
-        }}
-        itemStyle={{
-          paddingHorizontal: 10,
-          paddingVertical: 8,
-          borderRadius: RADIUS.control,
-          color: palette().ink,
-          fontSize: 13,
-        }}
-        separatorStyle={{
-          height: 1,
-          backgroundColor: palette().border,
-          marginVertical: 4,
-        }}
+        searchStyle={{ flex: 1, fontSize: scaledFontSize(13), color: palette().ink, placeholderColor: palette().inkSubtle, paddingVertical: 6 }}
+        listStyle={{ maxHeight: 360, marginTop: 8 }}
+        itemStyle={{ paddingHorizontal: 10, paddingVertical: 8, borderRadius: RADIUS.control, color: palette().ink, fontSize: scaledFontSize(13) }}
+        separatorStyle={{ height: 1, backgroundColor: palette().border, marginVertical: 4 }}
         empty={<EmptyState density="compact" testID="command-palette-empty" title={cmdT("emptyTitle")} hint={cmdT("emptyHint")} />}
         footer={
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              paddingTop: 8,
-              borderTopWidth: 1,
-              borderTopColor: palette().border,
-            }}
-          >
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 8, borderTopWidth: 1, borderTopColor: palette().border }}>
             <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-              {cmdT("footerHints")}
+              {isZh() ? "↵ 跳转 · ⇧↵ 插入 @ 引用 · ⌥↵ 右栏分屏 · Esc 关闭" : "↵ Open · ⇧↵ Cite @ · ⌥↵ Right Split · Esc Close"}
             </Text>
           </View>
         }
       />
+      </If>
     </EditorialModal>
   );
 }

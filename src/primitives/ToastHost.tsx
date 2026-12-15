@@ -1,0 +1,212 @@
+import { effect, Overlay, signal, Text, View } from "nsh";
+import { Button, Toast, ToastManager, ToastStack, type ToastEntry, type ToastMotion } from "nsh/base";
+import { palette, RADIUS, scaledFontSize, surfaceProps } from "../theme";
+import { UiIcon } from "./UiIcon";
+import { V2Button } from "./V2Button";
+
+export type DroneToastTone = "info" | "success" | "warn" | "error";
+export interface DroneToastAction { readonly label: string; readonly onPress: () => void; }
+export interface DroneToastInput {
+  readonly id?: string;
+  readonly title: string;
+  readonly description?: string;
+  readonly tone?: DroneToastTone;
+  readonly action?: DroneToastAction;
+  readonly durationMs?: number | null;
+}
+export interface DroneToastPayload {
+  readonly title: string;
+  readonly description?: string;
+  readonly tone: DroneToastTone;
+  readonly actionLabel?: string;
+}
+
+export const MAX_VISIBLE_TOASTS = 3;
+const DEFAULT_TOAST_DURATION_MS = 4200;
+const ADVANCE_TICK_MS = 120;
+
+let manager: ToastManager | null = null;
+let seq = 0;
+let expanded = false;
+let timerId: ReturnType<typeof setInterval> | null = null;
+const actionMap = new Map<string, DroneToastAction>();
+const visibleToasts = signal<ToastEntry[]>([]);
+
+const getManager = () => (manager ??= new ToastManager({ collapsedVisible: MAX_VISIBLE_TOASTS }));
+
+function syncVisible(): void {
+  visibleToasts.set(manager ? manager.visible(MAX_VISIBLE_TOASTS) : []);
+  if ((!manager || manager.isEmpty()) && timerId !== null) {
+    clearInterval(timerId);
+    timerId = null;
+  }
+}
+
+function advanceNow(paused = expanded): void {
+  if (!manager) return;
+  const res = manager.advance(paused);
+  for (const item of res.removed) actionMap.delete(item.id);
+  if (res.changed || manager.isEmpty()) syncVisible();
+}
+
+function ensureTicker(): void {
+  if (timerId !== null || !manager || manager.isEmpty()) return;
+  timerId = setInterval(() => advanceNow(expanded), ADVANCE_TICK_MS);
+}
+
+function toneColor(tone: DroneToastTone): string {
+  const p = palette();
+  return tone === "success" ? p.ok : tone === "warn" ? p.warn : tone === "error" ? p.destructive : p.primary;
+}
+
+/** Global bottom-right toast controller backed by NSH `ToastManager`. */
+export const droneToast = {
+  push(input: DroneToastInput): string {
+    const id = input.id ?? `toast-${++seq}`;
+    const payload: DroneToastPayload = {
+      title: input.title,
+      description: input.description,
+      tone: input.tone ?? "info",
+      actionLabel: input.action?.label,
+    };
+    if (input.action) actionMap.set(id, input.action);
+    else actionMap.delete(id);
+    const m = getManager();
+    m.push(id, payload, { timeout: input.durationMs === undefined ? DEFAULT_TOAST_DURATION_MS : input.durationMs });
+    m.advance(false);
+    syncVisible();
+    ensureTicker();
+    return id;
+  },
+
+  dismiss(id: string): boolean {
+    if (!manager || !manager.dismiss(id)) return false;
+    syncVisible();
+    ensureTicker();
+    return true;
+  },
+
+  dismissAll(): void {
+    if (!manager) return;
+    manager.dismissAll();
+    syncVisible();
+    ensureTicker();
+  },
+
+  dismissNewest(): void {
+    if (!manager) return;
+    const entries = manager.entries();
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (entries[i]!.status !== "ending") {
+        droneToast.dismiss(entries[i]!.id);
+        return;
+      }
+    }
+  },
+
+  visible(): ToastEntry[] { return visibleToasts(); },
+  advanceNow(paused?: boolean): void { advanceNow(paused); },
+
+  resetForTests(motion?: ToastMotion): void {
+    if (timerId !== null) { clearInterval(timerId); timerId = null; }
+    expanded = false;
+    actionMap.clear();
+    try { manager?.dispose(); } catch { /* ignore */ }
+    manager = motion ? new ToastManager({ collapsedVisible: MAX_VISIBLE_TOASTS, ...motion }) : null;
+    visibleToasts.set([]);
+  },
+};
+
+export interface ToastHostProps { testID?: string; }
+
+/** Root-mounted bottom-right notification stack (`ToastStack placement="bottomRight"`). */
+export function ToastHost(props: ToastHostProps = {}) {
+  effect(() => () => { if (timerId !== null) { clearInterval(timerId); timerId = null; } });
+
+  return (
+    <If when={visibleToasts().length > 0}>
+      <Overlay testID={props.testID ?? "drone-toast-overlay"}>
+        <View
+          style={{
+            pointerEvents: "box-none",
+            flex: 1,
+            width: "100%",
+            height: "100%",
+            justifyContent: "flex-end",
+            alignItems: "flex-end",
+            paddingRight: 18,
+            paddingBottom: 18,
+          }}
+        >
+          <ToastStack
+            testID="drone-toast-stack"
+            placement="bottomRight"
+            closeOnEscape={true}
+            motion={{ collapsedVisible: MAX_VISIBLE_TOASTS, expandedGap: 8 }}
+            onExpandedChange={(e) => { expanded = e.expanded; }}
+            onCancel={() => droneToast.dismissNewest()}
+            style={{ width: 340, maxWidth: "92%" }}
+          >
+            <Each of={visibleToasts()} key={(entry) => entry.id}>
+              {(entry) => {
+                const payload = () => (entry().value ?? {}) as Partial<DroneToastPayload>;
+                const tone = (): DroneToastTone => payload().tone ?? "info";
+                const action = () => actionMap.get(entry().id);
+                return (
+                  <Toast
+                    testID={`drone-toast-${entry().id}`}
+                    transitionStatus={entry().status}
+                    accessibilityLabel={payload().title ?? ""}
+                    onDismissRequest={() => droneToast.dismiss(entry().id)}
+                    style={{
+                      ...surfaceProps("floating"),
+                      borderRadius: RADIUS.overlay,
+                      borderWidth: 1,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      flexDirection: "row",
+                      alignItems: "flex-start",
+                      gap: 10,
+                      width: "100%",
+                    }}
+                  >
+                    <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: toneColor(tone()), marginTop: 5, flexShrink: 0 }} />
+                    <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                      <Text style={{ fontSize: scaledFontSize(12.5), fontWeight: "600", color: palette().ink }}>
+                        {payload().title ?? ""}
+                      </Text>
+                      <If when={Boolean(payload().description)}>
+                        <Text style={{ fontSize: scaledFontSize(11.5), color: palette().inkMuted, lineHeight: 16 }}>
+                          {payload().description ?? ""}
+                        </Text>
+                      </If>
+                      <If when={Boolean(action())}>
+                        <View style={{ flexDirection: "row", marginTop: 4 }}>
+                          <V2Button
+                            testID={`drone-toast-action-${entry().id}`}
+                            variant="secondary"
+                            size="xs"
+                            onPress={() => {
+                              const act = action();
+                              droneToast.dismiss(entry().id);
+                              act?.onPress();
+                            }}
+                          >
+                            {action()?.label ?? ""}
+                          </V2Button>
+                        </View>
+                      </If>
+                    </View>
+                    <Button testID={`drone-toast-close-${entry().id}`} accessibilityLabel="Dismiss notification" onPress={() => droneToast.dismiss(entry().id)} style={{ padding: 4, borderRadius: RADIUS.tag, flexShrink: 0 }}>
+                      <UiIcon name="x" size={12} color={palette().inkSubtle} strokeWidth={1.8} />
+                    </Button>
+                  </Toast>
+                );
+              }}
+            </Each>
+          </ToastStack>
+        </View>
+      </Overlay>
+    </If>
+  );
+}
