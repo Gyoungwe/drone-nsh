@@ -49,6 +49,18 @@ export function ConversationScreen(props: ConversationScreenProps) {
   const reviews = createReviews();
   const draft = signal("");
   const mentions = signal<readonly MentionReference[]>([]);
+  let lastQuoteSeq = 0;
+  effect(() => {
+    const q = props.pendingQuote;
+    if (!q || q.seq <= lastQuoteSeq) return;
+    lastQuoteSeq = q.seq;
+    if (q.mention && !mentions().some((m) => m.id === q.mention!.id)) {
+      mentions.set([...mentions(), q.mention]);
+    }
+    if (q.text) {
+      draft.set(draft().trim() ? `${draft()}\n\n${q.text}` : q.text);
+    }
+  });
   const slashCommands = signal<readonly SlashCommandInfo[]>([]);
   const thinking = signal<string | undefined>(undefined);
   const modelChoice = signal<string | undefined>(undefined);

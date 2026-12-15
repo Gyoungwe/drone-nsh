@@ -8,6 +8,7 @@ import {
   registerDesktopChrome,
   SkillPreviewSlot,
 } from "./src/app";
+import { createWave2Linkage } from "./src/app/wave2-linkage";
 import { language } from "./src/i18n";
 import { InlineBanner, V2Button } from "./src/primitives";
 import { droneToast, ToastHost } from "./src/primitives/ToastHost";
@@ -25,6 +26,7 @@ import { SquadronScheduleScreen } from "./src/screens/ops";
 import { ProjectsScreen } from "./src/screens/projects";
 import { ExtensionsSettingsScreen } from "./src/screens/settings";
 import { WorkbenchShell } from "./src/screens/shell";
+import { EmbeddedTerminalPanel } from "./src/screens/terminal/EmbeddedTerminalPanel";
 import { applyDroneTheme, palette, stepDroneFontSize } from "./src/theme";
 import { isCompactWidth, PAGE } from "./src/theme/page";
 
@@ -81,6 +83,17 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     app.inspectorOpen.set(open);
     if (app.route() === "knowledge") knowledgeRailForced.set(open);
   };
+
+  const linkage = createWave2Linkage({
+    client: app.client,
+    activeSessionId: app.activeSessionId,
+    route: app.route,
+    setRoute: app.setRoute,
+    setKnowledgeFocusPath: (p) => app.knowledgeFocusPath.set(p),
+    setInspectorOpen,
+    openFilePreview: app.openFilePreview,
+    createNewSession: app.createNewSession,
+  });
 
   // Register native desktop application menu & Dock menu (when supported)
   registerDesktopChrome({
@@ -306,6 +319,14 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         contextUsage={app.contextUsage()}
         stageSummary={app.stageSummary()}
         todos={app.todos()}
+        onMentionFile={linkage.handleMentionFile}
+        linkedNotes={linkage.linkedNotes()}
+        matchedMemories={app.memoryItems()}
+        linkedPapers={linkage.linkedPapers()}
+        onSelectLink={linkage.handleSelectInspectorLink}
+        computeHosts={app.hosts()}
+        computeJobs={app.jobs()}
+        onSendJobToAssistant={linkage.handleSendJobToAssistant}
         showLegacyMemory={false}
         noteContext={knowledgeInspector()}
         knowledgeDiffText={app.knowledgeDiffText()}
@@ -344,6 +365,16 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         onInspectorOpenChange={setInspectorOpen}
         terminalOpen={terminalOpen()}
         onTerminalOpenChange={(open) => terminalOpen.set(open)}
+        terminalDockSlot={
+          terminalOpen() ? (
+            <EmbeddedTerminalPanel
+              activeCwd={app.activeCwd()}
+              computeHosts={app.hosts()}
+              onSendOutputToChat={linkage.handleTerminalTroubleshoot}
+              onHideDock={() => terminalOpen.set(false)}
+            />
+          ) : undefined
+        }
         onOpenCommandPalette={app.openCommandPalette}
         statusBarItems={app.statusBarItems()}
       >
@@ -408,6 +439,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               todoTotal={app.todos().length}
               optimisticEntry={app.optimisticEntry(app.activeSessionId())}
               onRetryOptimistic={app.retryOptimisticSession}
+              pendingQuote={linkage.pendingQuote()}
               workspaceFiles={app.workspaceFiles()}
               selectedBot={app.activeBot()}
               onSelectBot={(botId) => app.activeBot.set(botId)}
@@ -455,18 +487,9 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               onCatalogChanged={() => literatureRevision.update((n) => n + 1)}
               stageWidth={stageWidth()}
               client={app.client()}
-              onAskDroneAboutPaper={(paper) => {
-                void app.askDroneAboutPaper(paper);
-                droneToast.push({
-                  title: isZh() ? "已将论文带入科研对话" : "Paper sent to Conversation",
-                  description: paper.title,
-                  tone: "success",
-                  action: {
-                    label: isZh() ? "查看对话" : "View Chat",
-                    onPress: () => app.setRoute("conversation"),
-                  },
-                });
-              }}
+              onAskDroneAboutPaper={linkage.handleAskDroneAboutPaper}
+              onOpenInKnowledge={linkage.handleOpenKnowledgeNote}
+              onNotify={linkage.handleLiteratureNotify}
             />
           </KeepAliveSlot>
 
@@ -537,20 +560,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           onOpenPaper: () => app.setRoute("literature"),
           onOpenScript: (path, name) => app.openFilePreview({ name, path, kind: "file" }),
           onOpenJob: () => app.openSquadron("compute"),
-          onCiteEntity: (entity) => {
-            if (entity.kind === "note" && entity.path) {
-              app.citeKnowledgeInConversation({ path: entity.path, title: entity.label, content: "", scope: "vault" } as any);
-            } else {
-              app.setRoute("conversation");
-            }
-          },
-          onOpenRightSplit: (entity) => {
-            if (entity.path) {
-              app.openFilePreview({ name: entity.label, path: entity.path, kind: "file" });
-            } else {
-              setInspectorOpen(true);
-            }
-          },
+          onCiteEntity: linkage.handleCommandCite,
+          onOpenRightSplit: linkage.handleCommandRightSplit,
         }}
       />
 

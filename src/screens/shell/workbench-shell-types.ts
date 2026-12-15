@@ -15,6 +15,18 @@ export type ViewportMode = "auto" | "desktop" | "compact";
 type InspectorBindings = Pick<
   RightInspectorPaneProps,
   | "todos"
+  | "subagents"
+  | "onMentionFile"
+  | "onCopyFilePath"
+  | "onCompactContext"
+  | "linkedNotes"
+  | "matchedMemories"
+  | "linkedPapers"
+  | "onSelectLink"
+  | "computeHosts"
+  | "computeJobs"
+  | "onSendJobToAssistant"
+  | "onRefreshCompute"
   | "showLegacyMemory"
   | "memoryItems"
   | "onSaveMemory"

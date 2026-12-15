@@ -218,6 +218,10 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       contextUsage={props.contextUsage}
       stageSummary={props.stageSummary}
       todos={props.todos}
+      subagents={props.subagents}
+      onMentionFile={props.onMentionFile} onCopyFilePath={props.onCopyFilePath} onCompactContext={props.onCompactContext}
+      linkedNotes={props.linkedNotes} matchedMemories={props.matchedMemories} linkedPapers={props.linkedPapers} onSelectLink={props.onSelectLink}
+      computeHosts={props.computeHosts} computeJobs={props.computeJobs} onSendJobToAssistant={props.onSendJobToAssistant} onRefreshCompute={props.onRefreshCompute}
       isRunning={isRunning()}
       workspacePath={
         props.route === "conversation"

@@ -8,6 +8,7 @@ import type {
   WorkspaceEntry,
 } from "../../client";
 import type { OptimisticSessionEntry } from "../../app/optimistic-session";
+import type { ConversationQuotePayload } from "../../app/wave2-linkage";
 import type { InsectId } from "../../theme";
 import type { ResearchComposerSubmitPayload } from "../home";
 import type { AttachmentChipItem } from "./ConversationComposer";
@@ -66,6 +67,8 @@ export interface ConversationScreenProps {
   /** Active optimistic session state while `sessions.create` is in flight or failed. */
   readonly optimisticEntry?: OptimisticSessionEntry | null;
   readonly onRetryOptimistic?: (pendingCreateId: string) => void;
+  /** External cross-module quote/@mention injection into the active composer. */
+  readonly pendingQuote?: ConversationQuotePayload | null;
   readonly testID?: string;
 }
 
