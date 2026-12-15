@@ -34,6 +34,7 @@ import {
 } from "./helpers";
 import { SkillCatalogModal } from "./SkillCatalogModal";
 import { SkillRepoUpdateBar, SkillRowItem } from "./SkillRepoUpdateBar";
+import { SkillTranslateControl, SkillZhSummaryBanner } from "./SkillTranslateControl";
 import { settingsT } from "./strings";
 
 export interface SkillsExtensionsSectionProps {
@@ -77,7 +78,17 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
   const catalogOpen = signal(Boolean(props.initialCatalogOpen));
   const pendingRemoveSkill = signal<SkillCatalogEntry | null>(null);
   const removingSkill = signal(false);
-  const sectionNotice = signal<{ tone: "ok" | "err"; text: string } | null>(null);
+  const sectionNotice = signal<{ tone: "ok" | "warn" | "err"; text: string } | null>(null);
+
+  const handleMergeTranslatedSkills = (updated: readonly SkillCatalogEntry[]) => {
+    if (updated.length === 0) return;
+    const byId = new Map(updated.map((s) => [s.id, s]));
+    props.onSkillsChange(props.skills.map((s) => byId.get(s.id) ?? s));
+    const currentPreview = inlinePreviewSkill();
+    if (currentPreview && byId.has(currentPreview.id)) {
+      inlinePreviewSkill.set(byId.get(currentPreview.id)!);
+    }
+  };
 
   const isRemovableSkill = (sk: SkillCatalogEntry): boolean =>
     Boolean(props.client.settings.removeSkill) &&
@@ -557,6 +568,12 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
                 {settingsT("skillViewHeatmapLink")}
               </V2Button>
             </If>
+            <SkillTranslateControl
+              client={props.client}
+              skills={props.skills}
+              onMergeUpdatedSkills={handleMergeTranslatedSkills}
+              onNotice={(notice) => sectionNotice.set(notice)}
+            />
             <If when={Boolean(props.client.settings.checkSkillRepoUpdates)}>
               <V2Button
                 testID="settings-skills-check-updates-btn"
@@ -693,9 +710,7 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
                 {settingsT("skillPreviewClose")}
               </V2Button>
             </View>
-            <Text style={{ fontSize: 12, color: palette().inkMuted, lineHeight: 18 }}>
-              {isZh() ? inlinePreviewSkill()!.summaryZh : inlinePreviewSkill()!.summaryEn}
-            </Text>
+            <SkillZhSummaryBanner skill={inlinePreviewSkill()!} />
             <If when={Boolean(inlinePreviewSkill()!.detailMarkdown)}>
               <Scroll style={{ maxHeight: 220, backgroundColor: palette().canvas, borderRadius: RADIUS.control, padding: 8 }}>
                 <TextView

@@ -332,6 +332,8 @@ export class RustPipeDriver implements DroneClient {
     updateSkill: (...args) => this.invoke("settings.updateSkill", args),
     checkSkillRepoUpdates: () => this.invoke("settings.checkSkillRepoUpdates", []),
     updateSkillRepo: (repo) => this.invoke("settings.updateSkillRepo", [repo]),
+    translateSkills: (input) =>
+      this.invoke("settings.translateSkills", input !== undefined ? [input] : []),
     browseSkillCatalog: (params) => this.invoke("settings.browseSkillCatalog", params !== undefined ? [params] : []),
     installSkill: (params) => this.invoke("settings.installSkill", [params]),
     removeSkill: (params) => this.invoke("settings.removeSkill", [params]),

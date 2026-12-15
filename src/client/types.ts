@@ -38,6 +38,7 @@ import type {
   OpsClearFinishedJobsResult,
   SkillRepoUpdateCheckResult,
   SkillRepoUpdateResult,
+  SkillTranslateInput,
   McpToolInfo,
   McpServerRefreshResult,
   LocalLayaUpdateCheckResult,
@@ -83,6 +84,7 @@ import type {
   SkillCatalogBrowseResult,
   InstallSkillInput,
   InstallSkillResult as ProtocolInstallSkillResult,
+  SkillTranslateResult as ProtocolSkillTranslateResult,
   RemoveSkillInput,
   RemoveSkillResult,
   UsageCategory,
@@ -170,6 +172,10 @@ export interface SkillCatalogEntry extends Omit<ProtocolSkillCatalogEntry, "summ
 
 export interface InstallSkillResult extends Omit<ProtocolInstallSkillResult, "installedSkill"> {
   readonly installedSkill?: SkillCatalogEntry | null;
+}
+
+export interface SkillTranslateResult extends Omit<ProtocolSkillTranslateResult, "updatedSkills"> {
+  readonly updatedSkills: readonly SkillCatalogEntry[];
 }
 
 export interface IntegrationToggleEntry extends ProtocolIntegrationToggleEntry {
@@ -645,6 +651,7 @@ export interface DroneClient {
     updateSkill(id: string): Promise<SkillCatalogEntry>;
     checkSkillRepoUpdates?(): Promise<SkillRepoUpdateCheckResult>;
     updateSkillRepo?(repo: string): Promise<SkillRepoUpdateResult>;
+    translateSkills?(input?: SkillTranslateInput): Promise<SkillTranslateResult>;
     browseSkillCatalog?(params?: SkillCatalogBrowseParams): Promise<SkillCatalogBrowseResult>;
     installSkill?(params: InstallSkillInput): Promise<InstallSkillResult>;
     removeSkill?(params: RemoveSkillInput): Promise<RemoveSkillResult>;

@@ -12,6 +12,7 @@ export type {
   SkillRepoUpdateCheckResult,
   SkillRepoUpdateInput,
   SkillRepoUpdateResult,
+  SkillTranslateInput,
   McpToolInfo,
   McpServerRefreshResult,
   LocalLayaUpdateCheckResult,
