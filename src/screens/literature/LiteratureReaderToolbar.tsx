@@ -1,7 +1,9 @@
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { LiteratureSearchHit } from "../../client";
-import { Segmented, Select, V2Button } from "../../primitives";
+import { requestLiteratureTearOff } from "../../app/TearOffWindowsHost";
+import { language } from "../../i18n";
+import { Segmented, Select, UiIcon, V2Button } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { lt } from "./strings";
@@ -32,6 +34,8 @@ export interface LiteratureReaderToolbarProps {
   onSearchQueryChange: (query: string) => void;
   onSearchSubmit: () => void;
   onStepHit: (delta: -1 | 1) => void;
+  /** Optional handler to open the active paper in an independent multi-screen `<Window>`. */
+  onOpenInWindow?: () => void;
 }
 
 /**
@@ -187,15 +191,34 @@ export function LiteratureReaderToolbar(props: LiteratureReaderToolbarProps) {
           </V2Button>
         </View>
 
-        {/* Right: ⌘F Search Toggle */}
-        <V2Button
-          testID="pdf-search-toggle-btn"
-          variant={props.searchOpen ? "secondary" : "ghost"}
-          size="xs"
-          onPress={props.onToggleSearch}
-        >
-          {`⌘F ${lt("lit.readerSearchBtn")}`}
-        </V2Button>
+        {/* Right: ⌘F Search Toggle + Tear-Off Independent Window */}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <V2Button
+            testID="pdf-search-toggle-btn"
+            variant={props.searchOpen ? "secondary" : "ghost"}
+            size="xs"
+            onPress={props.onToggleSearch}
+          >
+            {`⌘F ${lt("lit.readerSearchBtn")}`}
+          </V2Button>
+          <V2Button
+            testID="pdf-open-in-window-btn"
+            variant="ghost"
+            size="xs"
+            accessibilityLabel={language() === "zh" ? "独立窗口打开" : "Open in Window"}
+            onPress={() => {
+              if (props.onOpenInWindow) props.onOpenInWindow();
+              else requestLiteratureTearOff();
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <UiIcon name="external-link" size={11} color={palette().inkMuted} strokeWidth={1.7} />
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
+                {language() === "zh" ? "独立窗口" : "Pop Out"}
+              </Text>
+            </View>
+          </V2Button>
+        </View>
       </View>
 
       {/* Expandable In-Paper Full-Text Search Bar */}

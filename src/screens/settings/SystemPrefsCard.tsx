@@ -1,7 +1,14 @@
 import { Text, View } from "nsh";
+import {
+  closeToTrayEnabled,
+  formatShortcutLabel,
+  quickCaptureEnabled,
+  setCloseToTrayEnabled,
+  setQuickCaptureEnabled,
+} from "../../app/desktop-integration";
 import type { DroneClient } from "../../client";
 import { language, type Language } from "../../i18n";
-import { Segmented } from "../../primitives";
+import { Segmented, Switch } from "../../primitives";
 import { droneToast } from "../../primitives/ToastHost";
 import {
   droneFontSize,
@@ -156,6 +163,79 @@ export function SystemPrefsCard(props: SystemPrefsCardProps) {
               { value: "en", label: settingsT("languageEn") },
             ]}
           />
+        </View>
+
+        {/* 4. Desktop Integration (Tray keep-alive + Global Quick Capture shortcut) */}
+        <View
+          testID="settings-section-desktop-integration"
+          style={{
+            gap: 10,
+            borderTopWidth: 1,
+            borderTopColor: palette().border,
+            paddingTop: 12,
+          }}
+        >
+          <Text style={{ fontSize: scaledFontSize(12), fontWeight: "600", color: palette().ink }}>
+            {isZh() ? "桌面集成" : "Desktop Integration"}
+          </Text>
+
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text style={{ fontSize: scaledFontSize(12), fontWeight: "500", color: palette().ink }}>
+                {isZh() ? "关窗退居菜单栏托盘" : "Keep running in menu bar tray on close"}
+              </Text>
+              <Text style={{ fontSize: scaledFontSize(11), color: palette().inkSubtle }}>
+                {isZh()
+                  ? "菜单栏实时显示运行中作业与会话数，支持一键唤回与新建研究。"
+                  : "Shows live running jobs and sessions in the menu bar tray."}
+              </Text>
+            </View>
+            <Switch
+              testID="settings-close-to-tray-switch"
+              checked={closeToTrayEnabled()}
+              accessibilityLabel={isZh() ? "关窗退居菜单栏托盘" : "Keep running in menu bar tray on close"}
+              onCheckedChange={(next) => {
+                setCloseToTrayEnabled(next);
+                droneToast.push({
+                  title: next
+                    ? (isZh() ? "已开启菜单栏托盘保活" : "Menu bar tray keep-alive enabled")
+                    : (isZh() ? "已关闭菜单栏托盘保活" : "Menu bar tray keep-alive disabled"),
+                  tone: "info",
+                  durationMs: 2200,
+                });
+              }}
+            />
+          </View>
+
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text style={{ fontSize: scaledFontSize(12), fontWeight: "500", color: palette().ink }}>
+                {isZh()
+                  ? `全局快捕快捷键（${formatShortcutLabel()}）`
+                  : `Global Quick Capture (${formatShortcutLabel()})`}
+              </Text>
+              <Text style={{ fontSize: scaledFontSize(11), color: palette().inkSubtle }}>
+                {isZh()
+                  ? "在 Zotero、浏览器或终端任意处一键呼出快捕条，写入知识库或后台发问。"
+                  : "Summon Quick Capture from Zotero, browser, or terminal to save or ask Drone."}
+              </Text>
+            </View>
+            <Switch
+              testID="settings-quick-capture-switch"
+              checked={quickCaptureEnabled()}
+              accessibilityLabel={isZh() ? "全局快捕快捷键" : "Global Quick Capture shortcut"}
+              onCheckedChange={(next) => {
+                setQuickCaptureEnabled(next);
+                droneToast.push({
+                  title: next
+                    ? (isZh() ? `已开启全局快捕（${formatShortcutLabel()}）` : `Quick Capture enabled (${formatShortcutLabel()})`)
+                    : (isZh() ? "已关闭全局快捕快捷键" : "Global Quick Capture disabled"),
+                  tone: "info",
+                  durationMs: 2200,
+                });
+              }}
+            />
+          </View>
         </View>
       </View>
 
