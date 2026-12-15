@@ -1,0 +1,13 @@
+Provider Brand Logo Assets
+==========================
+
+Source: @lobehub/icons-static-svg@1.107.0 (https://github.com/lobehub/lobe-icons)
+Author: LobeHub <i@lobehub.com>
+License: MIT License
+
+These 35 offline 64x64 (@3x for 16-18pt) transparent PNG assets were pre-rasterized
+at build time from the MIT-licensed SVG icons in @lobehub/icons-static-svg@1.107.0
+so that Drone Desktop renders crisp brand marks with zero network requests and
+zero extra runtime npm dependencies.
+
+Brand trademarks remain the property of their respective owners.

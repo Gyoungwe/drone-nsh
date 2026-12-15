@@ -5,6 +5,7 @@ import {
   type SemanticPalette,
 } from "./tokens";
 
+export * from "./editorial-markdown";
 export * from "./tokens";
 
 let themeApplied = false;

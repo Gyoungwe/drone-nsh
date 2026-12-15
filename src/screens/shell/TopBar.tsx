@@ -1,7 +1,7 @@
-import { PAGE } from "../../theme/page";
 import { Text, View } from "nsh";
-import { StatusChip, V2Button } from "../../primitives";
+import { StatusChip, UiIcon, V2Button } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
+import { PAGE } from "../../theme/page";
 import { shellStr } from "./strings";
 
 export interface TopBarProps {
@@ -29,17 +29,17 @@ export interface TopBarProps {
 }
 
 /**
- * Ultra-slim Quiet Paper Light coplanar top bar (1px bottom hairline, zero elevation shadow).
- * Left: sidebar toggle + breadcrumb + compact 6px StatusChip.
- * Right: right-rail toggle.
+ * Full-width Quiet Paper Light coplanar top bar (1px bottom hairline, zero elevation shadow).
+ * Anchors the left & right panel toggles at invariant outer window corners (Orca-aligned),
+ * using symmetric borderless `ghost` buttons with thin-stroke `<UiIcon>` glyphs.
  */
 export function TopBar(props: TopBarProps) {
   return (
     <View
       testID={props.testID ?? "workbench-topbar"}
       style={{
-        minHeight: props.compact ? TYPOGRAPHY.touchMinHeight + 2 : 52,
-        paddingHorizontal: props.compact ? 10 : 20,
+        minHeight: props.compact ? TYPOGRAPHY.touchMinHeight + 2 : 46,
+        paddingHorizontal: props.compact ? 10 : 12,
         backgroundColor: palette().canvas,
         borderBottomWidth: 1,
         borderBottomColor: palette().border,
@@ -49,7 +49,7 @@ export function TopBar(props: TopBarProps) {
         gap: 10,
       }}
     >
-      {/* Left: sidebar toggle + breadcrumb + compact status chip */}
+      {/* Left: fixed-position left sidebar toggle + breadcrumb + title + running chip */}
       <View
         style={{
           flexDirection: "row",
@@ -63,12 +63,33 @@ export function TopBar(props: TopBarProps) {
           testID="topbar-toggle-sidebar"
           variant="ghost"
           size={props.compact ? "touch" : "xs"}
+          iconOnly={!props.compact}
           selected={props.sidebarOpen}
           accessibilityLabel={shellStr("topbar.toggleSidebar")}
           onPress={props.onToggleSidebar}
         >
-          {props.compact ? shellStr("topbar.openSessions") : props.sidebarOpen ? "◧" : "≡"}
+          {props.compact ? (
+            shellStr("topbar.openSessions")
+          ) : (
+            <UiIcon
+              name="panel-left"
+              size={15}
+              color={props.sidebarOpen ? palette().ink : palette().inkSubtle}
+              strokeWidth={1.6}
+            />
+          )}
         </V2Button>
+
+        <If when={!props.compact}>
+          <View
+            style={{
+              width: 1,
+              height: 14,
+              backgroundColor: palette().border,
+              flexShrink: 0,
+            }}
+          />
+        </If>
 
         <If when={Boolean(props.breadcrumbPrefix) && !props.compact}>
           <Text
@@ -104,7 +125,7 @@ export function TopBar(props: TopBarProps) {
         </If>
       </View>
 
-      {/* Right: right inspector toggle (hidden on routes with no global inspector) */}
+      {/* Right: fixed-position symmetric right inspector toggle (borderless ghost, zero box/scrim) */}
       <If when={!props.hideInspectorToggle}>
         <View
           style={{
@@ -116,13 +137,23 @@ export function TopBar(props: TopBarProps) {
         >
           <V2Button
             testID="topbar-toggle-inspector"
-            variant={props.inspectorSupported && props.inspectorOpen ? "secondary" : "ghost"}
+            variant="ghost"
             size={props.compact ? "touch" : "xs"}
+            iconOnly={!props.compact}
             selected={props.inspectorOpen}
             accessibilityLabel={shellStr("topbar.toggleInspector")}
             onPress={props.onToggleInspector}
           >
-            {props.compact ? shellStr("topbar.openInspector") : props.inspectorOpen ? "◨" : "▤"}
+            {props.compact ? (
+              shellStr("topbar.openInspector")
+            ) : (
+              <UiIcon
+                name="panel-right"
+                size={15}
+                color={props.inspectorOpen ? palette().ink : palette().inkSubtle}
+                strokeWidth={1.6}
+              />
+            )}
           </V2Button>
         </View>
       </If>

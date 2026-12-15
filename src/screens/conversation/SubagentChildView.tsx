@@ -13,7 +13,14 @@ import type {
 } from "../../client";
 import { language } from "../../i18n";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
-import { assistantTheme, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import {
+  assistantTheme,
+  createEditorialMarkdownStyles,
+  type InsectId,
+  palette,
+  RADIUS,
+  TYPOGRAPHY,
+} from "../../theme";
 import { ct } from "./strings";
 
 export interface SubagentChildViewProps {
@@ -58,6 +65,14 @@ export function SubagentChildView(props: SubagentChildViewProps) {
         if ((event.handoff.revision ?? Infinity) < (snapshot().revision ?? 0)) return;
         changed=true;
         snapshot.set({...snapshot(), ...event.handoff, childMessages:snapshot().childMessages});
+      } else if (event.type === "subagent_handoff" && event.handoff.childSessionId === incoming.childSessionId) {
+        if ((event.handoff.revision ?? Infinity) < (snapshot().revision ?? 0)) return;
+        changed=true;
+        snapshot.set({
+          ...snapshot(),
+          ...event.handoff,
+          childMessages: event.handoff.childMessages?.length ? event.handoff.childMessages : snapshot().childMessages,
+        });
       }
     });
     void activeClient.sessions
@@ -294,7 +309,7 @@ export function SubagentChildView(props: SubagentChildViewProps) {
                     selectable={true}
                     options={{ math: true, alerts: true, links: true }}
                     onLinkPress={(e) => props.onOpenLink?.(e.url)}
-                    styles={{ paragraph: { color: palette().ink } }}
+                    styles={createEditorialMarkdownStyles(palette())}
                   />
                   <If when={Boolean(msg().durationMs || msg().tokens || msg().costUsd)}>
                     <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 6 }}>

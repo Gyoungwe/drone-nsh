@@ -8,6 +8,7 @@ import { BotSelect } from "../home/BotSelect";
 import { ActionChip, fieldStyle, InlineBanner, Select, V2Button } from "../../primitives";
 import { palette, RADIUS, type InsectId } from "../../theme";
 import { abbreviateFileName, extractDroppedFilePaths } from "./attachment-format";
+import { ComposerModelSelect } from "./ComposerModelSelect";
 import { isImageAttachment, openLocalAttachment } from "./files";
 import { MAX_PENDING_QUEUE } from "./PendingQueueBar";
 import { ct } from "./strings";
@@ -548,16 +549,9 @@ export function ConversationComposer(props: ConversationComposerProps) {
           }}
         >
           <If when={home() || Boolean(props.onSelectModel)}>
-            <Select
-              testID={home() ? "composer-model-select" : "conversation-model-select"}
-              label={ct("conv.modelLabel")}
-              size="sm"
-              fitContent={true}
-              maxTriggerWidth={260}
-              triggerHeight={30}
+            <ComposerModelSelect
+              home={home()}
               value={effectiveModelId()}
-              placeholder="暂无可用模型"
-              disabled={!modelOptions().length}
               options={modelOptions()}
               onChange={value => props.onSelectModel?.(value)}
             />

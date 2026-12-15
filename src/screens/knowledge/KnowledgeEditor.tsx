@@ -17,7 +17,7 @@ import {
   type InlineBannerTone,
   type UnderlineTabItem,
 } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { createEditorialMarkdownStyles, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { DiffPreviewCard } from "./DiffPreviewCard";
 import { kt } from "./strings";
 
@@ -674,7 +674,7 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
                                 }}
                                 selectable={true}
                                 options={{ math: true, alerts: true, links: true }}
-                                styles={{ paragraph: { color: palette().ink } }}
+                                styles={createEditorialMarkdownStyles(palette())}
                               />
                             </If>
                           </View>

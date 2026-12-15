@@ -143,6 +143,36 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
     return updated;
   };
 
+  const handleDeleteJob = async (jobId: string) => {
+    const { client, isCurrent } = begin();
+    if (!client.ops.deleteJob) {
+      throw new Error("Current host does not support deleting jobs");
+    }
+    const res = await client.ops.deleteJob(jobId);
+    if (isCurrent() && res.deleted) {
+      jobs.update((rows) => rows.filter((j) => j.id !== jobId));
+    }
+    return res;
+  };
+
+  const handleClearFinishedJobs = async () => {
+    const { client, isCurrent } = begin();
+    if (!client.ops.clearFinishedJobs) {
+      throw new Error("Current host does not support clearing finished jobs");
+    }
+    const res = await client.ops.clearFinishedJobs();
+    if (isCurrent()) {
+      try {
+        const next = await client.ops.listJobs();
+        if (isCurrent()) jobs.set(next);
+      } catch {
+        const removed = new Set(res.deletedIds);
+        jobs.update((rows) => rows.filter((j) => !removed.has(j.id)));
+      }
+    }
+    return res;
+  };
+
   return {
     handleSaveBotDoc,
     handleToggleSchedule,
@@ -155,5 +185,7 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
     handleUpdateHost,
     handleDeleteHost,
     handleCancelJob,
+    handleDeleteJob,
+    handleClearFinishedJobs,
   };
 }

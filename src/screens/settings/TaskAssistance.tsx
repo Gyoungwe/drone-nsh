@@ -1,24 +1,23 @@
 import type { ViewRef } from "nsh";
 import { effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import type { DroneClient, FastBrainStatus, LocalLayaStatusView } from "../../client";
+import type { DroneClient, FastBrainStatus, LocalLayaStatusView, LocalLayaUpdateCheckResult } from "../../client";
+import { language } from "../../i18n";
 import {
   fieldStyle,
   InlineBanner,
-  MetaTag,
   Segmented,
   Select,
   StatusChip,
   V2Button,
 } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS } from "../../theme";
 import {
-  clampPct,
   extractErrorMessage,
-  formatBytes,
   normalizeLocalLayaStatus,
   type NormalizedLocalLayaStatus,
 } from "./helpers";
+import { LocalLayaUpdateCard } from "./LocalLayaUpdateCard";
 import { settingsT as t } from "./strings";
 import { TaskAssistanceAdvancedFold } from "./TaskAssistanceAdvancedFold";
 
@@ -33,8 +32,10 @@ export function TaskAssistance(props: {
   const status = signal<FastBrainStatus | null>(null);
   const localLaya = signal<NormalizedLocalLayaStatus | null>(null);
   const busy = signal(false);
-  const layaAction = signal<"install" | "cancel" | "other" | null>(null);
+  const layaAction = signal<"install" | "cancel" | "check-update" | "apply-update" | "other" | null>(null);
   const layaBusy = () => layaAction() !== null;
+  const layaUpdateCheck = signal<LocalLayaUpdateCheckResult | null>(null);
+  const layaNotice = signal<{ tone: "ok" | "err"; text: string } | null>(null);
   const testing = signal(false);
   const testResult = signal<{ tone: "ok" | "err"; text: string } | null>(null);
   const error = signal<"read" | "write" | "empty" | null>(null);
@@ -66,6 +67,8 @@ export function TaskAssistance(props: {
     busy.set(false);
     error.set(null);
     layaError.set(null);
+    layaUpdateCheck.set(null);
+    layaNotice.set(null);
     testResult.set(null);
     if (!props.connected) return;
     void client.settings
@@ -173,10 +176,11 @@ export function TaskAssistance(props: {
   };
 
   const runLayaAction = async (
-    kind: "install" | "cancel" | "other",
+    kind: "install" | "cancel" | "check-update" | "apply-update" | "other",
     action: (() => Promise<LocalLayaStatusView>) | undefined,
     fallbackZh: string,
     fallbackEn: string,
+    successNotice?: { zh: string; en: string },
   ) => {
     if (!action) {
       layaError.set(extractErrorMessage("", fallbackZh, fallbackEn));
@@ -185,11 +189,21 @@ export function TaskAssistance(props: {
     const seq = generation;
     layaAction.set(kind);
     layaError.set(null);
+    layaNotice.set(null);
     try {
       const next = await action();
       if (seq !== generation) return;
       const normalized = normalizeLocalLayaStatus(next);
       if (normalized) localLaya.set(normalized);
+      if (kind === "apply-update" || kind === "other") {
+        layaUpdateCheck.set(null);
+      }
+      if (successNotice) {
+        layaNotice.set({
+          tone: "ok",
+          text: language() === "zh" ? successNotice.zh : successNotice.en,
+        });
+      }
     } catch (err) {
       if (seq !== generation) return;
       const code = (err as { code?: unknown } | null)?.code;
@@ -198,6 +212,38 @@ export function TaskAssistance(props: {
       }
     } finally {
       if (seq === generation && layaAction() === kind) layaAction.set(null);
+    }
+  };
+
+  const handleCheckLayaUpdate = async () => {
+    const check = props.client.settings.checkLocalLayaUpdate;
+    if (!check || layaBusy()) return;
+    const seq = generation;
+    layaAction.set("check-update");
+    layaError.set(null);
+    layaNotice.set(null);
+    try {
+      const res = await check();
+      if (seq !== generation) return;
+      layaUpdateCheck.set(res);
+      if (!res.updateAvailable) {
+        const ver = res.currentVersion ? ` v${res.currentVersion}` : "";
+        const sha = res.currentSha256Short ? ` (${res.currentSha256Short})` : "";
+        layaNotice.set({
+          tone: "ok",
+          text:
+            language() === "zh"
+              ? `当前本地 Laya 模型已是最新版本${ver}${sha}。`
+              : `Local Laya model is already up to date${ver}${sha}.`,
+        });
+      }
+    } catch (err) {
+      if (seq !== generation) return;
+      layaError.set(
+        extractErrorMessage(err, "检查本地 Laya 模型更新失败", "Failed to check local Laya model updates"),
+      );
+    } finally {
+      if (seq === generation && layaAction() === "check-update") layaAction.set(null);
     }
   };
 
@@ -244,184 +290,20 @@ export function TaskAssistance(props: {
 
         {/* Local Model (Laya) HuggingFace One-Click Install / Progress / Ready Panel */}
         <If when={status()?.mode === "local"}>
-          <View
-            testID="settings-local-laya-panel"
-            style={{
-              backgroundColor: palette().surface,
-              borderRadius: RADIUS.panel,
-              borderWidth: 1,
-              borderColor: palette().border,
-              padding: 12,
-              gap: 10,
-            }}
-          >
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <StatusChip
-                  testID="laya-status-chip"
-                  tone={
-                    layaState() === "ready"
-                      ? "ok"
-                      : layaState() === "downloading"
-                        ? "working"
-                        : layaState() === "error"
-                          ? "err"
-                          : "idle"
-                  }
-                >
-                  {layaState() === "ready"
-                    ? t("layaReadyBadge")
-                    : layaState() === "downloading"
-                      ? t("layaDownloadingBadge")
-                      : layaState() === "error"
-                        ? t("layaErrorBadge")
-                        : t("layaNotInstalledBadge")}
-                </StatusChip>
-                <MetaTag>{localLaya()?.modelId ?? "drone-laya-zh-en-v1"}</MetaTag>
-              </View>
-            </View>
-
-            {/* Not Installed / Error */}
-            <If when={layaState() === "not_installed" || layaState() === "error"}>
-              <View style={{ gap: 8 }}>
-                <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-                  {t("layaModelHint")}
-                </Text>
-                <If when={Boolean(localLaya()?.error)}>
-                  <InlineBanner tone="err" title={localLaya()!.error!} />
-                </If>
-                <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                  <V2Button
-                    testID="laya-install-btn"
-                    variant="primary"
-                    size="sm"
-                    disabled={layaBusy()}
-                    onPress={() =>
-                      void runLayaAction(
-                        "install",
-                        props.client.settings.installLocalLaya,
-                        "启动本地模型下载失败",
-                        "Failed to start HuggingFace download",
-                      )
-                    }
-                  >
-                    {t("layaInstallBtn")}
-                  </V2Button>
-                  <V2Button
-                    testID="laya-import-btn"
-                    variant="secondary"
-                    size="sm"
-                    disabled={layaBusy()}
-                    onPress={() =>
-                      void runLayaAction(
-                        "other",
-                        () =>
-                          props.client.settings.importLocalLayaDir
-                            ? props.client.settings.importLocalLayaDir()
-                            : Promise.reject(new Error("importLocalLayaDir unavailable")),
-                        "导入本地模型目录失败",
-                        "Failed to import local model folder",
-                      )
-                    }
-                  >
-                    {t("layaImportBtn")}
-                  </V2Button>
-                </View>
-              </View>
-            </If>
-
-            {/* Downloading with real-time progress bar */}
-            <If when={layaState() === "downloading"}>
-              <View testID="laya-download-progress" style={{ gap: 8 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                  <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkMuted }}>
-                    {localLaya()?.fileName ?? "model.gguf"}
-                  </Text>
-                  <Text style={{ fontSize: 11, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                    {`${clampPct(localLaya()?.percent ?? 0)}%${
-                      localLaya()?.totalBytes
-                        ? ` · ${formatBytes(localLaya()?.downloadedBytes)} / ${formatBytes(localLaya()?.totalBytes)}`
-                        : ""
-                    }`}
-                  </Text>
-                </View>
-                <View style={{ height: 6, borderRadius: RADIUS.pill, backgroundColor: palette().surfaceSubtle, overflow: "hidden" }}>
-                  <View
-                    style={{
-                      height: 6,
-                      width: `${clampPct(localLaya()?.percent ?? 0)}%`,
-                      backgroundColor: palette().primary,
-                      borderRadius: RADIUS.pill,
-                    }}
-                  />
-                </View>
-                <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-                  <V2Button
-                    testID="laya-cancel-btn"
-                    variant="secondary"
-                    size="xs"
-                    disabled={layaAction() === "cancel"}
-                    onPress={() =>
-                      void runLayaAction(
-                        "cancel",
-                        props.client.settings.cancelLocalLayaInstall,
-                        "取消下载失败",
-                        "Failed to cancel download",
-                      )
-                    }
-                  >
-                    {t("layaCancelBtn")}
-                  </V2Button>
-                </View>
-              </View>
-            </If>
-
-            {/* Ready */}
-            <If when={layaState() === "ready"}>
-              <View style={{ gap: 8 }}>
-                <If when={Boolean(localLaya()?.dir)}>
-                  <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle }}>
-                    {localLaya()!.dir!}
-                  </Text>
-                </If>
-                <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                  <V2Button
-                    testID="fastbrain-test-btn"
-                    variant="secondary"
-                    size="xs"
-                    disabled={testing() || layaBusy()}
-                    onPress={() => void handleTestConnection()}
-                  >
-                    {testing() ? t("fastBrainTestingBtn") : t("fastBrainTestBtn")}
-                  </V2Button>
-                  <V2Button
-                    testID="laya-uninstall-btn"
-                    variant="ghost"
-                    size="xs"
-                    disabled={layaBusy()}
-                    onPress={() =>
-                      void runLayaAction(
-                        "other",
-                        props.client.settings.uninstallLocalLaya,
-                        "卸载本地模型失败",
-                        "Failed to uninstall local model",
-                      )
-                    }
-                  >
-                    {t("layaUninstallBtn")}
-                  </V2Button>
-                </View>
-              </View>
-            </If>
-
-            <If when={layaError() !== null}>
-              <InlineBanner
-                testID="laya-error-banner"
-                tone="err"
-                title={layaError()!}
-              />
-            </If>
-          </View>
+          <LocalLayaUpdateCard
+            client={props.client}
+            localLaya={localLaya()}
+            layaState={layaState()}
+            layaAction={layaAction()}
+            layaBusy={layaBusy()}
+            layaUpdateCheck={layaUpdateCheck()}
+            layaNotice={layaNotice()}
+            layaError={layaError()}
+            testing={testing()}
+            onRunLayaAction={runLayaAction}
+            onCheckLayaUpdate={handleCheckLayaUpdate}
+            onTestConnection={handleTestConnection}
+          />
         </If>
 
         {/* Jev Key + Model Selector + Test Connection */}

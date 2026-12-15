@@ -2,20 +2,14 @@ import { PAGE, isCompactWidth } from "../../theme/page";
 import {
   computed,
   effect,
-  PanResponder,
   horizontalSizeClass,
+  keymap,
+  PanResponder,
   signal,
   View,
   windowSize,
-  type JSX,
 } from "nsh";
-import type {
-  ContextUsageSnapshot,
-  SessionSummary,
-  StatusBarItem,
-  WorkspaceEntry,
-} from "../../client/types";
-import { t, type I18nKey } from "../../i18n";
+import { t } from "../../i18n";
 import {MemorySources} from "../conversation/Sources";
 import {railWidth,sessionTitle,workspaceLabel} from "../conversation/layout";
 import { HorizonStreamBar } from "../../motion";
@@ -32,102 +26,14 @@ import { SidebarPane, type ShellRoute } from "./SidebarPane";
 import { StatusBar } from "./StatusBar";
 import { shellStr } from "./strings";
 import { TopBar } from "./TopBar";
+import {
+  ROUTE_TITLES,
+  resolveRailTestID,
+  type ViewportMode,
+  type WorkbenchShellProps,
+} from "./workbench-shell-types";
 
-export type { ArtifactPreviewInfo, InspectorMode, InspectorTodoItem, ShellRoute };
-export type ViewportMode = "auto" | "desktop" | "compact";
-
-type InspectorBindings = Pick<import("./RightInspectorPane").RightInspectorPaneProps,
-  "todos" | "showLegacyMemory" | "memoryItems" | "onSaveMemory" | "noteContext" | "knowledgeDiffText" |
-  "memoryProposals" | "onResolveMemoryProposal" |
-  "knowledgeProposals" | "defaultPreviewProposalId" | "onPreviewKnowledgeProposal" | "onResolveKnowledgeProposal" |
-  "proposalError" | "onClearProposalError" |
-  "projects" | "activeProjectCwd" | "previewArtifact" | "artifactPreviewSlot" | "onCloseArtifactPreview">;
-
-export interface WorkbenchShellProps extends InspectorBindings {
-  /** Active top-level route. */
-  route: ShellRoute;
-  /** Switch top-level route. */
-  onRouteChange: (route: ShellRoute) => void;
-  /** Research sessions displayed in the left sidebar. */
-  sessions: readonly SessionSummary[];
-  /** Currently active session ID (if any). */
-  activeSessionId?: string | null;
-  /** Active project name for topbar breadcrumb. */
-  activeProjectName?: string;
-  /** Create a new research session. */
-  onNewSession: () => void;
-  /** Create a new research session inside a specific project directory. */
-  onNewSessionInProject?: (cwd: string) => void;
-  /** Select a session from the sidebar. */
-  onSelectSession: (sessionId: string) => void;
-  /** Archive a session. */
-  onArchiveSession: (sessionId: string) => void;
-  /** Rename a session title. */
-  onRenameSession?: (sessionId: string, title: string) => void;
-  /** Permanently delete a session. */
-  onDeleteSession?: (sessionId: string) => void;
-  /** Move a session to another project directory. */
-  onMoveSessionToProject?: (sessionId: string, targetCwd: string) => void;
-  /** Rename a registered project space. */
-  onRenameProject?: (projectId: string, name: string) => void;
-  /** Open the Projects screen focused on a specific project. */
-  onOpenProjectSpace?: (projectIdOrCwd: string) => void;
-  /** Trigger creating a new project. */
-  onNewProject?: () => void;
-  /** Workspace files shown in RightInspectorPane. */
-  workspaceFiles?: readonly WorkspaceEntry[];
-  /** Callback when a workspace file is clicked. */
-  onSelectFile?: (entry: WorkspaceEntry) => void;
-  /** Lazy subdirectory loader for expandable file trees in RightInspectorPane. */
-  onListSubdir?: (subPath: string) => Promise<WorkspaceEntry[]>;
-  /** Optional explicit recent deliverables for Projects mode inspector. */
-  recentArtifacts?: readonly WorkspaceEntry[];
-  /** Called whenever desktop right inspector width changes (including drag resize). */
-  onInspectorWidthChange?: (width: number) => void;
-  /** Context window usage snapshot for RightInspectorPane. */
-  contextUsage?: ContextUsageSnapshot;
-  /** Active session stage summary text. */
-  stageSummary?: string;
-  /** Active workspace directory path for inspector display. */
-  workspacePath?: string;
-  /** Whether a custom coplanar inspector slot is active. */
-  hasCustomInspector?: boolean;
-  /** Generic coplanar right-pane custom slot (Bot SOUL/MEMORY, HPC Logs, Skill Guide). */
-  customInspectorSlot?: JSX.Element;
-  /** Title for `customInspectorSlot`. */
-  customInspectorTitle?: string;
-  /** Open Cmd+K command palette. */
-  onOpenCommandPalette?: () => void;
-  /** Global bottom plugin status bar slots. */
-  statusBarItems?: readonly StatusBarItem[];
-  /** Initial desktop left sidebar open state (default true). */
-  defaultSidebarOpen?: boolean;
-  /** Initial desktop right inspector open state. */
-  defaultInspectorOpen?: boolean;
-  /** Controlled desktop left sidebar open state. */
-  sidebarOpen?: boolean;
-  /** Controlled desktop left sidebar toggle callback. */
-  onSidebarOpenChange?: (open: boolean) => void;
-  /** Controlled desktop right inspector open state. */
-  inspectorOpen?: boolean;
-  /** Controlled desktop right inspector toggle callback. */
-  onInspectorOpenChange?: (open: boolean) => void;
-  /** Force viewport layout mode ("auto" | "desktop" | "compact") for responsive testing. */
-  viewportMode?: ViewportMode;
-  /** Active screen mounted inside the center stage. */
-  children?: JSX.Element;
-  testID?: string;
-}
-
-const ROUTE_TITLES: Record<ShellRoute, I18nKey> = {
-  home: "nav.home",
-  projects: "nav.projects",
-  conversation: "nav.conversation",
-  knowledge: "nav.knowledge",
-  literature: "nav.literature",
-  squadron: "nav.squadron",
-  settings: "nav.settings",
-};
+export type { ArtifactPreviewInfo, InspectorMode, InspectorTodoItem, ShellRoute, ViewportMode, WorkbenchShellProps };
 
 /**
  * Unified Drone NSH Workbench Shell (Quiet Paper Light):
@@ -201,6 +107,10 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     props.onSidebarOpenChange?.(next);
   };
 
+  const hideInspectorToggle = () =>
+    props.route === "literature" ||
+    (props.route === "settings" && !props.hasCustomInspector);
+
   const toggleInspector = () => {
     if (isCompact()) {
       mobileInspectorOpen.set(!mobileInspectorOpen());
@@ -210,6 +120,13 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     if (props.inspectorOpen === undefined) internalInspectorOpen.set(next);
     props.onInspectorOpenChange?.(next);
   };
+
+  keymap.bind({
+    "mod+b": () => toggleSidebar(),
+    "mod+shift+b": () => {
+      if (!hideInspectorToggle()) toggleInspector();
+    },
+  });
 
   const activeSession = () =>
     props.sessions.find((s) => s.id === props.activeSessionId && !s.archived) ?? null;
@@ -337,7 +254,21 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
         flexDirection: "column",
       }}
     >
-      {/* Main 3-Pane Coplanar Body */}
+      {/* Full-width Coplanar TopBar (fixed outer left/right panel toggles, zero jump) */}
+      <TopBar
+        compact={isCompact()}
+        sidebarOpen={isCompact() ? mobileSessionsOpen() : desktopSidebarOpen()}
+        onToggleSidebar={toggleSidebar}
+        inspectorOpen={isCompact() ? mobileInspectorOpen() : desktopInspectorOpen()}
+        onToggleInspector={toggleInspector}
+        inspectorSupported={inspectorSupported()}
+        hideInspectorToggle={hideInspectorToggle()}
+        breadcrumbPrefix={breadcrumbPrefix()}
+        title={headerTitle()}
+        isRunning={isRunning()}
+      />
+
+      {/* Main 3-Pane Coplanar Body (desktop push/split with zero scrim) */}
       <View
         style={{
           flex: 1,
@@ -357,22 +288,6 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
             backgroundColor: palette().canvas,
           }}
         >
-          <TopBar
-            compact={isCompact()}
-            sidebarOpen={isCompact() ? mobileSessionsOpen() : desktopSidebarOpen()}
-            onToggleSidebar={toggleSidebar}
-            inspectorOpen={isCompact() ? mobileInspectorOpen() : desktopInspectorOpen()}
-            onToggleInspector={toggleInspector}
-            inspectorSupported={inspectorSupported()}
-            hideInspectorToggle={
-              props.route === "literature" ||
-              (props.route === "settings" && !props.hasCustomInspector)
-            }
-            breadcrumbPrefix={breadcrumbPrefix()}
-            title={headerTitle()}
-            isRunning={isRunning()}
-          />
-
           <If when={isRunning()}>
             <HorizonStreamBar testID="workbench-running-stream" active={true} height={2} />
           </If>
@@ -392,15 +307,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
         <If when={!isCompact() && desktopInspectorOpen()}>
           <If when={resizableRail()}>
             <View
-              testID={
-                props.route === "conversation"
-                  ? "conversation-rail"
-                  : props.route === "knowledge"
-                    ? "knowledge-rail"
-                    : props.route === "settings"
-                      ? "settings-rail"
-                      : "projects-rail"
-              }
+              testID={resolveRailTestID(props.route)}
               style={{ width: width(), borderLeftWidth: 1, borderLeftColor: palette().border }}
             >
               {renderInspector(true)}

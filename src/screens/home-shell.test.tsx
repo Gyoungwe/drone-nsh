@@ -19,17 +19,26 @@ test("desktop 3-pane collapse/expand, slim TopBar without bots, 6-item sidebar, 
   expect(app.shows("id:workbench-status-bar")).toBe(true);
   expect(app.shows("id:topbar-insect-squadron")).toBe(false);
 
-  // Collapse and re-expand left sidebar
+  // Collapse and re-expand left sidebar — toggle button horizontal position must stay fixed (Orca-aligned)
+  const sidebarToggleBefore = app.layout("id:topbar-toggle-sidebar");
+  const inspectorToggleBefore = app.layout("id:topbar-toggle-inspector");
+  expect(sidebarToggleBefore).toBeDefined();
+  expect(inspectorToggleBefore).toBeDefined();
+
   await app.press("id:topbar-toggle-sidebar");
   expect(app.shows("id:workbench-sidebar")).toBe(false);
+  expect(app.layout("id:topbar-toggle-sidebar")?.x).toBe(sidebarToggleBefore!.x);
   await app.press("id:topbar-toggle-sidebar");
   expect(app.shows("id:workbench-sidebar")).toBe(true);
+  expect(app.layout("id:topbar-toggle-sidebar")?.x).toBe(sidebarToggleBefore!.x);
 
-  // Expand and collapse right inspector
+  // Expand and collapse right inspector — right toggle horizontal position stays fixed too
   await app.press("id:topbar-toggle-inspector");
   expect(app.shows("id:workbench-inspector")).toBe(true);
+  expect(app.layout("id:topbar-toggle-inspector")?.x).toBe(inspectorToggleBefore!.x);
   await app.press("id:topbar-toggle-inspector");
   expect(app.shows("id:workbench-inspector")).toBe(false);
+  expect(app.layout("id:topbar-toggle-inspector")?.x).toBe(inspectorToggleBefore!.x);
 
   // Clicking StatusBar project slot navigates to projects
   await app.press("id:statusbar-project");
@@ -675,8 +684,11 @@ test("RightInspectorPane hides dotfiles by default, expands directory via large 
   expect(app.shows("id:inspector-file-.git")).toBe(false);
   expect(app.shows("id:inspector-file-.DS_Store")).toBe(false);
   expect(app.shows("id:inspector-file-node_modules")).toBe(false);
+  expect(app.shows("id:inspector-hidden-files-row")).toBe(true);
   expect(app.shows("id:inspector-toggle-hidden-files")).toBe(true);
-  expect(app.texts()).toContain("显示隐藏文件 (3)");
+  expect(app.shows("id:inspector-hidden-files-count")).toBe(true);
+  expect(app.texts()).toContain("显示隐藏文件");
+  expect(app.texts()).toContain("3");
 
   // Enlarged folder hit target (>= 34pt) expands subdir on full-row press and filters subdir dotfiles too
   const dirLayout = app.layout("id:inspector-file-scripts");
@@ -687,20 +699,20 @@ test("RightInspectorPane hides dotfiles by default, expands directory via large 
   await app.waitFor("id:inspector-file-run_scvi.py");
   expect(app.shows("id:inspector-file-.env")).toBe(false);
   expect(app.shows("id:inspector-file-__pycache__")).toBe(false);
-  expect(app.texts()).toContain("显示隐藏文件 (5)");
+  expect(app.texts()).toContain("5");
 
-  // Toggle hidden files ON reveals root & subdir dotfiles/internal dirs
+  // Toggle hidden files Switch ON reveals root & subdir dotfiles/internal dirs
   await app.press("id:inspector-toggle-hidden-files");
   expect(app.shows("id:inspector-file-.git")).toBe(true);
   expect(app.shows("id:inspector-file-.DS_Store")).toBe(true);
   expect(app.shows("id:inspector-file-node_modules")).toBe(true);
   expect(app.shows("id:inspector-file-.env")).toBe(true);
   expect(app.shows("id:inspector-file-__pycache__")).toBe(true);
-  expect(app.texts()).toContain("隐藏 . 开头文件");
+  expect(app.texts()).toContain("显示隐藏文件");
 
-  // Toggle hidden files OFF hides them again
+  // Toggle hidden files Switch OFF hides them again
   await app.press("id:inspector-toggle-hidden-files");
   expect(app.shows("id:inspector-file-.git")).toBe(false);
   expect(app.shows("id:inspector-file-.env")).toBe(false);
-  expect(app.texts()).toContain("显示隐藏文件 (5)");
+  expect(app.texts()).toContain("5");
 });

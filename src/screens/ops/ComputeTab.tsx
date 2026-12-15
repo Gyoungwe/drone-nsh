@@ -5,7 +5,7 @@ import { Input } from "nsh/base";
 import type { ComputeHost, ComputeJob, DroneClient } from "../../client";
 import { language } from "../../i18n";
 import { DirectTask } from "./DirectTask";
-import { TaskCard } from "./TaskCard";
+import { type ComputeJobFilter, ComputeJobsSection } from "./ComputeJobRowActions";
 import {
   InlineBanner,
   EditorialModal,
@@ -39,11 +39,13 @@ export interface ComputeTabProps {
   onDeleteHost?: (hostId: string) => Promise<void> | void;
   ops: DroneClient["ops"];
   onCancelJob?: (jobId: string) => Promise<ComputeJob | void> | void;
+  onDeleteJob?: (jobId: string) => Promise<{ deleted: boolean; id: string } | void> | void;
+  onClearFinishedJobs?: () => Promise<{ deletedCount: number; deletedIds: readonly string[] } | void> | void;
   onGetJobLog?: (jobId: string) => Promise<string>;
   onInspectJobLog?: (job: ComputeJob, logText: string, result?: boolean) => void;
 }
 
-type JobFilter = "all" | "active" | "finished";
+type JobFilter = ComputeJobFilter;
 
 /**
  * Focused SSH/Slurm Compute & Jobs tab (Paper Light):
@@ -76,6 +78,8 @@ export function ComputeTab(props: ComputeTabProps) {
   const hostTestResults = signal<Record<string, HostTestResult>>({});
   const openJobIds = signal<Record<string, boolean>>({});
   const jobFilter = signal<JobFilter>("all");
+  const deletingJobId = signal<string | null>(null);
+  const clearingFinished = signal(false);
 
   const errorBanner = signal<string | null>(null);
   const noticeBanner = signal<string | null>(null);
@@ -89,6 +93,69 @@ export function ComputeTab(props: ComputeTabProps) {
   const defaultDirectHost = (): ComputeHost | undefined =>
     props.hosts.find((h) => h.scheduler === "ssh" && h.id !== "local") ??
     props.hosts.find((h) => h.id !== "local");
+
+  const finishedJobCount = () =>
+    props.jobs.filter((j) => j.state !== "running" && j.state !== "queued").length;
+
+  const canDeleteJob = () => Boolean(props.onDeleteJob || props.ops.deleteJob);
+  const canClearFinished = () => Boolean(props.onClearFinishedJobs || props.ops.clearFinishedJobs);
+
+  const handleDeleteJob = async (jobId: string) => {
+    if (deletingJobId() || clearingFinished()) return;
+    errorBanner.set(null);
+    noticeBanner.set(null);
+    deletingJobId.set(jobId);
+    try {
+      if (props.onDeleteJob) {
+        await props.onDeleteJob(jobId);
+      } else if (props.ops.deleteJob) {
+        await props.ops.deleteJob(jobId);
+      }
+      if (!alive) return;
+      noticeBanner.set(zh() ? "已删除该条作业记录" : "Deleted job record");
+    } catch (err: unknown) {
+      if (!alive) return;
+      errorBanner.set(
+        actionError(
+          err,
+          "删除作业记录失败，运行中或排队中的任务不可删除。",
+          "Failed to delete job record. Active or queued jobs cannot be deleted.",
+        ),
+      );
+    } finally {
+      if (alive && deletingJobId() === jobId) deletingJobId.set(null);
+    }
+  };
+
+  const handleClearFinishedJobs = async () => {
+    if (clearingFinished() || finishedJobCount() === 0) return;
+    errorBanner.set(null);
+    noticeBanner.set(null);
+    clearingFinished.set(true);
+    try {
+      const res = props.onClearFinishedJobs
+        ? await props.onClearFinishedJobs()
+        : await props.ops.clearFinishedJobs?.();
+      if (!alive) return;
+      const count = res && typeof res === "object" && "deletedCount" in res ? res.deletedCount : finishedJobCount();
+      noticeBanner.set(
+        zh()
+          ? `已清空 ${count} 条已结束作业记录`
+          : `Cleared ${count} finished job record${count === 1 ? "" : "s"}`,
+      );
+    } catch (err: unknown) {
+      if (!alive) return;
+      errorBanner.set(
+        actionError(
+          err,
+          "清空已结束作业失败，请检查宿主连接后重试。",
+          "Failed to clear finished jobs. Check the host connection and retry.",
+        ),
+      );
+    } finally {
+      if (alive) clearingFinished.set(false);
+    }
+  };
 
   const filteredJobs = () => {
     const mode = jobFilter();
@@ -658,92 +725,25 @@ export function ComputeTab(props: ComputeTabProps) {
       </View>
 
       {/* Section 2: Execution Commands & Job Queue — Flat single-layer hairline list */}
-      <View testID="ops-compute-jobs-card" style={{ gap: 10 }}>
-        <View
-          style={{
-            ...rowStyle,
-            paddingBottom: 6,
-            borderBottomWidth: 1,
-            borderBottomColor: palette().border,
-          }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <Text style={{ fontSize: 12.5, fontWeight: "600", color: palette().ink }}>
-              {opsT("computeJobsHeading")}
-            </Text>
-            <View style={{ flexDirection: "row", gap: 4 }}>
-              <Each of={["all", "active", "finished"] as const} key={(f) => f}>
-                {(f) => (
-                  <V2Button
-                    testID={`ops-jobs-filter-${f()}`}
-                    size="xs"
-                    variant={jobFilter() === f() ? "primary" : "ghost"}
-                    onPress={() => jobFilter.set(f())}
-                  >
-                    {zh()
-                      ? { all: "全部", active: "运行中", finished: "已结束" }[f()]
-                      : { all: "All", active: "Active", finished: "Finished" }[f()]}
-                  </V2Button>
-                )}
-              </Each>
-            </View>
-          </View>
-
-          {/* Always-visible Direct Task topbar entry */}
-          <If when={defaultDirectHost() !== undefined}>
-            <DirectTask
-              hostId={defaultDirectHost()!.id}
-              hostLabel={defaultDirectHost()!.label}
-              ops={props.ops}
-              testID="ops-direct-task-topbar-btn"
-              buttonLabel={zh() ? "+ 新建直连任务" : "+ New Direct Task"}
-            />
-          </If>
-        </View>
-
-        <If when={filteredJobs().length === 0}>
-          <View
-            style={{
-              borderRadius: RADIUS.panel,
-              borderWidth: 1,
-              borderColor: palette().border,
-              backgroundColor: palette().surface,
-              padding: 16,
-            }}
-          >
-            <Text style={{ fontSize: 12, color: palette().inkSubtle }}>
-              {opsT("computeEmptyJobs")}
-            </Text>
-          </View>
-        </If>
-
-        <If when={filteredJobs().length > 0}>
-          <View
-            style={{
-              borderRadius: RADIUS.panel,
-              borderWidth: 1,
-              borderColor: palette().border,
-              backgroundColor: palette().surface,
-            }}
-          >
-            <Each of={filteredJobs()} key={(job) => job.id}>
-              {(job, idx) => (
-                <TaskCard
-                  job={job()}
-                  ops={props.ops}
-                  hostLabel={hostNameMap()[job().hostId]}
-                  flat={true}
-                  divided={idx() > 0}
-                  open={Boolean(openJobIds()[job().id])}
-                  onToggle={(next) => openJobIds.update((map) => ({ ...map, [job().id]: next }))}
-                  cancel={(id) => props.onCancelJob?.(id)}
-                  result={props.onInspectJobLog}
-                />
-              )}
-            </Each>
-          </View>
-        </If>
-      </View>
+      <ComputeJobsSection
+        jobs={filteredJobs()}
+        ops={props.ops}
+        hostNameMap={hostNameMap()}
+        defaultDirectHost={defaultDirectHost()}
+        jobFilter={jobFilter()}
+        onJobFilterChange={(next) => jobFilter.set(next)}
+        canClearFinished={canClearFinished()}
+        clearingFinished={clearingFinished()}
+        finishedJobCount={finishedJobCount()}
+        onClearFinished={() => void handleClearFinishedJobs()}
+        openJobIds={openJobIds()}
+        onToggleJob={(jobId, next) => openJobIds.update((map) => ({ ...map, [jobId]: next }))}
+        onCancelJob={props.onCancelJob}
+        canDeleteJob={canDeleteJob()}
+        deletingJobId={deletingJobId()}
+        onDeleteJob={handleDeleteJob}
+        onInspectJobLog={props.onInspectJobLog}
+      />
     </View>
   );
 }

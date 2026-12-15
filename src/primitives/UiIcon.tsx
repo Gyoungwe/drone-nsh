@@ -1,0 +1,214 @@
+import { Canvas, Path2D, View } from "nsh";
+import { palette } from "../theme";
+
+/**
+ * Curated Lucide (MIT) 24x24 thin-stroke vector icon paths.
+ * Zero external runtime dependencies; rendered natively via NSH `<Canvas>` + `Path2D`
+ * at native Retina pixel density.
+ */
+export const UI_ICON_PATHS = {
+  "panel-left": [
+    "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
+    "M9 3v18",
+  ],
+  "panel-right": [
+    "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
+    "M15 3v18",
+  ],
+  folder: [
+    "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z",
+  ],
+  "folder-open": [
+    "m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2",
+  ],
+  plus: [
+    "M5 12h14",
+    "M12 5v14",
+  ],
+  x: [
+    "M18 6 6 18",
+    "m6 6 12 12",
+  ],
+  "trash-2": [
+    "M3 6h18",
+    "M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6",
+    "M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2",
+    "M10 11v6",
+    "M14 11v6",
+  ],
+  "arrow-up-down": [
+    "m21 16-4 4-4-4",
+    "M17 20V4",
+    "m3 8 4-4 4 4",
+    "M7 4v16",
+  ],
+  "chevron-right": [
+    "m9 18 6-6-6-6",
+  ],
+  "chevron-down": [
+    "m6 9 6 6 6-6",
+  ],
+  "refresh-cw": [
+    "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8",
+    "M21 3v5h-5",
+    "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16",
+    "M8 16H3v5",
+  ],
+  "external-link": [
+    "M15 3h6v6",
+    "M10 14 21 3",
+    "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
+  ],
+  home: [
+    "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8",
+    "M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z",
+  ],
+  "book-open": [
+    "M12 7v14",
+    "M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3Z",
+  ],
+  layers: [
+    "M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z",
+    "m2 12 8.58 3.91a2 2 0 0 0 1.66 0L21 12",
+    "m2 17 8.58 3.91a2 2 0 0 0 1.66 0L21 17",
+  ],
+  settings: [
+    "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z",
+    "M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
+  ],
+  "message-square": [
+    "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z",
+  ],
+  check: [
+    "M20 6 9 17l-5-5",
+  ],
+  sparkles: [
+    "M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0Z",
+    "M20 3v4",
+    "M22 5h-4",
+  ],
+  bot: [
+    "M12 8V4H8",
+    "M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z",
+    "M2 14h2",
+    "M20 14h2",
+    "M15 13v2",
+    "M9 13v2",
+  ],
+  "file-text": [
+    "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
+    "M14 2v4a2 2 0 0 0 2 2h4",
+    "M10 9H8",
+    "M16 13H8",
+    "M16 17H8",
+  ],
+  search: [
+    "M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z",
+    "m21 21-4.3-4.3",
+  ],
+  terminal: [
+    "m4 17 6-6-6-6",
+    "M12 19h8",
+  ],
+  clock: [
+    "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
+    "M12 6v6l4 2",
+  ],
+  download: [
+    "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4",
+    "m7 10 5 5 5-5",
+    "M12 15V3",
+  ],
+  upload: [
+    "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4",
+    "m17 8-5-5-5 5",
+    "M12 3v12",
+  ],
+  sliders: [
+    "M4 21v-7",
+    "M4 10V3",
+    "M12 21v-9",
+    "M12 8V3",
+    "M20 21v-5",
+    "M20 12V3",
+    "M2 14h4",
+    "M10 8h4",
+    "M18 16h4",
+  ],
+} as const satisfies Record<string, readonly string[]>;
+
+export type UiIconName = keyof typeof UI_ICON_PATHS;
+
+export interface UiIconProps {
+  /** Curated Lucide icon identifier. */
+  name: UiIconName;
+  /** Square icon size in points (default 15). */
+  size?: number;
+  /** Stroke color; defaults to `palette().inkMuted`. */
+  color?: string;
+  /** Stroke width in 24px Lucide viewBox units (default 1.5). */
+  strokeWidth?: number;
+  accessibilityLabel?: string;
+  testID?: string;
+}
+
+const compiledPathCache = new Map<UiIconName, readonly Path2D[]>();
+
+function getIconPaths(name: UiIconName): readonly Path2D[] {
+  const cached = compiledPathCache.get(name);
+  if (cached) return cached;
+  const built = UI_ICON_PATHS[name].map((d) => new Path2D(d));
+  compiledPathCache.set(name, built);
+  return built;
+}
+
+/**
+ * Zero-dependency native vector icon primitive backed by NSH `<Canvas>` + `Path2D`.
+ * Draws Lucide 24x24 paths at full native Retina resolution with round caps/joins.
+ */
+export function UiIcon(props: UiIconProps) {
+  const size = () => props.size ?? 15;
+
+  return (
+    <View
+      testID={props.testID ?? `ui-icon-${props.name}`}
+      accessibilityLabel={props.accessibilityLabel}
+      style={{
+        width: size(),
+        height: size(),
+        flexShrink: 0,
+        alignItems: "center",
+        justifyContent: "center",
+        pointerEvents: "none",
+      }}
+    >
+      <Canvas
+        style={{ width: size(), height: size() }}
+        draw={(cx, box) => {
+          const w = box.width;
+          const h = box.height;
+          if (w <= 0 || h <= 0) return;
+
+          cx.clearRect(0, 0, w, h);
+          cx.save();
+          const scale = Math.min(w, h) / 24;
+          const ox = (w - 24 * scale) / 2;
+          const oy = (h - 24 * scale) / 2;
+          cx.translate(ox, oy);
+          cx.scale(scale, scale);
+
+          cx.strokeStyle = props.color ?? palette().inkMuted;
+          cx.lineWidth = props.strokeWidth ?? 1.5;
+          cx.lineCap = "round";
+          cx.lineJoin = "round";
+
+          const paths = getIconPaths(props.name);
+          for (const path of paths) {
+            cx.stroke(path);
+          }
+          cx.restore();
+        }}
+      />
+    </View>
+  );
+}

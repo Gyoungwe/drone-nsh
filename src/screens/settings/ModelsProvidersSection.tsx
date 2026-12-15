@@ -17,6 +17,7 @@ import {
   Fold,
   InlineBanner,
   MetaTag,
+  ProviderLogo,
   Select,
   StatusChip,
   Switch,
@@ -24,6 +25,7 @@ import {
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { clampPct, extractErrorMessage, formatContextWindow } from "./helpers";
+import { HiddenProvidersDrawer, ProviderCardHeader } from "./ProviderCardParts";
 import { settingsT } from "./strings";
 
 export interface ModelsProvidersSectionProps {
@@ -574,6 +576,25 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                 triggerWidth={240}
                 value={resolveEnabledModelValue(props.defaultModel)}
                 options={enabledModelOpts()}
+                renderLeading={(opt) =>
+                  opt ? <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} /> : null
+                }
+                renderItem={(opt) => (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
+                    <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} />
+                    <Text
+                      style={{
+                        fontSize: 13,
+                        color: palette().ink,
+                        flexShrink: 1,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {opt.label}
+                    </Text>
+                  </View>
+                )}
                 onChange={handleDefaultModelChange}
               />
             </If>
@@ -597,6 +618,25 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                 triggerWidth={240}
                 value={resolveEnabledModelValue(props.translationModel, props.defaultModel)}
                 options={enabledModelOpts()}
+                renderLeading={(opt) =>
+                  opt ? <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} /> : null
+                }
+                renderItem={(opt) => (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
+                    <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} />
+                    <Text
+                      style={{
+                        fontSize: 13,
+                        color: palette().ink,
+                        flexShrink: 1,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {opt.label}
+                    </Text>
+                  </View>
+                )}
                 onChange={handleTranslationModelChange}
               />
             </If>
@@ -709,33 +749,11 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                   }
                   contentStyle={{ gap: 10, paddingTop: 10 }}
                   header={
-                    <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, flex: 1, minWidth: 0 }}>
-                      <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
-                        {providerTitle(prov().provider, prov().label)}
-                      </Text>
-                      <MetaTag>
-                        {prov().authKind === "oauth" ? settingsT("authOauth") : settingsT("authApiKey")}
-                      </MetaTag>
-                      <StatusChip tone={prov().connected ? "ok" : "idle"}>
-                        {prov().connected ? settingsT("authConnected") : settingsT("authDisconnected")}
-                      </StatusChip>
-                      <If when={allProvModels().length > 0}>
-                        <MetaTag testID={`provider-summary-${prov().provider}`}>
-                          {settingsT("providerEnabledSummary", {
-                            enabled: enabledCount(),
-                            total: allProvModels().length,
-                          })}
-                        </MetaTag>
-                      </If>
-                      <If when={Boolean(prov().accountHint)}>
-                        <Text
-                          testID={`settings-provider-hint-${prov().provider}`}
-                          style={{ fontSize: 11, color: palette().inkSubtle }}
-                        >
-                          {prov().accountHint!}
-                        </Text>
-                      </If>
-                    </View>
+                    <ProviderCardHeader
+                      provider={prov()}
+                      totalModels={allProvModels().length}
+                      enabledModels={enabledCount()}
+                    />
                   }
                   trailing={
                     <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
@@ -953,67 +971,13 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
 
         {/* Collapsible Hidden Providers Restore Drawer */}
         <If when={hiddenProvidersList().length > 0}>
-          <Fold
-            triggerTestID="providers-hidden-drawer"
+          <HiddenProvidersDrawer
+            providers={hiddenProvidersList()}
             open={hiddenDrawerOpen()}
             onToggle={(next) => hiddenDrawerOpen.set(next)}
-            summary={settingsT("providerHiddenDrawer", { count: hiddenProvidersList().length })}
-          >
-            <View
-              testID="providers-hidden-drawer-body"
-              style={{
-                gap: 6,
-                padding: 10,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().border,
-                backgroundColor: palette().surface,
-              }}
-            >
-              <Each of={hiddenProvidersList()} key={(hp) => `hidden-row-${hp.provider}`}>
-                {(hp) => (
-                  <View
-                    testID={`provider-hidden-row-${hp().provider}`}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      paddingVertical: 4,
-                    }}
-                  >
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                      <Text style={{ fontSize: 12, fontWeight: "500", color: palette().ink }}>
-                        {providerTitle(hp().provider, hp().label)}
-                      </Text>
-                      <StatusChip tone={hp().connected ? "ok" : "idle"}>
-                        {hp().connected ? settingsT("authConnected") : settingsT("authDisconnected")}
-                      </StatusChip>
-                    </View>
-                    <V2Button
-                      testID={`provider-restore-${hp().provider}`}
-                      variant="secondary"
-                      size="xs"
-                      onPress={() => restoreProvider(hp().provider)}
-                    >
-                      {settingsT("providerShowButton")}
-                    </V2Button>
-                  </View>
-                )}
-              </Each>
-
-              <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingTop: 4 }}>
-                <V2Button
-                  testID="providers-restore-all"
-                  variant="ghost"
-                  size="xs"
-                  onPress={restoreAllProviders}
-                >
-                  {settingsT("providerRestoreAll")}
-                </V2Button>
-              </View>
-            </View>
-          </Fold>
+            onRestore={restoreProvider}
+            onRestoreAll={restoreAllProviders}
+          />
         </If>
       </View>
 

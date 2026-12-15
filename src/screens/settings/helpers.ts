@@ -178,6 +178,9 @@ export interface NormalizedLocalLayaStatus {
   readonly installed: boolean;
   readonly state: "not_installed" | "downloading" | "ready" | "error";
   readonly modelId?: string;
+  readonly source?: "huggingface" | "local" | null;
+  readonly installedVersion?: string | null;
+  readonly installedSha256Short?: string | null;
   readonly dir?: string;
   readonly repoId?: string;
   readonly fileName?: string;
@@ -212,10 +215,23 @@ export function normalizeLocalLayaStatus(
       : totalBytes && totalBytes > 0 && downloadedBytes !== undefined
         ? Math.round((downloadedBytes / totalBytes) * 100)
         : undefined;
+  const inferredSource: "huggingface" | "local" | null =
+    raw.source === "huggingface" || raw.source === "local"
+      ? raw.source
+      : raw.modelSource === "custom-local" ||
+          raw.modelSource === "local-import" ||
+          raw.repoId === "local-import"
+        ? "local"
+        : raw.modelSource === "builtin-hf" || raw.modelSource === "huggingface" || raw.repoId
+          ? "huggingface"
+          : null;
   return {
     installed: Boolean(raw.installed || state === "ready"),
     state,
     modelId: raw.modelId ?? undefined,
+    source: inferredSource,
+    installedVersion: raw.installedVersion ?? null,
+    installedSha256Short: raw.installedSha256Short ?? null,
     dir: raw.dir ?? raw.modelDir ?? undefined,
     repoId: raw.repoId,
     fileName: raw.fileName ?? raw.progress?.file,

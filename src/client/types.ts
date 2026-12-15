@@ -27,6 +27,21 @@ import type {
 } from "./session-types";
 
 export type * from "./session-types";
+export type * from "./types-v0403";
+
+import type {
+  LocalLayaInstallState,
+  LocalLayaStatusView,
+  AddMcpServerInput,
+  UpdateMcpServerPatch,
+  OpsDeleteJobResult,
+  OpsClearFinishedJobsResult,
+  SkillRepoUpdateCheckResult,
+  SkillRepoUpdateResult,
+  McpToolInfo,
+  McpServerRefreshResult,
+  LocalLayaUpdateCheckResult,
+} from "./types-v0403";
 
 export type {
   AccountQuotaProviderItem, AccountQuotaSnapshot, MemoryItem, MemoryProposal, ResolveProposalOptions,
@@ -82,7 +97,6 @@ import type {
   ConnectorTransport,
   ConnectorAuthKind,
   ConnectorAccessMode,
-  LocalLayaRuntimeState,
   MobileLinkDevice,
   StatusBarItem as ProtocolStatusBarItem,
   BuiltinExtensionInfo as ProtocolBuiltinExtensionInfo,
@@ -96,8 +110,6 @@ import type {
   ConnectorCatalogItem as ProtocolConnectorCatalogItem,
   ConnectorCatalogBrowseResult as ProtocolConnectorCatalogBrowseResult,
   InstallCatalogConnectorResult as ProtocolInstallCatalogConnectorResult,
-  LocalLayaInstallProgress as ProtocolLocalLayaInstallProgress,
-  LocalLayaStatusView as ProtocolLocalLayaStatusView,
   FastBrainStatus as ProtocolFastBrainStatus,
   DroneEvent as ProtocolDroneEvent,
   UpdateStatusSnapshot,
@@ -214,44 +226,12 @@ export interface InstallCatalogConnectorResult
   readonly integration?: IntegrationToggleEntry;
 }
 
-export type LocalLayaInstallState =
-  | LocalLayaRuntimeState
-  | "not_installed"
-  | "downloading"
-  | "ready";
-
-export interface LocalLayaInstallProgress
-  extends Partial<Omit<ProtocolLocalLayaInstallProgress, "stage">> {
-  readonly stage?: string;
-}
-
-export interface LocalLayaStatusView
-  extends Omit<
-    ProtocolLocalLayaStatusView,
-    "state" | "runtimeReady" | "platformSupported" | "modelId" | "modelSource" | "modelDir" | "diskBytes" | "progress"
-  > {
-  readonly state: LocalLayaInstallState;
-  readonly runtimeReady?: boolean;
-  readonly platformSupported?: boolean;
-  readonly modelId?: string | null;
-  readonly modelSource?: string | null;
-  readonly modelDir?: string | null;
-  readonly diskBytes?: number;
-  readonly dir?: string;
-  readonly repoId?: string;
-  readonly fileName?: string;
-  readonly percent?: number;
-  readonly downloadedBytes?: number;
-  readonly totalBytes?: number;
-  readonly progress?: LocalLayaInstallProgress;
-}
-
 export interface FastBrainStatus extends Omit<ProtocolFastBrainStatus, "localLaya"> {
   localLaya?: LocalLayaStatusView;
 }
 
 export type DroneEvent =
-  | Exclude<ProtocolDroneEvent, { type: "stream_delta" | "tool_stage" | "local_laya_progress" }>
+  | Exclude<ProtocolDroneEvent, { type: "stream_delta" | "tool_stage" | "local_laya_progress" | "subagent_handoff" }>
   | {
       type: "stream_delta";
       sessionId: string;
@@ -269,6 +249,12 @@ export type DroneEvent =
       stage: string;
       phase: "running" | "done" | "error";
       progress?: number;
+    }
+  | {
+      type: "subagent_handoff";
+      sessionId: string;
+      messageId?: string;
+      handoff: SubagentHandoffSnapshot;
     }
   | {
       type: "local_laya_progress";
@@ -374,24 +360,6 @@ export interface RecordUsageEventInput {
 
 export interface ResetUsageStatsInput {
   readonly category?: UsageCategory | "all";
-}
-
-export interface AddMcpServerInput {
-  readonly name: string;
-  readonly transport: "https" | "stdio";
-  readonly url?: string;
-  readonly command?: string;
-  readonly args?: readonly string[];
-  readonly env?: Readonly<Record<string, string>>;
-}
-
-export interface UpdateMcpServerPatch {
-  readonly transport?: "https" | "stdio";
-  readonly url?: string;
-  readonly command?: string;
-  readonly args?: readonly string[];
-  readonly env?: Readonly<Record<string, string>>;
-  readonly enabled?: boolean;
 }
 
 export type MobileDeviceInfo = MobileLinkDevice;
@@ -580,6 +548,8 @@ export interface DroneClient {
     getJobResult(id: string): Promise<string>;
     listJobs(): Promise<ComputeJob[]>;
     cancelJob(id: string): Promise<ComputeJob>;
+    deleteJob?(id: string): Promise<OpsDeleteJobResult>;
+    clearFinishedJobs?(): Promise<OpsClearFinishedJobsResult>;
     getJobPage?(id: string, cursor?: string): Promise<{ text: string; cursor?: string }>;
     getJobLog(id: string): Promise<string>;
     listSchedules(): Promise<ScheduleEntry[]>;
@@ -645,6 +615,8 @@ export interface DroneClient {
     cancelLocalLayaInstall?(): Promise<LocalLayaStatusView>;
     uninstallLocalLaya?(): Promise<LocalLayaStatusView>;
     importLocalLayaDir?(dir?: string): Promise<LocalLayaStatusView>;
+    checkLocalLayaUpdate?(): Promise<LocalLayaUpdateCheckResult>;
+    updateLocalLaya?(): Promise<LocalLayaStatusView>;
     get(): Promise<DroneSettingsSnapshot>;
     patch(patch: Partial<DroneSettingsSnapshot>): Promise<DroneSettingsSnapshot>;
     // Optional host capabilities. Credential entry stays in the host's authorization window.
@@ -656,7 +628,9 @@ export interface DroneClient {
     addMcpServer?(input?: AddMcpServerInput): Promise<IntegrationToggleEntry>;
     updateMcpServer?(name: string, patch: UpdateMcpServerPatch): Promise<IntegrationToggleEntry>;
     removeMcpServer?(id: string): Promise<void>;
-    listMcpTools?(id: string): Promise<{ name: string; exposure: string }[]>;
+    listMcpServers?(): Promise<IntegrationToggleEntry[]>;
+    listMcpTools?(id: string): Promise<McpToolInfo[]>;
+    refreshMcpServer?(name: string): Promise<McpServerRefreshResult>;
     listConnectors?(): Promise<{ id: string; name: string; connected: boolean }[]>;
     authorizeConnector?(id: string): Promise<void>;
     browseConnectorCatalog?(params?: ConnectorCatalogBrowseParams): Promise<ConnectorCatalogBrowseResult>;
@@ -669,6 +643,8 @@ export interface DroneClient {
     ): Promise<{ added: number; total: number; models: ModelInfo[] }>;
     listSkills(): Promise<SkillCatalogEntry[]>;
     updateSkill(id: string): Promise<SkillCatalogEntry>;
+    checkSkillRepoUpdates?(): Promise<SkillRepoUpdateCheckResult>;
+    updateSkillRepo?(repo: string): Promise<SkillRepoUpdateResult>;
     browseSkillCatalog?(params?: SkillCatalogBrowseParams): Promise<SkillCatalogBrowseResult>;
     installSkill?(params: InstallSkillInput): Promise<InstallSkillResult>;
     removeSkill?(params: RemoveSkillInput): Promise<RemoveSkillResult>;

@@ -2,7 +2,7 @@ import { Clipboard, effect, Scroll, signal, Text, View } from "nsh";
 import type { ComputeJob, DroneClient } from "../../client";
 import { language } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
-import { Fold, InlineBanner, MetaTag, StatusChip, type StatusTone, V2Button } from "../../primitives";
+import { Fold, InlineBanner, MetaTag, StatusChip, type StatusTone, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { opsT } from "./strings";
 
@@ -10,6 +10,8 @@ type Props = {
   job: ComputeJob;
   ops: DroneClient["ops"];
   cancel: (id: string) => Promise<ComputeJob | void> | void;
+  onDelete?: (id: string) => Promise<void> | void;
+  deleting?: boolean;
   result?: (job: ComputeJob, text: string, result: boolean) => void;
   /** Human-readable compute host label (replaces raw hostId like `host-hpc-01`). */
   hostLabel?: string;
@@ -364,6 +366,18 @@ export function TaskCard(props: Props) {
               >
                 {exitText() ?? ""}
               </Text>
+            </If>
+            <If when={!active(props.job) && Boolean(props.onDelete)}>
+              <V2Button
+                testID={"ops-job-delete-btn-" + props.job.id}
+                variant="ghost"
+                size="xs"
+                accessibilityLabel={zh() ? "删除历史记录" : "Delete job record"}
+                disabled={Boolean(props.deleting)}
+                onPress={() => void props.onDelete?.(props.job.id)}
+              >
+                <UiIcon name="trash-2" size={14} color={palette().inkMuted} />
+              </V2Button>
             </If>
           </View>
         }

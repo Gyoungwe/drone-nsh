@@ -1,25 +1,30 @@
 import { formatClock, formatDurationCompact } from "../../text";
-import { handoffStatusLabel, handoffStatusTone } from "./handoff";
 import { BotAvatar } from "../home/BotSelect";
 import { MessageAction } from "./MessageAction";
-import { sourceLabel, Sources } from "./Sources";
-import { RouteBadges } from "./RouteBadges";
-import { phase, traceSummary, recentSteps, receiptLabel } from "./turn";
+import { MessageProcessCard } from "./MessageProcessCard";
+import { receiptLabel } from "./turn";
 import { Clipboard, signal, Text, View } from "nsh";
 import { Button, TextView } from "nsh/base";
 import type {
   ChatMessage,
-  ProcessTraceStep,
   SubagentHandoffSnapshot,
 } from "../../client";
 import { language } from "../../i18n";
-import { HorizonStreamBar } from "../../motion";
-import { Fold, MetaTag, StatusChip } from "../../primitives";
-import { assistantTheme, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { MetaTag } from "../../primitives";
+import {
+  assistantTheme,
+  createEditorialMarkdownStyles,
+  type InsectId,
+  palette,
+  RADIUS,
+  TYPOGRAPHY,
+} from "../../theme";
 import { parseUserMessageAttachments } from "./attachment-format";
 import { isImageAttachment, openLocalAttachment } from "./files";
 import { StageProgressCard } from "./StageProgressCard";
 import { ct } from "./strings";
+
+export { formatJevRouteSummary } from "./MessageProcessCard";
 
 export interface MessageRowProps {
   readonly session?: string;
@@ -46,65 +51,6 @@ function resolveInsect(botId?: InsectId) {
   return assistantTheme(botId ?? "bee");
 }
 
-function stepKindLabel(kind: ProcessTraceStep["kind"]): string {
-  switch (kind) {
-    case "jev":
-      return ct("conv.procKindJev");
-    case "thinking":
-      return ct("conv.procKindThinking");
-    case "tool":
-      return ct("conv.procKindTool");
-    case "memory":
-      return ct("conv.procKindMemory");
-    case "knowledge":
-      return ct("conv.procKindKnowledge");
-  }
-}
-
-function stepStatusColor(status: ProcessTraceStep["status"]): string {
-  switch (status) {
-    case "running":
-      return palette().warn;
-    case "error":
-      return palette().destructive;
-    default:
-      return palette().ok;
-  }
-}
-
-function buildProcessSummary(steps: readonly ProcessTraceStep[]): string {
-  if(phase(steps)!=="done" || steps.some(s=>s.sourceCount)) return traceSummary(steps,language()==="zh");
-  const parts: string[] = [];
-  const hasJev = steps.some((s) => s.kind === "jev");
-  const thinkingSteps = steps.filter((s) => s.kind === "thinking");
-  const memoryCount = steps.filter((s) => s.kind === "memory").length;
-  const knowledgeCount = steps.filter((s) => s.kind === "knowledge").length;
-  const toolCount = steps.filter((s) => s.kind === "tool" && !s.capability).length;
-
-  if (hasJev) {
-    parts.push(ct("conv.procJev"));
-  }
-  if (thinkingSteps.length > 0) {
-    const thinkMs = thinkingSteps.reduce((acc, s) => acc + (s.durationMs ?? 0), 0);
-    const dur = thinkMs > 0 ? formatDurationCompact(thinkMs) : null;
-    parts.push(dur ? ct("conv.procThinking", { duration: dur }) : ct("conv.procThinkingPlain"));
-  }
-  if (memoryCount > 0 && knowledgeCount > 0) {
-    parts.push(ct("conv.procRecall", { count: memoryCount + knowledgeCount }));
-  } else if (knowledgeCount > 0) {
-    parts.push(ct("conv.procKnowledge", { count: knowledgeCount }));
-  } else if (memoryCount > 0) {
-    parts.push(ct("conv.procMemory", { count: memoryCount }));
-  }
-  if (toolCount > 0) {
-    parts.push(ct("conv.procTools", { count: toolCount }));
-  }
-  if (parts.length === 0 && steps[0]) {
-    parts.push(steps[0].label);
-  }
-  return parts.join(" · ");
-}
-
 /**
  * Recycled-cell-safe message row for `<List>`:
  * - User: quiet paper-ink bubble (`RADIUS.overlay` = 10px) with Copy & Resend actions.
@@ -127,11 +73,13 @@ export function MessageRow(props: MessageRowProps) {
 
   const processSteps = () => m().processSteps ?? [];
   const hasProcessSteps = () => processSteps().length > 0;
-  const isProcessRunning = () => processSteps().some((s) => s.status === "running");
+  const hasContent = () => m().content.trim().length > 0;
+  const hasRunningStep = () => processSteps().some((s) => s.status === "running");
+  const isProcessRunning = () => hasRunningStep() || (isStreaming() && !hasContent());
   const hasProcessError = () => processSteps().some((s) => s.status === "error");
 
   const isProcessOpen = () => {
-    const manual = processManualMap()[m().id+phase(processSteps())];
+    const manual = processManualMap()[m().id];
     if (manual !== undefined) return manual;
     return hasProcessError() || isProcessRunning();
   };
@@ -139,7 +87,7 @@ export function MessageRow(props: MessageRowProps) {
   const handleToggleProcess = (nextOpen: boolean) => {
     processManualMap.set({
       ...processManualMap(),
-      [m().id+phase(processSteps())]: nextOpen,
+      [m().id]: nextOpen,
     });
   };
 
@@ -352,161 +300,20 @@ export function MessageRow(props: MessageRowProps) {
           </If>
           {/* Merged 1-line Process Trace Bar (expand errors, summarize active and completed work) */}
           <If when={hasProcessSteps()}>
-            <View
-              testID={`msg-process-bar-${m().id}`}
-              style={{
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: isProcessRunning() ? palette().borderStrong : palette().border,
-                backgroundColor: isProcessRunning() ? palette().surfaceSubtle : palette().canvas,
-                paddingHorizontal: 10,
-                paddingVertical: 2,
-                gap: 4,
-              }}
-            >
-              <If when={isProcessRunning()}>
-                <View style={{ paddingTop: 4 }}>
-                  <HorizonStreamBar active={true} height={2} />
-                </View>
-              </If>
-              <Fold
-                testID={`msg-process-fold-${m().id}`}
-                leading={<RouteBadges steps={processSteps()} bot={m().botId ?? props.defaultBot} child={handoff()?.botId} />}
-                summary={buildProcessSummary(processSteps())}
-                open={isProcessOpen()}
-                onToggle={handleToggleProcess}
-                trailing={
-                  <StatusChip
-                    tone={
-                      isProcessRunning()
-                        ? "working"
-                        : hasProcessError()
-                          ? "err"
-                          : "ok"
-                    }
-                  >
-                    {isProcessRunning()
-                      ? ct("conv.procRunning")
-                      : hasProcessError()
-                        ? ct("conv.procError")
-                        : ct("conv.procDone")}
-                  </StatusChip>
-                }
-              >
-                <View testID={`msg-process-steps-${m().id}`} style={{ gap: 6, paddingBottom: 4 }}>
-                  <Each of={processSteps()} key={(step, idx) => step.id ?? `${step.kind}-${idx}`}>
-                    {(step) => (
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "flex-start",
-                          justifyContent: "space-between",
-                          gap: 8,
-                        }}
-                      >
-                        <View
-                          style={{
-                            flex: 1,
-                            flexDirection: "row",
-                            alignItems: "flex-start",
-                            gap: 6,
-                            minWidth: 0,
-                          }}
-                        >
-                          <View
-                            style={{
-                              width: 6,
-                              height: 6,
-                              borderRadius: RADIUS.pill,
-                              backgroundColor: stepStatusColor(step().status),
-                              marginTop: 5,
-                            }}
-                          />
-                          <MetaTag>{stepKindLabel(step().kind)}</MetaTag>
-                          <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
-                            <Text style={{ fontSize: 12, color: palette().ink }}>
-                              {step().kind === "jev" && !step().id ? ct("conv.procJev") : sourceLabel(step())}
-                            </Text>
-                            <Sources step={step()} session={props.session} client={props.client} cwd={props.cwd}/>
-                            <If when={step().kind === "thinking" && Boolean(step().detail)}>
-                              <View
-                                style={{
-                                  borderLeftWidth: 2,
-                                  borderLeftColor: palette().border,
-                                  paddingLeft: 8,
-                                  marginTop: 2,
-                                }}
-                              >
-                                <Text
-                                  style={{
-                                    fontSize: 12,
-                                    lineHeight: 18,
-                                    color: palette().inkMuted,
-                                  }}
-                                >
-                                  {step().detail ?? ""}
-                                </Text>
-                              </View>
-                            </If>
-                            <If when={step().kind === "tool" && Boolean(step().detail)}>
-                              <View
-                                style={{
-                                  backgroundColor: palette().surfaceSubtle,
-                                  borderRadius: RADIUS.tag,
-                                  paddingHorizontal: 6,
-                                  paddingVertical: 3,
-                                  marginTop: 2,
-                                }}
-                              >
-                                <Text
-                                  style={{
-                                    fontSize: 11,
-                                    fontFamily: "monospace",
-                                    color: palette().inkSubtle,
-                                  }}
-                                >
-                                  {step().detail ?? ""}
-                                </Text>
-                              </View>
-                            </If>
-                            <If
-                              when={
-                                step().kind !== "jev" &&
-                                step().kind !== "thinking" &&
-                                step().kind !== "tool" &&
-                                Boolean(step().detail)
-                              }
-                            >
-                              <Text
-                                style={{
-                                  fontSize: 11,
-                                  fontFamily: "monospace",
-                                  color: palette().inkSubtle,
-                                }}
-                              >
-                                {step().detail ?? ""}
-                              </Text>
-                            </If>
-                          </View>
-                        </View>
-                        <If when={formatDurationCompact(step().durationMs) !== null}>
-                          <Text
-                            style={{
-                              fontSize: 11,
-                              fontFamily: "monospace",
-                              color: palette().inkSubtle,
-                              fontVariant: [...TYPOGRAPHY.tabularNums],
-                            }}
-                          >
-                            {formatDurationCompact(step().durationMs) ?? ""}
-                          </Text>
-                        </If>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-              </Fold>
-            </View>
+            <MessageProcessCard
+              messageId={m().id}
+              steps={processSteps()}
+              bot={m().botId ?? props.defaultBot}
+              childBot={handoff()?.botId}
+              session={props.session}
+              client={props.client}
+              cwd={props.cwd}
+              isRunning={isProcessRunning()}
+              hasError={hasProcessError()}
+              composing={isStreaming() && !hasContent()}
+              open={isProcessOpen()}
+              onToggle={handleToggleProcess}
+            />
           </If>
 
           {/* Fallback turn stage indicator when processSteps is not populated */}
@@ -541,9 +348,7 @@ export function MessageRow(props: MessageRowProps) {
               ) : undefined
             }
             onLinkPress={(e) => props.onOpenLink?.(e.url)}
-            styles={{
-              paragraph: { color: palette().ink },
-            }}
+            styles={createEditorialMarkdownStyles(palette())}
           />
 
           {/* Minimal 1-line Sub-Bot Receipt Row (completed/failed only; active bots live in bottom pill) */}

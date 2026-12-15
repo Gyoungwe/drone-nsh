@@ -1,9 +1,8 @@
 import { effect, signal, Text, View } from "nsh";
 import type { ComputeJob, DroneClient, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
-import { HorizonStreamBar } from "../../motion";
-import { ActionChip, Fold, StatusChip } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { ActionChip, Fold } from "../../primitives";
+import { assistantName, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { BotAvatar } from "../home/BotSelect";
 import { TaskCard } from "../ops/TaskCard";
 
@@ -11,12 +10,56 @@ const isActiveJob = (job: ComputeJob) => job.state === "running" || job.state ==
 const isActiveBot = (bot: SubagentHandoffSnapshot) =>
   bot.status === "running" || bot.status === "blocked";
 
-function formatBotDuration(ms?: number, isZh = true): string {
-  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return "";
-  const totalSec = Math.floor(ms / 1000);
-  if (totalSec < 60) return `${totalSec}s`;
+function formatClockElapsed(bot: SubagentHandoffSnapshot, nowMs: number): string {
+  let elapsedMs: number | undefined;
+  if (typeof bot.startedAt === "number" && Number.isFinite(bot.startedAt) && bot.startedAt > 0) {
+    elapsedMs = Math.max(0, nowMs - bot.startedAt);
+  } else if (typeof bot.durationMs === "number" && Number.isFinite(bot.durationMs) && bot.durationMs >= 0) {
+    elapsedMs = bot.durationMs;
+  }
+  if (elapsedMs === undefined) return "0:00";
+  const totalSec = Math.max(0, Math.floor(elapsedMs / 1000));
   const mins = Math.floor(totalSec / 60);
-  return isZh ? `${mins}分钟` : `${mins}m`;
+  const secs = totalSec % 60;
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+function resolveBotRoleName(bot: SubagentHandoffSnapshot, zh: boolean): string {
+  const explicit = bot.roleName?.trim();
+  if (explicit && explicit !== "子助手" && explicit.toLowerCase() !== "subagent") {
+    return explicit;
+  }
+  if (bot.botId) {
+    const mapped = assistantName(bot.botId, zh);
+    if (mapped && mapped !== bot.botId) return mapped;
+  }
+  return explicit || (zh ? "子助手" : "Subagent");
+}
+
+function resolveBotTaskSummary(bot: SubagentHandoffSnapshot, zh: boolean): string {
+  const raw = bot.task?.trim() || bot.title?.trim() || "";
+  if (!raw || raw === "子助手" || raw.toLowerCase() === "subagent") {
+    return zh ? "执行委派任务" : "Running delegated task";
+  }
+  const firstLine = raw.split(/\r?\n/)[0]!.trim();
+  return firstLine;
+}
+
+function resolveBotCurrentStep(bot: SubagentHandoffSnapshot, zh: boolean): string {
+  if (bot.currentStep?.trim()) return bot.currentStep.trim();
+  if (bot.status === "blocked") {
+    return zh ? "等待确认回复…" : "Waiting for reply…";
+  }
+  const msgs = bot.childMessages ?? [];
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const steps = msgs[i]?.processSteps;
+    if (!steps?.length) continue;
+    const runningStep = [...steps].reverse().find((s) => s.status === "running");
+    if (runningStep?.label) return runningStep.label;
+    const latestStep = steps[steps.length - 1];
+    if (latestStep?.label) return latestStep.label;
+  }
+  return "";
 }
 
 export interface SessionTasksProps {
@@ -31,6 +74,7 @@ export function SessionTasks(props: SessionTasksProps) {
   const trayOpen = signal(false);
   const openIds = signal<Record<string, boolean>>({});
   const hasActive = signal(false);
+  const now = signal(Date.now());
   const zh = () => language() === "zh";
 
   let mounted = true;
@@ -87,17 +131,28 @@ export function SessionTasks(props: SessionTasksProps) {
     if (!active && trayOpen()) trayOpen.set(false);
   });
 
+  // Live 1s elapsed timer only while at least one subagent is actively running
+  effect(() => {
+    const hasRunningBot = runningBots().some((b) => b.status === "running");
+    if (!hasRunningBot) return;
+    now.set(Date.now());
+    const timer = setInterval(() => {
+      if (mounted) now.set(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  });
+
   return (
     <If when={hasActive()}>
       <View
         testID="session-tasks-tray"
         style={{
-          maxWidth: 1040,
+          maxWidth: 680,
           width: "100%",
           alignSelf: "center",
           alignItems: "center",
-          gap: 8,
-          paddingVertical: 6,
+          gap: 6,
+          paddingVertical: 4,
         }}
       >
         <Fold
@@ -107,70 +162,128 @@ export function SessionTasks(props: SessionTasksProps) {
           onToggle={(next) => trayOpen.set(next)}
           contentStyle={{ width: "100%" }}
         >
-          <View testID="session-tasks-list" style={{ width: "100%", gap: 8, paddingBottom: 4 }}>
-            <Each of={runningBots()} key={(bot) => bot.childSessionId}>
-              {(bot) => (
-                <View
-                  role="button"
-                  testID={"active-child-" + bot().childSessionId}
-                  onPress={() => props.onOpenSubagent?.(bot())}
-                  style={{
-                    borderRadius: RADIUS.overlay,
-                    borderWidth: 1,
-                    borderColor: palette().borderStrong,
-                    backgroundColor: palette().surface,
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
-                    gap: 8,
+          <View testID="session-tasks-list" style={{ width: "100%", gap: 6, paddingBottom: 2 }}>
+            <If when={runningBots().length > 0}>
+              <View
+                testID="session-subagents-compact-tray"
+                style={{
+                  width: "100%",
+                  borderRadius: RADIUS.overlay,
+                  borderWidth: 1,
+                  borderColor: palette().border,
+                  backgroundColor: palette().surface,
+                  overflow: "hidden",
+                }}
+              >
+                <Each of={runningBots()} key={(bot) => bot.childSessionId}>
+                  {(bot, idx) => {
+                    const roleName = () => resolveBotRoleName(bot(), zh());
+                    const taskSummary = () => resolveBotTaskSummary(bot(), zh());
+                    const currentStep = () => resolveBotCurrentStep(bot(), zh());
+                    const elapsed = () => formatClockElapsed(bot(), now());
+
+                    return (
+                      <View
+                        role="button"
+                        testID={"active-child-" + bot().childSessionId}
+                        onPress={() => props.onOpenSubagent?.(bot())}
+                        style={{
+                          minHeight: 32,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
+                          paddingHorizontal: 10,
+                          paddingVertical: 5,
+                          borderTopWidth: idx() === 0 ? 0 : 1,
+                          borderTopColor: palette().border,
+                        }}
+                      >
+                        <View
+                          style={{
+                            flex: 1,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 6,
+                            minWidth: 0,
+                          }}
+                        >
+                          <BotAvatar id={bot().botId} size={18} />
+                          <Text
+                            testID={"active-child-role-" + bot().childSessionId}
+                            style={{
+                              fontSize: 12,
+                              fontWeight: "600",
+                              color: palette().ink,
+                              flexShrink: 0,
+                            }}
+                          >
+                            {roleName()}
+                          </Text>
+                          <Text
+                            testID={"active-child-task-" + bot().childSessionId}
+                            style={{
+                              flex: 1,
+                              fontSize: 12,
+                              color: palette().inkMuted,
+                              numberOfLines: 1,
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {taskSummary()}
+                          </Text>
+                          <If when={currentStep() !== ""}>
+                            <Text
+                              testID={"active-child-step-" + bot().childSessionId}
+                              style={{
+                                maxWidth: 200,
+                                fontSize: 11,
+                                color: palette().inkSubtle,
+                                numberOfLines: 1,
+                                textOverflow: "ellipsis",
+                              }}
+                            >
+                              {currentStep()}
+                            </Text>
+                          </If>
+                        </View>
+
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 6,
+                            flexShrink: 0,
+                          }}
+                        >
+                          <Text
+                            testID={"active-child-timer-" + bot().childSessionId}
+                            style={{
+                              fontSize: 11,
+                              fontFamily: "monospace",
+                              color: palette().inkSubtle,
+                              fontVariant: [...TYPOGRAPHY.tabularNums],
+                            }}
+                          >
+                            {elapsed()}
+                          </Text>
+                          <View
+                            testID={"active-child-dot-" + bot().childSessionId}
+                            style={{
+                              width: 6,
+                              height: 6,
+                              borderRadius: RADIUS.pill,
+                              backgroundColor:
+                                bot().status === "blocked" ? palette().warn : palette().ok,
+                            }}
+                          />
+                        </View>
+                      </View>
+                    );
                   }}
-                >
-                  <If when={bot().status === "running"}>
-                    <HorizonStreamBar active={true} height={2} />
-                  </If>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 10,
-                    }}
-                  >
-                    <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
-                      <BotAvatar id={bot().botId} />
-                      <StatusChip tone={bot().status === "blocked" ? "warn" : "working"}>
-                        {bot().status === "blocked"
-                          ? (zh() ? "待回复" : "Waiting")
-                          : (zh() ? "运行中" : "Running")}
-                      </StatusChip>
-                      <Text
-                        style={{
-                          flex: 1,
-                          fontSize: 12,
-                          fontWeight: "600",
-                          color: palette().ink,
-                          numberOfLines: 1,
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {bot().task || bot().title}
-                      </Text>
-                    </View>
-                    <If when={formatBotDuration(bot().durationMs, zh()) !== ""}>
-                      <Text
-                        style={{
-                          fontSize: 11,
-                          fontFamily: "monospace",
-                          color: palette().inkSubtle,
-                          fontVariant: [...TYPOGRAPHY.tabularNums],
-                        }}
-                      >
-                        {formatBotDuration(bot().durationMs, zh())}
-                      </Text>
-                    </If>
-                  </View>
-                </View>
-              )}
-            </Each>
+                </Each>
+              </View>
+            </If>
 
             <Each of={runningJobs()} key={(item) => item.id}>
               {(job) => (

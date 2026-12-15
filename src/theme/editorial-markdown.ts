@@ -1,0 +1,285 @@
+import { platform } from "nsh";
+import type { TextViewStyles } from "nsh/base";
+import { RADIUS, type SemanticPalette } from "./tokens";
+
+/** Academic editorial serif font stacks (macOS vs Windows vs cross-platform fallback). */
+export const EDITORIAL_SERIF_FONT_MACOS =
+  '"New York", "Georgia", "Songti SC", "PingFang SC", serif';
+export const EDITORIAL_SERIF_FONT_WINDOWS =
+  '"Georgia", "Noto Serif SC", "SimSun", "Microsoft YaHei", serif';
+export const EDITORIAL_SERIF_FONT_DEFAULT =
+  '"New York", "Georgia", "Noto Serif SC", "Songti SC", "PingFang SC", serif';
+
+/** Monospace code / gene-symbol / tabular-data font stack. */
+export const EDITORIAL_MONO_FONT =
+  '"SF Mono", "Menlo", "Cascadia Mono", "JetBrains Mono", monospace';
+
+/** Resolve the platform-tuned academic editorial serif font stack. */
+export function editorialSerifFont(os: string = platform.os): string {
+  if (os === "macos" || os === "ios") return EDITORIAL_SERIF_FONT_MACOS;
+  if (os === "windows") return EDITORIAL_SERIF_FONT_WINDOWS;
+  return EDITORIAL_SERIF_FONT_DEFAULT;
+}
+
+/**
+ * Shared academic-editorial `TextViewStyles` for conversation responses and knowledge-base
+ * reading views. Pairs warm CJK/Latin serif prose with crisp monospace code, tabular-num
+ * scientific tables, bordered callouts, and structured H1–H4 hierarchy.
+ */
+export function createEditorialMarkdownStyles(
+  p: SemanticPalette,
+  os: string = platform.os,
+): TextViewStyles {
+  const serif = editorialSerifFont(os);
+
+  return {
+    root: {
+      fontFamily: serif,
+      fontSize: 15,
+      lineHeight: 25,
+      color: p.ink,
+      gap: 10,
+    },
+    paragraph: {
+      fontFamily: serif,
+      fontSize: 15,
+      lineHeight: 25,
+      color: p.ink,
+      marginBottom: 4,
+    },
+    heading: {
+      fontFamily: serif,
+      color: p.ink,
+      letterSpacing: -0.2,
+    },
+    heading1: {
+      fontFamily: serif,
+      fontSize: 20,
+      lineHeight: 28,
+      fontWeight: "700",
+      color: p.ink,
+      marginTop: 18,
+      marginBottom: 6,
+      paddingBottom: 6,
+      borderBottomWidth: 1,
+      borderBottomColor: p.border,
+    },
+    heading2: {
+      fontFamily: serif,
+      fontSize: 17,
+      lineHeight: 24,
+      fontWeight: "700",
+      color: p.ink,
+      marginTop: 16,
+      marginBottom: 4,
+      paddingBottom: 5,
+      borderBottomWidth: 1,
+      borderBottomColor: p.border,
+    },
+    heading3: {
+      fontFamily: serif,
+      fontSize: 15,
+      lineHeight: 22,
+      fontWeight: "600",
+      color: p.ink,
+      marginTop: 12,
+      marginBottom: 3,
+    },
+    heading4: {
+      fontFamily: serif,
+      fontSize: 13.5,
+      lineHeight: 20,
+      fontWeight: "600",
+      color: p.inkMuted,
+      marginTop: 10,
+      marginBottom: 2,
+    },
+    strong: {
+      fontWeight: "700",
+      color: p.ink,
+    },
+    emphasis: {
+      fontStyle: "italic",
+      color: p.ink,
+    },
+    link: {
+      color: p.info,
+      textDecorationLine: "underline",
+      textUnderlineOffset: 2,
+    },
+    code: {
+      fontFamily: EDITORIAL_MONO_FONT,
+      fontSize: "0.87em",
+      color: p.ink,
+      backgroundColor: p.surfaceSubtle,
+      borderWidth: 1,
+      borderColor: p.border,
+      borderRadius: RADIUS.tag,
+      paddingHorizontal: 5,
+      paddingVertical: 1,
+    },
+    codeBlock: {
+      backgroundColor: p.surfaceSubtle,
+      borderWidth: 1,
+      borderColor: p.border,
+      borderRadius: RADIUS.overlay,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      marginVertical: 6,
+    },
+    codeBlockHeader: {
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      gap: 6,
+    },
+    codeBlockCode: {
+      fontFamily: EDITORIAL_MONO_FONT,
+      fontSize: 12.5,
+      lineHeight: 19,
+      color: p.ink,
+      fontVariant: ["tabular-nums"],
+    },
+    blockquote: {
+      borderLeftWidth: 3,
+      borderLeftColor: p.borderStrong,
+      backgroundColor: p.surfaceSubtle,
+      borderRadius: RADIUS.tag,
+      paddingLeft: 12,
+      paddingRight: 12,
+      paddingVertical: 8,
+      marginVertical: 4,
+      color: p.inkMuted,
+    },
+    alert: {
+      borderLeftWidth: 3,
+      borderRadius: RADIUS.overlay,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      marginVertical: 6,
+      gap: 6,
+    },
+    alertNote: {
+      borderLeftColor: p.info,
+      backgroundColor: p.infoSurface,
+      color: p.ink,
+    },
+    alertTip: {
+      borderLeftColor: p.ok,
+      backgroundColor: p.okSurface,
+      color: p.ink,
+    },
+    alertImportant: {
+      borderLeftColor: p.primary,
+      backgroundColor: p.surfaceSubtle,
+      color: p.ink,
+    },
+    alertWarning: {
+      borderLeftColor: p.warn,
+      backgroundColor: p.warnSurface,
+      color: p.ink,
+    },
+    alertCaution: {
+      borderLeftColor: p.destructive,
+      backgroundColor: p.destructiveSurface,
+      color: p.ink,
+    },
+    list: {
+      gap: 4,
+      marginVertical: 4,
+    },
+    listItem: {
+      gap: 6,
+    },
+    listMarker: {
+      color: p.inkSubtle,
+      fontFamily: EDITORIAL_MONO_FONT,
+      fontSize: 13,
+      fontVariant: ["tabular-nums"],
+    },
+    listItemContent: {
+      gap: 4,
+    },
+    table: {
+      marginVertical: 8,
+      borderRadius: RADIUS.overlay,
+      overflow: "hidden",
+    },
+    tableGrid: {
+      borderWidth: 1,
+      borderColor: p.border,
+      borderRadius: RADIUS.overlay,
+      backgroundColor: p.surface,
+    },
+    tableHead: {
+      backgroundColor: p.surfaceSubtle,
+      borderBottomWidth: 1,
+      borderBottomColor: p.borderStrong,
+    },
+    tableRow: {
+      borderBottomWidth: 1,
+      borderBottomColor: p.border,
+    },
+    tableHeaderCell: {
+      fontFamily: serif,
+      fontSize: 13,
+      lineHeight: 19,
+      fontWeight: "600",
+      color: p.ink,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRightWidth: 1,
+      borderRightColor: p.border,
+    },
+    tableCell: {
+      fontFamily: EDITORIAL_MONO_FONT,
+      fontSize: 12.5,
+      lineHeight: 19,
+      color: p.ink,
+      fontVariant: ["tabular-nums"],
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRightWidth: 1,
+      borderRightColor: p.border,
+    },
+    math: {
+      fontFamily: EDITORIAL_MONO_FONT,
+      fontSize: 13.5,
+      color: p.ink,
+      backgroundColor: p.surfaceSubtle,
+      borderRadius: RADIUS.tag,
+      paddingHorizontal: 4,
+      paddingVertical: 1,
+    },
+    mathBlock: {
+      fontFamily: EDITORIAL_MONO_FONT,
+      fontSize: 14,
+      lineHeight: 22,
+      color: p.ink,
+      backgroundColor: p.surfaceSubtle,
+      borderWidth: 1,
+      borderColor: p.border,
+      borderRadius: RADIUS.overlay,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      marginVertical: 8,
+      textAlign: "center",
+    },
+    rule: {
+      borderTopWidth: 1,
+      borderTopColor: p.border,
+      marginVertical: 14,
+    },
+    footnoteLabel: {
+      fontFamily: EDITORIAL_MONO_FONT,
+      fontSize: 11,
+      color: p.inkSubtle,
+      fontVariant: ["tabular-nums"],
+    },
+    footnoteReference: {
+      fontFamily: EDITORIAL_MONO_FONT,
+      fontSize: 11,
+      color: p.info,
+      fontVariant: ["tabular-nums"],
+    },
+  };
+}
