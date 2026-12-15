@@ -189,8 +189,8 @@ export function MessageRow(props: MessageRowProps) {
             <If when={userParsed().text.length > 0}>
               <Text
                 style={{
-                  fontSize: 14,
-                  lineHeight: 22,
+                  fontSize: 14.5,
+                  lineHeight: 24,
                   color: palette().ink,
                 }}
               >
