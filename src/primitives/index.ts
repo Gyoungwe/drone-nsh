@@ -14,6 +14,11 @@ export {
   type EditorialModalProps,
   type EditorialSheetProps,
 } from "./EditorialModal";
+export {
+  ExpandToggleBadge,
+  type ExpandToggleBadgeProps,
+  type ExpandToggleBadgeSize,
+} from "./ExpandToggleBadge";
 export { fieldStyle } from "./fields";
 export {
   CardFrame,

@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import type { WorkspaceEntry } from "../../client/types";
 import { language } from "../../i18n";
 import { formatBytes } from "../../lib/format";
-import { Switch, UiIcon } from "../../primitives";
+import { ExpandToggleBadge, Switch, UiIcon } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { filterVisibleEntries } from "./hidden-files";
 
@@ -172,39 +172,12 @@ export function createInspectorFileTree(opts: {
             >
               <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
                 <If when={row().entry.kind === "dir" && expandable}>
-                  <View
+                  <ExpandToggleBadge
+                    expanded={row().expanded}
                     testID={`${idPrefix}-toggle-${row().entry.name}`}
-                    style={{
-                      width: 22,
-                      height: 22,
-                      borderRadius: RADIUS.tag,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
-                      borderWidth: 1,
-                      backgroundColor: row().expanded ? palette().primary : palette().surfaceSubtle,
-                      borderColor: row().expanded ? palette().primary : palette().borderStrong,
-                    }}
-                  >
-                    <If when={row().expanded}>
-                      <UiIcon
-                        name="chevron-down"
-                        size={14}
-                        strokeWidth={2.2}
-                        color={palette().primaryForeground}
-                        testID={`${idPrefix}-toggle-icon-${row().entry.name}-expanded`}
-                      />
-                    </If>
-                    <If when={!row().expanded}>
-                      <UiIcon
-                        name="chevron-right"
-                        size={14}
-                        strokeWidth={2.2}
-                        color={palette().ink}
-                        testID={`${idPrefix}-toggle-icon-${row().entry.name}-collapsed`}
-                      />
-                    </If>
-                  </View>
+                    expandedIconTestID={`${idPrefix}-toggle-icon-${row().entry.name}-expanded`}
+                    collapsedIconTestID={`${idPrefix}-toggle-icon-${row().entry.name}-collapsed`}
+                  />
                   <If when={row().expanded}>
                     <UiIcon
                       name="folder-open"
