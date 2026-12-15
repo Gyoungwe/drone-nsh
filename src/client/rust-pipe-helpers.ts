@@ -18,6 +18,7 @@ export interface NativeHostPipe {
 export function createHostPipeTransport(child: NativeHostPipe): PipeTransport {
   let closed = false;
   let listening = false;
+  let exited = false;
   return {
     listen(onLine, onExit) {
       if (listening || closed) return;
@@ -33,8 +34,19 @@ export function createHostPipeTransport(child: NativeHostPipe): PipeTransport {
             }
           }
         } catch (error) {
-          if (!closed) {
-            onExit(error instanceof Error ? error.message : "Pipe closed");
+          if (!closed && !exited) {
+            exited = true;
+            const message =
+              error instanceof Error && error.message
+                ? error.message
+                : typeof error === "string" && error
+                  ? error
+                  : "Pipe closed";
+            try {
+              onExit(message);
+            } catch {
+              // Prevent unhandled rejection from floating async loop if onExit throws.
+            }
           }
         }
       })();

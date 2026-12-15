@@ -123,4 +123,82 @@ describe("createHostPipeTransport (async HostPipe)", () => {
     expect(disposed).toBe(1);
     expect(exits).toEqual([]);
   });
+
+  test("duplicate listen() is idempotent and close() before listen() prevents polling", async () => {
+    const pending = deferred<string[]>();
+    let calls = 0;
+
+    const nativePipe: NativeHostPipe = {
+      nextBatch: () => {
+        calls += 1;
+        return pending.promise;
+      },
+      write: () => {},
+      dispose: () => {},
+    };
+
+    const transport = createHostPipeTransport(nativePipe);
+    transport.listen(() => {}, () => {});
+    transport.listen(() => {}, () => {});
+    await flushMicrotasks();
+    expect(calls).toBe(1);
+    transport.close();
+
+    let closedCalls = 0;
+    const closedTransport = createHostPipeTransport({
+      nextBatch: () => {
+        closedCalls += 1;
+        return Promise.resolve([]);
+      },
+      write: () => {},
+      dispose: () => {},
+    });
+    closedTransport.close();
+    closedTransport.listen(() => {}, () => {});
+    await flushMicrotasks();
+    expect(closedCalls).toBe(0);
+  });
+
+  test("preserves string rejection reason, invokes onExit once, and avoids unhandled rejection when onExit throws", async () => {
+    const exits: Array<string | undefined> = [];
+    const transport = createHostPipeTransport({
+      nextBatch: () => Promise.reject("Host write failed"),
+      write: () => {},
+      dispose: () => {},
+    });
+
+    transport.listen(
+      () => {},
+      (reason) => {
+        exits.push(reason);
+        throw new Error("boom inside onExit");
+      },
+    );
+    await flushMicrotasks();
+
+    expect(exits).toEqual(["Host write failed"]);
+  });
+
+  test("close() racing with a resolving nextBatch() drops the late batch without invoking onLine or onExit", async () => {
+    const pending = deferred<string[]>();
+    const received: string[] = [];
+    const exits: Array<string | undefined> = [];
+
+    const transport = createHostPipeTransport({
+      nextBatch: () => pending.promise,
+      write: () => {},
+      dispose: () => {},
+    });
+
+    transport.listen(
+      (line) => received.push(line),
+      (reason) => exits.push(reason),
+    );
+    pending.resolve(["late-frame\n"]);
+    transport.close();
+    await flushMicrotasks();
+
+    expect(received).toEqual([]);
+    expect(exits).toEqual([]);
+  });
 });
