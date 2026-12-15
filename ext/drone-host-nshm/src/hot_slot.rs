@@ -485,9 +485,7 @@ mod tests {
 
     fn make_temp_dir(prefix: &str) -> PathBuf {
         let id = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir()
-            .canonicalize()
-            .unwrap()
+        let dir = launcher::strip_windows_verbatim(std::env::temp_dir().canonicalize().unwrap())
             .join(format!(
                 "drone-nsh-hotslot-{prefix}-{}-{id}",
                 std::process::id()
