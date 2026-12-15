@@ -6,6 +6,7 @@ import type {
   InstallSkillResult,
   LocalExtensionEntry,
   SkillCatalogEntry,
+  SkillRepoUpdateCheckItem,
 } from "../../client";
 import { language } from "../../i18n";
 import { toSafeUsageSlug, trackUsageEvent } from "../../lib/usage-telemetry";
@@ -17,7 +18,9 @@ import {
   InlineBanner,
   MetaTag,
   Segmented,
+  StatusChip,
   Switch,
+  UiIcon,
   V2Button,
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
@@ -63,6 +66,9 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
   const userTouchedRepos = signal(Boolean(props.initialExpandedRepos?.length));
   const sortMode = signal<"repo" | "usage">("repo");
   const updatingSkillId = signal<string | null>(null);
+  const checkingRepoUpdates = signal(false);
+  const updatingRepo = signal<string | null>(null);
+  const repoUpdateMap = signal<Record<string, SkillRepoUpdateCheckItem>>({});
   const inlinePreviewSkill = signal<SkillCatalogEntry | null>(null);
   const updatingExtId = signal<string | null>(null);
   const localExtPathDraft = signal<string>("");
@@ -188,6 +194,112 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
       });
     } finally {
       updatingSkillId.set(null);
+    }
+  };
+
+  const getRepoUpdateInfo = (repo: string): SkillRepoUpdateCheckItem | undefined => {
+    const map = repoUpdateMap();
+    return map[repo] ?? map[normalizeSkillRepo(repo)];
+  };
+
+  const handleCheckRepoUpdates = async () => {
+    if (checkingRepoUpdates() || !props.client.settings.checkSkillRepoUpdates) return;
+    checkingRepoUpdates.set(true);
+    sectionNotice.set(null);
+    try {
+      const res = await props.client.settings.checkSkillRepoUpdates();
+      const nextMap: Record<string, SkillRepoUpdateCheckItem> = {};
+      for (const item of res.repos) {
+        nextMap[item.repo] = item;
+        nextMap[normalizeSkillRepo(item.repo)] = item;
+      }
+      repoUpdateMap.set(nextMap);
+      const updatableRepos = res.repos.filter((r) => r.updateAvailable);
+      const failedRepos = res.repos.filter((r) => Boolean(r.error));
+      if (updatableRepos.length > 0) {
+        sectionNotice.set({
+          tone: "ok",
+          text: isZh()
+            ? `检测到 ${updatableRepos.length} 个技能仓库有可用更新（共检查 ${res.repos.length} 个仓库）。`
+            : `Updates available in ${updatableRepos.length} of ${res.repos.length} skill repositories.`,
+        });
+      } else if (failedRepos.length > 0) {
+        sectionNotice.set({
+          tone: "err",
+          text: isZh()
+            ? `已检查 ${res.repos.length} 个仓库，其中 ${failedRepos.length} 个检查失败：${failedRepos[0]!.error}`
+            : `Checked ${res.repos.length} repos; ${failedRepos.length} failed: ${failedRepos[0]!.error}`,
+        });
+      } else {
+        sectionNotice.set({
+          tone: "ok",
+          text: isZh()
+            ? `已检查 ${res.repos.length} 个技能仓库，全部已是最新版本。`
+            : `Checked ${res.repos.length} skill repositories; all are up to date.`,
+        });
+      }
+    } catch (err) {
+      sectionNotice.set({
+        tone: "err",
+        text: extractErrorMessage(err, "检查技能仓库更新失败", "Failed to check skill repository updates"),
+      });
+    } finally {
+      checkingRepoUpdates.set(false);
+    }
+  };
+
+  const handleUpdateRepo = async (repo: string) => {
+    if (updatingRepo() || !props.client.settings.updateSkillRepo) return;
+    updatingRepo.set(repo);
+    sectionNotice.set(null);
+    try {
+      const res = await props.client.settings.updateSkillRepo(repo);
+      try {
+        const refreshed = await props.client.settings.listSkills();
+        props.onSkillsChange(refreshed);
+      } catch {
+        // Keep current skills list if refresh fails
+      }
+      const norm = normalizeSkillRepo(repo);
+      const prev = getRepoUpdateInfo(repo);
+      const nextItem: SkillRepoUpdateCheckItem = {
+        repo,
+        installedCommit: res.commit ?? prev?.latestCommit ?? prev?.installedCommit ?? null,
+        latestCommit: res.commit ?? prev?.latestCommit ?? prev?.installedCommit ?? null,
+        updateAvailable: false,
+        skillNames: prev?.skillNames ?? [...res.updated, ...res.skipped],
+      };
+      repoUpdateMap.update((m) => ({ ...m, [repo]: nextItem, [norm]: nextItem }));
+      const shaSuffix = res.commit ? ` (${res.commit.slice(0, 7)})` : "";
+      if (res.failed.length > 0) {
+        sectionNotice.set({
+          tone: "err",
+          text: isZh()
+            ? `仓库 ${repo}${shaSuffix}：更新 ${res.updated.length} 项，跳过 ${res.skipped.length} 项，失败 ${res.failed.length} 项（${res.failed[0]!.name}: ${res.failed[0]!.error}）。`
+            : `Repo ${repo}${shaSuffix}: updated ${res.updated.length}, skipped ${res.skipped.length}, failed ${res.failed.length} (${res.failed[0]!.name}: ${res.failed[0]!.error}).`,
+        });
+      } else if (res.updated.length > 0) {
+        sectionNotice.set({
+          tone: "ok",
+          text: isZh()
+            ? `仓库 ${repo}${shaSuffix} 已更新 ${res.updated.length} 项技能（${res.updated.join("、")}）。`
+            : `Updated ${res.updated.length} skill(s) from ${repo}${shaSuffix}.`,
+        });
+      } else {
+        sectionNotice.set({
+          tone: "ok",
+          text: isZh()
+            ? `仓库 ${repo}${shaSuffix} 下所有技能已是最新（跳过 ${res.skipped.length} 项）。`
+            : `All skills in ${repo}${shaSuffix} are already up to date (${res.skipped.length} skipped).`,
+        });
+      }
+    } catch (err) {
+      sectionNotice.set({
+        tone: "err",
+        text: extractErrorMessage(err, `更新仓库 ${repo} 失败`, `Failed to update repository ${repo}`),
+      });
+    } finally {
+      updatingRepo.set(null);
     }
   };
 
@@ -391,7 +503,7 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
   };
 
   return (
-    <View testID="settings-tab-skills" style={{ gap: 20 }}>
+    <View testID="settings-tab-skills" style={{ gap: 20, paddingBottom: 28 }}>
       <If when={sectionNotice() !== null}>
         <InlineBanner
           testID="settings-skills-notice"
@@ -433,11 +545,30 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
             <If when={Boolean(props.onOpenUsageStats)}>
               <V2Button
                 testID="settings-open-usage-heatmap"
-                variant="ghost"
+                variant="secondary"
                 size="xs"
                 onPress={() => props.onOpenUsageStats?.()}
               >
                 {settingsT("skillViewHeatmapLink")}
+              </V2Button>
+            </If>
+            <If when={Boolean(props.client.settings.checkSkillRepoUpdates)}>
+              <V2Button
+                testID="settings-skills-check-updates-btn"
+                variant="secondary"
+                size="xs"
+                busy={checkingRepoUpdates()}
+                disabled={checkingRepoUpdates()}
+                onPress={() => void handleCheckRepoUpdates()}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                  <UiIcon name="refresh-cw" size={12} color={palette().inkMuted} />
+                  <Text style={{ fontSize: 12, color: palette().ink }}>
+                    {checkingRepoUpdates()
+                      ? (isZh() ? "检查中…" : "Checking…")
+                      : (isZh() ? "检查更新" : "Check updates")}
+                  </Text>
+                </View>
               </V2Button>
             </If>
             <V2Button
@@ -478,21 +609,77 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
                   }
                   trailing={
                     group().repoUrl ? (
-                      <V2Button
-                        testID={`settings-repo-open-${group().repo}`}
-                        variant="ghost"
-                        size="xs"
-                        onPress={() => {
-                          const url = group().repoUrl;
-                          if (url) openSafePreviewLink(url);
-                        }}
-                      >
-                        {settingsT("skillOpenRepo")}
-                      </V2Button>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                        <If when={Boolean(getRepoUpdateInfo(group().repo)?.updateAvailable)}>
+                          <StatusChip tone="warn">
+                            {isZh() ? "有更新" : "Update"}
+                          </StatusChip>
+                        </If>
+                        <If
+                          when={
+                            !getRepoUpdateInfo(group().repo)?.updateAvailable &&
+                            Boolean(getRepoUpdateInfo(group().repo)?.installedCommit)
+                          }
+                        >
+                          <MetaTag>
+                            {(getRepoUpdateInfo(group().repo)?.installedCommit ?? "").slice(0, 7)}
+                          </MetaTag>
+                        </If>
+                        <If when={Boolean(props.client.settings.updateSkillRepo)}>
+                          <V2Button
+                            testID={`settings-repo-update-${group().repo}`}
+                            variant={getRepoUpdateInfo(group().repo)?.updateAvailable ? "primary" : "secondary"}
+                            size="xs"
+                            busy={updatingRepo() === group().repo}
+                            disabled={Boolean(updatingRepo())}
+                            onPress={() => void handleUpdateRepo(group().repo)}
+                          >
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                              <UiIcon
+                                name="refresh-cw"
+                                size={11}
+                                color={
+                                  getRepoUpdateInfo(group().repo)?.updateAvailable
+                                    ? palette().primaryForeground
+                                    : palette().inkMuted
+                                }
+                              />
+                              <Text
+                                style={{
+                                  fontSize: 11,
+                                  color: getRepoUpdateInfo(group().repo)?.updateAvailable
+                                    ? palette().primaryForeground
+                                    : palette().ink,
+                                }}
+                              >
+                                {updatingRepo() === group().repo
+                                  ? settingsT("updatingButton")
+                                  : settingsT("updateButton")}
+                              </Text>
+                            </View>
+                          </V2Button>
+                        </If>
+                        <V2Button
+                          testID={`settings-repo-open-${group().repo}`}
+                          variant="secondary"
+                          size="xs"
+                          onPress={() => {
+                            const url = group().repoUrl;
+                            if (url) openSafePreviewLink(url);
+                          }}
+                        >
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                            <Text style={{ fontSize: 11, color: palette().ink }}>
+                              {isZh() ? "仓库" : "Repo"}
+                            </Text>
+                            <UiIcon name="external-link" size={11} color={palette().inkMuted} />
+                          </View>
+                        </V2Button>
+                      </View>
                     ) : undefined
                   }
                 >
-                  <View style={{ paddingLeft: 16, gap: 2 }}>
+                  <View style={{ paddingLeft: 16, paddingBottom: 4, gap: 2 }}>
                       <Each of={group().items} key={(sk) => sk.id}>
                         {(sk, sIdx) => {
                           const usageCount = () => sk().usageCount ?? 0;

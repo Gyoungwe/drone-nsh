@@ -610,6 +610,9 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     installed: true,
     state: "ready",
     modelId: "drone-laya-zh-en-v1",
+    source: "huggingface",
+    installedVersion: "1.0.0",
+    installedSha256Short: "a1b2c3d4",
     dir: "~/.drone/models/drone-laya-zh-en-v1",
     repoId: "Gyoungwe/drone-laya-zh-en-v1",
     percent: 100,
@@ -2028,6 +2031,29 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return { ...updated };
       },
 
+      async deleteJob(id) {
+        const idx = jobs.findIndex((j) => j.id === id);
+        if (idx < 0) throw new Error(`Job not found: ${id}`);
+        const job = jobs[idx]!;
+        if (job.state === "running" || job.state === "queued") {
+          throw new Error(`Cannot delete active job: ${id} (${job.state})`);
+        }
+        jobs.splice(idx, 1);
+        return { deleted: true, id };
+      },
+
+      async clearFinishedJobs() {
+        const deletedIds: string[] = [];
+        for (let i = jobs.length - 1; i >= 0; i--) {
+          const job = jobs[i]!;
+          if (job.state !== "running" && job.state !== "queued") {
+            deletedIds.push(job.id);
+            jobs.splice(i, 1);
+          }
+        }
+        return { deletedCount: deletedIds.length, deletedIds };
+      },
+
       async getJobLog(id) {
         const job = jobs.find((j) => j.id === id);
         if (!job) throw new Error(`Job not found: ${id}`);
@@ -2310,8 +2336,43 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           installed: true,
           state: "ready",
           modelId: "drone-laya-zh-en-v1",
+          source: "local",
+          installedVersion: "custom-local",
+          installedSha256Short: "f9e8d7c6",
           dir: resolved,
           repoId: "local-import",
+          percent: 100,
+        };
+        assistance.localLaya = localLaya;
+        emit({ type: "local_laya_progress", state: "ready", percent: 100, status: { ...localLaya } });
+        return { ...localLaya };
+      },
+      async checkLocalLayaUpdate() {
+        const currentVersion = localLaya.installedVersion ?? "1.0.0";
+        const currentSha = localLaya.installedSha256Short ?? "a1b2c3d4";
+        const latestVersion = "1.1.0";
+        const latestSha = "e5f6a7b8";
+        const updateAvailable = currentVersion !== latestVersion;
+        return {
+          currentVersion,
+          latestVersion,
+          currentSha256Short: currentSha,
+          latestSha256Short: latestSha,
+          updateAvailable,
+          releaseNotes: updateAvailable
+            ? "Improved bilingual domain routing accuracy and reduced cold-start latency."
+            : undefined,
+          checkedAt: new Date().toISOString(),
+        };
+      },
+      async updateLocalLaya() {
+        localLaya = {
+          ...localLaya,
+          installed: true,
+          state: "ready",
+          source: "huggingface",
+          installedVersion: "1.1.0",
+          installedSha256Short: "e5f6a7b8",
           percent: 100,
         };
         assistance.localLaya = localLaya;
@@ -2535,12 +2596,67 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         pickedFolderSeq += 1;
         return `~/dev/picked-bio-ext-${pickedFolderSeq}`;
       },
+      async listMcpServers() {
+        return integrations.filter((i) => i.kind === "mcp").map((i) => ({ ...i }));
+      },
       async listMcpTools(id) {
+        const server = integrations.find((i) => i.kind === "mcp" && (i.id === id || i.name === id));
+        const defaultExposure = server?.exposure ?? "codemode";
         return [
-          { name: `${id}.search`, exposure: "deferred" },
-          { name: `${id}.fetch_fulltext`, exposure: "codemode" },
-          { name: `${id}.write_record`, exposure: "hidden" },
+          {
+            name: `${id}.search`,
+            exposure: "deferred",
+            description: "检索结构化生物医学条目并返回摘要与标识符。",
+          },
+          {
+            name: `${id}.fetch_fulltext`,
+            exposure: defaultExposure,
+            description: "按标识符抓取全文或元数据记录。",
+          },
+          {
+            name: `${id}.write_record`,
+            exposure: "hidden",
+            description: "写入或更新远端记录（默认隐藏，按需开启）。",
+          },
         ];
+      },
+      async refreshMcpServer(name) {
+        const server = integrations.find((i) => i.kind === "mcp" && (i.name === name || i.id === name));
+        if (!server) {
+          return {
+            ok: false,
+            name,
+            toolCount: 0,
+            tools: [],
+            error: `未找到 MCP 服务器：${name}`,
+            latencyMs: 0,
+          };
+        }
+        const defaultExposure = server.exposure ?? "codemode";
+        const tools = [
+          {
+            name: `${server.name}.search`,
+            exposure: defaultExposure,
+            description: "检索结构化生物医学条目并返回摘要与标识符。",
+          },
+          {
+            name: `${server.name}.fetch_fulltext`,
+            exposure: defaultExposure,
+            description: "按标识符抓取全文或元数据记录。",
+          },
+          {
+            name: `${server.name}.write_record`,
+            exposure: "hidden",
+            description: "写入或更新远端记录（默认隐藏，按需开启）。",
+          },
+        ];
+        return {
+          ok: true,
+          name: server.name,
+          toolCount: tools.length,
+          tools,
+          latencyMs: 42,
+        };
       },
       async addMcpServer(input) {
         if (!input) {
@@ -2617,6 +2733,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         const updated: IntegrationToggleEntry = {
           ...prev,
           transport,
+          exposure: patch.exposure !== undefined ? patch.exposure : prev.exposure,
           url: transport === "https" ? nextUrl : undefined,
           command: transport === "stdio" ? nextCmd : undefined,
           args: transport === "stdio" ? nextArgs : undefined,
@@ -2715,6 +2832,52 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         };
         skills[idx] = updated;
         return hydrateSkillUsage(updated);
+      },
+
+      async checkSkillRepoUpdates() {
+        const byRepo = new Map<string, SkillCatalogEntry[]>();
+        for (const sk of skills) {
+          if (!sk.repo || sk.repo.startsWith("local/") || sk.repo === "drone/builtin") continue;
+          const list = byRepo.get(sk.repo) ?? [];
+          list.push(sk);
+          byRepo.set(sk.repo, list);
+        }
+        const repos = [...byRepo.entries()].map(([repo, items]) => {
+          const hasUpdatable = items.some((s) => s.updatable);
+          return {
+            repo,
+            installedCommit: "7c9e2b4a",
+            latestCommit: hasUpdatable ? "9f3d1c8b" : "7c9e2b4a",
+            updateAvailable: hasUpdatable,
+            skillNames: items.map((s) => s.name),
+          };
+        });
+        return {
+          repos,
+          checkedAt: new Date().toISOString(),
+        };
+      },
+
+      async updateSkillRepo(repo) {
+        const updatedNames: string[] = [];
+        const skippedNames: string[] = [];
+        for (let i = 0; i < skills.length; i++) {
+          const sk = skills[i]!;
+          if (sk.repo !== repo) continue;
+          if (sk.updatable) {
+            skills[i] = { ...sk, version: bumpPatchVersion(sk.version), updatable: false };
+            updatedNames.push(sk.name);
+          } else {
+            skippedNames.push(sk.name);
+          }
+        }
+        return {
+          repo,
+          updated: updatedNames,
+          skipped: skippedNames,
+          failed: [],
+          commit: "9f3d1c8b",
+        };
       },
 
       async browseSkillCatalog(params) {

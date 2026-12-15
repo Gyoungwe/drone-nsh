@@ -15,10 +15,11 @@ function title(id: InsectId) {
   return language() === "zh" ? assistantTheme(id).labelZh : assistantTheme(id).labelEn;
 }
 
-export function BotAvatar(props: { id?: string; testID?: string }) {
+export function BotAvatar(props: { id?: string; size?: number; testID?: string }) {
   const id = () => assistantInsect(props.id ?? "bee");
+  const size = () => props.size ?? 24;
   return <Image testID={props.testID ?? "avatar-" + id()} src={portraits[id()]}
-    style={{ width: 24, height: 24, borderRadius: RADIUS.avatar, backgroundColor: avatarBackgrounds[id()] }} />;
+    style={{ width: size(), height: size(), borderRadius: RADIUS.avatar, backgroundColor: avatarBackgrounds[id()] }} />;
 }
 
 function Portrait(props: { id: InsectId }) {

@@ -126,7 +126,8 @@ test("S3-32b: ACP detection, MCP native modal (HTTPS & stdio + real error surfac
   await app.press("保存");
   await app.waitUntil(() => !app.shows("id:settings-mcp-modal"));
   expect(app.texts().join("\n")).toContain("BioAtlas MCP");
-  expect(app.texts().join("\n")).toContain("stdio · uvx bioatlas-mcp --readonly");
+  expect(app.texts().join("\n")).toContain("STDIO");
+  expect(app.texts().join("\n")).toContain("uvx bioatlas-mcp --readonly");
 });
 
 test("S3-32b: Local Laya HuggingFace 1-click install / progress / uninstall / import and Jev model switcher", async () => {

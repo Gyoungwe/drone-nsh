@@ -6,6 +6,8 @@ import type {
   DroneClient,
   InstallCatalogConnectorResult,
   IntegrationToggleEntry,
+  McpServerRefreshResult,
+  McpToolInfo,
 } from "../../client";
 import { language } from "../../i18n";
 import { toSafeUsageSlug, trackUsageEvent } from "../../lib/usage-telemetry";
@@ -17,6 +19,7 @@ import {
   Segmented,
   StatusChip,
   Switch,
+  UiIcon,
   V2Button,
 } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
@@ -42,9 +45,87 @@ export interface AcpMcpSectionProps {
   readonly initialCatalogConfirmId?: string;
 }
 
-interface McpToolItem {
-  readonly name: string;
-  readonly exposure: string;
+type McpExposureMode = "codemode" | "deferred" | "hidden" | "direct";
+
+function normalizeExposure(raw?: string | null): McpExposureMode | null {
+  if (!raw) return null;
+  const norm = raw.trim().toLowerCase();
+  if (norm === "codemode" || norm === "deferred" || norm === "hidden" || norm === "direct") {
+    return norm;
+  }
+  return null;
+}
+
+function resolveServerTransport(server: IntegrationToggleEntry): "HTTPS" | "HTTP" | "STDIO" {
+  if (server.url) {
+    return /^http:\/\//i.test(server.url.trim()) ? "HTTP" : "HTTPS";
+  }
+  if (server.command) {
+    return "STDIO";
+  }
+  if (server.transport === "https") {
+    return /\bhttp:\/\//i.test(server.detail) && !/\bhttps:\/\//i.test(server.detail) ? "HTTP" : "HTTPS";
+  }
+  if (server.transport === "stdio") {
+    return "STDIO";
+  }
+  if (/\bhttp:\/\//i.test(server.detail)) return "HTTP";
+  if (/\bhttps\b/i.test(server.detail)) return "HTTPS";
+  return "STDIO";
+}
+
+function resolveServerEndpointSubtitle(server: IntegrationToggleEntry): string {
+  if (server.url?.trim()) return server.url.trim();
+  if (server.command?.trim()) {
+    return [server.command.trim(), ...(server.args ?? [])].filter(Boolean).join(" ");
+  }
+  const cleaned = server.detail
+    .split(/\s*·\s*/)
+    .map((part) => part.trim())
+    .filter((part) => {
+      if (!part) return false;
+      const lower = part.toLowerCase();
+      return (
+        lower !== "https" &&
+        lower !== "http" &&
+        lower !== "stdio" &&
+        lower !== "codemode" &&
+        lower !== "deferred" &&
+        lower !== "hidden" &&
+        lower !== "direct"
+      );
+    })
+    .join(" · ");
+  return cleaned || server.detail;
+}
+
+function resolveServerDefaultExposure(
+  server: IntegrationToggleEntry,
+  tools?: readonly McpToolInfo[],
+): McpExposureMode {
+  const explicit = normalizeExposure(server.exposure);
+  if (explicit) return explicit;
+  for (const part of server.detail.split(/\s*·\s*/)) {
+    const parsed = normalizeExposure(part);
+    if (parsed) return parsed;
+  }
+  if (tools && tools.length > 0) {
+    const counts = new Map<McpExposureMode, number>();
+    for (const tool of tools) {
+      const m = normalizeExposure(tool.exposure);
+      if (m) counts.set(m, (counts.get(m) ?? 0) + 1);
+    }
+    let best: McpExposureMode | null = null;
+    let bestCount = -1;
+    for (const [mode, count] of counts.entries()) {
+      if (count > bestCount) {
+        best = mode;
+        bestCount = count;
+      }
+    }
+    if (best) return best;
+  }
+  return "codemode";
 }
 
 function exposureBadge(exposure: string, isZh: boolean): { label: string; tone: "default" | "accent" | "warn" } {
@@ -52,6 +133,7 @@ function exposureBadge(exposure: string, isZh: boolean): { label: string; tone: 
   if (norm === "codemode") return { label: isZh ? "代码模式 (codemode)" : "codemode", tone: "accent" };
   if (norm === "hidden") return { label: isZh ? "已隐藏 (hidden)" : "hidden", tone: "warn" };
   if (norm === "deferred") return { label: isZh ? "按需调用 (deferred)" : "deferred", tone: "default" };
+  if (norm === "direct") return { label: isZh ? "直连 (direct)" : "direct", tone: "warn" };
   return { label: exposure, tone: "default" };
 }
 
@@ -79,8 +161,13 @@ function formatEnvLines(env?: Readonly<Record<string, string>>): string {
 export function AcpMcpSection(props: AcpMcpSectionProps) {
   const isZh = () => language() === "zh";
   const notice = signal<{ tone: "ok" | "err"; text: string } | null>(null);
-  const toolsByServer = signal<Record<string, readonly McpToolItem[]>>({});
+  const toolsByServer = signal<Record<string, readonly McpToolInfo[]>>({});
+  const toolCountByServer = signal<Record<string, number>>({});
+  const expandedServerIds = signal<Record<string, boolean>>({});
   const loadingToolsId = signal<string | null>(null);
+  const refreshingServerId = signal<string | null>(null);
+  const refreshStatusByServer = signal<Record<string, McpServerRefreshResult>>({});
+  const updatingExposureId = signal<string | null>(null);
   const authConnectorId = signal<string | null>(null);
 
   // Connector Catalog Modal & Post-Install OAuth Quick-Authorize Prompt
@@ -148,11 +235,13 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
   };
 
   const handleToggleTools = async (item: IntegrationToggleEntry) => {
-    const current = toolsByServer();
-    if (current[item.id]) {
-      const next = { ...current };
-      delete next[item.id];
-      toolsByServer.set(next);
+    const isExpanded = Boolean(expandedServerIds()[item.id]);
+    if (isExpanded) {
+      expandedServerIds.update((m) => ({ ...m, [item.id]: false }));
+      return;
+    }
+    if (toolsByServer()[item.id] !== undefined) {
+      expandedServerIds.update((m) => ({ ...m, [item.id]: true }));
       return;
     }
     if (!props.client.settings.listMcpTools) {
@@ -169,6 +258,8 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
       const slug = toSafeUsageSlug(item.name || item.id);
       if (slug) trackUsageEvent(props.client, "mcp", slug);
       toolsByServer.set({ ...toolsByServer(), [item.id]: tools });
+      toolCountByServer.set({ ...toolCountByServer(), [item.id]: tools.length });
+      expandedServerIds.update((m) => ({ ...m, [item.id]: true }));
     } catch (err) {
       notice.set({
         tone: "err",
@@ -176,6 +267,71 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
       });
     } finally {
       loadingToolsId.set(null);
+    }
+  };
+
+  const handleRefreshMcp = async (item: IntegrationToggleEntry) => {
+    if (refreshingServerId() !== null || !props.client.settings.refreshMcpServer) return;
+    refreshingServerId.set(item.id);
+    notice.set(null);
+    try {
+      const res = await props.client.settings.refreshMcpServer(item.name);
+      refreshStatusByServer.set({ ...refreshStatusByServer(), [item.id]: res });
+      if (res.ok) {
+        toolsByServer.set({ ...toolsByServer(), [item.id]: res.tools });
+        toolCountByServer.set({ ...toolCountByServer(), [item.id]: res.toolCount });
+        notice.set({
+          tone: "ok",
+          text: isZh()
+            ? `MCP「${item.name}」连通正常（${res.latencyMs} ms · ${res.toolCount} 个工具）`
+            : `MCP "${item.name}" healthy (${res.latencyMs} ms · ${res.toolCount} tools)`,
+        });
+      } else {
+        notice.set({
+          tone: "err",
+          text: res.error || (isZh() ? `MCP「${item.name}」测通失败` : `MCP "${item.name}" ping failed`),
+        });
+      }
+    } catch (err) {
+      notice.set({
+        tone: "err",
+        text: extractErrorMessage(err, `刷新 MCP「${item.name}」失败`, `Failed to refresh MCP "${item.name}"`),
+      });
+    } finally {
+      refreshingServerId.set(null);
+    }
+  };
+
+  const handleChangeServerExposure = async (
+    item: IntegrationToggleEntry,
+    exposure: "codemode" | "deferred" | "hidden",
+  ) => {
+    if (updatingExposureId() !== null || !props.client.settings.updateMcpServer) return;
+    updatingExposureId.set(item.id);
+    notice.set(null);
+    try {
+      const updated = await props.client.settings.updateMcpServer(item.name, { exposure });
+      props.onIntegrationsChange(
+        props.integrations.map((row) =>
+          row.id === updated.id || row.name === updated.name ? { ...row, ...updated, exposure } : row,
+        ),
+      );
+      if (props.client.settings.listMcpTools && expandedServerIds()[item.id]) {
+        try {
+          const nextTools = await props.client.settings.listMcpTools(item.id);
+          toolsByServer.set({ ...toolsByServer(), [item.id]: nextTools });
+          toolCountByServer.set({ ...toolCountByServer(), [item.id]: nextTools.length });
+        } catch {
+          // Keep existing cached tools if refresh fails
+        }
+      }
+    } catch (err) {
+      notice.set({
+        tone: "err",
+        text: extractErrorMessage(err, "更新默认暴露模式失败", "Failed to update default exposure mode"),
+      });
+    } finally {
+      updatingExposureId.set(null);
     }
   };
 
@@ -412,7 +568,7 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
   };
 
   return (
-    <View testID="settings-tab-integrations" style={{ gap: 20 }}>
+    <View testID="settings-tab-integrations" style={{ gap: 20, paddingBottom: 28 }}>
       <If when={notice() !== null}>
         <InlineBanner
           testID="settings-integrations-notice"
@@ -592,10 +748,24 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
 
         <Each of={mcpServers()} key={(s) => s.id}>
           {(server, idx) => {
-            const expandedTools = () => toolsByServer()[server().id];
+            const loadedTools = () => toolsByServer()[server().id];
+            const isExpanded = () => Boolean(expandedServerIds()[server().id]) && loadedTools() !== undefined;
             const isLoadingTools = () => loadingToolsId() === server().id;
-            const transportLabel = () =>
-              (server().transport ?? (/^https/i.test(server().detail) ? "https" : "stdio")).toUpperCase();
+            const isRefreshing = () => refreshingServerId() === server().id;
+            const refreshRes = () => refreshStatusByServer()[server().id] ?? null;
+            const toolCount = () => toolCountByServer()[server().id] ?? loadedTools()?.length;
+            const transportLabel = () => resolveServerTransport(server());
+            const endpointSubtitle = () => resolveServerEndpointSubtitle(server());
+            const defaultExposure = () => resolveServerDefaultExposure(server(), loadedTools());
+            const defaultBadge = () => exposureBadge(defaultExposure(), isZh());
+            const toolsBtnLabel = () => {
+              const count = toolCount();
+              const suffix = count !== undefined ? ` (${count})` : "";
+              if (isExpanded()) {
+                return (isZh() ? "收起工具" : "Hide tools") + suffix;
+              }
+              return (isZh() ? "展开工具" : "Tools") + suffix;
+            };
 
             return (
               <View
@@ -614,22 +784,58 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
                       <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
                         {server().name}
                       </Text>
-                      <MetaTag>{transportLabel()}</MetaTag>
+                      <MetaTag testID={`settings-mcp-transport-${server().id}`}>{transportLabel()}</MetaTag>
+                      <MetaTag
+                        testID={`settings-mcp-exposure-${server().id}`}
+                        tone={defaultBadge().tone}
+                      >
+                        {defaultBadge().label}
+                      </MetaTag>
+                      <If when={refreshRes() !== null}>
+                        <StatusChip
+                          testID={`settings-mcp-ping-status-${server().id}`}
+                          tone={refreshRes()!.ok ? "ok" : "err"}
+                        >
+                          {refreshRes()!.ok
+                            ? `${refreshRes()!.latencyMs} ms · ${refreshRes()!.toolCount}${isZh() ? " 工具" : " tools"}`
+                            : (isZh() ? "连接失败" : "Failed")}
+                        </StatusChip>
+                      </If>
                     </View>
-                    <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle }}>
-                      {server().detail}
+                    <Text
+                      testID={`settings-mcp-subtitle-${server().id}`}
+                      style={{
+                        fontSize: 11,
+                        fontFamily: "monospace",
+                        color: palette().inkSubtle,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {endpointSubtitle()}
                     </Text>
                   </View>
 
                   <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-                    <V2Button
-                      testID={`settings-mcp-edit-${server().id}`}
-                      variant="ghost"
-                      size="xs"
-                      onPress={() => openEditModal(server())}
-                    >
-                      {settingsT("editButton")}
-                    </V2Button>
+                    <If when={Boolean(props.client.settings.refreshMcpServer)}>
+                      <V2Button
+                        testID={`settings-mcp-refresh-${server().id}`}
+                        variant="secondary"
+                        size="xs"
+                        busy={isRefreshing()}
+                        disabled={isRefreshing()}
+                        onPress={() => void handleRefreshMcp(server())}
+                      >
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                          <UiIcon name="refresh-cw" size={11} color={palette().inkMuted} />
+                          <Text style={{ fontSize: 11, color: palette().ink }}>
+                            {isRefreshing()
+                              ? (isZh() ? "测通中…" : "Pinging…")
+                              : (isZh() ? "刷新 / 测通" : "Refresh")}
+                          </Text>
+                        </View>
+                      </V2Button>
+                    </If>
                     <V2Button
                       testID={`settings-mcp-tools-${server().id}`}
                       variant="secondary"
@@ -637,7 +843,15 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
                       disabled={isLoadingTools()}
                       onPress={() => void handleToggleTools(server())}
                     >
-                      {expandedTools() ? settingsT("mcpHideToolsButton") : settingsT("mcpToolsButton")}
+                      {toolsBtnLabel()}
+                    </V2Button>
+                    <V2Button
+                      testID={`settings-mcp-edit-${server().id}`}
+                      variant="ghost"
+                      size="xs"
+                      onPress={() => openEditModal(server())}
+                    >
+                      {settingsT("editButton")}
                     </V2Button>
                     <V2Button
                       testID={`settings-mcp-remove-${server().id}`}
@@ -656,8 +870,8 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
                   </View>
                 </View>
 
-                {/* Structured MCP Tools List with exposure badges */}
-                <If when={expandedTools() !== undefined}>
+                {/* Compact MCP Tools Panel: server-level default exposure + high-density rows (exception badges only) */}
+                <If when={isExpanded()}>
                   <View
                     testID={`settings-mcp-tools-list-${server().id}`}
                     style={{
@@ -665,35 +879,113 @@ export function AcpMcpSection(props: AcpMcpSectionProps) {
                       borderRadius: RADIUS.control,
                       borderWidth: 1,
                       borderColor: palette().border,
-                      padding: 10,
+                      paddingHorizontal: 10,
+                      paddingVertical: 8,
                       gap: 6,
                     }}
                   >
-                    <If when={(expandedTools()?.length ?? 0) === 0}>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        flexWrap: "wrap",
+                        gap: 8,
+                        paddingBottom: 6,
+                        borderBottomWidth: 1,
+                        borderBottomColor: palette().border,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, color: palette().inkMuted }}>
+                        {isZh()
+                          ? `共 ${loadedTools()?.length ?? 0} 个工具 · 默认模式：${defaultBadge().label}`
+                          : `${loadedTools()?.length ?? 0} tools · default: ${defaultBadge().label}`}
+                      </Text>
+                      <If when={Boolean(props.client.settings.updateMcpServer)}>
+                        <Segmented<"codemode" | "deferred" | "hidden">
+                          testID={`settings-mcp-exposure-seg-${server().id}`}
+                          size="sm"
+                          label={isZh() ? "默认暴露模式" : "Default exposure"}
+                          value={
+                            defaultExposure() === "deferred" || defaultExposure() === "hidden"
+                              ? defaultExposure() as "deferred" | "hidden"
+                              : "codemode"
+                          }
+                          options={[
+                            { value: "codemode", label: "codemode" },
+                            { value: "deferred", label: "deferred" },
+                            { value: "hidden", label: "hidden" },
+                          ]}
+                          onChange={(next) => void handleChangeServerExposure(server(), next)}
+                        />
+                      </If>
+                    </View>
+
+                    <If when={(loadedTools()?.length ?? 0) === 0}>
                       <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
                         {settingsT("mcpToolsEmpty")}
                       </Text>
                     </If>
-                    <Each of={expandedTools() ?? []} key={(tool) => tool.name}>
-                      {(tool) => {
-                        const badge = exposureBadge(tool().exposure, isZh());
-                        return (
-                          <View
-                            style={{
-                              flexDirection: "row",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: 8,
-                            }}
-                          >
-                            <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().ink }}>
-                              {tool().name}
-                            </Text>
-                            <MetaTag tone={badge.tone}>{badge.label}</MetaTag>
-                          </View>
-                        );
-                      }}
-                    </Each>
+
+                    <View style={{ gap: 0 }}>
+                      <Each of={loadedTools() ?? []} key={(tool) => tool.name}>
+                        {(tool, tIdx) => {
+                          const toolMode = () => normalizeExposure(tool().exposure) ?? tool().exposure.trim().toLowerCase();
+                          const isException = () => toolMode() !== defaultExposure();
+                          const badge = () => exposureBadge(tool().exposure, isZh());
+                          return (
+                            <View
+                              testID={`settings-mcp-tool-row-${server().id}-${tool().name}`}
+                              style={{
+                                flexDirection: "row",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 10,
+                                paddingVertical: 5,
+                                borderTopWidth: tIdx() === 0 ? 0 : 1,
+                                borderTopColor: palette().border,
+                              }}
+                            >
+                              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                                <Text
+                                  style={{
+                                    fontSize: 11,
+                                    fontWeight: "600",
+                                    fontFamily: "monospace",
+                                    color: palette().ink,
+                                    numberOfLines: 1,
+                                    textOverflow: "ellipsis",
+                                  }}
+                                >
+                                  {tool().name}
+                                </Text>
+                                <If when={Boolean(tool().description)}>
+                                  <Text
+                                    style={{
+                                      fontSize: 10.5,
+                                      lineHeight: 14,
+                                      color: palette().inkMuted,
+                                      numberOfLines: 2,
+                                      textOverflow: "ellipsis",
+                                    }}
+                                  >
+                                    {tool().description ?? ""}
+                                  </Text>
+                                </If>
+                              </View>
+                              <If when={isException()}>
+                                <MetaTag
+                                  testID={`settings-mcp-tool-exception-${tool().name}`}
+                                  tone={badge().tone}
+                                >
+                                  {badge().label}
+                                </MetaTag>
+                              </If>
+                            </View>
+                          );
+                        }}
+                      </Each>
+                    </View>
                   </View>
                 </If>
               </View>

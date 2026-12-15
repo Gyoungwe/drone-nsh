@@ -12,6 +12,7 @@ import {
   MetaTag,
   Segmented,
   StatusChip,
+  UiIcon,
   V2Button,
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
@@ -39,6 +40,8 @@ export interface ComputeTabProps {
   onDeleteHost?: (hostId: string) => Promise<void> | void;
   ops: DroneClient["ops"];
   onCancelJob?: (jobId: string) => Promise<ComputeJob | void> | void;
+  onDeleteJob?: (jobId: string) => Promise<{ deleted: boolean; id: string } | void> | void;
+  onClearFinishedJobs?: () => Promise<{ deletedCount: number; deletedIds: readonly string[] } | void> | void;
   onGetJobLog?: (jobId: string) => Promise<string>;
   onInspectJobLog?: (job: ComputeJob, logText: string, result?: boolean) => void;
 }
@@ -76,6 +79,8 @@ export function ComputeTab(props: ComputeTabProps) {
   const hostTestResults = signal<Record<string, HostTestResult>>({});
   const openJobIds = signal<Record<string, boolean>>({});
   const jobFilter = signal<JobFilter>("all");
+  const deletingJobId = signal<string | null>(null);
+  const clearingFinished = signal(false);
 
   const errorBanner = signal<string | null>(null);
   const noticeBanner = signal<string | null>(null);
@@ -89,6 +94,69 @@ export function ComputeTab(props: ComputeTabProps) {
   const defaultDirectHost = (): ComputeHost | undefined =>
     props.hosts.find((h) => h.scheduler === "ssh" && h.id !== "local") ??
     props.hosts.find((h) => h.id !== "local");
+
+  const finishedJobCount = () =>
+    props.jobs.filter((j) => j.state !== "running" && j.state !== "queued").length;
+
+  const canDeleteJob = () => Boolean(props.onDeleteJob || props.ops.deleteJob);
+  const canClearFinished = () => Boolean(props.onClearFinishedJobs || props.ops.clearFinishedJobs);
+
+  const handleDeleteJob = async (jobId: string) => {
+    if (deletingJobId() || clearingFinished()) return;
+    errorBanner.set(null);
+    noticeBanner.set(null);
+    deletingJobId.set(jobId);
+    try {
+      if (props.onDeleteJob) {
+        await props.onDeleteJob(jobId);
+      } else if (props.ops.deleteJob) {
+        await props.ops.deleteJob(jobId);
+      }
+      if (!alive) return;
+      noticeBanner.set(zh() ? "已删除该条作业记录" : "Deleted job record");
+    } catch (err: unknown) {
+      if (!alive) return;
+      errorBanner.set(
+        actionError(
+          err,
+          "删除作业记录失败，运行中或排队中的任务不可删除。",
+          "Failed to delete job record. Active or queued jobs cannot be deleted.",
+        ),
+      );
+    } finally {
+      if (alive && deletingJobId() === jobId) deletingJobId.set(null);
+    }
+  };
+
+  const handleClearFinishedJobs = async () => {
+    if (clearingFinished() || finishedJobCount() === 0) return;
+    errorBanner.set(null);
+    noticeBanner.set(null);
+    clearingFinished.set(true);
+    try {
+      const res = props.onClearFinishedJobs
+        ? await props.onClearFinishedJobs()
+        : await props.ops.clearFinishedJobs?.();
+      if (!alive) return;
+      const count = res && typeof res === "object" && "deletedCount" in res ? res.deletedCount : finishedJobCount();
+      noticeBanner.set(
+        zh()
+          ? `已清空 ${count} 条已结束作业记录`
+          : `Cleared ${count} finished job record${count === 1 ? "" : "s"}`,
+      );
+    } catch (err: unknown) {
+      if (!alive) return;
+      errorBanner.set(
+        actionError(
+          err,
+          "清空已结束作业失败，请检查宿主连接后重试。",
+          "Failed to clear finished jobs. Check the host connection and retry.",
+        ),
+      );
+    } finally {
+      if (alive) clearingFinished.set(false);
+    }
+  };
 
   const filteredJobs = () => {
     const mode = jobFilter();
@@ -689,16 +757,35 @@ export function ComputeTab(props: ComputeTabProps) {
             </View>
           </View>
 
-          {/* Always-visible Direct Task topbar entry */}
-          <If when={defaultDirectHost() !== undefined}>
-            <DirectTask
-              hostId={defaultDirectHost()!.id}
-              hostLabel={defaultDirectHost()!.label}
-              ops={props.ops}
-              testID="ops-direct-task-topbar-btn"
-              buttonLabel={zh() ? "+ 新建直连任务" : "+ New Direct Task"}
-            />
-          </If>
+          {/* Right actions: Clear finished + Direct Task */}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <If when={canClearFinished()}>
+              <V2Button
+                testID="ops-jobs-clear-finished-btn"
+                variant="secondary"
+                size="xs"
+                busy={clearingFinished()}
+                disabled={clearingFinished() || finishedJobCount() === 0}
+                onPress={() => void handleClearFinishedJobs()}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                  <UiIcon name="trash-2" size={12} color={palette().inkMuted} />
+                  <Text style={{ fontSize: 12, color: palette().ink }}>
+                    {zh() ? "清空已结束" : "Clear finished"}
+                  </Text>
+                </View>
+              </V2Button>
+            </If>
+            <If when={defaultDirectHost() !== undefined}>
+              <DirectTask
+                hostId={defaultDirectHost()!.id}
+                hostLabel={defaultDirectHost()!.label}
+                ops={props.ops}
+                testID="ops-direct-task-topbar-btn"
+                buttonLabel={zh() ? "+ 新建直连任务" : "+ New Direct Task"}
+              />
+            </If>
+          </View>
         </View>
 
         <If when={filteredJobs().length === 0}>
@@ -737,6 +824,8 @@ export function ComputeTab(props: ComputeTabProps) {
                   open={Boolean(openJobIds()[job().id])}
                   onToggle={(next) => openJobIds.update((map) => ({ ...map, [job().id]: next }))}
                   cancel={(id) => props.onCancelJob?.(id)}
+                  onDelete={canDeleteJob() ? handleDeleteJob : undefined}
+                  deleting={deletingJobId() === job().id}
                   result={props.onInspectJobLog}
                 />
               )}

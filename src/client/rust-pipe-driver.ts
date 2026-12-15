@@ -209,7 +209,7 @@ export class RustPipeDriver implements DroneClient {
     } else if (frame.type === "event" && Number.isSafeInteger(frame.seq) && frame.seq > this.lastSeq) {
       if (!frame.event || typeof frame.event.type !== "string") throw new Error("Invalid pipe event");
       this.lastSeq = frame.seq;
-      this.emit(frame.event);
+      this.emit(frame.event as DroneEvent);
     }
   }
 
@@ -226,7 +226,7 @@ export class RustPipeDriver implements DroneClient {
           ? 195000
           : /^settings\.authorizeProvider$/.test(method)
           ? 180000
-          : /^workspace\.pick|^knowledge\.pickVaultFolder$|^settings\.pickExtensionFolder$|^settings\.importLocalLayaDir$|^settings\.installLocalLaya$|^settings\.installSkill$|^settings\.syncWebdavNow$|^settings\.authorizeConnector$|^settings\.exportFastBrainCorpus$|^updates\.applyHotUpdate$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$/.test(method)
+          : /^workspace\.pick|^knowledge\.pickVaultFolder$|^settings\.pickExtensionFolder$|^settings\.importLocalLayaDir$|^settings\.installLocalLaya$|^settings\.updateLocalLaya$|^settings\.installSkill$|^settings\.updateSkillRepo$|^settings\.syncWebdavNow$|^settings\.authorizeConnector$|^settings\.exportFastBrainCorpus$|^updates\.applyHotUpdate$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$/.test(method)
             ? 125000
             : 30000
       ));
@@ -353,6 +353,8 @@ export class RustPipeDriver implements DroneClient {
     getJobResult: (...args) => this.invoke("ops.getJobResult", args),
     listJobs: (...args) => this.invoke("ops.listJobs", args),
     cancelJob: (...args) => this.invoke("ops.cancelJob", args),
+    deleteJob: (id) => this.invoke("ops.deleteJob", [id]),
+    clearFinishedJobs: () => this.invoke("ops.clearFinishedJobs", []),
     getJobPage: (...args) => this.invoke("ops.getJobPage", args),
     getJobLog: (...args) => this.invoke("ops.getJobLog", args),
     listSchedules: (...args) => this.invoke("ops.listSchedules", args),
@@ -377,6 +379,8 @@ export class RustPipeDriver implements DroneClient {
     cancelLocalLayaInstall: () => this.invoke("settings.cancelLocalLayaInstall", []),
     uninstallLocalLaya: () => this.invoke("settings.uninstallLocalLaya", []),
     importLocalLayaDir: (...args) => this.invoke("settings.importLocalLayaDir", args),
+    checkLocalLayaUpdate: () => this.invoke("settings.checkLocalLayaUpdate", []),
+    updateLocalLaya: () => this.invoke("settings.updateLocalLaya", []),
     get: (...args) => this.invoke("settings.get", args),
     patch: (...args) => this.invoke("settings.patch", args),
     authorizeProvider: (...args) => this.invoke("settings.authorizeProvider", args),
@@ -387,7 +391,9 @@ export class RustPipeDriver implements DroneClient {
     addMcpServer: (...args) => this.invoke("settings.addMcpServer", args),
     updateMcpServer: (...args) => this.invoke("settings.updateMcpServer", args),
     removeMcpServer: (...args) => this.invoke("settings.removeMcpServer", args),
+    listMcpServers: () => this.invoke("settings.listMcpServers", []),
     listMcpTools: (...args) => this.invoke("settings.listMcpTools", args),
+    refreshMcpServer: (name) => this.invoke("settings.refreshMcpServer", [name]),
     listConnectors: (...args) => this.invoke("settings.listConnectors", args),
     authorizeConnector: (...args) => this.invoke("settings.authorizeConnector", args),
     browseConnectorCatalog: (params) =>
@@ -399,6 +405,8 @@ export class RustPipeDriver implements DroneClient {
     syncUpstreamModels: (...args) => this.invoke("settings.syncUpstreamModels", args),
     listSkills: (...args) => this.invoke("settings.listSkills", args),
     updateSkill: (...args) => this.invoke("settings.updateSkill", args),
+    checkSkillRepoUpdates: () => this.invoke("settings.checkSkillRepoUpdates", []),
+    updateSkillRepo: (repo) => this.invoke("settings.updateSkillRepo", [repo]),
     browseSkillCatalog: (params) => this.invoke("settings.browseSkillCatalog", params !== undefined ? [params] : []),
     installSkill: (params) => this.invoke("settings.installSkill", [params]),
     removeSkill: (params) => this.invoke("settings.removeSkill", [params]),

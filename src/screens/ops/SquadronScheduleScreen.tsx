@@ -224,6 +224,8 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
               onDeleteHost={props.client.ops.deleteHost ? actions.handleDeleteHost : undefined}
               ops={props.client.ops}
               onCancelJob={actions.handleCancelJob}
+              onDeleteJob={props.client.ops.deleteJob ? actions.handleDeleteJob : undefined}
+              onClearFinishedJobs={props.client.ops.clearFinishedJobs ? actions.handleClearFinishedJobs : undefined}
               onGetJobLog={jobId => props.client.ops.getJobLog(jobId)}
               onInspectJobLog={props.onInspectJobLog}
             />

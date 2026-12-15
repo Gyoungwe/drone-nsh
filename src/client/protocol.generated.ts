@@ -36,11 +36,26 @@ export interface LocalLayaStatusView {
 	platformSupported: boolean;
 	modelId: string | null;
 	modelSource: LocalLayaModelSource | null;
+	source?: "huggingface" | "local" | null;
+	installedVersion?: string | null;
+	installedSha256Short?: string | null;
 	modelDir: string | null;
 	diskBytes: number;
 	state: LocalLayaRuntimeState;
 	progress?: LocalLayaInstallProgress;
 	error?: string;
+}
+
+export type LocalLayaStatus = LocalLayaStatusView;
+
+export interface LocalLayaUpdateCheckResult {
+	readonly currentVersion: string | null;
+	readonly latestVersion: string | null;
+	readonly currentSha256Short: string | null;
+	readonly latestSha256Short: string | null;
+	readonly updateAvailable: boolean;
+	readonly releaseNotes?: string;
+	readonly checkedAt: string;
 }
 
 // --- client-types.ts ---
@@ -77,6 +92,9 @@ export interface ProcessTraceStep {
 
 export interface SubagentHandoffSnapshot {
 	task?: string;
+	roleName?: string;
+	currentStep?: string;
+	startedAt?: number;
 	verdict?: string;
 	revision?: number;
 	readOnly?: boolean;
@@ -548,10 +566,40 @@ export interface IntegrationToggleEntry {
 	readonly toolRouting?: boolean;
 	readonly available?: boolean;
 	readonly transport?: "https" | "stdio";
+	readonly exposure?: "codemode" | "deferred" | "hidden" | "direct";
 	readonly url?: string;
 	readonly command?: string;
 	readonly args?: readonly string[];
 	readonly routeCapabilities?: readonly string[];
+}
+
+export interface McpToolInfo {
+	readonly name: string;
+	readonly exposure: string;
+	readonly description?: string;
+}
+
+export interface McpServerRefreshResult {
+	readonly ok: boolean;
+	readonly name: string;
+	readonly toolCount: number;
+	readonly tools: readonly McpToolInfo[];
+	readonly error?: string;
+	readonly latencyMs: number;
+}
+
+export interface OpsDeleteJobInput {
+	readonly id: string;
+}
+
+export interface OpsDeleteJobResult {
+	readonly deleted: boolean;
+	readonly id: string;
+}
+
+export interface OpsClearFinishedJobsResult {
+	readonly deletedCount: number;
+	readonly deletedIds: readonly string[];
 }
 
 export type FastBrainDecisionPointKey =
@@ -669,7 +717,19 @@ export type DroneEvent =
 	| { type: "connection_state"; state: ConnectionState; detail?: string }
 	| { type: "access_mode"; mode: MobileAccessMode }
 	| { type: "local_laya_progress"; status: LocalLayaStatusView }
+	| { type: "subagent_handoff"; sessionId: string; handoff: SubagentHandoffSnapshot }
 	| UpdateProgressEvent;
+
+export interface NshRpcV0403Methods {
+	"ops.deleteJob": (input: OpsDeleteJobInput | string) => Promise<OpsDeleteJobResult>;
+	"ops.clearFinishedJobs": () => Promise<OpsClearFinishedJobsResult>;
+	"settings.checkSkillRepoUpdates": () => Promise<SkillRepoUpdateCheckResult>;
+	"settings.updateSkillRepo": (input: SkillRepoUpdateInput | string) => Promise<SkillRepoUpdateResult>;
+	"settings.listMcpServers": () => Promise<IntegrationToggleEntry[]>;
+	"settings.refreshMcpServer": (input: { name: string } | string) => Promise<McpServerRefreshResult>;
+	"settings.checkLocalLayaUpdate": () => Promise<LocalLayaUpdateCheckResult>;
+	"settings.updateLocalLaya": () => Promise<LocalLayaStatusView>;
+}
 
 export type HostCallInvoker = (method: string, args: unknown[], timeoutMs?: number) => Promise<unknown>;
 export type RpcHandler = (...args: unknown[]) => Promise<unknown> | unknown;
@@ -1038,6 +1098,32 @@ export interface DroneSourceLockV1 {
 	requiresScriptApproval: true;
 	license?: string;
 	files: DroneSourceLockFileEntry[];
+}
+
+export interface SkillRepoUpdateCheckItem {
+	readonly repo: string;
+	readonly installedCommit: string | null;
+	readonly latestCommit: string | null;
+	readonly updateAvailable: boolean;
+	readonly skillNames: readonly string[];
+	readonly error?: string;
+}
+
+export interface SkillRepoUpdateCheckResult {
+	readonly repos: readonly SkillRepoUpdateCheckItem[];
+	readonly checkedAt: string;
+}
+
+export interface SkillRepoUpdateInput {
+	readonly repo: string;
+}
+
+export interface SkillRepoUpdateResult {
+	readonly repo: string;
+	readonly updated: readonly string[];
+	readonly skipped: readonly string[];
+	readonly failed: ReadonlyArray<{ readonly name: string; readonly error: string }>;
+	readonly commit?: string;
 }
 
 // --- types-telemetry.ts ---

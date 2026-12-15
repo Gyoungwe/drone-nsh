@@ -1,7 +1,8 @@
 import type { ViewRef } from "nsh";
 import { effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import type { DroneClient, FastBrainStatus, LocalLayaStatusView } from "../../client";
+import type { DroneClient, FastBrainStatus, LocalLayaStatusView, LocalLayaUpdateCheckResult } from "../../client";
+import { language } from "../../i18n";
 import {
   fieldStyle,
   InlineBanner,
@@ -9,6 +10,7 @@ import {
   Segmented,
   Select,
   StatusChip,
+  UiIcon,
   V2Button,
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
@@ -33,8 +35,10 @@ export function TaskAssistance(props: {
   const status = signal<FastBrainStatus | null>(null);
   const localLaya = signal<NormalizedLocalLayaStatus | null>(null);
   const busy = signal(false);
-  const layaAction = signal<"install" | "cancel" | "other" | null>(null);
+  const layaAction = signal<"install" | "cancel" | "check-update" | "apply-update" | "other" | null>(null);
   const layaBusy = () => layaAction() !== null;
+  const layaUpdateCheck = signal<LocalLayaUpdateCheckResult | null>(null);
+  const layaNotice = signal<{ tone: "ok" | "err"; text: string } | null>(null);
   const testing = signal(false);
   const testResult = signal<{ tone: "ok" | "err"; text: string } | null>(null);
   const error = signal<"read" | "write" | "empty" | null>(null);
@@ -66,6 +70,8 @@ export function TaskAssistance(props: {
     busy.set(false);
     error.set(null);
     layaError.set(null);
+    layaUpdateCheck.set(null);
+    layaNotice.set(null);
     testResult.set(null);
     if (!props.connected) return;
     void client.settings
@@ -173,10 +179,11 @@ export function TaskAssistance(props: {
   };
 
   const runLayaAction = async (
-    kind: "install" | "cancel" | "other",
+    kind: "install" | "cancel" | "check-update" | "apply-update" | "other",
     action: (() => Promise<LocalLayaStatusView>) | undefined,
     fallbackZh: string,
     fallbackEn: string,
+    successNotice?: { zh: string; en: string },
   ) => {
     if (!action) {
       layaError.set(extractErrorMessage("", fallbackZh, fallbackEn));
@@ -185,11 +192,21 @@ export function TaskAssistance(props: {
     const seq = generation;
     layaAction.set(kind);
     layaError.set(null);
+    layaNotice.set(null);
     try {
       const next = await action();
       if (seq !== generation) return;
       const normalized = normalizeLocalLayaStatus(next);
       if (normalized) localLaya.set(normalized);
+      if (kind === "apply-update" || kind === "other") {
+        layaUpdateCheck.set(null);
+      }
+      if (successNotice) {
+        layaNotice.set({
+          tone: "ok",
+          text: language() === "zh" ? successNotice.zh : successNotice.en,
+        });
+      }
     } catch (err) {
       if (seq !== generation) return;
       const code = (err as { code?: unknown } | null)?.code;
@@ -199,6 +216,46 @@ export function TaskAssistance(props: {
     } finally {
       if (seq === generation && layaAction() === kind) layaAction.set(null);
     }
+  };
+
+  const handleCheckLayaUpdate = async () => {
+    const check = props.client.settings.checkLocalLayaUpdate;
+    if (!check || layaBusy()) return;
+    const seq = generation;
+    layaAction.set("check-update");
+    layaError.set(null);
+    layaNotice.set(null);
+    try {
+      const res = await check();
+      if (seq !== generation) return;
+      layaUpdateCheck.set(res);
+      if (!res.updateAvailable) {
+        const ver = res.currentVersion ? ` v${res.currentVersion}` : "";
+        const sha = res.currentSha256Short ? ` (${res.currentSha256Short})` : "";
+        layaNotice.set({
+          tone: "ok",
+          text:
+            language() === "zh"
+              ? `当前本地 Laya 模型已是最新版本${ver}${sha}。`
+              : `Local Laya model is already up to date${ver}${sha}.`,
+        });
+      }
+    } catch (err) {
+      if (seq !== generation) return;
+      layaError.set(
+        extractErrorMessage(err, "检查本地 Laya 模型更新失败", "Failed to check local Laya model updates"),
+      );
+    } finally {
+      if (seq === generation && layaAction() === "check-update") layaAction.set(null);
+    }
+  };
+
+  const isZh = () => language() === "zh";
+  const layaSourceLabel = () => {
+    const src = localLaya()?.source;
+    if (src === "local") return isZh() ? "本地自训" : "Local Custom";
+    if (src === "huggingface") return isZh() ? "HF 公开版" : "HF Public";
+    return null;
   };
 
   const needsKey = () => status()?.mode === "jev" && !status()?.keySet;
@@ -379,12 +436,78 @@ export function TaskAssistance(props: {
             {/* Ready */}
             <If when={layaState() === "ready"}>
               <View style={{ gap: 8 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+                  <If when={layaSourceLabel() !== null}>
+                    <MetaTag testID="laya-source-tag" tone="accent">
+                      {layaSourceLabel()!}
+                    </MetaTag>
+                  </If>
+                  <If when={Boolean(localLaya()?.installedVersion)}>
+                    <MetaTag testID="laya-version-tag">
+                      {`v${localLaya()!.installedVersion!}`}
+                    </MetaTag>
+                  </If>
+                  <If when={Boolean(localLaya()?.installedSha256Short)}>
+                    <MetaTag testID="laya-sha-tag">
+                      {`sha256:${localLaya()!.installedSha256Short!}`}
+                    </MetaTag>
+                  </If>
+                </View>
                 <If when={Boolean(localLaya()?.dir)}>
                   <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle }}>
                     {localLaya()!.dir!}
                   </Text>
                 </If>
                 <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                  <If when={Boolean(props.client.settings.checkLocalLayaUpdate)}>
+                    <V2Button
+                      testID="laya-check-update-btn"
+                      variant="secondary"
+                      size="xs"
+                      busy={layaAction() === "check-update"}
+                      disabled={layaBusy()}
+                      onPress={() => void handleCheckLayaUpdate()}
+                    >
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                        <UiIcon name="refresh-cw" size={11} color={palette().inkMuted} />
+                        <Text style={{ fontSize: 11, color: palette().ink }}>
+                          {layaAction() === "check-update"
+                            ? (isZh() ? "检查中…" : "Checking…")
+                            : (isZh() ? "检查 / 更新模型" : "Check / Update model")}
+                        </Text>
+                      </View>
+                    </V2Button>
+                  </If>
+                  <If when={Boolean(props.client.settings.importLocalLayaDir)}>
+                    <V2Button
+                      testID="laya-update-local-btn"
+                      variant="secondary"
+                      size="xs"
+                      disabled={layaBusy()}
+                      onPress={() =>
+                        void runLayaAction(
+                          "other",
+                          () =>
+                            props.client.settings.importLocalLayaDir
+                              ? props.client.settings.importLocalLayaDir()
+                              : Promise.reject(new Error("importLocalLayaDir unavailable")),
+                          "更新本地自训权重失败",
+                          "Failed to switch local model weights",
+                          {
+                            zh: "已原地更新本地自训权重并热重载。",
+                            en: "Switched local custom weights and hot-reloaded.",
+                          },
+                        )
+                      }
+                    >
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                        <UiIcon name="folder-open" size={11} color={palette().inkMuted} />
+                        <Text style={{ fontSize: 11, color: palette().ink }}>
+                          {isZh() ? "更新本地权重" : "Update local weights"}
+                        </Text>
+                      </View>
+                    </V2Button>
+                  </If>
                   <V2Button
                     testID="fastbrain-test-btn"
                     variant="secondary"
@@ -411,6 +534,81 @@ export function TaskAssistance(props: {
                     {t("layaUninstallBtn")}
                   </V2Button>
                 </View>
+
+                {/* Update available comparison panel */}
+                <If when={Boolean(layaUpdateCheck()?.updateAvailable)}>
+                  <View
+                    testID="laya-update-available-panel"
+                    style={{
+                      borderRadius: RADIUS.control,
+                      borderWidth: 1,
+                      borderColor: palette().borderStrong,
+                      backgroundColor: palette().surfaceSubtle,
+                      padding: 10,
+                      gap: 8,
+                    }}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                      <View style={{ gap: 2, flex: 1, minWidth: 180 }}>
+                        <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
+                          {isZh() ? "发现新版 Laya 公开权重" : "New public Laya model available"}
+                        </Text>
+                        <Text
+                          testID="laya-update-diff-text"
+                          style={{
+                            fontSize: 11,
+                            fontFamily: "monospace",
+                            color: palette().inkMuted,
+                          }}
+                        >
+                          {`${layaUpdateCheck()!.currentVersion ? `v${layaUpdateCheck()!.currentVersion}` : "-"}${
+                            layaUpdateCheck()!.currentSha256Short ? ` (${layaUpdateCheck()!.currentSha256Short})` : ""
+                          } → ${layaUpdateCheck()!.latestVersion ? `v${layaUpdateCheck()!.latestVersion}` : "-"}${
+                            layaUpdateCheck()!.latestSha256Short ? ` (${layaUpdateCheck()!.latestSha256Short})` : ""
+                          }`}
+                        </Text>
+                        <If when={Boolean(layaUpdateCheck()!.releaseNotes)}>
+                          <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+                            {layaUpdateCheck()!.releaseNotes!}
+                          </Text>
+                        </If>
+                      </View>
+                      <If when={Boolean(props.client.settings.updateLocalLaya)}>
+                        <V2Button
+                          testID="laya-apply-update-btn"
+                          variant="primary"
+                          size="xs"
+                          busy={layaAction() === "apply-update"}
+                          disabled={layaBusy()}
+                          onPress={() =>
+                            void runLayaAction(
+                              "apply-update",
+                              props.client.settings.updateLocalLaya,
+                              "更新本地 Laya 模型失败",
+                              "Failed to update local Laya model",
+                              {
+                                zh: "已原子更新本地 Laya 权重并完成热重启。",
+                                en: "Updated local Laya weights and hot-restarted.",
+                              },
+                            )
+                          }
+                        >
+                          {layaAction() === "apply-update"
+                            ? (isZh() ? "正在更新…" : "Updating…")
+                            : (isZh() ? "立即更新模型" : "Update model now")}
+                        </V2Button>
+                      </If>
+                    </View>
+                  </View>
+                </If>
+
+                <If when={layaNotice() !== null}>
+                  <InlineBanner
+                    testID="laya-update-notice"
+                    tone={layaNotice()!.tone}
+                    title={layaNotice()!.text}
+                  />
+                </If>
               </View>
             </If>
 

@@ -71,9 +71,18 @@ export function upsertTrace(rows: readonly ChatMessage[], event: Stage): readonl
   if (same && child.revision !== undefined && previous.revision !== undefined && child.revision < previous.revision) return rows;
   const handoff =
     child && same
-      ? { ...previous, ...child, task: child.task || previous.task, summary: child.summary || previous.summary,
+      ? {
+          ...previous,
+          ...child,
+          roleName: child.roleName || previous.roleName,
+          task: child.task || previous.task,
+          currentStep: child.currentStep !== undefined ? child.currentStep : previous.currentStep,
+          startedAt: child.startedAt ?? previous.startedAt,
+          summary: child.summary || previous.summary,
           revision: child.revision ?? previous.revision,
-          childMessages: previous.childMessages, stepCount: child.stepCount || previous.stepCount }
+          childMessages: previous.childMessages,
+          stepCount: child.stepCount || previous.stepCount,
+        }
       : child;
   if (child && previous && !same)
     next.push({ ...old, id: id + "-" + previous.childSessionId, content: "", processSteps: [] });
@@ -82,6 +91,50 @@ export function upsertTrace(rows: readonly ChatMessage[], event: Stage): readonl
     processSteps: steps,
     subagentHandoff: handoff ?? previous,
   };
+  return next;
+}
+
+type HandoffEvent = Extract<DroneEvent, { type: "subagent_handoff" }>;
+export function upsertHandoff(rows: readonly ChatMessage[], event: HandoffEvent): readonly ChatMessage[] {
+  const child = event.handoff;
+  if (!child?.childSessionId) return rows;
+  const existingIdx = rows.findIndex(
+    (m) =>
+      m.subagentHandoff?.childSessionId === child.childSessionId ||
+      (event.messageId !== undefined && m.id === event.messageId),
+  );
+  const next = rows.slice();
+  if (existingIdx >= 0) {
+    const old = next[existingIdx]!;
+    const previous = old.subagentHandoff;
+    const same = previous && previous.childSessionId === child.childSessionId;
+    if (same && child.revision !== undefined && previous.revision !== undefined && child.revision < previous.revision) {
+      return rows;
+    }
+    const merged: SubagentHandoffSnapshot = same
+      ? {
+          ...previous,
+          ...child,
+          roleName: child.roleName || previous.roleName,
+          task: child.task || previous.task,
+          currentStep: child.currentStep !== undefined ? child.currentStep : previous.currentStep,
+          startedAt: child.startedAt ?? previous.startedAt,
+          summary: child.summary || previous.summary,
+          revision: child.revision ?? previous.revision,
+          childMessages: child.childMessages?.length ? child.childMessages : previous.childMessages,
+          stepCount: child.stepCount || previous.stepCount,
+        }
+      : child;
+    next[existingIdx] = { ...old, subagentHandoff: merged };
+    return next;
+  }
+  next.push({
+    id: event.messageId ?? `subagent-${child.childSessionId}`,
+    role: "assistant",
+    content: "",
+    createdAt: child.startedAt ?? Date.now(),
+    subagentHandoff: child,
+  });
   return next;
 }
 
@@ -101,8 +154,16 @@ export function childEvent(h: SubagentHandoffSnapshot, event: DroneEvent): Subag
           ];
   }
   const done = event.type === "stream_delta" && event.done;
+  const liveStep =
+    event.type === "tool_stage"
+      ? event.steps?.find((s) => s.status === "running")?.label ??
+        (event.phase === "running" && event.stage ? event.stage : h.currentStep)
+      : done
+        ? undefined
+        : h.currentStep;
   return {
     ...h,
+    currentStep: liveStep,
     childMessages,
     status: event.type === "tool_stage" && event.phase === "error" ? "failed" : done ? "completed" : "running",
     stepCount: childMessages.reduce((n, m) => n + (m.processSteps?.length || 1), 0),
@@ -126,6 +187,10 @@ export async function hydrateChild(
             ...row,
             subagentHandoff: {
               ...h,
+              roleName: h.roleName || snapshot.roleName,
+              task: h.task || snapshot.task,
+              currentStep: h.currentStep ?? snapshot.currentStep,
+              startedAt: h.startedAt ?? snapshot.startedAt,
               readOnly: h.readOnly || snapshot.readOnly,
               childMessages: snapshot.childMessages.slice(-3),
               stepCount: snapshot.stepCount,

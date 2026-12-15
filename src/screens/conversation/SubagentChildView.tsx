@@ -65,6 +65,14 @@ export function SubagentChildView(props: SubagentChildViewProps) {
         if ((event.handoff.revision ?? Infinity) < (snapshot().revision ?? 0)) return;
         changed=true;
         snapshot.set({...snapshot(), ...event.handoff, childMessages:snapshot().childMessages});
+      } else if (event.type === "subagent_handoff" && event.handoff.childSessionId === incoming.childSessionId) {
+        if ((event.handoff.revision ?? Infinity) < (snapshot().revision ?? 0)) return;
+        changed=true;
+        snapshot.set({
+          ...snapshot(),
+          ...event.handoff,
+          childMessages: event.handoff.childMessages?.length ? event.handoff.childMessages : snapshot().childMessages,
+        });
       }
     });
     void activeClient.sessions

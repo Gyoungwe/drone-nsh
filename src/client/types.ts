@@ -42,6 +42,9 @@ export type {
   HotUpdateApplyResult, HomebrewUpgradeResult, FastBrainDecisionPointKey, FastBrainDecisionPoint,
   FastBrainCorpusStats, FastBrainCorpusExportMode, FastBrainCorpusExportResult,
   FastBrainCorpusClearResult, FastBrainPatchInput,
+  OpsDeleteJobInput, OpsDeleteJobResult, OpsClearFinishedJobsResult,
+  SkillRepoUpdateCheckItem, SkillRepoUpdateCheckResult, SkillRepoUpdateInput, SkillRepoUpdateResult,
+  McpToolInfo, McpServerRefreshResult, LocalLayaUpdateCheckResult,
 } from "./protocol.generated";
 
 import type {
@@ -108,6 +111,13 @@ import type {
   FastBrainCorpusExportMode,
   FastBrainCorpusExportResult,
   FastBrainCorpusClearResult,
+  OpsDeleteJobResult,
+  OpsClearFinishedJobsResult,
+  SkillRepoUpdateCheckResult,
+  SkillRepoUpdateResult,
+  McpToolInfo,
+  McpServerRefreshResult,
+  LocalLayaUpdateCheckResult,
 } from "./protocol.generated";
 
 export interface KnowledgeRelationItem extends Omit<ProtocolKnowledgeRelationItem, "tags"> {
@@ -251,7 +261,7 @@ export interface FastBrainStatus extends Omit<ProtocolFastBrainStatus, "localLay
 }
 
 export type DroneEvent =
-  | Exclude<ProtocolDroneEvent, { type: "stream_delta" | "tool_stage" | "local_laya_progress" }>
+  | Exclude<ProtocolDroneEvent, { type: "stream_delta" | "tool_stage" | "local_laya_progress" | "subagent_handoff" }>
   | {
       type: "stream_delta";
       sessionId: string;
@@ -269,6 +279,12 @@ export type DroneEvent =
       stage: string;
       phase: "running" | "done" | "error";
       progress?: number;
+    }
+  | {
+      type: "subagent_handoff";
+      sessionId: string;
+      messageId?: string;
+      handoff: SubagentHandoffSnapshot;
     }
   | {
       type: "local_laya_progress";
@@ -392,6 +408,7 @@ export interface UpdateMcpServerPatch {
   readonly args?: readonly string[];
   readonly env?: Readonly<Record<string, string>>;
   readonly enabled?: boolean;
+  readonly exposure?: "codemode" | "deferred" | "hidden" | "direct";
 }
 
 export type MobileDeviceInfo = MobileLinkDevice;
@@ -580,6 +597,8 @@ export interface DroneClient {
     getJobResult(id: string): Promise<string>;
     listJobs(): Promise<ComputeJob[]>;
     cancelJob(id: string): Promise<ComputeJob>;
+    deleteJob?(id: string): Promise<OpsDeleteJobResult>;
+    clearFinishedJobs?(): Promise<OpsClearFinishedJobsResult>;
     getJobPage?(id: string, cursor?: string): Promise<{ text: string; cursor?: string }>;
     getJobLog(id: string): Promise<string>;
     listSchedules(): Promise<ScheduleEntry[]>;
@@ -645,6 +664,8 @@ export interface DroneClient {
     cancelLocalLayaInstall?(): Promise<LocalLayaStatusView>;
     uninstallLocalLaya?(): Promise<LocalLayaStatusView>;
     importLocalLayaDir?(dir?: string): Promise<LocalLayaStatusView>;
+    checkLocalLayaUpdate?(): Promise<LocalLayaUpdateCheckResult>;
+    updateLocalLaya?(): Promise<LocalLayaStatusView>;
     get(): Promise<DroneSettingsSnapshot>;
     patch(patch: Partial<DroneSettingsSnapshot>): Promise<DroneSettingsSnapshot>;
     // Optional host capabilities. Credential entry stays in the host's authorization window.
@@ -656,7 +677,9 @@ export interface DroneClient {
     addMcpServer?(input?: AddMcpServerInput): Promise<IntegrationToggleEntry>;
     updateMcpServer?(name: string, patch: UpdateMcpServerPatch): Promise<IntegrationToggleEntry>;
     removeMcpServer?(id: string): Promise<void>;
-    listMcpTools?(id: string): Promise<{ name: string; exposure: string }[]>;
+    listMcpServers?(): Promise<IntegrationToggleEntry[]>;
+    listMcpTools?(id: string): Promise<McpToolInfo[]>;
+    refreshMcpServer?(name: string): Promise<McpServerRefreshResult>;
     listConnectors?(): Promise<{ id: string; name: string; connected: boolean }[]>;
     authorizeConnector?(id: string): Promise<void>;
     browseConnectorCatalog?(params?: ConnectorCatalogBrowseParams): Promise<ConnectorCatalogBrowseResult>;
@@ -669,6 +692,8 @@ export interface DroneClient {
     ): Promise<{ added: number; total: number; models: ModelInfo[] }>;
     listSkills(): Promise<SkillCatalogEntry[]>;
     updateSkill(id: string): Promise<SkillCatalogEntry>;
+    checkSkillRepoUpdates?(): Promise<SkillRepoUpdateCheckResult>;
+    updateSkillRepo?(repo: string): Promise<SkillRepoUpdateResult>;
     browseSkillCatalog?(params?: SkillCatalogBrowseParams): Promise<SkillCatalogBrowseResult>;
     installSkill?(params: InstallSkillInput): Promise<InstallSkillResult>;
     removeSkill?(params: RemoveSkillInput): Promise<RemoveSkillResult>;

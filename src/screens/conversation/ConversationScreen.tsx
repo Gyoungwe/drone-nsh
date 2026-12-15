@@ -1,7 +1,7 @@
 import { language } from "../../i18n";
 import {MAX_READING_WIDTH} from "./layout";
 import { classifyAttachmentKind, isImageAttachment, openLocalAttachment, useFiles } from "./files";
-import {hydrateChild, upsertTrace, updateChildren} from "./turn";
+import {hydrateChild, upsertHandoff, upsertTrace, updateChildren} from "./turn";
 import { resetSource, turnMemory } from "./Sources";
 import { TurnProposals } from "./TurnProposals";
 import { actionError, taskLabel } from "../../i18n/feedback";
@@ -791,6 +791,22 @@ export function ConversationScreen(props: ConversationScreenProps) {
             }).catch(() => {});
           }
           break;
+
+        case "subagent_handoff": {
+          if (event.sessionId !== sid) return;
+          const updated = upsertHandoff(messages(), event);
+          messages.set(updated);
+          if (activeSubagent()?.childSessionId === event.handoff.childSessionId) {
+            const latest = updated.find(
+              (m) => m.subagentHandoff?.childSessionId === event.handoff.childSessionId,
+            )?.subagentHandoff;
+            if (latest) activeSubagent.set(latest);
+          }
+          for (const message of updated) {
+            if (message.subagentHandoff?.childSessionId === event.handoff.childSessionId) hydrate(message);
+          }
+          break;
+        }
 
         case "tool_stage": {
           if (event.sessionId !== sid) return;
