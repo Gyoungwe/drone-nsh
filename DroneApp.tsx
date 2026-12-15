@@ -51,8 +51,13 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const terminalOpen = signal(false);
   const quickCaptureOpen = signal(false);
   const dockPanels = signal<ReadonlySet<import("./src/screens/shell/DockLayoutManager").DockPanelId>>(new Set(["stage"]));
-  const dockHasLiterature = () => dockPanels().has("literature") && app.route() !== "literature";
-  const dockHasKnowledge = () => dockPanels().has("knowledge") && app.route() !== "knowledge";
+  const syncDockPanels = (panels: readonly import("./src/screens/shell/DockLayoutManager").DockPanelId[]) => {
+    const prev = dockPanels();
+    if (prev.size === panels.length && panels.every((p) => prev.has(p))) return;
+    dockPanels.set(new Set(panels));
+  };
+  const dockHasLiterature = computed(() => dockPanels().has("literature") && app.route() !== "literature");
+  const dockHasKnowledge = computed(() => dockPanels().has("knowledge") && app.route() !== "knowledge");
   const isPhoneViewport = () => windowSize().width <= MOBILE_VIEWPORT_MAX_WIDTH;
 
   const pendingProposalsCount = () =>
@@ -418,7 +423,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         onInspectorOpenChange={setInspectorOpen}
         terminalOpen={terminalOpen()}
         onTerminalOpenChange={(open) => terminalOpen.set(open)}
-        onDockPanelsChange={(panels) => dockPanels.set(new Set(panels))}
+        onDockPanelsChange={syncDockPanels}
         literatureDockSlot={
           dockHasLiterature() ? (
             <LiteratureScreen
@@ -439,7 +444,6 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               testID="dock-screen-knowledge"
               active={dockHasKnowledge()}
               stageWidth={Math.max(380, Math.round(stageWidth() * 0.45))}
-              registerNoteGuard={app.registerNoteGuard}
               pendingCount={pendingProposalsCount()}
               onShowPending={() => {
                 knowledgeRailForced.set(true);

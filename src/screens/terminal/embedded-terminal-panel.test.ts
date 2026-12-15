@@ -166,3 +166,44 @@ test("EmbeddedTerminalPanel controller falls back to $HOME ('') when project cwd
   ctrl.disposeAll();
   expect(fallbackRec!.closed).toBe(true);
 });
+
+test("EmbeddedTerminalPanel controller retries $HOME at most once and skips fallback on non-missing-dir errors or empty cwd", () => {
+  const attemptsWhenHomeAlsoFails: string[] = [];
+  const ctrl1 = createTerminalTabController({
+    spawnLocal: (cwd) => {
+      attemptsWhenHomeAlsoFails.push(cwd);
+      throw new Error("Working directory does not exist");
+    },
+  });
+  const tab1 = ctrl1.openLocalTab("/missing/path");
+  expect(attemptsWhenHomeAlsoFails).toEqual(["/missing/path", ""]);
+  expect(tab1.session).toBeNull();
+  expect(tab1.error).toContain("Working directory does not exist");
+  expect(tab1.fallbackNotice).toBeNull();
+
+  const emptyAttempts: string[] = [];
+  const ctrl2 = createTerminalTabController({
+    spawnLocal: (cwd) => {
+      emptyAttempts.push(cwd);
+      throw new Error("Working directory does not exist");
+    },
+  });
+  ctrl2.openLocalTab("");
+  expect(emptyAttempts).toEqual([""]);
+
+  const otherErrAttempts: string[] = [];
+  const ctrl3 = createTerminalTabController({
+    spawnLocal: (cwd) => {
+      otherErrAttempts.push(cwd);
+      throw new Error("Permission denied");
+    },
+  });
+  const tab3 = ctrl3.openLocalTab("/restricted/dir");
+  expect(otherErrAttempts).toEqual(["/restricted/dir"]);
+  expect(tab3.session).toBeNull();
+  expect(tab3.error).toBe("Permission denied");
+
+  ctrl1.disposeAll();
+  ctrl2.disposeAll();
+  ctrl3.disposeAll();
+});

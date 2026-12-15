@@ -370,3 +370,39 @@ test("registerDesktopIntegration resets quitMode to platform when tray.set throw
   handle.dispose();
   resetDesktopPrefsForTests();
 });
+
+test("registerDesktopIntegration resets quitMode to platform when tray.set is unavailable", () => {
+  resetDesktopPrefsForTests();
+  const quitModes: string[] = [];
+  const handle = registerDesktopIntegration(
+    {
+      runningJobsCount: () => 0,
+      runningSessionsCount: () => 0,
+      onOpenSession: () => {},
+      onOpenJob: () => {},
+      onOpenNote: () => {},
+      onOpenPaper: () => {},
+      onNewResearch: () => {},
+      onToggleQuickCapture: () => {},
+    },
+    {
+      isDesktop: true,
+      storage: createMemoryStorage(),
+      notifications: { permission: async () => "denied", show: async () => false, on: () => () => {} },
+      urlScheme: { url: () => null, on: (() => () => {}) as typeof import("nsh").UrlScheme.on },
+      tray: {} as Pick<typeof import("nsh/desktop").Tray, "set">,
+      globalShortcut: { register: async () => false, unregister: () => {} },
+      application: {
+        setQuitMode: (m) => { quitModes.push(m); },
+        quit: () => {},
+        on: (() => () => {}) as typeof import("nsh/desktop").Application.on,
+      },
+    },
+  );
+
+  setCloseToTrayEnabled(true, createMemoryStorage());
+  expect(quitModes.at(-1)).toBe("platform");
+
+  handle.dispose();
+  resetDesktopPrefsForTests();
+});
