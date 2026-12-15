@@ -305,6 +305,8 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   // 4. Models & Providers domain: disable deepseek-r1 & test provider connectivity
   await app.press("id:settings-nav-models");
   await app.waitFor("id:settings-tab-models");
+  await app.press("id:provider-collapse-deepseek");
+  await app.waitFor("id:settings-model-toggle-deepseek-r1");
   await app.press("id:settings-model-toggle-deepseek-r1");
   await app.press("id:settings-test-provider-btn");
   await app.waitFor("id:settings-test-result-banner");
@@ -463,6 +465,7 @@ test("assistant models are independent, persist across navigation and fall back 
 
   await app.press("id:sidebar-nav-settings");
   await app.press("id:settings-nav-models");
+  await app.press("id:provider-collapse-deepseek");
   await app.waitFor("id:settings-model-toggle-deepseek-r1");
   await app.press("id:settings-model-toggle-deepseek-r1");
   await app.press("id:sidebar-nav-squadron");

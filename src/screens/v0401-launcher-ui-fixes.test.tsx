@@ -22,6 +22,7 @@ test("P1-2: cold start syncs pre-checked models to Home selector even if an unre
   // Open Settings -> Models & Providers: verify 2 enabled models, toggle off DeepSeek V4.1 Flash, return Home
   await app.press("id:sidebar-nav-settings");
   await app.waitFor("id:settings-tab-models");
+  await app.press("id:providers-toggle-all-collapse");
   await app.waitFor("id:settings-model-toggle-deepseek-flash");
 
   await app.press("id:settings-model-toggle-deepseek-flash");
@@ -80,6 +81,7 @@ test("P1-1: Antigravity google-antigravity alias matches models & Local Laya but
   await app.waitFor("id:screen-home");
   await app.press("id:sidebar-nav-settings");
   await app.waitFor("id:settings-provider-group-google-antigravity");
+  await app.press("id:provider-collapse-google-antigravity");
   await app.waitFor("id:settings-model-toggle-gemini-3.1-pro");
 
   // Switch to General & Task Assistance -> not-installed shows one-click install button
