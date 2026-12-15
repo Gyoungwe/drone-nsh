@@ -1,5 +1,5 @@
 import { buildOptimisticMessages, isOptimisticSessionId } from "../../app/optimistic-session";
-import { conversationMessageLru, mergeSessionMessages } from "../../app/session-message-lru";
+import { getSessionMessageLru, mergeSessionMessages } from "../../app/session-message-lru";
 import { formatMentionsForPrompt, type MentionReference } from "../../app/use-global-asset-index";
 import { language } from "../../i18n";
 import { MAX_READING_WIDTH } from "./layout";
@@ -624,13 +624,15 @@ export function ConversationScreen(props: ConversationScreenProps) {
     stageStartedAt = null;
     pendingConnectStage = false;
 
-    const cachedSession = !isOptimisticSessionId(sid) ? conversationMessageLru.get(sid) : undefined;
+    const lru = getSessionMessageLru(activeClient);
+    const cachedSession = !isOptimisticSessionId(sid) ? lru.get(sid) : undefined;
     batch(() => {
       activeSubagent.set(null);
       sessionMeta.set(cachedSession?.meta ?? null);
       slashCommands.set([]);
       messages.set(cachedSession?.messages ?? []);
-      if (cachedSession?.context) contextUsage.set(cachedSession.context);
+      running.set(Boolean(cachedSession?.meta?.running));
+      contextUsage.set(cachedSession?.context ?? { usedTokens: 0, maxTokens: initialMaxTokens, ratio: 0 });
       mentions.set([]);
       files.recovery.set(false);
       files.blocked.set(false);
@@ -672,7 +674,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
         if (cancelled) return;
         const normalizedContext = normalizeUsage(detail.context, undefined, detail.meta);
         const mergedMessages = mergeSessionMessages(messages(), detail.messages, streamingMessageId());
-        conversationMessageLru.set(sid, { meta: detail.meta, messages: mergedMessages, context: normalizedContext, todos: detail.todos, updatedAt: Date.now() });
+        lru.set(sid, { meta: detail.meta, messages: mergedMessages, context: normalizedContext, todos: detail.todos, updatedAt: Date.now() });
         batch(() => {
           sessionMeta.set(detail.meta);
           messages.set(mergedMessages);
@@ -828,8 +830,11 @@ export function ConversationScreen(props: ConversationScreenProps) {
     });
 
     return () => {
-      if (!isOptimisticSessionId(sid) && messages().length > 0) {
-        conversationMessageLru.set(sid, { meta: sessionMeta(), messages: messages(), context: contextUsage(), updatedAt: Date.now() });
+      batcher.flushNow();
+      if (!isOptimisticSessionId(sid)) {
+        const persisted = messages().filter((m) => !m.id.startsWith("local-u-"));
+        if (persisted.length > 0) lru.set(sid, { meta: sessionMeta(), messages: persisted, context: contextUsage(), updatedAt: Date.now() });
+        else lru.invalidate(sid);
       }
       turnMemory.set(null);
       resetSource();
@@ -1091,6 +1096,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
             selectedModelId={modelChoice() ?? props.selectedModelId}
             onSelectModel={handleModelChange}
             workspacePath={props.workspacePath ?? sessionMeta()?.cwd}
+            searchCwd={sessionMeta()?.cwd || props.workspacePath}
             computeHost={props.computeHost}
             todoDone={props.todoDone}
             todoTotal={props.todoTotal}

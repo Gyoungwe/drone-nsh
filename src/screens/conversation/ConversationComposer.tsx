@@ -61,6 +61,8 @@ export interface ConversationComposerProps {
   readonly selectedModelId?: string;
   readonly onSelectModel?: (modelId: string) => void;
   readonly workspacePath?: string;
+  /** Optional absolute cwd for `workspace.searchFiles` when `workspacePath` is hidden by displayCwd. */
+  readonly searchCwd?: string;
   readonly computeHost?: string;
   readonly todoDone?: number;
   readonly todoTotal?: number;
@@ -112,7 +114,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
     rawQuery: () => activeMention()?.raw ?? "",
     activeKind: () => mentionKind(),
     client: () => props.client,
-    cwd: () => props.workspacePath,
+    cwd: () => props.searchCwd || props.workspacePath,
     workspaceFiles: () => props.workspaceFiles ?? [],
   });
   effect(() => { void props.draft; mentionDismissed.set(false); });

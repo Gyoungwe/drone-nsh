@@ -45,21 +45,29 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     center: { type: "split", axis: "horizontal", children: [{ type: "tabs", panels: ["stage"], activeIndex: 0 }] },
   });
   let dockRef: DockAreaRef | null = null;
+  let userMutatedDock = false;
   const isZh = () => language() === "zh";
 
-  setTimeout(() => {
-    void loadPersistedPanelWidths().then(({ left, right }) => {
-      if (left !== null) leftWidth.set(left);
-      if (right !== null) rightWidth.set(right);
-    });
-    void loadPersistedDockState().then((saved) => {
-      if (!saved) return;
-      dockPreset.set(saved.preset);
-      dockLocked.set(saved.locked);
-      dockLayout.set(saved.layout);
-      internalTerminalOpen.set(Boolean(saved.layout.bottom?.open));
-    });
-  }, 50);
+  effect(() => {
+    let disposed = false;
+    const timer = setTimeout(() => {
+      void loadPersistedPanelWidths().then(({ left, right }) => {
+        if (disposed) return;
+        if (left !== null) leftWidth.set(left);
+        if (right !== null) rightWidth.set(right);
+      });
+      void loadPersistedDockState().then((saved) => {
+        if (disposed || userMutatedDock || !saved) return;
+        dockPreset.set(saved.preset);
+        dockLocked.set(saved.locked);
+        dockLayout.set(saved.layout);
+        const savedBottomOpen = Boolean(saved.layout.bottom?.open);
+        if (props.terminalOpen === undefined) internalTerminalOpen.set(savedBottomOpen);
+        else if (savedBottomOpen !== props.terminalOpen) props.onTerminalOpenChange?.(savedBottomOpen);
+      });
+    }, 50);
+    return () => { disposed = true; clearTimeout(timer); };
+  });
 
   const isCompact = computed(() => {
     const mode = props.viewportMode ?? "auto";
@@ -88,6 +96,11 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     const open = desktopInspectorOpen();
     props.onInspectorWidthChange?.(!isCompact() && open ? rightWidth() : 0);
   });
+  const syncTerminalOpen = (next: boolean) => {
+    if (props.terminalOpen === undefined) internalTerminalOpen.set(next);
+    props.onTerminalOpenChange?.(next);
+  };
+
   effect(() => {
     const open = isTerminalOpen();
     const cur = dockLayout();
@@ -109,15 +122,16 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   };
 
   const toggleTerminal = () => {
+    userMutatedDock = true;
     const next = !isTerminalOpen();
-    if (props.terminalOpen === undefined) internalTerminalOpen.set(next);
-    props.onTerminalOpenChange?.(next);
+    syncTerminalOpen(next);
     const updated = toggleBottomTerminalLayout(dockLayout(), next);
     dockLayout.set(updated);
     persistCurrentDock(updated);
   };
 
   const applyDockPreset = (preset: DockPresetId) => {
+    userMutatedDock = true;
     const nextLayout = buildDockPresetLayout(preset, {
       inspectorOpen: preset === "minimal" ? desktopInspectorOpen() : false,
       rightWidth: rightWidth(),
@@ -125,8 +139,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     });
     dockPreset.set(preset);
     dockLayout.set(nextLayout);
-    if (props.terminalOpen === undefined) internalTerminalOpen.set(preset === "bio-coding");
-    props.onTerminalOpenChange?.(preset === "bio-coding");
+    syncTerminalOpen(preset === "bio-coding");
     props.onDockPresetChange?.(preset);
     persistCurrentDock(nextLayout, preset, dockLocked());
     const meta = DOCK_PRESETS.find((p) => p.id === preset);
@@ -139,6 +152,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   };
 
   const toggleDockLocked = () => {
+    userMutatedDock = true;
     const next = !dockLocked();
     dockLocked.set(next);
     persistCurrentDock(dockLayout(), dockPreset(), next);
@@ -150,6 +164,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   };
 
   const restoreDockDefault = () => {
+    userMutatedDock = true;
     const fresh = restoreDefaultDockState(false);
     dockPreset.set(fresh.preset);
     dockLocked.set(fresh.locked);
@@ -157,8 +172,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     zoomedPanel.set(null);
     if (props.inspectorOpen === undefined) internalInspectorOpen.set(false);
     props.onInspectorOpenChange?.(false);
-    if (props.terminalOpen === undefined) internalTerminalOpen.set(false);
-    props.onTerminalOpenChange?.(false);
+    syncTerminalOpen(false);
     persistCurrentDock(fresh.layout, fresh.preset, fresh.locked);
     droneToast.push({ title: isZh() ? "布局已恢复默认" : "Layout restored to default", tone: "success", durationMs: 2600 });
   };
@@ -187,68 +201,40 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
 
   const renderSidebar = (inSheet: boolean) => (
     <SidebarPane
-      route={props.route}
-      onRouteChange={handleRouteChange}
+      route={props.route} onRouteChange={handleRouteChange}
       sessions={props.sessions.map((s) => ({ ...s, title: sessionTitle(s.title) }))}
-      projects={props.projects}
-      activeSessionId={props.activeSessionId}
+      projects={props.projects} activeSessionId={props.activeSessionId}
       onNewSession={() => { props.onNewSession(); if (isCompact()) mobileSessionsOpen.set(false); }}
       onNewSessionInProject={(cwd) => { (props.onNewSessionInProject ?? (() => props.onNewSession()))(cwd); if (isCompact()) mobileSessionsOpen.set(false); }}
-      onSelectSession={handleSelectSession}
-      onArchiveSession={props.onArchiveSession}
-      onRenameSession={props.onRenameSession}
-      onDeleteSession={props.onDeleteSession}
-      onMoveSessionToProject={props.onMoveSessionToProject}
-      onRenameProject={props.onRenameProject}
+      onSelectSession={handleSelectSession} onArchiveSession={props.onArchiveSession}
+      onRenameSession={props.onRenameSession} onDeleteSession={props.onDeleteSession}
+      onMoveSessionToProject={props.onMoveSessionToProject} onRenameProject={props.onRenameProject}
       onOpenProjectSpace={(target) => { if (props.onOpenProjectSpace) props.onOpenProjectSpace(target); else props.onRouteChange("projects"); if (isCompact()) mobileSessionsOpen.set(false); }}
-      onNewProject={props.onNewProject}
-      onOpenCommandPalette={props.onOpenCommandPalette}
-      inSheet={inSheet}
-      fillWidth={!inSheet}
+      onNewProject={props.onNewProject} onOpenCommandPalette={props.onOpenCommandPalette}
+      inSheet={inSheet} fillWidth={!inSheet}
     />
   );
 
   const renderInspector = (inSheet: boolean) => (
     <RightInspectorPane
-      mode={inspectorMode()}
-      workspaceFiles={props.workspaceFiles ?? []}
-      onSelectFile={props.onSelectFile}
-      onListSubdir={props.onListSubdir}
-      recentArtifacts={props.recentArtifacts}
-      contextUsage={props.contextUsage}
-      stageSummary={props.stageSummary}
-      todos={props.todos}
-      subagents={props.subagents}
+      mode={inspectorMode()} workspaceFiles={props.workspaceFiles ?? []}
+      onSelectFile={props.onSelectFile} onListSubdir={props.onListSubdir}
+      recentArtifacts={props.recentArtifacts} contextUsage={props.contextUsage}
+      stageSummary={props.stageSummary} todos={props.todos} subagents={props.subagents}
       onMentionFile={props.onMentionFile} onCopyFilePath={props.onCopyFilePath} onCompactContext={props.onCompactContext}
       linkedNotes={props.linkedNotes} matchedMemories={props.matchedMemories} linkedPapers={props.linkedPapers} onSelectLink={props.onSelectLink}
       computeHosts={props.computeHosts} computeJobs={props.computeJobs} onSendJobToAssistant={props.onSendJobToAssistant} onRefreshCompute={props.onRefreshCompute}
       isRunning={isRunning()}
-      workspacePath={
-        props.route === "conversation"
-          ? workspaceLabel(props.workspacePath || activeSession()?.cwd || "")
-          : (props.workspacePath ?? activeSession()?.cwd)
-      }
-      showLegacyMemory={props.showLegacyMemory}
-      memoryItems={props.memoryItems}
-      onSaveMemory={props.onSaveMemory}
-      noteContext={props.noteContext}
-      knowledgeDiffText={props.knowledgeDiffText}
-      memoryProposals={props.memoryProposals}
-      onResolveMemoryProposal={props.onResolveMemoryProposal}
-      knowledgeProposals={props.knowledgeProposals}
-      defaultPreviewProposalId={props.defaultPreviewProposalId}
-      onPreviewKnowledgeProposal={props.onPreviewKnowledgeProposal}
-      onResolveKnowledgeProposal={props.onResolveKnowledgeProposal}
-      proposalError={props.proposalError}
-      onClearProposalError={props.onClearProposalError}
-      projects={props.projects}
-      activeProjectCwd={props.activeProjectCwd}
-      previewArtifact={props.previewArtifact}
-      artifactPreviewSlot={props.artifactPreviewSlot}
-      onCloseArtifactPreview={props.onCloseArtifactPreview}
-      customSlot={props.customInspectorSlot}
-      customTitle={props.customInspectorTitle}
-      inSheet={inSheet}
+      workspacePath={props.route === "conversation" ? workspaceLabel(props.workspacePath || activeSession()?.cwd || "") : (props.workspacePath ?? activeSession()?.cwd)}
+      showLegacyMemory={props.showLegacyMemory} memoryItems={props.memoryItems} onSaveMemory={props.onSaveMemory}
+      noteContext={props.noteContext} knowledgeDiffText={props.knowledgeDiffText}
+      memoryProposals={props.memoryProposals} onResolveMemoryProposal={props.onResolveMemoryProposal}
+      knowledgeProposals={props.knowledgeProposals} defaultPreviewProposalId={props.defaultPreviewProposalId}
+      onPreviewKnowledgeProposal={props.onPreviewKnowledgeProposal} onResolveKnowledgeProposal={props.onResolveKnowledgeProposal}
+      proposalError={props.proposalError} onClearProposalError={props.onClearProposalError}
+      projects={props.projects} activeProjectCwd={props.activeProjectCwd}
+      previewArtifact={props.previewArtifact} artifactPreviewSlot={props.artifactPreviewSlot} onCloseArtifactPreview={props.onCloseArtifactPreview}
+      customSlot={props.customInspectorSlot} customTitle={props.customInspectorTitle} inSheet={inSheet}
     />
   );
 
@@ -262,36 +248,39 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       );
     }
     if (panelId === "inspector") {
-      if (dockPreset() !== "bio-coding") return <View style={{ flex: 1 }} />;
       return (
-        <View testID={resolveRailTestID(props.route)} style={{ ...surfaceProps("chrome"), flex: 1, minHeight: 0, borderLeftWidth: 1, overflow: "hidden" }}>
-          {renderInspector(true)}
-          <If when={props.route === "conversation" && !props.previewArtifact && !props.hasCustomInspector}>
-            <MemorySources session={props.activeSessionId} />
+        <If when={dockPreset() === "bio-coding"}>
+          <View testID={resolveRailTestID(props.route)} style={{ ...surfaceProps("chrome"), flex: 1, minHeight: 0, borderLeftWidth: 1, overflow: "hidden" }}>
+            {renderInspector(true)}
+            <If when={props.route === "conversation" && !props.previewArtifact && !props.hasCustomInspector}><MemorySources session={props.activeSessionId} /></If>
+          </View>
+        </If>
+      );
+    }
+    if (panelId === "terminal") {
+      return (
+        <View style={{ flex: 1, minHeight: 0 }}>
+          <If when={isTerminalOpen()}>
+            {(() => {
+              const slot = props.terminalDockSlot;
+              if (slot) return slot;
+              const tt = terminalTheme();
+              return (
+                <View testID="dock-panel-terminal" style={{ flex: 1, backgroundColor: tt.background, borderTopWidth: 1, borderTopColor: tt.border, padding: 12, gap: 6 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                    <Text style={{ fontSize: scaledFontSize(12), fontWeight: "600", color: tt.foreground }}>{isZh() ? "嵌入式科研终端（柔雾暖纸模式）" : "Embedded Research Terminal (Soft Mist)"}</Text>
+                    <V2Button size="xs" variant="ghost" onPress={toggleTerminal}>{isZh() ? "收起 ⌘`" : "Hide ⌘`"}</V2Button>
+                  </View>
+                  <Text style={{ fontSize: scaledFontSize(11.5), color: palette().inkMuted }}>{`${props.workspacePath || activeSession()?.cwd || "~"} $ ${isZh() ? "原生 PTY 终端槽位已就绪，支持自由停靠与撕出独立窗口。" : "Native PTY terminal slot ready for docking and tear-out."}`}</Text>
+                </View>
+              );
+            })()}
           </If>
         </View>
       );
     }
-    if (panelId === "terminal") {
-      if (!isTerminalOpen()) return <View style={{ flex: 1 }} />;
-      if (props.terminalDockSlot) return props.terminalDockSlot;
-      const tt = terminalTheme();
-      return (
-        <View testID="dock-panel-terminal" style={{ flex: 1, backgroundColor: tt.background, borderTopWidth: 1, borderTopColor: tt.border, padding: 12, gap: 6 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            <Text style={{ fontSize: scaledFontSize(12), fontWeight: "600", color: tt.foreground }}>
-              {isZh() ? "嵌入式科研终端（柔雾暖纸模式）" : "Embedded Research Terminal (Soft Mist)"}
-            </Text>
-            <V2Button size="xs" variant="ghost" onPress={toggleTerminal}>{isZh() ? "收起 ⌘`" : "Hide ⌘`"}</V2Button>
-          </View>
-          <Text style={{ fontSize: scaledFontSize(11.5), color: palette().inkMuted }}>
-            {`${props.workspacePath || activeSession()?.cwd || "~"} $ ${isZh() ? "原生 PTY 终端槽位已就绪，支持自由停靠与撕出独立窗口。" : "Native PTY terminal slot ready for docking and tear-out."}`}
-          </Text>
-        </View>
-      );
-    }
-    if (panelId === "literature" && props.literatureDockSlot) return props.literatureDockSlot;
-    if (panelId === "knowledge" && props.knowledgeDockSlot) return props.knowledgeDockSlot;
+    if (panelId === "literature") { const slot = props.literatureDockSlot; if (slot) return slot; }
+    if (panelId === "knowledge") { const slot = props.knowledgeDockSlot; if (slot) return slot; }
     const isLit = panelId === "literature";
     return (
       <View testID={`dock-panel-${panelId}`} style={{ ...surfaceProps("stage"), flex: 1, borderRadius: RADIUS.panel, borderWidth: 1, padding: 16, gap: 10 }}>
@@ -335,30 +324,16 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     <View testID={props.testID ?? "workbench-shell"} style={{ ...shellBackdropStyle(), flex: 1, width: "100%", height: "100%", flexDirection: "column" }}>
       <TopBar
         compact={isCompact()}
-        sidebarOpen={isCompact() ? mobileSessionsOpen() : desktopSidebarOpen()}
-        onToggleSidebar={toggleSidebar}
-        inspectorOpen={isCompact() ? mobileInspectorOpen() : desktopInspectorOpen()}
-        onToggleInspector={toggleInspector}
-        inspectorSupported={inspectorSupported()}
-        hideInspectorToggle={hideInspectorToggle()}
-        breadcrumbPrefix={breadcrumbPrefix()}
-        title={headerTitle()}
-        isRunning={isRunning()}
-        route={props.route}
-        sessions={props.sessions}
-        activeSessionId={props.activeSessionId}
-        dismissedSessionTabIds={dismissedTabIds()}
-        onSelectSession={handleSelectSession}
-        onDismissSessionTab={handleDismissSessionTab}
-        dockPreset={dockPreset()}
-        onSelectDockPreset={applyDockPreset}
-        dockLocked={dockLocked()}
-        onToggleDockLocked={toggleDockLocked}
-        onRestoreDockDefault={restoreDockDefault}
-        terminalOpen={isTerminalOpen()}
-        onToggleTerminal={toggleTerminal}
-        zoomedPanel={zoomedPanel()}
-        onExitZoom={() => dockRef?.toggleZoom()}
+        sidebarOpen={isCompact() ? mobileSessionsOpen() : desktopSidebarOpen()} onToggleSidebar={toggleSidebar}
+        inspectorOpen={isCompact() ? mobileInspectorOpen() : desktopInspectorOpen()} onToggleInspector={toggleInspector}
+        inspectorSupported={inspectorSupported()} hideInspectorToggle={hideInspectorToggle()}
+        breadcrumbPrefix={breadcrumbPrefix()} title={headerTitle()} isRunning={isRunning()} route={props.route}
+        sessions={props.sessions} activeSessionId={props.activeSessionId} dismissedSessionTabIds={dismissedTabIds()}
+        onSelectSession={handleSelectSession} onDismissSessionTab={handleDismissSessionTab}
+        dockPreset={dockPreset()} onSelectDockPreset={applyDockPreset}
+        dockLocked={dockLocked()} onToggleDockLocked={toggleDockLocked} onRestoreDockDefault={restoreDockDefault}
+        terminalOpen={isTerminalOpen()} onToggleTerminal={toggleTerminal}
+        zoomedPanel={zoomedPanel()} onExitZoom={() => dockRef?.toggleZoom()}
       />
 
       <If when={!isCompact()}>
@@ -383,11 +358,19 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
                 layout={dockLayout()}
                 locked={dockLocked()}
                 panels={DOCK_PANEL_OPTIONS}
-                onLayoutChange={(e) => { dockLayout.set(e.layout); persistCurrentDock(e.layout); }}
+                onLayoutChange={(e) => {
+                  userMutatedDock = true;
+                  const nextBottomOpen = Boolean(e.layout.bottom?.open);
+                  if (nextBottomOpen !== isTerminalOpen()) syncTerminalOpen(nextBottomOpen);
+                  dockLayout.set(e.layout);
+                  persistCurrentDock(e.layout);
+                }}
                 onZoomChange={(e) => zoomedPanel.set((e.panel as DockPanelId | null) ?? null)}
                 onPanelDropOutside={(e) => {
                   const pid = e.panel as DockPanelId;
                   if (pid === "stage") return;
+                  userMutatedDock = true;
+                  if (pid === "terminal") syncTerminalOpen(false);
                   const next = tearOutPanelFromLayout(dockLayout(), pid);
                   dockLayout.set(next);
                   persistCurrentDock(next);
@@ -396,7 +379,15 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
                     title: isZh() ? "面板已独立撕出" : "Panel detached",
                     description: isZh() ? "可随时点击按钮将其回流到主舞台。" : "Click to re-dock back into the main workspace.",
                     tone: "info",
-                    action: { label: isZh() ? "回流主窗" : "Re-dock", onPress: () => { const restored = dockPanelBackIntoLayout(dockLayout(), pid); dockLayout.set(restored); persistCurrentDock(restored); } },
+                    action: {
+                      label: isZh() ? "回流主窗" : "Re-dock",
+                      onPress: () => {
+                        if (pid === "terminal") syncTerminalOpen(true);
+                        const restored = dockPanelBackIntoLayout(dockLayout(), pid);
+                        dockLayout.set(restored);
+                        persistCurrentDock(restored);
+                      },
+                    },
                   });
                 }}
                 renderPanel={(p) => renderDockPanel(p.id)}
@@ -409,7 +400,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
                   </If>
                 )}
                 renderDropIndicator={() => (
-                  <View style={{ flex: 1, backgroundColor: "rgba(43, 107, 115, 0.16)", borderWidth: 2, borderColor: palette().primary, borderRadius: RADIUS.panel }} />
+                  <View style={{ flex: 1, backgroundColor: palette().terminalTheme.selection, borderWidth: 2, borderColor: palette().primary, borderRadius: RADIUS.panel }} />
                 )}
                 tabBarStyle={isMinimalStage() ? { height: 0, overflow: "hidden" } : { backgroundColor: palette().surfaceSubtle, borderBottomWidth: 1, borderBottomColor: palette().border }}
                 handleStyle={{ backgroundColor: "transparent", width: 4, height: 4 }}

@@ -36,14 +36,39 @@ export interface CommandPaletteProps {
 
 const SCRIPT_EXT_RE = /\.(r|py|sh|nf|wdl|smk|pl|awk|sql|ts|tsx|js|mjs)$/i;
 
-function flattenKnowledgeTree(nodes: readonly { path: string; name: string; kind: string; children?: readonly any[] }[], out: { path: string; title: string }[] = []): { path: string; title: string }[] {
+export function flattenKnowledgeTree(
+  nodes: readonly { path: string; title?: string; name?: string; kind: string; children?: readonly any[] }[],
+  out: { path: string; title: string }[] = [],
+): { path: string; title: string }[] {
   for (const node of nodes) {
-    if (node.kind === "file") {
-      out.push({ path: node.path, title: node.name.replace(/\.md$/i, "") });
+    if (node.kind === "note" || node.kind === "file") {
+      const rawTitle = node.title || node.name || node.path.split("/").pop() || node.path;
+      out.push({ path: node.path, title: rawTitle.replace(/\.md$/i, "") });
     } else if (Array.isArray(node.children)) {
       flattenKnowledgeTree(node.children, out);
     }
     if (out.length >= 24) break;
+  }
+  return out;
+}
+
+export function normalizeCommandRemoteScripts(res: unknown): { path: string; name: string }[] {
+  const rawList: unknown[] = Array.isArray(res)
+    ? res
+    : Array.isArray((res as { files?: unknown[] } | null)?.files)
+      ? (res as { files: unknown[] }).files
+      : Array.isArray((res as { paths?: unknown[] } | null)?.paths)
+        ? (res as { paths: unknown[] }).paths
+        : [];
+  const out: { path: string; name: string }[] = [];
+  for (const entry of rawList) {
+    const path = typeof entry === "string" ? entry : typeof (entry as { path?: unknown } | null)?.path === "string" ? (entry as { path: string }).path : "";
+    if (!path || !SCRIPT_EXT_RE.test(path)) continue;
+    const name =
+      typeof (entry as { name?: unknown } | null)?.name === "string" && (entry as { name: string }).name
+        ? (entry as { name: string }).name
+        : path.split("/").pop() || path;
+    out.push({ path, name });
   }
   return out;
 }
@@ -72,8 +97,10 @@ export function CommandPalette(props: CommandPaletteProps) {
   const remoteScripts = signal<{ path: string; name: string }[]>([]);
   const remoteJobs = signal<{ id: string; name: string; status: string; hostLabel?: string }[]>([]);
   const isZh = () => language() === "zh";
+  let fetchSeq = 0;
 
   effect(() => {
+    const seq = ++fetchSeq;
     if (!props.open) {
       query.set("");
       highlightedId.set(null);
@@ -83,43 +110,59 @@ export function CommandPalette(props: CommandPaletteProps) {
     if (!client) return;
 
     void client.knowledge?.tree?.().then((res) => {
+      if (seq !== fetchSeq) return;
       const tree = Array.isArray(res) ? res : (res as { tree?: any[] })?.tree ?? [];
       remoteNotes.set(flattenKnowledgeTree(tree));
     }).catch(() => {});
 
     void client.literature?.list?.().then((res) => {
+      if (seq !== fetchSeq) return;
       const items = (res as { items?: any[] })?.items ?? (Array.isArray(res) ? res : []);
       remotePapers.set(items.map((p: any) => ({
         id: String(p.id ?? p.key ?? p.title ?? ""),
         title: String(p.title ?? "Untitled"),
-        authors: Array.isArray(p.authors) ? p.authors : undefined,
+        authors: Array.isArray(p.authors)
+          ? p.authors
+          : typeof p.authors === "string" && p.authors.trim()
+            ? [p.authors.trim()]
+            : undefined,
         year: typeof p.year === "number" ? p.year : undefined,
-        pdfPath: typeof p.pdfPath === "string" ? p.pdfPath : undefined,
+        pdfPath:
+          (typeof p.managedPath === "string" && p.managedPath) ||
+          (typeof p.sourcePath === "string" && p.sourcePath) ||
+          (typeof p.previewPath === "string" && p.previewPath) ||
+          (typeof p.pdfPath === "string" && p.pdfPath) ||
+          undefined,
       })));
     }).catch(() => {});
 
     void client.ops?.listJobs?.().then((res) => {
+      if (seq !== fetchSeq) return;
       const jobs = (res as { jobs?: any[] })?.jobs ?? (Array.isArray(res) ? res : []);
       remoteJobs.set(jobs.map((j: any) => ({
         id: String(j.id ?? ""),
         name: String(j.name ?? j.command ?? j.id ?? "Job"),
-        status: String(j.status ?? "unknown"),
-        hostLabel: typeof j.hostLabel === "string" ? j.hostLabel : undefined,
+        status: String(j.state ?? j.status ?? "unknown"),
+        hostLabel:
+          typeof j.hostLabel === "string"
+            ? j.hostLabel
+            : typeof j.hostId === "string"
+              ? j.hostId
+              : undefined,
       })));
     }).catch(() => {});
 
-    const searchFiles = (client.workspace as { searchFiles?: (cwd: string, q: string, limit?: number) => Promise<any> })?.searchFiles;
+    const searchFiles = client.workspace?.searchFiles;
     if (typeof searchFiles === "function" && props.activeCwd) {
       void searchFiles(props.activeCwd, "", 30).then((res) => {
-        const files: string[] = Array.isArray(res) ? res : (res?.files ?? res?.paths ?? []);
-        remoteScripts.set(
-          files.filter((p) => typeof p === "string" && SCRIPT_EXT_RE.test(p)).map((p) => ({
-            path: p,
-            name: p.split("/").pop() || p,
-          })),
-        );
+        if (seq !== fetchSeq) return;
+        remoteScripts.set(normalizeCommandRemoteScripts(res));
       }).catch(() => {});
     }
+
+    return () => {
+      fetchSeq += 1;
+    };
   });
 
   const localScripts = (): { path: string; name: string }[] => {
@@ -162,32 +205,36 @@ export function CommandPalette(props: CommandPaletteProps) {
     dispatchCommandAction(target, "open");
   };
 
-  keymap.bind({
-    "shift+enter": () => {
-      if (!props.open) return;
-      const target = lookupById(highlightedId());
-      if (!target?.onCite) return;
-      closePalette();
-      dispatchCommandAction(target, "cite");
-      droneToast.push({
-        title: isZh() ? `已引用 @${target.label}` : `Cited @${target.label}`,
-        description: isZh() ? "已插入当前科研对话上下文。" : "Inserted into current conversation.",
-        tone: "success",
-        durationMs: 2600,
-      });
-    },
-    "alt+enter": () => {
-      if (!props.open) return;
-      const target = lookupById(highlightedId());
-      if (!target?.onOpenRightSplit) return;
-      closePalette();
-      dispatchCommandAction(target, "split");
-      droneToast.push({
-        title: isZh() ? `已在右侧分屏打开「${target.label}」` : `Opened "${target.label}" in right split`,
-        tone: "info",
-        durationMs: 2400,
-      });
-    },
+  effect(() => {
+    if (!props.open) return;
+    return keymap.bind(
+      {
+        "shift+enter": () => {
+          const target = lookupById(highlightedId());
+          if (!target?.onCite) return;
+          closePalette();
+          dispatchCommandAction(target, "cite");
+          droneToast.push({
+            title: isZh() ? `已引用 @${target.label}` : `Cited @${target.label}`,
+            description: isZh() ? "已插入当前科研对话上下文。" : "Inserted into current conversation.",
+            tone: "success",
+            durationMs: 2600,
+          });
+        },
+        "alt+enter": () => {
+          const target = lookupById(highlightedId());
+          if (!target?.onOpenRightSplit) return;
+          closePalette();
+          dispatchCommandAction(target, "split");
+          droneToast.push({
+            title: isZh() ? `已在右侧分屏打开「${target.label}」` : `Opened "${target.label}" in right split`,
+            tone: "info",
+            durationMs: 2400,
+          });
+        },
+      },
+      { when: "always", overFocused: true },
+    );
   });
 
   const renderGroup = (group: CommandGroup) => (

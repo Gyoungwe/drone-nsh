@@ -209,17 +209,69 @@ export function serializeDockState(state: PersistedDockState): string {
   return JSON.stringify(state);
 }
 
+const VALID_DOCK_PANEL_IDS: ReadonlySet<string> = new Set<DockPanelId>([
+  "stage",
+  "inspector",
+  "literature",
+  "knowledge",
+  "terminal",
+]);
+
+function isValidDockNode(node: unknown, depth = 0): node is DockNode {
+  if (depth > 16 || !node || typeof node !== "object") return false;
+  const n = node as Record<string, unknown>;
+  if (n.type === "tabs") {
+    if (!Array.isArray(n.panels) || n.panels.length === 0) return false;
+    if (!n.panels.every((p) => typeof p === "string" && VALID_DOCK_PANEL_IDS.has(p))) return false;
+    if (n.activeIndex !== undefined && (!Number.isInteger(n.activeIndex) || (n.activeIndex as number) < 0)) {
+      return false;
+    }
+    return true;
+  }
+  if (n.type === "split") {
+    if (n.axis !== "horizontal" && n.axis !== "vertical") return false;
+    if (!Array.isArray(n.children) || n.children.length === 0) return false;
+    if (n.sizes !== undefined) {
+      if (
+        !Array.isArray(n.sizes) ||
+        !n.sizes.every((s) => s === null || (typeof s === "number" && Number.isFinite(s) && s >= 0))
+      ) {
+        return false;
+      }
+    }
+    return n.children.every((child) => isValidDockNode(child, depth + 1));
+  }
+  return false;
+}
+
+function isValidDockRegion(region: unknown): boolean {
+  if (region === undefined || region === null) return true;
+  if (typeof region !== "object") return false;
+  const r = region as Record<string, unknown>;
+  if (!isValidDockNode(r.layout)) return false;
+  if (typeof r.open !== "boolean") return false;
+  if (typeof r.size !== "number" || !Number.isFinite(r.size) || r.size < 0) return false;
+  if (r.collapsible !== undefined && typeof r.collapsible !== "boolean") return false;
+  return true;
+}
+
 export function deserializeDockState(raw: string | null | undefined): PersistedDockState | null {
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as Partial<PersistedDockState>;
+    const parsed = JSON.parse(raw) as Partial<PersistedDockState> | null;
     if (
+      !parsed ||
+      typeof parsed !== "object" ||
       parsed.version !== 1 ||
       !isValidDockPreset(parsed.preset) ||
       typeof parsed.locked !== "boolean" ||
       !parsed.layout ||
       typeof parsed.layout !== "object" ||
-      !parsed.layout.center
+      !isValidDockNode(parsed.layout.center) ||
+      parsed.layout.center.type !== "split" ||
+      !isValidDockRegion(parsed.layout.left) ||
+      !isValidDockRegion(parsed.layout.right) ||
+      !isValidDockRegion(parsed.layout.bottom)
     ) {
       return null;
     }

@@ -92,3 +92,23 @@ test("DockLayoutManager persists preset, locked state, and layout JSON round-tri
   expect(restored.locked).toBe(false);
   expect(isSinglePanelMinimalLayout(restored.layout)).toBe(true);
 });
+
+test("deserializeDockState rejects malformed or corrupted DockNode and DockRegion payloads", () => {
+  const validCenter = { type: "split", axis: "horizontal", children: [{ type: "tabs", panels: ["stage"], activeIndex: 0 }] };
+  const badPayloads = [
+    "null",
+    "{}",
+    JSON.stringify({ version: 2, preset: "minimal", locked: false, layout: { center: validCenter } }),
+    // center must be a split root
+    JSON.stringify({ version: 1, preset: "minimal", locked: false, layout: { center: { type: "tabs", panels: ["stage"] } } }),
+    // corrupted bottom region with null layout
+    JSON.stringify({ version: 1, preset: "minimal", locked: false, layout: { center: validCenter, bottom: { layout: null, open: true, size: 220 } } }),
+    // unknown panel ID
+    JSON.stringify({ version: 1, preset: "minimal", locked: false, layout: { center: { type: "split", axis: "horizontal", children: [{ type: "tabs", panels: ["stage", "evil"] }] } } }),
+    // invalid region size
+    JSON.stringify({ version: 1, preset: "minimal", locked: false, layout: { center: validCenter, right: { layout: { type: "tabs", panels: ["inspector"] }, open: true, size: -10 } } }),
+  ];
+  for (const bad of badPayloads) {
+    expect(deserializeDockState(bad)).toBeNull();
+  }
+});

@@ -467,7 +467,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
     return s === "year" ? settingsT("usageHeatmapWindowYear") : s === "month" ? settingsT("usageHeatmapWindowMonth") : settingsT("usageHeatmapWindowDay");
   };
 
-  const dimOptions = [
+  const dimOptions = () => [
     { value: "tokens" as HeatmapDimension, label: settingsT("usageHeatmapDimTokens"), testID: "heatmap-dim-tokens" },
     { value: "requests" as HeatmapDimension, label: settingsT("usageHeatmapDimRequests"), testID: "heatmap-dim-requests" },
     { value: "cost" as HeatmapDimension, label: settingsT("usageHeatmapDimCost"), testID: "heatmap-dim-cost" },
@@ -526,7 +526,7 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
         size="sm"
         label={settingsT("usageHeatmapDimAria")}
         value={props.dimension}
-        options={dimOptions}
+        options={dimOptions()}
         onChange={props.onDimensionChange}
       />
 

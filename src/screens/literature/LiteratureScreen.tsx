@@ -678,6 +678,9 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
               void inspectRecord(rec.id);
             }
           }}
+          onAskDroneAboutPaper={props.onAskDroneAboutPaper}
+          onOpenInKnowledge={props.onOpenInKnowledge}
+          onNotify={props.onNotify}
           onClose={closePreview}
           testID="literature-reader-view"
         />

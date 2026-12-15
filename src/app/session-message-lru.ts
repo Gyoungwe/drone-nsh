@@ -152,5 +152,18 @@ export function mergeSessionMessages(
   return merged;
 }
 
-/** Shared singleton 5-session LRU cache consumed by `ConversationScreen`. */
+/** Shared singleton 5-session LRU cache (kept for direct unit tests). */
 export const conversationMessageLru = new SessionMessageLruCache(DEFAULT_SESSION_LRU_CAPACITY);
+
+const clientLruMap = new WeakMap<object, SessionMessageLruCache>();
+
+/** Return a client-scoped 5-session LRU cache so switching or mocking clients never leaks stale messages. */
+export function getSessionMessageLru(client: object | null | undefined): SessionMessageLruCache {
+  if (!client) return conversationMessageLru;
+  let cache = clientLruMap.get(client);
+  if (!cache) {
+    cache = new SessionMessageLruCache(DEFAULT_SESSION_LRU_CAPACITY);
+    clientLruMap.set(client, cache);
+  }
+  return cache;
+}

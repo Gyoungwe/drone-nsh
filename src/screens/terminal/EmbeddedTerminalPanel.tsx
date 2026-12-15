@@ -37,6 +37,44 @@ export interface TerminalTabController {
   disposeAll(): void;
 }
 
+/**
+ * Strictly parse `[user@]host[:port]` or `[user@][ipv6][:port]` into `{ target, port }`.
+ * Rejects invalid ports up front and leaves malformed targets unstripped so Rust `validate_ssh_target` rejects them.
+ */
+export function parseSshHostAddress(raw: string): { readonly target: string; readonly port: number } {
+  const trimmed = raw.trim();
+  if (!trimmed) throw new Error("Invalid SSH target");
+  const atIdx = trimmed.indexOf("@");
+  const userPrefix = atIdx >= 0 ? trimmed.slice(0, atIdx + 1) : "";
+  const hostPort = atIdx >= 0 ? trimmed.slice(atIdx + 1) : trimmed;
+
+  // Bracketed IPv6: [::1] or [::1]:2222
+  if (hostPort.startsWith("[")) {
+    const closeIdx = hostPort.indexOf("]");
+    if (closeIdx > 0 && closeIdx < hostPort.length - 1 && hostPort[closeIdx + 1] === ":") {
+      const portStr = hostPort.slice(closeIdx + 2);
+      if (!/^\d+$/.test(portStr)) throw new Error("Invalid SSH port");
+      const port = Number.parseInt(portStr, 10);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid SSH port");
+      return { target: `${userPrefix}${hostPort.slice(0, closeIdx + 1)}`, port };
+    }
+    return { target: trimmed, port: 0 };
+  }
+
+  // Hostname or IPv4 with single `:port` (raw IPv6 has multiple colons and stays untouched)
+  const firstColon = hostPort.indexOf(":");
+  const lastColon = hostPort.lastIndexOf(":");
+  if (firstColon > 0 && firstColon === lastColon) {
+    const portStr = hostPort.slice(firstColon + 1);
+    if (!/^\d+$/.test(portStr)) throw new Error("Invalid SSH port");
+    const port = Number.parseInt(portStr, 10);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid SSH port");
+    return { target: `${userPrefix}${hostPort.slice(0, firstColon)}`, port };
+  }
+
+  return { target: trimmed, port: 0 };
+}
+
 /** Deterministic multi-tab PTY lifecycle controller (zero orphan processes on close/unmount). */
 export function createTerminalTabController(deps: TerminalSpawnDeps = {}): TerminalTabController {
   const spawnLocal = deps.spawnLocal ?? ((cwd, cols, rows) => spawnLocalTerminal(cwd, cols, rows));
@@ -81,7 +119,8 @@ export function createTerminalTabController(deps: TerminalSpawnDeps = {}): Termi
     let session: TerminalSession | null = null;
     let error: string | null = null;
     try {
-      session = spawnSsh(host.address, 0, "", 80, 24);
+      const parsed = parseSshHostAddress(host.address);
+      session = spawnSsh(parsed.target, parsed.port, "", 80, 24);
       wireSession(id, session);
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
@@ -146,8 +185,11 @@ export function EmbeddedTerminalPanel(props: EmbeddedTerminalPanelProps) {
   const sshMenuOpen = signal(false);
   const isZh = () => language() === "zh";
 
-  ctrl.openLocalTab(props.activeCwd ?? "");
-  effect(() => () => ctrl.disposeAll());
+  const initialCwd = props.activeCwd ?? "";
+  effect(() => {
+    ctrl.openLocalTab(initialCwd);
+    return () => ctrl.disposeAll();
+  });
 
   const handleSendToChat = () => {
     const snap = ctrl.readCleanRecentOutput(ctrl.activeTabId(), 4096);

@@ -5,6 +5,7 @@ import {
   dispatchCommandAction,
   filterCommands,
 } from "./command-catalog";
+import { flattenKnowledgeTree, normalizeCommandRemoteScripts } from "./CommandPalette";
 
 test("object-level Cmd+K aggregates commands, sessions, projects, notes, papers, scripts, and jobs", () => {
   const calls: string[] = [];
@@ -64,5 +65,33 @@ test("object-level Cmd+K aggregates commands, sessions, projects, notes, papers,
     "cite:paper:doi-1",
     "split:paper:doi-1",
     "nav:home",
+  ]);
+});
+
+test("CommandPalette helpers parse KnowledgeNode (kind=note) and WorkspaceSearchFileEntry[] accurately", () => {
+  const notes = flattenKnowledgeTree([
+    {
+      path: "methods",
+      title: "Methods",
+      kind: "folder",
+      children: [
+        { path: "methods/deseq2.md", title: "DESeq2 Protocol", kind: "note" },
+        { path: "methods/qc.md", name: "qc.md", kind: "file" },
+      ],
+    },
+  ]);
+  expect(notes).toEqual([
+    { path: "methods/deseq2.md", title: "DESeq2 Protocol" },
+    { path: "methods/qc.md", title: "qc" },
+  ]);
+
+  const scripts = normalizeCommandRemoteScripts([
+    { path: "Library/Scripts/volcano_plot.R", name: "volcano_plot.R", size: 1204 },
+    { path: "results/summary.csv", name: "summary.csv", size: 400 },
+    "scripts/align.py",
+  ]);
+  expect(scripts).toEqual([
+    { path: "Library/Scripts/volcano_plot.R", name: "volcano_plot.R" },
+    { path: "scripts/align.py", name: "align.py" },
   ]);
 });

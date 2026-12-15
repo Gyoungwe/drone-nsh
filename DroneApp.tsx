@@ -134,7 +134,6 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     "mod+=": () => notifyFontScale(1),
     "mod+-": () => notifyFontScale(-1),
     "mod+0": () => notifyFontScale(0),
-    "mod+`": () => terminalOpen.update((v) => !v),
   });
 
   const isZh = () => language() === "zh";
@@ -196,9 +195,6 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           onClose={app.closeCustomInspector}
         />
       </If>
-
-      {/* Global Bottom-Right Notification Stack (max 3, surfaceProps("floating")) */}
-      <ToastHost testID="drone-global-toast-host" />
     </View>
   );
 

@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { TerminalSession } from "../../client/terminal-pty";
-import { createTerminalTabController } from "./EmbeddedTerminalPanel";
+import { createTerminalTabController, parseSshHostAddress } from "./EmbeddedTerminalPanel";
 
 interface MockPtyRecord {
   readonly id: string;
@@ -102,5 +102,40 @@ test("EmbeddedTerminalPanel controller degrades gracefully when native TerminalP
   expect(tab.session).toBeNull();
   expect(tab.error).toContain("TerminalPty unavailable");
   expect(ctrl.tabs().length).toBe(1);
+  ctrl.disposeAll();
+});
+
+test("parseSshHostAddress splits host:port and bracketed IPv6:port safely and rejects invalid ports", () => {
+  expect(parseSshHostAddress("lab@hpc.edu")).toEqual({ target: "lab@hpc.edu", port: 0 });
+  expect(parseSshHostAddress("lab@hpc.edu:2222")).toEqual({ target: "lab@hpc.edu", port: 2222 });
+  expect(parseSshHostAddress("hpc.edu:22")).toEqual({ target: "hpc.edu", port: 22 });
+  expect(parseSshHostAddress("root@[::1]:2222")).toEqual({ target: "root@[::1]", port: 2222 });
+  expect(parseSshHostAddress("[::1]")).toEqual({ target: "[::1]", port: 0 });
+  expect(parseSshHostAddress("fe80::1%eth0")).toEqual({ target: "fe80::1%eth0", port: 0 });
+
+  expect(() => parseSshHostAddress("")).toThrow("Invalid SSH target");
+  expect(() => parseSshHostAddress("hpc.edu:0")).toThrow("Invalid SSH port");
+  expect(() => parseSshHostAddress("hpc.edu:70000")).toThrow("Invalid SSH port");
+  expect(() => parseSshHostAddress("hpc.edu:abc")).toThrow("Invalid SSH port");
+  expect(() => parseSshHostAddress("[::1]:notaport")).toThrow("Invalid SSH port");
+
+  // Controller passes parsed target and port separately to spawnSsh
+  let captured: { target: string; port?: number } | null = null;
+  const ctrl = createTerminalTabController({
+    spawnSsh: (target, port) => {
+      captured = { target, port };
+      return makeMockSession("ssh-port", target).session;
+    },
+  });
+  ctrl.openSshTab({
+    id: "hpc-port",
+    label: "HPC-2222",
+    address: "lab@hpc.edu:2222",
+    scheduler: "slurm",
+    online: true,
+    cpuUsage: 10,
+    memUsage: 20,
+  });
+  expect(captured).toEqual({ target: "lab@hpc.edu", port: 2222 });
   ctrl.disposeAll();
 });

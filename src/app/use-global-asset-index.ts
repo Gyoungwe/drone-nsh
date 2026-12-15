@@ -293,6 +293,7 @@ export function useGlobalAssetIndex(options: UseGlobalAssetIndexOptions) {
     const cwd = options.cwd?.();
     const workspaceFiles = options.workspaceFiles?.() ?? [];
     if (!enabled) {
+      ++seq;
       loading.set(false);
       return;
     }
@@ -304,7 +305,10 @@ export function useGlobalAssetIndex(options: UseGlobalAssetIndexOptions) {
         .then((res) => { if (mySeq === seq) { groups.set(res.groups); items.set(res.items); loading.set(false); } })
         .catch(() => { if (mySeq === seq) { groups.set([]); items.set([]); loading.set(false); } });
     }, options.debounceMs ?? 120);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      ++seq;
+    };
   });
 
   return { groups, items, loading, clearCache: () => cache.clear() };
