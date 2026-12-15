@@ -2,8 +2,10 @@ import { expect, test } from "nsh/test";
 import {
   createEditorialMarkdownStyles,
   EDITORIAL_MONO_FONT,
+  EDITORIAL_SANS_FONT_DEFAULT,
   EDITORIAL_SANS_FONT_MACOS,
   EDITORIAL_SANS_FONT_WINDOWS,
+  EDITORIAL_SERIF_FONT_DEFAULT,
   EDITORIAL_SERIF_FONT_MACOS,
   EDITORIAL_SERIF_FONT_WINDOWS,
   editorialSansFont,
@@ -13,13 +15,23 @@ import {
 
 test("editorialSansFont and editorialSerifFont select platform-tuned stacks", () => {
   expect(editorialSansFont("macos")).toBe(EDITORIAL_SANS_FONT_MACOS);
+  expect(editorialSansFont("ios")).toBe(EDITORIAL_SANS_FONT_MACOS);
   expect(editorialSansFont("windows")).toBe(EDITORIAL_SANS_FONT_WINDOWS);
+  expect(editorialSansFont("linux")).toBe(EDITORIAL_SANS_FONT_DEFAULT);
   expect(editorialSansFont("macos")).toContain("PingFang SC");
+  expect(editorialSansFont("macos")).not.toContain('"-apple-system"');
   expect(editorialSansFont("windows")).toContain("Microsoft YaHei UI");
 
   expect(editorialSerifFont("macos")).toBe(EDITORIAL_SERIF_FONT_MACOS);
+  expect(editorialSerifFont("ios")).toBe(EDITORIAL_SERIF_FONT_MACOS);
   expect(editorialSerifFont("windows")).toBe(EDITORIAL_SERIF_FONT_WINDOWS);
-  expect(editorialSerifFont("windows")).toContain("Noto Serif SC");
+  expect(editorialSerifFont("linux")).toBe(EDITORIAL_SERIF_FONT_DEFAULT);
+  expect(editorialSerifFont("macos")).toBe('"Georgia", "PingFang SC", serif');
+  expect(editorialSerifFont("macos")).not.toContain("New York");
+  expect(editorialSerifFont("macos")).not.toContain("Songti SC");
+  expect(editorialSerifFont("windows")).toBe(
+    '"Georgia", "Noto Serif SC", "Microsoft YaHei UI", serif',
+  );
   expect(editorialSerifFont("windows")).not.toContain("SimSun");
 });
 
@@ -37,24 +49,37 @@ test("createEditorialMarkdownStyles returns aligned Claude-style serif hierarchy
   expect(h4.fontSize).toBe(15);
   expect(h1.fontWeight).toBe("700");
   expect(h1.borderBottomWidth).toBeUndefined();
+  expect(h1.borderBottomColor).toBeUndefined();
   expect(h2.borderBottomWidth).toBeUndefined();
+  expect(h2.borderBottomColor).toBeUndefined();
 
-  // Body prose, listItemContent, listMarker, blockquote strictly aligned at 15/25
+  // Root, body prose, listItemContent, listMarker, blockquote strictly aligned at 15/25
+  const root = styles.root as Record<string, unknown>;
   const p = styles.paragraph as Record<string, unknown>;
   const listContent = styles.listItemContent as Record<string, unknown>;
   const listMarker = styles.listMarker as Record<string, unknown>;
   const quote = styles.blockquote as Record<string, unknown>;
+  expect(root.fontFamily).toBe(EDITORIAL_SERIF_FONT_MACOS);
+  expect(root.fontSize).toBe(15);
+  expect(root.lineHeight).toBe(25);
+  expect(root.color).toBe(LIGHT_PALETTE.ink);
   expect(p.fontSize).toBe(15);
   expect(p.lineHeight).toBe(25);
   expect(p.fontFamily).toBe(EDITORIAL_SERIF_FONT_MACOS);
   expect(p.color).toBe(LIGHT_PALETTE.ink);
+  expect(Number(h1.fontSize)).toBeGreaterThan(Number(h2.fontSize));
+  expect(Number(h2.fontSize)).toBeGreaterThan(Number(h3.fontSize));
+  expect(Number(h3.fontSize)).toBeGreaterThan(Number(h4.fontSize));
+  expect(Number(h4.fontSize)).toBeGreaterThanOrEqual(Number(p.fontSize));
   expect(listContent.fontFamily).toBe(EDITORIAL_SERIF_FONT_MACOS);
   expect(listContent.fontSize).toBe(15);
   expect(listContent.lineHeight).toBe(25);
   expect(listMarker.fontFamily).toBe(EDITORIAL_SERIF_FONT_MACOS);
   expect(listMarker.fontSize).toBe(15);
+  expect(listMarker.lineHeight).toBe(25);
   expect(quote.fontFamily).toBe(EDITORIAL_SERIF_FONT_MACOS);
   expect(quote.fontSize).toBe(15);
+  expect(quote.lineHeight).toBe(25);
   expect((styles.strong as Record<string, unknown>).fontWeight).toBe("700");
   expect((styles.emphasis as Record<string, unknown>).fontStyle).toBe("italic");
 
@@ -65,6 +90,7 @@ test("createEditorialMarkdownStyles returns aligned Claude-style serif hierarchy
   expect(inlineCode.fontFamily).toBe(EDITORIAL_MONO_FONT);
   expect(inlineCode.fontSize).toBe(13);
   expect(inlineCode.borderWidth).toBeUndefined();
+  expect(inlineCode.borderColor).toBeUndefined();
   expect(inlineCode.backgroundColor).toBe(LIGHT_PALETTE.surfaceSubtle);
   expect(codeBlock.borderWidth).toBe(1);
   expect(codeBlockCode.fontSize).toBe(13);
@@ -76,8 +102,11 @@ test("createEditorialMarkdownStyles returns aligned Claude-style serif hierarchy
   const td = styles.tableCell as Record<string, unknown>;
   expect(th.fontFamily).toBe(EDITORIAL_SERIF_FONT_MACOS);
   expect(th.fontSize).toBe(13.5);
+  expect(th.lineHeight).toBe(20);
+  expect(th.fontVariant).toEqual(["tabular-nums"]);
   expect(td.fontFamily).toBe(EDITORIAL_SERIF_FONT_MACOS);
   expect(td.fontSize).toBe(13.5);
+  expect(td.lineHeight).toBe(20);
   expect(td.fontVariant).toEqual(["tabular-nums"]);
 
   // Alerts & math
@@ -86,4 +115,27 @@ test("createEditorialMarkdownStyles returns aligned Claude-style serif hierarchy
   expect((styles.tableHead as Record<string, unknown>).backgroundColor).toBe(LIGHT_PALETTE.surfaceSubtle);
   expect((styles.math as Record<string, unknown>).fontFamily).toBe(EDITORIAL_MONO_FONT);
   expect((styles.mathBlock as Record<string, unknown>).borderWidth).toBe(1);
+});
+
+test("createEditorialMarkdownStyles wires Windows serif stack without SimSun across all prose and table slots", () => {
+  const styles = createEditorialMarkdownStyles(LIGHT_PALETTE, "windows");
+  const expected = EDITORIAL_SERIF_FONT_WINDOWS;
+  for (const key of [
+    "root",
+    "paragraph",
+    "heading",
+    "heading1",
+    "heading2",
+    "heading3",
+    "heading4",
+    "blockquote",
+    "listMarker",
+    "listItemContent",
+    "tableHeaderCell",
+    "tableCell",
+  ] as const) {
+    const slot = styles[key] as Record<string, unknown>;
+    expect(slot.fontFamily).toBe(expected);
+    expect(String(slot.fontFamily)).not.toContain("SimSun");
+  }
 });

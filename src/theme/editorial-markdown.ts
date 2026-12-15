@@ -4,15 +4,15 @@ import { RADIUS, type SemanticPalette } from "./tokens";
 
 /** Claude-style restrained system sans-serif font stacks (macOS vs Windows vs fallback). */
 export const EDITORIAL_SANS_FONT_MACOS =
-  '"-apple-system", "PingFang SC", "Helvetica Neue", sans-serif';
+  '-apple-system, "PingFang SC", "Helvetica Neue", sans-serif';
 export const EDITORIAL_SANS_FONT_WINDOWS =
   '"Microsoft YaHei UI", "Segoe UI", sans-serif';
 export const EDITORIAL_SANS_FONT_DEFAULT =
-  '"-apple-system", "PingFang SC", "Noto Sans CJK SC", "Helvetica Neue", sans-serif';
+  '-apple-system, "PingFang SC", "Noto Sans CJK SC", "Helvetica Neue", sans-serif';
 
-/** Academic editorial serif font stacks (retained for optional serif typography). */
+/** Aligned editorial serif font stacks (macOS vs Windows vs fallback; active Option B stack). */
 export const EDITORIAL_SERIF_FONT_MACOS =
-  '"Georgia", "PingFang SC", "Songti SC", serif';
+  '"Georgia", "PingFang SC", serif';
 export const EDITORIAL_SERIF_FONT_WINDOWS =
   '"Georgia", "Noto Serif SC", "Microsoft YaHei UI", serif';
 export const EDITORIAL_SERIF_FONT_DEFAULT =
@@ -241,6 +241,7 @@ export function createEditorialMarkdownStyles(
       lineHeight: 20,
       fontWeight: "600",
       color: p.ink,
+      fontVariant: ["tabular-nums"],
       paddingHorizontal: 10,
       paddingVertical: 7,
       borderRightWidth: 1,
