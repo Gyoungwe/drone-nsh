@@ -1,5 +1,7 @@
-import { Scroll, Text, View, type JSX } from "nsh";
+import { Scroll, signal, Text, View, type JSX } from "nsh";
 import type {
+  ComputeHost,
+  ComputeJob,
   ContextUsageSnapshot,
   KnowledgeProposal,
   KnowledgeProposalPreview,
@@ -11,19 +13,25 @@ import type {
   WorkspaceEntry,
 } from "../../client/types";
 import { language } from "../../i18n";
-import { CardFrame, MetaTag, V2Button } from "../../primitives";
-import { palette, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { CardFrame, MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
+import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
-import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
+import { InspectorComputeTab, type ComputeJobTroubleshootPayload } from "./InspectorComputeTab";
 import {
-  InspectorContextCard,
-  InspectorLegacyMemoryCard,
-  InspectorTaskCard,
-} from "./InspectorTaskAndContext";
+  countInspectorLinks,
+  InspectorLinksTab,
+  linkTargetToPreview,
+  type InspectorLinkedNote,
+  type InspectorLinkedPaper,
+  type InspectorLinkTarget,
+} from "./InspectorLinksTab";
+import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
+import { InspectorContextCard, InspectorLegacyMemoryCard, InspectorTaskCard } from "./InspectorTaskAndContext";
 import { createInspectorFileTree } from "./InspectorWorkspaceTree";
 import { shellStr } from "./strings";
 
 export type InspectorMode = "conversation" | "projects" | "knowledge" | "custom";
+export type InspectorTabId = "overview" | "links" | "files" | "compute";
 
 export interface ArtifactPreviewInfo {
   id: string;
@@ -39,127 +47,119 @@ export interface InspectorTodoItem {
   readonly status?: "pending" | "in_progress" | "completed";
 }
 
+export interface InspectorSubagentStatus {
+  readonly id: string;
+  readonly name: string;
+  readonly status: "running" | "done" | "failed" | "queued";
+  readonly summary?: string;
+}
+
 export interface RightInspectorPaneProps {
-  /** Adaptive inspector mode ("conversation" | "projects" | "knowledge" | "custom"). */
   mode?: InspectorMode;
-  /** Workspace file entries. */
+  activeTab?: InspectorTabId;
+  defaultTab?: InspectorTabId;
+  onTabChange?: (tab: InspectorTabId) => void;
   workspaceFiles: readonly WorkspaceEntry[];
-  /** Callback when a workspace file row is clicked for preview. */
   onSelectFile?: (entry: WorkspaceEntry) => void;
-  /** Optional lazy directory loader for expanding `kind === "dir"` rows. */
   onListSubdir?: (subPath: string) => Promise<WorkspaceEntry[]>;
-  /** Real-time context window usage snapshot (with optional `breakdown` segments). */
+  onMentionFile?: (entry: WorkspaceEntry) => void;
+  onCopyFilePath?: (entry: WorkspaceEntry) => void;
   contextUsage?: ContextUsageSnapshot;
-  /** Current session stage summary text (Card 1 auto-hides when idle and empty). */
+  onCompactContext?: () => void;
+  compactingContext?: boolean;
   stageSummary?: string;
-  /** Whether the active session is currently running. */
   isRunning?: boolean;
-  /** Optional active task todos shown inside Conversation Card 1. */
   todos?: readonly InspectorTodoItem[];
-  /** Active working directory path. */
+  subagents?: readonly InspectorSubagentStatus[];
   workspacePath?: string;
-  /** Optional recent deliverables shown in Projects mode Card 2. */
   recentArtifacts?: readonly WorkspaceEntry[];
-  /**
-   * @deprecated Shared memory management moved to KnowledgeScreen in NSH-8b.
-   * Retained only for backward compatibility with pre-Wave-5C `App.tsx` / `App.test.tsx`.
-   */
+  linkedNotes?: readonly InspectorLinkedNote[];
+  matchedMemories?: readonly MemoryItem[];
+  linkedPapers?: readonly InspectorLinkedPaper[];
+  onSelectLink?: (target: InspectorLinkTarget) => void;
+  computeHosts?: readonly ComputeHost[];
+  computeJobs?: readonly ComputeJob[];
+  onSendJobToAssistant?: (payload: ComputeJobTroubleshootPayload) => void;
+  onRefreshCompute?: () => void;
   memoryItems?: readonly MemoryItem[];
-  /**
-   * @deprecated Shared memory management moved to KnowledgeScreen in NSH-8b.
-   * Omitting this prop (or setting `showLegacyMemory={false}`) hides the legacy memory card.
-   */
-  onSaveMemory?: (item: {
-    id?: string;
-    scope: "project" | "global";
-    title: string;
-    content: string;
-  }) => void;
-  /** Explicitly toggle legacy shared memory card (default: hidden unless `onSaveMemory` is supplied). */
+  onSaveMemory?: (item: { id?: string; scope: "project" | "global"; title: string; content: string }) => void;
   showLegacyMemory?: boolean;
-  /** Knowledge route: optional live diff text preview (card auto-hides when empty). */
   noteContext?: import("../knowledge/notes").NoteContext | null;
   knowledgeDiffText?: string | null;
-  /** Knowledge route: memory sedimentation proposals. */
   memoryProposals?: readonly MemoryProposal[];
-  /** Resolve a memory proposal (accept to project/global or dismiss, with optional inline edits). */
-  onResolveMemoryProposal?: (
-    id: string,
-    action: "accept_project" | "accept_global" | "dismiss",
-    options?: ResolveProposalOptions,
-  ) => void;
-  /** Knowledge route: Wiki / Knowledge sedimentation proposals. */
+  onResolveMemoryProposal?: (id: string, action: "accept_project" | "accept_global" | "dismiss", options?: ResolveProposalOptions) => void;
   knowledgeProposals?: readonly KnowledgeProposal[];
-  /** Optional proposal ID whose diff preview should open automatically. */
   defaultPreviewProposalId?: string;
-  /** Load full unified diff preview for a knowledge proposal. */
-  onPreviewKnowledgeProposal?: (
-    id: string,
-    projectCwd?: string,
-  ) => Promise<KnowledgeProposalPreview>;
-  /** Accept or reject a knowledge proposal (passes proposalHash & projectCwd). */
-  onResolveKnowledgeProposal?: (
-    id: string,
-    decision: "accept" | "reject",
-    options?: ResolveKnowledgeProposalOptions,
-  ) => Promise<boolean> | void;
-  /** Optional error message when resolving a proposal fails. */
+  onPreviewKnowledgeProposal?: (id: string, projectCwd?: string) => Promise<KnowledgeProposalPreview>;
+  onResolveKnowledgeProposal?: (id: string, decision: "accept" | "reject", options?: ResolveKnowledgeProposalOptions) => Promise<boolean> | void;
   proposalError?: string | null;
-  /** Dismiss the proposal error banner. */
   onClearProposalError?: () => void;
-  /** Available project spaces for explicit target-project selection when accepting a proposal. */
   projects?: readonly ProjectSpace[];
-  /** Current active project cwd (default target for accepting proposals to project). */
   activeProjectCwd?: string;
-  /** Optional active artifact preview metadata (replaces body with "产物名 + 返回"). */
   previewArtifact?: ArtifactPreviewInfo | null;
-  /** Preview body slot (code preview or LazyArtifactWebView). */
   artifactPreviewSlot?: JSX.Element;
-  /** Close artifact preview and return to default inspector content. */
   onCloseArtifactPreview?: () => void;
-  /** Generic coplanar right-pane slot (for Wave 5C: Bot SOUL/MEMORY editor, HPC logs, Skill guide). */
   customSlot?: JSX.Element;
-  /** Optional header title for `customSlot`. */
   customTitle?: string;
-  /** Compact/sheet mode flag. */
   inSheet?: boolean;
   testID?: string;
 }
 
 /**
- * Quiet Paper Light coplanar right inspector rail (`296pt` desktop width, `1px` left hairline)
- * with paper-ink `1px` rounded cards (`12px` radius, crisp white surface on warm paper canvas):
- * - Artifact preview mode: top row shows "产物名 + ← 返回", body shows preview slot.
- * - Custom slot mode: renders `customTitle` + `customSlot` coplanar (Bot docs, HPC logs, Skill guide).
- * - Conversation mode: auto-hiding Task/Todo card + Workspace Files card + Context Usage & Breakdown card.
- * - Projects mode: Workspace Directory Tree card + Recent Deliverables card.
- * - Knowledge mode: Unified Wiki + Memory Proposal Inbox.
+ * Unified 4-tab Right Inspector Workbench ("总览 / 关联 / 文件 / 算力") with low-glare
+ * Warm Alabaster / Soft Light Glass surfaces and full-pane ArtifactPreviewSlot overlay.
  */
 export function RightInspectorPane(props: RightInspectorPaneProps) {
   const zh = () => language() === "zh";
+  const internalTab = signal<InspectorTabId>(props.defaultTab ?? "overview");
+  const localLinkPreview = signal<{ info: ArtifactPreviewInfo; body: string } | null>(null);
+
+  const currentTab = (): InspectorTabId => props.activeTab ?? internalTab();
+  const selectTab = (tab: InspectorTabId) => {
+    internalTab.set(tab);
+    props.onTabChange?.(tab);
+  };
 
   const fileTree = createInspectorFileTree({
     getWorkspacePath: () => props.workspacePath,
     onSelectFile: (entry) => props.onSelectFile?.(entry),
     onListSubdir: props.onListSubdir ? (subPath) => props.onListSubdir!(subPath) : undefined,
+    onMentionFile: props.onMentionFile ? (entry) => props.onMentionFile!(entry) : undefined,
+    onCopyPath: props.onCopyFilePath ? (entry) => props.onCopyFilePath!(entry) : undefined,
   });
 
   const projectArtifacts = (): readonly WorkspaceEntry[] => {
     const raw = props.recentArtifacts ?? [];
     if (raw.length <= 1) return raw;
     const seen = new Set<string>();
-    return raw.filter((entry) => {
-      if (seen.has(entry.path)) return false;
-      seen.add(entry.path);
-      return true;
+    return raw.filter((entry) => (seen.has(entry.path) ? false : (seen.add(entry.path), true)));
+  };
+
+  const linkCount = () =>
+    countInspectorLinks({
+      linkedNotes: props.linkedNotes,
+      matchedMemories: props.matchedMemories,
+      linkedPapers: props.linkedPapers,
+      knowledgeProposals: props.knowledgeProposals,
+      memoryProposals: props.memoryProposals,
     });
+  const activeJobsCount = () => (props.computeJobs ?? []).filter((j) => j.state === "running" || j.state === "queued").length;
+  const activePreview = (): ArtifactPreviewInfo | null => props.previewArtifact ?? localLinkPreview()?.info ?? null;
+
+  const handleClosePreview = () => {
+    localLinkPreview.set(null);
+    props.onCloseArtifactPreview?.();
+  };
+
+  const handleSelectLink = (target: InspectorLinkTarget) => {
+    props.onSelectLink?.(target);
+    if (!props.previewArtifact) localLinkPreview.set(linkTargetToPreview(target, zh()));
   };
 
   const hasCustomSlot = () => props.mode === "custom" || Boolean(props.customSlot);
   const isKnowledgeMode = () => !hasCustomSlot() && props.mode === "knowledge";
   const isProjectsMode = () => !hasCustomSlot() && props.mode === "projects";
-  const isConversationMode = () =>
-    !hasCustomSlot() && !isKnowledgeMode() && !isProjectsMode();
+  const isConversationMode = () => !hasCustomSlot() && !isKnowledgeMode() && !isProjectsMode();
 
   return (
     <View
@@ -173,8 +173,8 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
         borderLeftColor: palette().border,
       }}
     >
-      {/* Priority 1: Full-pane Artifact / File Preview ("产物名 + 返回") */}
-      <If when={Boolean(props.previewArtifact)}>
+      {/* Priority 1: Full-pane Artifact / Linked Item Comparison Preview */}
+      <If when={Boolean(activePreview())}>
         <View testID="inspector-artifact-preview" style={{ flex: 1, backgroundColor: palette().surface }}>
           <View
             style={{
@@ -191,59 +191,42 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
             }}
           >
             <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
-              <Text
-                testID="inspector-artifact-title"
-                style={{
-                  fontSize: TYPOGRAPHY.fontSize.sm,
-                  fontWeight: "600",
-                  color: palette().ink,
-                  flexShrink: 1,
-                  numberOfLines: 1,
-                  textOverflow: "ellipsis",
-                }}
-              >
-                {props.previewArtifact?.title ?? ""}
+              <Text testID="inspector-artifact-title" style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                {activePreview()?.title ?? ""}
               </Text>
-              <If when={Boolean(props.previewArtifact?.kind)}>
-                <MetaTag>{props.previewArtifact?.kind ?? ""}</MetaTag>
+              <If when={Boolean(activePreview()?.kind)}>
+                <MetaTag>{activePreview()?.kind ?? ""}</MetaTag>
               </If>
             </View>
-            <V2Button
-              testID="inspector-artifact-close"
-              variant="ghost"
-              size="xs"
-              accessibilityLabel={shellStr("inspector.previewClose")}
-              onPress={() => props.onCloseArtifactPreview?.()}
-            >
+            <V2Button testID="inspector-artifact-close" variant="ghost" size="xs" accessibilityLabel={shellStr("inspector.previewClose")} onPress={handleClosePreview}>
               {shellStr("inspector.back")}
             </V2Button>
           </View>
           <Scroll style={{ flex: 1 }} contentStyle={{ padding: 12, gap: 8 }}>
-            <If when={Boolean(props.previewArtifact?.subtitle)}>
+            <If when={Boolean(activePreview()?.subtitle)}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}>
-                {props.previewArtifact?.subtitle ?? ""}
+                {activePreview()?.subtitle ?? ""}
               </Text>
             </If>
-            <If when={Boolean(props.artifactPreviewSlot)}>
+            <If when={Boolean(props.previewArtifact) && Boolean(props.artifactPreviewSlot)}>
               <View testID="inspector-artifact-slot">{props.artifactPreviewSlot}</View>
+            </If>
+            <If when={!props.previewArtifact && Boolean(localLinkPreview())}>
+              <View testID="inspector-link-preview-body" style={{ ...surfaceProps("card"), borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, padding: 10 }}>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 19, color: palette().ink }}>
+                  {localLinkPreview()?.body ?? ""}
+                </Text>
+              </View>
             </If>
           </Scroll>
         </View>
       </If>
 
-      {/* Priority 2: Generic Coplanar Custom Slot (Bot SOUL/MEMORY, HPC Logs, Skill Guide) */}
-      <If when={!props.previewArtifact && hasCustomSlot()}>
-        <Scroll
-          testID="inspector-custom-panel"
-          style={{ flex: 1 }}
-          contentStyle={{ paddingHorizontal: 14, paddingVertical: 12, gap: 10 }}
-        >
+      {/* Priority 2: Generic Coplanar Custom Slot */}
+      <If when={!activePreview() && hasCustomSlot()}>
+        <Scroll testID="inspector-custom-panel" style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 14, paddingVertical: 12, gap: 10 }}>
           <If when={Boolean(props.customTitle)}>
-            <CardFrame
-              density="compact"
-              testID="inspector-custom-card"
-              title={props.customTitle ?? shellStr("inspector.title")}
-            >
+            <CardFrame density="compact" testID="inspector-custom-card" title={props.customTitle ?? shellStr("inspector.title")}>
               <View>{props.customSlot}</View>
             </CardFrame>
           </If>
@@ -253,63 +236,29 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
         </Scroll>
       </If>
 
-      {/* Priority 3: Projects Mode Inspector (Single Workspace Files Tree + Conditional Deliverables) */}
-      <If when={!props.previewArtifact && isProjectsMode()}>
-        <Scroll
-          testID="inspector-projects-panel"
-          style={{ flex: 1 }}
-          contentStyle={{ paddingHorizontal: 12, paddingVertical: 12, gap: 10 }}
-        >
-          <CardFrame
-            density="compact"
-            testID="inspector-files-panel"
-            title={zh() ? "工作区文件" : "Workspace Files"}
-            trailing={<MetaTag>{`${fileTree.visibleCount(props.workspaceFiles)}`}</MetaTag>}
-          >
+      {/* Priority 3: Projects Mode Inspector */}
+      <If when={!activePreview() && isProjectsMode()}>
+        <Scroll testID="inspector-projects-panel" style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 12, paddingVertical: 12, gap: 10 }}>
+          <CardFrame density="compact" testID="inspector-files-panel" title={zh() ? "工作区文件" : "Workspace Files"} trailing={<MetaTag>{`${fileTree.visibleCount(props.workspaceFiles)}`}</MetaTag>}>
             <View style={{ gap: 6 }}>
               <If when={Boolean(props.workspacePath)}>
-                <Text
-                  testID="inspector-workspace-path"
-                  style={{
-                    fontSize: 10,
-                    fontFamily: "monospace",
-                    color: palette().inkSubtle,
-                    numberOfLines: 1,
-                    textOverflow: "ellipsis",
-                  }}
-                >
+                <Text testID="inspector-workspace-path" style={{ fontSize: 10, fontFamily: "monospace", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
                   {props.workspacePath ?? ""}
                 </Text>
               </If>
-              {fileTree.renderRows(
-                props.workspaceFiles,
-                shellStr("inspector.filesEmpty"),
-                "inspector-file",
-                true,
-              )}
+              {fileTree.renderRows(props.workspaceFiles, shellStr("inspector.filesEmpty"), "inspector-file", true)}
             </View>
           </CardFrame>
-
           <If when={projectArtifacts().length > 0}>
-            <CardFrame
-              density="compact"
-              testID="inspector-projects-artifacts"
-              title={shellStr("inspector.sectionProjectArtifacts")}
-              trailing={<MetaTag>{`${projectArtifacts().length}`}</MetaTag>}
-            >
-              {fileTree.renderRows(
-                projectArtifacts(),
-                shellStr("inspector.artifactsEmpty"),
-                "inspector-artifact-row",
-                false,
-              )}
+            <CardFrame density="compact" testID="inspector-projects-artifacts" title={shellStr("inspector.sectionProjectArtifacts")} trailing={<MetaTag>{`${projectArtifacts().length}`}</MetaTag>}>
+              {fileTree.renderRows(projectArtifacts(), shellStr("inspector.artifactsEmpty"), "inspector-artifact-row", false)}
             </CardFrame>
           </If>
         </Scroll>
       </If>
 
-      {/* Priority 4: Knowledge Route Inspector — Unified Wiki + Memory Proposal Inbox */}
-      <If when={!props.previewArtifact && isKnowledgeMode()}>
+      {/* Priority 4: Knowledge Route Inspector */}
+      <If when={!activePreview() && isKnowledgeMode()}>
         <InspectorProposalsPanel
           modeKey={props.mode}
           memoryProposals={props.memoryProposals}
@@ -326,42 +275,101 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
         />
       </If>
 
-      {/* Priority 5: Conversation Default Inspector (Auto-Hiding Task + Files + Context Breakdown) */}
-      <If when={!props.previewArtifact && isConversationMode()}>
-        <Scroll
-          testID="inspector-conversation-panel"
-          style={{ flex: 1 }}
-          contentStyle={{ paddingHorizontal: 12, paddingVertical: 12, gap: 10 }}
-        >
-          <InspectorTaskCard
-            isRunning={props.isRunning}
-            stageSummary={props.stageSummary}
-            todos={props.todos}
-          />
+      {/* Priority 5: Conversation Unified 4-Tab Workbench (总览 / 关联 / 文件 / 算力) */}
+      <If when={!activePreview() && isConversationMode()}>
+        <View testID="inspector-conversation-panel" style={{ flex: 1, minHeight: 0 }}>
+          <View style={{ paddingHorizontal: 10, paddingTop: 10, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: palette().border }}>
+            <Segmented<InspectorTabId>
+              testID="inspector-tabs"
+              label={zh() ? "右栏工作台页签" : "Inspector workbench tabs"}
+              size="sm"
+              fullWidth
+              value={currentTab()}
+              onChange={selectTab}
+              options={[
+                { value: "overview", label: zh() ? "总览" : "Overview", testID: "inspector-tab-overview" },
+                { value: "links", label: zh() ? "关联" : "Links", count: linkCount() > 0 ? linkCount() : undefined, testID: "inspector-tab-links" },
+                { value: "files", label: zh() ? "文件" : "Files", testID: "inspector-tab-files" },
+                { value: "compute", label: zh() ? "算力" : "Compute", count: activeJobsCount() > 0 ? activeJobsCount() : undefined, testID: "inspector-tab-compute" },
+              ]}
+            />
+          </View>
 
-          <CardFrame
-            density="compact"
-            testID="inspector-files-panel"
-            title={shellStr("inspector.sectionFiles")}
-            trailing={<MetaTag>{`${fileTree.visibleCount(props.workspaceFiles)}`}</MetaTag>}
-          >
-            {fileTree.renderRows(
-              props.workspaceFiles,
-              shellStr("inspector.filesEmpty"),
-              "inspector-file",
-              true,
-            )}
-          </CardFrame>
+          <Scroll style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 12, paddingVertical: 10, gap: 10 }}>
+            <If when={currentTab() === "overview"}>
+              <InspectorTaskCard isRunning={props.isRunning} stageSummary={props.stageSummary} todos={props.todos} />
+              <CardFrame density="compact" testID="inspector-files-panel" title={shellStr("inspector.sectionFiles")} trailing={<MetaTag>{`${fileTree.visibleCount(props.workspaceFiles)}`}</MetaTag>}>
+                {fileTree.renderRows(props.workspaceFiles, shellStr("inspector.filesEmpty"), "inspector-file", true)}
+              </CardFrame>
+              <InspectorContextCard contextUsage={props.contextUsage} />
+              <If when={Boolean(props.onCompactContext)}>
+                <V2Button testID="inspector-compact-context-btn" variant="secondary" size="xs" disabled={props.compactingContext} onPress={() => props.onCompactContext?.()}>
+                  {props.compactingContext ? (zh() ? "正在压缩上下文…" : "Compacting context…") : zh() ? "一键压缩上下文" : "Compact Context"}
+                </V2Button>
+              </If>
+              <If when={(props.subagents?.length ?? 0) > 0}>
+                <CardFrame density="compact" testID="inspector-subagents-panel" title={zh() ? "子助手状态" : "Subagents"} trailing={<MetaTag>{String(props.subagents?.length ?? 0)}</MetaTag>}>
+                  <View style={{ gap: 6 }}>
+                    <Each of={props.subagents ?? []} key={(s) => s.id}>
+                      {(sub) => (
+                        <View testID={`inspector-subagent-${sub().id}`} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                          <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                            {sub().summary ? `${sub().name} · ${sub().summary}` : sub().name}
+                          </Text>
+                          <StatusChip tone={sub().status === "running" ? "working" : sub().status === "failed" ? "err" : sub().status === "done" ? "ok" : "idle"}>
+                            {sub().status}
+                          </StatusChip>
+                        </View>
+                      )}
+                    </Each>
+                  </View>
+                </CardFrame>
+              </If>
+              <InspectorLegacyMemoryCard modeKey={props.mode} memoryItems={props.memoryItems} onSaveMemory={props.onSaveMemory} showLegacyMemory={props.showLegacyMemory} />
+            </If>
 
-          <InspectorContextCard contextUsage={props.contextUsage} />
+            <If when={currentTab() === "links"}>
+              <InspectorLinksTab
+                linkedNotes={props.linkedNotes}
+                matchedMemories={props.matchedMemories}
+                linkedPapers={props.linkedPapers}
+                knowledgeProposals={props.knowledgeProposals}
+                memoryProposals={props.memoryProposals}
+                onSelectLink={handleSelectLink}
+              />
+            </If>
 
-          <InspectorLegacyMemoryCard
-            modeKey={props.mode}
-            memoryItems={props.memoryItems}
-            onSaveMemory={props.onSaveMemory}
-            showLegacyMemory={props.showLegacyMemory}
-          />
-        </Scroll>
+            <If when={currentTab() === "files"}>
+              <View testID="inspector-files-tab" style={{ gap: 10 }}>
+                <CardFrame density="compact" testID="inspector-files-tree-card" title={zh() ? "工作目录文件树" : "Workspace Files"} trailing={<MetaTag>{`${fileTree.visibleCount(props.workspaceFiles)}`}</MetaTag>}>
+                  <View style={{ gap: 6 }}>
+                    <If when={Boolean(props.workspacePath)}>
+                      <Text testID="inspector-files-workspace-path" style={{ fontSize: 10, fontFamily: "monospace", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                        {props.workspacePath ?? ""}
+                      </Text>
+                    </If>
+                    {fileTree.renderRows(props.workspaceFiles, shellStr("inspector.filesEmpty"), "inspector-tree-file", true)}
+                  </View>
+                </CardFrame>
+                <If when={projectArtifacts().length > 0}>
+                  <CardFrame density="compact" testID="inspector-files-artifacts" title={shellStr("inspector.sectionProjectArtifacts")} trailing={<MetaTag>{`${projectArtifacts().length}`}</MetaTag>}>
+                    {fileTree.renderRows(projectArtifacts(), shellStr("inspector.artifactsEmpty"), "inspector-tree-artifact", false)}
+                  </CardFrame>
+                </If>
+              </View>
+            </If>
+
+            <If when={currentTab() === "compute"}>
+              <InspectorComputeTab
+                hosts={props.computeHosts}
+                jobs={props.computeJobs}
+                workspacePath={props.workspacePath}
+                onSendJobToAssistant={props.onSendJobToAssistant}
+                onRefresh={props.onRefreshCompute}
+              />
+            </If>
+          </Scroll>
+        </View>
       </If>
     </View>
   );

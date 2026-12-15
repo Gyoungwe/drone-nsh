@@ -1,16 +1,12 @@
 import { Clipboard, effect, openUrl, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import type { DroneClient, LiteratureRecord } from "../../client";
+import type { DroneClient, LiteratureAnnotation, LiteratureRecord } from "../../client";
+import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
-import {
-  InlineBanner,
-  MetaTag,
-  Segmented,
-  StatusChip,
-  V2Button,
-} from "../../primitives";
+import { InlineBanner, MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { formatAnnotationsMarkdown } from "./annotations";
 import { formatBibTeX, hasValidPaperYear } from "./bibtex";
 import { isLocalPdf } from "./LazyArtifactWebView";
 import { PaperAskCard, type PaperQaTurn } from "./LiteratureReaderView";
@@ -19,33 +15,90 @@ import { lt } from "./strings";
 
 export type AbstractViewMode = "zh" | "en" | "bilingual";
 
+export interface AskDronePaperContext {
+  readonly mode: "current" | "new";
+  readonly paperId: string;
+  readonly title: string;
+  readonly year?: number;
+  readonly doi: string;
+  readonly pdfPath?: string;
+  readonly annotations?: readonly LiteratureAnnotation[];
+  readonly excerpt?: string;
+}
+
+export interface LiteratureNotice {
+  readonly tone: "ok" | "warn" | "err";
+  readonly message: string;
+  readonly notePath?: string;
+}
+
+export function buildAskDronePaperContext(
+  paper: LiteratureRecord,
+  mode: "current" | "new",
+  annotations?: readonly LiteratureAnnotation[],
+  excerpt?: string,
+): AskDronePaperContext {
+  const local = isLocalPdf(paper.previewKind, paper.previewPath);
+  return {
+    mode,
+    paperId: paper.id,
+    title: paper.title,
+    ...(hasValidPaperYear(paper.year) ? { year: paper.year } : {}),
+    doi: paper.doi,
+    ...(local && paper.previewPath ? { pdfPath: paper.previewPath } : {}),
+    ...(annotations && annotations.length > 0 ? { annotations } : {}),
+    ...(excerpt?.trim() ? { excerpt: excerpt.trim() } : {}),
+  };
+}
+
+export function buildLiteratureNotePayload(
+  paper: LiteratureRecord,
+  annotations?: readonly LiteratureAnnotation[],
+): Parameters<NonNullable<DroneClient["literature"]["saveExcerptToVault"]>>[1] {
+  const metaLines = [
+    paper.authors ? `- **Authors**: ${paper.authors}` : "",
+    paper.journal ? `- **Journal**: ${paper.journal}` : "",
+    hasValidPaperYear(paper.year) ? `- **Year**: ${paper.year}` : "",
+    paper.doi.trim() ? `- **DOI**: ${paper.doi.trim()}` : "",
+  ].filter(Boolean);
+  const sections = [
+    metaLines.length > 0 ? metaLines.join("\n") : "",
+    paper.abstractZh.trim() ? `## 中文摘要\n\n${paper.abstractZh.trim()}` : "",
+    paper.abstractEn.trim() ? `## Abstract\n\n${paper.abstractEn.trim()}` : "",
+    annotations && annotations.length > 0 ? formatAnnotationsMarkdown(paper, annotations) : "",
+  ].filter(Boolean);
+  const tags = ["literature", "drone-note/1", ...(paper.category ? [paper.category] : [])];
+  return {
+    title: paper.title,
+    page: paper.lastPage ?? 1,
+    qaSummary: sections.join("\n\n") || paper.title,
+    tags,
+  };
+}
+
 export interface LiteratureDetailPaneProps {
   paper: LiteratureRecord | null;
   client?: DroneClient;
   loading?: boolean;
-  /** Available width for this detail pane; < 460px stacks bilingual abstracts vertically. */
   paneWidth?: number;
   abstractMode: AbstractViewMode;
   inlineAskOpen?: boolean;
   qaHistory?: readonly PaperQaTurn[];
+  annotations?: readonly LiteratureAnnotation[];
   onAbstractModeChange: (mode: AbstractViewMode) => void;
   onOpenPreview: (paper: LiteratureRecord) => void;
   onOpenInlineAsk?: (paper: LiteratureRecord) => void;
   onAppendQaTurn?: (paperId: string, turn: PaperQaTurn) => void;
-  onAskDroneAboutPaper?: (paper: LiteratureRecord) => void;
+  onAskDroneAboutPaper?: (paper: LiteratureRecord, context?: AskDronePaperContext) => void;
+  onOpenInKnowledge?: (notePath: string) => void;
+  onNotify?: (notice: LiteratureNotice) => void;
   onPaperUpdated?: (paper: LiteratureRecord) => void;
   onPaperDeleted?: (paperId: string) => void;
   testID?: string;
 }
 
-/**
- * Paper Light Detail Pane:
- * - Single clean surface with 1px hairline dividers (no nested white-box-in-white-box).
- * - Complete metadata management: inline edit, delete with inline confirmation, conflict re-verify/apply Crossref,
- *   AI bilingual summary generation, BibTeX & DOI copy, and browser open for non-local HTML/DOI records.
- * - Automatically stacks bilingual abstracts vertically when `paneWidth < 460`.
- */
 export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
+  const zh = () => language() === "zh";
   const editing = signal<boolean>(false);
   const draftTitle = signal<string>("");
   const draftCategory = signal<string>("");
@@ -57,6 +110,8 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
   const deleting = signal<boolean>(false);
   const reverifying = signal<boolean>(false);
   const generatingSummary = signal<boolean>(false);
+  const savingVault = signal<boolean>(false);
+  const vaultBanner = signal<{ tone: "ok" | "warn"; text: string; path?: string } | null>(null);
   const feedbackMsg = signal<string | null>(null);
   const actionErr = signal<string | null>(null);
 
@@ -71,6 +126,8 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
     deleting.set(false);
     reverifying.set(false);
     generatingSummary.set(false);
+    savingVault.set(false);
+    vaultBanner.set(null);
     feedbackMsg.set(null);
     actionErr.set(null);
   });
@@ -128,9 +185,7 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
           title: draftTitle().trim() || paper.title,
           category: draftCategory().trim() || undefined,
           doi: draftDoi().trim(),
-          ...(Number.isFinite(parsedYear) && parsedYear > 1800 && parsedYear < 2200
-            ? { year: parsedYear }
-            : {}),
+          ...(Number.isFinite(parsedYear) && parsedYear > 1800 && parsedYear < 2200 ? { year: parsedYear } : {}),
         });
         props.onPaperUpdated?.(updated);
         editing.set(false);
@@ -197,11 +252,50 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
     })();
   };
 
+  const handleSaveToVault = () => {
+    const paper = props.paper;
+    const client = props.client;
+    if (!paper || !client?.literature.saveExcerptToVault) return;
+    const paperId = paper.id;
+    savingVault.set(true);
+    vaultBanner.set(null);
+    void (async () => {
+      try {
+        const res = await client.literature.saveExcerptToVault!(
+          paperId,
+          buildLiteratureNotePayload(paper, props.annotations),
+        );
+        if (props.paper?.id !== paperId) return;
+        const msg = lt("lit.savedToVaultBanner", { path: res.path });
+        vaultBanner.set({ tone: "ok", text: msg, path: res.path });
+        props.onNotify?.({ tone: "ok", message: msg, notePath: res.path });
+      } catch (err) {
+        if (props.paper?.id !== paperId) return;
+        const code = (err as { code?: unknown } | null)?.code;
+        const raw = err instanceof Error ? err.message : String(err ?? "");
+        const noVault =
+          code === "VAULT_NOT_BOUND" || /no vault|vault not bound|bind a knowledge vault|NOT_FOUND/i.test(raw);
+        const msg = noVault
+          ? lt("lit.saveToVaultNoVault")
+          : actionError(err, "沉淀知识笔记失败，请稍后重试。", "Failed to save knowledge note.");
+        vaultBanner.set({ tone: "warn", text: msg });
+        props.onNotify?.({ tone: "warn", message: msg });
+      } finally {
+        if (props.paper?.id === paperId) savingVault.set(false);
+      }
+    })();
+  };
+
+  const handleAskSession = (mode: "current" | "new") => {
+    const paper = props.paper;
+    if (!paper) return;
+    props.onAskDroneAboutPaper?.(paper, buildAskDronePaperContext(paper, mode, props.annotations));
+  };
+
   const handleCopyBibtex = () => {
     const paper = props.paper;
     if (!paper) return;
-    const text = formatBibTeX(paper);
-    void Clipboard.writeText(text).catch(() => {});
+    void Clipboard.writeText(formatBibTeX(paper)).catch(() => {});
     flashFeedback(lt("lit.copiedBibtex"));
   };
 
@@ -248,12 +342,7 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
             <View style={{ gap: 6 }}>
               <Text
                 testID="lit-detail-title"
-                style={{
-                  fontSize: TYPOGRAPHY.fontSize.lg,
-                  fontWeight: "600",
-                  color: palette().ink,
-                  lineHeight: 23,
-                }}
+                style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink, lineHeight: 23 }}
               >
                 {props.paper?.title ?? ""}
               </Text>
@@ -261,25 +350,12 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
                 {props.paper?.authors ?? ""}
               </Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-                <If when={Boolean(props.paper?.journal?.trim())}>
-                  <MetaTag>{props.paper?.journal ?? ""}</MetaTag>
-                </If>
-                <If when={hasValidPaperYear(props.paper?.year)}>
-                  <MetaTag testID="lit-detail-year">{String(props.paper?.year)}</MetaTag>
-                </If>
-                <If when={Boolean(props.paper?.doi?.trim())}>
-                  <MetaTag>{`DOI: ${props.paper?.doi ?? ""}`}</MetaTag>
-                </If>
-                <If when={Boolean(props.paper?.category)}>
-                  <MetaTag testID="lit-detail-category">{props.paper?.category ?? ""}</MetaTag>
-                </If>
+                <If when={Boolean(props.paper?.journal?.trim())}><MetaTag>{props.paper?.journal ?? ""}</MetaTag></If>
+                <If when={hasValidPaperYear(props.paper?.year)}><MetaTag testID="lit-detail-year">{String(props.paper?.year)}</MetaTag></If>
+                <If when={Boolean(props.paper?.doi?.trim())}><MetaTag>{`DOI: ${props.paper?.doi ?? ""}`}</MetaTag></If>
+                <If when={Boolean(props.paper?.category)}><MetaTag testID="lit-detail-category">{props.paper?.category ?? ""}</MetaTag></If>
                 <If when={Boolean(props.paper?.pageCount)}>
-                  <MetaTag>
-                    {lt("lit.readingProgress", {
-                      current: props.paper?.lastPage ?? 1,
-                      total: props.paper?.pageCount ?? 1,
-                    })}
-                  </MetaTag>
+                  <MetaTag>{lt("lit.readingProgress", { current: props.paper?.lastPage ?? 1, total: props.paper?.pageCount ?? 1 })}</MetaTag>
                 </If>
               </View>
             </View>
@@ -288,71 +364,24 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
           <If when={editing()}>
             <View
               testID="lit-detail-edit-form"
-              style={{
-                gap: 8,
-                paddingBottom: 10,
-                borderBottomWidth: 1,
-                borderBottomColor: palette().border,
-              }}
+              style={{ gap: 8, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: palette().border }}
             >
-              <Input
-                testID="lit-edit-title-input"
-                value={draftTitle()}
-                placeholder={lt("lit.colTitle")}
-                onChange={(e) => draftTitle.set(e.value)}
-                style={fieldStyle({ density: "compact" })}
-              />
+              <Input testID="lit-edit-title-input" value={draftTitle()} placeholder={lt("lit.colTitle")} onChange={(e) => draftTitle.set(e.value)} style={fieldStyle({ density: "compact" })} />
               <View style={{ flexDirection: "row", gap: 8 }}>
-                <Input
-                  testID="lit-edit-category-input"
-                  value={draftCategory()}
-                  placeholder={lt("lit.importCategoryPlaceholder")}
-                  onChange={(e) => draftCategory.set(e.value)}
-                  style={{ ...fieldStyle({ density: "compact" }), flex: 1 }}
-                />
-                <Input
-                  testID="lit-edit-year-input"
-                  value={draftYear()}
-                  placeholder={lt("lit.colYear")}
-                  onChange={(e) => draftYear.set(e.value)}
-                  style={{ ...fieldStyle({ density: "compact" }), width: 84 }}
-                />
+                <Input testID="lit-edit-category-input" value={draftCategory()} placeholder={lt("lit.importCategoryPlaceholder")} onChange={(e) => draftCategory.set(e.value)} style={{ ...fieldStyle({ density: "compact" }), flex: 1 }} />
+                <Input testID="lit-edit-year-input" value={draftYear()} placeholder={lt("lit.colYear")} onChange={(e) => draftYear.set(e.value)} style={{ ...fieldStyle({ density: "compact" }), width: 84 }} />
               </View>
-              <Input
-                testID="lit-edit-doi-input"
-                value={draftDoi()}
-                placeholder="DOI"
-                onChange={(e) => draftDoi.set(e.value)}
-                style={fieldStyle({ density: "compact" })}
-              />
+              <Input testID="lit-edit-doi-input" value={draftDoi()} placeholder="DOI" onChange={(e) => draftDoi.set(e.value)} style={fieldStyle({ density: "compact" })} />
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <V2Button
-                  variant="primary"
-                  size="sm"
-                  testID="lit-edit-save-btn"
-                  disabled={savingMeta()}
-                  onPress={saveEdit}
-                >
-                  {lt("lit.btnSaveMeta")}
-                </V2Button>
-                <V2Button
-                  variant="ghost"
-                  size="sm"
-                  testID="lit-edit-cancel-btn"
-                  onPress={() => editing.set(false)}
-                >
-                  {lt("lit.btnCancelEdit")}
-                </V2Button>
+                <V2Button variant="primary" size="sm" testID="lit-edit-save-btn" disabled={savingMeta()} onPress={saveEdit}>{lt("lit.btnSaveMeta")}</V2Button>
+                <V2Button variant="ghost" size="sm" testID="lit-edit-cancel-btn" onPress={() => editing.set(false)}>{lt("lit.btnCancelEdit")}</V2Button>
               </View>
             </View>
           </If>
 
-          {/* DOI Verification Status + Conflict Closure Actions */}
+          {/* DOI Verification Status */}
           <View style={{ gap: 8 }}>
-            <StatusChip
-              tone={verificationTone(props.paper?.verification ?? "pending")}
-              testID="lit-detail-verification"
-            >
+            <StatusChip tone={verificationTone(props.paper?.verification ?? "pending")} testID="lit-detail-verification">
               {verificationLabel(props.paper?.verification ?? "pending")}
             </StatusChip>
             <If when={props.paper?.verification === "conflict"}>
@@ -361,24 +390,8 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
                 title={lt("lit.verifyTitleConflict")}
                 actions={
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                    <V2Button
-                      variant="secondary"
-                      size="xs"
-                      testID="lit-reverify-btn"
-                      disabled={reverifying()}
-                      onPress={() => handleReverify(false)}
-                    >
-                      {lt("lit.btnReverify")}
-                    </V2Button>
-                    <V2Button
-                      variant="primary"
-                      size="xs"
-                      testID="lit-apply-suggested-btn"
-                      disabled={reverifying()}
-                      onPress={() => handleReverify(true)}
-                    >
-                      {lt("lit.btnApplySuggested")}
-                    </V2Button>
+                    <V2Button variant="secondary" size="xs" testID="lit-reverify-btn" disabled={reverifying()} onPress={() => handleReverify(false)}>{lt("lit.btnReverify")}</V2Button>
+                    <V2Button variant="primary" size="xs" testID="lit-apply-suggested-btn" disabled={reverifying()} onPress={() => handleReverify(true)}>{lt("lit.btnApplySuggested")}</V2Button>
                   </View>
                 }
               >
@@ -389,17 +402,7 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
               <InlineBanner
                 tone="info"
                 title={lt("lit.verifyTitlePending")}
-                actions={
-                  <V2Button
-                    variant="secondary"
-                    size="xs"
-                    testID="lit-reverify-btn"
-                    disabled={reverifying()}
-                    onPress={() => handleReverify(false)}
-                  >
-                    {lt("lit.btnReverify")}
-                  </V2Button>
-                }
+                actions={<V2Button variant="secondary" size="xs" testID="lit-reverify-btn" disabled={reverifying()} onPress={() => handleReverify(false)}>{lt("lit.btnReverify")}</V2Button>}
               >
                 {props.paper ? verificationDescription(props.paper) : ""}
               </InlineBanner>
@@ -411,88 +414,106 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
             </If>
           </View>
 
-          {/* Clean Action Bar */}
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-            <If when={localPdf()}>
+          {/* Action Bar: Read + Ask Drone (In-Page / Current Chat / New Session) + Save to Knowledge Vault */}
+          <View style={{ gap: 8 }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+              <If when={localPdf()}>
+                <V2Button variant="primary" size="sm" testID="lit-open-preview-btn" onPress={() => { if (props.paper) props.onOpenPreview(props.paper); }}>
+                  {lt("lit.btnOpenPdf")}
+                </V2Button>
+              </If>
+              <If when={!localPdf()}>
+                <V2Button variant="primary" size="sm" testID="lit-open-browser-btn" onPress={() => { if (props.paper) void openUrl(browserUrl(props.paper)); }}>
+                  {lt("lit.btnOpenBrowser")}
+                </V2Button>
+              </If>
+
               <V2Button
-                variant="primary"
+                variant="secondary"
                 size="sm"
-                testID="lit-open-preview-btn"
+                testID="lit-ask-drone-btn"
                 onPress={() => {
-                  if (props.paper) props.onOpenPreview(props.paper);
+                  if (!props.paper) return;
+                  props.onOpenInlineAsk?.(props.paper);
+                  props.onAskDroneAboutPaper?.(props.paper, buildAskDronePaperContext(props.paper, "current", props.annotations));
                 }}
               >
-                {lt("lit.btnOpenPdf")}
+                {lt("lit.btnAskDrone")}
               </V2Button>
-            </If>
-            <If when={!localPdf()}>
-              <V2Button
-                variant="primary"
-                size="sm"
-                testID="lit-open-browser-btn"
-                onPress={() => {
-                  if (props.paper) void openUrl(browserUrl(props.paper));
-                }}
-              >
-                {lt("lit.btnOpenBrowser")}
-              </V2Button>
-            </If>
 
-            <V2Button
-              variant="secondary"
-              size="sm"
-              testID="lit-ask-drone-btn"
-              onPress={() => {
-                if (!props.paper) return;
-                props.onOpenInlineAsk?.(props.paper);
-                props.onAskDroneAboutPaper?.(props.paper);
-              }}
-            >
-              {lt("lit.btnAskDrone")}
-            </V2Button>
+              <If when={Boolean(props.client?.literature.saveExcerptToVault)}>
+                <V2Button
+                  variant="secondary"
+                  size="sm"
+                  testID="lit-save-to-vault-btn"
+                  disabled={savingVault()}
+                  onPress={handleSaveToVault}
+                >
+                  {savingVault()
+                    ? lt("lit.savingToVault")
+                    : zh()
+                      ? "一键沉淀为知识笔记"
+                      : "Save to Knowledge Note"}
+                </V2Button>
+              </If>
 
-            <V2Button
-              variant="ghost"
-              size="sm"
-              testID="lit-copy-bibtex-btn"
-              onPress={handleCopyBibtex}
-            >
-              {lt("lit.btnCopyBibtex")}
-            </V2Button>
+              <V2Button variant="ghost" size="sm" testID="lit-copy-bibtex-btn" onPress={handleCopyBibtex}>{lt("lit.btnCopyBibtex")}</V2Button>
+              <If when={Boolean(props.paper?.doi?.trim())}>
+                <V2Button variant="ghost" size="sm" testID="lit-copy-doi-btn" onPress={handleCopyDoi}>{lt("lit.btnCopyDoi")}</V2Button>
+              </If>
+              <If when={Boolean(props.client?.literature.update) && !editing()}>
+                <V2Button variant="ghost" size="sm" testID="lit-edit-meta-btn" onPress={startEdit}>{lt("lit.btnEditMeta")}</V2Button>
+              </If>
+              <If when={Boolean(props.client?.literature.remove) && !confirmDelete()}>
+                <V2Button variant="ghost" size="sm" testID="lit-delete-btn" onPress={() => confirmDelete.set(true)}>{lt("lit.btnDelete")}</V2Button>
+              </If>
+            </View>
 
-            <If when={Boolean(props.paper?.doi?.trim())}>
-              <V2Button
-                variant="ghost"
-                size="sm"
-                testID="lit-copy-doi-btn"
-                onPress={handleCopyDoi}
-              >
-                {lt("lit.btnCopyDoi")}
-              </V2Button>
-            </If>
-
-            <If when={Boolean(props.client?.literature.update) && !editing()}>
-              <V2Button
-                variant="ghost"
-                size="sm"
-                testID="lit-edit-meta-btn"
-                onPress={startEdit}
-              >
-                {lt("lit.btnEditMeta")}
-              </V2Button>
-            </If>
-
-            <If when={Boolean(props.client?.literature.remove) && !confirmDelete()}>
-              <V2Button
-                variant="ghost"
-                size="sm"
-                testID="lit-delete-btn"
-                onPress={() => confirmDelete.set(true)}
-              >
-                {lt("lit.btnDelete")}
-              </V2Button>
+            {/* Dual-mode Ask Drone Session Bridge */}
+            <If when={Boolean(props.onAskDroneAboutPaper)}>
+              <View testID="lit-ask-drone-bridge" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                <V2Button
+                  variant="ghost"
+                  size="xs"
+                  testID="lit-ask-current-session-btn"
+                  onPress={() => handleAskSession("current")}
+                >
+                  {zh() ? "引用到当前会话" : "Reference in Current Chat"}
+                </V2Button>
+                <V2Button
+                  variant="ghost"
+                  size="xs"
+                  testID="lit-ask-new-session-btn"
+                  onPress={() => handleAskSession("new")}
+                >
+                  {zh() ? "新建文献研究会话" : "New Research Session"}
+                </V2Button>
+              </View>
             </If>
           </View>
+
+          {/* Vault Save Inline Feedback Banner with Jump to Knowledge */}
+          <If when={vaultBanner() !== null}>
+            <InlineBanner
+              tone={vaultBanner()?.tone === "ok" ? "ok" : "warn"}
+              testID="lit-detail-vault-banner"
+              title={zh() ? "沉淀为知识笔记" : "Save to Knowledge Note"}
+              actions={
+                vaultBanner()?.tone === "ok" && vaultBanner()?.path ? (
+                  <V2Button
+                    testID="lit-detail-open-vault-btn"
+                    variant="secondary"
+                    size="xs"
+                    onPress={() => props.onOpenInKnowledge?.(vaultBanner()!.path!)}
+                  >
+                    {zh() ? "在知识库打开" : "Open in Knowledge"}
+                  </V2Button>
+                ) : undefined
+              }
+            >
+              {vaultBanner()?.text ?? ""}
+            </InlineBanner>
+          </If>
 
           {/* Inline Delete Confirmation */}
           <If when={confirmDelete()}>
@@ -511,55 +532,26 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
                 backgroundColor: palette().canvas,
               }}
             >
-              <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink }}>
-                {props.paper?.title ?? ""}
-              </Text>
+              <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink }}>{props.paper?.title ?? ""}</Text>
               <View style={{ flexDirection: "row", gap: 6 }}>
-                <V2Button
-                  variant="ghost"
-                  size="xs"
-                  testID="lit-delete-cancel-btn"
-                  onPress={() => confirmDelete.set(false)}
-                >
-                  {lt("lit.btnCancelEdit")}
-                </V2Button>
-                <V2Button
-                  variant="destructive"
-                  size="xs"
-                  testID="lit-delete-confirm-btn"
-                  disabled={deleting()}
-                  onPress={handleDelete}
-                >
-                  {lt("lit.btnConfirmDelete")}
-                </V2Button>
+                <V2Button variant="ghost" size="xs" testID="lit-delete-cancel-btn" onPress={() => confirmDelete.set(false)}>{lt("lit.btnCancelEdit")}</V2Button>
+                <V2Button variant="destructive" size="xs" testID="lit-delete-confirm-btn" disabled={deleting()} onPress={handleDelete}>{lt("lit.btnConfirmDelete")}</V2Button>
               </View>
             </View>
           </If>
 
           <If when={feedbackMsg() !== null}>
-            <Text
-              testID="lit-detail-feedback"
-              style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().ok }}
-            >
+            <Text testID="lit-detail-feedback" style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().ok }}>
               {feedbackMsg() ?? ""}
             </Text>
           </If>
 
           <If when={actionErr() !== null}>
-            <InlineBanner tone="err" title={lt("lit.loadErrorTitle")}>
-              {actionErr() ?? ""}
-            </InlineBanner>
+            <InlineBanner tone="err" title={lt("lit.loadErrorTitle")}>{actionErr() ?? ""}</InlineBanner>
           </If>
 
-          {/* Paper Light Bilingual Abstract (single surface + 1px hairline, auto-stacks on < 460px) */}
-          <View
-            style={{
-              gap: 10,
-              paddingTop: 12,
-              borderTopWidth: 1,
-              borderTopColor: palette().border,
-            }}
-          >
+          {/* Bilingual Abstract */}
+          <View style={{ gap: 10, paddingTop: 12, borderTopWidth: 1, borderTopColor: palette().border }}>
             <If when={hasZh() && hasEn()}>
               <Segmented<AbstractViewMode>
                 testID="lit-abstract-segmented"
@@ -579,57 +571,23 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                 <Text style={{ fontSize: 12, color: palette().inkMuted }}>{lt("lit.noAbstract")}</Text>
                 <If when={Boolean(props.client?.literature.generateSummary)}>
-                  <V2Button
-                    variant="secondary"
-                    size="xs"
-                    testID="lit-generate-summary-btn"
-                    disabled={generatingSummary()}
-                    onPress={handleGenerateSummary}
-                  >
+                  <V2Button variant="secondary" size="xs" testID="lit-generate-summary-btn" disabled={generatingSummary()} onPress={handleGenerateSummary}>
                     {generatingSummary() ? lt("lit.generatingSummary") : lt("lit.generateSummary")}
                   </V2Button>
                 </If>
               </View>
             </If>
 
-            <View
-              testID="lit-abstract-container"
-              style={{
-                flexDirection: stackAbstracts() ? "column" : "row",
-                gap: stackAbstracts() ? 12 : 16,
-              }}
-            >
-              <If when={showZh()}>
-                <AbstractSection
-                  testID="lit-abstract-zh-box"
-                  label={lt("lit.zhHeading")}
-                  text={props.paper?.abstractZh ?? ""}
-                />
-              </If>
-
-              <If when={showZh() && showEn() && !stackAbstracts()}>
-                <View style={{ width: 1, backgroundColor: palette().border }} />
-              </If>
-
-              <If when={showEn()}>
-                <AbstractSection
-                  testID="lit-abstract-en-box"
-                  label={lt("lit.enHeading")}
-                  text={props.paper?.abstractEn ?? ""}
-                />
-              </If>
+            <View testID="lit-abstract-container" style={{ flexDirection: stackAbstracts() ? "column" : "row", gap: stackAbstracts() ? 12 : 16 }}>
+              <If when={showZh()}><AbstractSection testID="lit-abstract-zh-box" label={lt("lit.zhHeading")} text={props.paper?.abstractZh ?? ""} /></If>
+              <If when={showZh() && showEn() && !stackAbstracts()}><View style={{ width: 1, backgroundColor: palette().border }} /></If>
+              <If when={showEn()}><AbstractSection testID="lit-abstract-en-box" label={lt("lit.enHeading")} text={props.paper?.abstractEn ?? ""} /></If>
             </View>
           </View>
 
-          {/* In-Page Ask Dragonfly Panel (flat Paper Light section, no nested white-box card) */}
+          {/* In-Page Ask Dragonfly Panel */}
           <If when={Boolean(props.inlineAskOpen) && Boolean(props.client) && props.paper !== null}>
-            <View
-              style={{
-                paddingTop: 12,
-                borderTopWidth: 1,
-                borderTopColor: palette().border,
-              }}
-            >
+            <View style={{ paddingTop: 12, borderTopWidth: 1, borderTopColor: palette().border }}>
               <PaperAskCard
                 flat={true}
                 client={props.client!}
@@ -649,24 +607,8 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
 function AbstractSection(props: { label: string; text: string; testID: string }) {
   return (
     <View testID={props.testID} style={{ flex: 1, gap: 4, minWidth: 0 }}>
-      <Text
-        style={{
-          fontSize: TYPOGRAPHY.fontSize.xs,
-          fontWeight: "600",
-          color: palette().inkSubtle,
-        }}
-      >
-        {props.label}
-      </Text>
-      <Text
-        style={{
-          fontSize: TYPOGRAPHY.fontSize.sm,
-          color: palette().ink,
-          lineHeight: 21,
-        }}
-      >
-        {props.text}
-      </Text>
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>{props.label}</Text>
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().ink, lineHeight: 21 }}>{props.text}</Text>
     </View>
   );
 }
