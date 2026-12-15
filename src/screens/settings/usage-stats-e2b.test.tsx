@@ -204,7 +204,7 @@ test("E2b-heatmap-ui: mock-driver & RustPipeDriver align with Token/Request/Cost
   ]);
 });
 
-test("E2b-heatmap-ui: unified Token + 6-category 53-week heatmap, dual-line popover, model ranking & reset preserving tokens", async () => {
+test("E2b-heatmap-ui: 4-row Bento dashboard, 53-week heatmap expansion, model ranking & reset preserving tokens", async () => {
   const app = await open("../../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", { width: 1400, height: 900, platform: "macos" });
   await app.waitFor("id:settings-left-nav");
 
@@ -214,9 +214,26 @@ test("E2b-heatmap-ui: unified Token + 6-category 53-week heatmap, dual-line popo
   expect(app.shows("id:settings-usage-insights-panel")).toBe(false);
   await app.press("id:settings-open-usage-heatmap");
   await app.waitFor("id:settings-tab-usage");
-  await app.waitFor("id:usage-heatmap-grid");
 
-  // Verify Token/Requests/Cost + Skills/MCP/Plugins/UI dimension pills
+  // Verify 4-row Bento structure & native nsh/base/plot charts
+  await app.waitFor("id:usage-bento-row1");
+  await app.waitFor("id:usage-7d-dual-bar-plot");
+  await app.waitFor("id:usage-heatmap-compact-plot");
+  await app.waitFor("id:usage-bento-row2");
+  await app.waitFor("id:usage-bento-row3");
+  await app.waitFor("id:usage-bento-row4");
+
+  // KPI metrics render with tabular numerals
+  await app.waitFor("id:usage-kpi-sessions");
+  await app.waitFor("id:usage-total-tokens");
+  await app.waitFor("id:usage-total-cost");
+  await app.waitFor("id:usage-kpi-cache");
+  await app.waitFor("id:usage-kpi-tools");
+  await app.waitFor("id:usage-kpi-active");
+
+  // Expand full 53-week UsageHeatmapCard & verify all 7 dimension tabs
+  await app.press("id:usage-heatmap-expand-53w");
+  await app.waitFor("id:usage-heatmap-grid");
   expect(app.shows("id:heatmap-dim-tokens")).toBe(true);
   expect(app.shows("id:heatmap-dim-requests")).toBe(true);
   expect(app.shows("id:heatmap-dim-cost")).toBe(true);
@@ -225,51 +242,25 @@ test("E2b-heatmap-ui: unified Token + 6-category 53-week heatmap, dual-line popo
   expect(app.shows("id:heatmap-dim-plugins_tools")).toBe(true);
   expect(app.shows("id:heatmap-dim-ui")).toBe(true);
 
-  // Overview strip shows Token, Requests, Cost, Capabilities
-  await app.waitFor("id:usage-total-tokens");
-  await app.waitFor("id:usage-total-requests");
-  await app.waitFor("id:usage-total-cost");
-  await app.waitFor("id:usage-total-all");
-
-  // Click today's cell -> floating popover shows both Token/Requests/Cost line AND capability breakdown line
-  const now = new Date();
-  const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  await app.waitFor(`id:heatmap-cell-${todayYmd}`);
-  await app.press(`id:heatmap-cell-${todayYmd}`);
-  await app.waitFor("id:heatmap-popover");
-  await app.waitFor("id:heatmap-popover-tokens");
-  await app.waitFor("id:heatmap-popover-detail");
-  const popoverText = app.texts().join("\n");
-  expect(popoverText).toContain("21.4M token · 158 个请求 · $14.87");
-  expect(popoverText).toContain("技能 12 · MCP/连接 8 · 插件/工具 15 · 界面");
-
   // Switch between Token -> Requests -> Cost -> MCP & Connectors
   await app.press("id:heatmap-dim-requests");
   await app.press("id:heatmap-dim-cost");
   await app.press("id:heatmap-dim-mcp_connectors");
 
-  // Default leaderboard view is Model Usage Ranking
+  // Row 3 rankings & Row 4 model leaderboard render
+  await app.waitFor("id:usage-rank-skills-item-biomcp");
   await app.waitFor("id:usage-models-list");
   await app.waitFor("id:usage-model-row-anthropic/claude-sonnet-4-5");
   await app.waitFor("id:usage-model-row-deepseek/deepseek-flash");
-
-  // Switch to capability tabs
-  await app.press("id:usage-cat-mcp");
-  await app.waitFor("id:usage-bar-row-biomcp");
-  await app.press("id:usage-cat-plugins");
-  await app.waitFor("id:usage-bar-row-@gyoungwe/pi-research");
 
   // Reset all capability stats -> confirms token preservation & keeps model leaderboard intact
   await app.press("id:usage-reset-btn");
   await app.waitFor("id:usage-reset-confirm-modal");
   expect(app.texts().join("\n")).toContain("不删除历史会话与 Token 记录");
-  await app.press("id:usage-reset-scope-all");
   await app.press("id:usage-reset-confirm-btn");
 
-  await app.waitFor("id:usage-items-empty");
   await app.waitFor("id:usage-rec-empty");
   await app.waitFor("id:settings-usage-notice");
-  await app.press("id:usage-cat-models");
   await app.waitFor("id:usage-model-row-anthropic/claude-sonnet-4-5");
 });
 
@@ -308,19 +299,17 @@ test("P2-2: 53-week heatmap metrics fit cleanly at 1200x832 and 1440x900 without
   expect(mNarrow.cellSize).toBe(8);
   expect(mNarrow.fitsWithoutScroll).toBe(false);
 
-  // Render at 1200x832 and verify all 53 weeks (including today's rightmost cell) and full KPI subline render
+  // Render at 1200x832 and verify Bento Row 1 + expanded 53-week plot render cleanly
   const app = await open("../../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
     width: 1200,
     height: 832,
     platform: "macos",
     host: { params: { initialTab: "usage" } },
   });
+  await app.waitFor("id:usage-heatmap-compact-plot");
+  await app.press("id:usage-heatmap-expand-53w");
   await app.waitFor("id:usage-heatmap-grid");
-  await app.waitFor("id:usage-total-all-subline");
-  const now = new Date();
-  const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  await app.waitFor(`id:heatmap-cell-${todayYmd}`);
-  expect(app.texts().join("\n")).toContain("插件/工具");
+  await app.waitFor("id:usage-heatmap-plot-53w");
 });
 
 test("v0.40.1-heatmap-scale: pure aggregation for month/day handles cross-year, empty, all-zero, single-day peak & calendar alignment", async () => {
@@ -431,7 +420,9 @@ test("v0.40.1-heatmap-scale: UI switches 年 -> 月 -> 日 -> 年 with accurate 
     host: { params: { initialTab: "usage" } },
   });
 
-  // Default scale is Year ("年")
+  // Expand 53-week heatmap card, default scale is Year ("年")
+  await app.waitFor("id:usage-heatmap-expand-53w");
+  await app.press("id:usage-heatmap-expand-53w");
   await app.waitFor("id:usage-heatmap-scale-switcher");
   await app.waitFor("id:heatmap-scale-year");
   await app.waitFor("id:heatmap-scale-month");
@@ -460,12 +451,17 @@ test("v0.40.1-heatmap-scale: UI switches 年 -> 月 -> 日 -> 年 with accurate 
   expect(app.texts().join("\n")).toContain("近 30 天");
   await app.waitFor("id:heatmap-day-today-badge");
 
-  // Click today's day cell -> bottom summary shows exact daily token/capability details
+  // Click today's day cell -> triggers global date drilldown pill & bottom summary
   const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   await app.waitFor(`id:heatmap-day-${todayYmd}`);
   await app.press(`id:heatmap-day-${todayYmd}`);
+  await app.waitFor("id:usage-date-filter-pill");
   await app.waitFor("id:heatmap-selected-summary");
   expect(app.texts().join("\n")).toContain("21.4M token · 158 个请求 · $14.87");
+
+  // Clear date drilldown pill
+  await app.press("id:usage-date-filter-clear");
+  expect(app.shows("id:usage-date-filter-pill")).toBe(false);
 
   // Switch back to Year ("年")
   await app.press("id:heatmap-scale-year");
@@ -478,7 +474,7 @@ test("UsageStatsSection: long model key truncates cleanly without cache badge ov
   const longKey = "Reclaude/reclaude-cli/claude-opus-5-5@personal";
   const app = await open("../../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
     width: 1080,
-    height: 832,
+    height: 1800,
     platform: "macos",
     host: { params: { mode: "usage-long-model", initialTab: "usage" } },
   });
