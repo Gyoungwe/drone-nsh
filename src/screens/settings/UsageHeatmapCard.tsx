@@ -1,8 +1,10 @@
-import { computed, Scroll, signal, Text, View, windowSize } from "nsh";
+import { computed, signal, Text, View } from "nsh";
+import { Button } from "nsh/base";
+import { Cell, Plot } from "nsh/base/plot";
 import type { UsageDailyPoint } from "../../client";
 import { language } from "../../i18n";
-import { CardFrame, PopoverCard, Segmented } from "../../primitives";
-import { HEATMAP_SCALE, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { Segmented, V2Button } from "../../primitives";
+import { HEATMAP_SCALE, palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { settingsT } from "./strings";
 
 export type HeatmapDimension =
@@ -15,18 +17,24 @@ export type HeatmapDimension =
   | "ui";
 
 export type HeatmapScale = "year" | "month" | "day";
+export type CurrencyCode = "USD" | "CNY";
 
+export const CNY_PER_USD = 7.25;
 export const HEATMAP_PALETTE = HEATMAP_SCALE;
 
 export interface UsageHeatmapCardProps {
   readonly heatmap: readonly UsageDailyPoint[];
   readonly dimension: HeatmapDimension;
   readonly onDimensionChange: (next: HeatmapDimension) => void;
+  readonly selectedDate?: string | null;
+  readonly onSelectDate?: (date: string | null) => void;
   readonly initialSelectedDate?: string | null;
   readonly initialScale?: HeatmapScale;
   readonly scale?: HeatmapScale;
   readonly onScaleChange?: (next: HeatmapScale) => void;
+  readonly currency?: CurrencyCode;
   readonly availableWidth?: number;
+  readonly onCollapse?: () => void;
 }
 
 interface PositionedCell {
@@ -43,20 +51,8 @@ interface HeatmapGridModel {
 
 const WEEKDAYS_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
 const WEEKDAYS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-const MONTHS_EN = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
+const WEEKDAY_ROWS = ["0", "1", "2", "3", "4", "5", "6"] as const;
+const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
 export interface HeatmapLayoutMetrics {
   readonly cellSize: number;
@@ -71,47 +67,24 @@ export interface HeatmapLayoutMetrics {
 
 const MIN_CELL_SIZE = 8;
 const MAX_CELL_SIZE = 15;
-const CARD_HORIZONTAL_CHROME = 44; // 20px padding * 2 + 2px border + 2px margin
+const CARD_HORIZONTAL_CHROME = 44;
 
-/**
- * Computes responsive cell & gap dimensions for the 53-week heatmap matrix
- * (clamped between 8px and 15px cells so default 1200x832 and 1440x900 desktop
- * windows display all 53 weeks and month labels with zero right-edge clipping,
- * while very narrow viewports clamp at 8px and scroll horizontally).
- */
-export function computeHeatmapMetrics(
-  availableCardWidth: number,
-  colCount: number,
-): HeatmapLayoutMetrics {
+export function computeHeatmapMetrics(availableCardWidth: number, colCount: number): HeatmapLayoutMetrics {
   const cols = Math.max(1, colCount);
   const innerWidth = Math.max(240, availableCardWidth - CARD_HORIZONTAL_CHROME);
   const weekdayLabelWidth = innerWidth < 680 ? 28 : 34;
   const gridBudget = Math.max(0, innerWidth - weekdayLabelWidth);
-
   let cellGap = innerWidth >= 980 ? 4 : innerWidth >= 760 ? 3 : 2;
-  const rawCell = Math.floor((gridBudget - (cols - 1) * cellGap) / cols);
-  let cellSize = Math.max(MIN_CELL_SIZE, Math.min(MAX_CELL_SIZE, rawCell));
-
+  let cellSize = Math.max(MIN_CELL_SIZE, Math.min(MAX_CELL_SIZE, Math.floor((gridBudget - (cols - 1) * cellGap) / cols)));
   if (cols * cellSize + (cols - 1) * cellGap > gridBudget && cellGap > 2) {
     cellGap = 2;
-    const retryCell = Math.floor((gridBudget - (cols - 1) * cellGap) / cols);
-    cellSize = Math.max(MIN_CELL_SIZE, Math.min(MAX_CELL_SIZE, retryCell));
+    cellSize = Math.max(MIN_CELL_SIZE, Math.min(MAX_CELL_SIZE, Math.floor((gridBudget - (cols - 1) * cellGap) / cols)));
   }
-
   const cellPitch = cellSize + cellGap;
   const gridWidth = Math.max(cellSize, cols * cellPitch - cellGap);
   const gridHeight = 7 * cellSize + 6 * cellGap;
   const totalWidth = weekdayLabelWidth + gridWidth;
-  return {
-    cellSize,
-    cellGap,
-    cellPitch,
-    weekdayLabelWidth,
-    gridWidth,
-    gridHeight,
-    totalWidth,
-    fitsWithoutScroll: totalWidth <= innerWidth,
-  };
+  return { cellSize, cellGap, cellPitch, weekdayLabelWidth, gridWidth, gridHeight, totalWidth, fitsWithoutScroll: totalWidth <= innerWidth };
 }
 
 export function formatCompactTokens(tokens: number): string {
@@ -137,35 +110,45 @@ export function formatUsd(costUsd: number): string {
   return `$${costUsd.toFixed(2)}`;
 }
 
+export function formatCurrency(costUsd: number, currency: CurrencyCode = "USD"): string {
+  const safe = Number.isFinite(costUsd) && costUsd > 0 ? costUsd : 0;
+  const val = currency === "CNY" ? safe * CNY_PER_USD : safe;
+  const sym = currency === "CNY" ? "¥" : "$";
+  if (val >= 1000) return `${sym}${Math.round(val).toLocaleString("en-US")}`;
+  return `${sym}${val.toFixed(2)}`;
+}
+
+export function formatDurationCompact(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "0s";
+  const totalSec = Math.round(ms / 1000);
+  if (totalSec < 60) return ms < 10_000 ? `${(ms / 1000).toFixed(1)}s` : `${totalSec}s`;
+  const totalMin = Math.floor(totalSec / 60);
+  const remSec = totalSec % 60;
+  if (totalMin < 60) return remSec > 0 ? `${totalMin}m ${remSec}s` : `${totalMin}m`;
+  const hours = Math.floor(totalMin / 60);
+  const remMin = totalMin % 60;
+  return remMin > 0 ? `${hours}h ${remMin}m` : `${hours}h`;
+}
+
 function safeNonNeg(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
 
 export function getDimensionValue(point: UsageDailyPoint, dim: HeatmapDimension): number {
   switch (dim) {
-    case "tokens":
-      return safeNonNeg(point.tokens);
-    case "requests":
-      return safeNonNeg(point.requests);
-    case "cost":
-      return safeNonNeg(point.costUsd);
-    case "skills":
-      return safeNonNeg(point.skills);
-    case "mcp_connectors":
-      return safeNonNeg(point.mcp) + safeNonNeg(point.connectors);
-    case "plugins_tools":
-      return safeNonNeg(point.plugins) + safeNonNeg(point.tools);
-    case "ui":
-      return safeNonNeg(point.ui);
-    default:
-      return safeNonNeg(point.tokens);
+    case "tokens": return safeNonNeg(point.tokens);
+    case "requests": return safeNonNeg(point.requests);
+    case "cost": return safeNonNeg(point.costUsd);
+    case "skills": return safeNonNeg(point.skills);
+    case "mcp_connectors": return safeNonNeg(point.mcp) + safeNonNeg(point.connectors);
+    case "plugins_tools": return safeNonNeg(point.plugins) + safeNonNeg(point.tools);
+    case "ui": return safeNonNeg(point.ui);
+    default: return safeNonNeg(point.tokens);
   }
 }
 
 export function getHeatLevel(value: number, maxValue: number): 0 | 1 | 2 | 3 | 4 {
-  if (!Number.isFinite(value) || !Number.isFinite(maxValue) || value <= 0 || maxValue <= 0) {
-    return 0;
-  }
+  if (!Number.isFinite(value) || !Number.isFinite(maxValue) || value <= 0 || maxValue <= 0) return 0;
   const ratio = value / maxValue;
   if (ratio <= 0.25) return 1;
   if (ratio <= 0.5) return 2;
@@ -176,35 +159,24 @@ export function getHeatLevel(value: number, maxValue: number): 0 | 1 | 2 | 3 | 4
 function parseYmdParts(ymd: string): { year: number; month: number; day: number; dow: number } | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
   if (!m) return null;
-  const year = Number(m[1]);
-  const month = Number(m[2]);
-  const day = Number(m[3]);
+  const year = Number(m[1]), month = Number(m[2]), day = Number(m[3]);
   const d = new Date(year, month - 1, day, 12, 0, 0);
-  if (
-    !Number.isFinite(d.getTime()) ||
-    d.getFullYear() !== year ||
-    d.getMonth() !== month - 1 ||
-    d.getDate() !== day
-  ) {
-    return null;
-  }
+  if (!Number.isFinite(d.getTime()) || d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return null;
   return { year, month, day, dow: d.getDay() };
 }
 
 export function formatHeatmapDateLabel(ymd: string, zh: boolean): string {
   const parts = parseYmdParts(ymd);
   if (!parts) return ymd;
-  if (zh) {
-    return `${parts.year}年${parts.month}月${parts.day}日 ${WEEKDAYS_ZH[parts.dow]}`;
-  }
-  return `${WEEKDAYS_EN[parts.dow]}, ${MONTHS_EN[parts.month - 1]} ${parts.day}, ${parts.year}`;
+  return zh
+    ? `${parts.year}年${parts.month}月${parts.day}日 ${WEEKDAYS_ZH[parts.dow]}`
+    : `${WEEKDAYS_EN[parts.dow]}, ${MONTHS_EN[parts.month - 1]} ${parts.day}, ${parts.year}`;
 }
 
 export function formatHeatmapMonthLabel(monthKey: string, zh: boolean): string {
   const m = /^(\d{4})-(\d{2})$/.exec(monthKey);
   if (!m) return monthKey;
-  const year = Number(m[1]);
-  const month = Number(m[2]);
+  const year = Number(m[1]), month = Number(m[2]);
   if (month < 1 || month > 12) return monthKey;
   return zh ? `${year}年${month}月` : `${MONTHS_EN[month - 1]} ${year}`;
 }
@@ -212,9 +184,7 @@ export function formatHeatmapMonthLabel(monthKey: string, zh: boolean): string {
 function formatShortMonthDay(ymd: string, zh: boolean): string {
   const parts = parseYmdParts(ymd);
   if (!parts) return ymd;
-  return zh
-    ? `${parts.month}月${parts.day}日`
-    : `${MONTHS_EN[parts.month - 1]} ${parts.day}`;
+  return zh ? `${parts.month}月${parts.day}日` : `${MONTHS_EN[parts.month - 1]} ${parts.day}`;
 }
 
 export interface MonthlyHeatmapBucket {
@@ -239,11 +209,6 @@ export interface MonthlyHeatmapBucket {
   readonly total: number;
 }
 
-/**
- * Aggregates daily heatmap points by `YYYY-MM` into the most recent `maxMonths`
- * chronological buckets (default 12), computing per-month totals, active days,
- * peak day, and 5-level heat intensity for the active dimension.
- */
 export function aggregateMonthlyBuckets(
   points: readonly UsageDailyPoint[],
   dim: HeatmapDimension,
@@ -251,29 +216,8 @@ export function aggregateMonthlyBuckets(
 ): readonly MonthlyHeatmapBucket[] {
   if (points.length === 0) return [];
   const cap = Math.max(1, Math.floor(maxMonths));
-
-  type MutableBucket = {
-    monthKey: string;
-    year: number;
-    month: number;
-    value: number;
-    activeDays: number;
-    totalDays: number;
-    peakDate: string | null;
-    peakValue: number;
-    tokens: number;
-    requests: number;
-    costUsd: number;
-    skills: number;
-    mcp: number;
-    connectors: number;
-    plugins: number;
-    tools: number;
-    ui: number;
-    total: number;
-  };
-
-  const byMonth = new Map<string, MutableBucket>();
+  type Acc = Omit<MonthlyHeatmapBucket, "level"> & { level?: 0 | 1 | 2 | 3 | 4 };
+  const byMonth = new Map<string, { -readonly [K in keyof Acc]: Acc[K] }>();
   for (const pt of points) {
     const parts = parseYmdParts(pt.date);
     if (!parts) continue;
@@ -281,28 +225,12 @@ export function aggregateMonthlyBuckets(
     let acc = byMonth.get(monthKey);
     if (!acc) {
       acc = {
-        monthKey,
-        year: parts.year,
-        month: parts.month,
-        value: 0,
-        activeDays: 0,
-        totalDays: 0,
-        peakDate: null,
-        peakValue: 0,
-        tokens: 0,
-        requests: 0,
-        costUsd: 0,
-        skills: 0,
-        mcp: 0,
-        connectors: 0,
-        plugins: 0,
-        tools: 0,
-        ui: 0,
-        total: 0,
+        monthKey, year: parts.year, month: parts.month, value: 0, activeDays: 0, totalDays: 0,
+        peakDate: null, peakValue: 0, tokens: 0, requests: 0, costUsd: 0,
+        skills: 0, mcp: 0, connectors: 0, plugins: 0, tools: 0, ui: 0, total: 0,
       };
       byMonth.set(monthKey, acc);
     }
-
     const v = getDimensionValue(pt, dim);
     acc.value += v;
     acc.totalDays += 1;
@@ -324,20 +252,10 @@ export function aggregateMonthlyBuckets(
     acc.ui += safeNonNeg(pt.ui);
     acc.total += safeNonNeg(pt.total);
   }
-
-  const sorted = [...byMonth.values()]
-    .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
-    .slice(-cap);
-
+  const sorted = [...byMonth.values()].sort((a, b) => a.monthKey.localeCompare(b.monthKey)).slice(-cap);
   let maxVal = 0;
-  for (const b of sorted) {
-    if (b.value > maxVal) maxVal = b.value;
-  }
-
-  return sorted.map((b) => ({
-    ...b,
-    level: getHeatLevel(b.value, maxVal),
-  }));
+  for (const b of sorted) if (b.value > maxVal) maxVal = b.value;
+  return sorted.map((b) => ({ ...b, level: getHeatLevel(b.value, maxVal) }));
 }
 
 export interface DailyHeatmapBucket {
@@ -351,10 +269,6 @@ export interface DailyHeatmapBucket {
   readonly isLatest: boolean;
 }
 
-/**
- * Slices the most recent `days` valid daily points (default 30) in chronological
- * order and computes per-day values, 5-level heat intensity, and latest-day marker.
- */
 export function sliceRecentDailyBuckets(
   points: readonly UsageDailyPoint[],
   dim: HeatmapDimension,
@@ -362,59 +276,36 @@ export function sliceRecentDailyBuckets(
 ): readonly DailyHeatmapBucket[] {
   if (points.length === 0) return [];
   const cap = Math.max(1, Math.floor(days));
-
-  const valid: Array<{
-    point: UsageDailyPoint;
-    parts: { year: number; month: number; day: number; dow: number };
-  }> = [];
+  const valid: Array<{ point: UsageDailyPoint; parts: { year: number; month: number; day: number; dow: number } }> = [];
   for (const pt of points) {
     const parts = parseYmdParts(pt.date);
     if (parts) valid.push({ point: pt, parts });
   }
   if (valid.length === 0) return [];
-
   valid.sort((a, b) => a.point.date.localeCompare(b.point.date));
   const recent = valid.slice(-cap);
-
   let maxVal = 0;
   const values = recent.map(({ point }) => {
     const v = getDimensionValue(point, dim);
     if (v > maxVal) maxVal = v;
     return v;
   });
-
-  return recent.map(({ point, parts }, idx) => {
-    const value = values[idx]!;
-    return {
-      point,
-      year: parts.year,
-      month: parts.month,
-      day: parts.day,
-      dow: parts.dow,
-      value,
-      level: getHeatLevel(value, maxVal),
-      isLatest: idx === recent.length - 1,
-    };
-  });
+  return recent.map(({ point, parts }, idx) => ({
+    point, year: parts.year, month: parts.month, day: parts.day, dow: parts.dow,
+    value: values[idx]!, level: getHeatLevel(values[idx]!, maxVal), isLatest: idx === recent.length - 1,
+  }));
 }
 
-/**
- * Arranges chronological daily buckets into Monday-first 7-column calendar rows.
- */
 export function buildDailyCalendarWeeks(
   buckets: readonly DailyHeatmapBucket[],
 ): readonly (readonly (DailyHeatmapBucket | null)[])[] {
   if (buckets.length === 0) return [];
   const leadingPad = (buckets[0]!.dow + 6) % 7;
-  const padded: (DailyHeatmapBucket | null)[] = [];
-  for (let i = 0; i < leadingPad; i++) padded.push(null);
+  const padded: (DailyHeatmapBucket | null)[] = Array(leadingPad).fill(null);
   for (const b of buckets) padded.push(b);
   while (padded.length % 7 !== 0) padded.push(null);
-
   const rows: (DailyHeatmapBucket | null)[][] = [];
-  for (let i = 0; i < padded.length; i += 7) {
-    rows.push(padded.slice(i, i + 7));
-  }
+  for (let i = 0; i < padded.length; i += 7) rows.push(padded.slice(i, i + 7));
   return rows;
 }
 
@@ -434,10 +325,8 @@ export function computeHeatmapWindowSummary(
 ): HeatmapWindowSummary {
   if (scale === "month") {
     const months = aggregateMonthlyBuckets(points, dim, 12);
-    let totalValue = 0;
-    let activeCount = 0;
+    let totalValue = 0, activeCount = 0, peakValue = 0;
     let peakMonthKey: string | null = null;
-    let peakValue = 0;
     for (const m of months) {
       totalValue += m.value;
       if (m.value > 0) {
@@ -448,24 +337,11 @@ export function computeHeatmapWindowSummary(
         }
       }
     }
-    return {
-      scale,
-      totalValue,
-      activeCount,
-      peakLabel: peakMonthKey ? formatHeatmapMonthLabel(peakMonthKey, zh) : null,
-      peakValue,
-    };
+    return { scale, totalValue, activeCount, peakLabel: peakMonthKey ? formatHeatmapMonthLabel(peakMonthKey, zh) : null, peakValue };
   }
-
-  const scoped =
-    scale === "day"
-      ? sliceRecentDailyBuckets(points, dim, 30).map((b) => b.point)
-      : points;
-
-  let totalValue = 0;
-  let activeCount = 0;
+  const scoped = scale === "day" ? sliceRecentDailyBuckets(points, dim, 30).map((b) => b.point) : points;
+  let totalValue = 0, activeCount = 0, peakValue = 0;
   let peakDate: string | null = null;
-  let peakValue = 0;
   for (const pt of scoped) {
     if (!parseYmdParts(pt.date)) continue;
     const v = getDimensionValue(pt, dim);
@@ -478,877 +354,291 @@ export function computeHeatmapWindowSummary(
       }
     }
   }
-  return {
-    scale,
-    totalValue,
-    activeCount,
-    peakLabel: peakDate ? formatShortMonthDay(peakDate, zh) : null,
-    peakValue,
-  };
-}
-
-function chunkItems<T>(items: readonly T[], cols: number): readonly (readonly (T | null)[])[] {
-  const size = Math.max(1, cols);
-  const rows: (T | null)[][] = [];
-  for (let i = 0; i < items.length; i += size) {
-    const row: (T | null)[] = items.slice(i, i + size);
-    while (row.length < size) row.push(null);
-    rows.push(row);
-  }
-  return rows;
+  return { scale, totalValue, activeCount, peakLabel: peakDate ? formatShortMonthDay(peakDate, zh) : null, peakValue };
 }
 
 export function buildHeatmapGrid(points: readonly UsageDailyPoint[], zh: boolean): HeatmapGridModel {
   const cellByDate = new Map<string, PositionedCell>();
-  if (points.length === 0) {
-    return { weeks: [], monthLabels: [], cellByDate };
-  }
-
+  if (points.length === 0) return { weeks: [], monthLabels: [], cellByDate };
   const firstParts = parseYmdParts(points[0]!.date);
-  // Monday-first row index: Mon=0 .. Sun=6
   const leadingPad = firstParts ? (firstParts.dow + 6) % 7 : 0;
-
-  const padded: (UsageDailyPoint | null)[] = [];
-  for (let i = 0; i < leadingPad; i++) padded.push(null);
+  const padded: (UsageDailyPoint | null)[] = Array(leadingPad).fill(null);
   for (const pt of points) padded.push(pt);
   while (padded.length % 7 !== 0) padded.push(null);
-
   const weeks: (UsageDailyPoint | null)[][] = [];
   const monthLabels: { col: number; label: string }[] = [];
-  let lastMonth = -1;
-  let lastLabelCol = -10;
-
+  let lastMonth = -1, lastLabelCol = -10;
   const colCount = padded.length / 7;
   for (let col = 0; col < colCount; col++) {
     const colCells: (UsageDailyPoint | null)[] = [];
-    let firstPointInCol: UsageDailyPoint | null = null;
+    let firstPt: UsageDailyPoint | null = null;
     for (let row = 0; row < 7; row++) {
       const pt = padded[col * 7 + row] ?? null;
       colCells.push(pt);
       if (pt) {
-        if (!firstPointInCol) firstPointInCol = pt;
+        if (!firstPt) firstPt = pt;
         cellByDate.set(pt.date, { point: pt, col, row });
       }
     }
     weeks.push(colCells);
-
-    if (firstPointInCol) {
-      const parts = parseYmdParts(firstPointInCol.date);
+    if (firstPt) {
+      const parts = parseYmdParts(firstPt.date);
       if (parts && parts.month !== lastMonth) {
         if (col - lastLabelCol >= 3 && col <= colCount - 3) {
-          monthLabels.push({
-            col,
-            label: zh ? `${parts.month}月` : MONTHS_EN[parts.month - 1]!,
-          });
+          monthLabels.push({ col, label: zh ? `${parts.month}月` : MONTHS_EN[parts.month - 1]! });
           lastLabelCol = col;
         }
         lastMonth = parts.month;
       }
     }
   }
-
   return { weeks, monthLabels, cellByDate };
 }
 
-const EMPTY_HEATMAP_GRID: HeatmapGridModel = {
-  weeks: [],
-  monthLabels: [],
-  cellByDate: new Map(),
-};
+interface PlotCellRow {
+  readonly week: string;
+  readonly day: string;
+  readonly level: string;
+  readonly point: UsageDailyPoint;
+}
 
 export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
   const isZh = () => language() === "zh";
   const internalScale = signal<HeatmapScale>(props.initialScale ?? "year");
   const activeScale = computed<HeatmapScale>(() => props.scale ?? internalScale());
-
-  const hoveredDate = signal<string | null>(null);
-  const selectedDate = signal<string | null>(props.initialSelectedDate ?? null);
-  const hoveredMonth = signal<string | null>(null);
+  const internalSelectedDate = signal<string | null>(props.initialSelectedDate ?? null);
+  const activeSelectedDate = computed<string | null>(() =>
+    props.selectedDate !== undefined ? props.selectedDate : internalSelectedDate(),
+  );
   const selectedMonth = signal<string | null>(null);
-
-  const activeDateKey = computed<string | null>(() => hoveredDate() ?? selectedDate());
-  const activeMonthKey = computed<string | null>(() => hoveredMonth() ?? selectedMonth());
+  const hoveredPlotIdx = signal<number | null>(null);
 
   const handleScaleChange = (next: HeatmapScale) => {
-    if (next === activeScale()) return;
-    hoveredDate.set(null);
-    hoveredMonth.set(null);
+    hoveredPlotIdx.set(null);
     internalScale.set(next);
     props.onScaleChange?.(next);
   };
 
-  // Lazily compute only the active scale's derived structures so switching or mounting
-  // never pays O(N^2) work across inactive views or per-cell reactive reads.
-  const grid = computed<HeatmapGridModel>(() =>
-    activeScale() === "year" ? buildHeatmapGrid(props.heatmap, isZh()) : EMPTY_HEATMAP_GRID,
-  );
-  const monthlyBuckets = computed<readonly MonthlyHeatmapBucket[]>(() =>
-    activeScale() === "month" ? aggregateMonthlyBuckets(props.heatmap, props.dimension, 12) : [],
-  );
-  const recentDailyBuckets = computed<readonly DailyHeatmapBucket[]>(() =>
-    activeScale() === "day" ? sliceRecentDailyBuckets(props.heatmap, props.dimension, 30) : [],
-  );
-  const dailyCalendarWeeks = computed<readonly (readonly (DailyHeatmapBucket | null)[])[]>(() =>
-    activeScale() === "day" ? buildDailyCalendarWeeks(recentDailyBuckets()) : [],
-  );
+  const handlePickDate = (date: string) => {
+    const next = activeSelectedDate() === date ? null : date;
+    internalSelectedDate.set(next);
+    props.onSelectDate?.(next);
+  };
 
-  const yearLevelByDate = computed<ReadonlyMap<string, 0 | 1 | 2 | 3 | 4>>(() => {
-    if (activeScale() !== "year") return new Map();
-    const dim = props.dimension;
-    let max = 0;
-    const rawValues: Array<readonly [string, number]> = [];
+  const grid = computed(() => (activeScale() === "year" ? buildHeatmapGrid(props.heatmap, isZh()) : { weeks: [], monthLabels: [], cellByDate: new Map() }));
+  const monthlyBuckets = computed(() => (activeScale() === "month" ? aggregateMonthlyBuckets(props.heatmap, props.dimension, 12) : []));
+  const recentDaily = computed(() => (activeScale() === "day" ? sliceRecentDailyBuckets(props.heatmap, props.dimension, 30) : []));
+  const dailyWeeks = computed(() => (activeScale() === "day" ? buildDailyCalendarWeeks(recentDaily()) : []));
+
+  const yearPlotData = computed<{ rows: PlotCellRow[]; weekKeys: string[] }>(() => {
+    const weeks = grid().weeks;
+    if (weeks.length === 0) return { rows: [], weekKeys: [] };
+    let maxVal = 0;
     for (const pt of props.heatmap) {
-      const v = getDimensionValue(pt, dim);
-      if (v > max) max = v;
-      rawValues.push([pt.date, v]);
+      const v = getDimensionValue(pt, props.dimension);
+      if (v > maxVal) maxVal = v;
     }
-    const levels = new Map<string, 0 | 1 | 2 | 3 | 4>();
-    for (const [date, v] of rawValues) {
-      levels.set(date, getHeatLevel(v, max));
+    const weekKeys: string[] = [];
+    const rows: PlotCellRow[] = [];
+    for (let col = 0; col < weeks.length; col++) {
+      const wk = `w${col}`;
+      weekKeys.push(wk);
+      const colCells = weeks[col]!;
+      for (let row = 0; row < 7; row++) {
+        const pt = colCells[row];
+        if (!pt) continue;
+        const lv = getHeatLevel(getDimensionValue(pt, props.dimension), maxVal);
+        rows.push({ week: wk, day: String(row), level: String(lv), point: pt });
+      }
     }
-    return levels;
+    return { rows, weekKeys };
   });
 
-  const activeCell = computed<PositionedCell | null>(() => {
-    if (activeScale() !== "year") return null;
-    const dateKey = activeDateKey();
-    if (!dateKey) return null;
-    return grid().cellByDate.get(dateKey) ?? null;
+  const hoveredPoint = computed<UsageDailyPoint | null>(() => {
+    const idx = hoveredPlotIdx();
+    if (idx !== null) return yearPlotData().rows[idx]?.point ?? null;
+    const sel = activeSelectedDate();
+    if (!sel) return null;
+    return props.heatmap.find((p) => p.date === sel) ?? null;
   });
 
-  const activeDayBucket = computed<DailyHeatmapBucket | null>(() => {
-    if (activeScale() !== "day") return null;
-    const dateKey = activeDateKey();
-    if (!dateKey) return null;
-    return recentDailyBuckets().find((b) => b.point.date === dateKey) ?? null;
-  });
+  const windowSubtitle = () => {
+    const s = activeScale();
+    return s === "year" ? settingsT("usageHeatmapWindowYear") : s === "month" ? settingsT("usageHeatmapWindowMonth") : settingsT("usageHeatmapWindowDay");
+  };
 
-  const activeMonthBucket = computed<MonthlyHeatmapBucket | null>(() => {
-    if (activeScale() !== "month") return null;
-    const monthKey = activeMonthKey();
-    if (!monthKey) return null;
-    return monthlyBuckets().find((b) => b.monthKey === monthKey) ?? null;
-  });
-
-  const scaleOptions = (): readonly { readonly id: HeatmapScale; readonly label: string }[] => [
-    { id: "year", label: settingsT("usageHeatmapScaleYear") },
-    { id: "month", label: settingsT("usageHeatmapScaleMonth") },
-    { id: "day", label: settingsT("usageHeatmapScaleDay") },
+  const dimOptions = [
+    { value: "tokens" as HeatmapDimension, label: settingsT("usageHeatmapDimTokens"), testID: "heatmap-dim-tokens" },
+    { value: "requests" as HeatmapDimension, label: settingsT("usageHeatmapDimRequests"), testID: "heatmap-dim-requests" },
+    { value: "cost" as HeatmapDimension, label: settingsT("usageHeatmapDimCost"), testID: "heatmap-dim-cost" },
+    { value: "skills" as HeatmapDimension, label: settingsT("usageHeatmapDimSkills"), testID: "heatmap-dim-skills" },
+    { value: "mcp_connectors" as HeatmapDimension, label: settingsT("usageHeatmapDimMcpConn"), testID: "heatmap-dim-mcp_connectors" },
+    { value: "plugins_tools" as HeatmapDimension, label: settingsT("usageHeatmapDimPluginTool"), testID: "heatmap-dim-plugins_tools" },
+    { value: "ui" as HeatmapDimension, label: settingsT("usageHeatmapDimUi"), testID: "heatmap-dim-ui" },
   ];
 
-  const tokenDimensions = (): readonly { readonly id: HeatmapDimension; readonly label: string }[] => [
-    { id: "tokens", label: settingsT("usageHeatmapDimTokens") },
-    { id: "requests", label: settingsT("usageHeatmapDimRequests") },
-    { id: "cost", label: settingsT("usageHeatmapDimCost") },
-  ];
-
-  const capabilityDimensions = (): readonly { readonly id: HeatmapDimension; readonly label: string }[] => [
-    { id: "skills", label: settingsT("usageHeatmapDimSkills") },
-    { id: "mcp_connectors", label: settingsT("usageHeatmapDimMcpConn") },
-    { id: "plugins_tools", label: settingsT("usageHeatmapDimPluginTool") },
-    { id: "ui", label: settingsT("usageHeatmapDimUi") },
-  ];
-
-  const effectiveCardWidth = computed<number>(() =>
-    props.availableWidth ?? Math.max(360, windowSize().width - 520),
-  );
-  const metrics = computed<HeatmapLayoutMetrics>(() =>
-    computeHeatmapMetrics(effectiveCardWidth(), grid().weeks.length),
-  );
-  const gridWidth = () => metrics().gridWidth;
-  const gridHeight = () => metrics().gridHeight;
-
-  const monthCols = computed<number>(() => (effectiveCardWidth() >= 540 ? 4 : 3));
-  const monthRows = computed<readonly (readonly (MonthlyHeatmapBucket | null)[])[]>(() =>
-    activeScale() === "month" ? chunkItems(monthlyBuckets(), monthCols()) : [],
-  );
-
-  const weekdayRowLabels = (): readonly string[] =>
-    isZh()
-      ? ["周一", "", "周三", "", "周五", "", "周日"]
-      : ["Mon", "", "Wed", "", "Fri", "", "Sun"];
-
-  const weekdayColHeaders = (): readonly string[] =>
-    isZh()
-      ? ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
-      : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-  const formatMetricWithUnit = (val: number, dim: HeatmapDimension): string => {
-    switch (dim) {
-      case "tokens":
-        return settingsT("usageHeatmapUnitTokens", { tokens: formatCompactTokens(val) });
-      case "requests":
-        return settingsT("usageHeatmapUnitReqs", { count: Math.round(val).toLocaleString("en-US") });
-      case "cost":
-        return formatUsd(val);
-      default:
-        return settingsT("usageHeatmapUnitCalls", { count: Math.round(val).toLocaleString("en-US") });
-    }
-  };
-
-  const formatCompactCellValue = (val: number, dim: HeatmapDimension): string => {
-    if (!Number.isFinite(val) || val <= 0) return "—";
-    switch (dim) {
-      case "tokens":
-        return formatCompactTokens(val);
-      case "cost":
-        return formatUsd(val);
-      default:
-        return Math.round(val).toLocaleString("en-US");
-    }
-  };
-
-  const windowSummary = computed<HeatmapWindowSummary>(() =>
-    computeHeatmapWindowSummary(activeScale(), props.heatmap, props.dimension, isZh()),
-  );
-
-  const windowSubtitle = computed<string>(() => {
-    const scale = activeScale();
-    const summary = windowSummary();
-    const windowName =
-      scale === "year"
-        ? settingsT("usageHeatmapWindowYear")
-        : scale === "month"
-          ? settingsT("usageHeatmapWindowMonth")
-          : settingsT("usageHeatmapWindowDay");
-    if (summary.activeCount === 0 || !summary.peakLabel) {
-      return settingsT("usageHeatmapSummaryEmpty", { window: windowName });
-    }
-    const total = formatMetricWithUnit(summary.totalValue, props.dimension);
-    if (scale === "month") {
-      return settingsT("usageHeatmapSummaryMonth", {
-        window: windowName,
-        total,
-        active: summary.activeCount,
-        peak: summary.peakLabel,
-      });
-    }
-    return settingsT("usageHeatmapSummaryYearDay", {
-      window: windowName,
-      total,
-      active: summary.activeCount,
-      peak: summary.peakLabel,
-    });
-  });
-
-  const formatTokenSummary = (pt: { tokens: number; requests: number; costUsd: number }): string =>
-    settingsT("usageHeatmapTokenSummary", {
-      tokens: formatCompactTokens(safeNonNeg(pt.tokens)),
-      requests: Math.floor(safeNonNeg(pt.requests)),
-      cost: formatUsd(safeNonNeg(pt.costUsd)),
-    });
-
-  const formatCapDetail = (pt: {
-    skills: number;
-    mcp: number;
-    connectors: number;
-    plugins: number;
-    tools: number;
-    ui: number;
-  }): string =>
-    settingsT("usageHeatmapDaySummary", {
-      skills: Math.floor(safeNonNeg(pt.skills)),
-      mcpConn: Math.floor(safeNonNeg(pt.mcp) + safeNonNeg(pt.connectors)),
-      pluginTool: Math.floor(safeNonNeg(pt.plugins) + safeNonNeg(pt.tools)),
-      ui: Math.floor(safeNonNeg(pt.ui)),
-    });
-
-  const formatMonthSummaryLine = (bucket: MonthlyHeatmapBucket): string => {
-    const base = `${formatHeatmapMonthLabel(bucket.monthKey, isZh())} · ${settingsT("usageHeatmapMonthActiveDays", { days: bucket.activeDays })} · ${formatTokenSummary(bucket)}`;
-    if (!bucket.peakDate) return base;
-    return `${base} · ${settingsT("usageHeatmapMonthPeak", { date: formatShortMonthDay(bucket.peakDate, isZh()) })}`;
-  };
-
-  const popoverCoords = () => {
-    const cell = activeCell();
-    if (!cell) return null;
-    const m = metrics();
-    const estWidth = 344;
-    const estHeight = 84;
-    const cellCenterX = cell.col * m.cellPitch + m.cellSize / 2;
-    const left = Math.max(0, Math.min(Math.max(0, m.gridWidth - estWidth), Math.round(cellCenterX - estWidth / 2)));
-    const showBelow = cell.row <= 2;
-    const top = showBelow
-      ? cell.row * m.cellPitch + m.cellSize + 8
-      : Math.max(0, cell.row * m.cellPitch - estHeight - 8);
-    return { left, top };
-  };
-
-  const footerSummaryText = (): string | null => {
-    const scale = activeScale();
-    if (scale === "month") {
-      const m = activeMonthBucket();
-      return m ? formatMonthSummaryLine(m) : null;
-    }
-    if (scale === "day") {
-      const d = activeDayBucket();
-      if (!d) return null;
-      return `${formatHeatmapDateLabel(d.point.date, isZh())} · ${formatTokenSummary(d.point)} · ${formatCapDetail(d.point)}`;
-    }
-    const cell = activeCell();
-    if (!cell) return null;
-    return `${formatHeatmapDateLabel(cell.point.date, isZh())} · ${formatTokenSummary(cell.point)} · ${formatCapDetail(cell.point)}`;
-  };
-
-  const footerEmptyHint = (): string =>
-    activeScale() === "month"
-      ? settingsT("usageHeatmapMonthHoverHint")
-      : settingsT("usageHeatmapHoverHint");
+  const cardSurface = () => surfaceProps("card");
+  const cur = () => props.currency ?? "USD";
 
   return (
-    <CardFrame testID="usage-heatmap-card">
-      {/* Top Bar: Title + Dynamic Window Summary (left) & Year/Month/Day Scale Switcher (right) */}
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "flex-start",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: 10,
-        }}
-      >
-        <View style={{ flex: 1, gap: 3, minWidth: 200 }}>
-          <Text style={{ fontSize: 16, fontWeight: "700", color: palette().ink }}>
+    <View
+      testID="usage-heatmap-card"
+      style={{
+        ...cardSurface(),
+        borderRadius: RADIUS.panel,
+        borderWidth: 1,
+        padding: 16,
+        gap: 12,
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
             {settingsT("usageHeatmapTitle")}
           </Text>
-          <Text
-            testID="usage-heatmap-subtitle"
-            style={{
-              fontSize: 12,
-              color: palette().inkSubtle,
-              fontVariant: [...TYPOGRAPHY.tabularNums],
-            }}
-          >
+          <Text style={{ fontSize: 11, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
             {windowSubtitle()}
           </Text>
         </View>
-
-        <Segmented<HeatmapScale>
-          testID="usage-heatmap-scale-switcher"
-          size="sm"
-          label={settingsT("usageHeatmapScaleAria")}
-          value={activeScale()}
-          options={scaleOptions().map((opt) => ({
-            value: opt.id,
-            label: opt.label,
-            testID: `heatmap-scale-${opt.id}`,
-          }))}
-          onChange={(next) => handleScaleChange(next)}
-        />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <Segmented<HeatmapScale>
+            testID="usage-heatmap-scale-switcher"
+            size="sm"
+            label={settingsT("usageHeatmapScaleAria")}
+            value={activeScale()}
+            options={[
+              { value: "year", label: settingsT("usageHeatmapScaleYear"), testID: "heatmap-scale-year" },
+              { value: "month", label: settingsT("usageHeatmapScaleMonth"), testID: "heatmap-scale-month" },
+              { value: "day", label: settingsT("usageHeatmapScaleDay"), testID: "heatmap-scale-day" },
+            ]}
+            onChange={handleScaleChange}
+          />
+          <If when={Boolean(props.onCollapse)}>
+            <V2Button testID="usage-heatmap-collapse-53w" variant="ghost" size="xs" onPress={() => props.onCollapse?.()}>
+              {isZh() ? "收起全年" : "Collapse"}
+            </V2Button>
+          </If>
+        </View>
       </View>
 
-      {/* Secondary Controls Row: Two-Group Dimension Pill Switcher */}
-      <View
-        testID="usage-heatmap-dimension-switcher"
-        accessibilityLabel={settingsT("usageHeatmapDimAria")}
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "flex-start",
-          flexWrap: "wrap",
-          gap: 8,
-        }}
-      >
-        <Segmented<HeatmapDimension>
-          size="sm"
-          label={settingsT("usageHeatmapDimAria")}
-          value={props.dimension}
-          options={tokenDimensions().map((opt) => ({
-            value: opt.id,
-            label: opt.label,
-            testID: `heatmap-dim-${opt.id}`,
-          }))}
-          onChange={(next) => props.onDimensionChange(next)}
-        />
-        <Segmented<HeatmapDimension>
-          size="sm"
-          label={settingsT("usageHeatmapDimAria")}
-          value={props.dimension}
-          options={capabilityDimensions().map((opt) => ({
-            value: opt.id,
-            label: opt.label,
-            testID: `heatmap-dim-${opt.id}`,
-          }))}
-          onChange={(next) => props.onDimensionChange(next)}
-        />
-      </View>
+      <Segmented<HeatmapDimension>
+        testID="usage-heatmap-dim-tabs"
+        size="sm"
+        label={settingsT("usageHeatmapDimAria")}
+        value={props.dimension}
+        options={dimOptions}
+        onChange={props.onDimensionChange}
+      />
 
-      {/* Scale Panel 1: Year — 53-Week × 7-Day Matrix */}
       <If when={activeScale() === "year"}>
-        <View role="tabpanel" testID="usage-heatmap-year-panel">
-          <Scroll
-            horizontal={true}
-            testID="usage-heatmap-scroll"
-            style={{ width: "100%" }}
-            contentStyle={{ paddingVertical: 4, paddingRight: 8 }}
+        <View testID="usage-heatmap-grid" style={{ gap: 6 }}>
+          <Plot<PlotCellRow>
+            testID="usage-heatmap-plot-53w"
+            data={yearPlotData().rows}
+            xScale={{ type: "band", domain: yearPlotData().weekKeys, paddingInner: 0.22, paddingOuter: 0 }}
+            yScale={{ type: "band", domain: [...WEEKDAY_ROWS], paddingInner: 0.22, paddingOuter: 0 }}
+            colorScale={{ type: "ordinal", domain: ["0", "1", "2", "3", "4"], range: [...palette().heatmapScale] }}
+            onHoverChange={(e) => hoveredPlotIdx.set(e.index)}
+            onMouseUp={() => {
+              const idx = hoveredPlotIdx();
+              const pt = idx !== null ? yearPlotData().rows[idx]?.point : null;
+              if (pt) handlePickDate(pt.date);
+            }}
+            style={{ height: 112, width: "100%" }}
           >
-            <View style={{ gap: 6 }}>
-              {/* Month Labels Row */}
-              <View
-                testID="usage-heatmap-months"
-                style={{
-                  marginLeft: metrics().weekdayLabelWidth,
-                  width: gridWidth() + 12,
-                  height: 16,
-                  position: "relative",
-                }}
-              >
-                <Each of={grid().monthLabels} key={(m) => `${m.col}-${m.label}`}>
-                  {(m) => (
-                    <Text
-                      style={{
-                        position: "absolute",
-                        left: m().col * metrics().cellPitch,
-                        top: 0,
-                        fontSize: 10.5,
-                        color: palette().inkSubtle,
-                        numberOfLines: 1,
-                      }}
-                    >
-                      {m().label}
-                    </Text>
-                  )}
-                </Each>
-              </View>
-
-              {/* Weekday Labels + 53-Column Tile Matrix */}
-              <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
-                <View
-                  testID="usage-heatmap-weekdays"
-                  style={{
-                    width: metrics().weekdayLabelWidth,
-                    gap: metrics().cellGap,
-                    paddingRight: 6,
-                  }}
-                >
-                  <Each of={weekdayRowLabels()} key={(_, idx) => `wd-${idx}`}>
-                    {(label) => (
-                      <View
-                        style={{
-                          height: metrics().cellSize,
-                          justifyContent: "center",
-                        }}
-                      >
-                        <Text style={{ fontSize: 10.5, color: palette().inkSubtle }}>
-                          {label()}
-                        </Text>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-
-                <View
-                  testID="usage-heatmap-grid"
-                  style={{
-                    position: "relative",
-                    width: gridWidth(),
-                    height: gridHeight(),
-                    flexDirection: "row",
-                    gap: metrics().cellGap,
-                  }}
-                >
-                  <Each of={grid().weeks} key={(_, wIdx) => `week-${wIdx}`}>
-                    {(week) => (
-                      <View style={{ flexDirection: "column", gap: metrics().cellGap }}>
-                        <Each of={week()} key={(cell, rIdx) => (cell ? cell.date : `empty-${rIdx}`)}>
-                          {(cell) => {
-                            const pt = () => cell();
-                            const level = () => {
-                              const p = pt();
-                              return p ? (yearLevelByDate().get(p.date) ?? 0) : 0;
-                            };
-                            const isActive = () => {
-                              const p = pt();
-                              return p !== null && activeDateKey() === p.date;
-                            };
-
-                            return (
-                              <View
-                                testID={pt() ? `heatmap-cell-${pt()!.date}` : undefined}
-                                accessibilityLabel={pt()?.date}
-                                onMouseEnter={
-                                  pt()
-                                    ? () => hoveredDate.set(pt()!.date)
-                                    : undefined
-                                }
-                                onMouseLeave={
-                                  pt()
-                                    ? () => {
-                                        if (hoveredDate() === pt()!.date) {
-                                          hoveredDate.set(null);
-                                        }
-                                      }
-                                    : undefined
-                                }
-                                onPress={
-                                  pt()
-                                    ? () => {
-                                        const d = pt()!.date;
-                                        selectedDate.set(selectedDate() === d ? null : d);
-                                      }
-                                    : undefined
-                                }
-                                style={{
-                                  width: metrics().cellSize,
-                                  height: metrics().cellSize,
-                                  borderRadius: RADIUS.none,
-                                  backgroundColor: pt() ? HEATMAP_PALETTE[level()] : "transparent",
-                                  borderWidth: isActive() ? 1.5 : 0,
-                                  borderColor: isActive() ? palette().ink : "transparent",
-                                }}
-                              />
-                            );
-                          }}
-                        </Each>
-                      </View>
-                    )}
-                  </Each>
-
-                  {/* Floating Paper Popover Card on Hover / Click */}
-                  <If when={activeCell() !== null && popoverCoords() !== null}>
-                    <PopoverCard
-                      open={true}
-                      placement="top"
-                      testID="heatmap-popover"
-                      onOpenChange={(open) => {
-                        if (!open) {
-                          selectedDate.set(null);
-                          hoveredDate.set(null);
-                        }
-                      }}
-                      trigger={
-                        <View
-                          style={{
-                            position: "absolute",
-                            left: popoverCoords()!.left,
-                            top: popoverCoords()!.top,
-                            width: 1,
-                            height: 1,
-                          }}
-                        />
-                      }
-                    >
-                      <View style={{ gap: 4 }}>
-                        <Text
-                          testID="heatmap-popover-date"
-                          style={{
-                            fontSize: 13,
-                            fontWeight: "700",
-                            color: palette().ink,
-                          }}
-                        >
-                          {formatHeatmapDateLabel(activeCell()!.point.date, isZh())}
-                        </Text>
-                        <Text
-                          testID="heatmap-popover-tokens"
-                          style={{
-                            fontSize: 12,
-                            fontWeight: "500",
-                            color: palette().inkMuted,
-                            fontVariant: [...TYPOGRAPHY.tabularNums],
-                          }}
-                        >
-                          {formatTokenSummary(activeCell()!.point)}
-                        </Text>
-                        <Text
-                          testID="heatmap-popover-detail"
-                          style={{
-                            fontSize: 11,
-                            color: palette().inkSubtle,
-                            fontVariant: [...TYPOGRAPHY.tabularNums],
-                          }}
-                        >
-                          {formatCapDetail(activeCell()!.point)}
-                        </Text>
-                      </View>
-                    </PopoverCard>
-                  </If>
-                </View>
-              </View>
+            <Cell<PlotCellRow>
+              x="week"
+              y="day"
+              color="level"
+              cornerRadii={2}
+              hoverCellStyle={{ borderWidth: 1.5, borderColor: palette().ink, borderRadius: 2 }}
+            />
+          </Plot>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+            <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+              {isZh() ? "点击任意日期方格全页下钻筛选" : "Click any day cell to filter dashboard"}
+            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <Text style={{ fontSize: 10, color: palette().inkSubtle }}>{settingsT("usageHeatmapLegendLess")}</Text>
+              <Each of={palette().heatmapScale} key={(_, i) => `leg-${i}`}>
+                {(c) => <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: c() }} />}
+              </Each>
+              <Text style={{ fontSize: 10, color: palette().inkSubtle }}>{settingsT("usageHeatmapLegendMore")}</Text>
             </View>
-          </Scroll>
+          </View>
         </View>
       </If>
 
-      {/* Scale Panel 2: Month — Last 12 Months Aggregated Intensity Grid */}
       <If when={activeScale() === "month"}>
-        <View role="tabpanel" testID="usage-heatmap-month-grid" style={{ gap: 8 }}>
-          <Each of={monthRows()} key={(_, rIdx) => `m-row-${rIdx}`}>
-            {(row) => (
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                <Each of={row()} key={(cell, cIdx) => (cell ? cell.monthKey : `m-empty-${cIdx}`)}>
-                  {(cell) => {
-                    const bucket = () => cell();
-                    const isDarkFill = () => (bucket()?.level ?? 0) >= 3;
-                    const isActive = () =>
-                      bucket() !== null && activeMonthBucket()?.monthKey === bucket()!.monthKey;
-
-                    return (
-                      <View
-                        testID={bucket() ? `heatmap-month-${bucket()!.monthKey}` : undefined}
-                        accessibilityLabel={
-                          bucket()
-                            ? `${formatHeatmapMonthLabel(bucket()!.monthKey, isZh())} ${formatMetricWithUnit(bucket()!.value, props.dimension)}`
-                            : undefined
-                        }
-                        onMouseEnter={
-                          bucket()
-                            ? () => hoveredMonth.set(bucket()!.monthKey)
-                            : undefined
-                        }
-                        onMouseLeave={
-                          bucket()
-                            ? () => {
-                                if (hoveredMonth() === bucket()!.monthKey) {
-                                  hoveredMonth.set(null);
-                                }
-                              }
-                            : undefined
-                        }
-                        onPress={
-                          bucket()
-                            ? () => {
-                                const mk = bucket()!.monthKey;
-                                selectedMonth.set(selectedMonth() === mk ? null : mk);
-                              }
-                            : undefined
-                        }
-                        style={{
-                          flex: 1,
-                          minWidth: 0,
-                          borderRadius: RADIUS.overlay,
-                          paddingHorizontal: 11,
-                          paddingVertical: 9,
-                          gap: 4,
-                          backgroundColor: bucket()
-                            ? HEATMAP_PALETTE[bucket()!.level]
-                            : "transparent",
-                          borderWidth: 1.5,
-                          borderColor: !bucket()
-                            ? "transparent"
-                            : isActive()
-                              ? palette().ink
-                              : bucket()!.level === 0
-                                ? palette().border
-                                : "transparent",
-                        }}
-                      >
-                        <If when={bucket() !== null}>
-                          <View
-                            style={{
-                              flexDirection: "row",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: 4,
-                            }}
-                          >
-                            <Text
-                              style={{
-                                fontSize: 11,
-                                fontWeight: "600",
-                                color: isDarkFill() ? palette().surface : palette().ink,
-                                numberOfLines: 1,
-                              }}
-                            >
-                              {formatHeatmapMonthLabel(bucket()!.monthKey, isZh())}
-                            </Text>
-                            <Text
-                              style={{
-                                fontSize: 10,
-                                fontWeight: "500",
-                                color: isDarkFill() ? palette().surfaceSubtle : palette().inkMuted,
-                                fontVariant: [...TYPOGRAPHY.tabularNums],
-                                numberOfLines: 1,
-                              }}
-                            >
-                              {isZh() ? `${bucket()!.activeDays}天` : `${bucket()!.activeDays}d`}
-                            </Text>
-                          </View>
-
-                          <Text
-                            testID={`heatmap-month-val-${bucket()!.monthKey}`}
-                            style={{
-                              fontSize: 15,
-                              fontWeight: "700",
-                              color: isDarkFill() ? palette().surface : palette().ink,
-                              fontVariant: [...TYPOGRAPHY.tabularNums],
-                              numberOfLines: 1,
-                            }}
-                          >
-                            {formatCompactCellValue(bucket()!.value, props.dimension)}
-                          </Text>
-
-                          <Text
-                            style={{
-                              fontSize: 10,
-                              color: isDarkFill() ? palette().border : palette().inkSubtle,
-                              fontVariant: [...TYPOGRAPHY.tabularNums],
-                              numberOfLines: 1,
-                            }}
-                          >
-                            {bucket()!.peakDate
-                              ? settingsT("usageHeatmapMonthPeak", {
-                                  date: formatShortMonthDay(bucket()!.peakDate!, isZh()),
-                                })
-                              : settingsT("usageHeatmapMonthNoActivity")}
-                          </Text>
-                        </If>
-                      </View>
-                    );
-                  }}
-                </Each>
-              </View>
+        <View testID="usage-heatmap-month-grid" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          <Each of={monthlyBuckets()} key={(m) => m.monthKey}>
+            {(m) => (
+              <Button
+                testID={`heatmap-month-${m().monthKey}`}
+                onPress={() => selectedMonth.set(selectedMonth() === m().monthKey ? null : m().monthKey)}
+                style={{
+                  minWidth: 112,
+                  flexGrow: 1,
+                  padding: 10,
+                  borderRadius: RADIUS.control,
+                  borderWidth: 1,
+                  borderColor: selectedMonth() === m().monthKey ? palette().primary : palette().border,
+                  backgroundColor: palette().heatmapScale[m().level],
+                  gap: 2,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: "600", color: m().level >= 3 ? palette().primaryForeground : palette().ink }}>
+                  {formatHeatmapMonthLabel(m().monthKey, isZh())}
+                </Text>
+                <Text style={{ fontSize: 10, color: m().level >= 3 ? palette().primaryForeground : palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                  {`${formatCompactTokens(m().tokens)} · ${formatCurrency(m().costUsd, cur())}`}
+                </Text>
+              </Button>
             )}
           </Each>
         </View>
       </If>
 
-      {/* Scale Panel 3: Day — Recent 30-Day Calendar Heatmap Matrix */}
       <If when={activeScale() === "day"}>
-        <View role="tabpanel" testID="usage-heatmap-day-grid" style={{ gap: 6 }}>
-          {/* Weekday Column Header */}
-          <View style={{ flexDirection: "row", gap: 6 }}>
-            <Each of={weekdayColHeaders()} key={(label, idx) => `day-hd-${idx}-${label}`}>
-              {(label) => (
-                <View style={{ flex: 1, alignItems: "center", paddingBottom: 2 }}>
-                  <Text
-                    style={{
-                      fontSize: 10.5,
-                      fontWeight: "500",
-                      color: palette().inkSubtle,
-                      numberOfLines: 1,
-                    }}
-                  >
-                    {label()}
-                  </Text>
-                </View>
-              )}
-            </Each>
-          </View>
-
-          {/* Weekly Calendar Rows */}
-          <Each of={dailyCalendarWeeks()} key={(_, wIdx) => `day-week-${wIdx}`}>
-            {(week) => (
+        <View testID="usage-heatmap-day-grid" style={{ gap: 6 }}>
+          <Each of={dailyWeeks()} key={(_, ri) => `dw-${ri}`}>
+            {(row) => (
               <View style={{ flexDirection: "row", gap: 6 }}>
-                <Each of={week()} key={(cell, cIdx) => (cell ? cell.point.date : `day-empty-${cIdx}`)}>
-                  {(cell) => {
-                    const bucket = () => cell();
-                    const isDarkFill = () => (bucket()?.level ?? 0) >= 3;
-                    const isActive = () =>
-                      bucket() !== null && activeDayBucket()?.point.date === bucket()!.point.date;
-                    const dayLabel = () => {
-                      const b = bucket();
-                      if (!b) return "";
-                      return b.day === 1 ? `${b.month}/${b.day}` : String(b.day);
-                    };
-
-                    return (
-                      <View
-                        testID={bucket() ? `heatmap-day-${bucket()!.point.date}` : undefined}
-                        accessibilityLabel={
-                          bucket()
-                            ? `${formatHeatmapDateLabel(bucket()!.point.date, isZh())} ${formatTokenSummary(bucket()!.point)}`
-                            : undefined
-                        }
-                        onMouseEnter={
-                          bucket()
-                            ? () => hoveredDate.set(bucket()!.point.date)
-                            : undefined
-                        }
-                        onMouseLeave={
-                          bucket()
-                            ? () => {
-                                if (hoveredDate() === bucket()!.point.date) {
-                                  hoveredDate.set(null);
-                                }
-                              }
-                            : undefined
-                        }
-                        onPress={
-                          bucket()
-                            ? () => {
-                                const d = bucket()!.point.date;
-                                selectedDate.set(selectedDate() === d ? null : d);
-                              }
-                            : undefined
-                        }
-                        style={{
-                          flex: 1,
-                          minWidth: 0,
-                          height: 46,
-                          borderRadius: RADIUS.control,
-                          paddingHorizontal: 8,
-                          paddingVertical: 6,
-                          justifyContent: "space-between",
-                          backgroundColor: bucket()
-                            ? HEATMAP_PALETTE[bucket()!.level]
-                            : "transparent",
-                          borderWidth: 1.5,
-                          borderColor: !bucket()
-                            ? "transparent"
-                            : isActive()
-                              ? palette().ink
-                              : bucket()!.isLatest
-                                ? palette().borderStrong
-                                : bucket()!.level === 0
-                                  ? palette().border
-                                  : "transparent",
-                        }}
-                      >
-                        <If when={bucket() !== null}>
-                          <View
-                            style={{
-                              flexDirection: "row",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: 4,
-                            }}
-                          >
-                            <Text
-                              style={{
-                                fontSize: 11,
-                                fontWeight: bucket()!.isLatest || bucket()!.day === 1 ? "700" : "600",
-                                color: isDarkFill() ? palette().surface : palette().ink,
-                                fontVariant: [...TYPOGRAPHY.tabularNums],
-                                numberOfLines: 1,
-                              }}
-                            >
-                              {dayLabel()}
+                <Each of={row()} key={(cell, ci) => cell ? cell.point.date : `empty-${ci}`}>
+                  {(cell) => (
+                    <View style={{ flex: 1 }}>
+                      <If when={cell() !== null}>
+                        <Button
+                          testID={`heatmap-day-${cell()!.point.date}`}
+                          onPress={() => handlePickDate(cell()!.point.date)}
+                          style={{
+                            paddingVertical: 6,
+                            paddingHorizontal: 6,
+                            borderRadius: RADIUS.tag,
+                            borderWidth: 1,
+                            borderColor: activeSelectedDate() === cell()!.point.date ? palette().ink : palette().border,
+                            backgroundColor: palette().heatmapScale[cell()!.level],
+                            alignItems: "center",
+                            gap: 2,
+                          }}
+                        >
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                            <Text style={{ fontSize: 11, fontWeight: "600", color: cell()!.level >= 3 ? palette().primaryForeground : palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                              {String(cell()!.day)}
                             </Text>
-                            <If when={bucket()!.isLatest}>
-                              <Text
-                                testID="heatmap-day-today-badge"
-                                style={{
-                                  fontSize: 9.5,
-                                  fontWeight: "600",
-                                  color: isDarkFill() ? palette().surface : palette().ink,
-                                  numberOfLines: 1,
-                                }}
-                              >
+                            <If when={cell()!.isLatest}>
+                              <Text testID="heatmap-day-today-badge" style={{ fontSize: 9, fontWeight: "700", color: cell()!.level >= 3 ? palette().primaryForeground : palette().primary }}>
                                 {settingsT("usageHeatmapTodayBadge")}
                               </Text>
                             </If>
                           </View>
-
-                          <Text
-                            style={{
-                              fontSize: 11,
-                              fontWeight: "600",
-                              color: isDarkFill()
-                                ? palette().surfaceSubtle
-                                : bucket()!.value > 0
-                                  ? palette().inkMuted
-                                  : palette().inkSubtle,
-                              fontVariant: [...TYPOGRAPHY.tabularNums],
-                              numberOfLines: 1,
-                            }}
-                          >
-                            {formatCompactCellValue(bucket()!.value, props.dimension)}
+                          <Text style={{ fontSize: 9, color: cell()!.level >= 3 ? palette().primaryForeground : palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                            {formatCompactTokens(cell()!.point.tokens)}
                           </Text>
-                        </If>
-                      </View>
-                    );
-                  }}
+                        </Button>
+                      </If>
+                    </View>
+                  )}
                 </Each>
               </View>
             )}
@@ -1356,73 +646,36 @@ export function UsageHeatmapCard(props: UsageHeatmapCardProps) {
         </View>
       </If>
 
-      {/* Bottom Footer: Active Selection Summary (left) + 5-Step Legend (right) */}
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: 10,
-          paddingTop: 2,
-        }}
-      >
+      <If when={hoveredPoint() !== null || selectedMonth() !== null}>
         <View
+          testID="heatmap-selected-summary"
           style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            flex: 1,
-            flexShrink: 1,
-            minWidth: 220,
-            paddingRight: 12,
+            paddingVertical: 8,
+            paddingHorizontal: 10,
+            borderRadius: RADIUS.control,
+            backgroundColor: palette().surfaceSubtle,
+            gap: 2,
           }}
         >
-          <If when={footerSummaryText() !== null}>
-            <Text
-              testID="heatmap-selected-summary"
-              style={{
-                flexShrink: 1,
-                fontSize: 11,
-                lineHeight: 15,
-                color: palette().inkMuted,
-                fontVariant: [...TYPOGRAPHY.tabularNums],
-              }}
-            >
-              {footerSummaryText()!}
+          <If when={activeScale() === "month" && selectedMonth() !== null}>
+            <Text style={{ fontSize: 11, fontWeight: "600", color: palette().ink }}>
+              {formatHeatmapMonthLabel(selectedMonth()!, isZh())}
             </Text>
           </If>
-          <If when={footerSummaryText() === null}>
-            <Text style={{ flexShrink: 1, fontSize: 11, lineHeight: 15, color: palette().inkSubtle }}>
-              {footerEmptyHint()}
+          <If when={hoveredPoint() !== null && activeScale() !== "month"}>
+            <Text style={{ fontSize: 11, fontWeight: "600", color: palette().ink }}>
+              {formatHeatmapDateLabel(hoveredPoint()!.date, isZh())}
+            </Text>
+            <Text style={{ fontSize: 11, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+              {settingsT("usageHeatmapTokenSummary", {
+                tokens: formatCompactTokens(hoveredPoint()!.tokens),
+                requests: hoveredPoint()!.requests,
+                cost: formatCurrency(hoveredPoint()!.costUsd, cur()),
+              })}
             </Text>
           </If>
         </View>
-
-        <View
-          testID="heatmap-legend"
-          style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 0 }}
-        >
-          <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-            {settingsT("usageHeatmapLegendLess")}
-          </Text>
-          <Each of={HEATMAP_PALETTE} key={(hex, idx) => `legend-${idx}-${hex}`}>
-            {(hex) => (
-              <View
-                style={{
-                  width: 11,
-                  height: 11,
-                  borderRadius: RADIUS.none,
-                  backgroundColor: hex(),
-                }}
-              />
-            )}
-          </Each>
-          <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-            {settingsT("usageHeatmapLegendMore")}
-          </Text>
-        </View>
-      </View>
-    </CardFrame>
+      </If>
+    </View>
   );
 }
