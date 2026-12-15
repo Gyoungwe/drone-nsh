@@ -4,16 +4,23 @@ import { modalStyle } from "../primitives/EditorialModal";
 import {
   buildDroneNshTheme,
   CHART_SERIES,
+  droneFontSize,
   droneThemePreset,
+  FONT_SIZE_STORAGE_KEY,
+  fontScale,
   HEATMAP_SCALE,
   isMacOsLiquidGlassSupported,
   LIGHT_GLASS_PALETTE,
   palette,
   resetThemeStateForTests,
   resolveDefaultThemePreset,
+  scaledFontSize,
+  setDroneFontSize,
   setDroneThemePreset,
   shellBackdropStyle,
+  stepDroneFontSize,
   surfaceProps,
+  terminalTheme,
   THEME_PRESET_STORAGE_KEY,
   WARM_ALABASTER_PALETTE,
 } from "./index";
@@ -108,4 +115,48 @@ test("palette tokens match Warm Alabaster and Soft Light Glass specification", (
 
   const nshTheme = buildDroneNshTheme("warm-alabaster");
   expect(nshTheme.cssVars?.light?.primary).toBe("#256960");
+});
+
+test("global font size supports 13/14/15/16px, Cmd+/-/0 stepping, scaling, and Storage persistence", async () => {
+  resetThemeStateForTests("light-glass", 14);
+  expect(droneFontSize()).toBe(14);
+  expect(fontScale()).toBe(1);
+  expect(scaledFontSize(14)).toBe(14);
+
+  // Step up via Cmd+ (14 -> 15 -> 16 -> clamped 16)
+  expect(stepDroneFontSize(1)).toBe(15);
+  expect(droneFontSize()).toBe(15);
+  expect(scaledFontSize(14)).toBe(15);
+  expect(stepDroneFontSize(1)).toBe(16);
+  expect(stepDroneFontSize(1)).toBe(16);
+
+  // Step down via Cmd- (16 -> 15 -> 14 -> 13 -> clamped 13)
+  expect(stepDroneFontSize(-1)).toBe(15);
+  expect(stepDroneFontSize(-1)).toBe(14);
+  expect(stepDroneFontSize(-1)).toBe(13);
+  expect(stepDroneFontSize(-1)).toBe(13);
+
+  await new Promise((r) => setTimeout(r, 10));
+  expect(await Storage.getItem(FONT_SIZE_STORAGE_KEY)).toBe("13");
+
+  // Reset via Cmd+0
+  expect(stepDroneFontSize(0)).toBe(14);
+  expect(droneFontSize()).toBe(14);
+
+  // Direct set persists
+  setDroneFontSize(16);
+  expect(droneFontSize()).toBe(16);
+  await new Promise((r) => setTimeout(r, 10));
+  expect(await Storage.getItem(FONT_SIZE_STORAGE_KEY)).toBe("16");
+});
+
+test("terminalTheme provides low-glare soft-mist warm-paper palettes with 16 ANSI colors", () => {
+  const warmTerm = terminalTheme("warm-alabaster");
+  expect(warmTerm.background).toBe("#F3F0E7");
+  expect(warmTerm.background).not.toBe("#000000");
+  expect(warmTerm.ansi.length).toBe(16);
+
+  const glassTerm = terminalTheme("light-glass");
+  expect(glassTerm.background).toContain("rgba(244, 243, 238");
+  expect(glassTerm.ansi.length).toBe(16);
 });

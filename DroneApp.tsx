@@ -10,6 +10,7 @@ import {
 } from "./src/app";
 import { language } from "./src/i18n";
 import { InlineBanner, V2Button } from "./src/primitives";
+import { droneToast, ToastHost } from "./src/primitives/ToastHost";
 import { CommandPalette } from "./src/screens/command";
 import { ConversationScreen } from "./src/screens/conversation";
 import { HomeScreen } from "./src/screens/home";
@@ -24,7 +25,7 @@ import { SquadronScheduleScreen } from "./src/screens/ops";
 import { ProjectsScreen } from "./src/screens/projects";
 import { ExtensionsSettingsScreen } from "./src/screens/settings";
 import { WorkbenchShell } from "./src/screens/shell";
-import { applyDroneTheme, palette } from "./src/theme";
+import { applyDroneTheme, palette, stepDroneFontSize } from "./src/theme";
 import { isCompactWidth, PAGE } from "./src/theme/page";
 
 applyDroneTheme();
@@ -37,6 +38,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const knowledgeRailForced = signal(false);
   const mobilePreviewOpen = signal(false);
   const literatureRevision = signal(0);
+  const terminalOpen = signal(false);
   const isPhoneViewport = () => windowSize().width <= MOBILE_VIEWPORT_MAX_WIDTH;
 
   const pendingProposalsCount = () =>
@@ -88,11 +90,21 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     onToggleCommandPalette: () => app.toggleCommandPalette(),
     onToggleSidebar: () => app.sidebarOpen.update((v) => !v),
     onToggleInspector: () => {
-      if (app.route() === "literature" || (app.route() === "settings" && !app.customInspector())) return;
+      if (app.route() === "settings" && !app.customInspector()) return;
       setInspectorOpen(!app.inspectorOpen());
     },
     onRouteChange: app.setRoute,
   });
+
+  const notifyFontScale = (delta: -1 | 1 | 0) => {
+    const next = stepDroneFontSize(delta);
+    droneToast.push({
+      id: "global-font-scale",
+      title: language() === "zh" ? `全局字号：${next}px` : `Global font size: ${next}px`,
+      tone: "info",
+      durationMs: 1800,
+    });
+  };
 
   // Register native desktop/hardware-keyboard shortcuts (Quiet Paper Light, no dark-mode toggle)
   keymap.bind({
@@ -106,6 +118,10 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     "mod+n": () => {
       void app.createNewSession();
     },
+    "mod+=": () => notifyFontScale(1),
+    "mod+-": () => notifyFontScale(-1),
+    "mod+0": () => notifyFontScale(0),
+    "mod+`": () => terminalOpen.update((v) => !v),
   });
 
   const isZh = () => language() === "zh";
@@ -167,6 +183,9 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           onClose={app.closeCustomInspector}
         />
       </If>
+
+      {/* Global Bottom-Right Notification Stack (max 3, surfaceProps("floating")) */}
+      <ToastHost testID="drone-global-toast-host" />
     </View>
   );
 
@@ -323,6 +342,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
             Boolean(app.proposalError()))
         }
         onInspectorOpenChange={setInspectorOpen}
+        terminalOpen={terminalOpen()}
+        onTerminalOpenChange={(open) => terminalOpen.set(open)}
         onOpenCommandPalette={app.openCommandPalette}
         statusBarItems={app.statusBarItems()}
       >
@@ -434,6 +455,18 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               onCatalogChanged={() => literatureRevision.update((n) => n + 1)}
               stageWidth={stageWidth()}
               client={app.client()}
+              onAskDroneAboutPaper={(paper) => {
+                void app.askDroneAboutPaper(paper);
+                droneToast.push({
+                  title: isZh() ? "已将论文带入科研对话" : "Paper sent to Conversation",
+                  description: paper.title,
+                  tone: "success",
+                  action: {
+                    label: isZh() ? "查看对话" : "View Chat",
+                    onPress: () => app.setRoute("conversation"),
+                  },
+                });
+              }}
             />
           </KeepAliveSlot>
 
@@ -481,7 +514,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         </View>
       </WorkbenchShell>
 
-      {/* Global Centered CommandPalette (Paper & Ink Light) */}
+      {/* Global Centered Object-Level CommandPalette (Soft Light Glass / Warm Alabaster) */}
       <CommandPalette
         testID="global-command-palette"
         open={app.commandOpen()}
@@ -489,6 +522,36 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         actions={app.commandActions}
         activeScreen={app.route()}
         activeBotId={app.activeBot()}
+        client={app.client()}
+        sessions={app.sessions()}
+        projects={app.projects()}
+        workspaceFiles={app.workspaceFiles()}
+        activeCwd={app.activeCwd()}
+        assetActions={{
+          onSelectSession: app.openSession,
+          onOpenProject: app.openProjectSpace,
+          onOpenNote: (path) => {
+            app.knowledgeFocusPath.set(path);
+            app.setRoute("knowledge");
+          },
+          onOpenPaper: () => app.setRoute("literature"),
+          onOpenScript: (path, name) => app.openFilePreview({ name, path, kind: "file" }),
+          onOpenJob: () => app.openSquadron("compute"),
+          onCiteEntity: (entity) => {
+            if (entity.kind === "note" && entity.path) {
+              app.citeKnowledgeInConversation({ path: entity.path, title: entity.label, content: "", scope: "vault" } as any);
+            } else {
+              app.setRoute("conversation");
+            }
+          },
+          onOpenRightSplit: (entity) => {
+            if (entity.path) {
+              app.openFilePreview({ name: entity.label, path: entity.path, kind: "file" });
+            } else {
+              setInspectorOpen(true);
+            }
+          },
+        }}
       />
 
       {/* Desktop iPhone 16 Pro (393×852) Live Interactive Mobile Preview Modal */}
@@ -513,6 +576,9 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         displayCwd={app.displayCwd}
       />
       </If>
+
+      {/* Global Bottom-Right Notification Stack (max 3, surfaceProps("floating")) */}
+      <ToastHost testID="drone-global-toast-host" />
     </View>
   );
 }

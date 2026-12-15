@@ -4,12 +4,18 @@ import {
   RADIUS,
   WARM_ALABASTER_PALETTE,
   type SemanticPalette,
+  type TerminalThemeTokens,
 } from "./tokens";
 
 export type DroneThemePreset = "light-glass" | "warm-alabaster";
 export type SurfaceRole = "chrome" | "floating" | "pill" | "stage" | "card";
 
+export const DRONE_FONT_SIZES = [13, 14, 15, 16] as const;
+export type DroneFontSize = (typeof DRONE_FONT_SIZES)[number];
+export const DEFAULT_DRONE_FONT_SIZE: DroneFontSize = 14;
+
 export const THEME_PRESET_STORAGE_KEY = "drone.appearance.themePreset";
+export const FONT_SIZE_STORAGE_KEY = "drone.appearance.fontSize";
 
 /** Parse OS major version safely (returns NaN when unavailable). */
 export function parseOsMajorVersion(version: string | undefined): number {
@@ -40,8 +46,23 @@ export function isValidThemePreset(value: unknown): value is DroneThemePreset {
   return value === "light-glass" || value === "warm-alabaster";
 }
 
+export function isValidDroneFontSize(value: unknown): value is DroneFontSize {
+  return value === 13 || value === 14 || value === 15 || value === 16;
+}
+
+export function parseStoredFontSize(raw: string | null | undefined): DroneFontSize | null {
+  if (!raw) return null;
+  const parsed = Number.parseInt(raw.trim(), 10);
+  return isValidDroneFontSize(parsed) ? parsed : null;
+}
+
 export function getPaletteForPreset(preset: DroneThemePreset): SemanticPalette {
   return preset === "light-glass" ? LIGHT_GLASS_PALETTE : WARM_ALABASTER_PALETTE;
+}
+
+/** Reactive or explicit low-glare terminal palette matching the active theme. */
+export function terminalTheme(preset: DroneThemePreset = activePreset()): TerminalThemeTokens {
+  return getPaletteForPreset(preset).terminalTheme;
 }
 
 /** Build the NSH native `Theme` (`cssVars`) for the active Drone preset. */
@@ -92,12 +113,67 @@ export function buildDroneNshTheme(preset: DroneThemePreset = droneThemePreset()
 }
 
 const activePreset = signal<DroneThemePreset>(resolveDefaultThemePreset());
+const activeFontSize = signal<DroneFontSize>(DEFAULT_DRONE_FONT_SIZE);
 let themeBootstrapped = false;
 let userHasChosenPreset = false;
+let userHasChosenFontSize = false;
 
 /** Reactive accessor for the active Drone theme preset. */
 export function droneThemePreset(): DroneThemePreset {
   return activePreset();
+}
+
+/** Reactive accessor for the global Drone base font size (13 | 14 | 15 | 16 px). */
+export function droneFontSize(): DroneFontSize {
+  return activeFontSize();
+}
+
+/** Reactive scale factor relative to the 14px standard size (0-restart live scaling). */
+export function fontScale(): number {
+  return activeFontSize() / DEFAULT_DRONE_FONT_SIZE;
+}
+
+/** Scale any base font size in points according to the active global font scale. */
+export function scaledFontSize(basePx: number): number {
+  return Math.round(basePx * fontScale() * 10) / 10;
+}
+
+/** Update global base font size (13/14/15/16px) with 0-restart reactivity and Storage persistence. */
+export function setDroneFontSize(
+  size: DroneFontSize,
+  options?: { persist?: boolean },
+): void {
+  if (!isValidDroneFontSize(size)) return;
+  userHasChosenFontSize = true;
+  activeFontSize.set(size);
+  if (options?.persist !== false) {
+    try {
+      void Storage.setItem(FONT_SIZE_STORAGE_KEY, String(size)).catch(() => {});
+    } catch {
+      // Ignore storage failures in restricted test environments
+    }
+  }
+}
+
+/**
+ * Step global font size via Cmd+/Cmd-/Cmd+0:
+ * - `delta === 0`: reset to standard 14px
+ * - `delta === 1`: step up one tier (clamped at 16px)
+ * - `delta === -1`: step down one tier (clamped at 13px)
+ */
+export function stepDroneFontSize(
+  delta: -1 | 1 | 0,
+  options?: { persist?: boolean },
+): DroneFontSize {
+  if (delta === 0) {
+    setDroneFontSize(DEFAULT_DRONE_FONT_SIZE, options);
+    return DEFAULT_DRONE_FONT_SIZE;
+  }
+  const idx = DRONE_FONT_SIZES.indexOf(activeFontSize());
+  const nextIdx = Math.max(0, Math.min(DRONE_FONT_SIZES.length - 1, idx + delta));
+  const nextSize = DRONE_FONT_SIZES[nextIdx] ?? DEFAULT_DRONE_FONT_SIZE;
+  setDroneFontSize(nextSize, options);
+  return nextSize;
 }
 
 /** Reactive semantic palette accessor driven by `droneThemePreset()`. */
@@ -155,6 +231,15 @@ export function applyDroneTheme(): void {
           }
         })
         .catch(() => {});
+      void Storage.getItem(FONT_SIZE_STORAGE_KEY)
+        .then((savedSize) => {
+          if (userHasChosenFontSize) return;
+          const parsed = parseStoredFontSize(savedSize);
+          if (parsed !== null && parsed !== activeFontSize()) {
+            activeFontSize.set(parsed);
+          }
+        })
+        .catch(() => {});
     } catch {
       // Ignore storage unavailability
     }
@@ -162,10 +247,15 @@ export function applyDroneTheme(): void {
 }
 
 /** Reset internal bootstrap state for deterministic unit tests. */
-export function resetThemeStateForTests(preset?: DroneThemePreset): void {
+export function resetThemeStateForTests(
+  preset?: DroneThemePreset,
+  fontSize: DroneFontSize = DEFAULT_DRONE_FONT_SIZE,
+): void {
   themeBootstrapped = false;
   userHasChosenPreset = false;
+  userHasChosenFontSize = false;
   activePreset.set(preset ?? resolveDefaultThemePreset());
+  activeFontSize.set(fontSize);
 }
 
 /** Outer shell backdrop style (soft atmospheric gradient in light-glass, warm linen in warm-alabaster). */
