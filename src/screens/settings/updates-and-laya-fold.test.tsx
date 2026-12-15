@@ -91,6 +91,45 @@ describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
     expect(afterBrew).toContain("Homebrew 升级完成");
   });
 
+  test("AppUpdatesCard switches to rolling channel, shows seq/commitSha/UI tags, and restarts app", async () => {
+    const app = await open(HARNESS, {
+      width: 1120,
+      height: 920,
+      platform: "macos",
+      host: { params: { initialTab: "fastbrain", language: "zh" } },
+    });
+
+    await app.waitFor("id:updates-channel-rolling");
+    expect(app.shows("id:updates-restart-btn")).toBe(false);
+
+    // 1. Switch channel to rolling -> automatically triggers update check
+    await app.press("id:updates-channel-rolling");
+    await app.waitFor("id:updates-rolling-hint");
+    await app.waitFor("id:updates-check-details");
+    await app.waitFor("id:updates-apply-hot-btn");
+    const afterSwitch = app.texts().join("\n");
+    expect(afterSwitch).toContain("无需发大版，合入主干 2 分钟内即可热更 UI 与后端");
+    expect(afterSwitch).toContain("主干热更 #42");
+    expect(afterSwitch).toContain("a8f3c19");
+    expect(afterSwitch).toContain("含 UI + 后端");
+
+    // 2. Apply rolling hot update -> shows active seq/sha/UI tags and prominent Restart button
+    await app.press("id:updates-apply-hot-btn");
+    await app.waitFor("id:updates-restart-btn");
+    await app.waitFor("id:updates-active-seq");
+    await app.waitFor("id:updates-active-sha");
+    await app.waitFor("id:updates-ui-fullstack-tag");
+    const afterApply = app.texts().join("\n");
+    expect(afterApply).toContain("热更 #42");
+    expect(afterApply).toContain("a8f3c19");
+    expect(afterApply).toContain("立即重启生效");
+
+    // 3. Press Restart Now -> calls updates.restartApp() and shows restarting banner
+    await app.press("id:updates-restart-btn");
+    await app.waitUntil(() => app.texts().join("\n").includes("正在重启 Drone…"));
+    expect(app.texts().join("\n")).toContain("正在重启 Drone…");
+  });
+
   test("AppUpdatesCard renders Windows Portable label in both Chinese and English", async () => {
     const appZh = await open(HARNESS, {
       width: 1120,
@@ -167,7 +206,9 @@ describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
     await driver.connect();
     await driver.updates.status();
     await driver.updates.check();
+    await driver.updates.setUpdateChannel("rolling");
     await driver.updates.applyHotUpdate();
+    await driver.updates.restartApp();
     await driver.updates.upgradeHomebrew();
     await driver.settings.setFastBrain!({ points: { turnRouting: false }, corpusCaptureEnabled: true });
     await driver.settings.exportFastBrainCorpus!({ mode: "clean-open" });
@@ -181,16 +222,21 @@ describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
       version: "0.40.1",
     });
 
-    const methods = fake.sent.filter((f) => f.type === "invoke").map((f) => f.method);
+    const invokeFrames = fake.sent.filter((f) => f.type === "invoke");
+    const methods = invokeFrames.map((f) => f.method);
     expect(methods).toEqual([
       "updates.status",
       "updates.check",
+      "updates.setChannel",
       "updates.applyHotUpdate",
+      "updates.restartApp",
       "updates.upgradeHomebrew",
       "settings.setFastBrain",
       "settings.exportFastBrainCorpus",
       "settings.clearFastBrainCorpus",
     ]);
+    const setChannelFrame = invokeFrames.find((f) => f.method === "updates.setChannel");
+    expect(setChannelFrame?.args).toEqual(["rolling"]);
     expect(received.some((e) => e.type === "update_progress" && e.stage === "verifying" && e.percent === 72)).toBe(true);
 
     unsub();

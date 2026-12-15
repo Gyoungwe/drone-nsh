@@ -25,6 +25,8 @@ pub(crate) fn mark_hot_slot_failed() {
         eprintln!(
             "[drone-nsh] hot-slot marked failed; subsequent launches will fall back to bundled host"
         );
+        #[cfg(not(test))]
+        crate::hot_slot::rollback_active_hot_slot();
     }
 }
 
@@ -76,6 +78,8 @@ struct PortableLayout {
     node: PathBuf,
     host_dir: PathBuf,
     entry: PathBuf,
+    app_exec_path: PathBuf,
+    ui_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -353,6 +357,56 @@ fn verify_packaged_node(node: &Path, os: &str) -> Result<PathBuf, String> {
     })
 }
 
+pub(crate) fn resolve_packaged_ui_dir_candidate_for_os(exe_path: &Path, os: &str) -> Option<PathBuf> {
+    let exe_dir = exe_path.parent()?;
+    match os {
+        "macos" => Some(exe_dir.parent()?.join("Resources").join("nsh")),
+        "windows" | "linux" => Some(exe_dir.join("nsh")),
+        _ => None,
+    }
+}
+
+pub(crate) fn detect_packaged_ui_dir_for_os(exe_path: &Path, os: &str) -> Option<PathBuf> {
+    let candidate = resolve_packaged_ui_dir_candidate_for_os(exe_path, os)?;
+    let dir_meta = fs::symlink_metadata(&candidate).ok()?;
+    if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+        return None;
+    }
+    let bundle = candidate.join("bundle.nshc");
+    let bundle_meta = fs::symlink_metadata(&bundle).ok()?;
+    if bundle_meta.file_type().is_symlink() || !bundle_meta.file_type().is_file() {
+        return None;
+    }
+    let canonical = candidate.canonicalize().ok()?;
+    let normalized = if os == "windows" {
+        strip_windows_verbatim(canonical)
+    } else {
+        canonical
+    };
+    if !same_location(&candidate, &normalized) {
+        return None;
+    }
+    Some(normalized)
+}
+
+pub(crate) fn normalize_exe_path(exe_path: &Path, os: &str) -> PathBuf {
+    let canonical_exe = exe_path
+        .canonicalize()
+        .unwrap_or_else(|_| exe_path.to_path_buf());
+    if os == "windows" {
+        strip_windows_verbatim(canonical_exe)
+    } else {
+        canonical_exe
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn resolve_current_packaged_ui_dir() -> Option<PathBuf> {
+    let exe_path = std::env::current_exe().ok()?;
+    let normalized_exe = normalize_exe_path(&exe_path, std::env::consts::OS);
+    detect_packaged_ui_dir_for_os(&normalized_exe, std::env::consts::OS)
+}
+
 fn resolve_portable_layout_for_os(exe_path: &Path, os: &str) -> Option<PortableLayout> {
     let exe_dir = exe_path.parent()?;
     let resources = match os {
@@ -366,10 +420,13 @@ fn resolve_portable_layout_for_os(exe_path: &Path, os: &str) -> Option<PortableL
     };
     let host_dir = resources.join("host");
     let entry = host_dir.join(PACKAGED_ENTRY);
+    let ui_dir = detect_packaged_ui_dir_for_os(exe_path, os);
     Some(PortableLayout {
         node,
         host_dir,
         entry,
+        app_exec_path: exe_path.to_path_buf(),
+        ui_dir,
     })
 }
 
@@ -385,14 +442,7 @@ pub(crate) fn strip_windows_verbatim(path: PathBuf) -> PathBuf {
 }
 
 fn detect_portable_layout(exe_path: &Path, os: &str) -> Result<Option<PortableLayout>, String> {
-    let canonical_exe = exe_path
-        .canonicalize()
-        .unwrap_or_else(|_| exe_path.to_path_buf());
-    let normalized_exe = if os == "windows" {
-        strip_windows_verbatim(canonical_exe)
-    } else {
-        canonical_exe
-    };
+    let normalized_exe = normalize_exe_path(exe_path, os);
     let Some(layout) = resolve_portable_layout_for_os(&normalized_exe, os) else {
         return Ok(None);
     };
@@ -757,6 +807,7 @@ fn detach_controlling_terminal(cmd: &mut Command) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_packaged_command(
     node: &Path,
     cwd: &Path,
@@ -765,6 +816,8 @@ fn build_packaged_command(
     verified_hex: &str,
     shell_version: Option<&str>,
     active_hot_slot: Option<&str>,
+    app_exec_path: Option<&Path>,
+    ui_dir: Option<&Path>,
     os: &str,
 ) -> Result<Command, String> {
     let mut cmd = Command::new(node);
@@ -778,6 +831,12 @@ fn build_packaged_command(
     }
     if let Some(slot_id) = active_hot_slot {
         cmd.env("DRONE_ACTIVE_HOT_SLOT", slot_id);
+    }
+    if let Some(exec_path) = app_exec_path {
+        cmd.env("DRONE_APP_EXEC_PATH", exec_path);
+    }
+    if let Some(dir) = ui_dir {
+        cmd.env("DRONE_NSH_UI_DIR", dir);
     }
     if os == "windows" {
         cmd.env("DRONE_INSTALL_METHOD", "windows-portable");
@@ -815,6 +874,8 @@ fn spawn_packaged(layout: PortableLayout) -> Result<SpawnedHost, String> {
                     &hot.entry_sha256,
                     shell_version,
                     Some(&hot.slot_id),
+                    Some(&layout.app_exec_path),
+                    layout.ui_dir.as_deref(),
                     os,
                 )
                 .and_then(|mut cmd| {
@@ -853,6 +914,8 @@ fn spawn_packaged(layout: PortableLayout) -> Result<SpawnedHost, String> {
         &verified_hex,
         shell_version,
         None,
+        Some(&layout.app_exec_path),
+        layout.ui_dir.as_deref(),
         os,
     )?;
     let child = cmd
@@ -1548,6 +1611,8 @@ mod tests {
             &"a".repeat(64),
             Some("0.40.2"),
             Some("slot-a"),
+            Some(Path::new(r"C:\Program Files\Drone\Drone.exe")),
+            Some(Path::new(r"C:\Program Files\Drone\nsh")),
             "windows",
         )
         .unwrap();
@@ -1567,6 +1632,14 @@ mod tests {
             win_envs.get("DRONE_INSTALL_METHOD").map(String::as_str),
             Some("windows-portable")
         );
+        assert_eq!(
+            win_envs.get("DRONE_APP_EXEC_PATH").map(String::as_str),
+            Some(r"C:\Program Files\Drone\Drone.exe")
+        );
+        assert_eq!(
+            win_envs.get("DRONE_NSH_UI_DIR").map(String::as_str),
+            Some(r"C:\Program Files\Drone\nsh")
+        );
 
         let cmd_mac = build_packaged_command(
             Path::new("node"),
@@ -1575,6 +1648,8 @@ mod tests {
             entry,
             &"b".repeat(64),
             Some("0.40.2"),
+            None,
+            Some(Path::new("/Applications/Drone.app/Contents/MacOS/Drone")),
             None,
             "macos",
         )
@@ -1587,7 +1662,45 @@ mod tests {
             mac_envs.get("DRONE_SHELL_VERSION").map(String::as_str),
             Some("0.40.2")
         );
+        assert_eq!(
+            mac_envs.get("DRONE_APP_EXEC_PATH").map(String::as_str),
+            Some("/Applications/Drone.app/Contents/MacOS/Drone")
+        );
+        assert!(!mac_envs.contains_key("DRONE_NSH_UI_DIR"));
         assert!(!mac_envs.contains_key("DRONE_ACTIVE_HOT_SLOT"));
         assert!(!mac_envs.contains_key("DRONE_INSTALL_METHOD"));
+    }
+
+    #[test]
+    fn detects_packaged_ui_dir_only_when_bundle_nshc_present() {
+        let root = make_temp_dir("ui-dir");
+        let mac_exe = root.join("Drone.app/Contents/MacOS/Drone");
+        fs::create_dir_all(mac_exe.parent().unwrap()).unwrap();
+        fs::write(&mac_exe, b"bin").unwrap();
+
+        let mac_ui_dir = root.join("Drone.app/Contents/Resources/nsh");
+        fs::create_dir_all(&mac_ui_dir).unwrap();
+        // Without bundle.nshc -> None
+        assert!(detect_packaged_ui_dir_for_os(&mac_exe, "macos").is_none());
+        // With bundle.nshc -> Some(mac_ui_dir)
+        fs::write(mac_ui_dir.join("bundle.nshc"), b"bytecode").unwrap();
+        assert_eq!(
+            detect_packaged_ui_dir_for_os(&mac_exe, "macos"),
+            Some(mac_ui_dir)
+        );
+
+        let win_exe = root.join("WinDrone/Drone.exe");
+        fs::create_dir_all(win_exe.parent().unwrap()).unwrap();
+        fs::write(&win_exe, b"exe").unwrap();
+        let win_ui_dir = root.join("WinDrone/nsh");
+        fs::create_dir_all(&win_ui_dir).unwrap();
+        assert!(detect_packaged_ui_dir_for_os(&win_exe, "windows").is_none());
+        fs::write(win_ui_dir.join("bundle.nshc"), b"bytecode").unwrap();
+        assert_eq!(
+            detect_packaged_ui_dir_for_os(&win_exe, "windows"),
+            Some(win_ui_dir)
+        );
+
+        fs::remove_dir_all(root).unwrap();
     }
 }

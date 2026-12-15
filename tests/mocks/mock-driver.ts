@@ -666,6 +666,10 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     lastAppliedAt: null,
     lastResult: null,
     restartRecommended: false,
+    channel: "stable",
+    activeSeq: 0,
+    activeCommitSha: null,
+    uiHotApplied: false,
   };
   const readUpdateStatus = (): UpdateStatusSnapshot => ({
     ...updateStatus,
@@ -3375,8 +3379,47 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return readUpdateStatus();
       },
 
+      async setUpdateChannel(channel): Promise<UpdateStatusSnapshot> {
+        updateStatus = { ...updateStatus, channel };
+        return readUpdateStatus();
+      },
+
+      async restartApp() {
+        return {
+          ok: true,
+          method: "macos-open" as const,
+          message: "正在重启 Drone，请稍候 2 秒…",
+        };
+      },
+
       async check(): Promise<UpdateCheckResult> {
         const checkedAt = new Date().toISOString();
+        const channel = updateStatus.channel ?? "stable";
+        if (channel === "rolling") {
+          const latestSeq = 42;
+          const latestCommitSha = "a8f3c19e2d4b";
+          const updateAvailable = (updateStatus.activeSeq ?? 0) < latestSeq;
+          const result: UpdateCheckResult = {
+            currentVersion: updateStatus.currentVersion,
+            latestVersion: updateStatus.currentVersion,
+            updateAvailable,
+            hotUpdateAvailable: updateAvailable,
+            homebrewUpgradeAvailable: false,
+            installMethod: updateStatus.installMethod,
+            releaseNotes: updateAvailable
+              ? "rolling #42 (a8f3c19): 免发版全栈热更包（含前端 UI + 后端宿主），验证 Ed25519 签名后一键重启生效。"
+              : "已处于主干最新热更快照。",
+            assetBytes: updateAvailable ? 18_450_000 : null,
+            verified: true,
+            checkedAt,
+            channel: "rolling",
+            latestSeq,
+            latestCommitSha,
+            hasUiBundle: true,
+          };
+          updateStatus = { ...updateStatus, lastCheckedAt: checkedAt, lastResult: result };
+          return { ...result };
+        }
         const latestVersion = updateStatus.currentVersion === "0.40.1" ? "0.40.1" : "0.40.1";
         const updateAvailable = updateStatus.currentVersion !== latestVersion;
         const result: UpdateCheckResult = {
@@ -3392,6 +3435,10 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           assetBytes: updateAvailable ? 14_820_000 : null,
           verified: true,
           checkedAt,
+          channel: "stable",
+          latestSeq: null,
+          latestCommitSha: null,
+          hasUiBundle: false,
         };
         updateStatus = { ...updateStatus, lastCheckedAt: checkedAt, lastResult: result };
         return { ...result };
@@ -3399,14 +3446,27 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
 
       async applyHotUpdate(): Promise<HotUpdateApplyResult> {
         const previousVersion = updateStatus.currentVersion;
-        const nextVersion = updateStatus.lastResult?.latestVersion ?? "0.40.1";
+        const isRolling = (updateStatus.channel ?? "stable") === "rolling";
+        const nextVersion = updateStatus.lastResult?.latestVersion ?? (isRolling ? previousVersion : "0.40.1");
         const nextSlot = updateStatus.activeSlot === "slot-a" ? "slot-b" : "slot-a";
-        const steps = [
-          `Downloading signed bundle v${nextVersion}`,
-          "Verifying Ed25519 signature",
-          `Extracting into ${nextSlot}`,
-          `Switching active slot to ${nextSlot}`,
-        ];
+        const nextSeq = isRolling
+          ? (updateStatus.lastResult?.latestSeq ?? Math.max(updateStatus.highWaterSeq + 1, 42))
+          : updateStatus.highWaterSeq + 1;
+        const nextCommitSha = isRolling ? (updateStatus.lastResult?.latestCommitSha ?? "a8f3c19e2d4b") : null;
+        const uiApplied = isRolling && Boolean(updateStatus.lastResult?.hasUiBundle ?? true);
+        const steps = isRolling
+          ? [
+              `Downloading rolling full-stack bundle #${nextSeq} (${(nextCommitSha ?? "").slice(0, 7)})`,
+              "Verifying Ed25519 signature",
+              "Backing up packaged UI bundle & applying new bundle.nshc",
+              `Switching active slot to ${nextSlot}`,
+            ]
+          : [
+              `Downloading signed bundle v${nextVersion}`,
+              "Verifying Ed25519 signature",
+              `Extracting into ${nextSlot}`,
+              `Switching active slot to ${nextSlot}`,
+            ];
         emit({ type: "update_progress", stage: "downloading", percent: 35, message: steps[0]!, version: nextVersion });
         emit({ type: "update_progress", stage: "verifying", percent: 70, message: steps[1]!, version: nextVersion });
         emit({ type: "update_progress", stage: "switching", percent: 95, message: steps[3]!, version: nextVersion });
@@ -3416,7 +3476,10 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           currentVersion: nextVersion,
           previousSlot: updateStatus.activeSlot,
           activeSlot: nextSlot,
-          highWaterSeq: updateStatus.highWaterSeq + 1,
+          highWaterSeq: Math.max(updateStatus.highWaterSeq, nextSeq),
+          activeSeq: isRolling ? nextSeq : updateStatus.activeSeq,
+          activeCommitSha: isRolling ? nextCommitSha : updateStatus.activeCommitSha,
+          uiHotApplied: uiApplied || updateStatus.uiHotApplied,
           lastAppliedAt: appliedAt,
           restartRecommended: true,
           lastResult: updateStatus.lastResult
@@ -3437,6 +3500,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           activeSlot: nextSlot,
           highWaterSeq: updateStatus.highWaterSeq,
           restartRecommended: true,
+          uiApplied,
           steps,
           status: readUpdateStatus(),
         };
