@@ -102,6 +102,68 @@ describe("Wave 3-A: Native Heavy Views & Ecosystem Integrations", () => {
     const histPlot = buildBioPlotSpec(histParsed);
     expect(histPlot.kind).toBe("histogram");
     expect(histPlot.bins?.length).toBe(12);
+
+    // Malformed unclosed quote recovers subsequent rows and skips whitespace-only blank lines
+    const malformed = parseBioTable('gene,val\n"ORPHAN,1.5\n   \nBRCA1,2.5\nMYC,3.5', ",");
+    expect(malformed.totalRows).toBe(3);
+    expect(malformed.rows[1]?.[0]).toBe("BRCA1");
+    expect(malformed.rows[2]?.[0]).toBe("MYC");
+
+    // Oversized table triggers safe truncation guard instead of unbounded growth
+    const oversizedLines = ["id\tval"];
+    for (let i = 0; i < 25010; i += 1) oversizedLines.push(`R${i}\t${i}`);
+    const capped = parseBioTable(oversizedLines.join("\n"), "\t");
+    expect(capped.truncated).toBe(true);
+    expect(capped.totalRows).toBe(25000);
+
+    // Numeric sort preserves stability for tied numbers & NaN/Infinity values
+    const tieRows = [
+      ["G1", "NaN"],
+      ["G2", "1.0"],
+      ["G3", "Infinity"],
+      ["G4", "1.0"],
+      ["G5", "-2.0"],
+    ];
+    const sortedTies = sortBioTableRows(tieRows, 1, "ascending", true);
+    expect(sortedTies.map((r) => r[0])).toEqual(["G5", "G2", "G4", "G1", "G3"]);
+
+    // Markdown table citation escapes pipes, backslashes before pipes, newlines, and title backticks
+    const trickyMd = formatSelectedRowsMarkdown(
+      ["gene|id", "note\nline"],
+      [["TP53\\|mut", "line1\r\nline2"]],
+      "deg`inject\nline.tsv",
+    );
+    expect(trickyMd).toContain("> Source: `deg inject line.tsv` (1 rows)");
+    expect(trickyMd).toContain("| gene\\|id | note line |");
+    expect(trickyMd).toContain("| TP53\\\\\\|mut | line1 line2 |");
+  });
+
+  test("KnowledgeGraphView handles dangling wikilinks, self-loops, and duplicate node titles without crashing", () => {
+    const nodes: KnowledgeNode[] = [
+      { id: "a/intro.md", path: "a/intro.md", title: "Intro", kind: "note", tags: [] },
+      { id: "b/intro.md", path: "b/intro.md", title: "Intro", kind: "note", tags: [] },
+      { id: "a/intro.md", path: "a/intro.md", title: "Intro", kind: "note", tags: [] },
+    ];
+    const docs: KnowledgeDocument[] = [
+      {
+        path: "a/intro.md",
+        title: "Intro",
+        content: "Self [[a/intro]] [[Intro]] dangling [[DoesNotExist]] link to [[b/intro]]",
+        updatedAt: 1700000000000,
+        tags: [],
+      },
+      {
+        path: "b/intro.md",
+        title: "Intro",
+        content: "Back to [[a/intro]] and [[Missing/Target]]",
+        updatedAt: 1700000000001,
+        tags: [],
+      },
+    ];
+    const built = buildKnowledgeGraph(nodes, docs);
+    expect(built.nodeCount).toBe(2);
+    expect(built.edgeCount).toBe(2);
+    expect(built.data.edges.every((e) => e.from !== e.to)).toBe(true);
   });
 
   test("KnowledgeGraphView builds 526-note wikilink graph in < 150ms and supports search highlight", () => {

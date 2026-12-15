@@ -1,6 +1,6 @@
 import { computed, effect, signal, Text, View } from "nsh";
 import { HoverCard, Input } from "nsh/base";
-import { Menu } from "nsh/desktop";
+import { Menu, type MenuItem } from "nsh/desktop";
 import {
   createGraphController,
   GraphView,
@@ -247,13 +247,15 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
   ) => {
     if (target.kind !== "node" || !target.node.data || target.node.data.kind !== "note") return;
     const payload = target.node.data;
-    const items = [
-      { id: "open-note", label: isZh() ? "打开笔记" : "Open Note", onPress: () => props.onOpenNote(payload.path) },
+    const items: (MenuItem | false | null)[] = [
+      { label: isZh() ? "打开笔记" : "Open Note", onSelect: () => props.onOpenNote(payload.path) },
       props.onCiteNote
-        ? { id: "cite-note", label: isZh() ? "引用到当前对话" : "Reference in Chat", onPress: () => citeNode(payload) }
+        ? { label: isZh() ? "引用到当前对话" : "Reference in Chat", onSelect: () => citeNode(payload) }
         : null,
-    ].filter(Boolean);
-    if (items.length > 0) void Menu.popup(items, e.pagePosition);
+    ];
+    if (typeof Menu?.popup === "function") {
+      try { void Menu.popup(items, e.pagePosition)?.catch?.(() => {}); } catch { /* ignore */ }
+    }
   };
 
   const peekNode = () => hovered() ?? focused();
@@ -352,26 +354,26 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
             <HoverCard openDelay={180} placement="top">
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                  {peekNode()!.title}
+                  {peekNode()?.title ?? ""}
                 </Text>
                 <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-                  {isZh() ? `${peekNode()!.category} · ${peekNode()!.linkCount} 条关联` : `${peekNode()!.category} · ${peekNode()!.linkCount} links`}
+                  {isZh() ? `${peekNode()?.category ?? ""} · ${peekNode()?.linkCount ?? 0} 条关联` : `${peekNode()?.category ?? ""} · ${peekNode()?.linkCount ?? 0} links`}
                 </Text>
               </View>
               <View style={{ ...surfaceProps("floating"), width: 260, padding: 10, borderRadius: RADIUS.overlay, borderWidth: 1, borderColor: palette().borderStrong, gap: 4 }}>
-                <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>{peekNode()!.title}</Text>
+                <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>{peekNode()?.title ?? ""}</Text>
                 <Text style={{ fontSize: 11, color: palette().inkMuted, lineHeight: 16 }}>
-                  {peekNode()!.summary || (isZh() ? "暂无摘要" : "No summary")}
+                  {peekNode()?.summary || (isZh() ? "暂无摘要" : "No summary")}
                 </Text>
               </View>
             </HoverCard>
-            <If when={peekNode()!.kind === "note"}>
-              <V2Button testID="knowledge-graph-open-btn" variant="secondary" size="xs" onPress={() => props.onOpenNote(peekNode()!.path)}>
+            <If when={peekNode()?.kind === "note"}>
+              <V2Button testID="knowledge-graph-open-btn" variant="secondary" size="xs" onPress={() => { const p = peekNode(); if (p) props.onOpenNote(p.path); }}>
                 {isZh() ? "打开" : "Open"}
               </V2Button>
             </If>
-            <If when={peekNode()!.kind === "note" && Boolean(props.onCiteNote)}>
-              <V2Button testID="knowledge-graph-cite-btn" variant="primary" size="xs" onPress={() => citeNode(peekNode()!)}>
+            <If when={peekNode()?.kind === "note" && Boolean(props.onCiteNote)}>
+              <V2Button testID="knowledge-graph-cite-btn" variant="primary" size="xs" onPress={() => { const p = peekNode(); if (p) citeNode(p); }}>
                 {isZh() ? "引用进对话" : "Cite"}
               </V2Button>
             </If>

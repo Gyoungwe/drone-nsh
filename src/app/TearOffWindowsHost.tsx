@@ -74,12 +74,19 @@ function DetachedPaperPane(props: {
   const saving = signal(false);
   const isZh = () => language() === "zh";
 
+  let mounted = true;
+  effect(() => () => {
+    mounted = false;
+    pageHtml.set(undefined);
+  });
+
   effect(() => {
     let alive = true;
+    const paperId = props.spec.paperId;
     void (async () => {
       try {
-        const rec = props.spec.paperId
-          ? await props.client.literature.inspect(props.spec.paperId)
+        const rec = paperId
+          ? await props.client.literature.inspect(paperId)
           : (await props.client.literature.list())[0] ?? null;
         if (!alive || !rec) return;
         paper.set(rec);
@@ -104,12 +111,17 @@ function DetachedPaperPane(props: {
       const saved = await props.client.literature.saveAnnotation?.(rec.id, {
         kind: "highlight", color: "yellow", page: rec.lastPage ?? 1, quote, note: quote,
       });
+      if (!mounted) return;
       if (saved) annotations.update((list) => [saved, ...list]);
       highlightDraft.set("");
       props.onAnnotationsChanged?.(rec.id);
       droneToast.push({ title: isZh() ? "批注已同步至主窗口" : "Annotation synced to main window", description: rec.title, tone: "success", durationMs: 2200 });
+    } catch {
+      if (mounted) {
+        droneToast.push({ title: isZh() ? "批注保存失败，请稍后重试" : "Failed to save annotation", tone: "error", durationMs: 2600 });
+      }
     } finally {
-      saving.set(false);
+      if (mounted) saving.set(false);
     }
   };
 
@@ -169,23 +181,33 @@ function DetachedNotePane(props: {
   const saving = signal(false);
   const isZh = () => language() === "zh";
 
+  let mounted = true;
+  effect(() => () => { mounted = false; });
+
   effect(() => {
     let alive = true;
-    if (props.spec.notePath) {
-      void props.client.knowledge.read(props.spec.notePath).then((doc) => { if (alive && doc) content.set(doc.content); }).catch(() => {});
+    const notePath = props.spec.notePath;
+    if (notePath) {
+      void props.client.knowledge.read(notePath).then((doc) => { if (alive && doc) content.set(doc.content); }).catch(() => {});
     }
     return () => { alive = false; };
   });
 
   const handleSave = async () => {
-    if (!props.spec.notePath || saving()) return;
+    const notePath = props.spec.notePath;
+    if (!notePath || saving()) return;
     saving.set(true);
     try {
-      await props.client.knowledge.applyPatch(props.spec.notePath, content());
-      props.onNoteSaved?.(props.spec.notePath);
-      droneToast.push({ title: isZh() ? "笔记已保存并同步" : "Note saved and synced", description: props.spec.notePath, tone: "success", durationMs: 2200 });
+      await props.client.knowledge.applyPatch(notePath, content());
+      if (!mounted) return;
+      props.onNoteSaved?.(notePath);
+      droneToast.push({ title: isZh() ? "笔记已保存并同步" : "Note saved and synced", description: notePath, tone: "success", durationMs: 2200 });
+    } catch {
+      if (mounted) {
+        droneToast.push({ title: isZh() ? "保存笔记失败，请稍后重试" : "Failed to save note", tone: "error", durationMs: 2600 });
+      }
     } finally {
-      saving.set(false);
+      if (mounted) saving.set(false);
     }
   };
 
@@ -244,25 +266,24 @@ export function TearOffWindowsHost(props: TearOffWindowsHostProps) {
     <View testID={props.testID ?? "tearoff-windows-host"}>
       <Each of={list()} key={(item) => item.id}>
         {(item) => {
-          const spec = item();
           if (isAvailable) {
             return (
               <Window
-                id={spec.id}
+                id={item().id}
                 open={true}
-                title={spec.title}
+                title={item().title}
                 defaultSize={{ width: 780, height: 640 }}
-                defaultPosition={spec.position ?? "center"}
+                defaultPosition={item().position ?? "center"}
                 minSize={{ width: 420, height: 360 }}
-                onOpenChange={(ev) => { if (!ev.open) handleClose(spec.id); }}
+                onOpenChange={(ev) => { if (!ev.open) handleClose(item().id); }}
               >
-                {renderBody(spec)}
+                {renderBody(item())}
               </Window>
             );
           }
           return (
-            <View testID={`tearoff-window-${spec.id}`} style={{ borderRadius: RADIUS.panel, overflow: "hidden" }}>
-              {renderBody(spec)}
+            <View testID={`tearoff-window-${item().id}`} style={{ borderRadius: RADIUS.panel, overflow: "hidden" }}>
+              {renderBody(item())}
             </View>
           );
         }}

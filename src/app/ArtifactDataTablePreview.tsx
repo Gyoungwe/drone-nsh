@@ -12,6 +12,7 @@ export interface BioTableParsed {
   readonly totalRows: number;
   readonly totalCols: number;
   readonly delimiter: "," | "\t";
+  readonly truncated?: boolean;
 }
 
 export interface BioPlotSpec {
@@ -35,6 +36,11 @@ export interface ArtifactDataTablePreviewProps {
 const NA_RE = /^(?:na|nan|null|inf|-inf|\.|—|-)$/i;
 const FC_RE = /^(?:log2?fc|log2?foldchange|lfc|fold_?change)$/i;
 const PVAL_RE = /^(?:padj|p_?adj|fdr|qvalue|q_?val|pvalue|p_?val|p\.adj|p\.value)$/i;
+const MAX_PARSE_CHARS = 8_000_000;
+const MAX_PARSE_ROWS = 25_000;
+const MAX_PARSE_COLS = 200;
+const MAX_QUOTED_FIELD_CHARS = 65_536;
+const MAX_UNCLOSED_QUOTE_REWINDS = 32;
 
 /** Detects whether plain `.txt` content is actually a tab-delimited bioinformatics table. */
 export function isTabDelimitedText(content: string): boolean {
@@ -48,61 +54,102 @@ export function isTabDelimitedText(content: string): boolean {
   return Boolean(row1) && Math.abs(row1.split("\t").length - cols) <= 1;
 }
 
-/** Fast RFC 4180 CSV/TSV parser supporting 10,000+ rows with numeric column auto-detection. */
+/** Fast RFC 4180 CSV/TSV parser supporting 10,000+ rows with truncation guards, malformed-quote recovery, and numeric column auto-detection. */
 export function parseBioTable(raw: string, preferredDelimiter?: "," | "\t"): BioTableParsed {
   const text = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
   const firstLineEnd = text.indexOf("\n");
   const firstLine = firstLineEnd >= 0 ? text.slice(0, firstLineEnd) : text;
   const delimiter: "," | "\t" = preferredDelimiter ?? (firstLine.includes("\t") ? "\t" : ",");
-  if (!text.trim()) return { headers: [], rows: [], numericCols: [], totalRows: 0, totalCols: 0, delimiter };
+  if (!text.trim()) return { headers: [], rows: [], numericCols: [], totalRows: 0, totalCols: 0, delimiter, truncated: false };
 
   const records: string[][] = [];
+  const delimCode = delimiter.charCodeAt(0);
+  const maxRecords = MAX_PARSE_ROWS + 1;
+  const scanLen = Math.min(text.length, MAX_PARSE_CHARS);
+  let truncated = text.length > MAX_PARSE_CHARS;
   let row: string[] = [];
   let field = "";
   let inQuotes = false;
-  const len = text.length;
+  let quoteStartPos = -1;
+  let unclosedRewinds = 0;
 
-  for (let i = 0; i < len; i += 1) {
+  const pushRow = () => {
+    if (row.length < MAX_PARSE_COLS) row.push(field);
+    else truncated = true;
+    if (row.length > 1 || (row[0] ?? "").trim() !== "") records.push(row);
+    row = [];
+    field = "";
+  };
+
+  for (let i = 0; i < scanLen; i += 1) {
     const ch = text.charCodeAt(i);
     if (inQuotes) {
       if (ch === 34) {
-        if (i + 1 < len && text.charCodeAt(i + 1) === 34) {
+        if (i + 1 < scanLen && text.charCodeAt(i + 1) === 34) {
           field += '"';
           i += 1;
         } else {
           inQuotes = false;
+          quoteStartPos = -1;
         }
       } else {
         field += text[i];
+        if (field.length > MAX_QUOTED_FIELD_CHARS && quoteStartPos >= 0 && unclosedRewinds < MAX_UNCLOSED_QUOTE_REWINDS) {
+          // Recover from an unclosed opening quote before it swallows the rest of the file.
+          unclosedRewinds += 1;
+          inQuotes = false;
+          field = '"';
+          i = quoteStartPos;
+          quoteStartPos = -1;
+        }
       }
       continue;
     }
     if (ch === 34 && field.length === 0) {
       inQuotes = true;
-    } else if (ch === delimiter.charCodeAt(0)) {
-      row.push(field);
+      quoteStartPos = i;
+    } else if (ch === delimCode) {
+      if (row.length < MAX_PARSE_COLS) row.push(field);
+      else truncated = true;
       field = "";
-    } else if (ch === 13) {
-      if (i + 1 < len && text.charCodeAt(i + 1) === 10) i += 1;
-      row.push(field);
-      if (row.length > 1 || row[0] !== "") records.push(row);
-      row = [];
-      field = "";
-    } else if (ch === 10) {
-      row.push(field);
-      if (row.length > 1 || row[0] !== "") records.push(row);
-      row = [];
-      field = "";
+    } else if (ch === 13 || ch === 10) {
+      if (ch === 13 && i + 1 < scanLen && text.charCodeAt(i + 1) === 10) i += 1;
+      pushRow();
+      if (records.length >= maxRecords) {
+        if (i + 1 < scanLen) truncated = true;
+        break;
+      }
     } else {
       field += text[i];
     }
   }
-  if (field.length > 0 || row.length > 0) {
-    row.push(field);
-    if (row.length > 1 || row[0] !== "") records.push(row);
+  if (inQuotes && quoteStartPos >= 0 && unclosedRewinds < MAX_UNCLOSED_QUOTE_REWINDS) {
+    // Rewind malformed unclosed quote at EOF so trailing rows aren't swallowed into one cell.
+    inQuotes = false;
+    field = '"';
+    for (let i = quoteStartPos + 1; i < scanLen; i += 1) {
+      const ch = text.charCodeAt(i);
+      if (ch === delimCode) {
+        if (row.length < MAX_PARSE_COLS) row.push(field);
+        else truncated = true;
+        field = "";
+      } else if (ch === 13 || ch === 10) {
+        if (ch === 13 && i + 1 < scanLen && text.charCodeAt(i + 1) === 10) i += 1;
+        pushRow();
+        if (records.length >= maxRecords) {
+          if (i + 1 < scanLen) truncated = true;
+          break;
+        }
+      } else {
+        field += text[i];
+      }
+    }
+  }
+  if ((field.length > 0 || row.length > 0) && records.length < maxRecords) {
+    pushRow();
   }
 
-  if (records.length === 0) return { headers: [], rows: [], numericCols: [], totalRows: 0, totalCols: 0, delimiter };
+  if (records.length === 0) return { headers: [], rows: [], numericCols: [], totalRows: 0, totalCols: 0, delimiter, truncated };
   const headers = records[0]!.map((h, i) => h.trim() || `col_${i + 1}`);
   const rows = records.slice(1);
   const sampleLimit = Math.min(rows.length, 200);
@@ -118,7 +165,7 @@ export function parseBioTable(raw: string, preferredDelimiter?: "," | "\t"): Bio
     return seen > 0 && num / seen >= 0.8;
   });
 
-  return { headers, rows, numericCols, totalRows: rows.length, totalCols: headers.length, delimiter };
+  return { headers, rows, numericCols, totalRows: rows.length, totalCols: headers.length, delimiter, truncated };
 }
 
 /** Sorts rows numerically when `numeric` is true (pushing NA/empty to bottom), else lexicographically. */
@@ -155,9 +202,16 @@ export function formatSelectedRowsMarkdown(
   rows: readonly string[][],
   title?: string,
 ): string {
-  const esc = (s: string) => s.replaceAll("|", "\\|").replaceAll(/\r?\n/g, " ").trim();
+  const esc = (s: string) =>
+    s
+      .replaceAll(/\r\n|\r|\n/g, " ")
+      .replaceAll(/(\\*)\|/g, (_, bs: string) => `${bs}${bs}\\|`)
+      .trim();
   const lines: string[] = [];
-  if (title) lines.push(`> Source: \`${title}\` (${rows.length} rows)`);
+  if (title) {
+    const safeTitle = title.replaceAll(/[\r\n`]+/g, " ").trim();
+    if (safeTitle) lines.push(`> Source: \`${safeTitle}\` (${rows.length} rows)`);
+  }
   lines.push(`| ${headers.map(esc).join(" | ")} |`);
   lines.push(`| ${headers.map(() => "---").join(" | ")} |`);
   for (const r of rows) {
@@ -212,8 +266,13 @@ export function buildBioPlotSpec(parsed: BioTableParsed): BioPlotSpec {
     if (Number.isFinite(v)) vals.push(v);
   }
   if (vals.length === 0) return { kind: "none", xLabel: "", yLabel: "" };
-  const min = Math.min(...vals);
-  const max = Math.max(...vals);
+  let min = vals[0]!;
+  let max = vals[0]!;
+  for (let i = 1; i < vals.length; i += 1) {
+    const v = vals[i]!;
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
   const binCount = 12;
   const span = max > min ? (max - min) / binCount : 1;
   const counts = new Array<number>(binCount).fill(0);
@@ -232,6 +291,14 @@ export function ArtifactDataTablePreview(props: ArtifactDataTablePreviewProps) {
   const sort = signal<DataTableSort | null>(null);
   const selectedRows = signal<number[]>([]);
   const citedFlash = signal(false);
+  let citedTimer: ReturnType<typeof setTimeout> | null = null;
+
+  effect(() => () => {
+    if (citedTimer !== null) {
+      clearTimeout(citedTimer);
+      citedTimer = null;
+    }
+  });
 
   effect(() => {
     void props.path;
@@ -239,6 +306,10 @@ export function ArtifactDataTablePreview(props: ArtifactDataTablePreviewProps) {
     sort.set(null);
     selectedRows.set([]);
     citedFlash.set(false);
+    if (citedTimer !== null) {
+      clearTimeout(citedTimer);
+      citedTimer = null;
+    }
   });
 
   const parsed = computed(() => parseBioTable(props.content, props.delimiter));
@@ -280,7 +351,11 @@ export function ArtifactDataTablePreview(props: ArtifactDataTablePreviewProps) {
     props.onCiteSelection?.(md);
     void Clipboard.writeText(md).catch(() => {});
     citedFlash.set(true);
-    setTimeout(() => citedFlash.set(false), 1800);
+    if (citedTimer !== null) clearTimeout(citedTimer);
+    citedTimer = setTimeout(() => {
+      citedTimer = null;
+      citedFlash.set(false);
+    }, 1800);
   };
 
   const tableHeight = () => Math.max(240, (props.maxHeight ?? 420) - 44);
@@ -289,7 +364,11 @@ export function ArtifactDataTablePreview(props: ArtifactDataTablePreviewProps) {
     <View testID={props.testID ?? "artifact-preview-table"} style={{ borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().stageCard, overflow: "hidden" }}>
       <View testID="artifact-table-toolbar" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: palette().border, backgroundColor: palette().surface }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <MetaTag testID="artifact-table-dims">{isZh() ? `${parsed().totalRows} 行 × ${parsed().totalCols} 列` : `${parsed().totalRows}×${parsed().totalCols}`}</MetaTag>
+          <MetaTag testID="artifact-table-dims">
+            {isZh()
+              ? `${parsed().totalRows}${parsed().truncated ? "+" : ""} 行 × ${parsed().totalCols} 列`
+              : `${parsed().totalRows}${parsed().truncated ? "+" : ""}×${parsed().totalCols}`}
+          </MetaTag>
           <If when={selectedRows().length > 0}>
             <StatusChip tone="ok" testID="artifact-table-selected-count">{isZh() ? `已选 ${selectedRows().length} 行` : `${selectedRows().length} selected`}</StatusChip>
           </If>
@@ -317,7 +396,7 @@ export function ArtifactDataTablePreview(props: ArtifactDataTablePreviewProps) {
           testID="artifact-bio-data-table"
           columns={columns()} data={sortedRows()}
           rowHeight={28} headerHeight={30} stripe={true} rowHeader={true} rowSelectable={true} resizableColumns={true}
-          sort={sort()} onSortChange={(e) => sort.set(e.sort)} onRowPress={(e) => toggleRowSelection(e.row)}
+          sort={sort()} onSortChange={(e) => { sort.set(e.sort); selectedRows.set([]); }} onRowPress={(e) => toggleRowSelection(e.row)}
           fontSize={11.5} style={{ height: tableHeight() }}
         />
       </If>

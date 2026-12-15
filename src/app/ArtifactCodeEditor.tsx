@@ -1,4 +1,4 @@
-import { effect, keymap, signal, Text, View } from "nsh";
+import { effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Editor, Input, type EditorRef, type EditorSearchResult } from "nsh/base";
 import { language } from "../i18n";
 import { fieldStyle, MetaTag, StatusChip, V2Button } from "../primitives";
@@ -89,18 +89,53 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
   const replaceText = signal("");
   const searchResult = signal<EditorSearchResult | null>(null);
   let editorRef: EditorRef | undefined;
+  let lastPath = props.path;
+  let fileGen = 0;
+  let mounted = true;
+  let savedFlashTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearSavedFlashTimer = () => {
+    if (savedFlashTimer !== null) {
+      clearTimeout(savedFlashTimer);
+      savedFlashTimer = null;
+    }
+  };
+
+  effect(() => () => {
+    mounted = false;
+    clearSavedFlashTimer();
+  });
 
   effect(() => {
-    void props.path;
+    const currentPath = props.path;
     const next = props.content;
+    const pathChanged = currentPath !== lastPath;
+    if (pathChanged) {
+      lastPath = currentPath;
+      fileGen += 1;
+      clearSavedFlashTimer();
+    }
     if (props.embedded) {
-      draft.set(next);
+      untracked(() => {
+        if (draft() !== next) draft.set(next);
+      });
       return;
     }
-    draft.set(next);
-    savedSnapshot.set(next);
-    saveError.set(null);
-    savedFlash.set(false);
+    if (pathChanged) {
+      draft.set(next);
+      savedSnapshot.set(next);
+      saving.set(false);
+      saveError.set(null);
+      savedFlash.set(false);
+      return;
+    }
+    // Same file updated externally (e.g. parent echoing saved content): preserve unsaved mid-save edits.
+    untracked(() => {
+      if (draft() === savedSnapshot()) {
+        draft.set(next);
+      }
+      savedSnapshot.set(next);
+    });
   });
 
   const isDirty = () => !props.embedded && draft() !== savedSnapshot();
@@ -108,18 +143,25 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
   const handleSave = async () => {
     if (props.readOnly || saving() || !props.onSave) return;
     if (!props.embedded && !isDirty()) return;
+    const saveGen = fileGen;
+    const value = draft();
     saving.set(true);
     saveError.set(null);
     try {
-      const value = draft();
       await props.onSave(value);
+      if (!mounted || saveGen !== fileGen) return;
       savedSnapshot.set(value);
       savedFlash.set(true);
-      setTimeout(() => savedFlash.set(false), 1600);
+      clearSavedFlashTimer();
+      savedFlashTimer = setTimeout(() => {
+        savedFlashTimer = null;
+        if (mounted && saveGen === fileGen) savedFlash.set(false);
+      }, 1600);
     } catch (err) {
+      if (!mounted || saveGen !== fileGen) return;
       saveError.set(err instanceof Error ? err.message : String(err ?? (isZh() ? "保存失败" : "Save failed")));
     } finally {
-      saving.set(false);
+      if (mounted && saveGen === fileGen) saving.set(false);
     }
   };
 

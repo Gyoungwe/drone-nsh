@@ -41,6 +41,7 @@ test("parseDroneDeepLink allows whitelisted routes and rejects traversal, non-dr
   expect(parseDroneDeepLink("drone://paper/doi:10.1038")).toEqual({ kind: "paper", id: "doi:10.1038" });
   expect(parseDroneDeepLink("drone://note/methods/deseq2.md")).toEqual({ kind: "note", path: "methods/deseq2.md" });
   expect(parseDroneDeepLink("drone://note/inbox/paper%20note.md")).toEqual({ kind: "note", path: "inbox/paper note.md" });
+  expect(parseDroneDeepLink("drone://note/inbox/50%25%20done.md")).toEqual({ kind: "note", path: "inbox/50% done.md" });
   expect(parseDroneDeepLink("drone://capture")).toEqual({ kind: "capture" });
   expect(parseDroneDeepLink("DRONE://capture")).toEqual({ kind: "capture" });
 
@@ -61,15 +62,27 @@ test("parseDroneDeepLink allows whitelisted routes and rejects traversal, non-dr
     "drone://note/methods/../../etc/passwd",
     "drone://note/%2e%2e/secret.md",
     "drone://note/a/%2e%2e%2fsecret.md",
+    "drone://note/%252e%252e/secret.md",
+    "drone://note/a/%252e%252e%252fsecret.md",
+    "drone://note/a/%25252e%25252e/secret.md",
+    "drone://note/a/%255csecret.md",
+    "drone://note/a/%2500secret.md",
     "drone://note/./secret.md",
+    "drone://note/a/%20/secret.md",
+    "drone://note/a/..%20/secret.md",
+    "drone://note/a/%20./secret.md",
     "drone://note//etc/passwd",
     "drone://note/a\\b.md",
     "drone://note/C:/Windows/win.ini",
+    "drone://note/C%3A/Windows/win.ini",
     "drone://session/s1/extra",
     "drone://session/..",
     "drone://session/a\x00b",
     "drone://session/a\nb",
     "drone://session/a%00b",
+    "drone://session/a\x85b",
+    "drone://capture\n",
+    "\tdrone://capture",
     "drone://session/s1?inject=1",
     "drone://capture#frag",
     "drone://capture/extra",
@@ -248,9 +261,73 @@ test("registerDesktopIntegration wires Notifications, UrlScheme, Tray tooltip/me
   shortcuts.get("alt+space")?.();
   expect(events).toContain("toggle-capture");
 
-  // 4. Dispose cleanly unregisters shortcut & destroys tray handle
+  // 4. Dispose cleanly unregisters shortcut, destroys tray handle, and restores platform quit mode
   handle.dispose();
   expect(shortcuts.size).toBe(0);
   expect(trayCalls.at(-1)).toBeNull();
+  expect(quitModes.at(-1)).toBe("platform");
+  resetDesktopPrefsForTests();
+});
+
+test("registerDesktopIntegration degrades gracefully under permission-denied/throwing OS APIs and cleans up in-flight shortcut registration on dispose", async () => {
+  resetDesktopPrefsForTests();
+  const fallbacks: string[] = [];
+  const unregistered: string[] = [];
+  const deferred: { resolve: ((ok: boolean) => void) | null } = { resolve: null };
+
+  const handle = registerDesktopIntegration(
+    {
+      runningJobsCount: () => 0,
+      runningSessionsCount: () => 0,
+      onOpenSession: () => {},
+      onOpenJob: () => {},
+      onOpenNote: () => {},
+      onOpenPaper: () => {},
+      onNewResearch: () => {},
+      onToggleQuickCapture: () => {},
+      onFallbackNotice: (title) => fallbacks.push(title),
+    },
+    {
+      isDesktop: true,
+      storage: createMemoryStorage(),
+      notifications: {
+        permission: async () => "denied",
+        show: async () => { throw new Error("ERR_ACCESS_DENIED"); },
+        on: () => { throw new Error("headless"); },
+      },
+      urlScheme: {
+        url: () => null,
+        on: (() => { throw new Error("headless"); }) as typeof import("nsh").UrlScheme.on,
+      },
+      tray: {
+        set: () => { throw new Error("no tray"); },
+      },
+      globalShortcut: {
+        register: () => new Promise<boolean>((resolve) => { deferred.resolve = resolve; }),
+        unregister: (sc) => { unregistered.push(sc); },
+      },
+      application: {
+        setQuitMode: () => { throw new Error("unsupported"); },
+        quit: () => {},
+        on: (() => { throw new Error("unsupported"); }) as typeof import("nsh/desktop").Application.on,
+      },
+    },
+  );
+
+  // Denied notification falls back to in-app notice without throwing
+  const shown = await handle.notify({ id: "drone://job/j1", title: "Job done" });
+  expect(shown).toBe(false);
+  expect(fallbacks).toEqual(["Job done"]);
+
+  // Enable tray & global shortcut even when OS calls fail or resolve late
+  setCloseToTrayEnabled(true, createMemoryStorage());
+  setQuickCaptureEnabled(true, createMemoryStorage());
+  handle.dispose();
+
+  // Late async shortcut registration resolves true after dispose -> must unregister immediately
+  deferred.resolve?.(true);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(unregistered).toContain("alt+space");
   resetDesktopPrefsForTests();
 });

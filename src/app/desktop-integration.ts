@@ -44,7 +44,9 @@ export interface DesktopIntegrationHandle {
 }
 
 const MAX_DEEP_LINK_LENGTH = 2048;
-const CONTROL_CHAR_RE = /[\x00-\x1F\x7F]/;
+const MAX_NOTIFIED_KEYS = 500;
+const CONTROL_CHAR_RE = /[\x00-\x1F\x7F-\x9F]/;
+const PERCENT_HEX_RE = /%[0-9A-Fa-f]{2}/;
 const SAFE_ID_RE = /^[A-Za-z0-9._:@-]{1,160}$/;
 const SCHEME_PREFIX_RE = /^drone:\/\//i;
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:/;
@@ -52,7 +54,9 @@ const WINDOWS_DRIVE_RE = /^[A-Za-z]:/;
 function safeDecodeSegment(raw: string): string | null {
   try {
     const decoded = decodeURIComponent(raw);
-    return CONTROL_CHAR_RE.test(decoded) ? null : decoded;
+    // Fail closed on control characters (C0/DEL/C1) and double-encoded percent sequences (%252e, %252f, %255c, %2500).
+    if (CONTROL_CHAR_RE.test(decoded) || PERCENT_HEX_RE.test(decoded)) return null;
+    return decoded;
   } catch {
     return null;
   }
@@ -61,9 +65,9 @@ function safeDecodeSegment(raw: string): string | null {
 /** Fail-closed parser for `drone://` deep links (`session|job|note|paper|capture`). */
 export function parseDroneDeepLink(rawUrl: string): DroneDeepLink | null {
   if (typeof rawUrl !== "string") return null;
+  if (rawUrl.length > MAX_DEEP_LINK_LENGTH || CONTROL_CHAR_RE.test(rawUrl)) return null;
   const trimmed = rawUrl.trim();
-  if (!trimmed || trimmed.length > MAX_DEEP_LINK_LENGTH) return null;
-  if (CONTROL_CHAR_RE.test(trimmed) || !SCHEME_PREFIX_RE.test(trimmed)) return null;
+  if (!trimmed || !SCHEME_PREFIX_RE.test(trimmed)) return null;
 
   const afterScheme = trimmed.slice("drone://".length);
   if (!afterScheme || afterScheme.includes("?") || afterScheme.includes("#") || afterScheme.includes("\\")) {
@@ -90,10 +94,10 @@ export function parseDroneDeepLink(rawUrl: string): DroneDeepLink | null {
     for (const seg of rest.split("/")) {
       if (!seg) return null;
       const decoded = safeDecodeSegment(seg);
-      if (!decoded || decoded === "." || decoded === ".." || decoded.includes("/") || decoded.includes("\\")) {
-        return null;
-      }
-      if (decodedSegments.length === 0 && WINDOWS_DRIVE_RE.test(decoded)) return null;
+      if (!decoded || decoded.includes("/") || decoded.includes("\\")) return null;
+      const trimmedSeg = decoded.trim();
+      if (!trimmedSeg || trimmedSeg === "." || trimmedSeg === "..") return null;
+      if (decodedSegments.length === 0 && WINDOWS_DRIVE_RE.test(trimmedSeg)) return null;
       decodedSegments.push(decoded);
     }
     const normalized = decodedSegments.join("/");
@@ -105,6 +109,9 @@ export function parseDroneDeepLink(rawUrl: string): DroneDeepLink | null {
 const closeToTraySignal = signal<boolean>(false);
 const quickCaptureEnabledSignal = signal<boolean>(false);
 const quickCaptureShortcutSignal = signal<string>(DEFAULT_QUICK_CAPTURE_SHORTCUT);
+let trayPrefTouched = false;
+let quickCapturePrefTouched = false;
+let shortcutPrefTouched = false;
 
 export const closeToTrayEnabled = () => closeToTraySignal();
 export const quickCaptureEnabled = () => quickCaptureEnabledSignal();
@@ -114,14 +121,17 @@ function persistPref(key: string, value: string, storage: Pick<typeof Storage, "
   try { void storage.setItem(key, value).catch(() => {}); } catch { /* ignore */ }
 }
 export function setCloseToTrayEnabled(enabled: boolean, storage?: Pick<typeof Storage, "setItem">): void {
+  trayPrefTouched = true;
   closeToTraySignal.set(Boolean(enabled));
   persistPref(DESKTOP_CLOSE_TO_TRAY_KEY, enabled ? "1" : "0", storage);
 }
 export function setQuickCaptureEnabled(enabled: boolean, storage?: Pick<typeof Storage, "setItem">): void {
+  quickCapturePrefTouched = true;
   quickCaptureEnabledSignal.set(Boolean(enabled));
   persistPref(DESKTOP_QUICK_CAPTURE_ENABLED_KEY, enabled ? "1" : "0", storage);
 }
 export function setQuickCaptureShortcut(shortcut: string, storage?: Pick<typeof Storage, "setItem">): void {
+  shortcutPrefTouched = true;
   const normalized = shortcut.trim().toLowerCase() || DEFAULT_QUICK_CAPTURE_SHORTCUT;
   quickCaptureShortcutSignal.set(normalized);
   persistPref(DESKTOP_QUICK_CAPTURE_SHORTCUT_KEY, normalized, storage);
@@ -134,14 +144,21 @@ export async function hydrateDesktopPrefs(storage: Pick<typeof Storage, "getItem
       storage.getItem(DESKTOP_QUICK_CAPTURE_ENABLED_KEY).catch(() => null),
       storage.getItem(DESKTOP_QUICK_CAPTURE_SHORTCUT_KEY).catch(() => null),
     ]);
-    if (trayRaw !== null) closeToTraySignal.set(trayRaw === "1" || trayRaw === "true");
-    if (qcRaw !== null) quickCaptureEnabledSignal.set(qcRaw === "1" || qcRaw === "true");
-    if (shortcutRaw && shortcutRaw.trim()) quickCaptureShortcutSignal.set(shortcutRaw.trim().toLowerCase());
+    if (!trayPrefTouched && trayRaw !== null) closeToTraySignal.set(trayRaw === "1" || trayRaw === "true");
+    if (!quickCapturePrefTouched && qcRaw !== null) quickCaptureEnabledSignal.set(qcRaw === "1" || qcRaw === "true");
+    if (!shortcutPrefTouched && shortcutRaw && shortcutRaw.trim()) {
+      quickCaptureShortcutSignal.set(shortcutRaw.trim().toLowerCase());
+    }
   } catch { /* ignore */ }
 }
 
 export function resetDesktopPrefsForTests(): void {
-  closeToTraySignal.set(false); quickCaptureEnabledSignal.set(false); quickCaptureShortcutSignal.set(DEFAULT_QUICK_CAPTURE_SHORTCUT);
+  trayPrefTouched = false;
+  quickCapturePrefTouched = false;
+  shortcutPrefTouched = false;
+  closeToTraySignal.set(false);
+  quickCaptureEnabledSignal.set(false);
+  quickCaptureShortcutSignal.set(DEFAULT_QUICK_CAPTURE_SHORTCUT);
 }
 export function formatShortcutLabel(shortcut = quickCaptureShortcut(), os = platform?.os): string {
   const isMac = os === "macos";
@@ -215,6 +232,16 @@ export function registerDesktopIntegration(
     return true;
   };
 
+  const rememberNotified = (key: string): boolean => {
+    if (notifiedKeys.has(key)) return false;
+    if (notifiedKeys.size >= MAX_NOTIFIED_KEYS) {
+      const oldest = notifiedKeys.values().next().value;
+      if (oldest !== undefined) notifiedKeys.delete(oldest);
+    }
+    notifiedKeys.add(key);
+    return true;
+  };
+
   const notify = async (opts: { id: string; title: string; body?: string }): Promise<boolean> => {
     if (disposed) return false;
     try {
@@ -222,12 +249,14 @@ export function registerDesktopIntegration(
         const perm = typeof notifApi.permission === "function"
           ? await notifApi.permission().catch(() => "unavailable" as const)
           : "granted";
+        if (disposed) return false;
         if (perm === "granted" || perm === "default") {
           const shown = await notifApi.show({ id: opts.id, title: opts.title, body: opts.body ?? null });
           if (shown) return true;
         }
       }
     } catch { /* degrade gracefully */ }
+    if (disposed) return false;
     bindings.onFallbackNotice?.(opts.title, opts.body);
     return false;
   };
@@ -238,9 +267,7 @@ export function registerDesktopIntegration(
     if (event.type === "job_updated") {
       const { id, name, state } = event.job;
       if (state !== "succeeded" && state !== "failed") return;
-      const key = `job:${id}:${state}`;
-      if (notifiedKeys.has(key)) return;
-      notifiedKeys.add(key);
+      if (!rememberNotified(`job:${id}:${state}`)) return;
       void notify({
         id: `drone://job/${encodeURIComponent(id)}`,
         title: state === "succeeded"
@@ -253,9 +280,7 @@ export function registerDesktopIntegration(
     if (event.type === "subagent_handoff") {
       const status = String((event.handoff as { status?: string })?.status ?? "");
       if (status !== "completed" && status !== "done" && status !== "failed" && status !== "error") return;
-      const key = `subagent:${event.sessionId}:${event.messageId ?? ""}:${status}`;
-      if (notifiedKeys.has(key)) return;
-      notifiedKeys.add(key);
+      if (!rememberNotified(`subagent:${event.sessionId}:${event.messageId ?? ""}:${status}`)) return;
       const isErr = status === "failed" || status === "error";
       void notify({
         id: `drone://session/${encodeURIComponent(event.sessionId)}`,
@@ -316,12 +341,31 @@ export function registerDesktopIntegration(
         activeShortcut = null;
       }
       if (enabled && shortcut && activeShortcut !== shortcut) {
-        activeShortcut = shortcut;
+        const target = shortcut;
+        activeShortcut = target;
         try {
-          void shortcutApi?.register?.(shortcut, () => {
-            if (!disposed) bindings.onToggleQuickCapture();
-          })?.catch?.(() => {});
-        } catch { /* ignore */ }
+          const reg = shortcutApi?.register?.(target, () => {
+            if (!disposed && activeShortcut === target) bindings.onToggleQuickCapture();
+          });
+          if (reg && typeof reg.then === "function") {
+            void reg.then(
+              (ok) => {
+                if (disposed || activeShortcut !== target) {
+                  if (ok) {
+                    try { shortcutApi?.unregister?.(target); } catch { /* ignore */ }
+                  }
+                } else if (!ok) {
+                  activeShortcut = null;
+                }
+              },
+              () => {
+                if (activeShortcut === target) activeShortcut = null;
+              },
+            );
+          }
+        } catch {
+          if (activeShortcut === target) activeShortcut = null;
+        }
       }
     });
   }
@@ -331,7 +375,11 @@ export function registerDesktopIntegration(
     disposed = true;
     for (const fn of cleanups.splice(0)) { try { fn(); } catch { /* ignore */ } }
     if (activeShortcut) { try { shortcutApi?.unregister?.(activeShortcut); } catch { /* ignore */ } activeShortcut = null; }
-    if (trayActive) { try { trayApi?.set?.(null); } catch { /* ignore */ } trayActive = false; }
+    if (trayActive) {
+      try { trayApi?.set?.(null); } catch { /* ignore */ }
+      try { appApi?.setQuitMode?.("platform"); } catch { /* ignore */ }
+      trayActive = false;
+    }
   };
 
   return { handleDeepLink, onBackendEvent, notify, dispose };

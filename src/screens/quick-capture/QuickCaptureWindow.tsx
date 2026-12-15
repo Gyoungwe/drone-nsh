@@ -1,4 +1,4 @@
-import { keymap, signal, Text, View } from "nsh";
+import { effect, keymap, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { isAvailable, Window } from "nsh/desktop";
 import type { DroneClient } from "../../client";
@@ -73,10 +73,13 @@ export function QuickCaptureWindow(props: QuickCaptureWindowProps) {
     props.onClose();
   };
 
-  keymap.bind({
-    escape: () => {
-      if (props.open) closeCleanly();
-    },
+  effect(() => {
+    if (!props.open) return;
+    return keymap.bind({
+      escape: () => {
+        closeCleanly();
+      },
+    });
   });
 
   const handleSaveToKnowledge = async () => {
