@@ -91,6 +91,28 @@ describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
     expect(afterBrew).toContain("Homebrew 升级完成");
   });
 
+  test("AppUpdatesCard renders Windows Portable label in both Chinese and English", async () => {
+    const appZh = await open(HARNESS, {
+      width: 1120,
+      height: 920,
+      platform: "macos",
+      host: { params: { initialTab: "fastbrain", installMethod: "windows-portable", language: "zh" } },
+    });
+    await appZh.waitFor("id:updates-install-method");
+    await appZh.waitUntil(() => appZh.texts().join("\n").includes("Windows 便携版"));
+    expect(appZh.texts().join("\n")).toContain("Windows 便携版");
+
+    const appEn = await open(HARNESS, {
+      width: 1120,
+      height: 920,
+      platform: "macos",
+      host: { params: { initialTab: "fastbrain", installMethod: "windows-portable", language: "en" } },
+    });
+    await appEn.waitFor("id:updates-install-method");
+    await appEn.waitUntil(() => appEn.texts().join("\n").includes("Windows Portable"));
+    expect(appEn.texts().join("\n")).toContain("Windows Portable");
+  });
+
   test("TaskAssistance Laya 6-point fold is collapsed by default, toggles points/corpus, exports, and clears", async () => {
     const app = await open(HARNESS, {
       width: 1120,

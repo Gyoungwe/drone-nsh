@@ -1,6 +1,7 @@
 import { createMockFixtureDriver } from "../../../mocks";
 import { host, mount, signal, Text, View } from "nsh";
-import { type LocalLayaStatusView } from "../../../../src/client";
+import { type InstallMethod, type LocalLayaStatusView } from "../../../../src/client";
+import { setLanguage, type Language } from "../../../../src/i18n";
 import { INITIAL_LITERATURE } from "../../../mocks/mock-fixtures";
 import { V2Button } from "../../../../src/primitives";
 import { applyDroneTheme, palette } from "../../../../src/theme";
@@ -26,9 +27,24 @@ export default function SettingsS332bHarness() {
     initialUsageSelectedDate?: string | null;
     initialConnectorCatalogOpen?: boolean;
     initialConnectorCatalogConfirmId?: string;
+    installMethod?: InstallMethod;
+    language?: Language;
   };
 
+  if (params.language) {
+    setLanguage(params.language);
+  }
+
   const client = createMockFixtureDriver({ streamChunkDelayMs: 5 });
+
+  if (params.installMethod && client.updates) {
+    const origStatus = client.updates.status.bind(client.updates);
+    client.updates.status = async () => ({
+      ...(await origStatus()),
+      installMethod: params.installMethod!,
+      homebrewAvailable: params.installMethod === "homebrew-cask",
+    });
+  }
 
   if (params.layaInitial === "not_installed") {
     void client.settings.uninstallLocalLaya?.();

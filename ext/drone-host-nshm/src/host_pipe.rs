@@ -1,7 +1,9 @@
 use nsh_core::prelude::*;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::Child;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
+use std::sync::Arc;
 use std::thread;
 
 const MAX_LINE: u64 = 8 * 1024 * 1024;
@@ -30,19 +32,26 @@ pub struct HostPipe {
     child: Option<Child>,
     tx: SyncSender<String>,
     rx: Receiver<Result<String, String>>,
+    used_hot_slot: bool,
+    saw_first_line: Arc<AtomicBool>,
 }
 
 #[class]
 impl HostPipe {
     /// Launch the installed host. All launch policy lives in Rust.
     pub fn spawn() -> Result<Self, String> {
-        let (child, guards) = crate::launcher::spawn()?;
+        let spawned = crate::launcher::spawn()?;
+        let guards = spawned.guards;
+        let used_hot_slot = spawned.used_hot_slot;
+        let saw_first_line = Arc::new(AtomicBool::new(false));
         let (tx, writes) = mpsc::sync_channel::<String>(128);
         let (output, rx) = mpsc::sync_channel(128);
         let mut pipe = Self {
-            child: Some(child),
+            child: Some(spawned.child),
             tx,
             rx,
+            used_hot_slot,
+            saw_first_line: Arc::clone(&saw_first_line),
         };
         let child = pipe.child.as_mut().unwrap();
         let mut stdin = child.stdin.take().ok_or("Missing host stdin")?;
@@ -50,22 +59,37 @@ impl HostPipe {
         // Never block the JS thread on either stream. Dropping the pipe disconnects
         // both queues and reaps the child, unblocking outstanding reads and writes.
         let errors = output.clone();
+        let writer_saw_first = Arc::clone(&saw_first_line);
         thread::Builder::new()
             .spawn(move || {
                 for line in writes {
                     if stdin.write_all(line.as_bytes()).is_err() {
+                        if used_hot_slot && !writer_saw_first.load(Ordering::Acquire) {
+                            crate::launcher::mark_hot_slot_failed();
+                        }
                         let _ = errors.send(Err("Host write failed".into()));
                         break;
                     }
                 }
             })
             .map_err(|_| "Cannot start host writer")?;
+        let reader_saw_first = Arc::clone(&saw_first_line);
         thread::Builder::new()
             .spawn(move || {
                 let mut startup = Some(guards);
                 loop {
                     let line = read_line(&mut reader);
                     drop(startup.take());
+                    match &line {
+                        Ok(_) => {
+                            reader_saw_first.store(true, Ordering::Release);
+                        }
+                        Err(_) => {
+                            if used_hot_slot && !reader_saw_first.load(Ordering::Acquire) {
+                                crate::launcher::mark_hot_slot_failed();
+                            }
+                        }
+                    }
                     let done = line.is_err();
                     if output.send(line).is_err() || done {
                         break;
@@ -102,6 +126,9 @@ impl HostPipe {
     /// Stop and reap the host. Safe to call more than once.
     pub fn close(&mut self) {
         if let Some(mut child) = self.child.take() {
+            if self.used_hot_slot && !self.saw_first_line.load(Ordering::Acquire) {
+                crate::launcher::mark_hot_slot_failed();
+            }
             #[cfg(unix)]
             {
                 // The launcher created a private process group. Kill it before
@@ -135,6 +162,66 @@ mod tests {
         assert!(read_line(&mut &b"partial"[..]).is_err());
         assert!(read_line(&mut &b"\xff\n"[..]).is_err());
         assert!(read_line(&mut &vec![b'a'; MAX_LINE as usize][..]).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn close_before_first_line_marks_hot_slot_failed_synchronously() {
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+
+        let _guard = crate::launcher::HOT_SLOT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::launcher::reset_hot_slot_bypassed_for_test();
+
+        // Child that sleeps silently (simulating hello timeout before first frame).
+        let child = Command::new("/bin/sh")
+            .args(["-c", "sleep 30"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .expect("spawn dummy child");
+        let (tx, _writes) = mpsc::sync_channel::<String>(1);
+        let (_output, rx) = mpsc::sync_channel::<Result<String, String>>(1);
+        let mut pipe = HostPipe {
+            child: Some(child),
+            tx,
+            rx,
+            used_hot_slot: true,
+            saw_first_line: Arc::new(AtomicBool::new(false)),
+        };
+
+        assert!(!crate::launcher::is_hot_slot_bypassed());
+        pipe.close();
+        assert!(
+            crate::launcher::is_hot_slot_bypassed(),
+            "closing a hot-slot host before first frame must mark hot slot bypassed synchronously"
+        );
+
+        // Once a first line was seen, normal close must NOT mark hot slot failed.
+        crate::launcher::reset_hot_slot_bypassed_for_test();
+        let child2 = Command::new("/bin/sh")
+            .args(["-c", "sleep 30"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .expect("spawn second dummy child");
+        let (tx2, _writes2) = mpsc::sync_channel::<String>(1);
+        let (_output2, rx2) = mpsc::sync_channel::<Result<String, String>>(1);
+        let mut healthy_pipe = HostPipe {
+            child: Some(child2),
+            tx: tx2,
+            rx: rx2,
+            used_hot_slot: true,
+            saw_first_line: Arc::new(AtomicBool::new(true)),
+        };
+        healthy_pipe.close();
+        assert!(!crate::launcher::is_hot_slot_bypassed());
     }
 
     #[test]
