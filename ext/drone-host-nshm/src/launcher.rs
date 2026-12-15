@@ -104,15 +104,23 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
+fn strip_windows_verbatim_ref(path: &Path) -> &Path {
+    if let Some(s) = path.to_str() {
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            if !rest.get(..4).is_some_and(|p| p.eq_ignore_ascii_case(r"UNC\")) {
+                return Path::new(rest);
+            }
+        }
+    }
+    path
+}
+
 // canonicalize adds the verbatim prefix on Windows. Compare the actual
 // destination as well as checking the names inside the installation.
 pub(crate) fn same_location(expected: &Path, actual: &Path) -> bool {
     expected == actual
         || (cfg!(windows)
-            && actual
-                .to_str()
-                .and_then(|s| s.strip_prefix(r"\\?\"))
-                .is_some_and(|s| Path::new(s) == expected))
+            && strip_windows_verbatim_ref(expected) == strip_windows_verbatim_ref(actual))
 }
 
 pub(crate) fn open_readonly_locked(path: &Path) -> Result<fs::File, String> {
@@ -378,14 +386,14 @@ pub(crate) fn detect_packaged_ui_dir_for_os(exe_path: &Path, os: &str) -> Option
         return None;
     }
     let canonical = candidate.canonicalize().ok()?;
-    let normalized = if os == "windows" {
+    if !same_location(&candidate, &canonical) {
+        return None;
+    }
+    let normalized = if os == "windows" || cfg!(windows) {
         strip_windows_verbatim(canonical)
     } else {
         canonical
     };
-    if !same_location(&candidate, &normalized) {
-        return None;
-    }
     Some(normalized)
 }
 
@@ -1673,7 +1681,8 @@ mod tests {
 
     #[test]
     fn detects_packaged_ui_dir_only_when_bundle_nshc_present() {
-        let root = make_temp_dir("ui-dir");
+        let raw_root = make_temp_dir("ui-dir");
+        let root = strip_windows_verbatim(raw_root.clone());
         let mac_exe = root.join("Drone.app/Contents/MacOS/Drone");
         fs::create_dir_all(mac_exe.parent().unwrap()).unwrap();
         fs::write(&mac_exe, b"bin").unwrap();
@@ -1698,6 +1707,13 @@ mod tests {
         fs::write(win_ui_dir.join("bundle.nshc"), b"bytecode").unwrap();
         assert_eq!(
             detect_packaged_ui_dir_for_os(&win_exe, "windows"),
+            Some(win_ui_dir.clone())
+        );
+
+        // Also verify raw canonicalized (\\?\-prefixed on Windows) exe_path still resolves to stripped path.
+        let raw_win_exe = raw_root.join("WinDrone/Drone.exe");
+        assert_eq!(
+            detect_packaged_ui_dir_for_os(&raw_win_exe, "windows"),
             Some(win_ui_dir)
         );
 
