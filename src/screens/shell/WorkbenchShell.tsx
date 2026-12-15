@@ -1,5 +1,5 @@
 import { computed, effect, horizontalSizeClass, keymap, signal, Text, View, windowSize } from "nsh";
-import { Button, DockArea, ResizablePanel, ResizablePanelGroup, type DockAreaLayout, type DockAreaRef, type DockTab } from "nsh/base";
+import { Button, DockArea, ResizablePanel, ResizablePanelGroup, type DockAreaLayout, type DockAreaRef, type DockNode, type DockTab } from "nsh/base";
 import { language, t } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
 import { EditorialSheet, UiIcon, V2Button } from "../../primitives";
@@ -58,12 +58,12 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       });
       void loadPersistedDockState().then((saved) => {
         if (disposed || userMutatedDock || !saved) return;
-        dockPreset.set(saved.preset);
-        dockLocked.set(saved.locked);
-        dockLayout.set(saved.layout);
         const savedBottomOpen = Boolean(saved.layout.bottom?.open);
         if (props.terminalOpen === undefined) internalTerminalOpen.set(savedBottomOpen);
         else if (savedBottomOpen !== props.terminalOpen) props.onTerminalOpenChange?.(savedBottomOpen);
+        dockPreset.set(saved.preset);
+        dockLocked.set(saved.locked);
+        dockLayout.set(saved.layout);
       });
     }, 50);
     return () => { disposed = true; clearTimeout(timer); };
@@ -105,6 +105,23 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     const open = isTerminalOpen();
     const cur = dockLayout();
     if (Boolean(cur.bottom?.open) !== open) dockLayout.set(toggleBottomTerminalLayout(cur, open));
+  });
+  const collectActivePanels = (n: DockNode | undefined | null): DockPanelId[] =>
+    !n ? [] : n.type === "tabs"
+      ? (n.panels[Math.min(Math.max(0, n.activeIndex ?? 0), Math.max(0, n.panels.length - 1))] ? [n.panels[Math.min(Math.max(0, n.activeIndex ?? 0), Math.max(0, n.panels.length - 1))] as DockPanelId] : [])
+      : n.children.flatMap((c) => collectActivePanels(c));
+  const visibleDockPanels = computed<ReadonlySet<DockPanelId>>(() => {
+    if (isCompact()) return new Set<DockPanelId>(["stage"]);
+    const zoom = zoomedPanel();
+    if (zoom) return new Set<DockPanelId>([zoom]);
+    const l = dockLayout();
+    return new Set<DockPanelId>([...collectActivePanels(l.center), ...(l.left?.open ? collectActivePanels(l.left.layout) : []), ...(l.right?.open ? collectActivePanels(l.right.layout) : []), ...(l.bottom?.open ? collectActivePanels(l.bottom.layout) : [])]);
+  });
+  let lastNotifiedPanelsKey = "";
+  effect(() => {
+    const arr = Array.from(visibleDockPanels()).sort();
+    const key = arr.join(",");
+    if (key !== lastNotifiedPanelsKey) { lastNotifiedPanelsKey = key; props.onDockPanelsChange?.(arr); }
   });
 
   const toggleSidebar = () => {
@@ -279,24 +296,21 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
         </View>
       );
     }
-    if (panelId === "literature") { const slot = props.literatureDockSlot; if (slot) return slot; }
-    if (panelId === "knowledge") { const slot = props.knowledgeDockSlot; if (slot) return slot; }
     const isLit = panelId === "literature";
+    const targetPanel: DockPanelId = isLit ? "literature" : "knowledge";
+    const dockActive = computed(() => visibleDockPanels().has(targetPanel) && props.route !== targetPanel);
+    const renderSplitFallback = () => (
+      <View style={{ flex: 1, padding: 16, gap: 10 }}>
+        <Text style={{ fontSize: scaledFontSize(13), fontWeight: "600", color: palette().ink }}>{isLit ? (isZh() ? "文献对照分屏" : "Literature Split") : (isZh() ? "知识笔记对照分屏" : "Knowledge Split")}</Text>
+        <Text style={{ fontSize: scaledFontSize(12), color: palette().inkMuted }}>{isLit ? (isZh() ? "在左侧同步阅读论文 PDF 与批注，右侧保持科研对话不离场。" : "Read papers and annotations alongside your conversation.") : (isZh() ? "在左侧对照编辑知识笔记与手册，随时引用到右侧科研对话。" : "Compare knowledge notes and manuals alongside your stage.")}</Text>
+        <View style={{ flexDirection: "row", gap: 8 }}><V2Button size="xs" variant="secondary" onPress={() => handleRouteChange(targetPanel)}>{isLit ? (isZh() ? "前往文献书架" : "Open Literature") : (isZh() ? "前往知识库" : "Open Knowledge")}</V2Button></View>
+      </View>
+    );
     return (
-      <View testID={`dock-panel-${panelId}`} style={{ ...surfaceProps("stage"), flex: 1, borderRadius: RADIUS.panel, borderWidth: 1, padding: 16, gap: 10 }}>
-        <Text style={{ fontSize: scaledFontSize(13), fontWeight: "600", color: palette().ink }}>
-          {isLit ? (isZh() ? "文献对照分屏" : "Literature Split") : (isZh() ? "知识笔记对照分屏" : "Knowledge Split")}
-        </Text>
-        <Text style={{ fontSize: scaledFontSize(12), color: palette().inkMuted }}>
-          {isLit
-            ? (isZh() ? "在左侧同步阅读论文 PDF 与批注，右侧保持科研对话不离场。" : "Read papers and annotations alongside your conversation.")
-            : (isZh() ? "在左侧对照编辑知识笔记与手册，随时引用到右侧科研对话。" : "Compare knowledge notes and manuals alongside your stage.")}
-        </Text>
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          <V2Button size="xs" variant="secondary" onPress={() => handleRouteChange(isLit ? "literature" : "knowledge")}>
-            {isLit ? (isZh() ? "前往文献书架" : "Open Literature") : (isZh() ? "前往知识库" : "Open Knowledge")}
-          </V2Button>
-        </View>
+      <View testID={`dock-panel-${panelId}`} style={{ ...surfaceProps("stage"), flex: 1, minHeight: 0, borderRadius: RADIUS.panel, borderWidth: 1, overflow: "hidden" }}>
+        <If when={dockActive()} else={renderSplitFallback()}>
+          {(() => (isLit ? props.literatureDockSlot : props.knowledgeDockSlot) ?? renderSplitFallback())()}
+        </If>
       </View>
     );
   };
@@ -311,6 +325,9 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
         <Text style={{ fontSize: 11.5, fontWeight: tab.active ? "600" : "400", color: tab.active ? palette().ink : palette().inkMuted }}>
           {label ? (isZh() ? label.zh : label.en) : tab.panel}
         </Text>
+        <Button testID={`dock-zoom-${tab.panel}`} accessibilityLabel={isZh() ? "放大聚焦" : "Toggle Zoom"} onPress={() => dockRef?.toggleZoom(tab.group)} style={{ padding: 2, borderRadius: RADIUS.tag }} hoverStyle={{ backgroundColor: palette().surfaceHover }}>
+          <UiIcon name="external-link" size={10} color={palette().inkSubtle} strokeWidth={1.6} />
+        </Button>
         <If when={!dockLocked() && tab.panel !== "stage"}>
           <Button onPress={() => dockRef?.closePanel(tab.panel)} style={{ padding: 2 }}>
             <UiIcon name="x" size={10} color={palette().inkSubtle} strokeWidth={1.8} />
@@ -392,13 +409,6 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
                 }}
                 renderPanel={(p) => renderDockPanel(p.id)}
                 renderTab={renderDockTab}
-                renderToolbar={(tab) => (
-                  <If when={!isMinimalStage()}>
-                    <Button testID={`dock-zoom-${tab.panel}`} accessibilityLabel={isZh() ? "放大聚焦" : "Toggle Zoom"} onPress={() => dockRef?.toggleZoom(tab.group)} style={{ paddingHorizontal: 6, paddingVertical: 3, borderRadius: RADIUS.tag }}>
-                      <UiIcon name="external-link" size={11} color={palette().inkSubtle} strokeWidth={1.6} />
-                    </Button>
-                  </If>
-                )}
                 renderDropIndicator={() => (
                   <View style={{ flex: 1, backgroundColor: palette().terminalTheme.selection, borderWidth: 2, borderColor: palette().primary, borderRadius: RADIUS.panel }} />
                 )}

@@ -54,14 +54,14 @@ export function createEditorialMarkdownStyles(
       fontSize: 15,
       lineHeight: 25,
       color: p.ink,
-      gap: 10,
+      gap: 16,
     },
     paragraph: {
       fontFamily: serif,
       fontSize: 15,
       lineHeight: 25,
       color: p.ink,
-      marginBottom: 4,
+      marginBottom: 12,
     },
     heading: {
       fontFamily: serif,
@@ -133,12 +133,16 @@ export function createEditorialMarkdownStyles(
       borderRadius: RADIUS.overlay,
       paddingHorizontal: 14,
       paddingVertical: 12,
-      marginVertical: 6,
+      marginVertical: 8,
+      overflow: "hidden",
     },
     codeBlockHeader: {
       paddingHorizontal: 8,
       paddingVertical: 4,
       gap: 6,
+    },
+    codeBlockScroll: {
+      paddingRight: 16,
     },
     codeBlockCode: {
       fontFamily: EDITORIAL_MONO_FONT,
@@ -146,6 +150,7 @@ export function createEditorialMarkdownStyles(
       lineHeight: 20,
       color: p.ink,
       fontVariant: ["tabular-nums"],
+      paddingRight: 16,
     },
     blockquote: {
       fontFamily: serif,
@@ -277,8 +282,9 @@ export function createEditorialMarkdownStyles(
       borderColor: p.border,
       borderRadius: RADIUS.overlay,
       paddingHorizontal: 14,
-      paddingVertical: 12,
-      marginVertical: 8,
+      paddingVertical: 14,
+      marginTop: 18,
+      marginBottom: 16,
       textAlign: "center",
     },
     rule: {

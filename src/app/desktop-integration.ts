@@ -313,6 +313,11 @@ export function registerDesktopIntegration(
       try { appApi?.setQuitMode?.(keepInTray ? "explicit" : "platform"); } catch { /* ignore */ }
       try {
         if (keepInTray) {
+          if (typeof trayApi?.set !== "function") {
+            trayActive = false;
+            try { appApi?.setQuitMode?.("platform"); } catch { /* ignore */ }
+            return;
+          }
           const trayOpts: TrayOptions = {
             tooltip: formatTrayTooltip(jobsCount, sessionsCount, zh),
             menu: buildTrayMenuItems({
@@ -323,13 +328,18 @@ export function registerDesktopIntegration(
             }, zh),
             onClick: focusMain,
           };
-          trayApi?.set?.(trayOpts);
+          trayApi.set(trayOpts);
           trayActive = true;
         } else if (trayActive) {
           trayApi?.set?.(null);
           trayActive = false;
         }
-      } catch { /* ignore */ }
+      } catch {
+        if (keepInTray) {
+          trayActive = false;
+          try { appApi?.setQuitMode?.("platform"); } catch { /* ignore */ }
+        }
+      }
     });
 
     effect(() => {

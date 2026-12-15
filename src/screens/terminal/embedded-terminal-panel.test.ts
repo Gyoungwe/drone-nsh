@@ -139,3 +139,71 @@ test("parseSshHostAddress splits host:port and bracketed IPv6:port safely and re
   expect(captured).toEqual({ target: "lab@hpc.edu", port: 2222 });
   ctrl.disposeAll();
 });
+
+test("EmbeddedTerminalPanel controller falls back to $HOME ('') when project cwd does not exist locally", () => {
+  const attemptedCwds: string[] = [];
+  let fallbackRec: MockPtyRecord | null = null;
+  const ctrl = createTerminalTabController({
+    spawnLocal: (cwd) => {
+      attemptedCwds.push(cwd);
+      if (cwd === "/research/lung-gut-atlas") {
+        throw new Error("Working directory does not exist");
+      }
+      fallbackRec = makeMockSession("local-home", cwd, "gaoyangwei@mac ~ % ");
+      return fallbackRec.session;
+    },
+  });
+
+  const tab = ctrl.openLocalTab("/research/lung-gut-atlas");
+  expect(attemptedCwds).toEqual(["/research/lung-gut-atlas", ""]);
+  expect(tab.session).not.toBeNull();
+  expect(tab.error).toBeNull();
+  expect(tab.cwd).toBe("");
+  expect(tab.title).toBe("shell");
+  expect(tab.fallbackNotice).toBe("/research/lung-gut-atlas");
+  expect(ctrl.readCleanRecentOutput(tab.id)?.output).toContain("gaoyangwei@mac");
+
+  ctrl.disposeAll();
+  expect(fallbackRec!.closed).toBe(true);
+});
+
+test("EmbeddedTerminalPanel controller retries $HOME at most once and skips fallback on non-missing-dir errors or empty cwd", () => {
+  const attemptsWhenHomeAlsoFails: string[] = [];
+  const ctrl1 = createTerminalTabController({
+    spawnLocal: (cwd) => {
+      attemptsWhenHomeAlsoFails.push(cwd);
+      throw new Error("Working directory does not exist");
+    },
+  });
+  const tab1 = ctrl1.openLocalTab("/missing/path");
+  expect(attemptsWhenHomeAlsoFails).toEqual(["/missing/path", ""]);
+  expect(tab1.session).toBeNull();
+  expect(tab1.error).toContain("Working directory does not exist");
+  expect(tab1.fallbackNotice).toBeNull();
+
+  const emptyAttempts: string[] = [];
+  const ctrl2 = createTerminalTabController({
+    spawnLocal: (cwd) => {
+      emptyAttempts.push(cwd);
+      throw new Error("Working directory does not exist");
+    },
+  });
+  ctrl2.openLocalTab("");
+  expect(emptyAttempts).toEqual([""]);
+
+  const otherErrAttempts: string[] = [];
+  const ctrl3 = createTerminalTabController({
+    spawnLocal: (cwd) => {
+      otherErrAttempts.push(cwd);
+      throw new Error("Permission denied");
+    },
+  });
+  const tab3 = ctrl3.openLocalTab("/restricted/dir");
+  expect(otherErrAttempts).toEqual(["/restricted/dir"]);
+  expect(tab3.session).toBeNull();
+  expect(tab3.error).toBe("Permission denied");
+
+  ctrl1.disposeAll();
+  ctrl2.disposeAll();
+  ctrl3.disposeAll();
+});
