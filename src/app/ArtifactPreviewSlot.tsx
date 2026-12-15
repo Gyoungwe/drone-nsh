@@ -7,12 +7,16 @@ import { openLocalAttachment } from "../screens/conversation/files";
 import { LazyArtifactWebView } from "../screens/literature/LazyArtifactWebView";
 import { openSafePreviewLink, sanitizeBotDocPreviewMarkdown } from "../screens/ops/doc-preview";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
-import { buildHtmlPreviewDocument, detectArtifactFormat, formatJsonContent, parseDelimitedTable, wrapCodeAsMarkdownFence } from "./artifact-preview-format";
+import { buildHtmlPreviewDocument, detectArtifactFormat, formatJsonContent, parseDelimitedTable } from "./artifact-preview-format";
+import { ArtifactCodeEditor, detectCodeEditorLanguage } from "./ArtifactCodeEditor";
+import { ArtifactDataTablePreview, isTabDelimitedText } from "./ArtifactDataTablePreview";
 import type { ArtifactPreviewState } from "./use-drone-app";
 
 export interface ArtifactPreviewSlotProps {
   readonly artifact: ArtifactPreviewState;
   readonly onClose: () => void;
+  readonly onSaveFile?: (path: string, content: string) => Promise<void> | void;
+  readonly onCiteSelection?: (markdown: string) => void;
 }
 
 function stableHash(input: string): string {
@@ -173,10 +177,14 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   };
 
   const isContentReady = () => !props.artifact.loading && !props.artifact.error;
+  const isCodeEditable = () =>
+    fmt().kind === "code" || fmt().kind === "json" || detectCodeEditorLanguage(props.artifact.path || props.artifact.title).isCode;
+  const isTabularData = () =>
+    fmt().kind === "table" || (fmt().ext === "txt" && isTabDelimitedText(props.artifact.content ?? ""));
   const showSourceView = () =>
     isContentReady() &&
     !fmt().skipTextRead &&
-    (fmt().kind === "text" || viewMode() === "source");
+    ((fmt().kind === "text" && !isCodeEditable() && !isTabularData()) || viewMode() === "source");
 
   return (
     <View testID="artifact-preview-slot" style={{ gap: 8 }}>
@@ -333,176 +341,38 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
         </Scroll>
       </If>
 
-      {/* 3. CSV / TSV Table rendered view */}
-      <If when={isContentReady() && fmt().kind === "table" && viewMode() === "rendered"}>
-        <View
+      {/* 3. CSV / TSV / Tab-delimited Table rendered view (Native DataTable + GPU Plot) */}
+      <If when={isContentReady() && isTabularData() && viewMode() === "rendered"}>
+        <ArtifactDataTablePreview
           testID="artifact-preview-table"
-          style={{
-            borderRadius: RADIUS.control,
-            borderWidth: 1,
-            borderColor: palette().border,
-            backgroundColor: palette().surface,
-            overflow: "hidden",
-          }}
-        >
-          <If when={(parsedTable()?.headers.length ?? 0) === 0}>
-            <View style={{ padding: 12 }}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-                {isZh() ? "(空数据表)" : "(Empty table)"}
-              </Text>
-            </View>
-          </If>
-
-          <If when={(parsedTable()?.headers.length ?? 0) > 0}>
-            <Scroll style={{ maxHeight: previewMaxHeight() - 36 }}>
-              <Scroll horizontal={true}>
-                <View style={{ minWidth: "100%" }}>
-                  {/* Header row */}
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      backgroundColor: palette().surfaceSubtle,
-                      borderBottomWidth: 1,
-                      borderBottomColor: palette().borderStrong,
-                    }}
-                  >
-                    <Each of={parsedTable()?.headers ?? []} key="index">
-                      {(col) => (
-                        <View
-                          style={{
-                            width: 118,
-                            paddingHorizontal: 8,
-                            paddingVertical: 6,
-                            borderRightWidth: 1,
-                            borderRightColor: palette().border,
-                          }}
-                        >
-                          <Text
-                            style={{
-                              fontSize: 11,
-                              fontWeight: "600",
-                              color: palette().ink,
-                              numberOfLines: 1,
-                              textOverflow: "ellipsis",
-                            }}
-                          >
-                            {col() || "—"}
-                          </Text>
-                        </View>
-                      )}
-                    </Each>
-                  </View>
-
-                  {/* Data rows */}
-                  <Each of={parsedTable()?.rows ?? []} key="index">
-                    {(row, rIdx) => (
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          backgroundColor:
-                            rIdx() % 2 === 0 ? palette().surface : palette().canvas,
-                          borderBottomWidth: 1,
-                          borderBottomColor: palette().border,
-                        }}
-                      >
-                        <Each
-                          of={(parsedTable()?.headers ?? []).map((_, cIdx) => row()[cIdx] ?? "")}
-                          key="index"
-                        >
-                          {(cell) => (
-                            <View
-                              style={{
-                                width: 118,
-                                paddingHorizontal: 8,
-                                paddingVertical: 5,
-                                borderRightWidth: 1,
-                                borderRightColor: palette().border,
-                              }}
-                            >
-                              <Text
-                                style={{
-                                  fontSize: 11,
-                                  lineHeight: 15,
-                                  color: palette().ink,
-                                  fontVariant: [...TYPOGRAPHY.tabularNums],
-                                  numberOfLines: 1,
-                                  textOverflow: "ellipsis",
-                                }}
-                              >
-                                {cell()}
-                              </Text>
-                            </View>
-                          )}
-                        </Each>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-              </Scroll>
-            </Scroll>
-
-            <If when={Boolean(parsedTable()?.truncated)}>
-              <View
-                style={{
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                  borderTopWidth: 1,
-                  borderTopColor: palette().border,
-                  backgroundColor: palette().surfaceSubtle,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 11,
-                    color: palette().inkMuted,
-                    fontVariant: [...TYPOGRAPHY.tabularNums],
-                  }}
-                >
-                  {isZh()
-                    ? `仅预览前 ${parsedTable()!.rows.length} 行（共 ${parsedTable()!.totalRows} 行 × ${parsedTable()!.totalCols} 列），可点「系统打开」查看全表`
-                    : `Showing first ${parsedTable()!.rows.length} of ${parsedTable()!.totalRows} rows (${parsedTable()!.totalCols} cols). Click Open for full table.`}
-                </Text>
-              </View>
-            </If>
-          </If>
-        </View>
+          path={props.artifact.path || props.artifact.title}
+          title={props.artifact.title}
+          content={props.artifact.content ?? ""}
+          delimiter={fmt().delimiter}
+          maxHeight={previewMaxHeight()}
+          onCiteSelection={props.onCiteSelection}
+        />
       </If>
 
-      {/* 4. Code & JSON / YAML syntax-highlighted view */}
-      <If
-        when={
-          isContentReady() &&
-          (fmt().kind === "code" || fmt().kind === "json") &&
-          viewMode() === "rendered"
-        }
-      >
-        <Scroll
-          style={{
-            maxHeight: previewMaxHeight(),
-            borderRadius: RADIUS.control,
-            borderWidth: 1,
-            borderColor: palette().border,
-            backgroundColor: palette().surface,
-            padding: 8,
-          }}
-        >
-          <View testID="artifact-preview-code">
-            <TextView
-              markdown={wrapCodeAsMarkdownFence(
-                fmt().kind === "json"
-                  ? (formattedJson()?.formatted ?? "")
-                  : (props.artifact.content ?? ""),
-                fmt().language ?? "",
-              )}
-              selectable={true}
-              options={{ math: false, alerts: false, links: false }}
-              codeBlockActions={[{ id: "copy" }]}
-              styles={{
-                paragraph: { color: palette().ink, fontSize: 11.5, lineHeight: 17 },
-              }}
-            />
-          </View>
-        </Scroll>
+      {/* 4. Code & Script Native Editor (syntax highlight, folding, find/replace, Cmd+S save) */}
+      <If when={isContentReady() && isCodeEditable() && viewMode() === "rendered"}>
+        <View testID="artifact-preview-code">
+          <ArtifactCodeEditor
+            path={props.artifact.path || props.artifact.title}
+            content={
+              fmt().kind === "json"
+                ? (formattedJson()?.formatted ?? "")
+                : (props.artifact.content ?? "")
+            }
+            language={fmt().language}
+            height={Math.min(440, previewMaxHeight())}
+            onSave={
+              props.onSaveFile && props.artifact.path
+                ? (next) => props.onSaveFile?.(props.artifact.path, next)
+                : undefined
+            }
+          />
+        </View>
       </If>
 
       {/* 5. Image preview */}

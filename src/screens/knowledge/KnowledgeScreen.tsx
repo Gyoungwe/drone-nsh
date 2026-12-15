@@ -31,10 +31,11 @@ import {
 } from "./KnowledgeTree";
 import { NoteSwitcherBar } from "./NoteSwitcherBar";
 import { SharedMemoryPane } from "./SharedMemoryPane";
+import { KnowledgeGraphView } from "./KnowledgeGraphView";
 import { knowledgeTabToUsageKey, trackUsageEvent } from "../../lib/usage-telemetry";
 import { kt } from "./strings";
 
-export type KnowledgeTopTab = "vault" | "memory";
+export type KnowledgeTopTab = "vault" | "graph" | "memory";
 
 export interface KnowledgeScreenProps {
   client: DroneClient;
@@ -712,6 +713,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
 
   const topTabs = (): UnderlineTabItem<KnowledgeTopTab>[] => [
     { id: "vault", label: kt("kb.topTabVault") },
+    { id: "graph", label: isZh() ? "图谱" : "Graph" },
     { id: "memory", label: kt("kb.topTabMemory") },
   ];
 
@@ -734,9 +736,9 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
           value={activeTab()}
           onChange={(next) => {
             if (next === activeTab()) return;
-            if (activeTab() === "vault" && !canLeave()) return;
+            if ((activeTab() === "vault" || activeTab() === "graph") && next === "memory" && !canLeave()) return;
             activeTab.set(next);
-            trackUsageEvent(props.client, "ui", knowledgeTabToUsageKey(next));
+            trackUsageEvent(props.client, "ui", knowledgeTabToUsageKey(next === "graph" ? "vault" : next));
           }}
         />
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
@@ -822,19 +824,27 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
         </InlineBanner>
       </If>
 
-      {/* Tab 1: Knowledge Base */}
-      <If when={activeTab() === "vault"}>
+      {/* Tab 1 & 2: Knowledge Base & Native Graph View */}
+      <If when={activeTab() === "vault" || activeTab() === "graph"}>
         <View
-          testID="knowledge-vault-tab-body"
-          style={{
-            flex: 1,
-            minHeight: 0,
-            flexDirection: isWideStage() ? "row" : "column",
-            gap: PAGE.gap,
-          }}
+          testID={activeTab() === "graph" ? "knowledge-graph-tab-body" : "knowledge-vault-tab-body"}
+          style={{ flex: 1, minHeight: 0, flexDirection: isWideStage() ? "row" : "column", gap: PAGE.gap }}
         >
-          {/* Narrow (< 720px stage): Compact single-row top switcher */}
-          <If when={!isWideStage() && !noVaultBound()}>
+          <If when={activeTab() === "graph" && !noVaultBound()}>
+            <View style={{ flex: isWideStage() ? 1.15 : 1, minWidth: 0, minHeight: 360 }}>
+              <KnowledgeGraphView
+                client={props.client}
+                nodes={treeNodes()}
+                selectedPath={selectedPath()}
+                onOpenNote={(path) => {
+                  void loadNote(path);
+                  if (!isWideStage()) activeTab.set("vault");
+                }}
+                onCiteNote={props.onOpenInConversation}
+              />
+            </View>
+          </If>
+          <If when={activeTab() === "vault" && !isWideStage() && !noVaultBound()}>
             <NoteSwitcherBar
               nodes={treeNodes()}
               selectedPath={selectedPath()}
@@ -850,9 +860,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
               onShowHiddenChange={handleShowHiddenChange}
             />
           </If>
-
-          {/* Wide (>= 720px stage): 236px left directory tree */}
-          <If when={isWideStage() && !noVaultBound()}>
+          <If when={activeTab() === "vault" && isWideStage() && !noVaultBound()}>
             <View style={{ width: 236, flexShrink: 0 }}>
               <KnowledgeTree
                 nodes={treeNodes()}
@@ -871,55 +879,39 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
               />
             </View>
           </If>
-
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <KnowledgeEditor
-              active={props.active} vaultPath={activeVault()?.path}
-              noVaultBound={noVaultBound()}
-              onBindVault={openVaultModal}
-              anchors={anchors}
-              noteContext={noteContext()}
-              onLink={(url) => {
-                const target = linkedNote(url, treeNodes(), selectedPath() ?? "");
-                if (target) void loadNote(target);
-                else if (url.startsWith("#wiki-")) {
-                  banner.set({
-                    tone: "err",
-                    message: "",
-                    title: isZh() ? "未找到目标笔记" : "Note not found",
-                  });
-                }
-              }}
-              document={activeDoc()}
-              draft={draftContent()}
-              mode={editorMode()}
-              loading={loadingDoc()}
-              applying={applyingPatch()}
-              mutatingNote={mutatingNote()}
-              banner={banner()}
-              onDraftChange={(next) => {
-                draftContent.set(next);
-                if (banner()?.tone === "ok") banner.set(null);
-              }}
-              onModeChange={(next) => {
-                editorMode.set(next);
-                if (next === "read" && draftContent() !== activeDoc()?.content) {
-                  banner.set({
-                    tone: "warn",
-                    title: kt("kb.statusDirty"),
-                    message: isZh() ? "正在预览草稿，保存后才会更新笔记。" : "Previewing an unsaved draft.",
-                  });
-                } else if (banner()?.tone === "warn") {
-                  banner.set(null);
-                }
-              }}
-              onResetDraft={handleResetDraft}
-              onApplyPatch={() => void handleApplyPatch()}
-              onRenameNote={props.client.knowledge.renameNote ? (next) => void handleRenameNote(next) : undefined}
-              onDeleteNote={props.client.knowledge.deleteNote ? () => void handleDeleteNote() : undefined}
-              onOpenInConversation={props.onOpenInConversation}
-            />
-          </View>
+          <If when={activeTab() === "vault" || isWideStage() || noVaultBound()}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <KnowledgeEditor
+                active={props.active} vaultPath={activeVault()?.path}
+                noVaultBound={noVaultBound()} onBindVault={openVaultModal}
+                anchors={anchors} noteContext={noteContext()}
+                onLink={(url) => {
+                  const target = linkedNote(url, treeNodes(), selectedPath() ?? "");
+                  if (target) void loadNote(target);
+                  else if (url.startsWith("#wiki-")) {
+                    banner.set({ tone: "err", message: "", title: isZh() ? "未找到目标笔记" : "Note not found" });
+                  }
+                }}
+                document={activeDoc()} draft={draftContent()} mode={editorMode()}
+                loading={loadingDoc()} applying={applyingPatch()} mutatingNote={mutatingNote()}
+                banner={banner()}
+                onDraftChange={(next) => {
+                  draftContent.set(next);
+                  if (banner()?.tone === "ok") banner.set(null);
+                }}
+                onModeChange={(next) => {
+                  editorMode.set(next);
+                  if (next === "read" && draftContent() !== activeDoc()?.content) {
+                    banner.set({ tone: "warn", title: kt("kb.statusDirty"), message: isZh() ? "正在预览草稿，保存后才会更新笔记。" : "Previewing an unsaved draft." });
+                  } else if (banner()?.tone === "warn") banner.set(null);
+                }}
+                onResetDraft={handleResetDraft} onApplyPatch={() => void handleApplyPatch()}
+                onRenameNote={props.client.knowledge.renameNote ? (next) => void handleRenameNote(next) : undefined}
+                onDeleteNote={props.client.knowledge.deleteNote ? () => void handleDeleteNote() : undefined}
+                onOpenInConversation={props.onOpenInConversation}
+              />
+            </View>
+          </If>
         </View>
       </If>
 

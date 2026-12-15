@@ -119,7 +119,7 @@ export default function SkillsTranslateHarness() {
     }
 
     if (mode === "stop") {
-      await new Promise((resolve) => setTimeout(resolve, 140));
+      await new Promise((resolve) => setTimeout(resolve, 300));
       const before = pendingQueue.length;
       const batch = pendingQueue.slice(0, 1);
       pendingQueue = pendingQueue.slice(1);

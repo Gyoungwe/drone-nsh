@@ -6,6 +6,7 @@ import type {
   LiteratureRecord,
   LiteratureSearchHit,
 } from "../../client";
+import { requestLiteratureTearOff } from "../../app/TearOffWindowsHost";
 import { V2Button } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
@@ -100,6 +101,7 @@ export function ReaderPdfStage(props: ReaderPdfStageProps) {
         onSearchQueryChange={props.onSearchQueryChange}
         onSearchSubmit={props.onSearchSubmit}
         onStepHit={props.onStepHit}
+        onOpenInWindow={() => requestLiteratureTearOff(props.paper.id)}
       />
 
       {/* Compact Quick Annotation Bar (shown when text is selected) */}

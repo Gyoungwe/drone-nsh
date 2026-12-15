@@ -1,10 +1,11 @@
-import { Canvas, Path2D, View } from "nsh";
+import { View } from "nsh";
+import { Icon } from "nsh-icon";
 import { palette } from "../theme";
 
 /**
- * Curated Lucide (MIT) 24x24 thin-stroke vector icon paths.
- * Zero external runtime dependencies; rendered natively via NSH `<Canvas>` + `Path2D`
- * at native Retina pixel density.
+ * Curated Lucide 24x24 thin-stroke vector icon paths.
+ * Rendered natively via `nsh-icon` (`<Icon>`) as cached `data:image/svg+xml`
+ * vector assets tinted with `currentColor` at native Retina resolution.
  */
 export const UI_ICON_PATHS = {
   "panel-left": [
@@ -142,6 +143,8 @@ export type UiIconName = keyof typeof UI_ICON_PATHS;
 export interface UiIconProps {
   /** Curated Lucide icon identifier. */
   name: UiIconName;
+  /** Optional direct `nsh-icon` SVG data URI override (e.g. from an `nsh-icon-*` set). */
+  iconUri?: string;
   /** Square icon size in points (default 15). */
   size?: number;
   /** Stroke color; defaults to `palette().inkMuted`. */
@@ -152,22 +155,32 @@ export interface UiIconProps {
   testID?: string;
 }
 
-const compiledPathCache = new Map<UiIconName, readonly Path2D[]>();
+const compiledSvgUriCache = new Map<string, string>();
 
-function getIconPaths(name: UiIconName): readonly Path2D[] {
-  const cached = compiledPathCache.get(name);
+/** Build and cache a tinted SVG data URI compatible with `nsh-icon`. */
+export function buildUiIconDataUri(name: UiIconName, color = "currentColor"): string {
+  const key = `${name}|${color}`;
+  const cached = compiledSvgUriCache.get(key);
   if (cached) return cached;
-  const built = UI_ICON_PATHS[name].map((d) => new Path2D(d));
-  compiledPathCache.set(name, built);
-  return built;
+  const paths = UI_ICON_PATHS[name]
+    .map((d) => `<path d='${d}'/>`)
+    .join("");
+  const svg =
+    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' ` +
+    `stroke='${color}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>` +
+    `${paths}</svg>`;
+  const uri = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  compiledSvgUriCache.set(key, uri);
+  return uri;
 }
 
 /**
- * Zero-dependency native vector icon primitive backed by NSH `<Canvas>` + `Path2D`.
- * Draws Lucide 24x24 paths at full native Retina resolution with round caps/joins.
+ * Native vector icon primitive backed by `nsh-icon` (`<Icon>`).
+ * Preserves all curated `UiIconName` icons with warm ink strokes and zero hardcoded colors.
  */
 export function UiIcon(props: UiIconProps) {
   const size = () => props.size ?? 15;
+  const tint = () => props.color ?? palette().inkMuted;
 
   return (
     <View
@@ -182,32 +195,11 @@ export function UiIcon(props: UiIconProps) {
         pointerEvents: "none",
       }}
     >
-      <Canvas
-        style={{ width: size(), height: size() }}
-        draw={(cx, box) => {
-          const w = box.width;
-          const h = box.height;
-          if (w <= 0 || h <= 0) return;
-
-          cx.clearRect(0, 0, w, h);
-          cx.save();
-          const scale = Math.min(w, h) / 24;
-          const ox = (w - 24 * scale) / 2;
-          const oy = (h - 24 * scale) / 2;
-          cx.translate(ox, oy);
-          cx.scale(scale, scale);
-
-          cx.strokeStyle = props.color ?? palette().inkMuted;
-          cx.lineWidth = props.strokeWidth ?? 1.5;
-          cx.lineCap = "round";
-          cx.lineJoin = "round";
-
-          const paths = getIconPaths(props.name);
-          for (const path of paths) {
-            cx.stroke(path);
-          }
-          cx.restore();
-        }}
+      <Icon
+        icon={props.iconUri ?? buildUiIconDataUri(props.name, tint())}
+        size={size()}
+        strokeWidth={props.strokeWidth ?? 1.5}
+        label={props.accessibilityLabel ?? null}
       />
     </View>
   );

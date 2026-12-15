@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import {
   DataTable,
   type DataTableCell,
@@ -45,6 +45,39 @@ export function verificationLabel(status: LiteratureRecord["verification"]): str
   return lt("lit.filterPending");
 }
 
+const VERIFICATION_ORDER: Record<LiteratureRecord["verification"], number> = {
+  verified: 0,
+  pending: 1,
+  conflict: 2,
+};
+
+/** Multi-column deterministic sorter for 513+ literature records. */
+export function sortLiteratureRecords(
+  records: readonly LiteratureRecord[],
+  sort: DataTableSort | null,
+): LiteratureRecord[] {
+  if (!sort) return [...records];
+  const sign = sort.direction === "ascending" ? 1 : -1;
+  return [...records].sort((a, b) => {
+    switch (sort.key) {
+      case "year": {
+        const ay = a.year > 0 ? a.year : -1;
+        const by = b.year > 0 ? b.year : -1;
+        return (ay - by) * sign;
+      }
+      case "authors":
+        return (a.authors ?? "").localeCompare(b.authors ?? "") * sign;
+      case "journal":
+        return (a.journal ?? "").localeCompare(b.journal ?? "") * sign;
+      case "verification":
+        return ((VERIFICATION_ORDER[a.verification] ?? 9) - (VERIFICATION_ORDER[b.verification] ?? 9)) * sign;
+      case "title":
+      default:
+        return (a.title ?? "").localeCompare(b.title ?? "") * sign;
+    }
+  });
+}
+
 /**
  * Responsive academic literature table built on NSH native `<DataTable>`.
  * - Wide desktop: Title + Authors + Journal + Year + Verification (+ optional checkbox).
@@ -54,89 +87,48 @@ export function verificationLabel(status: LiteratureRecord["verification"]): str
 export function LiteratureTable(props: LiteratureTableProps) {
   let lastClickId: string | null = null;
   let lastClickAt = 0;
+  const activeSort = signal<DataTableSort | null>(null);
+
+  const effectiveSort = (): DataTableSort =>
+    activeSort() ?? {
+      key: "year",
+      direction: props.yearSort === "asc" ? "ascending" : "descending",
+    };
+
+  const displayedRecords = computed(() => {
+    const s = activeSort();
+    return s && s.key !== "year" ? sortLiteratureRecords(props.records, s) : [...props.records];
+  });
 
   const columns = (): DataTableColumn[] => {
     const checkCol: DataTableColumn[] = props.selectionMode
-      ? [{ key: "select", title: "", width: 34, minWidth: 34 }]
+      ? [{ key: "select", title: "", width: 34, minWidth: 34, resizable: false }]
       : [];
 
     if (props.compact) {
       return [
         ...checkCol,
-        {
-          key: "title",
-          title: lt("lit.colTitle"),
-          width: 220,
-          minWidth: 150,
-          grow: 3,
-        },
-        {
-          key: "year",
-          title: lt("lit.colYear"),
-          width: 74,
-          minWidth: 70,
-          align: "end",
-          sortable: true,
-        },
-        {
-          key: "verification",
-          title: lt("lit.colStatus"),
-          width: 78,
-          minWidth: 74,
-        },
+        { key: "title", title: lt("lit.colTitle"), width: 220, minWidth: 150, grow: 3, sortable: true, resizable: true },
+        { key: "year", title: lt("lit.colYear"), width: 74, minWidth: 70, align: "end", sortable: true, resizable: true },
+        { key: "verification", title: lt("lit.colStatus"), width: 78, minWidth: 74, sortable: true, resizable: true },
       ];
     }
 
     return [
       ...checkCol,
-      {
-        key: "title",
-        title: lt("lit.colTitle"),
-        width: 210,
-        minWidth: 150,
-        grow: 2.4,
-      },
-      {
-        key: "authors",
-        title: lt("lit.colAuthors"),
-        width: 110,
-        minWidth: 80,
-        grow: 1,
-      },
-      {
-        key: "journal",
-        title: lt("lit.colJournal"),
-        width: 112,
-        minWidth: 80,
-        grow: 1,
-      },
-      {
-        key: "year",
-        title: lt("lit.colYear"),
-        width: 66,
-        minWidth: 62,
-        align: "end",
-        sortable: true,
-      },
-      {
-        key: "verification",
-        title: lt("lit.colStatus"),
-        width: 80,
-        minWidth: 74,
-      },
+      { key: "title", title: lt("lit.colTitle"), width: 210, minWidth: 150, grow: 2.4, sortable: true, resizable: true },
+      { key: "authors", title: lt("lit.colAuthors"), width: 110, minWidth: 80, grow: 1, sortable: true, resizable: true },
+      { key: "journal", title: lt("lit.colJournal"), width: 112, minWidth: 80, grow: 1, sortable: true, resizable: true },
+      { key: "year", title: lt("lit.colYear"), width: 66, minWidth: 62, align: "end", sortable: true, resizable: true },
+      { key: "verification", title: lt("lit.colStatus"), width: 80, minWidth: 74, sortable: true, resizable: true },
     ];
   };
 
   const selectedRowIndex = (): number | null => {
     if (!props.selectedId) return null;
-    const idx = props.records.findIndex((r) => r.id === props.selectedId);
+    const idx = displayedRecords().findIndex((r) => r.id === props.selectedId);
     return idx >= 0 ? idx : null;
   };
-
-  const sortSpec = (): DataTableSort => ({
-    key: "year",
-    direction: props.yearSort === "asc" ? "ascending" : "descending",
-  });
 
   const handleRowPress = (rec: LiteratureRecord) => {
     const now = Date.now();
@@ -167,31 +159,36 @@ export function LiteratureTable(props: LiteratureTableProps) {
         testID="literature-data-table"
         accessibilityLabel={lt("lit.tableLabel")}
         columns={columns()}
-        data={[...props.records]}
+        data={displayedRecords()}
         rowHeight={props.compact ? 54 : 46}
         headerHeight={34}
         stripe={false}
+        resizableColumns={true}
         rowSelectable={true}
         columnSelectable={false}
         classes={{ headerCell: "px-2" }}
-        sort={sortSpec()}
+        sort={effectiveSort()}
         selection={
           selectedRowIndex() !== null ? { row: selectedRowIndex() } : null
         }
         onSortChange={(e) => {
-          if (!e.sort || e.sort.key !== "year") {
+          if (!e.sort) {
+            activeSort.set(null);
             props.onYearSortChange("desc");
-          } else {
+          } else if (e.sort.key === "year") {
+            activeSort.set(null);
             props.onYearSortChange(e.sort.direction === "ascending" ? "asc" : "desc");
+          } else {
+            activeSort.set(e.sort);
           }
         }}
         onRowPress={(e) => {
-          const rec = props.records[e.row];
+          const rec = displayedRecords()[e.row];
           if (rec) handleRowPress(rec);
         }}
         onSelectionChange={(e) => {
           if (e.selection?.row !== null && e.selection?.row !== undefined) {
-            const rec = props.records[e.selection.row];
+            const rec = displayedRecords()[e.selection.row];
             if (rec && rec.id !== props.selectedId) props.onSelect(rec);
           }
         }}
@@ -229,7 +226,7 @@ export function LiteratureTable(props: LiteratureTableProps) {
           />
         }
         renderCell={(cell: DataTableCell) => {
-          const rec = props.records[cell.row];
+          const rec = displayedRecords()[cell.row];
           if (!rec) {
             return <Text style={{ fontSize: 12, color: palette().inkMuted }}>{cell.text}</Text>;
           }

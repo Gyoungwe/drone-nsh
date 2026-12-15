@@ -9,6 +9,14 @@ import {
   SkillPreviewSlot,
 } from "./src/app";
 import { createWave2Linkage } from "./src/app/wave2-linkage";
+import { registerDesktopIntegration } from "./src/app/desktop-integration";
+import {
+  closeAllTearOffWindows,
+  openTearOffWindow,
+  registerLiteratureTearOffListener,
+  TearOffWindowsHost,
+} from "./src/app/TearOffWindowsHost";
+import { QuickCaptureWindow } from "./src/screens/quick-capture/QuickCaptureWindow";
 import { language } from "./src/i18n";
 import { InlineBanner, V2Button } from "./src/primitives";
 import { droneToast, ToastHost } from "./src/primitives/ToastHost";
@@ -41,6 +49,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const mobilePreviewOpen = signal(false);
   const literatureRevision = signal(0);
   const terminalOpen = signal(false);
+  const quickCaptureOpen = signal(false);
   const isPhoneViewport = () => windowSize().width <= MOBILE_VIEWPORT_MAX_WIDTH;
 
   const pendingProposalsCount = () =>
@@ -70,7 +79,52 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     }
   });
 
-  effect(() => () => app.dispose());
+  const desktopIntegration = registerDesktopIntegration({
+    runningJobsCount: () => app.jobs().filter((j) => j.state === "running" || j.state === "queued").length,
+    runningSessionsCount: () => app.sessions().filter((s) => s.running && !s.archived).length,
+    onOpenSession: (id) => app.openSession(id),
+    onOpenJob: (jobId) => {
+      app.openSquadron("compute");
+      const found = app.jobs().find((j) => j.id === jobId);
+      if (found) {
+        void app.client().ops.getJobLog(found.id)
+          .then((log) => app.openJobLogInspector(found, log))
+          .catch(() => app.openJobLogInspector(found, ""));
+      }
+    },
+    onOpenNote: (relPath) => {
+      app.knowledgeFocusPath.set(relPath);
+      app.setRoute("knowledge");
+    },
+    onOpenPaper: () => app.setRoute("literature"),
+    onNewResearch: () => {
+      void app.createNewSession();
+    },
+    onToggleQuickCapture: () => quickCaptureOpen.update((v) => !v),
+    onFallbackNotice: (title, body) =>
+      droneToast.push({ title, description: body, tone: "info", durationMs: 3600 }),
+  });
+
+  effect(() => {
+    const unsubEvents = app.client().events.subscribe((ev) => desktopIntegration.onBackendEvent(ev));
+    return () => unsubEvents();
+  });
+
+  effect(() => {
+    const unsubLitTearOff = registerLiteratureTearOffListener((paperId) => {
+      openTearOffWindow({
+        kind: "literature",
+        title: language() === "zh" ? "文献独立阅读窗" : "Literature Reader Window",
+        paperId,
+      });
+    });
+    return () => {
+      unsubLitTearOff();
+      desktopIntegration.dispose();
+      closeAllTearOffWindows();
+      app.dispose();
+    };
+  });
 
   const setInspectorOpen = (open: boolean) => {
     if (!open) {
@@ -372,6 +426,20 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           ) : undefined
         }
         onOpenCommandPalette={app.openCommandPalette}
+        onTearOutPanel={(panel, pos) => {
+          if (panel === "stage") return;
+          const zh = language() === "zh";
+          const notePath = panel === "knowledge" ? (app.knowledgeFocusPath() ?? knowledgeInspector()?.path) : undefined;
+          const title =
+            panel === "literature"
+              ? (zh ? "文献独立阅读窗" : "Literature Window")
+              : panel === "knowledge"
+                ? (notePath || (zh ? "知识笔记独立窗" : "Knowledge Window"))
+                : panel === "terminal"
+                  ? (zh ? "独立终端窗口" : "Terminal Window")
+                  : (zh ? "独立检查器窗口" : "Inspector Window");
+          openTearOffWindow({ kind: panel, title, notePath, position: pos });
+        }}
         statusBarItems={app.statusBarItems()}
       >
         <View style={{ flex: 1, minHeight: 0 }}>
@@ -583,6 +651,34 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         displayCwd={app.displayCwd}
       />
       </If>
+
+      {/* Global Quick Capture Floating Window (Opt+Space) */}
+      <QuickCaptureWindow
+        open={quickCaptureOpen()}
+        client={app.client()}
+        activeProjectName={app.activeProject()?.name}
+        onClose={() => quickCaptureOpen.set(false)}
+        onSavedToKnowledge={(notePath) => {
+          app.knowledgeRevision.update((n) => n + 1);
+          app.knowledgeFocusPath.set(notePath);
+        }}
+        onAskInBackground={async (prompt) => {
+          await app.createNewSession({
+            title: prompt.length > 42 ? `${prompt.slice(0, 42)}…` : prompt,
+            initialPrompt: prompt,
+          });
+        }}
+        onFocusMainWindow={() => {
+          app.setRoute("conversation");
+        }}
+      />
+
+      {/* Multi-<Window> Tear-Off Host (shares DroneClient & theme; 0 idle WebViews at rest) */}
+      <TearOffWindowsHost
+        client={app.client()}
+        onAnnotationsChanged={() => literatureRevision.update((n) => n + 1)}
+        onNoteSaved={() => app.knowledgeRevision.update((n) => n + 1)}
+      />
 
       {/* Global Bottom-Right Notification Stack (max 3, surfaceProps("floating")) */}
       <ToastHost testID="drone-global-toast-host" />
