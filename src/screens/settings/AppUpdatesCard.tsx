@@ -27,6 +27,7 @@ function formatVersion(version: string | null | undefined): string {
 function installMethodLabel(method: InstallMethod, isZh: boolean): string {
   if (method === "homebrew-cask") return "Homebrew Cask";
   if (method === "dmg-portable") return isZh ? "便携版 DMG" : "Portable DMG";
+  if (method === "windows-portable") return isZh ? "Windows 便携版" : "Windows Portable";
   return isZh ? "开发版" : "Development";
 }
 

@@ -4,6 +4,7 @@
 //! - [`PdfNative`]: macOS CoreGraphics/ImageIO native PDF page-to-PNG rasterizer (zero Chromium/Electron).
 
 mod host_pipe;
+mod hot_slot;
 mod launcher;
 mod pdf_native;
 mod system_os;

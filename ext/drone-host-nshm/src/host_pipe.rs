@@ -36,11 +36,13 @@ pub struct HostPipe {
 impl HostPipe {
     /// Launch the installed host. All launch policy lives in Rust.
     pub fn spawn() -> Result<Self, String> {
-        let (child, guards) = crate::launcher::spawn()?;
+        let spawned = crate::launcher::spawn()?;
+        let guards = spawned.guards;
+        let used_hot_slot = spawned.used_hot_slot;
         let (tx, writes) = mpsc::sync_channel::<String>(128);
         let (output, rx) = mpsc::sync_channel(128);
         let mut pipe = Self {
-            child: Some(child),
+            child: Some(spawned.child),
             tx,
             rx,
         };
@@ -63,9 +65,20 @@ impl HostPipe {
         thread::Builder::new()
             .spawn(move || {
                 let mut startup = Some(guards);
+                let mut saw_first_line = false;
                 loop {
                     let line = read_line(&mut reader);
                     drop(startup.take());
+                    match &line {
+                        Ok(_) => {
+                            saw_first_line = true;
+                        }
+                        Err(_) => {
+                            if used_hot_slot && !saw_first_line {
+                                crate::launcher::mark_hot_slot_failed();
+                            }
+                        }
+                    }
                     let done = line.is_err();
                     if output.send(line).is_err() || done {
                         break;

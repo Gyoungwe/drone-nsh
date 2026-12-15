@@ -5,11 +5,32 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const CLI: &str = "packages/backend/src/nsh-host/cli.ts";
 const REGISTER: &str = "node_modules/jiti/lib/jiti-register.mjs";
-const PACKAGED_ENTRY: &str = "nsh-host.mjs";
+pub(crate) const PACKAGED_ENTRY: &str = "nsh-host.mjs";
 const HOST_MANIFEST_FILE: &str = "host-manifest.json";
+
+static HOT_SLOT_BYPASSED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) struct SpawnedHost {
+    pub child: std::process::Child,
+    pub guards: Vec<fs::File>,
+    pub used_hot_slot: bool,
+}
+
+pub(crate) fn mark_hot_slot_failed() {
+    if !HOT_SLOT_BYPASSED.swap(true, Ordering::AcqRel) {
+        eprintln!(
+            "[drone-nsh] hot-slot marked failed; subsequent launches will fall back to bundled host"
+        );
+    }
+}
+
+pub(crate) fn is_hot_slot_bypassed() -> bool {
+    HOT_SLOT_BYPASSED.load(Ordering::Acquire)
+}
 
 /// Upper bound for streaming SHA-256 of the bundled host entry (64 MiB).
 const MAX_HOST_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
@@ -56,7 +77,7 @@ struct HostManifest {
     entry_sha256: String,
 }
 
-fn is_valid_sha256_hex(value: &str) -> bool {
+pub(crate) fn is_valid_sha256_hex(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
@@ -73,7 +94,7 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 
 // canonicalize adds the verbatim prefix on Windows. Compare the actual
 // destination as well as checking the names inside the installation.
-fn same_location(expected: &Path, actual: &Path) -> bool {
+pub(crate) fn same_location(expected: &Path, actual: &Path) -> bool {
     expected == actual
         || (cfg!(windows)
             && actual
@@ -82,7 +103,7 @@ fn same_location(expected: &Path, actual: &Path) -> bool {
                 .is_some_and(|s| Path::new(s) == expected))
 }
 
-fn open_readonly_locked(path: &Path) -> Result<fs::File, String> {
+pub(crate) fn open_readonly_locked(path: &Path) -> Result<fs::File, String> {
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -103,13 +124,13 @@ fn open_readonly_locked(path: &Path) -> Result<fs::File, String> {
 }
 
 #[cfg(unix)]
-fn same_inode(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+pub(crate) fn same_inode(a: &fs::Metadata, b: &fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
     a.dev() == b.dev() && a.ino() == b.ino()
 }
 
 #[cfg(not(unix))]
-fn same_inode(_a: &fs::Metadata, _b: &fs::Metadata) -> bool {
+pub(crate) fn same_inode(_a: &fs::Metadata, _b: &fs::Metadata) -> bool {
     true
 }
 
@@ -255,7 +276,7 @@ fn verify_host_manifest_if_present(
     Ok(Some(file))
 }
 
-fn verify_packaged_entry(
+pub(crate) fn verify_packaged_entry(
     host_dir: &Path,
     entry: &Path,
     expected_sha256: Option<&str>,
@@ -344,7 +365,7 @@ fn resolve_portable_layout_for_os(exe_path: &Path, os: &str) -> Option<PortableL
     })
 }
 
-fn strip_windows_verbatim(path: PathBuf) -> PathBuf {
+pub(crate) fn strip_windows_verbatim(path: PathBuf) -> PathBuf {
     if let Some(s) = path.to_str() {
         if let Some(rest) = s.strip_prefix(r"\\?\") {
             if !rest.get(..4).is_some_and(|p| p.eq_ignore_ascii_case(r"UNC\")) {
@@ -659,7 +680,7 @@ fn resolve_dev_node() -> Result<PathBuf, String> {
     Ok(actual)
 }
 
-fn sanitize_windows_home_path(value: &OsStr) -> Option<PathBuf> {
+pub(crate) fn sanitize_windows_home_path(value: &OsStr) -> Option<PathBuf> {
     let cleaned = sanitize_windows_drive_path(value)?;
     // Reject bare drive roots like "C:" (normalized from "C:\\") so cwd never becomes a filesystem root.
     if cleaned.len() <= 3 || cleaned.as_bytes().get(2) != Some(&b'\\') {
@@ -668,7 +689,7 @@ fn sanitize_windows_home_path(value: &OsStr) -> Option<PathBuf> {
     Some(PathBuf::from(cleaned))
 }
 
-fn sanitize_unix_home_path(value: &OsStr) -> Option<PathBuf> {
+pub(crate) fn sanitize_unix_home_path(value: &OsStr) -> Option<PathBuf> {
     let text = value.to_str()?.trim();
     if text.is_empty()
         || !text.starts_with('/')
@@ -728,39 +749,115 @@ fn detach_controlling_terminal(cmd: &mut Command) {
     }
 }
 
-fn spawn_packaged(layout: PortableLayout) -> Result<(std::process::Child, Vec<fs::File>), String> {
-    let node = verify_packaged_node(&layout.node, std::env::consts::OS)?;
+fn build_packaged_command(
+    node: &Path,
+    cwd: &Path,
+    host_dir: &Path,
+    entry: &Path,
+    verified_hex: &str,
+    shell_version: Option<&str>,
+    active_hot_slot: Option<&str>,
+    os: &str,
+) -> Result<Command, String> {
+    let mut cmd = Command::new(node);
+    cmd.current_dir(cwd);
+    configure_stdio(&mut cmd);
+    cmd.env("DRONE_NSH_PACKAGED", "1")
+        .env("DRONE_NSH_HOST_BUNDLE_DIR", host_dir)
+        .env("DRONE_NSH_HOST_SHA256", verified_hex);
+    if let Some(version) = shell_version {
+        cmd.env("DRONE_SHELL_VERSION", version);
+    }
+    if let Some(slot_id) = active_hot_slot {
+        cmd.env("DRONE_ACTIVE_HOT_SLOT", slot_id);
+    }
+    if os == "windows" {
+        cmd.env("DRONE_INSTALL_METHOD", "windows-portable");
+    }
+    cmd.arg("--disable-sigusr1").arg(entry);
+
+    #[cfg(unix)]
+    detach_controlling_terminal(&mut cmd);
+
+    validate_packaged_args(&cmd, entry)?;
+    Ok(cmd)
+}
+
+fn spawn_packaged(layout: PortableLayout) -> Result<SpawnedHost, String> {
+    let os = std::env::consts::OS;
+    let node = verify_packaged_node(&layout.node, os)?;
+    let cwd = resolve_packaged_cwd_for_os(
+        os,
+        |key| std::env::var_os(key),
+        |path| path.is_dir(),
+        &std::env::temp_dir(),
+    );
+    let shell_version = option_env!("DRONE_NSH_SHELL_VERSION")
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    if !is_hot_slot_bypassed() {
+        if let Some(ver) = shell_version {
+            if let Some(hot) = crate::hot_slot::resolve_verified_hot_slot(ver) {
+                match build_packaged_command(
+                    &node,
+                    &cwd,
+                    &hot.host_dir,
+                    &hot.entry,
+                    &hot.entry_sha256,
+                    shell_version,
+                    Some(&hot.slot_id),
+                    os,
+                )
+                .and_then(|mut cmd| {
+                    cmd.spawn()
+                        .map_err(|e| format!("Cannot launch hot-slot host: {e}"))
+                }) {
+                    Ok(child) => {
+                        return Ok(SpawnedHost {
+                            child,
+                            guards: hot.guards,
+                            used_hot_slot: true,
+                        });
+                    }
+                    Err(err) => {
+                        eprintln!(
+                            "[drone-nsh] hot-slot '{}' spawn failed ({err}); falling back to bundled host",
+                            hot.slot_id
+                        );
+                        mark_hot_slot_failed();
+                    }
+                }
+            }
+        }
+    }
+
     let (guards, verified_hex) = verify_packaged_entry(
         &layout.host_dir,
         &layout.entry,
         option_env!("DRONE_NSH_HOST_SHA256"),
     )?;
-
-    let cwd = resolve_packaged_cwd_for_os(
-        std::env::consts::OS,
-        |key| std::env::var_os(key),
-        |path| path.is_dir(),
-        &std::env::temp_dir(),
-    );
-    let mut cmd = Command::new(&node);
-    cmd.current_dir(&cwd);
-    configure_stdio(&mut cmd);
-    cmd.env("DRONE_NSH_PACKAGED", "1")
-        .env("DRONE_NSH_HOST_BUNDLE_DIR", &layout.host_dir)
-        .env("DRONE_NSH_HOST_SHA256", &verified_hex);
-    cmd.arg("--disable-sigusr1").arg(&layout.entry);
-
-    #[cfg(unix)]
-    detach_controlling_terminal(&mut cmd);
-
-    validate_packaged_args(&cmd, &layout.entry)?;
+    let mut cmd = build_packaged_command(
+        &node,
+        &cwd,
+        &layout.host_dir,
+        &layout.entry,
+        &verified_hex,
+        shell_version,
+        None,
+        os,
+    )?;
     let child = cmd
         .spawn()
         .map_err(|e| format!("Cannot launch packaged host: {e}"))?;
-    Ok((child, guards))
+    Ok(SpawnedHost {
+        child,
+        guards,
+        used_hot_slot: false,
+    })
 }
 
-fn spawn_development() -> Result<(std::process::Child, Vec<fs::File>), String> {
+fn spawn_development() -> Result<SpawnedHost, String> {
     if !cfg!(debug_assertions) {
         return Err(
             "Packaged runtime/host not found and release builds forbid development fallback / 发布版本未找到便携运行时或宿主入口，已拒绝回退开发模式"
@@ -794,10 +891,14 @@ fn spawn_development() -> Result<(std::process::Child, Vec<fs::File>), String> {
     let child = cmd
         .spawn()
         .map_err(|e| format!("Cannot launch host: {e}"))?;
-    Ok((child, guards))
+    Ok(SpawnedHost {
+        child,
+        guards,
+        used_hot_slot: false,
+    })
 }
 
-pub(crate) fn spawn() -> Result<(std::process::Child, Vec<fs::File>), String> {
+pub(crate) fn spawn() -> Result<SpawnedHost, String> {
     #[cfg(windows)]
     {
         // The pinned PATH and PowerShell location assume a standard installation.
@@ -1418,5 +1519,66 @@ mod tests {
             status.success(),
             "detached child should exit cleanly after /dev/tty open fails: {status}"
         );
+    }
+
+    #[test]
+    fn hot_slot_bypass_flag_and_packaged_command_envs() {
+        HOT_SLOT_BYPASSED.store(false, Ordering::SeqCst);
+        assert!(!is_hot_slot_bypassed());
+        mark_hot_slot_failed();
+        assert!(is_hot_slot_bypassed());
+        // Reset so other tests in the process see a clean default state.
+        HOT_SLOT_BYPASSED.store(false, Ordering::SeqCst);
+
+        let entry = Path::new("/tmp/slot-a/nsh-host.mjs");
+        let cmd_win = build_packaged_command(
+            Path::new("node.exe"),
+            Path::new("/tmp"),
+            Path::new("/tmp/slot-a"),
+            entry,
+            &"a".repeat(64),
+            Some("0.40.2"),
+            Some("slot-a"),
+            "windows",
+        )
+        .unwrap();
+        let win_envs: HashMap<String, String> = cmd_win
+            .get_envs()
+            .filter_map(|(k, v)| Some((k.to_str()?.to_string(), v?.to_str()?.to_string())))
+            .collect();
+        assert_eq!(
+            win_envs.get("DRONE_SHELL_VERSION").map(String::as_str),
+            Some("0.40.2")
+        );
+        assert_eq!(
+            win_envs.get("DRONE_ACTIVE_HOT_SLOT").map(String::as_str),
+            Some("slot-a")
+        );
+        assert_eq!(
+            win_envs.get("DRONE_INSTALL_METHOD").map(String::as_str),
+            Some("windows-portable")
+        );
+
+        let cmd_mac = build_packaged_command(
+            Path::new("node"),
+            Path::new("/tmp"),
+            Path::new("/tmp/host"),
+            entry,
+            &"b".repeat(64),
+            Some("0.40.2"),
+            None,
+            "macos",
+        )
+        .unwrap();
+        let mac_envs: HashMap<String, String> = cmd_mac
+            .get_envs()
+            .filter_map(|(k, v)| Some((k.to_str()?.to_string(), v?.to_str()?.to_string())))
+            .collect();
+        assert_eq!(
+            mac_envs.get("DRONE_SHELL_VERSION").map(String::as_str),
+            Some("0.40.2")
+        );
+        assert!(!mac_envs.contains_key("DRONE_ACTIVE_HOT_SLOT"));
+        assert!(!mac_envs.contains_key("DRONE_INSTALL_METHOD"));
     }
 }
