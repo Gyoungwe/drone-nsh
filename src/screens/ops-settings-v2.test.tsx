@@ -150,6 +150,8 @@ test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quot
   expect(app.texts().join(" ")).toContain("仅已勾选模型会出现在首页、对话、助手和文献翻译选择器中");
   expect(app.shows("id:settings-translation-model-select")).toBe(true);
 
+  await app.press("id:provider-collapse-deepseek");
+  await app.waitFor("id:settings-model-toggle-deepseek-r1");
   await app.press("上下文 128K");
   await app.clear("label:上下文窗口");
   await app.type("label:上下文窗口", "64000");

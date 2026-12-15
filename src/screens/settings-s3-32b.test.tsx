@@ -73,7 +73,9 @@ test("S3-32b: Provider logout with confirmation, context window 128K/200K/1M pre
   await app.press("id:settings-quota-switch-1");
   await app.waitUntil(() => app.texts().includes("91%"));
 
-  // Quick preset 200K on DeepSeek R1
+  // Quick preset 200K on DeepSeek R1 (expand default-collapsed provider first)
+  await app.press("id:provider-collapse-deepseek");
+  await app.waitFor("id:settings-model-ctx-deepseek-r1");
   await app.press("id:settings-model-ctx-deepseek-r1");
   await app.waitFor("id:settings-ctx-preset-200k");
   await app.press("id:settings-ctx-preset-200k");

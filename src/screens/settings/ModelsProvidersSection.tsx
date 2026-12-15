@@ -1,5 +1,4 @@
 import { signal, Storage, Text, View } from "nsh";
-import { Input } from "nsh/base";
 import type {
   AccountQuotaProviderItem,
   AccountQuotaSnapshot,
@@ -11,21 +10,18 @@ import { canonicalProviderId, connectedModels, modelOptions, modelRef, providerT
 import { language } from "../../i18n";
 import {
   ActionChip,
-  Checkbox,
   EditorialModal,
-  fieldStyle,
   Fold,
   InlineBanner,
   MetaTag,
   ProviderLogo,
   Select,
-  StatusChip,
-  Switch,
   V2Button,
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { clampPct, extractErrorMessage, formatContextWindow } from "./helpers";
+import { clampPct, extractErrorMessage } from "./helpers";
 import { HiddenProvidersDrawer, ProviderCardHeader } from "./ProviderCardParts";
+import { ProviderModelVirtualList } from "./ProviderModelVirtualList";
 import { settingsT } from "./strings";
 
 export interface ModelsProvidersSectionProps {
@@ -55,13 +51,7 @@ interface SyncNotice {
   readonly total: number;
 }
 
-const CONTEXT_PRESETS = [
-  { id: "128k", label: "128K", tokens: 128_000 },
-  { id: "200k", label: "200K", tokens: 200_000 },
-  { id: "1m", label: "1M", tokens: 1_000_000 },
-] as const;
-
-const COLLAPSED_PROVIDERS_KEY = "drone.settings.collapsedProviders";
+const EXPANDED_PROVIDERS_KEY = "drone.settings.expandedProviders";
 const HIDDEN_PROVIDERS_KEY = "drone.settings.hiddenProviders";
 
 function parseStringSet(raw: string | null): ReadonlySet<string> {
@@ -90,14 +80,14 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
   const ctxDraft = signal<string>("");
   const visionDraft = signal<boolean>(false);
   const savingModel = signal(false);
-  const collapsedProviders = signal<ReadonlySet<string>>(new Set());
+  const expandedProviders = signal<ReadonlySet<string>>(new Set());
   const hiddenProviders = signal<ReadonlySet<string>>(new Set());
   const hiddenDrawerOpen = signal<boolean>(false);
 
-  void Storage.getItem(COLLAPSED_PROVIDERS_KEY)
+  void Storage.getItem(EXPANDED_PROVIDERS_KEY)
     .then((raw) => {
       const next = parseStringSet(raw);
-      if (next.size > 0) collapsedProviders.set(next);
+      if (next.size > 0) expandedProviders.set(next);
     })
     .catch(() => {});
 
@@ -112,12 +102,20 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
     void Storage.setItem(key, JSON.stringify([...set])).catch(() => {});
   };
 
+  const expandProvider = (providerId: string) => {
+    if (expandedProviders().has(providerId)) return;
+    const next = new Set(expandedProviders());
+    next.add(providerId);
+    expandedProviders.set(next);
+    persistSet(EXPANDED_PROVIDERS_KEY, next);
+  };
+
   const toggleProviderCollapsed = (providerId: string) => {
-    const next = new Set(collapsedProviders());
+    const next = new Set(expandedProviders());
     if (next.has(providerId)) next.delete(providerId);
     else next.add(providerId);
-    collapsedProviders.set(next);
-    persistSet(COLLAPSED_PROVIDERS_KEY, next);
+    expandedProviders.set(next);
+    persistSet(EXPANDED_PROVIDERS_KEY, next);
   };
 
   const hideProvider = (providerId: string) => {
@@ -210,21 +208,21 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
 
   const allVisibleCollapsed = () => {
     const visible = filteredProviders();
-    if (visible.length === 0) return false;
-    const collapsed = collapsedProviders();
-    return visible.every((p) => collapsed.has(p.provider));
+    if (visible.length === 0) return true;
+    const expanded = expandedProviders();
+    return visible.every((p) => !expanded.has(p.provider));
   };
 
   const handleToggleAllCollapse = () => {
     const visible = filteredProviders();
-    const next = new Set(collapsedProviders());
+    const next = new Set(expandedProviders());
     if (allVisibleCollapsed()) {
-      for (const p of visible) next.delete(p.provider);
-    } else {
       for (const p of visible) next.add(p.provider);
+    } else {
+      for (const p of visible) next.delete(p.provider);
     }
-    collapsedProviders.set(next);
-    persistSet(COLLAPSED_PROVIDERS_KEY, next);
+    expandedProviders.set(next);
+    persistSet(EXPANDED_PROVIDERS_KEY, next);
   };
 
   const allModelsForProvider = (providerId: string) => {
@@ -301,6 +299,7 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
       ]);
       props.onProvidersChange(refreshedProviders);
       props.onModelsChange(refreshedModels);
+      expandProvider(provider.provider);
       statusNotice.set({
         tone: "ok",
         text: settingsT("providerLoggedIn", { provider: providerTitle(provider.provider, provider.label) }),
@@ -364,6 +363,7 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
     testingProvider.set(providerId);
     testResult.set(null);
     statusNotice.set(null);
+    expandProvider(providerId);
     try {
       const res = await props.client.settings.testProvider(providerId);
       testResult.set({
@@ -388,6 +388,7 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
     syncingProvider.set(providerId);
     syncNotice.set(null);
     statusNotice.set(null);
+    expandProvider(providerId);
     try {
       const res = await props.client.settings.syncUpstreamModels(providerId);
       props.onModelsChange(res.models);
@@ -720,7 +721,7 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
             const provModels = () => modelsForProvider(prov().provider);
             const allProvModels = () => allModelsForProvider(prov().provider);
             const enabledCount = () => allProvModels().filter((m) => m.enabled === true).length;
-            const isCollapsed = () => collapsedProviders().has(prov().provider);
+            const isCollapsed = () => !expandedProviders().has(prov().provider);
             const isBusy = () => busyProvider() === prov().provider;
             const isTesting = () => testingProvider() === prov().provider;
             const isSyncing = () => syncingProvider() === prov().provider;
@@ -853,115 +854,20 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
 
                   {/* Inline Model Capsules underneath connected provider */}
                   <If when={prov().connected && provModels().length > 0}>
-                    <View testID={`provider-models-list-${prov().provider}`} style={{ gap: 6, paddingLeft: 2 }}>
-                    <Each of={provModels()} key={(m) => modelRef(m)}>
-                      {(m) => {
-                        const ref = () => modelRef(m());
-                        const isEnabled = () => m().enabled === true;
-                        const isEditing = () => editingModelRef() === ref();
-
-                        return (
-                          <View style={{ gap: 6 }}>
-                            <View
-                              style={{
-                                flexDirection: "row",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                flexWrap: "wrap",
-                                gap: 8,
-                                paddingVertical: 6,
-                                paddingHorizontal: 10,
-                                borderRadius: RADIUS.control,
-                                backgroundColor: isEnabled() ? palette().surface : palette().surfaceSubtle,
-                                borderWidth: 1,
-                                borderColor: isEnabled() ? palette().borderStrong : palette().border,
-                              }}
-                            >
-                              <Checkbox
-                                testID={`settings-model-toggle-${m().id}`}
-                                checked={isEnabled()}
-                                label={m().label}
-                                onCheckedChange={() => void handleToggleModel(m())}
-                              />
-
-                              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                                <If when={Boolean(m().supportsVision)}>
-                                  <MetaTag tone="accent">{settingsT("visionBadge")}</MetaTag>
-                                </If>
-                                <MetaTag
-                                  testID={`settings-model-ctx-${m().id}`}
-                                  onPress={() => openModelEditor(m())}
-                                >
-                                  {settingsT("contextWindow", { window: formatContextWindow(m().contextWindow) })}
-                                </MetaTag>
-                              </View>
-                            </View>
-
-                            {/* Inline Context Window + Vision Editor */}
-                            <If when={isEditing()}>
-                              <View
-                                testID={`settings-model-editor-${m().id}`}
-                                style={{
-                                  padding: 10,
-                                  borderRadius: RADIUS.control,
-                                  backgroundColor: palette().surfaceSubtle,
-                                  borderWidth: 1,
-                                  borderColor: palette().border,
-                                  gap: 8,
-                                }}
-                              >
-                                <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-                                  <Each of={CONTEXT_PRESETS} key={(p) => p.id}>
-                                    {(preset) => (
-                                      <ActionChip
-                                        testID={`settings-ctx-preset-${preset().id}`}
-                                        label={preset().label}
-                                        active={ctxDraft().trim() === String(preset().tokens)}
-                                        onPress={() => ctxDraft.set(String(preset().tokens))}
-                                      />
-                                    )}
-                                  </Each>
-                                  <Input
-                                    testID={`settings-ctx-input-${m().id}`}
-                                    accessibilityLabel={settingsT("contextWindowLabel")}
-                                    value={ctxDraft()}
-                                    onChange={(e) => ctxDraft.set(e.value)}
-                                    style={{ ...fieldStyle({ density: "compact", tone: "surface" }), width: 120 }}
-                                  />
-                                </View>
-                                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-                                  <Switch
-                                    testID={`settings-vision-switch-${m().id}`}
-                                    checked={visionDraft()}
-                                    onCheckedChange={(v) => visionDraft.set(v)}
-                                    label={settingsT("visionToggleLabel")}
-                                  />
-                                  <View style={{ flexDirection: "row", gap: 6 }}>
-                                    <V2Button
-                                      variant="ghost"
-                                      size="xs"
-                                      onPress={() => editingModelRef.set(null)}
-                                    >
-                                      {settingsT("cancelButton")}
-                                    </V2Button>
-                                    <V2Button
-                                      testID={`settings-model-save-${m().id}`}
-                                      variant="primary"
-                                      size="xs"
-                                      disabled={savingModel()}
-                                      onPress={() => void saveModelConfig(m())}
-                                    >
-                                      {settingsT("saveButton")}
-                                    </V2Button>
-                                  </View>
-                                </View>
-                              </View>
-                            </If>
-                          </View>
-                        );
-                      }}
-                    </Each>
-                  </View>
+                    <ProviderModelVirtualList
+                      providerId={prov().provider}
+                      models={provModels()}
+                      editingModelRef={editingModelRef}
+                      ctxDraft={ctxDraft}
+                      visionDraft={visionDraft}
+                      savingModel={savingModel}
+                      onToggleModel={(m) => void handleToggleModel(m)}
+                      onOpenModelEditor={openModelEditor}
+                      onCtxDraftChange={(v) => ctxDraft.set(v)}
+                      onVisionDraftChange={(v) => visionDraft.set(v)}
+                      onCancelEdit={() => editingModelRef.set(null)}
+                      onSaveModelConfig={(m) => void saveModelConfig(m)}
+                    />
                   </If>
                 </Fold>
               </View>

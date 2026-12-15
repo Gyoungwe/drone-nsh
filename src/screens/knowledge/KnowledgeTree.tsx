@@ -1,7 +1,7 @@
 import { fieldStyle } from "../../primitives/fields";
 import { EmptyState } from "../../primitives/Frames";
 import type { ViewRef } from "nsh";
-import { Scroll, Text, View } from "nsh";
+import { List, Text, View } from "nsh";
 import { Button, Input, Tree, type TreeEntry, type TreeItem } from "nsh/base";
 import type { KnowledgeDocument, KnowledgeNode } from "../../client";
 import { Switch, V2Button } from "../../primitives";
@@ -172,7 +172,7 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
       </View>
 
       <If when={isSearching()}>
-        <View style={{ flex: 1, gap: 6 }} testID="knowledge-search-results">
+        <View style={{ flex: 1, minHeight: 0, gap: 6 }} testID="knowledge-search-results">
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
             {kt("kb.searchResults", { count: props.searchResults.length })}
           </Text>
@@ -180,65 +180,70 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
             <EmptyState density="compact" title={kt("kb.searchEmpty")} />
           </If>
           <If when={props.searchResults.length > 0}>
-            <Scroll style={{ flex: 1 }} contentStyle={{ gap: 2 }}>
-              <Each of={props.searchResults} key={(doc) => doc.path}>
-                {(doc) => {
-                  const isActive = () => props.selectedPath === doc().path;
-                  const snippet = () => extractSearchSnippet(doc().content, props.searchQuery);
-                  return (
-                    <Button
-                      testID={`knowledge-search-hit-${doc().path}`}
-                      selected={isActive()}
-                      onPress={() => props.onSelectPath(doc().path)}
+            <List
+              testID="knowledge-search-results-list"
+              each={props.searchResults}
+              keyExtractor={(doc) => doc.path}
+              estimatedItemSize={68}
+              style={{ flex: 1, minHeight: 0 }}
+              contentStyle={{ gap: 2, paddingBottom: 4 }}
+            >
+              {(doc) => {
+                const isActive = () => props.selectedPath === doc().path;
+                const snippet = () => extractSearchSnippet(doc().content, props.searchQuery);
+                return (
+                  <Button
+                    testID={`knowledge-search-hit-${doc().path}`}
+                    selected={isActive()}
+                    onPress={() => props.onSelectPath(doc().path)}
+                    style={{
+                      paddingHorizontal: 8,
+                      paddingVertical: 7,
+                      borderRadius: RADIUS.control,
+                      borderBottomWidth: 1,
+                      borderBottomColor: palette().border,
+                      backgroundColor: isActive() ? palette().surfaceHover : "transparent",
+                      gap: 2,
+                    }}
+                  >
+                    <Text
                       style={{
-                        paddingHorizontal: 8,
-                        paddingVertical: 7,
-                        borderRadius: RADIUS.control,
-                        borderBottomWidth: 1,
-                        borderBottomColor: palette().border,
-                        backgroundColor: isActive() ? palette().surfaceHover : "transparent",
-                        gap: 2,
+                        fontSize: TYPOGRAPHY.fontSize.sm,
+                        fontWeight: isActive() ? "600" : "500",
+                        color: palette().ink,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
                       }}
                     >
+                      {doc().title}
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 10,
+                        fontFamily: "monospace",
+                        color: palette().inkSubtle,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {doc().path}
+                    </Text>
+                    <If when={snippet().length > 0}>
                       <Text
                         style={{
-                          fontSize: TYPOGRAPHY.fontSize.sm,
-                          fontWeight: isActive() ? "600" : "500",
-                          color: palette().ink,
-                          numberOfLines: 1,
+                          fontSize: 11,
+                          color: palette().inkMuted,
+                          numberOfLines: 2,
                           textOverflow: "ellipsis",
                         }}
                       >
-                        {doc().title}
+                        {snippet()}
                       </Text>
-                      <Text
-                        style={{
-                          fontSize: 10,
-                          fontFamily: "monospace",
-                          color: palette().inkSubtle,
-                          numberOfLines: 1,
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {doc().path}
-                      </Text>
-                      <If when={snippet().length > 0}>
-                        <Text
-                          style={{
-                            fontSize: 11,
-                            color: palette().inkMuted,
-                            numberOfLines: 2,
-                            textOverflow: "ellipsis",
-                          }}
-                        >
-                          {snippet()}
-                        </Text>
-                      </If>
-                    </Button>
-                  );
-                }}
-              </Each>
-            </Scroll>
+                    </If>
+                  </Button>
+                );
+              }}
+            </List>
           </If>
         </View>
       </If>
@@ -254,7 +259,7 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
           onExpandedChange={(e) => props.onExpandedChange(e.expanded)}
           onSelectedChange={(e) => handleSelectId(e.selected)}
           onAction={(e) => handleSelectId(e.id)}
-          style={{ flex: 1 }}
+          style={{ flex: 1, minHeight: 0 }}
           listStyle={{ gap: 1 }}
           renderItem={(entry: TreeEntry) => {
             const isExpanded = () => props.expandedIds.includes(entry.id);

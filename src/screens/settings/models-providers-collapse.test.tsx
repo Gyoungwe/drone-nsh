@@ -10,23 +10,31 @@ describe("ModelsProvidersSection collapse & hide controls (W4)", () => {
 
     await app.waitFor("id:settings-tab-providers");
     await app.waitFor("id:provider-collapse-anthropic");
-    await app.waitFor("id:provider-models-list-anthropic");
-    await app.waitFor("id:provider-models-list-deepseek");
+    // All providers start collapsed by default (Perf P2)
+    expect(app.shows("id:provider-models-list-anthropic")).toBe(false);
+    expect(app.shows("id:provider-models-list-deepseek")).toBe(false);
+    expect(app.texts().join("\n")).toContain("全部展开");
 
     // Summary badge displays enabled / total models
     await app.waitFor("id:provider-summary-anthropic");
     expect(app.texts().join("\n")).toContain("已启用");
 
-    // Collapse Anthropic individually -> its model list hides while DeepSeek stays open
-    await app.press("id:provider-collapse-anthropic");
-    await app.waitUntil(() => !app.shows("id:provider-models-list-anthropic"));
-    expect(app.shows("id:provider-models-list-deepseek")).toBe(true);
-
-    // Expand Anthropic back
+    // Expand Anthropic individually -> its model list opens while DeepSeek stays collapsed
     await app.press("id:provider-collapse-anthropic");
     await app.waitFor("id:provider-models-list-anthropic");
+    expect(app.shows("id:provider-models-list-deepseek")).toBe(false);
 
-    // Collapse all providers via top toggle button
+    // Collapse Anthropic back
+    await app.press("id:provider-collapse-anthropic");
+    await app.waitUntil(() => !app.shows("id:provider-models-list-anthropic"));
+
+    // Expand all providers via top toggle button
+    await app.press("id:providers-toggle-all-collapse");
+    await app.waitFor("id:provider-models-list-anthropic");
+    await app.waitFor("id:provider-models-list-deepseek");
+    expect(app.texts().join("\n")).toContain("全部收起");
+
+    // Collapse all providers back
     await app.press("id:providers-toggle-all-collapse");
     await app.waitUntil(
       () =>
@@ -34,12 +42,6 @@ describe("ModelsProvidersSection collapse & hide controls (W4)", () => {
         !app.shows("id:provider-models-list-deepseek"),
     );
     expect(app.texts().join("\n")).toContain("全部展开");
-
-    // Expand all providers back
-    await app.press("id:providers-toggle-all-collapse");
-    await app.waitFor("id:provider-models-list-anthropic");
-    await app.waitFor("id:provider-models-list-deepseek");
-    expect(app.texts().join("\n")).toContain("全部收起");
   });
 
   test("hides unwanted providers and restores individually or all via the bottom drawer", async () => {
