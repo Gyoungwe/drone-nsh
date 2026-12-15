@@ -3,14 +3,16 @@ import { computed, effect, Image, keymap, Scroll, signal, Text, View } from "nsh
 import { Button, Input } from "nsh/base";
 import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
-import type { ContextUsageSnapshot, ModelInfo, ProjectSpace, SlashCommandInfo, WorkspaceEntry } from "../../client";
+import type { ContextUsageSnapshot, DroneClient, ModelInfo, ProjectSpace, SlashCommandInfo, WorkspaceEntry } from "../../client";
+import { extractActiveMention, type MentionAssetKind, type MentionReference, useGlobalAssetIndex } from "../../app/use-global-asset-index";
 import { BotSelect } from "../home/BotSelect";
-import { ActionChip, fieldStyle, InlineBanner, Select, V2Button } from "../../primitives";
+import { fieldStyle, InlineBanner, Select, V2Button } from "../../primitives";
 import { palette, RADIUS, surfaceProps, type InsectId } from "../../theme";
 import { abbreviateFileName, extractDroppedFilePaths } from "./attachment-format";
 import { ComposerContextBar } from "./ComposerContextBar";
 import { ComposerModelSelect } from "./ComposerModelSelect";
 import { isImageAttachment, openLocalAttachment } from "./files";
+import { MentionChipsStrip, MentionPickerPopover } from "./MentionPickerPopover";
 import { MAX_PENDING_QUEUE } from "./PendingQueueBar";
 import { ct } from "./strings";
 
@@ -26,7 +28,12 @@ export interface ConversationComposerProps {
   readonly mode?: "home" | "child";
   /** Whether the hosting keep-alive screen is currently visible (gates global slash keymap). */
   readonly active?: boolean;
+  readonly client?: DroneClient;
   readonly workspaceFiles?: readonly WorkspaceEntry[];
+  readonly mentions?: readonly MentionReference[];
+  readonly onAddMention?: (ref: MentionReference) => void;
+  readonly onRemoveMention?: (id: string) => void;
+  readonly onPreviewMention?: (ref: MentionReference) => void;
   readonly slashCommands?: readonly SlashCommandInfo[];
   readonly project?: string;
   readonly projects?: readonly ProjectSpace[];
@@ -96,10 +103,31 @@ export function ConversationComposer(props: ConversationComposerProps) {
   const home = () => props.mode === "home";
   const child = () => props.mode === "child";
   const focused = signal(false);
-  const mention = () => props.draft.match(/(?:^|\s)@([^\s@]*)$/)?.[1];
-  const matches = () => (props.workspaceFiles ?? []).filter(item =>
-    item.kind === "file" && item.name.toLowerCase().includes(mention()?.toLowerCase() ?? "")
-  ).slice(0, 4);
+  const mentionDismissed = signal(false);
+  const mentionKind = signal<MentionAssetKind | null>(null);
+  const activeMention = () => extractActiveMention(props.draft);
+  const mentionOpen = computed(() => activeMention() !== null && !mentionDismissed());
+  const assetIndex = useGlobalAssetIndex({
+    enabled: mentionOpen,
+    rawQuery: () => activeMention()?.raw ?? "",
+    activeKind: () => mentionKind(),
+    client: () => props.client,
+    cwd: () => props.workspacePath,
+    workspaceFiles: () => props.workspaceFiles ?? [],
+  });
+  effect(() => { void props.draft; mentionDismissed.set(false); });
+  const handleSelectMention = (ref: MentionReference) => {
+    const m = activeMention();
+    const prefix = m ? props.draft.slice(0, m.start) : props.draft;
+    if (props.onAddMention) {
+      props.onAddMention(ref);
+      props.onDraftChange(prefix.trimEnd() ? `${prefix.trimEnd()} ` : "");
+    } else {
+      props.onDraftChange(`${prefix}@${ref.path ?? ref.label} `);
+    }
+    mentionKind.set(null);
+    mentionDismissed.set(true);
+  };
   const commands = (): readonly ComposerSlashEntry[] => {
     if (!props.draft.startsWith("/")) return [];
     const rawQuery = props.draft.slice(1);
@@ -216,7 +244,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
     value, label: language() === "zh" ? "思考 · " + names[index] : "Thinking · " + value,
   }));
   const trimmed = () => props.draft.trim();
-  const hasAttachments = () => props.attachments.length > 0;
+  const hasAttachments = () => props.attachments.length > 0 || (props.mentions?.length ?? 0) > 0;
   const canSubmit = () => !props.blocked && (trimmed().length > 0 || hasAttachments()) && !isComposing();
   const isQueueFull = () => props.running && props.queueCount >= MAX_PENDING_QUEUE;
 
@@ -320,15 +348,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
       >
       {/* Lightweight attachment preview strip (abbreviated hyperlink pills) */}
       <If when={props.attachments.length > 0}>
-        <View
-          testID="composer-attachments"
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: 6,
-          }}
-        >
+        <View testID="composer-attachments" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
           <Each of={props.attachments} key={(att) => att.id}>
             {(att) => (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
@@ -338,42 +358,13 @@ export function ConversationComposer(props: ConversationComposerProps) {
                 <Button
                   testID={`attachment-chip-${att().id}`}
                   onPress={() => handleAttachmentPress(att())}
-                  style={{
-                    height: 26,
-                    paddingHorizontal: 10,
-                    borderRadius: RADIUS.pill,
-                    borderWidth: 1,
-                    borderColor: palette().border,
-                    backgroundColor: palette().infoSurface,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 5,
-                  }}
+                  style={{ height: 26, paddingHorizontal: 10, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().infoSurface, flexDirection: "row", alignItems: "center", gap: 5 }}
                 >
-                  <Text style={{ fontSize: 11, color: palette().info }}>
-                    {isImageAttachment(att()) ? "◫" : "▫"}
-                  </Text>
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      fontWeight: "500",
-                      color: palette().info,
-                      textDecorationLine: "underline",
-                    }}
-                  >
-                    {abbreviateFileName(att().name)}
-                  </Text>
+                  <Text style={{ fontSize: 11, color: palette().info }}>{isImageAttachment(att()) ? "◫" : "▫"}</Text>
+                  <Text style={{ fontSize: 11, fontWeight: "500", color: palette().info, textDecorationLine: "underline" }}>{abbreviateFileName(att().name)}</Text>
                 </Button>
                 <If when={Boolean(props.onRemoveAttachment)}>
-                  <V2Button
-                    variant="ghost"
-                    size="xs"
-                    testID={`attachment-remove-${att().id}`}
-                    accessibilityLabel={`移除 ${att().name}`}
-                    onPress={() => props.onRemoveAttachment?.(att().id)}
-                  >
-                    ×
-                  </V2Button>
+                  <V2Button variant="ghost" size="xs" testID={`attachment-remove-${att().id}`} accessibilityLabel={`移除 ${att().name}`} onPress={() => props.onRemoveAttachment?.(att().id)}>×</V2Button>
                 </If>
               </View>
             )}
@@ -471,15 +462,23 @@ export function ConversationComposer(props: ConversationComposerProps) {
           </View>
         </View>
       </If>
-      <If when={mention() !== undefined}>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
-          <Each of={matches()} key={item => item.path}>
-            {item => <ActionChip label={item().name} onPress={() =>
-              props.onDraftChange(props.draft.slice(0, props.draft.lastIndexOf("@")) + "@" + item().path + " ")} />}
-          </Each>
-          <If when={!matches().length}><Text style={{color: palette().inkMuted, fontSize: 12}}>{language() === "zh" ? "当前工作区没有匹配的文件" : "No matching files in workspace"}</Text></If>
-        </View>
-      </If>
+      <MentionChipsStrip
+        mentions={props.mentions ?? []}
+        onPreview={props.onPreviewMention}
+        onRemove={props.onRemoveMention}
+      />
+      <MentionPickerPopover
+        open={mentionOpen()}
+        active={props.active}
+        loading={assetIndex.loading()}
+        groups={assetIndex.groups()}
+        items={assetIndex.items()}
+        activeKind={activeMention()?.parsed.kind ?? mentionKind()}
+        prefixLocked={activeMention()?.parsed.kind !== null}
+        onChangeKind={(next) => mentionKind.set(next)}
+        onSelect={handleSelectMention}
+        onDismiss={() => mentionDismissed.set(true)}
+      />
       <Input
         testID={home() ? "research-composer-input" : child() ? "subagent-input" : "conversation-input"}
         onFocus={() => focused.set(true)} onBlur={() => focused.set(false)}
@@ -495,7 +494,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
         onChange={(e) => handleDraftInput(e.value)}
         onCompositionChange={(e) => isComposing.set(e.composing)}
         onSubmit={() => {
-          if (!isComposing() && canSubmit()) props.onSend();
+          if (!isComposing() && !mentionOpen() && canSubmit()) props.onSend();
         }}
         style={{
           ...fieldStyle({ multiline: true }),
