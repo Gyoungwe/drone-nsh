@@ -108,6 +108,11 @@ export function V2Button(props: V2ButtonProps) {
       ref={props.buttonRef}
       onPress={props.onPress}
       style={containerStyle()}
+      hoverStyle={
+        variant() === "ghost" && !props.disabled
+          ? { backgroundColor: palette().surfaceHover }
+          : undefined
+      }
     >
       {typeof props.children === "string" ? (
         <Text

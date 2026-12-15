@@ -10,11 +10,13 @@ import {
   EditorialModal,
   fieldStyle,
   StatusChip,
+  UiIcon,
   V2Button,
   type ContextMenuItemSpec,
+  type UiIconName,
 } from "../../primitives";
 import { pathTail } from "../../text";
-import { assistantTheme, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import {
   DEFAULT_SIDEBAR_PROJECT_PREFS,
@@ -84,13 +86,13 @@ export interface SidebarPaneProps {
   testID?: string;
 }
 
-const NAV_ROUTES: readonly { id: Exclude<ShellRoute, "conversation">; i18nKey: I18nKey; glyph: string }[] = [
-  { id: "home", i18nKey: "nav.home", glyph: "⌂" },
-  { id: "projects", i18nKey: "nav.projects", glyph: "◫" },
-  { id: "knowledge", i18nKey: "nav.knowledge", glyph: "▤" },
-  { id: "literature", i18nKey: "nav.literature", glyph: "§" },
-  { id: "squadron", i18nKey: "nav.squadron", glyph: "◈" },
-  { id: "settings", i18nKey: "nav.settings", glyph: "◎" },
+const NAV_ROUTES: readonly { id: Exclude<ShellRoute, "conversation">; i18nKey: I18nKey; icon: UiIconName }[] = [
+  { id: "home", i18nKey: "nav.home", icon: "home" },
+  { id: "projects", i18nKey: "nav.projects", icon: "folder" },
+  { id: "knowledge", i18nKey: "nav.knowledge", icon: "layers" },
+  { id: "literature", i18nKey: "nav.literature", icon: "book-open" },
+  { id: "squadron", i18nKey: "nav.squadron", icon: "bot" },
+  { id: "settings", i18nKey: "nav.settings", icon: "settings" },
 ];
 
 const NAV_ROW_HEIGHT = 32;
@@ -323,12 +325,15 @@ export function SidebarPane(props: SidebarPaneProps) {
   };
 
   const renderSessionRow = (session: () => SessionSummary, showCwdSubtitle: boolean) => {
+    const hovered = signal(false);
     const isSelected = () => props.route === "conversation" && props.activeSessionId === session().id;
-    const insect = () => assistantTheme(session().botId);
+    const showQuickAction = () => hovered() || isSelected();
 
     const rowContent = (
       <View
         testID={`sidebar-session-${session().id}`}
+        onMouseEnter={() => hovered.set(true)}
+        onMouseLeave={() => hovered.set(false)}
         style={{
           flexDirection: "row",
           alignItems: "center",
@@ -339,6 +344,7 @@ export function SidebarPane(props: SidebarPaneProps) {
           borderRadius: RADIUS.control,
           backgroundColor: isSelected() ? palette().surfaceHover : "transparent",
         }}
+        hoverStyle={{ backgroundColor: palette().surfaceHover }}
       >
         <Button
           testID={`sidebar-session-open-${session().id}`}
@@ -354,15 +360,34 @@ export function SidebarPane(props: SidebarPaneProps) {
         >
           <View
             style={{
-              width: 7,
-              height: 7,
-              borderRadius: RADIUS.pill,
-              backgroundColor: insect().fill,
-              borderWidth: 1,
-              borderColor: insect().stroke,
+              width: 14,
+              height: 14,
+              alignItems: "center",
+              justifyContent: "center",
               flexShrink: 0,
+              opacity: session().running ? 1 : isSelected() ? 0.8 : 0.45,
             }}
-          />
+          >
+            <If when={session().running}>
+              <View
+                testID={`sidebar-session-pulse-${session().id}`}
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: RADIUS.pill,
+                  backgroundColor: palette().stream.mid,
+                }}
+              />
+            </If>
+            <If when={!session().running}>
+              <UiIcon
+                name="message-square"
+                size={12}
+                color={isSelected() ? palette().ink : palette().inkSubtle}
+                strokeWidth={1.5}
+              />
+            </If>
+          </View>
           <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
             <Text
               style={{
@@ -390,21 +415,24 @@ export function SidebarPane(props: SidebarPaneProps) {
           </View>
         </Button>
 
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
-          <If when={session().running}>
-            <View
-              testID={`sidebar-session-pulse-${session().id}`}
-              style={{ width: 6, height: 6, borderRadius: RADIUS.pill, backgroundColor: palette().stream.mid }}
-            />
-          </If>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 2,
+            flexShrink: 0,
+            opacity: showQuickAction() ? 1 : 0,
+          }}
+        >
           <V2Button
             testID={`sidebar-session-archive-${session().id}`}
             variant="ghost"
             size="xs"
+            iconOnly
             accessibilityLabel={`${shellStr("sidebar.archiveSession")}: ${session().title}`}
             onPress={() => props.onArchiveSession(session().id)}
           >
-            ×
+            <UiIcon name="x" size={12} color={palette().inkSubtle} strokeWidth={1.6} />
           </V2Button>
         </View>
       </View>
@@ -509,17 +537,14 @@ export function SidebarPane(props: SidebarPaneProps) {
                     alignItems: "center",
                     gap: 8,
                   }}
+                  hoverStyle={{ backgroundColor: palette().surfaceHover }}
                 >
-                  <Text
-                    style={{
-                      width: 14,
-                      fontSize: TYPOGRAPHY.fontSize.xs,
-                      color: isSelected() ? palette().ink : palette().inkSubtle,
-                      textAlign: "center",
-                    }}
-                  >
-                    {item().glyph}
-                  </Text>
+                  <UiIcon
+                    name={item().icon}
+                    size={14}
+                    color={isSelected() ? palette().ink : palette().inkSubtle}
+                    strokeWidth={1.6}
+                  />
                   <Text
                     style={{
                       fontSize: TYPOGRAPHY.fontSize.sm,
@@ -603,19 +628,25 @@ export function SidebarPane(props: SidebarPaneProps) {
                   updatePrefs((cur) => ({ ...cur, sort: nextProjectSortMode(cur.sort) }))
                 }
               >
-                {`⇅ ${sortLabel(prefs().sort)}`}
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  <UiIcon name="arrow-up-down" size={12} color={palette().inkSubtle} strokeWidth={1.6} />
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().inkMuted }}>
+                    {sortLabel(prefs().sort)}
+                  </Text>
+                </View>
               </V2Button>
               <V2Button
                 testID="sidebar-new-project"
                 variant="ghost"
                 size="xs"
+                iconOnly
                 accessibilityLabel={shellStr("sidebar.project.newProject")}
                 onPress={() => {
                   if (props.onNewProject) props.onNewProject();
                   else props.onRouteChange("projects");
                 }}
               >
-                +
+                <UiIcon name="plus" size={13} color={palette().inkMuted} strokeWidth={1.6} />
               </V2Button>
             </View>
           </View>
@@ -642,8 +673,13 @@ export function SidebarPane(props: SidebarPaneProps) {
               const hasMoreSessions = () =>
                 !hasQuery() && group().sessions.length > DEFAULT_VISIBLE_SESSIONS_PER_PROJECT;
 
+              const projectHovered = signal(false);
+              const showProjectAdd = () => projectHovered() || containsActive();
+
               const projectHeaderRow = (
                 <View
+                  onMouseEnter={() => projectHovered.set(true)}
+                  onMouseLeave={() => projectHovered.set(false)}
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
@@ -654,6 +690,7 @@ export function SidebarPane(props: SidebarPaneProps) {
                     borderRadius: RADIUS.control,
                     backgroundColor: containsActive() ? palette().surface : "transparent",
                   }}
+                  hoverStyle={{ backgroundColor: palette().surfaceHover }}
                 >
                   <Button
                     testID={`sidebar-project-toggle-${groupIdx()}`}
@@ -669,12 +706,18 @@ export function SidebarPane(props: SidebarPaneProps) {
                       gap: 5,
                     }}
                   >
-                    <Text style={{ fontSize: 10, color: palette().inkSubtle, width: 10, textAlign: "center" }}>
-                      {isExpanded() ? "▾" : "▸"}
-                    </Text>
-                    <Text style={{ fontSize: 12, color: palette().inkSubtle, flexShrink: 0 }}>
-                      {group().daily ? "◇" : "▤"}
-                    </Text>
+                    <UiIcon
+                      name={isExpanded() ? "chevron-down" : "chevron-right"}
+                      size={12}
+                      color={palette().inkSubtle}
+                      strokeWidth={1.6}
+                    />
+                    <UiIcon
+                      name={group().daily ? "sparkles" : isExpanded() ? "folder-open" : "folder"}
+                      size={13}
+                      color={containsActive() ? palette().ink : palette().inkSubtle}
+                      strokeWidth={1.5}
+                    />
                     <Text
                       style={{
                         flex: 1,
@@ -691,21 +734,24 @@ export function SidebarPane(props: SidebarPaneProps) {
 
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
                     <CountBadge count={group().sessions.length} />
-                    <V2Button
-                      testID={`sidebar-project-new-session-${groupIdx()}`}
-                      variant="ghost"
-                      size="xs"
-                      accessibilityLabel={`${shellStr("sidebar.project.newSession")}: ${group().label}`}
-                      onPress={() => {
-                        if (props.onNewSessionInProject) {
-                          props.onNewSessionInProject(group().cwd);
-                        } else {
-                          props.onNewSession();
-                        }
-                      }}
-                    >
-                      +
-                    </V2Button>
+                    <View style={{ opacity: showProjectAdd() ? 1 : 0 }}>
+                      <V2Button
+                        testID={`sidebar-project-new-session-${groupIdx()}`}
+                        variant="ghost"
+                        size="xs"
+                        iconOnly
+                        accessibilityLabel={`${shellStr("sidebar.project.newSession")}: ${group().label}`}
+                        onPress={() => {
+                          if (props.onNewSessionInProject) {
+                            props.onNewSessionInProject(group().cwd);
+                          } else {
+                            props.onNewSession();
+                          }
+                        }}
+                      >
+                        <UiIcon name="plus" size={13} color={palette().inkSubtle} strokeWidth={1.6} />
+                      </V2Button>
+                    </View>
                   </View>
                 </View>
               );

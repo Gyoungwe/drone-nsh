@@ -2,8 +2,9 @@ import { PAGE, isCompactWidth } from "../../theme/page";
 import {
   computed,
   effect,
-  PanResponder,
   horizontalSizeClass,
+  keymap,
+  PanResponder,
   signal,
   View,
   windowSize,
@@ -201,6 +202,10 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     props.onSidebarOpenChange?.(next);
   };
 
+  const hideInspectorToggle = () =>
+    props.route === "literature" ||
+    (props.route === "settings" && !props.hasCustomInspector);
+
   const toggleInspector = () => {
     if (isCompact()) {
       mobileInspectorOpen.set(!mobileInspectorOpen());
@@ -210,6 +215,13 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     if (props.inspectorOpen === undefined) internalInspectorOpen.set(next);
     props.onInspectorOpenChange?.(next);
   };
+
+  keymap.bind({
+    "mod+b": () => toggleSidebar(),
+    "mod+shift+b": () => {
+      if (!hideInspectorToggle()) toggleInspector();
+    },
+  });
 
   const activeSession = () =>
     props.sessions.find((s) => s.id === props.activeSessionId && !s.archived) ?? null;
@@ -337,7 +349,21 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
         flexDirection: "column",
       }}
     >
-      {/* Main 3-Pane Coplanar Body */}
+      {/* Full-width Coplanar TopBar (fixed outer left/right panel toggles, zero jump) */}
+      <TopBar
+        compact={isCompact()}
+        sidebarOpen={isCompact() ? mobileSessionsOpen() : desktopSidebarOpen()}
+        onToggleSidebar={toggleSidebar}
+        inspectorOpen={isCompact() ? mobileInspectorOpen() : desktopInspectorOpen()}
+        onToggleInspector={toggleInspector}
+        inspectorSupported={inspectorSupported()}
+        hideInspectorToggle={hideInspectorToggle()}
+        breadcrumbPrefix={breadcrumbPrefix()}
+        title={headerTitle()}
+        isRunning={isRunning()}
+      />
+
+      {/* Main 3-Pane Coplanar Body (desktop push/split with zero scrim) */}
       <View
         style={{
           flex: 1,
@@ -357,22 +383,6 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
             backgroundColor: palette().canvas,
           }}
         >
-          <TopBar
-            compact={isCompact()}
-            sidebarOpen={isCompact() ? mobileSessionsOpen() : desktopSidebarOpen()}
-            onToggleSidebar={toggleSidebar}
-            inspectorOpen={isCompact() ? mobileInspectorOpen() : desktopInspectorOpen()}
-            onToggleInspector={toggleInspector}
-            inspectorSupported={inspectorSupported()}
-            hideInspectorToggle={
-              props.route === "literature" ||
-              (props.route === "settings" && !props.hasCustomInspector)
-            }
-            breadcrumbPrefix={breadcrumbPrefix()}
-            title={headerTitle()}
-            isRunning={isRunning()}
-          />
-
           <If when={isRunning()}>
             <HorizonStreamBar testID="workbench-running-stream" active={true} height={2} />
           </If>

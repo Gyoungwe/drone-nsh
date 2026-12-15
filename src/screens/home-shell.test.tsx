@@ -19,17 +19,26 @@ test("desktop 3-pane collapse/expand, slim TopBar without bots, 6-item sidebar, 
   expect(app.shows("id:workbench-status-bar")).toBe(true);
   expect(app.shows("id:topbar-insect-squadron")).toBe(false);
 
-  // Collapse and re-expand left sidebar
+  // Collapse and re-expand left sidebar — toggle button horizontal position must stay fixed (Orca-aligned)
+  const sidebarToggleBefore = app.layout("id:topbar-toggle-sidebar");
+  const inspectorToggleBefore = app.layout("id:topbar-toggle-inspector");
+  expect(sidebarToggleBefore).toBeDefined();
+  expect(inspectorToggleBefore).toBeDefined();
+
   await app.press("id:topbar-toggle-sidebar");
   expect(app.shows("id:workbench-sidebar")).toBe(false);
+  expect(app.layout("id:topbar-toggle-sidebar")?.x).toBe(sidebarToggleBefore!.x);
   await app.press("id:topbar-toggle-sidebar");
   expect(app.shows("id:workbench-sidebar")).toBe(true);
+  expect(app.layout("id:topbar-toggle-sidebar")?.x).toBe(sidebarToggleBefore!.x);
 
-  // Expand and collapse right inspector
+  // Expand and collapse right inspector — right toggle horizontal position stays fixed too
   await app.press("id:topbar-toggle-inspector");
   expect(app.shows("id:workbench-inspector")).toBe(true);
+  expect(app.layout("id:topbar-toggle-inspector")?.x).toBe(inspectorToggleBefore!.x);
   await app.press("id:topbar-toggle-inspector");
   expect(app.shows("id:workbench-inspector")).toBe(false);
+  expect(app.layout("id:topbar-toggle-inspector")?.x).toBe(inspectorToggleBefore!.x);
 
   // Clicking StatusBar project slot navigates to projects
   await app.press("id:statusbar-project");

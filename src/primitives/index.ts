@@ -62,6 +62,20 @@ export {
   type PopoverCardProps,
 } from "./Overlays";
 export {
+  PROVIDER_LOGO_ASSETS,
+  providerFallbackInitial,
+  ProviderLogo,
+  resolveProviderLogoKey,
+  type ProviderLogoKey,
+  type ProviderLogoProps,
+} from "./ProviderLogo";
+export {
+  UI_ICON_PATHS,
+  UiIcon,
+  type UiIconName,
+  type UiIconProps,
+} from "./UiIcon";
+export {
   V2Button,
   type V2ButtonProps,
   type V2ButtonSize,
