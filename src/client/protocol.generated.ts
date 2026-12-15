@@ -749,6 +749,8 @@ export interface NshRpcV0403Methods {
 	"settings.refreshMcpServer": (input: { name: string } | string) => Promise<McpServerRefreshResult>;
 	"settings.checkLocalLayaUpdate": () => Promise<LocalLayaUpdateCheckResult>;
 	"settings.updateLocalLaya": () => Promise<LocalLayaStatusView>;
+	"updates.setChannel": (channel: UpdateChannel) => Promise<UpdateStatusSnapshot>;
+	"updates.restartApp": () => Promise<AppRestartResult>;
 }
 
 export type HostCallInvoker = (method: string, args: unknown[], timeoutMs?: number) => Promise<unknown>;

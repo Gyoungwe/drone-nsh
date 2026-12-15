@@ -683,8 +683,10 @@ pub(crate) fn rollback_active_hot_slot_in(
     );
 
     let state_path = canonical_slots_dir.join(STATE_FILE);
-    let (_state_file, state_raw) =
+    let (state_file, state_raw) =
         read_regular_file_bounded(&state_path, MAX_STATE_BYTES, STATE_FILE)?;
+    // Release locked read-only handle before atomic rename (critical on Windows share_mode(1)).
+    drop(state_file);
     let state: HotSlotState =
         serde_json::from_slice(&state_raw).map_err(|_| "malformed state.json".to_string())?;
     let mut state_json: serde_json::Value =
@@ -714,6 +716,13 @@ pub(crate) fn rollback_active_hot_slot_in(
         .as_object_mut()
         .ok_or_else(|| "state.json root must be an object".to_string())?;
     obj.insert("activeSlot".to_string(), serde_json::Value::Null);
+    obj.insert("activeVersion".to_string(), serde_json::Value::Null);
+    obj.insert("activeSeq".to_string(), serde_json::Value::from(0));
+    obj.insert("activeCommitSha".to_string(), serde_json::Value::Null);
+    if ui_restored {
+        obj.insert("uiHotApplied".to_string(), serde_json::Value::Bool(false));
+        obj.insert("uiBundleSha256".to_string(), serde_json::Value::Null);
+    }
     obj.remove("uiBackupDir");
     obj.remove("uiTargetDir");
 
@@ -728,8 +737,10 @@ pub(crate) fn rollback_active_hot_slot_in(
         let _ = fs::remove_file(&tmp_path);
         return Err("refusing to overwrite symlink state.json".into());
     }
-    fs::rename(&tmp_path, &state_path)
-        .map_err(|_| "cannot replace state.json during rollback".to_string())?;
+    if fs::rename(&tmp_path, &state_path).is_err() {
+        let _ = fs::remove_file(&tmp_path);
+        return Err("cannot replace state.json during rollback".to_string());
+    }
 
     Ok(RollbackOutcome {
         state_cleared: true,
@@ -1226,8 +1237,14 @@ mod tests {
 
         let state_json = serde_json::json!({
             "activeSlot": "slot-b",
+            "activeVersion": "0.40.5",
+            "activeSeq": 18,
+            "activeCommitSha": "a8f3c19",
             "highWaterSeq": 18,
+            "rollingHighWaterSeq": 18,
             "channel": "rolling",
+            "uiHotApplied": true,
+            "uiBundleSha256": "deadbeef",
             "uiBackupDir": backup_dir.to_string_lossy(),
             "uiTargetDir": target_dir.to_string_lossy(),
         });
@@ -1258,9 +1275,15 @@ mod tests {
         let updated: serde_json::Value =
             serde_json::from_slice(&fs::read(slots_dir.join(STATE_FILE)).unwrap()).unwrap();
         assert!(updated["activeSlot"].is_null());
+        assert!(updated["activeVersion"].is_null());
+        assert_eq!(updated["activeSeq"], 0);
+        assert!(updated["activeCommitSha"].is_null());
+        assert_eq!(updated["uiHotApplied"], false);
+        assert!(updated["uiBundleSha256"].is_null());
         assert!(updated.get("uiBackupDir").is_none());
         assert!(updated.get("uiTargetDir").is_none());
         assert_eq!(updated["highWaterSeq"], 18);
+        assert_eq!(updated["rollingHighWaterSeq"], 18);
         assert_eq!(updated["channel"], "rolling");
 
         fs::remove_dir_all(root).unwrap();

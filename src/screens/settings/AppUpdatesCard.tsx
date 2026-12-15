@@ -132,6 +132,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
       const snap = await props.client.updates.setUpdateChannel(next);
       if (seq !== generation) return;
       status.set(snap);
+      checkResult.set(null);
       await handleCheck(true);
     } catch (err) {
       if (seq === generation) {
