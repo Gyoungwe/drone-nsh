@@ -168,6 +168,11 @@ export function UpdateCheckDetailsBox(props: UpdateCheckDetailsBoxProps) {
           <MetaTag>{formatBytes(props.result.assetBytes ?? undefined)}</MetaTag>
         </If>
       </View>
+      <If when={Boolean(props.result.reason)}>
+        <Text testID="updates-check-reason" style={{ fontSize: 12, color: palette().warn, lineHeight: 18 }}>
+          {props.result.reason}
+        </Text>
+      </If>
       <If when={Boolean(props.result.releaseNotes)}>
         <Text style={{ fontSize: 12, color: palette().inkMuted, lineHeight: 18 }}>{props.result.releaseNotes}</Text>
       </If>

@@ -14,7 +14,8 @@ permissions:
   contents: read
 
 env:
-  NSH_VERSION: "0.9.0"
+  NSH_TOOLCHAIN_REPO: "Gyoungwe/drone-nsh"
+  NSH_TOOLCHAIN_TAG: "nsh-toolchain-0.9.0-nightly.20261214-ec27ee3"
   RUSTC_WRAPPER: sccache
   SCCACHE_GHA_ENABLED: "true"
   CARGO_INCREMENTAL: "0"
@@ -28,10 +29,10 @@ jobs:
         include:
           - os: macos-15
             archive: nsh-macos-arm64.tar.gz
-            sha256: eed54ce5bdcafee33fcc99d63203b5bfcae478cb805c72df35c8b65aa27a9913
+            sha256: 4739e71492cb33ad5af4dd80ec6209653cc95a6811231515c7151d6db91667a8
           - os: windows-latest
             archive: nsh-windows-x86_64.zip
-            sha256: 2fded0e8d9634a81e4d9cabba297a7e1a17786664f318eb19851c873e856a8c4
+            sha256: 4ad0127313b9686a4f34a669e3346ffbcdc3298277bd56934a9db066c908d4e4
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -46,9 +47,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-v${{ env.NSH_VERSION }}-${{ hashFiles('ext/drone-host-nshm/Cargo.lock', 'nsh.lock') }}
+          key: cargo-registry-${{ runner.os }}-${{ env.NSH_TOOLCHAIN_TAG }}-${{ hashFiles('ext/drone-host-nshm/Cargo.lock', 'nsh.lock') }}
           restore-keys: |
-            cargo-registry-${{ runner.os }}-v${{ env.NSH_VERSION }}-
+            cargo-registry-${{ runner.os }}-${{ env.NSH_TOOLCHAIN_TAG }}-
             cargo-registry-${{ runner.os }}-
 
       - name: Cache nsh and Rust build artifacts
@@ -58,17 +59,17 @@ jobs:
             target
             .nsh/rust
             .nsh/rust-describe
-          key: nsh-build-${{ runner.os }}-v${{ env.NSH_VERSION }}-${{ hashFiles('ext/drone-host-nshm/**', 'nsh.json', 'nsh.lock') }}
+          key: nsh-build-${{ runner.os }}-${{ env.NSH_TOOLCHAIN_TAG }}-${{ hashFiles('ext/drone-host-nshm/**', 'nsh.json', 'nsh.lock') }}
           restore-keys: |
-            nsh-build-${{ runner.os }}-v${{ env.NSH_VERSION }}-
+            nsh-build-${{ runner.os }}-${{ env.NSH_TOOLCHAIN_TAG }}-
 
       - name: Cache nsh archive
         uses: actions/cache@v5
         with:
           path: ${{ runner.temp }}/nsh-cache
-          key: nsh-archive-${{ runner.os }}-v${{ env.NSH_VERSION }}-${{ matrix.sha256 }}
+          key: nsh-archive-${{ runner.os }}-${{ env.NSH_TOOLCHAIN_TAG }}-${{ matrix.sha256 }}
 
-      - name: Install nsh 0.9.0
+      - name: Install nsh toolchain (${{ env.NSH_TOOLCHAIN_TAG }})
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -80,7 +81,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
           $archivePath = Join-Path $cacheDir $env:ARCHIVE
           if (-not (Test-Path -LiteralPath $archivePath)) {
-            gh release download "v$env:NSH_VERSION" --repo longbridge/nsh --pattern $env:ARCHIVE --dir $cacheDir
+            gh release download "$env:NSH_TOOLCHAIN_TAG" --repo $env:NSH_TOOLCHAIN_REPO --pattern $env:ARCHIVE --dir $cacheDir
             if ($LASTEXITCODE -ne 0) { throw "Download failed with exit code $LASTEXITCODE" }
           }
           $actualHash = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash
