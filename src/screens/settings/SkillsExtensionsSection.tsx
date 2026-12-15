@@ -262,11 +262,15 @@ export function SkillsExtensionsSection(props: SkillsExtensionsSectionProps) {
       }
       const norm = normalizeSkillRepo(repo);
       const prev = getRepoUpdateInfo(repo);
+      const hasFailures = res.failed.length > 0;
       const nextItem: SkillRepoUpdateCheckItem = {
         repo,
-        installedCommit: res.commit ?? prev?.latestCommit ?? prev?.installedCommit ?? null,
+        installedCommit:
+          hasFailures && res.updated.length === 0
+            ? (prev?.installedCommit ?? null)
+            : (res.commit ?? prev?.latestCommit ?? prev?.installedCommit ?? null),
         latestCommit: res.commit ?? prev?.latestCommit ?? prev?.installedCommit ?? null,
-        updateAvailable: false,
+        updateAvailable: hasFailures,
         skillNames: prev?.skillNames ?? [...res.updated, ...res.skipped],
       };
       repoUpdateMap.update((m) => ({ ...m, [repo]: nextItem, [norm]: nextItem }));

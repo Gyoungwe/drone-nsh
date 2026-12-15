@@ -218,9 +218,11 @@ export function normalizeLocalLayaStatus(
   const inferredSource: "huggingface" | "local" | null =
     raw.source === "huggingface" || raw.source === "local"
       ? raw.source
-      : raw.modelSource === "local-import" || raw.repoId === "local-import"
+      : raw.modelSource === "custom-local" ||
+          raw.modelSource === "local-import" ||
+          raw.repoId === "local-import"
         ? "local"
-        : raw.modelSource === "huggingface" || raw.repoId
+        : raw.modelSource === "builtin-hf" || raw.modelSource === "huggingface" || raw.repoId
           ? "huggingface"
           : null;
   return {

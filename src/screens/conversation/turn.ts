@@ -76,7 +76,12 @@ export function upsertTrace(rows: readonly ChatMessage[], event: Stage): readonl
           ...child,
           roleName: child.roleName || previous.roleName,
           task: child.task || previous.task,
-          currentStep: child.currentStep !== undefined ? child.currentStep : previous.currentStep,
+          currentStep:
+            child.status !== "running"
+              ? undefined
+              : child.currentStep !== undefined
+                ? child.currentStep
+                : previous.currentStep,
           startedAt: child.startedAt ?? previous.startedAt,
           summary: child.summary || previous.summary,
           revision: child.revision ?? previous.revision,
@@ -117,7 +122,12 @@ export function upsertHandoff(rows: readonly ChatMessage[], event: HandoffEvent)
           ...child,
           roleName: child.roleName || previous.roleName,
           task: child.task || previous.task,
-          currentStep: child.currentStep !== undefined ? child.currentStep : previous.currentStep,
+          currentStep:
+            child.status !== "running"
+              ? undefined
+              : child.currentStep !== undefined
+                ? child.currentStep
+                : previous.currentStep,
           startedAt: child.startedAt ?? previous.startedAt,
           summary: child.summary || previous.summary,
           revision: child.revision ?? previous.revision,

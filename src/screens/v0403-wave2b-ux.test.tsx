@@ -155,6 +155,24 @@ test("Wave2B #9: SessionTasks renders compact single-container subagent tray wit
   expect(rows[0]!.subagentHandoff?.currentStep).toBe("正在调用 literature_search…");
   expect(rows[0]!.subagentHandoff?.startedAt).toBe(startedAt);
 
+  // Transition to blocked/completed with currentStep omitted clears stale running step
+  const blockedRows = upsertHandoff(rows, {
+    type: "subagent_handoff",
+    sessionId: "sess-1",
+    handoff: {
+      childSessionId: "child-1",
+      botId: "dragonfly",
+      roleName: "文献助手",
+      title: "文献助手",
+      summary: "等待确认",
+      status: "blocked",
+      stepCount: 2,
+      childMessages: [],
+    },
+  });
+  expect(blockedRows[0]!.subagentHandoff?.status).toBe("blocked");
+  expect(blockedRows[0]!.subagentHandoff?.currentStep).toBeUndefined();
+
   // UI verify compact Orca-style tray
   const app = await open("../../tests/harnesses/screens/__v0403_wave2b_harness__.tsx", {
     width: 1080,
