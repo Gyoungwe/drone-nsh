@@ -14,6 +14,7 @@ test("能力签仅使用本轮已上报的调用及次数", () => {
 
 import { createReviews } from "./ReviewDialogs";
 import { badges } from "./RouteBadges";
+import { formatJevRouteSummary } from "./MessageRow";
 
 test("保留路由提示和实际调用，重复工具只显示一个标签", () => {
   const run = { kind: "tool", label: "执行分析", status: "done" } as const;
@@ -21,7 +22,7 @@ test("保留路由提示和实际调用，重复工具只显示一个标签", ()
     { kind: "jev", label: "任务分配", domains: ["writing-review", "literature-web"], status: "done" },
     run, run,
   ]).map(item => item.label);
-  expect(labels.join("|")).toBe("¶ 写作审稿|§ 文献|▶ 运行");
+  expect(labels.join("|")).toBe("能力域 · 写作审稿|能力域 · 文献|▶ 运行");
 });
 import { railWidth, sessionTitle, workspaceLabel } from "./layout";
 import { phase, recentSteps, receiptLabel, traceSummary, upsertTrace } from "./turn";
@@ -265,4 +266,85 @@ test("RouteBadges 去重 tool_search 与查找工具，超 5 胶囊折叠 +N 且
   const trailingBox = app.layout("id:fold-trailing-status")!;
   expect(trailingBox.clipped).toBe(false);
   expect(routeBox.x + routeBox.width <= trailingBox.x + 1).toBe(true);
+});
+
+test("#6 路由摘要可读性：无来源时隐藏 0 条来源，jev 步骤展示人话摘要", () => {
+  const noSourceSteps = [
+    { id: "t1", kind: "tool", label: "读取文件", status: "running" },
+  ] as const;
+  expect(traceSummary(noSourceSteps, true)).toBe("读取文件");
+  expect(traceSummary(noSourceSteps, true)).not.toContain("0 条来源");
+
+  const layaStep = {
+    id: "jev-1",
+    kind: "jev",
+    label: "任务分配",
+    domains: ["data-compute"],
+    detail: "laya local fast-brain",
+    durationMs: 58,
+    status: "done",
+  } as const;
+  expect(formatJevRouteSummary(layaStep, [layaStep], true)).toBe(
+    "命中「计算」域（Laya 快脑 · 58ms）· 已按需解锁计算工具",
+  );
+
+  const ruleWithRecall = [
+    {
+      id: "jev-2",
+      kind: "jev",
+      label: "任务分配",
+      domains: ["literature-web"],
+      detail: "rule fallback",
+      status: "done",
+    },
+    { id: "kb-1", kind: "knowledge", label: "知识库", status: "done" },
+  ] as const;
+  expect(formatJevRouteSummary(ruleWithRecall[0], ruleWithRecall, true)).toBe(
+    "命中「文献」域（规则兜底）· 已按需解锁文献工具 · 触发知识库召回",
+  );
+});
+
+test("#7 过程框在工具已结束但仍 streaming 无正文空档保持展开且显示执行中，正文开始后自动收起，手动切换不被覆盖", async () => {
+  const app = await open("../../../tests/harnesses/screens/conversation/__process_fold_harness__.tsx", {
+    width: 720,
+    height: 760,
+    platform: "macos",
+  });
+  await app.waitFor("id:msg-process-bar-msg-gap");
+
+  // 1. Gap state: all steps are done, content is empty, streamingMessageId === "msg-gap"
+  // Process box MUST stay open, show 执行中 (never 已完成), show human-readable route summary, and hide 0 条来源
+  expect(app.shows("id:msg-process-steps-msg-gap")).toBe(true);
+  const gapTexts = app.texts().join("\n");
+  expect(gapTexts).toContain("执行中");
+  expect(gapTexts).toContain("正在组织回复…");
+  expect(gapTexts).toContain("命中「计算」域（Laya 快脑 · 58ms）· 已按需解锁计算工具");
+  expect(gapTexts).toContain("能力域 · 计算");
+  expect(gapTexts).not.toContain("0 条来源");
+  // Message 2 has real handoff -> shows 主助手 → 文献助手
+  expect(gapTexts).toContain("主助手 → 文献助手");
+
+  // 2. Content starts streaming -> auto-collapses process box
+  await app.press("id:btn-start-content");
+  await app.wait(40);
+  expect(app.shows("id:msg-process-steps-msg-gap")).toBe(false);
+
+  // 3. User manually expands -> finishing stream MUST NOT overwrite manual expand
+  await app.press("id:msg-process-fold-msg-gap >> text:能力域 · 计算");
+  await app.wait(40);
+  expect(app.shows("id:msg-process-steps-msg-gap")).toBe(true);
+
+  await app.press("id:btn-finish-stream");
+  await app.wait(40);
+  expect(app.shows("id:msg-process-steps-msg-gap")).toBe(true);
+
+  // 4. Fresh message in gap state: user manually collapses -> content arrival MUST NOT re-open or override
+  await app.press("id:btn-reset-gap");
+  await app.waitFor("id:msg-process-steps-msg-gap-2");
+  await app.press("id:msg-process-fold-msg-gap-2 >> text:正在组织回复…");
+  await app.wait(40);
+  expect(app.shows("id:msg-process-steps-msg-gap-2")).toBe(false);
+  await app.press("id:btn-start-content");
+  await app.wait(40);
+  expect(app.shows("id:msg-process-steps-msg-gap-2")).toBe(false);
 });

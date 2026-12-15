@@ -684,8 +684,11 @@ test("RightInspectorPane hides dotfiles by default, expands directory via large 
   expect(app.shows("id:inspector-file-.git")).toBe(false);
   expect(app.shows("id:inspector-file-.DS_Store")).toBe(false);
   expect(app.shows("id:inspector-file-node_modules")).toBe(false);
+  expect(app.shows("id:inspector-hidden-files-row")).toBe(true);
   expect(app.shows("id:inspector-toggle-hidden-files")).toBe(true);
-  expect(app.texts()).toContain("显示隐藏文件 (3)");
+  expect(app.shows("id:inspector-hidden-files-count")).toBe(true);
+  expect(app.texts()).toContain("显示隐藏文件");
+  expect(app.texts()).toContain("3");
 
   // Enlarged folder hit target (>= 34pt) expands subdir on full-row press and filters subdir dotfiles too
   const dirLayout = app.layout("id:inspector-file-scripts");
@@ -696,20 +699,20 @@ test("RightInspectorPane hides dotfiles by default, expands directory via large 
   await app.waitFor("id:inspector-file-run_scvi.py");
   expect(app.shows("id:inspector-file-.env")).toBe(false);
   expect(app.shows("id:inspector-file-__pycache__")).toBe(false);
-  expect(app.texts()).toContain("显示隐藏文件 (5)");
+  expect(app.texts()).toContain("5");
 
-  // Toggle hidden files ON reveals root & subdir dotfiles/internal dirs
+  // Toggle hidden files Switch ON reveals root & subdir dotfiles/internal dirs
   await app.press("id:inspector-toggle-hidden-files");
   expect(app.shows("id:inspector-file-.git")).toBe(true);
   expect(app.shows("id:inspector-file-.DS_Store")).toBe(true);
   expect(app.shows("id:inspector-file-node_modules")).toBe(true);
   expect(app.shows("id:inspector-file-.env")).toBe(true);
   expect(app.shows("id:inspector-file-__pycache__")).toBe(true);
-  expect(app.texts()).toContain("隐藏 . 开头文件");
+  expect(app.texts()).toContain("显示隐藏文件");
 
-  // Toggle hidden files OFF hides them again
+  // Toggle hidden files Switch OFF hides them again
   await app.press("id:inspector-toggle-hidden-files");
   expect(app.shows("id:inspector-file-.git")).toBe(false);
   expect(app.shows("id:inspector-file-.env")).toBe(false);
-  expect(app.texts()).toContain("显示隐藏文件 (5)");
+  expect(app.texts()).toContain("5");
 });

@@ -153,6 +153,8 @@ export interface SelectProps {
   size?: "sm" | "md";
   disabled?: boolean;
   searchable?: boolean;
+  renderLeading?: (option: SelectOption | undefined) => import("nsh").JSX.Element | null;
+  renderItem?: (option: SelectOption) => import("nsh").JSX.Element;
   testID?: string;
 }
 
@@ -164,8 +166,8 @@ export function Select(props: SelectProps) {
   const defaultHeight = (props.size ?? "md") === "sm" ? 30 : 36;
   const height = props.triggerHeight ?? defaultHeight;
   const fitContent = Boolean(props.fitContent);
-  const selectedLabel = () =>
-    props.options.find((o) => o.value === props.value)?.label ?? props.placeholder ?? "";
+  const selectedOption = () => props.options.find((o) => o.value === props.value);
+  const selectedLabel = () => selectedOption()?.label ?? props.placeholder ?? "";
 
   return (
     <BaseSelect
@@ -221,18 +223,30 @@ export function Select(props: SelectProps) {
                 }
           }
         >
-          <Text
+          <View
             style={{
-              fontSize: (props.size ?? "md") === "sm" ? 12 : 13,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
               flexShrink: 1,
+              flex: fitContent ? undefined : 1,
               minWidth: 0,
-              numberOfLines: 1,
-              textOverflow: "ellipsis",
-              color: props.value ? palette().ink : palette().inkSubtle,
             }}
           >
-            {selectedLabel()}
-          </Text>
+            {props.renderLeading?.(selectedOption())}
+            <Text
+              style={{
+                fontSize: (props.size ?? "md") === "sm" ? 12 : 13,
+                flexShrink: 1,
+                minWidth: 0,
+                numberOfLines: 1,
+                textOverflow: "ellipsis",
+                color: props.value ? palette().ink : palette().inkSubtle,
+              }}
+            >
+              {selectedLabel()}
+            </Text>
+          </View>
           <Text style={{ fontSize: 10, color: palette().inkSubtle, flexShrink: 0 }}>▾</Text>
         </View>
       }
@@ -250,6 +264,21 @@ export function Select(props: SelectProps) {
         fontSize: 13,
         color: palette().ink,
       }}
+      renderItem={
+        props.renderItem
+          ? (entry) => {
+              const matched = props.options.find((o) => o.value === entry.value);
+              return props.renderItem!(
+                matched ?? {
+                  value: entry.value,
+                  label: entry.title,
+                  disabled: entry.disabled,
+                  group: entry.group ?? undefined,
+                },
+              );
+            }
+          : undefined
+      }
     />
   );
 }

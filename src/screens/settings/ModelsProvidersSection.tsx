@@ -17,6 +17,7 @@ import {
   Fold,
   InlineBanner,
   MetaTag,
+  ProviderLogo,
   Select,
   StatusChip,
   Switch,
@@ -574,6 +575,25 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                 triggerWidth={240}
                 value={resolveEnabledModelValue(props.defaultModel)}
                 options={enabledModelOpts()}
+                renderLeading={(opt) =>
+                  opt ? <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} /> : null
+                }
+                renderItem={(opt) => (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
+                    <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} />
+                    <Text
+                      style={{
+                        fontSize: 13,
+                        color: palette().ink,
+                        flexShrink: 1,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {opt.label}
+                    </Text>
+                  </View>
+                )}
                 onChange={handleDefaultModelChange}
               />
             </If>
@@ -597,6 +617,25 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                 triggerWidth={240}
                 value={resolveEnabledModelValue(props.translationModel, props.defaultModel)}
                 options={enabledModelOpts()}
+                renderLeading={(opt) =>
+                  opt ? <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} /> : null
+                }
+                renderItem={(opt) => (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
+                    <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} />
+                    <Text
+                      style={{
+                        fontSize: 13,
+                        color: palette().ink,
+                        flexShrink: 1,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {opt.label}
+                    </Text>
+                  </View>
+                )}
                 onChange={handleTranslationModelChange}
               />
             </If>
@@ -710,6 +749,12 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                   contentStyle={{ gap: 10, paddingTop: 10 }}
                   header={
                     <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, flex: 1, minWidth: 0 }}>
+                      <ProviderLogo
+                        providerId={prov().provider}
+                        name={providerTitle(prov().provider, prov().label)}
+                        size={18}
+                        testID={`settings-provider-logo-${prov().provider}`}
+                      />
                       <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
                         {providerTitle(prov().provider, prov().label)}
                       </Text>
@@ -982,7 +1027,12 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
                       paddingVertical: 4,
                     }}
                   >
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                      <ProviderLogo
+                        providerId={hp().provider}
+                        name={providerTitle(hp().provider, hp().label)}
+                        size={16}
+                      />
                       <Text style={{ fontSize: 12, fontWeight: "500", color: palette().ink }}>
                         {providerTitle(hp().provider, hp().label)}
                       </Text>

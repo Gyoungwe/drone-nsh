@@ -6,22 +6,28 @@ import { language } from "../../i18n";
 const MAX_VISIBLE_BADGES = 5;
 
 const domains = new Map<string, [InsectId, string, string]>([
-  ["literature-web", ["dragonfly", "§ 文献", "§ Literature"]],
-  ["writing-review", ["mantis", "¶ 写作审稿", "¶ Writing & Review"]],
-  ["stats-ml", ["beetle", "∑ 统计", "∑ Statistics"]],
-  ["knowledge-base", ["ant", "▤ 知识", "▤ Knowledge"]],
-  ["data-compute", ["beetle", "〈〉计算", "〈〉Compute"]],
-  ["single-cell-omics", ["beetle", "◉ 单细胞", "◉ Single-cell"]],
-  ["genomics", ["beetle", "◉ 基因组", "◉ Genomics"]],
-  ["bio-databases", ["beetle", "▤ 生物数据库", "▤ Bio Databases"]],
-  ["research-planning", ["bee", "◎ 研究规划", "◎ Planning"]],
-  ["figures-presentation", ["mantis", "▥ 图表", "▥ Figures"]],
-  ["proteomics", ["beetle", "◈ 蛋白质组", "◈ Proteomics"]],
-  ["structural-bio", ["beetle", "❖ 结构生物", "❖ Structural Bio"]],
-  ["drug-discovery", ["mantis", "✦ 药物研发", "✦ Drug Discovery"]],
-  ["clinical-epidemiology", ["dragonfly", "✚ 临床流病", "✚ Clinical Epi"]],
-  ["lab-protocols", ["ant", "◇ 实验方案", "◇ Lab Protocols"]],
+  ["literature-web", ["dragonfly", "文献", "Literature"]],
+  ["writing-review", ["mantis", "写作审稿", "Writing & Review"]],
+  ["stats-ml", ["beetle", "统计", "Statistics"]],
+  ["knowledge-base", ["ant", "知识", "Knowledge"]],
+  ["data-compute", ["beetle", "计算", "Compute"]],
+  ["single-cell-omics", ["beetle", "单细胞", "Single-cell"]],
+  ["genomics", ["beetle", "基因组", "Genomics"]],
+  ["bio-databases", ["beetle", "生物数据库", "Bio Databases"]],
+  ["research-planning", ["bee", "研究规划", "Planning"]],
+  ["figures-presentation", ["mantis", "图表", "Figures"]],
+  ["proteomics", ["beetle", "蛋白质组", "Proteomics"]],
+  ["structural-bio", ["beetle", "结构生物", "Structural Bio"]],
+  ["drug-discovery", ["mantis", "药物研发", "Drug Discovery"]],
+  ["clinical-epidemiology", ["dragonfly", "临床流病", "Clinical Epi"]],
+  ["lab-protocols", ["ant", "实验方案", "Lab Protocols"]],
 ]);
+
+export function domainDisplayName(domainId: string, zh = language() === "zh"): string | null {
+  const match = domains.get(domainId);
+  if (!match) return null;
+  return zh ? match[1] : match[2];
+}
 
 const categories = new Map<string, [string, string]>([
   ["skill", ["技能", "Skill"]],
@@ -63,7 +69,10 @@ export function badges(steps: readonly ProcessTraceStep[], zh = language() === "
     }
     for (const domain of step.domains ?? []) {
       const match = domains.get(domain);
-      if (match) items.set(zh ? match[1] : match[2], match[0]);
+      if (match) {
+        const domainBadge = zh ? `能力域 · ${match[1]}` : `Domain · ${match[2]}`;
+        items.set(domainBadge, match[0]);
+      }
     }
     if (step.kind === "memory") items.set(zh ? "◇ 记忆" : "◇ Memory", "ant");
     if (step.kind === "knowledge") items.set(zh ? "▤ 知识" : "▤ Knowledge", "ant");
@@ -77,8 +86,15 @@ export function badges(steps: readonly ProcessTraceStep[], zh = language() === "
 }
 
 export function RouteBadges(props: { steps: readonly ProcessTraceStep[]; bot?: string; child?: string }) {
-  const route = () => [props.bot, props.child].filter(Boolean)
-    .map(name => assistantName(name ?? "", language() === "zh")).join(" → ");
+  // Only render assistant handoff route when a real child-bot handoff occurred;
+  // avoids repeating "主助手" directly underneath the message avatar header.
+  const route = () => {
+    if (!props.child) return "";
+    return [props.bot, props.child]
+      .filter(Boolean)
+      .map((name) => assistantName(name ?? "", language() === "zh"))
+      .join(" → ");
+  };
   const allBadges = () => badges(props.steps);
   const visibleBadges = () => allBadges().slice(0, MAX_VISIBLE_BADGES);
   const overflowCount = () => Math.max(0, allBadges().length - MAX_VISIBLE_BADGES);

@@ -25,7 +25,11 @@ export function traceSummary(steps: readonly ProcessTraceStep[], zh: boolean) {
         : zh
           ? `已完成 ${steps.length} 步`
           : `${steps.length} steps completed`;
-  return `${title} · ${count} ${zh ? "条来源" : "sources"}`;
+  const base = title ?? "";
+  if (count > 0) {
+    return `${base} · ${count} ${zh ? "条来源" : "sources"}`;
+  }
+  return base;
 }
 
 export function recentSteps(h: SubagentHandoffSnapshot | null) {

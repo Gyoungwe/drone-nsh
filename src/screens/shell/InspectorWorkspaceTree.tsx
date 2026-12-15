@@ -3,6 +3,7 @@ import { Button } from "nsh/base";
 import type { WorkspaceEntry } from "../../client/types";
 import { language } from "../../i18n";
 import { formatBytes } from "../../lib/format";
+import { Switch } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { filterVisibleEntries } from "./hidden-files";
 
@@ -211,31 +212,63 @@ export function createInspectorFileTree(opts: {
           )}
         </Each>
         <If when={expandable && hiddenCount() > 0}>
-          <Button
-            testID="inspector-toggle-hidden-files"
-            onPress={() => showHiddenFiles.set(!showHiddenFiles())}
+          <View
+            testID="inspector-hidden-files-row"
             style={{
-              minHeight: 30,
-              marginTop: 4,
-              paddingHorizontal: 10,
-              paddingVertical: 4,
-              borderRadius: RADIUS.control,
+              marginTop: 6,
+              paddingTop: 8,
+              borderTopWidth: 1,
+              borderTopColor: palette().border,
               flexDirection: "row",
               alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: palette().surfaceSubtle,
+              justifyContent: "space-between",
+              gap: 8,
             }}
           >
-            <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-              {showHiddenFiles()
-                ? zh()
-                  ? "隐藏 . 开头文件"
-                  : "Hide dotfiles"
-                : zh()
-                  ? `显示隐藏文件 (${hiddenCount()})`
-                  : `Show hidden files (${hiddenCount()})`}
-            </Text>
-          </Button>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
+              <Text
+                style={{
+                  fontSize: 12,
+                  color: palette().inkMuted,
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {zh() ? "显示隐藏文件" : "Show hidden files"}
+              </Text>
+              <View
+                testID="inspector-hidden-files-count"
+                style={{
+                  minWidth: 18,
+                  height: 18,
+                  paddingHorizontal: 5,
+                  borderRadius: RADIUS.pill,
+                  backgroundColor: palette().surfaceSubtle,
+                  borderWidth: 1,
+                  borderColor: palette().border,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 10,
+                    fontWeight: "600",
+                    color: palette().inkSubtle,
+                    fontVariant: [...TYPOGRAPHY.tabularNums],
+                  }}
+                >
+                  {String(hiddenCount())}
+                </Text>
+              </View>
+            </View>
+            <Switch
+              testID="inspector-toggle-hidden-files"
+              accessibilityLabel={zh() ? "显示隐藏文件" : "Show hidden files"}
+              checked={showHiddenFiles()}
+              onCheckedChange={(checked) => showHiddenFiles.set(checked)}
+            />
+          </View>
         </If>
       </View>
     );

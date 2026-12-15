@@ -13,7 +13,14 @@ import type {
 } from "../../client";
 import { language } from "../../i18n";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
-import { assistantTheme, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import {
+  assistantTheme,
+  createEditorialMarkdownStyles,
+  type InsectId,
+  palette,
+  RADIUS,
+  TYPOGRAPHY,
+} from "../../theme";
 import { ct } from "./strings";
 
 export interface SubagentChildViewProps {
@@ -294,7 +301,7 @@ export function SubagentChildView(props: SubagentChildViewProps) {
                     selectable={true}
                     options={{ math: true, alerts: true, links: true }}
                     onLinkPress={(e) => props.onOpenLink?.(e.url)}
-                    styles={{ paragraph: { color: palette().ink } }}
+                    styles={createEditorialMarkdownStyles(palette())}
                   />
                   <If when={Boolean(msg().durationMs || msg().tokens || msg().costUsd)}>
                     <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 6 }}>

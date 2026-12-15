@@ -5,7 +5,7 @@ import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
 import type { ModelInfo, ProjectSpace, SlashCommandInfo, WorkspaceEntry } from "../../client";
 import { BotSelect } from "../home/BotSelect";
-import { ActionChip, fieldStyle, InlineBanner, Select, V2Button } from "../../primitives";
+import { ActionChip, fieldStyle, InlineBanner, ProviderLogo, Select, V2Button } from "../../primitives";
 import { palette, RADIUS, type InsectId } from "../../theme";
 import { abbreviateFileName, extractDroppedFilePaths } from "./attachment-format";
 import { isImageAttachment, openLocalAttachment } from "./files";
@@ -559,6 +559,32 @@ export function ConversationComposer(props: ConversationComposerProps) {
               placeholder="暂无可用模型"
               disabled={!modelOptions().length}
               options={modelOptions()}
+              renderLeading={(opt) =>
+                opt ? (
+                  <ProviderLogo
+                    providerId={opt.value}
+                    name={opt.group ?? opt.label}
+                    size={16}
+                    testID={home() ? "composer-model-logo" : "conversation-model-logo"}
+                  />
+                ) : null
+              }
+              renderItem={(opt) => (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
+                  <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} />
+                  <Text
+                    style={{
+                      fontSize: 13,
+                      color: palette().ink,
+                      flexShrink: 1,
+                      numberOfLines: 1,
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {opt.label}
+                  </Text>
+                </View>
+              )}
               onChange={value => props.onSelectModel?.(value)}
             />
           </If>

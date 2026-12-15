@@ -3,7 +3,7 @@ import { handoffStatusLabel, handoffStatusTone } from "./handoff";
 import { BotAvatar } from "../home/BotSelect";
 import { MessageAction } from "./MessageAction";
 import { sourceLabel, Sources } from "./Sources";
-import { RouteBadges } from "./RouteBadges";
+import { domainDisplayName, RouteBadges } from "./RouteBadges";
 import { phase, traceSummary, recentSteps, receiptLabel } from "./turn";
 import { Clipboard, signal, Text, View } from "nsh";
 import { Button, TextView } from "nsh/base";
@@ -15,7 +15,14 @@ import type {
 import { language } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
 import { Fold, MetaTag, StatusChip } from "../../primitives";
-import { assistantTheme, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import {
+  assistantTheme,
+  createEditorialMarkdownStyles,
+  type InsectId,
+  palette,
+  RADIUS,
+  TYPOGRAPHY,
+} from "../../theme";
 import { parseUserMessageAttachments } from "./attachment-format";
 import { isImageAttachment, openLocalAttachment } from "./files";
 import { StageProgressCard } from "./StageProgressCard";
@@ -72,8 +79,93 @@ function stepStatusColor(status: ProcessTraceStep["status"]): string {
   }
 }
 
-function buildProcessSummary(steps: readonly ProcessTraceStep[]): string {
-  if(phase(steps)!=="done" || steps.some(s=>s.sourceCount)) return traceSummary(steps,language()==="zh");
+const GENERIC_JEV_LABELS = new Set(["任务分配", "路由", "task assignment", "route"]);
+
+/**
+ * Format a human-readable routing summary for `kind === "jev"` process trace steps
+ * using only real fields present on the step & sibling steps (never fabricating numbers).
+ */
+export function formatJevRouteSummary(
+  step: ProcessTraceStep,
+  allSteps: readonly ProcessTraceStep[],
+  zh = language() === "zh",
+): string {
+  const domainNames = (step.domains ?? [])
+    .map((id) => domainDisplayName(id, zh))
+    .filter((name): name is string => Boolean(name));
+
+  const detail = step.detail?.trim() ?? "";
+  let routerSource: string | null = null;
+  if (/\blaya\b|\blocal\b|本地快脑/i.test(detail)) {
+    routerSource = zh ? "Laya 快脑" : "Laya fast-brain";
+  } else if (/\brule\b|\bfallback\b|\bheuristic\b|规则兜底/i.test(detail)) {
+    routerSource = zh ? "规则兜底" : "rule fallback";
+  } else if (/\bfast[-_\s]?brain\b|快脑/i.test(detail)) {
+    routerSource = zh ? "快脑" : "fast-brain";
+  }
+
+  const durText =
+    typeof step.durationMs === "number" && Number.isFinite(step.durationMs) && step.durationMs > 0
+      ? step.durationMs < 1000
+        ? `${Math.round(step.durationMs)}ms`
+        : (formatDurationCompact(step.durationMs) ?? `${Math.round(step.durationMs)}ms`)
+      : null;
+
+  const metaParts = [routerSource, durText].filter((part): part is string => Boolean(part));
+  const metaSuffix = metaParts.length > 0
+    ? zh
+      ? `（${metaParts.join(" · ")}）`
+      : ` (${metaParts.join(" · ")})`
+    : "";
+
+  const hasKnowledge = allSteps.some((s) => s.kind === "knowledge");
+  const hasMemory = allSteps.some((s) => s.kind === "memory");
+  const recallNote =
+    hasKnowledge && hasMemory
+      ? zh
+        ? "触发知识库与记忆召回"
+        : "Knowledge & memory recall triggered"
+      : hasKnowledge
+        ? zh
+          ? "触发知识库召回"
+          : "Knowledge recall triggered"
+        : hasMemory
+          ? zh
+            ? "触发记忆召回"
+            : "Memory recall triggered"
+          : null;
+
+  if (domainNames.length > 0) {
+    const main = zh
+      ? `命中「${domainNames.join("、")}」域${metaSuffix}${metaSuffix ? "· " : " · "}已按需解锁${domainNames.length === 1 ? domainNames[0] : "对应"}工具`
+      : `Matched ${domainNames.join(", ")} domain${metaSuffix} · Unlocked tools on demand`;
+    return recallNote ? `${main} · ${recallNote}` : main;
+  }
+
+  const rawLabel = step.label?.trim() ?? "";
+  const strippedLabel = rawLabel
+    .replace(/^(?:任务分配|路由|task assignment|route)\s*[：:]\s*/i, "")
+    .trim();
+  if (strippedLabel && !GENERIC_JEV_LABELS.has(strippedLabel.toLowerCase())) {
+    const main = `${strippedLabel}${metaSuffix}`;
+    return recallNote ? `${main} · ${recallNote}` : main;
+  }
+
+  if (step.status === "running") {
+    return zh ? "正在分析任务意图与能力域…" : "Analyzing task intent and domains…";
+  }
+
+  const fallback = `${zh ? "已完成任务路由" : "Task routing completed"}${metaSuffix}`;
+  return recallNote ? `${fallback} · ${recallNote}` : fallback;
+}
+
+function buildProcessSummary(steps: readonly ProcessTraceStep[], composing = false): string {
+  if (composing && phase(steps) === "done") {
+    return ct("conv.procComposing");
+  }
+  if (phase(steps) !== "done" || steps.some((s) => (s.sourceCount ?? 0) > 0)) {
+    return traceSummary(steps, language() === "zh");
+  }
   const parts: string[] = [];
   const hasJev = steps.some((s) => s.kind === "jev");
   const thinkingSteps = steps.filter((s) => s.kind === "thinking");
@@ -127,11 +219,13 @@ export function MessageRow(props: MessageRowProps) {
 
   const processSteps = () => m().processSteps ?? [];
   const hasProcessSteps = () => processSteps().length > 0;
-  const isProcessRunning = () => processSteps().some((s) => s.status === "running");
+  const hasContent = () => m().content.trim().length > 0;
+  const hasRunningStep = () => processSteps().some((s) => s.status === "running");
+  const isProcessRunning = () => hasRunningStep() || (isStreaming() && !hasContent());
   const hasProcessError = () => processSteps().some((s) => s.status === "error");
 
   const isProcessOpen = () => {
-    const manual = processManualMap()[m().id+phase(processSteps())];
+    const manual = processManualMap()[m().id];
     if (manual !== undefined) return manual;
     return hasProcessError() || isProcessRunning();
   };
@@ -139,7 +233,7 @@ export function MessageRow(props: MessageRowProps) {
   const handleToggleProcess = (nextOpen: boolean) => {
     processManualMap.set({
       ...processManualMap(),
-      [m().id+phase(processSteps())]: nextOpen,
+      [m().id]: nextOpen,
     });
   };
 
@@ -360,19 +454,20 @@ export function MessageRow(props: MessageRowProps) {
                 borderColor: isProcessRunning() ? palette().borderStrong : palette().border,
                 backgroundColor: isProcessRunning() ? palette().surfaceSubtle : palette().canvas,
                 paddingHorizontal: 10,
-                paddingVertical: 2,
+                paddingVertical: 6,
                 gap: 4,
               }}
             >
               <If when={isProcessRunning()}>
-                <View style={{ paddingTop: 4 }}>
+                <View style={{ paddingTop: 2 }}>
                   <HorizonStreamBar active={true} height={2} />
                 </View>
               </If>
               <Fold
+                borderless={true}
                 testID={`msg-process-fold-${m().id}`}
                 leading={<RouteBadges steps={processSteps()} bot={m().botId ?? props.defaultBot} child={handoff()?.botId} />}
-                summary={buildProcessSummary(processSteps())}
+                summary={buildProcessSummary(processSteps(), isStreaming() && !hasContent())}
                 open={isProcessOpen()}
                 onToggle={handleToggleProcess}
                 trailing={
@@ -425,7 +520,9 @@ export function MessageRow(props: MessageRowProps) {
                           <MetaTag>{stepKindLabel(step().kind)}</MetaTag>
                           <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
                             <Text style={{ fontSize: 12, color: palette().ink }}>
-                              {step().kind === "jev" && !step().id ? ct("conv.procJev") : sourceLabel(step())}
+                              {step().kind === "jev"
+                                ? formatJevRouteSummary(step(), processSteps(), language() === "zh")
+                                : sourceLabel(step())}
                             </Text>
                             <Sources step={step()} session={props.session} client={props.client} cwd={props.cwd}/>
                             <If when={step().kind === "thinking" && Boolean(step().detail)}>
@@ -541,9 +638,7 @@ export function MessageRow(props: MessageRowProps) {
               ) : undefined
             }
             onLinkPress={(e) => props.onOpenLink?.(e.url)}
-            styles={{
-              paragraph: { color: palette().ink },
-            }}
+            styles={createEditorialMarkdownStyles(palette())}
           />
 
           {/* Minimal 1-line Sub-Bot Receipt Row (completed/failed only; active bots live in bottom pill) */}
