@@ -17,9 +17,11 @@
       "version": "^0.6.0"
     }
   },
+  "schemes": ["drone"],
   "capabilities": {
     "application": true,
     "windows": true,
+    "notifications": true,
     "webview": { "hosts": [] },
     "clipboard": true,
     "openUrl": { "schemes": ["https", "http"] }
