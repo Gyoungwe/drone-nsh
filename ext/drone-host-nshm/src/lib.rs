@@ -1,5 +1,6 @@
 //! Native Rust `nshm` extension for Drone NSH:
 //! - [`HostPipe`]: private stdio transport to the pinned Node host.
+//! - [`TerminalPty`]: cross-platform native PTY session with zero-poll async reads.
 //! - [`SystemOs`]: `0600` atomic secret file I/O, and macOS proxy resolution.
 //! - [`PdfNative`]: macOS CoreGraphics/ImageIO native PDF page-to-PNG rasterizer (zero Chromium/Electron).
 
@@ -7,10 +8,12 @@ mod host_pipe;
 mod hot_slot;
 mod launcher;
 mod pdf_native;
+mod pty_terminal;
 mod system_os;
 
 pub use host_pipe::HostPipe;
 pub use pdf_native::PdfNative;
+pub use pty_terminal::TerminalPty;
 pub use system_os::SystemOs;
 
 use nsh_core::prelude::*;
@@ -19,6 +22,7 @@ use nsh_core::prelude::*;
 fn native(registry: &mut Registry) {
     registry
         .class::<HostPipe>()
+        .class::<TerminalPty>()
         .module::<SystemOs>()
         .module::<PdfNative>();
 }
