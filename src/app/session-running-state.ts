@@ -36,12 +36,13 @@ export function setSessionRunning(
  * A single `tool_stage` step finishing (`done` / `error`) does NOT mean the
  * whole session has finished — only a running phase or an active running step
  * positively indicates the session is running.
+ * Pure subagent `handoff` mirror events (no running steps on the parent turn)
+ * must not re-light a finished parent session.
  */
 export function toolStageIndicatesRunning(event: ToolStageEvent): boolean {
-  return (
-    event.phase === "running" ||
-    Boolean(event.steps?.some((step) => step.status === "running"))
-  );
+  const hasRunningStep = Boolean(event.steps?.some((step) => step.status === "running"));
+  if (event.handoff && !hasRunningStep) return false;
+  return event.phase === "running" || hasRunningStep;
 }
 
 /**
@@ -76,17 +77,32 @@ export function mergeSessionsWithLocalRunning(
 }
 
 /**
- * Tracks monotonic `sessions.list()` refresh sequence numbers and local
- * real-time running-state event versions to prevent out-of-order response
- * overwrites and stale-snapshot regressions.
+ * Tracks monotonic `sessions.list()` refresh sequence numbers, local real-time
+ * running-state event versions, and per-session terminated message IDs to
+ * prevent out-of-order response overwrites, stale-snapshot regressions, and
+ * lagging events from re-lighting a finished turn.
  */
 export function createSessionRunningTracker() {
   let refreshSeq = 0;
   let eventVersion = 0;
   const overrides = new Map<string, RunningStateOverride>();
+  const terminatedMessageIds = new Map<string, string>();
 
   return {
-    record(list: SessionSummary[], sessionId: string, running: boolean): SessionSummary[] {
+    record(
+      list: SessionSummary[],
+      sessionId: string,
+      running: boolean,
+      messageId?: string,
+    ): SessionSummary[] {
+      if (running) {
+        if (messageId && terminatedMessageIds.get(sessionId) === messageId) {
+          return list;
+        }
+        terminatedMessageIds.delete(sessionId);
+      } else if (messageId) {
+        terminatedMessageIds.set(sessionId, messageId);
+      }
       eventVersion += 1;
       overrides.set(sessionId, { running, version: eventVersion });
       return setSessionRunning(list, sessionId, running);
@@ -108,6 +124,12 @@ export function createSessionRunningTracker() {
           overrides.delete(sessionId);
         }
       }
+      if (terminatedMessageIds.size > 0) {
+        const present = new Set(remoteList.map((s) => s.id));
+        for (const sessionId of terminatedMessageIds.keys()) {
+          if (!present.has(sessionId)) terminatedMessageIds.delete(sessionId);
+        }
+      }
       return merged;
     },
 
@@ -115,6 +137,7 @@ export function createSessionRunningTracker() {
       refreshSeq += 1;
       eventVersion = 0;
       overrides.clear();
+      terminatedMessageIds.clear();
     },
   };
 }

@@ -347,3 +347,161 @@ test("out-of-order refreshSessionsList responses cannot overwrite newer refresh 
     app.dispose();
   }
 });
+
+test("stream_delta(done) resists stale pre-settled sessions.list, lagging same-messageId events, and subagent handoff mirrors", async () => {
+  const pipe = createTestPipe([makeSession("sess-a", true), makeSession("sess-b", true)]);
+  const app = createDroneApp({ kind: "rust-pipe", pipeFactory: pipe.pipeFactory });
+
+  try {
+    await waitConnectedAndHydrated(app);
+
+    // Backend sessions.list() still reports sess-a running=true (e.g. post-agent_end / pre-agent_settled window)
+    pipe.setNextListSnapshot([makeSession("sess-a", true), makeSession("sess-b", true)]);
+    pipe.emit({
+      type: "stream_delta",
+      sessionId: "sess-a",
+      messageId: "ma-done",
+      delta: "",
+      done: true,
+    });
+    expect(app.sessions().map((s) => s.running)).toEqual([false, true]);
+
+    await new Promise((r) => setTimeout(r, 20));
+    expect(app.sessions().map((s) => s.running)).toEqual([false, true]);
+
+    // Lagging events with the exact same terminated messageId must NOT re-light sess-a
+    const refAfterDone = app.sessions();
+    pipe.emit({
+      type: "tool_stage",
+      sessionId: "sess-a",
+      messageId: "ma-done",
+      stage: "thinking_delta",
+      phase: "running",
+    });
+    pipe.emit({
+      type: "stream_delta",
+      sessionId: "sess-a",
+      messageId: "ma-done",
+      delta: "lagging chunk",
+    });
+    expect(app.sessions()).toBe(refAfterDone);
+    expect(app.sessions().map((s) => s.running)).toEqual([false, true]);
+
+    // Pure subagent handoff-only tool_stage (steps: []) must NOT re-light a finished parent session
+    pipe.emit({
+      type: "tool_stage",
+      sessionId: "sess-a",
+      messageId: "ma-subagent",
+      stage: "文献助手",
+      phase: "running",
+      steps: [],
+      handoff: {
+        childSessionId: "child-1",
+        botId: "dragonfly",
+        title: "文献助手",
+        status: "blocked",
+        summary: "waiting",
+        stepCount: 1,
+        childMessages: [],
+      },
+    });
+    expect(app.sessions()).toBe(refAfterDone);
+    expect(app.sessions().map((s) => s.running)).toEqual([false, true]);
+
+    // A fresh turn with a brand-new messageId cleanly re-lights sess-a
+    pipe.emit({
+      type: "tool_stage",
+      sessionId: "sess-a",
+      messageId: "ma-next-turn",
+      stage: "thinking_start",
+      phase: "running",
+    });
+    expect(app.sessions().map((s) => s.running)).toEqual([true, true]);
+  } finally {
+    app.dispose();
+  }
+});
+
+test("initial hydration sessions.list merges live events and cannot overwrite a newer refresh", async () => {
+  let pushLine: ((line: string) => void) | undefined;
+  let seq = 0;
+  const pendingLists: PendingListRequest[] = [];
+
+  const pipeFactory = (): PipeTransport => ({
+    listen(onLine) {
+      pushLine = onLine;
+    },
+    write(raw) {
+      const frame = JSON.parse(raw) as { type: string; id?: string; method?: string };
+      if (frame.type === "hello") {
+        queueMicrotask(() => {
+          pushLine?.(
+            JSON.stringify({ type: "welcome", protocolVersion: 1, currentSeq: 0, hostPid: 4242 }),
+          );
+        });
+        return;
+      }
+      if (frame.type !== "invoke" || !frame.id) return;
+      const frameId = frame.id;
+      if (frame.method === "sessions.list") {
+        pendingLists.push({
+          id: frameId,
+          resolve(list) {
+            pushLine?.(JSON.stringify({ type: "result", id: frameId, ok: true, data: list }));
+          },
+        });
+        return;
+      }
+      const data =
+        frame.method === "sessions.contextUsage"
+          ? { usedTokens: 0, maxTokens: 200_000, ratio: 0 }
+          : frame.method === "settings.get"
+            ? { language: "zh", defaultModel: "", autoCompact: true, permissionMode: "default" }
+            : frame.method === "settings.getFastBrain" || frame.method === "statusBar.quota"
+              ? null
+              : [];
+      queueMicrotask(() => {
+        pushLine?.(JSON.stringify({ type: "result", id: frameId, ok: true, data }));
+      });
+    },
+    close() {},
+  });
+
+  const app = createDroneApp({ kind: "rust-pipe", pipeFactory });
+  try {
+    for (let i = 0; i < 40 && (app.connectionState() !== "connected" || pendingLists.length === 0); i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(pendingLists.length).toBe(1);
+    const hydrateReq = pendingLists[0]!;
+
+    // While initial hydration sessions.list is still in flight, sess-a finishes and triggers refresh #2
+    pushLine?.(
+      JSON.stringify({
+        type: "event",
+        seq: ++seq,
+        event: {
+          type: "stream_delta",
+          sessionId: "sess-a",
+          messageId: "ma-boot",
+          delta: "",
+          done: true,
+        },
+      }),
+    );
+    expect(pendingLists.length).toBe(2);
+    const newerReq = pendingLists[1]!;
+
+    // Newer refresh resolves first with A=false, B=true
+    newerReq.resolve([makeSession("sess-a", false), makeSession("sess-b", true)]);
+    await new Promise((r) => setTimeout(r, 15));
+    expect(app.sessions().map((s) => s.running)).toEqual([false, true]);
+
+    // Stale initial hydration resolves late with A=true -> MUST NOT overwrite newer snapshot
+    hydrateReq.resolve([makeSession("sess-a", true), makeSession("sess-b", true)]);
+    await new Promise((r) => setTimeout(r, 15));
+    expect(app.sessions().map((s) => s.running)).toEqual([false, true]);
+  } finally {
+    app.dispose();
+  }
+});
