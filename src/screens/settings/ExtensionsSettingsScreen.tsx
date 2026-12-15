@@ -111,19 +111,20 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   const webdavEnabled = signal<boolean>(false);
 
   const reportLoadFailure = (err: unknown) => {
+    lastFetchedAt = 0;
     loadError.set(extractErrorMessage(err, "部分设置数据读取失败，请检查后台连接。", "Some settings failed to load."));
   };
 
-  let lastFetchedAt = 0;
+  let lastFetchedAt = 0, lastFetchedKey = "";
   let lastFetchedClient: DroneClient | null = null;
   effect(() => {
+    if (props.connectionState !== "connected") { lastFetchedAt = 0; return; }
     if (props.active === false) return;
     const client = props.client;
-    if (props.connectionState !== "connected") return;
+    const key = props.activeProjectCwd ?? "";
     const now = Date.now();
-    if (lastFetchedClient === client && lastFetchedAt > 0 && now - lastFetchedAt < 30_000) return;
-    lastFetchedClient = client;
-    lastFetchedAt = now;
+    if (lastFetchedClient === client && lastFetchedKey === key && lastFetchedAt > 0 && now - lastFetchedAt < 30_000) return;
+    lastFetchedClient = client; lastFetchedKey = key; lastFetchedAt = now;
     let cancelled = false;
     loadError.set(null);
 

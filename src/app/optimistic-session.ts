@@ -125,7 +125,7 @@ export function createOptimisticSessionStore() {
 
   const retry = (pendingCreateId: string): OptimisticSessionEntry | null => {
     const cur = entries().get(pendingCreateId);
-    if (!cur) return null;
+    if (!cur || cur.status !== "error") return null;
     const updated: OptimisticSessionEntry = {
       ...cur,
       status: "initializing",
@@ -195,7 +195,8 @@ export async function executeOptimisticSessionCreate(
       thinkingLevel: options?.home?.thinkingLevel,
     });
     if (!ctx.isCurrentClient()) return created;
-    ctx.store.resolve(pendingCreateId);
+    const resolvedEntry = ctx.store.resolve(pendingCreateId);
+    if (!resolvedEntry) return created;
     ctx.onResolved(pendingCreateId, created, options);
     if (options?.initialPrompt) {
       ctx.sendInitialPrompt(created.id, options.initialPrompt);
@@ -203,8 +204,9 @@ export async function executeOptimisticSessionCreate(
     return created;
   } catch (err) {
     const msg = err instanceof Error && err.message ? err.message : ctx.fallbackError;
-    ctx.store.fail(pendingCreateId, msg);
-    ctx.onFailed(pendingCreateId, msg);
+    if (ctx.store.fail(pendingCreateId, msg)) {
+      ctx.onFailed(pendingCreateId, msg);
+    }
     return undefined;
   }
 }
@@ -233,12 +235,20 @@ export function bindOptimisticSessionActions(
       sendInitialPrompt: (sid, text) => { void cur.sessions.send(sid, text).catch(() => {}); },
       fallbackError: language() === "zh" ? "创建会话失败，请重试。" : "Failed to initialize session. Please retry.",
       onResolved: (pid, created, opts) => {
-        sync.resetStreamContextFlag();
-        if (opts?.home) deps.onSetFirstTurn(created.id, opts.home);
         const viewing = state.activeSessionId() === pid;
+        if (viewing) sync.resetStreamContextFlag();
+        let dispatchBgHomeText = "";
+        if (opts?.home) {
+          if (viewing || opts.home.attachments.length > 0) {
+            deps.onSetFirstTurn(created.id, opts.home);
+          } else {
+            dispatchBgHomeText = opts.home.text.trim();
+          }
+        }
         batch(() => {
           if (!cwd) state.defaultCwd.set(created.cwd);
-          state.sessions.update((list) => [created, ...list.filter((s) => s.id !== pid && s.id !== created.id)]);
+          const nextSummary = dispatchBgHomeText ? { ...created, running: true } : created;
+          state.sessions.update((list) => [nextSummary, ...list.filter((s) => s.id !== pid && s.id !== created.id)]);
           if (viewing) {
             state.activeBot.set(bot);
             state.activeCwd.set(cwd);
@@ -247,6 +257,12 @@ export function bindOptimisticSessionActions(
             state.inspectorOpen.set(true);
           }
         });
+        if (dispatchBgHomeText) {
+          void cur.sessions.send(created.id, dispatchBgHomeText, [], {
+            thinkingLevel: opts?.home?.thinkingLevel,
+            modelRef: opts?.home?.modelId || undefined,
+          }).catch(() => {});
+        }
         if (viewing && cwd) void sync.refreshWorkspaceFiles(cwd, cur);
       },
       onFailed: (pid) => {

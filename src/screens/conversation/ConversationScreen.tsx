@@ -167,6 +167,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
       props.onContextUsageChange?.(updated);
     }
     const targetSessionId = props.sessionId;
+    if (isOptimisticSessionId(targetSessionId)) return;
     const targetClient = props.client;
     void targetClient.sessions
       .contextUsage(targetSessionId)
@@ -437,6 +438,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
   };
 
   const handleSendOrQueue = () => {
+    if (isOptimisticSessionId(props.sessionId)) return;
     const text = draft().trim();
     const currentAttachments = attachments();
     if (!text && currentAttachments.length === 0) return;
@@ -474,6 +476,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
 
   const handleAbort = async () => {
     const targetSessionId = props.sessionId;
+    if (isOptimisticSessionId(targetSessionId)) return;
     const targetClient = props.client;
     suppressAutoDequeue = true;
     streamTerminated = true;
@@ -665,14 +668,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
       });
     });
 
-    if (isOptimisticSessionId(sid)) {
-      const opt = props.optimisticEntry;
-      if (opt) {
-        messages.set(buildOptimisticMessages(opt));
-        running.set(opt.status === "initializing");
-      }
-      return;
-    }
+    if (isOptimisticSessionId(sid)) return;
 
     const batcher = new StreamDeltaBatcher({
       flushIntervalMs: props.flushIntervalMs ?? 50,
@@ -860,7 +856,15 @@ export function ConversationScreen(props: ConversationScreenProps) {
   });
 
   effect(() => {
+    if (!isOptimisticSessionId(props.sessionId)) return;
+    const opt = props.optimisticEntry;
+    messages.set(opt ? buildOptimisticMessages(opt) : []);
+    running.set(opt?.status === "initializing");
+  });
+
+  effect(() => {
     const sid = props.sessionId;
+    if (isOptimisticSessionId(sid)) { slashCommands.set([]); return; }
     const activeClient = props.client;
     const cwd = sessionMeta()?.cwd;
     if (!activeClient.sessions.listSlashCommands) {
@@ -1061,7 +1065,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
           />
 
           {/* Native 4-Piece Composer (Bot + Enabled Model + Attach + Stop/Send) */}
-          <ConversationComposer project={props.project} workspaceFiles={props.workspaceFiles}
+          <ConversationComposer active={props.active} project={props.project} workspaceFiles={props.workspaceFiles}
             slashCommands={slashCommands()}
             quote={messages().filter(row => row.role === "assistant" && row.content).at(-1)?.content}
             thinking={thinking() ?? sessionMeta()?.thinkingLevel} onThinking={value => thinking.set(value)}
@@ -1070,7 +1074,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
             running={running()}
             queueCount={pendingQueue().length}
             attachments={attachments()}
-            blocked={files.blocked()||files.picking()}
+            blocked={files.blocked()||files.picking()||isOptimisticSessionId(props.sessionId)}
             onAddAttachment={()=>void files.pick()}
             onDropFiles={(uris) => void files.dropFiles(uris)}
             onRemoveAttachment={files.remove}

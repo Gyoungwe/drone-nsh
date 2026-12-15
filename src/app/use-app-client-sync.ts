@@ -22,6 +22,7 @@ import {
   type DroneAppState,
 } from "./app-helpers";
 import { hydrateAppClient } from "./hydrate-app-client";
+import { isOptimisticSessionId } from "./optimistic-session";
 import {
   createSessionRunningTracker,
   type SessionsRefreshToken,
@@ -170,13 +171,20 @@ export function createAppClientSync(state: DroneAppState) {
     }
   };
 
+  const preserveOptimistic = (list: typeof state.sessions extends () => infer T ? T : never) => {
+    const pending = state.sessions().filter((s) => isOptimisticSessionId(s.id));
+    if (pending.length === 0) return list;
+    const ids = new Set(list.map((s) => s.id));
+    return [...pending.filter((s) => !ids.has(s.id)), ...list];
+  };
+
   const refreshSessionsListWithToken = (
     activeClient: DroneClient,
     token: SessionsRefreshToken,
   ) =>
     refreshIfCurrent(activeClient, () => activeClient.sessions.list(), (list) => {
       const merged = runningTracker.commitRefresh(token, list);
-      if (merged) state.sessions.set(merged);
+      if (merged) state.sessions.set(preserveOptimistic(merged));
     });
 
   const refreshSessionsList = (activeClient: DroneClient) =>
@@ -358,7 +366,10 @@ export function createAppClientSync(state: DroneAppState) {
         initialRevision: state.getAssistanceRevision(),
         initialModelsSeq: ++modelsRefreshSeq,
         getModelsRefreshSeq: () => modelsRefreshSeq,
-        commitSessionsList: (list) => runningTracker.commitRefresh(hydrateSessionsToken, list),
+        commitSessionsList: (list) => {
+          const merged = runningTracker.commitRefresh(hydrateSessionsToken, list);
+          return merged ? preserveOptimistic(merged) : null;
+        },
         refreshWorkspaceFiles,
         refreshSessionContext,
       });

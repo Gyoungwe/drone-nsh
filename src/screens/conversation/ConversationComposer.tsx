@@ -24,6 +24,8 @@ export interface AttachmentChipItem {
 
 export interface ConversationComposerProps {
   readonly mode?: "home" | "child";
+  /** Whether the hosting keep-alive screen is currently visible (gates global slash keymap). */
+  readonly active?: boolean;
   readonly workspaceFiles?: readonly WorkspaceEntry[];
   readonly slashCommands?: readonly SlashCommandInfo[];
   readonly project?: string;
@@ -185,7 +187,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
   });
 
   effect(() => {
-    if (!slashMenuOpen()) return;
+    if (props.active === false || !slashMenuOpen()) return;
     return keymap.bind(
       {
         tab: () => {

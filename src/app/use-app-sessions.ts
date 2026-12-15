@@ -16,7 +16,7 @@ import type { SettingsTabId } from "../screens/settings";
 import type { ShellRoute } from "../screens/shell";
 import type { InsectId } from "../theme";
 import { defaultInspectorOpenForRoute, type DroneAppState } from "./app-helpers";
-import { bindOptimisticSessionActions } from "./optimistic-session";
+import { bindOptimisticSessionActions, isOptimisticSessionId } from "./optimistic-session";
 import type { AppClientSync } from "./use-app-client-sync";
 
 export function createAppSessionActions(
@@ -27,12 +27,12 @@ export function createAppSessionActions(
     readonly invalidateArtifactPreview: () => void;
   },
 ) {
-  let firstTurn: { sessionId: string; prompt: ResearchComposerSubmitPayload } | undefined;
+  const firstTurns = new Map<string, ResearchComposerSubmitPayload>();
 
   const takeFirstTurn = (sessionId: string) => {
-    if (firstTurn?.sessionId !== sessionId) return;
-    const { prompt } = firstTurn;
-    firstTurn = undefined;
+    const prompt = firstTurns.get(sessionId);
+    if (!prompt) return;
+    firstTurns.delete(sessionId);
     return prompt;
   };
 
@@ -105,7 +105,7 @@ export function createAppSessionActions(
     dismissOptimisticSession,
   } = bindOptimisticSessionActions(state, sync, {
     onSetFirstTurn: (sessionId, prompt) => {
-      firstTurn = { sessionId, prompt };
+      firstTurns.set(sessionId, prompt);
     },
     onFallbackHome: () => applyRouteAndInspectorDefault("home"),
   });
@@ -256,6 +256,10 @@ export function createAppSessionActions(
   };
 
   const archiveSession = async (sessionId: string) => {
+    if (isOptimisticSessionId(sessionId)) {
+      dismissOptimisticSession(sessionId);
+      return;
+    }
     const cur = state.client();
     await cur.sessions.archive(sessionId);
     if (state.client() !== cur) return;
@@ -276,6 +280,7 @@ export function createAppSessionActions(
   };
 
   const renameSession = async (sessionId: string, title: string) => {
+    if (isOptimisticSessionId(sessionId)) return;
     const trimmed = title.trim();
     if (!trimmed) return;
     const cur = state.client();
@@ -291,6 +296,10 @@ export function createAppSessionActions(
   };
 
   const deleteSession = async (sessionId: string) => {
+    if (isOptimisticSessionId(sessionId)) {
+      dismissOptimisticSession(sessionId);
+      return;
+    }
     const cur = state.client();
     if (cur.sessions.delete) {
       await cur.sessions.delete(sessionId);
@@ -314,6 +323,7 @@ export function createAppSessionActions(
   };
 
   const moveSessionToProject = async (sessionId: string, targetCwd: string) => {
+    if (isOptimisticSessionId(sessionId)) return;
     const cur = state.client();
     if (!cur.sessions.moveToProject) return;
     const wasActive = state.activeSessionId() === sessionId;

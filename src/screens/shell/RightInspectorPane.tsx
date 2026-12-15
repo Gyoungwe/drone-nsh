@@ -165,7 +165,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
     <View
       testID={props.testID ?? "workbench-inspector"}
       style={{
-        ...(props.inSheet ? surfaceProps("chrome") : surfaceProps("chrome")),
+        ...(props.inSheet ? { backgroundColor: "transparent" } : surfaceProps("chrome")),
         width: props.inSheet ? "100%" : PAGE.inspector,
         minHeight: props.inSheet ? 280 : 0,
         flex: props.inSheet ? 1 : undefined,

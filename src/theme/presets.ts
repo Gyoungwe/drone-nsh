@@ -206,7 +206,7 @@ export function surfaceProps(
         return {
           backgroundColor: LIGHT_GLASS_PALETTE.popover,
           glassEffect: "regular",
-          glassTintColor: "rgba(251, 250, 247, 0.62)",
+          glassTintColor: "rgba(251, 250, 247, 0.80)",
           backdropFilter: "blur(22px)",
           borderColor: LIGHT_GLASS_PALETTE.border,
         };

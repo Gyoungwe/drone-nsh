@@ -721,7 +721,7 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
             const provModels = () => modelsForProvider(prov().provider);
             const allProvModels = () => allModelsForProvider(prov().provider);
             const enabledCount = () => allProvModels().filter((m) => m.enabled === true).length;
-            const isCollapsed = () => !expandedProviders().has(prov().provider);
+            const isCollapsed = () => query().length === 0 && !expandedProviders().has(prov().provider);
             const isBusy = () => busyProvider() === prov().provider;
             const isTesting = () => testingProvider() === prov().provider;
             const isSyncing = () => syncingProvider() === prov().provider;

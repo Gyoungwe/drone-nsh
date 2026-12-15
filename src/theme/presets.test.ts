@@ -1,5 +1,6 @@
 import { Storage } from "nsh";
 import { expect, test } from "nsh/test";
+import { modalStyle } from "../primitives/EditorialModal";
 import {
   buildDroneNshTheme,
   CHART_SERIES,
@@ -59,7 +60,19 @@ test("surfaceProps applies Liquid Glass to chrome/floating/pill but keeps readin
 
   const glassFloating = surfaceProps("floating", "light-glass");
   expect(glassFloating.glassEffect).toBe("regular");
+  expect(glassFloating.glassTintColor).toBe("rgba(251, 250, 247, 0.80)");
   expect(glassFloating.backdropFilter).toBe("blur(22px)");
+
+  resetThemeStateForTests("light-glass");
+  const lightGlassModal = modalStyle(520);
+  expect(lightGlassModal.glassEffect).toBe("regular");
+  expect(lightGlassModal.glassTintColor).toBe("rgba(251, 250, 247, 0.80)");
+  expect(lightGlassModal.backgroundColor).toBe(LIGHT_GLASS_PALETTE.popover);
+
+  resetThemeStateForTests("warm-alabaster");
+  const matteModal = modalStyle(520);
+  expect(matteModal.glassEffect).toBeUndefined();
+  expect(matteModal.backgroundColor).toBe(WARM_ALABASTER_PALETTE.popover);
 
   const glassPill = surfaceProps("pill", "light-glass");
   expect(glassPill.glassEffect).toBe("regular interactive");

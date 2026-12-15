@@ -40,6 +40,8 @@ export interface HomeScreenProps {
   onOpenLiterature?: () => void;
   /** Whether this keep-alive screen is currently visible. */
   active?: boolean;
+  /** Bumped whenever literature catalog mutates to immediately bypass the 30s SWR window. */
+  literatureRevision?: number;
   client?: import("../../client").DroneClient;
   /** Optional fixed date for EditorialClock (useful in tests). */
   now?: Date;
@@ -61,6 +63,8 @@ export function HomeScreen(props: HomeScreenProps) {
   const recentPaper = signal<LiteratureRecord | null>(null);
   const paperCount = signal<number>(0);
   let lastLitFetchAt = 0;
+  let lastLitClient: import("../../client").DroneClient | undefined;
+  let lastLitRevision: number | undefined;
 
   const activeProjectCwd = () => {
     const id = props.selectedProjectId;
@@ -89,19 +93,27 @@ export function HomeScreen(props: HomeScreenProps) {
     };
   });
 
-  // SWR fetch for Literature launch card summary
+  // SWR fetch for Literature launch card summary (invalidates immediately on client/catalog change or error)
   effect(() => {
     if (props.active === false) return;
     const activeClient = props.client;
+    const rev = props.literatureRevision;
     if (!activeClient?.literature?.list) return;
     const now = Date.now();
-    if (lastLitFetchAt > 0 && now - lastLitFetchAt < LITERATURE_SWR_TTL_MS) return;
-    lastLitFetchAt = now;
+    const fresh =
+      lastLitClient === activeClient &&
+      lastLitRevision === rev &&
+      lastLitFetchAt > 0 &&
+      now - lastLitFetchAt < LITERATURE_SWR_TTL_MS;
+    if (fresh) return;
     let cancelled = false;
     void activeClient.literature
       .list()
       .then((list) => {
         if (cancelled || !Array.isArray(list)) return;
+        lastLitClient = activeClient;
+        lastLitRevision = rev;
+        lastLitFetchAt = Date.now();
         paperCount.set(list.length);
         recentPaper.set(list[0] ?? null);
       })
@@ -125,9 +137,10 @@ export function HomeScreen(props: HomeScreenProps) {
           gap: PAGE.gap,
         }}
       >
-        <EditorialClock now={props.now} compact={props.compact} />
+        <EditorialClock now={props.now} active={props.active} compact={props.compact} />
 
         <ResearchComposer
+          active={props.active}
           project={props.project}
           projects={props.projects}
           selectedProjectId={props.selectedProjectId}

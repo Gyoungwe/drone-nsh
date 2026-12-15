@@ -36,6 +36,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const app = createDroneApp(config);
   const knowledgeRailForced = signal(false);
   const mobilePreviewOpen = signal(false);
+  const literatureRevision = signal(0);
   const isPhoneViewport = () => windowSize().width <= MOBILE_VIEWPORT_MAX_WIDTH;
 
   const pendingProposalsCount = () =>
@@ -67,6 +68,18 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
 
   effect(() => () => app.dispose());
 
+  const setInspectorOpen = (open: boolean) => {
+    if (!open) {
+      if (!app.requestCloseCustomInspector()) {
+        app.inspectorOpen.set(true);
+        return;
+      }
+      app.closeArtifactPreview();
+    }
+    app.inspectorOpen.set(open);
+    if (app.route() === "knowledge") knowledgeRailForced.set(open);
+  };
+
   // Register native desktop application menu & Dock menu (when supported)
   registerDesktopChrome({
     onNewSession: () => {
@@ -74,7 +87,10 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     },
     onToggleCommandPalette: () => app.toggleCommandPalette(),
     onToggleSidebar: () => app.sidebarOpen.update((v) => !v),
-    onToggleInspector: () => app.inspectorOpen.update((v) => !v),
+    onToggleInspector: () => {
+      if (app.route() === "literature" || (app.route() === "settings" && !app.customInspector())) return;
+      setInspectorOpen(!app.inspectorOpen());
+    },
     onRouteChange: app.setRoute,
   });
 
@@ -306,17 +322,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
             knowledgeRailForced() ||
             Boolean(app.proposalError()))
         }
-        onInspectorOpenChange={(open) => {
-          if (!open) {
-            if (!app.requestCloseCustomInspector()) {
-              app.inspectorOpen.set(true);
-              return;
-            }
-            app.closeArtifactPreview();
-          }
-          app.inspectorOpen.set(open);
-          if (app.route() === "knowledge") knowledgeRailForced.set(open);
-        }}
+        onInspectorOpenChange={setInspectorOpen}
         onOpenCommandPalette={app.openCommandPalette}
         statusBarItems={app.statusBarItems()}
       >
@@ -326,6 +332,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
               client={app.client()}
               testID="screen-home"
               active={app.route() === "home"}
+              literatureRevision={literatureRevision()}
               project={app.activeProject()?.name}
               projects={app.projects()}
               selectedProjectId={app.activeProject()?.id ?? null}
@@ -402,6 +409,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           <KeepAliveSlot testID="keepalive-knowledge" active={app.route() === "knowledge"}>
             <KnowledgeScreen
               testID="screen-knowledge"
+              active={app.route() === "knowledge"}
               stageWidth={stageWidth()}
               registerNoteGuard={app.registerNoteGuard}
               pendingCount={pendingProposalsCount()}
@@ -423,6 +431,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
             <LiteratureScreen
               testID="screen-literature"
               active={app.route() === "literature"}
+              onCatalogChanged={() => literatureRevision.update((n) => n + 1)}
               stageWidth={stageWidth()}
               client={app.client()}
             />

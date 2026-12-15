@@ -47,6 +47,7 @@ export interface LiteratureScreenProps {
   initialViewMode?: LiteratureViewMode;
   onAskDroneAboutPaper?: (paper: LiteratureRecord) => void;
   active?: boolean;
+  onCatalogChanged?: () => void;
   testID?: string;
 }
 
@@ -470,6 +471,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
   const handlePaperDeleted = (paperId: string) => {
     const remaining = allRecords().filter((r) => r.id !== paperId);
     allRecords.set(remaining);
+    props.onCatalogChanged?.();
     const nextChecked = new Set(checkedIds());
     nextChecked.delete(paperId);
     checkedIds.set(nextChecked);
@@ -617,6 +619,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
           verificationFilter.set("all");
         }
         importOpen.set(false);
+        props.onCatalogChanged?.();
         void inspectRecord(created.id);
       } catch (err) {
         if (props.client === activeClient) {
@@ -633,14 +636,8 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
   const tableCompact = () => effectiveStageWidth() < 1040;
   const detailPaneWidth = () =>
     isWide() ? Math.round(effectiveStageWidth() * 0.44) : effectiveStageWidth();
-  // Strict 0-idle WebView redline: unmount PDF WebView immediately when hidden in KeepAliveSlot
-  effect(() => {
-    if (props.active === false) {
-      previewOpen.set(false);
-      pdfPage.set(null);
-      previewLoading.set(false);
-    }
-  });
+  // Strict 0-idle WebView redline: unmount PDF WebView & cancel in-flight loads when hidden in KeepAliveSlot
+  effect(() => { if (props.active === false) closePreview(); });
   const inReaderMode = () => props.active !== false && previewOpen() && inspectedPaper() !== null;
   const hasActiveFilter = () => debouncedQuery().trim().length > 0 || categoryFilter() !== "all" || verificationFilter() !== "all";
   const activeQaHistory = (): readonly PaperQaTurn[] => {

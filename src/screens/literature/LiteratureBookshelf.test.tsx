@@ -25,6 +25,12 @@ describe("LiteratureBookshelf virtualized <List> (Perf P2)", () => {
     expect(resolveBookshelfColumns(560)).toBe(2);
     expect(resolveBookshelfColumns(960)).toBe(3);
 
+    expect(chunkBookshelfRows([], 3)).toEqual([]);
+    const singleRow = chunkBookshelfRows([makePaper(0)], 3);
+    expect(singleRow.length).toBe(1);
+    expect(singleRow[0]!.key).toBe("3:zotero-001");
+    expect(singleRow[0]!.trailingSpacers).toBe(2);
+
     const papers513 = Array.from({ length: 513 }, (_, i) => makePaper(i));
 
     const rows1 = chunkBookshelfRows(papers513, 1);

@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { buildApplicationMenuItems } from "./desktop-chrome";
 import {
   buildOptimisticMessages,
   createOptimisticSessionStore,
@@ -92,10 +93,11 @@ test("optimistic session store handles 0ms begin -> resolve handoff and fail -> 
   expect(store.get(pendingCreateId)?.errorMessage).toBe("backend busy");
   expect(store.get(pendingCreateId)?.promptText).toBe("请帮我检查 DESeq2 批次效应");
 
-  // Retry -> back to initializing -> resolves to real sessionId
+  // Retry -> back to initializing -> duplicate retry while initializing is ignored
   const retried = store.retry(pendingCreateId);
   expect(retried?.status).toBe("initializing");
   expect(retried?.errorMessage).toBeUndefined();
+  expect(store.retry(pendingCreateId)).toBeNull();
 
   let resolvedRealId: string | null = null;
   let sentPrompt: string | null = null;
@@ -131,4 +133,61 @@ test("optimistic session store handles 0ms begin -> resolve handoff and fail -> 
   expect(resolvedRealId).toBe("real-session-42");
   expect(sentPrompt).toBe("请帮我检查 DESeq2 批次效应");
   expect(store.get(pendingCreateId)).toBeNull();
+});
+
+test("dismissed optimistic session ignores late resolve and cross-platform app menu adapts macOS vs Windows", async () => {
+  const store = createOptimisticSessionStore();
+  const { pendingCreateId, entry } = store.begin({
+    title: "Dismissed Session",
+    cwd: "/research/rna",
+    botId: "bee",
+    promptText: "draft",
+    retryOptions: { title: "Dismissed Session", cwd: "/research/rna", botId: "bee", initialPrompt: "draft" },
+  });
+
+  let resolvedCount = 0;
+  let sentCount = 0;
+  await executeOptimisticSessionCreate(
+    pendingCreateId,
+    "bee",
+    "/research/rna",
+    entry.retryOptions,
+    {
+      store,
+      isCurrentClient: () => true,
+      createRemote: async () => {
+        store.dismiss(pendingCreateId);
+        return {
+          id: "ghost-session",
+          title: "Dismissed Session",
+          cwd: "/research/rna",
+          botId: "bee",
+          updatedAt: Date.now(),
+          messageCount: 0,
+          running: false,
+        };
+      },
+      sendInitialPrompt: () => { sentCount += 1; },
+      onResolved: () => { resolvedCount += 1; },
+      onFailed: () => {},
+      fallbackError: "failed",
+    },
+  );
+  expect(resolvedCount).toBe(0);
+  expect(sentCount).toBe(0);
+
+  const bindings = {
+    onNewSession: () => {},
+    onToggleCommandPalette: () => {},
+    onToggleSidebar: () => {},
+    onToggleInspector: () => {},
+    onRouteChange: () => {},
+  };
+  const macMenu = buildApplicationMenuItems(bindings, "macos");
+  expect(macMenu[0] && "label" in macMenu[0] ? macMenu[0].label : "").toBe("Drone");
+
+  const winMenu = buildApplicationMenuItems(bindings, "windows");
+  expect(winMenu.some((m) => "label" in m && m.label === "Drone")).toBe(false);
+  const winFile = winMenu[0];
+  expect(winFile && "submenu" in winFile && winFile.submenu?.some((item) => item && "role" in item && item.role === "quit")).toBe(true);
 });

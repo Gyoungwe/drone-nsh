@@ -1,4 +1,4 @@
-import { effect } from "nsh";
+import { effect, platform } from "nsh";
 import { isAvailable, Menu, type MenuItem } from "nsh/desktop";
 import { language } from "../i18n";
 import type { ShellRoute } from "../screens/shell";
@@ -16,25 +16,32 @@ export function isDesktopWindowHost(): boolean {
   return Boolean(isAvailable);
 }
 
-/** Build native application menu items (reactive to language & theme preset). */
+/** Build native application menu items (reactive to language & theme preset, cross-platform macOS/Windows). */
 export function buildApplicationMenuItems(
   bindings: DesktopChromeBindings,
+  os: string | undefined = platform?.os,
 ): readonly MenuItem[] {
   const zh = language() === "zh";
   const preset = droneThemePreset();
+  const isMac = os === "macos";
+  const macAppMenu: readonly MenuItem[] = isMac
+    ? [
+        {
+          label: "Drone",
+          submenu: [
+            { role: "about" },
+            { type: "separator" },
+            { role: "hide" },
+            { role: "hideOthers" },
+            { role: "showAll" },
+            { type: "separator" },
+            { role: "quit" },
+          ],
+        },
+      ]
+    : [];
   return [
-    {
-      label: "Drone",
-      submenu: [
-        { role: "about" },
-        { type: "separator" },
-        { role: "hide" },
-        { role: "hideOthers" },
-        { role: "showAll" },
-        { type: "separator" },
-        { role: "quit" },
-      ],
-    },
+    ...macAppMenu,
     {
       label: zh ? "文件" : "File",
       submenu: [
@@ -50,6 +57,7 @@ export function buildApplicationMenuItems(
         },
         { type: "separator" },
         { role: "close" },
+        ...(!isMac ? [{ type: "separator" as const }, { role: "quit" as const }] : []),
       ],
     },
     {
