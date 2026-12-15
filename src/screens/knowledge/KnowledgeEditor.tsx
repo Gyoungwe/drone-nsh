@@ -20,6 +20,7 @@ import {
 import { createEditorialMarkdownStyles, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { DiffPreviewCard } from "./DiffPreviewCard";
 import { kt } from "./strings";
+import { ArtifactCodeEditor, detectCodeEditorLanguage } from "../../app/ArtifactCodeEditor";
 
 export type KnowledgeEditorMode = "read" | "edit";
 
@@ -88,6 +89,7 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
   });
 
   const isDirty = () => props.document !== null && props.draft !== props.document.content;
+  const isCodeScript = () => detectCodeEditorLanguage(props.document?.path ?? "").isCode;
 
   // Bind Cmd+S / Ctrl+S in source mode to save immediately
   effect(() => {
@@ -632,21 +634,24 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
 
         {/* Reading / Source Canvas */}
         <View style={{ flex: 1, minHeight: 0, position: "relative" }}>
+          <If when={isCodeScript()}>
+            <ArtifactCodeEditor
+              testID="knowledge-script-editor"
+              path={props.document?.path ?? ""}
+              content={props.draft}
+              readOnly={props.mode === "read" || Boolean(props.applying)}
+              embedded={true}
+              active={props.active}
+              height={460}
+              onChange={(next) => { if (!props.applying) props.onDraftChange(next); }}
+            />
+          </If>
+          <If when={!isCodeScript()}>
           {/* Single paper surface scroll host (no inner nested gray box), kept alive across mode changes */}
-          <Scroll
-            testID="knowledge-scroll"
-            style={{
-              flex: 1,
-              backgroundColor: "transparent",
-            }}
-            contentStyle={{ paddingVertical: 8, paddingRight: 4 }}
-          >
+          <Scroll testID="knowledge-scroll" style={{ flex: 1, backgroundColor: "transparent" }} contentStyle={{ paddingVertical: 8, paddingRight: 4 }}>
             <If when={props.mode === "read"}>
               <View testID="knowledge-reader-view" style={{ gap: 14 }}>
-                <Each
-                  of={readerSections()}
-                  key={(_, i) => i}
-                >
+                <Each of={readerSections()} key={(_, i) => i}>
                   {(part, index) => (
                     <View ref={(node) => { props.anchors?.set(index(), node); }}>
                       <Each of={part().blocks} key={(_, i) => i}>
@@ -654,12 +659,7 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
                           <View>
                             <If when={Boolean(block().url)}>
                               <View style={{ alignItems: "flex-start", paddingVertical: 8 }}>
-                                <V2Button
-                                  size="xs"
-                                  variant="secondary"
-                                  testID={`knowledge-remote-${index()}-${position()}`}
-                                  onPress={() => { if (block().url) void openUrl(block().url!); }}
-                                >
+                                <V2Button size="xs" variant="secondary" testID={`knowledge-remote-${index()}-${position()}`} onPress={() => { if (block().url) void openUrl(block().url!); }}>
                                   {block().label}
                                 </V2Button>
                               </View>
@@ -695,20 +695,11 @@ export function KnowledgeEditor(props: KnowledgeEditorProps) {
                 placeholder={kt("kb.editorPlaceholder")}
                 onContentSizeChange={(event) => sourceHeight.set(Math.max(220, event.size.height + 16))}
                 onChange={(e) => { if (!props.applying) props.onDraftChange(e.value); }}
-                style={{
-                  ...fieldStyle({ multiline: true }),
-                  minHeight: Math.max(sourceHeight(), props.draft.split("\n").length * 20),
-                  borderWidth: 0,
-                  backgroundColor: "transparent",
-                  paddingHorizontal: 0,
-                  paddingVertical: 0,
-                  fontFamily: "monospace",
-                  fontSize: TYPOGRAPHY.fontSize.sm,
-                  lineHeight: 20,
-                }}
+                style={{ ...fieldStyle({ multiline: true }), minHeight: Math.max(sourceHeight(), props.draft.split("\n").length * 20), borderWidth: 0, backgroundColor: "transparent", paddingHorizontal: 0, paddingVertical: 0, fontFamily: "monospace", fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 20 }}
               />
             </If>
           </Scroll>
+          </If>
         </View>
       </If>
 

@@ -6,6 +6,26 @@
       "version": "0.1.0",
       "path": "ext/drone-host-nshm",
       "module": "drone-host-nshm"
+    },
+    {
+      "name": "nsh-graph",
+      "version": "0.6.0",
+      "source": "git+https://github.com/JetSquirrel/nsh-graph",
+      "commit": "160097043e92a738056b700aa8207f84629e4a10",
+      "dir": "github.com/JetSquirrel/nsh-graph/0.6.0",
+      "module": "nsh-graph/native",
+      "exports": {
+        "nsh-graph": "src/index.ts",
+        "nsh-graph/core": "src/core.ts"
+      }
+    },
+    {
+      "name": "nsh-icon",
+      "version": "0.2.5",
+      "source": "git+https://github.com/native-shell/nsh-icon",
+      "commit": "e546129b6306c8b526b4b24d0364ed604eb6fad3",
+      "dir": "github.com/native-shell/nsh-icon/0.2.5",
+      "module": "nsh-icon"
     }
   ]
 }

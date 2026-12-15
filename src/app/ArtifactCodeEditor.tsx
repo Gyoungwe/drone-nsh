@@ -1,0 +1,211 @@
+import { effect, keymap, signal, Text, View } from "nsh";
+import { Editor, Input, type EditorRef, type EditorSearchResult } from "nsh/base";
+import { language } from "../i18n";
+import { fieldStyle, MetaTag, StatusChip, V2Button } from "../primitives";
+import { droneFontSize, palette, RADIUS, TYPOGRAPHY } from "../theme";
+
+export interface CodeEditorLanguageInfo {
+  readonly isCode: boolean;
+  readonly language: string;
+  readonly label: string;
+}
+
+const CODE_LANG_MAP: Readonly<Record<string, { language: string; label: string }>> = {
+  r: { language: "r", label: "R" },
+  py: { language: "python", label: "Python" },
+  sh: { language: "bash", label: "Shell" },
+  bash: { language: "bash", label: "Bash" },
+  zsh: { language: "bash", label: "Zsh" },
+  nf: { language: "groovy", label: "Nextflow" },
+  smk: { language: "python", label: "Snakemake" },
+  ts: { language: "typescript", label: "TypeScript" },
+  tsx: { language: "tsx", label: "TSX" },
+  js: { language: "javascript", label: "JavaScript" },
+  jsx: { language: "jsx", label: "JSX" },
+  mjs: { language: "javascript", label: "JavaScript" },
+  cjs: { language: "javascript", label: "JavaScript" },
+  json: { language: "json", label: "JSON" },
+  jsonl: { language: "json", label: "JSONL" },
+  yaml: { language: "yaml", label: "YAML" },
+  yml: { language: "yaml", label: "YAML" },
+  toml: { language: "toml", label: "TOML" },
+  sql: { language: "sql", label: "SQL" },
+  wdl: { language: "wdl", label: "WDL" },
+  cwl: { language: "yaml", label: "CWL" },
+  css: { language: "css", label: "CSS" },
+  rs: { language: "rust", label: "Rust" },
+  go: { language: "go", label: "Go" },
+  xml: { language: "xml", label: "XML" },
+  dockerfile: { language: "dockerfile", label: "Dockerfile" },
+};
+
+/** Detects whether a path/filename should open in the native `<Editor>` and maps its language. */
+export function detectCodeEditorLanguage(pathOrTitle: string): CodeEditorLanguageInfo {
+  const clean = pathOrTitle.trim().split(/[?#]/, 1)[0] ?? "";
+  const base = clean.slice(Math.max(clean.lastIndexOf("/"), clean.lastIndexOf("\\")) + 1);
+  const lower = base.toLowerCase();
+  if (lower === "dockerfile") return { isCode: true, language: "dockerfile", label: "Dockerfile" };
+  if (lower === "snakefile") return { isCode: true, language: "python", label: "Snakemake" };
+  const dot = lower.lastIndexOf(".");
+  if (dot > 0 && dot < lower.length - 1) {
+    const ext = lower.slice(dot + 1);
+    const hit = CODE_LANG_MAP[ext];
+    if (hit) return { isCode: true, ...hit };
+  }
+  return { isCode: false, language: "text", label: "Text" };
+}
+
+export interface ArtifactCodeEditorProps {
+  readonly path: string;
+  readonly content: string;
+  readonly language?: string;
+  readonly readOnly?: boolean;
+  readonly height?: number;
+  readonly active?: boolean;
+  /** When true, parent owns draft/save chrome (e.g. KnowledgeEditor). */
+  readonly embedded?: boolean;
+  readonly onChange?: (next: string) => void;
+  readonly onSave?: (next: string) => Promise<void> | void;
+  readonly testID?: string;
+}
+
+/**
+ * Native `<Editor>` wrapper for scripts & source code (`.R`, `.py`, `.sh`, `.nf`, `.smk`, `.ts`, `.wdl`, `.cwl`, ...).
+ * Provides syntax highlighting, line numbers, folding, find & replace, `droneFontSize()` scaling,
+ * dirty status tracking, and `Cmd+S` save.
+ */
+export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
+  const isZh = () => language() === "zh";
+  const detected = () => detectCodeEditorLanguage(props.path);
+  const editorLang = () => props.language || detected().language;
+
+  const draft = signal(props.content);
+  const savedSnapshot = signal(props.content);
+  const saving = signal(false);
+  const saveError = signal<string | null>(null);
+  const savedFlash = signal(false);
+  const showFind = signal(false);
+  const findQuery = signal("");
+  const replaceText = signal("");
+  const searchResult = signal<EditorSearchResult | null>(null);
+  let editorRef: EditorRef | undefined;
+
+  effect(() => {
+    void props.path;
+    const next = props.content;
+    if (props.embedded) {
+      draft.set(next);
+      return;
+    }
+    draft.set(next);
+    savedSnapshot.set(next);
+    saveError.set(null);
+    savedFlash.set(false);
+  });
+
+  const isDirty = () => !props.embedded && draft() !== savedSnapshot();
+
+  const handleSave = async () => {
+    if (props.readOnly || saving() || !props.onSave) return;
+    if (!props.embedded && !isDirty()) return;
+    saving.set(true);
+    saveError.set(null);
+    try {
+      const value = draft();
+      await props.onSave(value);
+      savedSnapshot.set(value);
+      savedFlash.set(true);
+      setTimeout(() => savedFlash.set(false), 1600);
+    } catch (err) {
+      saveError.set(err instanceof Error ? err.message : String(err ?? (isZh() ? "保存失败" : "Save failed")));
+    } finally {
+      saving.set(false);
+    }
+  };
+
+  effect(() => {
+    if (props.active === false) return;
+    return keymap.bind({
+      "mod+f": () => showFind.set(true),
+      ...(props.embedded || !props.onSave
+        ? {}
+        : { "mod+s": () => { void handleSave(); } }),
+    });
+  });
+
+  const fontSize = () => Math.max(11, droneFontSize() - 1);
+  const lineHeight = () => Math.round(fontSize() * 1.52);
+
+  return (
+    <View testID={props.testID ?? "artifact-code-editor"} style={{ borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().stageCard, overflow: "hidden", height: props.height ?? 380 }}>
+      <View testID="artifact-code-editor-toolbar" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: palette().border, backgroundColor: palette().surface }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <MetaTag testID="artifact-code-lang-badge">{detected().label}</MetaTag>
+          <If when={!props.embedded && isDirty()}>
+            <StatusChip tone="warn" testID="artifact-code-dirty-chip">{isZh() ? "未保存" : "Unsaved"}</StatusChip>
+          </If>
+          <If when={!props.embedded && savedFlash()}>
+            <StatusChip tone="ok" testID="artifact-code-saved-chip">{isZh() ? "已保存" : "Saved"}</StatusChip>
+          </If>
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <V2Button testID="artifact-code-find-toggle" variant={showFind() ? "secondary" : "ghost"} size="xs" onPress={() => showFind.set(!showFind())}>
+            {isZh() ? "查找替换" : "Find"}
+          </V2Button>
+          <If when={!props.embedded && Boolean(props.onSave) && !props.readOnly}>
+            <V2Button testID="artifact-code-save-btn" variant="primary" size="xs" busy={saving()} disabled={!isDirty() || saving()} onPress={() => void handleSave()}>
+              {isZh() ? "保存 ⌘S" : "Save ⌘S"}
+            </V2Button>
+          </If>
+        </View>
+      </View>
+
+      <If when={showFind()}>
+        <View testID="artifact-code-find-bar" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: palette().border, backgroundColor: palette().surfaceSubtle }}>
+          <Input testID="artifact-code-find-input" value={findQuery()} placeholder={isZh() ? "查找…" : "Find…"} onChange={(e) => findQuery.set(e.value)} onSubmit={() => editorRef?.run("findNext")} style={{ ...fieldStyle({ density: "compact" }), flex: 1, minWidth: 110 }} />
+          <If when={!props.readOnly}>
+            <Input testID="artifact-code-replace-input" value={replaceText()} placeholder={isZh() ? "替换为…" : "Replace…"} onChange={(e) => replaceText.set(e.value)} style={{ ...fieldStyle({ density: "compact" }), flex: 1, minWidth: 110 }} />
+          </If>
+          <If when={Boolean(findQuery()) && searchResult() !== null}>
+            <Text style={{ fontSize: 11, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+              {`${(searchResult()?.current ?? -1) + 1}/${searchResult()?.count ?? 0}`}
+            </Text>
+          </If>
+          <V2Button testID="artifact-code-find-prev" variant="ghost" size="xs" onPress={() => editorRef?.run("findPrevious")}>↑</V2Button>
+          <V2Button testID="artifact-code-find-next" variant="ghost" size="xs" onPress={() => editorRef?.run("findNext")}>↓</V2Button>
+          <If when={!props.readOnly}>
+            <V2Button testID="artifact-code-replace-all" variant="secondary" size="xs" onPress={() => void editorRef?.replaceAll(replaceText())}>{isZh() ? "全部替换" : "Replace All"}</V2Button>
+          </If>
+        </View>
+      </If>
+
+      <If when={saveError() !== null}>
+        <View style={{ paddingHorizontal: 10, paddingVertical: 4, backgroundColor: palette().destructiveSurface }}>
+          <Text testID="artifact-code-save-error" style={{ fontSize: 11, color: palette().destructive }}>{saveError() ?? ""}</Text>
+        </View>
+      </If>
+
+      <Editor
+        ref={(r) => { editorRef = r; }}
+        testID="artifact-code-native-editor"
+        value={draft()}
+        language={editorLang()}
+        readOnly={Boolean(props.readOnly)}
+        lineNumbers={true} folding={true} autoClose={true} autoIndent={true} activeLine={true} indentGuides={true}
+        fontSize={fontSize()} lineHeight={lineHeight()}
+        search={findQuery() ? { query: findQuery() } : null}
+        onSearchChange={(e) => searchResult.set(e.result)}
+        onFindWithSelection={(e) => { showFind.set(true); findQuery.set(e.query); }}
+        onChange={(e) => { draft.set(e.value); props.onChange?.(e.value); }}
+        styles={{
+          gutter: { backgroundColor: palette().surface, color: palette().inkSubtle },
+          lineNumber: { color: palette().inkSubtle },
+          activeLineNumber: { color: palette().ink },
+          activeLine: { backgroundColor: palette().surfaceSubtle },
+          content: { backgroundColor: palette().stageCard, color: palette().ink },
+        }}
+        style={{ flex: 1, minHeight: 160 }}
+      />
+    </View>
+  );
+}

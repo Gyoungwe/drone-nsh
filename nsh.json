@@ -7,6 +7,14 @@
   "dependencies": {
     "drone-host-nshm": {
       "path": "ext/drone-host-nshm"
+    },
+    "nsh-icon": {
+      "github": "native-shell/nsh-icon",
+      "version": "^0.2.5"
+    },
+    "nsh-graph": {
+      "github": "JetSquirrel/nsh-graph",
+      "version": "^0.6.0"
     }
   },
   "capabilities": {
