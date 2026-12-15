@@ -13,7 +13,7 @@ const MAX_WRITE_BYTES: usize = 256 * 1024;
 
 #[cfg(unix)]
 const ENV_ALLOWLIST: &[&str] = &[
-    "HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "LC_ALL", "LC_CTYPE",
+    "HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "LC_CTYPE",
     "TMPDIR", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR",
 ];
 #[cfg(windows)]
@@ -38,48 +38,159 @@ fn resolve_cwd(cwd: &str) -> Result<PathBuf, String> {
     if !p.is_dir() { return Err("Working directory does not exist".into()); }
     Ok(p.to_path_buf())
 }
-fn validate_ssh_target(target: &str) -> Result<(), String> {
+fn is_safe_ident(s: &str) -> bool {
+    !s.is_empty()
+        && !s.starts_with('-')
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+fn validate_ipv6_host(raw: &str) -> Result<&str, String> {
+    let (addr, zone) = raw.split_once('%').map_or((raw, None), |(a, z)| (a, Some(z)));
+    addr.parse::<std::net::Ipv6Addr>().map_err(|_| "Invalid SSH host".to_string())?;
+    if zone.is_some_and(|z| !is_safe_ident(z)) {
+        return Err("Invalid SSH host".into());
+    }
+    Ok(raw)
+}
+/// Validate `target` (`host` or `user@host`) and return a normalized OpenSSH destination.
+/// Bracketed IPv6 hosts like `[::1]` are validated strictly and unbracketed for direct `ssh -- <dest>`.
+fn validate_ssh_target(target: &str) -> Result<String, String> {
     if target.is_empty() || target.len() > 255 || target.starts_with('-')
         || target.bytes().any(|b| b <= 0x20 || b == 0x7f)
-    { return Err("Invalid SSH target".into()); }
-    let (user, host) = target.split_once('@').map_or((None, target), |(u, h)| (Some(u), h));
-    if let Some(u) = user {
-        if u.is_empty() || u.starts_with('-')
-            || !u.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-        { return Err("Invalid SSH user".into()); }
+    {
+        return Err("Invalid SSH target".into());
     }
-    if host.is_empty() || host.starts_with('-') || host.contains('@') { return Err("Invalid SSH host".into()); }
-    let host_ok = if let Some(ip6) = host.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-        !ip6.is_empty() && ip6.bytes().all(|b| b.is_ascii_hexdigit() || matches!(b, b':' | b'.' | b'%'))
+    let (user, host) = target.split_once('@').map_or((None, target), |(u, h)| (Some(u), h));
+    if user.is_some_and(|u| !is_safe_ident(u)) {
+        return Err("Invalid SSH user".into());
+    }
+    if host.is_empty() || host.starts_with('-') || host.contains('@') {
+        return Err("Invalid SSH host".into());
+    }
+    let normalized_host = if host.starts_with('[') || host.ends_with(']') {
+        let inner = host
+            .strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+            .ok_or_else(|| "Invalid SSH host".to_string())?;
+        validate_ipv6_host(inner)?
+    } else if host.contains(':') {
+        validate_ipv6_host(host)?
     } else {
-        host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':'))
+        if !is_safe_ident(host) || !host.bytes().any(|b| b.is_ascii_alphanumeric()) {
+            return Err("Invalid SSH host".into());
+        }
+        host
     };
-    if !host_ok { return Err("Invalid SSH host".into()); }
-    Ok(())
+    Ok(match user {
+        Some(u) => format!("{u}@{normalized_host}"),
+        None => normalized_host.to_owned(),
+    })
+}
+
+#[cfg(unix)]
+fn is_executable_file(p: &Path) -> bool {
+    if !p.is_absolute() {
+        return false;
+    }
+    let Ok(meta) = std::fs::metadata(p) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c_path) = std::ffi::CString::new(p.as_os_str().as_bytes()) else {
+        return false;
+    };
+    unsafe { libc::access(c_path.as_ptr(), libc::X_OK) == 0 }
 }
 
 #[cfg(unix)]
 fn resolve_default_shell() -> String {
-    use std::os::unix::fs::PermissionsExt;
-    let is_exec = |p: &Path| std::fs::metadata(p).map(|m| m.is_file() && (m.permissions().mode() & 0o111) != 0).unwrap_or(false);
-    if let Ok(sh) = std::env::var("SHELL") {
-        if !sh.is_empty() && !has_ctrl(&sh) && is_exec(Path::new(&sh)) { return sh; }
+    if let Some(sh) = std::env::var("SHELL")
+        .ok()
+        .filter(|sh| !sh.is_empty() && !has_ctrl(sh) && is_executable_file(Path::new(sh)))
+    {
+        return sh;
     }
-    ["/bin/zsh", "/bin/bash", "/bin/sh"].into_iter().find(|c| is_exec(Path::new(c))).unwrap_or("/bin/sh").into()
+    ["/bin/zsh", "/bin/bash", "/bin/sh"]
+        .into_iter()
+        .find(|c| is_executable_file(Path::new(c)))
+        .unwrap_or("/bin/sh")
+        .into()
+}
+
+#[cfg(unix)]
+fn resolve_ssh_binary() -> String {
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            if !dir.is_absolute() {
+                continue;
+            }
+            let candidate = dir.join("ssh");
+            if let Some(s) = is_executable_file(&candidate).then(|| candidate.to_str()).flatten() {
+                return s.to_owned();
+            }
+        }
+    }
+    ["/usr/bin/ssh", "/bin/ssh"]
+        .into_iter()
+        .find(|c| is_executable_file(Path::new(c)))
+        .unwrap_or("/usr/bin/ssh")
+        .into()
+}
+
+#[cfg(windows)]
+fn find_in_absolute_path(names: &[&str]) -> Option<String> {
+    let path_var = std::env::var_os("PATH")?;
+    for &name in names {
+        for dir in std::env::split_paths(&path_var) {
+            if !dir.is_absolute() {
+                continue;
+            }
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate.to_string_lossy().into_owned());
+            }
+        }
+    }
+    None
 }
 
 #[cfg(windows)]
 fn resolve_default_shell() -> String {
-    let path_var = std::env::var_os("PATH").unwrap_or_default();
-    for name in ["pwsh.exe", "powershell.exe", "cmd.exe"] {
-        if let Some(found) = std::env::split_paths(&path_var).map(|d| d.join(name)).find(|p| p.is_file()) {
-            return found.to_string_lossy().into_owned();
+    if let Some(found) = find_in_absolute_path(&["pwsh.exe", "powershell.exe", "cmd.exe"]) {
+        return found;
+    }
+    if let Some(comspec) = std::env::var("ComSpec")
+        .ok()
+        .filter(|s| !s.is_empty() && !has_ctrl(s) && Path::new(s).is_absolute() && Path::new(s).is_file())
+    {
+        return comspec;
+    }
+    if let Ok(sysroot) = std::env::var("SystemRoot") {
+        let fallback = PathBuf::from(sysroot).join("System32").join("cmd.exe");
+        if fallback.is_absolute() && fallback.is_file() {
+            return fallback.to_string_lossy().into_owned();
         }
     }
-    std::env::var("ComSpec").unwrap_or_else(|_| "cmd.exe".into())
+    "cmd.exe".into()
 }
 
-fn apply_sanitized_env(cmd: &mut CommandBuilder) {
+#[cfg(windows)]
+fn resolve_ssh_binary() -> String {
+    if let Some(found) = find_in_absolute_path(&["ssh.exe"]) {
+        return found;
+    }
+    if let Ok(sysroot) = std::env::var("SystemRoot") {
+        let fallback = PathBuf::from(sysroot).join("System32").join("OpenSSH").join("ssh.exe");
+        if fallback.is_absolute() && fallback.is_file() {
+            return fallback.to_string_lossy().into_owned();
+        }
+    }
+    "ssh.exe".into()
+}
+
+fn apply_sanitized_env(cmd: &mut CommandBuilder, shell_override: Option<&str>) {
     cmd.env_clear();
     let mut has_lang = false;
     for &key in ENV_ALLOWLIST {
@@ -88,6 +199,13 @@ fn apply_sanitized_env(cmd: &mut CommandBuilder) {
             cmd.env(key, val);
         }
     }
+    #[cfg(unix)]
+    {
+        let shell = shell_override.map(str::to_owned).unwrap_or_else(resolve_default_shell);
+        cmd.env("SHELL", shell);
+    }
+    #[cfg(not(unix))]
+    let _ = shell_override;
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     if !has_lang { cmd.env("LANG", "en_US.UTF-8"); }
@@ -104,7 +222,12 @@ fn decode_utf8_incremental(pending: &mut Vec<u8>, chunk: &[u8]) -> String {
             Ok(valid) => { out.push_str(valid); break; }
             Err(err) => {
                 let n = err.valid_up_to();
-                if n > 0 { out.push_str(std::str::from_utf8(&input[pos..pos + n]).unwrap()); pos += n; }
+                if n > 0 {
+                    if let Ok(valid) = std::str::from_utf8(&input[pos..pos + n]) {
+                        out.push_str(valid);
+                    }
+                    pos += n;
+                }
                 match err.error_len() {
                     Some(bad) => { out.push('\u{FFFD}'); pos += bad; }
                     None => { pending.extend_from_slice(&input[pos..]); break; }
@@ -201,18 +324,17 @@ impl PtyQueue {
         let mut dropped_waker: Option<Waker> = None;
         let outcome = {
             let mut q = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(id) = *waiter_id {
-                if let Some(idx) = q.waiters.iter().position(|(wid, _)| *wid == id) {
-                    dropped_waker = Some(q.waiters.swap_remove(idx).1);
-                }
+            if let Some(idx) = waiter_id.and_then(|id| q.waiters.iter().position(|(wid, _)| *wid == id)) {
+                dropped_waker = Some(q.waiters.swap_remove(idx).1);
             }
             if q.closed {
                 *waiter_id = None;
                 Poll::Ready(Err("PTY closed".into()))
             } else if let Some(mut combined) = q.items.pop_front() {
-                while let Some(front) = q.items.front() {
-                    if combined.len() + front.len() > COALESCE_LIMIT { break; }
-                    combined.push_str(&q.items.pop_front().unwrap());
+                while q.items.front().is_some_and(|front| combined.len() + front.len() <= COALESCE_LIMIT) {
+                    if let Some(next) = q.items.pop_front() {
+                        combined.push_str(&next);
+                    }
                 }
                 *waiter_id = None;
                 self.not_full.notify_all();
@@ -251,6 +373,62 @@ impl Drop for NextChunkFuture {
     fn drop(&mut self) { if let Some(id) = self.waiter_id.take() { self.queue.cancel_waiter(id); } }
 }
 
+fn terminate_and_reap_child(
+    child: &mut Box<dyn Child + Send + Sync>,
+    master: Option<Box<dyn MasterPty + Send>>,
+) {
+    #[cfg(unix)]
+    {
+        let self_pid = unsafe { libc::getpid() };
+        let self_pgrp = unsafe { libc::getpgrp() };
+        let self_sid = unsafe { libc::getsid(0) };
+        let is_safe_target = |id: libc::pid_t| {
+            id > 1 && id != self_pid && id != self_pgrp && id != self_sid
+        };
+        let child_pid = child.process_id().map(|p| p as libc::pid_t);
+        let fg_pgid = master.as_ref().and_then(|m| m.process_group_leader());
+
+        // Only signal a distinct foreground process group if it belongs to this PTY's session.
+        if let Some(fg) = fg_pgid.filter(|&fg| {
+            child_pid.is_some_and(|cpid| fg != cpid && is_safe_target(fg) && unsafe { libc::getsid(fg) } == cpid)
+        }) {
+            unsafe {
+                libc::kill(-fg, libc::SIGHUP);
+                libc::kill(-fg, libc::SIGKILL);
+            }
+        }
+
+        if let Some(cpid) = child_pid {
+            if is_safe_target(cpid) {
+                // portable-pty calls setsid() before exec, making cpid its own session/pgid leader.
+                // Guard against ever signalling our own host process group.
+                let cpgid = unsafe { libc::getpgid(cpid) };
+                if cpgid != self_pgrp && (cpgid == cpid || cpgid == -1) {
+                    unsafe {
+                        libc::kill(-cpid, libc::SIGHUP);
+                        libc::kill(-cpid, libc::SIGKILL);
+                    }
+                }
+                // Direct PID fallback in case child moved itself out of process group cpid.
+                unsafe {
+                    libc::kill(cpid, libc::SIGKILL);
+                }
+            }
+        } else {
+            let _ = child.kill();
+        }
+
+        drop(master);
+        let _ = child.wait();
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = child.kill();
+        drop(master);
+        let _ = child.wait();
+    }
+}
+
 /// Cross-platform native PTY session backed by `portable-pty` with zero-poll async reads.
 #[class]
 pub struct TerminalPty {
@@ -262,14 +440,33 @@ pub struct TerminalPty {
 
 impl TerminalPty {
     fn spawn_command(cmd: CommandBuilder, cols: u16, rows: u16) -> Result<Self, String> {
-        let pair = native_pty_system().openpty(clamp_size(cols, rows)).map_err(|e| format!("Failed to open PTY: {e}"))?;
-        let child = pair.slave.spawn_command(cmd).map_err(|e| format!("Failed to spawn PTY command: {e}"))?;
+        let pair = native_pty_system()
+            .openpty(clamp_size(cols, rows))
+            .map_err(|e| format!("Failed to open PTY: {e}"))?;
+        let mut child = pair
+            .slave
+            .spawn_command(cmd)
+            .map_err(|e| format!("Failed to spawn PTY command: {e}"))?;
         drop(pair.slave);
-        let mut reader = pair.master.try_clone_reader().map_err(|e| format!("Failed to clone PTY reader: {e}"))?;
-        let writer = pair.master.take_writer().map_err(|e| format!("Failed to take PTY writer: {e}"))?;
+        let master = pair.master;
+        let mut reader = match master.try_clone_reader() {
+            Ok(r) => r,
+            Err(e) => {
+                terminate_and_reap_child(&mut child, Some(master));
+                return Err(format!("Failed to clone PTY reader: {e}"));
+            }
+        };
+        let writer = match master.take_writer() {
+            Ok(w) => w,
+            Err(e) => {
+                drop(reader);
+                terminate_and_reap_child(&mut child, Some(master));
+                return Err(format!("Failed to take PTY writer: {e}"));
+            }
+        };
         let queue = Arc::new(PtyQueue::new());
         let reader_queue = Arc::clone(&queue);
-        thread::Builder::new().name("drone-pty-reader".into()).spawn(move || {
+        if let Err(e) = thread::Builder::new().name("drone-pty-reader".into()).spawn(move || {
             let (mut buf, mut pending) = ([0u8; READ_BUF_SIZE], Vec::new());
             loop {
                 match reader.read(&mut buf) {
@@ -280,10 +477,21 @@ impl TerminalPty {
                     Err(_) => break,
                 }
             }
-            if !pending.is_empty() { let _ = reader_queue.push(String::from_utf8_lossy(&pending).into_owned()); }
+            if !pending.is_empty() {
+                let _ = reader_queue.push(String::from_utf8_lossy(&pending).into_owned());
+            }
             reader_queue.mark_eof();
-        }).map_err(|e| format!("Failed to start PTY reader thread: {e}"))?;
-        Ok(Self { master: Mutex::new(Some(pair.master)), writer: Mutex::new(Some(writer)), child: Some(child), queue })
+        }) {
+            drop(writer);
+            terminate_and_reap_child(&mut child, Some(master));
+            return Err(format!("Failed to start PTY reader thread: {e}"));
+        }
+        Ok(Self {
+            master: Mutex::new(Some(master)),
+            writer: Mutex::new(Some(writer)),
+            child: Some(child),
+            queue,
+        })
     }
 }
 
@@ -291,20 +499,21 @@ impl TerminalPty {
 impl TerminalPty {
     /// Spawn an interactive local shell PTY in `cwd` (or user home when empty).
     pub fn spawn_shell(cwd: String, cols: u16, rows: u16) -> Result<Self, String> {
-        let mut cmd = CommandBuilder::new(resolve_default_shell());
+        let shell = resolve_default_shell();
+        let mut cmd = CommandBuilder::new(&shell);
         cmd.cwd(resolve_cwd(&cwd)?);
-        apply_sanitized_env(&mut cmd);
+        apply_sanitized_env(&mut cmd, Some(&shell));
         Self::spawn_command(cmd, cols, rows)
     }
     /// Spawn a direct argv `ssh` PTY to a validated `host` or `user@host` target.
     pub fn spawn_ssh(target: String, port: u16, cwd_hint: String, cols: u16, rows: u16) -> Result<Self, String> {
-        validate_ssh_target(&target)?;
+        let normalized_target = validate_ssh_target(&target)?;
         if has_ctrl(&cwd_hint) { return Err("Invalid cwd hint".into()); }
-        let mut cmd = CommandBuilder::new("ssh");
+        let mut cmd = CommandBuilder::new(resolve_ssh_binary());
         if port > 0 { cmd.args(["-p", &port.to_string()]); }
-        cmd.args(["--", &target]);
+        cmd.args(["--", &normalized_target]);
         cmd.cwd(if !cwd_hint.is_empty() && Path::new(&cwd_hint).is_dir() { PathBuf::from(&cwd_hint) } else { default_home_dir() });
-        apply_sanitized_env(&mut cmd);
+        apply_sanitized_env(&mut cmd, None);
         Self::spawn_command(cmd, cols, rows)
     }
     /// Asynchronously wait for the next UTF-8 output chunk without polling; rejects on EOF/close.
@@ -334,16 +543,8 @@ impl TerminalPty {
         self.queue.close();
         self.writer.lock().unwrap_or_else(|e| e.into_inner()).take();
         let master = self.master.lock().unwrap_or_else(|e| e.into_inner()).take();
-        #[cfg(unix)]
-        let fg_pgid = master.as_ref().and_then(|m| m.process_group_leader());
         if let Some(mut child) = self.child.take() {
-            #[cfg(unix)]
-            for id in [fg_pgid, child.process_id().map(|p| p as i32)].into_iter().flatten().filter(|&p| p > 1) {
-                unsafe { libc::kill(-id, libc::SIGHUP); libc::kill(-id, libc::SIGKILL); }
-            }
-            let _ = child.kill();
-            drop(master);
-            let _ = child.wait();
+            terminate_and_reap_child(&mut child, master);
         } else {
             drop(master);
         }
@@ -354,8 +555,9 @@ impl Drop for TerminalPty { fn drop(&mut self) { self.close(); } }
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::task::Wake;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     struct ThreadWaker(thread::Thread);
     impl Wake for ThreadWaker {
@@ -374,20 +576,98 @@ mod tests {
     }
     #[test]
     fn rejects_ssh_injection_and_invalid_cwd() {
-        assert!(TerminalPty::spawn_ssh("-oProxyCommand=evil".into(), 0, "".into(), 80, 24).is_err());
-        assert!(TerminalPty::spawn_ssh("host; rm -rf /".into(), 0, "".into(), 80, 24).is_err());
-        assert!(TerminalPty::spawn_ssh("user@-bad".into(), 22, "".into(), 80, 24).is_err());
+        for bad in [
+            "",
+            "-oProxyCommand=evil",
+            "host; rm -rf /",
+            "user@-bad",
+            "-user@host",
+            "a@b@c",
+            "host name",
+            "host\n",
+            "host\0",
+            "host\x7f",
+            "[%CAFE%]",
+            "[::1",
+            "::1]",
+            "[not-ipv6]",
+            "host:22",
+            "user@",
+            "@host",
+            "...",
+            "user@[::1%-bad]",
+        ] {
+            assert!(
+                validate_ssh_target(bad).is_err(),
+                "expected invalid SSH target to be rejected: {bad:?}"
+            );
+            assert!(
+                TerminalPty::spawn_ssh(bad.into(), 0, "".into(), 80, 24).is_err(),
+                "spawn_ssh must reject {bad:?}"
+            );
+        }
+        assert!(TerminalPty::spawn_ssh("localhost".into(), 0, "/tmp\nid".into(), 80, 24).is_err());
+        assert!(TerminalPty::spawn_ssh("localhost".into(), 0, "/tmp\0id".into(), 80, 24).is_err());
         assert!(TerminalPty::spawn_shell("/nonexistent/path/xyz_drone_test".into(), 80, 24).is_err());
-        assert!(validate_ssh_target("ubuntu@10.0.0.5").is_ok());
-        assert!(validate_ssh_target("root@[::1]").is_ok());
+        assert!(TerminalPty::spawn_shell("/tmp\nid".into(), 80, 24).is_err());
+        assert_eq!(validate_ssh_target("ubuntu@10.0.0.5").unwrap(), "ubuntu@10.0.0.5");
+        assert_eq!(validate_ssh_target("root@[::1]").unwrap(), "root@::1");
+        assert_eq!(validate_ssh_target("[::1]").unwrap(), "::1");
+        assert_eq!(validate_ssh_target("root@[fe80::1%en0]").unwrap(), "root@fe80::1%en0");
+        assert_eq!(validate_ssh_target("fe80::1%eth0").unwrap(), "fe80::1%eth0");
     }
     #[test]
-    fn incremental_utf8_preserves_multibyte_chars_across_chunks() {
+    fn incremental_utf8_preserves_multibyte_chars_and_handles_invalid_and_truncated_bytes() {
         let src = "你好世界🚀终端测试";
-        let (mut pending, mut assembled) = (Vec::new(), String::new());
-        for piece in src.as_bytes().chunks(2) { assembled.push_str(&decode_utf8_incremental(&mut pending, piece)); }
+        for step in [1usize, 2, 3] {
+            let (mut pending, mut assembled) = (Vec::new(), String::new());
+            for piece in src.as_bytes().chunks(step) {
+                assembled.push_str(&decode_utf8_incremental(&mut pending, piece));
+            }
+            assert!(pending.is_empty());
+            assert_eq!(assembled, src);
+        }
+
+        // Invalid bytes, overlong sequence, and truncated prefix followed by ASCII must not loop or panic.
+        let mut pending = Vec::new();
+        let part1 = decode_utf8_incremental(&mut pending, &[0xFF, 0x80, 0xC0, 0xAF, 0xE4, 0xB8]);
+        assert_eq!(part1, "\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}");
+        assert_eq!(pending, vec![0xE4, 0xB8]);
+
+        let part2 = decode_utf8_incremental(&mut pending, b"OK");
+        assert_eq!(part2, "\u{FFFD}OK");
         assert!(pending.is_empty());
-        assert_eq!(assembled, src);
+
+        // Truncated tail byte at EOF flushed cleanly with lossy decode.
+        let part3 = decode_utf8_incremental(&mut pending, &[0xF0, 0x9F]);
+        assert!(part3.is_empty());
+        assert_eq!(pending, vec![0xF0, 0x9F]);
+        assert_eq!(String::from_utf8_lossy(&pending), "\u{FFFD}");
+    }
+    #[test]
+    fn recent_output_and_ring_buffer_never_panic_on_multibyte_boundaries() {
+        let queue = PtyQueue::new();
+        let sample = "你好世界🚀终端测试";
+        assert!(queue.push(sample.into()));
+        for max_bytes in 0..=(sample.len() as u32 + 4) {
+            let out = queue.recent_output(max_bytes);
+            assert!(out.len() <= max_bytes as usize);
+            assert!(sample.ends_with(&out));
+        }
+        assert_eq!(queue.recent_output(0), "");
+        assert_eq!(queue.recent_output(1), "");
+        assert_eq!(queue.recent_output(2), "");
+        assert_eq!(queue.recent_output(3), "试");
+
+        // Overflow 64 KiB ring buffer with 3-byte Chinese chars; must stay <= RECENT_CAPACITY and valid UTF-8.
+        let block = "测".repeat(1024); // 3072 bytes
+        for _ in 0..30 {
+            assert!(queue.push(block.clone()));
+        }
+        let full = queue.recent_output(u32::MAX);
+        assert!(full.len() <= RECENT_CAPACITY);
+        assert!(full.len() >= RECENT_CAPACITY - 3);
+        assert!(full.chars().all(|c| c == '测'));
     }
     #[test]
     fn close_wakes_pending_next_chunk_without_deadlock() {
@@ -398,22 +678,157 @@ mod tests {
         t.join().expect("closer thread");
         assert_eq!(err, "PTY closed");
     }
+    #[test]
+    fn concurrent_waiters_reentrant_waker_and_backpressure_unblock_without_deadlock() {
+        struct CountingWaker(AtomicUsize);
+        impl Wake for CountingWaker {
+            fn wake(self: Arc<Self>) { self.0.fetch_add(1, Ordering::SeqCst); }
+            fn wake_by_ref(self: &Arc<Self>) { self.0.fetch_add(1, Ordering::SeqCst); }
+        }
+        struct ReentrantWaker { queue: Arc<PtyQueue>, ran: AtomicBool }
+        impl Wake for ReentrantWaker {
+            fn wake(self: Arc<Self>) {
+                let _ = self.queue.recent_output(64);
+                self.ran.store(true, Ordering::SeqCst);
+            }
+            fn wake_by_ref(self: &Arc<Self>) {
+                let _ = self.queue.recent_output(64);
+                self.ran.store(true, Ordering::SeqCst);
+            }
+        }
+
+        // 1. Multiple waiters wake and dropped waiter cleans up.
+        let q = Arc::new(PtyQueue::new());
+        let c1 = Arc::new(CountingWaker(AtomicUsize::new(0)));
+        let c2 = Arc::new(CountingWaker(AtomicUsize::new(0)));
+        let c3 = Arc::new(CountingWaker(AtomicUsize::new(0)));
+        let (w1, w2, w3) = (Waker::from(Arc::clone(&c1)), Waker::from(Arc::clone(&c2)), Waker::from(Arc::clone(&c3)));
+        let (mut cx1, mut cx2, mut cx3) = (Context::from_waker(&w1), Context::from_waker(&w2), Context::from_waker(&w3));
+        let mut f1 = Box::pin(NextChunkFuture::new(Arc::clone(&q)));
+        let mut f2 = Box::pin(NextChunkFuture::new(Arc::clone(&q)));
+        let mut f3 = Box::pin(NextChunkFuture::new(Arc::clone(&q)));
+        assert!(matches!(f1.as_mut().poll(&mut cx1), Poll::Pending));
+        assert!(matches!(f2.as_mut().poll(&mut cx2), Poll::Pending));
+        assert!(matches!(f3.as_mut().poll(&mut cx3), Poll::Pending));
+        drop(f2);
+        assert_eq!(q.state.lock().unwrap().waiters.len(), 2);
+        assert!(q.push("chunk-1".into()));
+        assert_eq!(c1.0.load(Ordering::SeqCst), 1);
+        assert_eq!(c2.0.load(Ordering::SeqCst), 0);
+        assert_eq!(c3.0.load(Ordering::SeqCst), 1);
+        drop(f1);
+        assert_eq!(f3.as_mut().poll(&mut cx3), Poll::Ready(Ok("chunk-1".into())));
+
+        // 2. Re-entrant waker calling back into queue inside wake() must not deadlock.
+        let rq = Arc::new(PtyQueue::new());
+        let rw = Arc::new(ReentrantWaker { queue: Arc::clone(&rq), ran: AtomicBool::new(false) });
+        let rwaker = Waker::from(Arc::clone(&rw));
+        let mut rcx = Context::from_waker(&rwaker);
+        let mut rf = Box::pin(NextChunkFuture::new(Arc::clone(&rq)));
+        assert!(matches!(rf.as_mut().poll(&mut rcx), Poll::Pending));
+        assert!(rq.push("reentrant".into()));
+        assert!(rw.ran.load(Ordering::SeqCst));
+        drop(rf);
+
+        // 3. Backpressure at QUEUE_CAPACITY (128 full-sized items): blocks then unblocks on drain and on close.
+        let bp = Arc::new(PtyQueue::new());
+        let full_item = "x".repeat(READ_BUF_SIZE);
+        for _ in 0..QUEUE_CAPACITY {
+            assert!(bp.push(full_item.clone()));
+        }
+        let started = Arc::new(AtomicBool::new(false));
+        let done = Arc::new(AtomicBool::new(false));
+        let (bp_t, s_t, d_t, item_t) = (Arc::clone(&bp), Arc::clone(&started), Arc::clone(&done), full_item.clone());
+        let producer = thread::spawn(move || {
+            s_t.store(true, Ordering::Release);
+            let ok = bp_t.push(item_t);
+            d_t.store(true, Ordering::Release);
+            ok
+        });
+        while !started.load(Ordering::Acquire) { thread::yield_now(); }
+        thread::sleep(Duration::from_millis(10));
+        assert!(!done.load(Ordering::Acquire), "129th push must block under backpressure");
+        let drained = block_on(NextChunkFuture::new(Arc::clone(&bp))).expect("drain coalesced");
+        assert_eq!(drained.len(), COALESCE_LIMIT);
+        assert!(producer.join().expect("producer join"));
+
+        // Refill to capacity and ensure close() unblocks blocked producer cleanly.
+        while bp.state.lock().unwrap().items.len() < QUEUE_CAPACITY {
+            assert!(bp.push(full_item.clone()));
+        }
+        let bp_t2 = Arc::clone(&bp);
+        let producer2 = thread::spawn(move || bp_t2.push(full_item));
+        thread::sleep(Duration::from_millis(10));
+        bp.close();
+        assert!(!producer2.join().expect("producer2 join"));
+    }
     #[cfg(unix)]
     #[test]
-    fn local_pty_shell_smoke_write_read_recent_resize_close() {
+    fn sanitized_env_strips_host_secrets_and_rejects_relative_executables() {
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        apply_sanitized_env(&mut cmd, Some("/bin/sh"));
+        assert_eq!(cmd.get_env("SHELL").and_then(|s| s.to_str()), Some("/bin/sh"));
+        assert_eq!(cmd.get_env("TERM").and_then(|s| s.to_str()), Some("xterm-256color"));
+        assert_eq!(cmd.get_env("COLORTERM").and_then(|s| s.to_str()), Some("truecolor"));
+        assert!(cmd.get_env("ANTHROPIC_API_KEY").is_none());
+        assert!(cmd.get_env("OPENAI_API_KEY").is_none());
+        assert!(cmd.get_env("LD_PRELOAD").is_none());
+        assert!(cmd.get_env("DYLD_INSERT_LIBRARIES").is_none());
+        assert!(!is_executable_file(Path::new("sh")));
+        assert!(!is_executable_file(Path::new("./sh")));
+        assert!(!is_executable_file(Path::new("/tmp")));
+        assert!(is_executable_file(Path::new("/bin/sh")));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn local_pty_shell_smoke_write_read_recent_resize_close_and_reaps_process_group() {
+        use std::time::Instant;
+
         let mut pty = TerminalPty::spawn_shell("/tmp".into(), 80, 24).expect("spawn shell");
-        pty.write("echo DRONE_PTY_OK\n".into()).expect("write echo");
+        let child_pid = pty.child.as_ref().and_then(|c| c.process_id()).expect("child pid") as libc::pid_t;
+        let self_pid = unsafe { libc::getpid() };
+        let self_pgrp = unsafe { libc::getpgrp() };
+        assert_ne!(child_pid, self_pid);
+        assert_ne!(child_pid, self_pgrp);
+        assert_eq!(unsafe { libc::getpgid(child_pid) }, child_pid, "PTY child must lead its own process group");
+        assert_eq!(unsafe { libc::getsid(child_pid) }, child_pid, "PTY child must lead its own session");
+
+        // Run a foreground child process in a distinct foreground process group (via interactive job control)
+        // and split the marker in input so we wait for real execution output rather than PTY input echo.
+        pty.write("sh -c 'printf \"FG_PID=%s DRONE_%s\\n\" \"$$\" \"PTY_OK\"; exec sleep 30'\n".into())
+            .expect("write foreground job");
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut collected = String::new();
         while Instant::now() < deadline && !collected.contains("DRONE_PTY_OK") {
             collected.push_str(&block_on(NextChunkFuture::new(Arc::clone(&pty.queue))).expect("next_chunk"));
         }
         assert!(collected.contains("DRONE_PTY_OK"), "got: {collected:?}");
+        let fg_pid = collected
+            .split("FG_PID=")
+            .filter_map(|rest| rest.split_whitespace().next())
+            .find_map(|tok| tok.parse::<libc::pid_t>().ok())
+            .expect("foreground grandchild pid");
+        assert!(fg_pid > 1 && fg_pid != self_pid && fg_pid != child_pid);
+
         assert!(pty.recent_output(1024).contains("DRONE_PTY_OK"));
         pty.resize(100, 30).expect("resize");
         pty.close();
         pty.close();
         assert!(pty.write("after close\n".into()).is_err());
         assert_eq!(block_on(NextChunkFuture::new(Arc::clone(&pty.queue))).unwrap_err(), "PTY closed");
+
+        // Verify the foreground grandchild in the PTY session was terminated (no orphan left behind).
+        let kill_deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < kill_deadline {
+            if unsafe { libc::kill(fg_pid, 0) } != 0 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_ne!(
+            unsafe { libc::kill(fg_pid, 0) },
+            0,
+            "foreground grandchild pid {fg_pid} must be terminated when PTY closes"
+        );
     }
 }
