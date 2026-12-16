@@ -360,6 +360,9 @@ export class RustPipeDriver implements DroneClient {
     remove: (...args) => this.invoke("memory.remove", args),
     listProposals: (...args) => this.invoke("memory.listProposals", args),
     resolveProposal: (...args) => this.invoke("memory.resolveProposal", args),
+    groomPreview: (input) =>
+      this.invoke("memory.groomPreview", input !== undefined ? [input] : []),
+    groomApply: (input) => this.invoke("memory.groomApply", [input]),
   };
 
   readonly extensions: NonNullable<DroneClient["extensions"]> = {

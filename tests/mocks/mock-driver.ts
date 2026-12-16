@@ -3266,6 +3266,9 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
               title: item.title,
               content: item.content,
               projectCwd: item.projectCwd,
+              type: item.type ?? memoryItems[idx].type,
+              host: item.host ?? memoryItems[idx].host,
+              editedByUser: true,
               updatedAt: now,
             };
             memoryItems[idx] = updated;
@@ -3278,6 +3281,9 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           title: item.title,
           content: item.content,
           projectCwd: item.projectCwd,
+          type: item.type,
+          host: item.host,
+          editedByUser: true,
           updatedAt: now,
         };
         memoryItems.unshift(created);
@@ -3306,8 +3312,17 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           typeof projectCwdOrOptions === "string"
             ? { projectCwd: projectCwdOrOptions }
             : (projectCwdOrOptions ?? {});
-        prop.status = "accepted";
         const scope = action === "accept_project" ? "project" : "global";
+        if (
+          scope === "project" &&
+          prop.sourceProjectCwd &&
+          opts.projectCwd &&
+          opts.projectCwd.trim() !== prop.sourceProjectCwd.trim()
+        ) {
+          const err = new Error(`SOURCE_PROJECT_MISMATCH: expected ${prop.sourceProjectCwd}`);
+          throw Object.assign(err, { code: "SOURCE_PROJECT_MISMATCH" });
+        }
+        prop.status = "accepted";
         const title = opts.editedTitle?.trim() || prop.title;
         const content = opts.editedContent?.trim() || prop.summary;
         const created: MemoryItem = {
@@ -3315,11 +3330,78 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           scope,
           title,
           content,
-          projectCwd: scope === "project" ? (opts.projectCwd ?? projects[0]?.cwd) : undefined,
+          type: opts.suggestedType ?? prop.suggestedType,
+          host: opts.host ?? prop.host,
+          projectCwd: scope === "project" ? (prop.sourceProjectCwd ?? opts.projectCwd ?? projects[0]?.cwd) : undefined,
           updatedAt: Date.now(),
         };
         memoryItems.unshift(created);
         return { ...created };
+      },
+
+      async groomPreview(input) {
+        const scope = input?.scope ?? "global";
+        const projectCwd = scope === "project" ? input?.projectCwd : undefined;
+        return {
+          supported: true,
+          suggestions: [
+            {
+              id: `groom-${scope}-merge-1`,
+              scope,
+              projectCwd,
+              action: "merge",
+              title: "合并重复的 scVI 隐空间参数约定",
+              reason: "两条项目记忆均约定 n_latent=30 与批次校正阈值，可合并为单条规范条目。",
+              type: "project",
+              affectedIds: ["mem-scvi-1", "mem-scvi-2"],
+              affectedFiles: ["project-scvi-latent.md", "project-scvi-batch.md"],
+              before: "- n_latent = 30\n- batch_key = donor_id\n- n_latent = 30 (重复记录)",
+              after: "- n_latent = 30（肺肠图谱统一标准）\n- batch_key = donor_id\n- iLISI >= 2.1",
+              diff: [
+                {
+                  file: "project-scvi-latent.md",
+                  before: "- n_latent = 30\n- batch_key = donor_id",
+                  after: "- n_latent = 30（肺肠图谱统一标准）\n- batch_key = donor_id\n- iLISI >= 2.1",
+                },
+              ],
+              baselineHash: "sha256:mock-merge-1",
+              userProtected: false,
+            },
+            {
+              id: `groom-${scope}-compress-2`,
+              scope,
+              projectCwd,
+              action: "compress",
+              title: "精简 HPC Conda 环境路径说明",
+              reason: "移除已废弃的旧集群路径注释，保留当前可用环境。",
+              type: "reference",
+              host: "hpc-a100",
+              affectedIds: ["mem-hpc-env"],
+              affectedFiles: ["ref-hpc-conda.md"],
+              before: "# 旧路径 /opt/conda-2023 已下线\nconda activate /share/envs/scvi-1.1",
+              after: "conda activate /share/envs/scvi-1.1",
+              diff: [
+                {
+                  file: "ref-hpc-conda.md",
+                  before: "# 旧路径 /opt/conda-2023 已下线\nconda activate /share/envs/scvi-1.1",
+                  after: "conda activate /share/envs/scvi-1.1",
+                },
+              ],
+              baselineHash: "sha256:mock-compress-2",
+              userProtected: true,
+            },
+          ],
+        };
+      },
+
+      async groomApply(input) {
+        return {
+          applied: true,
+          proposalId: input.proposalId,
+          action: "merge",
+          affectedIds: ["mem-scvi-1", "mem-scvi-2"],
+          revisionIds: [1],
+        };
       },
     },
 
