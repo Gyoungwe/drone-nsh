@@ -46,7 +46,7 @@ function actionTone(action: MemoryGroomAction): "accent" | "warn" | "default" {
 export function MemoryGroomSuggestionCard(props: MemoryGroomSuggestionCardProps) {
   const isZh = () => language() === "zh";
   const item = () => props.suggestion;
-  const diff = () => computeLineDiff(item().before, item().after);
+  const diff = () => computeLineDiff(item().before ?? "", item().after ?? "");
   const typeText = () => memoryTypeLabel(item().type, isZh());
   const affectedText = () =>
     (item().affectedFiles.length > 0 ? item().affectedFiles : item().affectedIds).join(", ");
@@ -193,6 +193,7 @@ export function MemoryGroomSuggestionCard(props: MemoryGroomSuggestionCardProps)
                 testID={`groom-conflict-refresh-${item().id}`}
                 variant="secondary"
                 size="xs"
+                disabled={props.anyApplying}
                 onPress={props.onRefreshPreview}
               >
                 {isZh() ? "重新预览" : "Refresh"}

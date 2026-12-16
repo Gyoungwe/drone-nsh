@@ -142,6 +142,14 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
   };
 
   const availableHosts = () => collectAvailableHosts(scopeBaseItems());
+
+  effect(() => {
+    const current = selectedHost();
+    if (current !== "all" && !availableHosts().some(([host]) => host === current)) {
+      selectedHost.set("all");
+    }
+  });
+
   const scopedItems = () =>
     filterScopedMemoryItems(scopeBaseItems(), selectedHost(), searchQuery());
 

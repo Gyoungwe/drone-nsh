@@ -2,6 +2,7 @@ import { host, mount, signal, Text, View } from "nsh";
 import { createMockFixtureDriver } from "../../../mocks";
 import { InspectorProposalsPanel } from "../../../../src/screens/shell/InspectorProposalsPanel";
 import { SharedMemoryPane } from "../../../../src/screens/knowledge/SharedMemoryPane";
+import { TurnProposals } from "../../../../src/screens/conversation/TurnProposals";
 import type {
   MemoryGroomApplyInput,
   MemoryGroomSuggestion,
@@ -166,11 +167,22 @@ function MemoryStage23Harness() {
   const params = (host.params ?? {}) as Record<string, unknown>;
   const groomConflict = Boolean(params.groomConflict);
   const groomUnsupported = Boolean(params.groomUnsupported);
+  const groomUnsupportedThrow = typeof params.groomUnsupportedThrow === "string"
+    ? params.groomUnsupportedThrow
+    : "";
+  const groomApplyErrorCode = typeof params.groomApplyErrorCode === "string"
+    ? params.groomApplyErrorCode
+    : "";
+  const groomFailSecondPreview = Boolean(params.groomFailSecondPreview);
+  const groomSlowApplyMs = typeof params.groomSlowApplyMs === "number" ? params.groomSlowApplyMs : 0;
+  const turnProposalMode = Boolean(params.turnProposalMode);
   setLanguage("zh");
   const client = createMockFixtureDriver();
   const proposals = signal<MemoryProposal[]>(INITIAL_PROPOSALS.map((p) => ({ ...p })));
+  const memoryStore = INITIAL_MEMORY_ITEMS.map((m) => ({ ...m }));
   const lastResolveLog = signal<string>("");
   const lastGroomApplyLog = signal<string>("");
+  const groomApplyCount = signal<number>(0);
   const memoryRevision = signal<number>(0);
   let conflictArmed = groomConflict;
   let previewCount = 0;
@@ -178,11 +190,22 @@ function MemoryStage23Harness() {
   client.ops.listProjects = async () => PROJECTS.map((p) => ({ ...p }));
   if (client.memory) {
     client.memory.list = async (scope?: "project" | "global", projectCwd?: string) => {
-      if (scope === "global") return INITIAL_MEMORY_ITEMS.map((m) => ({ ...m }));
-      return INITIAL_MEMORY_ITEMS.filter((m) => m.scope === "project" && m.projectCwd === projectCwd);
+      if (scope === "global") return memoryStore.filter((m) => m.scope === "global").map((m) => ({ ...m }));
+      return memoryStore.filter((m) => m.scope === "project" && m.projectCwd === projectCwd).map((m) => ({ ...m }));
+    };
+    client.memory.remove = async (id: string) => {
+      const idx = memoryStore.findIndex((m) => m.id === id);
+      if (idx >= 0) memoryStore.splice(idx, 1);
     };
     client.memory.groomPreview = async () => {
       previewCount += 1;
+      if (groomUnsupportedThrow) {
+        const err = new Error("Unsupported groom preview RPC");
+        throw Object.assign(err, { code: groomUnsupportedThrow });
+      }
+      if (groomFailSecondPreview && previewCount >= 2) {
+        throw new Error("Simulated scope preview network failure");
+      }
       if (groomUnsupported) {
         return {
           supported: false,
@@ -200,12 +223,20 @@ function MemoryStage23Harness() {
       };
     };
     client.memory.groomApply = async (input: MemoryGroomApplyInput) => {
+      groomApplyCount.update((n) => n + 1);
+      if (groomSlowApplyMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, groomSlowApplyMs));
+      }
+      if (groomApplyErrorCode) {
+        const err = new Error(`Host rejected with ${groomApplyErrorCode}`);
+        throw Object.assign(err, { code: groomApplyErrorCode });
+      }
       if (conflictArmed) {
         conflictArmed = false;
         const err = new Error("baselineHash mismatch");
         throw Object.assign(err, { code: "BASELINE_HASH_MISMATCH" });
       }
-      lastGroomApplyLog.set(`groomApply:${input.proposalId}:${input.baselineHash}`);
+      lastGroomApplyLog.set(`groomApply:${input.proposalId}:${input.baselineHash}:count=${groomApplyCount()}`);
       return {
         applied: true,
         proposalId: input.proposalId,
@@ -229,6 +260,54 @@ function MemoryStage23Harness() {
     );
     memoryRevision.update((v) => v + 1);
   };
+
+  if (turnProposalMode && client.memory) {
+    client.memory.listProposals = async () => [
+      {
+        ...INITIAL_PROPOSALS[0],
+        sourcePath: "turn-session-1",
+      },
+    ];
+    client.memory.resolveProposal = async (id, action, opts) => {
+      const projectCwd = typeof opts === "string" ? opts : opts?.projectCwd;
+      const suggestedType = typeof opts === "object" ? opts?.suggestedType : undefined;
+      const host = typeof opts === "object" ? opts?.host : undefined;
+      lastResolveLog.set(`turnResolve:${id}:${action}:${projectCwd ?? "NONE"}:${suggestedType ?? ""}:${host ?? ""}`);
+      return {
+        id: "mem-turn-saved",
+        scope: action === "accept_project" ? "project" : "global",
+        title: INITIAL_PROPOSALS[0].title,
+        content: INITIAL_PROPOSALS[0].summary,
+        projectCwd,
+        updatedAt: Date.now(),
+      };
+    };
+    client.memory.list = async (scope, projectCwd) => [
+      {
+        id: "mem-turn-saved",
+        scope: scope ?? "project",
+        title: INITIAL_PROPOSALS[0].title,
+        content: INITIAL_PROPOSALS[0].summary,
+        projectCwd,
+        updatedAt: Date.now(),
+      },
+    ];
+    return (
+      <View testID="turn-proposal-harness" style={{ flex: 1, padding: 16, gap: 8, backgroundColor: palette().canvas }}>
+        <TurnProposals
+          client={client}
+          session="turn-session-1"
+          cwd="/research/virome-pipeline"
+          running={false}
+        />
+        <If when={Boolean(lastResolveLog())}>
+          <Text testID="harness-turn-resolve-log" style={{ fontSize: 11, color: palette().inkSubtle }}>
+            {lastResolveLog()}
+          </Text>
+        </If>
+      </View>
+    );
+  }
 
   return (
     <View

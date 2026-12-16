@@ -80,11 +80,18 @@ export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClien
     const target = state.memoryProposals().find((p) => p.id === id);
     if (!target || target.status !== "pending" || resolvingProposalIds.has(id)) return;
 
-    const targetCwd = options?.projectCwd?.trim() || state.activeCwd().trim() || undefined;
+    const targetCwd =
+      target.sourceProjectCwd?.trim() ||
+      options?.projectCwd?.trim() ||
+      state.activeCwd().trim() ||
+      undefined;
     const resolvedOptions: ResolveProposalOptions = {
       projectCwd: action === "accept_project" ? targetCwd : undefined,
       editedTitle: options?.editedTitle,
       editedContent: options?.editedContent,
+      suggestedType: options?.suggestedType ?? target.suggestedType,
+      host: options?.host ?? target.host,
+      idempotencyKey: options?.idempotencyKey,
     };
 
     state.proposalError.set(null);

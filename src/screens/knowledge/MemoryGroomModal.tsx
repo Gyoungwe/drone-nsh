@@ -22,6 +22,20 @@ function errorCodeOf(err: unknown): string | undefined {
   return undefined;
 }
 
+function isUnsupportedErrorCode(code: string | undefined): boolean {
+  return (
+    code === "GROOM_UNSUPPORTED" ||
+    code === "METHOD_NOT_FOUND" ||
+    code === "UNSUPPORTED_METHOD"
+  );
+}
+
+function defaultUnsupportedText(zh: boolean): string {
+  return zh
+    ? "当前宿主或记忆内核暂不支持园艺预览（需要 @gyoungwe/pi-core >= 1.5.0）。"
+    : "Memory grooming is not supported by the current host/pi-core version (requires @gyoungwe/pi-core >= 1.5.0).";
+}
+
 function formatApplyError(err: unknown, zh: boolean): GroomItemError {
   const code = errorCodeOf(err);
   if (code === "BASELINE_HASH_MISMATCH") {
@@ -32,12 +46,26 @@ function formatApplyError(err: unknown, zh: boolean): GroomItemError {
         : "Affected memory changed concurrently (baselineHash mismatch). Write aborted — refresh preview to review the latest state.",
     };
   }
+  if (code === "GROOM_INVALID") {
+    return {
+      conflict: true,
+      text: zh
+        ? "该园艺建议已失效或目标条目已变更，请刷新预览后重新审核。"
+        : "Grooming suggestion is no longer valid — refresh preview to review the latest state.",
+    };
+  }
   if (code === "USER_PROTECTED") {
     return {
       conflict: false,
       text: zh
         ? "该建议涉及用户手工编辑保护的条目，系统禁止通过园艺覆盖。"
         : "Blocked: includes user-edited protected memory entries.",
+    };
+  }
+  if (isUnsupportedErrorCode(code)) {
+    return {
+      conflict: false,
+      text: defaultUnsupportedText(zh),
     };
   }
   const msg = err instanceof Error ? err.message : String(err ?? "");
@@ -68,6 +96,9 @@ export function MemoryGroomModal(props: MemoryGroomModalProps) {
   const fetchPreview = async () => {
     const seq = ++reqSeq;
     loading.set(true);
+    supported.set(true);
+    unsupportedReason.set(null);
+    suggestions.set([]);
     loadError.set(null);
     itemErrors.set({});
     dismissedIds.set({});
@@ -77,11 +108,7 @@ export function MemoryGroomModal(props: MemoryGroomModalProps) {
       if (!api) {
         if (seq !== reqSeq) return;
         supported.set(false);
-        unsupportedReason.set(
-          isZh()
-            ? "当前宿主或记忆内核暂不支持园艺预览（需要 pi-core 1.5+）。"
-            : "Memory grooming preview is not supported by the current host/pi-core version.",
-        );
+        unsupportedReason.set(defaultUnsupportedText(isZh()));
         suggestions.set([]);
         return;
       }
@@ -92,9 +119,16 @@ export function MemoryGroomModal(props: MemoryGroomModalProps) {
       if (seq !== reqSeq) return;
       supported.set(res.supported);
       unsupportedReason.set(res.unsupportedReason ?? null);
-      suggestions.set(res.suggestions ?? []);
+      suggestions.set(res.supported ? (res.suggestions ?? []) : []);
     } catch (err) {
       if (seq !== reqSeq) return;
+      const code = errorCodeOf(err);
+      if (isUnsupportedErrorCode(code)) {
+        supported.set(false);
+        unsupportedReason.set(defaultUnsupportedText(isZh()));
+        suggestions.set([]);
+        return;
+      }
       loadError.set(
         err instanceof Error && err.message
           ? err.message
@@ -105,12 +139,20 @@ export function MemoryGroomModal(props: MemoryGroomModalProps) {
     }
   };
 
+  const handleRefresh = () => {
+    if (loading() || applyingId() !== null) return;
+    void fetchPreview();
+  };
+
   effect(() => {
     const open = props.open;
     void props.scope;
     void props.projectCwd;
     if (open) {
       void fetchPreview();
+    } else {
+      reqSeq += 1;
+      loading.set(false);
     }
   });
 
@@ -119,18 +161,19 @@ export function MemoryGroomModal(props: MemoryGroomModalProps) {
   const appliedCount = () => Object.keys(appliedIds()).length;
 
   const handleApply = async (item: MemoryGroomSuggestion) => {
-    if (item.userProtected || applyingId() !== null) return;
+    if (item.userProtected || applyingId() !== null || loading()) return;
     const api = props.client.memory?.groomApply;
     if (!api) {
       itemErrors.set({
         ...itemErrors(),
         [item.id]: {
           conflict: false,
-          text: isZh() ? "当前宿主未启用园艺应用接口。" : "Memory groom apply RPC unavailable.",
+          text: defaultUnsupportedText(isZh()),
         },
       });
       return;
     }
+    const applySeq = reqSeq;
     applyingId.set(item.id);
     const nextErrs = { ...itemErrors() };
     delete nextErrs[item.id];
@@ -142,12 +185,14 @@ export function MemoryGroomModal(props: MemoryGroomModalProps) {
         scope: item.scope ?? props.scope,
         projectCwd: (item.scope ?? props.scope) === "project" ? (item.projectCwd ?? props.projectCwd) : undefined,
       });
-      appliedIds.set({ ...appliedIds(), [item.id]: true });
       props.onApplied?.();
+      if (applySeq !== reqSeq) return;
+      appliedIds.set({ ...appliedIds(), [item.id]: true });
     } catch (err) {
+      if (applySeq !== reqSeq) return;
       itemErrors.set({ ...itemErrors(), [item.id]: formatApplyError(err, isZh()) });
     } finally {
-      applyingId.set(null);
+      if (applyingId() === item.id) applyingId.set(null);
     }
   };
 
@@ -166,7 +211,11 @@ export function MemoryGroomModal(props: MemoryGroomModalProps) {
       badgeText={
         loading()
           ? isZh() ? "扫描中…" : "Scanning…"
-          : isZh() ? `${visibleSuggestions().length} 条待审核` : `${visibleSuggestions().length} pending`
+          : loadError()
+            ? isZh() ? "预览失败" : "Error"
+            : !supported()
+              ? isZh() ? "暂不可用" : "Unavailable"
+              : isZh() ? `${visibleSuggestions().length} 条待审核` : `${visibleSuggestions().length} pending`
       }
       badgeTestID="groom-pending-badge"
       onClose={props.onClose}
@@ -195,7 +244,7 @@ export function MemoryGroomModal(props: MemoryGroomModalProps) {
               variant="secondary"
               size="sm"
               disabled={loading() || applyingId() !== null}
-              onPress={() => void fetchPreview()}
+              onPress={handleRefresh}
             >
               {isZh() ? "重新预览" : "Refresh Preview"}
             </V2Button>
@@ -222,14 +271,13 @@ export function MemoryGroomModal(props: MemoryGroomModalProps) {
           </InlineBanner>
         </If>
 
-        <If when={!loading() && !supported()}>
+        <If when={!loading() && !loadError() && !supported()}>
           <InlineBanner
             testID="groom-unsupported-banner"
             tone="warn"
             title={isZh() ? "暂不可用" : "Unavailable"}
           >
-            {unsupportedReason() ??
-              (isZh() ? "当前环境暂不支持记忆园艺预览。" : "Grooming preview is not supported in this environment.")}
+            {unsupportedReason() ?? defaultUnsupportedText(isZh())}
           </InlineBanner>
         </If>
 
@@ -256,7 +304,7 @@ export function MemoryGroomModal(props: MemoryGroomModalProps) {
           </View>
         </If>
 
-        <If when={!loading() && supported() && visibleSuggestions().length > 0}>
+        <If when={!loading() && !loadError() && supported() && visibleSuggestions().length > 0}>
           <Scroll testID="groom-suggestions-list" style={{ maxHeight: 420 }} contentStyle={{ gap: 12 }}>
             <Each of={visibleSuggestions()} key={(s) => s.id}>
               {(item) => (
@@ -267,7 +315,7 @@ export function MemoryGroomModal(props: MemoryGroomModalProps) {
                   error={itemErrors()[item().id]}
                   onApply={() => void handleApply(item())}
                   onDismiss={() => dismissedIds.set({ ...dismissedIds(), [item().id]: true })}
-                  onRefreshPreview={() => void fetchPreview()}
+                  onRefreshPreview={handleRefresh}
                 />
               )}
             </Each>

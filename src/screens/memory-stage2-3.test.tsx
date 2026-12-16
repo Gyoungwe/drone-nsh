@@ -56,6 +56,15 @@ describe("Item #506 Stage 2-3 Memory Proposals & Grooming UI", () => {
     // Toggle back to All Hosts -> restores all entries
     await app.press("id:memory-host-filter-all");
     await app.waitFor("id:memory-item-mem-ref-local");
+
+    // Deleting the sole @hpc-a100 entry while filtered to @hpc-a100 auto-resets filter to All Hosts
+    await app.press("id:memory-host-filter-hpc-a100");
+    await app.waitUntil(() => !app.shows("id:memory-item-mem-ref-local"));
+    await app.press("id:memory-item-delete-mem-ref-hpc");
+    await app.waitFor("id:memory-item-delete-confirm-mem-ref-hpc");
+    await app.press("id:memory-item-delete-confirm-mem-ref-hpc");
+    await app.waitFor("id:memory-item-mem-ref-local");
+    expect(app.shows("id:memory-item-mem-user-pref")).toBe(true);
   });
 
   test("MemoryGroomModal previews merge/supersede/compress diff, guards userProtected, and applies item-by-item", async () => {
@@ -128,5 +137,96 @@ describe("Item #506 Stage 2-3 Memory Proposals & Grooming UI", () => {
     await degraded.press("id:memory-groom-open-btn");
     await degraded.waitFor("id:groom-unsupported-banner");
     expect(degraded.texts().join("\n")).toContain("低于 1.5.0");
+  });
+
+  test("MemoryGroomModal degrades on GROOM_UNSUPPORTED/METHOD_NOT_FOUND, clears stale suggestions on error, and blocks double-submit", async () => {
+    // 1. groomPreview throwing GROOM_UNSUPPORTED degrades to unsupported banner (not load error)
+    const unsupportedThrow = await open(HARNESS, {
+      width: 1440,
+      height: 900,
+      platform: "macos",
+      host: { params: { groomUnsupportedThrow: "GROOM_UNSUPPORTED" } },
+    });
+    await unsupportedThrow.waitFor("id:memory-groom-open-btn");
+    await unsupportedThrow.press("id:memory-groom-open-btn");
+    await unsupportedThrow.waitFor("id:groom-unsupported-banner");
+    expect(unsupportedThrow.shows("id:groom-load-error")).toBe(false);
+    expect(unsupportedThrow.texts().join("\n")).toContain("pi-core >= 1.5.0");
+
+    // 2. groomApply returning GROOM_UNSUPPORTED and USER_PROTECTED show localized messages
+    const applyUnsupported = await open(HARNESS, {
+      width: 1440,
+      height: 900,
+      platform: "macos",
+      host: { params: { groomApplyErrorCode: "GROOM_UNSUPPORTED" } },
+    });
+    await applyUnsupported.waitFor("id:memory-groom-open-btn");
+    await applyUnsupported.press("id:memory-groom-open-btn");
+    await applyUnsupported.waitFor("id:groom-apply-groom-merge-1");
+    await applyUnsupported.press("id:groom-apply-groom-merge-1");
+    await applyUnsupported.waitFor("id:groom-error-groom-merge-1");
+    expect(applyUnsupported.texts().join("\n")).toContain("pi-core >= 1.5.0");
+
+    const applyProtected = await open(HARNESS, {
+      width: 1440,
+      height: 900,
+      platform: "macos",
+      host: { params: { groomApplyErrorCode: "USER_PROTECTED" } },
+    });
+    await applyProtected.waitFor("id:memory-groom-open-btn");
+    await applyProtected.press("id:memory-groom-open-btn");
+    await applyProtected.waitFor("id:groom-apply-groom-merge-1");
+    await applyProtected.press("id:groom-apply-groom-merge-1");
+    await applyProtected.waitFor("id:groom-error-groom-merge-1");
+    expect(applyProtected.texts().join("\n")).toContain("手工编辑保护");
+
+    // 3. Failed reload clears stale suggestions so old items never remain clickable under error banner
+    const staleGuard = await open(HARNESS, {
+      width: 1440,
+      height: 900,
+      platform: "macos",
+      host: { params: { groomFailSecondPreview: true } },
+    });
+    await staleGuard.waitFor("id:memory-groom-open-btn");
+    await staleGuard.press("id:memory-groom-open-btn");
+    await staleGuard.waitFor("id:groom-item-groom-merge-1");
+    await staleGuard.press("id:groom-refresh-btn");
+    await staleGuard.waitFor("id:groom-load-error");
+    expect(staleGuard.shows("id:groom-item-groom-merge-1")).toBe(false);
+    expect(staleGuard.shows("id:groom-suggestions-list")).toBe(false);
+
+    // 4. Rapid double-press on Apply submits exactly once (disabled/single-flight guard)
+    const doubleClick = await open(HARNESS, {
+      width: 1440,
+      height: 900,
+      platform: "macos",
+      host: { params: { groomSlowApplyMs: 120 } },
+    });
+    await doubleClick.waitFor("id:memory-groom-open-btn");
+    await doubleClick.press("id:memory-groom-open-btn");
+    await doubleClick.waitFor("id:groom-apply-groom-merge-1");
+    await doubleClick.press("id:groom-apply-groom-merge-1");
+    await doubleClick.press("id:groom-apply-groom-merge-1").catch(() => {});
+    await doubleClick.press("id:groom-apply-groom-supersede-2").catch(() => {});
+    await doubleClick.waitFor("id:harness-groom-apply-log");
+    expect(doubleClick.texts().join("\n")).toContain("groomApply:groom-merge-1:sha256:hash-merge-v1:count=1");
+    expect(doubleClick.shows("id:groom-item-groom-supersede-2")).toBe(true);
+  });
+
+  test("TurnProposals prefers proposal.sourceProjectCwd over active session cwd", async () => {
+    const app = await open(HARNESS, {
+      width: 900,
+      height: 500,
+      platform: "macos",
+      host: { params: { turnProposalMode: true } },
+    });
+
+    await app.waitFor("id:turn-proposal-harness");
+    await app.waitFor("记到项目");
+    await app.press("记到项目");
+    await app.waitFor("id:harness-turn-resolve-log");
+    expect(app.texts().join("\n")).toContain(
+      "turnResolve:prop-locked-ask:accept_project:/research/lung-gut-atlas:project:",
+    );
   });
 });

@@ -40,17 +40,21 @@ export function TurnProposals(props: {
   const resolve = async (action: ProposalAction) => {
     const proposal = pending()[0];
     const memory = props.client.memory;
-    const cwd = props.cwd;
-    if (!memory || !proposal || !cwd || busy()) return;
+    const targetCwd = proposal.sourceProjectCwd?.trim() || props.cwd?.trim();
+    if (!memory || !proposal || !targetCwd || busy()) return;
     const revision = generation;
     busy.set(true);
     try {
-      const saved = await memory.resolveProposal(proposal.id, action, cwd);
+      const saved = await memory.resolveProposal(proposal.id, action, {
+        projectCwd: action === "accept_project" ? targetCwd : undefined,
+        suggestedType: proposal.suggestedType,
+        host: proposal.host,
+      });
       if (revision !== generation) return;
       pending.set(pending().slice(1));
       if (action === "dismiss") return;
       const scope = action === "accept_project" ? "project" : "global";
-      const entries = await memory.list(scope, cwd);
+      const entries = await memory.list(scope, targetCwd);
       if (
         !saved ||
         !entries.some((item) => item.id === saved.id && item.scope === scope && item.content === saved.content)
