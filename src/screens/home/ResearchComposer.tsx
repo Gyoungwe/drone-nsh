@@ -5,6 +5,7 @@ import { modelOptions } from "../../client/model-options";
 import type { DroneClient, WorkspaceEntry, ModelInfo, ProjectSpace, SlashCommandInfo } from "../../client";
 import { language } from "../../i18n";
 import { type InsectId } from "../../theme";
+import { formatMentionsForPrompt, type MentionReference } from "../../app/use-global-asset-index";
 import { openLocalAttachment, useFiles } from "../conversation/files";
 import type { AttachmentChipItem } from "../conversation/ConversationComposer";
 
@@ -39,6 +40,7 @@ export interface ResearchComposerProps {
 
 export function ResearchComposer(props: ResearchComposerProps) {
   const draft = signal("");
+  const mentions = signal<readonly MentionReference[]>([]);
   const error = signal<string | null>(null);
   const files = useFiles({ get client() { return props.client; }, sessionId: "home" }, message => error.set(message));
   const thinking = signal("medium");
@@ -59,8 +61,10 @@ export function ResearchComposer(props: ResearchComposerProps) {
   const busy = () => props.submitting || files.picking();
   let submittingLocal = false;
   const commitSubmit = async (input = draft()) => {
-    const text = input.trim();
-    if ((!text && files.attachments().length === 0) || busy() || submittingLocal) return;
+    const rawText = input.trim();
+    const currentMentions = mentions();
+    if ((!rawText && files.attachments().length === 0 && currentMentions.length === 0) || busy() || submittingLocal) return;
+    const text = formatMentionsForPrompt(currentMentions, rawText);
     submittingLocal = true;
     error.set(null);
     const chosenProject = selectedProject();
@@ -72,6 +76,7 @@ export function ResearchComposer(props: ResearchComposerProps) {
         ...(hasProjects ? { projectId: chosenProject?.id ?? null, projectCwd: chosenProject?.cwd ?? "" } : {}),
       });
       draft.set("");
+      mentions.set([]);
       files.attachments.set([]);
     } catch {
       error.set(language() === "zh" ? "无法开始研究，请检查模型和工作区后重试。" : "Check the model and workspace and try again.");
@@ -83,7 +88,11 @@ export function ResearchComposer(props: ResearchComposerProps) {
   return (
     <View testID={props.testID ?? "research-composer"} style={{ width: "100%", maxWidth: 720 }}>
       <If when={!!error()}><InlineBanner tone="warn" title={error() ?? ""} /></If>
-      <ConversationComposer mode="home" active={props.active} testID="research-composer-card"
+      <ConversationComposer mode="home" active={props.active} client={props.client} testID="research-composer-card"
+        mentions={mentions()}
+        onAddMention={(ref) => { if (!mentions().some((m) => m.id === ref.id)) mentions.set([...mentions(), ref]); }}
+        onRemoveMention={(id) => mentions.set(mentions().filter((m) => m.id !== id))}
+        onPreviewMention={(ref) => { if (ref.path) void openLocalAttachment(ref.path); }}
         project={selectedProject()?.name ?? props.project}
         projects={props.projects}
         selectedProjectId={effectiveProjectId()}

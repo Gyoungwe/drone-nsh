@@ -1,5 +1,5 @@
 import { modelHasEmbeddedEffort, modelOptions as availableOptions, modelRef } from "../../client/model-options";
-import { computed, effect, Image, keymap, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, Image, type InputRef, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
@@ -7,6 +7,7 @@ import type { ContextUsageSnapshot, DroneClient, ModelInfo, ProjectSpace, SlashC
 import { extractActiveMention, type MentionAssetKind, type MentionReference, useGlobalAssetIndex } from "../../app/use-global-asset-index";
 import { BotSelect } from "../home/BotSelect";
 import { fieldStyle, InlineBanner, Select, V2Button } from "../../primitives";
+import { extractEncodedLiteratureFromText, isValidLocalPdfPath, literatureToMentionReference, type LiteratureDragPayload, useComposerDropZone } from "../../lib/literature-drag";
 import { palette, RADIUS, surfaceProps, type InsectId } from "../../theme";
 import { abbreviateFileName, extractDroppedFilePaths } from "./attachment-format";
 import { ComposerContextBar } from "./ComposerContextBar";
@@ -50,6 +51,7 @@ export interface ConversationComposerProps {
   readonly attachments: readonly AttachmentChipItem[];
   readonly onAddAttachment?: () => void;
   readonly onDropFiles?: (uris: readonly string[]) => void;
+  readonly onDropLiterature?: (payload: LiteratureDragPayload) => void;
   readonly onRemoveAttachment?: (id: string) => void;
   readonly onPreviewAttachment?: (attachment: AttachmentChipItem) => void;
   readonly onSend: () => void;
@@ -101,7 +103,18 @@ function slashSourceBadge(source: ComposerSlashEntry["source"]): string {
 
 export function ConversationComposer(props: ConversationComposerProps) {
   const isComposing = signal(false);
-  const dragOver = signal(false);
+  let inputRef: InputRef | null = null;
+  const handleLiteratureDrop = (payload: LiteratureDragPayload) => {
+    if (props.onDropLiterature) props.onDropLiterature(payload);
+    else if (props.onAddMention) props.onAddMention(literatureToMentionReference(payload));
+    else if (isValidLocalPdfPath(payload.pdfPath)) props.onDropFiles?.([payload.pdfPath]);
+    inputRef?.focus();
+  };
+  const drop = useComposerDropZone({
+    active: () => props.active !== false,
+    onDropFiles: (uris) => props.onDropFiles?.(uris),
+    onDropLiterature: handleLiteratureDrop,
+  });
   const home = () => props.mode === "home";
   const child = () => props.mode === "child";
   const focused = signal(false);
@@ -278,6 +291,8 @@ export function ConversationComposer(props: ConversationComposerProps) {
     return `${base} (${props.queueCount}/${MAX_PENDING_QUEUE})`;
   };
   const handleDraftInput = (nextValue: string) => {
+    const lit = extractEncodedLiteratureFromText(nextValue);
+    if (lit.payload) { handleLiteratureDrop(lit.payload); props.onDraftChange(lit.cleanedText); return; }
     if (props.onDropFiles) {
       const { paths, cleanedText } = extractDroppedFilePaths(nextValue);
       if (paths.length > 0) {
@@ -314,15 +329,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
   };
 
   return (
-    <View
-      style={{ gap: 6 }}
-      onFileDragEnter={() => dragOver.set(true)}
-      onFileDragLeave={() => dragOver.set(false)}
-      onFileDrop={(event) => {
-        dragOver.set(false);
-        if (event.uris.length > 0) props.onDropFiles?.(event.uris);
-      }}
-    >
+    <View style={{ gap: 6 }} {...drop.viewProps}>
       <If when={!home() && !child()}>
         <ComposerContextBar
           workspacePath={props.workspacePath}
@@ -343,11 +350,18 @@ export function ConversationComposer(props: ConversationComposerProps) {
         style={{
           ...surfaceProps("floating"),
           borderRadius: RADIUS.panel,
-          borderWidth: dragOver() ? 2 : 1,
-          borderColor: dragOver() ? palette().primary : focused() ? palette().borderStrong : palette().border,
+          borderStyle: drop.highlighted() ? "dashed" : "solid",
+          borderWidth: drop.highlighted() ? 2 : 1,
+          borderColor: drop.highlighted() ? palette().primary : focused() ? palette().borderStrong : palette().border,
+          ...(drop.highlighted() ? { backgroundColor: palette().surfaceSubtle } : {}),
           paddingHorizontal: 12, paddingVertical: 10, gap: 8,
         }}
       >
+      <If when={drop.highlighted()}>
+        <View testID="composer-drop-hint" style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8, paddingVertical: 4, borderRadius: RADIUS.control, backgroundColor: palette().chips.paper.bg }}>
+          <Text style={{ fontSize: 12, fontWeight: "500", color: palette().chips.paper.fg }}>{drop.hintText()}</Text>
+        </View>
+      </If>
       {/* Lightweight attachment preview strip (abbreviated hyperlink pills) */}
       <If when={props.attachments.length > 0}>
         <View testID="composer-attachments" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
@@ -482,6 +496,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
         onDismiss={() => mentionDismissed.set(true)}
       />
       <Input
+        ref={(r) => { inputRef = r; }}
         testID={home() ? "research-composer-input" : child() ? "subagent-input" : "conversation-input"}
         onFocus={() => focused.set(true)} onBlur={() => focused.set(false)}
         value={props.draft}
