@@ -42,11 +42,21 @@ test("desktop 3-pane collapse/expand, slim TopBar without bots, 6-item sidebar, 
   expect(app.shows("id:sidebar-icon-rail")).toBe(false);
   expect(app.layout("id:topbar-toggle-sidebar")?.x).toBe(sidebarToggleBefore!.x);
 
-  // System Settings lives in the bottom StatusBar
+  // System Settings lives in the bottom StatusBar (not desktop SidebarPane)
+  expect(app.shows("id:sidebar-nav-settings")).toBe(false);
   await app.press("id:statusbar-system-settings");
   expect(app.texts()).toContain("route:settings");
   await app.press("id:sidebar-nav-home");
   expect(app.texts()).toContain("route:home");
+
+  // TopBar Layout Popover opens on click and closes cleanly on second click (no double-toggle)
+  expect(app.shows("id:topbar-layout-menu")).toBe(false);
+  await app.press("id:topbar-layout-menu-btn");
+  await app.waitFor("id:topbar-layout-menu");
+  expect(app.shows("id:topbar-layout-menu")).toBe(true);
+  await app.press("id:topbar-layout-menu-btn");
+  await app.waitUntil(() => !app.shows("id:topbar-layout-menu"), { timeout: 2000 });
+  expect(app.shows("id:topbar-layout-menu")).toBe(false);
 
   // Expand and collapse right inspector — right toggle horizontal position stays fixed too
   await app.press("id:topbar-toggle-inspector");
@@ -429,12 +439,16 @@ test("compact mobile viewport shows >=44pt bottom tab bar and EditorialSheet dra
   await app.press("id:mobile-tab-squadron");
   expect(app.texts()).toContain("route:squadron");
 
-  // Open left sessions EditorialSheet
+  // Open left sessions EditorialSheet — compact mode keeps Settings accessible since StatusBar is hidden
   await app.press("id:topbar-toggle-sidebar");
   expect(app.texts()).toContain("研究会话");
   expect(app.shows("id:sidebar-session-sess-lung")).toBe(true);
+  expect(app.shows("id:sidebar-nav-settings")).toBe(true);
+  await app.press("id:sidebar-nav-settings");
+  expect(app.texts()).toContain("route:settings");
 
-  // Selecting a session closes sheet and navigates to conversation
+  // Re-open left sessions sheet and select a session -> navigates to conversation
+  await app.press("id:topbar-toggle-sidebar");
   await app.press("id:sidebar-session-open-sess-lung");
   expect(app.texts()).toContain("route:conversation");
 

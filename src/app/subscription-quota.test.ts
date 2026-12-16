@@ -102,3 +102,61 @@ test("buildSubscriptionStatusBarItems renders vendor-agnostic providerId + 5h/7d
   });
   expect(signedOut[0]!.label).toBe("Sign in");
 });
+
+test("buildSubscriptionStatusBarItems clamps out-of-bounds/NaN percentages, preserves partial windows, deduplicates testIDs, and filters empty provider rows", () => {
+  const noop = () => {};
+
+  // Out-of-bounds, fractional, and partial NaN windows
+  const clamped = buildSubscriptionStatusBarItems({
+    quota: {
+      provider: "anthropic",
+      accountName: "Gyoungwe",
+      fiveHourRemainingPct: -15,
+      sevenDayRemainingPct: 142.6,
+      providers: [
+        { provider: "anthropic", accountName: "Gyoungwe", fiveHourRemainingPct: -15, sevenDayRemainingPct: 142.6 },
+        { provider: "openai", accountName: "lab-1", fiveHourRemainingPct: 12.4, sevenDayRemainingPct: Number.NaN },
+        { provider: "openai", accountName: "lab-2", fiveHourRemainingPct: Number.POSITIVE_INFINITY, sevenDayRemainingPct: 63.7 },
+        { accountName: "custom-acct", fiveHourRemainingPct: 50, sevenDayRemainingPct: 50 },
+      ],
+    },
+    isZh: true,
+    onOpenSettings: noop,
+  });
+
+  expect(clamped.map((i) => i.label)).toEqual([
+    "5h 0% · 7d 100%",
+    "5h 12%",
+    "7d 64%",
+    "5h 50% · 7d 50%",
+  ]);
+  expect(clamped.map((i) => i.tone)).toEqual(["err", "warn", "neutral", "neutral"]);
+  expect(clamped.map((i) => i.testID)).toEqual([
+    "statusbar-quota",
+    "statusbar-quota-openai",
+    "statusbar-quota-openai-2",
+    "statusbar-quota-custom-acct",
+  ]);
+  // Multi-provider row without `provider` must NOT inherit top-level `quota.provider`
+  expect(clamped[3]!.providerId).toBeUndefined();
+
+  // All-empty / NaN provider rows fall back cleanly to loggedInAccountLabel or signed-out label
+  const allEmpty = buildSubscriptionStatusBarItems({
+    quota: {
+      provider: "",
+      accountName: "",
+      fiveHourRemainingPct: Number.NaN,
+      sevenDayRemainingPct: Number.NaN,
+      providers: [
+        { provider: "", accountName: "", fiveHourRemainingPct: Number.NaN, sevenDayRemainingPct: Number.NaN },
+      ],
+    },
+    loggedInAccountLabel: "researcher@lab.edu",
+    isZh: true,
+    onOpenSettings: noop,
+  });
+  expect(allEmpty.length).toBe(1);
+  expect(allEmpty[0]!.label).toBe("账号 researcher@lab.edu");
+  expect(subscriptionQuotaTone(Number.NaN, undefined)).toBe("neutral");
+  expect(subscriptionQuotaTone(-10, 80)).toBe("err");
+});

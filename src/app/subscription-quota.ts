@@ -16,17 +16,29 @@ function slugProvider(raw: string): string {
   return cleaned || "provider";
 }
 
-function toFinitePct(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+function toClampedPct(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  return Math.round(Math.max(0, Math.min(100, value)));
 }
 
 function normalizeEntry(
-  item: Pick<AccountQuotaProviderItem, "provider" | "accountName" | "tier" | "fiveHourRemainingPct" | "sevenDayRemainingPct">,
+  item: Pick<AccountQuotaProviderItem, "provider" | "accountName" | "tier" | "fiveHourRemainingPct" | "sevenDayRemainingPct"> | null | undefined,
   index: number,
   fallbackProvider?: string,
-): StoredSubscriptionQuota {
-  const providerId = (item.provider ?? fallbackProvider ?? "").trim();
-  const accountName = (item.accountName ?? "").trim();
+): StoredSubscriptionQuota | null {
+  if (!item || typeof item !== "object") return null;
+  const providerId = (typeof item.provider === "string" ? item.provider : (fallbackProvider ?? "")).trim();
+  const accountName = (typeof item.accountName === "string" ? item.accountName : "").trim();
+  const fiveHourRemainingPct = toClampedPct(item.fiveHourRemainingPct);
+  const sevenDayRemainingPct = toClampedPct(item.sevenDayRemainingPct);
+  if (
+    !providerId &&
+    !accountName &&
+    fiveHourRemainingPct === undefined &&
+    sevenDayRemainingPct === undefined
+  ) {
+    return null;
+  }
   const providerName = providerId || accountName || "Subscription";
   return {
     id: `${index}-${slugProvider(providerId || accountName || "account")}`,
@@ -34,8 +46,8 @@ function normalizeEntry(
     providerName,
     accountName,
     tier: item.tier,
-    fiveHourRemainingPct: toFinitePct(item.fiveHourRemainingPct),
-    sevenDayRemainingPct: toFinitePct(item.sevenDayRemainingPct),
+    fiveHourRemainingPct,
+    sevenDayRemainingPct,
   };
 }
 
@@ -48,15 +60,14 @@ export function normalizeStoredSubscriptionQuotas(
 ): StoredSubscriptionQuota[] {
   if (!quota) return [];
   if (Array.isArray(quota.providers) && quota.providers.length > 0) {
-    return quota.providers.map((entry, idx) => normalizeEntry(entry, idx, quota.provider));
+    const fallbackProvider = quota.providers.length === 1 ? quota.provider : undefined;
+    const normalized = quota.providers
+      .map((entry, idx) => normalizeEntry(entry, idx, fallbackProvider))
+      .filter((entry): entry is StoredSubscriptionQuota => entry !== null);
+    if (normalized.length > 0) return normalized;
   }
-  const hasTopLevelData =
-    Boolean(quota.provider?.trim()) ||
-    Boolean(quota.accountName?.trim()) ||
-    toFinitePct(quota.fiveHourRemainingPct) !== undefined ||
-    toFinitePct(quota.sevenDayRemainingPct) !== undefined;
-  if (!hasTopLevelData) return [];
-  return [normalizeEntry(quota, 0)];
+  const topLevel = normalizeEntry(quota, 0);
+  return topLevel ? [topLevel] : [];
 }
 
 /** Resolve warning/error tone when any remaining quota window is critically low. */
@@ -64,7 +75,9 @@ export function subscriptionQuotaTone(
   fiveHourPct?: number,
   sevenDayPct?: number,
 ): StatusBarItem["tone"] {
-  const nums = [fiveHourPct, sevenDayPct].filter((n): n is number => typeof n === "number" && Number.isFinite(n));
+  const nums = [toClampedPct(fiveHourPct), toClampedPct(sevenDayPct)].filter(
+    (n): n is number => n !== undefined,
+  );
   if (nums.length === 0) return "neutral";
   const lowest = Math.min(...nums);
   if (lowest <= 5) return "err";
@@ -85,8 +98,12 @@ export function buildSubscriptionStatusBarItems(options: {
   const entries = normalizeStoredSubscriptionQuotas(options.quota);
   if (entries.length > 0) {
     const single = entries.length === 1;
+    const seenSlugs = new Map<string, number>();
     return entries.map((entry, index) => {
-      const hasNumbers = entry.fiveHourRemainingPct !== undefined && entry.sevenDayRemainingPct !== undefined;
+      const pctParts: string[] = [];
+      if (entry.fiveHourRemainingPct !== undefined) pctParts.push(`5h ${entry.fiveHourRemainingPct}%`);
+      if (entry.sevenDayRemainingPct !== undefined) pctParts.push(`7d ${entry.sevenDayRemainingPct}%`);
+      const hasNumbers = pctParts.length > 0;
       const resolvedAccount = single
         ? resolveAccountDisplayName(
             {
@@ -97,10 +114,16 @@ export function buildSubscriptionStatusBarItems(options: {
             options.loggedInAccountLabel ?? "",
           )
         : entry.accountName;
-      const pctText = hasNumbers
-        ? `5h ${entry.fiveHourRemainingPct}% · 7d ${entry.sevenDayRemainingPct}%`
-        : resolvedAccount || entry.providerName;
+      const pctText = hasNumbers ? pctParts.join(" · ") : (resolvedAccount || entry.providerName);
       const slug = slugProvider(entry.providerId || resolvedAccount || String(index));
+      const nextCount = (seenSlugs.get(slug) ?? 0) + 1;
+      seenSlugs.set(slug, nextCount);
+      const testID =
+        index === 0
+          ? "statusbar-quota"
+          : nextCount === 1
+            ? `statusbar-quota-${slug}`
+            : `statusbar-quota-${slug}-${nextCount}`;
       return {
         id: single ? "quota" : `quota-${index}-${slug}`,
         align: "left",
@@ -110,7 +133,7 @@ export function buildSubscriptionStatusBarItems(options: {
         providerId: entry.providerId || undefined,
         providerName: entry.providerName,
         onPress: options.onOpenSettings,
-        testID: index === 0 ? "statusbar-quota" : `statusbar-quota-${slug}`,
+        testID,
         maxWidth: single ? 300 : 185,
       };
     });

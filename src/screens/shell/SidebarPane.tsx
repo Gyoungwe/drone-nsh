@@ -87,6 +87,12 @@ const NAV_ROUTES: readonly { id: Exclude<ShellRoute, "conversation" | "settings"
   { id: "squadron", i18nKey: "nav.squadron", icon: "bot" },
 ];
 
+/** Compact/mobile drawer includes System Settings because the desktop StatusBar is hidden in compact mode. */
+const COMPACT_NAV_ROUTES: readonly { id: Exclude<ShellRoute, "conversation">; i18nKey: I18nKey; icon: UiIconName }[] = [
+  ...NAV_ROUTES,
+  { id: "settings", i18nKey: "nav.settings", icon: "settings" },
+];
+
 const NAV_ROW_HEIGHT = 32;
 
 function revealProjectDirectory(cwd: string) {
@@ -182,7 +188,8 @@ export function SidebarPane(props: SidebarPaneProps) {
     return all.filter((g) => normalizeProjectCwd(g.cwd) !== targetNorm && !g.daily);
   };
 
-  const activeNavIndex = () => NAV_ROUTES.findIndex((r) => r.id === props.route);
+  const navRoutes = () => (props.inSheet ? COMPACT_NAV_ROUTES : NAV_ROUTES);
+  const activeNavIndex = () => navRoutes().findIndex((r) => r.id === props.route);
 
   const handleConfirmRenameSession = () => {
     const target = renameSessionTarget();
@@ -517,7 +524,7 @@ export function SidebarPane(props: SidebarPaneProps) {
               color={palette().ink}
             />
           </If>
-          <Each of={NAV_ROUTES} key={(r) => r.id}>
+          <Each of={navRoutes()} key={(r) => r.id}>
             {(item) => {
               const isSelected = () => props.route === item().id;
               return (
