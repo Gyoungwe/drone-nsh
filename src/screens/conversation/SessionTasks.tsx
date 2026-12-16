@@ -1,6 +1,7 @@
 import { effect, signal, Text, View } from "nsh";
 import type { ComputeJob, DroneClient, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
+import { BreathingPulse, IconSwap, RevealCard } from "../../motion";
 import { ActionChip, Fold } from "../../primitives";
 import { assistantName, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { BotAvatar } from "../home/BotSelect";
@@ -74,6 +75,7 @@ export function SessionTasks(props: SessionTasksProps) {
   const trayOpen = signal(false);
   const openIds = signal<Record<string, boolean>>({});
   const hasActive = signal(false);
+  const trayMounted = signal(false);
   const now = signal(Date.now());
   const zh = () => language() === "zh";
 
@@ -128,6 +130,7 @@ export function SessionTasks(props: SessionTasksProps) {
   effect(() => {
     const active = totalRunning() > 0;
     if (hasActive() !== active) hasActive.set(active);
+    if (active && !trayMounted()) trayMounted.set(true);
     if (!active && trayOpen()) trayOpen.set(false);
   });
 
@@ -143,18 +146,30 @@ export function SessionTasks(props: SessionTasksProps) {
   });
 
   return (
-    <If when={hasActive()}>
-      <View
-        testID="session-tasks-tray"
+    <If when={hasActive() || trayMounted()}>
+      <RevealCard
+        show={hasActive()}
+        axis="y"
+        distance={6}
+        onExited={() => {
+          if (!hasActive()) trayMounted.set(false);
+        }}
         style={{
           maxWidth: 680,
           width: "100%",
           alignSelf: "center",
-          alignItems: "center",
-          gap: 6,
-          paddingVertical: 4,
+          pointerEvents: hasActive() ? "auto" : "none",
         }}
       >
+        <View
+          testID="session-tasks-tray"
+          style={{
+            width: "100%",
+            alignItems: "center",
+            gap: 6,
+            paddingVertical: 4,
+          }}
+        >
         <Fold
           borderless
           hideCaret
@@ -303,24 +318,27 @@ export function SessionTasks(props: SessionTasksProps) {
           testID="session-tasks-pill"
           active={trayOpen()}
           label={zh() ? `${totalRunning()} 个运行中` : `${totalRunning()} running`}
-          onPress={() => trayOpen.set(!trayOpen())}
+          onPress={() => {
+            if (!hasActive()) return;
+            trayOpen.set(!trayOpen());
+          }}
           icon={
-            <View
-              style={{
-                width: 7,
-                height: 7,
-                borderRadius: RADIUS.pill,
-                backgroundColor: hasBlockedBot() ? palette().warn : palette().ok,
-              }}
+            <BreathingPulse
+              active={hasActive() && !hasBlockedBot()}
+              color={hasBlockedBot() ? palette().warn : palette().ok}
+              size={7}
             />
           }
           trailing={
-            <Text style={{ fontSize: 11, color: palette().inkMuted }}>
-              {trayOpen() ? "⌄" : "⌃"}
-            </Text>
+            <IconSwap swapKey={trayOpen() ? "open" : "closed"} size={14}>
+              <Text style={{ fontSize: 11, color: palette().inkMuted }}>
+                {trayOpen() ? "⌄" : "⌃"}
+              </Text>
+            </IconSwap>
           }
         />
-      </View>
+        </View>
+      </RevealCard>
     </If>
   );
 }

@@ -2,8 +2,10 @@ import { computed, signal, Text, View } from "nsh";
 import { Bar, Cell, Grid, Plot, PlotAxis } from "nsh/base/plot";
 import type { UsageDailyPoint, UsageStatsReport, UsageTokenTotals } from "../../client";
 import { language } from "../../i18n";
+import { DRONE_PLOT_MOTION } from "../../motion";
 import { Segmented, V2Button } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { UsageMetric } from "./UsageMetric";
 import {
   buildHeatmapGrid,
   CNY_PER_USD,
@@ -19,6 +21,7 @@ export type CompactHeatmapDim = "tokens" | "sessions" | "tools";
 
 export interface UsageBentoRow1Props {
   readonly report: UsageStatsReport | null;
+  readonly pending?: boolean;
   readonly currency: CurrencyCode;
   readonly selectedDate: string | null;
   readonly onSelectDate: (date: string | null) => void;
@@ -95,36 +98,42 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
       {
         testID: "usage-kpi-sessions",
         label: zh ? "全部会话" : "Sessions",
+        numericValue: totalSess,
         value: totalSess.toLocaleString("en-US"),
         sub: zh ? `已归档 ${safeInt(sess?.archived)} · 轮次 ${safeInt(sess?.turns)}` : `Archived ${safeInt(sess?.archived)} · Turns ${safeInt(sess?.turns)}`,
       },
       {
         testID: "usage-total-tokens",
         label: zh ? "Token 消耗" : "Tokens",
+        numericValue: tt.totalTokens,
         value: formatCompactTokens(tt.totalTokens),
         sub: zh ? `输入 ${formatCompactTokens(tt.inputTokens)} · 输出 ${formatCompactTokens(tt.outputTokens)}` : `In ${formatCompactTokens(tt.inputTokens)} · Out ${formatCompactTokens(tt.outputTokens)}`,
       },
       {
         testID: "usage-total-cost",
         label: zh ? "预估费用" : "Est. Cost",
+        numericValue: props.currency === "CNY" ? tt.costUsd * CNY_PER_USD : tt.costUsd,
         value: formatCurrency(tt.costUsd, props.currency),
         sub: zh ? `已计价 ${pricedSess}/${totalSess} 会话` : `Priced ${pricedSess}/${totalSess} sessions`,
       },
       {
         testID: "usage-kpi-cache",
         label: zh ? "缓存命中" : "Cache Hit",
+        numericValue: hitPct,
         value: `${hitPct}%`,
         sub: `Prompt Cache · ${formatCompactTokens(tt.cacheReadTokens)}`,
       },
       {
         testID: "usage-kpi-tools",
         label: zh ? "工具调用" : "Tool Calls",
+        numericValue: toolCalls,
         value: toolCalls.toLocaleString("en-US"),
         sub: zh ? `工具执行 ${formatDurationCompact(toolsSum?.execDurationMs ?? 0)}` : `Exec ${formatDurationCompact(toolsSum?.execDurationMs ?? 0)}`,
       },
       {
         testID: "usage-kpi-active",
         label: zh ? "活跃时长" : "Active Time",
+        numericValue: timing?.activeDurationMs ?? 0,
         value: formatDurationCompact(timing?.activeDurationMs ?? 0),
         sub: zh ? `模型调用 ${modelReqs.toLocaleString("en-US")} 次` : `Model calls ${modelReqs.toLocaleString("en-US")}`,
       },
@@ -179,9 +188,14 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
                 {(item) => (
                   <View style={{ flex: 1, minWidth: 0, padding: 10, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().canvas, gap: 3 }}>
                     <Text style={{ fontSize: 10, color: palette().inkSubtle, numberOfLines: 1 }}>{item().label}</Text>
-                    <Text testID={item().testID} style={{ fontSize: 17, fontWeight: "700", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1 }}>
-                      {item().value}
-                    </Text>
+                    <UsageMetric
+                      testID={item().testID}
+                      value={item().numericValue}
+                      formatted={item().value}
+                      fontSize={17}
+                      color={palette().ink}
+                      pending={props.pending}
+                    />
                     <Text testID={`${item().testID}-subline`} style={{ fontSize: 10, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
                       {item().sub}
                     </Text>
@@ -217,6 +231,7 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
         <Plot<DailyBarRow>
           testID="usage-7d-dual-bar-plot"
           data={last7Days()}
+          motion={DRONE_PLOT_MOTION}
           xScale={{ type: "band", paddingInner: 0.28, paddingOuter: 0.14, groupPadding: 0.16 }}
           yScale={{ type: "linear" }}
           y2Scale={{ type: "linear" }}
@@ -225,7 +240,7 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
           tooltipPlacement="top"
           tooltipOffset={6}
           tooltipContent={hoveredBar() ? (
-            <View style={{ ...surfaceProps("floating"), borderWidth: 1, borderRadius: RADIUS.tag, paddingHorizontal: 8, paddingVertical: 5, gap: 2 }}>
+            <View style={{ ...surfaceProps("floatingSolid"), borderWidth: 1, borderRadius: RADIUS.tag, paddingHorizontal: 8, paddingVertical: 5, gap: 2 }}>
               <Text style={{ fontSize: 10, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{hoveredBar()!.date}</Text>
               <Text style={{ fontSize: 10, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                 {`${formatCompactTokens(hoveredBar()!.tokens)} · ${formatCurrency(hoveredBar()!.costUsd, props.currency)}`}
@@ -281,7 +296,7 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
         tooltipPlacement="top"
         tooltipOffset={6}
         tooltipContent={hoveredCell() ? (
-          <View style={{ ...surfaceProps("floating"), borderWidth: 1, borderRadius: RADIUS.tag, paddingHorizontal: 8, paddingVertical: 5, gap: 2 }}>
+          <View style={{ ...surfaceProps("floatingSolid"), borderWidth: 1, borderRadius: RADIUS.tag, paddingHorizontal: 8, paddingVertical: 5, gap: 2 }}>
             <Text style={{ fontSize: 10, fontWeight: "600", color: palette().ink }}>{formatHeatmapDateLabel(hoveredCell()!.point.date, isZh())}</Text>
             <Text style={{ fontSize: 10, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
               {`${formatCompactTokens(hoveredCell()!.point.tokens)} · ${formatCurrency(hoveredCell()!.point.costUsd, props.currency)}`}

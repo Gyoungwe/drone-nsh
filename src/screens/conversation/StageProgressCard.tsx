@@ -1,5 +1,5 @@
 import { Text, View } from "nsh";
-import { HorizonStreamBar, RollingNumber } from "../../motion";
+import { HorizonStreamBar, RevealCard, RollingNumber } from "../../motion";
 import { Fold, InlineBanner, MetaTag, StatusChip } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import { ct } from "./strings";
@@ -95,24 +95,26 @@ export function StageProgressCard(props: StageProgressCardProps) {
         </View>
       </If>
 
-      <If when={phase() === "done"}>
-        <Fold
-          summary={props.stage.label}
-          defaultOpen={false}
-          trailing={
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <StatusChip tone="ok">{ct("conv.stageDone")}</StatusChip>
-              <If when={elapsedLabel() !== null}>
-                <MetaTag>{elapsedLabel() ?? ""}</MetaTag>
-              </If>
-            </View>
-          }
-        >
-          <Text style={{ fontSize: 12, color: palette().inkMuted }}>
-            {props.stage.detail ?? props.stage.label}
-          </Text>
-        </Fold>
-      </If>
+      <RevealCard show={phase() === "done"} axis="y" distance={4}>
+        <If when={phase() === "done"}>
+          <Fold
+            summary={props.stage.label}
+            defaultOpen={false}
+            trailing={
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <StatusChip tone="ok">{ct("conv.stageDone")}</StatusChip>
+                <If when={elapsedLabel() !== null}>
+                  <MetaTag>{elapsedLabel() ?? ""}</MetaTag>
+                </If>
+              </View>
+            }
+          >
+            <Text style={{ fontSize: 12, color: palette().inkMuted }}>
+              {props.stage.detail ?? props.stage.label}
+            </Text>
+          </Fold>
+        </If>
+      </RevealCard>
 
       <If when={phase() === "error"}>
         <InlineBanner tone="err" title={ct("conv.stageError")}>

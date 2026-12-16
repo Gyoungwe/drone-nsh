@@ -1,8 +1,8 @@
 import { Text, View } from "nsh";
 import type { DroneClient, ProcessTraceStep } from "../../client";
 import { language } from "../../i18n";
-import { HorizonStreamBar } from "../../motion";
-import { Fold, MetaTag, StatusChip } from "../../primitives";
+import { HorizonStreamBar, IconSwap } from "../../motion";
+import { Fold, MetaTag, StatusChip, UiIcon } from "../../primitives";
 import { formatDurationCompact } from "../../text";
 import { type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { domainDisplayName, RouteBadges } from "./RouteBadges";
@@ -190,8 +190,25 @@ export function MessageProcessCard(props: MessageProcessCardProps) {
       </If>
       <Fold
         borderless={true}
+        hideCaret={true}
         testID={`msg-process-fold-${props.messageId}`}
-        leading={<RouteBadges steps={props.steps} bot={props.bot} child={props.childBot} />}
+        leading={
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <IconSwap
+              testID={`msg-process-caret-${props.messageId}`}
+              swapKey={props.open ? "open" : "closed"}
+              size={14}
+            >
+              <UiIcon
+                name={props.open ? "chevron-down" : "chevron-right"}
+                size={13}
+                color={palette().inkSubtle}
+                strokeWidth={1.8}
+              />
+            </IconSwap>
+            <RouteBadges steps={props.steps} bot={props.bot} child={props.childBot} />
+          </View>
+        }
         summary={buildProcessSummary(props.steps, props.composing)}
         open={props.open}
         onToggle={props.onToggle}
