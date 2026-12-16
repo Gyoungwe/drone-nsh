@@ -17,6 +17,7 @@ export {
 } from "./research-plan-client";
 export type * from "./research-plan-types";
 export type * from "./types";
+export type * from "./types-wave-c3";
 
 export function createDroneClient(config: DroneClientConfig): DroneClient {
   switch (config.kind) {

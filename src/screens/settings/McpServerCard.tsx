@@ -14,6 +14,7 @@ import {
   V2Button,
 } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
+import { formatCapabilityUsageBadge } from "./IdleCapabilityCleanupCard";
 import { settingsT } from "./strings";
 
 export type McpExposureMode = "codemode" | "deferred" | "hidden" | "direct";
@@ -163,6 +164,14 @@ export function McpServerCard(props: McpServerCardProps) {
               {props.server.name}
             </Text>
             <MetaTag testID={`settings-mcp-transport-${props.server.id}`}>{transportLabel()}</MetaTag>
+            <If when={props.server.usageCount !== undefined || Boolean(props.server.lastUsedAt)}>
+              <MetaTag
+                testID={`settings-mcp-usage-${props.server.id}`}
+                tone={props.server.usageCount === 0 ? "warn" : "default"}
+              >
+                {formatCapabilityUsageBadge(props.server.usageCount, props.server.lastUsedAt)}
+              </MetaTag>
+            </If>
             <MetaTag
               testID={`settings-mcp-exposure-${props.server.id}`}
               tone={defaultBadge().tone}

@@ -1,59 +1,20 @@
 import type { UiIconName } from "../primitives/UiIcon";
 import type { InsectId } from "../theme";
 import type {
-  DriverKind,
-  ConnectionState,
-  MobileAccessMode,
-  PermissionDecision,
-  SessionSummary,
-  SlashCommandInfo,
   ProcessTraceStep,
   SubagentHandoffSnapshot,
-  ContextUsageSnapshot,
-  AskRequest,
-  PermissionRequest,
   SessionTodoItem,
-  SessionDetail,
-  WorkspaceEntry,
-  FileDiffPreview,
-  KnowledgeNode,
-  KnowledgeDocument,
-  KnowledgeVaultInfo,
-  KnowledgeTidyReport,
-  LiteratureRecord,
-  InstitutionLoginStatus,
-  BotSquadronMember,
-  ProjectGoal,
-  ProjectSpace,
 } from "./session-types";
 
 export type * from "./session-types";
 export type * from "./types-v0403";
 export type * from "./types-memory";
-
-import type {
-  MemoryItem,
-  MemoryProposal,
-  ResolveProposalOptions,
-  MemoryGroomPreviewInput,
-  MemoryGroomPreviewResult,
-  MemoryGroomApplyInput,
-  MemoryGroomApplyResult,
-} from "./types-memory";
+export type * from "./types-wave-c3";
+export type * from "./types-client";
 
 import type {
   LocalLayaInstallState,
   LocalLayaStatusView,
-  AddMcpServerInput,
-  UpdateMcpServerPatch,
-  OpsDeleteJobResult,
-  OpsClearFinishedJobsResult,
-  SkillRepoUpdateCheckResult,
-  SkillRepoUpdateResult,
-  SkillTranslateInput,
-  McpToolInfo,
-  McpServerRefreshResult,
-  LocalLayaUpdateCheckResult,
 } from "./types-v0403";
 
 export type {
@@ -75,40 +36,16 @@ export type {
 } from "./protocol.generated";
 
 import type {
-  AccountQuotaSnapshot,
-  WorkspaceSearchFileEntry,
-  UsageStatsQuery,
   KnowledgeRelationItem as ProtocolKnowledgeRelationItem,
-  KnowledgeProposal,
-  KnowledgeProposalPreview,
-  ResolveKnowledgeProposalOptions,
-  KnowledgeProposalResolution,
-  LiteratureOutlineItem,
-  LiteratureSearchHit,
   LiteratureCitation,
-  LiteratureAskOptions,
-  LiteratureUpdatePatch,
   LiteratureAnnotationKind,
   LiteratureAnnotationColor,
-  LiteratureAnnotation,
-  ComputeHost,
   ComputeJob as ProtocolComputeJob,
-  SkillCatalogBrowseParams,
-  SkillCatalogBrowseResult,
-  InstallSkillInput,
   InstallSkillResult as ProtocolInstallSkillResult,
   SkillTranslateResult as ProtocolSkillTranslateResult,
-  RemoveSkillInput,
-  RemoveSkillResult,
   UsageCategory,
-  UsageStatsReport,
-  RecordUsageEventResult,
   ConnectorCatalogSourceId as ProtocolConnectorCatalogSourceId,
-  ConnectorCatalogExposure,
   ConnectorCatalogBrowseParams as ProtocolConnectorCatalogBrowseParams,
-  InstallCatalogConnectorInput,
-  DroneSettingsSnapshot,
-  MobileLinkStatus,
   ConnectorTransport,
   ConnectorAuthKind,
   ConnectorAccessMode,
@@ -127,16 +64,6 @@ import type {
   InstallCatalogConnectorResult as ProtocolInstallCatalogConnectorResult,
   FastBrainStatus as ProtocolFastBrainStatus,
   DroneEvent as ProtocolDroneEvent,
-  UpdateChannel,
-  UpdateStatusSnapshot,
-  UpdateCheckResult,
-  HotUpdateApplyResult,
-  HomebrewUpgradeResult,
-  AppRestartResult,
-  FastBrainPatchInput,
-  FastBrainCorpusExportMode,
-  FastBrainCorpusExportResult,
-  FastBrainCorpusClearResult,
 } from "./protocol.generated";
 
 export interface KnowledgeRelationItem extends Omit<ProtocolKnowledgeRelationItem, "tags"> {
@@ -191,6 +118,7 @@ export interface SkillCatalogEntry extends Omit<ProtocolSkillCatalogEntry, "summ
 }
 
 export interface InstallSkillResult extends Omit<ProtocolInstallSkillResult, "installedSkill"> {
+  readonly pluginBundle?: import("./types-wave-c3").PluginBundleSummary;
   readonly installedSkill?: SkillCatalogEntry | null;
 }
 
@@ -199,6 +127,8 @@ export interface SkillTranslateResult extends Omit<ProtocolSkillTranslateResult,
 }
 
 export interface IntegrationToggleEntry extends ProtocolIntegrationToggleEntry {
+  readonly usageCount?: number;
+  readonly lastUsedAt?: string | null;
   readonly env?: Readonly<Record<string, string>>;
 }
 
@@ -420,306 +350,3 @@ export interface WebdavSyncResult {
   readonly detail?: string;
   readonly syncedAt?: string;
 }
-
-export interface DroneClient {
-  readonly driverKind: DriverKind;
-  connect(): Promise<void>;
-  disconnect(): void;
-
-  readonly sessions: {
-    list(): Promise<SessionSummary[]>;
-    get(sessionId: string): Promise<SessionDetail>;
-    create(input: { cwd: string; title?: string; botId?: InsectId; modelRef?: string; thinkingLevel?: string }): Promise<SessionSummary>;
-    reselectWorkspace?(sessionId: string): Promise<boolean>;
-    send(sessionId: string, text: string, attachments?: readonly string[], config?: { thinkingLevel?: string; modelRef?: string; [key: string]: unknown }): Promise<{ messageId: string }>;
-    abort(sessionId: string): Promise<void>;
-    respondAsk(requestId: string, answers: Record<string, string | string[]>): Promise<void>;
-    archive(sessionId: string): Promise<void>;
-    rename?(sessionId: string, title: string): Promise<{ sessionId: string; title: string }>;
-    delete?(sessionId: string): Promise<{ deleted: boolean; sessionId: string }>;
-    moveToProject?(sessionId: string, targetCwd: string): Promise<{ sessionId: string; cwd: string }>;
-    contextUsage(sessionId: string): Promise<ContextUsageSnapshot>;
-    listSlashCommands?(sessionId?: string, cwd?: string): Promise<SlashCommandInfo[]>;
-    sendToChild(childSessionId: string, text: string, parentSessionId?: string): Promise<{ messageId: string }>;
-    getChild(childSessionId: string): Promise<SubagentHandoffSnapshot | null>;
-  };
-
-  readonly workspace: {
-    pickProjectFolder?(): Promise<string | null>;
-    pickLiterature?(folder: boolean): Promise<string[]>;
-    pickAttachment?(preselectedPath?: string): Promise<PickedAttachment | null>;
-    validateAttachments?(paths: readonly string[]): Promise<void>;
-    listFiles(cwd: string, subPath?: string): Promise<WorkspaceEntry[]>;
-    searchFiles?(cwd: string, query: string, limit?: number): Promise<WorkspaceSearchFileEntry[]>;
-    readFile(path: string): Promise<string>;
-    writeFile(path: string, content: string): Promise<void>;
-    diff(path: string, nextContent: string): Promise<FileDiffPreview>;
-  };
-
-  readonly knowledge: {
-    tree(options?: { includeHidden?: boolean }): Promise<KnowledgeNode[]>;
-    read(path: string): Promise<KnowledgeDocument>;
-    search(query: string): Promise<KnowledgeDocument[]>;
-    applyPatch(
-      path: string,
-      nextContent: string,
-      options?: { expectedUpdatedAt?: string },
-    ): Promise<FileDiffPreview>;
-    createNote(input: {
-      path: string;
-      title: string;
-      content: string;
-      tags?: readonly string[];
-    }): Promise<KnowledgeDocument>;
-    renameNote?(oldRelPath: string, newRelPath: string): Promise<KnowledgeDocument | KnowledgeNode>;
-    deleteNote?(relPath: string): Promise<{ deleted: true; path: string } | void>;
-    relations?(relPath: string): Promise<{
-      path?: string;
-      backlinks: readonly KnowledgeRelationItem[];
-      related: readonly KnowledgeRelationItem[];
-    }>;
-    pickVaultFolder?(): Promise<string | null>;
-    listVaults(): Promise<KnowledgeVaultInfo[]>;
-    bindVault(input: { name: string; path: string }): Promise<KnowledgeVaultInfo>;
-    runTidy(
-      vaultPath?: string,
-      options?: { mode?: "auto-fix" | "check-only" },
-    ): Promise<KnowledgeTidyReport>;
-    listProposals(projectCwd?: string): Promise<KnowledgeProposal[]>;
-    previewProposal(id: string, projectCwd?: string): Promise<KnowledgeProposalPreview>;
-    resolveProposal(
-      id: string,
-      decision: "accept" | "reject",
-      options?: ResolveKnowledgeProposalOptions,
-    ): Promise<KnowledgeProposalResolution>;
-  };
-
-  readonly literature: {
-    search(query: string): Promise<LiteratureRecord[]>;
-    list(): Promise<LiteratureRecord[]>;
-    inspect(id: string): Promise<LiteratureRecord>;
-    previewUrl(id: string, page?: number): Promise<string>;
-    previewPage?(id: string, page: number): Promise<{ html: string; pages: number; pageCount?: number; page?: number; text?: string; blocks?: readonly { readonly id?: string; readonly kind: "heading" | "subheading" | "paragraph" | "code" | "list" | "caption" | "figure"; readonly level?: number; readonly text?: string; readonly items?: readonly string[]; readonly src?: string; readonly imageUrl?: string; readonly width?: number; readonly height?: number; readonly caption?: string; readonly label?: string }[]; figures?: readonly { readonly id?: string; readonly src: string; readonly caption?: string; readonly label?: string }[] }>;
-    importPaths?(input: { paths: string[]; category?: string }): Promise<LiteratureRecord[]>;
-    importRecord(input: { queryOrDoi: string; category?: string }): Promise<LiteratureRecord>;
-    translateSelection(
-      text: string,
-      targetLang: "zh" | "en",
-    ): Promise<LiteratureTranslateResult>;
-    askAboutPaper(
-      paperId: string,
-      question: string,
-      options?: LiteratureAskOptions,
-    ): Promise<LiteratureAskResult>;
-    outline?(id: string): Promise<LiteratureOutlineItem[]>;
-    searchInPaper?(id: string, query: string): Promise<LiteratureSearchHit[]>;
-    update?(id: string, patch: LiteratureUpdatePatch): Promise<LiteratureRecord>;
-    remove?(id: string): Promise<{ deleted?: boolean } | void>;
-    reverify?(id: string, options?: { applySuggested?: boolean }): Promise<LiteratureRecord>;
-    generateSummary?(id: string): Promise<LiteratureRecord>;
-    saveExcerptToVault?(
-      id: string,
-      payload: LiteratureSaveExcerptPayload,
-    ): Promise<LiteratureSaveExcerptResult>;
-    listAnnotations?(paperId: string): Promise<LiteratureAnnotation[]>;
-    saveAnnotation?(
-      paperId: string,
-      input: SaveLiteratureAnnotationInput,
-    ): Promise<LiteratureAnnotation>;
-    deleteAnnotation?(paperId: string, annotationId: string): Promise<{ deleted?: boolean } | void>;
-    institutionStatus(): Promise<InstitutionLoginStatus>;
-    toggleInstitutionLogin(institution?: string): Promise<InstitutionLoginStatus>;
-  };
-
-  readonly ops: {
-    listBots(): Promise<BotSquadronMember[]>;
-    setBotModel?(botId: InsectId, providerAndId: string | null): Promise<void>;
-    updateBotDoc(
-      botId: InsectId,
-      docKind: "soul" | "memory",
-      content: string,
-    ): Promise<BotSquadronMember>;
-    listProjects(): Promise<ProjectSpace[]>;
-    createProject(input: {
-      name: string;
-      cwd?: string;
-      trusted?: boolean;
-      background?: string;
-    }): Promise<ProjectSpace>;
-    updateProject(
-      id: string,
-      patch: {
-        name?: string;
-        cwd?: string;
-        goals?: readonly ProjectGoal[];
-        trusted?: boolean;
-        background?: string;
-        archived?: boolean;
-      },
-    ): Promise<ProjectSpace>;
-    archiveProject(id: string): Promise<void>;
-    listHosts(): Promise<ComputeHost[]>;
-    addHost(input: {
-      label: string;
-      address: string;
-      scheduler: "slurm" | "ssh";
-    }): Promise<ComputeHost>;
-    updateHost?(
-      id: string,
-      patch: { label?: string; address?: string; scheduler?: "slurm" | "ssh" },
-    ): Promise<ComputeHost>;
-    deleteHost?(id: string): Promise<void>;
-    testHost(id: string, fingerprint?: string): Promise<{ ok: boolean; latencyMs: number; message: string; direct?: boolean; fingerprint?: string; address?: string; changed?: boolean }>;
-    prepareDirect(id: string, input: DirectInput): Promise<DirectReview>;
-    reviewDirect(id: string, allow: boolean): Promise<ComputeJob | void>;
-    getJobResult(id: string): Promise<string>;
-    listJobs(): Promise<ComputeJob[]>;
-    cancelJob(id: string): Promise<ComputeJob>;
-    deleteJob?(id: string): Promise<OpsDeleteJobResult>;
-    clearFinishedJobs?(): Promise<OpsClearFinishedJobsResult>;
-    getJobPage?(id: string, cursor?: string): Promise<{ text: string; cursor?: string }>;
-    getJobLog(id: string): Promise<string>;
-    listSchedules(): Promise<ScheduleEntry[]>;
-    createSchedule(input: {
-      botId: InsectId;
-      title: string;
-      task?: string;
-      rhythm: string;
-    }): Promise<ScheduleEntry>;
-    updateSchedule(
-      id: string,
-      patch: { enabled?: boolean; rhythm?: string; title?: string; task?: string },
-    ): Promise<ScheduleEntry>;
-    triggerScheduleNow(id: string): Promise<ScheduleEntry>;
-    deleteSchedule(id: string): Promise<void>;
-    approveAction(requestId: string, decision: PermissionDecision): Promise<void>;
-  };
-
-  readonly memory?: {
-    list(scope?: "project" | "global", projectCwd?: string): Promise<MemoryItem[]>;
-    upsert(
-      item: Omit<MemoryItem, "id" | "updatedAt"> & { id?: string },
-    ): Promise<MemoryItem>;
-    remove(id: string, projectCwd?: string): Promise<void>;
-    listProposals(): Promise<MemoryProposal[]>;
-    resolveProposal(
-      id: string,
-      action: "accept_project" | "accept_global" | "dismiss",
-      projectCwdOrOptions?: string | ResolveProposalOptions,
-    ): Promise<MemoryItem | null>;
-    groomPreview?(input?: MemoryGroomPreviewInput): Promise<MemoryGroomPreviewResult>;
-    groomApply?(input: MemoryGroomApplyInput): Promise<MemoryGroomApplyResult>;
-  };
-
-  readonly extensions?: {
-    listBuiltin(): Promise<BuiltinExtensionInfo[]>;
-    listLocal(): Promise<LocalExtensionEntry[]>;
-    addLocal(path: string): Promise<LocalExtensionEntry>;
-    removeLocal(id: string): Promise<void>;
-  };
-
-  readonly statusBar?: {
-    listItems(): Promise<StatusBarItem[]>;
-    quota(): Promise<AccountQuotaSnapshot>;
-  };
-
-  readonly updates?: {
-    status(): Promise<UpdateStatusSnapshot>;
-    check(): Promise<UpdateCheckResult>;
-    applyHotUpdate(): Promise<HotUpdateApplyResult>;
-    upgradeHomebrew(): Promise<HomebrewUpgradeResult>;
-    setUpdateChannel(channel: UpdateChannel): Promise<UpdateStatusSnapshot>;
-    restartApp(): Promise<AppRestartResult>;
-  };
-
-  readonly settings: {
-    getFastBrain(): Promise<FastBrainStatus>;
-    setFastBrainMode(mode: FastBrainStatus["mode"]): Promise<FastBrainStatus>;
-    setFastBrainKey(key: string | null): Promise<FastBrainStatus>;
-    setFastBrainModel?(model: string): Promise<FastBrainStatus>;
-    setFastBrain?(patch: FastBrainPatchInput): Promise<FastBrainStatus>;
-    exportFastBrainCorpus?(input?: { mode?: FastBrainCorpusExportMode }): Promise<FastBrainCorpusExportResult>;
-    clearFastBrainCorpus?(): Promise<FastBrainCorpusClearResult>;
-    testFastBrain?(): Promise<{ ok: boolean; latencyMs: number; message?: string; detail?: string; model?: string }>;
-    getLocalLayaStatus?(): Promise<LocalLayaStatusView>;
-    installLocalLaya?(): Promise<LocalLayaStatusView>;
-    cancelLocalLayaInstall?(): Promise<LocalLayaStatusView>;
-    uninstallLocalLaya?(): Promise<LocalLayaStatusView>;
-    importLocalLayaDir?(dir?: string): Promise<LocalLayaStatusView>;
-    checkLocalLayaUpdate?(): Promise<LocalLayaUpdateCheckResult>;
-    updateLocalLaya?(): Promise<LocalLayaStatusView>;
-    get(): Promise<DroneSettingsSnapshot>;
-    patch(patch: Partial<DroneSettingsSnapshot>): Promise<DroneSettingsSnapshot>;
-    // Optional host capabilities. Credential entry stays in the host's authorization window.
-    authorizeProvider?(provider: string, kind?: ProviderAuthInfo["authKind"]): Promise<AuthorizeProviderResult>;
-    logoutProvider?(provider: string): Promise<LogoutProviderResult>;
-    configureModel?(ref: string, patch: { contextWindow?: number; supportsVision?: boolean }): Promise<ModelInfo[]>;
-    setExtensionEnabled?(id: string, enabled: boolean): Promise<void>;
-    pickExtensionFolder?(): Promise<string | null>;
-    addMcpServer?(input?: AddMcpServerInput): Promise<IntegrationToggleEntry>;
-    updateMcpServer?(name: string, patch: UpdateMcpServerPatch): Promise<IntegrationToggleEntry>;
-    removeMcpServer?(id: string): Promise<void>;
-    listMcpServers?(): Promise<IntegrationToggleEntry[]>;
-    listMcpTools?(id: string): Promise<McpToolInfo[]>;
-    refreshMcpServer?(name: string): Promise<McpServerRefreshResult>;
-    listConnectors?(): Promise<{ id: string; name: string; connected: boolean }[]>;
-    authorizeConnector?(id: string): Promise<void>;
-    browseConnectorCatalog?(params?: ConnectorCatalogBrowseParams): Promise<ConnectorCatalogBrowseResult>;
-    installCatalogConnector?(params: InstallCatalogConnectorInput): Promise<InstallCatalogConnectorResult>;
-    listModels(): Promise<ModelInfo[]>;
-    listProviders(): Promise<ProviderAuthInfo[]>;
-    toggleModelEnabled(modelId: string, enabled: boolean): Promise<ModelInfo[]>;
-    syncUpstreamModels(
-      provider: string,
-    ): Promise<{ added: number; total: number; models: ModelInfo[] }>;
-    listSkills(): Promise<SkillCatalogEntry[]>;
-    updateSkill(id: string): Promise<SkillCatalogEntry>;
-    checkSkillRepoUpdates?(): Promise<SkillRepoUpdateCheckResult>;
-    updateSkillRepo?(repo: string): Promise<SkillRepoUpdateResult>;
-    translateSkills?(input?: SkillTranslateInput): Promise<SkillTranslateResult>;
-    browseSkillCatalog?(params?: SkillCatalogBrowseParams): Promise<SkillCatalogBrowseResult>;
-    installSkill?(params: InstallSkillInput): Promise<InstallSkillResult>;
-    removeSkill?(params: RemoveSkillInput): Promise<RemoveSkillResult>;
-    listIntegrations(): Promise<IntegrationToggleEntry[]>;
-    toggleIntegration(id: string, enabled: boolean): Promise<IntegrationToggleEntry>;
-    updateBuiltinExtension(name: string): Promise<BuiltinExtensionInfo & { updated?: boolean; upToDate?: boolean; message?: string }>;
-    testProvider(provider: string): Promise<{ ok: boolean; latencyMs: number; message: string }>;
-    mobileLinkStatus(): Promise<MobileLinkStatus>;
-    setMobileLinkPrefs?(patch: { enabled?: boolean; accessMode?: MobileAccessMode }): Promise<MobileLinkStatus>;
-    rotateMobilePairing?(): Promise<MobileLinkStatus>;
-    revokeMobileDevice?(deviceId: string): Promise<MobileLinkStatus>;
-    saveWebdavCredentials?(input: WebdavCredentialsInput): Promise<WebdavCredentialsResult>;
-    testWebdav?(): Promise<WebdavTestResult>;
-    syncWebdavNow?(): Promise<WebdavSyncResult>;
-    getUsageStats?(input?: UsageStatsQuery): Promise<UsageStatsReport>;
-    recordUsageEvent?(input: RecordUsageEventInput): Promise<RecordUsageEventResult>;
-    resetUsageStats?(input?: ResetUsageStatsInput): Promise<UsageStatsReport>;
-  };
-
-  readonly events: {
-    subscribe(onEvent: (event: DroneEvent) => void): () => void;
-  };
-}
-
-export interface PipeTransport {
-  listen(onLine: (line: string) => void, onExit: (error?: string, code?: string) => void): void;
-  write(text: string): void;
-  close(): void;
-}
-
-export interface RustPipeDriverConfig {
-  kind: "rust-pipe";
-  helloTimeoutMs?: number;
-  invokeTimeoutMs?: number;
-  pipeFactory?: () => PipeTransport;
-}
-
-export interface CustomClientConfig {
-  kind: "custom";
-  client: DroneClient;
-  clientFactory?: () => DroneClient;
-}
-
-export type DroneClientConfig =
-  | RustPipeDriverConfig
-  | CustomClientConfig;
