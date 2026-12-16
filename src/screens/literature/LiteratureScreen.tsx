@@ -785,27 +785,18 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
               </View>
             </SectionActions>
 
-            {/* Row 2: Compact Category + Verification + Sort Selector */}
-            <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 8,
-              }}
-            >
-              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
-                <FilterPillGroup
-                  testID="lit-category-filters"
-                  ariaLabel={lt("lit.categoryLabel")}
-                  items={categoryFilterItems()}
-                  onToggle={(id) => {
-                    categoryFilter.set(id);
-                    syncSelection(visibleRecords());
-                  }}
-                />
-                <View style={{ width: 1, height: 16, backgroundColor: palette().border }} />
+            {/* Row 2: Compact Category + Verification + Sort Selector (stacks cleanly in narrow split panes) */}
+            <View style={{ gap: 8 }}>
+              <FilterPillGroup
+                testID="lit-category-filters"
+                ariaLabel={lt("lit.categoryLabel")}
+                items={categoryFilterItems()}
+                onToggle={(id) => {
+                  categoryFilter.set(id);
+                  syncSelection(visibleRecords());
+                }}
+              />
+              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                 <FilterPillGroup
                   testID="lit-verification-filters"
                   ariaLabel={lt("lit.filterLabel")}
@@ -815,25 +806,26 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
                     syncSelection(visibleRecords());
                   }}
                 />
+                <View style={{ flexShrink: 0 }}>
+                  <Select
+                    testID="lit-sort-select"
+                    label={lt("lit.sortLabel")}
+                    size="sm"
+                    triggerWidth={118}
+                    value={sortMode()}
+                    onChange={(val) => {
+                      sortMode.set(val as LiteratureSortMode);
+                      syncSelection(visibleRecords());
+                    }}
+                    options={[
+                      { value: "year-desc", label: lt("lit.sortYearDesc") },
+                      { value: "year-asc", label: lt("lit.sortYearAsc") },
+                      { value: "title-asc", label: lt("lit.sortTitleAsc") },
+                      { value: "imported-desc", label: lt("lit.sortImportedDesc") },
+                    ]}
+                  />
+                </View>
               </View>
-
-              <Select
-                testID="lit-sort-select"
-                label={lt("lit.sortLabel")}
-                size="sm"
-                triggerWidth={118}
-                value={sortMode()}
-                onChange={(val) => {
-                  sortMode.set(val as LiteratureSortMode);
-                  syncSelection(visibleRecords());
-                }}
-                options={[
-                  { value: "year-desc", label: lt("lit.sortYearDesc") },
-                  { value: "year-asc", label: lt("lit.sortYearAsc") },
-                  { value: "title-asc", label: lt("lit.sortTitleAsc") },
-                  { value: "imported-desc", label: lt("lit.sortImportedDesc") },
-                ]}
-              />
             </View>
           </View>
 

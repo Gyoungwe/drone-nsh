@@ -4,12 +4,11 @@ import { language, setLanguage, type Language } from "../i18n";
 import type { OpsTabId } from "../screens/ops";
 import type { SettingsTabId } from "../screens/settings";
 import type { ShellRoute } from "../screens/shell";
-import { pathTail } from "../text";
 import {
   pickEnabledModelId,
-  resolveAccountDisplayName,
   type DroneAppState,
 } from "./app-helpers";
+import { buildSubscriptionStatusBarItems } from "./subscription-quota";
 import type { AppClientSync } from "./use-app-client-sync";
 
 export function createAppStatusBar(
@@ -77,27 +76,13 @@ export function createAppStatusBar(
 
   const statusBarItems = (): StatusBarItem[] => {
     const isZh = language() === "zh";
-    const proj = state.activeProject();
-    const projShort = pathTail(proj?.cwd ?? state.displayCwd(state.activeCwd()));
-    const projLabel = proj?.name ?? (projShort || (isZh ? "默认工作区" : "Default workspace"));
 
-    const q = state.accountQuota();
-    const resolvedAccount = resolveAccountDisplayName(q, state.loggedInAccountLabel());
-    const hasQuotaNumbers =
-      q !== null &&
-      typeof q.fiveHourRemainingPct === "number" &&
-      typeof q.sevenDayRemainingPct === "number";
-    const quotaLabel = resolvedAccount
-      ? hasQuotaNumbers
-        ? isZh
-          ? `账号 ${resolvedAccount} · 5h ${q.fiveHourRemainingPct}% · 7d ${q.sevenDayRemainingPct}%`
-          : `${resolvedAccount} · 5h ${q.fiveHourRemainingPct}% · 7d ${q.sevenDayRemainingPct}%`
-        : isZh
-          ? `账号 ${resolvedAccount}`
-          : resolvedAccount
-      : isZh
-        ? "未登录"
-        : "—";
+    const subscriptionItems = buildSubscriptionStatusBarItems({
+      quota: state.accountQuota(),
+      loggedInAccountLabel: state.loggedInAccountLabel(),
+      isZh,
+      onOpenSettings: () => nav.openSettings("models"),
+    });
 
     const allHosts = state.hosts();
     const onlineHosts = allHosts.filter((h) => h.online).length;
@@ -121,24 +106,7 @@ export function createAppStatusBar(
           : "Task assistance disabled";
 
     return [
-      {
-        id: "project",
-        align: "left",
-        label: projLabel,
-        detail: projShort ? `(${projShort})` : undefined,
-        tone: "neutral",
-        onPress: () => nav.setRoute("projects"),
-        testID: "statusbar-project",
-        maxWidth: 280,
-      },
-      {
-        id: "quota",
-        align: "left",
-        label: quotaLabel,
-        tone: "neutral",
-        testID: "statusbar-quota",
-        maxWidth: 420,
-      },
+      ...subscriptionItems,
       {
         id: "compute",
         align: "right",

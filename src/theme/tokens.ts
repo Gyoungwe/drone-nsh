@@ -96,6 +96,18 @@ export interface TerminalThemeTokens {
   ];
 }
 
+/** Semantic graph tokens for KnowledgeGraphView (cluster palette & Karpathy Wiki health states, zero cold blue). */
+export interface GraphThemeTokens {
+  readonly clusterPalette: readonly [string, string, string, string, string, string];
+  readonly health: {
+    readonly hub: string;
+    readonly healthy: string;
+    readonly uncited: string;
+    readonly orphan: string;
+    readonly isolated: string;
+  };
+}
+
 /** Semantic palette for Drone v0.41 ("Warm Alabaster" & "Soft Light Glass"). */
 export interface SemanticPalette {
   readonly scheme: "light";
@@ -152,48 +164,49 @@ export interface SemanticPalette {
     readonly silhouette: string;
   };
   readonly terminalTheme: TerminalThemeTokens;
+  readonly graph: GraphThemeTokens;
 }
 
-/** 5-level OKLab Warm Alabaster heatmap scale (linen -> mineral pine). */
+/** 5-level OKLab Warm Alabaster heatmap scale (linen -> botanical pine). */
 export const HEATMAP_SCALE = [
   "#E8E5DC",
   "#C7DFD7",
   "#8EC0B2",
   "#529686",
-  "#256960",
+  "#2F6655",
 ] as const;
 
-/** 5-level Soft Light Glass heatmap scale (mist -> sea teal). */
+/** 5-level Soft Light Glass heatmap scale (parchment -> warm terracotta, zero cold blue). */
 export const LIGHT_GLASS_HEATMAP_SCALE = [
-  "#E4E9EC",
-  "#C4DCDF",
-  "#8AC1CA",
-  "#4E93A1",
-  "#2B6B73",
+  "#EAE5DC",
+  "#EAD6C9",
+  "#DBA98F",
+  "#C27A5A",
+  "#9A4A2E",
 ] as const;
 
-/** Botanical mineral 5-series chart palette (Warm Alabaster). */
+/** Botanical pine & warm terracotta 5-series chart palette (Warm Alabaster, zero cold blue). */
 export const CHART_SERIES = [
-  "#3D8479",
-  "#4D75A3",
-  "#836CA8",
-  "#BC8442",
-  "#6E747E",
+  "#3B7E6C",
+  "#B86646",
+  "#BC863E",
+  "#866882",
+  "#757068",
 ] as const;
 
-/** Mist-sea 5-series chart palette (Soft Light Glass). */
+/** Editorial terracotta & sage 5-series chart palette (Soft Light Glass, zero cold blue). */
 export const LIGHT_GLASS_CHART_SERIES = [
-  "#4B80A6",
-  "#3D8B78",
-  "#8070B2",
-  "#C08844",
-  "#6D7682",
+  "#B05B3D",
+  "#4A7C65",
+  "#BE893F",
+  "#89677D",
+  "#7A736B",
 ] as const;
 
-/** Shared low-glare inline @entity semantic chip colors. */
+/** Shared low-glare inline @entity semantic chip colors (zero cold blue). */
 export const SEMANTIC_CHIPS = {
   note: { bg: "#E6F0EE", fg: "#1F5C54" },
-  paper: { bg: "#E9EEF5", fg: "#35537A" },
+  paper: { bg: "#F4EAE2", fg: "#8C4A30" },
   script: { bg: "#F4ECE1", fg: "#855A2A" },
 } as const;
 
@@ -201,29 +214,29 @@ export const SEMANTIC_CHIPS = {
 export const WARM_ALABASTER_TERMINAL_THEME: TerminalThemeTokens = {
   background: "#F3F0E7",
   foreground: "#23211C",
-  cursor: "#256960",
-  selection: "rgba(37, 105, 96, 0.18)",
+  cursor: "#2F6655",
+  selection: "rgba(47, 102, 85, 0.16)",
   border: "#DDD9CE",
   ansi: [
-    "#2C2A24", "#A64444", "#2F6F5E", "#9C6B24",
-    "#3B5F8A", "#725B93", "#2A7276", "#6D695E",
+    "#2C2A24", "#A64444", "#2F6655", "#9C6B24",
+    "#8A6444", "#725B78", "#3B7E6C", "#6D695E",
     "#5A574E", "#BD5454", "#3E8773", "#B58134",
-    "#4D75A3", "#8870AB", "#3A888C", "#1F1E1A",
+    "#B86646", "#866882", "#4A7C65", "#1F1E1A",
   ],
 };
 
-/** Low-glare soft-mist terminal palette for Soft Light Glass (no harsh black). */
+/** Low-glare soft-mist terminal palette for Soft Light Glass (no harsh black, zero cold blue). */
 export const LIGHT_GLASS_TERMINAL_THEME: TerminalThemeTokens = {
   background: "rgba(244, 243, 238, 0.90)",
   foreground: "#1F2224",
-  cursor: "#2B6B73",
-  selection: "rgba(43, 107, 115, 0.18)",
+  cursor: "#A65438",
+  selection: "rgba(166, 84, 56, 0.16)",
   border: "rgba(210, 208, 198, 0.72)",
   ansi: [
-    "#2B2F33", "#A8474B", "#317362", "#9F6E2A",
-    "#3D6892", "#6E5D9B", "#2B6B73", "#6C727A",
-    "#555C63", "#C0585C", "#3D8B78", "#BA8438",
-    "#4B80A6", "#8070B2", "#3C858E", "#1F1E1A",
+    "#2B2A26", "#A8474B", "#3C735B", "#9F6E2A",
+    "#8B6443", "#7B5D72", "#A65438", "#6C6860",
+    "#55514A", "#C0585C", "#4A7C65", "#BE893F",
+    "#B05B3D", "#89677D", "#C27A5A", "#1F1E1A",
   ],
 };
 
@@ -244,29 +257,29 @@ export const WARM_ALABASTER_PALETTE: SemanticPalette = {
   inkSubtle: "#7A766B",
   border: "#DDD9CE",
   borderStrong: "#C9C4B6",
-  primary: "#256960",
+  primary: "#2F6655",
   primaryForeground: "#FAF8F3",
   secondary: "#ECE9E0",
   secondaryForeground: "#1F1E1A",
   destructive: "#B83B3B",
   destructiveForeground: "#FAF8F3",
   destructiveSurface: "#F9ECEC",
-  ok: "#256960",
+  ok: "#2F6655",
   okSurface: "#E6F0EE",
   warn: "#B47422",
   warnSurface: "#F7EFE2",
-  info: "#35537A",
-  infoSurface: "#E9EEF5",
+  info: "#8A6444",
+  infoSurface: "#F3ECE3",
   idle: "#9A968B",
   chips: SEMANTIC_CHIPS,
   heatmapScale: HEATMAP_SCALE,
   chartSeries: CHART_SERIES,
   stream: {
-    tail: "rgba(37, 105, 96, 0)",
-    mid: "#3D8479",
-    head: "#BC8442",
+    tail: "rgba(47, 102, 85, 0)",
+    mid: "#3B7E6C",
+    head: "#BC863E",
     core: "#FAF8F3",
-    halo: "rgba(188, 132, 66, 0.34)",
+    halo: "rgba(188, 134, 62, 0.34)",
   },
   sun: {
     stroke: "#BC8442",
@@ -278,13 +291,23 @@ export const WARM_ALABASTER_PALETTE: SemanticPalette = {
     silhouette: "#7A766B",
   },
   terminalTheme: WARM_ALABASTER_TERMINAL_THEME,
+  graph: {
+    clusterPalette: ["#2F6655", "#B86646", "#BC863E", "#866882", "#8A6444", "#757068"],
+    health: {
+      hub: "#2F6655",
+      healthy: "#4B8672",
+      uncited: "#B47422",
+      orphan: "#B83B3B",
+      isolated: "#A5A095",
+    },
+  },
 };
 
-/** Preset B: Soft Light Glass (macOS 26/27 native Liquid Glass chrome + warm low-glare reading stage). */
+/** Preset B: Soft Light Glass (macOS 26/27 native Liquid Glass chrome + warm Editorial Terracotta stage). */
 export const LIGHT_GLASS_PALETTE: SemanticPalette = {
   scheme: "light",
-  shellBackdrop: "#EAECEF",
-  shellBackdropGradient: "linear-gradient(135deg, #EAE8E2 0%, #E7ECF0 50%, #ECEAE3 100%)",
+  shellBackdrop: "#ECE8E0",
+  shellBackdropGradient: "linear-gradient(135deg, #EEEAE2 0%, #F1EDE5 50%, #E9E4DA 100%)",
   chromeSurface: "rgba(244, 243, 238, 0.88)",
   canvas: "#FAF8F3",
   stageCard: "rgba(250, 248, 243, 0.88)",
@@ -298,40 +321,50 @@ export const LIGHT_GLASS_PALETTE: SemanticPalette = {
   inkSubtle: "#7A766B",
   border: "rgba(210, 208, 198, 0.72)",
   borderStrong: "rgba(186, 183, 172, 0.88)",
-  primary: "#2B6B73",
+  primary: "#A65438",
   primaryForeground: "#FAF8F3",
   secondary: "rgba(236, 233, 224, 0.78)",
   secondaryForeground: "#1F1E1A",
   destructive: "#B83B3B",
   destructiveForeground: "#FAF8F3",
   destructiveSurface: "#F9ECEC",
-  ok: "#2B6B73",
-  okSurface: "#E5F0F1",
+  ok: "#3C735B",
+  okSurface: "#E8F1EC",
   warn: "#B47422",
   warnSurface: "#F7EFE2",
-  info: "#35537A",
-  infoSurface: "#E9EEF5",
+  info: "#8B6443",
+  infoSurface: "#F3ECE3",
   idle: "#9A968B",
   chips: SEMANTIC_CHIPS,
   heatmapScale: LIGHT_GLASS_HEATMAP_SCALE,
   chartSeries: LIGHT_GLASS_CHART_SERIES,
   stream: {
-    tail: "rgba(43, 107, 115, 0)",
-    mid: "#3D8B78",
-    head: "#C08844",
+    tail: "rgba(166, 84, 56, 0)",
+    mid: "#B05B3D",
+    head: "#BE893F",
     core: "#FAF8F3",
-    halo: "rgba(192, 136, 68, 0.34)",
+    halo: "rgba(190, 137, 63, 0.34)",
   },
   sun: {
-    stroke: "#C08844",
-    glow: "rgba(192, 136, 68, 0.10)",
+    stroke: "#BE893F",
+    glow: "rgba(190, 137, 63, 0.10)",
   },
   meadow: {
-    line: "#9EA3A8",
-    grass: "#868C92",
-    silhouette: "#70777F",
+    line: "#A6A096",
+    grass: "#8F897F",
+    silhouette: "#7A736B",
   },
   terminalTheme: LIGHT_GLASS_TERMINAL_THEME,
+  graph: {
+    clusterPalette: ["#B05B3D", "#4A7C65", "#BE893F", "#89677D", "#7A736B", "#9A4A2E"],
+    health: {
+      hub: "#A65438",
+      healthy: "#3C735B",
+      uncited: "#B47422",
+      orphan: "#B83B3B",
+      isolated: "#A8A298",
+    },
+  },
 };
 
 /** Backward-compatible static light palette alias (Warm Alabaster). */
@@ -379,13 +412,13 @@ export const LITERATURE_ANNOTATION_STYLES = {
   },
 } as const;
 
-/** 5 muted academic book-spine accent colors for LiteratureBookshelf cards. */
+/** 5 muted warm academic book-spine accent colors for LiteratureBookshelf cards (zero cold blue). */
 export const BOOK_SPINE_COLORS = [
-  "#4A6B82",
-  "#4F7762",
+  "#A65438",
+  "#4A7C65",
   "#8C6D46",
   "#7B5B6E",
-  "#5D687A",
+  "#7A736B",
 ] as const;
 
 /** Semantic colors for the right-inspector context composition breakdown bar. */

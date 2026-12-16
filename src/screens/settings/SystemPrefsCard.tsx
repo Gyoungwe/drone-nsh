@@ -32,7 +32,7 @@ export interface SystemPrefsCardProps {
 }
 
 /**
- * Top-level System Preferences card anchored to the bottom-left "System Settings" entry:
+ * Top-level System Preferences card anchored to the bottom status bar "System Settings" entry:
  * 1. Appearance theme (Soft Light Glass / Warm Alabaster, 0-restart)
  * 2. Global font size (13 / 14 / 15 / 16 px + Cmd+/Cmd-/Cmd+0 live scaling)
  * 3. Interface language (Chinese / English)
@@ -98,11 +98,11 @@ export function SystemPrefsCard(props: SystemPrefsCardProps) {
             options={[
               {
                 value: "light-glass",
-                label: isZh() ? "浅色液态玻璃（推荐）" : "Soft Light Glass (Recommended)",
+                label: isZh() ? "浅色液态玻璃 · 暖玉陶土" : "Soft Light Glass · Terracotta",
               },
               {
                 value: "warm-alabaster",
-                label: isZh() ? "温润亚麻（纯净护眼）" : "Warm Alabaster (Matte)",
+                label: isZh() ? "温润亚麻 · 植物松绿" : "Warm Alabaster · Botanical Pine",
               },
             ]}
           />

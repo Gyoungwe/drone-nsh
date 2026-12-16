@@ -222,7 +222,6 @@ export function TopBar(props: TopBarProps) {
                   size="xs"
                   selected={layoutMenuOpen() || props.dockPreset !== "minimal" || Boolean(props.dockLocked)}
                   accessibilityLabel={isZh() ? "科研布局预设" : "Research Layout Presets"}
-                  onPress={() => layoutMenuOpen.update((v) => !v)}
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                     <UiIcon

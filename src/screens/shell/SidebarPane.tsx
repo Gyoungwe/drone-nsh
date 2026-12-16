@@ -87,6 +87,12 @@ const NAV_ROUTES: readonly { id: Exclude<ShellRoute, "conversation" | "settings"
   { id: "squadron", i18nKey: "nav.squadron", icon: "bot" },
 ];
 
+/** Compact/mobile drawer includes System Settings because the desktop StatusBar is hidden in compact mode. */
+const COMPACT_NAV_ROUTES: readonly { id: Exclude<ShellRoute, "conversation">; i18nKey: I18nKey; icon: UiIconName }[] = [
+  ...NAV_ROUTES,
+  { id: "settings", i18nKey: "nav.settings", icon: "settings" },
+];
+
 const NAV_ROW_HEIGHT = 32;
 
 function revealProjectDirectory(cwd: string) {
@@ -182,7 +188,8 @@ export function SidebarPane(props: SidebarPaneProps) {
     return all.filter((g) => normalizeProjectCwd(g.cwd) !== targetNorm && !g.daily);
   };
 
-  const activeNavIndex = () => NAV_ROUTES.findIndex((r) => r.id === props.route);
+  const navRoutes = () => (props.inSheet ? COMPACT_NAV_ROUTES : NAV_ROUTES);
+  const activeNavIndex = () => navRoutes().findIndex((r) => r.id === props.route);
 
   const handleConfirmRenameSession = () => {
     const target = renameSessionTarget();
@@ -443,7 +450,11 @@ export function SidebarPane(props: SidebarPaneProps) {
     <View
       testID={props.testID ?? "workbench-sidebar"}
       style={{
-        ...(props.inSheet ? { backgroundColor: palette().surfaceSubtle } : surfaceProps("chrome")),
+        ...(props.inSheet
+          ? { backgroundColor: palette().surfaceSubtle }
+          : props.fillWidth
+            ? { backgroundColor: "transparent" }
+            : surfaceProps("panel")),
         width: props.inSheet || props.fillWidth ? "100%" : PAGE.sidebar,
         flex: 1,
         minHeight: 0,
@@ -513,7 +524,7 @@ export function SidebarPane(props: SidebarPaneProps) {
               color={palette().ink}
             />
           </If>
-          <Each of={NAV_ROUTES} key={(r) => r.id}>
+          <Each of={navRoutes()} key={(r) => r.id}>
             {(item) => {
               const isSelected = () => props.route === item().id;
               return (
@@ -758,17 +769,6 @@ export function SidebarPane(props: SidebarPaneProps) {
           </If>
         </View>
       </Scroll>
-
-      {/* Bottom-left anchored independent System Settings button */}
-      <View testID="sidebar-system-settings-footer" style={{ paddingHorizontal: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: palette().border }}>
-        <Button testID="sidebar-nav-settings" selected={props.route === "settings"} accessibilityLabel={language() === "zh" ? "系统设置" : "System Settings"} onPress={() => props.onRouteChange("settings")} style={{ height: NAV_ROW_HEIGHT + 2, paddingHorizontal: 10, borderRadius: RADIUS.control, backgroundColor: props.route === "settings" ? palette().surfaceHover : "transparent", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }} hoverStyle={{ backgroundColor: palette().surfaceHover }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <UiIcon name="settings" size={14} color={props.route === "settings" ? palette().primary : palette().inkSubtle} strokeWidth={1.6} />
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: props.route === "settings" ? "600" : "500", color: props.route === "settings" ? palette().ink : palette().inkMuted }}>{language() === "zh" ? "系统设置" : "System Settings"}</Text>
-          </View>
-          <Text style={{ fontSize: 10.5, color: palette().inkSubtle }}>⌘,</Text>
-        </Button>
-      </View>
 
       {/* Rename Session Modal */}
       <EditorialModal
