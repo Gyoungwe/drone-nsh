@@ -1,13 +1,16 @@
 import { List, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { LiteratureRecord } from "../../client";
+import { literatureDragSourceProps } from "../../lib/literature-drag";
 import { Checkbox, EmptyState, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { BOOK_SPINE_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { formatPaperYear } from "./bibtex";
 import { chunkBookshelfRows, resolveBookshelfColumns, type PaperShelfRow } from "./bookshelf-rows";
+import { toLiteratureDragPayload } from "./drag-payload";
 import { isLocalPdf } from "./LazyArtifactWebView";
 import { verificationLabel, verificationTone } from "./LiteratureTable";
 import { lt } from "./strings";
+import { cleanLiteratureAbstract, cleanLiteratureTitle } from "./text-clean";
 
 export interface LiteratureBookshelfProps {
   records: readonly LiteratureRecord[];
@@ -133,6 +136,7 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                   return (
                     <View
                       testID={`lit-shelf-card-${rec().id}`}
+                      {...literatureDragSourceProps(() => toLiteratureDragPayload(rec()))}
                       style={{
                         flex: 1,
                         minWidth: 0,
@@ -162,7 +166,7 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                                 testID={`lit-check-${rec().id}`}
                                 size="md"
                                 checked={checked()}
-                                accessibilityLabel={rec().title}
+                                accessibilityLabel={cleanLiteratureTitle(rec().title)}
                                 onCheckedChange={() => props.onToggleCheck(rec().id)}
                               />
                               <Text
@@ -209,7 +213,7 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                                 textOverflow: "ellipsis",
                               }}
                             >
-                              {rec().title}
+                              {cleanLiteratureTitle(rec().title)}
                             </Text>
                           </Button>
 
@@ -226,7 +230,7 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                           </Text>
 
                           {/* Concise Abstract Excerpt */}
-                          <If when={Boolean(rec().abstractZh?.trim() || rec().abstractEn?.trim())}>
+                          <If when={Boolean(cleanLiteratureAbstract(rec().abstractZh) || cleanLiteratureAbstract(rec().abstractEn))}>
                             <Text
                               style={{
                                 fontSize: TYPOGRAPHY.fontSize.xs,
@@ -236,7 +240,7 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                                 textOverflow: "ellipsis",
                               }}
                             >
-                              {rec().abstractZh?.trim() || rec().abstractEn?.trim() || ""}
+                              {cleanLiteratureAbstract(rec().abstractZh) || cleanLiteratureAbstract(rec().abstractEn)}
                             </Text>
                           </If>
 

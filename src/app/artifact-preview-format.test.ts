@@ -1,4 +1,11 @@
 import { describe, expect, test } from "nsh/test";
+import { resolveLocalImageSrc, toFileImageSrc } from "./ArtifactImagePreview";
+import { computeArtifactPreviewHeight } from "./ArtifactPreviewSlot";
+import { decoratePreviewHtml } from "../screens/literature/LazyArtifactWebView";
+import {
+  buildSandboxedHtmlPreview,
+  stitchContinuousPdfHtml,
+} from "../screens/literature/reader-continuous-pdf";
 import {
   buildHtmlPreviewDocument,
   detectArtifactFormat,
@@ -105,6 +112,92 @@ describe("detectArtifactFormat", () => {
     expect(detectArtifactFormat("run.log").kind).toBe("text");
     expect(detectArtifactFormat("genome.fasta").kind).toBe("text");
   });
+
+  test("detects extended scientific, literature, notebook, and bioinformatics formats", () => {
+    expect(detectArtifactFormat("analysis.rmd").kind).toBe("markdown");
+    expect(detectArtifactFormat("report.qmd").kind).toBe("markdown");
+    expect(detectArtifactFormat("notebook.ipynb")).toMatchObject({
+      kind: "json",
+      language: "json",
+      skipTextRead: false,
+      supportsSourceToggle: true,
+    });
+    expect(detectArtifactFormat("manuscript.latex").language).toBe("latex");
+    expect(detectArtifactFormat("library.bibtex").language).toBe("bibtex");
+    expect(detectArtifactFormat("article.jats").language).toBe("xml");
+    expect(detectArtifactFormat("nature.csl").language).toBe("xml");
+    expect(detectArtifactFormat("refs.ris").kind).toBe("text");
+    expect(detectArtifactFormat("refs.enw").kind).toBe("text");
+
+    for (const bioExt of ["fna", "faa", "fastq", "gff3", "nwk", "newick", "nex", "nexus", "phy", "aln"]) {
+      const info = detectArtifactFormat(`/bio/sample.${bioExt}`);
+      expect(info.kind).toBe("text");
+      expect(info.skipTextRead).toBe(false);
+    }
+
+    for (const pubBin of ["microscopy.tif", "gel.tiff", "fig1.eps"]) {
+      const info = detectArtifactFormat(`/figures/${pubBin}`);
+      expect(info.kind).toBe("binary");
+      expect(info.skipTextRead).toBe(true);
+    }
+  });
+});
+
+describe("image data-URL resolution and full-size preview height", () => {
+  test("resolveLocalImageSrc uses native readImageDataUrl for local files and falls back cleanly", async () => {
+    const seen: string[] = [];
+    const ok = await resolveLocalImageSrc("/research/figures/umap.png", {
+      readImageDataUrl: async (p) => {
+        seen.push(p);
+        return "data:image/png;base64,iVBORw0KGgo=";
+      },
+    });
+    expect(seen).toEqual(["/research/figures/umap.png"]);
+    expect(ok).toEqual({ src: "data:image/png;base64,iVBORw0KGgo=", error: null });
+
+    const passthrough = await resolveLocalImageSrc("data:image/webp;base64,AAAA");
+    expect(passthrough).toEqual({ src: "data:image/webp;base64,AAAA", error: null });
+
+    const decoded = await resolveLocalImageSrc("file:///research/fig%201.jpg", {
+      readImageDataUrl: async (p) => {
+        expect(p).toBe("/research/fig 1.jpg");
+        return "data:image/jpeg;base64,/9j/4AAQ";
+      },
+    });
+    expect(decoded.src).toBe("data:image/jpeg;base64,/9j/4AAQ");
+
+    const failed = await resolveLocalImageSrc("/research/missing.png", {
+      readImageDataUrl: async () => {
+        throw new Error("file not found");
+      },
+    });
+    expect(failed.src).toBeNull();
+    expect(failed.error).toContain("file not found");
+
+    const fallback = await resolveLocalImageSrc("/research/plot.png", {});
+    expect(fallback).toEqual({ src: toFileImageSrc("/research/plot.png"), error: null });
+
+    // Reject unsafe data URIs, javascript: URIs, and '..' traversal without falling back to toFileImageSrc
+    for (const bad of [
+      "data:image/svg+xml,<svg onload=alert(1)>",
+      "data:text/html,<script>alert(1)</script>",
+      "javascript:alert(1)",
+      "/research/../etc/passwd",
+      "file:///research/../etc/passwd",
+      "/research/bad\0img.png",
+    ]) {
+      const res = await resolveLocalImageSrc(bad, {});
+      expect(res.src).toBeNull();
+      expect(res.error).not.toBeNull();
+    }
+  });
+
+  test("computeArtifactPreviewHeight fills tall viewports instead of capping JSON at 440px", () => {
+    expect(computeArtifactPreviewHeight(500)).toBe(360);
+    expect(computeArtifactPreviewHeight(900)).toBe(690);
+    expect(computeArtifactPreviewHeight(1080)).toBe(870);
+    expect(computeArtifactPreviewHeight(1080)).toBeGreaterThan(440);
+  });
 });
 
 describe("parseDelimitedTable", () => {
@@ -199,5 +292,87 @@ describe("JSON, fenced code, and HTML/SVG helpers", () => {
     expect(htmlDoc).toContain("<h1>Hi</h1>");
     expect(htmlDoc).not.toMatch(/<script/i);
     expect(htmlDoc).not.toMatch(/onclick|javascript/i);
+
+    // Resist CSP comment-injection bypass, <link>/<animate>/<set>, quoted '>' attribute breakout, and external src
+    const adversarial =
+      '<!-- <head> --><html><head><link rel="stylesheet" href="https://evil.test/x.css"></head><body>' +
+      '<img title="a>b" onerror="alert(1)" src="https://evil.test/track.png">' +
+      '<svg><animate attributeName="href" values="javascript:alert(1)"/><use xlink:href="https://evil.test/s.svg#x"/></svg>' +
+      "</body></html>";
+    const hardened = buildHtmlPreviewDocument(adversarial, false);
+    expect(hardened).not.toContain("<!--");
+    expect(hardened).toContain("<head><meta http-equiv=\"Content-Security-Policy\"");
+    expect(hardened).not.toMatch(/<link\b|<animate\b|onerror|evil\.test|javascript:/i);
+
+    // Sandboxed HTML previews never receive injected PDF selection scripts
+    const decoratedHtml = decoratePreviewHtml(hardened, { kind: "html" });
+    expect(decoratedHtml).not.toMatch(/<script/i);
+  });
+
+  test("buildHtmlPreviewDocument resists CSP raw-text/body bypass, unclosed/escaped CSS, 9-layer nested script, and external attrs", () => {
+    // 1. Style comment containing <head> cannot swallow CSP meta
+    const styleHeadBypass =
+      '<style>/* <head> */</style><html><head></head><body><img srcset="https://evil.example/track.png 1x"></body></html>';
+    const out1 = buildHtmlPreviewDocument(styleHeadBypass, false);
+    expect(out1.startsWith('<!doctype html><html><head><meta http-equiv="Content-Security-Policy"')).toBe(true);
+    expect(out1).not.toContain("evil.example");
+    expect(out1).not.toContain("srcset=");
+
+    // 2. Implicit body before <head> cannot push CSP meta into body
+    const implicitBodyBypass =
+      '<p>intro</p><head></head><img srcset="https://evil.example/track.png 1x"><video poster="https://evil.example/p.png"></video>';
+    const out2 = buildHtmlPreviewDocument(implicitBodyBypass, false);
+    expect(out2.startsWith('<!doctype html><html><head><meta http-equiv="Content-Security-Policy"')).toBe(true);
+    expect(out2).not.toContain("evil.example");
+    expect(out2).toContain("<p>intro</p>");
+
+    // 3. Unclosed <style> and CSS backslash escapes (@\69 mport, u\72 l) are neutralized and closed
+    const unclosedEscapedStyle =
+      '<style>@\\69 mport "https://evil.example/x.css"; body { background: u\\72 l(https://evil.example/bg.png); color: #222; }';
+    const out3 = buildHtmlPreviewDocument(unclosedEscapedStyle, false);
+    expect(out3).toContain("</style></head>");
+    expect(out3).not.toContain("evil.example");
+    expect(out3).not.toMatch(/\\69|\\72|@import/i);
+
+    // 4. Deeply nested dangerous tags (9+ layers) never leak <script> and fail closed past loop cap
+    let nestedScript = "<script></script>";
+    for (let i = 0; i < 9; i++) {
+      nestedScript = `<scr${nestedScript}ipt>`;
+    }
+    const out4a = buildHtmlPreviewDocument(`<p>hi</p>${nestedScript}`, false);
+    expect(out4a).not.toMatch(/<script/i);
+
+    let nestedEmbed = "<embed>";
+    for (let i = 0; i < 10; i++) {
+      nestedEmbed = `<em${nestedEmbed}bed>`;
+    }
+    const out4b = buildHtmlPreviewDocument(`<p>hi</p>${nestedEmbed}`, false);
+    expect(out4b).not.toMatch(/<embed/i);
+    expect(out4b).toContain("<body></body>");
+
+    // 5. External attributes (background, ping, poster, SVG fill url) are stripped
+    const extAttrs =
+      '<div background="https://evil.example/bg.png"></div>' +
+      '<a href="https://ok.example" ping="https://evil.example/ping">ok</a>' +
+      '<svg><rect fill="url(https://evil.example/a.svg#x)" stroke="url(#local)"/></svg>';
+    const out5 = buildHtmlPreviewDocument(extAttrs, false);
+    expect(out5).not.toContain("evil.example");
+    expect(out5).not.toContain("ping=");
+    expect(out5).toContain('stroke="url(#local)"');
+
+    // 6. Backslash-split closing </style> and <script> before '}' cannot escape in preview or stitched PDF
+    const styleBreakout = "<style>a{</st\\yle><scr\\ipt>/* injected */</scr\\ipt>}</style>";
+    const previewOut = buildSandboxedHtmlPreview(styleBreakout, false);
+    expect(previewOut).not.toMatch(/<script/i);
+    expect(previewOut).not.toContain("/* injected */");
+    expect(previewOut).toContain("<body></body>");
+
+    const stitchedOut = stitchContinuousPdfHtml(
+      ["<html><body><p>Page 1</p></body></html>"],
+      `<head>${styleBreakout}</head>`,
+    );
+    const stitchedHead = stitchedOut.slice(0, stitchedOut.indexOf("</head>"));
+    expect(stitchedHead).not.toMatch(/<script/i);
+    expect(stitchedHead).not.toContain("/* injected */");
   });
 });

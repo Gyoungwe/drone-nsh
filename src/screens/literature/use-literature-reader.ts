@@ -24,13 +24,26 @@ import {
   stitchContinuousPdfHtml,
   type ContinuousPdfPage,
 } from "./reader-continuous-pdf";
+import {
+  fetchContinuousWindowPages,
+  repairPdfSelectionSpacing,
+  resolveAdaptiveRailLayout,
+} from "./reader-pdf-perf";
 import type { RefinedFontSize } from "./RefinedTextView";
 import { lt } from "./strings";
+import { cleanLiteratureTitle } from "./text-clean";
 
 export function useLiteratureReader(props: LiteratureReaderViewProps) {
+  const effectiveWidth = () => props.stageWidth ?? windowSize().width;
+  const railLayout = () => resolveAdaptiveRailLayout(effectiveWidth(), railWidth());
+  const isWide = () => railLayout().isWide;
+  const clampedRailWidth = () => railLayout().clampedRailWidth;
+
   const rightTab = signal<ReaderRightTab>(props.initialTab ?? "translate");
-  const railOpen = signal<boolean>(true);
   const railWidth = signal<number>(390);
+  const railOpen = signal<boolean>(resolveAdaptiveRailLayout(props.stageWidth ?? windowSize().width, 390).isWide);
+  const documentReady = signal<boolean>(Boolean(props.pdfPage?.html));
+  const visibleScrollPage = signal<number | null>(null);
 
   // PDF viewer toolbar state
   const zoom = signal<PdfZoomPreset>("fit");
@@ -86,9 +99,27 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
   let continuousSeq = 0;
   let dragStartWidth = 390;
 
-  const effectiveWidth = () => props.stageWidth ?? windowSize().width;
-  const isWide = () => effectiveWidth() >= 820;
-  const currentPage = () => props.pdfPage?.number ?? props.paper.lastPage ?? 1;
+  let prevWideState: boolean = railOpen();
+  effect(() => {
+    const wide = isWide();
+    if (wide === prevWideState) return;
+    prevWideState = wide;
+    railOpen.set(wide);
+  });
+
+  effect(() => {
+    if (props.pdfPage?.html && !props.previewError) {
+      if (!documentReady()) documentReady.set(true);
+    }
+  });
+
+  const headerStatus = (): "err" | "working" | "ok" =>
+    props.previewError ? "err" : !documentReady() && props.previewLoading ? "working" : "ok";
+
+  const currentPage = () =>
+    scrollMode() === "continuous" && visibleScrollPage() !== null
+      ? visibleScrollPage()!
+      : (props.pdfPage?.number ?? props.paper.lastPage ?? 1);
   const totalPages = () => props.pdfPage?.pages ?? props.paper.pageCount ?? 1;
 
   const actions = createReaderActions({
@@ -115,29 +146,17 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
   const pan = PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
-    onPanResponderGrant: () => {
-      dragStartWidth = railWidth();
-    },
+    onPanResponderGrant: () => { dragStartWidth = railWidth(); },
     onPanResponderMove: (_, gesture) => {
-      const maxW = Math.max(
-        340,
-        Math.min(560, Math.floor((props.stageWidth ?? windowSize().width) * 0.52)),
-      );
-      const next = Math.max(300, Math.min(maxW, dragStartWidth - gesture.dx));
-      railWidth.set(next);
+      const maxW = Math.max(340, Math.min(560, Math.floor((props.stageWidth ?? windowSize().width) * 0.52)));
+      railWidth.set(Math.max(280, Math.min(maxW, dragStartWidth - gesture.dx)));
     },
   });
 
   // Bind ⌘F for in-paper full-text search while reader is mounted
   effect(() => {
-    const unbind = keymap.bind({
-      "mod+f": () => {
-        searchOpen.set(true);
-      },
-    });
-    return () => {
-      if (typeof unbind === "function") unbind();
-    };
+    const unbind = keymap.bind({ "mod+f": () => searchOpen.set(true) });
+    return () => { if (typeof unbind === "function") unbind(); };
   });
 
   // Load available models & current translationModel setting (strictly enabled & connected only)
@@ -187,40 +206,24 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
     continuousFetched.set(null);
     continuousWindow.set(null);
     continuousExpand.set({ extraBefore: 0, extraAfter: 0 });
+    visibleScrollPage.set(null);
+    documentReady.set(Boolean(props.pdfPage?.html));
     noteComposerOpen.set(false);
     noteDraft.set("");
 
     const annSeq = ++annotationSeq;
     void loadPaperAnnotations(activeClient, paperId).then((loaded) => {
-      if (annSeq === annotationSeq && props.paper.id === paperId) {
-        annotations.set(loaded);
-      }
+      if (annSeq === annotationSeq && props.paper.id === paperId) annotations.set(loaded);
     });
 
     const seq = ++outlineSeq;
     outlineLoading.set(true);
-    void (async () => {
-      try {
-        const items = activeClient.literature.outline
-          ? await activeClient.literature.outline(paperId)
-          : [];
-        if (seq === outlineSeq && props.paper.id === paperId) {
-          outlineItems.set(items);
-        }
-      } catch {
-        if (seq === outlineSeq && props.paper.id === paperId) {
-          outlineItems.set([]);
-        }
-      } finally {
-        if (seq === outlineSeq && props.paper.id === paperId) {
-          outlineLoading.set(false);
-        }
-      }
-    })();
+    void (activeClient.literature.outline ? activeClient.literature.outline(paperId) : Promise.resolve([]))
+      .then((items) => { if (seq === outlineSeq && props.paper.id === paperId) outlineItems.set(items); })
+      .catch(() => { if (seq === outlineSeq && props.paper.id === paperId) outlineItems.set([]); })
+      .finally(() => { if (seq === outlineSeq && props.paper.id === paperId) outlineLoading.set(false); });
 
-    return () => {
-      if (autoTimer !== undefined) clearTimeout(autoTimer);
-    };
+    return () => { if (autoTimer !== undefined) clearTimeout(autoTimer); };
   });
 
   // Invalidate pending/in-flight auto-translation on page flip to prevent stale cross-page races
@@ -260,32 +263,25 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
     const endPage = Math.min(totalPagesCount, baseWindow.end + expand.extraAfter);
     continuousWindow.set({ start: startPage, end: endPage, total: totalPagesCount });
 
-    void (async () => {
-      try {
-        const fetched: ContinuousPdfPage[] = [];
-        for (let p = startPage; p <= endPage; p += 2) {
-          if (seq !== continuousSeq || props.paper.id !== paperId) return;
-          const batchNums = p + 1 <= endPage ? [p, p + 1] : [p];
-          const batchPages = await Promise.all(
-            batchNums.map(async (pageNum): Promise<ContinuousPdfPage> => {
-              if (pageNum === pageInfo.number && pageInfo.html) {
-                return { page: pageNum, html: pageInfo.html };
-              }
-              const html = await activeClient.literature
-                .previewPage!(paperId, pageNum)
-                .then((res) => res.html)
-                .catch(() => "");
-              return { page: pageNum, html };
-            }),
-          );
-          fetched.push(...batchPages);
+    void fetchContinuousWindowPages({
+      paperId,
+      startPage,
+      endPage,
+      totalPages: totalPagesCount,
+      activePage: pageInfo.number,
+      activeHtml: pageInfo.html,
+      activeText: pageInfo.text,
+      fetchPage: (id, p) => activeClient.literature.previewPage!(id, p),
+      isStale: () => seq !== continuousSeq || props.paper.id !== paperId,
+    })
+      .then((fetched) => {
+        if (fetched) {
+          continuousFetched.set({ pages: fetched, activeHtml: pageInfo.html, activePage: pageInfo.number, totalPages: totalPagesCount });
         }
-        if (seq !== continuousSeq || props.paper.id !== paperId) return;
-        continuousFetched.set({ pages: fetched, activeHtml: pageInfo.html, activePage: pageInfo.number, totalPages: totalPagesCount });
-      } catch {
+      })
+      .catch(() => {
         if (seq === continuousSeq) continuousFetched.set(null);
-      }
-    })();
+      });
     return () => {
       continuousSeq++;
     };
@@ -293,10 +289,13 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
 
   const modelOptions = () => buildModelOptions(models());
   const paperOptions = () =>
-    props.records.map((rec) => ({
-      value: rec.id,
-      label: hasValidPaperYear(rec.year) ? `${rec.year} · ${rec.title}` : rec.title,
-    }));
+    props.records.map((rec) => {
+      const title = cleanLiteratureTitle(rec.title);
+      return {
+        value: rec.id,
+        label: hasValidPaperYear(rec.year) ? `${rec.year} · ${title}` : title,
+      };
+    });
   const effectivePdfHtml = () => {
     const fetched = scrollMode() === "continuous" ? continuousFetched() : null;
     return fetched
@@ -345,7 +344,7 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
   };
 
   const handleSelectionFromPdf = (text: string) => {
-    const clean = text.trim();
+    const clean = repairPdfSelectionSpacing(text);
     if (!clean) return;
     selectionText.set(clean);
     translateError.set(null);
@@ -394,53 +393,30 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
     });
   };
 
+  const handleVisiblePageChange = (page: number) => {
+    if (scrollMode() !== "continuous") return;
+    const clamped = Math.max(1, Math.min(totalPages(), Math.floor(page)));
+    if (visibleScrollPage() !== clamped) visibleScrollPage.set(clamped);
+  };
+
+  const handleJumpToPage = (page: number) => {
+    visibleScrollPage.set(null);
+    actions.handleJumpToPage(page);
+  };
+
   return {
-    rightTab,
-    railOpen,
-    railWidth,
-    zoom,
-    scrollMode,
-    viewMode,
-    refinedFontSize,
-    continuousWindow,
-    continuousExpand,
-    searchOpen,
-    searchQuery,
-    searching,
-    searchHits,
-    activeHitIndex,
-    annotations,
-    noteComposerOpen,
-    noteDraft,
-    activeAnnColor,
-    outlineItems,
-    outlineLoading,
-    autoTranslate,
-    targetLang,
-    selectionText,
-    translating,
-    translatedText,
-    translatedModel,
-    translatedTerms,
-    translateError,
-    copyFeedback,
-    selectedTranslationModel,
-    savingVault,
-    vaultBanner,
-    pan,
-    isWide,
-    currentPage,
-    totalPages,
-    modelOptions,
-    paperOptions,
-    effectivePdfHtml,
-    handleTranslate,
-    handleSelectionFromPdf,
-    handleSelectionFromRefined,
+    rightTab, railOpen, railWidth, clampedRailWidth, headerStatus,
+    zoom, scrollMode, viewMode, refinedFontSize, continuousWindow, continuousExpand,
+    searchOpen, searchQuery, searching, searchHits, activeHitIndex,
+    annotations, noteComposerOpen, noteDraft, activeAnnColor, outlineItems, outlineLoading,
+    autoTranslate, targetLang, selectionText, translating, translatedText, translatedModel,
+    translatedTerms, translateError, copyFeedback, selectedTranslationModel, savingVault, vaultBanner,
+    pan, isWide, currentPage, totalPages, modelOptions, paperOptions, effectivePdfHtml,
+    handleTranslate, handleSelectionFromPdf, handleSelectionFromRefined,
     handleCreateAnnotation: actions.handleCreateAnnotation,
     handleUpdateAnnotationNote: actions.handleUpdateAnnotationNote,
     handleDeleteAnnotation: actions.handleDeleteAnnotation,
-    handleJumpToPage: actions.handleJumpToPage,
+    handleJumpToPage, handleVisiblePageChange,
     handleSaveToVault: actions.handleSaveToVault,
     handleExportAnnotationsToVault: actions.handleExportAnnotationsToVault,
     handleTranslationModelChange,

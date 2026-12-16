@@ -6,7 +6,7 @@ import type {
   WorkspaceEntry,
 } from "../../client/types";
 import type { I18nKey } from "../../i18n";
-import type { DockPanelId, DockPresetId } from "./DockLayoutManager";
+import type { DockPanelId } from "./DockLayoutManager";
 import type { RightInspectorPaneProps } from "./RightInspectorPane";
 import type { ShellRoute } from "./SidebarPane";
 
@@ -19,6 +19,7 @@ type InspectorBindings = Pick<
   | "onMentionFile"
   | "onCopyFilePath"
   | "onCompactContext"
+  | "compactingContext"
   | "linkedNotes"
   | "matchedMemories"
   | "linkedPapers"
@@ -130,8 +131,8 @@ export interface WorkbenchShellProps extends InspectorBindings {
   terminalDockSlot?: JSX.Element;
   /** Callback when a DockArea tab is dragged outside the main window to tear into a detached `<Window>`. */
   onTearOutPanel?: (panel: DockPanelId, screenPoint: { x: number; y: number } | null) => void;
-  /** Optional callback when a DockArea preset is applied. */
-  onDockPresetChange?: (preset: DockPresetId) => void;
+  /** Optional callback reporting estimated rendered widths (px) for each active DockArea panel. */
+  onDockPanelWidthsChange?: (widths: Readonly<Partial<Record<DockPanelId, number>>>) => void;
   /** Optional callback when the set of open DockArea panels changes. */
   onDockPanelsChange?: (panels: readonly DockPanelId[]) => void;
   /** Force viewport layout mode ("auto" | "desktop" | "compact") for responsive testing. */

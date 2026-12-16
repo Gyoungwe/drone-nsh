@@ -1,8 +1,10 @@
 import { Scroll, Text, View } from "nsh";
 import type { DroneClient, LiteratureRecord } from "../../client";
+import { literatureDragSourceProps } from "../../lib/literature-drag";
 import { Segmented, Select, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { hasValidPaperYear } from "./bibtex";
+import { toLiteratureDragPayload } from "./drag-payload";
 import { LiteratureAnnotationsTab } from "./LiteratureAnnotationsTab";
 import type { AskDronePaperContext, LiteratureNotice } from "./LiteratureDetailPane";
 import { PaperAskCard, type PaperAskCardProps, type PaperQaTurn } from "./PaperAskCard";
@@ -14,7 +16,9 @@ import {
 import { ReaderOutlineTab } from "./ReaderOutlineTab";
 import { ReaderPdfStage } from "./ReaderPdfStage";
 import { ReaderTranslateTab } from "./ReaderTranslateTab";
+import type { ReaderPdfPageData } from "./refined-blocks";
 import { lt } from "./strings";
+import { cleanLiteratureTitle } from "./text-clean";
 import { useLiteratureReader } from "./use-literature-reader";
 
 export type TranslationDirection = "zh" | "en";
@@ -34,7 +38,7 @@ export interface LiteratureReaderViewProps {
   records: readonly LiteratureRecord[];
   stageWidth?: number;
   initialTab?: ReaderRightTab;
-  pdfPage?: { number: number; pages: number; html: string; text?: string } | null;
+  pdfPage?: ReaderPdfPageData | null;
   onPage?: (number: number) => void;
   previewLoading?: boolean;
   previewError?: string | null;
@@ -94,7 +98,11 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
             {lt("lit.readerBack")}
           </V2Button>
 
-          <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+          <View
+            testID="lit-reader-drag-handle"
+            {...literatureDragSourceProps(() => toLiteratureDragPayload(props.paper))}
+            style={{ flex: 1, gap: 2, minWidth: 0 }}
+          >
             <Text
               testID="lit-reader-title"
               style={{
@@ -105,7 +113,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
                 textOverflow: "ellipsis",
               }}
             >
-              {props.paper.title}
+              {cleanLiteratureTitle(props.paper.title)}
             </Text>
             <Text
               style={{
@@ -126,13 +134,13 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
           </View>
         </View>
 
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
           <If when={props.records.length > 1}>
             <Select
               testID="lit-reader-paper-select"
               label={lt("lit.readerSwitchPaper")}
               size="sm"
-              triggerWidth={200}
+              triggerWidth={r.isWide() ? 200 : 160}
               value={props.paper.id}
               onChange={(nextId) => {
                 const target = props.records.find((rec) => rec.id === nextId);
@@ -144,22 +152,18 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
             />
           </If>
 
-          <StatusChip
-            tone={
-              props.previewError
-                ? "err"
-                : props.previewLoading
-                  ? "working"
-                  : "ok"
-            }
-            testID="lit-reader-status"
-          >
-            {props.previewError
-              ? lt("lit.previewError")
-              : props.previewLoading
-                ? lt("lit.previewLoading")
-                : lt("lit.previewReady")}
-          </StatusChip>
+          <View testID="lit-reader-status-slot" style={{ minWidth: 112, alignItems: "flex-end" }}>
+            <StatusChip
+              tone={r.headerStatus()}
+              testID="lit-reader-status"
+            >
+              {r.headerStatus() === "err"
+                ? lt("lit.previewError")
+                : r.headerStatus() === "working"
+                  ? lt("lit.previewLoading")
+                  : lt("lit.previewReady")}
+            </StatusChip>
+          </View>
 
           <V2Button
             variant="ghost"
@@ -243,6 +247,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
           }}
           onSelectionFromPdf={r.handleSelectionFromPdf}
           onSelectionFromRefined={r.handleSelectionFromRefined}
+          onVisiblePageChange={r.handleVisiblePageChange}
         />
 
         {/* Draggable Vertical Rail Resizer (Wide Desktop) */}
@@ -272,9 +277,9 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
           <View
             testID="lit-reader-tools-column"
             style={{
-              width: r.isWide() ? r.railWidth() : undefined,
-              flex: r.isWide() ? undefined : 1,
-              minWidth: r.isWide() ? 300 : 0,
+              width: r.isWide() ? r.clampedRailWidth() : "100%",
+              height: r.isWide() ? undefined : 300,
+              minWidth: r.isWide() ? 280 : 0,
               minHeight: 0,
               borderRadius: RADIUS.panel,
               borderWidth: 1,
@@ -302,7 +307,7 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
               ]}
             />
 
-            <Scroll style={{ flex: 1 }} contentStyle={{ gap: 12, paddingBottom: 12 }}>
+            <Scroll style={{ flex: 1, minWidth: 0 }} contentStyle={{ gap: 12, paddingBottom: 12, width: "100%", minWidth: 0 }}>
               <If when={r.rightTab() === "translate"}>
                 <ReaderTranslateTab
                   paper={props.paper}

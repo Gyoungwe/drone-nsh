@@ -49,8 +49,10 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const mobilePreviewOpen = signal(false);
   const literatureRevision = signal(0);
   const terminalOpen = signal(false);
+  const compactingContext = signal(false);
   const quickCaptureOpen = signal(false);
   const dockPanels = signal<ReadonlySet<import("./src/screens/shell/DockLayoutManager").DockPanelId>>(new Set(["stage"]));
+  const dockPanelWidths = signal<Readonly<Partial<Record<import("./src/screens/shell/DockLayoutManager").DockPanelId, number>>>>({});
   const syncDockPanels = (panels: readonly import("./src/screens/shell/DockLayoutManager").DockPanelId[]) => {
     const prev = dockPanels();
     if (prev.size === panels.length && panels.every((p) => prev.has(p))) return;
@@ -67,6 +69,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const stageWidth = () => {
     const w = windowSize().width;
     if (isCompactWidth(w)) return w;
+    const measuredStage = dockPanelWidths().stage;
+    if (typeof measuredStage === "number" && measuredStage > 0) return measuredStage;
     return Math.max(0, w - (app.sidebarOpen() ? sidebarWidth() : 0) - inspectorWidth());
   };
   let prevPendingCount = 0;
@@ -144,6 +148,35 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     }
     app.inspectorOpen.set(open);
     if (app.route() === "knowledge") knowledgeRailForced.set(open);
+  };
+
+  const handleCompactContext = () => {
+    const sid = app.activeSessionId();
+    if (!sid || compactingContext() || sid.startsWith("opt-")) return;
+    const active = app.sessions().find((s) => s.id === sid);
+    if (active?.running) return;
+    compactingContext.set(true);
+    const activeClient = app.client();
+    void activeClient.sessions
+      .send(sid, "/compact", [], { modelRef: app.selectedModelId() })
+      .then(() => activeClient.sessions.contextUsage(sid).then((u) => app.syncContextUsage(sid, u)).catch(() => {}))
+      .then(() => {
+        droneToast.push({
+          title: language() === "zh" ? "已发起上下文压缩" : "Context compaction started",
+          tone: "info",
+          durationMs: 2200,
+        });
+      })
+      .catch(() => {
+        droneToast.push({
+          title: language() === "zh" ? "上下文压缩失败，请稍后重试" : "Failed to compact context",
+          tone: "warn",
+          durationMs: 2600,
+        });
+      })
+      .finally(() => {
+        compactingContext.set(false);
+      });
   };
 
   const linkage = createWave2Linkage({
@@ -378,6 +411,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         stageSummary={app.stageSummary()}
         todos={app.todos()}
         onMentionFile={linkage.handleMentionFile}
+        onCompactContext={app.activeSessionId() ? handleCompactContext : undefined}
+        compactingContext={compactingContext()}
         linkedNotes={linkage.linkedNotes()}
         matchedMemories={app.memoryItems()}
         linkedPapers={linkage.linkedPapers()}
@@ -424,13 +459,14 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         terminalOpen={terminalOpen()}
         onTerminalOpenChange={(open) => terminalOpen.set(open)}
         onDockPanelsChange={syncDockPanels}
+        onDockPanelWidthsChange={(widths) => dockPanelWidths.set(widths)}
         literatureDockSlot={
           dockHasLiterature() ? (
             <LiteratureScreen
               testID="dock-screen-literature"
               active={dockHasLiterature()}
               onCatalogChanged={() => literatureRevision.update((n) => n + 1)}
-              stageWidth={Math.max(420, Math.round(stageWidth() * 0.55))}
+              stageWidth={dockPanelWidths().literature ?? Math.max(520, Math.round(stageWidth() * 0.55))}
               client={app.client()}
               onAskDroneAboutPaper={linkage.handleAskDroneAboutPaper}
               onOpenInKnowledge={linkage.handleOpenKnowledgeNote}
@@ -443,7 +479,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
             <KnowledgeScreen
               testID="dock-screen-knowledge"
               active={dockHasKnowledge()}
-              stageWidth={Math.max(380, Math.round(stageWidth() * 0.45))}
+              stageWidth={dockPanelWidths().knowledge ?? Math.max(420, Math.round(stageWidth() * 0.45))}
               pendingCount={pendingProposalsCount()}
               onShowPending={() => {
                 knowledgeRailForced.set(true);

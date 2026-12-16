@@ -1,5 +1,4 @@
-import { PdfNative } from "drone-host-nshm";
-import { Clipboard, effect, Image, Scroll, signal, Text, View, windowSize } from "nsh";
+import { Clipboard, effect, Scroll, signal, Text, View, windowSize } from "nsh";
 import { TextView } from "nsh/base";
 import { language } from "../i18n";
 import { MetaTag, V2Button } from "../primitives";
@@ -10,6 +9,8 @@ import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 import { buildHtmlPreviewDocument, detectArtifactFormat, formatJsonContent, parseDelimitedTable } from "./artifact-preview-format";
 import { ArtifactCodeEditor, detectCodeEditorLanguage } from "./ArtifactCodeEditor";
 import { ArtifactDataTablePreview, isTabDelimitedText } from "./ArtifactDataTablePreview";
+import { ArtifactImagePreview } from "./ArtifactImagePreview";
+import { ArtifactPdfPreview } from "./ArtifactPdfPreview";
 import type { ArtifactPreviewState } from "./use-drone-app";
 
 export interface ArtifactPreviewSlotProps {
@@ -19,41 +20,9 @@ export interface ArtifactPreviewSlotProps {
   readonly onCiteSelection?: (markdown: string) => void;
 }
 
-function stableHash(input: string): string {
-  let h = 2166136261;
-  for (let i = 0; i < input.length; i += 1) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return (h >>> 0).toString(36);
-}
-
-function isAbsoluteLocalPath(path: string): boolean {
-  return /^(?:\/(?!\/)|[A-Za-z]:[\\/])/.test(path) && !path.includes("\0") && !path.split(/[\\/]/).includes("..");
-}
-
-function resolveSafePdfPreviewPath(filePath: string, page: number): string | null {
-  const proc = (globalThis as { process?: { dataDir?: string | null; env?: Record<string, string | undefined> } }).process;
-  const rawBase = (proc?.dataDir || proc?.env?.TMPDIR || proc?.env?.TEMP || proc?.env?.TMP || "").trim();
-  if (!rawBase || !isAbsoluteLocalPath(rawBase)) return null;
-  const sep = rawBase.includes("\\") ? "\\" : "/";
-  const base = rawBase.replace(/[\\/]+$/, "");
-  return `${base}${sep}drone-pdf-preview${sep}p-${stableHash(filePath)}-pg${page}.png`;
-}
-
-function toFileImageSrc(path: string): string {
-  const normalized = path.replace(/\\/g, "/");
-  if (normalized.startsWith("file://")) return normalized;
-  return normalized.startsWith("/") ? `file://${encodeURI(normalized)}` : `file:///${encodeURI(normalized)}`;
-}
-
-interface PdfPageRenderResult {
-  readonly ok: boolean;
-  readonly pageCount: number;
-  readonly width: number;
-  readonly height: number;
-  readonly path: string;
-  readonly error?: string;
+/** Shared vertical viewport budget for all right-rail previewers (Markdown, JSON/Code, Image, PDF, HTML/SVG). */
+export function computeArtifactPreviewHeight(windowHeight: number): number {
+  return Math.max(360, windowHeight - 210);
 }
 
 /**
@@ -66,15 +35,11 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const isZh = () => language() === "zh";
   const viewMode = signal<"rendered" | "source">("rendered");
   const copied = signal(false);
-
-  // Inline native PDF rasterization state
   const pdfPage = signal(1);
   const pdfPageCount = signal(0);
-  const pdfPngPath = signal<string | null>(null);
-  const pdfAspectRatio = signal(1.38);
 
   const fmt = () => detectArtifactFormat(props.artifact.path || props.artifact.title);
-  const previewMaxHeight = () => Math.max(360, windowSize().height - 230);
+  const previewMaxHeight = () => computeArtifactPreviewHeight(windowSize().height);
 
   // Reset per-file UI state whenever the active artifact changes
   effect(() => {
@@ -84,42 +49,6 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
     copied.set(false);
     pdfPage.set(1);
     pdfPageCount.set(0);
-    pdfPngPath.set(null);
-  });
-
-  // Render active PDF page via native PdfNative bridge when available on local disk
-  effect(() => {
-    const currentFmt = fmt();
-    const filePath = props.artifact.path;
-    const page = pdfPage();
-    if (
-      currentFmt.kind !== "pdf" ||
-      !filePath ||
-      !isAbsoluteLocalPath(filePath) ||
-      typeof PdfNative?.renderPageToPng !== "function"
-    ) {
-      pdfPngPath.set(null);
-      return;
-    }
-
-    const outPng = resolveSafePdfPreviewPath(filePath, page);
-    if (!outPng) { pdfPngPath.set(null); return; }
-    try {
-      const raw = PdfNative.renderPageToPng(filePath, page, 960, outPng);
-      const parsed = JSON.parse(raw) as Partial<PdfPageRenderResult>;
-      if (parsed.ok && typeof parsed.path === "string" && parsed.path.length > 0) {
-        const count = typeof parsed.pageCount === "number" && parsed.pageCount > 0 ? parsed.pageCount : 1;
-        pdfPageCount.set(count);
-        if (typeof parsed.width === "number" && parsed.width > 0 && typeof parsed.height === "number" && parsed.height > 0) {
-          pdfAspectRatio.set(Math.max(0.5, Math.min(2.2, parsed.height / parsed.width)));
-        }
-        pdfPngPath.set(parsed.path);
-      } else {
-        pdfPngPath.set(null);
-      }
-    } catch {
-      pdfPngPath.set(null);
-    }
   });
 
   const parsedTable = () => {
@@ -187,7 +116,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
     ((fmt().kind === "text" && !isCodeEditable() && !isTabularData()) || viewMode() === "source");
 
   return (
-    <View testID="artifact-preview-slot" style={{ gap: 8 }}>
+    <View testID="artifact-preview-slot" style={{ width: "100%", gap: 8 }}>
       {/* Top lightweight toolbar: format badge + Render/Source toggle + Copy + Open in OS */}
       <View
         testID="artifact-preview-toolbar"
@@ -284,6 +213,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
       <If when={showSourceView()}>
         <Scroll
           style={{
+            width: "100%",
             maxHeight: previewMaxHeight(),
             borderRadius: RADIUS.control,
             borderWidth: 1,
@@ -310,6 +240,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
       <If when={isContentReady() && fmt().kind === "markdown" && viewMode() === "rendered"}>
         <Scroll
           style={{
+            width: "100%",
             maxHeight: previewMaxHeight(),
             borderRadius: RADIUS.control,
             borderWidth: 1,
@@ -354,9 +285,9 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
         />
       </If>
 
-      {/* 4. Code & Script Native Editor (syntax highlight, folding, find/replace, Cmd+S save) */}
+      {/* 4. Code & Script Native Editor (full preview height matching Markdown) */}
       <If when={isContentReady() && isCodeEditable() && viewMode() === "rendered"}>
-        <View testID="artifact-preview-code">
+        <View testID="artifact-preview-code" style={{ width: "100%" }}>
           <ArtifactCodeEditor
             path={props.artifact.path || props.artifact.title}
             content={
@@ -365,7 +296,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
                 : (props.artifact.content ?? "")
             }
             language={fmt().language}
-            height={Math.min(440, previewMaxHeight())}
+            height={previewMaxHeight()}
             onSave={
               props.onSaveFile && props.artifact.path
                 ? (next) => props.onSaveFile?.(props.artifact.path, next)
@@ -375,178 +306,38 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
         </View>
       </If>
 
-      {/* 5. Image preview */}
+      {/* 5. Image preview (native base64 data URI via SystemOs to bypass file:// fs capability gate) */}
       <If when={isContentReady() && fmt().kind === "image"}>
-        <View
-          testID="artifact-preview-image-card"
-          style={{
-            borderRadius: RADIUS.control,
-            borderWidth: 1,
-            borderColor: palette().border,
-            backgroundColor: palette().surface,
-            padding: 10,
-            gap: 8,
-          }}
-        >
-          <Image
-            testID="artifact-preview-image"
-            src={toFileImageSrc(props.artifact.path)}
-            style={{
-              width: "100%",
-              height: Math.min(360, previewMaxHeight() - 80),
-              maxHeight: 360,
-              objectFit: "contain",
-              borderRadius: RADIUS.control,
-              backgroundColor: palette().canvas,
-            }}
-          />
-          <View style={{ gap: 2 }}>
-            <Text
-              style={{
-                fontSize: TYPOGRAPHY.fontSize.xs,
-                fontWeight: "600",
-                color: palette().ink,
-                numberOfLines: 1,
-                textOverflow: "ellipsis",
-              }}
-            >
-              {props.artifact.title}
-            </Text>
-            <Text
-              style={{
-                fontSize: 10.5,
-                fontFamily: "monospace",
-                color: palette().inkSubtle,
-                numberOfLines: 2,
-                textOverflow: "ellipsis",
-              }}
-            >
-              {props.artifact.path}
-            </Text>
-          </View>
-        </View>
+        <ArtifactImagePreview
+          path={props.artifact.path}
+          title={props.artifact.title}
+          maxHeight={previewMaxHeight()}
+          onOpenExternal={props.artifact.path ? handleOpenExternal : undefined}
+        />
       </If>
 
       {/* 6. PDF preview (inline native page rasterization with pagination + fallback info card) */}
       <If when={isContentReady() && fmt().kind === "pdf"}>
-        <View
-          testID="artifact-preview-pdf"
-          style={{
-            borderRadius: RADIUS.control,
-            borderWidth: 1,
-            borderColor: palette().border,
-            backgroundColor: palette().surface,
-            overflow: "hidden",
+        <ArtifactPdfPreview
+          path={props.artifact.path}
+          title={props.artifact.title}
+          maxHeight={previewMaxHeight()}
+          onOpenExternal={handleOpenExternal}
+          onPageStateChange={(page, count) => {
+            pdfPage.set(page);
+            pdfPageCount.set(count);
           }}
-        >
-          <If when={Boolean(pdfPngPath())}>
-            <If when={pdfPageCount() > 1}>
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                  borderBottomWidth: 1,
-                  borderBottomColor: palette().border,
-                  backgroundColor: palette().surfaceSubtle,
-                }}
-              >
-                <V2Button
-                  testID="artifact-preview-pdf-prev"
-                  variant="ghost"
-                  size="xs"
-                  disabled={pdfPage() <= 1}
-                  onPress={() => pdfPage.update((p) => Math.max(1, p - 1))}
-                >
-                  {isZh() ? "上一页" : "Prev"}
-                </V2Button>
-                <Text
-                  style={{
-                    fontSize: 11,
-                    color: palette().inkMuted,
-                    fontVariant: [...TYPOGRAPHY.tabularNums],
-                  }}
-                >
-                  {isZh()
-                    ? `第 ${pdfPage()} / ${pdfPageCount()} 页`
-                    : `${pdfPage()} / ${pdfPageCount()}`}
-                </Text>
-                <V2Button
-                  testID="artifact-preview-pdf-next"
-                  variant="ghost"
-                  size="xs"
-                  disabled={pdfPage() >= pdfPageCount()}
-                  onPress={() => pdfPage.update((p) => Math.min(pdfPageCount(), p + 1))}
-                >
-                  {isZh() ? "下一页" : "Next"}
-                </V2Button>
-              </View>
-            </If>
-            <Scroll
-              style={{
-                maxHeight: previewMaxHeight() - 36,
-                backgroundColor: palette().canvas,
-                padding: 8,
-              }}
-            >
-              <Image
-                testID="artifact-preview-pdf-page"
-                src={toFileImageSrc(pdfPngPath() ?? "")}
-                style={{
-                  width: "100%",
-                  height: Math.round(320 * pdfAspectRatio()),
-                  objectFit: "contain",
-                  borderRadius: RADIUS.control,
-                  backgroundColor: palette().surface,
-                }}
-              />
-            </Scroll>
-          </If>
-
-          <If when={!pdfPngPath()}>
-            <View style={{ padding: 14, gap: 8 }}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
-                {props.artifact.title}
-              </Text>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, lineHeight: 18 }}>
-                {isZh()
-                  ? "PDF 文档可直接点击下方按钮使用系统预览或默认阅读器打开完整阅读。"
-                  : "Open this PDF with your system Preview or default PDF viewer."}
-              </Text>
-              <Text
-                style={{
-                  fontSize: 10.5,
-                  fontFamily: "monospace",
-                  color: palette().inkSubtle,
-                }}
-              >
-                {props.artifact.path}
-              </Text>
-              <View style={{ flexDirection: "row", paddingTop: 4 }}>
-                <V2Button
-                  testID="artifact-preview-pdf-open-btn"
-                  variant="primary"
-                  size="xs"
-                  onPress={handleOpenExternal}
-                >
-                  {isZh() ? "用系统预览打开" : "Open in System Viewer"}
-                </V2Button>
-              </View>
-            </View>
-          </If>
-        </View>
+        />
       </If>
 
-      {/* 7. HTML / SVG sandboxed rendered preview (reuses LazyArtifactWebView with error recovery & progress bar) */}
+      {/* 7. HTML / SVG sandboxed rendered preview */}
       <If when={isContentReady() && fmt().kind === "html" && viewMode() === "rendered"}>
-        <View testID="artifact-preview-html">
+        <View testID="artifact-preview-html" style={{ width: "100%" }}>
           <LazyArtifactWebView
             open={true}
             kind="html"
             hideHeader={true}
-            height={Math.min(420, previewMaxHeight())}
+            height={previewMaxHeight()}
             pdfHtml={buildHtmlPreviewDocument(props.artifact.content ?? "", fmt().isSvg)}
             testID="artifact-preview-webview"
             onClose={() => viewMode.set("source")}
@@ -563,6 +354,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
         <View
           testID="artifact-preview-binary-card"
           style={{
+            width: "100%",
             borderRadius: RADIUS.control,
             borderWidth: 1,
             borderColor: palette().border,
@@ -579,13 +371,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
               ? (fmt().descriptionZh ?? "二进制数据文件，不支持纯文本直接展示。")
               : (fmt().descriptionEn ?? "Binary file. Open with the system default application.")}
           </Text>
-          <Text
-            style={{
-              fontSize: 10.5,
-              fontFamily: "monospace",
-              color: palette().inkSubtle,
-            }}
-          >
+          <Text style={{ fontSize: 10.5, fontFamily: "monospace", color: palette().inkSubtle }}>
             {props.artifact.path}
           </Text>
           <View style={{ flexDirection: "row", paddingTop: 4 }}>

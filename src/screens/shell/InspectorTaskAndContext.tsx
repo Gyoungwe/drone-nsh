@@ -11,6 +11,7 @@ import {
   Fold,
   MetaTag,
   StatusChip,
+  V2Button,
 } from "../../primitives";
 import { CONTEXT_SEGMENT_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import type { InspectorTodoItem } from "./RightInspectorPane";
@@ -140,6 +141,8 @@ export function InspectorTaskCard(props: {
 
 export function InspectorContextCard(props: {
   readonly contextUsage?: ContextUsageSnapshot;
+  readonly onCompactContext?: () => void;
+  readonly compactingContext?: boolean;
 }) {
   const expandedBreakdownKeys = signal<Record<string, boolean>>({});
 
@@ -342,6 +345,28 @@ export function InspectorContextCard(props: {
                 );
               }}
             </Each>
+          </View>
+        </If>
+
+        <If when={Boolean(props.onCompactContext)}>
+          <View
+            style={{
+              paddingTop: 8,
+              borderTopWidth: 1,
+              borderTopColor: palette().border,
+            }}
+          >
+            <V2Button
+              testID="inspector-compact-context-btn"
+              variant="secondary"
+              size="xs"
+              disabled={props.compactingContext}
+              onPress={() => props.onCompactContext?.()}
+            >
+              {props.compactingContext
+                ? (language() === "zh" ? "正在压缩上下文…" : "Compacting context…")
+                : (language() === "zh" ? "一键压缩上下文" : "Compact Context")}
+            </V2Button>
           </View>
         </If>
       </View>

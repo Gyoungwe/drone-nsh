@@ -301,12 +301,11 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
               <CardFrame density="compact" testID="inspector-files-panel" title={shellStr("inspector.sectionFiles")} trailing={<MetaTag>{`${fileTree.visibleCount(props.workspaceFiles)}`}</MetaTag>}>
                 {fileTree.renderRows(props.workspaceFiles, shellStr("inspector.filesEmpty"), "inspector-file", true)}
               </CardFrame>
-              <InspectorContextCard contextUsage={props.contextUsage} />
-              <If when={Boolean(props.onCompactContext)}>
-                <V2Button testID="inspector-compact-context-btn" variant="secondary" size="xs" disabled={props.compactingContext} onPress={() => props.onCompactContext?.()}>
-                  {props.compactingContext ? (zh() ? "正在压缩上下文…" : "Compacting context…") : zh() ? "一键压缩上下文" : "Compact Context"}
-                </V2Button>
-              </If>
+              <InspectorContextCard
+                contextUsage={props.contextUsage}
+                onCompactContext={props.onCompactContext}
+                compactingContext={props.compactingContext}
+              />
               <If when={(props.subagents?.length ?? 0) > 0}>
                 <CardFrame density="compact" testID="inspector-subagents-panel" title={zh() ? "子助手状态" : "Subagents"} trailing={<MetaTag>{String(props.subagents?.length ?? 0)}</MetaTag>}>
                   <View style={{ gap: 6 }}>

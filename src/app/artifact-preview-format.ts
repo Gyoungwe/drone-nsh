@@ -1,3 +1,10 @@
+import {
+  BINARY_EXTENSIONS,
+  CODE_EXTENSIONS,
+  IMAGE_EXTENSIONS,
+  SPECIAL_TEXT_EXTENSIONS,
+} from "./artifact-format-registry";
+
 export type ArtifactFormatKind =
   | "markdown"
   | "table"
@@ -39,168 +46,6 @@ export interface ParsedDelimitedTable {
   readonly truncated: boolean;
 }
 
-interface CodeExtMeta {
-  readonly language: string;
-  readonly labelZh: string;
-  readonly labelEn: string;
-}
-
-const CODE_EXTENSIONS: Readonly<Record<string, CodeExtMeta>> = {
-  py: { language: "python", labelZh: "Python", labelEn: "Python" },
-  r: { language: "r", labelZh: "R 脚本", labelEn: "R" },
-  ts: { language: "typescript", labelZh: "TypeScript", labelEn: "TypeScript" },
-  tsx: { language: "tsx", labelZh: "TSX", labelEn: "TSX" },
-  js: { language: "javascript", labelZh: "JavaScript", labelEn: "JavaScript" },
-  jsx: { language: "jsx", labelZh: "JSX", labelEn: "JSX" },
-  mjs: { language: "javascript", labelZh: "JavaScript", labelEn: "JavaScript" },
-  cjs: { language: "javascript", labelZh: "JavaScript", labelEn: "JavaScript" },
-  sh: { language: "bash", labelZh: "Shell", labelEn: "Shell" },
-  bash: { language: "bash", labelZh: "Bash", labelEn: "Bash" },
-  zsh: { language: "bash", labelZh: "Zsh", labelEn: "Zsh" },
-  sql: { language: "sql", labelZh: "SQL", labelEn: "SQL" },
-  yaml: { language: "yaml", labelZh: "YAML", labelEn: "YAML" },
-  yml: { language: "yaml", labelZh: "YAML", labelEn: "YAML" },
-  toml: { language: "toml", labelZh: "TOML", labelEn: "TOML" },
-  xml: { language: "xml", labelZh: "XML", labelEn: "XML" },
-  css: { language: "css", labelZh: "CSS", labelEn: "CSS" },
-  rs: { language: "rust", labelZh: "Rust", labelEn: "Rust" },
-  go: { language: "go", labelZh: "Go", labelEn: "Go" },
-  nf: { language: "groovy", labelZh: "Nextflow", labelEn: "Nextflow" },
-  smk: { language: "python", labelZh: "Snakemake", labelEn: "Snakemake" },
-  dockerfile: { language: "dockerfile", labelZh: "Dockerfile", labelEn: "Dockerfile" },
-  ini: { language: "ini", labelZh: "INI 配置", labelEn: "INI" },
-  cfg: { language: "ini", labelZh: "配置文件", labelEn: "Config" },
-  tex: { language: "latex", labelZh: "LaTeX", labelEn: "LaTeX" },
-  bib: { language: "bibtex", labelZh: "BibTeX", labelEn: "BibTeX" },
-};
-
-const IMAGE_EXTENSIONS: Readonly<Record<string, { labelZh: string; labelEn: string }>> = {
-  png: { labelZh: "PNG 图片", labelEn: "PNG Image" },
-  jpg: { labelZh: "JPG 图片", labelEn: "JPG Image" },
-  jpeg: { labelZh: "JPEG 图片", labelEn: "JPEG Image" },
-  webp: { labelZh: "WebP 图片", labelEn: "WebP Image" },
-  gif: { labelZh: "GIF 图片", labelEn: "GIF Image" },
-  bmp: { labelZh: "BMP 图片", labelEn: "BMP Image" },
-};
-
-interface BinaryExtMeta {
-  readonly labelZh: string;
-  readonly labelEn: string;
-  readonly descriptionZh: string;
-  readonly descriptionEn: string;
-}
-
-const BINARY_EXTENSIONS: Readonly<Record<string, BinaryExtMeta>> = {
-  docx: {
-    labelZh: "DOCX 文档",
-    labelEn: "DOCX Document",
-    descriptionZh: "Microsoft Word 富文本文档，可使用系统默认办公软件打开编辑。",
-    descriptionEn: "Word document. Open with your system default office application.",
-  },
-  xlsx: {
-    labelZh: "XLSX 表格",
-    labelEn: "XLSX Spreadsheet",
-    descriptionZh: "Excel 多工作表数据文件，可使用 Excel / Numbers / WPS 打开查看完整工作簿。",
-    descriptionEn: "Excel workbook. Open with your system spreadsheet application.",
-  },
-  xls: {
-    labelZh: "XLS 表格",
-    labelEn: "XLS Spreadsheet",
-    descriptionZh: "Excel 数据文件，可使用系统默认表格软件打开查看。",
-    descriptionEn: "Legacy Excel spreadsheet. Open with your system spreadsheet application.",
-  },
-  pptx: {
-    labelZh: "PPTX 演示文稿",
-    labelEn: "PPTX Presentation",
-    descriptionZh: "幻灯片演示文稿，可使用 PowerPoint / Keynote 打开播放或编辑。",
-    descriptionEn: "Presentation deck. Open with PowerPoint or Keynote.",
-  },
-  h5ad: {
-    labelZh: "H5AD 单细胞数据",
-    labelEn: "AnnData (H5AD)",
-    descriptionZh: "HDF5 封装的单细胞转录组 AnnData 二进制矩阵，适合在 Python (scanpy/anndata) 中分析。",
-    descriptionEn: "HDF5 AnnData single-cell dataset for Python (scanpy / anndata).",
-  },
-  rds: {
-    labelZh: "RDS 数据对象",
-    labelEn: "R Data (RDS)",
-    descriptionZh: "R 语言单对象序列化二进制文件（如 Seurat/SingleCellExperiment），可用 readRDS() 加载。",
-    descriptionEn: "Serialized R object (e.g. Seurat). Load in R via readRDS().",
-  },
-  rda: {
-    labelZh: "RDA 数据集",
-    labelEn: "R Data (RDA)",
-    descriptionZh: "R 语言工作区数据归档文件，可用 load() 在 R 环境中读取。",
-    descriptionEn: "R workspace archive. Load in R via load().",
-  },
-  bam: {
-    labelZh: "BAM 比对文件",
-    labelEn: "BAM Alignment",
-    descriptionZh: "二进制压缩序列比对文件，可使用 IGV 或 samtools 查看。",
-    descriptionEn: "Binary sequence alignment file. Inspect with IGV or samtools.",
-  },
-  cram: {
-    labelZh: "CRAM 比对文件",
-    labelEn: "CRAM Alignment",
-    descriptionZh: "基于参考基因组的压缩比对文件，可使用 IGV 或 samtools 查看。",
-    descriptionEn: "Reference-compressed alignment file. Inspect with IGV or samtools.",
-  },
-  gz: {
-    labelZh: "GZ 压缩文件",
-    labelEn: "Gzip Archive",
-    descriptionZh: "Gzip 压缩二进制文件，可使用系统归档工具或命令行解压查看。",
-    descriptionEn: "Gzip compressed archive. Open with your system archive utility.",
-  },
-  zip: {
-    labelZh: "ZIP 压缩包",
-    labelEn: "ZIP Archive",
-    descriptionZh: "ZIP 归档压缩包，可点击系统打开直接解压或浏览内容。",
-    descriptionEn: "ZIP archive. Open with your system archive utility.",
-  },
-  tar: {
-    labelZh: "TAR 归档包",
-    labelEn: "TAR Archive",
-    descriptionZh: "TAR 打包归档文件，可使用系统归档工具打开。",
-    descriptionEn: "TAR archive. Open with your system archive utility.",
-  },
-  parquet: {
-    labelZh: "Parquet 数据表",
-    labelEn: "Parquet Table",
-    descriptionZh: "Apache Parquet 列式二进制数据表，适合 DuckDB / Pandas / Polars 读取。",
-    descriptionEn: "Columnar Apache Parquet table for DuckDB, Pandas, or Polars.",
-  },
-  feather: {
-    labelZh: "Feather 数据表",
-    labelEn: "Feather Table",
-    descriptionZh: "Apache Arrow Feather 高速列式数据表，适合 Python / R 跨语言读取。",
-    descriptionEn: "Apache Arrow Feather binary table for Python or R.",
-  },
-  npy: {
-    labelZh: "NPY 数组",
-    labelEn: "NumPy Array",
-    descriptionZh: "NumPy 二进制多维数组文件，可用 numpy.load() 读取。",
-    descriptionEn: "NumPy binary array. Load in Python via numpy.load().",
-  },
-  npz: {
-    labelZh: "NPZ 数组包",
-    labelEn: "NumPy Archive",
-    descriptionZh: "NumPy 压缩多数组归档文件，可用 numpy.load() 读取。",
-    descriptionEn: "Compressed NumPy multi-array archive. Load via numpy.load().",
-  },
-};
-
-const SPECIAL_TEXT_EXTENSIONS: Readonly<Record<string, { labelZh: string; labelEn: string }>> = {
-  txt: { labelZh: "纯文本", labelEn: "Plain Text" },
-  log: { labelZh: "日志文件", labelEn: "Log" },
-  vcf: { labelZh: "VCF 变异记录", labelEn: "VCF" },
-  bed: { labelZh: "BED 区间", labelEn: "BED" },
-  gtf: { labelZh: "GTF 注释", labelEn: "GTF" },
-  gff: { labelZh: "GFF 注释", labelEn: "GFF" },
-  fa: { labelZh: "FASTA 序列", labelEn: "FASTA" },
-  fasta: { labelZh: "FASTA 序列", labelEn: "FASTA" },
-  fq: { labelZh: "FASTQ 测序", labelEn: "FASTQ" },
-};
-
 function extractBasename(pathOrTitle: string): string {
   const cleaned = pathOrTitle.trim().split(/[?#]/, 1)[0] ?? "";
   const slashIdx = Math.max(cleaned.lastIndexOf("/"), cleaned.lastIndexOf("\\"));
@@ -228,6 +73,20 @@ export function detectArtifactFormat(pathOrTitle: string): ArtifactFormatInfo {
       labelEn: "HTML",
       skipTextRead: false,
       supportsSourceToggle: true,
+    };
+  }
+  const dataImgMatch = trimmed.match(/^data:image\/([a-z0-9+.-]+)/i);
+  if (dataImgMatch) {
+    const sub = (dataImgMatch[1] ?? "png").toLowerCase();
+    const mappedExt = sub === "jpeg" ? "jpg" : sub;
+    const meta = IMAGE_EXTENSIONS[mappedExt] ?? IMAGE_EXTENSIONS.png!;
+    return {
+      kind: "image",
+      ext: mappedExt,
+      labelZh: meta.labelZh,
+      labelEn: meta.labelEn,
+      skipTextRead: true,
+      supportsSourceToggle: false,
     };
   }
 
@@ -258,14 +117,15 @@ export function detectArtifactFormat(pathOrTitle: string): ArtifactFormatInfo {
 
   const ext = extractExtension(basename);
 
-  // 1. Markdown
-  if (ext === "md" || ext === "markdown" || ext === "mdx") {
+  // 1. Markdown & computational notebooks (R Markdown / Quarto)
+  if (ext === "md" || ext === "markdown" || ext === "mdx" || ext === "rmd" || ext === "qmd") {
+    const label = ext === "rmd" ? "R Markdown" : ext === "qmd" ? "Quarto" : "Markdown";
     return {
       kind: "markdown",
       ext,
       language: "markdown",
-      labelZh: "Markdown",
-      labelEn: "Markdown",
+      labelZh: label,
+      labelEn: label,
       skipTextRead: false,
       supportsSourceToggle: true,
     };
@@ -295,15 +155,16 @@ export function detectArtifactFormat(pathOrTitle: string): ArtifactFormatInfo {
     };
   }
 
-  // 3. JSON / JSONL
-  if (ext === "json" || ext === "jsonl") {
+  // 3. JSON / JSONL / Jupyter Notebook
+  if (ext === "json" || ext === "jsonl" || ext === "ipynb") {
+    const label = ext === "jsonl" ? "JSONL" : ext === "ipynb" ? "Jupyter Notebook" : "JSON";
     return {
       kind: "json",
       ext,
       language: "json",
       isJsonl: ext === "jsonl",
-      labelZh: ext === "jsonl" ? "JSONL" : "JSON",
-      labelEn: ext === "jsonl" ? "JSONL" : "JSON",
+      labelZh: label,
+      labelEn: label,
       skipTextRead: false,
       supportsSourceToggle: true,
     };
