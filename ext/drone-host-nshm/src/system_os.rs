@@ -1,3 +1,4 @@
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use nsh_core::prelude::*;
 use serde::Serialize;
 #[cfg(unix)]
@@ -283,6 +284,36 @@ fn validate_open_local_path(raw: &str) -> Result<PathBuf, String> {
     Ok(canonical)
 }
 
+const MAX_LOCAL_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+
+fn image_mime_for_path(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        "bmp" => Some("image/bmp"),
+        "ico" => Some("image/x-icon"),
+        "svg" => Some("image/svg+xml"),
+        _ => None,
+    }
+}
+
+fn read_local_image_data_url_sync(raw: &str) -> Result<String, String> {
+    let canonical = validate_open_local_path(raw)?;
+    let mime = image_mime_for_path(&canonical)
+        .or_else(|| image_mime_for_path(Path::new(raw)))
+        .ok_or_else(|| "unsupported image format".to_owned())?;
+    let meta = std::fs::metadata(&canonical).map_err(|e| e.to_string())?;
+    if meta.len() > MAX_LOCAL_IMAGE_BYTES {
+        return Err("image file exceeds 20 MiB preview limit".into());
+    }
+    let bytes = std::fs::read(&canonical).map_err(|e| e.to_string())?;
+    let encoded = BASE64_STANDARD.encode(&bytes);
+    Ok(format!("data:{mime};base64,{encoded}"))
+}
+
 /// Native OS helpers for installation paths, `0600` secret file storage, and system proxy discovery.
 #[module]
 pub struct SystemOs;
@@ -328,6 +359,12 @@ impl SystemOs {
         let validated = validate_open_local_path(&path)?;
         open_path(validated).await?;
         Ok(true)
+    }
+
+    /// Validates that `path` is an existing absolute local image file (<= 20 MiB) and
+    /// returns a `data:<mime>;base64,...` URI for reliable `<Image>` rendering.
+    pub async fn read_image_data_url(path: String) -> Result<String, String> {
+        read_local_image_data_url_sync(&path)
     }
 
     /// The nsh byte picker omits absolute paths. Never interpolate caller input into JXA.
@@ -582,6 +619,36 @@ mod tests {
 
         let missing = dir.join("missing.txt");
         assert!(validate_open_local_path(missing.to_str().unwrap()).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_image_data_url_validates_and_encodes_images() {
+        let dir = std::env::temp_dir().join(format!("drone-read-img-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let png = dir.join("plot.png");
+        let png_bytes = b"\x89PNG\r\n\x1a\nfake";
+        std::fs::write(&png, png_bytes).unwrap();
+        let data_url =
+            read_local_image_data_url_sync(png.to_str().unwrap()).expect("valid png data url");
+        assert!(data_url.starts_with("data:image/png;base64,"));
+        let decoded = BASE64_STANDARD
+            .decode(data_url.trim_start_matches("data:image/png;base64,"))
+            .unwrap();
+        assert_eq!(decoded, png_bytes);
+
+        let jpg = dir.join("photo.JPEG");
+        std::fs::write(&jpg, b"\xff\xd8\xff").unwrap();
+        let jpg_url =
+            read_local_image_data_url_sync(jpg.to_str().unwrap()).expect("valid jpeg data url");
+        assert!(jpg_url.starts_with("data:image/jpeg;base64,"));
+
+        let txt = dir.join("notes.txt");
+        std::fs::write(&txt, b"plain text").unwrap();
+        assert!(read_local_image_data_url_sync(txt.to_str().unwrap()).is_err());
+        assert!(read_local_image_data_url_sync("relative/plot.png").is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
     }
