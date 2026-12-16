@@ -1,7 +1,7 @@
 import { InlineBanner } from "../../primitives";
 import { effect, signal, View } from "nsh";
 import { ConversationComposer } from "../conversation/ConversationComposer";
-import { withSwarmSlashCommand } from "../conversation/composer-slash-helpers";
+import { applyDraftPrefill, withSwarmSlashCommand } from "../conversation/composer-slash-helpers";
 import { modelOptions } from "../../client/model-options";
 import type { DroneClient, WorkspaceEntry, ModelInfo, ProjectSpace, SlashCommandInfo } from "../../client";
 import { language } from "../../i18n";
@@ -47,7 +47,7 @@ export function ResearchComposer(props: ResearchComposerProps) {
     const prefill = props.draftPrefill;
     if (!prefill || prefill.seq === lastPrefillSeq) return;
     lastPrefillSeq = prefill.seq;
-    draft.set(prefill.text);
+    draft.update((current) => applyDraftPrefill(current, prefill.text));
   });
   const mentions = signal<readonly MentionReference[]>([]);
   const error = signal<string | null>(null);

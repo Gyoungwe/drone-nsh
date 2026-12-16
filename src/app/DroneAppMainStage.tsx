@@ -18,6 +18,7 @@ import type { NoteContext } from "../screens/knowledge/notes";
 import { LiteratureScreen } from "../screens/literature";
 import { SquadronScheduleScreen } from "../screens/ops";
 import { ProjectsScreen } from "../screens/projects";
+import { buildSwarmPrompt } from "../screens/research-plan";
 import { ExtensionsSettingsScreen } from "../screens/settings";
 
 export type DroneAppController = ReturnType<typeof createDroneApp>;
@@ -182,24 +183,26 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
   const pendingHomeDraft = signal<{ readonly text: string; readonly seq: number } | null>(null);
 
   const handleLaunchSwarm = (prompt: string) => {
-    const trimmed = prompt.trim();
-    const goalPart = trimmed.replace(/^\/swarm\b/i, "").trim();
+    if (app.botDocClosingBlocked()) return;
+    const normalized = buildSwarmPrompt(prompt);
+    const goalPart = normalized.replace(/^\/swarm(?:\s+|$)/i, "").trim();
     if (goalPart.length > 0) {
+      if (app.submittingHome()) return;
       void app.submitFromHome({
-        text: trimmed,
+        text: normalized,
         botId: app.activeBot(),
         modelId: app.selectedModelId(),
         thinkingLevel: "medium",
         attachments: [],
         projectId: app.activeProject()?.id ?? null,
         projectCwd: app.activeCwd() || undefined,
+      }).catch(() => {
+        pendingHomeDraft.set({ text: normalized, seq: (pendingHomeDraft()?.seq ?? 0) + 1 });
+        app.setRoute("home");
       });
       return;
     }
-    pendingHomeDraft.set({
-      text: "/swarm ",
-      seq: (pendingHomeDraft()?.seq ?? 0) + 1,
-    });
+    pendingHomeDraft.set({ text: "/swarm ", seq: (pendingHomeDraft()?.seq ?? 0) + 1 });
     app.setRoute("home");
   };
 

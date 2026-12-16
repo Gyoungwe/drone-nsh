@@ -39,15 +39,21 @@ function memberDotColor(status: SwarmMemberStatus): string {
  * awaiting confirmation / blocked), deduplicated bot roster capsules, and a
  * quick "Launch New Swarm" action.
  */
+const EMPTY_SUMMARY = {
+  state: "running" as const,
+  total: 0,
+  done: 0,
+  inProgress: 0,
+  awaitingConfirmation: 0,
+  blocked: 0,
+  invalidated: 0,
+  members: [],
+};
+
 export function SwarmOverviewBanner(props: SwarmOverviewBannerProps) {
   const isZh = () => language() === "zh";
   const p = () => palette();
-  const summary = () => summarizeSwarmPlan(props.plan, isZh());
-
-  const segmentPct = (count: number, total: number): number => {
-    if (total <= 0 || count <= 0) return 0;
-    return Math.max(4, Math.round((count / total) * 100));
-  };
+  const summary = () => (props.plan ? summarizeSwarmPlan(props.plan, isZh()) : EMPTY_SUMMARY);
 
   return (
     <View
@@ -99,7 +105,7 @@ export function SwarmOverviewBanner(props: SwarmOverviewBannerProps) {
                 textOverflow: "ellipsis",
               }}
             >
-              {truncateText(props.plan.title, 76)}
+              {truncateText(props.plan?.title, 76)}
             </Text>
           </View>
           <StatusChip testID="swarm-overview-status" tone={overallTone(summary().state)}>
@@ -152,37 +158,66 @@ export function SwarmOverviewBanner(props: SwarmOverviewBannerProps) {
         >
           <If when={summary().done > 0}>
             <View
+              testID="swarm-progress-seg-done"
               style={{
                 height: 6,
-                width: `${segmentPct(summary().done, summary().total)}%`,
+                flexGrow: summary().done,
+                flexShrink: 1,
+                flexBasis: 0,
+                minWidth: 4,
                 backgroundColor: p().ok,
               }}
             />
           </If>
           <If when={summary().inProgress > 0}>
             <View
+              testID="swarm-progress-seg-in-progress"
               style={{
                 height: 6,
-                width: `${segmentPct(summary().inProgress, summary().total)}%`,
+                flexGrow: summary().inProgress,
+                flexShrink: 1,
+                flexBasis: 0,
+                minWidth: 4,
                 backgroundColor: p().primary,
               }}
             />
           </If>
           <If when={summary().awaitingConfirmation > 0}>
             <View
+              testID="swarm-progress-seg-awaiting"
               style={{
                 height: 6,
-                width: `${segmentPct(summary().awaitingConfirmation, summary().total)}%`,
+                flexGrow: summary().awaitingConfirmation,
+                flexShrink: 1,
+                flexBasis: 0,
+                minWidth: 4,
                 backgroundColor: p().warn,
               }}
             />
           </If>
           <If when={summary().blocked > 0}>
             <View
+              testID="swarm-progress-seg-blocked"
               style={{
                 height: 6,
-                width: `${segmentPct(summary().blocked, summary().total)}%`,
+                flexGrow: summary().blocked,
+                flexShrink: 1,
+                flexBasis: 0,
+                minWidth: 4,
                 backgroundColor: p().destructive,
+              }}
+            />
+          </If>
+          <If when={summary().invalidated > 0}>
+            <View
+              testID="swarm-progress-seg-invalidated"
+              style={{
+                height: 6,
+                flexGrow: summary().invalidated,
+                flexShrink: 1,
+                flexBasis: 0,
+                minWidth: 4,
+                backgroundColor: p().idle,
               }}
             />
           </If>
@@ -205,6 +240,11 @@ export function SwarmOverviewBanner(props: SwarmOverviewBannerProps) {
             <Text style={{ fontSize: 11, color: summary().blocked > 0 ? p().destructive : p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
               {`${isZh() ? "阻塞" : "Blocked"} ${summary().blocked}`}
             </Text>
+            <If when={summary().invalidated > 0}>
+              <Text style={{ fontSize: 11, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                {`${isZh() ? "已失效" : "Invalidated"} ${summary().invalidated}`}
+              </Text>
+            </If>
           </View>
 
           <Text style={{ fontSize: 11, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>

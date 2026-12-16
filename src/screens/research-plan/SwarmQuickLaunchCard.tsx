@@ -21,15 +21,16 @@ export function SwarmQuickLaunchCard(props: SwarmQuickLaunchCardProps) {
   const p = () => palette();
   const goal = signal("");
 
-  const triggerLaunch = (rawGoal: string) => {
+  const triggerLaunch = (rawGoal: string, clearCustomGoal: boolean) => {
+    if (!props.onLaunchSwarm) return;
     const prompt = buildSwarmPrompt(rawGoal);
-    props.onLaunchSwarm?.(prompt);
-    goal.set("");
+    props.onLaunchSwarm(prompt);
+    if (clearCustomGoal) goal.set("");
   };
 
   const launchTemplate = (tpl: SwarmTemplateSpec) => {
     const text = isZh() ? tpl.promptZh : tpl.promptEn;
-    triggerLaunch(text);
+    triggerLaunch(text, false);
   };
 
   return (
@@ -102,7 +103,7 @@ export function SwarmQuickLaunchCard(props: SwarmQuickLaunchCardProps) {
             variant="primary"
             size="sm"
             disabled={!props.onLaunchSwarm}
-            onPress={() => triggerLaunch(goal())}
+            onPress={() => triggerLaunch(goal(), true)}
           >
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <UiIcon name="sparkles" size={13} color={p().primaryForeground} strokeWidth={1.8} />

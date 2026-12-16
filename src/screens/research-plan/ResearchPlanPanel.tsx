@@ -125,6 +125,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
       plans.set([]);
       selectedPlanId.set(initId);
       activeChildHandoff.set(null);
+      launcherOpen.set(false);
     });
     void refreshFullSnapshot(client, activeProjectDir, initId);
 

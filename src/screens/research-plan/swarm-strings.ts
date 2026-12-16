@@ -21,6 +21,7 @@ export interface SwarmProgressSummary {
   readonly inProgress: number;
   readonly awaitingConfirmation: number;
   readonly blocked: number;
+  readonly invalidated: number;
   readonly members: readonly SwarmMemberPill[];
 }
 
@@ -67,17 +68,22 @@ export const SWARM_TEMPLATES: readonly SwarmTemplateSpec[] = [
 export function buildSwarmPrompt(goal: string): string {
   const trimmed = goal.trim();
   if (!trimmed) return "/swarm ";
-  if (/^\/swarm(?:\s|$)/i.test(trimmed)) return trimmed;
-  return `/swarm ${trimmed}`;
+  const withoutPrefix = trimmed.replace(/^\/swarm(?:\s+|$)/i, "").trim();
+  if (!withoutPrefix) return "/swarm ";
+  return `/swarm ${withoutPrefix}`;
 }
 
 export function isPlanAwaitingConfirmation(ticket: ResearchTicketSnapshot): boolean {
+  if (ticket.status === "done" || ticket.status === "invalidated") return false;
   if (isBlindDraftIsolated(ticket)) return false;
-  return Boolean(ticket.pendingParamCard) || (ticket.kind === "param_card" && ticket.status !== "done");
+  return Boolean(ticket.pendingParamCard) || ticket.kind === "param_card";
 }
 
 function isTicketBlocked(ticket: ResearchTicketSnapshot): boolean {
-  return ticket.status === "blocked" || ticket.status === "failed" || (ticket.kind === "blocker" && ticket.status !== "done");
+  if (ticket.status === "blocked" || ticket.status === "failed") return true;
+  if (ticket.status === "done" || ticket.status === "invalidated") return false;
+  if (isBlindDraftIsolated(ticket)) return false;
+  return ticket.kind === "blocker";
 }
 
 function isTicketInProgress(ticket: ResearchTicketSnapshot): boolean {
@@ -123,12 +129,15 @@ export function summarizeSwarmPlan(plan: ResearchPlanSnapshot, isZh: boolean): S
   let inProgress = 0;
   let awaitingConfirmation = 0;
   let blocked = 0;
+  let invalidated = 0;
 
   const groupedByBot = new Map<InsectId, ResearchTicketSnapshot[]>();
 
   for (const ticket of plan.tickets) {
     if (ticket.status === "done") {
       done += 1;
+    } else if (ticket.status === "invalidated") {
+      invalidated += 1;
     } else if (isTicketBlocked(ticket)) {
       blocked += 1;
     } else if (isPlanAwaitingConfirmation(ticket)) {
@@ -145,12 +154,17 @@ export function summarizeSwarmPlan(plan: ResearchPlanSnapshot, isZh: boolean): S
   }
 
   let state: SwarmOverallState = "running";
-  if (plan.status === "completed" || (plan.tickets.length > 0 && done === plan.tickets.length)) {
+  if (plan.status === "completed") {
     state = "completed";
   } else if (plan.status === "blocked" || plan.status === "failed" || blocked > 0) {
     state = "blocked";
-  } else if (awaitingConfirmation > 0 || plan.tickets.some((t) => isAttentionTicket(t) && t.status !== "done")) {
+  } else if (
+    awaitingConfirmation > 0 ||
+    plan.tickets.some((t) => isAttentionTicket(t) && t.status !== "done" && t.status !== "invalidated")
+  ) {
     state = "awaiting_confirmation";
+  } else if (plan.tickets.length > 0 && done === plan.tickets.length) {
+    state = "completed";
   }
 
   const members: SwarmMemberPill[] = [];
@@ -172,6 +186,7 @@ export function summarizeSwarmPlan(plan: ResearchPlanSnapshot, isZh: boolean): S
     inProgress,
     awaitingConfirmation,
     blocked,
+    invalidated,
     members,
   };
 }

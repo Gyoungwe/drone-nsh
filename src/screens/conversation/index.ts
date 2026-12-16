@@ -1,5 +1,6 @@
 export { ActiveSwarmPill, type ActiveSwarmPillProps } from "./ActiveSwarmPill";
 export {
+  applyDraftPrefill,
   createFallbackSwarmSlashCommand,
   SWARM_SLASH_COMMAND_NAME,
   withSwarmSlashCommand,

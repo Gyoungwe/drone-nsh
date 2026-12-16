@@ -30,13 +30,15 @@ export function withSwarmSlashCommand(
   const rest: SlashCommandInfo[] = [];
 
   for (const cmd of list) {
-    if (cmd.name.trim().toLowerCase() === SWARM_SLASH_COMMAND_NAME) {
+    const normalizedName = cmd.name.trim().replace(/^\/+/, "").toLowerCase();
+    if (normalizedName === SWARM_SLASH_COMMAND_NAME) {
       if (!matchedSwarm) {
         matchedSwarm = {
           ...cmd,
+          name: SWARM_SLASH_COMMAND_NAME,
           source: "builtin",
-          argumentHint: cmd.argumentHint?.trim() ? cmd.argumentHint : fallback.argumentHint,
-          description: cmd.description?.trim() ? cmd.description : fallback.description,
+          argumentHint: cmd.argumentHint?.trim() ? cmd.argumentHint.trim() : fallback.argumentHint,
+          description: cmd.description?.trim() ? cmd.description.trim() : fallback.description,
         };
       }
       continue;
@@ -45,4 +47,25 @@ export function withSwarmSlashCommand(
   }
 
   return [matchedSwarm ?? fallback, ...rest];
+}
+
+/**
+ * Applies a one-shot draft prefill (e.g. `"/swarm "` from ResearchPlanPanel)
+ * without silently destroying an existing unsent draft in the composer.
+ */
+export function applyDraftPrefill(currentDraft: string, prefillText: string): string {
+  const existing = currentDraft.trim();
+  if (!existing) return prefillText;
+
+  const isBareSwarmPrefill = /^\/swarm\s*$/i.test(prefillText.trim());
+  if (isBareSwarmPrefill) {
+    const trimmedStart = currentDraft.trimStart();
+    if (/^\/swarm(?:\s|$)/i.test(trimmedStart)) {
+      return /^\/swarm$/i.test(trimmedStart.trim()) ? "/swarm " : currentDraft;
+    }
+    return `/swarm ${trimmedStart}`;
+  }
+
+  if (existing === prefillText.trim()) return currentDraft;
+  return `${currentDraft.trimEnd()}\n${prefillText}`;
 }

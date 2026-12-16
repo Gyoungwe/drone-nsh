@@ -9,7 +9,12 @@ import {
 import { language } from "../../i18n";
 import { UiIcon } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
-import { matchesProjectDir, mergePlanUpdate, truncateText } from "../research-plan/research-plan-helpers";
+import {
+  matchesProjectDir,
+  mergePlanUpdate,
+  reconcilePlanRefresh,
+  truncateText,
+} from "../research-plan/research-plan-helpers";
 import { isActiveSwarmPlan, summarizeSwarmPlan } from "../research-plan/swarm-strings";
 
 export interface ActiveSwarmPillProps {
@@ -32,15 +37,21 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
   let loadEpoch = 0;
 
   effect(() => {
-    if (props.active === false) return;
+    if (props.active === false) {
+      loadEpoch += 1;
+      plans.set([]);
+      return;
+    }
     const client = props.client;
     const activeProjectDir = props.projectDir;
-    const epoch = ++loadEpoch;
     let alive = true;
     let needsReconnectRefresh = false;
+    let inFlightLivePlanIds = new Set<string>();
 
     const refresh = async () => {
-      const fetchEpoch = epoch;
+      const fetchEpoch = ++loadEpoch;
+      const liveDuringFetch = new Set<string>();
+      inFlightLivePlanIds = liveDuringFetch;
       try {
         const trimmedDir = activeProjectDir?.trim();
         const listed = await listResearchPlans(
@@ -48,10 +59,11 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
           trimmedDir ? { projectDir: trimmedDir } : undefined,
         );
         if (!alive || fetchEpoch !== loadEpoch) return;
-        plans.set(listed);
+        const scoped = listed.filter((item) => matchesProjectDir(item.projectDir, activeProjectDir));
+        plans.set(reconcilePlanRefresh(plans(), scoped, liveDuringFetch));
       } catch {
         if (alive && fetchEpoch === loadEpoch) {
-          plans.set([]);
+          needsReconnectRefresh = true;
         }
       }
     };
@@ -68,6 +80,7 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
         if (!tracked && !matchesProjectDir(incoming.projectDir, activeProjectDir)) {
           return;
         }
+        inFlightLivePlanIds.add(incoming.planId);
         plans.update((prev) => mergePlanUpdate(prev, incoming));
         return;
       }
@@ -84,6 +97,7 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
     return () => {
       alive = false;
       loadEpoch += 1;
+      inFlightLivePlanIds = new Set<string>();
       unsubscribe();
     };
   });
@@ -92,10 +106,10 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
   const primaryPlan = (): ResearchPlanSnapshot | null => {
     const list = activePlans();
     if (list.length === 0) return null;
-    // Prioritize plans with blocked or awaiting-confirmation attention items
+    // Prioritize plans with blocked or awaiting-confirmation attention states
     const attention = list.find((plan) => {
       const s = summarizeSwarmPlan(plan, true);
-      return s.blocked > 0 || s.awaitingConfirmation > 0;
+      return s.state === "blocked" || s.state === "awaiting_confirmation";
     });
     return attention ?? list[0] ?? null;
   };
@@ -105,9 +119,18 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
     return plan ? summarizeSwarmPlan(plan, isZh()) : null;
   };
 
-  const needsAttention = () => {
+  const accentColor = () => {
     const s = summary();
-    return Boolean(s && (s.blocked > 0 || s.awaitingConfirmation > 0));
+    if (s?.state === "blocked") return p().destructive;
+    if (s?.state === "awaiting_confirmation") return p().warn;
+    return p().primary;
+  };
+
+  const pillBorderColor = () => {
+    const s = summary();
+    if (s?.state === "blocked") return p().destructive;
+    if (s?.state === "awaiting_confirmation") return p().warn;
+    return p().border;
   };
 
   const statusText = () => {
@@ -115,16 +138,22 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
     if (!s) return "";
     if (isZh()) {
       if (s.blocked > 0) return `${s.blocked} 项阻塞 · ${s.done}/${s.total} 工单`;
+      if (s.state === "blocked") return `存在阻塞 · ${s.done}/${s.total} 工单`;
       if (s.awaitingConfirmation > 0) return `${s.awaitingConfirmation} 项待确认 · ${s.done}/${s.total} 工单`;
+      if (s.total === 0) return "正在拆解工单";
+      if (s.inProgress === 0) return `${s.done}/${s.total} 工单`;
       return `${s.inProgress}/${s.total} 工单进行中`;
     }
     if (s.blocked > 0) return `${s.blocked} blocked · ${s.done}/${s.total} tickets`;
+    if (s.state === "blocked") return `Blocked · ${s.done}/${s.total} tickets`;
     if (s.awaitingConfirmation > 0) return `${s.awaitingConfirmation} awaiting confirm · ${s.done}/${s.total} tickets`;
+    if (s.total === 0) return "Decomposing tickets";
+    if (s.inProgress === 0) return `${s.done}/${s.total} tickets`;
     return `${s.inProgress}/${s.total} tickets running`;
   };
 
   return (
-    <If when={primaryPlan() !== null}>
+    <If when={props.active !== false && primaryPlan() !== null}>
       {() => (
         <View
           testID={props.testID ?? "active-swarm-pill-bar"}
@@ -147,7 +176,7 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
               paddingVertical: 6,
               borderRadius: RADIUS.pill,
               borderWidth: 1,
-              borderColor: needsAttention() ? p().warn : p().border,
+              borderColor: pillBorderColor(),
             }}
           >
             <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flexShrink: 1, minWidth: 0 }}>
@@ -157,7 +186,7 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
                   width: 7,
                   height: 7,
                   borderRadius: RADIUS.pill,
-                  backgroundColor: needsAttention() ? p().warn : p().primary,
+                  backgroundColor: accentColor(),
                 }}
               />
               <Text style={{ fontSize: 12, fontWeight: "600", color: p().ink }}>
