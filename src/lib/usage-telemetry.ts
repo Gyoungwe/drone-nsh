@@ -122,6 +122,9 @@ export function squadronTabToUsageKey(tab: SquadronTabId): string {
 
 export function settingsTabToUsageKey(tab: SettingsTabId): string {
   switch (tab) {
+    case "rules":
+    case "harness":
+      return "tab:settings:harness";
     case "skills":
     case "extensions":
       return "tab:settings:skills";
