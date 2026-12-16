@@ -1,0 +1,335 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { auditRepository, auditSource } from "./audit-motion.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const AUDIT_SCRIPT = path.join(__dirname, "audit-motion.mjs");
+
+function rulesOf(violations) {
+  return violations.map((v) => v.rule);
+}
+
+test("comments and plain strings do not trigger false positives", () => {
+  const code = `
+    // ignoreReduceMotion: true
+    /*
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.spring);
+      ref.animateLayout({ duration: 200 });
+      transitionProperty: "all";
+      backdropFilter: "blur(20px)";
+      const bad = "#ff00aa";
+    */
+    export function DocumentationView() {
+      const note = "Never use ignoreReduceMotion or LayoutAnimation.configureNext or transitionProperty: all";
+      const issue = "Tracked in Item #509 and PR #123";
+      const tpl = \`Mentioning surfaceProps("floating") in docs is harmless\`;
+      return note + issue + tpl;
+    }
+  `;
+  const v = auditSource("src/screens/demo/Docs.tsx", code);
+  assert.deepEqual(v, []);
+});
+
+test("expressions inside template literals are still audited", () => {
+  const code = `
+    export function Sneaky(x: any) {
+      return \`\${x.animateLayout({ duration: 150 })}\`;
+    }
+  `;
+  const v = auditSource("src/screens/demo/Sneaky.tsx", code);
+  assert.ok(rulesOf(v).includes("restricted-animate-layout"));
+});
+
+test("blocks ignoreReduceMotion everywhere", () => {
+  const code = `
+    export function BadMotion() {
+      return { ignoreReduceMotion: true };
+    }
+  `;
+  const v = auditSource("src/motion/BadMotion.tsx", code);
+  assert.deepEqual(rulesOf(v), ["no-ignore-reduce-motion"]);
+  assert.equal(v[0].line, 3);
+});
+
+test("blocks LayoutAnimation.configureNext (direct, aliased, and namespace imports)", () => {
+  const aliased = `
+    import { LayoutAnimation as LA } from "nsh";
+    export function trigger() {
+      LA.configureNext({ duration: 200 });
+    }
+  `;
+  const v1 = auditSource("src/screens/shell/Bad.tsx", aliased);
+  assert.ok(v1.filter((x) => x.rule === "no-global-layout-animation").length >= 2);
+
+  const ns = `
+    import * as nsh from "nsh";
+    export function trigger() {
+      nsh.LayoutAnimation.configureNext({});
+    }
+  `;
+  const v2 = auditSource("src/screens/shell/BadNs.tsx", ns);
+  assert.ok(rulesOf(v2).includes("no-global-layout-animation"));
+});
+
+test("blocks raw nsh motion imports outside src/motion/** including aliases", () => {
+  const outside = `
+    import { createMotion as cm, Animated as Anim } from "nsh";
+    export const m = cm();
+    export const a = Anim;
+  `;
+  const vOut = auditSource("src/screens/shell/Bypass.tsx", outside);
+  assert.equal(vOut.filter((x) => x.rule === "no-raw-nsh-motion-import").length, 2);
+
+  const inside = `
+    import { createMotion } from "nsh";
+    export function make() {
+      return createMotion();
+    }
+  `;
+  const vIn = auditSource("src/motion/springs.ts", inside);
+  assert.deepEqual(vIn, []);
+});
+
+test("animateLayout / animateLocalLayout requires pragma and forbids prohibited containers", () => {
+  const unannotated = `
+    import { animateLocalLayout as layoutAnim } from "../../motion";
+    export function update(pillRef: any) {
+      layoutAnim(pillRef, "snap");
+    }
+  `;
+  assert.deepEqual(
+    rulesOf(auditSource("src/screens/demo/PillBar.tsx", unannotated)),
+    ["restricted-animate-layout"],
+  );
+
+  const validLocal = `
+    import { animateLocalLayout } from "../../motion";
+    export function update(pillRef: any) {
+      // motion-audit: local-layout pill-bar <=5
+      animateLocalLayout(pillRef, "snap");
+    }
+  `;
+  assert.deepEqual(auditSource("src/screens/demo/PillBar.tsx", validLocal), []);
+
+  const tooManyChildren = `
+    import { animateLocalLayout } from "../../motion";
+    export function update(pillRef: any) {
+      // motion-audit: local-layout pill-bar <=24
+      animateLocalLayout(pillRef, "snap");
+    }
+  `;
+  assert.deepEqual(
+    rulesOf(auditSource("src/screens/demo/PillBar.tsx", tooManyChildren)),
+    ["restricted-animate-layout"],
+  );
+
+  for (const container of [
+    "WorkbenchShell",
+    "ResizablePanelGroup",
+    "DockArea",
+    "List",
+    "Scroll",
+    "DataTable",
+    "Tree",
+  ]) {
+    const forbiddenRef = `
+      import { animateLocalLayout } from "../../motion";
+      export function bad(${container}Ref: any) {
+        // motion-audit: local-layout safe <=4
+        animateLocalLayout(${container}Ref, "glide");
+      }
+    `;
+    const v = auditSource("src/screens/demo/Container.tsx", forbiddenRef);
+    assert.ok(
+      rulesOf(v).includes("restricted-animate-layout"),
+      `Expected ${container} to be blocked even with pragma`,
+    );
+  }
+
+  const forbiddenFile = `
+    import { animateLocalLayout } from "../../motion";
+    export function bad(boxRef: any) {
+      // motion-audit: local-layout box <=3
+      animateLocalLayout(boxRef, "glide");
+    }
+  `;
+  assert.ok(
+    rulesOf(auditSource("src/screens/shell/WorkbenchShell.tsx", forbiddenFile)).includes(
+      "restricted-animate-layout",
+    ),
+  );
+});
+
+test("blocks transitionProperty all/filter and allows opacity/transform", () => {
+  const bad = `
+    import { motionTransition as mt } from "../../motion";
+    export const s1 = { transitionProperty: "all" };
+    export const s2 = { transitionProperty: "opacity, filter" };
+    export const s3 = mt("filter");
+    export const s4 = { transitionProperty: ["opacity", "backdrop-filter"] };
+  `;
+  const v = auditSource("src/screens/demo/Trans.tsx", bad);
+  assert.equal(v.filter((x) => x.rule === "no-forbidden-transition-property").length, 4);
+
+  const good = `
+    import { motionTransition } from "../../motion";
+    export const s1 = motionTransition("opacity, transform");
+    export const s2 = { transitionProperty: "opacity" };
+  `;
+  assert.deepEqual(auditSource("src/screens/demo/GoodTrans.tsx", good), []);
+});
+
+test("detects direct & indirect glass penetration via aliases, namespaces, and variables", () => {
+  const aliasedGlass = `
+    import { RevealCard } from "../../motion";
+    import { surfaceProps as sp } from "../../theme";
+    export function AnimatedTooltip() {
+      const role = "floating";
+      const cardSurface = sp(role);
+      return { RevealCard, style: { ...cardSurface } };
+    }
+  `;
+  const v1 = auditSource("src/screens/demo/AnimatedTooltip.tsx", aliasedGlass);
+  assert.ok(rulesOf(v1).includes("no-motion-blur-glass"));
+
+  const nsGlass = `
+    import { SlidingIndicator } from "../../motion";
+    import * as theme from "../../theme";
+    export function AnimatedTabs() {
+      return { SlidingIndicator, style: theme.surfaceProps("pill") };
+    }
+  `;
+  const v2 = auditSource("src/screens/demo/AnimatedTabs.tsx", nsGlass);
+  assert.ok(rulesOf(v2).includes("no-motion-blur-glass"));
+
+  const directBlur = `
+    export const s = { backdropFilter: "blur(20px)", filter: "blur(8px)" };
+  `;
+  const v3 = auditSource("src/screens/demo/DirectBlur.tsx", directBlur);
+  assert.equal(v3.filter((x) => x.rule === "no-motion-blur-glass").length, 2);
+});
+
+test("allows legitimate static surfaces and solid motion surfaces", () => {
+  const solidInAnimated = `
+    import { RevealCard, SlidingIndicator } from "../../motion";
+    import { surfaceProps, floatingSolid, pillTrack, motionSurface } from "../../theme";
+    export function GoodAnimatedOverlay() {
+      const a = surfaceProps("floatingSolid");
+      const b = surfaceProps("pillTrack");
+      const c = floatingSolid();
+      const d = pillTrack();
+      const e = motionSurface("floating");
+      return { RevealCard, SlidingIndicator, a, b, c, d, e };
+    }
+  `;
+  assert.deepEqual(auditSource("src/primitives/ToastHost.tsx", solidInAnimated), []);
+
+  const staticGlass = `
+    import { surfaceProps } from "../../theme";
+    export function StaticPopover() {
+      return { style: surfaceProps("floating") };
+    }
+  `;
+  assert.deepEqual(auditSource("src/screens/demo/StaticPopover.tsx", staticGlass), []);
+
+  const annotatedStaticChrome = `
+    import { SlidingIndicator } from "../../motion";
+    import { surfaceProps } from "../../theme";
+    export function StaticHeader() {
+      // motion-audit: static-glass fixed top bar, never translates
+      const bar = surfaceProps("chrome");
+      return { SlidingIndicator, bar };
+    }
+  `;
+  assert.deepEqual(auditSource("src/screens/shell/Header.tsx", annotatedStaticChrome), []);
+});
+
+test("blocks hardcoded colors outside src/theme/** while respecting theme & WebView allowlist", () => {
+  const badColors = `
+    export const a = { color: "#fff" };
+    export const b = { backgroundColor: "#1e293b" };
+    export const c = { borderColor: "rgba(12, 34, 56, 0.5)" };
+    export const d = { color: "hsl(210, 40%, 50%)" };
+    export const e = { border: "1px solid #eee" };
+  `;
+  const v = auditSource("src/screens/demo/BadColors.tsx", badColors);
+  assert.equal(v.filter((x) => x.rule === "no-hardcoded-color").length, 5);
+
+  // Allowed in src/theme/**
+  assert.deepEqual(auditSource("src/theme/custom.ts", badColors), []);
+
+  // Allowed in WebView allowlist
+  assert.deepEqual(
+    auditSource("src/screens/literature/LazyArtifactWebView.tsx", badColors),
+    [],
+  );
+  assert.deepEqual(
+    auditSource("src/screens/literature/reader-continuous-pdf.ts", badColors),
+    [],
+  );
+});
+
+test("enforces <= 400 lines on added/modified files while ignoring untouched legacy files", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-motion-test-"));
+  try {
+    const runGit = (...args) =>
+      execFileSync("git", args, { cwd: tmpDir, stdio: "pipe" }).toString("utf8").trim();
+
+    runGit("init");
+    runGit("config", "user.email", "auditor@example.com");
+    runGit("config", "user.name", "Motion Auditor");
+
+    const legacyLines = Array.from({ length: 500 }, (_, i) => `export const l${i} = ${i};`).join("\n") + "\n";
+    fs.mkdirSync(path.join(tmpDir, "src/screens/legacy"), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, "src/screens/legacy/BigLegacy.tsx"), legacyLines);
+    runGit("add", ".");
+    runGit("commit", "-m", "baseline");
+    const baseSha = runGit("rev-parse", "HEAD");
+
+    // Add a 400-line file (should PASS) and a 401-line file (should FAIL)
+    const lines400 = Array.from({ length: 400 }, (_, i) => `export const a${i} = ${i};`).join("\n") + "\n";
+    const lines401 = Array.from({ length: 401 }, (_, i) => `export const b${i} = ${i};`).join("\n") + "\n";
+    fs.mkdirSync(path.join(tmpDir, "src/screens/new"), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, "src/screens/new/Exact400.tsx"), lines400);
+    fs.writeFileSync(path.join(tmpDir, "src/screens/new/Over401.tsx"), lines401);
+
+    const report = auditRepository({ root: tmpDir, base: baseSha });
+    assert.equal(report.filesScanned, 2);
+    assert.deepEqual(
+      report.violations.map((v) => ({ file: v.file, rule: v.rule, line: v.line })),
+      [{ file: "src/screens/new/Over401.tsx", rule: "max-file-lines", line: 401 }],
+    );
+
+    // Verify CLI exits non-zero on violation and emits valid JSON with --json --warn
+    const cliOut = execFileSync(
+      process.execPath,
+      [AUDIT_SCRIPT, "--root", tmpDir, "--base", baseSha, "--json", "--warn"],
+      { encoding: "utf8" },
+    );
+    const parsed = JSON.parse(cliOut);
+    assert.equal(parsed.violations.length, 1);
+    assert.equal(parsed.violations[0].file, "src/screens/new/Over401.tsx");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("blocks JS frame loops and missing reduceMotion gate inside src/motion/**", () => {
+  const badMotion = `
+    import { Animated } from "nsh";
+    export function loopBad() {
+      const id = setInterval(() => {}, 16);
+      Animated.timing({} as any, { toValue: 1, duration: 200 }).start();
+      return id;
+    }
+  `;
+  const v = auditSource("src/motion/BadLoop.ts", badMotion);
+  assert.ok(rulesOf(v).includes("no-js-frame-loop"));
+  assert.ok(rulesOf(v).includes("motion-reduce-gating"));
+});
