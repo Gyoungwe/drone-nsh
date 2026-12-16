@@ -1,4 +1,4 @@
-import { describe, expect, test } from "nsh/test";
+import { describe, expect, open, test } from "nsh/test";
 import type { KnowledgeDocument, KnowledgeNode, LiteratureRecord } from "../../client";
 import { LIGHT_GLASS_PALETTE, WARM_ALABASTER_PALETTE } from "../../theme/tokens";
 import {
@@ -190,5 +190,136 @@ describe("knowledge-graph-model (Karpathy Wiki + Obsidian clusters)", () => {
     expect(res.edgeCount).toBeGreaterThanOrEqual(526);
     expect(res.hubCount).toBeGreaterThanOrEqual(1);
     expect(res.buildMs).toBeLessThan(150);
+  });
+
+  test("rejects relative path traversal, resolves implicit sibling/child links, prioritizes exact paths, and trims @citekey punctuation", () => {
+    const docs: KnowledgeDocument[] = [
+      { path: "archive/harmony.md", title: "Overview", content: "Old harmony.", updatedAt: 1, tags: [] },
+      { path: "overview.md", title: "Root Overview", content: "Root doc.", updatedAt: 2, tags: [] },
+      { path: "protocols/harmony.md", title: "Current Harmony", content: "Current harmony.", updatedAt: 3, tags: [] },
+      { path: "protocols/child/helper.md", title: "Helper Note", content: "Helper body.", updatedAt: 4, tags: [] },
+      { path: "notes/secret.md", title: "Secret", content: "Should not link via traversal.", updatedAt: 5, tags: [] },
+      {
+        path: "protocols/scvi.md",
+        title: "scVI",
+        content: [
+          "Sibling: [H](harmony.md)",
+          "Child: [Helper](child/helper.MD)",
+          "Exact path wins over earlier title: [[overview.md]]",
+          "Traversal rejected: [Leak](../../../notes/secret.md) and [Mid](foo/../../../notes/secret.md)",
+          "Punctuated cite: See @lopez2018. Also @lopez2018: confirmed.",
+        ].join("\n"),
+        updatedAt: 6,
+        tags: [],
+      },
+    ];
+    const lit: LiteratureRecord[] = [
+      {
+        id: "lopez2018", title: "scVI Paper", authors: "Lopez et al.", journal: "Nature Methods",
+        year: 2018, doi: "10.1038/s41592-018-0229-2", verification: "verified",
+        abstractZh: "", abstractEn: "", previewKind: "pdf", previewPath: "",
+      },
+    ];
+
+    const res = buildKnowledgeGraphModel([], docs, lit, { includeTagLinks: false });
+    const outgoing = res.data.edges.filter((e) => e.from === "protocols/scvi.md").map((e) => e.to).sort();
+    expect(outgoing).toEqual([
+      "lit:lopez2018",
+      "overview.md",
+      "protocols/child/helper.md",
+      "protocols/harmony.md",
+    ]);
+    // Traversal links must never attach to notes/secret.md or wrong sibling archive/harmony.md
+    expect(outgoing.includes("notes/secret.md")).toBe(false);
+    expect(outgoing.includes("archive/harmony.md")).toBe(false);
+  });
+
+  test("handles empty vault, single node, cycle graph, orphan-only directories without hub inflation, and maxNodes graceful cap", () => {
+    // Empty vault
+    const empty = buildKnowledgeGraphModel([], [], []);
+    expect(empty.nodeCount).toBe(0);
+    expect(empty.visibleNodeCount).toBe(0);
+    expect(empty.topHubId).toBeNull();
+    expect(empty.truncated).toBe(false);
+
+    // Single node
+    const single = buildKnowledgeGraphModel([], [{ path: "solo.md", title: "Solo", content: "Alone", updatedAt: 1, tags: [] }]);
+    expect(single.nodeCount).toBe(1);
+    expect(single.orphanCount).toBe(1);
+    expect(single.topHubId).toBe("solo.md");
+
+    // Pure-orphan folder + real hub with includeDirectoryLinks: true
+    const docs: KnowledgeDocument[] = [
+      { path: "protocols/hub.md", title: "Real Hub", content: "Main hub", updatedAt: 1, tags: [] },
+      { path: "protocols/c1.md", title: "C1", content: "[[protocols/hub]]", updatedAt: 2, tags: [] },
+      { path: "protocols/c2.md", title: "C2", content: "[[protocols/hub]]", updatedAt: 3, tags: [] },
+    ];
+    for (let i = 0; i < 10; i += 1) {
+      docs.push({ path: `inbox/orphan-${i}.md`, title: `Orphan ${i}`, content: "Unlinked", updatedAt: 10 + i, tags: [] });
+    }
+    const built = buildKnowledgeGraphModel([], docs, [], { includeDirectoryLinks: true, includeTagLinks: true });
+    expect(built.topHubId).toBe("protocols/hub.md");
+    expect(built.orphanCount).toBe(10);
+    const orphan0 = built.data.nodes.find((n) => n.id === "inbox/orphan-0.md")!;
+    expect(orphan0.data?.health).toBe("orphan");
+    expect(orphan0.size).toBe(5.5);
+    expect(orphan0.group).toBeUndefined();
+
+    // Graceful maxNodes cap preserves focusNodeId and search matches without dangling edges
+    const capped = buildKnowledgeGraphModel([], docs, [], {
+      maxNodes: 5,
+      focusNodeId: "inbox/orphan-9.md",
+      searchQuery: "Orphan 8",
+    });
+    expect(capped.truncated).toBe(true);
+    expect(capped.totalNodeCount).toBe(13);
+    expect(capped.nodeCount).toBe(5);
+    const cappedIds = new Set(capped.data.nodes.map((n) => n.id));
+    expect(cappedIds.has("inbox/orphan-9.md")).toBe(true);
+    expect(cappedIds.has("inbox/orphan-8.md")).toBe(true);
+    expect(cappedIds.has("protocols/hub.md")).toBe(true);
+    expect(capped.data.edges.every((e) => cappedIds.has(e.from) && cappedIds.has(e.to))).toBe(true);
+  });
+
+  test("KnowledgeScreen graph tab handles zero-match empty state, hidden detail card clearing, local-1 + quick orphan filter, and return to vault", async () => {
+    const app = await open("../../../tests/harnesses/screens/knowledge/__harness__.tsx", {
+      width: 1280,
+      height: 800,
+      platform: "macos",
+    });
+
+    await app.waitFor("id:knowledge-top-tabs");
+    await app.waitFor("id:knowledge-doc-title");
+
+    // Switch to full-width Graph tab
+    await app.press("图谱");
+    await app.waitFor("id:knowledge-graph-view");
+    await app.waitFor("id:knowledge-graph-detail-card");
+    expect(app.shows("id:knowledge-graph-empty-state")).toBe(false);
+
+    // Search with zero matches hides detail card safely and shows empty state with reset button
+    await app.type("id:knowledge-graph-search", "zzz-no-match-node-999");
+    await app.waitFor("id:knowledge-graph-empty-state");
+    expect(app.shows("id:knowledge-graph-detail-card")).toBe(false);
+    await app.press("id:knowledge-graph-empty-reset");
+    await app.waitFor("id:knowledge-graph-detail-card");
+    expect(app.shows("id:knowledge-graph-empty-state")).toBe(false);
+
+    // Switch to 1-hop local scope, then click quick orphan chip -> resets scope to global so orphan is visible (not empty)
+    await app.press("id:knowledge-graph-scope-local-1");
+    await app.press("id:knowledge-graph-orphan-chip");
+    expect(app.shows("id:knowledge-graph-empty-state")).toBe(false);
+
+    // Zoom controls do not throw
+    await app.press("id:knowledge-graph-zoom-in");
+    await app.press("id:knowledge-graph-zoom-out");
+    await app.press("id:knowledge-graph-fit-btn");
+
+    // Clear filter and click Open Note on detail card to return to Vault reading view
+    await app.press("id:knowledge-graph-legend-clear");
+    await app.waitFor("id:knowledge-graph-open-btn");
+    await app.press("id:knowledge-graph-open-btn");
+    await app.waitFor("id:knowledge-vault-tab-body");
+    await app.waitFor("id:knowledge-doc-title");
   });
 });

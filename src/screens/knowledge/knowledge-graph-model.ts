@@ -22,11 +22,13 @@ export interface KnowledgeGraphOptions {
   readonly searchQuery?: string; readonly colorMode?: KnowledgeGraphColorMode; readonly scope?: KnowledgeGraphScope;
   readonly focusNodeId?: string | null; readonly includeTagLinks?: boolean; readonly includeDirectoryLinks?: boolean;
   readonly activeFilterKey?: string | null; readonly graphTokens?: GraphThemeTokens; readonly isZh?: boolean;
+  readonly maxNodes?: number;
 }
 
 export interface KnowledgeGraphBuildResult {
   readonly data: GraphDataInput<KnowledgeGraphNodePayload, KnowledgeGraphEdgePayload>;
-  readonly nodeCount: number; readonly visibleNodeCount: number; readonly edgeCount: number; readonly visibleEdgeCount: number;
+  readonly nodeCount: number; readonly totalNodeCount: number; readonly truncated: boolean;
+  readonly visibleNodeCount: number; readonly edgeCount: number; readonly visibleEdgeCount: number;
   readonly hubCount: number; readonly healthyCount: number; readonly uncitedCount: number; readonly orphanCount: number;
   readonly clusterCount: number; readonly topHubId: string | null;
   readonly clusters: readonly KnowledgeGraphClusterSummary[]; readonly legend: readonly KnowledgeGraphLegendItem[]; readonly buildMs: number;
@@ -41,8 +43,12 @@ const GENERIC_TAGS = new Set(["note", "notes", "draft", "todo", "inbox", "memo",
 const EDGE_WIDTH: Record<KnowledgeGraphEdgeKind, number> = { wikilink: 1.5, citation: 1.25, tag: 0.75, directory: 0.65 };
 const EDGE_WEIGHT: Record<KnowledgeGraphEdgeKind, number> = { wikilink: 3, citation: 2.5, tag: 1, directory: 0.5 };
 const HEALTH_ORDER: readonly WikiHealthKind[] = ["hub", "healthy", "uncited", "orphan"];
+const MAX_TAGS_PER_NOTE = 16;
+const MAX_WEAK_GROUP_SIZE = 24;
+const DEFAULT_MAX_NODES = 1200;
 
-const normalizeKey = (raw: string) => raw.trim().replaceAll("\\", "/").replace(/^\.?\//, "").replace(/\.md$/i, "").toLowerCase();
+const normalizeKey = (raw: string) =>
+  raw.trim().replaceAll("\\", "/").replace(/^(?:\.\/)+|^\/+/, "").replace(/\.md$/i, "").toLowerCase();
 const bump = (m: Map<string, number>, id: string) => { m.set(id, (m.get(id) ?? 0) + 1); };
 const pushMap = <K, V>(m: Map<K, V[]>, k: K, v: V) => { const list = m.get(k); if (list) list.push(v); else m.set(k, [v]); };
 function scanMatches(text: string, re: RegExp, onMatch: (capture: string) => void) {
@@ -50,13 +56,46 @@ function scanMatches(text: string, re: RegExp, onMatch: (capture: string) => voi
   for (let m: RegExpExecArray | null; (m = re.exec(text)) !== null; ) onMatch(m[1] ?? "");
 }
 
-function resolveRelativePath(sourcePath: string, href: string): string {
-  const cleanHref = href.trim().replaceAll("\\", "/");
-  if (!cleanHref.startsWith(".")) return cleanHref;
-  const parts = sourcePath.replaceAll("\\", "/").split("/");
-  parts.pop();
-  for (const seg of cleanHref.split("/")) if (seg && seg !== ".") seg === ".." ? parts.pop() : parts.push(seg);
-  return parts.join("/");
+function safeDecodeHref(href: string): string {
+  if (!href.includes("%")) return href;
+  try { return decodeURIComponent(href); } catch { return href; }
+}
+
+function normalizeSegments(baseParts: readonly string[], rawPath: string): string | null {
+  const parts = [...baseParts];
+  for (const seg of rawPath.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") {
+      if (parts.length === 0) return null;
+      parts.pop();
+    } else {
+      parts.push(seg);
+    }
+  }
+  return parts.length > 0 ? parts.join("/") : null;
+}
+
+function resolveMarkdownTarget(
+  sourcePath: string,
+  rawHref: string,
+  resolveTarget: (key: string) => string | undefined,
+): string | undefined {
+  const cleanHref = safeDecodeHref(rawHref.trim()).replaceAll("\\", "/");
+  if (!cleanHref || /^(?:https?:|mailto:|data:|file:)/i.test(cleanHref)) return undefined;
+  if (cleanHref.startsWith("/")) {
+    const resolved = normalizeSegments([], cleanHref.replace(/^\/+/, ""));
+    return resolved ? resolveTarget(resolved) : undefined;
+  }
+  const dirParts = sourcePath.replaceAll("\\", "/").split("/");
+  dirParts.pop();
+  const relResolved = normalizeSegments(dirParts, cleanHref);
+  if (cleanHref.startsWith(".")) return relResolved ? resolveTarget(relResolved) : undefined;
+  if (relResolved) {
+    const siblingHit = resolveTarget(relResolved);
+    if (siblingHit) return siblingHit;
+  }
+  const rootResolved = normalizeSegments([], cleanHref);
+  return rootResolved ? resolveTarget(rootResolved) : undefined;
 }
 
 function topCategory(path: string): string {
@@ -76,13 +115,14 @@ function extractNoteTags(tags: readonly string[], content?: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   const push = (raw: string) => {
+    if (out.length >= MAX_TAGS_PER_NOTE) return;
     const clean = raw.trim().replace(/^#/, "");
     const lower = clean.toLowerCase();
     if (!clean || lower.startsWith("drone/") || GENERIC_TAGS.has(lower) || seen.has(lower)) return;
     seen.add(lower); out.push(clean);
   };
   for (const t of tags) push(t);
-  if (content?.includes("#")) scanMatches(content, INLINE_TAG_RE, (c) => { if (!/^[0-9a-f]{3,8}$/i.test(c)) push(c); });
+  if (out.length < MAX_TAGS_PER_NOTE && content?.includes("#")) scanMatches(content, INLINE_TAG_RE, (c) => { if (!/^[0-9a-f]{3,8}$/i.test(c)) push(c); });
   return out;
 }
 
@@ -183,8 +223,11 @@ export function buildKnowledgeGraphModel(
   const scope = options.scope ?? "global";
   const tokens = options.graphTokens ?? WARM_ALABASTER_PALETTE.graph;
   const docByPath = new Map(docs.map((d) => [d.path, d]));
-  const lookup = new Map<string, string>();
-  const register = (key: string, id: string) => { const k = normalizeKey(key); if (k && !lookup.has(k)) lookup.set(k, id); };
+  const exactLookup = new Map<string, string>();
+  const aliasLookup = new Map<string, string>();
+  const registerExact = (key: string, id: string) => { const k = normalizeKey(key); if (k && !exactLookup.has(k)) exactLookup.set(k, id); };
+  const registerAlias = (key: string, id: string) => { const k = normalizeKey(key); if (k && !aliasLookup.has(k)) aliasLookup.set(k, id); };
+  const resolveTarget = (key: string) => { const k = normalizeKey(key); return k ? (exactLookup.get(k) ?? aliasLookup.get(k)) : undefined; };
 
   type RawNode = { id: string; title: string; category: string; kind: "note" | "literature"; summary: string; tags: string[]; updatedAt?: number };
   const rawNodes = new Map<string, RawNode>();
@@ -196,9 +239,15 @@ export function buildKnowledgeGraphModel(
       id: path, title: caption, category, kind: category === "Literature" ? "literature" : "note",
       summary: doc ? extractSearchSnippet(stripDuplicateH1(doc.content, caption), "") : "", tags: extractNoteTags(tags, doc?.content), updatedAt: doc?.updatedAt,
     });
-    register(path, path); register(caption, path); register(path.split("/").pop() ?? path, path);
+    registerExact(path, path);
+    registerAlias(caption, path);
+    registerAlias(path.replaceAll("\\", "/").split("/").pop() ?? path, path);
   };
-  for (const n of flattenNotes(treeNodes)) { const d = docByPath.get(n.path); addNote(n.path, d?.title || n.title, d?.tags ?? n.tags ?? [], d); }
+  for (const n of flattenNotes(treeNodes)) {
+    const d = docByPath.get(n.path);
+    const mergedTags = d?.tags?.length && n.tags?.length ? [...n.tags, ...d.tags] : (d?.tags?.length ? d.tags : (n.tags ?? []));
+    addNote(n.path, d?.title || n.title, mergedTags, d);
+  }
   for (const d of docs) addNote(d.path, d.title, d.tags, d);
 
   const litByKey = new Map<string, LiteratureRecord>();
@@ -207,6 +256,10 @@ export function buildKnowledgeGraphModel(
     if (rec.doi) litByKey.set(rec.doi.toLowerCase(), rec);
     if (rec.title) litByKey.set(rec.title.toLowerCase(), rec);
   }
+  const lookupLit = (raw: string) => {
+    const lower = raw.toLowerCase();
+    return litByKey.get(lower) ?? litByKey.get(lower.replace(/[.:-]+$/, ""));
+  };
 
   const edges: GraphEdge<KnowledgeGraphEdgePayload>[] = [];
   const directedSeen = new Set<string>();
@@ -219,9 +272,9 @@ export function buildKnowledgeGraphModel(
 
   const addEdge = (from: string, to: string, kind: KnowledgeGraphEdgeKind, label?: string) => {
     if (from === to || !rawNodes.has(from) || !rawNodes.has(to)) return;
-    const pairKey = from < to ? `${from}<->${to}` : `${to}<->${from}`;
+    const pairKey = from < to ? `${from}\0${to}` : `${to}\0${from}`;
     if (kind === "wikilink" || kind === "citation") {
-      const dirKey = `${from}->${to}`;
+      const dirKey = `${from}\0${to}`;
       if (directedSeen.has(dirKey)) return;
       directedSeen.add(dirKey); pairSeen.add(pairKey);
       bump(outDeg, from); bump(inDeg, to); bump(directDeg, from); bump(directDeg, to); bump(semanticDeg, from); bump(semanticDeg, to);
@@ -247,21 +300,20 @@ export function buildKnowledgeGraphModel(
 
   for (const d of docs) {
     if (!d.content) continue;
-    if (d.content.includes("[[")) scanMatches(d.content, WIKILINK_RE, (t) => { const target = lookup.get(normalizeKey(t)); if (target) addEdge(d.path, target, "wikilink"); });
-    if (d.content.includes(".md")) scanMatches(d.content, MD_LINK_RE, (href) => {
-      if (/^(?:https?:|mailto:)/i.test(href)) return;
-      const target = lookup.get(normalizeKey(resolveRelativePath(d.path, href))) ?? lookup.get(normalizeKey(href));
+    if (d.content.includes("[[")) scanMatches(d.content, WIKILINK_RE, (t) => { const target = resolveTarget(t); if (target) addEdge(d.path, target, "wikilink"); });
+    if (/\.md/i.test(d.content)) scanMatches(d.content, MD_LINK_RE, (href) => {
+      const target = resolveMarkdownTarget(d.path, href, resolveTarget);
       if (target) addEdge(d.path, target, "wikilink");
     });
-    if (litByKey.size > 0 && d.content.includes("@")) scanMatches(d.content, CITEKEY_RE, (k) => { const rec = litByKey.get(k.toLowerCase()); if (rec) addEdge(d.path, ensureLit(rec), "citation"); });
-    if (litByKey.size > 0 && d.content.includes("10.")) scanMatches(d.content, DOI_RE, (k) => { const rec = litByKey.get(k.toLowerCase()); if (rec) addEdge(d.path, ensureLit(rec), "citation"); });
+    if (litByKey.size > 0 && d.content.includes("@")) scanMatches(d.content, CITEKEY_RE, (k) => { const rec = lookupLit(k); if (rec) addEdge(d.path, ensureLit(rec), "citation"); });
+    if (litByKey.size > 0 && d.content.includes("10.")) scanMatches(d.content, DOI_RE, (k) => { const rec = lookupLit(k); if (rec) addEdge(d.path, ensureLit(rec), "citation"); });
   }
 
   if (options.includeTagLinks ?? true) {
     const byTag = new Map<string, string[]>();
     for (const n of rawNodes.values()) for (const tag of n.tags) pushMap(byTag, tag.toLowerCase(), n.id);
     for (const [tagKey, members] of byTag) {
-      if (members.length < 2 || members.length > 24) continue;
+      if (members.length < 2 || members.length > MAX_WEAK_GROUP_SIZE) continue;
       members.sort((a, b) => (directDeg.get(b) ?? 0) - (directDeg.get(a) ?? 0) || a.localeCompare(b));
       const hubs = members.slice(0, Math.min(2, members.length));
       for (const m of members) for (const h of hubs) if (m !== h) addEdge(m, h, "tag", `#${tagKey}`);
@@ -271,18 +323,39 @@ export function buildKnowledgeGraphModel(
   if (options.includeDirectoryLinks) {
     const byDir = new Map<string, string[]>();
     for (const n of rawNodes.values()) {
-      const slash = n.kind === "note" ? n.id.replaceAll("\\", "/").lastIndexOf("/") : -1;
-      if (slash > 0) pushMap(byDir, n.id.slice(0, slash), n.id);
+      const norm = n.kind === "note" ? n.id.replaceAll("\\", "/") : "";
+      const slash = norm.lastIndexOf("/");
+      if (slash > 0) pushMap(byDir, norm.slice(0, slash), n.id);
     }
     for (const members of byDir.values()) {
-      if (members.length < 2) continue;
+      if (members.length < 2 || members.length > MAX_WEAK_GROUP_SIZE) continue;
       members.sort((a, b) => (directDeg.get(b) ?? 0) - (directDeg.get(a) ?? 0) || a.localeCompare(b));
+      if ((directDeg.get(members[0]!) ?? 0) === 0) continue;
       for (let i = 1; i < members.length; i++) if ((directDeg.get(members[i]!) ?? 0) === 0) addEdge(members[i]!, members[0]!, "directory");
     }
   }
 
-  const nodeIds = [...rawNodes.keys()];
-  const edgeSpecs = edges.map((e) => ({ from: e.from, to: e.to, kind: e.data!.kind }));
+  const q = (options.searchQuery ?? "").trim().toLowerCase();
+  const maxNodes = Math.max(1, options.maxNodes ?? DEFAULT_MAX_NODES);
+  const totalNodeCount = rawNodes.size;
+  const hubScore = (id: string) => (inDeg.get(id) ?? 0) * 3 + (directDeg.get(id) ?? 0) * 1.5 + (semanticDeg.get(id) ?? 0) * 0.25;
+  const matchesQuery = (raw: RawNode) => !q || raw.title.toLowerCase().includes(q) || raw.id.toLowerCase().includes(q) || raw.tags.some((t) => t.toLowerCase().includes(q));
+  const truncated = totalNodeCount > maxNodes;
+  const keptIds = truncated
+    ? new Set(
+        [...rawNodes.values()]
+          .sort((a, b) => {
+            const pa = (options.focusNodeId === a.id || (q && matchesQuery(a))) ? 1 : 0;
+            const pb = (options.focusNodeId === b.id || (q && matchesQuery(b))) ? 1 : 0;
+            return pb - pa || hubScore(b.id) - hubScore(a.id) || a.id.localeCompare(b.id);
+          })
+          .slice(0, maxNodes)
+          .map((n) => n.id),
+      )
+    : null;
+  const nodeIds = keptIds ? [...keptIds] : [...rawNodes.keys()];
+  const activeEdges = keptIds ? edges.filter((e) => keptIds.has(e.from) && keptIds.has(e.to)) : edges;
+  const edgeSpecs = activeEdges.map((e) => ({ from: e.from, to: e.to, kind: e.data!.kind }));
   const clusterRanks = detectTopicClusters(nodeIds, edgeSpecs);
   const clusterMembers = new Map<number, string[]>();
   for (const [id, rank] of clusterRanks) if (rank >= 0) pushMap(clusterMembers, rank, id);
@@ -300,23 +373,23 @@ export function buildKnowledgeGraphModel(
   let topHubId: string | null = null;
   let topHubScore = -1;
   for (const id of nodeIds) {
-    const score = (inDeg.get(id) ?? 0) * 3 + (totalDeg.get(id) ?? 0);
-    if (score > topHubScore) { topHubScore = score; topHubId = id; }
+    const score = hubScore(id);
+    if (score > topHubScore || (score === topHubScore && topHubId !== null && id < topHubId)) { topHubScore = score; topHubId = id; }
   }
 
-  const scopeCenter = options.focusNodeId && rawNodes.has(options.focusNodeId) ? options.focusNodeId : topHubId;
+  const scopeCenter = options.focusNodeId && (!keptIds || keptIds.has(options.focusNodeId)) && rawNodes.has(options.focusNodeId) ? options.focusNodeId : topHubId;
   const scopeVisible = scope === "global" || !scopeCenter ? null : filterLocalNeighbourhood(scopeCenter, nodeIds, edgeSpecs, scope === "local-1" ? 1 : 2);
   const catColors = new Map<string, string>();
   const getCatColor = (cat: string) => catColors.get(cat) ?? (catColors.set(cat, tokens.clusterPalette[catColors.size % tokens.clusterPalette.length]!), catColors.get(cat)!);
 
-  const q = (options.searchQuery ?? "").trim().toLowerCase();
   const filterKey = options.activeFilterKey ?? null;
   const counts = { hub: 0, healthy: 0, uncited: 0, orphan: 0 };
   const legendMap = new Map<string, { label: string; color: string; count: number }>();
   const visibleIds = new Set<string>();
   const graphNodes: GraphNode<KnowledgeGraphNodePayload>[] = [];
 
-  for (const raw of rawNodes.values()) {
+  for (const id of nodeIds) {
+    const raw = rawNodes.get(id)!;
     const ind = inDeg.get(raw.id) ?? 0;
     const outd = outDeg.get(raw.id) ?? 0;
     const tot = totalDeg.get(raw.id) ?? 0;
@@ -332,14 +405,12 @@ export function buildKnowledgeGraphModel(
     const prev = legendMap.get(legendKey);
     if (prev) prev.count += 1; else legendMap.set(legendKey, { label: legendLabel, color, count: 1 });
 
-    const matched = (!q || raw.title.toLowerCase().includes(q) || raw.id.toLowerCase().includes(q) || raw.tags.some((t) => t.toLowerCase().includes(q)))
-      && (!scopeVisible || scopeVisible.has(raw.id))
-      && (!filterKey || legendKey === filterKey);
+    const matched = matchesQuery(raw) && (!scopeVisible || scopeVisible.has(raw.id)) && (!filterKey || legendKey === filterKey);
     if (matched) visibleIds.add(raw.id);
 
     graphNodes.push({
       id: raw.id, caption: raw.title, category: raw.category, group: rank >= 0 ? clusterId : undefined,
-      color, size: computeNodeRadius(ind, tot), hidden: !matched,
+      color, size: computeNodeRadius(ind, health === "orphan" ? 0 : tot), hidden: !matched,
       data: {
         path: raw.id, title: raw.title, category: raw.category, kind: raw.kind, summary: raw.summary, tags: raw.tags,
         linkCount: tot, inDegree: ind, outDegree: outd, clusterId, clusterName, clusterRank: rank, health, updatedAt: raw.updatedAt,
@@ -348,15 +419,15 @@ export function buildKnowledgeGraphModel(
   }
 
   let visibleEdgeCount = 0;
-  for (const e of edges) if (visibleIds.has(e.from) && visibleIds.has(e.to)) visibleEdgeCount += 1;
+  for (const e of activeEdges) if (visibleIds.has(e.from) && visibleIds.has(e.to)) visibleEdgeCount += 1;
   const legend: KnowledgeGraphLegendItem[] = colorMode === "health"
     ? HEALTH_ORDER.filter((k) => legendMap.has(k)).map((k) => ({ id: k, ...legendMap.get(k)! }))
     : [...legendMap.entries()].sort((a, b) => (a[0] === "isolated" ? 1 : b[0] === "isolated" ? -1 : b[1].count - a[1].count)).map(([id, v]) => ({ id, ...v }));
 
   return {
-    data: { nodes: graphNodes, edges }, nodeCount: graphNodes.length, visibleNodeCount: visibleIds.size,
-    edgeCount: edges.length, visibleEdgeCount, hubCount: counts.hub, healthyCount: counts.healthy,
-    uncitedCount: counts.uncited, orphanCount: counts.orphan, clusterCount: clusterInfo.size,
+    data: { nodes: graphNodes, edges: activeEdges }, nodeCount: graphNodes.length, totalNodeCount, truncated,
+    visibleNodeCount: visibleIds.size, edgeCount: activeEdges.length, visibleEdgeCount, hubCount: counts.hub,
+    healthyCount: counts.healthy, uncitedCount: counts.uncited, orphanCount: counts.orphan, clusterCount: clusterInfo.size,
     topHubId, clusters: [...clusterInfo.values()], legend,
     buildMs: Math.max(0, (typeof performance !== "undefined" ? performance.now() : Date.now()) - started),
   };

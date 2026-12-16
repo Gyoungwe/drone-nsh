@@ -349,3 +349,44 @@ export function KnowledgeGraphDetailCard(props: {
     </View>
   );
 }
+
+/** Centered empty / zero-match overlay card with one-click filter reset. */
+export function KnowledgeGraphEmptyState(props: {
+  readonly isZh: boolean;
+  readonly hasAnyNodes: boolean;
+  readonly onResetFilters: () => void;
+}) {
+  return (
+    <View
+      testID="knowledge-graph-empty-state"
+      style={{
+        position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
+        alignItems: "center", justifyContent: "center", pointerEvents: "box-none",
+      }}
+    >
+      <View
+        style={{
+          ...surfaceProps("floating"), maxWidth: 296, paddingHorizontal: 16, paddingVertical: 14,
+          borderRadius: RADIUS.panel, borderWidth: 1, borderColor: palette().borderStrong,
+          alignItems: "center", gap: 8,
+        }}
+      >
+        <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
+          {props.hasAnyNodes
+            ? (props.isZh ? "未找到匹配的知识节点" : "No matching knowledge nodes")
+            : (props.isZh ? "暂无可展示的知识图谱" : "No knowledge nodes yet")}
+        </Text>
+        <Text style={{ fontSize: 11.5, color: palette().inkMuted, textAlign: "center", lineHeight: 16 }}>
+          {props.hasAnyNodes
+            ? (props.isZh ? "当前搜索词、图例过滤或局部邻域条件下没有可见节点。" : "No nodes match the current search, legend filter, or local scope.")
+            : (props.isZh ? "在知识库中新建笔记或添加 [[双链]] 后即可生成星团图谱。" : "Create notes or add [[wikilinks]] to populate the graph.")}
+        </Text>
+        <If when={props.hasAnyNodes}>
+          <V2Button testID="knowledge-graph-empty-reset" variant="secondary" size="xs" onPress={props.onResetFilters}>
+            {props.isZh ? "重置筛选" : "Reset filters"}
+          </V2Button>
+        </If>
+      </View>
+    </View>
+  );
+}

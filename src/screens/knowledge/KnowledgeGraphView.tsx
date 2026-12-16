@@ -22,6 +22,7 @@ import {
 } from "./knowledge-graph-model";
 import {
   KnowledgeGraphDetailCard,
+  KnowledgeGraphEmptyState,
   KnowledgeGraphLegend,
   KnowledgeGraphToolbar,
   KnowledgeGraphZoomBar,
@@ -92,11 +93,18 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
   const showTagLinks = signal(true);
   const activeFilterKey = signal<string | null>(null);
   const selectedId = signal<string | null>(props.selectedPath ?? null);
-  const hovered = signal<KnowledgeGraphNodePayload | null>(null);
+  const focusCenterId = signal<string | null>(props.selectedPath ?? null);
+  const hoveredId = signal<string | null>(null);
+
+  const selectNodeId = (id: string | null) => {
+    selectedId.set(id);
+    if (id) focusCenterId.set(id);
+  };
 
   effect(() => {
     const client = props.client;
     const nodes = props.nodes;
+    const allowedPaths = new Set(collectNotePaths(nodes));
     let cancelled = false;
     loading.set(true);
     void Promise.all([
@@ -105,10 +113,11 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
     ])
       .then(async ([foundDocs, foundLit]) => {
         if (cancelled) return;
-        docs.set(foundDocs);
+        const scopedDocs = allowedPaths.size > 0 ? foundDocs.filter((d) => allowedPaths.has(d.path)) : foundDocs;
+        docs.set(scopedDocs);
         litRecords.set(foundLit);
-        const hydrated = await hydrateMissingDocs(client, nodes, foundDocs, () => cancelled);
-        if (!cancelled && hydrated.length > foundDocs.length) docs.set(hydrated);
+        const hydrated = await hydrateMissingDocs(client, nodes, scopedDocs, () => cancelled);
+        if (!cancelled && hydrated.length > scopedDocs.length) docs.set(hydrated);
       })
       .finally(() => {
         if (!cancelled) loading.set(false);
@@ -121,7 +130,7 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
       searchQuery: query(),
       colorMode: colorMode(),
       scope: scope(),
-      focusNodeId: selectedId(),
+      focusNodeId: selectedId() ?? focusCenterId(),
       includeTagLinks: showTagLinks(),
       includeDirectoryLinks: showTagLinks(),
       activeFilterKey: activeFilterKey(),
@@ -130,19 +139,29 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
     }),
   );
 
-  // Sync readable cluster names onto nsh-graph group hulls
+  // Sync readable cluster names onto nsh-graph group hulls once controller attaches or clusters change
   effect(() => {
     const clusters = graph().clusters;
-    for (const c of clusters) controller.setGroupLabel(c.id, c.name);
+    const mountedGroups = controller.groups();
+    const labelByGroup = new Map(mountedGroups.map((g) => [g.id, g.label]));
+    for (const c of clusters) {
+      if (labelByGroup.get(c.id) !== c.name) controller.setGroupLabel(c.id, c.name);
+    }
   });
 
   const detailNode = computed<KnowledgeGraphNodePayload | null>(() => {
-    const id = selectedId();
-    if (id) {
-      const match = graph().data.nodes.find((n) => n.id === id && !n.hidden)?.data;
+    const nodes = graph().data.nodes;
+    const sel = selectedId();
+    if (sel) {
+      const match = nodes.find((n) => n.id === sel && !n.hidden)?.data;
       if (match) return match;
     }
-    return hovered();
+    const hov = hoveredId();
+    if (hov) {
+      const match = nodes.find((n) => n.id === hov && !n.hidden)?.data;
+      if (match) return match;
+    }
+    return null;
   });
 
   const handleColorModeChange = (next: KnowledgeGraphColorMode) => {
@@ -157,6 +176,13 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
     }
     colorMode.set("health");
     activeFilterKey.set(kind);
+    if (scope() !== "global") scope.set("global");
+  };
+
+  const handleResetFilters = () => {
+    query.set("");
+    activeFilterKey.set(null);
+    scope.set("global");
   };
 
   const citeNode = (payload: KnowledgeGraphNodePayload) => {
@@ -183,7 +209,7 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
     const items: (MenuItem | false | null)[] = [
       {
         label: isZh() ? "聚焦 1 跳邻域" : "Focus 1-Hop Neighbourhood",
-        onSelect: () => { selectedId.set(payload.path); scope.set("local-1"); },
+        onSelect: () => { selectNodeId(payload.path); scope.set("local-1"); },
       },
       payload.kind === "note"
         ? { label: isZh() ? "打开笔记" : "Open Note", onSelect: () => props.onOpenNote(payload.path) }
@@ -218,7 +244,7 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
         onColorModeChange={handleColorModeChange}
         scope={scope()}
         onScopeChange={(next) => {
-          if (next !== "global" && !selectedId() && graph().topHubId) selectedId.set(graph().topHubId);
+          if (next !== "global" && !selectedId() && !focusCenterId() && graph().topHubId) selectNodeId(graph().topHubId);
           scope.set(next);
         }}
         layout={layout()}
@@ -275,20 +301,28 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
               </View>
             );
           }}
-          onHover={(t) => hovered.set(t?.kind === "node" ? (t.node.data ?? null) : null)}
+          onHover={(t) => hoveredId.set(t?.kind === "node" ? (t.node.data?.path ?? null) : null)}
           onSelectionChange={(sel) => {
-            if (sel?.kind === "node" && sel.node.data) selectedId.set(sel.node.data.path);
-            else if (sel === null) selectedId.set(null);
+            if (sel?.kind === "node" && sel.node.data) selectNodeId(sel.node.data.path);
+            else selectedId.set(null);
           }}
           onNodeActivate={(node) => {
             if (node.data?.kind === "note") {
-              selectedId.set(node.data.path);
+              selectNodeId(node.data.path);
               props.onOpenNote(node.data.path);
             }
           }}
           onContextMenu={handleContextMenu}
           style={{ flex: 1 }}
         />
+
+        <If when={!loading() && graph().visibleNodeCount === 0}>
+          <KnowledgeGraphEmptyState
+            isZh={isZh()}
+            hasAnyNodes={graph().nodeCount > 0}
+            onResetFilters={handleResetFilters}
+          />
+        </If>
 
         <If when={graph().legend.length > 0}>
           <KnowledgeGraphLegend
@@ -318,7 +352,7 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
               if (scope() === "local-1") {
                 scope.set("global");
               } else {
-                if (cur) selectedId.set(cur.path);
+                if (cur) selectNodeId(cur.path);
                 scope.set("local-1");
               }
             }}
@@ -326,7 +360,7 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
             onCiteNote={props.onCiteNote ? citeNode : undefined}
             onDismiss={() => {
               selectedId.set(null);
-              hovered.set(null);
+              hoveredId.set(null);
               controller.clearSelection();
             }}
           />
