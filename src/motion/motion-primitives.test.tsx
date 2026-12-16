@@ -154,3 +154,30 @@ test("SlidingIndicator pill keeps a fixed layout box (width moves by transform o
   expect(after?.width).toBe(before?.width);
   expect(after?.x).toBe(before?.x);
 });
+
+test("SlidingIndicator bar and underline reactively update color on theme preset switch", async () => {
+  const app = await open(HARNESS, opts({}));
+  await app.press("id:theme-warm");
+  await app.clock!.runFor(16);
+  const warmBarColor = app.viewStyle("id:bar")?.backgroundColor;
+  const warmUnderlineColor = app.viewStyle("id:underline")?.backgroundColor;
+
+  await app.press("id:theme-glass");
+  await app.clock!.runFor(16);
+  const glassBarColor = app.viewStyle("id:bar")?.backgroundColor;
+  const glassUnderlineColor = app.viewStyle("id:underline")?.backgroundColor;
+
+  expect(warmBarColor).toBeDefined();
+  expect(glassBarColor).toBeDefined();
+  expect(glassBarColor).not.toBe(warmBarColor);
+  expect(glassUnderlineColor).not.toBe(warmUnderlineColor);
+});
+
+test("RevealCard unmounted mid-exit cancels exit callback and never invokes onExited after unmount", async () => {
+  const app = await open(HARNESS, opts({}));
+  expect(app.shows("id:reveal")).toBe(true);
+  await app.press("id:unmount-reveal");
+  await app.clock!.runFor(600);
+  expect(app.shows("id:reveal")).toBe(false);
+  expect(app.texts()).toContain("exited:0");
+});

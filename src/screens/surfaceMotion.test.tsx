@@ -1,6 +1,7 @@
 import { computed, effect, signal } from "nsh";
 import { describe, expect, test } from "nsh/test";
 import type { UsageStatsQuery, UsageStatsReport } from "../client";
+import { setReducedMotionOverrideForTests } from "../motion";
 import { droneToast, MAX_VISIBLE_TOASTS } from "../primitives/ToastHost";
 import {
   classifyZoomBucket,
@@ -134,6 +135,29 @@ describe("Item #509 surfaces-bento-graph motion & stability regressions", () => 
     droneToast.advanceNow(false);
     expect(droneToast.visible().length).toBe(0);
     droneToast.resetForTests();
+  });
+
+  test("ToastHost updates ToastManager motion when reduceMotion toggles mid-session", () => {
+    setReducedMotionOverrideForTests(false);
+    droneToast.resetForTests();
+    try {
+      const id1 = droneToast.push({ title: "Normal toast", tone: "info", durationMs: null });
+      expect(droneToast.visible().length).toBe(1);
+
+      // Flip reduceMotion ON mid-session and dismiss -> must exit in 0ms without lingering
+      setReducedMotionOverrideForTests(true);
+      expect(droneToast.dismiss(id1)).toBe(true);
+      expect(droneToast.visible().length).toBe(0);
+
+      // Subsequent toast pushed while reduced motion is ON also exits in 0ms
+      const id2 = droneToast.push({ title: "Reduced toast", tone: "success", durationMs: null });
+      expect(droneToast.visible().length).toBe(1);
+      expect(droneToast.dismiss(id2)).toBe(true);
+      expect(droneToast.visible().length).toBe(0);
+    } finally {
+      setReducedMotionOverrideForTests(null);
+      droneToast.resetForTests();
+    }
   });
 
   test("KnowledgeGraph global scope click causes zero graph rebuild & zoom hysteresis is stable", () => {

@@ -92,9 +92,11 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
   };
 
   const handleDismiss = (id: string) => {
-    if (motionAllowed()) {
+    if (motionAllowed() && tabs().length > 1) {
       const ghost = nextClosingTabGhost(closingGhost(), id, boundsById()[id]);
       if (ghost) closingGhost.set(ghost);
+    } else if (closingGhost() !== null) {
+      closingGhost.set(null);
     }
     props.onDismissTab?.(id);
   };

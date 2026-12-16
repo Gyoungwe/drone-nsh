@@ -1,4 +1,4 @@
-import { Animated, effect, View, type ViewStyle } from "nsh";
+import { Animated, cleanup, effect, View, type ViewStyle } from "nsh";
 import { RADIUS } from "../theme";
 import { motionAllowed } from "./env";
 import { createSpringMotion, springTo } from "./springs";
@@ -55,36 +55,45 @@ export function SlidingIndicator(props: SlidingIndicatorProps) {
     }
     void springTo(m, next, "glide", { instant: !motionAllowed() });
   });
+  cleanup(() => m.stop());
 
   if (variant === "bar") {
-    const barStyle: ViewStyle = {
-      position: "absolute",
-      left: props.x,
-      top: 0,
-      width: Math.max(2, props.width),
-      height,
-      backgroundColor: props.color,
-      borderRadius: RADIUS.pill,
-      pointerEvents: "none",
-      transform: [{ translateY: m.translateY }],
-    };
-    return <View testID={props.testID} style={barStyle} />;
+    return (
+      <View
+        testID={props.testID}
+        style={{
+          position: "absolute",
+          left: props.x,
+          top: 0,
+          width: Math.max(2, props.width),
+          height,
+          backgroundColor: props.color,
+          borderRadius: RADIUS.pill,
+          pointerEvents: "none",
+          transform: [{ translateY: m.translateY }],
+        }}
+      />
+    );
   }
 
   if (variant === "underline") {
-    const style: ViewStyle = {
-      position: "absolute",
-      left: 0,
-      bottom: props.insetY ?? 0,
-      height,
-      width: 1,
-      backgroundColor: props.color,
-      borderRadius: RADIUS.none,
-      pointerEvents: "none",
-      transformOrigin: "left",
-      transform: [{ translateX: m.translateX }, { scaleX: m.scaleX }],
-    };
-    return <View testID={props.testID} style={style} />;
+    return (
+      <View
+        testID={props.testID}
+        style={{
+          position: "absolute",
+          left: 0,
+          bottom: props.insetY ?? 0,
+          height,
+          width: 1,
+          backgroundColor: props.color,
+          borderRadius: RADIUS.none,
+          pointerEvents: "none",
+          transformOrigin: "left",
+          transform: [{ translateX: m.translateX }, { scaleX: m.scaleX }],
+        }}
+      />
+    );
   }
 
   const piece = (extra: ViewStyle): ViewStyle => ({

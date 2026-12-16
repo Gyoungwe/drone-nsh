@@ -1,5 +1,5 @@
-import { effect, signal, untracked, View, type JSX } from "nsh";
-import { createCadenceGate } from "./env";
+import { cleanup, effect, signal, untracked, View, type JSX } from "nsh";
+import { createCadenceGate, motionReduced } from "./env";
 import { DURATION } from "./tokens";
 import { createSpringMotion, springTo } from "./springs";
 
@@ -43,10 +43,14 @@ export function IconSwap(props: IconSwapProps) {
     shownKey = key;
     const instant = rapid();
     if (!props.render) {
+      if (instant || untracked(motionReduced)) {
+        void springTo(motions[0], { opacity: 1, scale: 1 }, "snap", { instant: true });
+        return;
+      }
       // Single layer: a short dip-and-pop that ends at rest (opacity 1, scale 1).
       void motions[0].play({
         keyframes: { opacity: [0.4, 1], scale: [OUT_SCALE, 1] },
-        duration: instant ? 0 : DURATION.micro,
+        duration: DURATION.micro,
         easing: "easeOut",
       });
       return;
@@ -63,6 +67,12 @@ export function IconSwap(props: IconSwapProps) {
         if (finished && g === generations[outgoing] && outgoing !== untracked(activeSlot)) keys[outgoing].set(null);
       },
     );
+  });
+  cleanup(() => {
+    generations[0]++;
+    generations[1]++;
+    motions[0].stop();
+    motions[1].stop();
   });
 
   const layer = (i: 0 | 1) => (

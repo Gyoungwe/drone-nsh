@@ -1,4 +1,4 @@
-import { computed, effect, signal, Text, View } from "nsh";
+import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { Menu, type MenuItem } from "nsh/desktop";
 import { createGraphController, GraphView, type HitTarget, type LayoutKind } from "nsh-graph";
 import type { DroneClient, KnowledgeDocument, KnowledgeNode, LiteratureRecord } from "../../client";
@@ -136,18 +136,19 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
     const k = controller.zoom();
     const settling = controller.settling();
     const visibleCount = graph().visibleNodeCount;
-    const prevBucket = zoomBucket();
+    const prevBucket = untracked(zoomBucket);
     const nextBucket = classifyZoomBucket(k, prevBucket);
     if (nextBucket !== prevBucket) zoomBucket.set(nextBucket);
 
-    if (wasSettling && !settling && fitBaselineZoom() === null && Number.isFinite(k) && k > 0) {
+    if (wasSettling && !settling && untracked(fitBaselineZoom) === null && Number.isFinite(k) && k > 0) {
       fitBaselineZoom.set(k);
     }
     wasSettling = settling;
 
-    const base = fitBaselineZoom() ?? 1;
-    const nextMode = resolveGraphLabelMode(k, base, nodeLabelMode(), visibleCount);
-    if (nextMode !== nodeLabelMode()) nodeLabelMode.set(nextMode);
+    const base = untracked(fitBaselineZoom) ?? 1;
+    const prevMode = untracked(nodeLabelMode);
+    const nextMode = resolveGraphLabelMode(k, base, prevMode, visibleCount);
+    if (nextMode !== prevMode) nodeLabelMode.set(nextMode);
   });
 
   // Cull overlapping hull titles only when zoom bucket, settle completion, or clusters change.
@@ -160,7 +161,7 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
 
     const desired = computeVisibleGroupLabels({
       bucket,
-      zoom: controller.zoom(),
+      zoom: untracked(() => controller.zoom()),
       clusters,
       groups: mountedGroups.map((g) => ({ id: g.id, nodes: g.nodes.map((n) => n.id) })),
       getPosition: (id) => controller.position(id),

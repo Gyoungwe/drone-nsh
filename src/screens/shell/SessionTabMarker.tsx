@@ -1,4 +1,4 @@
-import { effect, View } from "nsh";
+import { cleanup, effect, View } from "nsh";
 import type { SessionSummary } from "../../client/types";
 import {
   createSpringMotion,
@@ -247,20 +247,33 @@ export function SessionTabClosingGhost(props: {
   readonly onDone: (token: number) => void;
 }) {
   const ghostMotion = createSpringMotion({ opacity: 0, scaleX: 1 });
+  let latestToken = 0;
+  let disposed = false;
 
   effect(() => {
     const current = props.ghost;
     if (!current || !motionAllowed()) {
+      latestToken++;
       void springTo(ghostMotion, { opacity: 0, scaleX: 0 }, "snap", { instant: true });
       if (current) props.onDone(current.token);
       return;
     }
     const token = current.token;
-    void springTo(ghostMotion, { opacity: 0.85, scaleX: 1 }, "snap", { instant: true }).then(() =>
-      springTo(ghostMotion, { opacity: 0, scaleX: 0 }, "snap").then(({ finished }) => {
-        if (finished) props.onDone(token);
-      }),
+    latestToken = token;
+    void springTo(ghostMotion, { opacity: 0.85, scaleX: 1 }, "snap", { instant: true }).then(
+      ({ finished }) => {
+        if (disposed || !finished || latestToken !== token) return;
+        void springTo(ghostMotion, { opacity: 0, scaleX: 0 }, "snap").then(({ finished: done }) => {
+          if (disposed || !done || latestToken !== token) return;
+          props.onDone(token);
+        });
+      },
     );
+  });
+  cleanup(() => {
+    disposed = true;
+    latestToken++;
+    ghostMotion.stop();
   });
 
   return (

@@ -172,3 +172,20 @@ test("theme crossfade controller handles 10 rapid switches and 0ms reduceMotion 
   expect(reduced.active).toBe(false);
   expect(reduced.backdropColor).toBeNull();
 });
+
+test("theme crossfade controller clears an active veil immediately when reduceMotion flips on mid-fade", () => {
+  const ctrl = createThemeCrossfadeController("light-glass");
+  const active = ctrl.onPresetChange("warm-alabaster", true);
+  expect(active.active).toBe(true);
+  expect(active.generation).toBe(1);
+
+  // Preset unchanged, but reduceMotion flips ON mid-fade (allowed: true -> false)
+  const cleared = ctrl.onPresetChange("warm-alabaster", false);
+  expect(cleared.active).toBe(false);
+  expect(cleared.backdropColor).toBeNull();
+  expect(cleared.generation).toBeGreaterThan(active.generation);
+
+  // Stale completion from gen 1 remains a no-op
+  const afterStale = ctrl.onFadeComplete(active.generation);
+  expect(afterStale.active).toBe(false);
+});

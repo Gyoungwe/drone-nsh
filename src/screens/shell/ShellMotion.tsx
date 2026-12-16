@@ -1,4 +1,4 @@
-import { effect, ScreenTransition, shadersAvailable, signal, View, type JSX } from "nsh";
+import { cleanup, effect, ScreenTransition, shadersAvailable, signal, View, type JSX } from "nsh";
 import {
   createCadenceGate,
   createSpringMotion,
@@ -86,7 +86,12 @@ export function createThemeCrossfadeController(
   return {
     current: () => state,
     onPresetChange(next: DroneThemePreset, allowed: boolean): ThemeCrossfadeVeilState {
-      if (next === lastPreset) return state;
+      if (next === lastPreset) {
+        if (!allowed && state.active) {
+          state = { active: false, generation: state.generation + 1, backdropColor: null };
+        }
+        return state;
+      }
       const previous = lastPreset;
       lastPreset = next;
       const nextGen = state.generation + 1;
@@ -162,6 +167,7 @@ export function ShellThemeCrossfade() {
   const controller = createThemeCrossfadeController(droneThemePreset());
   const veil = signal<ThemeCrossfadeVeilState>(controller.current());
   const veilMotion = createSpringMotion({ opacity: 0 });
+  let disposed = false;
 
   effect(() => {
     const preset = droneThemePreset();
@@ -174,13 +180,19 @@ export function ShellThemeCrossfade() {
       return;
     }
     const gen = next.generation;
-    void springTo(veilMotion, { opacity: 0.36 }, "snap", { instant: true }).then(() =>
-      springTo(veilMotion, { opacity: 0 }, "spatial").then(({ finished }) => {
-        if (finished) {
-          veil.set(controller.onFadeComplete(gen));
-        }
-      }),
-    );
+    void springTo(veilMotion, { opacity: 0.36 }, "snap", { instant: true }).then(({ finished }) => {
+      if (disposed || !finished || controller.current().generation !== gen || !controller.current().active) {
+        return;
+      }
+      void springTo(veilMotion, { opacity: 0 }, "spatial").then(({ finished: done }) => {
+        if (disposed || !done || controller.current().generation !== gen) return;
+        veil.set(controller.onFadeComplete(gen));
+      });
+    });
+  });
+  cleanup(() => {
+    disposed = true;
+    veilMotion.stop();
   });
 
   return (

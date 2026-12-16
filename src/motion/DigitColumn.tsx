@@ -1,4 +1,4 @@
-import { effect, Text, untracked, View, type TextStyle } from "nsh";
+import { cleanup, effect, Text, untracked, View, type TextStyle } from "nsh";
 import { DIGIT_STRIP, REST_BASE, restRow, rollTarget } from "./digit-slots";
 import { motionReduced } from "./env";
 import { createSpringMotion, springTo } from "./springs";
@@ -60,6 +60,10 @@ export function DigitColumn(props: DigitColumnProps) {
       pos = rest;
       void springTo(m, { translateY: -pos * lh }, "snap", { instant: true });
     });
+  });
+  cleanup(() => {
+    generation++;
+    m.stop();
   });
 
   return (

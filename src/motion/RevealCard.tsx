@@ -1,4 +1,4 @@
-import { effect, signal, untracked, View, type JSX, type ViewStyle } from "nsh";
+import { cleanup, effect, signal, untracked, View, type JSX, type ViewStyle } from "nsh";
 import { createSpringMotion, springTo } from "./springs";
 
 export interface RevealCardProps {
@@ -57,6 +57,10 @@ export function RevealCard(props: RevealCardProps) {
       present.set(false);
       props.onExited?.();
     });
+  });
+  cleanup(() => {
+    generation++;
+    m.stop();
   });
 
   return (

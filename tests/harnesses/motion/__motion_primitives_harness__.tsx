@@ -8,7 +8,7 @@ import {
   SlidingIndicator,
 } from "../../../src/motion";
 import { V2Button } from "../../../src/primitives/V2Button";
-import { applyDroneTheme, palette } from "../../../src/theme";
+import { applyDroneTheme, palette, setDroneThemePreset } from "../../../src/theme";
 
 interface MotionHarnessParams {
   /** Values the `step-<i>` buttons switch the RollingNumber to (`null` = empty). */
@@ -29,6 +29,7 @@ const exited = signal(0);
 const iconKey = signal("copy");
 const pulse = signal(true);
 const indicator = signal({ x: 0, width: 40 });
+const mountReveal = signal(true);
 
 function Btn(props: { id: string; label: string; onPress: () => void }) {
   return (
@@ -61,10 +62,15 @@ mount(() => (
       <Btn id="icon-copy" label="icon copy" onPress={() => iconKey.set("copy")} />
       <Btn id="pulse-off" label="pulse off" onPress={() => pulse.set(false)} />
       <Btn id="indicator-wide" label="wide" onPress={() => indicator.set({ x: 60, width: 96 })} />
+      <Btn id="theme-warm" label="warm" onPress={() => setDroneThemePreset("warm-alabaster", { persist: false })} />
+      <Btn id="theme-glass" label="glass" onPress={() => setDroneThemePreset("light-glass", { persist: false })} />
+      <Btn id="unmount-reveal" label="unmount reveal" onPress={() => { show.set(false); mountReveal.set(false); }} />
     </View>
-    <RevealCard testID="reveal" show={show()} onExited={() => exited.set(exited() + 1)}>
-      <Text>reveal body</Text>
-    </RevealCard>
+    <If when={mountReveal()}>
+      <RevealCard testID="reveal" show={show()} onExited={() => exited.set(exited() + 1)}>
+        <Text>reveal body</Text>
+      </RevealCard>
+    </If>
     <Text testID="exited-count">{`exited:${exited()}`}</Text>
     <IconSwap
       testID="icon"
@@ -79,6 +85,23 @@ mount(() => (
         x={indicator().x}
         width={indicator().width}
         color={palette().surfaceSubtle}
+      />
+    </View>
+    <View testID="bar-track" style={{ height: 60, width: 20 }}>
+      <SlidingIndicator
+        testID="bar"
+        variant="bar"
+        x={0}
+        y={indicator().x}
+        width={3}
+        color={palette().primary}
+      />
+      <SlidingIndicator
+        testID="underline"
+        variant="underline"
+        x={indicator().x}
+        width={indicator().width}
+        color={palette().primary}
       />
     </View>
   </View>
