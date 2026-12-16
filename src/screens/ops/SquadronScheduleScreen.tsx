@@ -15,14 +15,17 @@ import { palette, type InsectId } from "../../theme";
 import { BotSquadronTab } from "./BotSquadronTab";
 import { ComputeTab } from "./ComputeTab";
 import { SchedulesTab } from "./SchedulesTab";
+import { ResearchPlanPanel } from "../research-plan";
 import { squadronTabToUsageKey, trackUsageEvent } from "../../lib/usage-telemetry";
 import { opsT } from "./strings";
 
-export type SquadronTabId = "bots" | "schedules" | "compute";
+export type SquadronTabId = "bots" | "research-plan" | "schedules" | "compute";
 
 export interface SquadronScheduleScreenProps {
   client: DroneClient;
   models?: readonly ModelInfo[];
+  /** Active project directory used to scope research plan ledger queries. */
+  projectDir?: string;
   /** Center stage width in points for responsive narrow layout (< 720px). */
   stageWidth?: number;
   activeTab?: SquadronTabId;
@@ -146,6 +149,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
 
   const tabs = (): UnderlineTabItem<SquadronTabId>[] => [
     { id: "bots", label: opsT("tabBots"), count: bots().length },
+    { id: "research-plan", label: opsT("tabResearchPlan") },
     { id: "schedules", label: opsT("tabSchedules"), count: schedules().length },
     {
       id: "compute",
@@ -191,46 +195,56 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
           </InlineBanner>
         </If>
 
-        <Scroll style={{ flex: 1 }} contentStyle={{ paddingBottom: PAGE.scrollBottom, gap: PAGE.gap }}>
-          <If when={currentTab() === "bots"}>
-            <BotSquadronTab
-              models={props.models}
-              stageWidth={props.stageWidth}
-              onSaveModel={props.client.ops.setBotModel ? saveBotModel : undefined}
-              bots={bots()}
-              onSelectBot={(botId) => props.onSelectBot?.(botId)}
-              onChatWithBot={props.onChatWithBot}
-              onEditBotDoc={props.onEditBotDoc}
-              onSaveBotDoc={actions.handleSaveBotDoc}
-            />
-          </If>
-          <If when={currentTab() === "schedules"}>
-            <SchedulesTab
-              schedules={schedules()}
-              onToggleSchedule={actions.handleToggleSchedule}
-              onCreateSchedule={actions.handleCreateSchedule}
-              onUpdateSchedule={actions.handleUpdateSchedule}
-              onUpdateScheduleRhythm={actions.handleUpdateScheduleRhythm}
-              onTriggerScheduleNow={actions.handleTriggerScheduleNow}
-              onDeleteSchedule={actions.handleDeleteSchedule}
-            />
-          </If>
-          <If when={currentTab() === "compute"}>
-            <ComputeTab
-              hosts={hosts()}
-              jobs={jobs()}
-              onAddHost={actions.handleAddHost}
-              onUpdateHost={props.client.ops.updateHost ? actions.handleUpdateHost : undefined}
-              onDeleteHost={props.client.ops.deleteHost ? actions.handleDeleteHost : undefined}
-              ops={props.client.ops}
-              onCancelJob={actions.handleCancelJob}
-              onDeleteJob={props.client.ops.deleteJob ? actions.handleDeleteJob : undefined}
-              onClearFinishedJobs={props.client.ops.clearFinishedJobs ? actions.handleClearFinishedJobs : undefined}
-              onGetJobLog={jobId => props.client.ops.getJobLog(jobId)}
-              onInspectJobLog={props.onInspectJobLog}
-            />
-          </If>
-        </Scroll>
+        <If when={currentTab() === "research-plan"}>
+          <ResearchPlanPanel
+            testID="squadron-research-plan-panel"
+            client={props.client}
+            projectDir={props.projectDir}
+          />
+        </If>
+
+        <If when={currentTab() !== "research-plan"}>
+          <Scroll style={{ flex: 1 }} contentStyle={{ paddingBottom: PAGE.scrollBottom, gap: PAGE.gap }}>
+            <If when={currentTab() === "bots"}>
+              <BotSquadronTab
+                models={props.models}
+                stageWidth={props.stageWidth}
+                onSaveModel={props.client.ops.setBotModel ? saveBotModel : undefined}
+                bots={bots()}
+                onSelectBot={(botId) => props.onSelectBot?.(botId)}
+                onChatWithBot={props.onChatWithBot}
+                onEditBotDoc={props.onEditBotDoc}
+                onSaveBotDoc={actions.handleSaveBotDoc}
+              />
+            </If>
+            <If when={currentTab() === "schedules"}>
+              <SchedulesTab
+                schedules={schedules()}
+                onToggleSchedule={actions.handleToggleSchedule}
+                onCreateSchedule={actions.handleCreateSchedule}
+                onUpdateSchedule={actions.handleUpdateSchedule}
+                onUpdateScheduleRhythm={actions.handleUpdateScheduleRhythm}
+                onTriggerScheduleNow={actions.handleTriggerScheduleNow}
+                onDeleteSchedule={actions.handleDeleteSchedule}
+              />
+            </If>
+            <If when={currentTab() === "compute"}>
+              <ComputeTab
+                hosts={hosts()}
+                jobs={jobs()}
+                onAddHost={actions.handleAddHost}
+                onUpdateHost={props.client.ops.updateHost ? actions.handleUpdateHost : undefined}
+                onDeleteHost={props.client.ops.deleteHost ? actions.handleDeleteHost : undefined}
+                ops={props.client.ops}
+                onCancelJob={actions.handleCancelJob}
+                onDeleteJob={props.client.ops.deleteJob ? actions.handleDeleteJob : undefined}
+                onClearFinishedJobs={props.client.ops.clearFinishedJobs ? actions.handleClearFinishedJobs : undefined}
+                onGetJobLog={jobId => props.client.ops.getJobLog(jobId)}
+                onInspectJobLog={props.onInspectJobLog}
+              />
+            </If>
+          </Scroll>
+        </If>
       </View>
     </View>
   );

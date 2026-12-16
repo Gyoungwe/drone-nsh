@@ -108,6 +108,8 @@ export function knowledgeTabToUsageKey(tab: "vault" | "memory"): string {
 
 export function squadronTabToUsageKey(tab: SquadronTabId): string {
   switch (tab) {
+    case "research-plan":
+      return "tab:squadron:research-plan";
     case "schedules":
       return "tab:squadron:schedules";
     case "compute":
