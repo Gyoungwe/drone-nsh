@@ -29,6 +29,17 @@ import type {
 
 export type * from "./session-types";
 export type * from "./types-v0403";
+export type * from "./types-memory";
+
+import type {
+  MemoryItem,
+  MemoryProposal,
+  ResolveProposalOptions,
+  MemoryGroomPreviewInput,
+  MemoryGroomPreviewResult,
+  MemoryGroomApplyInput,
+  MemoryGroomApplyResult,
+} from "./types-memory";
 
 import type {
   LocalLayaInstallState,
@@ -46,7 +57,7 @@ import type {
 } from "./types-v0403";
 
 export type {
-  AccountQuotaProviderItem, AccountQuotaSnapshot, MemoryItem, MemoryProposal, ResolveProposalOptions,
+  AccountQuotaProviderItem, AccountQuotaSnapshot,
   KnowledgeProposal, KnowledgeProposalPreview, ResolveKnowledgeProposalOptions, KnowledgeProposalResolution,
   LiteratureOutlineItem, LiteratureSearchHit, LiteratureCitation, LiteratureAskTurn, LiteratureAskOptions,
   LiteratureUpdatePatch, LiteratureAnnotationKind, LiteratureAnnotationColor, LiteratureAnnotation,
@@ -67,9 +78,6 @@ import type {
   AccountQuotaSnapshot,
   WorkspaceSearchFileEntry,
   UsageStatsQuery,
-  MemoryItem,
-  MemoryProposal,
-  ResolveProposalOptions,
   KnowledgeRelationItem as ProtocolKnowledgeRelationItem,
   KnowledgeProposal,
   KnowledgeProposalPreview,
@@ -599,6 +607,8 @@ export interface DroneClient {
       action: "accept_project" | "accept_global" | "dismiss",
       projectCwdOrOptions?: string | ResolveProposalOptions,
     ): Promise<MemoryItem | null>;
+    groomPreview?(input?: MemoryGroomPreviewInput): Promise<MemoryGroomPreviewResult>;
+    groomApply?(input: MemoryGroomApplyInput): Promise<MemoryGroomApplyResult>;
   };
 
   readonly extensions?: {
