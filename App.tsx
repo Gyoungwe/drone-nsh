@@ -13,6 +13,7 @@ export function App() {
         defaultSize={{ width: 1360, height: 860 }}
         defaultPosition="center"
         minSize={{ width: 760, height: 540 }}
+        closeOnPress={false}
       >
         {DroneApp()}
       </Window>

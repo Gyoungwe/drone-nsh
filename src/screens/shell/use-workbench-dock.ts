@@ -264,11 +264,13 @@ export function useWorkbenchDock(opts: UseWorkbenchDockOptions) {
         ...collectNodePanels(cur.center),
         ...(cur.left?.open ? collectNodePanels(cur.left.layout) : []),
         ...(cur.right?.open ? collectNodePanels(cur.right.layout) : []),
+        ...(cur.bottom?.open ? collectNodePanels(cur.bottom.layout) : []),
       ]);
       const nextSet = new Set<string>([
         ...collectNodePanels(cleaned.center),
         ...(cleaned.left?.open ? collectNodePanels(cleaned.left.layout) : []),
         ...(cleaned.right?.open ? collectNodePanels(cleaned.right.layout) : []),
+        ...(cleaned.bottom?.open ? collectNodePanels(cleaned.bottom.layout) : []),
       ]);
       if (prevSet.size === nextSet.size && [...prevSet].every((p) => nextSet.has(p))) {
         const active = collectActiveDockPanels(cleaned.center)[0] ?? null;
@@ -278,6 +280,12 @@ export function useWorkbenchDock(opts: UseWorkbenchDockOptions) {
       let updated = cur;
       for (const p of prevSet) {
         if (!nextSet.has(p) && p !== "stage") updated = removePanelFromLayout(updated, p as DockPanelId);
+      }
+      for (const p of nextSet) {
+        if (!prevSet.has(p) && p !== "stage") {
+          updated = addPanelToFreeLayout(updated, p as DockPanelId, { preferTab: p !== "terminal" });
+          preferredActivePanel.set(p as DockPanelId);
+        }
       }
       userDockLayout.set(updated);
       persistCurrentDock(updated);

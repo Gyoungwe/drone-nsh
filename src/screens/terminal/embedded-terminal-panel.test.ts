@@ -1,6 +1,15 @@
 import { expect, test } from "nsh/test";
+import type { TerminalRef } from "nsh/base";
 import type { TerminalSession } from "../../client/terminal-pty";
-import { createTerminalTabController, parseSshHostAddress } from "./EmbeddedTerminalPanel";
+import { createWorkbenchWindowRegistry } from "../shell/workbench-window-registry";
+import {
+  createTerminalTabController,
+  parseSshHostAddress,
+  resolveTerminalUnmountMode,
+  TERMINAL_RING_BUFFER_BYTES,
+  trimTerminalRingBuffer,
+} from "./EmbeddedTerminalPanel";
+import { createTerminalControllerRegistry } from "./terminal-controller-registry";
 
 interface MockPtyRecord {
   readonly id: string;
@@ -206,4 +215,131 @@ test("EmbeddedTerminalPanel controller retries $HOME at most once and skips fall
   ctrl1.disposeAll();
   ctrl2.disposeAll();
   ctrl3.disposeAll();
+});
+
+function fakeTerminalRef(sink: string[]): TerminalRef {
+  return { write: (data: string) => sink.push(data) } as unknown as TerminalRef;
+}
+
+test("PTY survives cross-window relocation: detach keeps the session, a new view replays the ring buffer (#68808)", () => {
+  const spawned: MockPtyRecord[] = [];
+  const ctrl = createTerminalTabController({
+    spawnLocal: (cwd) => {
+      const rec = makeMockSession(`local-${spawned.length + 1}`, cwd);
+      spawned.push(rec);
+      return rec.session;
+    },
+  });
+  const tab = ctrl.openLocalTab("/lab");
+  const mainView: string[] = [];
+  const mainRef = fakeTerminalRef(mainView);
+  ctrl.attachTerminalRef(tab.id, mainRef);
+  spawned[0]!.emitData?.("$ export TEST_TAG=alive\r\n");
+  expect(mainView).toEqual(["$ export TEST_TAG=alive\r\n"]);
+  ctrl.attachTerminalRef(tab.id, mainRef); // same ref re-reported: no duplicate replay
+  expect(mainView.length).toBe(1);
+
+  // New window mounts first, then the old view unmounts: scoped detach must not drop the new ref.
+  const secView: string[] = [];
+  const secRef = fakeTerminalRef(secView);
+  ctrl.attachTerminalRef(tab.id, secRef);
+  ctrl.detachTerminalRef(tab.id, mainRef);
+  spawned[0]!.emitData?.("$ echo $TEST_TAG\r\nalive\r\n");
+  expect(secView.join("")).toBe("$ export TEST_TAG=alive\r\n$ echo $TEST_TAG\r\nalive\r\n");
+  expect(mainView.length).toBe(1);
+  expect(spawned[0]!.closed).toBe(false);
+
+  // Output while no view is attached is buffered (bounded ring) and replayed on re-attach.
+  ctrl.detachTerminalRef();
+  spawned[0]!.emitData?.("x".repeat(TERMINAL_RING_BUFFER_BYTES + 10));
+  const back: string[] = [];
+  ctrl.attachTerminalRef(tab.id, fakeTerminalRef(back));
+  expect(back[0]!.length).toBe(TERMINAL_RING_BUFFER_BYTES);
+  expect(spawned[0]!.closed).toBe(false);
+  ctrl.disposeAll();
+  expect(spawned[0]!.closed).toBe(true);
+});
+
+test("terminal controller registry reuses controllers across remounts and disposes with zero orphans", () => {
+  const closed: string[] = [];
+  const registry = createTerminalControllerRegistry();
+  let created = 0;
+  const factory = () => {
+    created++;
+    return createTerminalTabController({
+      spawnLocal: (cwd) => {
+        const rec = makeMockSession(`pty-${created}`, cwd);
+        const close = rec.session.close;
+        rec.session.close = () => { closed.push(rec.id); close(); };
+        return rec.session;
+      },
+    });
+  };
+  const first = registry.acquire("terminal", factory);
+  expect(first.created).toBe(true);
+  first.controller.openLocalTab("/a");
+  registry.release("terminal", "detach");
+  const second = registry.acquire("terminal", factory);
+  expect(second.created).toBe(false);
+  expect(second.controller).toBe(first.controller);
+  expect(second.controller.tabs().length).toBe(1);
+  expect(closed).toEqual([]);
+
+  registry.acquire("terminal:aux", factory).controller.openLocalTab("/b");
+  expect(registry.size()).toBe(2);
+  registry.release("terminal", "dispose");
+  expect(closed).toEqual(["pty-1"]);
+  expect(registry.get("terminal")).toBeNull();
+  registry.disposeAll(); // app quit
+  expect(closed).toEqual(["pty-1", "pty-2"]);
+  expect(registry.size()).toBe(0);
+  registry.release("missing", "dispose");
+});
+
+test("unmount policy: moving terminal between windows detaches, explicit close disposes", () => {
+  const reg = createWorkbenchWindowRegistry({
+    initialMainLayout: {
+      center: { type: "split", axis: "horizontal", children: [{ type: "tabs", panels: ["stage"], activeIndex: 0 }] },
+      bottom: { layout: { type: "tabs", panels: ["terminal"], activeIndex: 0 }, size: 240, open: true },
+    },
+    relocationGraceMs: 60_000,
+  });
+  expect(resolveTerminalUnmountMode(reg, "terminal")).toBe("detach"); // e.g. dock zoom remount
+  const sec = reg.openPanelInSecondaryWindow("terminal")!;
+  expect(reg.isPanelRelocating("terminal")).toBe(true);
+  expect(resolveTerminalUnmountMode(reg, "terminal")).toBe("detach");
+  reg.finishRelocation("terminal");
+  expect(reg.dockPanelBackToMain(sec, "terminal")).toBe(true);
+  reg.finishRelocation("terminal");
+  expect(resolveTerminalUnmountMode(reg, "terminal")).toBe("detach");
+  reg.closePanel("terminal");
+  expect(resolveTerminalUnmountMode(reg, "terminal")).toBe("dispose");
+  const sec2 = reg.openPanelInSecondaryWindow("terminal")!;
+  reg.finishRelocation("terminal");
+  reg.closeSecondaryWindow(sec2);
+  expect(resolveTerminalUnmountMode(reg, "terminal")).toBe("dispose");
+
+  // Immediate close while still within relocation grace window (moved from main -> secondary) also disposes cleanly (0 orphans)
+  reg.movePanelToWindow("terminal", "main", "bottom");
+  reg.finishRelocation("terminal");
+  const sec3 = reg.openPanelInSecondaryWindow("terminal")!;
+  expect(reg.isPanelRelocating("terminal")).toBe(true);
+  reg.closeSecondaryWindow(sec3);
+  expect(reg.isPanelRelocating("terminal")).toBe(false);
+  expect(resolveTerminalUnmountMode(reg, "terminal")).toBe("dispose");
+});
+
+test("trimTerminalRingBuffer never splits UTF-16 surrogate pairs or partial ANSI CSI/OSC escape sequences", () => {
+  // Surrogate pair boundary: "🧬" is 2 UTF-16 code units (\uD83E\uDDEC)
+  const withEmoji = "a".repeat(10) + "🧬" + "b".repeat(5);
+  // maxChars = 6 would slice right onto the low surrogate \uDDEC
+  const trimmedEmoji = trimTerminalRingBuffer(withEmoji, 6);
+  const firstCode = trimmedEmoji.charCodeAt(0);
+  expect(firstCode < 0xdc00 || firstCode > 0xdfff).toBe(true);
+  expect(trimmedEmoji).toBe("b".repeat(5));
+
+  // ANSI CSI boundary: "\x1B[38;5;196mhello" sliced mid-sequence
+  const withAnsi = "x".repeat(20) + "\x1B[38;5;196mhello";
+  const trimmedAnsi = trimTerminalRingBuffer(withAnsi, 10);
+  expect(trimmedAnsi).toBe("hello");
 });
