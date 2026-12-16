@@ -197,7 +197,7 @@ export function KnowledgeGraphLegend(props: {
     <View
       testID="knowledge-graph-legend"
       style={{
-        ...surfaceProps("floating"), position: "absolute", left: 12, bottom: 12,
+        ...surfaceProps("floatingSolid"), position: "absolute", left: 12, bottom: 12,
         minWidth: 164, maxWidth: 236, borderRadius: RADIUS.overlay, borderWidth: 1,
         paddingHorizontal: 10, paddingVertical: 8, gap: 5,
       }}
@@ -255,7 +255,7 @@ export function KnowledgeGraphZoomBar(props: {
     <View
       testID="knowledge-graph-zoom-bar"
       style={{
-        ...surfaceProps("floating"), position: "absolute", right: 12, bottom: 12,
+        ...surfaceProps("floatingSolid"), position: "absolute", right: 12, bottom: 12,
         borderRadius: RADIUS.overlay, borderWidth: 1, padding: 3,
         flexDirection: "row", alignItems: "center", gap: 2,
       }}
@@ -285,7 +285,7 @@ export function KnowledgeGraphEmptyState(props: {
     >
       <View
         style={{
-          ...surfaceProps("floating"), maxWidth: 296, paddingHorizontal: 16, paddingVertical: 14,
+          ...surfaceProps("floatingSolid"), maxWidth: 296, paddingHorizontal: 16, paddingVertical: 14,
           borderRadius: RADIUS.panel, borderWidth: 1, borderColor: palette().borderStrong,
           alignItems: "center", gap: 8,
         }}
