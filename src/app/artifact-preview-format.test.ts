@@ -304,4 +304,56 @@ describe("JSON, fenced code, and HTML/SVG helpers", () => {
     const decoratedHtml = decoratePreviewHtml(hardened, { kind: "html" });
     expect(decoratedHtml).not.toMatch(/<script/i);
   });
+
+  test("buildHtmlPreviewDocument resists CSP raw-text/body bypass, unclosed/escaped CSS, 9-layer nested script, and external attrs", () => {
+    // 1. Style comment containing <head> cannot swallow CSP meta
+    const styleHeadBypass =
+      '<style>/* <head> */</style><html><head></head><body><img srcset="https://evil.example/track.png 1x"></body></html>';
+    const out1 = buildHtmlPreviewDocument(styleHeadBypass, false);
+    expect(out1.startsWith('<!doctype html><html><head><meta http-equiv="Content-Security-Policy"')).toBe(true);
+    expect(out1).not.toContain("evil.example");
+    expect(out1).not.toContain("srcset=");
+
+    // 2. Implicit body before <head> cannot push CSP meta into body
+    const implicitBodyBypass =
+      '<p>intro</p><head></head><img srcset="https://evil.example/track.png 1x"><video poster="https://evil.example/p.png"></video>';
+    const out2 = buildHtmlPreviewDocument(implicitBodyBypass, false);
+    expect(out2.startsWith('<!doctype html><html><head><meta http-equiv="Content-Security-Policy"')).toBe(true);
+    expect(out2).not.toContain("evil.example");
+    expect(out2).toContain("<p>intro</p>");
+
+    // 3. Unclosed <style> and CSS backslash escapes (@\69 mport, u\72 l) are neutralized and closed
+    const unclosedEscapedStyle =
+      '<style>@\\69 mport "https://evil.example/x.css"; body { background: u\\72 l(https://evil.example/bg.png); color: #222; }';
+    const out3 = buildHtmlPreviewDocument(unclosedEscapedStyle, false);
+    expect(out3).toContain("</style></head>");
+    expect(out3).not.toContain("evil.example");
+    expect(out3).not.toMatch(/\\69|\\72|@import/i);
+
+    // 4. Deeply nested dangerous tags (9+ layers) never leak <script> and fail closed past loop cap
+    let nestedScript = "<script></script>";
+    for (let i = 0; i < 9; i++) {
+      nestedScript = `<scr${nestedScript}ipt>`;
+    }
+    const out4a = buildHtmlPreviewDocument(`<p>hi</p>${nestedScript}`, false);
+    expect(out4a).not.toMatch(/<script/i);
+
+    let nestedEmbed = "<embed>";
+    for (let i = 0; i < 10; i++) {
+      nestedEmbed = `<em${nestedEmbed}bed>`;
+    }
+    const out4b = buildHtmlPreviewDocument(`<p>hi</p>${nestedEmbed}`, false);
+    expect(out4b).not.toMatch(/<embed/i);
+    expect(out4b).toContain("<body></body>");
+
+    // 5. External attributes (background, ping, poster, SVG fill url) are stripped
+    const extAttrs =
+      '<div background="https://evil.example/bg.png"></div>' +
+      '<a href="https://ok.example" ping="https://evil.example/ping">ok</a>' +
+      '<svg><rect fill="url(https://evil.example/a.svg#x)" stroke="url(#local)"/></svg>';
+    const out5 = buildHtmlPreviewDocument(extAttrs, false);
+    expect(out5).not.toContain("evil.example");
+    expect(out5).not.toContain("ping=");
+    expect(out5).toContain('stroke="url(#local)"');
+  });
 });

@@ -36,24 +36,74 @@ function decodeBasicEntities(value: string): string {
     .replace(/&([a-z]+);?/gi, (full, name: string) => NAMED_ENTITIES[name.toLowerCase()] ?? full);
 }
 
-function stripPatternLoop(input: string, patterns: readonly RegExp[]): string {
+function stripPatternLoop(
+  input: string,
+  patterns: readonly RegExp[],
+): { readonly value: string; readonly converged: boolean } {
   let current = input;
   for (let pass = 0; pass < 8; pass += 1) {
     let next = current;
     for (const pattern of patterns) {
       next = next.replace(pattern, "");
     }
-    if (next === current) break;
+    if (next === current) return { value: current, converged: true };
     current = next;
   }
-  return current;
+  let verify = current;
+  for (const pattern of patterns) {
+    verify = verify.replace(pattern, "");
+  }
+  if (verify !== current) {
+    return { value: "", converged: false };
+  }
+  return { value: current, converged: true };
+}
+
+const SAFE_RASTER_DATA_URI_RE = /^data:image\/(?:jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+
+function isSafeCssUrlTarget(rawTarget: string): boolean {
+  const cleaned = decodeBasicEntities(rawTarget)
+    .replace(/[\u0000-\u0020]+/g, "")
+    .replace(/^['"]|['"]$/g, "");
+  return cleaned.startsWith("#") || SAFE_RASTER_DATA_URI_RE.test(cleaned);
+}
+
+function hasUnsafeCssUrls(value: string): boolean {
+  const re = /url\s*\(([^)]*)\)/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(value)) !== null) {
+    if (!isSafeCssUrlTarget(match[1] ?? "")) return true;
+  }
+  return /url\s*\([^)]*$/i.test(value);
 }
 
 function sanitizeCssBlock(css: string): string {
   return css
+    .replace(/\/\*[\s\S]*?(?:\*\/|$)/g, "")
+    .replace(/<\/style/gi, "")
+    .replace(/[^{};]*\\[^;{}]*(?:;|$)/g, "")
+    .replace(/\\/g, "")
     .replace(/@import\b[^;]*(?:;|$)/gi, "")
     .replace(/expression\s*\([^)]*\)/gi, "")
-    .replace(/url\s*\(\s*(['"]?)(?!data:image\/(?:png|jpeg|jpg|webp|gif);base64,)[^)]*\1\s*\)/gi, "none");
+    .replace(
+      /url\s*\(\s*(['"]?)(?!data:image\/(?:png|jpeg|jpg|webp|gif);base64,|#)[^)]*\1\s*\)/gi,
+      "none",
+    )
+    .replace(/url\s*\([^)]*$/gi, "none");
+}
+
+function isSafeSrcsetValue(rawVal: string): boolean {
+  const candidates = rawVal.split(",").map((part) => part.trim()).filter(Boolean);
+  for (const candidate of candidates) {
+    const urlToken = candidate.split(/\s+/)[0] ?? "";
+    const decodedCompact = decodeBasicEntities(urlToken).replace(/[\u0000-\u0020]+/g, "");
+    const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(decodedCompact);
+    const isProtocolRelative = decodedCompact.startsWith("//");
+    if ((hasScheme || isProtocolRelative) && !SAFE_RASTER_DATA_URI_RE.test(decodedCompact)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function sanitizeHtmlTagAttributes(html: string, restrictExternalSrc = false): string {
@@ -70,32 +120,48 @@ function sanitizeHtmlTagAttributes(html: string, restrictExternalSrc = false): s
       while ((match = attrPattern.exec(attrSource)) !== null) {
         const name = match[1]!;
         const lower = name.toLowerCase();
+        const local = lower.includes(":") ? lower.slice(lower.lastIndexOf(":") + 1) : lower;
         // Strip all inline event handlers (onclick, onerror, onload, ...) and srcdoc
-        if (lower.startsWith("on") || lower === "srcdoc") continue;
+        if (local.startsWith("on") || local === "srcdoc") continue;
+        if (restrictExternalSrc && local === "ping") continue;
         const val = match[2] ?? match[3] ?? match[4];
         if (val !== undefined) {
-          const decodedCompact = decodeBasicEntities(val).replace(/[\u0000-\u0020]+/g, "");
+          const decoded = decodeBasicEntities(val);
+          const decodedCompact = decoded.replace(/[\u0000-\u0020]+/g, "");
+          if (restrictExternalSrc && local === "srcset") {
+            if (!isSafeSrcsetValue(val)) continue;
+          }
           if (
-            lower === "href" ||
-            lower === "src" ||
-            lower === "xlink:href" ||
-            lower === "action" ||
-            lower === "formaction"
+            local === "href" ||
+            local === "src" ||
+            local === "action" ||
+            local === "formaction" ||
+            (restrictExternalSrc &&
+              (local === "poster" || local === "background" || local === "data" || local === "codebase"))
           ) {
             const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(decodedCompact);
             const isProtocolRelative = decodedCompact.startsWith("//");
             if (hasScheme || isProtocolRelative) {
-              const allowedData =
-                /^data:image\/(?:jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(decodedCompact);
+              const allowedData = SAFE_RASTER_DATA_URI_RE.test(decodedCompact);
               const allowExternalHttp =
-                !restrictExternalSrc || (lower === "href" && tagName.toLowerCase() === "a");
+                !restrictExternalSrc || (local === "href" && tagName.toLowerCase() === "a");
               const allowedHttp = allowExternalHttp && /^https?:/i.test(decodedCompact);
               if (!allowedData && !allowedHttp) continue;
             }
           }
-          if (
-            lower === "style" &&
-            /javascript:|vbscript:|expression\s*\(|@import|url\s*\(/i.test(decodedCompact)
+          if (local === "style") {
+            const noComments = decoded.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, "");
+            if (
+              noComments.includes("\\") ||
+              /javascript:|vbscript:|expression\s*\(|@import/i.test(noComments.replace(/[\u0000-\u0020]+/g, "")) ||
+              hasUnsafeCssUrls(noComments)
+            ) {
+              continue;
+            }
+          } else if (
+            /javascript:|vbscript:|data:text\/html|data:image\/svg\+xml|file:\/\//i.test(decodedCompact) ||
+            (decoded.includes("\\") && /url/i.test(decodedCompact.replace(/\\/g, ""))) ||
+            hasUnsafeCssUrls(decoded)
           ) {
             continue;
           }
@@ -114,15 +180,16 @@ function sanitizeStitchedHead(headSource: string): string {
   const headMatch = /<head[^>]*>([\s\S]*?)<\/head>/i.exec(headSource);
   const rawHead = headMatch ? headMatch[1]! : headSource;
   const withoutScripts = stripPatternLoop(rawHead, [
-    /<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)/gi,
-    /<\/?script\b[^>]*>/gi,
+    /<(?:[a-z][a-z0-9_.-]*:)?script\b[^>]*>[\s\S]*?(?:<\/(?:[a-z][a-z0-9_.-]*:)?script\s*>|$)/gi,
+    /<\/?(?:[a-z][a-z0-9_.-]*:)?script\b[^>]*>/gi,
   ]);
-  const safeMetas = (withoutScripts.match(/<meta\b[^>]*>/gi) ?? []).filter(
+  if (!withoutScripts.converged) return `<meta charset="utf-8">`;
+  const safeMetas = (withoutScripts.value.match(/<meta\b[^>]*>/gi) ?? []).filter(
     (tag) => !/\bhttp-equiv\s*=/i.test(tag) && !/\bon[a-z]+\s*=/i.test(tag),
   );
-  const safeStyles = (withoutScripts.match(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi) ?? []).map(
+  const safeStyles = (withoutScripts.value.match(/<style\b[^>]*>([\s\S]*?)(?:<\/style\s*>|$)/gi) ?? []).map(
     (block) => {
-      const m = /<style\b[^>]*>([\s\S]*?)<\/style\s*>/i.exec(block);
+      const m = /<style\b[^>]*>([\s\S]*?)(?:<\/style\s*>|$)/i.exec(block);
       return m ? `<style>${sanitizeCssBlock(m[1]!)}</style>` : "";
     },
   );
@@ -135,26 +202,32 @@ function sanitizeStitchedPageBody(html: string): string {
   const base = bodyMatch ? bodyMatch[1]! : html;
   const stripped = stripPatternLoop(base, [
     /<!doctype[^>]*>/gi,
-    /<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)/gi,
-    /<\/?script\b[^>]*>/gi,
-    /<style\b[^>]*>[\s\S]*?(?:<\/style\s*>|$)/gi,
-    /<(iframe|object|applet|form|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,
-    /<\/?(?:iframe|object|embed|applet|base|link|meta|form|noscript)\b[^>]*\/?>/gi,
+    /<(?:[a-z][a-z0-9_.-]*:)?script\b[^>]*>[\s\S]*?(?:<\/(?:[a-z][a-z0-9_.-]*:)?script\s*>|$)/gi,
+    /<\/?(?:[a-z][a-z0-9_.-]*:)?script\b[^>]*>/gi,
+    /<(?:[a-z][a-z0-9_.-]*:)?style\b[^>]*>[\s\S]*?(?:<\/(?:[a-z][a-z0-9_.-]*:)?style\s*>|$)/gi,
+    /<(?:[a-z][a-z0-9_.-]*:)?(iframe|object|applet|form|noscript)\b[^>]*>[\s\S]*?(?:<\/(?:[a-z][a-z0-9_.-]*:)?\1\s*>|$)/gi,
+    /<\/?(?:[a-z][a-z0-9_.-]*:)?(?:iframe|object|embed|applet|base|link|meta|form|noscript)\b[^>]*\/?>/gi,
     /<\/?(?:html|head|body|section)\b[^>]*>/gi,
-  ]).trim();
-  return sanitizeHtmlTagAttributes(stripped);
+  ]);
+  if (!stripped.converged) return "";
+  return sanitizeHtmlTagAttributes(stripped.value.trim());
 }
 
 export function sanitizeHtmlPreviewFragment(raw: string): string {
   const stripped = stripPatternLoop(raw, [
     /<!--[\s\S]*?(?:-->|$)/g,
     /<!(?:doctype|entity)[^>]*>/gi,
-    /<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)/gi,
-    /<\/?script\b[^>]*>/gi,
-    /<(iframe|object|applet|form|foreignObject|animate\w*|set)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,
-    /<\/?(?:iframe|object|embed|applet|base|link|meta|form|foreignObject|animate\w*|set)\b[^>]*\/?>/gi,
-  ]).replace(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi, (_full, css: string) => `<style>${sanitizeCssBlock(css)}</style>`);
-  return sanitizeHtmlTagAttributes(stripped, true);
+    /<(?:[a-z][a-z0-9_.-]*:)?script\b[^>]*>[\s\S]*?(?:<\/(?:[a-z][a-z0-9_.-]*:)?script\s*>|$)/gi,
+    /<\/?(?:[a-z][a-z0-9_.-]*:)?script\b[^>]*>/gi,
+    /<(?:[a-z][a-z0-9_.-]*:)?(iframe|object|applet|form|foreignObject|animate\w*|set|handler)\b[^>]*>[\s\S]*?(?:<\/(?:[a-z][a-z0-9_.-]*:)?\1\s*>|$)/gi,
+    /<\/?(?:[a-z][a-z0-9_.-]*:)?(?:iframe|object|embed|applet|base|link|meta|form|foreignObject|animate\w*|set|handler)\b[^>]*\/?>/gi,
+  ]);
+  if (!stripped.converged) return "";
+  const withSanitizedStyles = stripped.value.replace(
+    /<(?:[a-z][a-z0-9_.-]*:)?style\b[^>]*>([\s\S]*?)(?:<\/(?:[a-z][a-z0-9_.-]*:)?style\s*>|$)/gi,
+    (_full, css: string) => `<style>${sanitizeCssBlock(css)}</style>`,
+  );
+  return sanitizeHtmlTagAttributes(withSanitizedStyles, true);
 }
 
 const PREVIEW_CSP_META =
@@ -163,14 +236,18 @@ const PREVIEW_CSP_META =
 export function buildSandboxedHtmlPreview(rawContent: string, isSvg = false): string {
   const safe = sanitizeHtmlPreviewFragment(rawContent);
   if (isSvg) {
-    return `<!doctype html><html><head><meta charset="utf-8">${PREVIEW_CSP_META}<style>html,body{margin:0;padding:12px;background:#ffffff;display:flex;justify-content:center;align-items:flex-start;box-sizing:border-box;}svg{max-width:100%;height:auto;}</style></head><body>${safe}</body></html>`;
+    return `<!doctype html><html><head>${PREVIEW_CSP_META}<meta charset="utf-8"><style>html,body{margin:0;padding:12px;background:#ffffff;display:flex;justify-content:center;align-items:flex-start;box-sizing:border-box;}svg{max-width:100%;height:auto;}</style></head><body>${safe}</body></html>`;
   }
-  const headMatch = /<head\b[^>]*>/i.exec(safe);
-  if (headMatch && headMatch.index !== undefined) {
-    const insertPos = headMatch.index + headMatch[0].length;
-    return `${safe.slice(0, insertPos)}${PREVIEW_CSP_META}${safe.slice(insertPos)}`;
-  }
-  return `<!doctype html><html><head><meta charset="utf-8">${PREVIEW_CSP_META}</head><body>${safe}</body></html>`;
+  const safeStyles: string[] = [];
+  const withoutStyles = safe.replace(/<style>([\s\S]*?)<\/style>/gi, (block) => {
+    safeStyles.push(block);
+    return "";
+  });
+  const safeBody = withoutStyles
+    .replace(/<title\b[^>]*>[\s\S]*?(?:<\/title\s*>|$)/gi, "")
+    .replace(/<\/?(?:html|head|body)\b[^>]*>/gi, "")
+    .trim();
+  return `<!doctype html><html><head>${PREVIEW_CSP_META}<meta charset="utf-8">${safeStyles.join("")}</head><body>${safeBody}</body></html>`;
 }
 
 export interface ContinuousPdfPage {

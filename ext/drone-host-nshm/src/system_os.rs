@@ -12,6 +12,7 @@ use std::process::Command;
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 
+#[cfg(unix)]
 fn random_fill(bytes: &mut [u8]) -> Result<(), String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -276,6 +277,18 @@ fn validate_open_local_path(raw: &str) -> Result<PathBuf, String> {
     if !path.is_absolute() {
         return Err("file path must be absolute".into());
     }
+    #[cfg(windows)]
+    {
+        use std::path::Prefix;
+        for comp in path.components() {
+            if let Component::Prefix(prefix) = comp {
+                match prefix.kind() {
+                    Prefix::Disk(_) | Prefix::VerbatimDisk(_) => {}
+                    _ => return Err("UNC and device paths are not allowed".into()),
+                }
+            }
+        }
+    }
     let canonical = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
     let meta = std::fs::metadata(&canonical).map_err(|e| e.to_string())?;
     if !meta.is_file() {
@@ -298,6 +311,152 @@ fn image_mime_for_path(path: &Path) -> Option<&'static str> {
         "svg" => Some("image/svg+xml"),
         _ => None,
     }
+}
+
+fn decode_xml_entities(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'&' {
+            let rest = &input[i + 1..];
+            if let Some(semi_rel) = rest.find(';').filter(|&p| p > 0 && p <= 16) {
+                let entity = &rest[..semi_rel];
+                let decoded_char = if let Some(hex) = entity
+                    .strip_prefix("#x")
+                    .or_else(|| entity.strip_prefix("#X"))
+                {
+                    u32::from_str_radix(hex, 16)
+                        .ok()
+                        .and_then(char::from_u32)
+                } else if let Some(dec) = entity.strip_prefix('#') {
+                    dec.parse::<u32>().ok().and_then(char::from_u32)
+                } else {
+                    match entity.to_ascii_lowercase().as_str() {
+                        "colon" => Some(':'),
+                        "tab" => Some('\t'),
+                        "newline" => Some('\n'),
+                        "amp" => Some('&'),
+                        "lt" => Some('<'),
+                        "gt" => Some('>'),
+                        "quot" => Some('"'),
+                        "apos" => Some('\''),
+                        "nbsp" => Some(' '),
+                        _ => None,
+                    }
+                };
+                if let Some(ch) = decoded_char {
+                    out.push(ch);
+                    i += 1 + semi_rel + 1;
+                    continue;
+                }
+            }
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn is_safe_svg_uri_value(raw_val: &str) -> bool {
+    let decoded = decode_xml_entities(raw_val);
+    let compact: String = decoded
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace() && !c.is_control())
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    if compact.is_empty() {
+        return false;
+    }
+    compact.starts_with('#')
+        || compact.starts_with("data:image/png;base64,")
+        || compact.starts_with("data:image/jpeg;base64,")
+        || compact.starts_with("data:image/jpg;base64,")
+        || compact.starts_with("data:image/webp;base64,")
+        || compact.starts_with("data:image/gif;base64,")
+}
+
+fn check_css_urls_safe(lower_css: &str) -> bool {
+    let bytes = lower_css.as_bytes();
+    let mut i = 0;
+    while i + 3 < bytes.len() {
+        if &bytes[i..i + 3] == b"url"
+            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+        {
+            let mut j = i + 3;
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < bytes.len() && bytes[j] == b'(' {
+                let start = j + 1;
+                let Some(end_rel) = lower_css[start..].find(')') else {
+                    return false;
+                };
+                let arg = lower_css[start..start + end_rel]
+                    .trim()
+                    .trim_matches(|c| c == '"' || c == '\'');
+                if !is_safe_svg_uri_value(arg) {
+                    return false;
+                }
+                i = start + end_rel + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+fn is_safe_svg_style_value(raw_val: &str) -> bool {
+    let decoded = decode_xml_entities(raw_val);
+    // Reject any CSS backslash escapes (e.g. @\69 mport, u\72 l(...))
+    if decoded.contains('\\') {
+        return false;
+    }
+    // Strip CSS comments /* ... */ (reject unclosed comments)
+    let mut no_comments = String::with_capacity(decoded.len());
+    let mut rest = decoded.as_str();
+    while let Some(start) = rest.find("/*") {
+        no_comments.push_str(&rest[..start]);
+        let after_open = &rest[start + 2..];
+        let Some(end) = after_open.find("*/") else {
+            return false;
+        };
+        rest = &after_open[end + 2..];
+    }
+    no_comments.push_str(rest);
+    let lower = no_comments.to_ascii_lowercase();
+    let compact: String = lower
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace() && !c.is_control())
+        .collect();
+    if compact.contains("@import")
+        || compact.contains("javascript:")
+        || compact.contains("vbscript:")
+        || compact.contains("expression(")
+        || compact.contains("data:text/html")
+        || compact.contains("data:image/svg+xml")
+        || compact.contains("file://")
+    {
+        return false;
+    }
+    check_css_urls_safe(&lower)
+}
+
+fn is_forbidden_svg_local_tag(local: &str) -> bool {
+    matches!(
+        local,
+        "script"
+            | "foreignobject"
+            | "iframe"
+            | "object"
+            | "embed"
+            | "applet"
+            | "style"
+            | "set"
+            | "handler"
+    ) || local.starts_with("animate")
 }
 
 fn is_safe_static_svg(bytes: &[u8]) -> bool {
@@ -334,77 +493,162 @@ fn is_safe_static_svg(bytes: &[u8]) -> bool {
     }
 
     let lower = raw.to_ascii_lowercase();
-    for forbidden in [
-        "<!entity",
-        "<!doctype",
-        "<script",
-        "</script",
-        "<foreignobject",
-        "<iframe",
-        "<object",
-        "<embed",
-        "<applet",
-        "javascript:",
-        "vbscript:",
-        "data:text/html",
-        "file://",
-        "@import",
-    ] {
+    for forbidden in ["<!entity", "<!doctype", "javascript:", "vbscript:", "data:text/html", "file://", "@import"] {
         if lower.contains(forbidden) {
             return false;
         }
     }
-    let b = lower.as_bytes();
-    // Reject SVG animation tags (<animate*>, <set>) and inline event handlers (on*=)
-    for i in 0..b.len() {
-        if b[i] == b'<' {
-            let rest = &lower[i + 1..];
-            if rest.starts_with("animate")
-                || (rest.starts_with("set")
-                    && rest
-                        .as_bytes()
-                        .get(3)
-                        .is_some_and(|c| matches!(c, b' ' | b'\t' | b'\r' | b'\n' | b'>' | b'/')))
-            {
-                return false;
-            }
+
+    let b = raw.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'<' {
+            i += 1;
+            continue;
         }
-        if matches!(b[i], b' ' | b'\t' | b'\r' | b'\n' | b'/')
-            && i + 4 < b.len()
-            && b[i + 1] == b'o'
-            && b[i + 2] == b'n'
-            && b[i + 3].is_ascii_alphabetic()
+        if raw[i..].starts_with("<!--") {
+            let Some(end) = raw[i + 4..].find("-->") else {
+                return false;
+            };
+            i += 4 + end + 3;
+            continue;
+        }
+        if raw[i..].starts_with("<?") {
+            let Some(end) = raw[i + 2..].find("?>") else {
+                return false;
+            };
+            i += 2 + end + 2;
+            continue;
+        }
+        if raw[i..].starts_with("<![CDATA[") || raw[i..].starts_with("<![cdata[") {
+            return false;
+        }
+
+        let mut j = i + 1;
+        let is_closing = j < b.len() && b[j] == b'/';
+        if is_closing {
+            j += 1;
+        }
+        while j < b.len() && b[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        let name_start = j;
+        while j < b.len()
+            && (b[j].is_ascii_alphanumeric() || matches!(b[j], b'_' | b'.' | b'-' | b':'))
         {
-            let mut j = i + 3;
-            while j < b.len() && b[j].is_ascii_alphabetic() {
+            j += 1;
+        }
+        if j == name_start {
+            i += 1;
+            continue;
+        }
+        let full_tag = raw[name_start..j].to_ascii_lowercase();
+        let local_tag = full_tag.rsplit(':').next().unwrap_or(&full_tag);
+        if is_forbidden_svg_local_tag(local_tag) {
+            return false;
+        }
+
+        if is_closing {
+            let Some(end) = raw[j..].find('>') else {
+                return false;
+            };
+            i = j + end + 1;
+            continue;
+        }
+
+        // Parse attributes inside the open tag
+        while j < b.len() {
+            while j < b.len() && (b[j].is_ascii_whitespace() || b[j] == b'/') {
                 j += 1;
             }
+            if j >= b.len() {
+                return false;
+            }
+            if b[j] == b'>' {
+                j += 1;
+                break;
+            }
+            let attr_start = j;
+            while j < b.len()
+                && (b[j].is_ascii_alphanumeric() || matches!(b[j], b'_' | b'.' | b'-' | b':'))
+            {
+                j += 1;
+            }
+            if j == attr_start {
+                j += 1;
+                continue;
+            }
+            let attr_full = raw[attr_start..j].to_ascii_lowercase();
+            let attr_local = attr_full.rsplit(':').next().unwrap_or(&attr_full);
             while j < b.len() && b[j].is_ascii_whitespace() {
                 j += 1;
             }
             if j < b.len() && b[j] == b'=' {
-                return false;
+                if attr_local.starts_with("on") || attr_local == "srcdoc" {
+                    return false;
+                }
+                j += 1;
+                while j < b.len() && b[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j >= b.len() {
+                    return false;
+                }
+                let val_str = if b[j] == b'"' || b[j] == b'\'' {
+                    let quote = b[j];
+                    j += 1;
+                    let val_start = j;
+                    while j < b.len() && b[j] != quote {
+                        j += 1;
+                    }
+                    if j >= b.len() {
+                        return false;
+                    }
+                    let v = &raw[val_start..j];
+                    j += 1;
+                    v
+                } else {
+                    let val_start = j;
+                    while j < b.len() && !b[j].is_ascii_whitespace() && b[j] != b'>' && b[j] != b'/'
+                    {
+                        j += 1;
+                    }
+                    &raw[val_start..j]
+                };
+
+                if matches!(
+                    attr_local,
+                    "href" | "src" | "action" | "formaction" | "poster" | "background" | "srcset" | "ping" | "data" | "codebase"
+                ) {
+                    if !is_safe_svg_uri_value(val_str) {
+                        return false;
+                    }
+                } else if attr_local == "style" {
+                    if !is_safe_svg_style_value(val_str) {
+                        return false;
+                    }
+                } else {
+                    let decoded = decode_xml_entities(val_str);
+                    let decoded_lower = decoded.to_ascii_lowercase();
+                    let compact: String = decoded_lower
+                        .chars()
+                        .filter(|c| !c.is_ascii_whitespace() && !c.is_control())
+                        .collect();
+                    if compact.contains("javascript:")
+                        || compact.contains("vbscript:")
+                        || compact.contains("data:text/html")
+                        || compact.contains("data:image/svg+xml")
+                        || compact.contains("file://")
+                    {
+                        return false;
+                    }
+                    if !check_css_urls_safe(&decoded_lower) {
+                        return false;
+                    }
+                }
             }
         }
-    }
-    // Reject external/entity-obfuscated URIs in href=, src=, and url(...)
-    for needle in ["href=", "src=", "url("] {
-        let mut search = lower.as_str();
-        while let Some(pos) = search.find(needle) {
-            let after = &search[pos + needle.len()..];
-            let trimmed = after
-                .trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '"' || c == '\'');
-            let is_safe_ref = trimmed.starts_with('#')
-                || trimmed.starts_with("data:image/png;base64,")
-                || trimmed.starts_with("data:image/jpeg;base64,")
-                || trimmed.starts_with("data:image/jpg;base64,")
-                || trimmed.starts_with("data:image/webp;base64,")
-                || trimmed.starts_with("data:image/gif;base64,");
-            if !is_safe_ref {
-                return false;
-            }
-            search = after;
-        }
+        i = j;
     }
     true
 }
@@ -415,7 +659,7 @@ fn verify_image_magic(mime: &str, bytes: &[u8]) -> Result<(), String> {
         "image/jpeg" => bytes.len() >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff,
         "image/webp" => bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP",
         "image/gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
-        "image/bmp" => bytes.starts_with(b"BM"),
+        "image/bmp" => bytes.len() >= 14 && bytes.starts_with(b"BM") && &bytes[6..10] == b"\x00\x00\x00\x00",
         "image/x-icon" => bytes.starts_with(&[0, 0, 1, 0]) || bytes.starts_with(&[0, 0, 2, 0]),
         "image/svg+xml" => is_safe_static_svg(bytes),
         _ => false,
@@ -848,10 +1092,20 @@ mod tests {
         for (name, payload) in [
             ("xss_script.svg", "<svg><script>alert(1)</script></svg>"),
             ("xss_event.svg", "<svg onload=\"alert(1)\"><rect/></svg>"),
+            ("xss_event_space.svg", "<svg onclick = \"alert(1)\"><rect/></svg>"),
             ("xss_foreign.svg", "<svg><foreignObject><body/></foreignObject></svg>"),
             ("xss_xxe.svg", "<!DOCTYPE svg [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><svg>&x;</svg>"),
             ("xss_ext.svg", "<svg><image href=\"https://evil.test/track.png\"/></svg>"),
             ("xss_anim.svg", "<svg><animate attributeName=\"href\" values=\"javascript:alert(1)\"/></svg>"),
+            ("xss_ns_script.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:s=\"http://www.w3.org/2000/svg\"><s:script>/* active */</s:script></svg>"),
+            ("xss_ns_foreign.svg", "<svg xmlns:s=\"http://www.w3.org/2000/svg\"><s:foreignObject><div/></s:foreignObject></svg>"),
+            ("xss_ns_anim.svg", "<svg xmlns:s=\"http://www.w3.org/2000/svg\"><s:animate attributeName=\"x\" to=\"1\"/></svg>"),
+            ("xss_ns_iframe.svg", "<svg xmlns:x=\"http://www.w3.org/1999/xhtml\"><x:iframe src=\"https://evil.test\"/></svg>"),
+            ("xss_href_space.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><image href = \"https://evil.test/track.png\"/></svg>"),
+            ("xss_entity_js.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><a xlink:href = \"&#x6a;avascript:void(0)\"><rect/></a></svg>"),
+            ("xss_style_tag.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><style>@\\69 mport \"https://evil.test/x.css\";</style><rect/></svg>"),
+            ("xss_style_escape.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect style=\"background: u\\72 l(https://evil.test/bg.png)\"/></svg>"),
+            ("xss_fill_url.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect fill=\"url (https://evil.test/a.svg#x)\"/></svg>"),
         ] {
             let bad_svg = dir.join(name);
             std::fs::write(&bad_svg, payload.as_bytes()).unwrap();
@@ -860,6 +1114,22 @@ mod tests {
                 "expected {name} to be rejected"
             );
         }
+
+        // Reject 2-byte fake BMP while accepting valid 14-byte BMP header
+        let fake_bmp = dir.join("fake.bmp");
+        std::fs::write(&fake_bmp, b"BM").unwrap();
+        assert!(read_local_image_data_url_sync(fake_bmp.to_str().unwrap()).is_err());
+
+        let valid_bmp = dir.join("ok.bmp");
+        let mut bmp_bytes = vec![0u8; 14];
+        bmp_bytes[0] = b'B';
+        bmp_bytes[1] = b'M';
+        std::fs::write(&valid_bmp, &bmp_bytes).unwrap();
+        assert!(
+            read_local_image_data_url_sync(valid_bmp.to_str().unwrap())
+                .expect("valid bmp")
+                .starts_with("data:image/bmp;base64,")
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
