@@ -1,6 +1,6 @@
 import { Text, View, type JSX } from "nsh";
 import { Dialog, Sheet } from "nsh/base";
-import { palette, RADIUS, surfaceProps } from "../theme";
+import { floatingSolid, palette, RADIUS, surfaceProps } from "../theme";
 import { V2Button } from "./V2Button";
 
 export interface EditorialModalAction {
@@ -163,7 +163,7 @@ export function EditorialSheet(props: EditorialSheetProps) {
   const side = props.side ?? "right";
   const isHorizontal = side === "left" || side === "right";
   const panelStyle = () => ({
-    ...surfaceProps("floating"),
+    ...floatingSolid(),
     width: props.width ?? (isHorizontal ? 380 : "100%"),
     maxWidth: props.maxWidth ?? (isHorizontal ? "90%" : "100%"),
     ...(props.height !== undefined ? { height: props.height } : isHorizontal ? { height: "100%" as const } : {}),
@@ -273,6 +273,7 @@ export function EditorialSheet(props: EditorialSheetProps) {
 
 export function modalStyle(maxWidth: number) {
   return {
+    // motion-audit: static-glass desktop centered dialog (opacity-only fade, locked by presets.test.ts)
     ...surfaceProps("floating"),
     width: "92%",
     maxWidth,

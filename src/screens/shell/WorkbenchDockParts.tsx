@@ -1,5 +1,6 @@
 import { Text, View, type JSX } from "nsh";
 import { Button, type DockTab } from "nsh/base";
+import { motionTransition } from "../../motion";
 import { ContextMenu, UiIcon, V2Button, type ContextMenuItemSpec } from "../../primitives";
 import { palette, RADIUS, scaledFontSize, terminalTheme } from "../../theme";
 import { DOCK_PANEL_LABELS, FREE_WORKBENCH_PANELS, type DockPanelId } from "./DockLayoutManager";
@@ -150,17 +151,38 @@ export function DockTabItem(props: {
       trigger={
         <View
           testID={`dock-tab-${props.tab.panel}`}
-          style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 10, paddingVertical: 4 }}
+          style={{
+            position: "relative",
+            flexDirection: "row",
+            alignItems: "center",
+            paddingHorizontal: 10,
+            paddingVertical: 4,
+            ...motionTransition("colors", "micro"),
+          }}
         >
           <Text
             style={{
               fontSize: 11.5,
               fontWeight: props.tab.active ? "600" : "400",
               color: props.tab.active ? palette().ink : palette().inkMuted,
+              ...motionTransition("colors", "micro"),
             }}
           >
             {displayLabel()}
           </Text>
+          <View
+            style={{
+              position: "absolute",
+              left: 8,
+              right: 8,
+              bottom: 0,
+              height: 1.5,
+              borderRadius: RADIUS.pill,
+              backgroundColor: props.tab.active ? palette().primary : "transparent",
+              pointerEvents: "none",
+              ...motionTransition("colors", "micro"),
+            }}
+          />
         </View>
       }
     />
@@ -217,6 +239,7 @@ export function DockPanelFrame(props: {
                   alignItems: "center",
                   justifyContent: "center",
                   backgroundColor: "transparent",
+                  ...motionTransition("colors", "micro"),
                 }}
                 hoverStyle={{ backgroundColor: palette().surfaceHover }}
               >

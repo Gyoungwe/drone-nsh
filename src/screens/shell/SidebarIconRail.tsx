@@ -2,8 +2,10 @@ import { View } from "nsh";
 import { Button } from "nsh/base";
 import type { SessionSummary } from "../../client/types";
 import { t, type I18nKey } from "../../i18n";
+import { BreathingPulse, motionTransition, SlidingIndicator } from "../../motion";
 import { UiIcon, type UiIconName } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
+import { computeRailIndicatorY, RAIL_BUTTON_GAP, RAIL_BUTTON_SIZE, RAIL_INDICATOR_HEIGHT } from "./ShellMotion";
 import type { ShellRoute } from "./SidebarPane";
 
 export interface SidebarIconRailProps {
@@ -28,9 +30,12 @@ const RAIL_ROUTES: readonly { id: Exclude<ShellRoute, "conversation" | "settings
 /**
  * Desktop 52px collapsed icon rail rendered inside the same 14px rounded floating panel card
  * as the expanded sidebar, center stage, and right inspector.
+ * Uses a 120Hz solid sliding indicator for route selection and a 30Hz `BreathingPulse`
+ * for active running sessions (static under `reduceMotion`).
  */
 export function SidebarIconRail(props: SidebarIconRailProps) {
   const runningSession = () => (props.sessions ?? []).find((s) => !s.archived && s.running) ?? null;
+  const activeIndicatorY = () => computeRailIndicatorY(props.route);
 
   return (
     <View
@@ -53,12 +58,13 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
           accessibilityLabel={t("nav.newSession")}
           onPress={props.onNewSession}
           style={{
-            width: 34,
-            height: 34,
+            width: RAIL_BUTTON_SIZE,
+            height: RAIL_BUTTON_SIZE,
             borderRadius: RADIUS.control,
             backgroundColor: palette().primary,
             alignItems: "center",
             justifyContent: "center",
+            ...motionTransition("colors", "micro"),
           }}
         >
           <UiIcon name="plus" size={16} color={palette().primaryForeground} strokeWidth={2} />
@@ -69,14 +75,15 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
           accessibilityLabel={t("nav.commandPalette")}
           onPress={() => props.onOpenCommandPalette?.()}
           style={{
-            width: 34,
-            height: 34,
+            width: RAIL_BUTTON_SIZE,
+            height: RAIL_BUTTON_SIZE,
             borderRadius: RADIUS.control,
             backgroundColor: "transparent",
             borderWidth: 1,
             borderColor: palette().border,
             alignItems: "center",
             justifyContent: "center",
+            ...motionTransition("colors", "micro"),
           }}
           hoverStyle={{ backgroundColor: palette().surfaceHover }}
         >
@@ -87,8 +94,26 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
       {/* Soft divider */}
       <View style={{ width: 24, height: 1, backgroundColor: palette().border }} />
 
-      {/* 5 core navigation icons */}
-      <View testID="sidebar-icon-rail-nav" style={{ alignItems: "center", gap: 4 }}>
+      {/* 5 core navigation icons with smooth vertical SlidingIndicator */}
+      <View
+        testID="sidebar-icon-rail-nav"
+        style={{
+          position: "relative",
+          alignItems: "center",
+          gap: RAIL_BUTTON_GAP,
+        }}
+      >
+        <If when={activeIndicatorY() !== null}>
+          <SlidingIndicator
+            testID="sidebar-icon-rail-indicator"
+            variant="bar"
+            x={-6}
+            y={activeIndicatorY() ?? 0}
+            width={3}
+            height={RAIL_INDICATOR_HEIGHT}
+            color={palette().primary}
+          />
+        </If>
         <Each of={RAIL_ROUTES} key={(r) => r.id}>
           {(item) => {
             const isSelected = () => props.route === item().id;
@@ -99,14 +124,15 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
                 accessibilityLabel={t(item().i18nKey)}
                 onPress={() => props.onRouteChange(item().id)}
                 style={{
-                  width: 34,
-                  height: 34,
+                  width: RAIL_BUTTON_SIZE,
+                  height: RAIL_BUTTON_SIZE,
                   borderRadius: RADIUS.control,
                   backgroundColor: isSelected() ? palette().infoSurface : "transparent",
                   borderWidth: isSelected() ? 1 : 0,
                   borderColor: isSelected() ? palette().borderStrong : "transparent",
                   alignItems: "center",
                   justifyContent: "center",
+                  ...motionTransition("colors", "micro"),
                 }}
                 hoverStyle={{ backgroundColor: palette().surfaceHover }}
               >
@@ -122,7 +148,7 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
         </Each>
       </View>
 
-      {/* Optional running-session pulse dot */}
+      {/* Optional running-session 30Hz BreathingPulse indicator */}
       <If when={runningSession() !== null}>
         <View style={{ width: 24, height: 1, backgroundColor: palette().border, marginTop: 2 }} />
         <Button
@@ -134,21 +160,20 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
             else props.onExpandSidebar?.();
           }}
           style={{
-            width: 34,
-            height: 34,
+            width: RAIL_BUTTON_SIZE,
+            height: RAIL_BUTTON_SIZE,
             borderRadius: RADIUS.control,
             alignItems: "center",
             justifyContent: "center",
+            ...motionTransition("colors", "micro"),
           }}
           hoverStyle={{ backgroundColor: palette().surfaceHover }}
         >
-          <View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: RADIUS.pill,
-              backgroundColor: palette().stream.mid,
-            }}
+          <BreathingPulse
+            testID="sidebar-icon-rail-running-dot"
+            active={true}
+            color={palette().stream.mid}
+            size={8}
           />
         </Button>
       </If>
