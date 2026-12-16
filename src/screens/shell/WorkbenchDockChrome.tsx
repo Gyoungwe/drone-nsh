@@ -1,16 +1,23 @@
 import { computed, View, type JSX } from "nsh";
-import { DockArea, type DockAreaLayout, type DockTab } from "nsh/base";
+import { DockArea, type DockAreaLayout, type DockPanelOptions, type DockTab } from "nsh/base";
 import { t } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
 import { MemorySources } from "../conversation/Sources";
+import { dockAreaOutsideDropProps, type DockPanelOutsideDropEvent } from "./dock-outside-drop";
+import { DockDragPreview } from "./DockDragPreview";
 import { DOCK_PANEL_OPTIONS, type DockPanelId } from "./DockLayoutManager";
 import type { ArtifactPreviewInfo } from "./RightInspectorPane";
+import type { SessionSplitDragPayload, SplitEdgeZone } from "./session-split-drag";
 import type { ShellRoute } from "./SidebarPane";
+import { collectLayoutPanelKeys } from "./window-layout-ops";
+import type { DropOutcome, WorkbenchWindowRegistry } from "./workbench-window-registry";
 import {
   DockPanelFrame,
+  DockSessionSplitPane,
   DockSplitFallback,
   DockTabItem,
   DockTerminalFallback,
+  SessionEdgeDropOverlay,
   type DockContextMenuActions,
 } from "./WorkbenchDockParts";
 import {
@@ -40,8 +47,13 @@ export interface WorkbenchDockChromeProps {
   readonly onDockLayoutChange: (layout: DockAreaLayout) => void;
   readonly onSplitPanel: (anchorPanel: DockPanelId, axis: "horizontal" | "vertical") => void;
   readonly onTogglePanel: (panel: DockPanelId) => void;
-  readonly onTearOutPanel?: (panel: DockPanelId) => void;
-  readonly onClosePanel: (panel: DockPanelId) => void;
+  readonly onTearOutPanel?: (panel: string) => void;
+  readonly onClosePanel: (panel: string) => void;
+  readonly onPanelDropOutside?: (event: DockPanelOutsideDropEvent) => void;
+  readonly onDockDragActiveChange?: (active: boolean) => void;
+  readonly onDropSessionSplit?: (payload: SessionSplitDragPayload, edge: SplitEdgeZone) => void;
+  readonly onSelectSession?: (sessionId: string) => void;
+  readonly resolvePanelTitle?: (panelKey: string) => string | undefined;
   readonly onToggleLocked: () => void;
   readonly onRestoreDefault: () => void;
   readonly onToggleTerminal: () => void;
@@ -54,9 +66,32 @@ export interface WorkbenchDockChromeProps {
 }
 
 /**
+ * Guarded main-window `onPanelDropOutside` handler:
+ * - Always clears `isDockDragging()` so WebView shields never stick.
+ * - Rejects drops when `dockLocked` is true or when `panel === "stage"` (main stage cannot be torn out).
+ * - Routes all other panels (`literature`, `knowledge`, `terminal`, `inspector`, `session:<id>`)
+ *   to `registry.dropPanelOutside("main", panel, screenPoint)`.
+ */
+export function createMainDockOutsideDropHandler(options: {
+  readonly isLocked: () => boolean;
+  readonly registry: WorkbenchWindowRegistry;
+  readonly onHandled?: (panel: string, outcome: DropOutcome) => void;
+}): (event: DockPanelOutsideDropEvent) => DropOutcome {
+  return (event: DockPanelOutsideDropEvent): DropOutcome => {
+    options.registry.setDockDragging(false);
+    if (options.isLocked() || event.panel === "stage") {
+      return { kind: "rejected" };
+    }
+    const outcome = options.registry.dropPanelOutside("main", event.panel, event.screenPoint);
+    options.onHandled?.(event.panel, outcome);
+    return outcome;
+  };
+}
+
+/**
  * Center free-form DockArea chrome extracted from `WorkbenchShell`.
  * Preserves Item #513 adaptive layouts, minimalist corner `X` close chrome,
- * and zero `animateLayout` on `DockArea` / panels to avoid #2066 frame drops.
+ * zero-blur `DockDragPreview`, `onPanelDropOutside`, and single-window session edge drop zones.
  */
 export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
   const dockMenuActions = (): DockContextMenuActions => ({
@@ -124,6 +159,22 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
       );
     }
 
+    if (panelId.startsWith("session:")) {
+      const sessionId = panelId.slice("session:".length);
+      const title = props.resolvePanelTitle?.(panelId) || (props.isZh ? `会话 ${sessionId.slice(0, 8)}` : `Session ${sessionId.slice(0, 8)}`);
+      return (
+        <DockPanelFrame panelId={panelId} closable={true} menuActions={dockMenuActions()}>
+          <DockSessionSplitPane
+            sessionId={sessionId}
+            title={title}
+            isZh={props.isZh}
+            onFocusInStage={() => props.onSelectSession?.(sessionId)}
+            onOpenInNewWindow={() => props.onTearOutPanel?.(panelId)}
+          />
+        </DockPanelFrame>
+      );
+    }
+
     const targetPanel: "literature" | "knowledge" = pid === "literature" ? "literature" : "knowledge";
     const dockActive = computed(
       () => props.visibleDockPanels.has(targetPanel) && props.route !== targetPanel,
@@ -147,25 +198,61 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
     <DockTabItem
       tab={tab}
       naturalStageTitle={t(ROUTE_TITLES[props.route])}
+      titleOverride={props.resolvePanelTitle?.(tab.panel)}
       menuActions={dockMenuActions()}
     />
   );
 
-  return (
-    <DockArea
-      testID="workbench-dock-area"
-      layout={props.dockLayout}
-      locked={props.dockLocked}
-      panels={DOCK_PANEL_OPTIONS}
-      onLayoutChange={(e) => props.onDockLayoutChange(e.layout)}
-      renderPanel={(p) => renderDockPanel(p.id)}
-      renderTab={renderDockTab}
-      renderHandle={(ctx) => <View style={resizeHandleGripStyle(ctx.axis)} />}
-      renderDropIndicator={() => <View style={dockDropIndicatorStyle()} />}
-      groupStyle={dockGroupCardStyle()}
-      tabBarStyle={dockTabBarStyle(props.hideDockTabBar)}
-      handleStyle={dockHandleStyle()}
-      style={{ flex: 1, width: "100%", height: "100%" }}
+  const renderDragPreview = (tab: DockTab) => (
+    <DockDragPreview
+      tab={tab}
+      isZh={props.isZh}
+      naturalStageTitle={t(ROUTE_TITLES[props.route])}
+      titleOverride={props.resolvePanelTitle?.(tab.panel)}
+      onDragActiveChange={props.onDockDragActiveChange}
     />
+  );
+
+  const dynamicPanels = (): DockPanelOptions[] => {
+    const keys = collectLayoutPanelKeys(props.dockLayout);
+    const extras: DockPanelOptions[] = [];
+    for (const key of keys) {
+      if (key.startsWith("session:")) {
+        extras.push({ id: key, closable: true, zoomable: true, visible: true });
+      }
+    }
+    return extras.length > 0 ? [...DOCK_PANEL_OPTIONS, ...extras] : DOCK_PANEL_OPTIONS;
+  };
+
+  const outsideDropProps = () =>
+    props.onPanelDropOutside ? dockAreaOutsideDropProps(props.onPanelDropOutside) : {};
+
+  return (
+    <View style={{ flex: 1, width: "100%", height: "100%", position: "relative", minWidth: 0, minHeight: 0 }}>
+      <DockArea
+        testID="workbench-dock-area"
+        layout={props.dockLayout}
+        locked={props.dockLocked}
+        panels={dynamicPanels()}
+        onLayoutChange={(e) => props.onDockLayoutChange(e.layout)}
+        {...outsideDropProps()}
+        renderPanel={(p) => renderDockPanel(p.id)}
+        renderTab={renderDockTab}
+        renderDragPreview={renderDragPreview}
+        renderHandle={(ctx) => <View style={resizeHandleGripStyle(ctx.axis)} />}
+        renderDropIndicator={() => <View style={dockDropIndicatorStyle()} />}
+        groupStyle={dockGroupCardStyle()}
+        tabBarStyle={dockTabBarStyle(props.hideDockTabBar)}
+        handleStyle={dockHandleStyle()}
+        style={{ flex: 1, width: "100%", height: "100%" }}
+      />
+      <If when={Boolean(props.onDropSessionSplit)}>
+        <SessionEdgeDropOverlay
+          locked={props.dockLocked}
+          isZh={props.isZh}
+          onDropSession={(payload, edge) => props.onDropSessionSplit?.(payload, edge)}
+        />
+      </If>
+    </View>
   );
 }
