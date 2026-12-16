@@ -273,6 +273,7 @@ export function EditorialSheet(props: EditorialSheetProps) {
 
 export function modalStyle(maxWidth: number) {
   return {
+    // motion-audit: static-glass desktop centered dialog (opacity-only fade, locked by presets.test.ts)
     ...surfaceProps("floating"),
     width: "92%",
     maxWidth,
