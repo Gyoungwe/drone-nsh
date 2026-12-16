@@ -1,18 +1,16 @@
-import {
-  Animated,
-  createAnimatedValue,
-  effect,
-  reduceMotion,
-  signal,
-  Text,
-  View,
-} from "nsh";
+import { cleanup, computed, effect, signal, Text, untracked, View, type TextStyle } from "nsh";
 import { palette, TYPOGRAPHY } from "../theme";
-import { MOTION_TOKENS } from "./tokens";
+import { DigitColumn } from "./DigitColumn";
+import { finiteOrNull, formatRollingValue, nextRollStep, type RollSlot, type RollStep } from "./digit-slots";
+import { motionAllowed, motionTransition } from "./env";
 
 export interface RollingNumberProps {
-  /** Numeric value to display with smooth vertical roll on change. */
-  value: number;
+  /** Value to show; `null` / `undefined` / non-finite render as "—" (never a made-up amount). */
+  value: number | null | undefined;
+  /** Exact display text (precision, currency, K/M units kept verbatim); `value` still decides roll direction. */
+  formatted?: string;
+  /** Formatter used when `formatted` is absent (default: rounded, grouped en-US). */
+  format?: (n: number) => string;
   /** Optional suffix (e.g., " tok", "%", " ms"). */
   suffix?: string;
   /** Optional prefix (e.g., "$", "+"). */
@@ -23,86 +21,126 @@ export interface RollingNumberProps {
   color?: string;
   /** Format with thousands separators (default true). */
   grouped?: boolean;
+  /** A newer value is on its way: after 150ms the figure quietly dims to 0.55. */
+  pending?: boolean;
   testID?: string;
 }
 
-function formatNumber(n: number, grouped: boolean): string {
-  if (!Number.isFinite(n)) return "0";
-  const rounded = Math.round(n);
-  return grouped ? rounded.toLocaleString("en-US") : String(rounded);
-}
+const PENDING_DELAY_MS = 150;
+const PENDING_OPACITY = 0.55;
 
 /**
- * UI-thread rolling numeric counter with strict `tabular-nums` alignment.
- * Rolls vertically inside an `overflow: "hidden"` mask when `value` changes.
+ * Per-digit odometer (NumberFlow-style, zero dependencies).
+ *
+ * - Only digits that change roll; separators, signs and units stay anchored.
+ * - Integer digits are keyed from the units place, fraction digits from the
+ *   decimal point, so 999 → 1,000 → 998 and 9.99 → 10.00 keep identity.
+ * - Rapid updates retarget the same per-column motion (velocity kept) and
+ *   only the latest target counts; nothing queues or counts through values.
+ * - First value, empty value, sign flip or unit/format change land at once.
+ * - An invisible full-string `<Text>` sizes the box and carries the exact
+ *   text (screen readers, `app.texts()`); the columns are presentation only.
+ * - Reduced motion: a single plain `<Text>`.
  */
 export function RollingNumber(props: RollingNumberProps) {
-  const fontSize = props.fontSize ?? 12;
-  const lineHeight = Math.round(fontSize * 1.35);
-  const displayed = signal(props.value);
-  const translateY = createAnimatedValue(0);
-  const opacity = createAnimatedValue(1);
-  let prev = props.value;
+  const fontSize = () => props.fontSize ?? 12;
+  const lineHeight = () => Math.round(fontSize() * 1.35);
 
-  effect(() => {
-    const next = props.value;
-    if (next === prev) return;
-    const direction = next > prev ? -1 : 1;
-    prev = next;
+  const fullText = () =>
+    `${props.prefix ?? ""}${
+      props.formatted ?? formatRollingValue(props.value, props.format, props.grouped ?? true)
+    }${props.suffix ?? ""}`;
 
-    if (reduceMotion()) {
-      displayed.set(next);
-      translateY.set(0);
-      opacity.set(1);
-      return;
-    }
-
-    displayed.set(next);
-    translateY.set(-direction * Math.round(lineHeight * 0.55));
-    opacity.set(0.35);
-
-    Animated.parallel([
-      Animated.spring(translateY, {
-        toValue: 0,
-        ...MOTION_TOKENS.editorial,
-      }),
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: MOTION_TOKENS.rolling.durationMs,
-        easing: "easeOut",
-      }),
-    ]).start();
+  const step = computed<RollStep>((prev) => {
+    const text = fullText();
+    const value = finiteOrNull(props.value);
+    if (prev && prev.text === text && prev.value === value) return prev;
+    return nextRollStep(prev, text, value);
   });
 
-  const text = () =>
-    `${props.prefix ?? ""}${formatNumber(displayed(), props.grouped ?? true)}${props.suffix ?? ""}`;
+  const textStyle = (): TextStyle => ({
+    fontSize: fontSize(),
+    lineHeight: lineHeight(),
+    color: props.color ?? palette().inkMuted,
+    fontVariant: [...TYPOGRAPHY.tabularNums],
+  });
+
+  // Columns created after the first render fade in; first paint never animates.
+  let painted = false;
+  effect(() => {
+    painted = true;
+  });
+
+  // Pending dim: a gated opacity style transition (micro), not a motion, so
+  // the value change itself stays the only thing that moves.
+  const dimmed = signal(false);
+  effect(() => {
+    if (!props.pending) {
+      dimmed.set(false);
+      return;
+    }
+    const timer = setTimeout(() => dimmed.set(true), PENDING_DELAY_MS);
+    cleanup(() => clearTimeout(timer));
+  });
+
+  const renderSlot = (slot: () => RollSlot) => {
+    const initial = untracked(slot);
+    if (initial.kind === "static") {
+      const text = () => {
+        const s = slot();
+        return s.kind === "static" ? s.text : "";
+      };
+      return <Text style={textStyle()}>{text()}</Text>;
+    }
+    const entering = untracked(() => painted && !step().instant);
+    return (
+      <DigitColumn
+        digit={(() => {
+          const s = slot();
+          return s.kind === "digit" ? s.digit : 0;
+        })()}
+        dir={step().dir}
+        instant={step().instant}
+        entering={entering}
+        lineHeight={lineHeight()}
+        textStyle={textStyle()}
+      />
+    );
+  };
 
   return (
     <View
       testID={props.testID}
+      accessible
+      accessibilityLabel={fullText()}
       style={{
-        height: lineHeight,
+        height: lineHeight(),
         overflow: "hidden",
         justifyContent: "center",
+        opacity: dimmed() ? PENDING_OPACITY : 1,
+        ...motionTransition("opacity", "micro"),
       }}
     >
-      <View
-        style={{
-          opacity,
-          transform: [{ translateY }],
-        }}
-      >
-        <Text
-          style={{
-            fontSize,
-            lineHeight,
-            color: props.color ?? palette().inkMuted,
-            fontVariant: [...TYPOGRAPHY.tabularNums],
-          }}
-        >
-          {text()}
-        </Text>
-      </View>
+      <If when={motionAllowed()} else={<Text style={textStyle()}>{fullText()}</Text>}>
+        <View>
+          <Text style={{ ...textStyle(), opacity: 0 }}>{fullText()}</Text>
+          <View
+            accessibilityElementsHidden
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              height: lineHeight(),
+              flexDirection: "row",
+              pointerEvents: "none",
+            }}
+          >
+            <Each of={step().slots} key={(s) => s.key}>
+              {(slot) => renderSlot(slot)}
+            </Each>
+          </View>
+        </View>
+      </If>
     </View>
   );
 }

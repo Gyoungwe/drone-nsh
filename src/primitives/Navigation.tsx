@@ -1,6 +1,17 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { Tab, Tabs, Toggle, ToggleGroup } from "nsh/base";
+import { motionTransition, SlidingIndicator } from "../motion";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+
+/** Container border: `onLayout` frames include it, absolute offsets do not. */
+const SEGMENTED_BORDER = 1;
+
+interface SegmentFrame {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
 
 export interface SegmentedOption<T extends string = string> {
   value: T;
@@ -23,9 +34,14 @@ export interface SegmentedProps<T extends string = string> {
 /**
  * Pill segmented control built on `nsh/base` `<ToggleGroup>` + `<Toggle>`.
  * Strict geometric grammar: 999px pill container & active capsule.
+ * The active capsule is ONE shared solid `SlidingIndicator` that glides
+ * between segments (frames come from `onLayout`, once per layout, never per
+ * frame); until a segment is measured it paints its own background.
  */
 export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
   const height = (props.size ?? "md") === "sm" ? 28 : 32;
+  const frames = signal<Record<string, SegmentFrame>>({});
+  const activeFrame = () => frames()[props.value];
 
   return (
     <ToggleGroup
@@ -38,12 +54,24 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
         alignSelf: props.fullWidth ? "stretch" : "flex-start",
         backgroundColor: palette().surfaceSubtle,
         borderRadius: RADIUS.pill,
-        borderWidth: 1,
+        borderWidth: SEGMENTED_BORDER,
         borderColor: palette().border,
         padding: 2,
         gap: 2,
       }}
     >
+      <If when={activeFrame()}>
+        {(f) => (
+          <SlidingIndicator
+            variant="pill"
+            x={f().x - SEGMENTED_BORDER}
+            width={f().width}
+            height={f().height}
+            insetY={f().y - SEGMENTED_BORDER}
+            color={palette().primary}
+          />
+        )}
+      </If>
       <Each of={props.options} key={(o) => o.value}>
         {(opt) => {
           const isSelected = () => props.value === opt().value;
@@ -53,6 +81,12 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
               pressed={isSelected()}
               disabled={opt().disabled}
               onChange={() => props.onChange(opt().value)}
+              onLayout={(e) => {
+                const { origin, size } = e.bounds;
+                const prev = frames()[opt().value];
+                if (prev && prev.x === origin.x && prev.y === origin.y && prev.width === size.width && prev.height === size.height) return;
+                frames.set({ ...frames(), [opt().value]: { x: origin.x, y: origin.y, width: size.width, height: size.height } });
+              }}
               style={{
                 flex: props.fullWidth ? 1 : undefined,
                 minHeight: height - 4,
@@ -62,7 +96,7 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
                 alignItems: "center",
                 justifyContent: "center",
                 gap: 5,
-                backgroundColor: isSelected() ? palette().primary : "transparent",
+                backgroundColor: isSelected() && !activeFrame() ? palette().primary : "transparent",
                 opacity: opt().disabled ? 0.45 : 1,
               }}
             >
@@ -71,6 +105,7 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
                   fontSize: (props.size ?? "md") === "sm" ? 11 : 12,
                   fontWeight: isSelected() ? "600" : "500",
                   color: isSelected() ? palette().primaryForeground : palette().inkMuted,
+                  ...motionTransition("colors", "micro"),
                 }}
               >
                 {opt().label}

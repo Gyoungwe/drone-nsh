@@ -1,6 +1,7 @@
 import type { ViewRef } from "nsh";
 import { Text, type JSX, type ViewStyle } from "nsh";
 import { Button } from "nsh/base";
+import { motionTransition } from "../motion";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 
 export type V2ButtonVariant = "primary" | "secondary" | "ghost" | "destructive" | "link";
@@ -84,6 +85,13 @@ export function V2Button(props: V2ButtonProps) {
     }
   };
 
+  // Press feedback: a native 0.97 scale on the `snap` style spring, zero JS per
+  // instance. Never for links, disabled or busy buttons; reduced motion → none.
+  const pressScales = () => variant() !== "link" && !props.disabled && !props.busy;
+  const pressStyle = (): ViewStyle | undefined =>
+    pressScales() ? { transform: [{ scale: 0.97 }] } : undefined;
+  const pressTransition = (): ViewStyle => (pressScales() ? motionTransition("transform", "micro") : {});
+
   const textColor = (): string => {
     const p = palette();
     switch (variant()) {
@@ -107,7 +115,8 @@ export function V2Button(props: V2ButtonProps) {
       testID={props.testID}
       ref={props.buttonRef}
       onPress={props.onPress}
-      style={containerStyle()}
+      style={{ ...containerStyle(), ...pressTransition() }}
+      activeStyle={pressStyle()}
       hoverStyle={
         variant() === "ghost" && !props.disabled
           ? { backgroundColor: palette().surfaceHover }
