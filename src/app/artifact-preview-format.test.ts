@@ -3,6 +3,10 @@ import { resolveLocalImageSrc, toFileImageSrc } from "./ArtifactImagePreview";
 import { computeArtifactPreviewHeight } from "./ArtifactPreviewSlot";
 import { decoratePreviewHtml } from "../screens/literature/LazyArtifactWebView";
 import {
+  buildSandboxedHtmlPreview,
+  stitchContinuousPdfHtml,
+} from "../screens/literature/reader-continuous-pdf";
+import {
   buildHtmlPreviewDocument,
   detectArtifactFormat,
   formatJsonContent,
@@ -355,5 +359,20 @@ describe("JSON, fenced code, and HTML/SVG helpers", () => {
     expect(out5).not.toContain("evil.example");
     expect(out5).not.toContain("ping=");
     expect(out5).toContain('stroke="url(#local)"');
+
+    // 6. Backslash-split closing </style> and <script> before '}' cannot escape in preview or stitched PDF
+    const styleBreakout = "<style>a{</st\\yle><scr\\ipt>/* injected */</scr\\ipt>}</style>";
+    const previewOut = buildSandboxedHtmlPreview(styleBreakout, false);
+    expect(previewOut).not.toMatch(/<script/i);
+    expect(previewOut).not.toContain("/* injected */");
+    expect(previewOut).toContain("<body></body>");
+
+    const stitchedOut = stitchContinuousPdfHtml(
+      ["<html><body><p>Page 1</p></body></html>"],
+      `<head>${styleBreakout}</head>`,
+    );
+    const stitchedHead = stitchedOut.slice(0, stitchedOut.indexOf("</head>"));
+    expect(stitchedHead).not.toMatch(/<script/i);
+    expect(stitchedHead).not.toContain("/* injected */");
   });
 });

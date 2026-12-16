@@ -320,30 +320,49 @@ fn decode_xml_entities(input: &str) -> String {
     while i < bytes.len() {
         if bytes[i] == b'&' {
             let rest = &input[i + 1..];
-            if let Some(semi_rel) = rest.find(';').filter(|&p| p > 0 && p <= 16) {
-                let entity = &rest[..semi_rel];
-                let decoded_char = if let Some(hex) = entity
-                    .strip_prefix("#x")
-                    .or_else(|| entity.strip_prefix("#X"))
-                {
-                    u32::from_str_radix(hex, 16)
-                        .ok()
-                        .and_then(char::from_u32)
-                } else if let Some(dec) = entity.strip_prefix('#') {
-                    dec.parse::<u32>().ok().and_then(char::from_u32)
-                } else {
-                    match entity.to_ascii_lowercase().as_str() {
-                        "colon" => Some(':'),
-                        "tab" => Some('\t'),
-                        "newline" => Some('\n'),
-                        "amp" => Some('&'),
-                        "lt" => Some('<'),
-                        "gt" => Some('>'),
-                        "quot" => Some('"'),
-                        "apos" => Some('\''),
-                        "nbsp" => Some(' '),
-                        _ => None,
+            if rest.starts_with("#x") || rest.starts_with("#X") {
+                let digits_start = i + 3;
+                let mut j = digits_start;
+                while j < bytes.len() && bytes[j].is_ascii_hexdigit() {
+                    j += 1;
+                }
+                if j > digits_start && j < bytes.len() && bytes[j] == b';' {
+                    let trimmed = input[digits_start..j].trim_start_matches('0');
+                    let hex = if trimmed.is_empty() { "0" } else { trimmed };
+                    if let Some(ch) = u32::from_str_radix(hex, 16).ok().and_then(char::from_u32) {
+                        out.push(ch);
+                        i = j + 1;
+                        continue;
                     }
+                }
+            } else if rest.starts_with('#') {
+                let digits_start = i + 2;
+                let mut j = digits_start;
+                while j < bytes.len() && bytes[j].is_ascii_digit() {
+                    j += 1;
+                }
+                if j > digits_start && j < bytes.len() && bytes[j] == b';' {
+                    let trimmed = input[digits_start..j].trim_start_matches('0');
+                    let dec = if trimmed.is_empty() { "0" } else { trimmed };
+                    if let Some(ch) = dec.parse::<u32>().ok().and_then(char::from_u32) {
+                        out.push(ch);
+                        i = j + 1;
+                        continue;
+                    }
+                }
+            } else if let Some(semi_rel) = rest.find(';').filter(|&p| p > 0 && p <= 16) {
+                let entity = &rest[..semi_rel];
+                let decoded_char = match entity.to_ascii_lowercase().as_str() {
+                    "colon" => Some(':'),
+                    "tab" => Some('\t'),
+                    "newline" => Some('\n'),
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    "nbsp" => Some(' '),
+                    _ => None,
                 };
                 if let Some(ch) = decoded_char {
                     out.push(ch);
@@ -410,8 +429,8 @@ fn check_css_urls_safe(lower_css: &str) -> bool {
 
 fn is_safe_svg_style_value(raw_val: &str) -> bool {
     let decoded = decode_xml_entities(raw_val);
-    // Reject any CSS backslash escapes (e.g. @\69 mport, u\72 l(...))
-    if decoded.contains('\\') {
+    // Reject unresolved numeric entities or CSS backslash escapes (e.g. @\69 mport, u\72 l(...))
+    if decoded.contains("&#") || decoded.contains('\\') {
         return false;
     }
     // Strip CSS comments /* ... */ (reject unclosed comments)
@@ -629,6 +648,9 @@ fn is_safe_static_svg(bytes: &[u8]) -> bool {
                     }
                 } else {
                     let decoded = decode_xml_entities(val_str);
+                    if decoded.contains("&#") {
+                        return false;
+                    }
                     let decoded_lower = decoded.to_ascii_lowercase();
                     let compact: String = decoded_lower
                         .chars()
@@ -1106,6 +1128,10 @@ mod tests {
             ("xss_style_tag.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><style>@\\69 mport \"https://evil.test/x.css\";</style><rect/></svg>"),
             ("xss_style_escape.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect style=\"background: u\\72 l(https://evil.test/bg.png)\"/></svg>"),
             ("xss_fill_url.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect fill=\"url (https://evil.test/a.svg#x)\"/></svg>"),
+            ("xss_style_long_zero_entity.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect style=\"background: &#x000000000000000075;rl(https://evil.example/bg.png)\"/></svg>"),
+            ("xss_fill_long_zero_entity.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect fill=\"&#x000000000000000075;rl(https://evil.example/a.svg#x)\"/></svg>"),
+            ("xss_style_malformed_entity.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect style=\"background: &#xD800;rl(https://evil.example/bg.png)\"/></svg>"),
+            ("xss_fill_malformed_entity.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect fill=\"&#x99999999999;rl(https://evil.example/a.svg#x)\"/></svg>"),
         ] {
             let bad_svg = dir.join(name);
             std::fs::write(&bad_svg, payload.as_bytes()).unwrap();

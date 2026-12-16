@@ -81,8 +81,9 @@ function sanitizeCssBlock(css: string): string {
   return css
     .replace(/\/\*[\s\S]*?(?:\*\/|$)/g, "")
     .replace(/<\/style/gi, "")
-    .replace(/[^{};]*\\[^;{}]*(?:;|$)/g, "")
+    .replace(/[^{};]*\\[^;{}]*(?:;|(?=\})|$)/g, "")
     .replace(/\\/g, "")
+    .replace(/</g, "")
     .replace(/@import\b[^;]*(?:;|$)/gi, "")
     .replace(/expression\s*\([^)]*\)/gi, "")
     .replace(
@@ -190,7 +191,10 @@ function sanitizeStitchedHead(headSource: string): string {
   const safeStyles = (withoutScripts.value.match(/<style\b[^>]*>([\s\S]*?)(?:<\/style\s*>|$)/gi) ?? []).map(
     (block) => {
       const m = /<style\b[^>]*>([\s\S]*?)(?:<\/style\s*>|$)/i.exec(block);
-      return m ? `<style>${sanitizeCssBlock(m[1]!)}</style>` : "";
+      if (!m) return "";
+      const sanitized = sanitizeCssBlock(m[1]!);
+      if (sanitized.includes("<") || /<\/style/i.test(sanitized)) return "";
+      return `<style>${sanitized}</style>`;
     },
   );
   const joined = [...safeMetas, ...safeStyles].filter(Boolean).join("\n");
@@ -225,7 +229,10 @@ export function sanitizeHtmlPreviewFragment(raw: string): string {
   if (!stripped.converged) return "";
   const withSanitizedStyles = stripped.value.replace(
     /<(?:[a-z][a-z0-9_.-]*:)?style\b[^>]*>([\s\S]*?)(?:<\/(?:[a-z][a-z0-9_.-]*:)?style\s*>|$)/gi,
-    (_full, css: string) => `<style>${sanitizeCssBlock(css)}</style>`,
+    (_full, css: string) => {
+      const sanitized = sanitizeCssBlock(css);
+      return sanitized.includes("<") || /<\/style/i.test(sanitized) ? "" : `<style>${sanitized}</style>`;
+    },
   );
   return sanitizeHtmlTagAttributes(withSanitizedStyles, true);
 }
