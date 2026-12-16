@@ -3,6 +3,19 @@ import type { DroneClient, DroneClientConfig } from "./types";
 
 export { RustPipeDriver };
 export { applyHistoryTokenDelta } from "./context-usage";
+export {
+  createResearchPlanRpcApi,
+  getResearchPlan,
+  isBlindDraftIsolated,
+  isResearchPlanMethodNotFound,
+  isResearchPlanUpdatedEvent,
+  listResearchPlans,
+  normalizeResearchPlanSnapshot,
+  normalizeResearchTicket,
+  parseResearchPlanUpdatedEvent,
+  type DroneClientWithResearchPlans,
+} from "./research-plan-client";
+export type * from "./research-plan-types";
 export type * from "./types";
 
 export function createDroneClient(config: DroneClientConfig): DroneClient {

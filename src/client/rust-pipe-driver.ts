@@ -11,6 +11,7 @@ import {
   sendFrame as send,
   spawnHost,
 } from "./rust-pipe-helpers";
+import { createResearchPlanRpcApi } from "./research-plan-client";
 import type { DroneClient, DroneEvent, PipeTransport, RustPipeDriverConfig } from "./types";
 
 type Pending<T> = {
@@ -385,4 +386,6 @@ export class RustPipeDriver implements DroneClient {
     setUpdateChannel: (channel) => this.invoke("updates.setChannel", [channel]),
     restartApp: () => this.invoke("updates.restartApp", []),
   };
+
+  readonly researchPlans = createResearchPlanRpcApi((method, args) => this.invoke(method, args));
 }

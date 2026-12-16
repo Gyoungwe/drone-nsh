@@ -17,6 +17,9 @@ import { registerPanelSaveHandler } from "./UnsavedCloseDialog";
 export function resolveDetachedPanelLabel(key: string, meta?: DetachedPanelMeta | null): string {
   if (meta?.title) return meta.title;
   if (meta?.notePath) return meta.notePath;
+  if (key === "research-plan" || key.startsWith("research-plan:")) {
+    return language() === "zh" ? "研究工单" : "Research Plan";
+  }
   return defaultPanelTitle(key);
 }
 

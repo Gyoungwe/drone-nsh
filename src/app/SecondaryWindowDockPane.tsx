@@ -4,6 +4,7 @@ import type { ComputeHost, DroneClient } from "../client";
 import { language } from "../i18n";
 import { UiIcon } from "../primitives";
 import { ConversationScreen } from "../screens/conversation";
+import { ResearchPlanPanel } from "../screens/research-plan";
 import { DockDragPreview } from "../screens/shell/DockDragPreview";
 import { dockAreaOutsideDropProps } from "../screens/shell/dock-outside-drop";
 import { resolveOutsideDropTarget, type DropQuadrant } from "../screens/shell/window-drop-geometry";
@@ -108,6 +109,20 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
             client={props.client}
             sessionId={sessionId}
             workspacePath={props.activeCwd}
+          />
+        </View>
+      );
+    }
+    if (panelKey === "research-plan" || panelKey.startsWith("research-plan:")) {
+      const initialPlanId = panelKey.startsWith("research-plan:")
+        ? (panelKey.slice("research-plan:".length).trim() || undefined)
+        : undefined;
+      return (
+        <View testID={`tearoff-research-plan-${panelKey}`} style={{ ...surfaceProps("stage"), flex: 1, minHeight: 0, padding: 10 }}>
+          <ResearchPlanPanel
+            client={props.client}
+            projectDir={props.activeCwd}
+            initialPlanId={initialPlanId}
           />
         </View>
       );
