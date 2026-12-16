@@ -51,6 +51,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const terminalOpen = signal(false);
   const quickCaptureOpen = signal(false);
   const dockPanels = signal<ReadonlySet<import("./src/screens/shell/DockLayoutManager").DockPanelId>>(new Set(["stage"]));
+  const dockPanelWidths = signal<Readonly<Partial<Record<import("./src/screens/shell/DockLayoutManager").DockPanelId, number>>>>({});
   const syncDockPanels = (panels: readonly import("./src/screens/shell/DockLayoutManager").DockPanelId[]) => {
     const prev = dockPanels();
     if (prev.size === panels.length && panels.every((p) => prev.has(p))) return;
@@ -67,6 +68,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const stageWidth = () => {
     const w = windowSize().width;
     if (isCompactWidth(w)) return w;
+    const measuredStage = dockPanelWidths().stage;
+    if (typeof measuredStage === "number" && measuredStage > 0) return measuredStage;
     return Math.max(0, w - (app.sidebarOpen() ? sidebarWidth() : 0) - inspectorWidth());
   };
   let prevPendingCount = 0;
@@ -424,13 +427,14 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         terminalOpen={terminalOpen()}
         onTerminalOpenChange={(open) => terminalOpen.set(open)}
         onDockPanelsChange={syncDockPanels}
+        onDockPanelWidthsChange={(widths) => dockPanelWidths.set(widths)}
         literatureDockSlot={
           dockHasLiterature() ? (
             <LiteratureScreen
               testID="dock-screen-literature"
               active={dockHasLiterature()}
               onCatalogChanged={() => literatureRevision.update((n) => n + 1)}
-              stageWidth={Math.max(420, Math.round(stageWidth() * 0.55))}
+              stageWidth={dockPanelWidths().literature ?? Math.max(520, Math.round(stageWidth() * 0.55))}
               client={app.client()}
               onAskDroneAboutPaper={linkage.handleAskDroneAboutPaper}
               onOpenInKnowledge={linkage.handleOpenKnowledgeNote}
@@ -443,7 +447,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
             <KnowledgeScreen
               testID="dock-screen-knowledge"
               active={dockHasKnowledge()}
-              stageWidth={Math.max(380, Math.round(stageWidth() * 0.45))}
+              stageWidth={dockPanelWidths().knowledge ?? Math.max(420, Math.round(stageWidth() * 0.45))}
               pendingCount={pendingProposalsCount()}
               onShowPending={() => {
                 knowledgeRailForced.set(true);
