@@ -13,12 +13,30 @@ export type RefinedBlockKind =
 export interface StructuredRefinedBlockInput {
   readonly id?: string;
   readonly kind: RefinedBlockKind;
-  readonly level?: 1 | 2 | 3;
+  readonly level?: number;
   readonly text?: string;
   readonly items?: readonly string[];
   readonly src?: string;
+  readonly imageUrl?: string;
+  readonly width?: number;
+  readonly height?: number;
   readonly caption?: string;
   readonly label?: string;
+}
+
+const SAFE_FIGURE_DATA_IMAGE_RE =
+  /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+
+export function isSafeRefinedFigureUrl(url: string | undefined): url is string {
+  return typeof url === "string" && SAFE_FIGURE_DATA_IMAGE_RE.test(url.trim());
+}
+
+function clampHeadingLevel(level: number | undefined): 1 | 2 | 3 | undefined {
+  if (typeof level !== "number" || !Number.isFinite(level)) return undefined;
+  const rounded = Math.round(level);
+  if (rounded <= 1) return 1;
+  if (rounded === 2) return 2;
+  return 3;
 }
 
 export interface PageFigureInput {
@@ -247,15 +265,19 @@ export function buildStructuredRefinedBlocks(params: {
   if (params.blocks && params.blocks.length > 0) {
     params.blocks.forEach((b, idx) => {
       const id = b.id || `p${page}-sb${idx}`;
-      if (b.kind === "figure" && b.src) {
+      if (b.kind === "figure") {
+        const rawSrc = b.src ?? b.imageUrl;
+        if (!isSafeRefinedFigureUrl(rawSrc)) return;
+        const captionSource = b.caption ?? b.text;
+        const cleanedCaption = captionSource ? cleanLiteratureAbstract(captionSource) : undefined;
         hasInlineFigure = true;
         out.push({
           id,
           kind: "figure",
-          src: b.src,
-          caption: b.caption ? cleanLiteratureAbstract(b.caption) : undefined,
-          label: b.label,
-          text: b.caption || b.label || `Figure (p.${page})`,
+          src: rawSrc.trim(),
+          caption: cleanedCaption || undefined,
+          label: b.label || `Figure · p.${page}`,
+          text: cleanedCaption || b.label || `Figure (p.${page})`,
         });
         return;
       }
@@ -270,7 +292,7 @@ export function buildStructuredRefinedBlocks(params: {
       }
       const txt = b.kind === "code" ? (b.text ?? "").trim() : cleanLiteratureAbstract(b.text);
       if (!txt) return;
-      out.push({ id, kind: b.kind, level: b.level, text: txt });
+      out.push({ id, kind: b.kind, level: clampHeadingLevel(b.level), text: txt });
     });
   } else {
     const primary = params.text?.trim() || stripHtmlPreservingLines(params.html);
@@ -289,12 +311,12 @@ export function buildStructuredRefinedBlocks(params: {
   // Append explicit backend figures if not already inlined in blocks
   if (!hasInlineFigure && params.figures && params.figures.length > 0) {
     params.figures.forEach((fig, idx) => {
-      if (!fig.src) return;
+      if (!isSafeRefinedFigureUrl(fig.src)) return;
       hasInlineFigure = true;
       out.push({
         id: fig.id || `p${page}-fig${idx}`,
         kind: "figure",
-        src: fig.src,
+        src: fig.src.trim(),
         caption: fig.caption ? cleanLiteratureAbstract(fig.caption) : undefined,
         label: fig.label || `Figure ${idx + 1}`,
         text: fig.caption || fig.label || `Figure ${idx + 1}`,

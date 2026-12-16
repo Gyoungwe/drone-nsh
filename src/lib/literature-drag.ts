@@ -199,12 +199,14 @@ export function literatureToMentionReference(
   };
 }
 
-/** Returns true when `pdfPath` looks like a local filesystem path or `file://` URI. */
+/** Returns true when `pdfPath` looks like a safe local filesystem path or `file://` URI. */
 export function isValidLocalPdfPath(pdfPath: string | undefined): pdfPath is string {
   if (!pdfPath) return false;
   const trimmed = pdfPath.trim();
-  if (!trimmed) return false;
-  return /^(?:file:\/\/|\/|~\/|[A-Za-z]:[\\/])/.test(trimmed);
+  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return false;
+  if (!/^(?:file:\/\/\/?|\/(?!\/)|~\/|[A-Za-z]:[\\/])/.test(trimmed)) return false;
+  const body = trimmed.replace(/^file:\/\//i, "");
+  return !body.split(/[\\/]/).includes("..");
 }
 
 /** Minimal DataTransfer-compatible interface for web/HTML drag event adapters. */
@@ -264,6 +266,9 @@ export async function completeLiteratureDragAt(point: Point): Promise<boolean> {
     if (!ref) continue;
     try {
       const measured = await ref.measure();
+      if (activeLiteratureDrag()?.id !== payload.id || !target.isActive()) {
+        return false;
+      }
       if (measured && pointInsideBox(point, measured)) {
         endLiteratureDrag();
         target.onDrop(payload);

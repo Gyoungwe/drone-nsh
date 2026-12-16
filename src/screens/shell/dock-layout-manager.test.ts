@@ -180,6 +180,16 @@ test("pruneAndNormalizeDockLayout eliminates empty groups, nested splits, duplic
     expect(afterRemove.center.children.length).toBe(1);
     expect(afterRemove.center.sizes).toBeUndefined();
   }
+
+  // Stage displaced into an edge dock is always normalized back into center and survives persistence round-trip
+  const displacedStage: DockAreaLayout = {
+    center: { type: "split", axis: "horizontal", children: [{ type: "tabs", panels: ["literature"], activeIndex: 0 }] },
+    left: { layout: { type: "tabs", panels: ["stage"], activeIndex: 0 }, size: 280, open: true, collapsible: true },
+  };
+  const normalizedDisplaced = pruneAndNormalizeDockLayout(displacedStage);
+  expect(collectNodePanels(normalizedDisplaced.center)).toContain("stage");
+  expect(normalizedDisplaced.left).toBeUndefined();
+  expect(deserializeDockState(serializeDockState({ version: 1, locked: false, layout: displacedStage }))).not.toBeNull();
 });
 
 test("DockLayoutManager persists free layout & locked state, migrates legacy v1 payloads, and rejects corrupted payloads", async () => {

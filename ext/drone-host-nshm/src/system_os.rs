@@ -300,16 +300,175 @@ fn image_mime_for_path(path: &Path) -> Option<&'static str> {
     }
 }
 
+fn is_safe_static_svg(bytes: &[u8]) -> bool {
+    let Ok(raw) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    let mut s = raw.trim_start_matches('\u{feff}').trim_start();
+    // Skip XML prolog and comments before checking the root <svg> element
+    loop {
+        if let Some(rest) = s.strip_prefix("<?") {
+            let Some(end) = rest.find("?>") else {
+                return false;
+            };
+            s = rest[end + 2..].trim_start();
+        } else if let Some(rest) = s.strip_prefix("<!--") {
+            let Some(end) = rest.find("-->") else {
+                return false;
+            };
+            s = rest[end + 3..].trim_start();
+        } else {
+            break;
+        }
+    }
+    let lower_head: String = s.chars().take(5).collect::<String>().to_ascii_lowercase();
+    if !lower_head.starts_with("<svg") {
+        return false;
+    }
+    if let Some(next_ch) = lower_head.as_bytes().get(4) {
+        if !matches!(next_ch, b' ' | b'\t' | b'\r' | b'\n' | b'>' | b'/') {
+            return false;
+        }
+    } else {
+        return false;
+    }
+
+    let lower = raw.to_ascii_lowercase();
+    for forbidden in [
+        "<!entity",
+        "<!doctype",
+        "<script",
+        "</script",
+        "<foreignobject",
+        "<iframe",
+        "<object",
+        "<embed",
+        "<applet",
+        "javascript:",
+        "vbscript:",
+        "data:text/html",
+        "file://",
+        "@import",
+    ] {
+        if lower.contains(forbidden) {
+            return false;
+        }
+    }
+    let b = lower.as_bytes();
+    // Reject SVG animation tags (<animate*>, <set>) and inline event handlers (on*=)
+    for i in 0..b.len() {
+        if b[i] == b'<' {
+            let rest = &lower[i + 1..];
+            if rest.starts_with("animate")
+                || (rest.starts_with("set")
+                    && rest
+                        .as_bytes()
+                        .get(3)
+                        .is_some_and(|c| matches!(c, b' ' | b'\t' | b'\r' | b'\n' | b'>' | b'/')))
+            {
+                return false;
+            }
+        }
+        if matches!(b[i], b' ' | b'\t' | b'\r' | b'\n' | b'/')
+            && i + 4 < b.len()
+            && b[i + 1] == b'o'
+            && b[i + 2] == b'n'
+            && b[i + 3].is_ascii_alphabetic()
+        {
+            let mut j = i + 3;
+            while j < b.len() && b[j].is_ascii_alphabetic() {
+                j += 1;
+            }
+            while j < b.len() && b[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < b.len() && b[j] == b'=' {
+                return false;
+            }
+        }
+    }
+    // Reject external/entity-obfuscated URIs in href=, src=, and url(...)
+    for needle in ["href=", "src=", "url("] {
+        let mut search = lower.as_str();
+        while let Some(pos) = search.find(needle) {
+            let after = &search[pos + needle.len()..];
+            let trimmed = after
+                .trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '"' || c == '\'');
+            let is_safe_ref = trimmed.starts_with('#')
+                || trimmed.starts_with("data:image/png;base64,")
+                || trimmed.starts_with("data:image/jpeg;base64,")
+                || trimmed.starts_with("data:image/jpg;base64,")
+                || trimmed.starts_with("data:image/webp;base64,")
+                || trimmed.starts_with("data:image/gif;base64,");
+            if !is_safe_ref {
+                return false;
+            }
+            search = after;
+        }
+    }
+    true
+}
+
+fn verify_image_magic(mime: &str, bytes: &[u8]) -> Result<(), String> {
+    let valid = match mime {
+        "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "image/jpeg" => bytes.len() >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff,
+        "image/webp" => bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP",
+        "image/gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
+        "image/bmp" => bytes.starts_with(b"BM"),
+        "image/x-icon" => bytes.starts_with(&[0, 0, 1, 0]) || bytes.starts_with(&[0, 0, 2, 0]),
+        "image/svg+xml" => is_safe_static_svg(bytes),
+        _ => false,
+    };
+    if !valid {
+        return Err("image content does not match format or contains unsafe content".into());
+    }
+    Ok(())
+}
+
 fn read_local_image_data_url_sync(raw: &str) -> Result<String, String> {
+    use std::io::Read as _;
+
+    if Path::new(raw)
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err("image path must not contain '..' traversal".into());
+    }
     let canonical = validate_open_local_path(raw)?;
     let mime = image_mime_for_path(&canonical)
-        .or_else(|| image_mime_for_path(Path::new(raw)))
         .ok_or_else(|| "unsupported image format".to_owned())?;
-    let meta = std::fs::metadata(&canonical).map_err(|e| e.to_string())?;
+
+    let mut open_opts = std::fs::OpenOptions::new();
+    open_opts.read(true);
+    #[cfg(unix)]
+    open_opts.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+
+    let file = open_opts.open(&canonical).map_err(|e| e.to_string())?;
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("image path must point to a regular file".into());
+    }
+    if meta.len() == 0 {
+        return Err("image file is empty".into());
+    }
     if meta.len() > MAX_LOCAL_IMAGE_BYTES {
         return Err("image file exceeds 20 MiB preview limit".into());
     }
-    let bytes = std::fs::read(&canonical).map_err(|e| e.to_string())?;
+
+    let cap = (meta.len() as usize).min(MAX_LOCAL_IMAGE_BYTES as usize);
+    let mut bytes = Vec::with_capacity(cap);
+    file.take(MAX_LOCAL_IMAGE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.is_empty() {
+        return Err("image file is empty".into());
+    }
+    if bytes.len() as u64 > MAX_LOCAL_IMAGE_BYTES {
+        return Err("image file exceeds 20 MiB preview limit".into());
+    }
+    verify_image_magic(mime, &bytes)?;
+
     let encoded = BASE64_STANDARD.encode(&bytes);
     Ok(format!("data:{mime};base64,{encoded}"))
 }
@@ -649,6 +808,58 @@ mod tests {
         std::fs::write(&txt, b"plain text").unwrap();
         assert!(read_local_image_data_url_sync(txt.to_str().unwrap()).is_err());
         assert!(read_local_image_data_url_sync("relative/plot.png").is_err());
+
+        // Reject spoofed magic bytes (text disguised as .png)
+        let spoofed = dir.join("secret.png");
+        std::fs::write(&spoofed, b"{\"apiKey\":\"sk-secret\"}").unwrap();
+        assert!(read_local_image_data_url_sync(spoofed.to_str().unwrap()).is_err());
+
+        // Reject '..' traversal segments
+        let traversal = format!("{}/../{}", dir.display(), "plot.png");
+        assert!(read_local_image_data_url_sync(&traversal).is_err());
+
+        // Reject symlink extension spoofing (secret.png -> notes.txt) and FIFO without hanging
+        #[cfg(unix)]
+        {
+            let link_spoof = dir.join("leak.png");
+            std::os::unix::fs::symlink(&txt, &link_spoof).unwrap();
+            assert!(read_local_image_data_url_sync(link_spoof.to_str().unwrap()).is_err());
+
+            let fifo = dir.join("pipe.png");
+            let fifo_c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+            let rc = unsafe { libc::mkfifo(fifo_c.as_ptr(), 0o600) };
+            assert_eq!(rc, 0, "mkfifo should succeed");
+            assert!(read_local_image_data_url_sync(fifo.to_str().unwrap()).is_err());
+        }
+
+        // Static SVG is accepted while active/external/XXE SVGs are rejected
+        let safe_svg = dir.join("chart.svg");
+        std::fs::write(
+            &safe_svg,
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>",
+        )
+        .unwrap();
+        assert!(
+            read_local_image_data_url_sync(safe_svg.to_str().unwrap())
+                .expect("safe static svg")
+                .starts_with("data:image/svg+xml;base64,")
+        );
+
+        for (name, payload) in [
+            ("xss_script.svg", "<svg><script>alert(1)</script></svg>"),
+            ("xss_event.svg", "<svg onload=\"alert(1)\"><rect/></svg>"),
+            ("xss_foreign.svg", "<svg><foreignObject><body/></foreignObject></svg>"),
+            ("xss_xxe.svg", "<!DOCTYPE svg [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><svg>&x;</svg>"),
+            ("xss_ext.svg", "<svg><image href=\"https://evil.test/track.png\"/></svg>"),
+            ("xss_anim.svg", "<svg><animate attributeName=\"href\" values=\"javascript:alert(1)\"/></svg>"),
+        ] {
+            let bad_svg = dir.join(name);
+            std::fs::write(&bad_svg, payload.as_bytes()).unwrap();
+            assert!(
+                read_local_image_data_url_sync(bad_svg.to_str().unwrap()).is_err(),
+                "expected {name} to be rejected"
+            );
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }

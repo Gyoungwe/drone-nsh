@@ -19,15 +19,19 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   nbsp: " ",
 };
 
+function isValidUnicodeScalar(cp: number): boolean {
+  return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff);
+}
+
 function decodeBasicEntities(value: string): string {
   return value
     .replace(/&#x([0-9a-f]+);?/gi, (_, hex: string) => {
       const cp = Number.parseInt(hex, 16);
-      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+      return isValidUnicodeScalar(cp) ? String.fromCodePoint(cp) : "";
     })
     .replace(/&#(\d+);?/g, (_, dec: string) => {
       const cp = Number.parseInt(dec, 10);
-      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+      return isValidUnicodeScalar(cp) ? String.fromCodePoint(cp) : "";
     })
     .replace(/&([a-z]+);?/gi, (full, name: string) => NAMED_ENTITIES[name.toLowerCase()] ?? full);
 }
@@ -52,9 +56,9 @@ function sanitizeCssBlock(css: string): string {
     .replace(/url\s*\(\s*(['"]?)(?!data:image\/(?:png|jpeg|jpg|webp|gif);base64,)[^)]*\1\s*\)/gi, "none");
 }
 
-function sanitizeHtmlTagAttributes(html: string): string {
+function sanitizeHtmlTagAttributes(html: string, restrictExternalSrc = false): string {
   return html.replace(
-    /<([a-zA-Z][a-zA-Z0-9:-]*)((?:[\s/][^>]*)?)>/g,
+    /<([a-zA-Z][a-zA-Z0-9:-]*)((?:[\s/](?:"[^"]*"|'[^']*'|[^>"'])*)?)>/g,
     (_full, tagName: string, rawAttrs: string) => {
       if (!rawAttrs) return `<${tagName}>`;
       const selfClose = /\/\s*$/.test(rawAttrs) ? "/" : "";
@@ -66,8 +70,8 @@ function sanitizeHtmlTagAttributes(html: string): string {
       while ((match = attrPattern.exec(attrSource)) !== null) {
         const name = match[1]!;
         const lower = name.toLowerCase();
-        // Strip all inline event handlers (onclick, onerror, onload, ...)
-        if (lower.startsWith("on")) continue;
+        // Strip all inline event handlers (onclick, onerror, onload, ...) and srcdoc
+        if (lower.startsWith("on") || lower === "srcdoc") continue;
         const val = match[2] ?? match[3] ?? match[4];
         if (val !== undefined) {
           const decodedCompact = decodeBasicEntities(val).replace(/[\u0000-\u0020]+/g, "");
@@ -79,10 +83,13 @@ function sanitizeHtmlTagAttributes(html: string): string {
             lower === "formaction"
           ) {
             const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(decodedCompact);
-            if (hasScheme) {
+            const isProtocolRelative = decodedCompact.startsWith("//");
+            if (hasScheme || isProtocolRelative) {
               const allowedData =
                 /^data:image\/(?:jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(decodedCompact);
-              const allowedHttp = /^https?:/i.test(decodedCompact);
+              const allowExternalHttp =
+                !restrictExternalSrc || (lower === "href" && tagName.toLowerCase() === "a");
+              const allowedHttp = allowExternalHttp && /^https?:/i.test(decodedCompact);
               if (!allowedData && !allowedHttp) continue;
             }
           }
@@ -92,7 +99,8 @@ function sanitizeHtmlTagAttributes(html: string): string {
           ) {
             continue;
           }
-          kept.push(`${name}="${val.replace(/"/g, "&quot;")}"`);
+          const safeVal = val.replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+          kept.push(`${name}="${safeVal}"`);
         } else {
           kept.push(name);
         }
@@ -139,13 +147,14 @@ function sanitizeStitchedPageBody(html: string): string {
 
 export function sanitizeHtmlPreviewFragment(raw: string): string {
   const stripped = stripPatternLoop(raw, [
+    /<!--[\s\S]*?(?:-->|$)/g,
+    /<!(?:doctype|entity)[^>]*>/gi,
     /<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)/gi,
     /<\/?script\b[^>]*>/gi,
-    /<(iframe|object|applet|form|foreignObject)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,
-    /<\/?(?:iframe|object|embed|applet|base|form|foreignObject)\b[^>]*\/?>/gi,
-    /<meta\b[^>]*http-equiv\s*=[^>]*>/gi,
+    /<(iframe|object|applet|form|foreignObject|animate\w*|set)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,
+    /<\/?(?:iframe|object|embed|applet|base|link|meta|form|foreignObject|animate\w*|set)\b[^>]*\/?>/gi,
   ]).replace(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi, (_full, css: string) => `<style>${sanitizeCssBlock(css)}</style>`);
-  return sanitizeHtmlTagAttributes(stripped);
+  return sanitizeHtmlTagAttributes(stripped, true);
 }
 
 const PREVIEW_CSP_META =
@@ -156,7 +165,11 @@ export function buildSandboxedHtmlPreview(rawContent: string, isSvg = false): st
   if (isSvg) {
     return `<!doctype html><html><head><meta charset="utf-8">${PREVIEW_CSP_META}<style>html,body{margin:0;padding:12px;background:#ffffff;display:flex;justify-content:center;align-items:flex-start;box-sizing:border-box;}svg{max-width:100%;height:auto;}</style></head><body>${safe}</body></html>`;
   }
-  if (/<head\b[^>]*>/i.test(safe)) return safe.replace(/<head\b[^>]*>/i, (tag) => `${tag}${PREVIEW_CSP_META}`);
+  const headMatch = /<head\b[^>]*>/i.exec(safe);
+  if (headMatch && headMatch.index !== undefined) {
+    const insertPos = headMatch.index + headMatch[0].length;
+    return `${safe.slice(0, insertPos)}${PREVIEW_CSP_META}${safe.slice(insertPos)}`;
+  }
   return `<!doctype html><html><head><meta charset="utf-8">${PREVIEW_CSP_META}</head><body>${safe}</body></html>`;
 }
 

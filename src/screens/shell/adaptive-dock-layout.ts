@@ -296,6 +296,7 @@ export function estimatePanelWidths(
  *   5. Rebalance remaining split sizes so no panel is ever squeezed below its minWidth.
  */
 export function computeAdaptiveLayout(input: AdaptiveLayoutInput): AdaptiveLayoutResult {
+  const windowWidth = Number.isFinite(input.windowWidth) && input.windowWidth > 0 ? input.windowWidth : 1280;
   const iconRailWidth = input.iconRailWidth ?? DEFAULT_ICON_RAIL_WIDTH;
   const dockGap = input.dockGap ?? DEFAULT_DOCK_GAP;
   const outerPadding = input.outerPadding ?? DEFAULT_OUTER_HORIZONTAL_PADDING;
@@ -309,7 +310,7 @@ export function computeAdaptiveLayout(input: AdaptiveLayoutInput): AdaptiveLayou
     const leftUsed = sidebarExpanded ? input.sidebarWidth : iconRailWidth;
     const rightUsed = inspectorVisible ? input.inspectorWidth : 0;
     const handles = dockGap * (inspectorVisible ? 2 : 1);
-    return Math.max(0, input.windowWidth - outerPadding - leftUsed - rightUsed - handles);
+    return Math.max(0, windowWidth - outerPadding - leftUsed - rightUsed - handles);
   };
 
   const requiredWidth = computeDockRequiredWidth(layout, dockGap);

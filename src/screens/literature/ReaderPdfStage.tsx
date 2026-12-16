@@ -19,32 +19,12 @@ import {
   type PdfZoomPreset,
 } from "./LiteratureReaderToolbar";
 import { RefinedTextView, type RefinedFontSize } from "./RefinedTextView";
+import type { ReaderPdfPageData } from "./refined-blocks";
 import { lt } from "./strings";
 
 export interface ReaderPdfStageProps {
   readonly paper: LiteratureRecord;
-  readonly pdfPage?: {
-    number: number;
-    pages: number;
-    html: string;
-    text?: string;
-    blocks?: readonly {
-      readonly id?: string;
-      readonly kind: "heading" | "subheading" | "paragraph" | "code" | "list" | "caption" | "figure";
-      readonly level?: 1 | 2 | 3;
-      readonly text?: string;
-      readonly items?: readonly string[];
-      readonly src?: string;
-      readonly caption?: string;
-      readonly label?: string;
-    }[];
-    figures?: readonly {
-      readonly id?: string;
-      readonly src: string;
-      readonly caption?: string;
-      readonly label?: string;
-    }[];
-  } | null;
+  readonly pdfPage?: ReaderPdfPageData | null;
   readonly effectivePdfHtml: string | undefined;
   readonly previewLoading?: boolean;
   readonly previewError?: string | null;

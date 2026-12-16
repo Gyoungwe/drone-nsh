@@ -1,6 +1,7 @@
 import { describe, expect, test } from "nsh/test";
 import { resolveLocalImageSrc, toFileImageSrc } from "./ArtifactImagePreview";
 import { computeArtifactPreviewHeight } from "./ArtifactPreviewSlot";
+import { decoratePreviewHtml } from "../screens/literature/LazyArtifactWebView";
 import {
   buildHtmlPreviewDocument,
   detectArtifactFormat,
@@ -171,6 +172,20 @@ describe("image data-URL resolution and full-size preview height", () => {
 
     const fallback = await resolveLocalImageSrc("/research/plot.png", {});
     expect(fallback).toEqual({ src: toFileImageSrc("/research/plot.png"), error: null });
+
+    // Reject unsafe data URIs, javascript: URIs, and '..' traversal without falling back to toFileImageSrc
+    for (const bad of [
+      "data:image/svg+xml,<svg onload=alert(1)>",
+      "data:text/html,<script>alert(1)</script>",
+      "javascript:alert(1)",
+      "/research/../etc/passwd",
+      "file:///research/../etc/passwd",
+      "/research/bad\0img.png",
+    ]) {
+      const res = await resolveLocalImageSrc(bad, {});
+      expect(res.src).toBeNull();
+      expect(res.error).not.toBeNull();
+    }
   });
 
   test("computeArtifactPreviewHeight fills tall viewports instead of capping JSON at 440px", () => {
@@ -273,5 +288,20 @@ describe("JSON, fenced code, and HTML/SVG helpers", () => {
     expect(htmlDoc).toContain("<h1>Hi</h1>");
     expect(htmlDoc).not.toMatch(/<script/i);
     expect(htmlDoc).not.toMatch(/onclick|javascript/i);
+
+    // Resist CSP comment-injection bypass, <link>/<animate>/<set>, quoted '>' attribute breakout, and external src
+    const adversarial =
+      '<!-- <head> --><html><head><link rel="stylesheet" href="https://evil.test/x.css"></head><body>' +
+      '<img title="a>b" onerror="alert(1)" src="https://evil.test/track.png">' +
+      '<svg><animate attributeName="href" values="javascript:alert(1)"/><use xlink:href="https://evil.test/s.svg#x"/></svg>' +
+      "</body></html>";
+    const hardened = buildHtmlPreviewDocument(adversarial, false);
+    expect(hardened).not.toContain("<!--");
+    expect(hardened).toContain("<head><meta http-equiv=\"Content-Security-Policy\"");
+    expect(hardened).not.toMatch(/<link\b|<animate\b|onerror|evil\.test|javascript:/i);
+
+    // Sandboxed HTML previews never receive injected PDF selection scripts
+    const decoratedHtml = decoratePreviewHtml(hardened, { kind: "html" });
+    expect(decoratedHtml).not.toMatch(/<script/i);
   });
 });

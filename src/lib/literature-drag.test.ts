@@ -126,6 +126,9 @@ test("formatComposerDropHint & isValidLocalPdfPath handle ZH/EN copy and local p
   expect(isValidLocalPdfPath("file:///Users/a/paper.pdf")).toBe(true);
   expect(isValidLocalPdfPath("~/papers/p.pdf")).toBe(true);
   expect(isValidLocalPdfPath("https://example.com/p.pdf")).toBe(false);
+  expect(isValidLocalPdfPath("/Users/a/../../etc/passwd")).toBe(false);
+  expect(isValidLocalPdfPath("file:///Users/a/../secret.pdf")).toBe(false);
+  expect(isValidLocalPdfPath("/Users/a/bad\0.pdf")).toBe(false);
   expect(isValidLocalPdfPath("")).toBe(false);
   expect(isValidLocalPdfPath(undefined)).toBe(false);
 });

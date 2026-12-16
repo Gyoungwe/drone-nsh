@@ -5,13 +5,23 @@ import { MetaTag, V2Button } from "../primitives";
 import { decodeFileUri } from "../screens/conversation/attachment-format";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 
+const SAFE_RASTER_DATA_IMAGE_RE =
+  /^data:image\/(?:png|jpeg|jpg|webp|gif|bmp|x-icon);base64,[A-Za-z0-9+/=]+$/i;
+const SAFE_NATIVE_DATA_IMAGE_RE =
+  /^data:image\/(?:png|jpeg|jpg|webp|gif|bmp|x-icon|svg\+xml);base64,[A-Za-z0-9+/=]+$/i;
+
 export function isAbsoluteLocalPath(path: string): boolean {
-  return /^(?:\/(?!\/)|[A-Za-z]:[\\/])/.test(path) && !path.includes("\0") && !path.split(/[\\/]/).includes("..");
+  return (
+    /^(?:\/(?!\/)|[A-Za-z]:[\\/])/.test(path) &&
+    !/[\u0000-\u001f\u007f]/.test(path) &&
+    !path.split(/[\\/]/).includes("..")
+  );
 }
 
 export function toFileImageSrc(path: string): string {
   const normalized = path.replace(/\\/g, "/");
-  if (normalized.startsWith("data:") || normalized.startsWith("file://")) return normalized;
+  if (SAFE_RASTER_DATA_IMAGE_RE.test(normalized)) return normalized;
+  if (normalized.startsWith("file://")) return normalized;
   return normalized.startsWith("/") ? `file://${encodeURI(normalized)}` : `file:///${encodeURI(normalized)}`;
 }
 
@@ -22,7 +32,8 @@ type NativeImageReader = {
 /**
  * Resolves a local image file path into a `data:<mime>;base64,...` URI via native `SystemOs`
  * so `<Image>` renders arbitrary workspace images without tripping `nsh`'s `file://` fs capability gate.
- * Falls back to `toFileImageSrc` when native reading is unavailable (e.g. headless mock tests).
+ * Falls back to `toFileImageSrc` only for validated local paths when native reading is unavailable
+ * (e.g. headless mock tests).
  */
 export async function resolveLocalImageSrc(
   rawPath: string,
@@ -32,14 +43,20 @@ export async function resolveLocalImageSrc(
   if (!trimmed) {
     return { src: null, error: "Empty image path" };
   }
-  if (/^data:image\//i.test(trimmed)) {
-    return { src: trimmed, error: null };
+  if (/^data:/i.test(trimmed)) {
+    if (SAFE_RASTER_DATA_IMAGE_RE.test(trimmed)) {
+      return { src: trimmed, error: null };
+    }
+    return { src: null, error: "Unsupported image data URI" };
   }
   const decoded = decodeFileUri(trimmed);
-  if (decoded && isAbsoluteLocalPath(decoded) && typeof reader?.readImageDataUrl === "function") {
+  if (!decoded || !isAbsoluteLocalPath(decoded)) {
+    return { src: null, error: "Invalid image path" };
+  }
+  if (typeof reader?.readImageDataUrl === "function") {
     try {
       const dataUrl = await reader.readImageDataUrl(decoded);
-      if (typeof dataUrl === "string" && dataUrl.startsWith("data:image/")) {
+      if (typeof dataUrl === "string" && SAFE_NATIVE_DATA_IMAGE_RE.test(dataUrl)) {
         return { src: dataUrl, error: null };
       }
       return { src: null, error: "Unsupported image data returned" };
@@ -48,7 +65,7 @@ export async function resolveLocalImageSrc(
       return { src: null, error: msg };
     }
   }
-  return { src: toFileImageSrc(trimmed), error: null };
+  return { src: toFileImageSrc(decoded), error: null };
 }
 
 export interface ArtifactImagePreviewProps {

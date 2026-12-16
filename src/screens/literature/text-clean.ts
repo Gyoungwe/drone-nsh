@@ -41,25 +41,40 @@ const HTML_NAMED_ENTITIES: Readonly<Record<string, string>> = {
   hellip: "…",
 };
 
+function isValidScalarCodePoint(cp: number): boolean {
+  return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff);
+}
+
 export function decodeHtmlEntities(input: string): string {
   if (!input || !input.includes("&")) return input;
   return input
     .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => {
       const cp = Number.parseInt(hex, 16);
-      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+      return isValidScalarCodePoint(cp) ? String.fromCodePoint(cp) : "";
     })
     .replace(/&#(\d+);/g, (_, dec: string) => {
       const cp = Number.parseInt(dec, 10);
-      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+      return isValidScalarCodePoint(cp) ? String.fromCodePoint(cp) : "";
     })
     .replace(/&([a-z]+);/gi, (full, name: string) => HTML_NAMED_ENTITIES[name.toLowerCase()] ?? full);
 }
 
+const KNOWN_BLOCK_TAGS =
+  "(?:p|jats:p|sec|jats:sec|div|section|li|ul|ol|h[1-6]|jats:title|title|abstract|jats:abstract|blockquote|caption|figcaption)";
+const KNOWN_INLINE_TAGS =
+  "(?:[a-z][a-z0-9_-]*:[a-z][a-z0-9:_-]*|i|em|b|strong|sub|sup|span|a|u|s|small|big|code|tt|font|italic|bold|sc|monospace|underline|overline|strike|styled-content|named-content|ext-link|xref|label|abbrev|inline-formula|tex-math|alternatives|mml:[a-z0-9_-]+|p|sec|div|section|li|ul|ol|h[1-6]|title|abstract|blockquote|caption|figcaption|br|hr)";
+const STRICT_ATTR_LIST =
+  "(?:\\s+[a-zA-Z_:][a-zA-Z0-9_.:-]*\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s\"'=<>`]+))*\\s*";
+const BLOCK_OPEN_RE = new RegExp(`<${KNOWN_BLOCK_TAGS}${STRICT_ATTR_LIST}\\/?>`, "gi");
+const BLOCK_CLOSE_RE = new RegExp(`<\\/${KNOWN_BLOCK_TAGS}\\s*>`, "gi");
+const INLINE_OPEN_RE = new RegExp(`<${KNOWN_INLINE_TAGS}${STRICT_ATTR_LIST}\\/?>`, "gi");
+const INLINE_CLOSE_RE = new RegExp(`<\\/${KNOWN_INLINE_TAGS}\\s*>`, "gi");
+
 /**
- * Strips raw HTML / JATS XML tags:
+ * Strips raw HTML / JATS XML tags without eating scientific inequalities like `x <alpha and beta> 0`
+ * or `k <i and j> n`:
  * - Block tags (`<p>`, `<jats:p>`, `<sec>`, `<jats:sec>`, `<br>`) become paragraph breaks when appropriate.
- * - Inline tags (`<i>`, `<em>`, `<sub>`, `<sup>`, `<jats:italic>`, `<jats:sub>`, `<jats:sup>`, `<span>`, `<b>`, `<strong>`, etc.)
- *   are removed completely without inserting newlines.
+ * - Inline tags (`<i>`, `<em>`, `<sub>`, `<sup>`, `<jats:italic>`, etc.) are removed with zero newline insertion.
  */
 function stripAcademicMarkup(raw: string, preserveBlocks: boolean): string {
   let out = raw.replace(/\r\n?/g, "\n");
@@ -67,17 +82,16 @@ function stripAcademicMarkup(raw: string, preserveBlocks: boolean): string {
   out = out
     .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, " ")
     .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ");
-  // Remove leading JATS <jats:title>Abstract</jats:title> style boilerplate only when block-separated
   if (preserveBlocks) {
     out = out
-      .replace(/<\/(?:p|jats:p|sec|jats:sec|div|section|li|h[1-6]|jats:title)>/gi, "\n\n")
-      .replace(/<(?:p|jats:p|sec|jats:sec|div|section|li|h[1-6]|jats:title)\b[^>]*>/gi, "\n\n")
+      .replace(BLOCK_CLOSE_RE, "\n\n")
+      .replace(BLOCK_OPEN_RE, "\n\n")
       .replace(/<br\s*\/?>/gi, "\n");
   } else {
     out = out.replace(/<br\s*\/?>/gi, " ");
   }
-  // Strip all remaining inline HTML/JATS/XML tags with ZERO newline insertion
-  out = out.replace(/<\/?[a-zA-Z][a-zA-Z0-9:_-]*(?:\s[^<>]*)?\/?>/g, "");
+  // Strip known HTML/JATS/MathML/namespaced tags only (preserving math inequalities)
+  out = out.replace(INLINE_OPEN_RE, "").replace(INLINE_CLOSE_RE, "");
   return decodeHtmlEntities(out);
 }
 

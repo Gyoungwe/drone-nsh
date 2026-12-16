@@ -82,12 +82,12 @@ export function normalizePanelWeights(weights: readonly number[]): number[] {
   return normalized;
 }
 
-function pruneNode(node: DockNode | undefined | null, seen: Set<string>): DockNode | null {
+function pruneNode(node: DockNode | undefined | null, seen: Set<string>, allowStage = true): DockNode | null {
   if (!node) return null;
   if (node.type === "tabs") {
     const remaining: DockPanelId[] = [];
     for (const p of node.panels) {
-      if (isDockPanelId(p) && !seen.has(p)) {
+      if (isDockPanelId(p) && (allowStage || p !== "stage") && !seen.has(p)) {
         seen.add(p);
         remaining.push(p);
       }
@@ -108,7 +108,7 @@ function pruneNode(node: DockNode | undefined | null, seen: Set<string>): DockNo
   let hadAnyExplicitSize = false;
 
   for (let i = 0; i < node.children.length; i++) {
-    const pruned = pruneNode(node.children[i], seen);
+    const pruned = pruneNode(node.children[i], seen, allowStage);
     if (!pruned) continue;
     const rawSize = node.sizes?.[i] ?? null;
     const validSize = typeof rawSize === "number" && Number.isFinite(rawSize) && rawSize > 0 ? rawSize : null;
@@ -160,7 +160,7 @@ function pruneEdgeDock(
   if (!region) return undefined;
   const open = Boolean(region.open);
   if (options.dropWhenClosed && !open) return undefined;
-  const prunedLayout = pruneNode(region.layout, seen);
+  const prunedLayout = pruneNode(region.layout, seen, false);
   if (!prunedLayout) return undefined;
   const rawSize = typeof region.size === "number" && Number.isFinite(region.size) ? region.size : options.defaultSize;
   return {

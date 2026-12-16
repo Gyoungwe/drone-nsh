@@ -159,4 +159,16 @@ test("computeAdaptiveLayout rebalances aggressive fixed pixel split sizes so no 
   expect(result.panelWidths.literature!).toBeGreaterThanOrEqual(PANEL_MIN_WIDTHS.literature);
   expect(result.panelWidths.stage!).toBeGreaterThanOrEqual(PANEL_MIN_WIDTHS.stage);
   expect(result.panelWidths.literature! + result.panelWidths.stage! + 8).toBe(result.dockAvailableWidth);
+
+  // Non-finite windowWidth falls back cleanly without propagating NaN
+  const nanResult = computeAdaptiveLayout({
+    windowWidth: Number.NaN,
+    layout: aggressiveLayout,
+    sidebarOpen: false,
+    sidebarWidth: 248,
+    inspectorOpen: false,
+    inspectorWidth: 296,
+  });
+  expect(Number.isFinite(nanResult.dockAvailableWidth)).toBe(true);
+  expect(nanResult.dockAvailableWidth).toBeGreaterThan(0);
 });

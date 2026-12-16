@@ -102,6 +102,23 @@ describe("Item #513 Literature Reader performance, typography, wrapping & adapti
     expect(structured.map((b) => b.kind)).toEqual(["heading", "paragraph", "code", "list", "figure"]);
     expect(structured[4]!.src).toBe(tinyPng);
 
+    // Backend contract compatibility (`imageUrl` + `text`) and strict image URI allowlist
+    const backendContract = buildStructuredRefinedBlocks({
+      paper,
+      page: 4,
+      blocks: [
+        { kind: "heading", level: 4, text: "3. Results" },
+        { kind: "figure", imageUrl: tinyPng, text: "Fig. 2. Backend figure via imageUrl." },
+        { kind: "figure", imageUrl: "javascript:alert(1)", text: "XSS figure" },
+        { kind: "figure", src: "file:///etc/passwd", caption: "Local file figure" },
+        { kind: "figure", src: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=", caption: "SVG figure" },
+      ],
+    });
+    expect(backendContract.map((b) => b.kind)).toEqual(["heading", "figure"]);
+    expect(backendContract[0]!.level).toBe(3);
+    expect(backendContract[1]!.src).toBe(tinyPng);
+    expect(backendContract[1]!.caption).toBe("Fig. 2. Backend figure via imageUrl.");
+
     // Fallback plain text + HTML image smartly segments without flattening into a single brick
     const fallbackText = [
       "1. Introduction",
@@ -161,6 +178,14 @@ describe("Item #513 Literature Reader performance, typography, wrapping & adapti
     expect(paras.length).toBe(2);
     expect(paras[0]).not.toContain("\n");
     expect(paras[1]).toBe("These findings confirm relaxed purifying selection.");
+
+    // Preserve scientific inequalities and strip lone UTF-16 surrogates
+    expect(cleanLiteratureTitle("Selection when x <alpha and beta> 0 and k <i and j> n")).toBe(
+      "Selection when x <alpha and beta> 0 and k <i and j> n",
+    );
+    expect(cleanLiteratureAbstract("Significant at q <p and r> 0 &#xD800;end")).toBe(
+      "Significant at q <p and r> 0 end",
+    );
   });
 
   test("4 & 6. Adaptive rail auto-collapses on narrow container (<860px) and page flips keep status badge steady", async () => {

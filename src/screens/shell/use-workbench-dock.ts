@@ -135,8 +135,11 @@ export function useWorkbenchDock(opts: UseWorkbenchDockOptions) {
   });
 
   const openMenuPanels = computed<ReadonlySet<DockPanelId>>(() => {
+    const cur = userDockLayout();
     const set = new Set<DockPanelId>(["stage"]);
-    for (const p of collectNodePanels(userDockLayout().center)) set.add(p as DockPanelId);
+    for (const p of collectNodePanels(cur.center)) set.add(p as DockPanelId);
+    if (cur.left?.open) for (const p of collectNodePanels(cur.left.layout)) set.add(p as DockPanelId);
+    if (cur.right?.open) for (const p of collectNodePanels(cur.right.layout)) set.add(p as DockPanelId);
     if (isTerminalOpen()) set.add("terminal");
     if (opts.desktopInspectorOpen() || inspectorDockedInArea()) set.add("inspector");
     return set;
@@ -254,15 +257,25 @@ export function useWorkbenchDock(opts: UseWorkbenchDockOptions) {
     const nextTermOpen = layoutContainsPanel(cleaned, "terminal");
     if (nextTermOpen !== isTerminalOpen()) syncTerminalOpen(nextTermOpen);
 
-    if (adaptive().adjustments.includes("folded-split-to-tabs")) {
-      const prevSet = new Set(collectNodePanels(userDockLayout().center));
-      const nextSet = new Set(collectNodePanels(cleaned.center));
+    const adjs = adaptive().adjustments;
+    if (adjs.includes("folded-split-to-tabs") || adjs.includes("folded-edge-dock")) {
+      const cur = userDockLayout();
+      const prevSet = new Set<string>([
+        ...collectNodePanels(cur.center),
+        ...(cur.left?.open ? collectNodePanels(cur.left.layout) : []),
+        ...(cur.right?.open ? collectNodePanels(cur.right.layout) : []),
+      ]);
+      const nextSet = new Set<string>([
+        ...collectNodePanels(cleaned.center),
+        ...(cleaned.left?.open ? collectNodePanels(cleaned.left.layout) : []),
+        ...(cleaned.right?.open ? collectNodePanels(cleaned.right.layout) : []),
+      ]);
       if (prevSet.size === nextSet.size && [...prevSet].every((p) => nextSet.has(p))) {
         const active = collectActiveDockPanels(cleaned.center)[0] ?? null;
         if (active) preferredActivePanel.set(active);
         return;
       }
-      let updated = userDockLayout();
+      let updated = cur;
       for (const p of prevSet) {
         if (!nextSet.has(p) && p !== "stage") updated = removePanelFromLayout(updated, p as DockPanelId);
       }

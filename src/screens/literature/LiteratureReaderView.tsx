@@ -16,6 +16,7 @@ import {
 import { ReaderOutlineTab } from "./ReaderOutlineTab";
 import { ReaderPdfStage } from "./ReaderPdfStage";
 import { ReaderTranslateTab } from "./ReaderTranslateTab";
+import type { ReaderPdfPageData } from "./refined-blocks";
 import { lt } from "./strings";
 import { cleanLiteratureTitle } from "./text-clean";
 import { useLiteratureReader } from "./use-literature-reader";
@@ -37,28 +38,7 @@ export interface LiteratureReaderViewProps {
   records: readonly LiteratureRecord[];
   stageWidth?: number;
   initialTab?: ReaderRightTab;
-  pdfPage?: {
-    number: number;
-    pages: number;
-    html: string;
-    text?: string;
-    blocks?: readonly {
-      readonly id?: string;
-      readonly kind: "heading" | "subheading" | "paragraph" | "code" | "list" | "caption" | "figure";
-      readonly level?: 1 | 2 | 3;
-      readonly text?: string;
-      readonly items?: readonly string[];
-      readonly src?: string;
-      readonly caption?: string;
-      readonly label?: string;
-    }[];
-    figures?: readonly {
-      readonly id?: string;
-      readonly src: string;
-      readonly caption?: string;
-      readonly label?: string;
-    }[];
-  } | null;
+  pdfPage?: ReaderPdfPageData | null;
   onPage?: (number: number) => void;
   previewLoading?: boolean;
   previewError?: string | null;
