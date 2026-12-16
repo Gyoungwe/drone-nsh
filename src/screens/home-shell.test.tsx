@@ -27,10 +27,26 @@ test("desktop 3-pane collapse/expand, slim TopBar without bots, 6-item sidebar, 
 
   await app.press("id:topbar-toggle-sidebar");
   expect(app.shows("id:workbench-sidebar")).toBe(false);
+  expect(app.shows("id:sidebar-icon-rail")).toBe(true);
+  expect(app.layout("id:workbench-left-panel")?.width).toBe(52);
   expect(app.layout("id:topbar-toggle-sidebar")?.x).toBe(sidebarToggleBefore!.x);
+
+  // Clicking nav icons inside the 52px collapsed icon rail still navigates cleanly
+  await app.press("id:sidebar-nav-literature");
+  expect(app.texts()).toContain("route:literature");
+  await app.press("id:sidebar-nav-home");
+  expect(app.texts()).toContain("route:home");
+
   await app.press("id:topbar-toggle-sidebar");
   expect(app.shows("id:workbench-sidebar")).toBe(true);
+  expect(app.shows("id:sidebar-icon-rail")).toBe(false);
   expect(app.layout("id:topbar-toggle-sidebar")?.x).toBe(sidebarToggleBefore!.x);
+
+  // System Settings lives in the bottom StatusBar
+  await app.press("id:statusbar-system-settings");
+  expect(app.texts()).toContain("route:settings");
+  await app.press("id:sidebar-nav-home");
+  expect(app.texts()).toContain("route:home");
 
   // Expand and collapse right inspector — right toggle horizontal position stays fixed too
   await app.press("id:topbar-toggle-inspector");
@@ -40,8 +56,13 @@ test("desktop 3-pane collapse/expand, slim TopBar without bots, 6-item sidebar, 
   expect(app.shows("id:workbench-inspector")).toBe(false);
   expect(app.layout("id:topbar-toggle-inspector")?.x).toBe(inspectorToggleBefore!.x);
 
-  // Clicking StatusBar project slot navigates to projects
-  await app.press("id:statusbar-project");
+  // Bottom StatusBar renders System Settings + multi-provider subscription logos & quotas (no redundant project slot)
+  expect(app.shows("id:statusbar-project")).toBe(false);
+  expect(app.shows("id:statusbar-logo-quota-0-anthropic")).toBe(true);
+  expect(app.shows("id:statusbar-logo-quota-1-openai")).toBe(true);
+  await app.press("id:statusbar-quota");
+  expect(app.texts()).toContain("route:settings");
+  await app.press("id:sidebar-nav-projects");
   expect(app.texts()).toContain("route:projects");
 });
 

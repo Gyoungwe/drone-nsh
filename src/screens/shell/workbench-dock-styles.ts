@@ -1,0 +1,77 @@
+import type { ViewStyle } from "nsh";
+import { palette, panelCardStyle, RADIUS } from "../../theme";
+
+export const ICON_RAIL_WIDTH = 52;
+export const DOCK_GAP = 8;
+export const DOCK_TAB_BAR_HEIGHT = 30;
+
+/** Outer desktop workspace container giving every panel identical top/bottom/edge insets. */
+export function workbenchBodyStyle(): ViewStyle {
+  return {
+    flex: 1,
+    minHeight: 0,
+    minWidth: 0,
+    paddingHorizontal: DOCK_GAP,
+    paddingTop: 4,
+    paddingBottom: DOCK_GAP,
+  };
+}
+
+/** Unified floating panel card shell for left sidebar/icon-rail and right inspector. */
+export function workbenchPanelCardStyle(): ViewStyle {
+  return {
+    ...panelCardStyle(),
+    flexDirection: "column",
+    minWidth: 0,
+    minHeight: 0,
+  };
+}
+
+/** Unified floating card frame applied to every DockArea group (`stage`, `literature`, `knowledge`, `inspector`, `terminal`). */
+export function dockGroupCardStyle(): ViewStyle {
+  return panelCardStyle();
+}
+
+/** Symmetrical 30px tab bar shared by all visible dock groups in multi-panel layouts, or collapsed in minimal single-stage mode. */
+export function dockTabBarStyle(hidden: boolean): ViewStyle {
+  if (hidden) {
+    return { height: 0, overflow: "hidden" };
+  }
+  return {
+    height: DOCK_TAB_BAR_HEIGHT,
+    backgroundColor: palette().surfaceSubtle,
+    borderBottomWidth: 1,
+    borderBottomColor: palette().border,
+    paddingHorizontal: 6,
+    flexDirection: "row",
+    alignItems: "center",
+  };
+}
+
+/** Transparent 8px breathing gap between top-level ResizablePanelGroup cards. */
+export function splitHandleStyle(): ViewStyle {
+  return {
+    backgroundColor: "transparent",
+    width: DOCK_GAP,
+  };
+}
+
+/** Transparent 8px breathing gap between DockArea split/edge cards. */
+export function dockHandleStyle(): ViewStyle {
+  return {
+    backgroundColor: "transparent",
+    width: DOCK_GAP,
+    height: DOCK_GAP,
+  };
+}
+
+/** Centered capsule grip inside resize handles (vertical 3x36 or horizontal 36x3). */
+export function resizeHandleGripStyle(axis: "horizontal" | "vertical"): ViewStyle {
+  const isHorizontalBar = axis === "vertical";
+  return {
+    width: isHorizontalBar ? 36 : 3,
+    height: isHorizontalBar ? 3 : 36,
+    borderRadius: RADIUS.pill,
+    backgroundColor: palette().borderStrong,
+  };
+}

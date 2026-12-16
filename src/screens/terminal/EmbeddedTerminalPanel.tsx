@@ -228,7 +228,7 @@ export function EmbeddedTerminalPanel(props: EmbeddedTerminalPanelProps) {
   const termLineHeight = () => Math.round(termFontSize() * 1.38);
 
   return (
-    <View testID={props.testID ?? "dock-panel-terminal"} style={{ flex: 1, minHeight: 0, backgroundColor: tt().background, borderTopWidth: 1, borderTopColor: tt().border, flexDirection: "column" }}>
+    <View testID={props.testID ?? "dock-panel-terminal"} style={{ flex: 1, minHeight: 0, backgroundColor: tt().background, flexDirection: "column" }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 8, paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: tt().border, backgroundColor: palette().surfaceSubtle, gap: 6 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flex: 1, minWidth: 0 }}>
           <Each of={ctrl.tabs()} key={(t) => t.id}>
@@ -258,7 +258,7 @@ export function EmbeddedTerminalPanel(props: EmbeddedTerminalPanelProps) {
               placement="top"
               offset={4}
               popupStyle={{ ...surfaceProps("floating"), borderRadius: RADIUS.overlay, borderWidth: 1, padding: 6, minWidth: 180, gap: 3 }}
-              trigger={<V2Button testID="terminal-ssh-menu-btn" variant="ghost" size="xs" onPress={() => sshMenuOpen.update((v) => !v)}>SSH ▾</V2Button>}
+              trigger={<V2Button testID="terminal-ssh-menu-btn" variant="ghost" size="xs">SSH ▾</V2Button>}
             >
               <View testID="terminal-ssh-menu" style={{ gap: 2 }}>
                 <Each of={props.computeHosts ?? []} key={(h) => h.id}>

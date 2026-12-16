@@ -134,7 +134,7 @@ describe("S3-24b ProjectsScreen & RightInspectorPane redesign", () => {
     await app.press("id:project-archive-confirm-btn");
     await app.waitFor("id:projects-empty-state");
     expect(app.shows("id:inspector-workspace-path")).toBe(false);
-    expect(app.texts().join("\n")).toContain("默认工作区");
+    expect(app.shows("id:statusbar-project")).toBe(false);
     expect(app.texts().join("\n")).not.toContain("/research/virome-pipeline");
   });
 

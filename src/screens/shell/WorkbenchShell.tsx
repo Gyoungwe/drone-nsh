@@ -1,15 +1,15 @@
-import { computed, effect, horizontalSizeClass, keymap, signal, Text, View, windowSize } from "nsh";
-import { Button, DockArea, ResizablePanel, ResizablePanelGroup, type DockAreaLayout, type DockAreaRef, type DockNode, type DockTab } from "nsh/base";
+import { computed, effect, horizontalSizeClass, keymap, signal, View, windowSize } from "nsh";
+import { DockArea, ResizablePanel, ResizablePanelGroup, type DockAreaLayout, type DockAreaRef, type DockNode, type DockTab } from "nsh/base";
 import { language, t } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
-import { EditorialSheet, UiIcon, V2Button } from "../../primitives";
+import { EditorialSheet } from "../../primitives";
 import { droneToast } from "../../primitives/ToastHost";
-import { palette, RADIUS, scaledFontSize, shellBackdropStyle, surfaceProps, terminalTheme } from "../../theme";
+import { palette, RADIUS, shellBackdropStyle, surfaceProps } from "../../theme";
 import { isNarrowShellWidth, PAGE } from "../../theme/page";
 import { MemorySources } from "../conversation/Sources";
 import { sessionTitle, workspaceLabel } from "../conversation/layout";
 import {
-  buildDockPresetLayout, DOCK_PANEL_LABELS, DOCK_PANEL_OPTIONS, DOCK_PRESETS,
+  buildDockPresetLayout, DOCK_PANEL_OPTIONS, DOCK_PRESETS,
   dockPanelBackIntoLayout, isSinglePanelMinimalLayout, loadPersistedDockState,
   restoreDefaultDockState, savePersistedDockState, tearOutPanelFromLayout,
   toggleBottomTerminalLayout, type DockPanelId, type DockPresetId,
@@ -17,10 +17,16 @@ import {
 import { clampLeftSidebarWidth, clampRightInspectorWidth, loadPersistedPanelWidths, saveLeftSidebarWidth, saveRightInspectorWidth } from "./layout-persistence";
 import { MobileTabBar } from "./MobileTabBar";
 import { RightInspectorPane, type ArtifactPreviewInfo, type InspectorMode, type InspectorTodoItem } from "./RightInspectorPane";
+import { SidebarIconRail } from "./SidebarIconRail";
 import { SidebarPane, type ShellRoute } from "./SidebarPane";
 import { StatusBar } from "./StatusBar";
 import { shellStr } from "./strings";
 import { TopBar } from "./TopBar";
+import { DockSplitFallback, DockTabItem, DockTerminalFallback } from "./WorkbenchDockParts";
+import {
+  dockGroupCardStyle, dockHandleStyle, dockTabBarStyle, ICON_RAIL_WIDTH,
+  resizeHandleGripStyle, splitHandleStyle, workbenchBodyStyle, workbenchPanelCardStyle,
+} from "./workbench-dock-styles";
 import { resolveRailTestID, ROUTE_TITLES, type ViewportMode, type WorkbenchShellProps } from "./workbench-shell-types";
 
 export type { ArtifactPreviewInfo, InspectorMode, InspectorTodoItem, ShellRoute, ViewportMode, WorkbenchShellProps };
@@ -91,7 +97,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   const persistCurrentDock = (layout: DockAreaLayout, preset = dockPreset(), locked = dockLocked()) =>
     savePersistedDockState({ version: 1, preset, locked, layout });
 
-  effect(() => props.onSidebarWidthChange?.(!isCompact() && desktopSidebarOpen() ? leftWidth() : 0));
+  effect(() => props.onSidebarWidthChange?.(!isCompact() ? (desktopSidebarOpen() ? leftWidth() : ICON_RAIL_WIDTH) : 0));
   effect(() => {
     const open = desktopInspectorOpen();
     props.onInspectorWidthChange?.(!isCompact() && open ? rightWidth() : 0);
@@ -258,7 +264,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   const renderDockPanel = (panelId: string) => {
     if (panelId === "stage") {
       return (
-        <View testID="workbench-stage" style={{ ...surfaceProps("stage"), flex: 1, flexDirection: "column", minWidth: 0, minHeight: 0, borderRadius: RADIUS.panel, borderWidth: 1, overflow: "hidden" }}>
+        <View testID="workbench-stage" style={{ flex: 1, flexDirection: "column", minWidth: 0, minHeight: 0, overflow: "hidden" }}>
           <If when={isRunning()}><HorizonStreamBar testID="workbench-running-stream" active={true} height={2} /></If>
           <View style={{ flex: 1, minHeight: 0 }}>{props.children}</View>
         </View>
@@ -267,7 +273,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     if (panelId === "inspector") {
       return (
         <If when={dockPreset() === "bio-coding"}>
-          <View testID={resolveRailTestID(props.route)} style={{ ...surfaceProps("chrome"), flex: 1, minHeight: 0, borderLeftWidth: 1, overflow: "hidden" }}>
+          <View testID={resolveRailTestID(props.route)} style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
             {renderInspector(true)}
             <If when={props.route === "conversation" && !props.previewArtifact && !props.hasCustomInspector}><MemorySources session={props.activeSessionId} /></If>
           </View>
@@ -278,64 +284,28 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       return (
         <View style={{ flex: 1, minHeight: 0 }}>
           <If when={isTerminalOpen()}>
-            {(() => {
-              const slot = props.terminalDockSlot;
-              if (slot) return slot;
-              const tt = terminalTheme();
-              return (
-                <View testID="dock-panel-terminal" style={{ flex: 1, backgroundColor: tt.background, borderTopWidth: 1, borderTopColor: tt.border, padding: 12, gap: 6 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                    <Text style={{ fontSize: scaledFontSize(12), fontWeight: "600", color: tt.foreground }}>{isZh() ? "嵌入式科研终端（柔雾暖纸模式）" : "Embedded Research Terminal (Soft Mist)"}</Text>
-                    <V2Button size="xs" variant="ghost" onPress={toggleTerminal}>{isZh() ? "收起 ⌘`" : "Hide ⌘`"}</V2Button>
-                  </View>
-                  <Text style={{ fontSize: scaledFontSize(11.5), color: palette().inkMuted }}>{`${props.workspacePath || activeSession()?.cwd || "~"} $ ${isZh() ? "原生 PTY 终端槽位已就绪，支持自由停靠与撕出独立窗口。" : "Native PTY terminal slot ready for docking and tear-out."}`}</Text>
-                </View>
-              );
-            })()}
+            {(() => props.terminalDockSlot ?? <DockTerminalFallback cwd={props.workspacePath || activeSession()?.cwd || "~"} isZh={isZh()} onHide={toggleTerminal} />)()}
           </If>
         </View>
       );
     }
-    const isLit = panelId === "literature";
-    const targetPanel: DockPanelId = isLit ? "literature" : "knowledge";
+    const targetPanel: "literature" | "knowledge" = panelId === "literature" ? "literature" : "knowledge";
     const dockActive = computed(() => visibleDockPanels().has(targetPanel) && props.route !== targetPanel);
-    const renderSplitFallback = () => (
-      <View style={{ flex: 1, padding: 16, gap: 10 }}>
-        <Text style={{ fontSize: scaledFontSize(13), fontWeight: "600", color: palette().ink }}>{isLit ? (isZh() ? "文献对照分屏" : "Literature Split") : (isZh() ? "知识笔记对照分屏" : "Knowledge Split")}</Text>
-        <Text style={{ fontSize: scaledFontSize(12), color: palette().inkMuted }}>{isLit ? (isZh() ? "在左侧同步阅读论文 PDF 与批注，右侧保持科研对话不离场。" : "Read papers and annotations alongside your conversation.") : (isZh() ? "在左侧对照编辑知识笔记与手册，随时引用到右侧科研对话。" : "Compare knowledge notes and manuals alongside your stage.")}</Text>
-        <View style={{ flexDirection: "row", gap: 8 }}><V2Button size="xs" variant="secondary" onPress={() => handleRouteChange(targetPanel)}>{isLit ? (isZh() ? "前往文献书架" : "Open Literature") : (isZh() ? "前往知识库" : "Open Knowledge")}</V2Button></View>
-      </View>
-    );
+    const fallback = () => <DockSplitFallback panel={targetPanel} isZh={isZh()} onOpenRoute={handleRouteChange} />;
     return (
-      <View testID={`dock-panel-${panelId}`} style={{ ...surfaceProps("stage"), flex: 1, minHeight: 0, borderRadius: RADIUS.panel, borderWidth: 1, overflow: "hidden" }}>
-        <If when={dockActive()} else={renderSplitFallback()}>
-          {(() => (isLit ? props.literatureDockSlot : props.knowledgeDockSlot) ?? renderSplitFallback())()}
+      <View testID={`dock-panel-${panelId}`} style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+        <If when={dockActive()} else={fallback()}>
+          {(() => (targetPanel === "literature" ? props.literatureDockSlot : props.knowledgeDockSlot) ?? fallback())()}
         </If>
       </View>
     );
   };
 
   const isMinimalStage = () => isSinglePanelMinimalLayout(dockLayout());
-
-  const renderDockTab = (tab: DockTab) => {
-    if (isMinimalStage() && tab.panel === "stage") return <View style={{ height: 0, width: 0 }} />;
-    const label = DOCK_PANEL_LABELS[tab.panel as DockPanelId];
-    return (
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8, paddingVertical: 4 }}>
-        <Text style={{ fontSize: 11.5, fontWeight: tab.active ? "600" : "400", color: tab.active ? palette().ink : palette().inkMuted }}>
-          {label ? (isZh() ? label.zh : label.en) : tab.panel}
-        </Text>
-        <Button testID={`dock-zoom-${tab.panel}`} accessibilityLabel={isZh() ? "放大聚焦" : "Toggle Zoom"} onPress={() => dockRef?.toggleZoom(tab.group)} style={{ padding: 2, borderRadius: RADIUS.tag }} hoverStyle={{ backgroundColor: palette().surfaceHover }}>
-          <UiIcon name="external-link" size={10} color={palette().inkSubtle} strokeWidth={1.6} />
-        </Button>
-        <If when={!dockLocked() && tab.panel !== "stage"}>
-          <Button onPress={() => dockRef?.closePanel(tab.panel)} style={{ padding: 2 }}>
-            <UiIcon name="x" size={10} color={palette().inkSubtle} strokeWidth={1.8} />
-          </Button>
-        </If>
-      </View>
-    );
-  };
+  const hideDockTabBar = () => isMinimalStage() && !isTerminalOpen();
+  const renderDockTab = (tab: DockTab) => (
+    <DockTabItem tab={tab} isZh={isZh()} locked={dockLocked()} onToggleZoom={(g) => dockRef?.toggleZoom(g)} onClosePanel={(p) => dockRef?.closePanel(p)} />
+  );
 
   return (
     <View testID={props.testID ?? "workbench-shell"} style={{ ...shellBackdropStyle(), flex: 1, width: "100%", height: "100%", flexDirection: "column" }}>
@@ -354,21 +324,23 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       />
 
       <If when={!isCompact()}>
-        <View style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
+        <View style={workbenchBodyStyle()}>
           <ResizablePanelGroup
             testID="workbench-split-group"
             axis="horizontal"
-            handleStyle={{ backgroundColor: "transparent", width: 1 }}
+            handleStyle={splitHandleStyle()}
             renderHandle={(ctx) => {
-              const isRightHandle = desktopInspectorOpen() && ((desktopSidebarOpen() && ctx.index === 1) || (!desktopSidebarOpen() && ctx.index === 0));
-              return <View testID={isRightHandle ? "rail-resize" : "sidebar-resize"} style={{ height: 36, width: 3, borderRadius: RADIUS.pill, backgroundColor: palette().borderStrong }} />;
+              const isRightHandle = desktopInspectorOpen() && ctx.index === 1;
+              return <View testID={isRightHandle ? "rail-resize" : "sidebar-resize"} style={resizeHandleGripStyle("horizontal")} />;
             }}
           >
-            <ResizablePanel testID="workbench-left-panel" visible={desktopSidebarOpen()} fixed={true} size={leftWidth()} minSize={PAGE.sidebarMin} maxSize={PAGE.sidebarMax} onResize={(e) => { const c = clampLeftSidebarWidth(e.size); leftWidth.set(c); saveLeftSidebarWidth(c); }} style={{ flexDirection: "column", minHeight: 0, overflow: "hidden" }}>
-              {renderSidebar(false)}
+            <ResizablePanel testID="workbench-left-panel" visible={true} fixed={true} size={desktopSidebarOpen() ? leftWidth() : ICON_RAIL_WIDTH} minSize={desktopSidebarOpen() ? PAGE.sidebarMin : ICON_RAIL_WIDTH} maxSize={desktopSidebarOpen() ? PAGE.sidebarMax : ICON_RAIL_WIDTH} onResize={(e) => { if (!desktopSidebarOpen()) return; const c = clampLeftSidebarWidth(e.size); leftWidth.set(c); saveLeftSidebarWidth(c); }} style={workbenchPanelCardStyle()}>
+              <If when={desktopSidebarOpen()} else={<SidebarIconRail route={props.route} onRouteChange={handleRouteChange} onNewSession={() => props.onNewSession()} onOpenCommandPalette={props.onOpenCommandPalette} sessions={props.sessions} onSelectSession={handleSelectSession} onExpandSidebar={toggleSidebar} />}>
+                {renderSidebar(false)}
+              </If>
             </ResizablePanel>
 
-            <ResizablePanel testID="workbench-center-panel" minSize={PAGE.stageMin} style={{ flexDirection: "column", minWidth: 0, minHeight: 0, padding: 6 }}>
+            <ResizablePanel testID="workbench-center-panel" minSize={PAGE.stageMin} style={{ flexDirection: "column", minWidth: 0, minHeight: 0 }}>
               <DockArea
                 ref={(r) => { dockRef = r; }}
                 testID="workbench-dock-area"
@@ -409,16 +381,18 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
                 }}
                 renderPanel={(p) => renderDockPanel(p.id)}
                 renderTab={renderDockTab}
+                renderHandle={(ctx) => <View style={resizeHandleGripStyle(ctx.axis)} />}
                 renderDropIndicator={() => (
                   <View style={{ flex: 1, backgroundColor: palette().terminalTheme.selection, borderWidth: 2, borderColor: palette().primary, borderRadius: RADIUS.panel }} />
                 )}
-                tabBarStyle={isMinimalStage() ? { height: 0, overflow: "hidden" } : { backgroundColor: palette().surfaceSubtle, borderBottomWidth: 1, borderBottomColor: palette().border }}
-                handleStyle={{ backgroundColor: "transparent", width: 4, height: 4 }}
+                groupStyle={dockGroupCardStyle()}
+                tabBarStyle={dockTabBarStyle(hideDockTabBar())}
+                handleStyle={dockHandleStyle()}
                 style={{ flex: 1, width: "100%", height: "100%" }}
               />
             </ResizablePanel>
 
-            <ResizablePanel testID={resolveRailTestID(props.route)} visible={desktopInspectorOpen() && dockPreset() !== "bio-coding"} fixed={true} size={rightWidth()} minSize={PAGE.inspectorMin} maxSize={PAGE.inspectorMax} onResize={(e) => { const c = clampRightInspectorWidth(e.size); rightWidth.set(c); saveRightInspectorWidth(c); }} style={{ ...surfaceProps("chrome"), flexDirection: "column", minHeight: 0, borderLeftWidth: 1, overflow: "hidden" }}>
+            <ResizablePanel testID={resolveRailTestID(props.route)} visible={desktopInspectorOpen() && dockPreset() !== "bio-coding"} fixed={true} size={rightWidth()} minSize={PAGE.inspectorMin} maxSize={PAGE.inspectorMax} onResize={(e) => { const c = clampRightInspectorWidth(e.size); rightWidth.set(c); saveRightInspectorWidth(c); }} style={workbenchPanelCardStyle()}>
               <View style={{ flex: 1, minHeight: 0 }}>
                 {renderInspector(true)}
                 <If when={props.route === "conversation" && !props.previewArtifact && !props.hasCustomInspector}><MemorySources session={props.activeSessionId} /></If>
@@ -436,8 +410,12 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
         </View>
       </If>
 
-      <If when={!isCompact() && (props.statusBarItems?.length ?? 0) > 0}>
-        <StatusBar items={(props.statusBarItems ?? []).map((item) => item.id === "project" && workspaceLabel(item.label) !== item.label ? { ...item, label: workspaceLabel(item.label), detail: undefined } : item)} />
+      <If when={!isCompact()}>
+        <StatusBar
+          settingsActive={props.route === "settings"}
+          onOpenSettings={() => handleRouteChange("settings")}
+          items={(props.statusBarItems ?? []).map((item) => item.id === "project" && workspaceLabel(item.label) !== item.label ? { ...item, label: workspaceLabel(item.label), detail: undefined } : item)}
+        />
       </If>
 
       <If when={isCompact()}>

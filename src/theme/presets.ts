@@ -8,7 +8,7 @@ import {
 } from "./tokens";
 
 export type DroneThemePreset = "light-glass" | "warm-alabaster";
-export type SurfaceRole = "chrome" | "floating" | "pill" | "stage" | "card";
+export type SurfaceRole = "chrome" | "floating" | "pill" | "stage" | "card" | "panel";
 
 export const DRONE_FONT_SIZES = [13, 14, 15, 16] as const;
 export type DroneFontSize = (typeof DRONE_FONT_SIZES)[number];
@@ -309,6 +309,7 @@ export function surfaceProps(
           borderColor: LIGHT_GLASS_PALETTE.border,
         };
       case "stage":
+      case "panel":
         return {
           backgroundColor: LIGHT_GLASS_PALETTE.stageCard,
           borderColor: LIGHT_GLASS_PALETTE.border,
@@ -339,6 +340,7 @@ export function surfaceProps(
         borderColor: WARM_ALABASTER_PALETTE.border,
       };
     case "stage":
+    case "panel":
       return {
         backgroundColor: WARM_ALABASTER_PALETTE.stageCard,
         borderColor: WARM_ALABASTER_PALETTE.border,
@@ -349,4 +351,14 @@ export function surfaceProps(
         borderColor: WARM_ALABASTER_PALETTE.border,
       };
   }
+}
+
+/** Unified floating panel card shell shared by sidebar, dock groups, and right inspector. */
+export function panelCardStyle(preset: DroneThemePreset = activePreset()): ViewStyle {
+  return {
+    ...surfaceProps("panel", preset),
+    borderRadius: RADIUS.panel,
+    borderWidth: 1,
+    overflow: "hidden",
+  };
 }

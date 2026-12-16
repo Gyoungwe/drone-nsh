@@ -466,8 +466,8 @@ export default function HomeShellTestHarness() {
       onCloseArtifactPreview={() => previewArtifact.set(null)}
       onOpenCommandPalette={() => cmdKOpenedCount.set(cmdKOpenedCount() + 1)}
       statusBarItems={[
-        { id: "driver", align: "left", label: "Mock 演示", tone: "ok", testID: "statusbar-driver" },
-        { id: "project", align: "left", label: "肺肠轴单细胞多组学", detail: "(lung-gut-atlas)", onPress: () => route.set("projects"), testID: "statusbar-project" },
+        { id: "quota-0-anthropic", align: "left", label: "5h 78% · 7d 42%", providerId: "anthropic", providerName: "Anthropic", tone: "neutral", onPress: () => route.set("settings"), testID: "statusbar-quota" },
+        { id: "quota-1-openai", align: "left", label: "5h 91% · 7d 64%", providerId: "openai", providerName: "OpenAI", tone: "neutral", onPress: () => route.set("settings"), testID: "statusbar-quota-openai" },
         { id: "compute", align: "right", label: "HPC 2/2 在线 · 1 作业运行中", tone: "working", onPress: () => opsOpenedCount.set(opsOpenedCount() + 1), testID: "statusbar-compute" },
       ]}
       defaultSidebarOpen={true}

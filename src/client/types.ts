@@ -1,3 +1,4 @@
+import type { UiIconName } from "../primitives/UiIcon";
 import type { InsectId } from "../theme";
 import type {
   DriverKind,
@@ -149,6 +150,11 @@ export interface StatusBarItem extends ProtocolStatusBarItem {
   readonly onPress?: () => void;
   readonly testID?: string;
   readonly maxWidth?: number;
+  readonly providerId?: string;
+  readonly providerName?: string;
+  readonly icon?: UiIconName;
+  readonly active?: boolean;
+  readonly separatorAfter?: boolean;
 }
 
 export interface BuiltinExtensionInfo extends Omit<ProtocolBuiltinExtensionInfo, "source"> {

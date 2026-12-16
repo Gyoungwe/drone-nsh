@@ -9,7 +9,7 @@ import {
 test("S3-32b: DroneApp 5-domain settings eliminates right-rail ghost leak, supports resizable skill rail, single title, and repo button", async () => {
   const app = await open("../../__app_harness__.tsx", { width: 1440, height: 900, platform: "macos" });
   await app.waitFor("id:screen-home");
-  await app.press("id:sidebar-nav-settings");
+  await app.press("id:statusbar-system-settings");
   await app.waitFor("id:screen-settings");
   await app.waitFor("id:settings-left-nav");
 

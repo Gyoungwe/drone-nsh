@@ -17,6 +17,7 @@ import {
   scaledFontSize,
   setDroneFontSize,
   setDroneThemePreset,
+  panelCardStyle,
   shellBackdropStyle,
   stepDroneFontSize,
   surfaceProps,
@@ -40,12 +41,12 @@ test("resolveDefaultThemePreset selects light-glass on macOS 26+ and warm-alabas
 test("setDroneThemePreset switches palette reactively with 0 restart and persists to Storage", async () => {
   resetThemeStateForTests("warm-alabaster");
   expect(droneThemePreset()).toBe("warm-alabaster");
-  expect(palette().primary).toBe("#256960");
+  expect(palette().primary).toBe("#2F6655");
   expect(palette().shellBackdrop).toBe("#EAE7DF");
 
   setDroneThemePreset("light-glass");
   expect(droneThemePreset()).toBe("light-glass");
-  expect(palette().primary).toBe("#2B6B73");
+  expect(palette().primary).toBe("#A65438");
   expect(palette().stageCard).toBe("rgba(250, 248, 243, 0.88)");
 
   // Persisted asynchronously to Storage
@@ -86,13 +87,17 @@ test("surfaceProps applies Liquid Glass to chrome/floating/pill but keeps readin
   expect(glassPill.glassTintColor).toBe("rgba(252, 250, 246, 0.56)");
   expect(glassPill.backdropFilter).toBe("blur(18px)");
 
-  // Redline: stage NEVER uses transparent Liquid Glass
+  // Redline: stage and unified panel cards NEVER use transparent Liquid Glass
   const glassStage = surfaceProps("stage", "light-glass");
   expect(glassStage.glassEffect).toBeUndefined();
   expect(glassStage.backgroundColor).toBe("rgba(250, 248, 243, 0.88)");
+  const glassPanelCard = panelCardStyle("light-glass");
+  expect(glassPanelCard.borderRadius).toBe(14);
+  expect(glassPanelCard.borderWidth).toBe(1);
+  expect(glassPanelCard.backgroundColor).toBe(LIGHT_GLASS_PALETTE.stageCard);
 
   // Warm Alabaster uses pure matte surfaces with zero glassEffect
-  for (const role of ["chrome", "floating", "pill", "stage", "card"] as const) {
+  for (const role of ["chrome", "floating", "pill", "stage", "card", "panel"] as const) {
     const matte = surfaceProps(role, "warm-alabaster");
     expect(matte.glassEffect).toBeUndefined();
     expect(typeof matte.backgroundColor).toBe("string");
@@ -102,10 +107,12 @@ test("surfaceProps applies Liquid Glass to chrome/floating/pill but keeps readin
 test("palette tokens match Warm Alabaster and Soft Light Glass specification", () => {
   expect(WARM_ALABASTER_PALETTE.canvas).toBe("#FAF8F3");
   expect(WARM_ALABASTER_PALETTE.ink).toBe("#1F1E1A");
-  expect(HEATMAP_SCALE).toEqual(["#E8E5DC", "#C7DFD7", "#8EC0B2", "#529686", "#256960"]);
-  expect(CHART_SERIES).toEqual(["#3D8479", "#4D75A3", "#836CA8", "#BC8442", "#6E747E"]);
+  expect(HEATMAP_SCALE).toEqual(["#E8E5DC", "#C7DFD7", "#8EC0B2", "#529686", "#2F6655"]);
+  expect(CHART_SERIES).toEqual(["#3B7E6C", "#B86646", "#BC863E", "#866882", "#757068"]);
+  expect(LIGHT_GLASS_PALETTE.heatmapScale).toEqual(["#EAE5DC", "#EAD6C9", "#DBA98F", "#C27A5A", "#9A4A2E"]);
+  expect(LIGHT_GLASS_PALETTE.chartSeries).toEqual(["#B05B3D", "#4A7C65", "#BE893F", "#89677D", "#7A736B"]);
   expect(LIGHT_GLASS_PALETTE.chips.note).toEqual({ bg: "#E6F0EE", fg: "#1F5C54" });
-  expect(LIGHT_GLASS_PALETTE.chips.paper).toEqual({ bg: "#E9EEF5", fg: "#35537A" });
+  expect(LIGHT_GLASS_PALETTE.chips.paper).toEqual({ bg: "#F4EAE2", fg: "#8C4A30" });
   expect(LIGHT_GLASS_PALETTE.chips.script).toEqual({ bg: "#F4ECE1", fg: "#855A2A" });
 
   const glassBackdrop = shellBackdropStyle("light-glass");
@@ -114,7 +121,7 @@ test("palette tokens match Warm Alabaster and Soft Light Glass specification", (
   expect(matteBackdrop.backgroundColor).toBe("#EAE7DF");
 
   const nshTheme = buildDroneNshTheme("warm-alabaster");
-  expect(nshTheme.cssVars?.light?.primary).toBe("#256960");
+  expect(nshTheme.cssVars?.light?.primary).toBe("#2F6655");
 });
 
 test("global font size supports 13/14/15/16px, Cmd+/-/0 stepping, scaling, and Storage persistence", async () => {

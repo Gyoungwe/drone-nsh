@@ -63,10 +63,13 @@ test("delayed statusBar.quota with generic 'Antigravity' name falls back to prov
 
   // After 500ms quota arrives, StatusBar upgrades to real email + percentages (never generic "Antigravity")
   await app.waitUntil(
-    () => app.texts().join("\n").includes("账号 vennariinouye@gmail.com · 5h 88% · 7d 78%"),
+    () => {
+      const txt = app.texts().join("\n");
+      return txt.includes("5h 88% · 7d 78%") && txt.includes("vennariinouye@gmail.com");
+    },
     { timeout: 1500 },
   );
-  expect(app.texts().join("\n")).not.toContain("账号 Antigravity");
+  expect(app.texts().join("\n")).not.toContain("Antigravity");
 
   // Right-side StatusBar slots remain visible within the 1280px window
   const quotaLayout = app.layout("id:statusbar-quota");
@@ -99,7 +102,10 @@ test("StatusBar displays email returned directly by statusBar.quota and falls ba
   });
 
   await directApp.waitUntil(
-    () => directApp.texts().join("\n").includes("账号 direct@example.com · 5h 91% · 7d 84%"),
+    () => {
+      const txt = directApp.texts().join("\n");
+      return txt.includes("5h 91% · 7d 84%") && txt.includes("direct@example.com");
+    },
     { timeout: 1500 },
   );
 

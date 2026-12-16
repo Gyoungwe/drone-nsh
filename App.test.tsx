@@ -18,7 +18,10 @@ test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar,
   expect(homeText).not.toContain("NSH");
   expect(app.shows("id:statusbar-driver")).toBe(false);
   expect(app.shows("id:backend-unavailable")).toBe(false);
-  expect(homeText).toContain("账号 Gyoungwe · 5h 78% · 7d 42%");
+  expect(app.shows("id:statusbar-system-settings")).toBe(true);
+  expect(app.shows("id:statusbar-project")).toBe(false);
+  expect(homeText).toContain("5h 78% · 7d 42%");
+  expect(homeText).toContain("5h 91% · 7d 68%");
   expect(homeText).toContain("HPC 2/2 在线 · 1 作业运行中");
   expect(homeText).toContain("任务辅助已开启 · 12ms");
 
@@ -77,17 +80,17 @@ test("E2E 2: 6-item sidebar, StatusBar quick jumps (Projects default-open inspec
   const app = await open("./__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
   await app.waitFor("id:screen-home");
 
-  // Verify 6 primary sidebar nav items (no redundant "conversation" tab)
+  // Verify 5 primary sidebar nav items + bottom StatusBar System Settings (no redundant "conversation" or "project" slot)
   expect(app.shows("id:sidebar-nav-home")).toBe(true);
   expect(app.shows("id:sidebar-nav-projects")).toBe(true);
   expect(app.shows("id:sidebar-nav-knowledge")).toBe(true);
   expect(app.shows("id:sidebar-nav-literature")).toBe(true);
   expect(app.shows("id:sidebar-nav-squadron")).toBe(true);
-  expect(app.shows("id:sidebar-nav-settings")).toBe(true);
+  expect(app.shows("id:statusbar-system-settings")).toBe(true);
   expect(app.shows("id:sidebar-nav-conversation")).toBe(false);
 
-  // StatusBar click -> Projects with default-open coplanar right inspector
-  await app.press("id:statusbar-project");
+  // Sidebar click -> Projects with default-open coplanar right inspector
+  await app.press("id:sidebar-nav-projects");
   await app.waitFor("id:screen-projects");
   await app.waitFor("id:workbench-inspector");
   await app.waitFor("id:inspector-projects-panel");
@@ -429,14 +432,14 @@ test("main screens share centered page bounds and expand with the workbench", as
     const app = await open("./__app_harness__.tsx", { width, height: 880, platform: "macos" });
     await app.waitFor("id:screen-home");
     for (const route of ["home", "projects", "knowledge", "literature", "squadron", "settings"]) {
-      if (route !== "home") await app.press("id:sidebar-nav-" + route);
+      if (route === "settings") await app.press("id:statusbar-system-settings");
+      else if (route !== "home") await app.press("id:sidebar-nav-" + route);
       await app.waitFor("id:screen-" + route);
       const stage = app.layout("id:workbench-stage")!;
       const page = app.layout("id:screen-" + route)!;
-      // Floating-card stage has a 1px hairline border + 6px breathing margin below TopBar
-      const innerStageWidth = stage.width - 2;
-      expect(Math.abs(page.width - Math.min(innerStageWidth, 1440)) <= 2).toBe(true);
-      expect(Math.abs(page.x - (stage.x + 1) - (innerStageWidth - page.width) / 2) <= 2).toBe(true);
+      // Floating-card dock group owns the 1px hairline border; stage fills its inner width
+      expect(Math.abs(page.width - Math.min(stage.width, 1440)) <= 2).toBe(true);
+      expect(Math.abs(page.x - stage.x - (stage.width - page.width) / 2) <= 2).toBe(true);
       const topBarBottom = app.layout("id:workbench-topbar")!.height;
       expect(page.y).toBeGreaterThanOrEqual(topBarBottom);
       expect(page.y).toBeLessThanOrEqual(topBarBottom + 10);
@@ -463,7 +466,7 @@ test("assistant models are independent, persist across navigation and fall back 
   await app.press("id:ops-bot-row-bee");
   expect(app.texts()).toContain("DeepSeek R1");
 
-  await app.press("id:sidebar-nav-settings");
+  await app.press("id:statusbar-system-settings");
   await app.press("id:settings-nav-models");
   await app.press("id:provider-collapse-deepseek");
   await app.waitFor("id:settings-model-toggle-deepseek-r1");
