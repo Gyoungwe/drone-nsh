@@ -1,15 +1,20 @@
-import { signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Text, View } from "nsh";
+import { Input } from "nsh/base";
 import type { MemoryProposal, ProjectSpace } from "../../client/types";
 import { language } from "../../i18n";
 import {
   CardFrame,
   fieldStyle,
   Fold,
-  MetaTag,
   V2Button,
 } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, TYPOGRAPHY } from "../../theme";
+import {
+  ProposalBadges,
+  ProposalEvidenceBlock,
+  ProposalTargetProjectBar,
+  resolveProjectName,
+} from "./ProposalMetaSection";
 
 export type ProposalAction = "accept_project" | "accept_global" | "dismiss";
 
@@ -34,18 +39,19 @@ export interface ProposalCardProps {
   readonly onBodyDraftChange?: (value: string) => void;
   readonly activeProjects?: readonly ProjectSpace[];
   readonly targetProject?: ProjectSpace | null;
+  readonly lockedSourceProjectCwd?: string;
+  readonly lockedSourceProjectName?: string | null;
   readonly onSelectTargetProject?: (project: ProjectSpace) => void;
 }
 
 /**
  * Unified Memory Proposal Card shared across TurnProposals (inline conversation),
- * RightInspectorPane (expandable inspector list with inline edit & target project picker),
+ * RightInspectorPane (expandable inspector list with inline edit & source-project lock),
  * and MobileKnowledgeView (touch-sized card).
  */
 export function ProposalCard(props: ProposalCardProps) {
   const isZh = () => language() === "zh";
   const variant = () => props.variant ?? "inline";
-  const pickingProject = signal(false);
 
   const displayTitle = () =>
     props.titleDraft ??
@@ -56,19 +62,15 @@ export function ProposalCard(props: ProposalCardProps) {
       : props.proposal.title);
 
   const displayBody = () => props.bodyDraft ?? props.proposal.summary;
-
-  const scopeLabel = () =>
-    props.proposal.suggestedScope === "global"
-      ? isZh()
-        ? "全局"
-        : "Global"
-      : isZh()
-        ? "项目"
-        : "Project";
-
   const acceptProjectLabel = () => (isZh() ? "采纳到项目" : "Accept to Project");
   const acceptGlobalLabel = () => (isZh() ? "采纳到全局" : "Accept Global");
   const dismissLabel = () => (isZh() ? "忽略" : "Dismiss");
+
+  const lockedCwd = () =>
+    props.lockedSourceProjectCwd?.trim() || props.proposal.sourceProjectCwd?.trim() || undefined;
+  const sourceProjectName = () =>
+    props.lockedSourceProjectName ??
+    resolveProjectName(lockedCwd(), props.activeProjects ?? []);
 
   if (variant() === "mobile") {
     return (
@@ -77,13 +79,15 @@ export function ProposalCard(props: ProposalCardProps) {
           <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink }}>
             {displayTitle()}
           </Text>
-          <MetaTag tone={props.proposal.suggestedScope === "global" ? "accent" : "default"}>
-            {scopeLabel()}
-          </MetaTag>
+          <ProposalBadges proposal={props.proposal} />
         </View>
         <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkMuted, lineHeight: 20 }}>
           {displayBody()}
         </Text>
+        <ProposalEvidenceBlock
+          proposal={props.proposal}
+          sourceProjectName={sourceProjectName()}
+        />
         <View style={{ gap: 8, paddingTop: 2 }}>
           <V2Button
             testID={props.acceptProjectTestID ?? `mobile-proposal-accept-project-${props.proposal.id}`}
@@ -154,34 +158,23 @@ export function ProposalCard(props: ProposalCardProps) {
               {displayTitle()}
             </Text>
           }
-          trailing={
-            <MetaTag tone={props.proposal.suggestedScope === "global" ? "accent" : "default"}>
-              {scopeLabel()}
-            </MetaTag>
-          }
+          trailing={<ProposalBadges proposal={props.proposal} />}
         >
           <View style={{ gap: 8 }}>
             <View
               style={{
                 flexDirection: "row",
-                alignItems: "center",
+                alignItems: "flex-start",
                 justifyContent: "space-between",
                 gap: 6,
               }}
             >
-              <If when={Boolean(props.proposal.sourceSessionTitle)}>
-                <Text
-                  style={{
-                    flex: 1,
-                    fontSize: 11,
-                    color: palette().inkSubtle,
-                    numberOfLines: 1,
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {`${isZh() ? "来源" : "Source"} · ${props.proposal.sourceSessionTitle ?? ""}`}
-                </Text>
-              </If>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <ProposalEvidenceBlock
+                  proposal={props.proposal}
+                  sourceProjectName={sourceProjectName()}
+                />
+              </View>
               <If when={Boolean(props.onToggleEdit)}>
                 <V2Button
                   testID={`proposal-edit-${id()}`}
@@ -228,91 +221,14 @@ export function ProposalCard(props: ProposalCardProps) {
               </View>
             </If>
 
-            <If when={projects().length > 0}>
-              <View style={{ gap: 4 }}>
-                <Button
-                  testID={`proposal-target-project-${id()}`}
-                  onPress={() => {
-                    if (projects().length > 1) pickingProject.set(!pickingProject());
-                  }}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    paddingHorizontal: 8,
-                    paddingVertical: 5,
-                    borderRadius: RADIUS.control,
-                    backgroundColor: palette().surfaceSubtle,
-                    gap: 6,
-                  }}
-                >
-                  <Text
-                    style={{
-                      flex: 1,
-                      fontSize: 11,
-                      color: palette().inkMuted,
-                      numberOfLines: 1,
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {`${isZh() ? "目标项目" : "Target"} · ${props.targetProject?.name ?? ""}`}
-                  </Text>
-                  <If when={projects().length > 1}>
-                    <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
-                      {pickingProject() ? "▴" : "▾"}
-                    </Text>
-                  </If>
-                </Button>
-
-                <If when={pickingProject()}>
-                  <View
-                    testID={`proposal-target-menu-${id()}`}
-                    style={{
-                      borderRadius: RADIUS.control,
-                      borderWidth: 1,
-                      borderColor: palette().border,
-                      backgroundColor: palette().surface,
-                      padding: 4,
-                      gap: 2,
-                    }}
-                  >
-                    <Each of={projects()} key={(p) => p.id}>
-                      {(proj) => {
-                        const selected = () => props.targetProject?.id === proj().id;
-                        return (
-                          <Button
-                            testID={`proposal-target-option-${id()}-${proj().id}`}
-                            selected={selected()}
-                            onPress={() => {
-                              props.onSelectTargetProject?.(proj());
-                              pickingProject.set(false);
-                            }}
-                            style={{
-                              paddingHorizontal: 8,
-                              paddingVertical: 5,
-                              borderRadius: RADIUS.control,
-                              backgroundColor: selected() ? palette().surfaceHover : "transparent",
-                            }}
-                          >
-                            <Text
-                              style={{
-                                fontSize: 11,
-                                fontWeight: selected() ? "600" : "400",
-                                color: palette().ink,
-                                numberOfLines: 1,
-                                textOverflow: "ellipsis",
-                              }}
-                            >
-                              {selected() ? `✓ ${proj().name}` : proj().name}
-                            </Text>
-                          </Button>
-                        );
-                      }}
-                    </Each>
-                  </View>
-                </If>
-              </View>
-            </If>
+            <ProposalTargetProjectBar
+              proposalId={id()}
+              lockedSourceProjectCwd={lockedCwd()}
+              lockedSourceProjectName={sourceProjectName()}
+              activeProjects={projects()}
+              targetProject={props.targetProject}
+              onSelectTargetProject={props.onSelectTargetProject}
+            />
 
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 2 }}>
               <V2Button
@@ -356,9 +272,7 @@ export function ProposalCard(props: ProposalCardProps) {
         <Text style={{ color: palette().ink, fontWeight: "600", fontSize: 12 }}>
           {(isZh() ? "◇ 已提议记住：" : "◇ Proposed memory: ") + displayTitle()}
         </Text>
-        <MetaTag tone={props.proposal.suggestedScope === "global" ? "accent" : "default"}>
-          {scopeLabel()}
-        </MetaTag>
+        <ProposalBadges proposal={props.proposal} />
       </View>
       <Text style={{ fontSize: 12, color: palette().inkMuted }}>
         {displayBody().slice(0, 140)}

@@ -11,6 +11,7 @@ import { language } from "../../i18n";
 import { InlineBanner, MetaTag, Segmented, V2Button } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { ProposalCard } from "../knowledge/ProposalCard";
+import { resolveProjectName } from "../knowledge/ProposalMetaSection";
 import { KnowledgeProposalCard } from "./KnowledgeProposalCard";
 import { shellStr } from "./strings";
 
@@ -80,11 +81,20 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
     editingProposalId.set(proposal.id);
   };
 
-  const targetProjectForProposal = (proposalId: string): ProjectSpace | null => {
+  const lockedSourceCwdFor = (proposal: MemoryProposal): string | undefined => {
+    const src = proposal.sourceProjectCwd?.trim();
+    return src ? src : undefined;
+  };
+
+  const targetProjectForProposal = (proposal: MemoryProposal): ProjectSpace | null => {
     const list = activeProjects();
     if (!list.length) return null;
+    const lockedCwd = lockedSourceCwdFor(proposal);
+    if (lockedCwd) {
+      return list.find((p) => p.cwd.trim() === lockedCwd) ?? null;
+    }
     const chosenCwd =
-      proposalTargetCwds()[proposalId]?.trim() || props.activeProjectCwd?.trim() || "";
+      proposalTargetCwds()[proposal.id]?.trim() || props.activeProjectCwd?.trim() || "";
     return list.find((p) => p.cwd === chosenCwd) ?? list[0] ?? null;
   };
 
@@ -97,19 +107,25 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
     const hasEdits =
       (editedTitle !== undefined && editedTitle.trim() !== proposal.title) ||
       (editedContent !== undefined && editedContent.trim() !== proposal.summary);
-    const selectedProject = targetProjectForProposal(proposal.id);
+    const lockedCwd = lockedSourceCwdFor(proposal);
+    const selectedProject = targetProjectForProposal(proposal);
+    // Strict source-project lock: never write to activeProjectCwd when sourceProjectCwd is set.
     const resolvedProjectCwd =
-      proposalTargetCwds()[proposal.id]?.trim() ||
-      selectedProject?.cwd?.trim() ||
-      props.activeProjectCwd?.trim() ||
-      props.workspacePath?.trim() ||
-      undefined;
+      lockedCwd ??
+      (proposalTargetCwds()[proposal.id]?.trim() ||
+        selectedProject?.cwd?.trim() ||
+        props.activeProjectCwd?.trim() ||
+        props.workspacePath?.trim() ||
+        undefined);
+    const hasExtraMeta = Boolean(proposal.suggestedType || proposal.host);
 
-    if (hasEdits || (action === "accept_project" && resolvedProjectCwd)) {
+    if (hasEdits || hasExtraMeta || (action === "accept_project" && resolvedProjectCwd)) {
       props.onResolveMemoryProposal?.(proposal.id, action, {
         projectCwd: action === "accept_project" ? resolvedProjectCwd : undefined,
         editedTitle: hasEdits ? (editedTitle?.trim() || proposal.title) : undefined,
         editedContent: hasEdits ? (editedContent?.trim() || proposal.summary) : undefined,
+        suggestedType: proposal.suggestedType,
+        host: proposal.host,
       });
     } else {
       props.onResolveMemoryProposal?.(proposal.id, action);
@@ -246,10 +262,14 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
                       proposalBodyDrafts.set({ ...proposalBodyDrafts(), [prop().id]: v })
                     }
                     activeProjects={activeProjects()}
-                    targetProject={targetProjectForProposal(prop().id)}
-                    onSelectTargetProject={(proj) =>
-                      proposalTargetCwds.set({ ...proposalTargetCwds(), [prop().id]: proj.cwd })
-                    }
+                    targetProject={targetProjectForProposal(prop())}
+                    lockedSourceProjectCwd={lockedSourceCwdFor(prop())}
+                    lockedSourceProjectName={resolveProjectName(lockedSourceCwdFor(prop()), activeProjects())}
+                    onSelectTargetProject={(proj) => {
+                      if (!lockedSourceCwdFor(prop())) {
+                        proposalTargetCwds.set({ ...proposalTargetCwds(), [prop().id]: proj.cwd });
+                      }
+                    }}
                     onResolve={(action) => resolveProposal(prop(), action)}
                   />
                 )}

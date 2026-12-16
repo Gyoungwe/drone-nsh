@@ -29,6 +29,10 @@ export {
   type ProposalCardProps,
 } from "./ProposalCard";
 export {
+  MemoryGroomModal,
+  type MemoryGroomModalProps,
+} from "./MemoryGroomModal";
+export {
   SharedMemoryPane,
   type SharedMemoryPaneProps,
 } from "./SharedMemoryPane";

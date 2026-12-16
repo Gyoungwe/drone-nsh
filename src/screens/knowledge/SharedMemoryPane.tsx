@@ -1,19 +1,25 @@
-import { textStats } from "../../text";
-import { actionError } from "../../i18n/feedback";
 import { effect, Scroll, signal, Text, View, windowSize } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import type { DroneClient, MemoryItem, ProjectSpace } from "../../client";
 import { language } from "../../i18n";
+import { actionError } from "../../i18n/feedback";
 import {
-  CountBadge,
   fieldStyle,
+  FilterPillGroup,
   InlineBanner,
-  NarrowSwitcherBar,
-  narrowSwitcherItemStyle,
-  selectableRowStyle,
   V2Button,
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { MemoryGroomModal } from "./MemoryGroomModal";
+import { SharedMemoryCreateForm } from "./SharedMemoryCreateForm";
+import {
+  collectAvailableHosts,
+  filterScopedMemoryItems,
+  memoryItemKey,
+  mergeMemoryItems,
+  SharedMemoryItemRow,
+} from "./SharedMemoryItemRow";
+import { SharedMemoryScopeNav, type MemoryScopeTarget } from "./SharedMemoryScopeNav";
 
 export interface SharedMemoryPaneProps {
   client: DroneClient;
@@ -22,28 +28,6 @@ export interface SharedMemoryPaneProps {
   /** External revision counter (e.g. bumped when right-rail Memory Proposals are accepted). */
   memoryRevision?: number;
   testID?: string;
-}
-
-type MemoryScopeTarget =
-  | { kind: "global" }
-  | { kind: "project"; project: ProjectSpace };
-
-function memoryItemKey(item: Pick<MemoryItem, "scope" | "projectCwd" | "id">): string {
-  return `${item.scope}:${item.projectCwd ?? ""}:${item.id}`;
-}
-
-function mergeMemoryItems(groups: readonly (readonly MemoryItem[])[]): MemoryItem[] {
-  const seen = new Set<string>();
-  const out: MemoryItem[] = [];
-  for (const list of groups) {
-    for (const item of list) {
-      const key = memoryItemKey(item);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(item);
-    }
-  }
-  return out;
 }
 
 /**
@@ -61,6 +45,8 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
   const selectedScope = signal<MemoryScopeTarget>({ kind: "global" });
   const scopeMenuOpen = signal<boolean>(false);
   const searchQuery = signal<string>("");
+  const selectedHost = signal<string>("all");
+  const groomOpen = signal<boolean>(false);
   const loading = signal<boolean>(false);
   const busy = signal<boolean>(false);
   const notice = signal<{ tone: "ok" | "err"; text: string } | null>(null);
@@ -130,6 +116,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
   const selectScope = (next: MemoryScopeTarget) => {
     selectedScope.set(next);
     scopeMenuOpen.set(false);
+    selectedHost.set("all");
     adding.set(false);
     editingId.set(null);
     confirmDeleteId.set(null);
@@ -149,20 +136,22 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
   const projectItems = (cwd: string) =>
     allItems().filter((m) => m.scope === "project" && m.projectCwd === cwd);
 
-  const scopedItems = () => {
+  const scopeBaseItems = () => {
     const target = selectedScope();
-    const base =
-      target.kind === "global"
-        ? globalItems()
-        : projectItems(target.project.cwd);
-    const q = searchQuery().trim().toLowerCase();
-    if (!q) return base;
-    return base.filter(
-      (m) =>
-        m.title.toLowerCase().includes(q) ||
-        m.content.toLowerCase().includes(q),
-    );
+    return target.kind === "global" ? globalItems() : projectItems(target.project.cwd);
   };
+
+  const availableHosts = () => collectAvailableHosts(scopeBaseItems());
+
+  effect(() => {
+    const current = selectedHost();
+    if (current !== "all" && !availableHosts().some(([host]) => host === current)) {
+      selectedHost.set("all");
+    }
+  });
+
+  const scopedItems = () =>
+    filterScopedMemoryItems(scopeBaseItems(), selectedHost(), searchQuery());
 
   const activeScopeTitle = () => {
     const target = selectedScope();
@@ -176,10 +165,16 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
 
   const activeScopeShortLabel = () => {
     const target = selectedScope();
-    if (target.kind === "global") {
-      return isZh() ? "全局共享记忆" : "Global Memory";
-    }
-    return target.project.name;
+    return target.kind === "global"
+      ? (isZh() ? "全局共享记忆" : "Global Memory")
+      : target.project.name;
+  };
+
+  const toggleAdding = () => {
+    adding.set(!adding());
+    editingId.set(null);
+    confirmDeleteId.set(null);
+    notice.set(null);
   };
 
   const runMutation = async (write: () => Promise<unknown>, reset: () => void, success: string) => {
@@ -242,6 +237,8 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
       title,
       content,
       projectCwd: item.projectCwd,
+      type: item.type,
+      host: item.host,
     }), () => {
       editingId.set(null);
     }, isZh() ? `已更新记忆「${title}」` : `Updated memory "${title}"`);
@@ -255,276 +252,83 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
     }, isZh() ? `已删除记忆「${item.title}」` : `Deleted memory "${item.title}"`);
   };
 
+  const activeScopeProjectCwd = () => {
+    const s = selectedScope();
+    return s.kind === "project" ? s.project.cwd : undefined;
+  };
+
   return (
-    <View
-      testID={props.testID ?? "shared-memory-pane"}
-      style={{
-        flex: 1,
-        flexDirection: isWide() ? "row" : "column",
-        gap: 12,
-      }}
-    >
-      {/* Narrow (< 720px): Compact single-row scope switcher + Add Memory */}
-      <If when={!isWide()}>
-        <NarrowSwitcherBar
-          testID="memory-narrow-switcher"
-          triggerTestID="memory-scope-switcher-trigger"
-          menuTestID="memory-scope-switcher-menu"
-          label={activeScopeShortLabel()}
-          count={scopedItems().length}
-          open={scopeMenuOpen()}
-          onOpenChange={(next) => scopeMenuOpen.set(next)}
-          trailingAction={
-            <V2Button
-              testID="memory-add-btn"
-              variant="primary"
-              size="xs"
-              onPress={() => {
-                scopeMenuOpen.set(false);
-                adding.set(!adding());
-                editingId.set(null);
-                confirmDeleteId.set(null);
-                notice.set(null);
-              }}
-            >
-              {adding()
-                ? isZh() ? "收起新增" : "Close"
-                : isZh() ? "+ 新增记忆" : "+ Add Memory"}
-            </V2Button>
-          }
-        >
-          <Button
-            testID="memory-scope-global"
-            selected={selectedScope().kind === "global"}
-            onPress={() => selectScope({ kind: "global" })}
-            style={narrowSwitcherItemStyle(selectedScope().kind === "global")}
-          >
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
-              {selectedScope().kind === "global"
-                ? `✓ ${isZh() ? "全局共享记忆" : "Global Memory"}`
-                : (isZh() ? "全局共享记忆" : "Global Memory")}
-            </Text>
-            <CountBadge count={globalItems().length} />
-          </Button>
+    <View testID={props.testID ?? "shared-memory-pane"} style={{ flex: 1, flexDirection: isWide() ? "row" : "column", gap: 12 }}>
+      <SharedMemoryScopeNav
+        isWide={isWide()}
+        projects={projects()}
+        selectedScope={selectedScope()}
+        scopeMenuOpen={scopeMenuOpen()}
+        onScopeMenuOpenChange={(open) => scopeMenuOpen.set(open)}
+        onSelectScope={selectScope}
+        activeScopeShortLabel={activeScopeShortLabel()}
+        scopedCount={scopedItems().length}
+        globalCount={globalItems().length}
+        projectCount={(cwd) => projectItems(cwd).length}
+        adding={adding()}
+        onToggleAdding={toggleAdding}
+        onOpenGroom={() => groomOpen.set(true)}
+      />
 
-          <Each of={projects()} key={(p) => p.id}>
-            {(proj) => {
-              const isSelected = () => {
-                const s = selectedScope();
-                return s.kind === "project" && s.project.id === proj().id;
-              };
-              return (
-                <Button
-                  testID={`memory-scope-project-${proj().id}`}
-                  selected={isSelected()}
-                  onPress={() => selectScope({ kind: "project", project: proj() })}
-                  style={narrowSwitcherItemStyle(isSelected())}
-                >
-                  <Text
-                    style={{
-                      flex: 1,
-                      fontSize: TYPOGRAPHY.fontSize.sm,
-                      fontWeight: isSelected() ? "600" : "400",
-                      color: palette().ink,
-                      numberOfLines: 1,
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {isSelected() ? `✓ ${proj().name}` : proj().name}
-                  </Text>
-                  <CountBadge count={projectItems(proj().cwd).length} />
-                </Button>
-              );
-            }}
-          </Each>
-        </NarrowSwitcherBar>
-      </If>
-
-      {/* Wide (>= 720px): 236px Left Scope Sidebar (aligned with Projects & KnowledgeTree) */}
-      <If when={isWide()}>
-        <View
-          testID="memory-scope-sidebar"
-          style={{
-            width: 236,
-            flexShrink: 0,
-            backgroundColor: palette().surface,
-            borderRadius: RADIUS.panel,
-            borderWidth: 1,
-            borderColor: palette().border,
-            padding: 10,
-            gap: 8,
-          }}
-        >
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>
-            {isZh() ? "全局记忆" : "Global Memory"}
-          </Text>
-
-          <Button
-            testID="memory-scope-global"
-            selected={selectedScope().kind === "global"}
-            onPress={() => selectScope({ kind: "global" })}
-            style={{
-              ...selectableRowStyle({ selected: selectedScope().kind === "global" }),
-              alignItems: "stretch",
-            }}
-          >
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
-                {isZh() ? "全局共享记忆" : "Global Memory"}
-              </Text>
-              <CountBadge count={globalItems().length} />
-            </View>
-            <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle }}>
-              {isZh() ? "适用于所有项目" : "All projects"}
-            </Text>
-          </Button>
-
-          <View
-            style={{
-              paddingTop: 8,
-              borderTopWidth: 1,
-              borderTopColor: palette().border,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-            }}
-          >
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>
-              {isZh() ? "项目共享记忆" : "Project Memories"}
-            </Text>
-            <CountBadge count={projects().length} />
-          </View>
-
-          <Scroll style={{ flex: 1 }} contentStyle={{ gap: 4 }}>
-            <Each of={projects()} key={(p) => p.id}>
-              {(proj) => {
-                const isSelected = () => {
-                  const s = selectedScope();
-                  return s.kind === "project" && s.project.id === proj().id;
-                };
-                return (
-                  <Button
-                    testID={`memory-scope-project-${proj().id}`}
-                    selected={isSelected()}
-                    onPress={() => selectScope({ kind: "project", project: proj() })}
-                    style={{
-                      ...selectableRowStyle({ selected: isSelected() }),
-                      alignItems: "stretch",
-                    }}
-                  >
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                      <Text
-                        style={{
-                          fontSize: TYPOGRAPHY.fontSize.sm,
-                          fontWeight: isSelected() ? "600" : "500",
-                          color: palette().ink,
-                          flex: 1,
-                          numberOfLines: 1,
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {proj().name}
-                      </Text>
-                      <CountBadge count={projectItems(proj().cwd).length} />
-                    </View>
-                    <Text
-                      style={{
-                        fontSize: 10,
-                        fontFamily: "monospace",
-                        color: palette().inkSubtle,
-                        numberOfLines: 1,
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {proj().cwd}
-                    </Text>
-                  </Button>
-                );
-              }}
-            </Each>
-          </Scroll>
-        </View>
-      </If>
-
-      {/* Center: Paper Light Memory Workspace (Hairline-separated rows, no nested card boxes) */}
       <View
         testID="memory-workspace"
         style={{
-          flex: 1,
-          minWidth: 0,
-          backgroundColor: palette().surface,
-          borderRadius: RADIUS.panel,
-          borderWidth: 1,
-          borderColor: palette().border,
-          paddingHorizontal: 18,
-          paddingVertical: 14,
-          gap: 10,
+          flex: 1, minWidth: 0, backgroundColor: palette().surface,
+          borderRadius: RADIUS.panel, borderWidth: 1, borderColor: palette().border,
+          paddingHorizontal: 18, paddingVertical: 14, gap: 10,
         }}
       >
-        {/* Header */}
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 8,
-          }}
-        >
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <View style={{ gap: 2, flex: 1, minWidth: 160 }}>
-            <Text
-              testID="memory-scope-title"
-              style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}
-            >
+            <Text testID="memory-scope-title" style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}>
               {activeScopeTitle()}
             </Text>
           </View>
           <If when={isWide()}>
-            <V2Button
-              testID="memory-add-btn"
-              variant="primary"
-              size="xs"
-              onPress={() => {
-                adding.set(!adding());
-                editingId.set(null);
-                confirmDeleteId.set(null);
-                notice.set(null);
-              }}
-            >
-              {adding()
-                ? isZh() ? "收起新增" : "Close Form"
-                : isZh() ? "+ 新增记忆" : "+ Add Memory"}
-            </V2Button>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <V2Button testID="memory-groom-open-btn" variant="secondary" size="xs" onPress={() => groomOpen.set(true)}>
+                {isZh() ? "记忆园艺建议（预览）" : "Groom Suggestions (Preview)"}
+              </V2Button>
+              <V2Button testID="memory-add-btn" variant="primary" size="xs" onPress={toggleAdding}>
+                {adding() ? (isZh() ? "收起新增" : "Close Form") : (isZh() ? "+ 新增记忆" : "+ Add Memory")}
+              </V2Button>
+            </View>
           </If>
         </View>
 
-        {/* Search bar */}
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            paddingBottom: 10,
-            borderBottomWidth: 1,
-            borderBottomColor: palette().border,
-          }}
-        >
-          <Input
-            testID="memory-search-input"
-            value={searchQuery()}
-            placeholder={isZh() ? "搜索记忆标题或正文…" : "Filter memory entries…"}
-            onChange={(e) => searchQuery.set(e.value)}
-            style={{ ...fieldStyle({ density: "compact" }), flex: 1 }}
-          />
-          <If when={searchQuery().trim().length > 0}>
-            <V2Button
-              testID="memory-search-clear"
-              variant="ghost"
-              size="xs"
-              onPress={() => searchQuery.set("")}
-            >
-              {isZh() ? "清除" : "Clear"}
-            </V2Button>
+        <View style={{ gap: 8, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: palette().border }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Input
+              testID="memory-search-input"
+              value={searchQuery()}
+              placeholder={isZh() ? "搜索记忆标题、正文或 host…" : "Filter memory entries or host…"}
+              onChange={(e) => searchQuery.set(e.value)}
+              style={{ ...fieldStyle({ density: "compact" }), flex: 1 }}
+            />
+            <If when={searchQuery().trim().length > 0}>
+              <V2Button testID="memory-search-clear" variant="ghost" size="xs" onPress={() => searchQuery.set("")}>
+                {isZh() ? "清除" : "Clear"}
+              </V2Button>
+            </If>
+          </View>
+
+          <If when={availableHosts().length > 0}>
+            <FilterPillGroup
+              testID="memory-host-filter"
+              ariaLabel={isZh() ? "按主机筛选" : "Filter by host"}
+              onToggle={(id) => selectedHost.set(id === selectedHost() ? "all" : id)}
+              items={[
+                { id: "all", label: isZh() ? "全部主机" : "All Hosts", count: scopeBaseItems().length, active: selectedHost() === "all", testID: "memory-host-filter-all" },
+                ...availableHosts().map(([host, count]) => ({
+                  id: host, label: `@${host}`, count, active: selectedHost() === host, testID: `memory-host-filter-${host}`,
+                })),
+              ]}
+            />
           </If>
         </View>
 
@@ -536,85 +340,28 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
           />
         </If>
 
-        {/* Inline Add Memory Form (clean hairline block, no heavy double border) */}
         <If when={adding()}>
-          <View
-            testID="memory-create-form"
-            style={{
-              paddingVertical: 10,
-              paddingHorizontal: 12,
-              borderRadius: RADIUS.control,
-              backgroundColor: palette().canvas,
-              borderWidth: 1,
-              borderColor: palette().border,
-              gap: 8,
+          <SharedMemoryCreateForm
+            title={newTitle()}
+            content={newContent()}
+            busy={busy()}
+            onTitleChange={(v) => newTitle.set(v)}
+            onContentChange={(v) => newContent.set(v)}
+            onCancel={() => {
+              adding.set(false);
+              newTitle.set("");
+              newContent.set("");
             }}
-          >
-            <Input
-              testID="memory-create-title-input"
-              value={newTitle()}
-              placeholder={isZh() ? "记忆标题（例如：批次校正参数约定）" : "Memory title…"}
-              onChange={(e) => newTitle.set(e.value)}
-              style={fieldStyle({ density: "compact", tone: "surface" })}
-            />
-            <Input
-              testID="memory-create-content-input"
-              multiline={true}
-              value={newContent()}
-              placeholder={isZh() ? "填写精炼规则或长期结论…" : "Write concise memory entry…"}
-              onChange={(e) => newContent.set(e.value)}
-              style={{ ...fieldStyle({ multiline: true, tone: "surface" }), minHeight: 72, lineHeight: 20 }}
-            />
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-              <Text
-                style={{
-                  fontSize: 11,
-                  fontVariant: [...TYPOGRAPHY.tabularNums],
-                  color: palette().inkSubtle,
-                }}
-              >
-                {(() => {
-                  const s = textStats(newContent(), "keep");
-                  return isZh() ? `${s.lines} 行 · ${s.chars} 字` : `${s.lines} lines · ${s.chars} chars`;
-                })()}
-              </Text>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <V2Button
-                  testID="memory-create-cancel-btn"
-                  variant="ghost"
-                  size="xs"
-                  onPress={() => {
-                    adding.set(false);
-                    newTitle.set("");
-                    newContent.set("");
-                  }}
-                >
-                  {isZh() ? "取消" : "Cancel"}
-                </V2Button>
-                <V2Button
-                  testID="memory-create-save-btn"
-                  variant="primary"
-                  size="xs"
-                  disabled={busy()}
-                  busy={busy()}
-                  onPress={() => void handleCreate()}
-                >
-                  {isZh() ? "保存记忆" : "Save Memory"}
-                </V2Button>
-              </View>
-            </View>
-          </View>
+            onSave={() => void handleCreate()}
+          />
         </If>
 
-        {/* Entries List: Hairline bottom-divider rows (no nested card boxes) */}
         <Scroll testID="memory-items-list" style={{ flex: 1 }} contentStyle={{ gap: 0 }}>
           <If when={!loading() && scopedItems().length === 0}>
             <View style={{ paddingVertical: 28, alignItems: "center" }}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkMuted }}>
-                {searchQuery().trim()
-                  ? isZh()
-                    ? "未找到匹配的共享记忆条目。"
-                    : "No matching memory entries."
+                {searchQuery().trim() || selectedHost() !== "all"
+                  ? isZh() ? "未找到匹配的共享记忆条目。" : "No matching memory entries."
                   : isZh()
                     ? "当前作用域暂无共享记忆，点击「+ 新增记忆」即可添加。"
                     : "No memory entries in this scope yet."}
@@ -623,172 +370,44 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
           </If>
 
           <Each of={scopedItems()} key={(item) => memoryItemKey(item)}>
-            {(item) => {
-              const stats = () =>
-                textStats(editingId() === item().id ? editContent() : item().content, "keep");
-              const isConfirming = () => confirmDeleteId() === item().id;
-              return (
-                <View
-                  testID={`memory-item-${item().id}`}
-                  style={{
-                    paddingVertical: 12,
-                    borderBottomWidth: 1,
-                    borderBottomColor: palette().border,
-                    gap: 6,
-                  }}
-                >
-                  <If when={editingId() === item().id}>
-                    <View style={{ gap: 8 }}>
-                      <Input
-                        testID={`memory-item-edit-title-${item().id}`}
-                        value={editTitle()}
-                        onChange={(e) => editTitle.set(e.value)}
-                        style={{ ...fieldStyle({ density: "compact", tone: "surface" }), fontWeight: "600" }}
-                      />
-                      <Input
-                        testID={`memory-item-edit-content-${item().id}`}
-                        multiline={true}
-                        value={editContent()}
-                        onChange={(e) => editContent.set(e.value)}
-                        style={{ ...fieldStyle({ multiline: true, tone: "surface" }), minHeight: 72, lineHeight: 20 }}
-                      />
-                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                        <Text
-                          testID={`memory-item-stats-${item().id}`}
-                          style={{
-                            fontSize: 11,
-                            fontVariant: [...TYPOGRAPHY.tabularNums],
-                            color: palette().inkSubtle,
-                          }}
-                        >
-                          {isZh()
-                            ? `${stats().lines} 行 · ${stats().chars} 字`
-                            : `${stats().lines} lines · ${stats().chars} chars`}
-                        </Text>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                          <V2Button
-                            testID={`memory-item-edit-cancel-${item().id}`}
-                            variant="ghost"
-                            size="xs"
-                            onPress={() => editingId.set(null)}
-                          >
-                            {isZh() ? "取消" : "Cancel"}
-                          </V2Button>
-                          <V2Button
-                            testID={`memory-item-edit-save-${item().id}`}
-                            variant="primary"
-                            size="xs"
-                            disabled={busy()}
-                            busy={busy()}
-                            onPress={() => void handleSaveEdit(item())}
-                          >
-                            {isZh() ? "保存" : "Save"}
-                          </V2Button>
-                        </View>
-                      </View>
-                    </View>
-                  </If>
-
-                  <If when={editingId() !== item().id}>
-                    <View style={{ gap: 6 }}>
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 8,
-                        }}
-                      >
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
-                          <Text
-                            style={{
-                              fontSize: TYPOGRAPHY.fontSize.sm,
-                              fontWeight: "600",
-                              color: palette().ink,
-                              flexShrink: 1,
-                            }}
-                          >
-                            {item().title}
-                          </Text>
-                          <Text
-                            testID={`memory-item-stats-${item().id}`}
-                            style={{
-                              fontSize: 11,
-                              fontVariant: [...TYPOGRAPHY.tabularNums],
-                              color: palette().inkSubtle,
-                            }}
-                          >
-                            {isZh()
-                              ? `${stats().lines} 行 · ${stats().chars} 字`
-                              : `${stats().lines} lines · ${stats().chars} chars`}
-                          </Text>
-                        </View>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                          <If when={!isConfirming()}>
-                            <V2Button
-                              testID={`memory-item-edit-${item().id}`}
-                              variant="ghost"
-                              size="xs"
-                              onPress={() => {
-                                editingId.set(item().id);
-                                editTitle.set(item().title);
-                                editContent.set(item().content);
-                                confirmDeleteId.set(null);
-                                adding.set(false);
-                              }}
-                            >
-                              {isZh() ? "编辑" : "Edit"}
-                            </V2Button>
-                            <V2Button
-                              testID={`memory-item-delete-${item().id}`}
-                              variant="ghost"
-                              size="xs"
-                              disabled={busy()}
-                              onPress={() => confirmDeleteId.set(item().id)}
-                            >
-                              {isZh() ? "删除" : "Delete"}
-                            </V2Button>
-                          </If>
-                          <If when={isConfirming()}>
-                            <V2Button
-                              testID={`memory-item-delete-confirm-${item().id}`}
-                              variant="destructive"
-                              size="xs"
-                              disabled={busy()}
-                              busy={busy()}
-                              onPress={() => void handleConfirmDelete(item())}
-                            >
-                              {isZh() ? "确认删除" : "Confirm"}
-                            </V2Button>
-                            <V2Button
-                              testID={`memory-item-delete-cancel-${item().id}`}
-                              variant="ghost"
-                              size="xs"
-                              disabled={busy()}
-                              onPress={() => confirmDeleteId.set(null)}
-                            >
-                              {isZh() ? "取消" : "Cancel"}
-                            </V2Button>
-                          </If>
-                        </View>
-                      </View>
-                      <Text
-                        style={{
-                          fontSize: TYPOGRAPHY.fontSize.sm,
-                          lineHeight: 20,
-                          color: palette().inkMuted,
-                        }}
-                      >
-                        {item().content}
-                      </Text>
-                    </View>
-                  </If>
-                </View>
-              );
-            }}
+            {(item) => (
+              <SharedMemoryItemRow
+                item={item()}
+                editing={editingId() === item().id}
+                confirmingDelete={confirmDeleteId() === item().id}
+                busy={busy()}
+                editTitle={editTitle()}
+                editContent={editContent()}
+                onEditTitleChange={(v) => editTitle.set(v)}
+                onEditContentChange={(v) => editContent.set(v)}
+                onStartEdit={() => {
+                  editingId.set(item().id);
+                  editTitle.set(item().title);
+                  editContent.set(item().content);
+                  confirmDeleteId.set(null);
+                  adding.set(false);
+                }}
+                onCancelEdit={() => editingId.set(null)}
+                onSaveEdit={() => void handleSaveEdit(item())}
+                onRequestDelete={() => confirmDeleteId.set(item().id)}
+                onConfirmDelete={() => void handleConfirmDelete(item())}
+                onCancelDelete={() => confirmDeleteId.set(null)}
+                onSelectHostFilter={(host) => selectedHost.set(selectedHost() === host ? "all" : host)}
+              />
+            )}
           </Each>
         </Scroll>
       </View>
+
+      <MemoryGroomModal
+        open={groomOpen()}
+        client={props.client}
+        scope={selectedScope().kind}
+        projectCwd={activeScopeProjectCwd()}
+        scopeTitle={activeScopeTitle()}
+        onClose={() => groomOpen.set(false)}
+        onApplied={() => void reloadAll(props.client)}
+      />
     </View>
   );
 }
