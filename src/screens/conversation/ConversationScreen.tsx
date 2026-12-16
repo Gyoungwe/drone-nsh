@@ -1101,11 +1101,6 @@ export function ConversationScreen(props: ConversationScreenProps) {
             todoDone={props.todoDone}
             todoTotal={props.todoTotal}
             contextUsage={contextUsage()}
-            onCompact={() => {
-              if (!running() && !isOptimisticSessionId(props.sessionId)) {
-                void dispatchPrompt("/compact", []);
-              }
-            }}
           />
         </View>
       </If>

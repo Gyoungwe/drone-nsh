@@ -1,8 +1,10 @@
 import { Scroll, Text, View } from "nsh";
 import type { DroneClient, LiteratureRecord } from "../../client";
+import { literatureDragSourceProps } from "../../lib/literature-drag";
 import { Segmented, Select, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { hasValidPaperYear } from "./bibtex";
+import { toLiteratureDragPayload } from "./drag-payload";
 import { LiteratureAnnotationsTab } from "./LiteratureAnnotationsTab";
 import type { AskDronePaperContext, LiteratureNotice } from "./LiteratureDetailPane";
 import { PaperAskCard, type PaperAskCardProps, type PaperQaTurn } from "./PaperAskCard";
@@ -116,7 +118,11 @@ export function LiteratureReaderView(props: LiteratureReaderViewProps) {
             {lt("lit.readerBack")}
           </V2Button>
 
-          <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+          <View
+            testID="lit-reader-drag-handle"
+            {...literatureDragSourceProps(() => toLiteratureDragPayload(props.paper))}
+            style={{ flex: 1, gap: 2, minWidth: 0 }}
+          >
             <Text
               testID="lit-reader-title"
               style={{

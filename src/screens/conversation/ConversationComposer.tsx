@@ -10,7 +10,6 @@ import { fieldStyle, InlineBanner, Select, V2Button } from "../../primitives";
 import { extractEncodedLiteratureFromText, isValidLocalPdfPath, literatureToMentionReference, type LiteratureDragPayload, useComposerDropZone } from "../../lib/literature-drag";
 import { palette, RADIUS, surfaceProps, type InsectId } from "../../theme";
 import { abbreviateFileName, extractDroppedFilePaths } from "./attachment-format";
-import { ComposerContextBar } from "./ComposerContextBar";
 import { ComposerModelSelect } from "./ComposerModelSelect";
 import { isImageAttachment, openLocalAttachment } from "./files";
 import { MentionChipsStrip, MentionPickerPopover } from "./MentionPickerPopover";
@@ -330,16 +329,6 @@ export function ConversationComposer(props: ConversationComposerProps) {
 
   return (
     <View style={{ gap: 6 }} {...drop.viewProps}>
-      <If when={!home() && !child()}>
-        <ComposerContextBar
-          workspacePath={props.workspacePath}
-          computeHost={props.computeHost}
-          todoDone={props.todoDone}
-          todoTotal={props.todoTotal}
-          contextUsage={props.contextUsage}
-          onCompact={props.onCompact}
-        />
-      </If>
       <If when={showVisionWarning()}>
         <InlineBanner testID="composer-vision-warning" tone="warn" title={ct("conv.visionUnsupportedTitle")}>
           {ct("conv.visionUnsupportedHint")}

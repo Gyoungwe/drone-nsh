@@ -281,13 +281,15 @@ export async function completeLiteratureDragAt(point: Point): Promise<boolean> {
  * Uses only verified NSH 0.9 `ViewProps` (`onPanStart`, `onPanEnd`).
  */
 export function literatureDragSourceProps(
-  payload: LiteratureDragPayload,
+  payload: LiteratureDragPayload | (() => LiteratureDragPayload),
 ): Pick<ViewProps, "onPanStart" | "onPanEnd"> {
+  const resolve = () => (typeof payload === "function" ? payload() : payload);
   return {
     onPanStart: () => {
-      startLiteratureDrag(payload);
+      startLiteratureDrag(resolve());
     },
     onPanEnd: (e: PanEvent) => {
+      const current = resolve();
       if (e.cancelled) {
         endLiteratureDrag();
         return;
@@ -300,9 +302,9 @@ export function literatureDragSourceProps(
       cancelPendingEnd();
       pendingEndTimer = setTimeout(() => {
         pendingEndTimer = null;
-        if (activeLiteratureDrag()?.id !== payload.id) return;
+        if (activeLiteratureDrag()?.id !== current.id) return;
         void completeLiteratureDragAt(releasePoint).then((delivered) => {
-          if (!delivered && activeLiteratureDrag()?.id === payload.id) {
+          if (!delivered && activeLiteratureDrag()?.id === current.id) {
             endLiteratureDrag();
           }
         });

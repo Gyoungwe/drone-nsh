@@ -6,9 +6,11 @@ import {
   type DataTableSort,
 } from "nsh/base";
 import type { LiteratureRecord } from "../../client";
+import { literatureDragSourceProps } from "../../lib/literature-drag";
 import { Checkbox, EmptyState, StatusChip, V2Button, type StatusTone } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { formatPaperYear } from "./bibtex";
+import { toLiteratureDragPayload } from "./drag-payload";
 import { lt } from "./strings";
 import { cleanLiteratureTitle } from "./text-clean";
 
@@ -234,6 +236,7 @@ export function LiteratureTable(props: LiteratureTableProps) {
 
           const isSelected = rec.id === props.selectedId;
           const rowBg = isSelected ? palette().surfaceHover : palette().surface;
+          const dragProps = literatureDragSourceProps(() => toLiteratureDragPayload(rec));
 
           if (cell.key === "select") {
             const checked = Boolean(props.checkedIds?.has(rec.id));
@@ -261,6 +264,7 @@ export function LiteratureTable(props: LiteratureTableProps) {
             return (
               <View
                 testID={`lit-status-${rec.id}`}
+                {...dragProps}
                 style={{
                   flex: 1,
                   justifyContent: "center",
@@ -279,6 +283,7 @@ export function LiteratureTable(props: LiteratureTableProps) {
             return (
               <View
                 testID={`lit-year-${rec.id}`}
+                {...dragProps}
                 style={{
                   flex: 1,
                   justifyContent: "center",
@@ -305,6 +310,7 @@ export function LiteratureTable(props: LiteratureTableProps) {
             return (
               <View
                 testID={`lit-row-${rec.id}`}
+                {...dragProps}
                 style={{
                   flex: 1,
                   flexDirection: "row",
@@ -352,6 +358,7 @@ export function LiteratureTable(props: LiteratureTableProps) {
 
           return (
             <View
+              {...dragProps}
               style={{
                 flex: 1,
                 justifyContent: "center",

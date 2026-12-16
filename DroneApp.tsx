@@ -49,6 +49,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const mobilePreviewOpen = signal(false);
   const literatureRevision = signal(0);
   const terminalOpen = signal(false);
+  const compactingContext = signal(false);
   const quickCaptureOpen = signal(false);
   const dockPanels = signal<ReadonlySet<import("./src/screens/shell/DockLayoutManager").DockPanelId>>(new Set(["stage"]));
   const dockPanelWidths = signal<Readonly<Partial<Record<import("./src/screens/shell/DockLayoutManager").DockPanelId, number>>>>({});
@@ -147,6 +148,35 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     }
     app.inspectorOpen.set(open);
     if (app.route() === "knowledge") knowledgeRailForced.set(open);
+  };
+
+  const handleCompactContext = () => {
+    const sid = app.activeSessionId();
+    if (!sid || compactingContext() || sid.startsWith("opt-")) return;
+    const active = app.sessions().find((s) => s.id === sid);
+    if (active?.running) return;
+    compactingContext.set(true);
+    const activeClient = app.client();
+    void activeClient.sessions
+      .send(sid, "/compact", [], { modelRef: app.selectedModelId() })
+      .then(() => activeClient.sessions.contextUsage(sid).then((u) => app.syncContextUsage(sid, u)).catch(() => {}))
+      .then(() => {
+        droneToast.push({
+          title: language() === "zh" ? "已发起上下文压缩" : "Context compaction started",
+          tone: "info",
+          durationMs: 2200,
+        });
+      })
+      .catch(() => {
+        droneToast.push({
+          title: language() === "zh" ? "上下文压缩失败，请稍后重试" : "Failed to compact context",
+          tone: "warn",
+          durationMs: 2600,
+        });
+      })
+      .finally(() => {
+        compactingContext.set(false);
+      });
   };
 
   const linkage = createWave2Linkage({
@@ -381,6 +411,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         stageSummary={app.stageSummary()}
         todos={app.todos()}
         onMentionFile={linkage.handleMentionFile}
+        onCompactContext={app.activeSessionId() ? handleCompactContext : undefined}
+        compactingContext={compactingContext()}
         linkedNotes={linkage.linkedNotes()}
         matchedMemories={app.memoryItems()}
         linkedPapers={linkage.linkedPapers()}

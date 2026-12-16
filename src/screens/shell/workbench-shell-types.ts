@@ -19,6 +19,7 @@ type InspectorBindings = Pick<
   | "onMentionFile"
   | "onCopyFilePath"
   | "onCompactContext"
+  | "compactingContext"
   | "linkedNotes"
   | "matchedMemories"
   | "linkedPapers"

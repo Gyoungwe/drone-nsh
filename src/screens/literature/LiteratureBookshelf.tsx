@@ -1,10 +1,12 @@
 import { List, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { LiteratureRecord } from "../../client";
+import { literatureDragSourceProps } from "../../lib/literature-drag";
 import { Checkbox, EmptyState, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { BOOK_SPINE_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { formatPaperYear } from "./bibtex";
 import { chunkBookshelfRows, resolveBookshelfColumns, type PaperShelfRow } from "./bookshelf-rows";
+import { toLiteratureDragPayload } from "./drag-payload";
 import { isLocalPdf } from "./LazyArtifactWebView";
 import { verificationLabel, verificationTone } from "./LiteratureTable";
 import { lt } from "./strings";
@@ -134,6 +136,7 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                   return (
                     <View
                       testID={`lit-shelf-card-${rec().id}`}
+                      {...literatureDragSourceProps(() => toLiteratureDragPayload(rec()))}
                       style={{
                         flex: 1,
                         minWidth: 0,
