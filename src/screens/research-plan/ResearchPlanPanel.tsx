@@ -74,7 +74,6 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
     client: DroneClient,
     projectDir: string | undefined,
     targetPlanId?: string | null,
-    preserveCurrentOnStale = true,
   ) => {
     const epoch = ++loadEpoch;
     const liveDuringFetch = new Set<string>();
@@ -92,9 +91,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
         if (epoch !== loadEpoch) return;
         if (single) merged = [single, ...merged];
       }
-      const nextPlans = preserveCurrentOnStale
-        ? reconcilePlanRefresh(plans(), merged, liveDuringFetch)
-        : reconcilePlanRefresh([], merged, liveDuringFetch);
+      const nextPlans = reconcilePlanRefresh(plans(), merged, liveDuringFetch);
       batch(() => {
         plans.set(nextPlans);
         const preferred = focusId ?? selectedPlanId();
@@ -120,8 +117,12 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
     const activeProjectDir = props.projectDir;
     let alive = true;
     needsReconnectRefresh = false;
-    activeChildHandoff.set(null);
-    void refreshFullSnapshot(client, activeProjectDir, initId, false);
+    batch(() => {
+      plans.set([]);
+      selectedPlanId.set(initId);
+      activeChildHandoff.set(null);
+    });
+    void refreshFullSnapshot(client, activeProjectDir, initId);
 
     const unsubscribe = client.events.subscribe((event) => {
       if (!alive) return;
@@ -142,7 +143,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
           needsReconnectRefresh = true;
         } else if (event.state === "connected" && needsReconnectRefresh) {
           needsReconnectRefresh = false;
-          void refreshFullSnapshot(client, activeProjectDir, selectedPlanId() ?? initId, true);
+          void refreshFullSnapshot(client, activeProjectDir, selectedPlanId() ?? initId);
         }
       }
     });
@@ -301,7 +302,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
                         size="xs"
                         onPress={() => {
                           const pid = activePlan()?.planId;
-                          void refreshFullSnapshot(props.client, props.projectDir, pid ?? props.initialPlanId, true);
+                          void refreshFullSnapshot(props.client, props.projectDir, pid ?? props.initialPlanId);
                         }}
                       >
                         <UiIcon name="refresh-cw" size={13} color={p().inkMuted} strokeWidth={1.7} />

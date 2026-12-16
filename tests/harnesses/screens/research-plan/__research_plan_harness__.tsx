@@ -4,10 +4,13 @@ import type {
   DroneClient,
   DroneClientWithResearchPlans,
   DroneEvent,
+  ResearchParamCardView,
   ResearchPlanSnapshot,
   ResearchPlanUpdatedEvent,
+  ResearchTicketSnapshot,
 } from "../../../../src/client";
 import { setLanguage } from "../../../../src/i18n";
+import { ParameterCardView } from "../../../../src/screens/research-plan/ResearchPlanCards";
 import { ResearchPlanPanel } from "../../../../src/screens/research-plan/ResearchPlanPanel";
 import { applyDroneTheme, palette } from "../../../../src/theme";
 
@@ -157,11 +160,47 @@ function makeHostProtocolPlan(overrides?: Partial<ResearchPlanSnapshot>): Resear
 }
 
 function ResearchPlanHarness() {
-  const mode = signal<"active" | "legacy" | "unmounted">("active");
+  const mode = signal<"active" | "legacy" | "isolated-ui" | "unmounted">("active");
+  const projectDir = signal("/lab/pbmc-repro");
   const listCount = signal(0);
   const listenerCount = signal(0);
   const listeners = new Set<(event: DroneEvent | ResearchPlanUpdatedEvent) => void>();
   let activePlans: ResearchPlanSnapshot[] = [makeHostProtocolPlan()];
+  let deferNextList = false;
+  let pendingListResolve: ((plans: ResearchPlanSnapshot[]) => void) | null = null;
+
+  const rawIsolatedCard: ResearchParamCardView = {
+    cardId: "card-secret-99",
+    studyId: "study-secret-99",
+    domain: "domain-secret-99",
+    parameters: { secret_param: 42 },
+    excerptPointers: [{ path: "papers/secret_paper.pdf", lineStart: 1, lineEnd: 5, page: 9 }],
+    conventionDiffs: [
+      { key: "secret_param", paperValue: "42", localValue: "10", rationale: "secret_rationale_99" },
+    ],
+    frozenPlanRef: {
+      planId: "ev-secret-99",
+      planPath: "evidence/secret.json",
+      planSha256: "deadbeef1234567890abcdef1234567890abcdef1234567890abcdef12345678",
+    },
+  };
+  const rawIsolatedParamTicket: ResearchTicketSnapshot = {
+    id: "T_ISO_PARAM",
+    kind: "param_card",
+    status: "running",
+    title: "隔离态参数卡标题",
+    deps: [],
+    artifactDigests: [],
+    reworkRound: 0,
+    maxReworkRounds: 2,
+    blindVisibility: "isolated",
+    tainted: false,
+    taintSources: [],
+    childSessionId: "secret-child-99",
+    frozenPlanRef: rawIsolatedCard.frozenPlanRef,
+    pendingParamCard: rawIsolatedCard,
+    updatedAt: "2026-12-16T10:15:00Z",
+  };
 
   const emit = (event: DroneEvent | ResearchPlanUpdatedEvent) => {
     for (const fn of [...listeners]) fn(event);
@@ -192,6 +231,12 @@ function ResearchPlanHarness() {
           listCount.update((n) => n + 1);
           if (legacy) {
             throw Object.assign(new Error("Unknown RPC method"), { code: "METHOD_NOT_FOUND" });
+          }
+          if (deferNextList) {
+            deferNextList = false;
+            return await new Promise<{ plans: ResearchPlanSnapshot[] }>((resolve) => {
+              pendingListResolve = (plans) => resolve({ plans });
+            });
           }
           return { plans: activePlans };
         },
@@ -271,6 +316,75 @@ function ResearchPlanHarness() {
         >
           <Text>Reconnect</Text>
         </Button>
+        <Button
+          testID="harness-switch-project-deferred"
+          onPress={() => {
+            deferNextList = true;
+            projectDir.set("/lab/beta");
+          }}
+        >
+          <Text>SwitchProjectDeferred</Text>
+        </Button>
+        <Button
+          testID="harness-emit-inflight-pushes"
+          onPress={() => {
+            emit({
+              type: "researchPlan.updated",
+              planId: "plan-pbmc-01",
+              plan: makeHostProtocolPlan({
+                planId: "plan-pbmc-01",
+                projectDir: "/lab/pbmc-repro",
+                title: "OLD_PROJECT_MUST_NOT_LEAK",
+                updatedAt: "2026-12-16T10:30:00Z",
+              }),
+            });
+            emit({
+              type: "researchPlan.updated",
+              planId: "plan-beta-1",
+              plan: makeHostProtocolPlan({
+                planId: "plan-beta-1",
+                projectDir: "/lab/beta",
+                title: "Beta Primary Plan",
+                rootBudgetUsed: 90_000,
+                updatedAt: "2026-12-16T10:20:00Z",
+              }),
+            });
+            emit({
+              type: "researchPlan.updated",
+              planId: "plan-beta-live",
+              plan: makeHostProtocolPlan({
+                planId: "plan-beta-live",
+                projectDir: "/lab/beta",
+                title: "Beta Live Push Plan",
+                rootBudgetUsed: 45_000,
+                updatedAt: "2026-12-16T10:21:00Z",
+              }),
+            });
+          }}
+        >
+          <Text>EmitInFlightPushes</Text>
+        </Button>
+        <Button
+          testID="harness-resolve-deferred-list"
+          onPress={() => {
+            const resolve = pendingListResolve;
+            pendingListResolve = null;
+            resolve?.([
+              makeHostProtocolPlan({
+                planId: "plan-beta-1",
+                projectDir: "/lab/beta",
+                title: "Beta Primary Plan",
+                rootBudgetUsed: 30_000,
+                updatedAt: "2026-12-16T10:15:00Z",
+              }),
+            ]);
+          }}
+        >
+          <Text>ResolveDeferredList</Text>
+        </Button>
+        <Button testID="harness-show-isolated-param-card" onPress={() => mode.set("isolated-ui")}>
+          <Text>IsolatedParamCard</Text>
+        </Button>
         <Button testID="harness-switch-legacy" onPress={() => mode.set("legacy")}>
           <Text>LegacyHost</Text>
         </Button>
@@ -280,7 +394,14 @@ function ResearchPlanHarness() {
       </View>
 
       <If when={mode() === "active"}>
-        <ResearchPlanPanel client={activeClient} projectDir="/lab/pbmc-repro" />
+        <ResearchPlanPanel client={activeClient} projectDir={projectDir()} />
+      </If>
+      <If when={mode() === "isolated-ui"}>
+        <ParameterCardView
+          ticket={rawIsolatedParamTicket}
+          card={rawIsolatedCard}
+          onOpenChildSession={() => {}}
+        />
       </If>
       <If when={mode() === "legacy"}>
         <ResearchPlanPanel client={legacyClient} projectDir="/lab/pbmc-repro" />

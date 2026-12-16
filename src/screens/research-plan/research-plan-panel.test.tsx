@@ -192,6 +192,21 @@ test("computeDagLayers handles isolated nodes, multi-in-degree convergence, self
   expect(impact.preservedDoneIds.has("T1")).toBe(true);
   expect(impact.preservedDoneIds.has("T_SIDE")).toBe(true);
   expect(impact.preservedDoneIds.has("T4")).toBe(false);
+
+  // Isolated blind invalidated ticket must NOT leak invalidatedBy into triggerIds
+  const isolatedImpact = computeInvalidationImpact([
+    makeTicket({ id: "T_UP", status: "done" }),
+    makeTicket({
+      id: "T_ISO_INV",
+      status: "invalidated",
+      blindVisibility: "isolated",
+      invalidatedBy: "T_UP",
+      deps: [],
+    }),
+  ]);
+  expect(isolatedImpact.invalidatedIds.has("T_ISO_INV")).toBe(true);
+  expect(isolatedImpact.triggerIds.has("T_UP")).toBe(false);
+  expect(isolatedImpact.preservedDoneIds.has("T_UP")).toBe(true);
 });
 
 test("mergePlanUpdate, reconcilePlanRefresh & formatting guards prevent stale overwrite and overflow", () => {
@@ -279,6 +294,42 @@ test("ResearchPlanPanel full UI: host protocol, blind redaction, DAG graph, Suba
   // Disconnect -> reconnect triggers full snapshot recovery
   await app.press("id:harness-reconnect");
   expect(app.texts().join("\n")).toContain("150.0k / 200.0k");
+
+  // Switching projectDir clears old project plans immediately, rejects old-project pushes,
+  // and preserves in-flight live pushes (newer updates & newly created plans) when stale list resolves
+  await app.press("id:harness-switch-project-deferred");
+  await app.waitFor("id:research-plan-empty");
+  expect(app.texts().join("\n")).not.toContain("PBMC scRNA-seq");
+
+  await app.press("id:harness-emit-inflight-pushes");
+  await app.waitFor("id:research-plan-summary");
+  expect(app.texts().join("\n")).not.toContain("OLD_PROJECT_MUST_NOT_LEAK");
+  expect(app.shows("id:research-plan-select-plan-beta-1")).toBe(true);
+  expect(app.shows("id:research-plan-select-plan-beta-live")).toBe(true);
+
+  await app.press("id:harness-resolve-deferred-list");
+  await app.press("id:research-plan-select-plan-beta-1");
+  const afterDeferredList = app.texts().join("\n");
+  expect(afterDeferredList).toContain("90.0k / 200.0k");
+  expect(afterDeferredList).not.toContain("30.0k / 200.0k");
+  expect(app.shows("id:research-plan-select-plan-beta-live")).toBe(true);
+  expect(afterDeferredList).not.toContain("OLD_PROJECT_MUST_NOT_LEAK");
+
+  // Direct UI defense-in-depth: unredacted isolated ParameterCardView must hide frozenPlanRef, studyId, domain, cardId & rows
+  await app.press("id:harness-show-isolated-param-card");
+  await app.waitFor("id:param-card-blind-banner-T_ISO_PARAM");
+  expect(app.shows("id:param-card-freeze-badge-T_ISO_PARAM")).toBe(false);
+  expect(app.shows("id:param-card-open-session-T_ISO_PARAM")).toBe(false);
+  const isolatedParamText = app.texts().join("\n");
+  expect(isolatedParamText).toContain("隔离态参数卡标题");
+  expect(isolatedParamText).not.toContain("ev-secret-99");
+  expect(isolatedParamText).not.toContain("deadbeef");
+  expect(isolatedParamText).not.toContain("card-secret-99");
+  expect(isolatedParamText).not.toContain("study-secret-99");
+  expect(isolatedParamText).not.toContain("domain-secret-99");
+  expect(isolatedParamText).not.toContain("secret_param");
+  expect(isolatedParamText).not.toContain("secret_paper.pdf");
+  expect(isolatedParamText).not.toContain("secret_rationale_99");
 
   // Legacy host missing researchPlans.* degrades cleanly to empty state
   await app.press("id:harness-switch-legacy");

@@ -32,10 +32,10 @@ export function ParameterCardView(props: ParameterCardViewProps) {
   const isZh = () => language() === "zh";
   const p = () => palette();
   const isolated = () => isBlindDraftIsolated(props.ticket);
-  const frozenRef = () => props.ticket.frozenPlanRef ?? props.card.frozenPlanRef;
+  const frozenRef = () => (isolated() ? undefined : (props.ticket.frozenPlanRef ?? props.card.frozenPlanRef));
   const frozenId = () => frozenRef()?.planId;
   const frozenSha = () => shortSha(frozenRef()?.planSha256);
-  const isFrozen = () => Boolean(frozenId() && frozenSha());
+  const isFrozen = () => !isolated() && Boolean(frozenId() && frozenSha());
   const rows = () => (isolated() ? [] : buildParamCardRows(props.card));
 
   return (
@@ -56,27 +56,31 @@ export function ParameterCardView(props: ParameterCardViewProps) {
           <Text style={{ fontSize: 13, fontWeight: "600", color: p().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
             {truncateText(props.ticket.title, 72)}
           </Text>
-          <If when={Boolean(props.card.domain || props.card.studyId)}>
+          <If when={!isolated() && Boolean(props.card.domain || props.card.studyId)}>
             <MetaTag>{truncateText(props.card.domain ?? props.card.studyId, 28)}</MetaTag>
           </If>
-          <MetaTag>{truncateText(props.card.cardId, 28)}</MetaTag>
+          <If when={!isolated()}>
+            <MetaTag>{truncateText(props.card.cardId, 28)}</MetaTag>
+          </If>
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-          <View
-            testID={`param-card-freeze-badge-${props.ticket.id}`}
-            style={{
-              paddingHorizontal: 7,
-              paddingVertical: 2,
-              borderRadius: RADIUS.tag,
-              backgroundColor: isFrozen() ? p().okSurface : p().warnSurface,
-            }}
-          >
-            <Text style={{ fontSize: 11, fontWeight: "600", color: isFrozen() ? p().ok : p().warn, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-              {isFrozen()
-                ? `${isZh() ? "已冻结 untainted" : "Frozen untainted"} · ${truncateText(frozenId(), 24)} #${frozenSha()}`
-                : (isZh() ? "待人确认冻结 · 冻结后下游保持 untainted" : "Pending approval · freeze keeps compute untainted")}
-            </Text>
-          </View>
+          <If when={!isolated()}>
+            <View
+              testID={`param-card-freeze-badge-${props.ticket.id}`}
+              style={{
+                paddingHorizontal: 7,
+                paddingVertical: 2,
+                borderRadius: RADIUS.tag,
+                backgroundColor: isFrozen() ? p().okSurface : p().warnSurface,
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: "600", color: isFrozen() ? p().ok : p().warn, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                {isFrozen()
+                  ? `${isZh() ? "已冻结 untainted" : "Frozen untainted"} · ${truncateText(frozenId(), 24)} #${frozenSha()}`
+                  : (isZh() ? "待人确认冻结 · 冻结后下游保持 untainted" : "Pending approval · freeze keeps compute untainted")}
+              </Text>
+            </View>
+          </If>
           <If when={!isolated() && Boolean(props.ticket.childSessionId && props.onOpenChildSession)}>
             <V2Button
               testID={`param-card-open-session-${props.ticket.id}`}

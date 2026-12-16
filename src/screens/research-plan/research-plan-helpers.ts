@@ -283,7 +283,7 @@ export function computeInvalidationImpact(
   for (const t of tickets) {
     if (t.status === "invalidated") {
       invalidatedIds.add(t.id);
-      if (t.invalidatedBy) triggerIds.add(t.invalidatedBy);
+      if (!isBlindDraftIsolated(t) && t.invalidatedBy) triggerIds.add(t.invalidatedBy);
     }
   }
   for (const t of tickets) {
