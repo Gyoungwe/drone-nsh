@@ -3,6 +3,7 @@ import type {
   CleanupIdleCapabilityInput,
   InstallSkillInput,
   IntegrationToggleEntry,
+  PluginBundleSummary,
   UsageCleanupCandidate,
 } from "../../../../src/client";
 import { setLanguage, type Language } from "../../../../src/i18n";
@@ -16,24 +17,32 @@ export default function WaveC3Harness() {
   applyDroneTheme();
 
   const params = (host.params ?? {}) as {
-    mode?: "plugin-bundle" | "idle-cleanup" | "mcp-card";
+    mode?: "plugin-bundle" | "plugin-bundle-skip-mcp" | "idle-cleanup" | "idle-cleanup-empty" | "mcp-card";
     language?: Language;
+    failOnce?: boolean;
+    defaultCodemode?: boolean;
   };
   setLanguage(params.language ?? "zh");
 
   const client = createMockFixtureDriver({ streamChunkDelayMs: 5 });
 
-  if (params.mode === "plugin-bundle") {
+  if (params.mode === "plugin-bundle" || params.mode === "plugin-bundle-skip-mcp") {
     const lastPayload = signal<string>("");
     const modalOpen = signal(true);
+    let failedOnce = false;
 
     client.settings.installSkill = async (input: InstallSkillInput) => {
       if (!input.previewOnly) {
+        if (params.failOnce && !failedOnce) {
+          failedOnce = true;
+          throw new Error("模拟网络超时，请重试");
+        }
         lastPayload.set(JSON.stringify(input));
       }
-      const bundle = {
+      const isWrite = !input.previewOnly && !input.dryRun;
+      const effectiveExposure = input.mcpExposure ?? (params.defaultCodemode ? "codemode" : "deferred");
+      const bundle: PluginBundleSummary = {
         isCompositePlugin: true,
-        pluginName: "life-sci-suite",
         skills: [
           { slug: "single-cell-qc", name: "Single-Cell QC", fileCount: 4 },
           { slug: "pathway-enrich", name: "Pathway Enrichment", fileCount: 3 },
@@ -43,20 +52,21 @@ export default function WaveC3Harness() {
             name: "pubmed-readonly",
             transport: "https",
             url: "https://mcp.pubmed.example/v1",
-            defaultExposure: "deferred" as const,
+            exposure: effectiveExposure,
+            ...(isWrite ? { installed: input.installMcp !== false } : {}),
           },
           {
             name: "unsafe-shell",
             transport: "stdio",
-            command: "bash -c evil",
-            blocked: true,
+            command: "bash",
+            args: ["-c", "evil"],
+            exposure: "deferred",
             blockedReason: "未签名本地命令被零信任闸门拦截",
+            ...(isWrite ? { installed: false } : {}),
           },
         ],
         skippedClaudeHooks: ["PreToolUse", "PostToolUse"],
         skippedClaudeCommands: ["/deploy-lab"],
-        installedSkillCount: input.previewOnly ? undefined : 2,
-        installedMcpCount: input.previewOnly ? undefined : input.installMcp ? 1 : 0,
       };
       return {
         ok: true,
@@ -95,27 +105,47 @@ export default function WaveC3Harness() {
     );
   }
 
-  if (params.mode === "idle-cleanup") {
+  if (params.mode === "idle-cleanup" || params.mode === "idle-cleanup-empty") {
     const cleanupCalls = signal<string>("");
-    let candidates: UsageCleanupCandidate[] = [
-      {
-        kind: "mcp",
-        id: "legacy-pubmed",
-        name: "Legacy PubMed MCP",
-        usageCount: 2,
-        idleDays: 45,
-        enabled: true,
-        reason: "idle_30d",
-      },
-      {
-        kind: "skill",
-        id: "stale-skill",
-        name: "Stale Analysis Skill",
-        usageCount: 0,
-        idleDays: 60,
-        reason: "never_used",
-      },
-    ];
+    let failNext = Boolean(params.failOnce);
+    let candidates: UsageCleanupCandidate[] =
+      params.mode === "idle-cleanup-empty"
+        ? []
+        : [
+            {
+              kind: "mcp",
+              id: "legacy-pubmed",
+              name: "Legacy PubMed MCP",
+              source: "mcp.json",
+              usageCount: 2,
+              lastUsedAt: "2026-11-01T00:00:00.000Z",
+              idleDays: 45,
+              enabled: true,
+              removable: true,
+            },
+            {
+              kind: "skill",
+              id: "stale-skill",
+              name: "Stale Analysis Skill",
+              source: "global",
+              usageCount: 0,
+              lastUsedAt: null,
+              idleDays: 60,
+              enabled: true,
+              removable: true,
+            },
+            {
+              kind: "skill",
+              id: "protected-skill",
+              name: "Protected Builtin Skill",
+              source: "project",
+              usageCount: 0,
+              lastUsedAt: null,
+              idleDays: null,
+              enabled: true,
+              removable: false,
+            },
+          ];
 
     const origGetUsageStats = client.settings.getUsageStats!.bind(client.settings);
     client.settings.getUsageStats = async (query) => {
@@ -127,6 +157,10 @@ export default function WaveC3Harness() {
       const prev = cleanupCalls() ? JSON.parse(cleanupCalls()) : [];
       prev.push(input);
       cleanupCalls.set(JSON.stringify(prev));
+      if (failNext) {
+        failNext = false;
+        throw new Error("模拟清理写入失败");
+      }
       if (input.action === "disable") {
         candidates = candidates.map((c) =>
           c.kind === input.kind && c.id === input.id ? { ...c, enabled: false } : c,
@@ -171,6 +205,18 @@ export default function WaveC3Harness() {
     usageCount: 0,
     lastUsedAt: null,
   };
+  const invalidUsageServer: IntegrationToggleEntry = {
+    id: "invalid-usage-srv",
+    name: "Invalid Usage MCP",
+    kind: "mcp",
+    detail: "https://mcp.invalid.example",
+    enabled: true,
+    transport: "https",
+    url: "https://mcp.invalid.example",
+    exposure: "deferred",
+    usageCount: Number.NaN,
+    lastUsedAt: "not-a-date",
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: palette().canvas, padding: 16, gap: 12 }}>
@@ -193,6 +239,22 @@ export default function WaveC3Harness() {
       <McpServerCard
         server={idleServer}
         index={1}
+        expanded={false}
+        loadingTools={false}
+        refreshing={false}
+        refreshResult={null}
+        canRefresh={false}
+        canUpdateExposure={false}
+        onRefresh={() => {}}
+        onToggleTools={() => {}}
+        onEdit={() => {}}
+        onRemove={() => {}}
+        onToggleEnabled={() => {}}
+        onChangeExposure={() => {}}
+      />
+      <McpServerCard
+        server={invalidUsageServer}
+        index={2}
         expanded={false}
         loadingTools={false}
         refreshing={false}

@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import type { DroneClient, UsageCleanupCandidate } from "../../client";
 import { CardFrame, InlineBanner, MetaTag, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
@@ -40,6 +40,15 @@ export function formatCapabilityUsageBadge(
   return "";
 }
 
+function formatCandidateSource(source?: string): string {
+  const trimmed = source?.trim();
+  if (!trimmed) return "";
+  if (trimmed === "global") return waveC3T("idleSourceGlobal");
+  if (trimmed === "project") return waveC3T("idleSourceProject");
+  if (trimmed === "mcp.json") return waveC3T("idleSourceMcpConfig");
+  return trimmed;
+}
+
 export interface IdleCapabilityCleanupCardProps {
   readonly client: DroneClient;
   readonly candidates: readonly UsageCleanupCandidate[];
@@ -53,11 +62,30 @@ export function IdleCapabilityCleanupCard(props: IdleCapabilityCleanupCardProps)
   const notice = signal<{ tone: "ok" | "err"; text: string } | null>(null);
 
   const rowKey = (item: UsageCleanupCandidate) => `${item.kind}-${item.id}`;
+  let mounted = true;
+
+  effect(() => {
+    mounted = true;
+    const currentConfirm = confirmKey();
+    if (currentConfirm !== null) {
+      const target = props.candidates.find((item) => rowKey(item) === currentConfirm);
+      if (!target || target.removable === false) {
+        confirmKey.set(null);
+      }
+    }
+    return () => {
+      mounted = false;
+    };
+  });
+
   const isActionDisabled = () =>
     props.pending || busyKey() !== null || typeof props.client.settings.cleanupIdleCapability !== "function";
 
   const handleCleanup = async (item: UsageCleanupCandidate, action: "disable" | "remove") => {
     if (isActionDisabled()) return;
+    if (action === "remove" && item.removable === false) return;
+    if (action === "disable" && (item.kind !== "mcp" || item.enabled === false)) return;
+
     const key = rowKey(item);
     if (action === "remove" && confirmKey() !== key) {
       confirmKey.set(key);
@@ -74,8 +102,9 @@ export function IdleCapabilityCleanupCard(props: IdleCapabilityCleanupCardProps)
         id: item.id,
         action,
       });
-      if (!result.ok) {
-        throw new Error(result.message || waveC3T("idleCleanupFailed"));
+      if (!mounted) return;
+      if (!result?.ok) {
+        throw new Error(result?.message || waveC3T("idleCleanupFailed"));
       }
       notice.set({
         tone: "ok",
@@ -86,6 +115,7 @@ export function IdleCapabilityCleanupCard(props: IdleCapabilityCleanupCardProps)
       });
       props.onRefresh();
     } catch (err) {
+      if (!mounted) return;
       notice.set({
         tone: "err",
         text:
@@ -93,7 +123,7 @@ export function IdleCapabilityCleanupCard(props: IdleCapabilityCleanupCardProps)
           waveC3T("idleCleanupFailed"),
       });
     } finally {
-      busyKey.set(null);
+      if (mounted) busyKey.set(null);
     }
   };
 
@@ -131,6 +161,8 @@ export function IdleCapabilityCleanupCard(props: IdleCapabilityCleanupCardProps)
                 {(item) => {
                   const key = () => rowKey(item());
                   const confirming = () => confirmKey() === key();
+                  const canRemove = () => item().removable !== false;
+                  const sourceLabel = () => formatCandidateSource(item().source);
                   const badgeText = () =>
                     formatCapabilityUsageBadge(
                       item().usageCount,
@@ -161,6 +193,16 @@ export function IdleCapabilityCleanupCard(props: IdleCapabilityCleanupCardProps)
                         <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
                           {item().name}
                         </Text>
+                        <If when={Boolean(sourceLabel())}>
+                          <MetaTag testID={`idle-cleanup-source-${key()}`}>
+                            {sourceLabel()}
+                          </MetaTag>
+                        </If>
+                        <If when={item().kind === "mcp" && item().enabled === false}>
+                          <MetaTag testID={`idle-cleanup-disabled-tag-${key()}`}>
+                            {waveC3T("idleDisabledTag")}
+                          </MetaTag>
+                        </If>
                         <If when={Boolean(badgeText())}>
                           <Text
                             style={{
@@ -187,7 +229,7 @@ export function IdleCapabilityCleanupCard(props: IdleCapabilityCleanupCardProps)
                           </V2Button>
                         </If>
 
-                        <If when={confirming()}>
+                        <If when={canRemove() && confirming()}>
                           <V2Button
                             testID={`idle-cleanup-cancel-${key()}`}
                             variant="ghost"
@@ -199,21 +241,29 @@ export function IdleCapabilityCleanupCard(props: IdleCapabilityCleanupCardProps)
                           </V2Button>
                         </If>
 
-                        <V2Button
-                          testID={
-                            confirming()
-                              ? `idle-cleanup-confirm-remove-${key()}`
-                              : `idle-cleanup-remove-${key()}`
-                          }
-                          variant={confirming() ? "destructive" : "ghost"}
-                          size="xs"
-                          disabled={isActionDisabled()}
-                          onPress={() => void handleCleanup(item(), "remove")}
-                        >
-                          {confirming()
-                            ? waveC3T("idleConfirmRemoveBtn")
-                            : waveC3T("idleRemoveBtn")}
-                        </V2Button>
+                        <If when={canRemove()}>
+                          <V2Button
+                            testID={
+                              confirming()
+                                ? `idle-cleanup-confirm-remove-${key()}`
+                                : `idle-cleanup-remove-${key()}`
+                            }
+                            variant={confirming() ? "destructive" : "ghost"}
+                            size="xs"
+                            disabled={isActionDisabled()}
+                            onPress={() => void handleCleanup(item(), "remove")}
+                          >
+                            {confirming()
+                              ? waveC3T("idleConfirmRemoveBtn")
+                              : waveC3T("idleRemoveBtn")}
+                          </V2Button>
+                        </If>
+
+                        <If when={!canRemove()}>
+                          <MetaTag testID={`idle-cleanup-unremovable-${key()}`}>
+                            {waveC3T("idleUnremovableHint")}
+                          </MetaTag>
+                        </If>
                       </View>
                     </View>
                   );

@@ -112,17 +112,26 @@ export function SkillCatalogPreviewStep(props: SkillCatalogPreviewStepProps) {
               <Text style={{ fontSize: 11, fontWeight: "600", color: palette().ink }}>
                 {settingsT("skillPreviewScopeLabel")}
               </Text>
-              <Segmented<"global" | "project">
-                testID="skill-preview-scope-select"
-                size="sm"
-                label={settingsT("skillPreviewScopeLabel")}
-                value={props.scope}
-                options={[
-                  { value: "global", label: settingsT("skillPreviewScopeGlobal"), testID: "skill-preview-scope-global" },
-                  { value: "project", label: settingsT("skillPreviewScopeProject"), testID: "skill-preview-scope-project" },
-                ]}
-                onChange={props.onScopeChange}
-              />
+              <If when={props.installedReceipt === null}>
+                <Segmented<"global" | "project">
+                  testID="skill-preview-scope-select"
+                  size="sm"
+                  label={settingsT("skillPreviewScopeLabel")}
+                  value={props.scope}
+                  options={[
+                    { value: "global", label: settingsT("skillPreviewScopeGlobal"), testID: "skill-preview-scope-global" },
+                    { value: "project", label: settingsT("skillPreviewScopeProject"), testID: "skill-preview-scope-project" },
+                  ]}
+                  onChange={props.onScopeChange}
+                />
+              </If>
+              <If when={props.installedReceipt !== null}>
+                <MetaTag testID="skill-preview-scope-locked">
+                  {props.scope === "project"
+                    ? settingsT("skillPreviewScopeProject")
+                    : settingsT("skillPreviewScopeGlobal")}
+                </MetaTag>
+              </If>
             </View>
             <Text
               testID="skill-preview-target-path"
@@ -136,6 +145,7 @@ export function SkillCatalogPreviewStep(props: SkillCatalogPreviewStepProps) {
             <PluginBundlePreviewCard
               bundle={props.result!.pluginBundle!}
               options={props.bundleOptions}
+              readOnly={props.installedReceipt !== null}
             />
           </If>
 

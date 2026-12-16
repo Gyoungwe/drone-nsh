@@ -137,6 +137,7 @@ export function McpServerCard(props: McpServerCardProps) {
   const endpointSubtitle = () => resolveServerEndpointSubtitle(props.server);
   const defaultExposure = () => resolveServerDefaultExposure(props.server, props.loadedTools);
   const defaultBadge = () => exposureBadge(defaultExposure(), isZh());
+  const usageBadge = () => formatCapabilityUsageBadge(props.server.usageCount, props.server.lastUsedAt);
   const toolsBtnLabel = () => {
     const count = props.toolCount ?? props.loadedTools?.length;
     const suffix = count !== undefined ? ` (${count})` : "";
@@ -164,12 +165,12 @@ export function McpServerCard(props: McpServerCardProps) {
               {props.server.name}
             </Text>
             <MetaTag testID={`settings-mcp-transport-${props.server.id}`}>{transportLabel()}</MetaTag>
-            <If when={props.server.usageCount !== undefined || Boolean(props.server.lastUsedAt)}>
+            <If when={Boolean(usageBadge())}>
               <MetaTag
                 testID={`settings-mcp-usage-${props.server.id}`}
                 tone={props.server.usageCount === 0 ? "warn" : "default"}
               >
-                {formatCapabilityUsageBadge(props.server.usageCount, props.server.lastUsedAt)}
+                {usageBadge()}
               </MetaTag>
             </If>
             <MetaTag

@@ -94,6 +94,17 @@ export function SkillCatalogModal(props: SkillCatalogModalProps) {
     }
   };
 
+  const resetPreview = () => {
+    previewSeq += 1;
+    bundleOptions.reset();
+    step.set("browse");
+    previewSpec.set(null);
+    previewResult.set(null);
+    installedReceipt.set(null);
+    previewError.set(null);
+    previewLoading.set(false);
+  };
+
   let initialPreviewTriggered = false;
   effect(() => {
     const open = props.open;
@@ -101,8 +112,8 @@ export function SkillCatalogModal(props: SkillCatalogModalProps) {
     const q = searchDraft();
     if (!open) {
       browseSeq += 1;
-      previewSeq += 1;
       initialPreviewTriggered = false;
+      resetPreview();
       return;
     }
     if (!isSupported()) return;
@@ -117,17 +128,6 @@ export function SkillCatalogModal(props: SkillCatalogModalProps) {
     }
     void fetchCatalog({ source: src, query: q });
   });
-
-  const resetPreview = () => {
-    previewSeq += 1;
-    bundleOptions.reset();
-    step.set("browse");
-    previewSpec.set(null);
-    previewResult.set(null);
-    installedReceipt.set(null);
-    previewError.set(null);
-    previewLoading.set(false);
-  };
 
   const resetToBrowse = () => {
     resetPreview();
@@ -189,7 +189,7 @@ export function SkillCatalogModal(props: SkillCatalogModalProps) {
   };
 
   const handleScopeChange = (nextScope: "global" | "project") => {
-    if (installing() || nextScope === previewScope()) return;
+    if (installing() || installedReceipt() !== null || nextScope === previewScope()) return;
     previewScope.set(nextScope);
     const spec = previewSpec();
     if (spec && step() === "preview") {
@@ -219,16 +219,15 @@ export function SkillCatalogModal(props: SkillCatalogModalProps) {
       if (seq !== previewSeq || !props.open) return;
       if (installed.blocked || !installed.ok) {
         previewResult.set(installed);
-        previewError.set(
-          isZh()
-            ? "安装已被零信任安全扫描阻断。"
-            : "Installation was blocked by the zero-trust security scanner.",
-        );
+        const msg = installed.blocked
+          ? (isZh() ? "安装已被零信任安全扫描阻断。" : "Installation was blocked by the zero-trust security scanner.")
+          : (isZh() ? "安装技能失败，请稍后重试。" : "Failed to install skill.");
+        previewError.set(msg);
         return;
       }
       const usageSlug = toSafeUsageSlug(installed.slug);
       if (usageSlug) trackUsageEvent(props.client, "skills", usageSlug);
-      await props.onInstalled(installed);
+      try { await props.onInstalled(installed); } catch { /* Do not mask committed install. */ }
       if (seq !== previewSeq || !props.open) return;
       if (installed.pluginBundle?.isCompositePlugin) {
         previewResult.set(installed);

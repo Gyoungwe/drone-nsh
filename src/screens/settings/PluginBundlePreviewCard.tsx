@@ -31,14 +31,14 @@ export function createBundleInstallState() {
         mcpExposure.set("deferred");
         return;
       }
-      const unblocked = bundle.mcpServers.filter((s) => !s.blocked && !s.blockedReason);
+      const unblocked = bundle.mcpServers.filter((s) => !s.blockedReason);
       installMcp.set(unblocked.length > 0);
-      const firstPref = unblocked[0]?.defaultExposure;
-      mcpExposure.set(firstPref === "codemode" ? "codemode" : "deferred");
+      const prefersCodemode = unblocked.some((s) => s.exposure === "codemode");
+      mcpExposure.set(prefersCodemode ? "codemode" : "deferred");
     },
     toInstallInput(bundle?: PluginBundleSummary) {
       if (!bundle?.isCompositePlugin) return {};
-      const hasUnblocked = bundle.mcpServers.some((s) => !s.blocked && !s.blockedReason);
+      const hasUnblocked = bundle.mcpServers.some((s) => !s.blockedReason);
       const syncEnabled = hasUnblocked && installMcp();
       const safeExposure: PluginBundleMcpExposure =
         mcpExposure() === "codemode" ? "codemode" : "deferred";
@@ -52,24 +52,39 @@ export function createBundleInstallState() {
 
 export type BundleInstallOptionsState = ReturnType<typeof createBundleInstallState>;
 
+export function countInstalledBundleMcps(bundle: PluginBundleSummary): number {
+  return bundle.mcpServers.filter((s) => s.installed === true).length;
+}
+
 export function formatBundleReceiptSummary(bundle: PluginBundleSummary): string {
-  const skills = bundle.installedSkillCount ?? bundle.skills.length;
-  const mcps =
-    bundle.installedMcpCount ??
-    bundle.mcpServers.filter((s) => !s.blocked && !s.blockedReason).length;
+  const skills = bundle.skills.length;
+  const mcps = countInstalledBundleMcps(bundle);
   return waveC3T("bundleReceiptSummary", { skills, mcps });
+}
+
+function formatBundleTransportLabel(transport: "https" | "stdio"): string {
+  return transport === "https" ? "HTTPS" : waveC3T("bundleTransportLocal");
+}
+
+function formatBundleEndpoint(srv: PluginBundleSummary["mcpServers"][number]): string {
+  if (srv.url?.trim()) return srv.url.trim();
+  if (srv.command?.trim()) {
+    return [srv.command.trim(), ...(srv.args ?? [])].filter(Boolean).join(" ");
+  }
+  return "";
 }
 
 export interface PluginBundlePreviewCardProps {
   readonly bundle: PluginBundleSummary;
   readonly options: BundleInstallOptionsState;
+  readonly readOnly?: boolean;
 }
 
 export function PluginBundlePreviewCard(props: PluginBundlePreviewCardProps) {
   const showSkippedDetails = signal(true);
 
   const hasUnblockedMcp = () =>
-    props.bundle.mcpServers.some((s) => !s.blocked && !s.blockedReason);
+    props.bundle.mcpServers.some((s) => !s.blockedReason);
 
   const hasSkippedClaude = () =>
     props.bundle.skippedClaudeHooks.length > 0 ||
@@ -151,9 +166,14 @@ export function PluginBundlePreviewCard(props: PluginBundlePreviewCardProps) {
             <View style={{ gap: 6 }}>
               <Each of={props.bundle.mcpServers} key={(srv) => srv.name}>
                 {(srv) => {
-                  const isBlocked = () => Boolean(srv().blocked || srv().blockedReason);
+                  const isBlocked = () => Boolean(srv().blockedReason);
+                  const endpoint = () => formatBundleEndpoint(srv());
+                  const activeExposure = (): PluginBundleMcpExposure =>
+                    props.readOnly
+                      ? (srv().exposure === "codemode" ? "codemode" : "deferred")
+                      : props.options.mcpExposure();
                   const exposureTone = () =>
-                    props.options.mcpExposure() === "codemode" ? "accent" : "default";
+                    activeExposure() === "codemode" ? "accent" : "default";
                   return (
                     <View
                       testID={`plugin-bundle-mcp-${srv().name}`}
@@ -171,13 +191,30 @@ export function PluginBundlePreviewCard(props: PluginBundlePreviewCardProps) {
                         <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
                           {srv().name}
                         </Text>
-                        <MetaTag>{srv().transport.toUpperCase()}</MetaTag>
-                        <If when={!isBlocked()}>
+                        <MetaTag testID={`plugin-bundle-mcp-transport-${srv().name}`}>
+                          {formatBundleTransportLabel(srv().transport)}
+                        </MetaTag>
+                        <If when={!isBlocked() && props.readOnly === true && srv().installed === true}>
+                          <StatusChip testID={`plugin-bundle-mcp-installed-${srv().name}`} tone="ok">
+                            {waveC3T("bundleMcpInstalledBadge")}
+                          </StatusChip>
+                        </If>
+                        <If when={!isBlocked() && props.readOnly === true && srv().installed !== true}>
+                          <MetaTag testID={`plugin-bundle-mcp-skipped-${srv().name}`}>
+                            {waveC3T("bundleMcpSkippedBadge")}
+                          </MetaTag>
+                        </If>
+                        <If when={!isBlocked() && (!props.readOnly ? props.options.installMcp() : srv().installed === true)}>
                           <MetaTag
                             testID={`plugin-bundle-mcp-exposure-${srv().name}`}
                             tone={exposureTone()}
                           >
-                            {props.options.mcpExposure()}
+                            {activeExposure()}
+                          </MetaTag>
+                        </If>
+                        <If when={!isBlocked() && !props.readOnly && !props.options.installMcp()}>
+                          <MetaTag testID={`plugin-bundle-mcp-will-skip-${srv().name}`}>
+                            {waveC3T("bundleMcpWillSkipBadge")}
                           </MetaTag>
                         </If>
                         <If when={isBlocked()}>
@@ -186,15 +223,16 @@ export function PluginBundlePreviewCard(props: PluginBundlePreviewCardProps) {
                           </StatusChip>
                         </If>
                       </View>
-                      <If when={Boolean(srv().url || srv().command)}>
+                      <If when={Boolean(endpoint())}>
                         <Text
+                          testID={`plugin-bundle-mcp-endpoint-${srv().name}`}
                           style={{
                             fontSize: 10,
                             fontFamily: "monospace",
                             color: palette().inkSubtle,
                           }}
                         >
-                          {srv().url || srv().command}
+                          {endpoint()}
                         </Text>
                       </If>
                       <If when={isBlocked()}>
@@ -211,7 +249,7 @@ export function PluginBundlePreviewCard(props: PluginBundlePreviewCardProps) {
             </View>
 
             {/* Sync toggle + deferred/codemode switcher (never direct) */}
-            <If when={hasUnblockedMcp()}>
+            <If when={hasUnblockedMcp() && !props.readOnly}>
               <View
                 style={{
                   borderRadius: RADIUS.control,

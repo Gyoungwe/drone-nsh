@@ -50,6 +50,22 @@ const WAVE_C3_STRINGS = {
     zh: "安全闸门已拦截",
     en: "Blocked by security gate",
   },
+  bundleTransportLocal: {
+    zh: "本机命令",
+    en: "Local Command",
+  },
+  bundleMcpInstalledBadge: {
+    zh: "已接入",
+    en: "Installed",
+  },
+  bundleMcpSkippedBadge: {
+    zh: "未写入",
+    en: "Not synced",
+  },
+  bundleMcpWillSkipBadge: {
+    zh: "将跳过写入",
+    en: "Will skip",
+  },
   bundleSkippedHeader: {
     zh: "已自动跳过的 Claude 专有钩子 / 指令",
     en: "Automatically skipped Claude-specific hooks / commands",
@@ -123,6 +139,26 @@ const WAVE_C3_STRINGS = {
   idleCleanupFailed: {
     zh: "清理操作失败，请稍后重试。",
     en: "Cleanup action failed. Please try again.",
+  },
+  idleDisabledTag: {
+    zh: "已停用",
+    en: "Disabled",
+  },
+  idleUnremovableHint: {
+    zh: "受保护 · 不可移除",
+    en: "Protected · non-removable",
+  },
+  idleSourceGlobal: {
+    zh: "全局",
+    en: "Global",
+  },
+  idleSourceProject: {
+    zh: "项目",
+    en: "Project",
+  },
+  idleSourceMcpConfig: {
+    zh: "MCP 配置",
+    en: "MCP Config",
   },
 
   // Usage badges
