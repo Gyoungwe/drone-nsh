@@ -8,6 +8,7 @@ import { chunkBookshelfRows, resolveBookshelfColumns, type PaperShelfRow } from 
 import { isLocalPdf } from "./LazyArtifactWebView";
 import { verificationLabel, verificationTone } from "./LiteratureTable";
 import { lt } from "./strings";
+import { cleanLiteratureAbstract, cleanLiteratureTitle } from "./text-clean";
 
 export interface LiteratureBookshelfProps {
   records: readonly LiteratureRecord[];
@@ -162,7 +163,7 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                                 testID={`lit-check-${rec().id}`}
                                 size="md"
                                 checked={checked()}
-                                accessibilityLabel={rec().title}
+                                accessibilityLabel={cleanLiteratureTitle(rec().title)}
                                 onCheckedChange={() => props.onToggleCheck(rec().id)}
                               />
                               <Text
@@ -209,7 +210,7 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                                 textOverflow: "ellipsis",
                               }}
                             >
-                              {rec().title}
+                              {cleanLiteratureTitle(rec().title)}
                             </Text>
                           </Button>
 
@@ -226,7 +227,7 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                           </Text>
 
                           {/* Concise Abstract Excerpt */}
-                          <If when={Boolean(rec().abstractZh?.trim() || rec().abstractEn?.trim())}>
+                          <If when={Boolean(cleanLiteratureAbstract(rec().abstractZh) || cleanLiteratureAbstract(rec().abstractEn))}>
                             <Text
                               style={{
                                 fontSize: TYPOGRAPHY.fontSize.xs,
@@ -236,7 +237,7 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                                 textOverflow: "ellipsis",
                               }}
                             >
-                              {rec().abstractZh?.trim() || rec().abstractEn?.trim() || ""}
+                              {cleanLiteratureAbstract(rec().abstractZh) || cleanLiteratureAbstract(rec().abstractEn)}
                             </Text>
                           </If>
 

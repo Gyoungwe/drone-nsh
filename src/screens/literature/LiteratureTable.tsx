@@ -10,6 +10,7 @@ import { Checkbox, EmptyState, StatusChip, V2Button, type StatusTone } from "../
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { formatPaperYear } from "./bibtex";
 import { lt } from "./strings";
+import { cleanLiteratureTitle } from "./text-clean";
 
 export type YearSortDirection = "desc" | "asc";
 
@@ -249,7 +250,7 @@ export function LiteratureTable(props: LiteratureTableProps) {
                   testID={`lit-check-${rec.id}`}
                   size="sm"
                   checked={checked}
-                  accessibilityLabel={rec.title}
+                  accessibilityLabel={cleanLiteratureTitle(rec.title)}
                   onCheckedChange={() => props.onToggleCheck?.(rec.id)}
                 />
               </View>
@@ -329,7 +330,7 @@ export function LiteratureTable(props: LiteratureTableProps) {
                       textOverflow: "ellipsis",
                     }}
                   >
-                    {rec.title}
+                    {cleanLiteratureTitle(rec.title)}
                   </Text>
                   <If when={Boolean(props.compact)}>
                     <Text

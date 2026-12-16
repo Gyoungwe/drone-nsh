@@ -32,6 +32,7 @@ import { LiteratureImportModal } from "./LiteratureImportModal";
 import { LiteratureReaderView, type PaperQaTurn, type ReaderRightTab } from "./LiteratureReaderView";
 import { LiteratureTable, type YearSortDirection } from "./LiteratureTable";
 import { lt } from "./strings";
+import type { ReaderPdfPageData } from "./refined-blocks";
 
 export type VerificationFilter = "all" | "verified" | "pending" | "conflict";
 export type LiteratureViewMode = "table" | "bookshelf";
@@ -119,7 +120,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
   // Zero-idle WebView state: strictly closed at rest, unmounted immediately on close/switch/unmount
   const previewOpen = signal<boolean>(false);
   const readerInitialTab = signal<ReaderRightTab>("translate");
-  const pdfPage = signal<{ number: number; pages: number; html: string; text?: string } | null>(null);
+  const pdfPage = signal<ReaderPdfPageData | null>(null);
   const previewLoading = signal<boolean>(false);
   const previewError = signal<string | null>(null);
 

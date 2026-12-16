@@ -12,6 +12,7 @@ import { isLocalPdf } from "./LazyArtifactWebView";
 import { PaperAskCard, type PaperQaTurn } from "./LiteratureReaderView";
 import { verificationLabel, verificationTone } from "./LiteratureTable";
 import { lt } from "./strings";
+import { cleanLiteratureAbstract, cleanLiteratureTitle } from "./text-clean";
 
 export type AbstractViewMode = "zh" | "en" | "bilingual";
 
@@ -132,8 +133,11 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
     actionErr.set(null);
   });
 
-  const hasZh = () => Boolean(props.paper?.abstractZh?.trim());
-  const hasEn = () => Boolean(props.paper?.abstractEn?.trim());
+  const cleanTitle = () => cleanLiteratureTitle(props.paper?.title);
+  const cleanAbstractZh = () => cleanLiteratureAbstract(props.paper?.abstractZh);
+  const cleanAbstractEn = () => cleanLiteratureAbstract(props.paper?.abstractEn);
+  const hasZh = () => Boolean(cleanAbstractZh());
+  const hasEn = () => Boolean(cleanAbstractEn());
   const showZh = () => hasZh() && (!hasEn() || props.abstractMode !== "en");
   const showEn = () => hasEn() && (!hasZh() || props.abstractMode !== "zh");
   const stackAbstracts = () => (props.paneWidth ?? 520) < 460 || props.abstractMode !== "bilingual";
@@ -344,7 +348,7 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
                 testID="lit-detail-title"
                 style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink, lineHeight: 23 }}
               >
-                {props.paper?.title ?? ""}
+                {cleanTitle()}
               </Text>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkMuted }}>
                 {props.paper?.authors ?? ""}
@@ -532,7 +536,7 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
                 backgroundColor: palette().canvas,
               }}
             >
-              <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink }}>{props.paper?.title ?? ""}</Text>
+              <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink }}>{cleanTitle()}</Text>
               <View style={{ flexDirection: "row", gap: 6 }}>
                 <V2Button variant="ghost" size="xs" testID="lit-delete-cancel-btn" onPress={() => confirmDelete.set(false)}>{lt("lit.btnCancelEdit")}</V2Button>
                 <V2Button variant="destructive" size="xs" testID="lit-delete-confirm-btn" disabled={deleting()} onPress={handleDelete}>{lt("lit.btnConfirmDelete")}</V2Button>
@@ -579,9 +583,9 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
             </If>
 
             <View testID="lit-abstract-container" style={{ flexDirection: stackAbstracts() ? "column" : "row", gap: stackAbstracts() ? 12 : 16 }}>
-              <If when={showZh()}><AbstractSection testID="lit-abstract-zh-box" label={lt("lit.zhHeading")} text={props.paper?.abstractZh ?? ""} /></If>
+              <If when={showZh()}><AbstractSection testID="lit-abstract-zh-box" label={lt("lit.zhHeading")} text={cleanAbstractZh()} /></If>
               <If when={showZh() && showEn() && !stackAbstracts()}><View style={{ width: 1, backgroundColor: palette().border }} /></If>
-              <If when={showEn()}><AbstractSection testID="lit-abstract-en-box" label={lt("lit.enHeading")} text={props.paper?.abstractEn ?? ""} /></If>
+              <If when={showEn()}><AbstractSection testID="lit-abstract-en-box" label={lt("lit.enHeading")} text={cleanAbstractEn()} /></If>
             </View>
           </View>
 

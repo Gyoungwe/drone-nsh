@@ -491,7 +491,7 @@ export interface DroneClient {
     list(): Promise<LiteratureRecord[]>;
     inspect(id: string): Promise<LiteratureRecord>;
     previewUrl(id: string, page?: number): Promise<string>;
-    previewPage?(id: string, page: number): Promise<{ html: string; pages: number; pageCount?: number; page?: number; text?: string }>;
+    previewPage?(id: string, page: number): Promise<{ html: string; pages: number; pageCount?: number; page?: number; text?: string; blocks?: readonly { readonly id?: string; readonly kind: "heading" | "subheading" | "paragraph" | "code" | "list" | "caption" | "figure"; readonly level?: 1 | 2 | 3; readonly text?: string; readonly items?: readonly string[]; readonly src?: string; readonly caption?: string; readonly label?: string }[]; figures?: readonly { readonly id?: string; readonly src: string; readonly caption?: string; readonly label?: string }[] }>;
     importPaths?(input: { paths: string[]; category?: string }): Promise<LiteratureRecord[]>;
     importRecord(input: { queryOrDoi: string; category?: string }): Promise<LiteratureRecord>;
     translateSelection(

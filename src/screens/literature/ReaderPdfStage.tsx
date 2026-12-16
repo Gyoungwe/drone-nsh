@@ -23,7 +23,28 @@ import { lt } from "./strings";
 
 export interface ReaderPdfStageProps {
   readonly paper: LiteratureRecord;
-  readonly pdfPage?: { number: number; pages: number; html: string; text?: string } | null;
+  readonly pdfPage?: {
+    number: number;
+    pages: number;
+    html: string;
+    text?: string;
+    blocks?: readonly {
+      readonly id?: string;
+      readonly kind: "heading" | "subheading" | "paragraph" | "code" | "list" | "caption" | "figure";
+      readonly level?: 1 | 2 | 3;
+      readonly text?: string;
+      readonly items?: readonly string[];
+      readonly src?: string;
+      readonly caption?: string;
+      readonly label?: string;
+    }[];
+    figures?: readonly {
+      readonly id?: string;
+      readonly src: string;
+      readonly caption?: string;
+      readonly label?: string;
+    }[];
+  } | null;
   readonly effectivePdfHtml: string | undefined;
   readonly previewLoading?: boolean;
   readonly previewError?: string | null;
@@ -67,6 +88,7 @@ export interface ReaderPdfStageProps {
   readonly onLoadNextWindow: () => void;
   readonly onSelectionFromPdf: (text: string) => void;
   readonly onSelectionFromRefined: (text: string) => void;
+  readonly onVisiblePageChange?: (page: number) => void;
 }
 
 export function ReaderPdfStage(props: ReaderPdfStageProps) {
@@ -251,6 +273,7 @@ export function ReaderPdfStage(props: ReaderPdfStageProps) {
           annotations={props.scrollMode === "single" ? props.annotations : undefined}
           currentPage={props.scrollMode === "single" ? props.currentPage : undefined}
           onPassage={props.onSelectionFromPdf}
+          onVisiblePageChange={props.onVisiblePageChange}
           title={props.paper.title}
           kind={props.paper.previewKind}
           loading={props.previewLoading}
@@ -295,10 +318,13 @@ export function ReaderPdfStage(props: ReaderPdfStageProps) {
           totalPages={props.totalPages}
           text={props.pdfPage?.text}
           html={props.pdfPage?.html}
+          blocks={props.pdfPage?.blocks}
+          figures={props.pdfPage?.figures}
           fontSize={props.refinedFontSize}
           selectedText={props.selectionText}
           annotations={props.annotations}
           onSelectText={props.onSelectionFromRefined}
+          onSwitchToOriginal={() => props.onViewModeChange("original")}
           testID="lit-refined-view"
         />
       </If>

@@ -5,6 +5,7 @@ import { HorizonStreamBar } from "../../motion";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { buildAnnotationsScript } from "./annotations";
+import { buildSinglePageSelectionScript, parseWebViewMessage } from "./reader-pdf-perf";
 import { lt } from "./strings";
 
 export type ArtifactPreviewKind = "pdf" | "html" | "mermaid";
@@ -22,6 +23,8 @@ export interface LazyArtifactWebViewProps {
   /** Current page number (used to scope annotations in single-page mode). */
   currentPage?: number;
   onPassage?: (text: string) => void;
+  /** Called when continuous-mode viewport scroll detects a new visible page. */
+  onVisiblePageChange?: (page: number) => void;
   /** Artifact title shown in the preview header bar. */
   title?: string;
   /** Preview artifact kind for semantic badge labeling. */
@@ -106,7 +109,8 @@ export function decoratePreviewHtml(
     options.annotations && options.annotations.length > 0
       ? buildAnnotationsScript(options.annotations, options.currentPage)
       : "";
-  if (!zoomStyle && !highlightScript && !annotationsScript) return raw;
+  const selectionBridge = !raw.includes("drone-page-tpl") ? buildSinglePageSelectionScript() : "";
+  if (!zoomStyle && !highlightScript && !annotationsScript && !selectionBridge) return raw;
   let html = raw;
   if (zoomStyle) {
     html = insertBeforeLastTag(html, "</head>", `<style>${zoomStyle}</style>`);
@@ -116,6 +120,9 @@ export function decoratePreviewHtml(
   }
   if (highlightScript) {
     html = insertBeforeLastTag(html, "</body>", highlightScript);
+  }
+  if (selectionBridge) {
+    html = insertBeforeLastTag(html, "</body>", selectionBridge);
   }
   return html;
 }
@@ -142,11 +149,11 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     }
   };
 
+  // Keep mounted WebView alive across page flips when pdfHtml is already present (zero flicker/unmount)
   const canMountWebView = () =>
     props.open &&
     (props.kind === "pdf" || props.kind === "html" || props.kind === "mermaid") &&
     !!props.pdfHtml &&
-    !props.loading &&
     !props.error;
   const pageImage = () => props.pdfHtml?.match(/<img src="(data:image\/jpeg;base64,[A-Za-z0-9+/=]+)"/)?.[1];
 
@@ -313,7 +320,14 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
               testID={props.testID ?? "lazy-artifact-webview"}
               html={decoratedHtml()}
               onMessage={event => {
-                if (props.pdfHtml && typeof event.data === "string") props.onPassage?.(event.data.slice(0, 4000));
+                if (!props.pdfHtml || typeof event.data !== "string") return;
+                const parsed = parseWebViewMessage(event.data);
+                if (!parsed) return;
+                if (parsed.type === "page") {
+                  props.onVisiblePageChange?.(parsed.page);
+                } else {
+                  props.onPassage?.(parsed.text);
+                }
               }}
               incognito={true}
               zoomable={true}

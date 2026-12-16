@@ -45,7 +45,7 @@ export interface ReaderTranslateTabProps {
 
 export function ReaderTranslateTab(props: ReaderTranslateTabProps) {
   return (
-    <View testID="lit-translate-card" style={{ gap: 10 }}>
+    <View testID="lit-translate-card" style={{ gap: 10, width: "100%", minWidth: 0 }}>
       <View
         style={{
           flexDirection: "row",
@@ -77,7 +77,7 @@ export function ReaderTranslateTab(props: ReaderTranslateTabProps) {
 
       {/* Built-in Translation Model Switcher */}
       <If when={props.modelOptions.length > 0}>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, width: "100%", minWidth: 0 }}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
             {lt("lit.translateModelPicker")}
           </Text>
@@ -85,7 +85,7 @@ export function ReaderTranslateTab(props: ReaderTranslateTabProps) {
             testID="lit-translate-model-select"
             label={lt("lit.translateModelPicker")}
             size="sm"
-            triggerWidth={200}
+            triggerWidth={184}
             value={props.selectedTranslationModel || props.modelOptions[0]?.value || null}
             onChange={props.onTranslationModelChange}
             options={props.modelOptions}
@@ -127,7 +127,7 @@ export function ReaderTranslateTab(props: ReaderTranslateTabProps) {
         value={props.selectionText}
         placeholder={lt("lit.translatePlaceholder")}
         onChange={(e) => props.onSelectionChange(e.value)}
-        style={{ ...fieldStyle({ multiline: true }), minHeight: 72 }}
+        style={{ ...fieldStyle({ multiline: true }), minHeight: 72, width: "100%", minWidth: 0 }}
       />
 
       <View
@@ -167,6 +167,8 @@ export function ReaderTranslateTab(props: ReaderTranslateTabProps) {
         <View
           testID="lit-translate-result"
           style={{
+            width: "100%",
+            minWidth: 0,
             borderRadius: RADIUS.overlay,
             borderWidth: 1,
             borderColor: palette().border,
@@ -176,7 +178,11 @@ export function ReaderTranslateTab(props: ReaderTranslateTabProps) {
           }}
         >
           <Text
+            testID="lit-translate-result-text"
             style={{
+              width: "100%",
+              minWidth: 0,
+              flexShrink: 1,
               fontSize: TYPOGRAPHY.fontSize.sm,
               color: palette().ink,
               lineHeight: 21,
@@ -190,6 +196,8 @@ export function ReaderTranslateTab(props: ReaderTranslateTabProps) {
             <View
               testID="lit-translate-terms"
               style={{
+                width: "100%",
+                minWidth: 0,
                 gap: 6,
                 paddingTop: 8,
                 borderTopWidth: 1,
@@ -205,27 +213,66 @@ export function ReaderTranslateTab(props: ReaderTranslateTabProps) {
               >
                 {lt("lit.translateTermsTitle")}
               </Text>
-              <View style={{ gap: 4 }}>
+              <View style={{ width: "100%", minWidth: 0, gap: 6 }}>
                 <Each of={props.translatedTerms} key={(t) => `${t.source}-${t.target}`}>
-                  {(term) => (
+                  {(term, idx) => (
                     <View
+                      testID={`lit-translate-term-${idx()}`}
                       style={{
-                        flexDirection: "row",
-                        flexWrap: "wrap",
-                        alignItems: "center",
-                        gap: 6,
+                        width: "100%",
+                        minWidth: 0,
+                        gap: 2,
                       }}
                     >
-                      <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
-                        {term().source}
-                      </Text>
-                      <Text style={{ fontSize: 11, color: palette().inkSubtle }}>→</Text>
-                      <Text style={{ fontSize: 12, color: palette().info, fontWeight: "500" }}>
-                        {term().target}
-                      </Text>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          flexWrap: "wrap",
+                          alignItems: "baseline",
+                          width: "100%",
+                          minWidth: 0,
+                          gap: 5,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            flexShrink: 1,
+                            minWidth: 0,
+                            fontSize: 12,
+                            fontWeight: "600",
+                            color: palette().ink,
+                            lineHeight: 17,
+                          }}
+                        >
+                          {term().source}
+                        </Text>
+                        <Text style={{ fontSize: 11, color: palette().inkSubtle }}>→</Text>
+                        <Text
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            fontSize: 12,
+                            color: palette().info,
+                            fontWeight: "500",
+                            lineHeight: 17,
+                          }}
+                        >
+                          {term().target}
+                        </Text>
+                      </View>
                       <If when={Boolean(term().note)}>
-                        <Text style={{ fontSize: 11, color: palette().inkMuted }}>
-                          {`(${term().note})`}
+                        <Text
+                          testID={`lit-translate-term-note-${idx()}`}
+                          style={{
+                            width: "100%",
+                            minWidth: 0,
+                            flexShrink: 1,
+                            fontSize: 11,
+                            lineHeight: 16,
+                            color: palette().inkMuted,
+                          }}
+                        >
+                          {term().note}
                         </Text>
                       </If>
                     </View>

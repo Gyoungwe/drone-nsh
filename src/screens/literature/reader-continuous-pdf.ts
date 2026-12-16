@@ -1,6 +1,11 @@
 import type { LiteratureAnnotation } from "../../client";
 import { palette } from "../../theme";
 import { buildAnnotationsScript } from "./annotations";
+import {
+  buildContinuousViewportScript,
+  computeViewportRenderWindow,
+  DEFAULT_VIEWPORT_RADIUS,
+} from "./reader-pdf-perf";
 
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   colon: ":",
@@ -202,6 +207,12 @@ export function stitchContinuousPdfHtml(
     1,
   );
 
+  const safeFocus =
+    typeof focusPage === "number" && Number.isFinite(focusPage) && focusPage >= 1
+      ? Math.floor(focusPage)
+      : normalized[0]?.page ?? 1;
+  const activeRange = computeViewportRenderWindow(safeFocus, resolvedTotal, DEFAULT_VIEWPORT_RADIUS);
+
   const sections = normalized
     .map(({ page, html }) => {
       if (!html) return "";
@@ -209,22 +220,22 @@ export function stitchContinuousPdfHtml(
       if (!inner) return "";
       const safePage = Math.max(1, Math.floor(page));
       const badge = `<div class="drone-page-badge" data-drone-page-badge="1">第 ${safePage} / ${resolvedTotal} 页</div>`;
-      return `<section id="page-${safePage}" data-page="${safePage}">${badge}${inner}</section>`;
+      const isInitialActive = safePage >= activeRange.start && safePage <= activeRange.end;
+      const bodyMarkup = isInitialActive
+        ? `<div class="drone-page-frame" data-hydrated="1" data-est-height="920">${inner}</div><template class="drone-page-tpl">${inner}</template>`
+        : `<div class="drone-page-frame" data-hydrated="0" data-est-height="920"><div class="drone-page-placeholder" style="min-height:900px"></div></div><template class="drone-page-tpl">${inner}</template>`;
+      return `<section id="page-${safePage}" data-page="${safePage}">${badge}${bodyMarkup}</section>`;
     })
     .filter(Boolean)
     .join("\n");
 
-  const sectionStyle = `<style>section[data-page]{position:relative;margin-bottom:16px;}.drone-page-badge{font:500 11px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;color:${palette().inkSubtle};padding:4px 10px;margin:0 0 6px;border-bottom:1px solid ${palette().border};user-select:none;}</style>`;
-  const safeFocus =
-    typeof focusPage === "number" && Number.isFinite(focusPage) && focusPage >= 1
-      ? Math.floor(focusPage)
-      : null;
+  const sectionStyle = `<style>section[data-page]{position:relative;margin-bottom:16px;contain:layout style;}.drone-page-badge{font:500 11px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;color:${palette().inkSubtle};padding:4px 10px;margin:0 0 6px;border-bottom:1px solid ${palette().border};user-select:none;}.drone-page-placeholder{width:100%;background:${palette().surfaceSubtle};border-radius:6px;}</style>`;
   const focusScript =
-    safeFocus !== null
+    typeof focusPage === "number" && Number.isFinite(focusPage) && focusPage >= 1
       ? `<script>(function(){function scrollFocus(){var el=document.getElementById("page-${safeFocus}");if(el&&el.scrollIntoView){el.scrollIntoView({behavior:"instant",block:"start"});}}scrollFocus();if(typeof requestAnimationFrame==="function"){requestAnimationFrame(scrollFocus);}})();</script>`
       : "";
   const annotationsScript =
     annotations && annotations.length > 0 ? buildAnnotationsScript(annotations) : "";
-  const script = `<script>function align(){document.querySelectorAll("section[data-page]").forEach(function(sec){var w=sec.clientWidth,s=Array.from(sec.querySelectorAll("span[data-width]")),k=s.map(function(e){return w*Number(e.dataset.width)/e.offsetWidth});s.forEach(function(e,i){if(Number.isFinite(k[i])&&k[i]>0)e.style.transform="scaleX("+k[i]+")"})})}window.onresize=align;align();document.onmouseup=function(){var t=String(getSelection()).trim();if(t&&window.nsh&&window.nsh.postMessage)window.nsh.postMessage(t.slice(0,4000))};</script>`;
+  const script = buildContinuousViewportScript(safeFocus, DEFAULT_VIEWPORT_RADIUS);
   return `<!doctype html><html><head>${extractedHead}${sectionStyle}</head><body>${sections}${annotationsScript}${script}${focusScript}</body></html>`;
 }
