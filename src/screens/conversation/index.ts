@@ -1,3 +1,9 @@
+export { ActiveSwarmPill, type ActiveSwarmPillProps } from "./ActiveSwarmPill";
+export {
+  createFallbackSwarmSlashCommand,
+  SWARM_SLASH_COMMAND_NAME,
+  withSwarmSlashCommand,
+} from "./composer-slash-helpers";
 export {
   type AttachmentChipItem,
   ConversationComposer,

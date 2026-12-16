@@ -1,8 +1,10 @@
 import { pageStyle, PAGE } from "../../theme/page";
 import { effect, Scroll, signal, View } from "nsh";
 import type { LiteratureRecord, ModelInfo, ProjectSpace, SessionSummary, SlashCommandInfo } from "../../client/types";
+import { language } from "../../i18n";
 import { MeadowLine } from "../../motion";
 import type { InsectId } from "../../theme";
+import { withSwarmSlashCommand } from "../conversation/composer-slash-helpers";
 import { EditorialClock } from "./EditorialClock";
 import { HomeLaunchCards } from "./HomeLaunchCards";
 import {
@@ -47,6 +49,8 @@ export interface HomeScreenProps {
   now?: Date;
   /** Whether a new session submission is in progress. */
   submitting?: boolean;
+  /** Optional one-shot draft prefill (e.g. `/swarm ` launched from ResearchPlanPanel). */
+  draftPrefill?: { readonly text: string; readonly seq: number } | null;
   /** Compact/mobile viewport mode. */
   compact?: boolean;
   testID?: string;
@@ -146,7 +150,8 @@ export function HomeScreen(props: HomeScreenProps) {
           selectedProjectId={props.selectedProjectId}
           onSelectProject={props.onSelectProject}
           workspaceFiles={props.workspaceFiles}
-          slashCommands={slashCommands()}
+          slashCommands={withSwarmSlashCommand(slashCommands(), language() === "zh")}
+          draftPrefill={props.draftPrefill}
           selectedBot={props.selectedBot}
           onSelectBot={props.onSelectBot}
           models={props.models}

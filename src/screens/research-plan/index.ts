@@ -13,6 +13,26 @@ export {
   type ResearchPlanViewMode,
 } from "./ResearchPlanPanel";
 export {
+  SwarmOverviewBanner,
+  type SwarmOverviewBannerProps,
+} from "./SwarmOverviewBanner";
+export {
+  SwarmQuickLaunchCard,
+  type SwarmQuickLaunchCardProps,
+} from "./SwarmQuickLaunchCard";
+export {
+  buildSwarmPrompt,
+  isActiveSwarmPlan,
+  summarizeSwarmPlan,
+  SWARM_TEMPLATES,
+  swarmStateLabel,
+  type SwarmMemberPill,
+  type SwarmMemberStatus,
+  type SwarmOverallState,
+  type SwarmProgressSummary,
+  type SwarmTemplateSpec,
+} from "./swarm-strings";
+export {
   buildParamCardRows,
   computeDagLayers,
   computeInvalidationImpact,

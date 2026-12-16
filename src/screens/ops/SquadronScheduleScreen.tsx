@@ -34,6 +34,7 @@ export interface SquadronScheduleScreenProps {
   onChatWithBot?: (botId: InsectId) => void;
   onEditBotDoc?: (bot: BotSquadronMember, kind: "soul" | "memory") => void;
   onInspectJobLog?: (job: ComputeJob, logText: string, result?: boolean) => void;
+  onLaunchSwarm?: (prompt: string) => void;
   /** Refresh assignments after changes to models or bot documents. */
   revision?: number;
   testID?: string;
@@ -200,6 +201,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
             testID="squadron-research-plan-panel"
             client={props.client}
             projectDir={props.projectDir}
+            onLaunchSwarm={props.onLaunchSwarm}
           />
         </If>
 

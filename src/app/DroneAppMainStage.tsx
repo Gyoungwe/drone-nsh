@@ -11,7 +11,7 @@ import {
 } from "./index";
 import type { createDroneApp } from "./use-drone-app";
 import type { createWave2Linkage } from "./wave2-linkage";
-import { ConversationScreen } from "../screens/conversation";
+import { ActiveSwarmPill, ConversationScreen } from "../screens/conversation";
 import { HomeScreen } from "../screens/home";
 import { KnowledgeScreen } from "../screens/knowledge";
 import type { NoteContext } from "../screens/knowledge/notes";
@@ -179,6 +179,36 @@ export interface DroneAppMainStageProps {
 /** Main stage keep-alive screen router extracted from `DroneApp.tsx` to satisfy Item #509 400-line ceiling. */
 export function DroneAppMainStage(props: DroneAppMainStageProps) {
   const { app, linkage } = props;
+  const pendingHomeDraft = signal<{ readonly text: string; readonly seq: number } | null>(null);
+
+  const handleLaunchSwarm = (prompt: string) => {
+    const trimmed = prompt.trim();
+    const goalPart = trimmed.replace(/^\/swarm\b/i, "").trim();
+    if (goalPart.length > 0) {
+      void app.submitFromHome({
+        text: trimmed,
+        botId: app.activeBot(),
+        modelId: app.selectedModelId(),
+        thinkingLevel: "medium",
+        attachments: [],
+        projectId: app.activeProject()?.id ?? null,
+        projectCwd: app.activeCwd() || undefined,
+      });
+      return;
+    }
+    pendingHomeDraft.set({
+      text: "/swarm ",
+      seq: (pendingHomeDraft()?.seq ?? 0) + 1,
+    });
+    app.setRoute("home");
+  };
+
+  const handleOpenResearchPlan = () => {
+    if (app.botDocClosingBlocked()) return;
+    app.squadronTab.set("research-plan");
+    app.setRoute("squadron");
+  };
+
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <KeepAliveSlot testID="keepalive-home" active={app.route() === "home"}>
@@ -204,6 +234,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           onOpenKnowledge={props.onRevealKnowledge}
           onOpenLiterature={props.onRevealLiterature}
           submitting={app.submittingHome()}
+          draftPrefill={pendingHomeDraft()}
         />
       </KeepAliveSlot>
 
@@ -228,7 +259,14 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
         active={app.route() === "conversation"}
         canMount={Boolean(app.activeSessionId())}
       >
-        <ConversationScreen
+        <View style={{ flex: 1, minHeight: 0 }}>
+          <ActiveSwarmPill
+            active={app.route() === "conversation"}
+            client={app.client()}
+            projectDir={app.activeCwd()}
+            onOpenResearchPlan={handleOpenResearchPlan}
+          />
+          <ConversationScreen
           takeFirstTurn={app.takeFirstTurn}
           testID="screen-conversation"
           active={app.route() === "conversation"}
@@ -259,6 +297,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
             if (sid) app.syncSessionTodos(sid, items);
           }}
         />
+        </View>
       </KeepAliveSlot>
 
       <KeepAliveSlot testID="keepalive-knowledge" active={app.route() === "knowledge"}>
@@ -308,6 +347,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           onChatWithBot={app.chatWithBot}
           onEditBotDoc={app.openBotDocEditor}
           onInspectJobLog={app.openJobLogInspector}
+          onLaunchSwarm={handleLaunchSwarm}
           revision={app.squadronRevision()}
         />
       </KeepAliveSlot>

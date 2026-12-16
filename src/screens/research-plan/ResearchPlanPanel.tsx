@@ -24,6 +24,8 @@ import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { SubagentChildView } from "../conversation/SubagentChildView";
 import { ResearchDependencyGraph } from "./ResearchDependencyGraph";
 import { BlockerDecisionCard, ParameterCardView, ResearchTicketRow } from "./ResearchPlanCards";
+import { SwarmOverviewBanner } from "./SwarmOverviewBanner";
+import { SwarmQuickLaunchCard } from "./SwarmQuickLaunchCard";
 import {
   buildFallbackHandoff,
   formatBudgetCompact,
@@ -46,6 +48,7 @@ export interface ResearchPlanPanelProps {
   readonly projectDir?: string;
   readonly initialPlanId?: string;
   readonly onOpenChildSession?: (childSessionId: string, ticket: ResearchTicketSnapshot) => void;
+  readonly onLaunchSwarm?: (prompt: string) => void;
   readonly testID?: string;
 }
 
@@ -66,6 +69,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
   const loading = signal(false);
   const loadError = signal<string | null>(null);
   const activeChildHandoff = signal<SubagentHandoffSnapshot | null>(null);
+  const launcherOpen = signal(false);
   let loadEpoch = 0;
   let inFlightLivePlanIds = new Set<string>();
   let needsReconnectRefresh = false;
@@ -236,19 +240,45 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
           <If
             when={activePlan() !== null}
             else={
-              <EmptyState
-                testID="research-plan-empty"
-                title={loading()
-                  ? (isZh() ? "正在加载研究工单…" : "Loading research plans…")
-                  : (isZh() ? "暂无活跃研究工单计划" : "No active research plans")}
-                hint={isZh()
-                  ? "当科研协作编队启动确定性工单账本后，此处将实时展示参数对比卡、盲审隔离状态与 DAG 依赖失效图。"
-                  : "When a research plan ledger is active, parameter cards, blind-review states, and the DAG invalidation graph appear here."}
-              />
+              <View testID="research-plan-empty" style={{ flex: 1, minHeight: 0, gap: 10 }}>
+                <If
+                  when={loading()}
+                  else={
+                    <SwarmQuickLaunchCard
+                      testID="research-plan-empty-launcher"
+                      onLaunchSwarm={props.onLaunchSwarm}
+                    />
+                  }
+                >
+                  <EmptyState
+                    title={isZh() ? "正在加载研究工单…" : "Loading research plans…"}
+                    hint={isZh()
+                      ? "正在同步当前项目的研究工单账本与协作状态。"
+                      : "Syncing research ticket ledgers and collaboration state for this project."}
+                  />
+                </If>
+              </View>
             }
           >
             {() => (
               <View style={{ flex: 1, minHeight: 0, gap: 10 }}>
+                <SwarmOverviewBanner
+                  plan={activePlan()!}
+                  launcherOpen={launcherOpen()}
+                  onLaunchSwarm={props.onLaunchSwarm ? () => launcherOpen.update((v) => !v) : undefined}
+                />
+
+                <If when={launcherOpen() && Boolean(props.onLaunchSwarm)}>
+                  <SwarmQuickLaunchCard
+                    testID="research-plan-inline-launcher"
+                    compact={true}
+                    onLaunchSwarm={(prompt) => {
+                      launcherOpen.set(false);
+                      props.onLaunchSwarm?.(prompt);
+                    }}
+                  />
+                </If>
+
                 <View
                   testID="research-plan-summary"
                   style={{ ...surfaceProps("card"), borderRadius: RADIUS.panel, paddingHorizontal: 12, paddingVertical: 10, gap: 8 }}
