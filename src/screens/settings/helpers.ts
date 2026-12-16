@@ -2,10 +2,11 @@ import type { IntegrationToggleEntry, LocalLayaStatusView } from "../../client";
 import { language } from "../../i18n";
 import { safePreviewLinkUrl, sanitizeBotDocPreviewMarkdown } from "../ops/doc-preview";
 
-export type SettingsDomainId = "models" | "skills" | "integrations" | "usage" | "fastbrain" | "sync";
+export type SettingsDomainId = "models" | "skills" | "integrations" | "usage" | "fastbrain" | "sync" | "harness";
 
 export type SettingsTabId =
   | SettingsDomainId
+  | "rules"
   | "providers"
   | "extensions"
   | "mcp"
@@ -14,6 +15,9 @@ export type SettingsTabId =
 
 export function normalizeSettingsTab(tab?: SettingsTabId): SettingsDomainId {
   switch (tab) {
+    case "rules":
+    case "harness":
+      return "harness";
     case "providers":
     case "models":
       return "models";

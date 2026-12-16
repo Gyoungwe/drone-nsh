@@ -1,5 +1,4 @@
-import { effect, Scroll, signal, Text, View, windowSize } from "nsh";
-import { Button, Input } from "nsh/base";
+import { effect, Scroll, signal, View, windowSize } from "nsh";
 import type {
   AccountQuotaSnapshot,
   BuiltinExtensionInfo,
@@ -16,8 +15,7 @@ import type {
 } from "../../client";
 import { connectedModels } from "../../client/model-options";
 import { settingsTabToUsageKey, trackUsageEvent } from "../../lib/usage-telemetry";
-import { fieldStyle, InlineBanner, UnderlineTabs, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { InlineBanner } from "../../primitives";
 import { isCompactWidth, PAGE, pageStyle } from "../../theme/page";
 import { AcpMcpSection, type McpConnectorItem } from "./AcpMcpSection";
 import { GeneralFastBrainSection } from "./GeneralFastBrainSection";
@@ -29,8 +27,11 @@ import {
   type SettingsDomainId,
   type SettingsTabId,
 } from "./helpers";
+import { HarnessSettingsSection } from "./HarnessSettingsSection";
+import { harnessT } from "./harness-strings";
 import { LinkSyncSection } from "./LinkSyncSection";
 import { ModelsProvidersSection } from "./ModelsProvidersSection";
+import { SettingsCompactNav, SettingsWideNavRail, type SettingsNavItem } from "./SettingsNavRail";
 import { SkillsExtensionsSection } from "./SkillsExtensionsSection";
 import { settingsT } from "./strings";
 import { UsageStatsSection } from "./UsageStatsSection";
@@ -59,13 +60,6 @@ export interface ExtensionsSettingsScreenProps {
   testID?: string;
 }
 
-interface NavItem {
-  readonly id: SettingsDomainId;
-  readonly label: string;
-  readonly shortLabel: string;
-  readonly badge?: number;
-}
-
 export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   const internalTab = signal<SettingsDomainId>(normalizeSettingsTab(props.activeTab));
   const currentDomain = (): SettingsDomainId =>
@@ -83,27 +77,22 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   const searchQuery = signal("");
   const loadError = signal<string | null>(null);
 
-  // Domain 1: Models & Providers
   const quota = signal<AccountQuotaSnapshot | null>(null);
   const providers = signal<ProviderAuthInfo[]>([]);
   const models = signal<ModelInfo[]>([]);
   const defaultModel = signal<string>("");
   const translationModel = signal<string>("");
 
-  // Domain 2: Skills & Extensions
   const skills = signal<SkillCatalogEntry[]>([]);
   const builtinExtensions = signal<BuiltinExtensionInfo[]>([]);
   const localExtensions = signal<LocalExtensionEntry[]>([]);
 
-  // Domain 3: ACP & MCP
   const integrations = signal<IntegrationToggleEntry[]>([]);
   const connectors = signal<McpConnectorItem[]>([]);
 
-  // Domain 4: General & Task Assistance
   const autoCompact = signal<boolean>(true);
   const permissionMode = signal<DroneSettingsSnapshot["permissionMode"]>("default");
 
-  // Domain 5: Link & Sync
   const mobileLink = signal<MobileLinkStatus | null>(null);
   const webdavUrl = signal<string>("");
   const webdavUsername = signal<string>("");
@@ -204,7 +193,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
     return isWide() ? Math.max(360, inner - 212 - 20) : inner;
   };
 
-  const navItems = (): NavItem[] => [
+  const navItems = (): SettingsNavItem[] => [
     {
       id: "models",
       label: settingsT("navModels"),
@@ -234,33 +223,16 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       shortLabel: settingsT("navGeneralShort"),
     },
     {
+      id: "harness",
+      label: harnessT("navLabel"),
+      shortLabel: harnessT("navShortLabel"),
+    },
+    {
       id: "sync",
       label: settingsT("navSync"),
       shortLabel: settingsT("navSyncShort"),
     },
   ];
-
-  const renderSearchInput = () => (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-      <Input
-        testID="settings-search-input"
-        value={searchQuery()}
-        placeholder={settingsT("searchPlaceholder")}
-        onChange={(e) => searchQuery.set(e.value)}
-        style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1 }}
-      />
-      <If when={Boolean(searchQuery().trim())}>
-        <V2Button
-          testID="settings-search-clear"
-          variant="ghost"
-          size="xs"
-          onPress={() => searchQuery.set("")}
-        >
-          {settingsT("searchClear")}
-        </V2Button>
-      </If>
-    </View>
-  );
 
   const renderContent = () => (
     <Scroll
@@ -353,6 +325,14 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         />
       </If>
 
+      <If when={currentDomain() === "harness"}>
+        <HarnessSettingsSection
+          client={props.client}
+          connectionState={props.connectionState}
+          activeProjectCwd={props.activeProjectCwd}
+          contentWidth={contentWidth()}
+        />
+      </If>
       <If when={currentDomain() === "sync"}>
         <LinkSyncSection
           client={props.client}
@@ -379,69 +359,13 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       {/* Wide Layout (>= 720px): 212px Left Hairline Nav + Full-Width Paper Light Workspace */}
       <If when={isWide()}>
         <View style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: 20 }}>
-          <View
-            testID="settings-left-nav"
-            accessibilityLabel={settingsT("tabsAria")}
-            style={{
-              width: 212,
-              borderRightWidth: 1,
-              borderRightColor: palette().border,
-              paddingRight: 14,
-              gap: 12,
-            }}
-          >
-            {renderSearchInput()}
-
-            <View style={{ gap: 2 }}>
-              <Each of={navItems()} key={(item) => item.id}>
-                {(item) => {
-                  const active = () => currentDomain() === item().id;
-                  return (
-                    <Button
-                      testID={`settings-nav-${item().id}`}
-                      selected={active()}
-                      onPress={() => setDomain(item().id)}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
-                        paddingHorizontal: 10,
-                        paddingVertical: 8,
-                        borderRadius: RADIUS.control,
-                        backgroundColor: active() ? palette().surfaceHover : "transparent",
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 13,
-                          fontWeight: active() ? "600" : "400",
-                          color: active() ? palette().ink : palette().inkMuted,
-                          numberOfLines: 1,
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {item().label}
-                      </Text>
-                      <If when={item().badge !== undefined}>
-                        <Text
-                          testID={`settings-nav-badge-${item().id}`}
-                          style={{
-                            fontSize: 11,
-                            fontVariant: [...TYPOGRAPHY.tabularNums],
-                            color: active() ? palette().ink : palette().inkSubtle,
-                          }}
-                        >
-                          {String(item().badge)}
-                        </Text>
-                      </If>
-                    </Button>
-                  );
-                }}
-              </Each>
-            </View>
-          </View>
-
+          <SettingsWideNavRail
+            items={navItems()}
+            currentDomain={currentDomain()}
+            searchQuery={searchQuery()}
+            onSearchChange={(q) => searchQuery.set(q)}
+            onSelectDomain={setDomain}
+          />
           {renderContent()}
         </View>
       </If>
@@ -449,20 +373,13 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       {/* Narrow Layout (< 720px): Compact Single-Row Top Switcher + Search + Full-Width Workspace */}
       <If when={!isWide()}>
         <View style={{ flex: 1, minHeight: 0, gap: 12 }}>
-          <UnderlineTabs<SettingsDomainId>
-            testID="settings-compact-nav"
-            ariaLabel={settingsT("tabsAria")}
-            value={currentDomain()}
-            onChange={(id) => setDomain(id)}
-            tabs={navItems().map((item) => ({
-              id: item.id,
-              label: item.shortLabel,
-              testID: `settings-nav-${item.id}`,
-            }))}
+          <SettingsCompactNav
+            items={navItems()}
+            currentDomain={currentDomain()}
+            searchQuery={searchQuery()}
+            onSearchChange={(q) => searchQuery.set(q)}
+            onSelectDomain={setDomain}
           />
-
-          {renderSearchInput()}
-
           {renderContent()}
         </View>
       </If>

@@ -16,6 +16,12 @@ export {
   type DroneClientWithResearchPlans,
 } from "./research-plan-client";
 export type * from "./research-plan-types";
+export {
+  createHarnessConfigRpcApi,
+  getHarnessConfigApi,
+  type DroneClientWithHarnessConfig,
+} from "./harness-config-client";
+export type * from "./harness-config-types";
 export type * from "./types";
 
 export function createDroneClient(config: DroneClientConfig): DroneClient {

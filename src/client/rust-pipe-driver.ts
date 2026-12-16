@@ -11,6 +11,7 @@ import {
   sendFrame as send,
   spawnHost,
 } from "./rust-pipe-helpers";
+import { createHarnessConfigRpcApi } from "./harness-config-client";
 import { createResearchPlanRpcApi } from "./research-plan-client";
 import type { DroneClient, DroneEvent, PipeTransport, RustPipeDriverConfig } from "./types";
 
@@ -386,6 +387,8 @@ export class RustPipeDriver implements DroneClient {
     setUpdateChannel: (channel) => this.invoke("updates.setChannel", [channel]),
     restartApp: () => this.invoke("updates.restartApp", []),
   };
+
+  readonly harnessConfig = createHarnessConfigRpcApi((method, args) => this.invoke(method, args));
 
   readonly researchPlans = createResearchPlanRpcApi((method, args) => this.invoke(method, args));
 }
