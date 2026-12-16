@@ -26,6 +26,7 @@ const CODE_LANG_MAP: Readonly<Record<string, { language: string; label: string }
   cjs: { language: "javascript", label: "JavaScript" },
   json: { language: "json", label: "JSON" },
   jsonl: { language: "json", label: "JSONL" },
+  ipynb: { language: "json", label: "Jupyter Notebook" },
   yaml: { language: "yaml", label: "YAML" },
   yml: { language: "yaml", label: "YAML" },
   toml: { language: "toml", label: "TOML" },
@@ -36,6 +37,12 @@ const CODE_LANG_MAP: Readonly<Record<string, { language: string; label: string }
   rs: { language: "rust", label: "Rust" },
   go: { language: "go", label: "Go" },
   xml: { language: "xml", label: "XML" },
+  jats: { language: "xml", label: "JATS XML" },
+  csl: { language: "xml", label: "CSL" },
+  tex: { language: "latex", label: "LaTeX" },
+  latex: { language: "latex", label: "LaTeX" },
+  bib: { language: "bibtex", label: "BibTeX" },
+  bibtex: { language: "bibtex", label: "BibTeX" },
   dockerfile: { language: "dockerfile", label: "Dockerfile" },
 };
 
@@ -179,7 +186,7 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
   const lineHeight = () => Math.round(fontSize() * 1.52);
 
   return (
-    <View testID={props.testID ?? "artifact-code-editor"} style={{ borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().stageCard, overflow: "hidden", height: props.height ?? 380 }}>
+    <View testID={props.testID ?? "artifact-code-editor"} style={{ width: "100%", borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().stageCard, overflow: "hidden", height: props.height ?? 380 }}>
       <View testID="artifact-code-editor-toolbar" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: palette().border, backgroundColor: palette().surface }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <MetaTag testID="artifact-code-lang-badge">{detected().label}</MetaTag>
@@ -246,7 +253,7 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
           activeLine: { backgroundColor: palette().surfaceSubtle },
           content: { backgroundColor: palette().stageCard, color: palette().ink },
         }}
-        style={{ flex: 1, minHeight: 160 }}
+        style={{ flex: 1, width: "100%", minHeight: 160 }}
       />
     </View>
   );

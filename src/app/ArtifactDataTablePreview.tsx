@@ -361,7 +361,7 @@ export function ArtifactDataTablePreview(props: ArtifactDataTablePreviewProps) {
   const tableHeight = () => Math.max(240, (props.maxHeight ?? 420) - 44);
 
   return (
-    <View testID={props.testID ?? "artifact-preview-table"} style={{ borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().stageCard, overflow: "hidden" }}>
+    <View testID={props.testID ?? "artifact-preview-table"} style={{ width: "100%", borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().stageCard, overflow: "hidden" }}>
       <View testID="artifact-table-toolbar" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: palette().border, backgroundColor: palette().surface }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <MetaTag testID="artifact-table-dims">
@@ -397,7 +397,7 @@ export function ArtifactDataTablePreview(props: ArtifactDataTablePreviewProps) {
           columns={columns()} data={sortedRows()}
           rowHeight={28} headerHeight={30} stripe={true} rowHeader={true} rowSelectable={true} resizableColumns={true}
           sort={sort()} onSortChange={(e) => { sort.set(e.sort); selectedRows.set([]); }} onRowPress={(e) => toggleRowSelection(e.row)}
-          fontSize={11.5} style={{ height: tableHeight() }}
+          fontSize={11.5} style={{ width: "100%", height: tableHeight() }}
         />
       </If>
 

@@ -1,4 +1,6 @@
 import { describe, expect, test } from "nsh/test";
+import { resolveLocalImageSrc, toFileImageSrc } from "./ArtifactImagePreview";
+import { computeArtifactPreviewHeight } from "./ArtifactPreviewSlot";
 import {
   buildHtmlPreviewDocument,
   detectArtifactFormat,
@@ -104,6 +106,78 @@ describe("detectArtifactFormat", () => {
     expect(detectArtifactFormat("notes.txt").kind).toBe("text");
     expect(detectArtifactFormat("run.log").kind).toBe("text");
     expect(detectArtifactFormat("genome.fasta").kind).toBe("text");
+  });
+
+  test("detects extended scientific, literature, notebook, and bioinformatics formats", () => {
+    expect(detectArtifactFormat("analysis.rmd").kind).toBe("markdown");
+    expect(detectArtifactFormat("report.qmd").kind).toBe("markdown");
+    expect(detectArtifactFormat("notebook.ipynb")).toMatchObject({
+      kind: "json",
+      language: "json",
+      skipTextRead: false,
+      supportsSourceToggle: true,
+    });
+    expect(detectArtifactFormat("manuscript.latex").language).toBe("latex");
+    expect(detectArtifactFormat("library.bibtex").language).toBe("bibtex");
+    expect(detectArtifactFormat("article.jats").language).toBe("xml");
+    expect(detectArtifactFormat("nature.csl").language).toBe("xml");
+    expect(detectArtifactFormat("refs.ris").kind).toBe("text");
+    expect(detectArtifactFormat("refs.enw").kind).toBe("text");
+
+    for (const bioExt of ["fna", "faa", "fastq", "gff3", "nwk", "newick", "nex", "nexus", "phy", "aln"]) {
+      const info = detectArtifactFormat(`/bio/sample.${bioExt}`);
+      expect(info.kind).toBe("text");
+      expect(info.skipTextRead).toBe(false);
+    }
+
+    for (const pubBin of ["microscopy.tif", "gel.tiff", "fig1.eps"]) {
+      const info = detectArtifactFormat(`/figures/${pubBin}`);
+      expect(info.kind).toBe("binary");
+      expect(info.skipTextRead).toBe(true);
+    }
+  });
+});
+
+describe("image data-URL resolution and full-size preview height", () => {
+  test("resolveLocalImageSrc uses native readImageDataUrl for local files and falls back cleanly", async () => {
+    const seen: string[] = [];
+    const ok = await resolveLocalImageSrc("/research/figures/umap.png", {
+      readImageDataUrl: async (p) => {
+        seen.push(p);
+        return "data:image/png;base64,iVBORw0KGgo=";
+      },
+    });
+    expect(seen).toEqual(["/research/figures/umap.png"]);
+    expect(ok).toEqual({ src: "data:image/png;base64,iVBORw0KGgo=", error: null });
+
+    const passthrough = await resolveLocalImageSrc("data:image/webp;base64,AAAA");
+    expect(passthrough).toEqual({ src: "data:image/webp;base64,AAAA", error: null });
+
+    const decoded = await resolveLocalImageSrc("file:///research/fig%201.jpg", {
+      readImageDataUrl: async (p) => {
+        expect(p).toBe("/research/fig 1.jpg");
+        return "data:image/jpeg;base64,/9j/4AAQ";
+      },
+    });
+    expect(decoded.src).toBe("data:image/jpeg;base64,/9j/4AAQ");
+
+    const failed = await resolveLocalImageSrc("/research/missing.png", {
+      readImageDataUrl: async () => {
+        throw new Error("file not found");
+      },
+    });
+    expect(failed.src).toBeNull();
+    expect(failed.error).toContain("file not found");
+
+    const fallback = await resolveLocalImageSrc("/research/plot.png", {});
+    expect(fallback).toEqual({ src: toFileImageSrc("/research/plot.png"), error: null });
+  });
+
+  test("computeArtifactPreviewHeight fills tall viewports instead of capping JSON at 440px", () => {
+    expect(computeArtifactPreviewHeight(500)).toBe(360);
+    expect(computeArtifactPreviewHeight(900)).toBe(690);
+    expect(computeArtifactPreviewHeight(1080)).toBe(870);
+    expect(computeArtifactPreviewHeight(1080)).toBeGreaterThan(440);
   });
 });
 
