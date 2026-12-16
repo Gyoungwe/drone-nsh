@@ -1,26 +1,29 @@
 import { computed, effect, horizontalSizeClass, keymap, signal, View, windowSize } from "nsh";
-import { DockArea, ResizablePanel, ResizablePanelGroup, type DockTab } from "nsh/base";
+import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { language, t } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
 import { EditorialSheet } from "../../primitives";
-import { palette, RADIUS, shellBackdropStyle, surfaceProps } from "../../theme";
+import { shellBackdropStyle, surfaceProps } from "../../theme";
 import { isNarrowShellWidth, PAGE } from "../../theme/page";
 import { MemorySources } from "../conversation/Sources";
 import { sessionTitle, workspaceLabel } from "../conversation/layout";
-import { DOCK_PANEL_OPTIONS, type DockPanelId } from "./DockLayoutManager";
 import { clampLeftSidebarWidth, clampRightInspectorWidth, loadPersistedPanelWidths, saveLeftSidebarWidth, saveRightInspectorWidth } from "./layout-persistence";
 import { MobileTabBar } from "./MobileTabBar";
 import { RightInspectorPane, type ArtifactPreviewInfo, type InspectorMode, type InspectorTodoItem } from "./RightInspectorPane";
+import { ShellPanelReveal, ShellThemeCrossfade } from "./ShellMotion";
 import { SidebarIconRail } from "./SidebarIconRail";
 import { SidebarPane, type ShellRoute } from "./SidebarPane";
 import { StatusBar } from "./StatusBar";
 import { shellStr } from "./strings";
 import { TopBar } from "./TopBar";
 import { useWorkbenchDock } from "./use-workbench-dock";
-import { DockPanelFrame, DockSplitFallback, DockTabItem, DockTerminalFallback, type DockContextMenuActions } from "./WorkbenchDockParts";
+import { WorkbenchDockChrome } from "./WorkbenchDockChrome";
 import {
-  dockGroupCardStyle, dockHandleStyle, dockTabBarStyle, ICON_RAIL_WIDTH,
-  resizeHandleGripStyle, splitHandleStyle, workbenchBodyStyle, workbenchPanelCardStyle,
+  ICON_RAIL_WIDTH,
+  resizeHandleGripStyle,
+  splitHandleStyle,
+  workbenchBodyStyle,
+  workbenchPanelCardStyle,
 } from "./workbench-dock-styles";
 import { resolveRailTestID, ROUTE_TITLES, type ViewportMode, type WorkbenchShellProps } from "./workbench-shell-types";
 
@@ -30,6 +33,7 @@ export type { ArtifactPreviewInfo, InspectorMode, InspectorTodoItem, ShellRoute,
  * Drone Native Workbench Shell:
  * Free-form dockable panels (drag anywhere, tab-stack, or detach) + responsive anti-squeeze
  * convergence (auto-collapse inspector -> 52px icon rail -> tab-fold, never crushing content).
+ * Zero `animateLayout` on shell / split-group / DockArea to prevent #2066 layout reflow drops.
  */
 export function WorkbenchShell(props: WorkbenchShellProps) {
   const internalSidebarOpen = signal(props.defaultSidebarOpen ?? true);
@@ -166,71 +170,9 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     />
   );
 
-  const dockMenuActions = (): DockContextMenuActions => ({
-    openPanels: dock.openMenuPanels(),
-    locked: dock.dockLocked(),
-    isZh: isZh(),
-    onSplitPanel: dock.splitDockPanel,
-    onTogglePanel: dock.toggleDockPanel,
-    onTearOutPanel: props.onTearOutPanel ? dock.handleTearOutPanel : undefined,
-    onClosePanel: dock.closeDockPanel,
-    onToggleLocked: dock.toggleDockLocked,
-    onResetLayout: dock.restoreDockDefault,
-  });
-
-  const renderDockPanel = (panelId: string) => {
-    const pid = panelId as DockPanelId;
-    if (pid === "stage") {
-      return (
-        <DockPanelFrame panelId="stage" closable={false} menuActions={dockMenuActions()}>
-          <View testID="workbench-stage" style={{ flex: 1, flexDirection: "column", minWidth: 0, minHeight: 0, overflow: "hidden" }}>
-            <If when={isRunning()}><HorizonStreamBar testID="workbench-running-stream" active={true} height={2} /></If>
-            <View style={{ flex: 1, minHeight: 0 }}>{props.children}</View>
-          </View>
-        </DockPanelFrame>
-      );
-    }
-    if (pid === "inspector") {
-      return (
-        <DockPanelFrame panelId="inspector" closable={true} menuActions={dockMenuActions()}>
-          <View testID={resolveRailTestID(props.route)} style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-            {renderInspector(true)}
-            <If when={props.route === "conversation" && !props.previewArtifact && !props.hasCustomInspector}><MemorySources session={props.activeSessionId} /></If>
-          </View>
-        </DockPanelFrame>
-      );
-    }
-    if (pid === "terminal") {
-      return (
-        <DockPanelFrame panelId="terminal" closable={true} menuActions={dockMenuActions()}>
-          <View style={{ flex: 1, minHeight: 0 }}>
-            <If when={dock.isTerminalOpen()}>
-              {(() => props.terminalDockSlot ?? <DockTerminalFallback cwd={props.workspacePath || activeSession()?.cwd || "~"} isZh={isZh()} onHide={dock.toggleTerminal} />)()}
-            </If>
-          </View>
-        </DockPanelFrame>
-      );
-    }
-    const targetPanel: "literature" | "knowledge" = pid === "literature" ? "literature" : "knowledge";
-    const dockActive = computed(() => dock.visibleDockPanels().has(targetPanel) && props.route !== targetPanel);
-    const fallback = () => <DockSplitFallback panel={targetPanel} isZh={isZh()} onOpenRoute={handleRouteChange} />;
-    return (
-      <DockPanelFrame panelId={targetPanel} closable={true} menuActions={dockMenuActions()}>
-        <View testID={`dock-panel-${panelId}`} style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-          <If when={dockActive()} else={fallback()}>
-            {(() => (targetPanel === "literature" ? props.literatureDockSlot : props.knowledgeDockSlot) ?? fallback())()}
-          </If>
-        </View>
-      </DockPanelFrame>
-    );
-  };
-
-  const renderDockTab = (tab: DockTab) => (
-    <DockTabItem tab={tab} naturalStageTitle={t(ROUTE_TITLES[props.route])} menuActions={dockMenuActions()} />
-  );
-
   return (
-    <View testID={props.testID ?? "workbench-shell"} style={{ ...shellBackdropStyle(), flex: 1, width: "100%", height: "100%", flexDirection: "column" }}>
+    <View testID={props.testID ?? "workbench-shell"} style={{ ...shellBackdropStyle(), position: "relative", flex: 1, width: "100%", height: "100%", flexDirection: "column" }}>
+      <ShellThemeCrossfade />
       <TopBar
         compact={isCompact()}
         sidebarOpen={isCompact() ? mobileSessionsOpen() : dock.effectiveSidebarOpen()} onToggleSidebar={toggleSidebar}
@@ -255,36 +197,61 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
             }}
           >
             <ResizablePanel testID="workbench-left-panel" visible={true} fixed={true} size={dock.effectiveSidebarOpen() ? leftWidth() : ICON_RAIL_WIDTH} minSize={dock.effectiveSidebarOpen() ? PAGE.sidebarMin : ICON_RAIL_WIDTH} maxSize={dock.effectiveSidebarOpen() ? PAGE.sidebarMax : ICON_RAIL_WIDTH} onResize={(e) => { if (!dock.effectiveSidebarOpen()) return; const c = clampLeftSidebarWidth(e.size); leftWidth.set(c); saveLeftSidebarWidth(c); }} style={workbenchPanelCardStyle()}>
-              <If when={dock.effectiveSidebarOpen()} else={<SidebarIconRail route={props.route} onRouteChange={handleRouteChange} onNewSession={() => props.onNewSession()} onOpenCommandPalette={props.onOpenCommandPalette} sessions={props.sessions} onSelectSession={handleSelectSession} onExpandSidebar={toggleSidebar} />}>
-                {renderSidebar(false)}
+              <If
+                when={dock.effectiveSidebarOpen()}
+                else={
+                  <ShellPanelReveal side="left" testID="shell-rail-reveal">
+                    <SidebarIconRail route={props.route} onRouteChange={handleRouteChange} onNewSession={() => props.onNewSession()} onOpenCommandPalette={props.onOpenCommandPalette} sessions={props.sessions} onSelectSession={handleSelectSession} onExpandSidebar={toggleSidebar} />
+                  </ShellPanelReveal>
+                }
+              >
+                <ShellPanelReveal side="left" testID="shell-sidebar-reveal">
+                  {renderSidebar(false)}
+                </ShellPanelReveal>
               </If>
             </ResizablePanel>
 
             <ResizablePanel testID="workbench-center-panel" minSize={PAGE.stageMin} style={{ flex: 1, flexDirection: "column", minWidth: 0, minHeight: 0 }}>
-              <DockArea
-                testID="workbench-dock-area"
-                layout={dock.effectiveDockLayout()}
-                locked={dock.dockLocked()}
-                panels={DOCK_PANEL_OPTIONS}
-                onLayoutChange={(e) => dock.handleDockLayoutChange(e.layout)}
-                renderPanel={(p) => renderDockPanel(p.id)}
-                renderTab={renderDockTab}
-                renderHandle={(ctx) => <View style={resizeHandleGripStyle(ctx.axis)} />}
-                renderDropIndicator={() => (
-                  <View style={{ flex: 1, backgroundColor: palette().terminalTheme.selection, borderWidth: 2, borderColor: palette().primary, borderRadius: RADIUS.panel }} />
-                )}
-                groupStyle={dockGroupCardStyle()}
-                tabBarStyle={dockTabBarStyle(dock.hideDockTabBar())}
-                handleStyle={dockHandleStyle()}
-                style={{ flex: 1, width: "100%", height: "100%" }}
-              />
+              <WorkbenchDockChrome
+                route={props.route}
+                activeSessionId={props.activeSessionId}
+                workspacePath={props.workspacePath}
+                activeSessionCwd={activeSession()?.cwd}
+                isRunning={isRunning()}
+                isZh={isZh()}
+                previewArtifact={props.previewArtifact}
+                hasCustomInspector={props.hasCustomInspector}
+                dockLayout={dock.effectiveDockLayout()}
+                dockLocked={dock.dockLocked()}
+                hideDockTabBar={dock.hideDockTabBar()}
+                openMenuPanels={dock.openMenuPanels()}
+                visibleDockPanels={dock.visibleDockPanels()}
+                isTerminalOpen={dock.isTerminalOpen()}
+                onDockLayoutChange={dock.handleDockLayoutChange}
+                onSplitPanel={dock.splitDockPanel}
+                onTogglePanel={dock.toggleDockPanel}
+                onTearOutPanel={props.onTearOutPanel ? dock.handleTearOutPanel : undefined}
+                onClosePanel={dock.closeDockPanel}
+                onToggleLocked={dock.toggleDockLocked}
+                onRestoreDefault={dock.restoreDockDefault}
+                onToggleTerminal={dock.toggleTerminal}
+                onOpenRoute={handleRouteChange}
+                renderInspector={renderInspector}
+                terminalDockSlot={props.terminalDockSlot}
+                literatureDockSlot={props.literatureDockSlot}
+                knowledgeDockSlot={props.knowledgeDockSlot}
+              >
+                {props.children}
+              </WorkbenchDockChrome>
             </ResizablePanel>
 
             <ResizablePanel testID={resolveRailTestID(props.route)} visible={dock.effectiveInspectorOpen()} fixed={true} size={rightWidth()} minSize={PAGE.inspectorMin} maxSize={PAGE.inspectorMax} onResize={(e) => { const c = clampRightInspectorWidth(e.size); rightWidth.set(c); saveRightInspectorWidth(c); }} style={workbenchPanelCardStyle()}>
-              <View style={{ flex: 1, minHeight: 0 }}>
-                {renderInspector(true)}
-                <If when={props.route === "conversation" && !props.previewArtifact && !props.hasCustomInspector}><MemorySources session={props.activeSessionId} /></If>
-              </View>
+              <ShellPanelReveal side="right" testID="shell-inspector-reveal">
+                <View style={{ flex: 1, minHeight: 0 }}>
+                  {renderInspector(true)}
+                  <If when={props.route === "conversation" && !props.previewArtifact && !props.hasCustomInspector}><MemorySources session={props.activeSessionId} /></If>
+                </View>
+              </ShellPanelReveal>
             </ResizablePanel>
           </ResizablePanelGroup>
         </View>

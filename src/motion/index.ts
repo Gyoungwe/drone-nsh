@@ -1,5 +1,34 @@
+export { BreathingPulse, type BreathingPulseProps } from "./BreathingPulse";
+export { DigitColumn, type DigitColumnProps } from "./DigitColumn";
 export { HorizonStreamBar, type HorizonStreamBarProps } from "./HorizonStreamBar";
+export { IconSwap, type IconSwapProps } from "./IconSwap";
 export { MeadowLine, type MeadowLineProps } from "./MeadowLine";
+export { RevealCard, type RevealCardProps } from "./RevealCard";
 export { RollingNumber, type RollingNumberProps } from "./RollingNumber";
 export { SlidingIndicator, type SlidingIndicatorProps } from "./SlidingIndicator";
-export { MOTION_TOKENS } from "./tokens";
+export {
+  createCadenceGate,
+  motionAllowed,
+  motionReduced,
+  motionTransition,
+  setReducedMotionOverrideForTests,
+  type MotionTransitionProperty,
+} from "./env";
+export {
+  animateLocalLayout,
+  createSpringMotion,
+  lastTargetOf,
+  springTo,
+  type SpringToOptions,
+} from "./springs";
+export {
+  DRONE_PLOT_MOTION,
+  DRONE_TOAST_MOTION,
+  DURATION,
+  MOTION_TOKENS,
+  SHAKE_KEYFRAMES,
+  SPRING,
+  type MotionTarget,
+  type MotionTier,
+  type SpringKind,
+} from "./tokens";

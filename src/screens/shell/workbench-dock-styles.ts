@@ -1,4 +1,5 @@
 import type { ViewStyle } from "nsh";
+import { motionTransition } from "../../motion";
 import { palette, panelCardStyle, RADIUS } from "../../theme";
 
 export const ICON_RAIL_WIDTH = 52;
@@ -73,5 +74,17 @@ export function resizeHandleGripStyle(axis: "horizontal" | "vertical"): ViewStyl
     height: isHorizontalBar ? 3 : 36,
     borderRadius: RADIUS.pill,
     backgroundColor: palette().borderStrong,
+  };
+}
+
+/** Solid translucent drop-zone indicator for DockArea drag targets (zero blur). */
+export function dockDropIndicatorStyle(): ViewStyle {
+  return {
+    flex: 1,
+    backgroundColor: palette().terminalTheme.selection,
+    borderWidth: 2,
+    borderColor: palette().primary,
+    borderRadius: RADIUS.panel,
+    ...motionTransition("opacity", "micro"),
   };
 }

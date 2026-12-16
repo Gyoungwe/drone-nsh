@@ -2,6 +2,7 @@ import { activeSemanticPalette } from "./presets";
 import type { SemanticPalette } from "./tokens";
 
 export * from "./editorial-markdown";
+export * from "./motion-surface";
 export * from "./presets";
 export * from "./tokens";
 

@@ -1,16 +1,16 @@
 import { Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { LayoutKind } from "nsh-graph";
-import { fieldStyle, MetaTag, V2Button } from "../../primitives";
+import { fieldStyle, V2Button } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import {
-  healthRoleLabel,
   type KnowledgeGraphColorMode,
   type KnowledgeGraphLegendItem,
-  type KnowledgeGraphNodePayload,
   type KnowledgeGraphScope,
   type WikiHealthKind,
 } from "./knowledge-graph-model";
+
+export { GraphFocusCard, KnowledgeGraphDetailCard } from "./GraphFocusCard";
 
 export interface KnowledgeGraphToolbarProps {
   readonly isZh: boolean;
@@ -197,7 +197,7 @@ export function KnowledgeGraphLegend(props: {
     <View
       testID="knowledge-graph-legend"
       style={{
-        ...surfaceProps("floating"), position: "absolute", left: 12, bottom: 12,
+        ...surfaceProps("floatingSolid"), position: "absolute", left: 12, bottom: 12,
         minWidth: 164, maxWidth: 236, borderRadius: RADIUS.overlay, borderWidth: 1,
         paddingHorizontal: 10, paddingVertical: 8, gap: 5,
       }}
@@ -255,7 +255,7 @@ export function KnowledgeGraphZoomBar(props: {
     <View
       testID="knowledge-graph-zoom-bar"
       style={{
-        ...surfaceProps("floating"), position: "absolute", right: 12, bottom: 12,
+        ...surfaceProps("floatingSolid"), position: "absolute", right: 12, bottom: 12,
         borderRadius: RADIUS.overlay, borderWidth: 1, padding: 3,
         flexDirection: "row", alignItems: "center", gap: 2,
       }}
@@ -265,87 +265,6 @@ export function KnowledgeGraphZoomBar(props: {
         {props.isZh ? "适应" : "Fit"}
       </V2Button>
       <V2Button testID="knowledge-graph-zoom-in" variant="ghost" size="xs" onPress={props.onZoomIn}>+</V2Button>
-    </View>
-  );
-}
-
-/** Top-right floating glass node inspector card (never overlaps bottom legend or zoom bar). */
-export function KnowledgeGraphDetailCard(props: {
-  readonly isZh: boolean;
-  readonly node: KnowledgeGraphNodePayload;
-  readonly scope: KnowledgeGraphScope;
-  readonly onToggleLocalScope: () => void;
-  readonly onOpenNote: (path: string) => void;
-  readonly onCiteNote?: (node: KnowledgeGraphNodePayload) => void;
-  readonly onDismiss: () => void;
-}) {
-  const roleColor = () => palette().graph.health[props.node.health];
-  const roleText = () => {
-    const base = healthRoleLabel(props.node.health, props.isZh);
-    if (props.node.inDegree > 0) return props.isZh ? `${base} · 被引用 ${props.node.inDegree} 次` : `${base} · ${props.node.inDegree} backlinks`;
-    if (props.node.outDegree > 0) return props.isZh ? `${base} · 出链 ${props.node.outDegree}` : `${base} · ${props.node.outDegree} outlinks`;
-    return base;
-  };
-
-  return (
-    <View
-      testID="knowledge-graph-detail-card"
-      style={{
-        ...surfaceProps("floating"), position: "absolute", top: 12, right: 12,
-        width: 268, borderRadius: RADIUS.panel, borderWidth: 1, borderColor: palette().borderStrong,
-        padding: 12, gap: 7,
-      }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flex: 1, minWidth: 0 }}>
-          <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: roleColor() }} />
-          <Text style={{ fontSize: 11, fontWeight: "600", color: roleColor(), numberOfLines: 1 }}>
-            {roleText()}
-          </Text>
-        </View>
-        <Button testID="knowledge-graph-detail-close" onPress={props.onDismiss} style={{ paddingHorizontal: 4 }}>
-          <Text style={{ fontSize: 13, color: palette().inkSubtle }}>×</Text>
-        </Button>
-      </View>
-
-      <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink, numberOfLines: 2 }}>
-        {props.node.title}
-      </Text>
-      <Text style={{ fontSize: 11, color: palette().inkSubtle, numberOfLines: 1 }}>
-        {props.isZh
-          ? `${props.node.clusterName} · ${props.node.linkCount} 条关联`
-          : `${props.node.clusterName} · ${props.node.linkCount} links`}
-      </Text>
-
-      <If when={props.node.tags.length > 0}>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
-          <Each of={props.node.tags.slice(0, 4)} key={(t) => t}>
-            {(tag) => <MetaTag>{`#${tag()}`}</MetaTag>}
-          </Each>
-        </View>
-      </If>
-
-      <If when={Boolean(props.node.summary)}>
-        <Text style={{ fontSize: 11.5, color: palette().inkMuted, lineHeight: 16, numberOfLines: 2, textOverflow: "ellipsis" }}>
-          {props.node.summary}
-        </Text>
-      </If>
-
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 2 }}>
-        <V2Button testID="knowledge-graph-focus-1hop-btn" variant="ghost" size="xs" onPress={props.onToggleLocalScope}>
-          {props.scope === "local-1" ? (props.isZh ? "返回全局" : "Global") : (props.isZh ? "聚焦 1跳" : "1-Hop")}
-        </V2Button>
-        <If when={props.node.kind === "note"}>
-          <V2Button testID="knowledge-graph-open-btn" variant="secondary" size="xs" onPress={() => props.onOpenNote(props.node.path)}>
-            {props.isZh ? "打开笔记" : "Open"}
-          </V2Button>
-        </If>
-        <If when={props.node.kind === "note" && Boolean(props.onCiteNote)}>
-          <V2Button testID="knowledge-graph-cite-btn" variant="primary" size="xs" onPress={() => props.onCiteNote?.(props.node)}>
-            {props.isZh ? "引用进对话" : "Cite"}
-          </V2Button>
-        </If>
-      </View>
     </View>
   );
 }
@@ -366,7 +285,7 @@ export function KnowledgeGraphEmptyState(props: {
     >
       <View
         style={{
-          ...surfaceProps("floating"), maxWidth: 296, paddingHorizontal: 16, paddingVertical: 14,
+          ...surfaceProps("floatingSolid"), maxWidth: 296, paddingHorizontal: 16, paddingVertical: 14,
           borderRadius: RADIUS.panel, borderWidth: 1, borderColor: palette().borderStrong,
           alignItems: "center", gap: 8,
         }}

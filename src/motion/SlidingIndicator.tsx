@@ -1,13 +1,7 @@
-import {
-  Animated,
-  createAnimatedValue,
-  effect,
-  reduceMotion,
-  View,
-  type ViewStyle,
-} from "nsh";
+import { Animated, cleanup, effect, View, type ViewStyle } from "nsh";
 import { RADIUS } from "../theme";
-import { MOTION_TOKENS } from "./tokens";
+import { motionAllowed } from "./env";
+import { createSpringMotion, springTo } from "./springs";
 
 export interface SlidingIndicatorProps {
   /** Target X offset in points along the horizontal axis. */
@@ -28,86 +22,125 @@ export interface SlidingIndicatorProps {
 }
 
 /**
- * 120fps native UI-thread sliding indicator driven by `Animated.spring(editorial)`.
- * Uses GPU-only `translateX` + `scaleX` (zero layout reflow, zero overshoot).
+ * Sliding selection indicator on ONE `createMotion` per instance (`glide`
+ * spring): retargets keep velocity, reduced motion lands natively, and the
+ * first mount lands in place (never flies in).
+ *
+ * Only transforms move — never `width`/`left`:
+ * - `underline`: 1pt line, `translateX` + `scaleX` (width).
+ * - `pill`: left half-cap + 1pt middle (`scaleX` = width − height) + right
+ *   half-cap riding `translateX + scaleX`. One motion drives all three, so
+ *   width and position travel together and the rounded ends never stretch.
+ * - `bar`: vertical ink bar on `translateY`.
  */
 export function SlidingIndicator(props: SlidingIndicatorProps) {
-  const animX = createAnimatedValue(props.x);
-  const animY = createAnimatedValue(props.y ?? 0);
-  const animW = createAnimatedValue(Math.max(1, props.width));
-  let initialized = false;
-
-  effect(() => {
-    const targetX = props.x;
-    const targetY = props.y ?? 0;
-    const targetW = Math.max(1, props.width);
-    if (!initialized || reduceMotion()) {
-      animX.set(targetX);
-      animY.set(targetY);
-      animW.set(targetW);
-      initialized = true;
-      return;
-    }
-    Animated.parallel([
-      Animated.spring(animX, {
-        toValue: targetX,
-        ...MOTION_TOKENS.editorial,
-      }),
-      Animated.spring(animY, {
-        toValue: targetY,
-        ...MOTION_TOKENS.editorial,
-      }),
-      Animated.spring(animW, {
-        toValue: targetW,
-        ...MOTION_TOKENS.editorial,
-      }),
-    ]).start();
-  });
-
   const variant = props.variant ?? "underline";
   const height = props.height ?? (variant === "underline" ? 1.5 : variant === "bar" ? 18 : 26);
+  const cap = height / 2;
+
+  const target = () => {
+    const w = Math.max(1, props.width);
+    if (variant === "pill") return { translateX: props.x, scaleX: Math.max(0, w - height) };
+    if (variant === "bar") return { translateY: props.y ?? 0 };
+    return { translateX: props.x, scaleX: w };
+  };
+
+  const m = createSpringMotion(target());
+  let first = true;
+  effect(() => {
+    const next = target();
+    if (first) {
+      first = false;
+      return;
+    }
+    void springTo(m, next, "glide", { instant: !motionAllowed() });
+  });
+  cleanup(() => m.stop());
 
   if (variant === "bar") {
-    const barStyle: ViewStyle = {
-      position: "absolute",
-      left: props.x,
-      top: 0,
-      width: Math.max(2, props.width),
-      height,
-      backgroundColor: props.color,
-      borderRadius: RADIUS.pill,
-      pointerEvents: "none",
-      transform: [{ translateY: animY }],
-    };
-    return <View testID={props.testID} style={barStyle} />;
+    return (
+      <View
+        testID={props.testID}
+        style={{
+          position: "absolute",
+          left: props.x,
+          top: 0,
+          width: Math.max(2, props.width),
+          height,
+          backgroundColor: props.color,
+          borderRadius: RADIUS.pill,
+          pointerEvents: "none",
+          transform: [{ translateY: m.translateY }],
+        }}
+      />
+    );
   }
 
   if (variant === "underline") {
-    const style: ViewStyle = {
-      position: "absolute",
-      left: 0,
-      bottom: props.insetY ?? 0,
-      height,
-      width: 1,
-      backgroundColor: props.color,
-      borderRadius: RADIUS.none,
-      pointerEvents: "none",
-      transformOrigin: "left",
-      transform: [{ translateX: animX }, { scaleX: animW }],
-    };
-    return <View testID={props.testID} style={style} />;
+    return (
+      <View
+        testID={props.testID}
+        style={{
+          position: "absolute",
+          left: 0,
+          bottom: props.insetY ?? 0,
+          height,
+          width: 1,
+          backgroundColor: props.color,
+          borderRadius: RADIUS.none,
+          pointerEvents: "none",
+          transformOrigin: "left",
+          transform: [{ translateX: m.translateX }, { scaleX: m.scaleX }],
+        }}
+      />
+    );
   }
 
-  const pillStyle: ViewStyle = {
+  const piece = (extra: ViewStyle): ViewStyle => ({
     position: "absolute",
-    left: 0,
-    top: props.insetY ?? 2,
+    top: 0,
     height,
-    width: Math.max(0, props.width),
     backgroundColor: props.color,
-    borderRadius: RADIUS.pill,
-    pointerEvents: "none",
-    transform: [{ translateX: animX }],
-  };
-  return <View testID={props.testID} style={pillStyle} />;
+    ...extra,
+  });
+  return (
+    <View
+      testID={props.testID}
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        top: props.insetY ?? 2,
+        height,
+        pointerEvents: "none",
+      }}
+    >
+      <View
+        style={piece({
+          left: 0,
+          width: cap,
+          borderTopLeftRadius: cap,
+          borderBottomLeftRadius: cap,
+          transform: [{ translateX: m.translateX }],
+        })}
+      />
+      <View
+        style={piece({
+          left: cap,
+          width: 1,
+          transformOrigin: "left",
+          transform: [{ translateX: m.translateX }, { scaleX: m.scaleX }],
+        })}
+      />
+      <View
+        style={piece({
+          left: cap,
+          width: cap,
+          borderTopRightRadius: cap,
+          borderBottomRightRadius: cap,
+          transform: [{ translateX: Animated.add(m.translateX, m.scaleX) }],
+        })}
+      />
+    </View>
+  );
 }

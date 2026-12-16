@@ -11,10 +11,12 @@ import { language } from "../../i18n";
 import { CountBadge, MetaTag, ProviderLogo, StatusChip } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { settingsT } from "./strings";
-import { formatCompactTokens, formatCurrency, type CurrencyCode } from "./UsageHeatmapCard";
+import { CNY_PER_USD, formatCompactTokens, formatCurrency, type CurrencyCode } from "./UsageHeatmapCard";
+import { UsageMetric } from "./UsageMetric";
 
 export interface UsageBentoRankingsProps {
   readonly report: UsageStatsReport | null;
+  readonly pending?: boolean;
   readonly currency: CurrencyCode;
   readonly contentWidth?: number;
   readonly formatKeyLabel: (category: UsageCategory, key: string, zh: boolean) => string;
@@ -73,6 +75,7 @@ function RankColumnCard(props: {
   readonly items: readonly RankRowItem[];
   readonly accentColor: string;
   readonly emptyText: string;
+  readonly pending?: boolean;
 }) {
   const maxWeight = computed(() => {
     let m = 1;
@@ -101,9 +104,14 @@ function RankColumnCard(props: {
                   <Text style={{ flex: 1, minWidth: 0, fontSize: 11, fontWeight: "500", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                     {it().name}
                   </Text>
-                  <Text style={{ fontSize: 10, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums], flexShrink: 0 }}>
-                    {it().valueText}
-                  </Text>
+                  <UsageMetric
+                    value={it().weight}
+                    formatted={it().valueText}
+                    fontSize={10}
+                    color={palette().inkMuted}
+                    pending={props.pending}
+                    align="right"
+                  />
                 </View>
                 <View style={{ height: 3, borderRadius: RADIUS.pill, backgroundColor: palette().surfaceSubtle, overflow: "hidden" }}>
                   <View style={{ height: 3, width: `${pct()}%`, borderRadius: RADIUS.pill, backgroundColor: props.accentColor }} />
@@ -182,16 +190,16 @@ export function UsageBentoRankings(props: UsageBentoRankingsProps) {
   const recommendations = computed<readonly UsageRecommendation[]>(() => props.report?.recommendations ?? []);
 
   const renderProjects = () => (
-    <RankColumnCard testID="usage-rank-projects" title={isZh() ? "项目分布" : "Projects"} items={projectRows()} accentColor={palette().chartSeries[0]} emptyText={isZh() ? "暂无项目会话记录" : "No project sessions"} />
+    <RankColumnCard testID="usage-rank-projects" title={isZh() ? "项目分布" : "Projects"} items={projectRows()} accentColor={palette().chartSeries[0]} emptyText={isZh() ? "暂无项目会话记录" : "No project sessions"} pending={props.pending} />
   );
   const renderSkills = () => (
-    <RankColumnCard testID="usage-rank-skills" title={isZh() ? "技能与 MCP" : "Skills & MCP"} items={skillRows()} accentColor={palette().chartSeries[1]} emptyText={isZh() ? "暂无技能或 MCP 调用" : "No skill or MCP calls"} />
+    <RankColumnCard testID="usage-rank-skills" title={isZh() ? "技能与 MCP" : "Skills & MCP"} items={skillRows()} accentColor={palette().chartSeries[1]} emptyText={isZh() ? "暂无技能或 MCP 调用" : "No skill or MCP calls"} pending={props.pending} />
   );
   const renderTools = () => (
-    <RankColumnCard testID="usage-rank-tools" title={isZh() ? "工具调用" : "Tool Calls"} items={toolRows()} accentColor={palette().chartSeries[2]} emptyText={isZh() ? "暂无工具调用记录" : "No tool calls yet"} />
+    <RankColumnCard testID="usage-rank-tools" title={isZh() ? "工具调用" : "Tool Calls"} items={toolRows()} accentColor={palette().chartSeries[2]} emptyText={isZh() ? "暂无工具调用记录" : "No tool calls yet"} pending={props.pending} />
   );
   const renderCommands = () => (
-    <RankColumnCard testID="usage-rank-commands" title={isZh() ? "生信命令" : "Bio Commands"} items={commandRows()} accentColor={palette().chartSeries[3]} emptyText={isZh() ? "暂无命令行执行记录" : "No command runs yet"} />
+    <RankColumnCard testID="usage-rank-commands" title={isZh() ? "生信命令" : "Bio Commands"} items={commandRows()} accentColor={palette().chartSeries[3]} emptyText={isZh() ? "暂无命令行执行记录" : "No command runs yet"} pending={props.pending} />
   );
 
   return (
@@ -255,12 +263,24 @@ export function UsageBentoRankings(props: UsageBentoRankingsProps) {
                       <Text style={{ fontSize: 11, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                         {settingsT("usageModelRequests", { count: Math.floor(safePos(m().requests)).toLocaleString("en-US") })}
                       </Text>
-                      <Text style={{ fontSize: 11, fontWeight: "600", color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums], minWidth: 50, textAlign: "right" }}>
-                        {formatCurrency(m().costUsd, props.currency)}
-                      </Text>
-                      <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums], minWidth: 70, textAlign: "right" }}>
-                        {`${formatCompactTokens(m().totalTokens)} token`}
-                      </Text>
+                      <UsageMetric
+                        value={props.currency === "CNY" ? safePos(m().costUsd) * CNY_PER_USD : safePos(m().costUsd)}
+                        formatted={formatCurrency(m().costUsd, props.currency)}
+                        fontSize={11}
+                        color={palette().inkMuted}
+                        pending={props.pending}
+                        align="right"
+                        minWidth={50}
+                      />
+                      <UsageMetric
+                        value={safePos(m().totalTokens)}
+                        formatted={`${formatCompactTokens(m().totalTokens)} token`}
+                        fontSize={12}
+                        color={palette().ink}
+                        pending={props.pending}
+                        align="right"
+                        minWidth={70}
+                      />
                     </View>
                   </View>
                   <View style={{ height: 3, borderRadius: RADIUS.pill, backgroundColor: palette().surfaceSubtle, overflow: "hidden" }}>

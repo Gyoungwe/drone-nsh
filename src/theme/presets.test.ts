@@ -7,8 +7,12 @@ import {
   droneFontSize,
   droneThemePreset,
   FONT_SIZE_STORAGE_KEY,
+  floatingSolid,
   fontScale,
   HEATMAP_SCALE,
+  MOTION_SURFACE_KEYS,
+  motionSurface,
+  pillTrack,
   isMacOsLiquidGlassSupported,
   LIGHT_GLASS_PALETTE,
   palette,
@@ -166,4 +170,34 @@ test("terminalTheme provides low-glare soft-mist warm-paper palettes with 16 ANS
   const glassTerm = terminalTheme("light-glass");
   expect(glassTerm.background).toContain("rgba(244, 243, 238");
   expect(glassTerm.ansi.length).toBe(16);
+});
+
+test("moving surfaces are solid: floatingSolid / motionSurface carry only allow-listed colors", () => {
+  for (const preset of ["light-glass", "warm-alabaster"] as const) {
+    const solids = [
+      floatingSolid(preset),
+      surfaceProps("floatingSolid", preset),
+      motionSurface("floating", preset),
+      motionSurface("pill", preset),
+      motionSurface("card", preset),
+      motionSurface("chip", preset),
+    ];
+    for (const style of solids) {
+      expect(style.backdropFilter).toBeUndefined();
+      expect(style.glassEffect).toBeUndefined();
+      expect(style.glassTintColor).toBeUndefined();
+      expect(typeof style.backgroundColor).toBe("string");
+      for (const key of Object.keys(style)) expect(MOTION_SURFACE_KEYS).toContain(key);
+    }
+  }
+  expect(floatingSolid("light-glass").backgroundColor).toBe(LIGHT_GLASS_PALETTE.popover);
+  expect(floatingSolid("warm-alabaster").backgroundColor).toBe(WARM_ALABASTER_PALETTE.popover);
+});
+
+test("pillTrack is the single static glass rail: no interactive glass, matte twin of pill", () => {
+  const glassTrack = pillTrack("light-glass");
+  expect(glassTrack.glassEffect).toBe("regular");
+  expect(glassTrack.backgroundColor).toBe(surfaceProps("pill", "light-glass").backgroundColor);
+  expect(surfaceProps("pillTrack", "warm-alabaster")).toEqual(surfaceProps("pill", "warm-alabaster"));
+  expect(pillTrack("warm-alabaster").glassEffect).toBeUndefined();
 });

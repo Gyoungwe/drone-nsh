@@ -3,10 +3,10 @@ import {
   Canvas,
   createAnimatedValue,
   effect,
-  reduceMotion,
   View,
 } from "nsh";
 import { palette } from "../theme";
+import { motionAllowed } from "./env";
 import { MOTION_TOKENS } from "./tokens";
 
 export interface HorizonStreamBarProps {
@@ -31,7 +31,7 @@ export function HorizonStreamBar(props: HorizonStreamBarProps) {
   effect(() => {
     const isActive = props.active ?? true;
     const isIndeterminate = props.progress === undefined;
-    if (!isActive || !isIndeterminate || reduceMotion()) {
+    if (!isActive || !isIndeterminate || !motionAllowed()) {
       void sweep.stop();
       sweep.set(0.35);
       return;
@@ -42,6 +42,7 @@ export function HorizonStreamBar(props: HorizonStreamBarProps) {
         toValue: 1,
         duration: MOTION_TOKENS.stream.cycleMs,
         easing: "easeInOut",
+        frameRate: MOTION_TOKENS.stream.frameRate,
       }),
     );
     loop.start();

@@ -1,5 +1,6 @@
 import { effect, Overlay, signal, Text, View } from "nsh";
 import { Button, Toast, ToastManager, ToastStack, type ToastEntry, type ToastMotion } from "nsh/base";
+import { DRONE_TOAST_MOTION, motionAllowed, motionTransition } from "../motion";
 import { palette, RADIUS, scaledFontSize, surfaceProps } from "../theme";
 import { UiIcon } from "./UiIcon";
 import { V2Button } from "./V2Button";
@@ -23,16 +24,62 @@ export interface DroneToastPayload {
 
 export const MAX_VISIBLE_TOASTS = 3;
 const DEFAULT_TOAST_DURATION_MS = 4200;
-const ADVANCE_TICK_MS = 120;
+const ADVANCE_TICK_MS = 60;
+
+const REDUCED_TOAST_MOTION: ToastMotion = {
+  ...DRONE_TOAST_MOTION,
+  duration: 0,
+  exitDuration: 0,
+  collapsedScaleStep: 0,
+  collapsedVisible: MAX_VISIBLE_TOASTS,
+};
+
+function activeToastMotion(): ToastMotion {
+  return motionAllowed() ? DRONE_TOAST_MOTION : REDUCED_TOAST_MOTION;
+}
 
 let manager: ToastManager | null = null;
+let managerReduced: boolean | null = null;
+let customMotionForTests = false;
 let seq = 0;
 let expanded = false;
 let timerId: ReturnType<typeof setInterval> | null = null;
 const actionMap = new Map<string, DroneToastAction>();
+const timeoutMap = new Map<string, { timeout: number | null; pushedAt: number }>();
 const visibleToasts = signal<ToastEntry[]>([]);
 
-const getManager = () => (manager ??= new ToastManager({ collapsedVisible: MAX_VISIBLE_TOASTS }));
+function syncManagerMotion(): void {
+  if (!manager || customMotionForTests) return;
+  const reduced = !motionAllowed();
+  if (managerReduced === reduced) return;
+  const now = Date.now();
+  const surviving = manager.entries().filter((entry) => entry.status !== "ending");
+  const removedIds = manager.entries().filter((entry) => entry.status === "ending").map((e) => e.id);
+  for (const id of removedIds) {
+    actionMap.delete(id);
+    timeoutMap.delete(id);
+  }
+  try { manager.dispose(); } catch { /* ignore */ }
+  manager = new ToastManager({ ...activeToastMotion(), collapsedVisible: MAX_VISIBLE_TOASTS });
+  managerReduced = reduced;
+  for (const entry of surviving) {
+    const meta = timeoutMap.get(entry.id);
+    const remaining =
+      meta && meta.timeout !== null ? Math.max(1, meta.timeout - Math.max(0, now - meta.pushedAt)) : null;
+    manager.push(entry.id, entry.value, { timeout: remaining });
+    if (meta && remaining !== null) timeoutMap.set(entry.id, { timeout: remaining, pushedAt: now });
+  }
+  if (!manager.isEmpty()) manager.advance(false);
+}
+
+const getManager = () => {
+  syncManagerMotion();
+  if (!manager) {
+    manager = new ToastManager({ ...activeToastMotion(), collapsedVisible: MAX_VISIBLE_TOASTS });
+    managerReduced = !motionAllowed();
+  }
+  return manager;
+};
 
 function syncVisible(): void {
   visibleToasts.set(manager ? manager.visible(MAX_VISIBLE_TOASTS) : []);
@@ -45,7 +92,10 @@ function syncVisible(): void {
 function advanceNow(paused = expanded): void {
   if (!manager) return;
   const res = manager.advance(paused);
-  for (const item of res.removed) actionMap.delete(item.id);
+  for (const item of res.removed) {
+    actionMap.delete(item.id);
+    timeoutMap.delete(item.id);
+  }
   if (res.changed || manager.isEmpty()) syncVisible();
 }
 
@@ -72,7 +122,9 @@ export const droneToast = {
     if (input.action) actionMap.set(id, input.action);
     else actionMap.delete(id);
     const m = getManager();
-    m.push(id, payload, { timeout: input.durationMs === undefined ? DEFAULT_TOAST_DURATION_MS : input.durationMs });
+    const timeout = input.durationMs === undefined ? DEFAULT_TOAST_DURATION_MS : input.durationMs;
+    timeoutMap.set(id, { timeout, pushedAt: Date.now() });
+    m.push(id, payload, { timeout });
     m.advance(false);
     syncVisible();
     ensureTicker();
@@ -80,7 +132,16 @@ export const droneToast = {
   },
 
   dismiss(id: string): boolean {
-    if (!manager || !manager.dismiss(id)) return false;
+    if (!manager) return false;
+    syncManagerMotion();
+    if (!manager.dismiss(id)) return false;
+    if (!motionAllowed()) {
+      const res = manager.advance(false);
+      for (const item of res.removed) {
+        actionMap.delete(item.id);
+        timeoutMap.delete(item.id);
+      }
+    }
     syncVisible();
     ensureTicker();
     return true;
@@ -88,7 +149,15 @@ export const droneToast = {
 
   dismissAll(): void {
     if (!manager) return;
+    syncManagerMotion();
     manager.dismissAll();
+    if (!motionAllowed()) {
+      const res = manager.advance(false);
+      for (const item of res.removed) {
+        actionMap.delete(item.id);
+        timeoutMap.delete(item.id);
+      }
+    }
     syncVisible();
     ensureTicker();
   },
@@ -111,8 +180,11 @@ export const droneToast = {
     if (timerId !== null) { clearInterval(timerId); timerId = null; }
     expanded = false;
     actionMap.clear();
+    timeoutMap.clear();
     try { manager?.dispose(); } catch { /* ignore */ }
+    customMotionForTests = Boolean(motion);
     manager = motion ? new ToastManager({ collapsedVisible: MAX_VISIBLE_TOASTS, ...motion }) : null;
+    managerReduced = null;
     visibleToasts.set([]);
   },
 };
@@ -121,6 +193,13 @@ export interface ToastHostProps { testID?: string; }
 
 /** Root-mounted bottom-right notification stack (`ToastStack placement="bottomRight"`). */
 export function ToastHost(props: ToastHostProps = {}) {
+  effect(() => {
+    motionAllowed();
+    if (manager) {
+      syncManagerMotion();
+      syncVisible();
+    }
+  });
   effect(() => () => { if (timerId !== null) { clearInterval(timerId); timerId = null; } });
 
   return (
@@ -152,7 +231,7 @@ export function ToastHost(props: ToastHostProps = {}) {
             testID="drone-toast-stack"
             placement="bottomRight"
             closeOnEscape={true}
-            motion={{ collapsedVisible: MAX_VISIBLE_TOASTS, expandedGap: 8 }}
+            motion={activeToastMotion()}
             onExpandedChange={(e) => { expanded = e.expanded; }}
             onCancel={() => droneToast.dismissNewest()}
             style={{ width: 340, maxWidth: "92%" }}
@@ -162,14 +241,20 @@ export function ToastHost(props: ToastHostProps = {}) {
                 const payload = () => (entry().value ?? {}) as Partial<DroneToastPayload>;
                 const tone = (): DroneToastTone => payload().tone ?? "info";
                 const action = () => actionMap.get(entry().id);
+                const allowMotion = () => motionAllowed();
                 return (
                   <Toast
                     testID={`drone-toast-${entry().id}`}
                     transitionStatus={entry().status}
                     accessibilityLabel={payload().title ?? ""}
                     onDismissRequest={() => droneToast.dismiss(entry().id)}
+                    class="motion-reduce:transition-none"
+                    startingClass={allowMotion() ? "opacity-0 translate-y-2" : "opacity-0"}
+                    endingClass={allowMotion() ? "opacity-0 translate-x-3" : "opacity-0"}
+                    swipingClass="transition-none"
                     style={{
-                      ...surfaceProps("floating"),
+                      ...surfaceProps("floatingSolid"),
+                      ...motionTransition("opacity, transform", "standard"),
                       borderRadius: RADIUS.overlay,
                       borderWidth: 1,
                       paddingHorizontal: 12,
@@ -197,8 +282,10 @@ export function ToastHost(props: ToastHostProps = {}) {
                             variant="secondary"
                             size="xs"
                             onPress={() => {
-                              const act = action();
-                              droneToast.dismiss(entry().id);
+                              const id = entry().id;
+                              const act = actionMap.get(id);
+                              actionMap.delete(id);
+                              droneToast.dismiss(id);
                               act?.onPress();
                             }}
                           >

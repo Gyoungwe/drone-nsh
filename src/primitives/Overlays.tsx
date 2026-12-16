@@ -1,5 +1,5 @@
 import type { ViewRef, ViewStyle } from "nsh";
-import { signal, Text, View, type JSX } from "nsh";
+import { effect, signal, Text, View, type JSX } from "nsh";
 import {
   Collapsible,
   ContextMenu as BaseContextMenu,
@@ -7,7 +7,7 @@ import {
   MenuSeparator,
   Popover,
 } from "nsh/base";
-import { MOTION_TOKENS } from "../motion";
+import { createSpringMotion, MOTION_TOKENS, SHAKE_KEYFRAMES, SPRING } from "../motion";
 import { palette, RADIUS } from "../theme";
 import { ExpandToggleBadge } from "./ExpandToggleBadge";
 
@@ -179,7 +179,7 @@ export function Fold(props: FoldProps) {
     <Collapsible
       open={isOpen()}
       reveal={true}
-      revealSpring={MOTION_TOKENS.editorial}
+      revealSpring={SPRING.glide}
       testID={props.testID}
       style={
         props.borderless
@@ -259,9 +259,21 @@ export interface InlineBannerProps {
 
 /**
  * Quiet inline notification banner (`RADIUS.overlay` = 10px, 1px semantic border, zero shadow).
+ * Motion: appears in place (no entrance choreography: a guard or error must be
+ * readable the frame it exists); turning into `err` plays one damped shake.
+ * Reduced motion: the shake lands at once.
  */
 export function InlineBanner(props: InlineBannerProps) {
   const tone = () => props.tone ?? "info";
+  const shake = createSpringMotion({ translateX: 0 });
+  let lastTone: InlineBannerTone | undefined;
+  effect(() => {
+    const next = tone();
+    if (next === "err" && lastTone !== "err") {
+      void shake.play({ keyframes: { translateX: SHAKE_KEYFRAMES }, duration: MOTION_TOKENS.shake.duration });
+    }
+    lastTone = next;
+  });
 
   const colors = () => {
     const p = palette();
@@ -294,6 +306,7 @@ export function InlineBanner(props: InlineBannerProps) {
         alignItems: "flex-start",
         justifyContent: "space-between",
         gap: 10,
+        transform: [{ translateX: shake.translateX }],
       }}
     >
       <View style={{ flex: 1, gap: 3 }}>

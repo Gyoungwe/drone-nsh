@@ -2,12 +2,15 @@ import { computed, Text, View } from "nsh";
 import { Pie, Plot } from "nsh/base/plot";
 import type { UsageStatsReport } from "../../client";
 import { language } from "../../i18n";
+import { DRONE_PLOT_MOTION } from "../../motion";
 import { MetaTag } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { formatCompactTokens, formatDurationCompact } from "./UsageHeatmapCard";
+import { UsageMetric } from "./UsageMetric";
 
 export interface UsageBentoDonutsProps {
   readonly report: UsageStatsReport | null;
+  readonly pending?: boolean;
   readonly contentWidth?: number;
 }
 
@@ -138,8 +141,10 @@ function DonutCard(props: {
   readonly plotTestID: string;
   readonly title: string;
   readonly trailing?: ReturnType<typeof MetaTag> | null;
+  readonly centerValue: number;
   readonly centerPrimary: string;
   readonly centerSecondary: string;
+  readonly pending?: boolean;
   readonly slices: readonly DonutSlice[];
   readonly emptyText: string;
   readonly modeTestID?: string;
@@ -186,6 +191,7 @@ function DonutCard(props: {
             <Plot<DonutSlice>
               testID={props.plotTestID}
               data={[...nonZero()]}
+              motion={DRONE_PLOT_MOTION}
               colorScale={{ type: "ordinal", domain: domain(), range: range() }}
               style={{ width: 132, height: 132 }}
             >
@@ -212,16 +218,14 @@ function DonutCard(props: {
                 pointerEvents: "none",
               }}
             >
-              <Text
-                style={{
-                  fontSize: 15,
-                  fontWeight: "700",
-                  color: palette().ink,
-                  fontVariant: [...TYPOGRAPHY.tabularNums],
-                }}
-              >
-                {props.centerPrimary}
-              </Text>
+              <UsageMetric
+                value={props.centerValue}
+                formatted={props.centerPrimary}
+                fontSize={15}
+                color={palette().ink}
+                pending={props.pending}
+                align="center"
+              />
               <Text style={{ fontSize: 9, color: palette().inkSubtle }}>
                 {props.centerSecondary}
               </Text>
@@ -295,8 +299,10 @@ export function UsageBentoDonuts(props: UsageBentoDonutsProps) {
         title={isZh() ? "Token 构成" : "Token Composition"}
         modeTestID="usage-tokens-breakdown-mode"
         modeHint={tokenData().estimated ? (isZh() ? "≈ 按内容占比估算" : "≈ Estimated") : undefined}
+        centerValue={tokenData().total}
         centerPrimary={formatCompactTokens(tokenData().total)}
         centerSecondary="Tokens"
+        pending={props.pending}
         slices={tokenData().slices}
         emptyText={isZh() ? "暂无 Token 构成数据" : "No token breakdown data yet"}
       />
@@ -322,8 +328,10 @@ export function UsageBentoDonuts(props: UsageBentoDonutsProps) {
             </MetaTag>
           ) : null
         }
+        centerValue={timingData().activeMs}
         centerPrimary={formatDurationCompact(timingData().activeMs)}
         centerSecondary={isZh() ? "活跃时长" : "Active"}
+        pending={props.pending}
         slices={timingData().slices}
         emptyText={isZh() ? "暂无会话耗时统计" : "No session timing data yet"}
       />

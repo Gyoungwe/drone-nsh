@@ -6,9 +6,18 @@ import {
   type SemanticPalette,
   type TerminalThemeTokens,
 } from "./tokens";
+import { buildMotionSurface, type MotionSurfaceKind } from "./motion-surface";
 
 export type DroneThemePreset = "light-glass" | "warm-alabaster";
-export type SurfaceRole = "chrome" | "floating" | "pill" | "stage" | "card" | "panel";
+export type SurfaceRole =
+  | "chrome"
+  | "floating"
+  | "pill"
+  | "stage"
+  | "card"
+  | "panel"
+  | "floatingSolid"
+  | "pillTrack";
 
 export const DRONE_FONT_SIZES = [13, 14, 15, 16] as const;
 export type DroneFontSize = (typeof DRONE_FONT_SIZES)[number];
@@ -282,6 +291,13 @@ export function surfaceProps(
   role: SurfaceRole,
   preset: DroneThemePreset = activePreset(),
 ): ViewStyle {
+  if (role === "floatingSolid") return buildMotionSurface("floating", preset === "light-glass");
+  if (role === "pillTrack") {
+    // One static glass track: same material as `pill` minus `interactive`
+    // (no pointer-driven glass swelling); it must never move.
+    const pill = surfaceProps("pill", preset);
+    return preset === "light-glass" ? { ...pill, glassEffect: "regular" } : pill;
+  }
   if (preset === "light-glass") {
     switch (role) {
       case "chrome":
@@ -351,6 +367,24 @@ export function surfaceProps(
         borderColor: WARM_ALABASTER_PALETTE.border,
       };
   }
+}
+
+/** Filter-free solid material for anything that moves (allow-listed colors only). */
+export function motionSurface(
+  kind: MotionSurfaceKind = "floating",
+  preset: DroneThemePreset = activePreset(),
+): ViewStyle {
+  return buildMotionSurface(kind, preset === "light-glass");
+}
+
+/** `surfaceProps("floatingSolid")`: opaque twin of `floating` for toasts, tooltips, sheets. */
+export function floatingSolid(preset: DroneThemePreset = activePreset()): ViewStyle {
+  return surfaceProps("floatingSolid", preset);
+}
+
+/** `surfaceProps("pillTrack")`: the single static glass rail under a sliding solid pill. */
+export function pillTrack(preset: DroneThemePreset = activePreset()): ViewStyle {
+  return surfaceProps("pillTrack", preset);
 }
 
 /** Unified floating panel card shell shared by sidebar, dock groups, and right inspector. */
