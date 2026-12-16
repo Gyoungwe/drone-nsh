@@ -123,8 +123,11 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
       },
       () => {
         if (!isMounted || seq !== usageRequestSeq) return;
-        // Older host without settings.getUsageStats: mark unsupported once and never retry-loop
-        unsupported.set(true);
+        // Older host without settings.getUsageStats: mark unsupported only if no report has ever loaded.
+        // When previous data exists, retain it and clear pending state without wiping the dashboard.
+        if (report() === null) {
+          unsupported.set(true);
+        }
         loading.set(false);
       },
     );
@@ -209,7 +212,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
           <View
             testID="usage-date-filter-pill"
             style={{
-              ...surfaceProps("pill"),
+              ...surfaceProps("pillTrack"),
               flexDirection: "row",
               alignItems: "center",
               gap: 6,
@@ -295,6 +298,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
         {/* Row 1: 2x3 KPI + 7d Dual-Axis Bar Chart + 12w Compact Heatmap */}
         <UsageBentoRow1
           report={report()}
+          pending={loading() && report() !== null}
           currency={currency()}
           selectedDate={selectedDate()}
           onSelectDate={(next) => selectedDate.set(next)}
@@ -318,11 +322,16 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
         </If>
 
         {/* Row 2: Token Breakdown Donut + Timing Breakdown Donut */}
-        <UsageBentoDonuts report={report()} contentWidth={props.contentWidth} />
+        <UsageBentoDonuts
+          report={report()}
+          pending={loading() && report() !== null}
+          contentWidth={props.contentWidth}
+        />
 
         {/* Row 3 (4-Column Rankings) + Row 4 (Model Cost w/ ProviderLogo & Idle Pruning) */}
         <UsageBentoRankings
           report={report()}
+          pending={loading() && report() !== null}
           currency={currency()}
           contentWidth={props.contentWidth}
           formatKeyLabel={formatUsageKeyLabel}

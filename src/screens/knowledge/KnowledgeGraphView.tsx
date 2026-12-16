@@ -1,41 +1,27 @@
 import { computed, effect, signal, Text, View } from "nsh";
 import { Menu, type MenuItem } from "nsh/desktop";
-import {
-  createGraphController,
-  GraphView,
-  type HitTarget,
-  type LayoutKind,
-} from "nsh-graph";
+import { createGraphController, GraphView, type HitTarget, type LayoutKind } from "nsh-graph";
 import type { DroneClient, KnowledgeDocument, KnowledgeNode, LiteratureRecord } from "../../client";
 import { language } from "../../i18n";
 import { palette, RADIUS, surfaceProps } from "../../theme";
+import { GraphFocusCard } from "./GraphFocusCard";
 import {
-  buildKnowledgeGraph,
-  buildKnowledgeGraphModel,
-  healthRoleLabel,
-  type KnowledgeGraphBuildResult,
-  type KnowledgeGraphColorMode,
-  type KnowledgeGraphEdgePayload,
-  type KnowledgeGraphNodePayload,
-  type KnowledgeGraphScope,
-  type WikiHealthKind,
+  classifyZoomBucket, computeVisibleGroupLabels, resolveGraphLabelMode,
+  type GraphNodeLabelMode, type GraphZoomBucket,
+} from "./graphLabels";
+import {
+  buildKnowledgeGraph, buildKnowledgeGraphModel, healthRoleLabel,
+  type KnowledgeGraphBuildResult, type KnowledgeGraphColorMode, type KnowledgeGraphEdgePayload,
+  type KnowledgeGraphNodePayload, type KnowledgeGraphScope, type WikiHealthKind,
 } from "./knowledge-graph-model";
 import {
-  KnowledgeGraphDetailCard,
-  KnowledgeGraphEmptyState,
-  KnowledgeGraphLegend,
-  KnowledgeGraphToolbar,
-  KnowledgeGraphZoomBar,
+  KnowledgeGraphEmptyState, KnowledgeGraphLegend, KnowledgeGraphToolbar, KnowledgeGraphZoomBar,
 } from "./KnowledgeGraphOverlays";
 
 export { buildKnowledgeGraph, buildKnowledgeGraphModel };
 export type {
-  KnowledgeGraphBuildResult,
-  KnowledgeGraphColorMode,
-  KnowledgeGraphEdgePayload,
-  KnowledgeGraphNodePayload,
-  KnowledgeGraphScope,
-  WikiHealthKind,
+  KnowledgeGraphBuildResult, KnowledgeGraphColorMode, KnowledgeGraphEdgePayload,
+  KnowledgeGraphNodePayload, KnowledgeGraphScope, WikiHealthKind,
 };
 
 export interface KnowledgeGraphViewProps {
@@ -94,7 +80,10 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
   const activeFilterKey = signal<string | null>(null);
   const selectedId = signal<string | null>(props.selectedPath ?? null);
   const focusCenterId = signal<string | null>(props.selectedPath ?? null);
-  const hoveredId = signal<string | null>(null);
+  const zoomBucket = signal<GraphZoomBucket>("regional");
+  const nodeLabelMode = signal<GraphNodeLabelMode>("auto");
+  const fitBaselineZoom = signal<number | null>(null);
+  let wasSettling = true;
 
   const selectNodeId = (id: string | null) => {
     selectedId.set(id);
@@ -125,43 +114,68 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
     return () => { cancelled = true; };
   });
 
-  const graph = computed(() =>
-    buildKnowledgeGraphModel(props.nodes, docs(), litRecords(), {
+  const graph = computed(() => {
+    const activeScope = scope();
+    // In global scope, node clicks must NOT rebuild all 477 nodes and trigger full setData diff.
+    const focusNodeId = activeScope !== "global" ? (selectedId() ?? focusCenterId()) : null;
+    return buildKnowledgeGraphModel(props.nodes, docs(), litRecords(), {
       searchQuery: query(),
       colorMode: colorMode(),
-      scope: scope(),
-      focusNodeId: selectedId() ?? focusCenterId(),
+      scope: activeScope,
+      focusNodeId,
       includeTagLinks: showTagLinks(),
       includeDirectoryLinks: showTagLinks(),
       activeFilterKey: activeFilterKey(),
       graphTokens: palette().graph,
       isZh: isZh(),
-    }),
-  );
+    });
+  });
 
-  // Sync readable cluster names onto nsh-graph group hulls once controller attaches or clusters change
+  // Track zoom bucket with ±10% hysteresis and dense-graph node labelMode (never rebuilds data).
   effect(() => {
+    const k = controller.zoom();
+    const settling = controller.settling();
+    const visibleCount = graph().visibleNodeCount;
+    const prevBucket = zoomBucket();
+    const nextBucket = classifyZoomBucket(k, prevBucket);
+    if (nextBucket !== prevBucket) zoomBucket.set(nextBucket);
+
+    if (wasSettling && !settling && fitBaselineZoom() === null && Number.isFinite(k) && k > 0) {
+      fitBaselineZoom.set(k);
+    }
+    wasSettling = settling;
+
+    const base = fitBaselineZoom() ?? 1;
+    const nextMode = resolveGraphLabelMode(k, base, nodeLabelMode(), visibleCount);
+    if (nextMode !== nodeLabelMode()) nodeLabelMode.set(nextMode);
+  });
+
+  // Cull overlapping hull titles only when zoom bucket, settle completion, or clusters change.
+  effect(() => {
+    const bucket = zoomBucket();
+    const settling = controller.settling();
     const clusters = graph().clusters;
     const mountedGroups = controller.groups();
+    if (settling && mountedGroups.length === 0) return;
+
+    const desired = computeVisibleGroupLabels({
+      bucket,
+      zoom: controller.zoom(),
+      clusters,
+      groups: mountedGroups.map((g) => ({ id: g.id, nodes: g.nodes.map((n) => n.id) })),
+      getPosition: (id) => controller.position(id),
+    });
     const labelByGroup = new Map(mountedGroups.map((g) => [g.id, g.label]));
-    for (const c of clusters) {
-      if (labelByGroup.get(c.id) !== c.name) controller.setGroupLabel(c.id, c.name);
+    for (const [id, nextLabel] of desired) {
+      if (labelByGroup.get(id) !== nextLabel) controller.setGroupLabel(id, nextLabel);
     }
   });
 
+  // Detail card is anchored strictly to sticky selection; hover uses nsh-graph's built-in tooltip.
   const detailNode = computed<KnowledgeGraphNodePayload | null>(() => {
-    const nodes = graph().data.nodes;
     const sel = selectedId();
-    if (sel) {
-      const match = nodes.find((n) => n.id === sel && !n.hidden)?.data;
-      if (match) return match;
-    }
-    const hov = hoveredId();
-    if (hov) {
-      const match = nodes.find((n) => n.id === hov && !n.hidden)?.data;
-      if (match) return match;
-    }
-    return null;
+    if (!sel) return null;
+    return graph().data.nodes.find((n) => n.id === sel && !n.hidden)?.data ?? null;
   });
 
   const handleColorModeChange = (next: KnowledgeGraphColorMode) => {
@@ -267,7 +281,7 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
           force={{ linkDistance: 96, charge: -280, collidePadding: 16, gravity: 0.06, groupStrength: 0.24 }}
           colorBy={colorMode() === "category" ? "category" : "group"}
           groupHulls={showHulls() && colorMode() !== "health"}
-          labelMode="auto"
+          labelMode={nodeLabelMode()}
           arrows={false}
           tooltips={true}
           colors={{
@@ -287,7 +301,7 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
               <View
                 testID="knowledge-graph-tooltip"
                 style={{
-                  ...surfaceProps("floating"), maxWidth: 256, padding: 10,
+                  ...surfaceProps("floatingSolid"), maxWidth: 256, padding: 10,
                   borderRadius: RADIUS.overlay, borderWidth: 1, borderColor: palette().borderStrong, gap: 3,
                 }}
               >
@@ -301,7 +315,6 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
               </View>
             );
           }}
-          onHover={(t) => hoveredId.set(t?.kind === "node" ? (t.node.data?.path ?? null) : null)}
           onSelectionChange={(sel) => {
             if (sel?.kind === "node" && sel.node.data) selectNodeId(sel.node.data.path);
             else selectedId.set(null);
@@ -338,33 +351,33 @@ export function KnowledgeGraphView(props: KnowledgeGraphViewProps) {
         <KnowledgeGraphZoomBar
           isZh={isZh()}
           onZoomOut={() => controller.zoomOut()}
-          onFit={() => controller.fit()}
+          onFit={() => {
+            fitBaselineZoom.set(null);
+            controller.fit();
+          }}
           onZoomIn={() => controller.zoomIn()}
         />
 
-        <If when={detailNode() !== null}>
-          <KnowledgeGraphDetailCard
-            isZh={isZh()}
-            node={detailNode()!}
-            scope={scope()}
-            onToggleLocalScope={() => {
-              const cur = detailNode();
-              if (scope() === "local-1") {
-                scope.set("global");
-              } else {
-                if (cur) selectNodeId(cur.path);
-                scope.set("local-1");
-              }
-            }}
-            onOpenNote={(path) => props.onOpenNote(path)}
-            onCiteNote={props.onCiteNote ? citeNode : undefined}
-            onDismiss={() => {
-              selectedId.set(null);
-              hoveredId.set(null);
-              controller.clearSelection();
-            }}
-          />
-        </If>
+        <GraphFocusCard
+          isZh={isZh()}
+          node={detailNode()}
+          scope={scope()}
+          onToggleLocalScope={() => {
+            const cur = detailNode();
+            if (scope() === "local-1") {
+              scope.set("global");
+            } else {
+              if (cur) selectNodeId(cur.path);
+              scope.set("local-1");
+            }
+          }}
+          onOpenNote={(path) => props.onOpenNote(path)}
+          onCiteNote={props.onCiteNote ? citeNode : undefined}
+          onDismiss={() => {
+            selectedId.set(null);
+            controller.clearSelection();
+          }}
+        />
       </View>
     </View>
   );
