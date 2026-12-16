@@ -1,4 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
+import { effect, signal, Text, untracked, View } from "nsh";
 import { Button, Popover, Terminal, type TerminalRef } from "nsh/base";
 import { stripAnsiCodes } from "../../app/wave2-linkage";
 import { spawnLocalTerminal, spawnSshTerminal, type TerminalSession } from "../../client/terminal-pty";
@@ -7,6 +7,8 @@ import { language } from "../../i18n";
 import { UiIcon, V2Button } from "../../primitives";
 import { droneToast } from "../../primitives/ToastHost";
 import { droneFontSize, palette, RADIUS, scaledFontSize, surfaceProps } from "../../theme";
+import { workbenchWindowRegistry, type WorkbenchWindowRegistry } from "../shell/workbench-window-registry";
+import { terminalControllerRegistry, type TerminalControllerRegistry } from "./terminal-controller-registry";
 
 export interface EmbeddedTerminalTab {
   readonly id: string;
@@ -33,7 +35,10 @@ export interface TerminalTabController {
   openSshTab(host: ComputeHost): EmbeddedTerminalTab;
   selectTab(id: string): void;
   closeTab(id: string): void;
+  /** Attach a native view; a new ref gets the tab's ring buffer replayed (seamless cross-window remount). */
   attachTerminalRef(tabId: string, ref: TerminalRef | null): void;
+  /** Detach views without touching PTYs: all tabs, one tab, or only when `ref` is still the attached one. */
+  detachTerminalRef(tabId?: string, ref?: TerminalRef): void;
   readCleanRecentOutput(tabId?: string | null, maxBytes?: number): { title: string; output: string } | null;
   disposeAll(): void;
 }
@@ -78,6 +83,9 @@ export function parseSshHostAddress(raw: string): { readonly target: string; rea
 
 const MISSING_DIR_RE = /working directory does not exist|no such file or directory|not a directory|cannot find the path/i;
 
+/** Output kept per tab for replay when the terminal view remounts in another window. */
+export const TERMINAL_RING_BUFFER_BYTES = 65536;
+
 function isMissingDirectoryError(message: string): boolean {
   return MISSING_DIR_RE.test(message);
 }
@@ -89,15 +97,15 @@ export function createTerminalTabController(deps: TerminalSpawnDeps = {}): Termi
   const tabs = signal<EmbeddedTerminalTab[]>([]);
   const activeTabId = signal<string | null>(null);
   const refs = new Map<string, TerminalRef>();
+  /** Per-tab ring buffer of recent output, replayed into every newly attached native view. */
   const pendingBuffers = new Map<string, string>();
   let seq = 0;
 
   const wireSession = (tabId: string, session: TerminalSession) => {
     session.listen(
       (chunk) => {
-        const ref = refs.get(tabId);
-        if (ref) ref.write(chunk);
-        else pendingBuffers.set(tabId, ((pendingBuffers.get(tabId) ?? "") + chunk).slice(-16384));
+        pendingBuffers.set(tabId, ((pendingBuffers.get(tabId) ?? "") + chunk).slice(-TERMINAL_RING_BUFFER_BYTES));
+        refs.get(tabId)?.write(chunk);
       },
       (reason) => tabs.update((prev) => prev.map((t) => (t.id === tabId ? { ...t, exited: true, error: reason ?? null } : t))),
     );
@@ -165,9 +173,15 @@ export function createTerminalTabController(deps: TerminalSpawnDeps = {}): Termi
 
   const attachTerminalRef = (tabId: string, ref: TerminalRef | null) => {
     if (!ref) { refs.delete(tabId); return; }
+    if (refs.get(tabId) === ref) return;
     refs.set(tabId, ref);
     const buffered = pendingBuffers.get(tabId);
-    if (buffered) { pendingBuffers.delete(tabId); ref.write(buffered); }
+    if (buffered) ref.write(buffered);
+  };
+
+  const detachTerminalRef = (tabId?: string, ref?: TerminalRef) => {
+    if (tabId === undefined) { refs.clear(); return; }
+    if (ref === undefined || refs.get(tabId) === ref) refs.delete(tabId);
   };
 
   const activeTab = () => tabs().find((t) => t.id === activeTabId()) ?? tabs()[0] ?? null;
@@ -189,7 +203,7 @@ export function createTerminalTabController(deps: TerminalSpawnDeps = {}): Termi
     activeTabId.set(null);
   };
 
-  return { tabs, activeTabId, activeTab, openLocalTab, openSshTab, selectTab: (id) => activeTabId.set(id), closeTab, attachTerminalRef, readCleanRecentOutput, disposeAll };
+  return { tabs, activeTabId, activeTab, openLocalTab, openSshTab, selectTab: (id) => activeTabId.set(id), closeTab, attachTerminalRef, detachTerminalRef, readCleanRecentOutput, disposeAll };
 }
 
 export interface EmbeddedTerminalPanelProps extends TerminalSpawnDeps {
@@ -198,22 +212,58 @@ export interface EmbeddedTerminalPanelProps extends TerminalSpawnDeps {
   readonly onSendOutputToChat?: (tabTitle: string, cleanOutput: string) => void;
   readonly onHideDock?: () => void;
   readonly testID?: string;
+  /** Dock panel key owning this terminal's PTYs (default `"terminal"`). */
+  readonly panelKey?: string;
+  /** Cross-window ownership probe (default: app `workbenchWindowRegistry`). */
+  readonly lifecycle?: TerminalPanelLifecycle;
+  /** PTY controller store (default: app `terminalControllerRegistry`). */
+  readonly controllerRegistry?: TerminalControllerRegistry;
+}
+
+export type TerminalPanelLifecycle = Pick<WorkbenchWindowRegistry, "isPanelRelocating" | "ownerOf" | "finishRelocation">;
+
+/**
+ * Unmount policy (Orca #68808): a view unmounting while its panel is relocating or still owned by some
+ * window only detaches; PTYs die only when the panel was explicitly closed (no owner anywhere).
+ */
+export function resolveTerminalUnmountMode(lifecycle: TerminalPanelLifecycle, panelKey: string): "detach" | "dispose" {
+  return lifecycle.isPanelRelocating(panelKey) || lifecycle.ownerOf(panelKey) !== null ? "detach" : "dispose";
 }
 
 /** Native embedded `<Terminal>` panel (0 WebView) backed by Rust `TerminalPty`. */
 export function EmbeddedTerminalPanel(props: EmbeddedTerminalPanelProps) {
-  const ctrl = createTerminalTabController({ spawnLocal: props.spawnLocal, spawnSsh: props.spawnSsh });
+  const panelKey = props.panelKey ?? "terminal";
+  const lifecycle = props.lifecycle ?? workbenchWindowRegistry;
+  const controllers = props.controllerRegistry ?? terminalControllerRegistry;
+  const { controller: ctrl, created } = controllers.acquire(panelKey, () =>
+    createTerminalTabController({ spawnLocal: props.spawnLocal, spawnSsh: props.spawnSsh }),
+  );
   const sshMenuOpen = signal(false);
   const isZh = () => language() === "zh";
+  const viewRefs = new Map<string, TerminalRef>();
+  const attachViewRef = (tabId: string, ref: TerminalRef | null) => {
+    if (ref) viewRefs.set(tabId, ref);
+    ctrl.attachTerminalRef(tabId, ref);
+  };
 
   const initialCwd = props.activeCwd ?? "";
   let initialOpened = false;
   effect(() => {
     if (!initialOpened) {
       initialOpened = true;
-      ctrl.openLocalTab(initialCwd);
+      untracked(() => {
+        lifecycle.finishRelocation(panelKey);
+        if (created) ctrl.openLocalTab(initialCwd);
+      });
     }
-    return () => ctrl.disposeAll();
+    return () => {
+      if (untracked(() => resolveTerminalUnmountMode(lifecycle, panelKey)) === "dispose") {
+        controllers.release(panelKey, "dispose");
+      } else {
+        for (const [tabId, ref] of viewRefs) ctrl.detachTerminalRef(tabId, ref);
+      }
+      viewRefs.clear();
+    };
   });
 
   const handleSendToChat = () => {
@@ -314,7 +364,7 @@ export function EmbeddedTerminalPanel(props: EmbeddedTerminalPanelProps) {
               <If when={Boolean(tab().session)}>
                 <Terminal
                   testID={`native-terminal-${tab().id}`}
-                  ref={(r) => ctrl.attachTerminalRef(tab().id, r)}
+                  ref={(r) => attachViewRef(tab().id, r)}
                   scrollback={2000}
                   fontSize={termFontSize()}
                   lineHeight={termLineHeight()}

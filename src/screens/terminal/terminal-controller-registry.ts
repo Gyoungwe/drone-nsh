@@ -1,0 +1,58 @@
+import type { TerminalTabController } from "./EmbeddedTerminalPanel";
+
+/**
+ * App-level PTY controller registry (Item #519, Orca #68808 / #70159).
+ *
+ * Terminal controllers outlive the `<EmbeddedTerminalPanel>` view that renders them, so moving the
+ * terminal panel between the main window and a secondary window only detaches/re-attaches the native
+ * `<Terminal>` view (output replayed from the controller's ring buffer) and never kills the PTY.
+ * PTYs are closed only on an explicit close (`release(key, "dispose")`) or app exit (`disposeAll()`).
+ */
+export interface TerminalControllerRegistry {
+  /** Reuse the live controller for `key`, or create one with `factory` (`created: true`). */
+  acquire(key: string, factory: () => TerminalTabController): { controller: TerminalTabController; created: boolean };
+  get(key: string): TerminalTabController | null;
+  /** `"detach"` keeps PTYs running (view moved/remounted); `"dispose"` closes every PTY of `key`. */
+  release(key: string, mode: "detach" | "dispose"): void;
+  /** Close every PTY of every controller (app exit): zero orphan processes. */
+  disposeAll(): void;
+  size(): number;
+}
+
+export function createTerminalControllerRegistry(): TerminalControllerRegistry {
+  const controllers = new Map<string, TerminalTabController>();
+
+  const release = (key: string, mode: "detach" | "dispose") => {
+    const ctrl = controllers.get(key);
+    if (!ctrl) return;
+    if (mode === "detach") {
+      ctrl.detachTerminalRef();
+      return;
+    }
+    controllers.delete(key);
+    try {
+      ctrl.disposeAll();
+    } catch {
+      /* a failing PTY close must not block the others */
+    }
+  };
+
+  return {
+    acquire(key, factory) {
+      const existing = controllers.get(key);
+      if (existing) return { controller: existing, created: false };
+      const controller = factory();
+      controllers.set(key, controller);
+      return { controller, created: true };
+    },
+    get: (key) => controllers.get(key) ?? null,
+    release,
+    disposeAll() {
+      for (const key of [...controllers.keys()]) release(key, "dispose");
+    },
+    size: () => controllers.size,
+  };
+}
+
+/** Process-wide singleton; `DroneApp` calls `terminalControllerRegistry.disposeAll()` on quit. */
+export const terminalControllerRegistry: TerminalControllerRegistry = createTerminalControllerRegistry();
