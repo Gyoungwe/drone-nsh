@@ -1,4 +1,4 @@
-import { Text, View, type JSX } from "nsh";
+import { effect, Text, View, type JSX } from "nsh";
 import { Button, type DockTab } from "nsh/base";
 import { motionTransition } from "../../motion";
 import { ContextMenu, UiIcon, V2Button, type ContextMenuItemSpec } from "../../primitives";
@@ -9,6 +9,7 @@ import {
   activeSessionSplitDrag,
   activeSessionSplitEdge,
   consumeSessionSplitDrop,
+  registerSessionSplitDropHandler,
   setHoveredSessionSplitEdge,
   type SessionSplitDragPayload,
   type SplitEdgeZone,
@@ -305,6 +306,10 @@ export function SessionEdgeDropOverlay(props: {
   readonly onDropSession: (payload: SessionSplitDragPayload, edge: SplitEdgeZone) => void;
 }) {
   const visible = () => !props.locked && activeSessionSplitDrag() !== null;
+  effect(() => {
+    if (props.locked) return;
+    return registerSessionSplitDropHandler((payload, edge) => props.onDropSession(payload, edge));
+  });
   const zoneLabel = (edge: SplitEdgeZone) => {
     if (edge === "left") return props.isZh ? "左侧分屏对照" : "Split Left";
     if (edge === "right") return props.isZh ? "右侧分屏对照" : "Split Right";

@@ -19,7 +19,12 @@ import { StatusBar } from "./StatusBar";
 import { shellStr } from "./strings";
 import { TopBar } from "./TopBar";
 import { useWorkbenchDock } from "./use-workbench-dock";
-import { collectLayoutPanelKeys, insertPanelKey } from "./window-layout-ops";
+import {
+  collectLayoutPanelKeys,
+  hasSessionPanelKeys,
+  mergeStandardAndSessionLayout,
+  stripSessionPanelKeys,
+} from "./window-layout-ops";
 import { workbenchWindowRegistry } from "./workbench-window-registry";
 import { createMainDockOutsideDropHandler, WorkbenchDockChrome } from "./WorkbenchDockChrome";
 import {
@@ -117,14 +122,15 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     "mod+b": () => toggleSidebar(),
     "mod+shift+b": () => { if (!hideInspectorToggle()) toggleInspector(); },
     "mod+`": () => dock.toggleTerminal(),
-    escape: () => {
+  });
+  keymap.bind(
+    "escape",
+    () => {
       workbenchWindowRegistry.setDockDragging(false);
       endSessionSplitDrag();
     },
-  });
-
-  const hasSessionPanels = (layout: DockAreaLayout) =>
-    collectLayoutPanelKeys(layout).some((k) => k.startsWith("session:"));
+    { when: "always", passThrough: true },
+  );
 
   let lastDockSyncKey = "";
   let lastRegSyncKey = "";
@@ -133,35 +139,44 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     const key = JSON.stringify(next);
     if (key === lastDockSyncKey) return;
     lastDockSyncKey = key;
-    if (!hasSessionPanels(workbenchWindowRegistry.mainLayout())) {
-      lastRegSyncKey = key;
-      workbenchWindowRegistry.setMainLayout(next);
-    }
+    const merged = mergeStandardAndSessionLayout(next, workbenchWindowRegistry.mainLayout());
+    lastRegSyncKey = JSON.stringify(merged);
+    workbenchWindowRegistry.setMainLayout(merged);
   });
   effect(() => {
     const regLayout = workbenchWindowRegistry.mainLayout();
     const key = JSON.stringify(regLayout);
     if (key === lastRegSyncKey) return;
     lastRegSyncKey = key;
-    if (!hasSessionPanels(regLayout) && key !== lastDockSyncKey) {
-      lastDockSyncKey = key;
-      dock.handleDockLayoutChange(regLayout);
+    const standardOnly = stripSessionPanelKeys(regLayout);
+    if (!standardOnly) return;
+    const stdKey = JSON.stringify(standardOnly);
+    if (stdKey !== lastDockSyncKey) {
+      lastDockSyncKey = stdKey;
+      dock.handleDockLayoutChange(standardOnly);
     }
   });
 
   const renderedDockLayout = (): DockAreaLayout => {
     const regLayout = workbenchWindowRegistry.mainLayout();
-    return hasSessionPanels(regLayout) ? regLayout : dock.effectiveDockLayout();
+    return hasSessionPanelKeys(regLayout) ? regLayout : dock.effectiveDockLayout();
   };
 
   const handleMainDockLayoutChange = (nextLayout: DockAreaLayout) => {
-    const key = JSON.stringify(nextLayout);
-    lastRegSyncKey = key;
+    lastRegSyncKey = JSON.stringify(nextLayout);
     workbenchWindowRegistry.setMainLayout(nextLayout);
-    if (!hasSessionPanels(nextLayout)) {
-      lastDockSyncKey = key;
-      dock.handleDockLayoutChange(nextLayout);
+    const standardOnly = stripSessionPanelKeys(nextLayout);
+    if (standardOnly) {
+      lastDockSyncKey = JSON.stringify(standardOnly);
+      dock.handleDockLayoutChange(standardOnly);
     }
+  };
+
+  const handleRestoreDockDefault = () => {
+    for (const k of collectLayoutPanelKeys(workbenchWindowRegistry.mainLayout())) {
+      if (k.startsWith("session:")) workbenchWindowRegistry.closePanel(k);
+    }
+    dock.restoreDockDefault();
   };
 
   const resolveDockPanelTitle = (panelKey: string): string | undefined => {
@@ -186,28 +201,26 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       });
       return;
     }
-    if (props.onTearOutPanel) dock.handleTearOutPanel(panelKey as DockPanelId);
+    if (props.onTearOutPanel) {
+      props.onTearOutPanel(panelKey as DockPanelId, null);
+      return;
+    }
     workbenchWindowRegistry.openPanelInSecondaryWindow(panelKey);
   };
 
   const handleMainClosePanel = (panelKey: string) => {
     if (panelKey === "stage") return;
-    if (panelKey.startsWith("session:")) {
-      workbenchWindowRegistry.closePanel(panelKey);
-      return;
-    }
-    dock.closeDockPanel(panelKey as DockPanelId);
     workbenchWindowRegistry.closePanel(panelKey);
+    if (!panelKey.startsWith("session:")) dock.closeDockPanel(panelKey as DockPanelId);
   };
 
   const handleDropSessionSplit = (payload: SessionSplitDragPayload, edge: SplitEdgeZone) => {
     if (dock.dockLocked()) return;
     const panelKey = `session:${payload.sessionId}`;
-    if (workbenchWindowRegistry.ownerOf(panelKey)) {
-      workbenchWindowRegistry.movePanelToWindow(panelKey, "main", edge);
-    } else {
-      workbenchWindowRegistry.setMainLayout(insertPanelKey(renderedDockLayout(), panelKey, edge));
-    }
+    workbenchWindowRegistry.movePanelToWindow(panelKey, "main", edge, {
+      sessionId: payload.sessionId,
+      title: payload.title,
+    });
   };
 
   const activeSession = () => props.sessions.find((s) => s.id === props.activeSessionId && !s.archived) ?? null;
@@ -277,7 +290,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
         sessions={props.sessions} activeSessionId={props.activeSessionId} dismissedSessionTabIds={dismissedTabIds()}
         onSelectSession={handleSelectSession} onDismissSessionTab={handleDismissSessionTab}
         openDockPanels={dock.openMenuPanels()} onToggleDockPanel={dock.toggleDockPanel}
-        dockLocked={dock.dockLocked()} onToggleDockLocked={dock.toggleDockLocked} onRestoreDockDefault={dock.restoreDockDefault}
+        dockLocked={dock.dockLocked()} onToggleDockLocked={dock.toggleDockLocked} onRestoreDockDefault={handleRestoreDockDefault}
       />
 
       <If when={!isCompact()}>
@@ -318,7 +331,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
                 hasCustomInspector={props.hasCustomInspector}
                 dockLayout={renderedDockLayout()}
                 dockLocked={dock.dockLocked()}
-                hideDockTabBar={dock.hideDockTabBar() && !hasSessionPanels(renderedDockLayout())}
+                hideDockTabBar={dock.hideDockTabBar() && !hasSessionPanelKeys(renderedDockLayout())}
                 openMenuPanels={dock.openMenuPanels()}
                 visibleDockPanels={dock.visibleDockPanels()}
                 isTerminalOpen={dock.isTerminalOpen()}
@@ -333,7 +346,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
                 onTearOutPanel={handleMainTearOutPanel}
                 onClosePanel={handleMainClosePanel}
                 onToggleLocked={dock.toggleDockLocked}
-                onRestoreDefault={dock.restoreDockDefault}
+                onRestoreDefault={handleRestoreDockDefault}
                 onToggleTerminal={dock.toggleTerminal}
                 onOpenRoute={handleRouteChange}
                 renderInspector={renderInspector}

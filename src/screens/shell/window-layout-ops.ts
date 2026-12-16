@@ -167,3 +167,46 @@ export function focusPanelKey(layout: DockAreaLayout, key: string): DockAreaLayo
   }
   return layout;
 }
+
+/** True when `layout` contains at least one `session:<id>` panel key. */
+export function hasSessionPanelKeys(layout: DockAreaLayout | null | undefined): boolean {
+  return collectLayoutPanelKeys(layout).some((k) => k.startsWith("session:"));
+}
+
+/** Return a copy of `layout` with all `session:*` keys stripped (for standard `DockLayoutManager` sync). */
+export function stripSessionPanelKeys(layout: DockAreaLayout): DockAreaLayout | null {
+  let next: DockAreaLayout | null = layout;
+  for (const key of collectLayoutPanelKeys(layout)) {
+    if (key.startsWith("session:") && next) next = removePanelKey(next, key);
+  }
+  return next;
+}
+
+/**
+ * Re-apply any `session:*` panels present in `prevFullLayout` onto an updated `standardLayout`
+ * (e.g. after TopBar panel toggle or Cmd+` terminal toggle), preserving their region placement.
+ */
+export function mergeStandardAndSessionLayout(
+  standardLayout: DockAreaLayout,
+  prevFullLayout: DockAreaLayout | null | undefined,
+): DockAreaLayout {
+  if (!prevFullLayout) return standardLayout;
+  const sessionKeys = collectLayoutPanelKeys(prevFullLayout).filter((k) => k.startsWith("session:"));
+  if (sessionKeys.length === 0) return standardLayout;
+  const bottomKeys = new Set(collectNodePanelKeys(prevFullLayout.bottom?.layout));
+  const leftKeys = new Set(collectNodePanelKeys(prevFullLayout.left?.layout));
+  const firstCenterKeys =
+    prevFullLayout.center.type === "split" && prevFullLayout.center.children.length > 1
+      ? new Set(collectNodePanelKeys(prevFullLayout.center.children[0]))
+      : new Set<string>();
+  let merged = standardLayout;
+  for (const key of sessionKeys) {
+    const quadrant: DropQuadrant = bottomKeys.has(key)
+      ? "bottom"
+      : leftKeys.has(key) || firstCenterKeys.has(key)
+        ? "left"
+        : "right";
+    merged = insertPanelKey(merged, key, quadrant);
+  }
+  return merged;
+}

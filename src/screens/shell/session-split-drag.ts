@@ -16,6 +16,14 @@ export const activeSessionSplitDrag = signal<SessionSplitDragPayload | null>(nul
 export const activeSessionSplitEdge = signal<SplitEdgeZone | null>(null);
 
 let pendingEndTimer: ReturnType<typeof setTimeout> | null = null;
+let activeDropHandler: ((payload: SessionSplitDragPayload, edge: SplitEdgeZone) => void) | null = null;
+
+export function registerSessionSplitDropHandler(
+  handler: (payload: SessionSplitDragPayload, edge: SplitEdgeZone) => void,
+): () => void {
+  activeDropHandler = handler;
+  return () => { if (activeDropHandler === handler) activeDropHandler = null; };
+}
 
 function cancelPendingEnd(): void {
   if (pendingEndTimer !== null) {
@@ -99,7 +107,11 @@ export function sessionDragSourceProps(
       cancelPendingEnd();
       pendingEndTimer = setTimeout(() => {
         pendingEndTimer = null;
-        if (activeSessionSplitDrag()?.sessionId === current.sessionId) {
+        if (activeSessionSplitDrag()?.sessionId !== current.sessionId) return;
+        const hoveredEdge = activeSessionSplitEdge();
+        if (hoveredEdge && activeDropHandler) {
+          consumeSessionSplitDrop(hoveredEdge, activeDropHandler);
+        } else {
           endSessionSplitDrag();
         }
       }, 32);

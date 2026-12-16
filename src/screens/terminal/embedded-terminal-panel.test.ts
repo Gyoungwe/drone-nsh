@@ -2,7 +2,13 @@ import { expect, test } from "nsh/test";
 import type { TerminalRef } from "nsh/base";
 import type { TerminalSession } from "../../client/terminal-pty";
 import { createWorkbenchWindowRegistry } from "../shell/workbench-window-registry";
-import { createTerminalTabController, parseSshHostAddress, resolveTerminalUnmountMode, TERMINAL_RING_BUFFER_BYTES } from "./EmbeddedTerminalPanel";
+import {
+  createTerminalTabController,
+  parseSshHostAddress,
+  resolveTerminalUnmountMode,
+  TERMINAL_RING_BUFFER_BYTES,
+  trimTerminalRingBuffer,
+} from "./EmbeddedTerminalPanel";
 import { createTerminalControllerRegistry } from "./terminal-controller-registry";
 
 interface MockPtyRecord {
@@ -312,4 +318,28 @@ test("unmount policy: moving terminal between windows detaches, explicit close d
   reg.finishRelocation("terminal");
   reg.closeSecondaryWindow(sec2);
   expect(resolveTerminalUnmountMode(reg, "terminal")).toBe("dispose");
+
+  // Immediate close while still within relocation grace window (moved from main -> secondary) also disposes cleanly (0 orphans)
+  reg.movePanelToWindow("terminal", "main", "bottom");
+  reg.finishRelocation("terminal");
+  const sec3 = reg.openPanelInSecondaryWindow("terminal")!;
+  expect(reg.isPanelRelocating("terminal")).toBe(true);
+  reg.closeSecondaryWindow(sec3);
+  expect(reg.isPanelRelocating("terminal")).toBe(false);
+  expect(resolveTerminalUnmountMode(reg, "terminal")).toBe("dispose");
+});
+
+test("trimTerminalRingBuffer never splits UTF-16 surrogate pairs or partial ANSI CSI/OSC escape sequences", () => {
+  // Surrogate pair boundary: "🧬" is 2 UTF-16 code units (\uD83E\uDDEC)
+  const withEmoji = "a".repeat(10) + "🧬" + "b".repeat(5);
+  // maxChars = 6 would slice right onto the low surrogate \uDDEC
+  const trimmedEmoji = trimTerminalRingBuffer(withEmoji, 6);
+  const firstCode = trimmedEmoji.charCodeAt(0);
+  expect(firstCode < 0xdc00 || firstCode > 0xdfff).toBe(true);
+  expect(trimmedEmoji).toBe("b".repeat(5));
+
+  // ANSI CSI boundary: "\x1B[38;5;196mhello" sliced mid-sequence
+  const withAnsi = "x".repeat(20) + "\x1B[38;5;196mhello";
+  const trimmedAnsi = trimTerminalRingBuffer(withAnsi, 10);
+  expect(trimmedAnsi).toBe("hello");
 });

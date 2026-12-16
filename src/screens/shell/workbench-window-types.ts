@@ -78,7 +78,7 @@ export interface WorkbenchWindowRegistry {
   dropPanelOutside(source: WindowId, key: string, screenPoint: ScreenPoint | null | undefined): DropOutcome;
   dockPanelBackToMain(source: WindowId, key: string, quadrant?: DropQuadrant): boolean;
   openPanelInSecondaryWindow(key: string, meta?: DetachedPanelMeta, screenPoint?: ScreenPoint | null): SecondaryWindowId | null;
-  movePanelToWindow(key: string, target: WindowId, quadrant?: DropQuadrant): boolean;
+  movePanelToWindow(key: string, target: WindowId, quadrant?: DropQuadrant, meta?: DetachedPanelMeta): boolean;
   closeSecondaryWindow(id: WindowId, opts?: { force?: boolean }): { readonly closed: boolean; readonly dirtyPanels: readonly string[] };
   closePanel(key: string): void;
   focusOrRevealPanel(key: string, opts?: { meta?: DetachedPanelMeta; openInMain?: (key: string) => void }): FocusRevealResult;

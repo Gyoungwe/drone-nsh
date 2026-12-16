@@ -12,13 +12,19 @@ import {
   decodeSessionDragValue,
   encodeSessionDragValue,
   endSessionSplitDrag,
+  registerSessionSplitDropHandler,
   sessionDragSourceProps,
   setHoveredSessionSplitEdge,
   startSessionSplitDrag,
 } from "./session-split-drag";
 import { buildSidebarSessionMenuGroups } from "./SidebarSessionRow";
 import type { DisplayWorkArea } from "./window-drop-geometry";
-import { collectLayoutPanelKeys, insertPanelKey } from "./window-layout-ops";
+import {
+  collectLayoutPanelKeys,
+  insertPanelKey,
+  mergeStandardAndSessionLayout,
+  stripSessionPanelKeys,
+} from "./window-layout-ops";
 import { createWorkbenchWindowRegistry, workbenchWindowRegistry } from "./workbench-window-registry";
 import { createMainDockOutsideDropHandler } from "./WorkbenchDockChrome";
 
@@ -221,4 +227,35 @@ test("sidebar session context menu opens session in secondary window and allows 
   // Inserting directly via single-window split helper also keeps main stage intact
   const splitLayout = insertPanelKey(makeMainLayout(), `session:${SAMPLE_SESSION.id}`, "bottom");
   expect(collectLayoutPanelKeys(splitLayout)).toEqual(["stage", `session:${SAMPLE_SESSION.id}`]);
+});
+
+test("stripSessionPanelKeys & mergeStandardAndSessionLayout preserve session panels while syncing standard dock toggles", () => {
+  const withSession = insertPanelKey(makeMainLayout("literature"), "session:s-compare", "right");
+  const standardOnly = stripSessionPanelKeys(withSession);
+  expect(standardOnly).not.toBeNull();
+  expect(collectLayoutPanelKeys(standardOnly!)).toEqual(["stage", "literature"]);
+
+  // Toggling terminal on in standard layout must preserve session:s-compare after merge
+  const withTerminal: DockAreaLayout = {
+    ...standardOnly!,
+    bottom: { layout: { type: "tabs", panels: ["terminal"], activeIndex: 0 }, size: 220, open: true, collapsible: true },
+  };
+  const merged = mergeStandardAndSessionLayout(withTerminal, withSession);
+  expect(collectLayoutPanelKeys(merged)).toEqual(["stage", "literature", "session:s-compare", "terminal"]);
+});
+
+test("sessionDragSourceProps delivers hovered drop on panEnd fallback if mouseUp was captured", async () => {
+  const delivered: Array<{ id: string; edge: string }> = [];
+  const unsub = registerSessionSplitDropHandler((payload, edge) => {
+    delivered.push({ id: payload.sessionId, edge });
+  });
+  const dragProps = sessionDragSourceProps(() => ({ sessionId: "s-pan-fallback", title: "Pan Fallback" }));
+  dragProps.onPanStart?.({ origin: { x: 0, y: 0 }, translation: { x: 0, y: 0 }, velocity: { x: 0, y: 0 }, cancelled: false });
+  setHoveredSessionSplitEdge("left");
+  dragProps.onPanEnd?.({ origin: { x: 0, y: 0 }, translation: { x: 100, y: 0 }, velocity: { x: 0, y: 0 }, cancelled: false });
+  await new Promise((r) => setTimeout(r, 50));
+  expect(delivered).toEqual([{ id: "s-pan-fallback", edge: "left" }]);
+  expect(activeSessionSplitDrag()).toBeNull();
+  expect(activeSessionSplitEdge()).toBeNull();
+  unsub();
 });

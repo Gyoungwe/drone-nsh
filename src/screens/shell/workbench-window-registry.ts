@@ -1,11 +1,13 @@
 import { batch, signal } from "nsh";
 import type { DockAreaLayout } from "nsh/base";
+import { displays as desktopDisplays, isAvailable as desktopAvailable } from "nsh/desktop";
 import { language } from "../../i18n";
 import { buildDefaultFreeLayout, DOCK_PANEL_LABELS } from "./DockLayoutManager";
 import {
   DEFAULT_SECONDARY_WINDOW_SIZE,
   placeNewWindow,
   resolveOutsideDropTarget,
+  toDisplayWorkAreas,
   toWindowBounds,
   type DropQuadrant,
   type ScreenPoint,
@@ -15,38 +17,15 @@ import {
 } from "./window-drop-geometry";
 import { collectLayoutPanelKeys, focusPanelKey, insertPanelKey, removePanelKey } from "./window-layout-ops";
 import type {
-  DetachedPanelMeta,
-  DropOutcome,
-  FocusRefreshEvent,
-  FocusRevealResult,
-  SecondaryWindowRecord,
-  WindowHandle,
-  WorkbenchWindowRegistry,
-  WorkbenchWindowRegistryOptions,
+  DetachedPanelMeta, DropOutcome, FocusRefreshEvent, FocusRevealResult,
+  SecondaryWindowRecord, WindowHandle, WorkbenchWindowRegistry, WorkbenchWindowRegistryOptions,
 } from "./workbench-window-types";
 
-/**
- * Single authoritative multi-window workbench state machine (Item #519, Orca #63447).
- * Every panel key has exactly one owning window (`main` or a `sec-*` window): moving a panel
- * detaches it from its source and mounts it in its target in one batch (never double-mounted).
- */
-
+/** Single authoritative multi-window workbench state machine (Item #519, Orca #63447). */
 export type {
-  DetachedPanelMeta,
-  DockablePanelKey,
-  DropOutcome,
-  DropQuadrant,
-  FocusRefreshEvent,
-  FocusRevealResult,
-  ScreenPoint,
-  SecondaryWindowId,
-  SecondaryWindowRecord,
-  WindowBounds,
-  WindowHandle,
-  WindowId,
-  WindowSize,
-  WorkbenchWindowRegistry,
-  WorkbenchWindowRegistryOptions,
+  DetachedPanelMeta, DockablePanelKey, DropOutcome, DropQuadrant, FocusRefreshEvent,
+  FocusRevealResult, ScreenPoint, SecondaryWindowId, SecondaryWindowRecord, WindowBounds,
+  WindowHandle, WindowId, WindowSize, WorkbenchWindowRegistry, WorkbenchWindowRegistryOptions,
 } from "./workbench-window-types";
 
 export const STAGE_PANEL_KEY = "stage";
@@ -208,11 +187,12 @@ export function createWorkbenchWindowRegistry(options: WorkbenchWindowRegistryOp
     return owner;
   };
 
-  const movePanelToWindow = (key: string, target: WindowId, quadrant?: DropQuadrant): boolean => {
+  const movePanelToWindow = (key: string, target: WindowId, quadrant?: DropQuadrant, meta?: DetachedPanelMeta): boolean => {
     if (key === STAGE_PANEL_KEY && target !== "main") return false;
     if (target !== "main" && !findWindow(target)) return false;
     const q = quadrant ?? (target === "main" ? defaultDockBackQuadrant(key) : "center");
     batch(() => {
+      storeMeta(key, meta);
       const source = ownerOf(key);
       if (source !== target) {
         if (source) markRelocating(key);
@@ -279,6 +259,7 @@ export function createWorkbenchWindowRegistry(options: WorkbenchWindowRegistryOp
     if (pending.length > 0 && !opts?.force) return { closed: false, dirtyPanels: pending };
     const keys = collectLayoutPanelKeys(win.layout);
     batch(() => {
+      for (const key of keys) finishRelocation(key);
       writeLayout(id, null);
       forgetOrphans(keys);
     });
@@ -396,5 +377,16 @@ export function createWorkbenchWindowRegistry(options: WorkbenchWindowRegistryOp
   };
 }
 
+function readDesktopDisplays() {
+  if (!desktopAvailable) return [];
+  try {
+    return toDisplayWorkAreas(desktopDisplays());
+  } catch {
+    return [];
+  }
+}
+
 /** App-wide singleton consumed by the main shell, secondary window host and terminal panel. */
-export const workbenchWindowRegistry: WorkbenchWindowRegistry = createWorkbenchWindowRegistry();
+export const workbenchWindowRegistry: WorkbenchWindowRegistry = createWorkbenchWindowRegistry({
+  displays: readDesktopDisplays,
+});

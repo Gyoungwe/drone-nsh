@@ -102,9 +102,10 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const windowRouting = useDroneWindowRouting({
     openSessionInMain: app.openSession,
     openNoteInMain: (relPath) => {
-      app.knowledgeFocusPath.set(relPath);
+      if (relPath) app.knowledgeFocusPath.set(relPath);
       app.setRoute("knowledge");
     },
+    onFocusNoteInMainDock: (relPath) => { if (relPath) app.knowledgeFocusPath.set(relPath); },
     openPaperInMain: () => app.setRoute("literature"),
     openTerminalInMain: () => terminalOpen.set(true),
     onSelectInspectorLinkFallback: linkage.handleSelectInspectorLink,
@@ -129,6 +130,11 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     onOpenPaper: (paperId) => { windowRouting.revealPaper(paperId); },
     onNewResearch: () => { void app.createNewSession(); },
     onToggleQuickCapture: () => quickCaptureOpen.update((v) => !v),
+    shouldFocusMainForLink: (link) =>
+      !(link.kind === "paper" && windowRouting.isOwnedBySecondary("literature")) &&
+      !(link.kind === "note" && windowRouting.isOwnedBySecondary("knowledge")) &&
+      !(link.kind === "session" && windowRouting.isOwnedBySecondary(`session:${link.id}`)),
+    onRequestQuit: () => windowRouting.requestMainCloseOrQuit("quit"),
     onFallbackNotice: (title, body) =>
       droneToast.push({ title, description: body, tone: "info", durationMs: 3600 }),
   });
@@ -317,7 +323,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
             onKnowledgeInspectorChange={(context) => knowledgeInspector.set(context)}
             onOpenMobilePreview={() => mobilePreviewOpen.set(true)}
             onRevealSession={(id) => { windowRouting.revealSession(id); }}
-            onRevealKnowledge={() => { windowRouting.revealNote(app.knowledgeFocusPath() ?? ""); }}
+            onRevealKnowledge={() => { windowRouting.revealNote(app.knowledgeFocusPath() ?? undefined); }}
             onRevealLiterature={() => { windowRouting.revealPaper(); }}
             onOpenNoteInKnowledge={(p) => { windowRouting.revealNote(p); }}
           />

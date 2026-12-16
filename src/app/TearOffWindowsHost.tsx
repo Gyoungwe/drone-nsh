@@ -8,6 +8,7 @@ import { collectLayoutPanelKeys } from "../screens/shell/window-layout-ops";
 import {
   defaultPanelTitle,
   workbenchWindowRegistry,
+  type DropQuadrant,
   type SecondaryWindowRecord,
   type WindowId,
   type WorkbenchWindowRegistry,
@@ -41,7 +42,21 @@ export interface TearOffWindowsHostProps {
 
 const legacyWindowsSignal = signal<readonly TearOffWindowSpec[]>([]);
 let litTearOffHandler: ((paperId?: string) => void) | null = null;
-export const tearOffWindows = () => legacyWindowsSignal();
+
+function isOwnedBySecondary(kind: TearOffWindowKind): boolean {
+  const owner = workbenchWindowRegistry.ownerOf(kind);
+  return owner !== null && owner !== "main";
+}
+
+function pruneLegacySpecs(): void {
+  const cur = legacyWindowsSignal();
+  if (cur.length === 0) return;
+  const alive = cur.filter((w) => isOwnedBySecondary(w.kind));
+  if (alive.length !== cur.length) legacyWindowsSignal.set(alive);
+}
+
+/** Reactive compatibility view of detached windows, strictly synchronized with `workbenchWindowRegistry`. */
+export const tearOffWindows = () => legacyWindowsSignal().filter((w) => isOwnedBySecondary(w.kind));
 
 export function buildTearOffWindowId(kind: TearOffWindowKind, target?: string): string {
   const safe = (target ?? "default").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 64) || "default";
@@ -51,27 +66,26 @@ export function buildTearOffWindowId(kind: TearOffWindowKind, target?: string): 
 export function openTearOffWindow(input: Omit<TearOffWindowSpec, "id"> & { readonly id?: string }): TearOffWindowSpec {
   const id = input.id ?? buildTearOffWindowId(input.kind, input.paperId ?? input.notePath ?? input.kind);
   const spec: TearOffWindowSpec = { ...input, id };
-  legacyWindowsSignal.update((list) => {
-    const idx = list.findIndex((w) => w.id === id);
-    return idx >= 0 ? list.map((w, i) => (i === idx ? spec : w)) : [...list, spec];
-  });
   workbenchWindowRegistry.openPanelInSecondaryWindow(
     input.kind,
     { title: input.title, paperId: input.paperId, notePath: input.notePath },
     input.position ?? null,
   );
+  legacyWindowsSignal.update((list) => {
+    const pruned = list.filter((w) => w.kind !== input.kind && isOwnedBySecondary(w.kind));
+    return [...pruned, spec];
+  });
   return spec;
 }
 
 export function closeTearOffWindow(id: string): void {
   const removed = legacyWindowsSignal().find((w) => w.id === id);
-  legacyWindowsSignal.update((list) => list.filter((w) => w.id !== id));
   if (removed) {
-    const owner = workbenchWindowRegistry.ownerOf(removed.kind);
-    if (owner && owner !== "main") workbenchWindowRegistry.closeSecondaryWindow(owner, { force: true });
+    workbenchWindowRegistry.closePanel(removed.kind);
   } else if (id.startsWith("sec-")) {
     workbenchWindowRegistry.closeSecondaryWindow(id as WindowId, { force: true });
   }
+  legacyWindowsSignal.update((list) => list.filter((w) => w.id !== id && isOwnedBySecondary(w.kind)));
 }
 
 export function closeAllTearOffWindows(): void {
@@ -93,8 +107,10 @@ export function requestLiteratureTearOff(paperId?: string): void {
 
 interface PendingUnsavedClose {
   readonly scope: "window" | "panel";
+  readonly action: "close" | "dock-back";
   readonly windowId: WindowId;
   readonly panelKey?: string;
+  readonly quadrant?: DropQuadrant;
   readonly dirtyPanels: readonly string[];
 }
 
@@ -117,6 +133,7 @@ function SecondaryWindowShell(props: {
   readonly onSendTerminalOutputToChat?: (tabTitle: string, output: string) => void;
   readonly onRequestCloseWindow: (id: WindowId) => void;
   readonly onRequestClosePanel: (id: WindowId, panelKey: string) => void;
+  readonly onRequestDockBackPanel: (id: WindowId, panelKey: string, quadrant?: DropQuadrant) => void;
   readonly onDockAllBack: (record: SecondaryWindowRecord) => void;
 }) {
   const isZh = () => language() === "zh";
@@ -201,6 +218,7 @@ function SecondaryWindowShell(props: {
           onNoteSaved={props.onNoteSaved}
           onSendTerminalOutputToChat={props.onSendTerminalOutputToChat}
           onRequestClosePanel={(panelKey) => props.onRequestClosePanel(props.record.id, panelKey)}
+          onRequestDockBackPanel={(panelKey, quadrant) => props.onRequestDockBackPanel(props.record.id, panelKey, quadrant)}
         />
       </View>
     </View>
@@ -228,23 +246,60 @@ export function TearOffWindowsHost(props: TearOffWindowsHostProps) {
   const handleRequestCloseWindow = (id: WindowId) => {
     const res = reg().closeSecondaryWindow(id);
     if (!res.closed && res.dirtyPanels.length > 0) {
-      pendingClose.set({ scope: "window", windowId: id, dirtyPanels: res.dirtyPanels });
+      pendingClose.set({ scope: "window", action: "close", windowId: id, dirtyPanels: res.dirtyPanels });
       return;
     }
-    if (res.closed) props.onCloseWindow?.(id);
+    if (res.closed) {
+      if (reg() === workbenchWindowRegistry) pruneLegacySpecs();
+      props.onCloseWindow?.(id);
+    }
   };
 
   const handleRequestClosePanel = (windowId: WindowId, panelKey: string) => {
     if (reg().isPanelDirty(panelKey)) {
-      pendingClose.set({ scope: "panel", windowId, panelKey, dirtyPanels: [panelKey] });
+      pendingClose.set({ scope: "panel", action: "close", windowId, panelKey, dirtyPanels: [panelKey] });
       return;
     }
     reg().closePanel(panelKey);
+    if (reg() === workbenchWindowRegistry) pruneLegacySpecs();
+  };
+
+  const handleRequestDockBackPanel = (windowId: WindowId, panelKey: string, quadrant?: DropQuadrant) => {
+    if (reg().isPanelDirty(panelKey)) {
+      pendingClose.set({ scope: "panel", action: "dock-back", windowId, panelKey, quadrant, dirtyPanels: [panelKey] });
+      return;
+    }
+    reg().dockPanelBackToMain(windowId, panelKey, quadrant);
+    if (reg() === workbenchWindowRegistry) pruneLegacySpecs();
   };
 
   const handleDockAllBack = (record: SecondaryWindowRecord) => {
-    const keys = collectLayoutPanelKeys(record.layout);
-    for (const key of keys) reg().dockPanelBackToMain(record.id, key);
+    const dirty = reg().dirtyPanelsInWindow(record.id);
+    if (dirty.length > 0) {
+      pendingClose.set({ scope: "window", action: "dock-back", windowId: record.id, dirtyPanels: dirty });
+      return;
+    }
+    for (const key of collectLayoutPanelKeys(record.layout)) reg().dockPanelBackToMain(record.id, key);
+    if (reg() === workbenchWindowRegistry) pruneLegacySpecs();
+  };
+
+  const finalizePendingAction = (pending: PendingUnsavedClose) => {
+    for (const key of pending.dirtyPanels) reg().setPanelDirty(key, false);
+    if (pending.action === "dock-back") {
+      if (pending.scope === "panel" && pending.panelKey) {
+        reg().dockPanelBackToMain(pending.windowId, pending.panelKey, pending.quadrant);
+      } else {
+        const win = reg().secondaryWindow(pending.windowId);
+        if (win) for (const key of collectLayoutPanelKeys(win.layout)) reg().dockPanelBackToMain(pending.windowId, key);
+      }
+    } else if (pending.scope === "panel" && pending.panelKey) {
+      reg().closePanel(pending.panelKey);
+    } else {
+      reg().closeSecondaryWindow(pending.windowId, { force: true });
+      props.onCloseWindow?.(pending.windowId);
+    }
+    if (reg() === workbenchWindowRegistry) pruneLegacySpecs();
+    pendingClose.set(null);
   };
 
   const handleSaveAndClose = async () => {
@@ -252,27 +307,13 @@ export function TearOffWindowsHost(props: TearOffWindowsHostProps) {
     if (!pending) return;
     const saved = await saveDirtyPanels(pending.dirtyPanels);
     if (!saved) return;
-    for (const key of pending.dirtyPanels) reg().setPanelDirty(key, false);
-    if (pending.scope === "panel" && pending.panelKey) {
-      reg().closePanel(pending.panelKey);
-    } else {
-      reg().closeSecondaryWindow(pending.windowId, { force: true });
-      props.onCloseWindow?.(pending.windowId);
-    }
-    pendingClose.set(null);
+    finalizePendingAction(pending);
   };
 
   const handleDiscardAndClose = () => {
     const pending = pendingClose();
     if (!pending) return;
-    for (const key of pending.dirtyPanels) reg().setPanelDirty(key, false);
-    if (pending.scope === "panel" && pending.panelKey) {
-      reg().closePanel(pending.panelKey);
-    } else {
-      reg().closeSecondaryWindow(pending.windowId, { force: true });
-      props.onCloseWindow?.(pending.windowId);
-    }
-    pendingClose.set(null);
+    finalizePendingAction(pending);
   };
 
   return (
@@ -292,6 +333,7 @@ export function TearOffWindowsHost(props: TearOffWindowsHostProps) {
               onSendTerminalOutputToChat={props.onSendTerminalOutputToChat}
               onRequestCloseWindow={handleRequestCloseWindow}
               onRequestClosePanel={handleRequestClosePanel}
+              onRequestDockBackPanel={handleRequestDockBackPanel}
               onDockAllBack={handleDockAllBack}
             />
           );
@@ -318,6 +360,7 @@ export function TearOffWindowsHost(props: TearOffWindowsHostProps) {
                       testID={`unsaved-close-dialog-${item().id}`}
                       open={true}
                       scope={pendingClose()?.scope ?? "window"}
+                      action={pendingClose()?.action ?? "close"}
                       dirtyPanelLabels={resolveDirtyLabels(reg(), pendingClose()?.dirtyPanels ?? [])}
                       onSaveAndClose={handleSaveAndClose}
                       onDiscardAndClose={handleDiscardAndClose}
@@ -341,6 +384,7 @@ export function TearOffWindowsHost(props: TearOffWindowsHostProps) {
           testID="unsaved-close-dialog-headless"
           open={true}
           scope={pendingClose()?.scope ?? "window"}
+          action={pendingClose()?.action ?? "close"}
           dirtyPanelLabels={resolveDirtyLabels(reg(), pendingClose()?.dirtyPanels ?? [])}
           onSaveAndClose={handleSaveAndClose}
           onDiscardAndClose={handleDiscardAndClose}

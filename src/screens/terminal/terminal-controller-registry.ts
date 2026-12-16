@@ -54,5 +54,23 @@ export function createTerminalControllerRegistry(): TerminalControllerRegistry {
   };
 }
 
+/** Output kept per tab for replay when the terminal view remounts in another window. */
+export const TERMINAL_RING_BUFFER_BYTES = 65536;
+
+/** Trim ring buffer to `maxChars` without splitting UTF-16 surrogate pairs or partial ANSI CSI/OSC sequences. */
+export function trimTerminalRingBuffer(buf: string, maxChars = TERMINAL_RING_BUFFER_BYTES): string {
+  if (buf.length <= maxChars) return buf;
+  let start = buf.length - maxChars;
+  const code = buf.charCodeAt(start);
+  if (code >= 0xdc00 && code <= 0xdfff) start += 1;
+  const prevEsc = buf.lastIndexOf("\x1B", start - 1);
+  if (prevEsc >= 0 && start - prevEsc <= 64) {
+    const seq = buf.slice(prevEsc, Math.min(buf.length, start + 64));
+    const m = /^\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\)|[@-Z\\-_])/.exec(seq);
+    if (m && prevEsc + m[0].length > start) start = prevEsc + m[0].length;
+  }
+  return buf.slice(start);
+}
+
 /** Process-wide singleton; `DroneApp` calls `terminalControllerRegistry.disposeAll()` on quit. */
 export const terminalControllerRegistry: TerminalControllerRegistry = createTerminalControllerRegistry();

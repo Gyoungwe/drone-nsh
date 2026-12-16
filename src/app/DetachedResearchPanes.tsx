@@ -22,6 +22,7 @@ export function resolveDetachedPanelLabel(key: string, meta?: DetachedPanelMeta 
 
 export function DetachedPaperPane(props: {
   readonly client: DroneClient;
+  readonly registry?: WorkbenchWindowRegistry;
   readonly panelKey: string;
   readonly meta?: DetachedPanelMeta | null;
   readonly refreshRevision?: number;
@@ -133,6 +134,7 @@ export function DetachedPaperPane(props: {
           onClose={props.onClose}
           hideHeader={true}
           fillHeight={true}
+          dragShieldActive={props.registry ? props.registry.isDockDragging() : undefined}
           testID={`tearoff-webview-${props.panelKey}`}
         />
       </If>
@@ -163,7 +165,7 @@ export function DetachedNotePane(props: {
     void _rev;
     if (notePath && !props.registry.isPanelDirty(props.panelKey)) {
       void props.client.knowledge.read(notePath).then((doc) => {
-        if (!alive || !doc) return;
+        if (!alive || !doc || props.registry.isPanelDirty(props.panelKey)) return;
         content.set(doc.content);
         savedSnapshot.set(doc.content);
       }).catch(() => {});
@@ -174,12 +176,13 @@ export function DetachedNotePane(props: {
   const handleSave = async (): Promise<boolean> => {
     const notePath = props.meta?.notePath;
     if (!notePath || saving()) return !props.registry.isPanelDirty(props.panelKey);
+    const draft = content();
     saving.set(true);
     try {
-      await props.client.knowledge.applyPatch(notePath, content());
+      await props.client.knowledge.applyPatch(notePath, draft);
       if (!mounted) return true;
-      savedSnapshot.set(content());
-      props.registry.setPanelDirty(props.panelKey, false);
+      savedSnapshot.set(draft);
+      props.registry.setPanelDirty(props.panelKey, content() !== draft);
       props.onNoteSaved?.(notePath);
       droneToast.push({
         title: isZh() ? "笔记已保存并同步" : "Note saved and synced",

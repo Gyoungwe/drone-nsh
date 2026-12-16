@@ -8,7 +8,14 @@ import { UiIcon, V2Button } from "../../primitives";
 import { droneToast } from "../../primitives/ToastHost";
 import { droneFontSize, palette, RADIUS, scaledFontSize, surfaceProps } from "../../theme";
 import { workbenchWindowRegistry, type WorkbenchWindowRegistry } from "../shell/workbench-window-registry";
-import { terminalControllerRegistry, type TerminalControllerRegistry } from "./terminal-controller-registry";
+import {
+  TERMINAL_RING_BUFFER_BYTES,
+  terminalControllerRegistry,
+  trimTerminalRingBuffer,
+  type TerminalControllerRegistry,
+} from "./terminal-controller-registry";
+
+export { TERMINAL_RING_BUFFER_BYTES, trimTerminalRingBuffer };
 
 export interface EmbeddedTerminalTab {
   readonly id: string;
@@ -83,9 +90,6 @@ export function parseSshHostAddress(raw: string): { readonly target: string; rea
 
 const MISSING_DIR_RE = /working directory does not exist|no such file or directory|not a directory|cannot find the path/i;
 
-/** Output kept per tab for replay when the terminal view remounts in another window. */
-export const TERMINAL_RING_BUFFER_BYTES = 65536;
-
 function isMissingDirectoryError(message: string): boolean {
   return MISSING_DIR_RE.test(message);
 }
@@ -104,7 +108,7 @@ export function createTerminalTabController(deps: TerminalSpawnDeps = {}): Termi
   const wireSession = (tabId: string, session: TerminalSession) => {
     session.listen(
       (chunk) => {
-        pendingBuffers.set(tabId, ((pendingBuffers.get(tabId) ?? "") + chunk).slice(-TERMINAL_RING_BUFFER_BYTES));
+        pendingBuffers.set(tabId, trimTerminalRingBuffer((pendingBuffers.get(tabId) ?? "") + chunk, TERMINAL_RING_BUFFER_BYTES));
         refs.get(tabId)?.write(chunk);
       },
       (reason) => tabs.update((prev) => prev.map((t) => (t.id === tabId ? { ...t, exited: true, error: reason ?? null } : t))),
@@ -242,8 +246,14 @@ export function EmbeddedTerminalPanel(props: EmbeddedTerminalPanelProps) {
   const isZh = () => language() === "zh";
   const viewRefs = new Map<string, TerminalRef>();
   const attachViewRef = (tabId: string, ref: TerminalRef | null) => {
-    if (ref) viewRefs.set(tabId, ref);
-    ctrl.attachTerminalRef(tabId, ref);
+    if (ref) {
+      viewRefs.set(tabId, ref);
+      ctrl.attachTerminalRef(tabId, ref);
+      return;
+    }
+    const prev = viewRefs.get(tabId);
+    viewRefs.delete(tabId);
+    if (prev) ctrl.detachTerminalRef(tabId, prev);
   };
 
   const initialCwd = props.activeCwd ?? "";

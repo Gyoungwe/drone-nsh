@@ -1,4 +1,4 @@
-import { effect, Text, View } from "nsh";
+import { effect, Text, untracked, View } from "nsh";
 import type { DockTab } from "nsh/base";
 import { UiIcon, type UiIconName } from "../../primitives";
 import { floatingSolid, palette, RADIUS, TYPOGRAPHY } from "../../theme";
@@ -70,9 +70,9 @@ export interface DockDragPreviewProps {
  */
 export function DockDragPreview(props: DockDragPreviewProps) {
   effect(() => {
-    props.onDragActiveChange?.(true);
+    untracked(() => props.onDragActiveChange?.(true));
     return () => {
-      props.onDragActiveChange?.(false);
+      untracked(() => props.onDragActiveChange?.(false));
     };
   });
 

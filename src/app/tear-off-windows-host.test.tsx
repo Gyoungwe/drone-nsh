@@ -5,7 +5,14 @@ import {
   createWorkbenchWindowRegistry,
   type WindowHandle,
 } from "../screens/shell/workbench-window-registry";
-import { TearOffWindowsHost } from "./TearOffWindowsHost";
+import {
+  closeAllTearOffWindows,
+  closeTearOffWindow,
+  openTearOffWindow,
+  TearOffWindowsHost,
+  tearOffWindows,
+} from "./TearOffWindowsHost";
+import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
 import {
   clearPanelSaveHandlersForTests,
   registerPanelSaveHandler,
@@ -235,4 +242,172 @@ test("TearOffWindowsHost and UnsavedCloseDialog construct cleanly in headless mo
     onCancel: () => {},
   });
   expect(dialogTree).toBeTruthy();
+});
+
+test("saveDirtyPanels fails closed when a dirty panel lacks a handler or save fails", async () => {
+  clearPanelSaveHandlersForTests();
+  expect(await saveDirtyPanels(["knowledge"])).toBe(false);
+
+  const unsubFail = registerPanelSaveHandler("knowledge", async () => false);
+  expect(await saveDirtyPanels(["knowledge"])).toBe(false);
+  unsubFail();
+
+  const unsubThrow = registerPanelSaveHandler("knowledge", async () => { throw new Error("disk full"); });
+  expect(await saveDirtyPanels(["knowledge"])).toBe(false);
+  unsubThrow();
+  clearPanelSaveHandlersForTests();
+});
+
+test("useDroneWindowRouting intercepts quitRequest and closePress for dirty panels, aborts on save failure, and cancels cleanly", async () => {
+  clearPanelSaveHandlersForTests();
+  const reg = createWorkbenchWindowRegistry();
+  const secId = reg.openPanelInSecondaryWindow("knowledge", { title: "draft.md", notePath: "draft.md" })!;
+  reg.setPanelDirty("knowledge", true);
+
+  let quitCalls = 0;
+  let cancelQuitCalls = 0;
+  let mainCloseCalls = 0;
+  let mainFocusCalls = 0;
+  let closeOnPressSetting: boolean | undefined;
+  const hooks: { quitRequest?: () => void; closePress?: () => void } = {};
+
+  const routing = useDroneWindowRouting({
+    registry: reg,
+    application: {
+      quit: () => { quitCalls += 1; },
+      cancelQuitRequest: () => { cancelQuitCalls += 1; },
+      on: ((ev: string, fn: () => void) => {
+        if (ev === "quitRequest") hooks.quitRequest = fn;
+        return () => { if (ev === "quitRequest") hooks.quitRequest = undefined; };
+      }) as typeof import("nsh/desktop").Application.on,
+    },
+    mainWindow: {
+      focus: () => { mainFocusCalls += 1; },
+      show: () => {},
+      close: () => { mainCloseCalls += 1; },
+      set: (attrs) => { closeOnPressSetting = attrs.closeOnPress; },
+      state: () => null,
+      on: ((ev: string, fn: () => void) => {
+        if (ev === "closePress") hooks.closePress = fn;
+        return () => { if (ev === "closePress") hooks.closePress = undefined; };
+      }) as import("nsh/desktop").WindowRef["on"],
+    },
+    openSessionInMain: () => {},
+    openNoteInMain: () => {},
+    openPaperInMain: () => {},
+    openTerminalInMain: () => {},
+    onSelectInspectorLinkFallback: () => {},
+    onRefreshLiterature: () => {},
+    onRefreshKnowledge: () => {},
+  });
+
+  expect(closeOnPressSetting).toBe(false);
+
+  // 1. Cmd+Q / Quit menu triggers quitRequest -> blocked by dirty secondary note
+  hooks.quitRequest?.();
+  expect(routing.pendingQuitDirtyPanels()).toEqual(["knowledge"]);
+  expect(quitCalls).toBe(0);
+  expect(mainFocusCalls).toBeGreaterThanOrEqual(1);
+
+  // Cancel calls Application.cancelQuitRequest() and leaves window open
+  routing.handleQuitCancel();
+  expect(routing.pendingQuitDirtyPanels()).toEqual([]);
+  expect(cancelQuitCalls).toBe(1);
+  expect(reg.secondaryWindow(secId)).not.toBeNull();
+
+  // 2. Save failure aborts quit and keeps dialog open
+  hooks.quitRequest?.();
+  const unsubFail = registerPanelSaveHandler("knowledge", async () => false);
+  await routing.handleQuitSaveAndClose();
+  expect(quitCalls).toBe(0);
+  expect(routing.pendingQuitDirtyPanels()).toEqual(["knowledge"]);
+  unsubFail();
+
+  // 3. Save success clears dirty, closes secondary windows, and calls Application.quit()
+  let savedCount = 0;
+  const unsubOk = registerPanelSaveHandler("knowledge", async () => { savedCount += 1; return true; });
+  await routing.handleQuitSaveAndClose();
+  expect(savedCount).toBe(1);
+  expect(quitCalls).toBe(1);
+  expect(reg.secondaryWindows().length).toBe(0);
+  expect(routing.pendingQuitDirtyPanels()).toEqual([]);
+  unsubOk();
+
+  // 4. Main window closePress with dirty panel -> Discard & Close closes main window
+  reg.openPanelInSecondaryWindow("knowledge", { title: "discard.md", notePath: "discard.md" });
+  reg.setPanelDirty("knowledge", true);
+  hooks.closePress?.();
+  expect(routing.pendingQuitDirtyPanels()).toEqual(["knowledge"]);
+  routing.handleQuitDiscardAndClose();
+  expect(mainCloseCalls).toBe(1);
+  expect(reg.secondaryWindows().length).toBe(0);
+  clearPanelSaveHandlersForTests();
+});
+
+test("cross-window focus routing switches main-docked session, preserves secondary note meta on empty path, and passes paper id on inspector link", () => {
+  const reg = createWorkbenchWindowRegistry();
+  const mainWin = createFakeWindowHandle();
+  const secWin = createFakeWindowHandle();
+  reg.registerWindowRef("main", mainWin.handle);
+
+  const openedSessions: string[] = [];
+  const focusedDockNotes: string[] = [];
+
+  const routing = useDroneWindowRouting({
+    registry: reg,
+    mainWindow: null,
+    openSessionInMain: (id) => openedSessions.push(id),
+    openNoteInMain: () => {},
+    onFocusNoteInMainDock: (p) => focusedDockNotes.push(p),
+    openPaperInMain: () => {},
+    openTerminalInMain: () => {},
+    onSelectInspectorLinkFallback: () => {},
+    onRefreshLiterature: () => {},
+    onRefreshKnowledge: () => {},
+  });
+
+  // Session docked in main comparison pane MUST still open in main stage when selected
+  reg.movePanelToWindow("session:s-main", "main", "right");
+  expect(reg.ownerOf("session:s-main")).toBe("main");
+  expect(routing.revealSession("s-main")).toBe("opened-main");
+  expect(openedSessions).toEqual(["s-main"]);
+
+  // Note docked in main receives focus path update without clobbering route
+  reg.movePanelToWindow("knowledge", "main", "left");
+  expect(routing.revealNote("notes/target.md")).toBe("focused-main");
+  expect(focusedDockNotes).toEqual(["notes/target.md"]);
+
+  // Empty note path must NOT overwrite secondary note metadata
+  const secId = reg.openPanelInSecondaryWindow("knowledge", { title: "keep.md", notePath: "keep.md" })!;
+  reg.registerWindowRef(secId, secWin.handle);
+  expect(routing.revealNote("")).toBe("focused-secondary");
+  expect(reg.metaFor("knowledge")?.notePath).toBe("keep.md");
+  expect(reg.metaFor("knowledge")?.title).toBe("keep.md");
+
+  // Inspector @paper link passes target.id to detached literature secondary window
+  const litSec = reg.openPanelInSecondaryWindow("literature", { title: "Old Paper", paperId: "paper-1" })!;
+  reg.registerWindowRef(litSec, secWin.handle);
+  routing.revealInspectorLink({ kind: "paper", id: "paper-99", title: "New Paper" });
+  expect(reg.metaFor("literature")?.paperId).toBe("paper-99");
+});
+
+test("legacy tearOffWindows stays synchronized with workbenchWindowRegistry and closeTearOffWindow preserves sibling panels", () => {
+  closeAllTearOffWindows();
+  const lit = openTearOffWindow({ kind: "literature", title: "Paper A", paperId: "p-a" });
+  const note = openTearOffWindow({ kind: "knowledge", title: "Note B", notePath: "b.md" });
+  const litOwner = workbenchWindowRegistry.ownerOf("literature")!;
+  // Merge knowledge into literature's secondary window (dual-pane secondary window)
+  workbenchWindowRegistry.movePanelToWindow("knowledge", litOwner, "right");
+  expect(workbenchWindowRegistry.secondaryWindows().length).toBe(1);
+
+  // Closing literature only closes literature, keeping knowledge alive in the secondary window
+  closeTearOffWindow(lit.id);
+  expect(workbenchWindowRegistry.ownerOf("literature")).toBeNull();
+  expect(workbenchWindowRegistry.ownerOf("knowledge")).toBe(litOwner);
+  expect(tearOffWindows().map((w) => w.id)).toEqual([note.id]);
+
+  // Docking knowledge back to main automatically clears tearOffWindows() (no stale drift)
+  workbenchWindowRegistry.dockPanelBackToMain(litOwner, "knowledge");
+  expect(tearOffWindows().length).toBe(0);
+  closeAllTearOffWindows();
 });

@@ -25,6 +25,8 @@ export interface DesktopIntegrationBindings {
   readonly onNewResearch: () => void;
   readonly onToggleQuickCapture: () => void;
   readonly onFallbackNotice?: (title: string, body?: string) => void;
+  readonly shouldFocusMainForLink?: (link: DroneDeepLink) => boolean;
+  readonly onRequestQuit?: () => void;
 }
 export interface DesktopIntegrationAdapters {
   readonly isDesktop?: boolean;
@@ -224,7 +226,7 @@ export function registerDesktopIntegration(
     const parsed = parseDroneDeepLink(rawUrl);
     if (!parsed) return false;
     if (parsed.kind === "capture") { bindings.onToggleQuickCapture(); return true; }
-    focusMain();
+    if (bindings.shouldFocusMainForLink?.(parsed) ?? true) focusMain();
     if (parsed.kind === "session") bindings.onOpenSession(parsed.id);
     else if (parsed.kind === "job") bindings.onOpenJob(parsed.id);
     else if (parsed.kind === "note") bindings.onOpenNote(parsed.path);
@@ -324,7 +326,7 @@ export function registerDesktopIntegration(
               onNewResearch: () => { focusMain(); bindings.onNewResearch(); },
               onShowMainWindow: focusMain,
               onOpenQuickCapture: bindings.onToggleQuickCapture,
-              onQuit: () => { try { appApi?.quit?.(); } catch { /* ignore */ } },
+              onQuit: () => { if (bindings.onRequestQuit) bindings.onRequestQuit(); else try { appApi?.quit?.(); } catch { /* ignore */ } },
             }, zh),
             onClick: focusMain,
           };

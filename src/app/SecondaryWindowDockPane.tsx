@@ -4,7 +4,9 @@ import type { ComputeHost, DroneClient } from "../client";
 import { language } from "../i18n";
 import { UiIcon } from "../primitives";
 import { ConversationScreen } from "../screens/conversation";
+import { DockDragPreview } from "../screens/shell/DockDragPreview";
 import { dockAreaOutsideDropProps } from "../screens/shell/dock-outside-drop";
+import { resolveOutsideDropTarget, type DropQuadrant } from "../screens/shell/window-drop-geometry";
 import { collectLayoutPanelKeys } from "../screens/shell/window-layout-ops";
 import {
   dockDropIndicatorStyle,
@@ -18,7 +20,7 @@ import type {
   WorkbenchWindowRegistry,
 } from "../screens/shell/workbench-window-registry";
 import { EmbeddedTerminalPanel } from "../screens/terminal/EmbeddedTerminalPanel";
-import { floatingSolid, palette, RADIUS, scaledFontSize, surfaceProps } from "../theme";
+import { palette, RADIUS, scaledFontSize, surfaceProps } from "../theme";
 import {
   DetachedNotePane,
   DetachedPaperPane,
@@ -36,6 +38,7 @@ export interface SecondaryWindowDockPaneProps {
   readonly onNoteSaved?: (notePath: string) => void;
   readonly onSendTerminalOutputToChat?: (tabTitle: string, output: string) => void;
   readonly onRequestClosePanel: (panelKey: string) => void;
+  readonly onRequestDockBackPanel?: (panelKey: string, quadrant?: DropQuadrant) => void;
 }
 
 /**
@@ -49,7 +52,7 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
   const panelOptions = (): DockPanelOptions[] =>
     collectLayoutPanelKeys(props.record.layout).map((id) => ({
       id,
-      closable: true,
+      closable: !props.registry.isPanelDirty(id),
       zoomable: true,
       visible: true,
     }));
@@ -63,6 +66,7 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
       return (
         <DetachedPaperPane
           client={props.client}
+          registry={props.registry}
           panelKey={panelKey}
           meta={meta}
           refreshRevision={props.refreshRevision}
@@ -149,7 +153,10 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
       <Button
         testID={`secondary-dock-back-${props.record.id}-${tab.panel}`}
         accessibilityLabel={isZh() ? "归位主窗" : "Dock Back to Main"}
-        onPress={() => props.registry.dockPanelBackToMain(props.record.id, tab.panel)}
+        onPress={() => {
+          if (props.onRequestDockBackPanel) props.onRequestDockBackPanel(tab.panel);
+          else props.registry.dockPanelBackToMain(props.record.id, tab.panel);
+        }}
         style={{
           flexDirection: "row",
           alignItems: "center",
@@ -184,27 +191,31 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
   );
 
   const renderDragPreview = (tab: DockTab) => (
-    <View
+    <DockDragPreview
       testID={`secondary-drag-preview-${tab.panel}`}
-      style={{
-        ...floatingSolid(),
-        borderRadius: RADIUS.overlay,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 6,
-      }}
-    >
-      <UiIcon name="external-link" size={12} color={palette().primary} strokeWidth={1.7} />
-      <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
-        {resolveDetachedPanelLabel(tab.panel, metaOf(tab.panel))}
-      </Text>
-      <Text style={{ fontSize: 11, color: palette().inkMuted }}>
-        {isZh() ? "拖回主窗归位 · Esc 取消" : "Drop onto main to dock · Esc"}
-      </Text>
-    </View>
+      tab={tab}
+      isZh={isZh()}
+      titleOverride={resolveDetachedPanelLabel(tab.panel, metaOf(tab.panel))}
+      onDragActiveChange={(active) => props.registry.setDockDragging(active)}
+    />
   );
+
+  const handleDropOutside = (e: { readonly panel: string; readonly screenPoint: { readonly x: number; readonly y: number } | null }) => {
+    props.registry.setDockDragging(false);
+    if (props.registry.isPanelDirty(e.panel) && props.onRequestDockBackPanel) {
+      const target = resolveOutsideDropTarget(
+        e.screenPoint,
+        props.record.id,
+        props.registry.windowBoundsMap(),
+        props.registry.zOrder(),
+      );
+      if (target.kind === "dock-into-window" && target.targetWindowId === "main") {
+        props.onRequestDockBackPanel(e.panel, target.quadrant);
+        return;
+      }
+    }
+    props.registry.dropPanelOutside(props.record.id, e.panel, e.screenPoint);
+  };
 
   return (
     <DockArea
@@ -222,7 +233,7 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
       tabBarStyle={dockTabBarStyle(false)}
       handleStyle={dockHandleStyle()}
       style={{ flex: 1, width: "100%", height: "100%" }}
-      {...dockAreaOutsideDropProps((e) => props.registry.dropPanelOutside(props.record.id, e.panel, e.screenPoint))}
+      {...dockAreaOutsideDropProps(handleDropOutside)}
     />
   );
 }
