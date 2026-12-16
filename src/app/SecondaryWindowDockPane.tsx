@@ -115,7 +115,7 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
     }
     if (panelKey === "research-plan" || panelKey.startsWith("research-plan:")) {
       const initialPlanId = panelKey.startsWith("research-plan:")
-        ? panelKey.slice("research-plan:".length)
+        ? (panelKey.slice("research-plan:".length).trim() || undefined)
         : undefined;
       return (
         <View testID={`tearoff-research-plan-${panelKey}`} style={{ ...surfaceProps("stage"), flex: 1, minHeight: 0, padding: 10 }}>

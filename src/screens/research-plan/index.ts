@@ -13,14 +13,20 @@ export {
   type ResearchPlanViewMode,
 } from "./ResearchPlanPanel";
 export {
+  buildParamCardRows,
   computeDagLayers,
   computeInvalidationImpact,
   formatBudgetCompact,
   formatExcerptPointer,
   formatParamValue,
+  isBlindDraftIsolated,
+  isStalePlanSnapshot,
   mergePlanUpdate,
+  reconcilePlanRefresh,
   shortSha,
+  truncateText,
   type DagLayerColumn,
   type InvalidationImpactSummary,
+  type ParamCardDisplayRow,
   type ResearchPlanFilterId,
 } from "./research-plan-helpers";

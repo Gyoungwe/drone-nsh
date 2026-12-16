@@ -176,7 +176,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
       testID={props.testID ?? "squadron-schedule-screen"}
       style={pageStyle()}
     >
-      <View style={{ flex: 1, gap: PAGE.gap }}>
+      <View style={{ flex: 1, minHeight: 0, gap: PAGE.gap }}>
         <UnderlineTabs
           testID="squadron-screen-tabs"
           ariaLabel={opsT("tabsAria")}

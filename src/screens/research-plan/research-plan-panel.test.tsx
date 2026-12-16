@@ -1,102 +1,229 @@
 import { expect, open, test } from "nsh/test";
 import {
   createResearchPlanRpcApi,
+  isBlindDraftIsolated,
   isResearchPlanMethodNotFound,
   isResearchPlanUpdatedEvent,
+  normalizeResearchPlanSnapshot,
+  parseResearchPlanUpdatedEvent,
   type ResearchPlanSnapshot,
+  type ResearchTicketSnapshot,
 } from "../../client";
 import {
+  buildParamCardRows,
   computeDagLayers,
   computeInvalidationImpact,
   formatBudgetCompact,
   formatExcerptPointer,
   mergePlanUpdate,
+  reconcilePlanRefresh,
+  shortSha,
+  truncateText,
 } from "./research-plan-helpers";
 
 const HARNESS = "../../../tests/harnesses/screens/research-plan/__research_plan_harness__.tsx";
 const SHA_A = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
-function makePlanForUnitTest(): ResearchPlanSnapshot {
+function makeTicket(overrides: Partial<ResearchTicketSnapshot> & Pick<ResearchTicketSnapshot, "id">): ResearchTicketSnapshot {
+  return {
+    title: overrides.id,
+    kind: "task",
+    status: "done",
+    deps: [],
+    artifactDigests: [],
+    reworkRound: 0,
+    maxReworkRounds: 2,
+    blindVisibility: "revealed",
+    tainted: false,
+    taintSources: [],
+    updatedAt: "2026-12-16T10:00:00Z",
+    ...overrides,
+  };
+}
+
+function makePlanForUnitTest(overrides?: Partial<ResearchPlanSnapshot>): ResearchPlanSnapshot {
   return {
     planId: "plan-unit-1",
-    swarmId: "swarm-unit-1",
     title: "Unit DAG Plan",
-    planHash: SHA_A,
+    projectDir: "/lab/pbmc",
     status: "active",
     storageBackend: "sqlite",
     rootBudgetLimit: 100_000,
     rootBudgetUsed: 25_000,
-    revision: 3,
     createdAt: "2026-12-16T10:00:00Z",
     updatedAt: "2026-12-16T10:10:00Z",
     tickets: [
-      {
-        ticketId: "T1", planId: "plan-unit-1", kind: "task", status: "done", title: "Extract",
-        deps: [], artifactDigests: [], reworkRound: 0, maxReworkRounds: 2,
-        blindVisibility: "revealed", tainted: true, createdAt: "2026-12-16T10:00:00Z", updatedAt: "2026-12-16T10:01:00Z",
-      },
-      {
-        ticketId: "T2", planId: "plan-unit-1", kind: "task", status: "done", title: "Local KB",
-        deps: [], artifactDigests: [], reworkRound: 0, maxReworkRounds: 2,
-        blindVisibility: "revealed", tainted: false, createdAt: "2026-12-16T10:00:00Z", updatedAt: "2026-12-16T10:01:00Z",
-      },
-      {
-        ticketId: "T3", planId: "plan-unit-1", kind: "param_card", status: "done", title: "Param Card",
-        deps: ["T1", "T2"], artifactDigests: [], reworkRound: 0, maxReworkRounds: 2,
-        blindVisibility: "revealed", tainted: false, createdAt: "2026-12-16T10:02:00Z", updatedAt: "2026-12-16T10:03:00Z",
-      },
-      {
-        ticketId: "T4", planId: "plan-unit-1", kind: "task", status: "invalidated", title: "Compute",
-        deps: ["T3"], invalidatedBy: "T3", artifactDigests: [], reworkRound: 1, maxReworkRounds: 2,
-        blindVisibility: "revealed", tainted: false, createdAt: "2026-12-16T10:04:00Z", updatedAt: "2026-12-16T10:05:00Z",
-      },
-      {
-        ticketId: "T5", planId: "plan-unit-1", kind: "blind_review", status: "running", title: "Blind Review",
-        deps: ["T4"], artifactDigests: [], reworkRound: 0, maxReworkRounds: 2,
-        blindVisibility: "isolated", tainted: false, createdAt: "2026-12-16T10:06:00Z", updatedAt: "2026-12-16T10:07:00Z",
-      },
+      makeTicket({ id: "T1", title: "Extract", tainted: true }),
+      makeTicket({ id: "T2", title: "Local KB" }),
+      makeTicket({ id: "T3", kind: "param_card", title: "Param Card", deps: ["T1", "T2"] }),
+      makeTicket({ id: "T4", status: "invalidated", title: "Compute", deps: ["T3"], invalidatedBy: "T3", reworkRound: 1 }),
+      makeTicket({ id: "T5", kind: "blind_review", status: "running", title: "Blind Review", deps: ["T4"], blindVisibility: "isolated" }),
+      makeTicket({ id: "T_SIDE", status: "done", title: "Unaffected Side Branch", deps: [] }),
     ],
+    ...overrides,
   };
 }
 
-test("createResearchPlanRpcApi gracefully degrades on legacy method-not-found errors", async () => {
-  const api = createResearchPlanRpcApi(async () => {
-    throw Object.assign(new Error("Method not found"), { code: "UNSUPPORTED_METHOD" });
+test("createResearchPlanRpcApi matches Drone host protocol, unwraps results & degrades on legacy hosts", async () => {
+  const calls: Array<{ method: string; args: unknown[] }> = [];
+  const hostPlan = makePlanForUnitTest({ status: "blocked" });
+  const api = createResearchPlanRpcApi(async (method, args) => {
+    calls.push({ method, args });
+    if (method === "researchPlans.list") return { plans: [hostPlan] } as never;
+    if (method === "researchPlans.get") return { plan: hostPlan } as never;
+    throw new Error("unexpected");
+  });
+
+  const listed = await api.listResearchPlans({ projectDir: "   " });
+  expect(listed.length).toBe(1);
+  expect(listed[0]!.status).toBe("blocked");
+  expect(calls[0]).toEqual({ method: "researchPlans.list", args: [] });
+
+  const fetched = await api.getResearchPlan("plan-unit-1");
+  expect(fetched?.planId).toBe("plan-unit-1");
+  expect(calls[1]).toEqual({ method: "researchPlans.get", args: [{ planId: "plan-unit-1" }] });
+
+  const legacyApi = createResearchPlanRpcApi(async () => {
+    throw Object.assign(new Error("Unknown RPC method"), { code: "METHOD_NOT_FOUND" });
   });
   expect(isResearchPlanMethodNotFound({ code: "-32601" })).toBe(true);
-  expect(await api.listResearchPlans()).toEqual([]);
-  expect(await api.getResearchPlan("plan-1")).toBe(null);
+  expect(isResearchPlanMethodNotFound({ code: "METHOD_NOT_FOUND" })).toBe(true);
+  expect(await legacyApi.listResearchPlans()).toEqual([]);
+  expect(await legacyApi.getResearchPlan("plan-1")).toBe(null);
 
-  const plan = makePlanForUnitTest();
-  expect(isResearchPlanUpdatedEvent({ type: "researchPlan.updated", plan })).toBe(true);
+  const parsedEvent = parseResearchPlanUpdatedEvent({
+    type: "researchPlan.updated",
+    planId: hostPlan.planId,
+    plan: hostPlan,
+  });
+  expect(parsedEvent?.planId).toBe("plan-unit-1");
   expect(isResearchPlanUpdatedEvent({ type: "other" })).toBe(false);
 });
 
-test("computeDagLayers, computeInvalidationImpact, formatters & mergePlanUpdate behave deterministically", () => {
+test("blind-review redaction strips all draft fields for isolated non-done tickets of any kind", () => {
+  const raw = {
+    planId: "plan-blind",
+    title: "Blind Plan",
+    status: "active",
+    storageBackend: "sqlite",
+    rootBudgetUsed: 10,
+    rootBudgetLimit: 100,
+    createdAt: "2026-12-16T10:00:00Z",
+    updatedAt: "2026-12-16T10:05:00Z",
+    tickets: [
+      {
+        id: "B1",
+        title: "Isolated running task",
+        kind: "task",
+        status: "running",
+        deps: [],
+        blindVisibility: "isolated",
+        tainted: false,
+        taintSources: ["secret-source"],
+        artifactDigests: [{ path: "drafts/secret.md", sha256: SHA_A }],
+        summary: "SECRET_SUMMARY",
+        retryReason: "SECRET_RETRY",
+        blockerReason: "SECRET_BLOCKER",
+        childSessionId: "secret-child",
+        pendingParamCard: { cardId: "c1", studyId: "s1", parameters: { k: 1 }, excerptPointers: [] },
+        updatedAt: "2026-12-16T10:05:00Z",
+      },
+      {
+        id: "B2",
+        title: "Completed isolated review",
+        kind: "blind_review",
+        status: "done",
+        deps: [],
+        blindVisibility: "isolated",
+        tainted: false,
+        taintSources: [],
+        artifactDigests: [{ path: "reviews/final.md", sha256: SHA_A }],
+        summary: "REVEALED_AFTER_DONE",
+        childSessionId: "child-b2",
+        updatedAt: "2026-12-16T10:05:00Z",
+      },
+    ],
+  };
+
+  const normalized = normalizeResearchPlanSnapshot(raw)!;
+  const b1 = normalized.tickets[0]!;
+  expect(isBlindDraftIsolated(b1)).toBe(true);
+  expect(b1.summary).toBeUndefined();
+  expect(b1.retryReason).toBeUndefined();
+  expect(b1.blockerReason).toBeUndefined();
+  expect(b1.childSessionId).toBeUndefined();
+  expect(b1.pendingParamCard).toBeUndefined();
+  expect(b1.artifactDigests).toEqual([]);
+  expect(b1.taintSources).toEqual([]);
+
+  const b2 = normalized.tickets[1]!;
+  expect(isBlindDraftIsolated(b2)).toBe(false);
+  expect(b2.summary).toBe("REVEALED_AFTER_DONE");
+  expect(b2.childSessionId).toBe("child-b2");
+  expect(b2.artifactDigests.length).toBe(1);
+});
+
+test("computeDagLayers handles isolated nodes, multi-in-degree convergence, self-loops & cycles without hanging", () => {
   const plan = makePlanForUnitTest();
   const layers = computeDagLayers(plan.tickets);
   expect(layers.map((l) => l.depth)).toEqual([0, 1, 2, 3]);
-  expect(layers[0]!.tickets.map((t) => t.ticketId)).toEqual(["T1", "T2"]);
-  expect(layers[2]!.tickets.map((t) => t.ticketId)).toEqual(["T4"]);
+  expect(layers[0]!.tickets.map((t) => t.id)).toEqual(["T1", "T2", "T_SIDE"]);
+  expect(layers[2]!.tickets.map((t) => t.id)).toEqual(["T4"]);
 
+  // Multi-in-degree + self-loop + 3-node cycle
+  const cyclic = [
+    makeTicket({ id: "ISO", deps: [] }),
+    makeTicket({ id: "SELF", deps: ["SELF"] }),
+    makeTicket({ id: "C1", deps: ["C3", "ISO"] }),
+    makeTicket({ id: "C2", deps: ["C1"] }),
+    makeTicket({ id: "C3", deps: ["C2"] }),
+    makeTicket({ id: "JOIN", deps: ["ISO", "SELF", "MISSING"] }),
+  ];
+  const cyclicLayers = computeDagLayers(cyclic);
+  const allPlaced = cyclicLayers.flatMap((col) => col.tickets.map((t) => t.id));
+  expect(allPlaced.length).toBe(cyclic.length);
+  expect(new Set(allPlaced).size).toBe(cyclic.length);
+
+  // Trigger T3 must NOT be counted as preservedDone
   const impact = computeInvalidationImpact(plan.tickets);
   expect(impact.invalidatedIds.has("T4")).toBe(true);
   expect(impact.triggerIds.has("T3")).toBe(true);
+  expect(impact.preservedDoneIds.has("T3")).toBe(false);
   expect(impact.preservedDoneIds.has("T1")).toBe(true);
-  expect(impact.preservedDoneIds.has("T2")).toBe(true);
+  expect(impact.preservedDoneIds.has("T_SIDE")).toBe(true);
   expect(impact.preservedDoneIds.has("T4")).toBe(false);
-
-  expect(formatBudgetCompact(68_500, 200_000)).toBe("68.5k / 200.0k");
-  expect(formatExcerptPointer({ sourcePath: "papers/pbmc2025.pdf", page: 14, lineStart: 22, lineEnd: 28 }))
-    .toBe("pbmc2025.pdf · p.14 · L22-28");
-
-  const stale = { ...plan, revision: 1, title: "STALE" };
-  expect(mergePlanUpdate([plan], stale)[0]!.title).toBe(plan.title);
-  const newer = { ...plan, revision: 4, title: "UPDATED" };
-  expect(mergePlanUpdate([plan], newer)[0]!.title).toBe("UPDATED");
 });
 
-test("ResearchPlanPanel full UI: summary, param/blocker cards, blind-review redaction, DAG graph, SubagentChildView, live delta, reconnect & legacy fallback", async () => {
+test("mergePlanUpdate, reconcilePlanRefresh & formatting guards prevent stale overwrite and overflow", () => {
+  const newer = makePlanForUnitTest({ title: "NEWER", updatedAt: "2026-12-16T10:20:00Z" });
+  const older = makePlanForUnitTest({ title: "OLDER", updatedAt: "2026-12-16T10:05:00Z" });
+  expect(mergePlanUpdate([newer], older)[0]!.title).toBe("NEWER");
+
+  // Reconcile must not let an older full refresh overwrite a newer live-pushed snapshot
+  const reconciled = reconcilePlanRefresh([newer], [older], new Set([newer.planId]));
+  expect(reconciled[0]!.title).toBe("NEWER");
+
+  expect(formatBudgetCompact(68_500, 200_000)).toBe("68.5k / 200.0k");
+  expect(formatBudgetCompact(Number.NaN, -5)).toBe("0 / 0");
+  expect(shortSha("  abcdef123456  ")).toBe("abcdef12");
+  expect(shortSha("   ")).toBe("");
+  expect(truncateText("a".repeat(50), 10).length).toBe(10);
+  expect(formatExcerptPointer({ path: "papers/pbmc2025.pdf", page: 14, lineStart: 22, lineEnd: 28 }))
+    .toBe("pbmc2025.pdf · p.14 · L22-28");
+
+  const rows = buildParamCardRows({
+    cardId: "c1",
+    studyId: "s1",
+    parameters: { resolution: 0.8 },
+    excerptPointers: [{ path: "paper.pdf", lineStart: 120, lineEnd: 128 }],
+    conventionDiffs: [{ key: "resolution", paperValue: "0.8", localValue: "0.5", rationale: "paper_override" }],
+  });
+  expect(rows.length).toBe(1);
+  expect(rows[0]!.differs).toBe(true);
+  expect(rows[0]!.excerptText).toBe("paper.pdf · L120-128");
+});
+
+test("ResearchPlanPanel full UI: host protocol, blind redaction, DAG graph, SubagentChildView, stale-guard, reconnect, legacy & unmount cleanup", async () => {
   const app = await open(HARNESS, { width: 1120, height: 820, platform: "macos" });
 
   await app.waitFor("id:research-plan-summary");
@@ -108,9 +235,12 @@ test("ResearchPlanPanel full UI: summary, param/blocker cards, blind-review reda
   expect(app.shows("id:param-card-T3")).toBe(true);
   expect(app.shows("id:blocker-card-T6")).toBe(true);
 
-  // Blind review isolation: banner shown and unrevealed draft is NEVER leaked
+  // Blind review isolation: banner shown and NO draft/reason/artifact secret leaks
   expect(app.shows("id:ticket-blind-banner-T5")).toBe(true);
   expect(initialText).not.toContain("SECRET_UNREVEALED_REVIEW_DRAFT_MUST_NOT_LEAK");
+  expect(initialText).not.toContain("SECRET_BLIND_RETRY_REASON_MUST_NOT_LEAK");
+  expect(initialText).not.toContain("SECRET_BLIND_BLOCKER_MUST_NOT_LEAK");
+  expect(initialText).not.toContain("SECRET_ARTIFACT_MUST_NOT_LEAK");
 
   // Filter to invalidated tickets only
   await app.press("id:rp-filter-invalidated");
@@ -123,10 +253,13 @@ test("ResearchPlanPanel full UI: summary, param/blocker cards, blind-review reda
   await app.waitFor("id:research-dependency-graph");
   expect(app.shows("id:dag-node-T4")).toBe(true);
 
+  // Clicking isolated blind node T5 in DAG must NOT expose child-session jump button
+  await app.press("id:dag-node-T5");
+  expect(app.shows("id:dag-open-session-T5")).toBe(false);
+
+  // Clicking invalidated node T4 exposes 1-click jump to SubagentChildView and back
   await app.press("id:dag-node-T4");
   expect(app.texts().join("\n")).toContain("T3");
-
-  // 1-click jump from DAG node to coplanar SubagentChildView and back
   await app.press("id:dag-open-session-T4");
   await app.waitFor("id:research-plan-child-view");
   await app.press("text:← 返回父会话");
@@ -138,13 +271,21 @@ test("ResearchPlanPanel full UI: summary, param/blocker cards, blind-review reda
   expect(afterDelta).toContain("JSONL");
   expect(afterDelta).toContain("120.0k / 200.0k");
 
+  // Out-of-order stale delta (older updatedAt) must NOT overwrite newer snapshot
+  await app.press("id:harness-emit-stale");
+  expect(app.texts().join("\n")).toContain("120.0k / 200.0k");
+  expect(app.texts().join("\n")).not.toContain("11.0k / 200.0k");
+
   // Disconnect -> reconnect triggers full snapshot recovery
   await app.press("id:harness-reconnect");
-  const afterReconnect = app.texts().join("\n");
-  expect(afterReconnect).toContain("150.0k / 200.0k");
+  expect(app.texts().join("\n")).toContain("150.0k / 200.0k");
 
   // Legacy host missing researchPlans.* degrades cleanly to empty state
   await app.press("id:harness-switch-legacy");
   await app.waitFor("id:research-plan-empty");
   expect(app.shows("id:research-plan-error")).toBe(false);
+
+  // Unmounting panel cleans up event subscription with zero listener leaks
+  await app.press("id:harness-unmount");
+  expect(app.texts().join("\n")).toContain("listeners:0");
 });

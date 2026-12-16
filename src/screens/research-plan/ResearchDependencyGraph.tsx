@@ -8,10 +8,12 @@ import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import {
   computeDagLayers,
   computeInvalidationImpact,
+  isBlindDraftIsolated,
   shortSha,
   ticketKindLabel,
   ticketStatusLabel,
   ticketStatusTone,
+  truncateText,
 } from "./research-plan-helpers";
 
 export interface ResearchDependencyGraphProps {
@@ -28,7 +30,7 @@ export interface ResearchDependencyGraphProps {
 export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
   const isZh = () => language() === "zh";
   const p = () => palette();
-  const selectedId = signal<string | null>(props.tickets[0]?.ticketId ?? null);
+  const selectedId = signal<string | null>(props.tickets[0]?.id ?? null);
 
   const layers = () => computeDagLayers(props.tickets);
   const impact = () => computeInvalidationImpact(props.tickets);
@@ -37,6 +39,7 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
     const out = new Map<string, ResearchTicketSnapshot[]>();
     for (const t of props.tickets) {
       for (const dep of t.deps) {
+        if (dep === t.id) continue;
         const list = out.get(dep);
         if (list) list.push(t);
         else out.set(dep, [t]);
@@ -46,30 +49,36 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
   };
 
   const selectedTicket = () =>
-    props.tickets.find((t) => t.ticketId === selectedId()) ?? props.tickets[0] ?? null;
+    props.tickets.find((t) => t.id === selectedId()) ?? props.tickets[0] ?? null;
 
-  const nodeAccentColor = (ticket: ResearchTicketSnapshot): string => {
+  const selectedIsolated = () => {
+    const cur = selectedTicket();
+    return cur ? isBlindDraftIsolated(cur) : false;
+  };
+
+  const nodeAccentColor = (ticket: ResearchTicketSnapshot, isTrigger: boolean): string => {
     const pal = p();
-    if (ticket.status === "invalidated") return pal.warn;
+    if (ticket.status === "invalidated" || isTrigger) return pal.warn;
     if (ticket.status === "blocked" || ticket.status === "failed") return pal.destructive;
     if (ticket.status === "done") return pal.ok;
     if (ticket.status === "running" || ticket.status === "claimed") return pal.primary;
     return pal.borderStrong;
   };
 
-  const nodeSurfaceBg = (ticket: ResearchTicketSnapshot): string => {
+  const nodeSurfaceBg = (ticket: ResearchTicketSnapshot, isTrigger: boolean): string => {
     const pal = p();
     if (ticket.status === "invalidated") return pal.warnSurface;
     if (ticket.status === "blocked" || ticket.status === "failed") return pal.destructiveSurface;
+    if (isTrigger) return pal.surfaceSubtle;
     if (ticket.status === "done") return pal.okSurface;
     return pal.surface;
   };
 
+  const formatIdList = (ids: readonly string[]) =>
+    ids.length <= 4 ? ids.join(", ") : `${ids.slice(0, 4).join(", ")} +${ids.length - 4}`;
+
   return (
-    <View
-      testID={props.testID ?? "research-dependency-graph"}
-      style={{ gap: 10, flex: 1, minHeight: 0 }}
-    >
+    <View testID={props.testID ?? "research-dependency-graph"} style={{ gap: 10, flex: 1, minHeight: 0 }}>
       {/* Compact legend highlighting invalidation wave vs preserved done branches */}
       <View
         style={{
@@ -86,23 +95,15 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <StatusChip tone="warn">
-            {isZh()
-              ? `失效波及 (${impact().invalidatedIds.size})`
-              : `Invalidated (${impact().invalidatedIds.size})`}
+            {isZh() ? `失效波及 (${impact().invalidatedIds.size})` : `Invalidated (${impact().invalidatedIds.size})`}
           </StatusChip>
           <StatusChip tone="ok">
-            {isZh()
-              ? `无关分支保持完成 (${impact().preservedDoneIds.size})`
-              : `Preserved Done (${impact().preservedDoneIds.size})`}
+            {isZh() ? `无关分支保持完成 (${impact().preservedDoneIds.size})` : `Preserved Done (${impact().preservedDoneIds.size})`}
           </StatusChip>
-          <StatusChip tone="working">
-            {isZh() ? "运行中 / 就绪" : "Running / Ready"}
-          </StatusChip>
+          <StatusChip tone="working">{isZh() ? "运行中 / 就绪" : "Running / Ready"}</StatusChip>
         </View>
         <Text style={{ fontSize: 11, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-          {isZh()
-            ? `${layers().length} 拓扑层 · ${props.tickets.length} 节点`
-            : `${layers().length} layers · ${props.tickets.length} nodes`}
+          {isZh() ? `${layers().length} 拓扑层 · ${props.tickets.length} 节点` : `${layers().length} layers · ${props.tickets.length} nodes`}
         </Text>
       </View>
 
@@ -132,23 +133,24 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
                   </Text>
                 </View>
 
-                <Each of={col().tickets} key={(t) => t.ticketId}>
+                <Each of={col().tickets} key={(t) => t.id}>
                   {(ticket) => {
-                    const isSelected = () => selectedTicket()?.ticketId === ticket().ticketId;
-                    const isTrigger = () => impact().triggerIds.has(ticket().ticketId);
-                    const outgoing = () => dependentsMap().get(ticket().ticketId) ?? [];
+                    const isSelected = () => selectedTicket()?.id === ticket().id;
+                    const isTrigger = () => impact().triggerIds.has(ticket().id);
+                    const isPreserved = () => impact().preservedDoneIds.has(ticket().id);
+                    const outgoing = () => dependentsMap().get(ticket().id) ?? [];
                     return (
                       <Button
-                        testID={`dag-node-${ticket().ticketId}`}
+                        testID={`dag-node-${ticket().id}`}
                         selected={isSelected()}
-                        onPress={() => selectedId.set(ticket().ticketId)}
+                        onPress={() => selectedId.set(ticket().id)}
                         style={{
                           borderRadius: RADIUS.control,
                           borderWidth: isSelected() ? 1.5 : 1,
                           borderColor: isSelected() ? p().primary : p().border,
                           borderLeftWidth: 3,
-                          borderLeftColor: nodeAccentColor(ticket()),
-                          backgroundColor: nodeSurfaceBg(ticket()),
+                          borderLeftColor: nodeAccentColor(ticket(), isTrigger()),
+                          backgroundColor: nodeSurfaceBg(ticket(), isTrigger()),
                           padding: 9,
                           gap: 5,
                           alignItems: "stretch",
@@ -158,15 +160,15 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
                       >
                         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
                           <Text style={{ fontSize: 11, fontWeight: "700", color: p().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                            {ticket().ticketId}
+                            {ticket().id}
                           </Text>
                           <StatusChip tone={ticketStatusTone(ticket().status)}>
                             {ticketStatusLabel(ticket().status, isZh())}
                           </StatusChip>
                         </View>
 
-                        <Text style={{ fontSize: 12, fontWeight: "600", color: p().ink }}>
-                          {ticket().title}
+                        <Text style={{ fontSize: 12, fontWeight: "600", color: p().ink, numberOfLines: 2, textOverflow: "ellipsis" }}>
+                          {truncateText(ticket().title, 56)}
                         </Text>
 
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
@@ -177,14 +179,14 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
                           <If when={ticket().status === "invalidated"}>
                             <MetaTag>{isZh() ? "波及重跑" : "Rerun"}</MetaTag>
                           </If>
-                          <If when={ticket().status === "done" && !isTrigger()}>
+                          <If when={isPreserved()}>
                             <MetaTag>{isZh() ? "未受波及" : "Preserved"}</MetaTag>
                           </If>
                         </View>
 
                         <If when={ticket().deps.length > 0}>
-                          <Text style={{ fontSize: 10.5, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                            {`← ${ticket().deps.join(", ")}`}
+                          <Text style={{ fontSize: 10.5, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
+                            {`← ${formatIdList(ticket().deps)}`}
                           </Text>
                         </If>
 
@@ -194,9 +196,11 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
                               fontSize: 10.5,
                               color: outgoing().some((d) => d.status === "invalidated") ? p().warn : p().inkSubtle,
                               fontVariant: [...TYPOGRAPHY.tabularNums],
+                              numberOfLines: 1,
+                              textOverflow: "ellipsis",
                             }}
                           >
-                            {`→ ${outgoing().map((d) => (d.status === "invalidated" ? `${d.ticketId}!` : d.ticketId)).join(", ")}`}
+                            {`→ ${formatIdList(outgoing().map((d) => (d.status === "invalidated" ? `${d.id}!` : d.id)))}`}
                           </Text>
                         </If>
                       </Button>
@@ -226,18 +230,21 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
         >
           <View style={{ gap: 3, flex: 1, minWidth: 180 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <Text style={{ fontSize: 12.5, fontWeight: "600", color: p().ink }}>
-                {`${selectedTicket()?.ticketId ?? ""} · ${selectedTicket()?.title ?? ""}`}
+              <Text style={{ fontSize: 12.5, fontWeight: "600", color: p().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                {`${selectedTicket()?.id ?? ""} · ${truncateText(selectedTicket()?.title, 72)}`}
               </Text>
               <MetaTag>{selectedTicket()?.tainted ? "tainted" : "untainted"}</MetaTag>
-              <If when={(selectedTicket()?.artifactDigests.length ?? 0) > 0}>
+              <If when={!selectedIsolated() && Boolean(shortSha(selectedTicket()?.artifactDigests[0]?.sha256))}>
                 <MetaTag>{`sha256:${shortSha(selectedTicket()?.artifactDigests[0]?.sha256)}`}</MetaTag>
               </If>
             </View>
-            <Text style={{ fontSize: 11.5, color: p().inkMuted }}>
+            <Text style={{ fontSize: 11.5, color: p().inkMuted, numberOfLines: 2, textOverflow: "ellipsis" }}>
               {(() => {
                 const cur = selectedTicket();
                 if (!cur) return "";
+                if (isBlindDraftIsolated(cur)) {
+                  return isZh() ? "盲审隔离中 · 完成后揭盲" : "Blind review isolated · revealed on completion";
+                }
                 if (cur.status === "invalidated") {
                   return cur.invalidatedBy
                     ? (isZh()
@@ -245,22 +252,22 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
                       : `Invalidated by upstream ${cur.invalidatedBy} update; only this branch needs rerun.`)
                     : (isZh() ? "上游变更触发局部失效，待重跑。" : "Marked invalidated by upstream update.");
                 }
-                if (cur.kind === "blind_review" && cur.blindVisibility === "isolated") {
-                  return isZh() ? "盲审隔离中 · 提交后揭盲" : "Blind review isolated · revealed on submit";
-                }
-                return cur.blockerReason || cur.retryReason || cur.summary ||
-                  (isZh() ? "点击右侧按钮可直达对应子会话。" : "Open the linked child session on the right.");
+                return truncateText(
+                  cur.blockerReason || cur.retryReason || cur.summary ||
+                  (isZh() ? "点击右侧按钮可直达对应子会话。" : "Open the linked child session on the right."),
+                  180,
+                );
               })()}
             </Text>
           </View>
-          <If when={Boolean(selectedTicket()?.childSessionId && props.onOpenChildSession)}>
+          <If when={!selectedIsolated() && Boolean(selectedTicket()?.childSessionId && props.onOpenChildSession)}>
             <V2Button
-              testID={`dag-open-session-${selectedTicket()?.ticketId ?? ""}`}
+              testID={`dag-open-session-${selectedTicket()?.id ?? ""}`}
               variant="primary"
               size="xs"
               onPress={() => {
                 const cur = selectedTicket();
-                if (cur) props.onOpenChildSession?.(cur);
+                if (cur && !isBlindDraftIsolated(cur)) props.onOpenChildSession?.(cur);
               }}
             >
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>

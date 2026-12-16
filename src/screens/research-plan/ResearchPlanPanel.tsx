@@ -1,8 +1,8 @@
 import { batch, effect, Scroll, signal, Text, View } from "nsh";
 import {
   getResearchPlan,
-  isResearchPlanUpdatedEvent,
   listResearchPlans,
+  parseResearchPlanUpdatedEvent,
   type DroneClient,
   type ResearchPlanSnapshot,
   type ResearchTicketSnapshot,
@@ -28,9 +28,14 @@ import {
   buildFallbackHandoff,
   formatBudgetCompact,
   isAttentionTicket,
+  isBlindDraftIsolated,
+  matchesProjectDir,
   matchesTicketFilter,
   mergePlanUpdate,
+  planStatusTone,
+  reconcilePlanRefresh,
   shortSha,
+  truncateText,
   type ResearchPlanFilterId,
 } from "./research-plan-helpers";
 
@@ -62,29 +67,48 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
   const loadError = signal<string | null>(null);
   const activeChildHandoff = signal<SubagentHandoffSnapshot | null>(null);
   let loadEpoch = 0;
+  let inFlightLivePlanIds = new Set<string>();
+  let needsReconnectRefresh = false;
 
-  const refreshFullSnapshot = async (client: DroneClient, targetPlanId?: string | null) => {
+  const refreshFullSnapshot = async (
+    client: DroneClient,
+    projectDir: string | undefined,
+    targetPlanId?: string | null,
+    preserveCurrentOnStale = true,
+  ) => {
     const epoch = ++loadEpoch;
+    const liveDuringFetch = new Set<string>();
+    inFlightLivePlanIds = liveDuringFetch;
     loading.set(true);
     loadError.set(null);
     try {
-      const listed = await listResearchPlans(client, props.projectDir ? { projectDir: props.projectDir } : undefined);
+      const trimmedDir = projectDir?.trim();
+      const listed = await listResearchPlans(client, trimmedDir ? { projectDir: trimmedDir } : undefined);
       if (epoch !== loadEpoch) return;
       let merged = listed;
-      const focusId = targetPlanId ?? selectedPlanId() ?? props.initialPlanId;
+      const focusId = targetPlanId ?? props.initialPlanId ?? null;
       if (focusId && !merged.some((item) => item.planId === focusId)) {
         const single = await getResearchPlan(client, focusId);
         if (epoch !== loadEpoch) return;
         if (single) merged = [single, ...merged];
       }
+      const nextPlans = preserveCurrentOnStale
+        ? reconcilePlanRefresh(plans(), merged, liveDuringFetch)
+        : reconcilePlanRefresh([], merged, liveDuringFetch);
       batch(() => {
-        plans.set(merged);
+        plans.set(nextPlans);
+        const preferred = focusId ?? selectedPlanId();
         selectedPlanId.set(
-          focusId && merged.some((item) => item.planId === focusId) ? focusId : (merged[0]?.planId ?? null),
+          preferred && nextPlans.some((item) => item.planId === preferred)
+            ? preferred
+            : (nextPlans[0]?.planId ?? null),
         );
       });
     } catch (err) {
-      if (epoch === loadEpoch) loadError.set(err instanceof Error ? err.message : String(err));
+      if (epoch === loadEpoch) {
+        needsReconnectRefresh = true;
+        loadError.set(err instanceof Error ? err.message : String(err));
+      }
     } finally {
       if (epoch === loadEpoch) loading.set(false);
     }
@@ -93,31 +117,39 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
   effect(() => {
     const client = props.client;
     const initId = props.initialPlanId ?? null;
-    void props.projectDir;
+    const activeProjectDir = props.projectDir;
     let alive = true;
-    let sawDisconnect = false;
-    void refreshFullSnapshot(client, initId);
+    needsReconnectRefresh = false;
+    activeChildHandoff.set(null);
+    void refreshFullSnapshot(client, activeProjectDir, initId, false);
 
     const unsubscribe = client.events.subscribe((event) => {
       if (!alive) return;
-      const rawEvent: unknown = event;
-      if (isResearchPlanUpdatedEvent(rawEvent)) {
-        plans.update((prev) => mergePlanUpdate(prev, rawEvent.plan));
-        if (!selectedPlanId()) selectedPlanId.set(rawEvent.plan.planId);
+      const parsed = parseResearchPlanUpdatedEvent(event);
+      if (parsed) {
+        const incoming = parsed.plan;
+        const alreadyTracked = plans().some((item) => item.planId === incoming.planId);
+        if (!alreadyTracked && incoming.planId !== initId && !matchesProjectDir(incoming.projectDir, activeProjectDir)) {
+          return;
+        }
+        inFlightLivePlanIds.add(incoming.planId);
+        plans.update((prev) => mergePlanUpdate(prev, incoming));
+        if (!selectedPlanId()) selectedPlanId.set(incoming.planId);
         return;
       }
       if (event.type === "connection_state") {
         if (event.state === "disconnected" || event.state === "connecting") {
-          sawDisconnect = true;
-        } else if (event.state === "connected" && sawDisconnect) {
-          sawDisconnect = false;
-          void refreshFullSnapshot(client, selectedPlanId());
+          needsReconnectRefresh = true;
+        } else if (event.state === "connected" && needsReconnectRefresh) {
+          needsReconnectRefresh = false;
+          void refreshFullSnapshot(client, activeProjectDir, selectedPlanId() ?? initId, true);
         }
       }
     });
     return () => {
       alive = false;
       loadEpoch += 1;
+      inFlightLivePlanIds = new Set<string>();
       unsubscribe();
     };
   });
@@ -129,25 +161,22 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
   };
 
   const openChildSession = (ticket: ResearchTicketSnapshot) => {
+    if (isBlindDraftIsolated(ticket)) return;
     const childId = ticket.childSessionId;
     if (!childId) return;
     if (props.onOpenChildSession) {
       props.onOpenChildSession(childId, ticket);
       return;
     }
-    const fallback = buildFallbackHandoff(ticket);
-    activeChildHandoff.set(fallback);
-    void props.client.sessions.getChild(childId).then((fresh) => {
-      if (fresh && activeChildHandoff()?.childSessionId === childId) {
-        activeChildHandoff.set({ ...fallback, ...fresh });
-      }
-    }).catch(() => { /* Keep fallback handoff if child messages are not persisted yet. */ });
+    activeChildHandoff.set(buildFallbackHandoff(ticket));
   };
 
   const allTickets = () => activePlan()?.tickets ?? [];
   const filteredTickets = () => allTickets().filter((t) => matchesTicketFilter(t, filter()));
-  const pinnedParamCards = () => filteredTickets().filter((t) => Boolean(t.pendingParamCard));
-  const pinnedBlockers = () => filteredTickets().filter((t) => t.kind === "blocker" || t.status === "blocked");
+  const pinnedParamCards = () =>
+    filteredTickets().filter((t) => !isBlindDraftIsolated(t) && Boolean(t.pendingParamCard));
+  const pinnedBlockers = () =>
+    filteredTickets().filter((t) => !isBlindDraftIsolated(t) && (t.kind === "blocker" || t.status === "blocked"));
 
   const filterItems = (): FilterPillItem[] => {
     const list = allTickets();
@@ -196,7 +225,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
                     size="xs"
                     onPress={() => selectedPlanId.set(item().planId)}
                   >
-                    {item().title}
+                    {truncateText(item().title, 40)}
                   </V2Button>
                 )}
               </Each>
@@ -224,13 +253,17 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
                   style={{ ...surfaceProps("card"), borderRadius: RADIUS.panel, paddingHorizontal: 12, paddingVertical: 10, gap: 8 }}
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1, flexWrap: "wrap" }}>
-                      <Text style={{ fontSize: 14, fontWeight: "600", color: p().ink }}>{activePlan()?.title ?? ""}</Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1, minWidth: 0, flexWrap: "wrap" }}>
+                      <Text style={{ fontSize: 14, fontWeight: "600", color: p().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                        {truncateText(activePlan()?.title, 72)}
+                      </Text>
                       <MetaTag testID="research-plan-storage-badge">
                         {activePlan()?.storageBackend === "jsonl" ? "JSONL" : "SQLite WAL"}
                       </MetaTag>
-                      <MetaTag>{`#${shortSha(activePlan()?.planHash)}`}</MetaTag>
-                      <StatusChip tone={activePlan()?.status === "completed" ? "ok" : activePlan()?.status === "failed" ? "err" : "working"}>
+                      <If when={Boolean(shortSha(activePlan()?.planHash))}>
+                        <MetaTag>{`#${shortSha(activePlan()?.planHash)}`}</MetaTag>
+                      </If>
+                      <StatusChip tone={planStatusTone(activePlan()?.status)}>
                         {activePlan()?.status ?? "active"}
                       </StatusChip>
                     </View>
@@ -268,7 +301,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
                         size="xs"
                         onPress={() => {
                           const pid = activePlan()?.planId;
-                          if (pid) void refreshFullSnapshot(props.client, pid);
+                          void refreshFullSnapshot(props.client, props.projectDir, pid ?? props.initialPlanId, true);
                         }}
                       >
                         <UiIcon name="refresh-cw" size={13} color={p().inkMuted} strokeWidth={1.7} />
@@ -290,10 +323,10 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
                   <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 10, paddingBottom: 16 }}>
                     <If when={pinnedParamCards().length > 0 || pinnedBlockers().length > 0}>
                       <View testID="research-plan-pinned-zone" style={{ gap: 8 }}>
-                        <Each of={pinnedBlockers()} key={(t) => `blk:${t.ticketId}`}>
+                        <Each of={pinnedBlockers()} key={(t) => `blk:${t.id}`}>
                           {(ticket) => <BlockerDecisionCard ticket={ticket()} onOpenChildSession={openChildSession} />}
                         </Each>
-                        <Each of={pinnedParamCards()} key={(t) => `pc:${t.ticketId}`}>
+                        <Each of={pinnedParamCards()} key={(t) => `pc:${t.id}`}>
                           {(ticket) => (
                             <ParameterCardView
                               ticket={ticket()}
@@ -306,7 +339,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
                     </If>
 
                     <View testID="research-plan-ticket-list" style={{ gap: 6 }}>
-                      <Each of={filteredTickets()} key={(t) => t.ticketId}>
+                      <Each of={filteredTickets()} key={(t) => t.id}>
                         {(ticket) => <ResearchTicketRow ticket={ticket()} onOpenChildSession={openChildSession} />}
                       </Each>
                     </View>

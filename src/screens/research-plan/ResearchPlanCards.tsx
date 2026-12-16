@@ -7,13 +7,14 @@ import { MetaTag, StatusChip, UiIcon, V2Button } from "../../primitives";
 import { assistantName, palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import {
   basenamePath,
+  buildParamCardRows,
   diffReasonLabel,
-  formatExcerptPointer,
-  formatParamValue,
+  isBlindDraftIsolated,
   shortSha,
   ticketKindLabel,
   ticketStatusLabel,
   ticketStatusTone,
+  truncateText,
 } from "./research-plan-helpers";
 
 export interface ParameterCardViewProps {
@@ -30,13 +31,16 @@ export interface ParameterCardViewProps {
 export function ParameterCardView(props: ParameterCardViewProps) {
   const isZh = () => language() === "zh";
   const p = () => palette();
-  const frozenId = () => props.ticket.frozenPlanRef?.planId ?? props.card.frozenPlanId;
-  const frozenSha = () => props.ticket.frozenPlanRef?.planSha256 ?? props.card.frozenPlanSha256;
+  const isolated = () => isBlindDraftIsolated(props.ticket);
+  const frozenRef = () => props.ticket.frozenPlanRef ?? props.card.frozenPlanRef;
+  const frozenId = () => frozenRef()?.planId;
+  const frozenSha = () => shortSha(frozenRef()?.planSha256);
   const isFrozen = () => Boolean(frozenId() && frozenSha());
+  const rows = () => (isolated() ? [] : buildParamCardRows(props.card));
 
   return (
     <View
-      testID={props.testID ?? `param-card-${props.ticket.ticketId}`}
+      testID={props.testID ?? `param-card-${props.ticket.id}`}
       style={{
         ...surfaceProps("card"),
         borderRadius: RADIUS.panel,
@@ -47,15 +51,19 @@ export function ParameterCardView(props: ParameterCardViewProps) {
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0, flexWrap: "wrap" }}>
           <UiIcon name="sliders" size={14} color={isFrozen() ? p().ok : p().warn} strokeWidth={1.8} />
-          <Text style={{ fontSize: 13, fontWeight: "600", color: p().ink }}>{props.ticket.title}</Text>
-          <MetaTag>{props.card.domain}</MetaTag>
-          <MetaTag>{props.card.cardId}</MetaTag>
+          <Text style={{ fontSize: 13, fontWeight: "600", color: p().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+            {truncateText(props.ticket.title, 72)}
+          </Text>
+          <If when={Boolean(props.card.domain || props.card.studyId)}>
+            <MetaTag>{truncateText(props.card.domain ?? props.card.studyId, 28)}</MetaTag>
+          </If>
+          <MetaTag>{truncateText(props.card.cardId, 28)}</MetaTag>
         </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           <View
-            testID={`param-card-freeze-badge-${props.ticket.ticketId}`}
+            testID={`param-card-freeze-badge-${props.ticket.id}`}
             style={{
               paddingHorizontal: 7,
               paddingVertical: 2,
@@ -65,13 +73,13 @@ export function ParameterCardView(props: ParameterCardViewProps) {
           >
             <Text style={{ fontSize: 11, fontWeight: "600", color: isFrozen() ? p().ok : p().warn, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
               {isFrozen()
-                ? `${isZh() ? "已冻结 untainted" : "Frozen untainted"} · ${frozenId()} #${shortSha(frozenSha())}`
+                ? `${isZh() ? "已冻结 untainted" : "Frozen untainted"} · ${truncateText(frozenId(), 24)} #${frozenSha()}`
                 : (isZh() ? "待人确认冻结 · 冻结后下游保持 untainted" : "Pending approval · freeze keeps compute untainted")}
             </Text>
           </View>
-          <If when={Boolean(props.ticket.childSessionId && props.onOpenChildSession)}>
+          <If when={!isolated() && Boolean(props.ticket.childSessionId && props.onOpenChildSession)}>
             <V2Button
-              testID={`param-card-open-session-${props.ticket.ticketId}`}
+              testID={`param-card-open-session-${props.ticket.id}`}
               variant="ghost"
               size="xs"
               onPress={() => props.onOpenChildSession?.(props.ticket)}
@@ -82,22 +90,32 @@ export function ParameterCardView(props: ParameterCardViewProps) {
         </View>
       </View>
 
-      <View style={{ borderTopWidth: 1, borderTopColor: p().border, paddingTop: 8, gap: 6 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 }}>
-          <Text style={{ flex: 1.2, fontSize: 11, fontWeight: "600", color: p().inkSubtle }}>{isZh() ? "参数" : "Parameter"}</Text>
-          <Text style={{ flex: 1, fontSize: 11, fontWeight: "600", color: p().inkSubtle }}>{isZh() ? "论文参数" : "Paper"}</Text>
-          <Text style={{ flex: 1, fontSize: 11, fontWeight: "600", color: p().inkSubtle }}>{isZh() ? "本地惯例" : "Local"}</Text>
-          <Text style={{ flex: 1.5, fontSize: 11, fontWeight: "600", color: p().inkSubtle }}>{isZh() ? "差异理由与原文指针" : "Rationale & Excerpt"}</Text>
-        </View>
+      <If
+        when={!isolated()}
+        else={
+          <Text testID={`param-card-blind-banner-${props.ticket.id}`} style={{ fontSize: 11.5, color: p().info }}>
+            {isZh() ? "盲审隔离中 · 完成后揭盲" : "Blind review isolated · revealed on completion"}
+          </Text>
+        }
+      >
+        <View style={{ borderTopWidth: 1, borderTopColor: p().border, paddingTop: 8, gap: 6 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 }}>
+            <Text style={{ flex: 1.2, minWidth: 0, fontSize: 11, fontWeight: "600", color: p().inkSubtle }}>{isZh() ? "参数" : "Parameter"}</Text>
+            <Text style={{ flex: 1, minWidth: 0, fontSize: 11, fontWeight: "600", color: p().inkSubtle }}>{isZh() ? "论文参数" : "Paper"}</Text>
+            <Text style={{ flex: 1, minWidth: 0, fontSize: 11, fontWeight: "600", color: p().inkSubtle }}>{isZh() ? "本地惯例" : "Local"}</Text>
+            <Text style={{ flex: 1.5, minWidth: 0, fontSize: 11, fontWeight: "600", color: p().inkSubtle }}>{isZh() ? "差异理由与原文指针" : "Rationale & Excerpt"}</Text>
+          </View>
 
-        <Each of={props.card.parameters} key={(entry) => entry.name}>
-          {(entry) => {
-            const differs = () =>
-              entry().localConventionValue !== undefined &&
-              formatParamValue(entry().paperValue) !== formatParamValue(entry().localConventionValue);
-            return (
+          <If when={rows().length === 0}>
+            <Text style={{ fontSize: 11.5, color: p().inkSubtle, paddingHorizontal: 4 }}>
+              {isZh() ? "暂无参数条目" : "No parameter entries"}
+            </Text>
+          </If>
+
+          <Each of={rows()} key={(row) => row.key}>
+            {(row) => (
               <View
-                testID={`param-entry-${props.ticket.ticketId}-${entry().name}`}
+                testID={`param-entry-${props.ticket.id}-${row().key}`}
                 style={{
                   flexDirection: "row",
                   alignItems: "flex-start",
@@ -105,35 +123,40 @@ export function ParameterCardView(props: ParameterCardViewProps) {
                   paddingHorizontal: 6,
                   paddingVertical: 6,
                   borderRadius: RADIUS.tag,
-                  backgroundColor: differs() ? p().surfaceSubtle : p().surface,
+                  backgroundColor: row().differs ? p().surfaceSubtle : p().surface,
                 }}
               >
-                <View style={{ flex: 1.2, gap: 2 }}>
-                  <Text style={{ fontSize: 12, fontWeight: "600", color: p().ink }}>{entry().name}</Text>
-                  <Text style={{ fontSize: 11, color: p().primary, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                    {`${isZh() ? "采纳" : "Use"}: ${formatParamValue(entry().selectedValue)}`}
+                <View style={{ flex: 1.2, minWidth: 0, gap: 2 }}>
+                  <Text style={{ fontSize: 12, fontWeight: "600", color: p().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                    {row().key}
+                  </Text>
+                  <Text style={{ fontSize: 11, color: p().primary, fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
+                    {`${isZh() ? "采纳" : "Use"}: ${row().selectedText}`}
                   </Text>
                 </View>
-                <Text style={{ flex: 1, fontSize: 12, color: p().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                  {formatParamValue(entry().paperValue)}
+                <Text style={{ flex: 1, minWidth: 0, fontSize: 12, color: p().ink, fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 2, textOverflow: "ellipsis" }}>
+                  {row().paperText}
                 </Text>
-                <Text style={{ flex: 1, fontSize: 12, color: p().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                  {formatParamValue(entry().localConventionValue)}
+                <Text style={{ flex: 1, minWidth: 0, fontSize: 12, color: p().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 2, textOverflow: "ellipsis" }}>
+                  {row().localText}
                 </Text>
-                <View style={{ flex: 1.5, gap: 2 }}>
-                  <Text style={{ fontSize: 11, fontWeight: "600", color: differs() ? p().warn : p().inkMuted }}>
-                    {diffReasonLabel(entry().diffReasonCode, isZh())}
-                    {entry().diffRationale ? ` · ${entry().diffRationale}` : ""}
-                  </Text>
-                  <Text style={{ fontSize: 11, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                    {formatExcerptPointer(entry().excerpt)}
-                  </Text>
+                <View style={{ flex: 1.5, minWidth: 0, gap: 2 }}>
+                  <If when={Boolean(row().rationale)}>
+                    <Text style={{ fontSize: 11, fontWeight: "600", color: row().differs ? p().warn : p().inkMuted, numberOfLines: 2, textOverflow: "ellipsis" }}>
+                      {diffReasonLabel(row().rationale, isZh())}
+                    </Text>
+                  </If>
+                  <If when={Boolean(row().excerptText)}>
+                    <Text style={{ fontSize: 11, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
+                      {row().excerptText}
+                    </Text>
+                  </If>
                 </View>
               </View>
-            );
-          }}
-        </Each>
-      </View>
+            )}
+          </Each>
+        </View>
+      </If>
     </View>
   );
 }
@@ -148,13 +171,20 @@ export interface BlockerDecisionCardProps {
 export function BlockerDecisionCard(props: BlockerDecisionCardProps) {
   const isZh = () => language() === "zh";
   const p = () => palette();
-  const reason = () =>
-    props.ticket.blockerReason || props.ticket.retryReason || props.ticket.summary ||
-    (isZh() ? "已达返工上限，等待人工裁决。" : "Rework cap reached; awaiting human adjudication.");
+  const isolated = () => isBlindDraftIsolated(props.ticket);
+  const reason = () => {
+    if (isolated()) {
+      return isZh() ? "盲审隔离中 · 完成后揭盲" : "Blind review isolated · revealed on completion";
+    }
+    const raw =
+      props.ticket.blockerReason || props.ticket.retryReason || props.ticket.summary ||
+      (isZh() ? "已达返工上限，等待人工裁决。" : "Rework cap reached; awaiting human adjudication.");
+    return truncateText(raw, 220);
+  };
 
   return (
     <View
-      testID={props.testID ?? `blocker-card-${props.ticket.ticketId}`}
+      testID={props.testID ?? `blocker-card-${props.ticket.id}`}
       style={{
         ...surfaceProps("card"),
         borderRadius: RADIUS.panel,
@@ -166,16 +196,16 @@ export function BlockerDecisionCard(props: BlockerDecisionCardProps) {
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0, flexWrap: "wrap" }}>
           <StatusChip tone="err">{isZh() ? "阻塞升级裁决" : "Escalated Blocker"}</StatusChip>
-          <Text style={{ fontSize: 13, fontWeight: "600", color: p().ink }}>
-            {`${props.ticket.ticketId} · ${props.ticket.title}`}
+          <Text style={{ fontSize: 13, fontWeight: "600", color: p().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+            {`${props.ticket.id} · ${truncateText(props.ticket.title, 72)}`}
           </Text>
           <MetaTag>{`${isZh() ? "返工" : "Rework"} ${props.ticket.reworkRound}/${props.ticket.maxReworkRounds}`}</MetaTag>
         </View>
-        <If when={Boolean(props.ticket.childSessionId && props.onOpenChildSession)}>
+        <If when={!isolated() && Boolean(props.ticket.childSessionId && props.onOpenChildSession)}>
           <V2Button
-            testID={`blocker-open-session-${props.ticket.ticketId}`}
+            testID={`blocker-open-session-${props.ticket.id}`}
             variant="secondary"
             size="xs"
             onPress={() => props.onOpenChildSession?.(props.ticket)}
@@ -184,7 +214,7 @@ export function BlockerDecisionCard(props: BlockerDecisionCardProps) {
           </V2Button>
         </If>
       </View>
-      <Text style={{ fontSize: 12, color: p().ink }}>{reason()}</Text>
+      <Text style={{ fontSize: 12, color: p().ink, numberOfLines: 3, textOverflow: "ellipsis" }}>{reason()}</Text>
     </View>
   );
 }
@@ -200,50 +230,47 @@ export interface ResearchTicketRowProps {
 export function ResearchTicketRow(props: ResearchTicketRowProps) {
   const isZh = () => language() === "zh";
   const p = () => palette();
-  const isBlindIsolated = () => props.ticket.kind === "blind_review" && props.ticket.blindVisibility === "isolated";
-  const canOpen = () => Boolean(props.ticket.childSessionId && props.onOpenChildSession);
+  const isolated = () => isBlindDraftIsolated(props.ticket);
+  const canOpen = () => !isolated() && Boolean(props.ticket.childSessionId && props.onOpenChildSession);
+  const frozenRef = () => (isolated() ? undefined : (props.ticket.frozenPlanRef ?? props.ticket.pendingParamCard?.frozenPlanRef));
+  const frozenSha = () => shortSha(frozenRef()?.planSha256);
+  const visibleArtifacts = () => (isolated() ? [] : props.ticket.artifactDigests.slice(0, 4));
+  const extraArtifacts = () => (isolated() ? 0 : Math.max(0, props.ticket.artifactDigests.length - 4));
+  const depsSummary = () => {
+    const deps = props.ticket.deps;
+    if (deps.length <= 6) return deps.join(", ");
+    return `${deps.slice(0, 6).join(", ")} +${deps.length - 6}`;
+  };
   const statusNote = () => {
+    if (isolated()) return "";
     if (props.ticket.status === "invalidated") {
       return props.ticket.invalidatedBy
         ? (isZh() ? `受上游 ${props.ticket.invalidatedBy} 变更波及，待重跑` : `Invalidated by upstream ${props.ticket.invalidatedBy}; rerun required`)
         : (isZh() ? "上游参数或产物变更，待重跑" : "Upstream changed; rerun required");
     }
-    return props.ticket.blockerReason || props.ticket.retryReason || "";
+    return truncateText(props.ticket.blockerReason || props.ticket.retryReason || "", 180);
   };
 
-  return (
-    <Button
-      testID={props.testID ?? `research-ticket-row-${props.ticket.ticketId}`}
-      disabled={!canOpen()}
-      onPress={() => { if (canOpen()) props.onOpenChildSession?.(props.ticket); }}
-      style={{
-        ...surfaceProps("card"),
-        borderRadius: RADIUS.control,
-        borderColor: props.selected ? p().primary : p().border,
-        paddingHorizontal: 12,
-        paddingVertical: 10,
-        gap: 6,
-        alignItems: "stretch",
-        ...motionTransition("colors", "micro"),
-      }}
-      hoverStyle={canOpen() ? { backgroundColor: p().surfaceHover } : undefined}
-    >
+  const renderContent = () => (
+    <View style={{ gap: 6, flex: 1, minWidth: 0 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1, minWidth: 0 }}>
           <StatusChip tone={ticketStatusTone(props.ticket.status)}>{ticketStatusLabel(props.ticket.status, isZh())}</StatusChip>
           <Text style={{ fontSize: 11, fontWeight: "600", color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-            {props.ticket.ticketId}
+            {props.ticket.id}
           </Text>
-          <Text style={{ fontSize: 13, fontWeight: "600", color: p().ink }}>{props.ticket.title}</Text>
+          <Text style={{ fontSize: 13, fontWeight: "600", color: p().ink, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}>
+            {truncateText(props.ticket.title, 80)}
+          </Text>
         </View>
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
           <MetaTag>{ticketKindLabel(props.ticket.kind, isZh())}</MetaTag>
-          <If when={Boolean(props.ticket.botId)}>
-            <MetaTag>{assistantName(props.ticket.botId!, isZh())}</MetaTag>
+          <If when={Boolean(props.ticket.assigneeBotId)}>
+            <MetaTag>{assistantName(props.ticket.assigneeBotId!, isZh())}</MetaTag>
           </If>
           <View
-            testID={`ticket-taint-badge-${props.ticket.ticketId}`}
+            testID={`ticket-taint-badge-${props.ticket.id}`}
             style={{
               paddingHorizontal: 6,
               paddingVertical: 1,
@@ -254,8 +281,8 @@ export function ResearchTicketRow(props: ResearchTicketRowProps) {
             <Text style={{ fontSize: 10.5, fontWeight: "600", color: props.ticket.tainted ? p().warn : p().ok }}>
               {props.ticket.tainted
                 ? "tainted"
-                : props.ticket.frozenPlanRef
-                  ? `untainted (frozen #${shortSha(props.ticket.frozenPlanRef.planSha256)})`
+                : frozenRef()
+                  ? (frozenSha() ? `untainted (frozen #${frozenSha()})` : "untainted (frozen)")
                   : "untainted"}
             </Text>
           </View>
@@ -265,39 +292,48 @@ export function ResearchTicketRow(props: ResearchTicketRowProps) {
         </View>
       </View>
 
-      <If when={isBlindIsolated()}>
+      <If when={isolated()}>
         <View
-          testID={`ticket-blind-banner-${props.ticket.ticketId}`}
+          testID={`ticket-blind-banner-${props.ticket.id}`}
           style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8, paddingVertical: 4, borderRadius: RADIUS.tag, backgroundColor: p().infoSurface }}
         >
           <UiIcon name="layers" size={12} color={p().info} strokeWidth={1.7} />
           <Text style={{ fontSize: 11, color: p().info, fontWeight: "500" }}>
-            {isZh() ? "盲审隔离中 · 提交后揭盲" : "Blind review isolated · revealed on submit"}
+            {isZh() ? "盲审隔离中 · 完成后揭盲" : "Blind review isolated · revealed on completion"}
           </Text>
         </View>
       </If>
 
-      <If when={!isBlindIsolated() && Boolean(props.ticket.summary)}>
-        <Text style={{ fontSize: 12, color: p().inkMuted }}>{props.ticket.summary}</Text>
+      <If when={!isolated() && Boolean(props.ticket.summary)}>
+        <Text style={{ fontSize: 12, color: p().inkMuted, numberOfLines: 2, textOverflow: "ellipsis" }}>
+          {truncateText(props.ticket.summary, 180)}
+        </Text>
       </If>
 
       <If when={Boolean(statusNote())}>
         <Text
-          testID={`ticket-reason-${props.ticket.ticketId}`}
-          style={{ fontSize: 11.5, color: props.ticket.status === "blocked" || props.ticket.status === "failed" ? p().destructive : p().warn }}
+          testID={`ticket-reason-${props.ticket.id}`}
+          style={{ fontSize: 11.5, color: props.ticket.status === "blocked" || props.ticket.status === "failed" ? p().destructive : p().warn, numberOfLines: 2, textOverflow: "ellipsis" }}
         >
           {statusNote()}
         </Text>
       </If>
 
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexWrap: "wrap", flex: 1 }}>
-          <Each of={props.ticket.artifactDigests} key={(d) => `${d.path}:${d.sha256}`}>
-            {(digest) => <MetaTag>{`${basenamePath(digest().path)} · ${shortSha(digest().sha256)}`}</MetaTag>}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexWrap: "wrap", flex: 1, minWidth: 0 }}>
+          <Each of={visibleArtifacts()} key={(d) => `${d.path}:${d.sha256}`}>
+            {(digest) => {
+              const name = truncateText(basenamePath(digest().path), 28);
+              const sha = shortSha(digest().sha256);
+              return <MetaTag>{sha ? `${name} · ${sha}` : name}</MetaTag>;
+            }}
           </Each>
+          <If when={extraArtifacts() > 0}>
+            <MetaTag>{`+${extraArtifacts()}`}</MetaTag>
+          </If>
           <If when={props.ticket.deps.length > 0}>
-            <Text style={{ fontSize: 11, color: p().inkSubtle }}>
-              {`${isZh() ? "依赖" : "Deps"}: ${props.ticket.deps.join(", ")}`}
+            <Text style={{ fontSize: 11, color: p().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+              {`${isZh() ? "依赖" : "Deps"}: ${depsSummary()}`}
             </Text>
           </If>
         </View>
@@ -308,6 +344,35 @@ export function ResearchTicketRow(props: ResearchTicketRowProps) {
           </View>
         </If>
       </View>
-    </Button>
+    </View>
+  );
+
+  const cardStyle = {
+    ...surfaceProps("card"),
+    borderRadius: RADIUS.control,
+    borderColor: props.selected ? p().primary : p().border,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    alignItems: "stretch" as const,
+  };
+
+  return (
+    <If
+      when={canOpen()}
+      else={
+        <View testID={props.testID ?? `research-ticket-row-${props.ticket.id}`} style={cardStyle}>
+          {renderContent()}
+        </View>
+      }
+    >
+      <Button
+        testID={props.testID ?? `research-ticket-row-${props.ticket.id}`}
+        onPress={() => props.onOpenChildSession?.(props.ticket)}
+        style={{ ...cardStyle, ...motionTransition("colors", "micro") }}
+        hoverStyle={{ backgroundColor: p().surfaceHover }}
+      >
+        {renderContent()}
+      </Button>
+    </If>
   );
 }
