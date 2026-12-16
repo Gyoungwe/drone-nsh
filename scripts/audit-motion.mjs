@@ -1,0 +1,1047 @@
+#!/usr/bin/env node
+/**
+ * Zero-dependency static motion & material guardrail auditor for drone-nsh (Item #509).
+ *
+ * Usage:
+ *   node scripts/audit-motion.mjs --base <sha>          # audit added/modified/untracked files since <sha>
+ *   node scripts/audit-motion.mjs --all                 # audit all production src/ files (+ App.tsx, DroneApp.tsx)
+ *   node scripts/audit-motion.mjs --root <dir> --base <sha>
+ *   node scripts/audit-motion.mjs --json                # machine-readable JSON output
+ *   node scripts/audit-motion.mjs --warn                # report violations without non-zero exit
+ */
+
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_ROOT = path.resolve(__dirname, "..");
+
+export const MAX_CHANGED_FILE_LINES = 400;
+
+export const WEBVIEW_COLOR_ALLOWLIST = new Set([
+  "src/screens/literature/LazyArtifactWebView.tsx",
+  "src/screens/literature/reader-continuous-pdf.ts",
+]);
+
+export const FORBIDDEN_LAYOUT_CONTAINERS = [
+  "WorkbenchShell",
+  "ResizablePanelGroup",
+  "DockArea",
+  "List",
+  "Scroll",
+  "DataTable",
+  "Tree",
+];
+
+const FORBIDDEN_LAYOUT_CONTAINER_RE = new RegExp(
+  `(${FORBIDDEN_LAYOUT_CONTAINERS.join("|")})`,
+  "i",
+);
+
+const RAW_NSH_MOTION_IMPORTS = new Set([
+  "Animated",
+  "createMotion",
+  "createAnimatedValue",
+  "LayoutAnimation",
+]);
+
+const MOTION_INDICATOR_IMPORTS = new Set([
+  "Animated",
+  "createMotion",
+  "createAnimatedValue",
+  "createSpringMotion",
+  "springTo",
+  "motionTransition",
+  "RevealCard",
+  "IconSwap",
+  "SlidingIndicator",
+  "RollingNumber",
+  "BreathingPulse",
+  "HorizonStreamBar",
+  "ToastStack",
+  "Toast",
+  "Sheet",
+]);
+
+const MOVING_OVERLAY_FILES = new Set([
+  "src/primitives/ToastHost.tsx",
+  "src/primitives/EditorialModal.tsx",
+  "src/screens/knowledge/KnowledgeGraphView.tsx",
+  "src/screens/knowledge/KnowledgeGraphOverlays.tsx",
+  "src/screens/knowledge/GraphFocusCard.tsx",
+  "src/screens/settings/UsageBentoRow1.tsx",
+  "src/screens/shell/ActiveSessionTabs.tsx",
+]);
+
+const GLASS_SURFACE_ROLES = new Set(["floating", "pill", "chrome"]);
+const MOTION_GLASS_ROLES = new Set(["floating", "pill"]);
+
+const BANNED_MOTION_PRESETS = new Set([
+  "bounceIn",
+  "popIn",
+  "jello",
+  "rubberBand",
+  "tada",
+  "wiggle",
+  "swing",
+  "heartbeat",
+  "flash",
+  "bob",
+  "float",
+  "sway",
+]);
+
+function toPosix(p) {
+  return p.split(path.sep).join("/");
+}
+
+export function countLines(content) {
+  if (!content) return 0;
+  const lines = content.split("\n");
+  return lines.at(-1) === "" ? lines.length - 1 : lines.length;
+}
+
+export function isTestFile(rel) {
+  return /\.test\.tsx?$/.test(rel) || rel.startsWith("tests/");
+}
+
+export function isAuditableSourceFile(rel) {
+  const posix = toPosix(rel);
+  if (isTestFile(posix)) return false;
+  if (posix === "src/client/protocol.generated.ts") return false;
+  if (posix === "App.tsx" || posix === "DroneApp.tsx") return true;
+  return posix.startsWith("src/") && /\.(ts|tsx)$/.test(posix);
+}
+
+/**
+ * Lightweight TS/TSX lexical masker that preserves exact line numbers & column offsets.
+ *
+ * Returns:
+ * - `noComments`: comments replaced with spaces (preserves strings/templates/regexes & newlines)
+ * - `codeOnly`: comments AND string/template literal text & regexes replaced with spaces
+ *   (preserves `${...}` code expressions inside template literals!)
+ * - `stringTokens`: list of `{ value, start, end, line }` for string/template quasis
+ */
+export function lexSource(source) {
+  const n = source.length;
+  const noComments = new Array(n);
+  const codeOnly = new Array(n);
+  const stringTokens = [];
+
+  let i = 0;
+  let line = 1;
+  let prevSignificant = "";
+  const templateBraceDepths = [];
+
+  const setChar = (idx, ch, maskComment, maskString) => {
+    const isNl = ch === "\n";
+    noComments[idx] = maskComment && !isNl ? " " : ch;
+    codeOnly[idx] = (maskComment || maskString) && !isNl ? " " : ch;
+  };
+
+  const canStartRegex = () => {
+    if (!prevSignificant) return true;
+    return /^[(\[{,;:=\!?&|^~+\-*%<>]$/.test(prevSignificant) ||
+      prevSignificant === "return" ||
+      prevSignificant === "case" ||
+      prevSignificant === "typeof" ||
+      prevSignificant === "void" ||
+      prevSignificant === "in" ||
+      prevSignificant === "of" ||
+      prevSignificant === "=>";
+  };
+
+  while (i < n) {
+    const ch = source[i];
+    const next = i + 1 < n ? source[i + 1] : "";
+
+    // Line comment
+    if (ch === "/" && next === "/") {
+      while (i < n && source[i] !== "\n") {
+        setChar(i, source[i], true, true);
+        i++;
+      }
+      continue;
+    }
+
+    // Block comment
+    if (ch === "/" && next === "*") {
+      setChar(i, ch, true, true);
+      setChar(i + 1, next, true, true);
+      i += 2;
+      while (i < n) {
+        if (source[i] === "\n") line++;
+        if (source[i] === "*" && source[i + 1] === "/") {
+          setChar(i, source[i], true, true);
+          setChar(i + 1, source[i + 1], true, true);
+          i += 2;
+          break;
+        }
+        setChar(i, source[i], true, true);
+        i++;
+      }
+      continue;
+    }
+
+    // Single or double quoted string
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      const start = i;
+      const startLine = line;
+      setChar(i, ch, false, false);
+      i++;
+      let val = "";
+      while (i < n) {
+        const c = source[i];
+        if (c === "\n") line++;
+        if (c === "\\" && i + 1 < n) {
+          setChar(i, c, false, true);
+          setChar(i + 1, source[i + 1], false, true);
+          val += c + source[i + 1];
+          if (source[i + 1] === "\n") line++;
+          i += 2;
+          continue;
+        }
+        if (c === quote) {
+          setChar(i, c, false, false);
+          i++;
+          break;
+        }
+        setChar(i, c, false, true);
+        val += c;
+        i++;
+      }
+      stringTokens.push({ value: val, start, end: i, line: startLine });
+      prevSignificant = quote;
+      continue;
+    }
+
+    // Template literal start or continuation after `${...}`
+    if (ch === "`") {
+      const start = i;
+      const startLine = line;
+      setChar(i, ch, false, false);
+      i++;
+      let val = "";
+      while (i < n) {
+        const c = source[i];
+        if (c === "\n") line++;
+        if (c === "\\" && i + 1 < n) {
+          setChar(i, c, false, true);
+          setChar(i + 1, source[i + 1], false, true);
+          val += c + source[i + 1];
+          if (source[i + 1] === "\n") line++;
+          i += 2;
+          continue;
+        }
+        if (c === "$" && source[i + 1] === "{") {
+          stringTokens.push({ value: val, start, end: i, line: startLine });
+          setChar(i, c, false, false);
+          setChar(i + 1, "{", false, false);
+          i += 2;
+          templateBraceDepths.push(0);
+          prevSignificant = "{";
+          break;
+        }
+        if (c === "`") {
+          stringTokens.push({ value: val, start, end: i + 1, line: startLine });
+          setChar(i, c, false, false);
+          i++;
+          prevSignificant = "`";
+          break;
+        }
+        setChar(i, c, false, true);
+        val += c;
+        i++;
+      }
+      continue;
+    }
+
+    // Track braces inside template `${...}`
+    if (templateBraceDepths.length > 0) {
+      if (ch === "{") {
+        templateBraceDepths[templateBraceDepths.length - 1]++;
+      } else if (ch === "}") {
+        if (templateBraceDepths[templateBraceDepths.length - 1] === 0) {
+          templateBraceDepths.pop();
+          setChar(i, ch, false, false);
+          i++;
+          // Resume template literal tail
+          const start = i;
+          const startLine = line;
+          let val = "";
+          while (i < n) {
+            const c = source[i];
+            if (c === "\n") line++;
+            if (c === "\\" && i + 1 < n) {
+              setChar(i, c, false, true);
+              setChar(i + 1, source[i + 1], false, true);
+              val += c + source[i + 1];
+              if (source[i + 1] === "\n") line++;
+              i += 2;
+              continue;
+            }
+            if (c === "$" && source[i + 1] === "{") {
+              stringTokens.push({ value: val, start, end: i, line: startLine });
+              setChar(i, c, false, false);
+              setChar(i + 1, "{", false, false);
+              i += 2;
+              templateBraceDepths.push(0);
+              prevSignificant = "{";
+              break;
+            }
+            if (c === "`") {
+              stringTokens.push({ value: val, start, end: i + 1, line: startLine });
+              setChar(i, c, false, false);
+              i++;
+              prevSignificant = "`";
+              break;
+            }
+            setChar(i, c, false, true);
+            val += c;
+            i++;
+          }
+          continue;
+        }
+        templateBraceDepths[templateBraceDepths.length - 1]--;
+      }
+    }
+
+    // Regex literal
+    if (ch === "/" && next !== "/" && next !== "*" && canStartRegex()) {
+      // Avoid confusing JSX closing tags `</View>`
+      if (prevSignificant !== "<") {
+        setChar(i, ch, false, false);
+        i++;
+        let inClass = false;
+        while (i < n && source[i] !== "\n") {
+          const c = source[i];
+          if (c === "\\" && i + 1 < n) {
+            setChar(i, c, false, true);
+            setChar(i + 1, source[i + 1], false, true);
+            i += 2;
+            continue;
+          }
+          if (c === "[") inClass = true;
+          else if (c === "]") inClass = false;
+          else if (c === "/" && !inClass) {
+            setChar(i, c, false, false);
+            i++;
+            while (i < n && /[a-z]/i.test(source[i])) {
+              setChar(i, source[i], false, true);
+              i++;
+            }
+            break;
+          }
+          setChar(i, c, false, true);
+          i++;
+        }
+        prevSignificant = "/";
+        continue;
+      }
+    }
+
+    // Normal code character
+    if (ch === "\n") line++;
+    setChar(i, ch, false, false);
+
+    if (/[A-Za-z_$]/.test(ch)) {
+      let j = i + 1;
+      while (j < n && /[A-Za-z0-9_$]/.test(source[j])) {
+        setChar(j, source[j], false, false);
+        j++;
+      }
+      prevSignificant = source.slice(i, j);
+      i = j;
+      continue;
+    }
+
+    if (ch === "=" && next === ">") {
+      setChar(i + 1, next, false, false);
+      prevSignificant = "=>";
+      i += 2;
+      continue;
+    }
+
+    if (!/\s/.test(ch)) {
+      prevSignificant = ch;
+    }
+    i++;
+  }
+
+  return {
+    noComments: noComments.join(""),
+    codeOnly: codeOnly.join(""),
+    stringTokens,
+  };
+}
+
+function indexToLine(source, index) {
+  let line = 1;
+  for (let i = 0; i < index && i < source.length; i++) {
+    if (source[i] === "\n") line++;
+  }
+  return line;
+}
+
+function findPragmaNear(rawLines, lineNum, pragma) {
+  const start = Math.max(0, lineNum - 3); // up to 2 lines above + same line
+  const end = Math.min(rawLines.length - 1, lineNum - 1);
+  for (let i = start; i <= end; i++) {
+    if (rawLines[i].includes(pragma)) return rawLines[i];
+  }
+  return null;
+}
+
+function hasPragmaNear(rawLines, lineNum, pragma) {
+  return findPragmaNear(rawLines, lineNum, pragma) !== null;
+}
+
+function checkLocalLayoutPragma(rawLines, lineNum) {
+  const pragmaLine = findPragmaNear(rawLines, lineNum, "motion-audit: local-layout");
+  if (!pragmaLine) {
+    return { ok: false, reason: "requires `// motion-audit: local-layout` pragma within 2 lines above" };
+  }
+  const boundMatch = pragmaLine.match(/<=\s*(\d+)/);
+  if (boundMatch && Number(boundMatch[1]) > 12) {
+    return {
+      ok: false,
+      reason: `local-layout child bound <=${boundMatch[1]} exceeds maximum allowed 12`,
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * Parse ES import statements from comment-stripped source to track direct & aliased bindings.
+ */
+function parseImports(noComments) {
+  const named = []; // { imported, local, source, index }
+  const namespaces = []; // { local, source, index }
+
+  // Named imports: import { a, b as c, type d } from "pkg"
+  const namedRe = /\bimport\s+(?!type\b)(?:[A-Za-z_$][\w$]*\s*,\s*)?\{([^}]*)\}\s*from\s*["']([^"']+)["']/g;
+  let m;
+  while ((m = namedRe.exec(noComments)) !== null) {
+    const specifiers = m[1];
+    const fromSource = m[2];
+    for (const part of specifiers.split(",")) {
+      const cleaned = part.trim();
+      if (!cleaned || /^type\s+/.test(cleaned)) continue;
+      const asMatch = cleaned.match(/^([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)$/);
+      if (asMatch) {
+        named.push({ imported: asMatch[1], local: asMatch[2], source: fromSource, index: m.index });
+      } else if (/^[A-Za-z_$][\w$]*$/.test(cleaned)) {
+        named.push({ imported: cleaned, local: cleaned, source: fromSource, index: m.index });
+      }
+    }
+  }
+
+  // Namespace imports: import * as ns from "pkg"
+  const nsRe = /\bimport\s+\*\s+as\s+([A-Za-z_$][\w$]*)\s+from\s*["']([^"']+)["']/g;
+  while ((m = nsRe.exec(noComments)) !== null) {
+    namespaces.push({ local: m[1], source: m[2], index: m.index });
+  }
+
+  return { named, namespaces };
+}
+
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Audit a single file's source text and return an array of structured violations.
+ */
+export function auditSource(relPath, content, options = {}) {
+  const rel = toPosix(relPath);
+  const violations = [];
+  const rawLines = content.split("\n");
+  const { noComments, codeOnly, stringTokens } = lexSource(content);
+  const imports = parseImports(noComments);
+
+  const isThemeFile = rel.startsWith("src/theme/");
+  const isMotionFile = rel.startsWith("src/motion/");
+  const isColorAllowlisted = isThemeFile || WEBVIEW_COLOR_ALLOWLIST.has(rel);
+
+  const add = (rule, line, message) => {
+    violations.push({ file: rel, line, rule, message });
+  };
+
+  // ---------------------------------------------------------------------------
+  // Rule 1: Line count limit (<= 400 for changed/new production files)
+  // ---------------------------------------------------------------------------
+  if (options.checkLineLimit) {
+    const lineCount = countLines(content);
+    const limit = options.maxLines ?? MAX_CHANGED_FILE_LINES;
+    if (lineCount > limit) {
+      add(
+        "max-file-lines",
+        lineCount,
+        `File has ${lineCount} lines (limit ${limit} for added/modified files in Item #509)`,
+      );
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rule 2: Zero ignoreReduceMotion anywhere
+  // ---------------------------------------------------------------------------
+  for (const m of codeOnly.matchAll(/\bignoreReduceMotion\b/g)) {
+    add(
+      "no-ignore-reduce-motion",
+      indexToLine(content, m.index),
+      "Forbidden `ignoreReduceMotion` usage; all animations must respect reduceMotion()",
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rule 3: Zero LayoutAnimation / LayoutAnimation.configureNext (direct + aliased)
+  // ---------------------------------------------------------------------------
+  const layoutAliases = new Set(["LayoutAnimation"]);
+  for (const imp of imports.named) {
+    if (imp.imported === "LayoutAnimation") {
+      layoutAliases.add(imp.local);
+      add(
+        "no-global-layout-animation",
+        indexToLine(content, imp.index),
+        `Forbidden import of LayoutAnimation${imp.local !== imp.imported ? ` as ${imp.local}` : ""} (causes global layout jank #2066)`,
+      );
+    }
+  }
+  for (const alias of layoutAliases) {
+    const re = new RegExp(`\\b${escapeRegExp(alias)}\\s*\\.\\s*configureNext\\b`, "g");
+    for (const m of codeOnly.matchAll(re)) {
+      add(
+        "no-global-layout-animation",
+        indexToLine(content, m.index),
+        `Forbidden global ${alias}.configureNext() call`,
+      );
+    }
+  }
+  for (const ns of imports.namespaces) {
+    if (ns.source === "nsh") {
+      const re = new RegExp(`\\b${escapeRegExp(ns.local)}\\s*\\.\\s*LayoutAnimation\\b`, "g");
+      for (const m of codeOnly.matchAll(re)) {
+        add(
+          "no-global-layout-animation",
+          indexToLine(content, m.index),
+          `Forbidden namespace access ${ns.local}.LayoutAnimation`,
+        );
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rule 4: Raw nsh motion primitives outside src/motion/** (direct + aliased)
+  // ---------------------------------------------------------------------------
+  if (!isMotionFile) {
+    for (const imp of imports.named) {
+      if (imp.source === "nsh" && RAW_NSH_MOTION_IMPORTS.has(imp.imported)) {
+        if (imp.imported === "LayoutAnimation") continue; // already reported above
+        add(
+          "no-raw-nsh-motion-import",
+          indexToLine(content, imp.index),
+          `Raw nsh motion import \`${imp.imported}\` outside src/motion/**; route through src/motion`,
+        );
+      }
+    }
+    for (const ns of imports.namespaces) {
+      if (ns.source === "nsh") {
+        for (const sym of ["Animated", "createMotion", "createAnimatedValue"]) {
+          const re = new RegExp(`\\b${escapeRegExp(ns.local)}\\s*\\.\\s*${sym}\\b`, "g");
+          for (const m of codeOnly.matchAll(re)) {
+            add(
+              "no-raw-nsh-motion-import",
+              indexToLine(content, m.index),
+              `Raw nsh motion access \`${ns.local}.${sym}\` outside src/motion/**; route through src/motion`,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rule 5: Restricted animateLayout / animateLocalLayout
+  // ---------------------------------------------------------------------------
+  const animateLocalAliases = new Set(["animateLocalLayout"]);
+  for (const imp of imports.named) {
+    if (imp.imported === "animateLocalLayout") {
+      animateLocalAliases.add(imp.local);
+    }
+  }
+
+  const fileBaseName = path.basename(rel, path.extname(rel));
+  const isForbiddenContainerFile = FORBIDDEN_LAYOUT_CONTAINER_RE.test(fileBaseName);
+
+  // 5a. Raw .animateLayout( calls
+  for (const m of codeOnly.matchAll(/([A-Za-z_$][\w$.]*)?\s*\.\s*animateLayout\s*\(/g)) {
+    const lineNum = indexToLine(content, m.index);
+    const receiver = m[1] || "";
+
+    // Inside src/motion/**, allow the audited wrapper implementation itself
+    if (isMotionFile && /\bfunction\s+animateLocalLayout\b/.test(codeOnly)) {
+      continue;
+    }
+
+    if (isForbiddenContainerFile || FORBIDDEN_LAYOUT_CONTAINER_RE.test(receiver)) {
+      add(
+        "restricted-animate-layout",
+        lineNum,
+        `Forbidden .animateLayout() on/inside container \`${receiver || fileBaseName}\` (prohibited container list)`,
+      );
+      continue;
+    }
+
+    const pragmaCheck = checkLocalLayoutPragma(rawLines, lineNum);
+    if (!pragmaCheck.ok) {
+      add(
+        "restricted-animate-layout",
+        lineNum,
+        `Unapproved .animateLayout() call; ${pragmaCheck.reason}`,
+      );
+    }
+  }
+
+  // 5b. animateLocalLayout(...) calls (direct + aliased)
+  for (const alias of animateLocalAliases) {
+    const re = new RegExp(`\\b${escapeRegExp(alias)}\\s*\\(([^)\\n]{0,120})`, "g");
+    for (const m of codeOnly.matchAll(re)) {
+      const prefix = codeOnly.slice(Math.max(0, m.index - 24), m.index);
+      if (/\bfunction\s+$/.test(prefix)) continue; // skip declaration
+      const lineNum = indexToLine(content, m.index);
+      const argsPreview = m[1] || "";
+
+      if (isForbiddenContainerFile || FORBIDDEN_LAYOUT_CONTAINER_RE.test(argsPreview)) {
+        add(
+          "restricted-animate-layout",
+          lineNum,
+          `Forbidden ${alias}() targeting prohibited container (${argsPreview.trim() || fileBaseName})`,
+        );
+        continue;
+      }
+
+      const pragmaCheck = checkLocalLayoutPragma(rawLines, lineNum);
+      if (!pragmaCheck.ok) {
+        add(
+          "restricted-animate-layout",
+          lineNum,
+          `Unapproved ${alias}() call; ${pragmaCheck.reason}`,
+        );
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rule 6: Forbidden transitionProperty ("all" | "filter" | "backdrop-filter")
+  // ---------------------------------------------------------------------------
+  const tpObjRe = /\btransitionProperty\s*:\s*["'`]([^"'`]*)["'`]/g;
+  for (const m of noComments.matchAll(tpObjRe)) {
+    const val = m[1];
+    if (/\b(all|filter|backdrop-filter)\b/i.test(val)) {
+      add(
+        "no-forbidden-transition-property",
+        indexToLine(content, m.index),
+        `Forbidden transitionProperty value "${val}" (never transition "all" or "filter")`,
+      );
+    }
+  }
+
+  const tpArrRe = /\btransitionProperty\s*:\s*\[([^\]]*)\]/g;
+  for (const m of noComments.matchAll(tpArrRe)) {
+    if (/["'`][^"'`]*\b(all|filter|backdrop-filter)\b[^"'`]*["'`]/i.test(m[1])) {
+      add(
+        "no-forbidden-transition-property",
+        indexToLine(content, m.index),
+        `Forbidden transitionProperty array containing "all" or "filter"`,
+      );
+    }
+  }
+
+  const motionTransAliases = new Set(["motionTransition"]);
+  for (const imp of imports.named) {
+    if (imp.imported === "motionTransition") motionTransAliases.add(imp.local);
+  }
+  for (const alias of motionTransAliases) {
+    const re = new RegExp(`\\b${escapeRegExp(alias)}\\s*\\(([^)\\n]{0,160})`, "g");
+    for (const m of noComments.matchAll(re)) {
+      const args = m[1];
+      if (/["'`][^"'`]*\b(all|filter|backdrop-filter)\b[^"'`]*["'`]/i.test(args)) {
+        add(
+          "no-forbidden-transition-property",
+          indexToLine(content, m.index),
+          `Forbidden ${alias}() argument containing "all" or "filter"`,
+        );
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rule 7: Glass & Blur penetration in motion / animated surfaces
+  // ---------------------------------------------------------------------------
+  const hasMotionPrimitives =
+    isMotionFile ||
+    MOVING_OVERLAY_FILES.has(rel) ||
+    imports.named.some((imp) => MOTION_INDICATOR_IMPORTS.has(imp.imported)) ||
+    /\b(transitionProperty|transitionDuration|transitionTimingFunction)\s*:/.test(codeOnly);
+
+  if (!isThemeFile) {
+    // 7a. Direct filter: "...blur(..." outside src/theme/**
+    for (const m of noComments.matchAll(/\bfilter\s*:\s*["'`]([^"'`]*blur\s*\([^"'`]*)["'`]/gi)) {
+      add(
+        "no-motion-blur-glass",
+        indexToLine(content, m.index),
+        `Forbidden blur filter "${m[1]}" outside src/theme/**`,
+      );
+    }
+
+    // 7b. Direct backdropFilter / glassEffect outside src/theme/**
+    for (const m of codeOnly.matchAll(/\b(backdropFilter|glassEffect)\s*:/g)) {
+      const lineNum = indexToLine(content, m.index);
+      if (hasMotionPrimitives || !hasPragmaNear(rawLines, lineNum, "motion-audit: static-glass")) {
+        add(
+          "no-motion-blur-glass",
+          lineNum,
+          `Forbidden direct \`${m[1]}\` outside src/theme/**${hasMotionPrimitives ? " in animated/overlay component" : " (use theme surface helper or annotate static-glass)"}`,
+        );
+      }
+    }
+
+    // 7c. Direct & indirect surfaceProps("floating" | "pill" | "chrome") usage
+    const surfacePropsAliases = new Set(["surfaceProps"]);
+    const themeNamespaces = new Set();
+    for (const imp of imports.named) {
+      if (imp.imported === "surfaceProps") {
+        surfacePropsAliases.add(imp.local);
+      }
+    }
+    for (const ns of imports.namespaces) {
+      if (/(?:^|\/)theme(?:\/|$)/.test(ns.source)) {
+        themeNamespaces.add(ns.local);
+      }
+    }
+
+    // Collect simple string constants (e.g. `const ROLE = "floating"`) for indirect surfaceProps(ROLE) calls
+    const stringConsts = new Map();
+    for (const m of noComments.matchAll(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*["'`]([A-Za-z0-9_-]+)["'`]/g)) {
+      stringConsts.set(m[1], m[2]);
+    }
+
+    // Collect call regexes for surfaceProps (direct, aliased, namespace)
+    const spPatterns = [
+      ...[...surfacePropsAliases].map((a) => `\\b${escapeRegExp(a)}`),
+      ...[...themeNamespaces].map((ns) => `\\b${escapeRegExp(ns)}\\s*\\.\\s*surfaceProps`),
+    ];
+    const spCallRe = new RegExp(
+      `(?:${spPatterns.join("|")})\\s*\\(\\s*(?:["'\`]([A-Za-z0-9_-]+)["'\`]|([A-Za-z_$][\\w$]*))`,
+      "g",
+    );
+
+    // Track local variables/functions that capture glass surfaceProps("floating"|"pill")
+    const glassHolders = new Map(); // varName -> { role, line }
+    const spCalls = [];
+    for (const m of noComments.matchAll(spCallRe)) {
+      const role = m[1] || stringConsts.get(m[2]);
+      if (!role) continue;
+      const lineNum = indexToLine(content, m.index);
+      spCalls.push({ role, line: lineNum, index: m.index });
+
+      if (MOTION_GLASS_ROLES.has(role)) {
+        // Check if assigned to a const/let/var or returned by a helper function
+        const before = noComments.slice(Math.max(0, m.index - 80), m.index);
+        const varAssign = before.match(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:\{[^}]*\.\.\.\s*)?$/);
+        if (varAssign) {
+          glassHolders.set(varAssign[1], { role, line: lineNum });
+        }
+        const fnReturn = before.match(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\([^)]*\)[^{]*\{\s*return\s*(?:\{[^}]*\.\.\.\s*)?$/);
+        if (fnReturn) {
+          glassHolders.set(fnReturn[1], { role, line: lineNum });
+        }
+      }
+    }
+
+    for (const call of spCalls) {
+      if (!GLASS_SURFACE_ROLES.has(call.role)) continue; // floatingSolid, pillTrack, stage, panel, card => SAFE
+      const isStaticGlassPragma = hasPragmaNear(rawLines, call.line, "motion-audit: static-glass");
+
+      if (hasMotionPrimitives) {
+        if (MOTION_GLASS_ROLES.has(call.role) && !isStaticGlassPragma) {
+          add(
+            "no-motion-blur-glass",
+            call.line,
+            `Animated/overlay component uses glass surfaceProps("${call.role}"); switch to "floatingSolid" or "pillTrack" (0 dynamic blur)`,
+          );
+        } else if (call.role === "chrome" && MOVING_OVERLAY_FILES.has(rel) && !isStaticGlassPragma) {
+          add(
+            "no-motion-blur-glass",
+            call.line,
+            `Moving overlay uses glass surfaceProps("chrome"); switch to solid surface or annotate static-glass`,
+          );
+        }
+      }
+    }
+
+    // Check indirect penetration: a variable holding glass surfaceProps passed into motion/animated JSX
+    if (glassHolders.size > 0 && hasMotionPrimitives) {
+      for (const [holder, info] of glassHolders) {
+        // Already flagged at the surfaceProps() call site unless the call site had static-glass pragma
+        // If call site had static-glass pragma but is spread into a motion component, still catch it!
+        const spreadRe = new RegExp(`\\.\\.\\.${escapeRegExp(holder)}\\b|style=\\{\\s*${escapeRegExp(holder)}\\b`, "g");
+        for (const m of codeOnly.matchAll(spreadRe)) {
+          const useLine = indexToLine(content, m.index);
+          const alreadyReportedAtDecl = violations.some(
+            (v) => v.rule === "no-motion-blur-glass" && v.line === info.line,
+          );
+          if (!alreadyReportedAtDecl && !hasPragmaNear(rawLines, useLine, "motion-audit: static-glass")) {
+            add(
+              "no-motion-blur-glass",
+              useLine,
+              `Indirect glass penetration: \`${holder}\` (from surfaceProps("${info.role}") at L${info.line}) applied in animated/overlay component`,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rule 8: Hardcoded hex / rgb / hsl colors outside src/theme/** (+ WebView allowlist)
+  // ---------------------------------------------------------------------------
+  if (!isColorAllowlisted) {
+    for (const tok of stringTokens) {
+      const val = tok.value.trim();
+      // Exact hex color string literal: "#fff", "#ffff", "#1e293b", "#1e293bcc"
+      const exactHex = val.match(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/);
+      if (exactHex) {
+        add(
+          "no-hardcoded-color",
+          tok.line,
+          `Hardcoded hex color \`${exactHex[0]}\` outside src/theme/**; use theme tokens`,
+        );
+        continue;
+      }
+      // Embedded 6/8-digit hex or CSS-context 3/4-digit hex (avoids false positives like "Item #509")
+      const embeddedHex =
+        val.match(/(?:^|[^A-Za-z0-9_&])#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![0-9a-fA-F\w])/) ||
+        val.match(/(?:color|background|border|fill|stroke|solid|gradient\s*\([^)]*)\s*[:=(,]?\s*(#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}))(?![0-9a-fA-F\w])/i);
+      if (embeddedHex) {
+        const matched = (embeddedHex[1] || embeddedHex[0]).replace(/^[^#]*/, "");
+        add(
+          "no-hardcoded-color",
+          tok.line,
+          `Hardcoded hex color \`${matched}\` outside src/theme/**; use theme tokens`,
+        );
+        continue;
+      }
+      // rgb() / rgba() / hsl() / hsla()
+      const fnMatch = val.match(/\b(rgba?|hsla?)\s*\([^)]*\)/i);
+      if (fnMatch) {
+        add(
+          "no-hardcoded-color",
+          tok.line,
+          `Hardcoded CSS color \`${fnMatch[0]}\` outside src/theme/**; use theme tokens`,
+        );
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rule 9: Banned flashy/bouncy motion presets
+  // ---------------------------------------------------------------------------
+  for (const m of noComments.matchAll(
+    /\b(?:preset|motion|animation|enter|exit|name)\s*:\s*["'`]([A-Za-z]+)["'`]/g,
+  )) {
+    if (BANNED_MOTION_PRESETS.has(m[1])) {
+      add(
+        "no-bouncy-motion-preset",
+        indexToLine(content, m.index),
+        `Forbidden flashy/bouncy motion preset "${m[1]}"`,
+      );
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rule 10: src/motion/** internal invariants (no JS frame loops, reduceMotion gating)
+  // ---------------------------------------------------------------------------
+  if (isMotionFile) {
+    for (const m of codeOnly.matchAll(/\b(setInterval|requestAnimationFrame)\b/g)) {
+      add(
+        "no-js-frame-loop",
+        indexToLine(content, m.index),
+        `Forbidden \`${m[1]}\` inside src/motion/** (causes QuickJS GC hitch #5393)`,
+      );
+    }
+
+    const usesManualAnimated =
+      /\bAnimated\s*\./.test(codeOnly) ||
+      /\bcreateAnimatedValue\s*\(/.test(codeOnly) ||
+      /\.\s*(spring|timing)\s*\(/.test(codeOnly);
+
+    if (usesManualAnimated) {
+      const hasReduceGate = /\b(reduceMotion|motionAllowed|prefersReducedMotion)\b/.test(codeOnly);
+      if (!hasReduceGate) {
+        add(
+          "motion-reduce-gating",
+          1,
+          "File in src/motion/** uses Animated/spring/timing without referencing reduceMotion() or motionAllowed()",
+        );
+      }
+    }
+  }
+
+  return violations;
+}
+
+function walkFiles(dir, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkFiles(full, out);
+    } else if (/\.(ts|tsx)$/.test(entry.name)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+function getChangedFilesFromGit(root, baseRef) {
+  const files = new Set();
+
+  // Committed + staged + unstaged diff vs baseRef
+  const diffOut = execFileSync(
+    "git",
+    ["diff", "--name-only", "--diff-filter=ACMR", baseRef],
+    { cwd: root, encoding: "utf8" },
+  );
+  for (const line of diffOut.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed) files.add(toPosix(trimmed));
+  }
+
+  // Untracked files
+  const untrackedOut = execFileSync(
+    "git",
+    ["ls-files", "--others", "--exclude-standard"],
+    { cwd: root, encoding: "utf8" },
+  );
+  for (const line of untrackedOut.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed) files.add(toPosix(trimmed));
+  }
+
+  return [...files].sort();
+}
+
+export function auditRepository({
+  root = DEFAULT_ROOT,
+  base = null,
+  all = false,
+  maxLines = MAX_CHANGED_FILE_LINES,
+} = {}) {
+  const absRoot = path.resolve(root);
+  let targetRelFiles = [];
+  let changedSet = new Set();
+
+  if (base) {
+    const changed = getChangedFilesFromGit(absRoot, base);
+    changedSet = new Set(changed);
+    if (!all) {
+      targetRelFiles = changed.filter(isAuditableSourceFile);
+    }
+  }
+
+  if (all || !base) {
+    const srcFiles = walkFiles(path.join(absRoot, "src")).map((f) =>
+      toPosix(path.relative(absRoot, f)),
+    );
+    for (const rootEntry of ["App.tsx", "DroneApp.tsx"]) {
+      if (fs.existsSync(path.join(absRoot, rootEntry))) {
+        srcFiles.push(rootEntry);
+      }
+    }
+    targetRelFiles = [...new Set(srcFiles)].filter(isAuditableSourceFile).sort();
+  }
+
+  const violations = [];
+  for (const rel of targetRelFiles) {
+    const absPath = path.join(absRoot, rel);
+    if (!fs.existsSync(absPath)) continue;
+    const content = fs.readFileSync(absPath, "utf8");
+    const checkLineLimit = base ? changedSet.has(rel) : false;
+    const fileViolations = auditSource(rel, content, { checkLineLimit, maxLines });
+    violations.push(...fileViolations);
+  }
+
+  return {
+    root: absRoot,
+    base,
+    mode: all ? "all" : base ? "diff" : "all",
+    filesScanned: targetRelFiles.length,
+    files: targetRelFiles,
+    violations,
+  };
+}
+
+function parseCliArgs(argv) {
+  const opts = {
+    root: DEFAULT_ROOT,
+    base: null,
+    all: false,
+    json: false,
+    warn: false,
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--base" && i + 1 < argv.length) {
+      opts.base = argv[++i];
+    } else if (arg.startsWith("--base=")) {
+      opts.base = arg.slice("--base=".length);
+    } else if (arg === "--root" && i + 1 < argv.length) {
+      opts.root = argv[++i];
+    } else if (arg.startsWith("--root=")) {
+      opts.root = arg.slice("--root=".length);
+    } else if (arg === "--all") {
+      opts.all = true;
+    } else if (arg === "--json") {
+      opts.json = true;
+    } else if (arg === "--warn") {
+      opts.warn = true;
+    } else if (arg === "--help" || arg === "-h") {
+      console.log(
+        "Usage: node scripts/audit-motion.mjs [--base <sha>] [--root <dir>] [--all] [--json] [--warn]",
+      );
+      process.exit(0);
+    }
+  }
+  return opts;
+}
+
+const isMain =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMain) {
+  const opts = parseCliArgs(process.argv.slice(2));
+  const report = auditRepository(opts);
+
+  if (opts.json) {
+    console.log(JSON.stringify(report, null, 2));
+  } else if (report.violations.length > 0) {
+    console.error(
+      `Motion audit found ${report.violations.length} violation(s) across ${report.filesScanned} file(s):`,
+    );
+    for (const v of report.violations) {
+      console.error(`  - [${v.rule}] ${v.file}:${v.line} — ${v.message}`);
+    }
+  } else {
+    console.log(
+      `Motion audit passed: ${report.filesScanned} file(s) verified (${report.mode}${report.base ? ` vs ${report.base}` : ""}), 0 violations.`,
+    );
+  }
+
+  if (report.violations.length > 0 && !opts.warn) {
+    process.exit(1);
+  }
+}
