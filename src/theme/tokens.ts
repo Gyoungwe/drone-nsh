@@ -96,6 +96,18 @@ export interface TerminalThemeTokens {
   ];
 }
 
+/** Semantic graph tokens for KnowledgeGraphView (cluster palette & Karpathy Wiki health states, zero cold blue). */
+export interface GraphThemeTokens {
+  readonly clusterPalette: readonly [string, string, string, string, string, string];
+  readonly health: {
+    readonly hub: string;
+    readonly healthy: string;
+    readonly uncited: string;
+    readonly orphan: string;
+    readonly isolated: string;
+  };
+}
+
 /** Semantic palette for Drone v0.41 ("Warm Alabaster" & "Soft Light Glass"). */
 export interface SemanticPalette {
   readonly scheme: "light";
@@ -152,6 +164,7 @@ export interface SemanticPalette {
     readonly silhouette: string;
   };
   readonly terminalTheme: TerminalThemeTokens;
+  readonly graph: GraphThemeTokens;
 }
 
 /** 5-level OKLab Warm Alabaster heatmap scale (linen -> botanical pine). */
@@ -278,6 +291,16 @@ export const WARM_ALABASTER_PALETTE: SemanticPalette = {
     silhouette: "#7A766B",
   },
   terminalTheme: WARM_ALABASTER_TERMINAL_THEME,
+  graph: {
+    clusterPalette: ["#2F6655", "#B86646", "#BC863E", "#866882", "#8A6444", "#757068"],
+    health: {
+      hub: "#2F6655",
+      healthy: "#4B8672",
+      uncited: "#B47422",
+      orphan: "#B83B3B",
+      isolated: "#A5A095",
+    },
+  },
 };
 
 /** Preset B: Soft Light Glass (macOS 26/27 native Liquid Glass chrome + warm Editorial Terracotta stage). */
@@ -332,6 +355,16 @@ export const LIGHT_GLASS_PALETTE: SemanticPalette = {
     silhouette: "#7A736B",
   },
   terminalTheme: LIGHT_GLASS_TERMINAL_THEME,
+  graph: {
+    clusterPalette: ["#B05B3D", "#4A7C65", "#BE893F", "#89677D", "#7A736B", "#9A4A2E"],
+    health: {
+      hub: "#A65438",
+      healthy: "#3C735B",
+      uncited: "#B47422",
+      orphan: "#B83B3B",
+      isolated: "#A8A298",
+    },
+  },
 };
 
 /** Backward-compatible static light palette alias (Warm Alabaster). */

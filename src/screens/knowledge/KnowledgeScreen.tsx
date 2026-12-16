@@ -831,14 +831,14 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
           style={{ flex: 1, minHeight: 0, flexDirection: isWideStage() ? "row" : "column", gap: PAGE.gap }}
         >
           <If when={activeTab() === "graph" && !noVaultBound()}>
-            <View style={{ flex: isWideStage() ? 1.15 : 1, minWidth: 0, minHeight: 360 }}>
+            <View style={{ flex: 1, minWidth: 0, minHeight: 360 }}>
               <KnowledgeGraphView
                 client={props.client}
                 nodes={treeNodes()}
                 selectedPath={selectedPath()}
                 onOpenNote={(path) => {
                   void loadNote(path);
-                  if (!isWideStage()) activeTab.set("vault");
+                  activeTab.set("vault");
                 }}
                 onCiteNote={props.onOpenInConversation}
               />
@@ -879,7 +879,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
               />
             </View>
           </If>
-          <If when={activeTab() === "vault" || isWideStage() || noVaultBound()}>
+          <If when={activeTab() === "vault" || noVaultBound()}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <KnowledgeEditor
                 active={props.active} vaultPath={activeVault()?.path}
