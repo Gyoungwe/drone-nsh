@@ -1,5 +1,5 @@
 import { computed, effect, horizontalSizeClass, keymap, signal, View, windowSize } from "nsh";
-import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
+import { ResizablePanel, ResizablePanelGroup, type DockAreaLayout } from "nsh/base";
 import { language, t } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
 import { EditorialSheet } from "../../primitives";
@@ -7,9 +7,11 @@ import { shellBackdropStyle, surfaceProps } from "../../theme";
 import { isNarrowShellWidth, PAGE } from "../../theme/page";
 import { MemorySources } from "../conversation/Sources";
 import { sessionTitle, workspaceLabel } from "../conversation/layout";
+import type { DockPanelId } from "./DockLayoutManager";
 import { clampLeftSidebarWidth, clampRightInspectorWidth, loadPersistedPanelWidths, saveLeftSidebarWidth, saveRightInspectorWidth } from "./layout-persistence";
 import { MobileTabBar } from "./MobileTabBar";
 import { RightInspectorPane, type ArtifactPreviewInfo, type InspectorMode, type InspectorTodoItem } from "./RightInspectorPane";
+import { endSessionSplitDrag, type SessionSplitDragPayload, type SplitEdgeZone } from "./session-split-drag";
 import { ShellPanelReveal, ShellThemeCrossfade } from "./ShellMotion";
 import { SidebarIconRail } from "./SidebarIconRail";
 import { SidebarPane, type ShellRoute } from "./SidebarPane";
@@ -17,7 +19,9 @@ import { StatusBar } from "./StatusBar";
 import { shellStr } from "./strings";
 import { TopBar } from "./TopBar";
 import { useWorkbenchDock } from "./use-workbench-dock";
-import { WorkbenchDockChrome } from "./WorkbenchDockChrome";
+import { collectLayoutPanelKeys, insertPanelKey } from "./window-layout-ops";
+import { workbenchWindowRegistry } from "./workbench-window-registry";
+import { createMainDockOutsideDropHandler, WorkbenchDockChrome } from "./WorkbenchDockChrome";
 import {
   ICON_RAIL_WIDTH,
   resizeHandleGripStyle,
@@ -113,7 +117,98 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     "mod+b": () => toggleSidebar(),
     "mod+shift+b": () => { if (!hideInspectorToggle()) toggleInspector(); },
     "mod+`": () => dock.toggleTerminal(),
+    escape: () => {
+      workbenchWindowRegistry.setDockDragging(false);
+      endSessionSplitDrag();
+    },
   });
+
+  const hasSessionPanels = (layout: DockAreaLayout) =>
+    collectLayoutPanelKeys(layout).some((k) => k.startsWith("session:"));
+
+  let lastDockSyncKey = "";
+  let lastRegSyncKey = "";
+  effect(() => {
+    const next = dock.effectiveDockLayout();
+    const key = JSON.stringify(next);
+    if (key === lastDockSyncKey) return;
+    lastDockSyncKey = key;
+    if (!hasSessionPanels(workbenchWindowRegistry.mainLayout())) {
+      lastRegSyncKey = key;
+      workbenchWindowRegistry.setMainLayout(next);
+    }
+  });
+  effect(() => {
+    const regLayout = workbenchWindowRegistry.mainLayout();
+    const key = JSON.stringify(regLayout);
+    if (key === lastRegSyncKey) return;
+    lastRegSyncKey = key;
+    if (!hasSessionPanels(regLayout) && key !== lastDockSyncKey) {
+      lastDockSyncKey = key;
+      dock.handleDockLayoutChange(regLayout);
+    }
+  });
+
+  const renderedDockLayout = (): DockAreaLayout => {
+    const regLayout = workbenchWindowRegistry.mainLayout();
+    return hasSessionPanels(regLayout) ? regLayout : dock.effectiveDockLayout();
+  };
+
+  const handleMainDockLayoutChange = (nextLayout: DockAreaLayout) => {
+    const key = JSON.stringify(nextLayout);
+    lastRegSyncKey = key;
+    workbenchWindowRegistry.setMainLayout(nextLayout);
+    if (!hasSessionPanels(nextLayout)) {
+      lastDockSyncKey = key;
+      dock.handleDockLayoutChange(nextLayout);
+    }
+  };
+
+  const resolveDockPanelTitle = (panelKey: string): string | undefined => {
+    if (!panelKey.startsWith("session:")) return undefined;
+    const sid = panelKey.slice("session:".length);
+    const matched = props.sessions.find((s) => s.id === sid);
+    if (matched) return sessionTitle(matched.title);
+    return workbenchWindowRegistry.metaFor(panelKey)?.title;
+  };
+
+  const handleMainDockDropOutside = createMainDockOutsideDropHandler({
+    isLocked: () => dock.dockLocked(),
+    registry: workbenchWindowRegistry,
+  });
+
+  const handleMainTearOutPanel = (panelKey: string) => {
+    if (panelKey === "stage" || dock.dockLocked()) return;
+    if (panelKey.startsWith("session:")) {
+      workbenchWindowRegistry.openPanelInSecondaryWindow(panelKey, {
+        title: resolveDockPanelTitle(panelKey),
+        sessionId: panelKey.slice("session:".length),
+      });
+      return;
+    }
+    if (props.onTearOutPanel) dock.handleTearOutPanel(panelKey as DockPanelId);
+    workbenchWindowRegistry.openPanelInSecondaryWindow(panelKey);
+  };
+
+  const handleMainClosePanel = (panelKey: string) => {
+    if (panelKey === "stage") return;
+    if (panelKey.startsWith("session:")) {
+      workbenchWindowRegistry.closePanel(panelKey);
+      return;
+    }
+    dock.closeDockPanel(panelKey as DockPanelId);
+    workbenchWindowRegistry.closePanel(panelKey);
+  };
+
+  const handleDropSessionSplit = (payload: SessionSplitDragPayload, edge: SplitEdgeZone) => {
+    if (dock.dockLocked()) return;
+    const panelKey = `session:${payload.sessionId}`;
+    if (workbenchWindowRegistry.ownerOf(panelKey)) {
+      workbenchWindowRegistry.movePanelToWindow(panelKey, "main", edge);
+    } else {
+      workbenchWindowRegistry.setMainLayout(insertPanelKey(renderedDockLayout(), panelKey, edge));
+    }
+  };
 
   const activeSession = () => props.sessions.find((s) => s.id === props.activeSessionId && !s.archived) ?? null;
   const headerTitle = () =>
@@ -221,17 +316,22 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
                 isZh={isZh()}
                 previewArtifact={props.previewArtifact}
                 hasCustomInspector={props.hasCustomInspector}
-                dockLayout={dock.effectiveDockLayout()}
+                dockLayout={renderedDockLayout()}
                 dockLocked={dock.dockLocked()}
-                hideDockTabBar={dock.hideDockTabBar()}
+                hideDockTabBar={dock.hideDockTabBar() && !hasSessionPanels(renderedDockLayout())}
                 openMenuPanels={dock.openMenuPanels()}
                 visibleDockPanels={dock.visibleDockPanels()}
                 isTerminalOpen={dock.isTerminalOpen()}
-                onDockLayoutChange={dock.handleDockLayoutChange}
+                onDockLayoutChange={handleMainDockLayoutChange}
+                onPanelDropOutside={handleMainDockDropOutside}
+                onDockDragActiveChange={(active) => workbenchWindowRegistry.setDockDragging(active)}
+                onDropSessionSplit={handleDropSessionSplit}
+                onSelectSession={handleSelectSession}
+                resolvePanelTitle={resolveDockPanelTitle}
                 onSplitPanel={dock.splitDockPanel}
                 onTogglePanel={dock.toggleDockPanel}
-                onTearOutPanel={props.onTearOutPanel ? dock.handleTearOutPanel : undefined}
-                onClosePanel={dock.closeDockPanel}
+                onTearOutPanel={handleMainTearOutPanel}
+                onClosePanel={handleMainClosePanel}
                 onToggleLocked={dock.toggleDockLocked}
                 onRestoreDefault={dock.restoreDockDefault}
                 onToggleTerminal={dock.toggleTerminal}

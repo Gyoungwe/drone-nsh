@@ -4,6 +4,7 @@ import type { LiteratureAnnotation } from "../../client";
 import { HorizonStreamBar } from "../../motion";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { workbenchWindowRegistry } from "../shell/workbench-window-registry";
 import { buildAnnotationsScript } from "./annotations";
 import { buildSinglePageSelectionScript, parseWebViewMessage } from "./reader-pdf-perf";
 import { lt } from "./strings";
@@ -47,6 +48,8 @@ export interface LazyArtifactWebViewProps {
   fillHeight?: boolean;
   /** Optional explicit height when `fillHeight` is false (defaults to 300). */
   height?: number;
+  /** Optional explicit override for the WebView drag-event shield (defaults to `workbenchWindowRegistry.isDockDragging()`). */
+  dragShieldActive?: boolean;
   /** Test ID applied directly to the mounted `<WebView>` element. */
   testID?: string;
 }
@@ -160,6 +163,9 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     !!props.pdfHtml &&
     !props.error;
   const pageImage = () => props.pdfHtml?.match(/<img src="(data:image\/jpeg;base64,[A-Za-z0-9+/=]+)"/)?.[1];
+
+  const dragShieldActive = () =>
+    props.dragShieldActive !== undefined ? props.dragShieldActive : workbenchWindowRegistry.isDockDragging();
 
   const decoratedHtml = (): string | undefined =>
     decoratePreviewHtml(props.pdfHtml, {
@@ -321,45 +327,48 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
             </Scroll>
           </If>
           <If when={canMountWebView() && loadState() !== "error"}>
-            <WebView
-              testID={props.testID ?? "lazy-artifact-webview"}
-              html={decoratedHtml()}
-              onMessage={event => {
-                if (!props.pdfHtml || typeof event.data !== "string") return;
-                const parsed = parseWebViewMessage(event.data);
-                if (!parsed) return;
-                if (parsed.type === "page") {
-                  props.onVisiblePageChange?.(parsed.page);
-                } else {
-                  props.onPassage?.(parsed.text);
-                }
-              }}
-              incognito={true}
-              zoomable={true}
-              onLoadStart={() => {
-                loadState.set("loading");
-                webError.set(null);
-              }}
-              onLoad={() => {
-                loadState.set("ready");
-              }}
-              onError={(e) => {
-                loadState.set("error");
-                if (!pageImage()) webError.set(actionError(e, "请检查原文是否可用，或稍后重试。", "Check that the paper is available or try again later."));
-              }}
+            <View
               style={
                 props.fillHeight
-                  ? {
-                      flex: 1,
-                      minHeight: 360,
-                      backgroundColor: palette().canvas,
-                    }
-                  : {
-                      height: props.height ?? 300,
-                      backgroundColor: palette().canvas,
-                    }
+                  ? { flex: 1, minHeight: 360, position: "relative" }
+                  : { height: props.height ?? 300, position: "relative" }
               }
-            />
+            >
+              <WebView
+                testID={props.testID ?? "lazy-artifact-webview"}
+                html={decoratedHtml()}
+                onMessage={event => {
+                  if (!props.pdfHtml || typeof event.data !== "string") return;
+                  const parsed = parseWebViewMessage(event.data);
+                  if (!parsed) return;
+                  if (parsed.type === "page") {
+                    props.onVisiblePageChange?.(parsed.page);
+                  } else {
+                    props.onPassage?.(parsed.text);
+                  }
+                }}
+                incognito={true}
+                zoomable={true}
+                onLoadStart={() => {
+                  loadState.set("loading");
+                  webError.set(null);
+                }}
+                onLoad={() => {
+                  loadState.set("ready");
+                }}
+                onError={(e) => {
+                  loadState.set("error");
+                  if (!pageImage()) webError.set(actionError(e, "请检查原文是否可用，或稍后重试。", "Check that the paper is available or try again later."));
+                }}
+                style={{ flex: 1, width: "100%", height: "100%", backgroundColor: palette().canvas }}
+              />
+              <If when={dragShieldActive()}>
+                <View
+                  testID="webview-drag-event-shield"
+                  style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 30, backgroundColor: "transparent" }}
+                />
+              </If>
+            </View>
           </If>
         </View>
       </If>

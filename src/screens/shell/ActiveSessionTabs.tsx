@@ -3,8 +3,10 @@ import { Button } from "nsh/base";
 import type { SessionSummary } from "../../client/types";
 import { language } from "../../i18n";
 import { BreathingPulse, motionAllowed, motionTransition } from "../../motion";
+import { ContextMenu, type ContextMenuItemSpec } from "../../primitives";
 import { palette, pillTrack, RADIUS, TYPOGRAPHY } from "../../theme";
 import { sessionTitle } from "../conversation/layout";
+import { sessionDragSourceProps } from "./session-split-drag";
 import {
   isPendingSessionTab,
   nextClosingTabGhost,
@@ -16,6 +18,7 @@ import {
   type ClosingTabGhost,
   type TabBounds,
 } from "./SessionTabMarker";
+import { workbenchWindowRegistry } from "./workbench-window-registry";
 
 export interface ActiveSessionTabsProps {
   readonly sessions: readonly SessionSummary[];
@@ -26,6 +29,8 @@ export interface ActiveSessionTabsProps {
   readonly maxTabs?: number;
   readonly onSelectSession: (sessionId: string) => void;
   readonly onDismissTab?: (sessionId: string) => void;
+  /** Optional override for opening a session capsule in a standalone secondary window. */
+  readonly onOpenInNewWindow?: (session: SessionSummary) => void;
 }
 
 /**
@@ -101,6 +106,36 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
     props.onDismissTab?.(id);
   };
 
+  const handleOpenInNewWindow = (session: SessionSummary) => {
+    if (props.onOpenInNewWindow) {
+      props.onOpenInNewWindow(session);
+      return;
+    }
+    workbenchWindowRegistry.openPanelInSecondaryWindow(`session:${session.id}`, {
+      title: sessionTitle(session.title),
+      sessionId: session.id,
+    });
+  };
+
+  const buildTabMenuGroups = (session: SessionSummary): readonly (readonly ContextMenuItemSpec[])[] => {
+    const isZh = language() === "zh";
+    const items: ContextMenuItemSpec[] = [
+      {
+        id: `open-window-${session.id}`,
+        label: isZh ? "独立窗口打开" : "Open in New Window",
+        onSelect: () => handleOpenInNewWindow(session),
+      },
+    ];
+    if (props.onDismissTab) {
+      items.push({
+        id: `dismiss-tab-${session.id}`,
+        label: isZh ? "隐藏此标签" : "Dismiss Tab",
+        onSelect: () => handleDismiss(session.id),
+      });
+    }
+    return [items];
+  };
+
   return (
     <If when={tabs().length > 0}>
       <View
@@ -132,10 +167,15 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
           {(session) => {
             const isCurrent = () =>
               props.activeRoute === "conversation" && props.activeSessionId === session().id;
-            return (
+            const dragProps = sessionDragSourceProps(() => ({
+              sessionId: session().id,
+              title: sessionTitle(session().title),
+            }));
+            const capsule = (
               <View
                 testID={`topbar-session-tab-${session().id}`}
                 desktop={{ windowDrag: false }}
+                {...dragProps}
                 onLayout={(e) => recordTabBounds(session().id, e.bounds.origin.x, e.bounds.size.width)}
                 style={{
                   flexDirection: "row",
@@ -224,6 +264,13 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
                   </Button>
                 </If>
               </View>
+            );
+            return (
+              <ContextMenu
+                testID={`topbar-session-tab-menu-${session().id}`}
+                trigger={capsule}
+                groups={buildTabMenuGroups(session())}
+              />
             );
           }}
         </Each>
