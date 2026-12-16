@@ -8,6 +8,13 @@ import type {
 } from "../../client";
 
 export const HARNESS_PROMPT_MAX_CHARS = 4000;
+export const HARNESS_PROMPT_TITLE_MAX_CHARS = 80;
+export const HARNESS_MAX_PROMPT_FRAGMENTS = 20;
+export const HARNESS_MAX_ALIASES_PER_DOMAIN = 30;
+export const HARNESS_MAX_ALIAS_CHARS = 60;
+export const HARNESS_MAX_CUSTOM_NOTE_CHARS = 500;
+export const HARNESS_MAX_SUMMARY_CHARS = 500;
+export const HARNESS_FRAGMENT_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 
 export const HARNESS_MODULES = [
   "promptFragments",
@@ -17,11 +24,24 @@ export const HARNESS_MODULES = [
 ] as const;
 
 export type HarnessModuleId = (typeof HARNESS_MODULES)[number];
-export type FragmentError = "empty" | "duplicate" | "tooLong" | null;
+export type FragmentError = "empty" | "invalidId" | "titleTooLong" | "duplicate" | "tooLong" | null;
 export type EvaporationError = "nan" | "range" | null;
 
 export function countChars(text: string): number {
   return [...text].length;
+}
+
+export function exceedsMaxChars(text: string, max: number): boolean {
+  return text.length > max || countChars(text) > max;
+}
+
+export function nextPromptFragmentId(existing: readonly HarnessPromptFragment[]): string {
+  const used = new Set(existing.map((item) => item.id.trim()));
+  let index = existing.length + 1;
+  while (used.has(`rule-${index}`)) {
+    index += 1;
+  }
+  return `rule-${index}`;
 }
 
 export function shortHash(hash: string | null | undefined): string {
@@ -108,13 +128,20 @@ export function validatePromptFragment(
   item: HarnessPromptFragment,
   all: readonly HarnessPromptFragment[],
 ): FragmentError {
-  if (!item.id.trim() || !item.title.trim() || !item.content.trim()) {
+  const normalized = item.id.trim();
+  const title = item.title.trim();
+  if (!normalized || !title || !item.content.trim()) {
     return "empty";
   }
-  if (countChars(item.content) > HARNESS_PROMPT_MAX_CHARS) {
+  if (!HARNESS_FRAGMENT_ID_RE.test(normalized)) {
+    return "invalidId";
+  }
+  if (exceedsMaxChars(title, HARNESS_PROMPT_TITLE_MAX_CHARS)) {
+    return "titleTooLong";
+  }
+  if (exceedsMaxChars(item.content, HARNESS_PROMPT_MAX_CHARS)) {
     return "tooLong";
   }
-  const normalized = item.id.trim();
   if (all.filter((other) => other.id.trim() === normalized).length > 1) {
     return "duplicate";
   }
@@ -129,7 +156,7 @@ export function validateEvaporationInput(
   const trimmed = raw.trim();
   if (!trimmed) return null;
   const num = Number(trimmed);
-  if (!Number.isFinite(num)) return "nan";
+  if (!Number.isInteger(num)) return "nan";
   const range = bounds[key];
   if (range && (num < range.min || num > range.max)) return "range";
   return null;
@@ -139,10 +166,30 @@ export function hasDraftValidationErrors(
   draft: HarnessOverridePayload,
   numberInputs: Record<string, string>,
   bounds: HarnessConfigSnapshot["evaporationBounds"],
+  summaryNote = "",
 ): boolean {
   const fragments = draft.promptFragments ?? [];
+  if (fragments.length > HARNESS_MAX_PROMPT_FRAGMENTS) return true;
   for (const item of fragments) {
     if (validatePromptFragment(item, fragments) !== null) return true;
+  }
+  if (draft.domainAliases) {
+    for (const tags of Object.values(draft.domainAliases)) {
+      if (tags.length > HARNESS_MAX_ALIASES_PER_DOMAIN) return true;
+      for (const tag of tags) {
+        const clean = tag.trim();
+        if (!clean || exceedsMaxChars(clean, HARNESS_MAX_ALIAS_CHARS)) return true;
+      }
+    }
+  }
+  if (
+    draft.deliveryStyle?.customNote !== undefined &&
+    exceedsMaxChars(draft.deliveryStyle.customNote, HARNESS_MAX_CUSTOM_NOTE_CHARS)
+  ) {
+    return true;
+  }
+  if (exceedsMaxChars(summaryNote.trim(), HARNESS_MAX_SUMMARY_CHARS)) {
+    return true;
   }
   for (const key of Object.keys(bounds) as HarnessEvaporationKey[]) {
     if (validateEvaporationInput(key, numberInputs[key] ?? "", bounds) !== null) {
@@ -150,6 +197,52 @@ export function hasDraftValidationErrors(
     }
   }
   return false;
+}
+
+export function isDraftDirty(
+  snapshot: HarnessConfigSnapshot | null,
+  scope: HarnessScope,
+  draft: HarnessOverridePayload,
+  numberInputs: Record<string, string>,
+  summaryNote: string,
+): boolean {
+  if (!snapshot) return false;
+  if (summaryNote.trim().length > 0) return true;
+  const saved = getScopeOverride(snapshot, scope);
+  const savedNumbers = evaporationToInputs(saved);
+  const savedKeys = Object.keys(snapshot.evaporationBounds) as HarnessEvaporationKey[];
+  for (const key of savedKeys) {
+    if ((numberInputs[key] ?? "").trim() !== (savedNumbers[key] ?? "").trim()) {
+      return true;
+    }
+  }
+  const normalizeBase = (src: HarnessOverridePayload) => {
+    const aliases: Record<string, string[]> = {};
+    for (const [domain, tags] of Object.entries(src.domainAliases ?? {}).sort(([a], [b]) =>
+      a.localeCompare(b),
+    )) {
+      if (tags.length > 0) aliases[domain] = [...tags];
+    }
+    const ds = src.deliveryStyle;
+    const deliveryStyle = ds
+      ? {
+          ...(ds.verbosity !== undefined ? { verbosity: ds.verbosity } : {}),
+          ...(ds.language !== undefined ? { language: ds.language } : {}),
+          ...(ds.includeEvidenceSummary !== undefined
+            ? { includeEvidenceSummary: ds.includeEvidenceSummary }
+            : {}),
+          ...(ds.customNote !== undefined && ds.customNote.trim().length > 0
+            ? { customNote: ds.customNote }
+            : {}),
+        }
+      : {};
+    return {
+      promptFragments: src.promptFragments ?? [],
+      domainAliases: aliases,
+      deliveryStyle,
+    };
+  };
+  return JSON.stringify(normalizeBase(draft)) !== JSON.stringify(normalizeBase(saved));
 }
 
 export function buildSaveOverridePayload(
@@ -178,13 +271,17 @@ export function buildSaveOverridePayload(
   }
   if (draft.deliveryStyle) {
     const ds = draft.deliveryStyle;
-    const hasStyle =
-      ds.verbosity !== undefined ||
-      ds.language !== undefined ||
-      ds.includeEvidenceSummary !== undefined ||
-      (ds.customNote !== undefined && ds.customNote.trim().length > 0);
-    if (hasStyle) {
-      payload.deliveryStyle = { ...ds };
+    const cleanedStyle: NonNullable<HarnessOverridePayload["deliveryStyle"]> = {};
+    if (ds.verbosity !== undefined) cleanedStyle.verbosity = ds.verbosity;
+    if (ds.language !== undefined) cleanedStyle.language = ds.language;
+    if (ds.includeEvidenceSummary !== undefined) {
+      cleanedStyle.includeEvidenceSummary = ds.includeEvidenceSummary;
+    }
+    if (ds.customNote !== undefined && ds.customNote.trim().length > 0) {
+      cleanedStyle.customNote = ds.customNote;
+    }
+    if (Object.keys(cleanedStyle).length > 0) {
+      payload.deliveryStyle = cleanedStyle;
     }
   }
   const evap: HarnessEvaporationOverride = {};
@@ -192,7 +289,7 @@ export function buildSaveOverridePayload(
     const trimmed = (numberInputs[key] ?? "").trim();
     if (!trimmed) continue;
     const num = Number(trimmed);
-    if (Number.isFinite(num)) {
+    if (Number.isInteger(num)) {
       evap[key] = num;
     }
   }

@@ -9,7 +9,9 @@ export interface HarnessScopeHeaderProps {
   scope: HarnessScope;
   projectLocked: boolean;
   readOnly: boolean;
+  dirty: boolean;
   sealState: HarnessSealState | "skipped";
+  otherScopeTampered: HarnessScope | null;
   saving: boolean;
   hasErrors: boolean;
   onSelectScope: (next: HarnessScope) => void;
@@ -43,13 +45,18 @@ export function HarnessScopeHeader(props: HarnessScopeHeaderProps) {
             size="sm"
             value={props.scope}
             options={[
-              { value: "global", label: harnessT("scopeGlobal"), testID: "harness-scope-global" },
-              { value: "project", label: harnessT("scopeProject"), testID: "harness-scope-project" },
+              { value: "global", label: harnessT("scopeGlobal"), disabled: props.saving, testID: "harness-scope-global" },
+              { value: "project", label: harnessT("scopeProject"), disabled: props.saving, testID: "harness-scope-project" },
             ]}
             onChange={props.onSelectScope}
           />
 
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+            <If when={props.dirty && !props.readOnly}>
+              <MetaTag testID="harness-dirty-badge" tone="warn">
+                {harnessT("dirtyBadge")}
+              </MetaTag>
+            </If>
             <If when={props.projectLocked}>
               <MetaTag testID="harness-project-lock-badge" tone="warn">
                 {props.snapshot.projectCwd
@@ -104,6 +111,29 @@ export function HarnessScopeHeader(props: HarnessScopeHeaderProps) {
           }
         >
           {harnessT("sealTamperedBody")}
+        </InlineBanner>
+      </If>
+
+      <If when={props.otherScopeTampered !== null}>
+        <InlineBanner
+          testID="harness-other-scope-tampered-banner"
+          tone="warn"
+          title={harnessT("otherScopeTamperedTitle")}
+          actions={
+            <V2Button
+              testID="harness-switch-tampered-scope-btn"
+              variant="secondary"
+              size="xs"
+              disabled={props.saving}
+              onPress={() => {
+                if (props.otherScopeTampered) props.onSelectScope(props.otherScopeTampered);
+              }}
+            >
+              {harnessT("switchTamperedScopeAction")}
+            </V2Button>
+          }
+        >
+          {harnessT("otherScopeTamperedBody")}
         </InlineBanner>
       </If>
     </View>

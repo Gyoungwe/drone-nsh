@@ -328,6 +328,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       <If when={currentDomain() === "harness"}>
         <HarnessSettingsSection
           client={props.client}
+          connectionState={props.connectionState}
           activeProjectCwd={props.activeProjectCwd}
           contentWidth={contentWidth()}
         />

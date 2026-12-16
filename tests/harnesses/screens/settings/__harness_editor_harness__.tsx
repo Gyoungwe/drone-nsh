@@ -1,4 +1,5 @@
-import { host, mount, View } from "nsh";
+import { host, mount, signal, View } from "nsh";
+import { Button } from "nsh/base";
 import {
   type DroneClientWithHarnessConfig,
   type HarnessConfigApi,
@@ -52,6 +53,8 @@ function createStatefulHarnessApi(opts: {
   projectCwd: string | null;
   globalSeal: HarnessSealState;
   projectSeal: HarnessSealState | "skipped";
+  slowFirstProjectMs?: number;
+  includeProjectHistory?: boolean;
 }): HarnessConfigApi {
   let version = 1;
   let globalOverride: HarnessOverridePayload = {
@@ -60,8 +63,16 @@ function createStatefulHarnessApi(opts: {
     ],
     evaporation: { budgetTokens: 48000 },
   };
-  let projectOverride: HarnessOverridePayload = {
-    deliveryStyle: { verbosity: "detailed" },
+  let projectOverridesByCwd: Record<string, HarnessOverridePayload> = {
+    [opts.projectCwd ?? "/lab/lung-gut-axis"]: {
+      deliveryStyle: { verbosity: "detailed" },
+    },
+    "/lab/project-b": {
+      promptFragments: [
+        { id: "proj-b-rule", title: "Project B Rule", content: "Report Project B metrics", enabled: true },
+      ],
+      deliveryStyle: { verbosity: "concise" },
+    },
   };
   let globalSeal: HarnessSealState = opts.globalSeal;
   let projectSeal: HarnessSealState | "skipped" = opts.projectTrusted ? opts.projectSeal : "skipped";
@@ -84,10 +95,23 @@ function createStatefulHarnessApi(opts: {
         ],
       },
     },
+    ...(opts.includeProjectHistory
+      ? [
+          {
+            id: "proj-hist-001",
+            scope: "project" as const,
+            timestamp: "2026-12-16 19:00",
+            summary: "项目基线配置",
+            override: { deliveryStyle: { verbosity: "concise" as const } },
+          },
+        ]
+      : []),
   ];
 
-  const computeSnapshot = (): HarnessConfigSnapshot => {
-    const activeProject = opts.projectTrusted && opts.projectCwd ? projectOverride : {};
+  const computeSnapshot = (cwdOverride?: string | null): HarnessConfigSnapshot => {
+    const activeCwd = cwdOverride === undefined ? opts.projectCwd : cwdOverride;
+    const projectOverride = (activeCwd ? projectOverridesByCwd[activeCwd] : undefined) ?? {};
+    const activeProject = opts.projectTrusted && activeCwd ? projectOverride : {};
     const effective: HarnessEffectiveConfig = {
       promptFragments: [
         ...(globalOverride.promptFragments ?? []),
@@ -165,7 +189,10 @@ function createStatefulHarnessApi(opts: {
     }
 
     return {
-      effectiveHash: `sha256-v${version}ab90ef1234`,
+      effectiveHash:
+        activeCwd === "/lab/project-b"
+          ? `sha256-projb-v${version}`
+          : `sha256-v${version}ab90ef1234`,
       builtin: BUILTIN,
       globalOverride,
       projectOverride,
@@ -173,7 +200,7 @@ function createStatefulHarnessApi(opts: {
       provenance,
       diffs,
       projectTrusted: opts.projectTrusted,
-      projectCwd: opts.projectCwd,
+      projectCwd: activeCwd,
       sealStatus: { global: globalSeal, project: projectSeal },
       validationWarnings: warnings,
       builtinDomainIds: ["bioinformatics", "statistics", "literature"],
@@ -187,15 +214,25 @@ function createStatefulHarnessApi(opts: {
     };
   };
 
+  let getCount = 0;
+
   return {
-    get: async () => computeSnapshot(),
+    get: async (params) => {
+      getCount += 1;
+      const cwd = params?.projectCwd ?? null;
+      if (getCount === 1 && opts.slowFirstProjectMs && cwd !== "/lab/project-b") {
+        await new Promise((resolve) => setTimeout(resolve, opts.slowFirstProjectMs));
+      }
+      return computeSnapshot(cwd);
+    },
     save: async (params) => {
+      const cwd = params.projectCwd ?? opts.projectCwd ?? "/lab/lung-gut-axis";
       version += 1;
       if (params.scope === "global") {
         globalOverride = params.override;
         globalSeal = "ok";
       } else {
-        projectOverride = params.override;
+        projectOverridesByCwd[cwd] = params.override;
         projectSeal = "ok";
       }
       warnings = [];
@@ -206,9 +243,10 @@ function createStatefulHarnessApi(opts: {
         summary: params.summary ?? `保存 v${version}`,
         override: params.override,
       });
-      return computeSnapshot();
+      return computeSnapshot(params.projectCwd ?? opts.projectCwd);
     },
     reset: async (params) => {
+      const cwd = params.projectCwd ?? opts.projectCwd ?? "/lab/lung-gut-axis";
       version += 1;
       const clearSection = (cur: HarnessOverridePayload): HarnessOverridePayload => {
         if (!params.section || params.section === "all") return {};
@@ -221,24 +259,28 @@ function createStatefulHarnessApi(opts: {
         globalSeal = "ok";
       }
       if (params.scope === "project" || params.scope === "all") {
-        projectOverride = clearSection(projectOverride);
+        projectOverridesByCwd[cwd] = clearSection(projectOverridesByCwd[cwd] ?? {});
         if (opts.projectTrusted) projectSeal = "ok";
       }
-      return computeSnapshot();
+      return computeSnapshot(params.projectCwd ?? opts.projectCwd);
     },
     rollback: async (params) => {
+      const cwd = params.projectCwd ?? opts.projectCwd ?? "/lab/lung-gut-axis";
+      if (params.scope === "project" && !opts.projectTrusted) {
+        throw new Error("PROJECT_UNTRUSTED");
+      }
       version += 1;
-      const found = historyStore.find((h) => h.id === params.historyId);
+      const found = historyStore.find((h) => h.id === params.historyId && h.scope === params.scope);
       if (found) {
         if (params.scope === "global") {
           globalOverride = found.override;
           globalSeal = "ok";
         } else {
-          projectOverride = found.override;
+          projectOverridesByCwd[cwd] = found.override;
           projectSeal = "ok";
         }
       }
-      return computeSnapshot();
+      return computeSnapshot(params.projectCwd ?? opts.projectCwd);
     },
   };
 }
@@ -254,29 +296,42 @@ export default function HarnessEditorHarness() {
     stageWidth?: number;
     initialTab?: SettingsTabId;
     language?: Language;
+    slowFirstProjectMs?: number;
+    includeProjectHistory?: boolean;
+    enableSwitchControls?: boolean;
   };
 
   setLanguage(params.language ?? "zh");
 
   const projectTrusted = params.projectTrusted ?? true;
-  const projectCwd = params.projectCwd === undefined ? "/lab/lung-gut-axis" : params.projectCwd;
+  const initialCwd = params.projectCwd === undefined ? "/lab/lung-gut-axis" : params.projectCwd;
+  const activeCwd = signal<string | null>(initialCwd);
 
   const client = createMockFixtureDriver({ streamChunkDelayMs: 5 }) as DroneClientWithHarnessConfig;
   (client as { harnessConfig?: HarnessConfigApi }).harnessConfig = createStatefulHarnessApi({
     projectTrusted,
-    projectCwd,
+    projectCwd: initialCwd,
     globalSeal: params.globalSeal ?? "ok",
     projectSeal: params.projectSeal ?? "ok",
+    slowFirstProjectMs: params.slowFirstProjectMs,
+    includeProjectHistory: params.includeProjectHistory,
   });
 
   return (
     <View style={{ flex: 1, backgroundColor: palette().canvas }}>
+      <If when={Boolean(params.enableSwitchControls)}>
+        <View style={{ flexDirection: "row", gap: 8, padding: 8 }}>
+          <Button testID="harness-test-switch-project-b" onPress={() => activeCwd.set("/lab/project-b")}>
+            Switch Project B
+          </Button>
+        </View>
+      </If>
       <ExtensionsSettingsScreen
         client={client}
         connectionState="connected"
         stageWidth={params.stageWidth ?? 1160}
         activeTab={params.initialTab ?? "harness"}
-        activeProjectCwd={projectCwd ?? undefined}
+        activeProjectCwd={activeCwd() ?? undefined}
       />
     </View>
   );

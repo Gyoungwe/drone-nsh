@@ -2,6 +2,7 @@ import { effect, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import {
   getHarnessConfigApi,
+  type ConnectionState,
   type DroneClient,
   type HarnessConfigSnapshot,
   type HarnessEvaporationKey,
@@ -26,6 +27,7 @@ import {
   getScopeOverride,
   HARNESS_MODULES,
   hasDraftValidationErrors,
+  isDraftDirty,
   isProjectLayerLocked,
   type HarnessModuleId,
 } from "./harness-helpers";
@@ -34,6 +36,7 @@ import { extractErrorMessage } from "./helpers";
 
 export interface HarnessSettingsSectionProps {
   client: DroneClient;
+  connectionState?: ConnectionState;
   activeProjectCwd?: string;
   contentWidth?: number;
 }
@@ -45,39 +48,55 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
   const draft = signal<HarnessOverridePayload>({});
   const numberInputs = signal<Record<string, string>>({});
   const summaryNote = signal("");
+  const draftResetRev = signal(0);
   const saving = signal(false);
   const feedback = signal<{ tone: "ok" | "err"; text: string } | null>(null);
   const confirmResetModule = signal(false);
   const confirmResetAll = signal(false);
-  const confirmRollbackId = signal<string | null>(null);
+  const confirmRollbackKey = signal<string | null>(null);
+  let requestEpoch = 0;
+  let resetRevCounter = 0;
 
   const api = () => getHarnessConfigApi(props.client);
+
+  const resetConfirmStates = () => {
+    confirmResetModule.set(false);
+    confirmResetAll.set(false);
+    confirmRollbackKey.set(null);
+  };
 
   const hydrateDraft = (snap: HarnessConfigSnapshot, nextScope: HarnessScope) => {
     const layer = getScopeOverride(snap, nextScope);
     draft.set(layer);
     numberInputs.set(evaporationToInputs(layer));
-    confirmResetModule.set(false);
-    confirmResetAll.set(false);
-    confirmRollbackId.set(null);
+    summaryNote.set("");
+    draftResetRev.set(++resetRevCounter);
+    resetConfirmStates();
   };
 
   effect(() => {
     const clientApi = api();
+    const connState = props.connectionState ?? "connected";
     const projectCwd = props.activeProjectCwd;
-    if (!clientApi) {
-      snapshot.set(null);
-      return;
-    }
+    const epoch = ++requestEpoch;
+    snapshot.set(null);
+    draft.set({});
+    numberInputs.set({});
+    summaryNote.set("");
+    draftResetRev.set(++resetRevCounter);
+    saving.set(false);
+    feedback.set(null);
+    resetConfirmStates();
+    if (!clientApi || connState !== "connected") return;
     let cancelled = false;
     void clientApi.get(projectCwd ? { projectCwd } : {}).then(
       (snap) => {
-        if (cancelled) return;
+        if (cancelled || epoch !== requestEpoch) return;
         snapshot.set(snap);
         hydrateDraft(snap, scope());
       },
       (err) => {
-        if (cancelled) return;
+        if (cancelled || epoch !== requestEpoch) return;
         feedback.set({
           tone: "err",
           text: extractErrorMessage(err, harnessT("loadErrorFallback"), harnessT("loadErrorFallback")),
@@ -90,6 +109,7 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
   });
 
   const switchScope = (nextScope: HarnessScope) => {
+    if (saving()) return;
     scope.set(nextScope);
     feedback.set(null);
     const snap = snapshot();
@@ -98,6 +118,7 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
 
   const projectLocked = () => isProjectLayerLocked(snapshot());
   const isReadOnly = () => scope() === "project" && projectLocked();
+  const isDirty = () => isDraftDirty(snapshot(), scope(), draft(), numberInputs(), summaryNote());
 
   const currentSeal = () => {
     const snap = snapshot();
@@ -105,77 +126,102 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
     return scope() === "global" ? snap.sealStatus.global : snap.sealStatus.project;
   };
 
+  const otherScopeTampered = (): HarnessScope | null => {
+    const snap = snapshot();
+    if (!snap) return null;
+    if (scope() === "global" && snap.sealStatus.project === "tampered") return "project";
+    if (scope() === "project" && snap.sealStatus.global === "tampered") return "global";
+    return null;
+  };
+
   const hasErrors = () => {
     const snap = snapshot();
     if (!snap) return false;
-    return hasDraftValidationErrors(draft(), numberInputs(), snap.evaporationBounds);
+    return hasDraftValidationErrors(draft(), numberInputs(), snap.evaporationBounds, summaryNote());
   };
 
   const runMutation = async (
     action: () => Promise<HarnessConfigSnapshot>,
     successMsg: string,
+    affectedScope: HarnessScope | "all" = scope(),
   ) => {
+    if (saving()) return;
+    const epoch = requestEpoch;
     saving.set(true);
     feedback.set(null);
     try {
       const next = await action();
+      if (epoch !== requestEpoch) return;
+      const shouldHydrate = affectedScope === "all" || affectedScope === scope() || !isDirty();
       snapshot.set(next);
-      hydrateDraft(next, scope());
-      summaryNote.set("");
+      if (shouldHydrate) {
+        hydrateDraft(next, scope());
+      } else {
+        resetConfirmStates();
+      }
       feedback.set({ tone: "ok", text: successMsg });
     } catch (err) {
+      if (epoch !== requestEpoch) return;
       feedback.set({
         tone: "err",
         text: extractErrorMessage(err, harnessT("loadErrorFallback"), harnessT("loadErrorFallback")),
       });
     } finally {
-      saving.set(false);
+      if (epoch === requestEpoch) saving.set(false);
     }
   };
 
   const handleSave = (reseal = false) => {
     const clientApi = api();
     const snap = snapshot();
-    if (!clientApi || !snap || isReadOnly() || hasErrors()) return;
+    if (!clientApi || !snap || saving() || isReadOnly() || hasErrors()) return;
+    const targetScope = scope();
     const override = buildSaveOverridePayload(draft(), numberInputs(), snap.evaporationBounds);
     const note = summaryNote().trim();
+    const projectCwd = props.activeProjectCwd;
     void runMutation(
       () =>
         clientApi.save({
-          ...(props.activeProjectCwd ? { projectCwd: props.activeProjectCwd } : {}),
-          scope: scope(),
+          ...(projectCwd ? { projectCwd } : {}),
+          scope: targetScope,
           override,
           ...(note ? { summary: note } : {}),
         }),
       reseal ? harnessT("resealSuccess") : harnessT("saveSuccess"),
+      targetScope,
     );
   };
 
   const handleReset = (section: HarnessModuleId | "all") => {
     const clientApi = api();
-    if (!clientApi || isReadOnly()) return;
+    if (!clientApi || saving() || isReadOnly()) return;
+    const targetScope = scope();
+    const projectCwd = props.activeProjectCwd;
     void runMutation(
       () =>
         clientApi.reset({
-          ...(props.activeProjectCwd ? { projectCwd: props.activeProjectCwd } : {}),
-          scope: scope(),
+          ...(projectCwd ? { projectCwd } : {}),
+          scope: targetScope,
           section,
         }),
       section === "all" ? harnessT("resetAllSuccess") : harnessT("resetModuleSuccess"),
+      targetScope,
     );
   };
 
   const handleRollback = (entry: HarnessHistoryEntry) => {
     const clientApi = api();
-    if (!clientApi) return;
+    if (!clientApi || saving() || (entry.scope === "project" && projectLocked())) return;
+    const projectCwd = props.activeProjectCwd;
     void runMutation(
       () =>
         clientApi.rollback({
-          ...(props.activeProjectCwd ? { projectCwd: props.activeProjectCwd } : {}),
+          ...(projectCwd ? { projectCwd } : {}),
           scope: entry.scope,
           historyId: entry.id,
         }),
       harnessT("rollbackSuccess"),
+      entry.scope,
     );
   };
 
@@ -214,7 +260,9 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
           scope={scope()}
           projectLocked={projectLocked()}
           readOnly={isReadOnly()}
+          dirty={isDirty()}
           sealState={currentSeal()}
+          otherScopeTampered={otherScopeTampered()}
           saving={saving()}
           hasErrors={hasErrors()}
           onSelectScope={switchScope}
@@ -305,6 +353,7 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
               readOnly={isReadOnly()}
               saving={saving()}
               hasErrors={hasErrors()}
+              resetKey={draftResetRev()}
               confirmResetModule={confirmResetModule()}
               onPatchDraft={(patch) => draft.set({ ...draft(), ...patch })}
               onEditNumber={(key: HarnessEvaporationKey, value: string) =>
@@ -325,13 +374,13 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
               readOnly={isReadOnly()}
               saving={saving()}
               confirmResetAll={confirmResetAll()}
-              confirmRollbackId={confirmRollbackId()}
+              confirmRollbackKey={confirmRollbackKey()}
               onRequestResetAll={() => confirmResetAll.set(true)}
               onConfirmResetAll={() => handleReset("all")}
               onCancelResetAll={() => confirmResetAll.set(false)}
-              onRequestRollback={(id) => confirmRollbackId.set(id)}
+              onRequestRollback={(key) => confirmRollbackKey.set(key)}
               onConfirmRollback={handleRollback}
-              onCancelRollback={() => confirmRollbackId.set(null)}
+              onCancelRollback={() => confirmRollbackKey.set(null)}
             />
           </View>
         </View>

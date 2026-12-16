@@ -1,11 +1,16 @@
-import { signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { HarnessPromptFragment } from "../../client";
 import { EmptyState, fieldStyle, MetaTag, Switch, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import {
   countChars,
+  exceedsMaxChars,
+  HARNESS_MAX_ALIAS_CHARS,
+  HARNESS_MAX_ALIASES_PER_DOMAIN,
+  HARNESS_MAX_PROMPT_FRAGMENTS,
   HARNESS_PROMPT_MAX_CHARS,
+  nextPromptFragmentId,
   validatePromptFragment,
 } from "./harness-helpers";
 import { harnessT } from "./harness-strings";
@@ -35,10 +40,10 @@ export function PromptFragmentsEditor(props: {
   };
 
   const add = () => {
-    if (props.readOnly) return;
+    if (props.readOnly || props.fragments.length >= HARNESS_MAX_PROMPT_FRAGMENTS) return;
     props.onChange([
       ...props.fragments,
-      { id: `rule-${props.fragments.length + 1}`, title: "", content: "", enabled: true },
+      { id: nextPromptFragmentId(props.fragments), title: "", content: "", enabled: true },
     ]);
   };
 
@@ -79,7 +84,7 @@ export function PromptFragmentsEditor(props: {
                       fontSize: 11,
                       fontVariant: [...TYPOGRAPHY.tabularNums],
                       color:
-                        charCount() > HARNESS_PROMPT_MAX_CHARS
+                        exceedsMaxChars(item().content, HARNESS_PROMPT_MAX_CHARS)
                           ? palette().destructive
                           : palette().inkMuted,
                     }}
@@ -132,9 +137,13 @@ export function PromptFragmentsEditor(props: {
                 >
                   {err() === "tooLong"
                     ? harnessT("fragmentErrTooLong")
-                    : err() === "duplicate"
-                      ? harnessT("fragmentErrDuplicate")
-                      : harnessT("fragmentErrEmpty")}
+                    : err() === "invalidId"
+                      ? harnessT("fragmentErrInvalidId")
+                      : err() === "titleTooLong"
+                        ? harnessT("fragmentErrTitleTooLong")
+                        : err() === "duplicate"
+                          ? harnessT("fragmentErrDuplicate")
+                          : harnessT("fragmentErrEmpty")}
                 </Text>
               </If>
             </View>
@@ -143,9 +152,20 @@ export function PromptFragmentsEditor(props: {
       </Each>
 
       <If when={!props.readOnly}>
-        <V2Button testID="harness-fragment-add" variant="secondary" size="sm" onPress={add}>
+        <V2Button
+          testID="harness-fragment-add"
+          variant="secondary"
+          size="sm"
+          disabled={props.fragments.length >= HARNESS_MAX_PROMPT_FRAGMENTS}
+          onPress={add}
+        >
           {harnessT("fragmentAdd")}
         </V2Button>
+      </If>
+      <If when={props.fragments.length >= HARNESS_MAX_PROMPT_FRAGMENTS}>
+        <Text testID="harness-fragment-limit" style={{ fontSize: 11, color: palette().inkMuted }}>
+          {harnessT("fragmentLimitReached")}
+        </Text>
       </If>
     </View>
   );
@@ -155,14 +175,23 @@ function DomainAliasRow(props: {
   domain: string;
   tags: string[];
   disabled: boolean;
+  resetKey: number;
   onChange: (tags: string[]) => void;
 }) {
   const input = signal("");
 
+  effect(() => {
+    void props.resetKey;
+    input.set("");
+  });
+
+  const inputTooLong = () => exceedsMaxChars(input().trim(), HARNESS_MAX_ALIAS_CHARS);
+  const limitReached = () => props.tags.length >= HARNESS_MAX_ALIASES_PER_DOMAIN;
+
   const addTag = () => {
-    if (props.disabled) return;
+    if (props.disabled || limitReached()) return;
     const tag = input().trim();
-    if (!tag || props.tags.includes(tag)) return;
+    if (!tag || props.tags.includes(tag) || exceedsMaxChars(tag, HARNESS_MAX_ALIAS_CHARS)) return;
     props.onChange([...props.tags, tag]);
     input.set("");
   };
@@ -231,11 +260,22 @@ function DomainAliasRow(props: {
             testID={`harness-alias-add-${props.domain}`}
             size="xs"
             variant="secondary"
+            disabled={limitReached() || inputTooLong() || !input().trim()}
             onPress={addTag}
           >
             {harnessT("aliasAdd")}
           </V2Button>
         </View>
+        <If when={inputTooLong()}>
+          <Text testID={`harness-alias-err-${props.domain}`} style={{ fontSize: 11, color: palette().warn }}>
+            {harnessT("aliasErrTooLong")}
+          </Text>
+        </If>
+        <If when={limitReached()}>
+          <Text testID={`harness-alias-limit-${props.domain}`} style={{ fontSize: 11, color: palette().inkMuted }}>
+            {harnessT("aliasLimitReached")}
+          </Text>
+        </If>
       </If>
     </View>
   );
@@ -245,6 +285,7 @@ export function DomainAliasesEditor(props: {
   builtinDomainIds: string[];
   aliases: Record<string, string[]>;
   readOnly: boolean;
+  resetKey: number;
   onChange: (next: Record<string, string[]>) => void;
 }) {
   return (
@@ -255,6 +296,7 @@ export function DomainAliasesEditor(props: {
             domain={domain()}
             tags={props.aliases[domain()] ?? []}
             disabled={props.readOnly}
+            resetKey={props.resetKey}
             onChange={(tags) => {
               const next = { ...props.aliases };
               if (tags.length > 0) next[domain()] = tags;

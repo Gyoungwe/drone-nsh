@@ -4,7 +4,13 @@ import { PROTOCOL_VERSION } from "../../client/protocol.generated";
 import {
   buildSaveOverridePayload,
   countModuleOverrides,
+  HARNESS_MAX_CUSTOM_NOTE_CHARS,
+  HARNESS_MAX_SUMMARY_CHARS,
   HARNESS_PROMPT_MAX_CHARS,
+  HARNESS_PROMPT_TITLE_MAX_CHARS,
+  hasDraftValidationErrors,
+  isDraftDirty,
+  nextPromptFragmentId,
   validateEvaporationInput,
   validatePromptFragment,
 } from "./harness-helpers";
@@ -97,16 +103,72 @@ describe("Item #390: Customizable Harness three-pane visual editor", () => {
     ).toBe("tooLong");
 
     expect(validateEvaporationInput("budgetTokens", "abc", bounds)).toBe("nan");
+    expect(validateEvaporationInput("budgetTokens", "64000.5", bounds)).toBe("nan");
     expect(validateEvaporationInput("budgetTokens", "999999", bounds)).toBe("range");
     expect(validateEvaporationInput("budgetTokens", "64000", bounds)).toBe(null);
 
+    expect(
+      validatePromptFragment({ id: "-bad-id", title: "T", content: "ok", enabled: true }, []),
+    ).toBe("invalidId");
+    expect(
+      validatePromptFragment(
+        { id: "ok-id", title: "t".repeat(HARNESS_PROMPT_TITLE_MAX_CHARS + 1), content: "ok", enabled: true },
+        [],
+      ),
+    ).toBe("titleTooLong");
+    expect(
+      nextPromptFragmentId([{ id: "rule-2", title: "B", content: "ok", enabled: true }]),
+    ).toBe("rule-3");
+
+    expect(
+      hasDraftValidationErrors(
+        { deliveryStyle: { customNote: "x".repeat(HARNESS_MAX_CUSTOM_NOTE_CHARS + 1) } },
+        {},
+        bounds,
+      ),
+    ).toBe(true);
+    expect(
+      hasDraftValidationErrors({}, {}, bounds, "s".repeat(HARNESS_MAX_SUMMARY_CHARS + 1)),
+    ).toBe(true);
+
     const payload = buildSaveOverridePayload(
-      { deliveryStyle: { verbosity: "concise" } },
-      { budgetTokens: "64000" },
+      { deliveryStyle: { verbosity: "concise", customNote: "   " } },
+      { budgetTokens: "64000", pruneThreshold: "2500.5" },
       bounds,
     );
-    expect(payload.evaporation?.budgetTokens).toBe(64000);
+    expect(payload.deliveryStyle).toEqual({ verbosity: "concise" });
+    expect(payload.evaporation).toEqual({ budgetTokens: 64000 });
     expect(countModuleOverrides(payload, { budgetTokens: "64000" }, "evaporation")).toBe(1);
+
+    const snap = {
+      effectiveHash: "h1",
+      builtin: {
+        promptFragments: [],
+        domainAliases: {},
+        deliveryStyle: { verbosity: "balanced" as const, language: "auto" as const, includeEvidenceSummary: true, customNote: "" },
+        evaporation: { snipThreshold: 40, pruneThreshold: 60, summarizeThreshold: 80, protectedHeadLines: 20, protectedTailLines: 40, budgetTokens: 32000, protectedTokens: 4000 },
+      },
+      globalOverride: { deliveryStyle: { verbosity: "concise" as const } },
+      projectOverride: {},
+      effective: {
+        promptFragments: [],
+        domainAliases: {},
+        deliveryStyle: { verbosity: "concise" as const, language: "auto" as const, includeEvidenceSummary: true, customNote: "" },
+        evaporation: { snipThreshold: 40, pruneThreshold: 60, summarizeThreshold: 80, protectedHeadLines: 20, protectedTailLines: 40, budgetTokens: 32000, protectedTokens: 4000 },
+      },
+      provenance: {},
+      diffs: [],
+      projectTrusted: true,
+      projectCwd: "/lab/p1",
+      sealStatus: { global: "ok" as const, project: "ok" as const },
+      validationWarnings: [],
+      builtinDomainIds: ["bioinformatics"],
+      evaporationBounds: bounds,
+      history: [],
+    };
+    expect(isDraftDirty(snap, "global", { deliveryStyle: { verbosity: "concise" } }, {}, "")).toBe(false);
+    expect(isDraftDirty(snap, "global", { deliveryStyle: { verbosity: "detailed" } }, {}, "")).toBe(true);
+    expect(isDraftDirty(snap, "global", { deliveryStyle: { verbosity: "concise" } }, {}, "note")).toBe(true);
   });
 
   test("renders three-pane workbench, edits all 4 modules, saves, displays Diff/provenance/clamped, and rolls back history", async () => {
@@ -219,5 +281,72 @@ describe("Item #390: Customizable Harness three-pane visual editor", () => {
     await app.press("id:harness-scope-project");
     await app.waitFor("id:harness-readonly-hint");
     expect(app.shows("id:harness-fragment-add")).toBe(false);
+  });
+
+  test("prevents stale activeProjectCwd race, blocks untrusted project rollback, syncs dirty state across scopes, and surfaces other-scope tampered seal", async () => {
+    // 1. Project switch race: slow Project A response must not overwrite fast Project B
+    const raceApp = await open(HARNESS, {
+      width: 1180,
+      height: 820,
+      host: {
+        params: {
+          projectTrusted: true,
+          slowFirstProjectMs: 250,
+          enableSwitchControls: true,
+        },
+      },
+    });
+    await raceApp.waitFor("id:harness-test-switch-project-b");
+    await raceApp.press("id:harness-test-switch-project-b");
+    await raceApp.waitFor("id:harness-effective-hash");
+    expect(raceApp.texts().join("\n")).toContain("sha256-pro");
+    // Wait past slowFirstProjectMs to prove stale Project A response does not clobber Project B
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(raceApp.texts().join("\n")).toContain("sha256-pro");
+
+    // 2. Dirty badge & summaryNote reset when switching scope
+    await raceApp.type("id:harness-save-summary", "临时未保存备注");
+    await raceApp.waitFor("id:harness-dirty-badge");
+    await raceApp.press("id:harness-scope-project");
+    await raceApp.waitUntil(() => !raceApp.shows("id:harness-dirty-badge"));
+    expect(raceApp.texts().join("\n")).toContain("24 / 4000");
+
+    // 3. Other-scope tampered seal surfaces banner on global scope and allows jumping to project scope
+    const tamperApp = await open(HARNESS, {
+      width: 1180,
+      height: 820,
+      host: {
+        params: {
+          projectTrusted: true,
+          globalSeal: "ok",
+          projectSeal: "tampered",
+        },
+      },
+    });
+    await tamperApp.waitFor("id:harness-other-scope-tampered-banner");
+    await tamperApp.press("id:harness-switch-tampered-scope-btn");
+    await tamperApp.waitFor("id:harness-tampered-banner");
+    expect(tamperApp.shows("id:harness-tampered-reseal-btn")).toBe(true);
+
+    // 4. Untrusted project history rollback button stays locked
+    const lockedApp = await open(HARNESS, {
+      width: 1180,
+      height: 820,
+      host: {
+        params: {
+          projectTrusted: false,
+          includeProjectHistory: true,
+        },
+      },
+    });
+    await lockedApp.waitFor("id:harness-rollback-btn-proj-hist-001");
+    let rejected = false;
+    try {
+      await lockedApp.press("id:harness-rollback-btn-proj-hist-001");
+    } catch (err) {
+      rejected = String(err).includes("disabled");
+    }
+    expect(rejected).toBe(true);
+    expect(lockedApp.shows("id:harness-rollback-confirm-proj-hist-001")).toBe(false);
   });
 });

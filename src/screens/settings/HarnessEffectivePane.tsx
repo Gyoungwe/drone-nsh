@@ -11,11 +11,11 @@ export interface HarnessEffectivePaneProps {
   readOnly: boolean;
   saving: boolean;
   confirmResetAll: boolean;
-  confirmRollbackId: string | null;
+  confirmRollbackKey: string | null;
   onRequestResetAll: () => void;
   onConfirmResetAll: () => void;
   onCancelResetAll: () => void;
-  onRequestRollback: (id: string) => void;
+  onRequestRollback: (key: string) => void;
   onConfirmRollback: (entry: HarnessHistoryEntry) => void;
   onCancelRollback: () => void;
 }
@@ -144,9 +144,10 @@ export function HarnessEffectivePane(props: HarnessEffectivePaneProps) {
           <EmptyState testID="harness-history-empty" density="compact" title={harnessT("historyEmpty")} />
         </If>
 
-        <Each of={props.snapshot.history} key={(item) => item.id}>
+        <Each of={props.snapshot.history} key={(item) => `${item.scope}:${item.id}`}>
           {(item) => {
-            const isConfirming = () => props.confirmRollbackId === item().id;
+            const entryKey = () => `${item().scope}:${item().id}`;
+            const isConfirming = () => props.confirmRollbackKey === entryKey();
             const lockedForEntry = () =>
               item().scope === "project" && (!props.snapshot.projectCwd || !props.snapshot.projectTrusted);
             return (
@@ -179,7 +180,7 @@ export function HarnessEffectivePane(props: HarnessEffectivePaneProps) {
                       variant="secondary"
                       size="xs"
                       disabled={props.saving || lockedForEntry()}
-                      onPress={() => props.onRequestRollback(item().id)}
+                      onPress={() => props.onRequestRollback(entryKey())}
                     >
                       {harnessT("rollbackBtn")}
                     </V2Button>
@@ -189,7 +190,7 @@ export function HarnessEffectivePane(props: HarnessEffectivePaneProps) {
                       testID={`harness-rollback-confirm-${item().id}`}
                       variant="primary"
                       size="xs"
-                      disabled={props.saving}
+                      disabled={props.saving || lockedForEntry()}
                       onPress={() => props.onConfirmRollback(item())}
                     >
                       {harnessT("confirmRollbackBtn")}
@@ -237,7 +238,7 @@ export function HarnessEffectivePane(props: HarnessEffectivePaneProps) {
             testID="harness-reset-all-confirm"
             variant="destructive"
             size="xs"
-            disabled={props.saving}
+            disabled={props.readOnly || props.saving}
             onPress={props.onConfirmResetAll}
           >
             {harnessT("confirmResetAllBtn")}

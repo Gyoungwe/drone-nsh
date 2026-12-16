@@ -9,7 +9,13 @@ import type {
 import { CardFrame, fieldStyle, MetaTag, Segmented, Switch, V2Button } from "../../primitives";
 import { palette } from "../../theme";
 import { DomainAliasesEditor, PromptFragmentsEditor } from "./HarnessEditorModules";
-import { validateEvaporationInput, type HarnessModuleId } from "./harness-helpers";
+import {
+  exceedsMaxChars,
+  HARNESS_MAX_CUSTOM_NOTE_CHARS,
+  HARNESS_MAX_SUMMARY_CHARS,
+  validateEvaporationInput,
+  type HarnessModuleId,
+} from "./harness-helpers";
 import { evaporationFieldLabel, harnessT } from "./harness-strings";
 
 const rowStyle = {
@@ -28,6 +34,7 @@ export interface HarnessEditorPaneProps {
   readOnly: boolean;
   saving: boolean;
   hasErrors: boolean;
+  resetKey: number;
   confirmResetModule: boolean;
   onPatchDraft: (patch: HarnessOverridePayload) => void;
   onEditNumber: (key: HarnessEvaporationKey, value: string) => void;
@@ -83,6 +90,7 @@ export function HarnessEditorPane(props: HarnessEditorPaneProps) {
           builtinDomainIds={props.snapshot.builtinDomainIds}
           aliases={props.draft.domainAliases ?? {}}
           readOnly={props.readOnly}
+          resetKey={props.resetKey}
           onChange={(domainAliases) => props.onPatchDraft({ domainAliases })}
         />
       </If>
@@ -143,10 +151,15 @@ export function HarnessEditorPane(props: HarnessEditorPaneProps) {
               multiline={true}
               disabled={props.readOnly}
               value={delivery().customNote ?? ""}
-              placeholder={harnessT("customNotePlaceholder")}
+              placeholder={effectiveDelivery().customNote || harnessT("customNotePlaceholder")}
               style={{ ...fieldStyle({ multiline: true }), height: 80 }}
               onChange={(e) => patchDelivery({ customNote: e.value })}
             />
+            <If when={exceedsMaxChars(delivery().customNote ?? "", HARNESS_MAX_CUSTOM_NOTE_CHARS)}>
+              <Text testID="harness-style-note-err" style={{ fontSize: 11, color: palette().warn }}>
+                {harnessT("customNoteErrTooLong")}
+              </Text>
+            </If>
           </View>
         </View>
       </If>
@@ -208,6 +221,11 @@ export function HarnessEditorPane(props: HarnessEditorPaneProps) {
           style={fieldStyle({ density: "compact" })}
           onChange={(e) => props.onSummaryChange(e.value)}
         />
+        <If when={exceedsMaxChars(props.summaryNote.trim(), HARNESS_MAX_SUMMARY_CHARS)}>
+          <Text testID="harness-save-summary-err" style={{ fontSize: 11, color: palette().warn }}>
+            {harnessT("summaryErrTooLong")}
+          </Text>
+        </If>
         <View style={{ ...rowStyle, justifyContent: "space-between" }}>
           <V2Button
             testID="harness-save-btn"
@@ -237,7 +255,7 @@ export function HarnessEditorPane(props: HarnessEditorPaneProps) {
                 testID="harness-reset-module-confirm"
                 variant="destructive"
                 size="xs"
-                disabled={props.saving}
+                disabled={props.readOnly || props.saving}
                 onPress={props.onConfirmResetModule}
               >
                 {harnessT("confirmResetModule")}
