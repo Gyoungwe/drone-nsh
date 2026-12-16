@@ -14,6 +14,7 @@ import {
   V2Button,
 } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
+import { formatCapabilityUsageBadge } from "./IdleCapabilityCleanupCard";
 import { settingsT } from "./strings";
 
 export type McpExposureMode = "codemode" | "deferred" | "hidden" | "direct";
@@ -136,6 +137,7 @@ export function McpServerCard(props: McpServerCardProps) {
   const endpointSubtitle = () => resolveServerEndpointSubtitle(props.server);
   const defaultExposure = () => resolveServerDefaultExposure(props.server, props.loadedTools);
   const defaultBadge = () => exposureBadge(defaultExposure(), isZh());
+  const usageBadge = () => formatCapabilityUsageBadge(props.server.usageCount, props.server.lastUsedAt);
   const toolsBtnLabel = () => {
     const count = props.toolCount ?? props.loadedTools?.length;
     const suffix = count !== undefined ? ` (${count})` : "";
@@ -163,6 +165,14 @@ export function McpServerCard(props: McpServerCardProps) {
               {props.server.name}
             </Text>
             <MetaTag testID={`settings-mcp-transport-${props.server.id}`}>{transportLabel()}</MetaTag>
+            <If when={Boolean(usageBadge())}>
+              <MetaTag
+                testID={`settings-mcp-usage-${props.server.id}`}
+                tone={props.server.usageCount === 0 ? "warn" : "default"}
+              >
+                {usageBadge()}
+              </MetaTag>
+            </If>
             <MetaTag
               testID={`settings-mcp-exposure-${props.server.id}`}
               tone={defaultBadge().tone}

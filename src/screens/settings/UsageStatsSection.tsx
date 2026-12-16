@@ -17,6 +17,7 @@ import {
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { extractErrorMessage } from "./helpers";
 import { settingsT } from "./strings";
+import { IdleCapabilityCleanupCard } from "./IdleCapabilityCleanupCard";
 import { UsageBentoDonuts } from "./UsageBentoDonuts";
 import { UsageBentoRankings } from "./UsageBentoRankings";
 import { UsageBentoRow1 } from "./UsageBentoRow1";
@@ -91,10 +92,12 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
   const resetModalOpen = signal(false);
 
   let usageRequestSeq = 0;
+  const refresh = signal(0);
   let isMounted = true;
 
   effect(() => {
     const activeClient = props.client;
+    refresh();
     const currentRange = range();
     const currentDate = selectedDate();
     isMounted = true;
@@ -321,6 +324,8 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
           />
         </If>
 
+        <IdleCapabilityCleanupCard client={props.client} candidates={report()?.cleanupCandidates ?? []}
+          pending={loading()} onRefresh={() => refresh.update((value) => value + 1)} />
         {/* Row 2: Token Breakdown Donut + Timing Breakdown Donut */}
         <UsageBentoDonuts
           report={report()}

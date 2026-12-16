@@ -23,6 +23,7 @@ export {
 } from "./harness-config-client";
 export type * from "./harness-config-types";
 export type * from "./types";
+export type * from "./types-wave-c3";
 
 export function createDroneClient(config: DroneClientConfig): DroneClient {
   switch (config.kind) {
