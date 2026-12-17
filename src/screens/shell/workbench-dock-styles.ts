@@ -1,10 +1,13 @@
 import type { ViewStyle } from "nsh";
+import type { ResizeHandleState } from "nsh/base";
 import { motionTransition } from "../../motion";
 import { palette, panelCardStyle, RADIUS } from "../../theme";
 
 export const ICON_RAIL_WIDTH = 52;
 export const DOCK_GAP = 8;
 export const DOCK_TAB_BAR_HEIGHT = 30;
+/** Length of the hover-only accent line drawn in a resize seam. */
+const GRIP_LENGTH = 48;
 
 /** Outer desktop workspace container giving every panel identical top/bottom/edge insets. */
 export function workbenchBodyStyle(): ViewStyle {
@@ -95,14 +98,19 @@ export function dockHandleStyle(): ViewStyle {
   };
 }
 
-/** Centered capsule grip inside resize handles (vertical 3x36 or horizontal 36x3). */
-export function resizeHandleGripStyle(axis: "horizontal" | "vertical"): ViewStyle {
+/**
+ * Resize-handle indicator. Idle it draws nothing (the transparent gap and its hit band stay, like
+ * Orca / macOS native split views); only while the user hovers, presses or drags the seam does a
+ * slim 2px accent line appear in it. No grey capsule grip ever renders at rest.
+ */
+export function resizeHandleGripStyle(axis: "horizontal" | "vertical", state: ResizeHandleState = "idle"): ViewStyle {
   const isHorizontalBar = axis === "vertical";
+  const active = state !== "idle";
   return {
-    width: isHorizontalBar ? 36 : 3,
-    height: isHorizontalBar ? 3 : 36,
-    borderRadius: RADIUS.pill,
-    backgroundColor: palette().borderStrong,
+    width: isHorizontalBar ? GRIP_LENGTH : 2,
+    height: isHorizontalBar ? 2 : GRIP_LENGTH,
+    backgroundColor: active ? palette().primary : "transparent",
+    ...motionTransition("colors", "micro"),
   };
 }
 

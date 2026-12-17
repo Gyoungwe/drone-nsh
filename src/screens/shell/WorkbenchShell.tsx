@@ -290,7 +290,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
             handleStyle={splitHandleStyle()}
             renderHandle={(ctx) => {
               const isRightHandle = dock.effectiveInspectorOpen() && ctx.index === 1;
-              return <View testID={isRightHandle ? "rail-resize" : "sidebar-resize"} style={resizeHandleGripStyle("horizontal")} />;
+              return <View testID={isRightHandle ? "rail-resize" : "sidebar-resize"} style={resizeHandleGripStyle("horizontal", ctx.state)} />;
             }}
           >
             <ResizablePanel testID="workbench-left-panel" visible={true} fixed={true} size={dock.effectiveSidebarOpen() ? leftWidth() : ICON_RAIL_WIDTH} minSize={dock.effectiveSidebarOpen() ? PAGE.sidebarMin : ICON_RAIL_WIDTH} maxSize={dock.effectiveSidebarOpen() ? PAGE.sidebarMax : ICON_RAIL_WIDTH} onResize={(e) => { if (!dock.effectiveSidebarOpen()) return; const c = clampLeftSidebarWidth(e.size); leftWidth.set(c); saveLeftSidebarWidth(c); }} style={workbenchPanelCardStyle()}>

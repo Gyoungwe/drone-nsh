@@ -244,7 +244,7 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
       renderPanel={(p) => renderPanel(p.id)}
       renderTab={renderTab}
       renderToolbar={renderToolbar}
-      renderHandle={(ctx) => <View style={resizeHandleGripStyle(ctx.axis)} />}
+      renderHandle={(ctx) => <View style={resizeHandleGripStyle(ctx.axis, ctx.state)} />}
       renderDropIndicator={() => <View style={dockDropIndicatorStyle()} />}
       renderDragPreview={renderDragPreview}
       groupStyle={dockGroupCardStyle()}
