@@ -10,8 +10,21 @@ export {
 export {
   ResearchPlanPanel,
   type ResearchPlanPanelProps,
+  type ResearchPlanTab,
   type ResearchPlanViewMode,
 } from "./ResearchPlanPanel";
+export {
+  SwarmBoardFeed,
+  type SwarmBoardFeedProps,
+} from "./SwarmBoardFeed";
+export {
+  SwarmMembersView,
+  type SwarmMembersViewProps,
+} from "./SwarmMembersView";
+export {
+  SwarmSideDockPane,
+  type SwarmSideDockPaneProps,
+} from "./SwarmSideDockPane";
 export {
   SwarmOverviewBanner,
   type SwarmOverviewBannerProps,

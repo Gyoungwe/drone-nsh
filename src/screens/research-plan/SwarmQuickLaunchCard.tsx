@@ -66,8 +66,8 @@ export function SwarmQuickLaunchCard(props: SwarmQuickLaunchCardProps) {
         </View>
         <Text style={{ fontSize: 12, color: p().inkMuted, lineHeight: 18 }}>
           {isZh()
-            ? "使用 /swarm <研究目标> 自动拆解确定性研究工单账本，并行派发文献、知识与分析子 Bot，并在关键参数冻结时发起人工确认与独立盲审。"
-            : "Use /swarm <research goal> to build a deterministic research ticket ledger, dispatch specialist bots in parallel, confirm frozen parameter cards, and run independent blind review."}
+            ? "使用 /swarm <研究目标> 自动为本次任务动态组建专属一次性协作角色，在实时看板同步派工、进度与交接全过程，并在关键参数冻结时发起人工确认与独立盲审。"
+            : "Use /swarm <research goal> to dynamically spawn temporary task-specific roles, follow live briefs and handoffs on the board, confirm frozen parameter cards, and run independent blind review."}
         </Text>
       </View>
 

@@ -47,6 +47,8 @@ const EMPTY_SUMMARY = {
   awaitingConfirmation: 0,
   blocked: 0,
   invalidated: 0,
+  ephemeralCount: 0,
+  boardPostCount: 0,
   members: [],
 };
 
@@ -262,10 +264,10 @@ export function SwarmOverviewBanner(props: SwarmOverviewBannerProps) {
           <Text style={{ fontSize: 11, color: p().inkSubtle }}>
             {isZh() ? "协同成员" : "Members"}
           </Text>
-          <Each of={summary().members} key={(m) => m.botId}>
+          <Each of={summary().members} key={(m) => m.id}>
             {(member) => (
               <View
-                testID={`swarm-member-${member().botId}`}
+                testID={`swarm-member-${member().id}`}
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
@@ -289,9 +291,16 @@ export function SwarmOverviewBanner(props: SwarmOverviewBannerProps) {
                 <Text style={{ fontSize: 11, fontWeight: "500", color: p().ink }}>
                   {member().label}
                 </Text>
-                <Text style={{ fontSize: 10, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                  {String(member().totalCount)}
-                </Text>
+                <If when={member().ephemeral}>
+                  <Text style={{ fontSize: 10, fontWeight: "600", color: p().info }}>
+                    {isZh() ? "临时蜂" : "Temp"}
+                  </Text>
+                </If>
+                <If when={member().totalCount > 0}>
+                  <Text style={{ fontSize: 10, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                    {String(member().totalCount)}
+                  </Text>
+                </If>
               </View>
             )}
           </Each>

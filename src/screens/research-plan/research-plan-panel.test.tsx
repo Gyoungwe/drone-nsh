@@ -243,7 +243,9 @@ test("ResearchPlanPanel full UI: host protocol, blind redaction, DAG graph, Suba
 
   await app.waitFor("id:research-plan-summary");
   const initialText = app.texts().join("\n");
-  expect(initialText).toContain("SQLite WAL");
+  expect(app.shows("id:research-plan-live-badge")).toBe(true);
+  expect(initialText).not.toContain("SQLite");
+  expect(initialText).not.toContain("JSONL");
   expect(initialText).toContain("68.5k / 200.0k");
   expect(initialText).toContain("ev-plan-42");
   expect(initialText).toContain("pbmc2025.pdf · p.14 · L22-28");
@@ -264,7 +266,7 @@ test("ResearchPlanPanel full UI: host protocol, blind redaction, DAG graph, Suba
 
   // Restore all filter and switch to DAG Dependency Graph
   await app.press("id:rp-filter-all");
-  await app.press("text:依赖失效图");
+  await app.press("id:rp-tab-graph");
   await app.waitFor("id:research-dependency-graph");
   expect(app.shows("id:dag-node-T4")).toBe(true);
 
@@ -280,10 +282,10 @@ test("ResearchPlanPanel full UI: host protocol, blind redaction, DAG graph, Suba
   await app.press("text:← 返回父会话");
   await app.waitFor("id:research-plan-summary");
 
-  // Live incremental delta updates storage badge & budget without extra RPC
+  // Live incremental delta updates budget without extra RPC or internal storage jargon
   await app.press("id:harness-emit-delta");
   const afterDelta = app.texts().join("\n");
-  expect(afterDelta).toContain("JSONL");
+  expect(afterDelta).not.toContain("JSONL");
   expect(afterDelta).toContain("120.0k / 200.0k");
 
   // Out-of-order stale delta (older updatedAt) must NOT overwrite newer snapshot

@@ -83,6 +83,57 @@ export interface ResearchTicketSnapshot {
   readonly createdAt?: string;
 }
 
+export type ResearchSwarmMemberStatus =
+  | "working"
+  | "waiting"
+  | "idle"
+  | "done"
+  | "failed"
+  | "stopped";
+
+export interface ResearchSwarmMemberCapabilities {
+  readonly exec: boolean;
+  readonly egress: boolean;
+}
+
+export interface ResearchSwarmMemberSnapshot {
+  readonly memberId: string;
+  readonly displayName: string;
+  readonly roleSummary: string;
+  readonly brief: string;
+  readonly ephemeral: boolean;
+  readonly presetBotId?: string;
+  readonly status: ResearchSwarmMemberStatus;
+  readonly capabilities: ResearchSwarmMemberCapabilities;
+  readonly model?: string;
+  readonly currentTicketId?: string;
+  readonly childSessionId?: string;
+  readonly spawnedAt: string;
+  readonly updatedAt: string;
+  readonly stoppedAt?: string;
+}
+
+export type ResearchSwarmBoardPostKind =
+  | "brief"
+  | "progress"
+  | "handoff"
+  | "review"
+  | "question"
+  | "decision"
+  | "system";
+
+export interface ResearchSwarmBoardPostSnapshot {
+  readonly seq: number;
+  readonly authorId: string;
+  readonly authorName?: string;
+  readonly targetIds: readonly string[];
+  readonly kind: ResearchSwarmBoardPostKind;
+  readonly ticketId?: string;
+  readonly text: string;
+  readonly artifacts?: readonly ResearchArtifactDigestView[];
+  readonly createdAt: string;
+}
+
 export interface ResearchPlanSnapshot {
   readonly planId: string;
   readonly title: string;
@@ -92,6 +143,9 @@ export interface ResearchPlanSnapshot {
   readonly rootBudgetUsed: number;
   readonly rootBudgetLimit: number;
   readonly tickets: readonly ResearchTicketSnapshot[];
+  readonly members?: readonly ResearchSwarmMemberSnapshot[];
+  readonly boardPosts?: readonly ResearchSwarmBoardPostSnapshot[];
+  readonly redactedBoardPostCount?: number;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly planHash?: string;

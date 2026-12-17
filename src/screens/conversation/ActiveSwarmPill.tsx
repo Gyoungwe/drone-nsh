@@ -21,6 +21,8 @@ export interface ActiveSwarmPillProps {
   readonly client: DroneClient;
   readonly projectDir?: string;
   readonly active?: boolean;
+  readonly dockOpen?: boolean;
+  readonly onToggleSideDock?: () => void;
   readonly onOpenResearchPlan?: () => void;
   readonly testID?: string;
 }
@@ -152,6 +154,37 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
     return `${s.inProgress}/${s.total} tickets running`;
   };
 
+  const liveMetricsText = () => {
+    const s = summary();
+    if (!s) return "";
+    const parts: string[] = [];
+    if (s.ephemeralCount > 0) {
+      parts.push(isZh() ? `${s.ephemeralCount} 临时蜂` : `${s.ephemeralCount} temp`);
+    } else if (s.members.length > 0 && s.boardPostCount > 0) {
+      parts.push(isZh() ? `${s.members.length} 成员` : `${s.members.length} roles`);
+    }
+    if (s.boardPostCount > 0) {
+      parts.push(isZh() ? `${s.boardPostCount} 条动态` : `${s.boardPostCount} updates`);
+    }
+    return parts.join(" · ");
+  };
+
+  const handlePrimaryPress = () => {
+    if (props.onToggleSideDock) {
+      props.onToggleSideDock();
+      return;
+    }
+    props.onOpenResearchPlan?.();
+  };
+
+  const actionLabel = () => {
+    if (props.onToggleSideDock) {
+      if (props.dockOpen) return isZh() ? "收起侧栏看板" : "Hide Board";
+      return isZh() ? "打开侧栏看板" : "Live Board";
+    }
+    return isZh() ? "查看研究工单" : "View Research Plan";
+  };
+
   return (
     <If when={props.active !== false && primaryPlan() !== null}>
       {() => (
@@ -161,13 +194,18 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
             paddingHorizontal: 14,
             paddingTop: 8,
             paddingBottom: 2,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
           }}
         >
           <Button
             testID="active-swarm-pill"
-            onPress={() => props.onOpenResearchPlan?.()}
+            onPress={handlePrimaryPress}
             style={{
               ...surfaceProps("card"),
+              flex: 1,
+              minWidth: 0,
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "space-between",
@@ -176,7 +214,7 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
               paddingVertical: 6,
               borderRadius: RADIUS.pill,
               borderWidth: 1,
-              borderColor: pillBorderColor(),
+              borderColor: props.dockOpen ? p().primary : pillBorderColor(),
             }}
           >
             <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flexShrink: 1, minWidth: 0 }}>
@@ -195,6 +233,14 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
               <Text style={{ fontSize: 12, color: p().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                 {`· ${statusText()}`}
               </Text>
+              <If when={Boolean(liveMetricsText())}>
+                <Text
+                  testID="active-swarm-pill-metrics"
+                  style={{ fontSize: 11, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}
+                >
+                  {`· ${liveMetricsText()}`}
+                </Text>
+              </If>
               <If when={Boolean(primaryPlan()?.title)}>
                 <Text
                   style={{
@@ -205,18 +251,37 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
                     textOverflow: "ellipsis",
                   }}
                 >
-                  {`· ${truncateText(primaryPlan()?.title, 36)}`}
+                  {`· ${truncateText(primaryPlan()?.title, 32)}`}
                 </Text>
               </If>
             </View>
 
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
               <Text style={{ fontSize: 11, fontWeight: "500", color: p().primary }}>
-                {isZh() ? "查看研究工单" : "View Research Plan"}
+                {actionLabel()}
               </Text>
-              <UiIcon name="chevron-right" size={12} color={p().primary} strokeWidth={1.8} />
+              <UiIcon name={props.onToggleSideDock ? "panel-right" : "chevron-right"} size={12} color={p().primary} strokeWidth={1.8} />
             </View>
           </Button>
+
+          <If when={Boolean(props.onToggleSideDock) && Boolean(props.onOpenResearchPlan)}>
+            <Button
+              testID="active-swarm-pill-fullscreen"
+              onPress={() => props.onOpenResearchPlan?.()}
+              style={{
+                ...surfaceProps("card"),
+                paddingHorizontal: 8,
+                paddingVertical: 6,
+                borderRadius: RADIUS.pill,
+                borderWidth: 1,
+                borderColor: p().border,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <UiIcon name="external-link" size={12} color={p().inkMuted} strokeWidth={1.7} />
+            </Button>
+          </If>
         </View>
       )}
     </If>

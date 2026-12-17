@@ -17,6 +17,11 @@ import type {
   ResearchTicketSnapshot,
   ResearchTicketStatus,
 } from "./research-plan-types";
+import {
+  normalizeRedactedBoardPostCount,
+  normalizeSwarmBoardPosts,
+  normalizeSwarmMembers,
+} from "./research-swarm-normalize";
 import type { DroneClient } from "./types";
 
 export interface DroneClientWithResearchPlans extends DroneClient {
@@ -239,6 +244,10 @@ export function normalizeResearchPlanSnapshot(raw: unknown): ResearchPlanSnapsho
   const projectDir = asStr(rec.projectDir);
   const planHash = asStr(rec.planHash);
   const revision = typeof rec.revision === "number" && Number.isFinite(rec.revision) ? rec.revision : undefined;
+  const isolatedTicketIds = new Set(tickets.filter(isBlindDraftIsolated).map((t) => t.id));
+  const members = normalizeSwarmMembers(rec.members, isolatedTicketIds);
+  const boardPosts = normalizeSwarmBoardPosts(rec.boardPosts);
+  const redactedBoardPostCount = normalizeRedactedBoardPostCount(rec.redactedBoardPostCount);
   return {
     planId,
     title: asStr(rec.title) ?? planId,
@@ -248,6 +257,9 @@ export function normalizeResearchPlanSnapshot(raw: unknown): ResearchPlanSnapsho
     rootBudgetUsed: Math.max(0, asNum(rec.rootBudgetUsed, 0)),
     rootBudgetLimit: Math.max(0, asNum(rec.rootBudgetLimit, 0)),
     tickets,
+    ...(members !== undefined ? { members } : {}),
+    ...(boardPosts !== undefined ? { boardPosts } : {}),
+    ...(redactedBoardPostCount !== undefined ? { redactedBoardPostCount } : {}),
     createdAt: asStr(rec.createdAt) ?? new Date(0).toISOString(),
     updatedAt: asStr(rec.updatedAt) ?? new Date(0).toISOString(),
     ...(planHash ? { planHash } : {}),
