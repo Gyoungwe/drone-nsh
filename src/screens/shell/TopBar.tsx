@@ -6,9 +6,7 @@ import { StatusChip, UiIcon, V2Button } from "../../primitives";
 import { palette, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import { ActiveSessionTabs } from "./ActiveSessionTabs";
-import type { DockPanelId } from "./DockLayoutManager";
 import { shellStr } from "./strings";
-import { TopBarLayoutMenu } from "./TopBarLayoutMenu";
 
 export interface TopBarProps {
   /** Compact/mobile layout flag. */
@@ -43,16 +41,6 @@ export interface TopBarProps {
   onSelectSession?: (sessionId: string) => void;
   /** Dismiss a session tab from the top bar strip. */
   onDismissSessionTab?: (sessionId: string) => void;
-  /** Set of currently open/visible free workbench panels. */
-  openDockPanels?: ReadonlySet<DockPanelId>;
-  /** Toggle or add/remove a free workbench panel. */
-  onToggleDockPanel?: (panel: DockPanelId) => void;
-  /** Whether the DockArea layout is locked against drag/close. */
-  dockLocked?: boolean;
-  /** Toggle DockArea locked state. */
-  onToggleDockLocked?: () => void;
-  /** Restore default DockArea layout. */
-  onRestoreDockDefault?: () => void;
   testID?: string;
 }
 
@@ -174,16 +162,6 @@ export function TopBar(props: TopBarProps) {
             maxTabs={maxTabs()}
             onSelectSession={(id) => props.onSelectSession?.(id)}
             onDismissTab={props.onDismissSessionTab}
-          />
-        </If>
-
-        <If when={!props.compact && Boolean(props.onToggleDockPanel)}>
-          <TopBarLayoutMenu
-            openPanels={props.openDockPanels ?? new Set<DockPanelId>(["stage"])}
-            onTogglePanel={(p) => props.onToggleDockPanel?.(p)}
-            dockLocked={props.dockLocked}
-            onToggleDockLocked={props.onToggleDockLocked}
-            onRestoreDockDefault={props.onRestoreDockDefault}
           />
         </If>
 

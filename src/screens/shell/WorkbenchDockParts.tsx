@@ -5,6 +5,7 @@ import { ContextMenu, UiIcon, V2Button, type ContextMenuItemSpec } from "../../p
 import { floatingSolid, palette, RADIUS, scaledFontSize, terminalTheme } from "../../theme";
 import { resolveDockPanelDisplay } from "./DockDragPreview";
 import { DOCK_PANEL_LABELS, FREE_WORKBENCH_PANELS, type DockPanelId } from "./DockLayoutManager";
+import { FIRST_CLASS_PANELS } from "./panel-registry";
 import {
   activeSessionSplitDrag,
   activeSessionSplitEdge,
@@ -17,6 +18,8 @@ import {
 
 export interface DockContextMenuActions {
   readonly openPanels: ReadonlySet<DockPanelId>;
+  /** Registry panel keys currently present in this window's layout (for menu check marks). */
+  readonly openRegistryKeys?: ReadonlySet<string>;
   readonly locked: boolean;
   readonly isZh: boolean;
   readonly onSplitPanel: (anchorPanel: DockPanelId, axis: "horizontal" | "vertical") => void;
@@ -25,6 +28,8 @@ export interface DockContextMenuActions {
   readonly onClosePanel: (panel: string) => void;
   readonly onToggleLocked: () => void;
   readonly onResetLayout: () => void;
+  /** Open any first-class registry panel (`home`, `swarm`, `projects`…) as a live split panel. */
+  readonly onOpenRegistryPanel?: (panelKey: string) => void;
 }
 
 /** Build IDE-style split & layout context menu groups for right-clicking a panel tab or corner. */
@@ -33,6 +38,7 @@ export function buildDockContextMenuGroups(
   actions: DockContextMenuActions,
 ): readonly (readonly ContextMenuItemSpec[])[] {
   const { isZh, locked, openPanels } = actions;
+  const openRegistryKeys = actions.openRegistryKeys ?? new Set<string>();
   const anchorPanel: DockPanelId =
     panelId in DOCK_PANEL_LABELS ? (panelId as DockPanelId) : "stage";
 
@@ -64,6 +70,16 @@ export function buildDockContextMenuGroups(
     };
   });
 
+  const registryGroup: ContextMenuItemSpec[] = actions.onOpenRegistryPanel
+    ? FIRST_CLASS_PANELS.filter((p) => p.quickOpen).map((p) => ({
+        id: `open-panel-${p.kind}`,
+        label: isZh ? `分屏打开 · ${p.labelZh}` : `Open as Panel · ${p.labelEn}`,
+        checked: openRegistryKeys.has(p.kind),
+        disabled: locked,
+        onSelect: () => actions.onOpenRegistryPanel?.(p.kind),
+      }))
+    : [];
+
   const controlsGroup: ContextMenuItemSpec[] = [];
   if (panelId !== "stage" && actions.onTearOutPanel && !locked) {
     controlsGroup.push({
@@ -93,7 +109,9 @@ export function buildDockContextMenuGroups(
     });
   }
 
-  return [splitGroup, panelsGroup, controlsGroup];
+  return registryGroup.length > 0
+    ? [splitGroup, panelsGroup, registryGroup, controlsGroup]
+    : [splitGroup, panelsGroup, controlsGroup];
 }
 
 export function DockSplitFallback(props: {
@@ -142,7 +160,7 @@ export function DockTerminalFallback(props: {
 }
 
 /**
- * Minimalist Dock tab: natural content label only (no "主舞台", no zoom/close chrome).
+ * Minimalist Dock tab: natural content label only (no zoom/close chrome).
  * Right-clicking opens the IDE split/dock layout context menu.
  */
 export function DockTabItem(props: {
@@ -261,39 +279,6 @@ export function DockPanelFrame(props: {
             </If>
           }
         />
-      </View>
-    </View>
-  );
-}
-
-/** Coplanar comparison pane rendered when a `session:<id>` panel is docked into the main window. */
-export function DockSessionSplitPane(props: {
-  readonly sessionId: string;
-  readonly title: string;
-  readonly isZh: boolean;
-  readonly onFocusInStage: () => void;
-  readonly onOpenInNewWindow: () => void;
-}) {
-  return (
-    <View testID={`dock-panel-session-${props.sessionId}`} style={{ flex: 1, padding: 16, gap: 10 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingRight: 28 }}>
-        <UiIcon name="message-square" size={14} color={palette().primary} strokeWidth={1.6} />
-        <Text style={{ flex: 1, fontSize: scaledFontSize(13), fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
-          {props.title}
-        </Text>
-      </View>
-      <Text style={{ fontSize: scaledFontSize(12), color: palette().inkMuted }}>
-        {props.isZh
-          ? "会话已并排分屏对照，可直接拖动标签到窗边拆成独立窗口。"
-          : "Session docked for side-by-side comparison. Drag its tab outside to pop into a window."}
-      </Text>
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <V2Button size="xs" variant="primary" testID={`dock-session-focus-${props.sessionId}`} onPress={props.onFocusInStage}>
-          {props.isZh ? "切换到主舞台" : "Focus in Main Stage"}
-        </V2Button>
-        <V2Button size="xs" variant="secondary" testID={`dock-session-detach-${props.sessionId}`} onPress={props.onOpenInNewWindow}>
-          {props.isZh ? "独立窗口打开" : "Open in New Window"}
-        </V2Button>
       </View>
     </View>
   );

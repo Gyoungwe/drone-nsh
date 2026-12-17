@@ -8,6 +8,7 @@ import { ResearchPlanPanel } from "../screens/research-plan";
 import { DockDragPreview } from "../screens/shell/DockDragPreview";
 import { dockAreaOutsideDropProps } from "../screens/shell/dock-outside-drop";
 import { resolveOutsideDropTarget, type DropQuadrant } from "../screens/shell/window-drop-geometry";
+import { isExtraPanelKey, renderRegisteredPanel } from "../screens/shell/panel-registry";
 import { collectLayoutPanelKeys } from "../screens/shell/window-layout-ops";
 import {
   dockDropIndicatorStyle,
@@ -63,6 +64,9 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
 
   const renderPanel = (panelKey: string) => {
     const meta = metaOf(panelKey);
+    // First-class registry panels (live sessions, Swarm board, settings…) render the real component here too.
+    const live = isExtraPanelKey(panelKey) ? renderRegisteredPanel(panelKey, { windowId: props.record.id }) : undefined;
+    if (live) return live;
     if (panelKey === "literature") {
       return (
         <DetachedPaperPane

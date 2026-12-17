@@ -9,11 +9,11 @@ import { DOCK_PANEL_OPTIONS, type DockPanelId } from "./DockLayoutManager";
 import type { ArtifactPreviewInfo } from "./RightInspectorPane";
 import type { SessionSplitDragPayload, SplitEdgeZone } from "./session-split-drag";
 import type { ShellRoute } from "./SidebarPane";
+import { isExtraPanelKey, renderRegisteredPanel } from "./panel-registry";
 import { collectLayoutPanelKeys } from "./window-layout-ops";
 import type { DropOutcome, WorkbenchWindowRegistry } from "./workbench-window-registry";
 import {
   DockPanelFrame,
-  DockSessionSplitPane,
   DockSplitFallback,
   DockTabItem,
   DockTerminalFallback,
@@ -55,6 +55,7 @@ export interface WorkbenchDockChromeProps {
   readonly onSelectSession?: (sessionId: string) => void;
   readonly resolvePanelTitle?: (panelKey: string) => string | undefined;
   readonly onToggleLocked: () => void;
+  readonly onOpenRegistryPanel?: (panelKey: string) => void;
   readonly onRestoreDefault: () => void;
   readonly onToggleTerminal: () => void;
   readonly onOpenRoute: (route: ShellRoute) => void;
@@ -104,6 +105,8 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
     onClosePanel: props.onClosePanel,
     onToggleLocked: props.onToggleLocked,
     onResetLayout: props.onRestoreDefault,
+    onOpenRegistryPanel: props.onOpenRegistryPanel,
+    openRegistryKeys: new Set(collectLayoutPanelKeys(props.dockLayout).filter(isExtraPanelKey)),
   });
 
   const renderDockPanel = (panelId: string) => {
@@ -159,18 +162,13 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
       );
     }
 
-    if (panelId.startsWith("session:")) {
-      const sessionId = panelId.slice("session:".length);
-      const title = props.resolvePanelTitle?.(panelId) || (props.isZh ? `会话 ${sessionId.slice(0, 8)}` : `Session ${sessionId.slice(0, 8)}`);
+    if (isExtraPanelKey(panelId)) {
+      // First-class registry panel (live session, swarm board, settings…): always the real component.
       return (
         <DockPanelFrame panelId={panelId} closable={true} menuActions={dockMenuActions()}>
-          <DockSessionSplitPane
-            sessionId={sessionId}
-            title={title}
-            isZh={props.isZh}
-            onFocusInStage={() => props.onSelectSession?.(sessionId)}
-            onOpenInNewWindow={() => props.onTearOutPanel?.(panelId)}
-          />
+          <View testID={`dock-panel-${panelId}`} style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}>
+            {renderRegisteredPanel(panelId, { windowId: "main" }) ?? <View style={{ flex: 1 }} />}
+          </View>
         </DockPanelFrame>
       );
     }
@@ -217,7 +215,7 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
     const keys = collectLayoutPanelKeys(props.dockLayout);
     const extras: DockPanelOptions[] = [];
     for (const key of keys) {
-      if (key.startsWith("session:")) {
+      if (isExtraPanelKey(key)) {
         extras.push({ id: key, closable: true, zoomable: true, visible: true });
       }
     }

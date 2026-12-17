@@ -1,5 +1,6 @@
 import type { DockAreaLayout, DockNode, DockRegion } from "nsh/base";
 import { DEFAULT_BOTTOM_DOCK_HEIGHT } from "./adaptive-dock-layout";
+import { isExtraPanelKey } from "./panel-registry";
 import type { DropQuadrant } from "./window-drop-geometry";
 
 /**
@@ -168,22 +169,25 @@ export function focusPanelKey(layout: DockAreaLayout, key: string): DockAreaLayo
   return layout;
 }
 
-/** True when `layout` contains at least one `session:<id>` panel key. */
+/**
+ * True when `layout` contains at least one first-class registry panel the standard dock manager
+ * does not own (`session:<id>`, `swarm`, `home`, `settings`, `artifact:<path>`…).
+ */
 export function hasSessionPanelKeys(layout: DockAreaLayout | null | undefined): boolean {
-  return collectLayoutPanelKeys(layout).some((k) => k.startsWith("session:"));
+  return collectLayoutPanelKeys(layout).some(isExtraPanelKey);
 }
 
-/** Return a copy of `layout` with all `session:*` keys stripped (for standard `DockLayoutManager` sync). */
+/** Return a copy of `layout` with all registry panel keys stripped (for standard `DockLayoutManager` sync). */
 export function stripSessionPanelKeys(layout: DockAreaLayout): DockAreaLayout | null {
   let next: DockAreaLayout | null = layout;
   for (const key of collectLayoutPanelKeys(layout)) {
-    if (key.startsWith("session:") && next) next = removePanelKey(next, key);
+    if (isExtraPanelKey(key) && next) next = removePanelKey(next, key);
   }
   return next;
 }
 
 /**
- * Re-apply any `session:*` panels present in `prevFullLayout` onto an updated `standardLayout`
+ * Re-apply any registry panels (`session:*`, `swarm`, `settings`…) present in `prevFullLayout` onto an updated `standardLayout`
  * (e.g. after TopBar panel toggle or Cmd+` terminal toggle), preserving their region placement.
  */
 export function mergeStandardAndSessionLayout(
@@ -191,7 +195,7 @@ export function mergeStandardAndSessionLayout(
   prevFullLayout: DockAreaLayout | null | undefined,
 ): DockAreaLayout {
   if (!prevFullLayout) return standardLayout;
-  const sessionKeys = collectLayoutPanelKeys(prevFullLayout).filter((k) => k.startsWith("session:"));
+  const sessionKeys = collectLayoutPanelKeys(prevFullLayout).filter(isExtraPanelKey);
   if (sessionKeys.length === 0) return standardLayout;
   const bottomKeys = new Set(collectNodePanelKeys(prevFullLayout.bottom?.layout));
   const leftKeys = new Set(collectNodePanelKeys(prevFullLayout.left?.layout));

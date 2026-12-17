@@ -49,13 +49,8 @@ test("desktop 3-pane collapse/expand, slim TopBar without bots, 6-item sidebar, 
   await app.press("id:sidebar-nav-home");
   expect(app.texts()).toContain("route:home");
 
-  // TopBar Layout Popover opens on click and closes cleanly on second click (no double-toggle)
-  expect(app.shows("id:topbar-layout-menu")).toBe(false);
-  await app.press("id:topbar-layout-menu-btn");
-  await app.waitFor("id:topbar-layout-menu");
-  expect(app.shows("id:topbar-layout-menu")).toBe(true);
-  await app.press("id:topbar-layout-menu-btn");
-  await app.waitUntil(() => !app.shows("id:topbar-layout-menu"), { timeout: 2000 });
+  // Fixed layout preset button is gone from the TopBar (free drag + right-click tab menu only)
+  expect(app.shows("id:topbar-layout-menu-btn")).toBe(false);
   expect(app.shows("id:topbar-layout-menu")).toBe(false);
 
   // Expand and collapse right inspector — right toggle horizontal position stays fixed too

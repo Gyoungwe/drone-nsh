@@ -1,0 +1,192 @@
+import { effect, View, type JSX } from "nsh";
+import { HomeScreen } from "../screens/home";
+import { KnowledgeScreen } from "../screens/knowledge";
+import { LiteratureScreen } from "../screens/literature";
+import { SquadronScheduleScreen } from "../screens/ops";
+import { ProjectsScreen } from "../screens/projects";
+import { ResearchPlanPanel } from "../screens/research-plan";
+import { ExtensionsSettingsScreen } from "../screens/settings";
+import type { ParsedPanelKey } from "../screens/shell/panel-registry";
+import { EmbeddedTerminalPanel } from "../screens/terminal/EmbeddedTerminalPanel";
+import { surfaceProps } from "../theme";
+import { ArtifactPreviewSlot } from "./ArtifactPreviewSlot";
+import type { DockPanelRendererDeps } from "./DockPanelRegistry";
+
+function pathTail(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] ?? path;
+}
+
+/** Full-bleed artifact preview (`artifact:<path>`): editor, table + plot, Markdown, PDF, image, SVG. */
+function DockArtifactPanel(props: { readonly deps: DockPanelRendererDeps; readonly path: string }) {
+  const { app } = props.deps;
+  const matches = () => {
+    const current = app.previewArtifact();
+    return current !== null && (current.path === props.path || current.path.endsWith(`/${props.path}`));
+  };
+  let requested = false;
+  effect(() => {
+    if (matches() || requested) return;
+    requested = true;
+    app.openFilePreview({ name: pathTail(props.path), path: props.path, kind: "file" });
+  });
+  return (
+    <View testID={`dock-artifact-${props.path}`} style={{ flex: 1, minHeight: 0 }}>
+      <If when={matches()}>
+        {() => <ArtifactPreviewSlot artifact={app.previewArtifact()!} onClose={app.closeArtifactPreview} />}
+      </If>
+    </View>
+  );
+}
+
+/**
+ * Live content for every non-session first-class panel (Item #544): home launchpad, Swarm board,
+ * literature, knowledge, artifacts, terminals, projects, squadron and settings. Each one is the
+ * real screen, so it can split, stack, resize or tear out exactly like a conversation.
+ */
+export function DockRegistryPanelContent(props: {
+  readonly deps: DockPanelRendererDeps;
+  readonly panelKey: string;
+  readonly parsed: ParsedPanelKey;
+}): JSX.Element {
+  const { deps } = props;
+  const { app, linkage } = deps;
+  const width = () => Math.max(420, Math.round(deps.stageWidth() * 0.5));
+  const frame = (child: JSX.Element) => (
+    <View testID={`dock-live-${props.panelKey}`} style={{ ...surfaceProps("stage"), flex: 1, minWidth: 0, minHeight: 0 }}>
+      {child}
+    </View>
+  );
+
+  switch (props.parsed.kind) {
+    case "home":
+      return frame(
+        <HomeScreen
+          client={app.client()}
+          testID="dock-screen-home"
+          active={true}
+          literatureRevision={deps.literatureRevision()}
+          project={app.activeProject()?.name}
+          projects={app.projects()}
+          selectedProjectId={app.activeProject()?.id ?? null}
+          onSelectProject={app.selectHomeProject}
+          workspaceFiles={app.workspaceFiles()}
+          selectedBot={app.activeBot()}
+          onSelectBot={(botId) => app.activeBot.set(botId)}
+          models={app.models()}
+          selectedModelId={app.selectedModelId()}
+          onSelectModel={app.selectModel}
+          onSubmitPrompt={app.submitFromHome}
+          recentSessions={app.sessions()}
+          onOpenSession={deps.onRevealSession}
+          pendingProposalsCount={deps.pendingProposalsCount()}
+          submitting={app.submittingHome()}
+        />,
+      );
+    case "swarm":
+      return frame(
+        <View style={{ flex: 1, minHeight: 0, padding: 10 }}>
+          <ResearchPlanPanel
+            testID={`dock-swarm-${props.panelKey}`}
+            client={app.client()}
+            projectDir={app.activeCwd()}
+            initialPlanId={props.parsed.arg}
+            onOpenChildSession={(childId) => deps.onRevealSession(childId)}
+            onLaunchSwarm={deps.onLaunchSwarm}
+          />
+        </View>,
+      );
+    case "literature":
+      return frame(
+        <LiteratureScreen
+          testID={`dock-screen-${props.panelKey}`}
+          active={true}
+          onCatalogChanged={deps.onBumpLiteratureRevision}
+          stageWidth={width()}
+          client={app.client()}
+          onAskDroneAboutPaper={linkage.handleAskDroneAboutPaper}
+          onOpenInKnowledge={deps.onOpenNoteInKnowledge}
+          onNotify={linkage.handleLiteratureNotify}
+        />,
+      );
+    case "knowledge":
+      return frame(
+        <KnowledgeScreen
+          testID={`dock-screen-${props.panelKey}`}
+          active={true}
+          stageWidth={width()}
+          pendingCount={deps.pendingProposalsCount()}
+          client={app.client()}
+          memoryRevision={app.memoryRevision()}
+          knowledgeRevision={app.knowledgeRevision()}
+          knowledgeFocusPath={props.parsed.arg ?? app.knowledgeFocusPath()}
+          onOpenInConversation={app.citeKnowledgeInConversation}
+          onDiffPreviewChange={(diffText) => app.knowledgeDiffText.set(diffText)}
+        />,
+      );
+    case "artifact":
+      return frame(<DockArtifactPanel deps={deps} path={props.parsed.arg ?? ""} />);
+    case "terminal":
+      return frame(
+        <EmbeddedTerminalPanel
+          panelKey={props.panelKey}
+          activeCwd={app.activeCwd() || "~"}
+          computeHosts={app.hosts()}
+          onSendOutputToChat={linkage.handleTerminalTroubleshoot}
+        />,
+      );
+    case "projects":
+      return frame(
+        <ProjectsScreen
+          testID="dock-screen-projects"
+          client={app.client()}
+          projects={app.projects()}
+          activeCwd={app.activeCwd()}
+          sessions={app.sessions()}
+          stageWidth={width()}
+          onProjectsChange={(next) => app.projects.set(next)}
+          onSelectProjectCwd={app.selectProjectCwd}
+          onSelectProject={app.selectProject}
+          onOpenSession={deps.onRevealSession}
+          onCreateSessionInProject={app.createSessionInProject}
+        />,
+      );
+    case "squadron":
+      return frame(
+        <SquadronScheduleScreen
+          testID="dock-screen-squadron"
+          models={app.models()}
+          client={app.client()}
+          projectDir={app.activeCwd()}
+          stageWidth={width()}
+          activeTab={app.squadronTab()}
+          onTabChange={(tab) => app.squadronTab.set(tab)}
+          onSelectBot={(botId) => app.activeBot.set(botId)}
+          onChatWithBot={app.chatWithBot}
+          onEditBotDoc={app.openBotDocEditor}
+          onInspectJobLog={app.openJobLogInspector}
+          onLaunchSwarm={deps.onLaunchSwarm}
+          revision={app.squadronRevision()}
+        />,
+      );
+    case "settings":
+      return frame(
+        <ExtensionsSettingsScreen
+          testID="dock-screen-settings"
+          active={true}
+          stageWidth={width()}
+          client={app.client()}
+          connectionState={app.connectionState()}
+          activeTab={app.settingsTab()}
+          onTabChange={(tab) => app.settingsTab.set(tab)}
+          onFastBrainChange={app.updateAssistance}
+          onDefaultModelChange={app.selectModel}
+          onModelsChanged={app.handleModelsChanged}
+          onPreviewSkill={app.openSkillPreview}
+          activeProjectCwd={app.activeCwd()}
+        />,
+      );
+    default:
+      return frame(<View style={{ flex: 1 }} />);
+  }
+}

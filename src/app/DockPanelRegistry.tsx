@@ -1,0 +1,110 @@
+import { View, type JSX } from "nsh";
+import { ActiveSwarmPill, ConversationScreen } from "../screens/conversation";
+import { parsePanelKey, panelKeyFor, registerPanelRenderer, type PanelRenderer } from "../screens/shell/panel-registry";
+import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
+import { surfaceProps } from "../theme";
+import { DockRegistryPanelContent } from "./DockPanelContent";
+import type { DroneAppController } from "./use-drone-app";
+import { resolveSessionProjectCwd } from "./session-workspace-focus";
+import type { createWave2Linkage } from "./wave2-linkage";
+
+type Wave2LinkageController = ReturnType<typeof createWave2Linkage>;
+
+export interface DockPanelRendererDeps {
+  readonly app: DroneAppController;
+  readonly linkage: Wave2LinkageController;
+  readonly stageWidth: () => number;
+  readonly literatureRevision: () => number;
+  readonly pendingProposalsCount: () => number;
+  readonly onRevealSession: (sessionId: string) => void;
+  readonly onOpenNoteInKnowledge: (notePath: string) => void;
+  readonly onBumpLiteratureRevision: () => void;
+  readonly onLaunchSwarm?: (prompt: string) => void;
+}
+
+/**
+ * A real, fully interactive conversation living in any dock cell or window (Item #544).
+ * Each instance owns its `sessionId`, its project folder, its Swarm pill, its own composer,
+ * streaming, attachments and fork; all instances share one `DroneClient` subscription.
+ * Pressing anywhere inside focuses it: the inspector and the active project follow.
+ */
+export function DockSessionPanel(props: {
+  readonly app: DroneAppController;
+  readonly linkage: Wave2LinkageController;
+  readonly sessionId: string;
+  readonly testID?: string;
+}) {
+  const { app } = props;
+  const session = () => app.sessions().find((s) => s.id === props.sessionId) ?? null;
+  const cwd = () => resolveSessionProjectCwd(session(), app.projects(), app.activeCwd());
+  const projectName = () => app.projects().find((p) => !p.archived && p.cwd === cwd())?.name;
+  const focused = () => app.focusedSessionId() === props.sessionId;
+  const forkFromHere: typeof app.forkFromMessage = (message) => {
+    app.focusSession(props.sessionId);
+    return app.forkFromMessage(message);
+  };
+  return (
+    <View
+      testID={props.testID ?? `dock-session-live-${props.sessionId}`}
+      onMouseUp={() => {
+        if (!focused()) app.focusSession(props.sessionId);
+      }}
+      style={{ ...surfaceProps("stage"), flex: 1, minWidth: 0, minHeight: 0, flexDirection: "column" }}
+    >
+      <ActiveSwarmPill
+        testID={`dock-session-swarm-pill-${props.sessionId}`}
+        active={true}
+        client={app.client()}
+        projectDir={cwd()}
+        onOpenResearchPlan={() => workbenchWindowRegistry.focusOrRevealPanel(panelKeyFor("swarm"), {
+          openInMain: (key) => workbenchWindowRegistry.movePanelToWindow(key, "main", "right"),
+        })}
+      />
+      <ConversationScreen
+        testID={`dock-conversation-${props.sessionId}`}
+        active={true}
+        client={app.client()}
+        sessionId={props.sessionId}
+        project={projectName()}
+        workspacePath={app.displayCwd(cwd())}
+        computeHost={app.hosts().find((h) => h.online)?.label}
+        optimisticEntry={app.optimisticEntry(props.sessionId)}
+        onRetryOptimistic={app.retryOptimisticSession}
+        workspaceFiles={focused() ? app.workspaceFiles() : []}
+        selectedBot={session()?.botId ?? app.activeBot()}
+        onSelectBot={(botId) => app.activeBot.set(botId)}
+        models={app.models()}
+        selectedModelId={app.selectedModelId()}
+        onSelectModel={app.selectModel}
+        onForkMessage={forkFromHere}
+        onOpenAttachment={app.openAttachmentPreview}
+        onContextUsageChange={(usage) => app.syncContextUsage(props.sessionId, usage)}
+        onTodosChange={(items) => app.syncSessionTodos(props.sessionId, items)}
+      />
+    </View>
+  );
+}
+
+/** Builds the single app renderer for every first-class registry panel (main window and tear-off windows). */
+export function createDockPanelRenderer(deps: DockPanelRendererDeps): PanelRenderer {
+  return (panelKey, ctx): JSX.Element | undefined => {
+    const parsed = parsePanelKey(panelKey);
+    if (!parsed) return undefined;
+    if (parsed.kind === "session" && parsed.arg) {
+      return (
+        <DockSessionPanel
+          testID={ctx.windowId === "main" ? undefined : `tearoff-live-session-${parsed.arg}`}
+          app={deps.app}
+          linkage={deps.linkage}
+          sessionId={parsed.arg}
+        />
+      );
+    }
+    return <DockRegistryPanelContent deps={deps} panelKey={panelKey} parsed={parsed} />;
+  };
+}
+
+/** Register Drone's live renderers for all first-class panels; returns the unregister function. */
+export function registerDroneDockPanels(deps: DockPanelRendererDeps): () => void {
+  return registerPanelRenderer(createDockPanelRenderer(deps));
+}

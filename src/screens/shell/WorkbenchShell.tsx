@@ -11,6 +11,7 @@ import type { DockPanelId } from "./DockLayoutManager";
 import { clampLeftSidebarWidth, clampRightInspectorWidth, loadPersistedPanelWidths, saveLeftSidebarWidth, saveRightInspectorWidth } from "./layout-persistence";
 import { MobileTabBar } from "./MobileTabBar";
 import { RightInspectorPane, type ArtifactPreviewInfo, type InspectorMode, type InspectorTodoItem } from "./RightInspectorPane";
+import { isExtraPanelKey } from "./panel-registry";
 import { endSessionSplitDrag, type SessionSplitDragPayload, type SplitEdgeZone } from "./session-split-drag";
 import { ShellPanelReveal, ShellThemeCrossfade } from "./ShellMotion";
 import { SidebarIconRail } from "./SidebarIconRail";
@@ -173,9 +174,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   };
 
   const handleRestoreDockDefault = () => {
-    for (const k of collectLayoutPanelKeys(workbenchWindowRegistry.mainLayout())) {
-      if (k.startsWith("session:")) workbenchWindowRegistry.closePanel(k);
-    }
+    for (const k of collectLayoutPanelKeys(workbenchWindowRegistry.mainLayout())) if (isExtraPanelKey(k)) workbenchWindowRegistry.closePanel(k);
     dock.restoreDockDefault();
   };
 
@@ -194,11 +193,9 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
 
   const handleMainTearOutPanel = (panelKey: string) => {
     if (panelKey === "stage" || dock.dockLocked()) return;
-    if (panelKey.startsWith("session:")) {
-      workbenchWindowRegistry.openPanelInSecondaryWindow(panelKey, {
-        title: resolveDockPanelTitle(panelKey),
-        sessionId: panelKey.slice("session:".length),
-      });
+    if (isExtraPanelKey(panelKey)) {
+      const sessionId = panelKey.startsWith("session:") ? panelKey.slice("session:".length) : undefined;
+      workbenchWindowRegistry.openPanelInSecondaryWindow(panelKey, { title: resolveDockPanelTitle(panelKey), sessionId });
       return;
     }
     if (props.onTearOutPanel) {
@@ -211,7 +208,12 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   const handleMainClosePanel = (panelKey: string) => {
     if (panelKey === "stage") return;
     workbenchWindowRegistry.closePanel(panelKey);
-    if (!panelKey.startsWith("session:")) dock.closeDockPanel(panelKey as DockPanelId);
+    if (!isExtraPanelKey(panelKey)) dock.closeDockPanel(panelKey as DockPanelId);
+  };
+
+  /** Open a first-class registry panel (`swarm`, `settings`…) as a live split, or focus it where it already lives. */
+  const handleOpenRegistryPanel = (panelKey: string) => {
+    if (!dock.dockLocked()) workbenchWindowRegistry.focusOrRevealPanel(panelKey, { openInMain: (key) => workbenchWindowRegistry.movePanelToWindow(key, "main", "right") });
   };
 
   const handleDropSessionSplit = (payload: SessionSplitDragPayload, edge: SplitEdgeZone) => {
@@ -289,8 +291,6 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
         breadcrumbPrefix={breadcrumbPrefix()} title={headerTitle()} isRunning={isRunning()} route={props.route}
         sessions={props.sessions} activeSessionId={props.activeSessionId} dismissedSessionTabIds={dismissedTabIds()}
         onSelectSession={handleSelectSession} onDismissSessionTab={handleDismissSessionTab}
-        openDockPanels={dock.openMenuPanels()} onToggleDockPanel={dock.toggleDockPanel}
-        dockLocked={dock.dockLocked()} onToggleDockLocked={dock.toggleDockLocked} onRestoreDockDefault={handleRestoreDockDefault}
       />
 
       <If when={!isCompact()}>
@@ -346,6 +346,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
                 onTearOutPanel={handleMainTearOutPanel}
                 onClosePanel={handleMainClosePanel}
                 onToggleLocked={dock.toggleDockLocked}
+                onOpenRegistryPanel={handleOpenRegistryPanel}
                 onRestoreDefault={handleRestoreDockDefault}
                 onToggleTerminal={dock.toggleTerminal}
                 onOpenRoute={handleRouteChange}

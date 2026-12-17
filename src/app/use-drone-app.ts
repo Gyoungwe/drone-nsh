@@ -1,4 +1,4 @@
-import { signal } from "nsh";
+import { effect, signal, untracked } from "nsh";
 import {
   createDroneClient,
   type AccountQuotaSnapshot,
@@ -35,6 +35,7 @@ import { createAppClientSync } from "./use-app-client-sync";
 import { createAppKnowledgeInspector } from "./use-app-knowledge-inspector";
 import { createAppSessionActions } from "./use-app-sessions";
 import { createAppStatusBar } from "./use-app-statusbar";
+import { createProjectScopedCwd, createWorkspaceFocus, normalizeWorkspaceCwd, resolveSessionProjectCwd } from "./session-workspace-focus";
 
 export {
   extractAccountFromHint,
@@ -69,13 +70,13 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const jobs = signal<ComputeJob[]>([]);
   const activeSessionId = signal<string | null>(null);
   const activeBot = signal<InsectId>("bee");
-  const activeCwd = signal<string>(client().driverKind === "mock" ? "/research/lung-gut-atlas" : "");
+  const workspaceFiles = signal<WorkspaceEntry[]>([]);
+  const activeCwd = createProjectScopedCwd(client().driverKind === "mock" ? "/research/lung-gut-atlas" : "", workspaceFiles);
   // The controlled host may resolve an empty cwd to a non-temporary installation directory.
   const defaultCwd = signal("");
   const displayCwd = (path: string) => (path === defaultCwd() ? "" : path);
   const models = signal<ModelInfo[]>([]);
   const selectedModelId = signal<string>("");
-  const workspaceFiles = signal<WorkspaceEntry[]>([]);
   const contextUsage = signal<ContextUsageSnapshot>({
     usedTokens: 0,
     maxTokens: DEFAULT_CONTEXT_WINDOW,
@@ -215,6 +216,37 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     onSetLanguage: statusBar.applyLanguage,
   };
 
+  // Item #544: the right inspector follows the focused session's own project, never a stale one.
+  const focusedSessionId = signal<string | null>(null);
+  const workspaceFocus = createWorkspaceFocus({
+    activeCwd,
+    workspaceFiles,
+    listFiles: (cwd) => client().workspace.listFiles(cwd),
+  });
+  const syncWorkspaceToSession = (sessionId: string | null) => {
+    const found = sessionId ? sessions().find((s) => s.id === sessionId) : undefined;
+    if (!found) return;
+    const cwd = resolveSessionProjectCwd(found, projects(), activeCwd());
+    if (normalizeWorkspaceCwd(cwd) !== normalizeWorkspaceCwd(activeCwd()) || cwd !== activeCwd()) {
+      void workspaceFocus.switchCwd(cwd);
+    }
+  };
+  let lastActiveSessionId: string | null = null;
+  effect(() => {
+    const id = activeSessionId();
+    untracked(() => {
+      if (id === lastActiveSessionId) return;
+      lastActiveSessionId = id;
+      focusedSessionId.set(id);
+      syncWorkspaceToSession(id);
+    });
+  });
+  /** Focus a session shown side by side (dock panel, own window): inspector + project follow it. */
+  const focusSession = (sessionId: string) => {
+    focusedSessionId.set(sessionId);
+    syncWorkspaceToSession(sessionId);
+  };
+
   void sync.mountClient(true);
 
   return {
@@ -229,6 +261,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     hosts,
     jobs,
     activeSessionId,
+    focusedSessionId,
     activeBot,
     activeCwd,
     displayCwd,
@@ -277,6 +310,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     setRoute: sessionActions.setRoute,
     openConversation: sessionActions.openConversation,
     openSession: sessionActions.openSession,
+    focusSession,
     openSquadron: sessionActions.openSquadron,
     openSettings: sessionActions.openSettings,
     createNewSession: sessionActions.createNewSession,

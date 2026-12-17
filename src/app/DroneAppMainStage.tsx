@@ -260,7 +260,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
         canMount={Boolean(app.activeSessionId())}
       >
         <View style={{ flexDirection: "row", flex: 1, minHeight: 0 }}>
-          <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+          <View onMouseUp={() => { const sid = app.activeSessionId(); if (sid && app.focusedSessionId() !== sid) app.focusSession(sid); }} style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
             <ActiveSwarmPill
               active={app.route() === "conversation"}
               client={app.client()}

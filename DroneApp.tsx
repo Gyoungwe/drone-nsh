@@ -1,6 +1,7 @@
 import { computed, signal, effect, keymap, View, windowSize } from "nsh";
 import { ArtifactPreviewSlot, createDroneApp, registerDesktopChrome } from "./src/app";
 import { registerDesktopIntegration } from "./src/app/desktop-integration";
+import { registerDroneDockPanels } from "./src/app/DockPanelRegistry";
 import { CustomInspectorSlotHost, DroneAppMainStage, DroneAppStatusBanners } from "./src/app/DroneAppMainStage";
 import {
   closeAllTearOffWindows,
@@ -140,6 +141,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   });
 
   effect(() => app.client().events.subscribe((ev) => desktopIntegration.onBackendEvent(ev)));
+  const unregisterDockPanels = registerDroneDockPanels({ app, linkage, stageWidth, literatureRevision, pendingProposalsCount, onRevealSession: (id) => { app.focusSession(id); windowRouting.revealSession(id); }, onOpenNoteInKnowledge: (p) => { windowRouting.revealNote(p); }, onBumpLiteratureRevision: () => literatureRevision.update((n) => n + 1) });
 
   effect(() => {
     const unsubLitTearOff = registerLiteratureTearOffListener((paperId) => {
@@ -151,6 +153,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     });
     return () => {
       unsubLitTearOff();
+      unregisterDockPanels();
       desktopIntegration.dispose();
       closeAllTearOffWindows();
       terminalControllerRegistry.disposeAll();
@@ -240,7 +243,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           activeSessionId={app.activeSessionId()} activeProjectName={app.activeProject()?.name}
           onNewSession={() => { void app.createNewSession(); }}
           onNewSessionInProject={(cwd) => { void app.createNewSessionInProject(cwd); }}
-          onSelectSession={(id) => { windowRouting.revealSession(id); }}
+          onSelectSession={(id) => { app.focusSession(id); windowRouting.revealSession(id); }}
           onArchiveSession={(id) => { void app.archiveSession(id); }}
           onRenameSession={(id, title) => { void app.renameSession(id, title); }}
           onDeleteSession={(id) => { void app.deleteSession(id); }}
