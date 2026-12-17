@@ -1,9 +1,9 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { Button, Input, TitleBar } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client/types";
 import { language, t, type I18nKey } from "../../i18n";
 import { SlidingIndicator } from "../../motion";
-import { fieldStyle, UiIcon, V2Button, type UiIconName } from "../../primitives";
+import { fieldStyle, InsetScrollArea, UiIcon, V2Button, type UiIconName } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import {
@@ -334,7 +334,7 @@ export function SidebarPane(props: SidebarPaneProps) {
         />
       </View>
 
-      <Scroll testID="sidebar-session-list" style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 8, paddingVertical: 8, gap: 10 }}>
+      <InsetScrollArea testID="sidebar-session-list" contentStyle={{ paddingLeft: 8, paddingRight: 12, paddingVertical: 8, gap: 10 }}>
         <SidebarProjectList
           route={props.route}
           activeSessionId={props.activeSessionId}
@@ -359,7 +359,7 @@ export function SidebarPane(props: SidebarPaneProps) {
           onRequestMoveSession={props.onMoveSessionToProject ? (s) => moveSessionTarget.set(s) : undefined}
           onRequestDeleteSession={props.onDeleteSession ? (s) => deleteSessionTarget.set(s) : undefined}
         />
-      </Scroll>
+      </InsetScrollArea>
 
       <If when={!props.inSheet && Boolean(props.onOpenSettings)}>
         <SidebarSettingsButton variant="row" active={props.route === "settings"} onPress={() => props.onOpenSettings?.()} />

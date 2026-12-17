@@ -1,4 +1,4 @@
-import { effect, Scroll, signal, View, windowSize } from "nsh";
+import { effect, signal, View, windowSize } from "nsh";
 import type {
   AccountQuotaSnapshot,
   ConnectionState,
@@ -12,7 +12,7 @@ import type {
 } from "../../client";
 import { connectedModels } from "../../client/model-options";
 import { settingsTabToUsageKey, trackUsageEvent } from "../../lib/usage-telemetry";
-import { InlineBanner } from "../../primitives";
+import { InlineBanner, InsetScrollArea } from "../../primitives";
 import { palette } from "../../theme";
 import { isCompactWidth, PAGE } from "../../theme/page";
 import { GeneralFastBrainSection } from "./GeneralFastBrainSection";
@@ -181,7 +181,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
     buildSettingsNavItems({ enabledModels: connectedModels(models(), providers()).filter((m) => m.enabled === true).length });
 
   const renderContent = () => (
-    <Scroll
+    <InsetScrollArea
       testID="settings-content-scroll"
       style={{ flex: 1, minWidth: 0 }}
       contentStyle={{
@@ -276,7 +276,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         />
       </If>
       </View>
-    </Scroll>
+    </InsetScrollArea>
   );
 
   return (

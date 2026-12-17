@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { Text, View, type ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import type { StatusBarItem } from "../../client/types";
 import { ProviderLogo, UiIcon } from "../../primitives";
@@ -16,7 +16,37 @@ export interface StatusBarProps {
   testID?: string;
 }
 
-/** Quiet `>_ 终端` toggle at the start of the status bar, in sync with `⌘\`` (active while open). */
+/** Host-provided slots that join the terminal button in the right-hand group, in display order. */
+export const STATUS_ACTION_IDS: readonly string[] = ["compute", "fastbrain", "language"];
+
+/** Height of every small button in the status bar's right-hand group. */
+export const STATUS_CHIP_HEIGHT = 22;
+
+/**
+ * One look for the right-hand group (终端 · HPC · 任务辅助 · 中 / EN): compact 22pt capsules, quiet
+ * at rest (a transparent hairline keeps their size steady), the icon rail's soft fill on hover and
+ * a subtle selected state (terminal open) — same capsule language as the tab strip.
+ */
+export function statusChipStyle(active: boolean): ViewStyle {
+  return {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    height: STATUS_CHIP_HEIGHT,
+    paddingHorizontal: 8,
+    borderRadius: RADIUS.tag,
+    borderWidth: 1,
+    borderColor: active ? palette().border : "transparent",
+    backgroundColor: active ? palette().surfaceHover : "transparent",
+    flexShrink: 0,
+  };
+}
+
+export function statusChipHoverStyle(): ViewStyle {
+  return { backgroundColor: palette().surfaceHover };
+}
+
+/** `>_ 终端` small button at the right of the status bar, in sync with `⌘\`` (selected while open). */
 function TerminalToggle(props: { readonly open: boolean; readonly onPress: () => void }) {
   const zh = () => language() === "zh";
   return (
@@ -25,8 +55,8 @@ function TerminalToggle(props: { readonly open: boolean; readonly onPress: () =>
       accessibilityLabel={`${zh() ? "终端" : "Terminal"} (${formatShortcut(WORKBENCH_SHORTCUTS.terminal)})`}
       selected={props.open}
       onPress={props.onPress}
-      style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, height: 22, borderRadius: RADIUS.tag, flexShrink: 0, backgroundColor: props.open ? palette().surfaceHover : "transparent" }}
-      hoverStyle={{ backgroundColor: palette().surfaceHover }}
+      style={statusChipStyle(props.open)}
+      hoverStyle={statusChipHoverStyle()}
     >
       <UiIcon name="terminal" size={12} color={props.open ? palette().ink : palette().inkSubtle} strokeWidth={1.7} />
       <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: props.open ? "600" : "500", color: props.open ? palette().ink : palette().inkMuted }}>{zh() ? "终端" : "Terminal"}</Text>
@@ -56,6 +86,13 @@ function toneDotColor(tone?: StatusBarItem["tone"]): string | null {
 export function StatusBar(props: StatusBarProps) {
   const leftItems = () => props.items.filter((item) => item.align === "left");
   const rightItems = () => props.items.filter((item) => item.align === "right");
+  /** Right-hand slots shown before the button group (account quota…). */
+  const rightInfoItems = () => rightItems().filter((item) => !STATUS_ACTION_IDS.includes(item.id));
+  /** 主机 · 任务辅助 · 中 / EN, in that order: the group after the terminal button, language last. */
+  const rightActionItems = () =>
+    rightItems()
+      .filter((item) => STATUS_ACTION_IDS.includes(item.id))
+      .sort((a, b) => STATUS_ACTION_IDS.indexOf(a.id) - STATUS_ACTION_IDS.indexOf(b.id));
 
   const renderSlot = (item: () => StatusBarItem) => {
     const dotColor = () => toneDotColor(item().tone);
@@ -72,8 +109,8 @@ export function StatusBar(props: StatusBarProps) {
           flexDirection: "row",
           alignItems: "center",
           gap: 5,
-          paddingHorizontal: 6,
-          height: 22,
+          paddingHorizontal: isLeft() ? 6 : 0,
+          height: isLeft() ? 22 : undefined,
           borderRadius: RADIUS.tag,
           minWidth: 0,
           flexShrink: isLeft() ? 1 : 0,
@@ -150,13 +187,12 @@ export function StatusBar(props: StatusBarProps) {
             testID={item().testID ?? `statusbar-item-${item().id}`}
             accessibilityLabel={item().label}
             onPress={() => item().onPress?.()}
-            style={{
-              borderRadius: RADIUS.tag,
-              backgroundColor: item().active ? palette().infoSurface : "transparent",
-              minWidth: 0,
-              flexShrink: isLeft() ? 1 : 0,
-            }}
-            hoverStyle={{ backgroundColor: palette().surfaceHover }}
+            style={
+              isLeft()
+                ? { borderRadius: RADIUS.tag, backgroundColor: item().active ? palette().infoSurface : "transparent", minWidth: 0, flexShrink: 1 }
+                : statusChipStyle(Boolean(item().active))
+            }
+            hoverStyle={statusChipHoverStyle()}
           >
             {content}
           </Button>
@@ -164,7 +200,7 @@ export function StatusBar(props: StatusBarProps) {
         <If when={!item().onPress}>
           <View
             testID={item().testID ?? `statusbar-item-${item().id}`}
-            style={{ minWidth: 0, flexShrink: isLeft() ? 1 : 0 }}
+            style={isLeft() ? { minWidth: 0, flexShrink: 1 } : { ...statusChipStyle(false), paddingHorizontal: 6 }}
           >
             {content}
           </View>
@@ -203,9 +239,6 @@ export function StatusBar(props: StatusBarProps) {
           overflow: "hidden",
         }}
       >
-        <If when={Boolean(props.onToggleTerminal)}>
-          <TerminalToggle open={Boolean(props.terminalOpen)} onPress={() => props.onToggleTerminal?.()} />
-        </If>
         <Each of={leftItems()} key={(it) => it.id}>
           {(it) => renderSlot(it)}
         </Each>
@@ -216,11 +249,17 @@ export function StatusBar(props: StatusBarProps) {
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 6,
+          gap: 4,
           flexShrink: 0,
         }}
       >
-        <Each of={rightItems()} key={(it) => it.id}>
+        <Each of={rightInfoItems()} key={(it) => it.id}>
+          {(it) => renderSlot(it)}
+        </Each>
+        <If when={Boolean(props.onToggleTerminal)}>
+          <TerminalToggle open={Boolean(props.terminalOpen)} onPress={() => props.onToggleTerminal?.()} />
+        </If>
+        <Each of={rightActionItems()} key={(it) => it.id}>
           {(it) => renderSlot(it)}
         </Each>
       </View>

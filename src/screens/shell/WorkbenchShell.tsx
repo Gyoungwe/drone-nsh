@@ -23,6 +23,7 @@ import { TopBar } from "./TopBar";
 import { CenterTitleStrip, inspectorToggleVisible } from "./CenterTitleStrip";
 import { createMainDockActions } from "./main-dock-actions";
 import { SessionMenuHost } from "./session-tab-menu";
+import { bindStageAutoRestore, restoreStage, withStageVisibility } from "./stage-dismiss";
 import { useWorkbenchDock } from "./use-workbench-dock";
 import {
   collectLayoutPanelKeys,
@@ -178,8 +179,9 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   const renderedDockLayout = (): DockAreaLayout => {
     const regLayout = workbenchWindowRegistry.mainLayout();
     const base = hasSessionPanelKeys(regLayout) ? fitCenterSizesToWidth(regLayout, dock.dockAvailableWidth(), DOCK_GAP) : dock.effectiveDockLayout();
-    return orderFunctionTabsFirst(base, props.route);
+    return orderFunctionTabsFirst(withStageVisibility(base), props.route);
   };
+  bindStageAutoRestore(() => workbenchWindowRegistry.mainLayout(), () => props.route);
 
   const handleMainDockLayoutChange = (nextLayout: DockAreaLayout) => {
     lastRegSyncKey = JSON.stringify(nextLayout);
@@ -215,11 +217,11 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
 
   const handleSelectSession = (sessionId: string) => {
     if (dismissedTabIds().has(sessionId)) { const next = new Set(dismissedTabIds()); next.delete(sessionId); dismissedTabIds.set(next); }
-    props.onSelectSession(sessionId);
+    restoreStage(); props.onSelectSession(sessionId);
     if (isCompact()) mobileSessionsOpen.set(false);
   };
   const handleDismissSessionTab = (sessionId: string) => { const next = new Set(dismissedTabIds()); next.add(sessionId); dismissedTabIds.set(next); };
-  const handleRouteChange = (next: ShellRoute) => { props.onRouteChange(next); if (isCompact()) mobileSessionsOpen.set(false); };
+  const handleRouteChange = (next: ShellRoute) => { restoreStage(); props.onRouteChange(next); if (isCompact()) mobileSessionsOpen.set(false); };
 
   const renderSidebar = (inSheet: boolean) => (
     <SidebarPane

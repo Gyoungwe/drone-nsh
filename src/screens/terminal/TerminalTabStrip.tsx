@@ -2,8 +2,8 @@ import { signal, Text, View } from "nsh";
 import { Button, Popover } from "nsh/base";
 import type { ComputeHost } from "../../client/types";
 import { motionTransition } from "../../motion";
-import { ContextMenu, UiIcon, type ContextMenuItemSpec } from "../../primitives";
-import { floatingSolid, palette, RADIUS } from "../../theme";
+import { ContextMenu, menuPopupStyle, UiIcon, type ContextMenuItemSpec } from "../../primitives";
+import { palette, RADIUS } from "../../theme";
 import { PaneTabCapsule } from "../shell/PaneTabCapsule";
 import { sessionDragSourceProps } from "../shell/session-split-drag";
 import { terminalDragId } from "./terminal-panes";
@@ -102,7 +102,7 @@ export function TerminalTabStrip(props: {
           onOpenChange={(e) => sshMenuOpen.set(e.open)}
           placement="top"
           offset={4}
-          popupStyle={{ ...floatingSolid(), borderRadius: RADIUS.overlay, borderWidth: 1, padding: 6, minWidth: 180, gap: 3 }}
+          popupStyle={{ ...menuPopupStyle(), gap: 2 }}
           trigger={<GhostAction testID="terminal-ssh-menu-btn" label="SSH ▾" onPress={() => sshMenuOpen.set(!sshMenuOpen())} />}
         >
           <View testID="terminal-ssh-menu" style={{ gap: 2 }}>

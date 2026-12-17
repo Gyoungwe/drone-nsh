@@ -51,7 +51,7 @@ export function layoutHasPanelKey(layout: DockAreaLayout | null | undefined, key
   return collectLayoutPanelKeys(layout).includes(key);
 }
 
-function removeFromNode(node: DockNode, key: string): DockNode | null {
+export function removeFromNode(node: DockNode, key: string): DockNode | null {
   if (node.type === "tabs") {
     const idx = node.panels.indexOf(key);
     if (idx < 0) return node;

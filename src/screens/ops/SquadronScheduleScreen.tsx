@@ -1,6 +1,6 @@
 import { createOpsActions, mergeJob } from "./actions";
 import { pageStyle, PAGE } from "../../theme/page";
-import { effect, Scroll, signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import type {
   BotSquadronMember,
   ModelInfo,
@@ -10,7 +10,7 @@ import type {
   ScheduleEntry,
 } from "../../client";
 import { actionError } from "../../i18n/feedback";
-import { InlineBanner, UnderlineTabs, type UnderlineTabItem } from "../../primitives";
+import { InlineBanner, InsetScrollArea, type UnderlineTabItem, UnderlineTabs } from "../../primitives";
 import { palette, type InsectId } from "../../theme";
 import { BotSquadronTab } from "./BotSquadronTab";
 import { ComputeTab } from "./ComputeTab";
@@ -206,7 +206,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
         </If>
 
         <If when={currentTab() !== "research-plan"}>
-          <Scroll style={{ flex: 1 }} contentStyle={{ paddingBottom: PAGE.scrollBottom, gap: PAGE.gap }}>
+          <InsetScrollArea contentStyle={{ paddingBottom: PAGE.scrollBottom, gap: PAGE.gap }}>
             <If when={currentTab() === "bots"}>
               <BotSquadronTab
                 models={props.models}
@@ -245,7 +245,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
                 onInspectJobLog={props.onInspectJobLog}
               />
             </If>
-          </Scroll>
+          </InsetScrollArea>
         </If>
       </View>
     </View>

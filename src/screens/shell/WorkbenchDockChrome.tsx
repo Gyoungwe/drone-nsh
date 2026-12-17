@@ -12,6 +12,7 @@ import type { ShellRoute } from "./SidebarPane";
 import { renderDockDropPreview } from "./SplitDropPreview";
 import { groupPanelsOf } from "./pane-tab-groups";
 import { isExtraPanelKey, renderRegisteredPanel } from "./panel-registry";
+import { canCloseStage } from "./stage-dismiss";
 import { collectLayoutPanelKeys } from "./window-layout-ops";
 import { isTerminalPanelKey, terminalStripFor } from "../terminal/terminal-panes";
 import type { DropOutcome, WorkbenchWindowRegistry } from "./workbench-window-registry";
@@ -133,6 +134,7 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
     onResetLayout: props.onRestoreDefault,
     onOpenRegistryPanel: props.onOpenRegistryPanel,
     openRegistryKeys: new Set(collectLayoutPanelKeys(props.dockLayout).filter(isExtraPanelKey)),
+    stageClosable: canCloseStage(props.dockLayout),
   });
 
   const renderDockPanel = (panelId: string) => {

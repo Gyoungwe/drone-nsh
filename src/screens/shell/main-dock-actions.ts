@@ -4,6 +4,7 @@ import { dropTerminalTabAtEdge, mergeTerminalTabIntoPane, parseTerminalDragId } 
 import type { DockPanelId } from "./DockLayoutManager";
 import { isExtraPanelKey } from "./panel-registry";
 import type { SessionSplitDragPayload, SplitEdgeZone } from "./session-split-drag";
+import { dismissStage } from "./stage-dismiss";
 import { mergePanelKeyIntoPane } from "./window-layout-ops";
 import type { WorkbenchWindowRegistry } from "./workbench-window-registry";
 import { createMainDockOutsideDropHandler } from "./WorkbenchDockChrome";
@@ -68,7 +69,8 @@ export function createMainDockActions(opts: MainDockActionsOptions) {
       else registry.openPanelInSecondaryWindow(panelKey);
     },
     close: (panelKey: string) => {
-      if (panelKey === "stage") return;
+      // 首页 closes (hides) only while another center tab remains; its pane folds away.
+      if (panelKey === "stage") return void (!opts.isLocked() && dismissStage(registry.mainLayout()));
       registry.closePanel(panelKey);
       if (!isExtraPanelKey(panelKey)) opts.closeDockPanel(panelKey as DockPanelId);
     },

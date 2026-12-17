@@ -39,6 +39,8 @@ export interface DockContextMenuActions {
   readonly onResetLayout: () => void;
   /** Open any first-class registry panel (`home`, `swarm`, `projects`…) as a live split panel. */
   readonly onOpenRegistryPanel?: (panelKey: string) => void;
+  /** The `stage` (首页 / main route) tab may close: the center holds another tab. */
+  readonly stageClosable?: boolean;
 }
 
 /** Build IDE-style split & layout context menu groups for right-clicking a panel tab or corner. */
@@ -109,7 +111,7 @@ export function buildDockContextMenuGroups(
     label: isZh ? "重置默认布局" : "Reset Default Layout",
     onSelect: actions.onResetLayout,
   });
-  if (panelId !== "stage" && !locked) {
+  if ((panelId !== "stage" || actions.stageClosable) && !locked) {
     controlsGroup.push({
       id: "close-panel",
       label: isZh ? "关闭当前面板" : "Close Panel",
@@ -202,7 +204,7 @@ export function DockTabItem(props: {
       naturalStageTitle: props.naturalStageTitle,
       titleOverride: props.titleOverride,
     });
-  const closable = () => props.tab.closable && props.tab.panel !== "stage" && !props.menuActions.locked;
+  const closable = () => !props.menuActions.locked && (props.tab.panel === "stage" ? Boolean(props.menuActions.stageClosable) : props.tab.closable);
   const index = () => {
     const i = props.groupPanels.indexOf(props.tab.panel);
     return i >= 0 ? i : props.tab.index;

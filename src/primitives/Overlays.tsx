@@ -10,6 +10,14 @@ import {
 import { createSpringMotion, MOTION_TOKENS, SHAKE_KEYFRAMES, SPRING } from "../motion";
 import { palette, RADIUS } from "../theme";
 import { ExpandToggleBadge } from "./ExpandToggleBadge";
+import {
+  menuHintStyle,
+  menuItemHoverStyle,
+  menuItemStyle,
+  menuLabelStyle,
+  menuPopupStyle,
+  menuSeparatorStyle,
+} from "./menu-style";
 
 export interface PopoverCardProps {
   open?: boolean;
@@ -66,7 +74,8 @@ export interface ContextMenuProps {
 }
 
 /**
- * Context menu built on `nsh/base` `<ContextMenu>` + `<MenuItem>` (`RADIUS.overlay` = 10px).
+ * Context menu built on `nsh/base` `<ContextMenu>` + `<MenuItem>`, styled by `menu-style.ts`:
+ * content-hugging width (160–260), hover capsules, and a hint column only on items that have one.
  */
 export function ContextMenu(props: ContextMenuProps) {
   return (
@@ -75,55 +84,31 @@ export function ContextMenu(props: ContextMenuProps) {
       trigger={props.trigger}
       testID={props.testID}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}
-      popupStyle={{
-        backgroundColor: palette().popover,
-        borderRadius: RADIUS.overlay,
-        borderWidth: 1,
-        borderColor: palette().border,
-        padding: 4,
-        minWidth: 180,
-      }}
+      popupStyle={menuPopupStyle()}
     >
       <Each of={props.groups} key="index">
         {(group, groupIdx) => (
           <View>
             <If when={groupIdx() > 0}>
-              <MenuSeparator
-                style={{
-                  height: 1,
-                  backgroundColor: palette().border,
-                  marginVertical: 4,
-                }}
-              />
+              <MenuSeparator style={menuSeparatorStyle()} />
             </If>
             <Each of={group()} key={(item) => item.id}>
               {(item) => (
                 <MenuItem
+                  testID={props.testID ? `${props.testID}-item-${item().id}` : undefined}
                   disabled={item().disabled}
                   destructive={item().danger}
                   checked={item().checked}
                   onSelect={item().onSelect}
-                  style={{
-                    paddingHorizontal: 10,
-                    paddingVertical: 7,
-                    borderRadius: RADIUS.tag,
-                    gap: 2,
-                    opacity: item().disabled ? 0.45 : 1,
-                  }}
+                  style={menuItemStyle(item().disabled)}
+                  hoverStyle={menuItemHoverStyle()}
+                  focusStyle={menuItemHoverStyle()}
                 >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: "500",
-                      color: item().danger ? palette().destructive : palette().ink,
-                    }}
-                  >
+                  <Text style={menuLabelStyle(item().danger)}>
                     {item().checked ? `✓ ${item().label}` : item().label}
                   </Text>
                   <If when={Boolean(item().hint)}>
-                    <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-                      {item().hint}
-                    </Text>
+                    <Text style={menuHintStyle()}>{item().hint}</Text>
                   </If>
                 </MenuItem>
               )}

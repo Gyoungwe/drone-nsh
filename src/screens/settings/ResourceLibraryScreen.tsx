@@ -1,4 +1,4 @@
-import { effect, Scroll, signal, Text, View, windowSize } from "nsh";
+import { effect, signal, Text, View, windowSize } from "nsh";
 import type {
   BuiltinExtensionInfo,
   ConnectionState,
@@ -8,7 +8,7 @@ import type {
   SkillCatalogEntry,
 } from "../../client";
 import { language } from "../../i18n";
-import { InlineBanner, UnderlineTabs } from "../../primitives";
+import { InlineBanner, InsetScrollArea, UnderlineTabs } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { isCompactWidth, PAGE } from "../../theme/page";
 import { AcpMcpSection, type McpConnectorItem } from "./AcpMcpSection";
@@ -131,7 +131,7 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
         </Text>
       </View>
 
-      <Scroll
+      <InsetScrollArea
         testID="resources-content-scroll"
         style={{ flex: 1, minWidth: 0 }}
         contentStyle={{ paddingTop: SETTINGS_LAYOUT.contentPadTop, paddingHorizontal: padX(), paddingBottom: PAGE.scrollBottom + 12, gap: SETTINGS_LAYOUT.sectionGap }}
@@ -169,7 +169,7 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
             initialCatalogConfirmId={props.initialConnectorCatalogConfirmId}
           />
         </If>
-      </Scroll>
+      </InsetScrollArea>
     </View>
   );
 }

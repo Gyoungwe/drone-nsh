@@ -13,6 +13,7 @@ import { UnsavedCloseDialog } from "./src/app/UnsavedCloseDialog";
 import { useDroneWindowRouting } from "./src/app/use-drone-window-routing";
 import { createWave2Linkage } from "./src/app/wave2-linkage";
 import { language } from "./src/i18n";
+import { installInsetScrollbarTheme } from "./src/primitives/InsetScrollArea";
 import { droneToast, ToastHost } from "./src/primitives/ToastHost";
 import { CommandPalette } from "./src/screens/command";
 import { KnowledgeScreen } from "./src/screens/knowledge";
@@ -26,7 +27,7 @@ import { terminalControllerRegistry } from "./src/screens/terminal/terminal-cont
 import { applyDroneTheme, palette, stepDroneFontSize } from "./src/theme";
 import { isCompactWidth, PAGE } from "./src/theme/page";
 
-applyDroneTheme();
+applyDroneTheme(); installInsetScrollbarTheme();
 
 export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const knowledgeInspector = signal<import("./src/screens/knowledge/notes").NoteContext | null>(null);
