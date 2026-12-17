@@ -92,7 +92,7 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
   const cwd = () => props.activeProjectCwd || undefined;
 
   /** Extensions: Pi-native inventory on new hosts, `builtin + local` on older ones. */
-  const loadExtensions = async (client: DroneClient, isCancelled: () => boolean) => {
+  const loadExtensions = async (client: DroneClient, requestCwd: string | undefined, isCancelled: () => boolean) => {
     const legacy = async () => {
       const [builtin, local] = await Promise.all([client.extensions?.listBuiltin(), client.extensions?.listLocal()]);
       if (isCancelled()) return;
@@ -102,7 +102,7 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
     };
     if (!client.settings.listExtensions) return legacy();
     try {
-      const snap = await client.settings.listExtensions(cwd());
+      const snap = await client.settings.listExtensions(requestCwd);
       if (isCancelled()) return;
       builtinExtensions.set(snap.builtin ?? []);
       localExtensions.set(snap.local ?? []);
@@ -113,46 +113,57 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
     }
   };
   /** `-builtin:mcp` status; older hosts without the method simply show no banner. */
-  const loadMcpStatus = async (client: DroneClient) => {
+  const loadMcpStatus = async (client: DroneClient, requestCwd: string | undefined) => {
     if (!client.settings.getMcpStatus) return null;
     try {
-      return await client.settings.getMcpStatus(cwd());
+      return await client.settings.getMcpStatus(requestCwd);
     } catch (err) {
       if (isMethodMissingError(err)) return null;
       throw err;
     }
   };
 
+  let fetchEpoch = 0;
   let lastFetchedAt = 0;
   let lastKey = "";
   let lastClient: DroneClient | null = null;
   effect(() => {
-    if (props.connectionState !== "connected") { lastFetchedAt = 0; return; }
+    if (props.connectionState !== "connected") { fetchEpoch += 1; lastFetchedAt = 0; return; }
     if (props.active === false) return;
     const client = props.client;
     const key = props.activeProjectCwd ?? "";
+    const requestCwd = key || undefined;
     const now = Date.now();
     if (lastClient === client && lastKey === key && lastFetchedAt > 0 && now - lastFetchedAt < 30_000) return;
+    const epoch = ++fetchEpoch;
     lastClient = client; lastKey = key; lastFetchedAt = now;
     let cancelled = false;
+    let pending = 0;
+    const isStale = () => cancelled || epoch !== fetchEpoch;
     loadError.set(null);
     const safe = <T,>(p: Promise<T> | undefined, onValue: (v: T) => void) => {
       if (!p) return;
+      pending += 1;
       void p.then(
-        (v) => { if (!cancelled) onValue(v); },
+        (v) => { if (!isStale()) onValue(v); },
         (err) => {
-          if (cancelled) return;
+          if (isStale()) return;
           lastFetchedAt = 0;
           loadError.set(extractErrorMessage(err, "部分资源读取失败，请检查后台连接。", "Some resources failed to load."));
         },
-      );
+      ).finally(() => {
+        pending -= 1;
+      });
     };
-    safe(client.settings.listSkills(cwd()), (list) => skills.set(list));
-    safe(loadExtensions(client, () => cancelled), () => {});
-    safe(client.settings.listIntegrations(cwd()), (list) => integrations.set(list));
-    safe(loadMcpStatus(client), (status) => mcpStatus.set(status));
+    safe(client.settings.listSkills(requestCwd), (list) => skills.set(list));
+    safe(loadExtensions(client, requestCwd, isStale), () => {});
+    safe(client.settings.listIntegrations(requestCwd), (list) => integrations.set(list));
+    safe(loadMcpStatus(client, requestCwd), (status) => mcpStatus.set(status));
     safe(client.settings.listConnectors?.(), (list) => connectors.set(list));
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (pending > 0) lastFetchedAt = 0;
+    };
   });
 
   const padX = () => (isCompactWidth(windowSize().width) ? 16 : SETTINGS_LAYOUT.contentPadX);
@@ -247,7 +258,10 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
             discoveredExtensions={discoveredExtensions()}
             onDiscoveredExtensionsChange={(next) => discoveredExtensions.set(next)}
             activeProjectCwd={cwd()}
-            onReload={() => void loadExtensions(props.client, () => false).catch(() => {})}
+            onReload={() => {
+              const epoch = ++fetchEpoch;
+              void loadExtensions(props.client, cwd(), () => epoch !== fetchEpoch).catch(() => {});
+            }}
           />
         </If>
         <If when={resourceLibraryTab() === "acp"}>

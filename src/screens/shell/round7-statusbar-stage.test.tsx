@@ -6,6 +6,7 @@ import {
   dismissStage,
   hideStageFromLayout,
   isStageDismissed,
+  preserveHiddenStage,
   restoreStage,
   withStageVisibility,
 } from "./stage-dismiss";
@@ -56,6 +57,31 @@ test("首页 as the center's last tab cannot close (a bottom terminal does not c
   expect(hideStageFromLayout(HOME_ONLY_WITH_BOTTOM_TERMINAL)).toBe(HOME_ONLY_WITH_BOTTOM_TERMINAL);
   expect(dismissStage(HOME_ONLY_WITH_BOTTOM_TERMINAL)).toBe(false);
   expect(isStageDismissed()).toBe(false);
+});
+
+test("resizing or editing center panes while 首页 is dismissed preserves hidden stage and split sizes", () => {
+  restoreStage();
+  const editedWithoutStage: DockAreaLayout = {
+    center: {
+      type: "split",
+      axis: "horizontal",
+      sizes: [360, 640],
+      children: [
+        { type: "tabs", panels: ["session:s1"], activeIndex: 0 },
+        { type: "tabs", panels: ["session:s2"], activeIndex: 0 },
+      ],
+    },
+  };
+  const preserved = preserveHiddenStage(editedWithoutStage);
+  expect(collectLayoutPanelKeys(preserved)).toEqual(["stage", "session:s1", "session:s2"]);
+  expect(dismissStage(preserved)).toBe(true);
+  // While dismissed, hideStageFromLayout unwraps back to the edited split with its sizes intact.
+  const renderedWhileDismissed = withStageVisibility(preserved);
+  expect(renderedWhileDismissed.center).toEqual(editedWithoutStage.center);
+  // Restoring brings 首页 back even if a layout lacked it.
+  restoreStage();
+  expect(collectLayoutPanelKeys(withStageVisibility(preserved))).toContain("stage");
+  expect(collectLayoutPanelKeys(withStageVisibility(editedWithoutStage))).toContain("stage");
 });
 
 test("the 首页 tab menu offers 关闭 only while it is closable", () => {

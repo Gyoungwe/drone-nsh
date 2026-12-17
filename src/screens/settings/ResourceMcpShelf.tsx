@@ -1,5 +1,5 @@
 import { signal, Text, View } from "nsh";
-import type { DroneClient, IntegrationToggleEntry, McpStatusSnapshot } from "../../client";
+import type { DroneClient, McpStatusSnapshot, ScopedIntegrationEntry } from "../../client";
 import { language } from "../../i18n";
 import { StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
@@ -15,9 +15,9 @@ export type { McpConnectorItem } from "./mcp-shelf-actions";
 
 export interface ResourceMcpShelfProps {
   readonly client: DroneClient;
-  readonly integrations: readonly IntegrationToggleEntry[];
+  readonly integrations: readonly ScopedIntegrationEntry[];
   readonly connectors: readonly McpConnectorItem[];
-  readonly onIntegrationsChange: (next: IntegrationToggleEntry[]) => void;
+  readonly onIntegrationsChange: (next: ScopedIntegrationEntry[]) => void;
   readonly onConnectorsChange: (next: McpConnectorItem[]) => void;
   /** Extra filter from a host search box; the shelf also has its own search field. */
   readonly searchQuery?: string;
@@ -39,7 +39,7 @@ export function ResourceMcpShelf(props: ResourceMcpShelfProps) {
   const searchDraft = signal("");
   const catalogOpen = signal(Boolean(props.initialCatalogOpen));
   const modalOpen = signal(false);
-  const editingServer = signal<IntegrationToggleEntry | null>(null);
+  const editingServer = signal<ScopedIntegrationEntry | null>(null);
   const a = createMcpShelfActions({
     client: () => props.client,
     integrations: () => props.integrations,
@@ -62,7 +62,8 @@ export function ResourceMcpShelf(props: ResourceMcpShelfProps) {
     return q ? props.connectors.filter((c) => c.name.toLowerCase().includes(q)) : props.connectors;
   };
 
-  const openModal = (server: IntegrationToggleEntry | null) => {
+  const openModal = (server: ScopedIntegrationEntry | null) => {
+    if (server?.scope === "project") return;
     editingServer.set(server);
     modalOpen.set(true);
   };
@@ -157,8 +158,12 @@ export function ResourceMcpShelf(props: ResourceMcpShelfProps) {
                 testResult={a.testResultsById()[server().id] ?? null}
                 onDismissTestResult={() => a.dismissTestResult(server().id)}
                 toolCount={a.toolCountByServer()[server().id]}
-                canRefresh={Boolean(props.client.settings.refreshMcpServer)}
-                canUpdateExposure={Boolean(props.client.settings.updateMcpServer)}
+                canRefresh={Boolean(
+                  server().scope === "project"
+                    ? props.client.settings.listMcpTools
+                    : props.client.settings.refreshMcpServer,
+                )}
+                canUpdateExposure={Boolean(props.client.settings.updateMcpServer) && server().scope !== "project"}
                 onRefresh={() => void a.testServer(server())}
                 onToggleTools={() => void a.toggleTools(server())}
                 onEdit={() => openModal(server())}

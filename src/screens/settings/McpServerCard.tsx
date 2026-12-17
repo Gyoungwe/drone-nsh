@@ -236,14 +236,16 @@ export function McpServerCard(props: McpServerCardProps) {
           >
             {toolsBtnLabel()}
           </V2Button>
-          <V2Button
-            testID={`settings-mcp-edit-${props.server.id}`}
-            variant="ghost"
-            size="xs"
-            onPress={props.onEdit}
-          >
-            {settingsT("editButton")}
-          </V2Button>
+          <If when={props.server.scope !== "project"}>
+            <V2Button
+              testID={`settings-mcp-edit-${props.server.id}`}
+              variant="ghost"
+              size="xs"
+              onPress={props.onEdit}
+            >
+              {settingsT("editButton")}
+            </V2Button>
+          </If>
           <If when={props.server.scope !== "project"}>
             <V2Button testID={`settings-mcp-remove-${props.server.id}`} variant="ghost" size="xs" onPress={props.onRemove}>
               {settingsT("mcpRemoveButton")}

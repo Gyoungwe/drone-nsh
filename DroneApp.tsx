@@ -242,7 +242,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         <WorkbenchShell
           testID="drone-workbench-shell" route={app.route()} onRouteChange={app.setRoute}
           sessions={app.sessions().map((s) => ({ ...s, cwd: app.displayCwd(s.cwd) }))}
-          activeSessionId={app.activeSessionId()} activeProjectName={app.activeProject()?.name}
+          activeSessionId={app.activeSessionId()} focusedSessionId={app.focusedSessionId()} activeProjectName={app.activeProject()?.name}
           onNewSession={() => { void app.createNewSession(); }}
           onNewSessionInProject={(cwd) => { void app.createNewSessionInProject(cwd); }}
           onSelectSession={(id) => { app.focusSession(id); windowRouting.revealSession(id); }} onFocusDockSession={app.focusSession}

@@ -69,6 +69,15 @@ export default function ResourceLibraryR13Harness() {
       builtinMcpEnabled = true;
       return s.getMcpStatus!(dir);
     };
+    s.listMcpTools = async (id: string, dir?: string) => {
+      log(`listMcpTools:${id}:${dir ?? "-"}`);
+      return [{ name: "proj_ping", exposure: "codemode", description: "Project MCP tool" }];
+    };
+    const baseUpdateMcp = s.updateMcpServer?.bind(s);
+    s.updateMcpServer = async (name: string, patch) => {
+      log(`updateMcpServer:${name}`);
+      return baseUpdateMcp ? baseUpdateMcp(name, patch) : ({ id: name, name, kind: "mcp", detail: "", enabled: true });
+    };
   } else {
     s.listExtensions = undefined;
     s.getMcpStatus = async () => { throw Object.assign(new Error("Method not found"), { code: "METHOD_NOT_FOUND" }); };

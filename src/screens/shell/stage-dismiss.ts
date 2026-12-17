@@ -1,6 +1,6 @@
 import { effect, signal } from "nsh";
 import type { DockAreaLayout } from "nsh/base";
-import { collectNodePanelKeys, removeFromNode } from "./window-layout-ops";
+import { collectLayoutPanelKeys, collectNodePanelKeys, removeFromNode } from "./window-layout-ops";
 
 /**
  * 首页 / main-route tab closing (Item #544 round 7): every center tab is a first-class panel, so the
@@ -44,9 +44,26 @@ export function restoreStage(): void {
   if (dismissed()) dismissed.set(false);
 }
 
+/**
+ * Re-attach the hidden `stage` tab when DockArea reports a layout edit while `stage` is dismissed
+ * (resizing splits, reordering tabs…). Wrapping `layout.center` as the second child of a horizontal
+ * split is the exact inverse of `hideStageFromLayout`, preserving every existing split size.
+ */
+export function preserveHiddenStage(layout: DockAreaLayout): DockAreaLayout {
+  if (collectLayoutPanelKeys(layout).includes("stage")) return layout;
+  return {
+    ...layout,
+    center: {
+      type: "split",
+      axis: "horizontal",
+      children: [{ type: "tabs", panels: ["stage"], activeIndex: 0 }, layout.center],
+    },
+  };
+}
+
 /** What the main DockArea renders: `stage` hidden while dismissed (and something else fills the center). */
 export function withStageVisibility(layout: DockAreaLayout): DockAreaLayout {
-  return dismissed() ? hideStageFromLayout(layout) : layout;
+  return dismissed() ? hideStageFromLayout(layout) : preserveHiddenStage(layout);
 }
 
 /**

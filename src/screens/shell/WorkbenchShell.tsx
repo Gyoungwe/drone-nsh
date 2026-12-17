@@ -23,7 +23,7 @@ import { TopBar } from "./TopBar";
 import { CenterTitleStrip, inspectorToggleVisible } from "./CenterTitleStrip";
 import { createMainDockActions } from "./main-dock-actions";
 import { SessionMenuHost } from "./session-tab-menu";
-import { bindStageAutoRestore, restoreStage, withStageVisibility } from "./stage-dismiss";
+import { bindStageAutoRestore, isStageDismissed, preserveHiddenStage, restoreStage, withStageVisibility } from "./stage-dismiss";
 import { useWorkbenchDock } from "./use-workbench-dock";
 import {
   collectLayoutPanelKeys,
@@ -184,9 +184,10 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   bindStageAutoRestore(() => workbenchWindowRegistry.mainLayout(), () => props.route);
 
   const handleMainDockLayoutChange = (nextLayout: DockAreaLayout) => {
-    lastRegSyncKey = JSON.stringify(nextLayout);
-    workbenchWindowRegistry.setMainLayout(nextLayout);
-    const standardOnly = stripSessionPanelKeys(nextLayout);
+    const modelLayout = isStageDismissed() ? preserveHiddenStage(nextLayout) : nextLayout;
+    lastRegSyncKey = JSON.stringify(modelLayout);
+    workbenchWindowRegistry.setMainLayout(modelLayout);
+    const standardOnly = stripSessionPanelKeys(modelLayout);
     if (standardOnly) {
       lastDockSyncKey = JSON.stringify(standardOnly);
       dock.handleDockLayoutChange(standardOnly);
@@ -259,7 +260,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       proposalError={props.proposalError} onClearProposalError={props.onClearProposalError}
       projects={props.projects} activeProjectCwd={props.activeProjectCwd}
       previewArtifact={props.previewArtifact} artifactPreviewSlot={props.artifactPreviewSlot} onCloseArtifactPreview={props.onCloseArtifactPreview}
-      customSlot={props.customInspectorSlot} customTitle={props.customInspectorTitle} inSheet={inSheet} client={props.client} sessionId={props.activeSessionId}
+      customSlot={props.customInspectorSlot} customTitle={props.customInspectorTitle} inSheet={inSheet} client={props.client} sessionId={props.focusedSessionId ?? props.activeSessionId}
     />
   );
 

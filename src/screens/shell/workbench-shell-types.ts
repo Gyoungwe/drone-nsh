@@ -58,6 +58,8 @@ export interface WorkbenchShellProps extends InspectorBindings {
   sessions: readonly SessionSummary[];
   /** Currently active session ID (if any). */
   activeSessionId?: string | null;
+  /** Currently focused session ID across split panes (defaults to `activeSessionId`). */
+  focusedSessionId?: string | null;
   /** Active project name for topbar breadcrumb. */
   activeProjectName?: string;
   /** Create a new research session. */

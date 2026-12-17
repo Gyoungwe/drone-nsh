@@ -42,14 +42,31 @@ test("#544 r13: switching project re-reads extensions, MCP, MCP status and skill
   }
 });
 
-test("#544 r13: -builtin:mcp banner restores MCP; project servers carry badges and no remove button", async () => {
+test("#544 r13: -builtin:mcp banner restores MCP; project servers hide edit/remove/exposure and test via cwd listMcpTools", async () => {
   const app = await open(HARNESS, { width: 1280, height: 900, platform: "macos", host: { params: { shelf: "mcp", backend: "new" } } });
   await app.waitFor("id:resources-mcp-builtin-banner");
   expect(app.shows("id:settings-mcp-scope-int-mcp-proj >> 当前项目")).toBe(true);
   expect(app.shows("id:settings-mcp-override-int-mcp-pubmed >> 项目覆写")).toBe(true);
+  // Pure project-scope MCP rows hide Edit and Remove (never write to global mcp.json), keeping Test + Tools + Switch.
+  expect(app.shows("id:settings-mcp-edit-int-mcp-proj")).toBe(false);
   expect(app.shows("id:settings-mcp-remove-int-mcp-proj")).toBe(false);
+  expect(app.shows("id:settings-mcp-edit-int-mcp-pubmed")).toBe(true);
   expect(app.shows("id:settings-mcp-remove-int-mcp-pubmed")).toBe(true);
   expect(app.shows("id:settings-integration-switch-int-mcp-proj")).toBe(true);
+  expect(app.shows("id:settings-mcp-refresh-int-mcp-proj")).toBe(true);
+
+  // Expanding a project MCP row shows its tools via cwd-scoped listMcpTools, without global exposure editor.
+  await app.press("id:settings-mcp-tools-int-mcp-proj");
+  await app.waitFor("id:settings-mcp-tools-list-int-mcp-proj");
+  expect(calls(app)).toContain("listMcpTools:int-mcp-proj:/Users/alice/proj-a");
+  expect(app.shows("id:settings-mcp-exposure-seg-int-mcp-proj")).toBe(false);
+
+  // Testing connection on a project MCP row uses cwd-scoped listMcpTools and renders an in-row ok strip.
+  await app.press("id:settings-mcp-refresh-int-mcp-proj");
+  await app.waitFor("id:settings-mcp-ping-status-int-mcp-proj");
+  expect(app.texts().some((t) => t.includes("连接正常 · 发现 1 个工具"))).toBe(true);
+  expect(calls(app)).not.toContain("updateMcpServer:proj-tools");
+
   await app.press("id:resources-mcp-builtin-restore");
   await app.waitUntil(() => !app.shows("id:resources-mcp-builtin-banner"));
   expect(calls(app)).toContain("enableBuiltinMcp:/Users/alice/proj-a");
