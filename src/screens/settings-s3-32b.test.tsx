@@ -9,7 +9,7 @@ import {
 test("S3-32b: DroneApp 5-domain settings eliminates right-rail ghost leak, supports resizable skill rail, single title, and repo button", async () => {
   const app = await open("../../__app_harness__.tsx", { width: 1440, height: 900, platform: "macos" });
   await app.waitFor("id:screen-home");
-  await app.press("id:statusbar-system-settings");
+  await app.press("id:sidebar-system-settings");
   await app.waitFor("id:screen-settings");
   await app.waitFor("id:settings-left-nav");
 
@@ -17,8 +17,17 @@ test("S3-32b: DroneApp 5-domain settings eliminates right-rail ghost leak, suppo
   expect(app.shows("id:workbench-inspector")).toBe(false);
   expect(app.shows("id:settings-tab-models")).toBe(true);
 
-  // Switch to Skills & Extensions -> first repo auto-expanded -> click nature-figure
-  await app.press("id:settings-nav-skills");
+  // Settings no longer lists skills / ACP & MCP: they live in 资源库
+  expect(app.shows("id:settings-nav-skills")).toBe(false);
+  expect(app.shows("id:settings-nav-integrations")).toBe(false);
+
+  // 资源库 › Skill -> repo groups folded by default -> open drone-bio -> click nature-figure
+  await app.press("id:sidebar-nav-resources");
+  await app.waitFor("id:screen-resources");
+  await app.press("id:resources-tab-skill");
+  await app.waitFor("id:settings-tab-skills");
+  expect(app.shows("id:settings-skill-select-skill-nature-figure")).toBe(false);
+  await app.press("id:settings-repo-toggle-drone-bio/bio-skills");
   await app.waitFor("id:settings-skill-select-skill-nature-figure");
   await app.press("id:settings-skill-select-skill-nature-figure");
 
@@ -30,15 +39,17 @@ test("S3-32b: DroneApp 5-domain settings eliminates right-rail ghost leak, suppo
   const allTexts = app.texts();
   expect(allTexts.some((t) => t.startsWith("技能简介 ·"))).toBe(false);
 
-  // Switch to ACP & MCP -> right rail MUST close completely (zero ghost leak!)
-  await app.press("id:settings-nav-integrations");
+  // Switch to ACP -> right rail MUST close completely (zero ghost leak!)
+  await app.press("id:resources-tab-acp");
   await app.waitFor("id:settings-section-acp");
   expect(app.shows("id:workbench-inspector")).toBe(false);
   expect(app.texts().join("\n")).not.toContain("工作区文件与产物");
 
-  // Switch to General & Task Assistance -> zero ghost leak
-  await app.press("id:settings-nav-fastbrain");
-  await app.waitFor("id:settings-tab-fastbrain");
+  // Back to settings › General & Task Assistance -> zero ghost leak
+  await app.press("id:sidebar-system-settings");
+  await app.waitFor("id:settings-left-nav");
+  await app.press("id:settings-nav-about");
+  await app.waitFor("id:settings-tab-about");
   expect(app.shows("id:workbench-inspector")).toBe(false);
 
   // Switch to Link & Sync -> zero ghost leak
@@ -67,11 +78,11 @@ test("S3-32b: Narrow viewport (<720px stage) renders compact top switcher with z
 
 test("S3-32b: Provider logout with confirmation, context window 128K/200K/1M presets, and multi-subscription quota switch", async () => {
   const app = await open("../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", { width: 1120, height: 860, platform: "macos" });
-  await app.waitFor("id:settings-quota-strip");
-
-  // Switch quota subscription from Anthropic (78%) to Google (91%)
-  await app.press("id:settings-quota-switch-1");
-  await app.waitUntil(() => app.texts().includes("91%"));
+  // Each subscription's quota sits inside its own provider card (Anthropic 78%, Google 91%)
+  await app.waitFor("id:settings-provider-quota-anthropic");
+  await app.waitFor("id:settings-provider-quota-google");
+  expect(app.shows("id:settings-provider-quota-anthropic >> 78%")).toBe(true);
+  expect(app.shows("id:settings-provider-quota-google >> 91%")).toBe(true);
 
   // Quick preset 200K on DeepSeek R1 (expand default-collapsed provider first)
   await app.press("id:provider-collapse-deepseek");
@@ -92,8 +103,12 @@ test("S3-32b: Provider logout with confirmation, context window 128K/200K/1M pre
 });
 
 test("S3-32b: ACP detection, MCP native modal (HTTPS & stdio + real error surfacing), and structured tool exposures", async () => {
-  const app = await open("../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", { width: 1120, height: 860, platform: "macos" });
-  await app.press("id:settings-nav-integrations");
+  const app = await open("../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
+    width: 1120,
+    height: 860,
+    platform: "macos",
+    host: { params: { initialTab: "acp" } },
+  });
   await app.waitFor("id:settings-section-acp");
 
   // Local ACP agents with real binary path, version, full-permission & tool routing badges
@@ -104,7 +119,9 @@ test("S3-32b: ACP detection, MCP native modal (HTTPS & stdio + real error surfac
   expect(text).toContain("完全权限托管");
   expect(text).toContain("Drone 工具路由");
 
-  // Expand MCP tools -> shows deferred / codemode / hidden badges
+  // MCP shelf: expand tools -> shows deferred / codemode / hidden badges
+  await app.press("id:resources-tab-mcp");
+  await app.waitFor("id:settings-tab-mcp");
   await app.press("id:settings-mcp-tools-int-mcp-pubmed");
   await app.waitFor("id:settings-mcp-tools-list-int-mcp-pubmed");
   const toolsText = app.texts().join("\n");
@@ -139,7 +156,7 @@ test("S3-32b: Local Laya HuggingFace 1-click install / progress / uninstall / im
     platform: "macos",
     host: { params: { layaInitial: "not_installed" } },
   });
-  await app.press("id:settings-nav-fastbrain");
+  await app.press("id:settings-nav-about");
   await app.waitFor("id:settings-local-laya-panel");
   await app.waitFor("id:laya-install-btn");
 

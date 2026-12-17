@@ -8,6 +8,7 @@ import { ResearchPlanPanel } from "../screens/research-plan";
 import { DockDragPreview } from "../screens/shell/DockDragPreview";
 import { dockAreaOutsideDropProps } from "../screens/shell/dock-outside-drop";
 import { resolveOutsideDropTarget, type DropQuadrant } from "../screens/shell/window-drop-geometry";
+import { isExtraPanelKey, renderRegisteredPanel } from "../screens/shell/panel-registry";
 import { collectLayoutPanelKeys } from "../screens/shell/window-layout-ops";
 import {
   dockDropIndicatorStyle,
@@ -63,6 +64,9 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
 
   const renderPanel = (panelKey: string) => {
     const meta = metaOf(panelKey);
+    // First-class registry panels (live sessions, Swarm board, settings…) render the real component here too.
+    const live = isExtraPanelKey(panelKey) ? renderRegisteredPanel(panelKey, { windowId: props.record.id }) : undefined;
+    if (live) return live;
     if (panelKey === "literature") {
       return (
         <DetachedPaperPane
@@ -94,8 +98,7 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
           panelKey={panelKey}
           activeCwd={props.activeCwd ?? "~"}
           computeHosts={props.computeHosts ?? []}
-          onSendOutputToChat={props.onSendTerminalOutputToChat}
-          onHideDock={() => props.onRequestClosePanel(panelKey)}
+          onAllTabsClosed={() => props.onRequestClosePanel(panelKey)}
         />
       );
     }
@@ -241,7 +244,7 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
       renderPanel={(p) => renderPanel(p.id)}
       renderTab={renderTab}
       renderToolbar={renderToolbar}
-      renderHandle={(ctx) => <View style={resizeHandleGripStyle(ctx.axis)} />}
+      renderHandle={(ctx) => <View style={resizeHandleGripStyle(ctx.axis, ctx.state)} />}
       renderDropIndicator={() => <View style={dockDropIndicatorStyle()} />}
       renderDragPreview={renderDragPreview}
       groupStyle={dockGroupCardStyle()}

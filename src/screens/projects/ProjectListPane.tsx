@@ -1,8 +1,8 @@
-import { Scroll, Text, View } from "nsh";
+import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
-import { CountBadge, MetaTag, V2Button } from "../../primitives";
+import { CountBadge, InsetScrollArea, MetaTag, V2Button } from "../../primitives";
 import { SectionActions } from "../../primitives/Frames";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
@@ -57,7 +57,7 @@ export function ProjectListPane(props: ProjectListPaneProps) {
         </V2Button>
       </SectionActions>
 
-      <Scroll style={{ flex: 1 }} contentStyle={{ gap: 4, paddingBottom: PAGE.scrollBottom }}>
+      <InsetScrollArea contentStyle={{ gap: 4, paddingBottom: PAGE.scrollBottom }}>
         <Each of={props.activeProjects} key={(p) => p.id}>
           {(proj) => {
             const isSelected = () => props.selectedProjectId === proj().id;
@@ -212,7 +212,7 @@ export function ProjectListPane(props: ProjectListPaneProps) {
             </If>
           </View>
         </If>
-      </Scroll>
+      </InsetScrollArea>
     </View>
   );
 }

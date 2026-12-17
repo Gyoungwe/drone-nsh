@@ -46,6 +46,7 @@ type InspectorBindings = Pick<
   | "previewArtifact"
   | "artifactPreviewSlot"
   | "onCloseArtifactPreview"
+  | "client"
 >;
 
 export interface WorkbenchShellProps extends InspectorBindings {
@@ -57,6 +58,8 @@ export interface WorkbenchShellProps extends InspectorBindings {
   sessions: readonly SessionSummary[];
   /** Currently active session ID (if any). */
   activeSessionId?: string | null;
+  /** Currently focused session ID across split panes (defaults to `activeSessionId`). */
+  focusedSessionId?: string | null;
   /** Active project name for topbar breadcrumb. */
   activeProjectName?: string;
   /** Create a new research session. */
@@ -65,6 +68,8 @@ export interface WorkbenchShellProps extends InspectorBindings {
   onNewSessionInProject?: (cwd: string) => void;
   /** Select a session from the sidebar. */
   onSelectSession: (sessionId: string) => void;
+  /** Focus a session shown in a pane (tab switch in a shared pane, merge, pane click): inspector follows. */
+  onFocusDockSession?: (sessionId: string) => void;
   /** Archive a session. */
   onArchiveSession: (sessionId: string) => void;
   /** Rename a session title. */
@@ -149,12 +154,18 @@ export const ROUTE_TITLES: Record<ShellRoute, I18nKey> = {
   knowledge: "nav.knowledge",
   literature: "nav.literature",
   squadron: "nav.squadron",
+  resources: "nav.resources",
   settings: "nav.settings",
 };
+
+/** Settings and 资源库: pages whose right rail only opens for a custom preview (e.g. a skill). */
+export function isShelfRoute(route: ShellRoute): boolean {
+  return route === "settings" || route === "resources";
+}
 
 export function resolveRailTestID(route: ShellRoute): string {
   if (route === "conversation") return "conversation-rail";
   if (route === "knowledge") return "knowledge-rail";
-  if (route === "settings") return "settings-rail";
+  if (isShelfRoute(route)) return "settings-rail";
   return "projects-rail";
 }

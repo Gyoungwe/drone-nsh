@@ -13,6 +13,7 @@ import {
 } from "./rust-pipe-helpers";
 import { createHarnessConfigRpcApi } from "./harness-config-client";
 import { createResearchPlanRpcApi } from "./research-plan-client";
+import { trimArgs as t } from "./types-resource-truth";
 import type { DroneClient, DroneEvent, PipeTransport, RustPipeDriverConfig } from "./types";
 
 type Pending<T> = {
@@ -206,6 +207,7 @@ export class RustPipeDriver implements DroneClient {
     listSlashCommands: (...args) => this.invoke("sessions.listSlashCommands", args),
     sendToChild: (...args) => this.invoke("sessions.sendToChild", args),
     getChild: (...args) => this.invoke("sessions.getChild", args),
+    loadedResources: (sessionId) => this.invoke("sessions.loadedResources", [sessionId]),
   };
 
   readonly workspace: DroneClient["workspace"] = {
@@ -314,13 +316,14 @@ export class RustPipeDriver implements DroneClient {
     authorizeProvider: (...args) => this.invoke("settings.authorizeProvider", args),
     logoutProvider: (...args) => this.invoke("settings.logoutProvider", args),
     configureModel: (...args) => this.invoke("settings.configureModel", args),
-    setExtensionEnabled: (...args) => this.invoke("settings.setExtensionEnabled", args),
+    listExtensions: (...args) => this.invoke("settings.listExtensions", t(args)),
+    setExtensionEnabled: (...args) => this.invoke("settings.setExtensionEnabled", t(args)),
     pickExtensionFolder: () => this.invoke("settings.pickExtensionFolder", []),
     addMcpServer: (...args) => this.invoke("settings.addMcpServer", args),
     updateMcpServer: (...args) => this.invoke("settings.updateMcpServer", args),
     removeMcpServer: (...args) => this.invoke("settings.removeMcpServer", args),
     listMcpServers: () => this.invoke("settings.listMcpServers", []),
-    listMcpTools: (...args) => this.invoke("settings.listMcpTools", args),
+    listMcpTools: (...args) => this.invoke("settings.listMcpTools", t(args)),
     refreshMcpServer: (name) => this.invoke("settings.refreshMcpServer", [name]),
     listConnectors: (...args) => this.invoke("settings.listConnectors", args),
     authorizeConnector: (...args) => this.invoke("settings.authorizeConnector", args),
@@ -331,7 +334,7 @@ export class RustPipeDriver implements DroneClient {
     listProviders: (...args) => this.invoke("settings.listProviders", args),
     toggleModelEnabled: (...args) => this.invoke("settings.toggleModelEnabled", args),
     syncUpstreamModels: (...args) => this.invoke("settings.syncUpstreamModels", args),
-    listSkills: (...args) => this.invoke("settings.listSkills", args),
+    listSkills: (...args) => this.invoke("settings.listSkills", t(args)),
     updateSkill: (...args) => this.invoke("settings.updateSkill", args),
     checkSkillRepoUpdates: () => this.invoke("settings.checkSkillRepoUpdates", []),
     updateSkillRepo: (repo) => this.invoke("settings.updateSkillRepo", [repo]),
@@ -341,8 +344,10 @@ export class RustPipeDriver implements DroneClient {
     cleanupIdleCapability: (input) => this.invoke("settings.cleanupIdleCapability", [input]),
     installSkill: (params) => this.invoke("settings.installSkill", [params]),
     removeSkill: (params) => this.invoke("settings.removeSkill", [params]),
-    listIntegrations: (...args) => this.invoke("settings.listIntegrations", args),
-    toggleIntegration: (...args) => this.invoke("settings.toggleIntegration", args),
+    listIntegrations: (...args) => this.invoke("settings.listIntegrations", t(args)),
+    toggleIntegration: (...args) => this.invoke("settings.toggleIntegration", t(args)),
+    getMcpStatus: (...args) => this.invoke("settings.getMcpStatus", t(args)),
+    enableBuiltinMcp: (...args) => this.invoke("settings.enableBuiltinMcp", t(args)),
     updateBuiltinExtension: (...args) => this.invoke("settings.updateBuiltinExtension", args),
     testProvider: (...args) => this.invoke("settings.testProvider", args),
     mobileLinkStatus: (...args) => this.invoke("settings.mobileLinkStatus", args),

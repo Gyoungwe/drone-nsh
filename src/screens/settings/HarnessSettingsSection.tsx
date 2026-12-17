@@ -1,5 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { effect, signal, View } from "nsh";
 import {
   getHarnessConfigApi,
   type ConnectionState,
@@ -10,22 +9,19 @@ import {
   type HarnessOverridePayload,
   type HarnessScope,
 } from "../../client";
-import {
-  CardFrame,
-  CountBadge,
-  InlineBanner,
-  selectableRowStyle,
-} from "../../primitives";
-import { palette, RADIUS } from "../../theme";
-import { HarnessEditorPane } from "./HarnessEditorPane";
+import { InlineBanner } from "../../primitives";
+import { normalizeProjectCwd } from "../shell/sidebar-projects";
 import { HarnessEffectivePane } from "./HarnessEffectivePane";
+import { harnessNodeTitle, HarnessPipelineCanvas } from "./HarnessPipelineCanvas";
 import { HarnessScopeHeader } from "./HarnessScopeHeader";
+import { HarnessWorkbench } from "./HarnessWorkbench";
+import { isMissingProjectDirError, type HarnessWorkbenchView } from "./harness-canvas-helpers";
 import {
   buildSaveOverridePayload,
+  changedModules,
   countModuleOverrides,
   evaporationToInputs,
   getScopeOverride,
-  HARNESS_MODULES,
   hasDraftValidationErrors,
   isDraftDirty,
   isProjectLayerLocked,
@@ -41,15 +37,22 @@ export interface HarnessSettingsSectionProps {
   contentWidth?: number;
 }
 
+/**
+ * 自定义: a one-screen, two-layer page. The 4-step pipeline on top picks a stage; the workbench right
+ * under it shows that stage's built-in baseline next to the editable customization, with save / revert
+ * in its own header.
+ */
 export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
   const snapshot = signal<HarnessConfigSnapshot | null>(null);
   const scope = signal<HarnessScope>("global");
-  const activeModule = signal<HarnessModuleId>("promptFragments");
+  const view = signal<HarnessWorkbenchView>("promptFragments");
+  /** Project folder that failed to load because it no longer exists; requests then go global-only. */
+  const missingProject = signal<string | null>(null);
   const draft = signal<HarnessOverridePayload>({});
   const numberInputs = signal<Record<string, string>>({});
-  const summaryNote = signal("");
   const draftResetRev = signal(0);
   const saving = signal(false);
+  const trusting = signal(false);
   const feedback = signal<{ tone: "ok" | "err"; text: string } | null>(null);
   const confirmResetModule = signal(false);
   const confirmResetAll = signal(false);
@@ -58,6 +61,15 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
   let resetRevCounter = 0;
 
   const api = () => getHarnessConfigApi(props.client);
+  const projectCwd = () => {
+    const cwd = props.activeProjectCwd;
+    return cwd && cwd !== missingProject() ? cwd : undefined;
+  };
+  const cwdParams = () => {
+    const cwd = projectCwd();
+    return cwd ? { projectCwd: cwd } : {};
+  };
+  const errText = (err: unknown) => extractErrorMessage(err, harnessT("loadErrorFallback"), harnessT("loadErrorFallback"));
 
   const resetConfirmStates = () => {
     confirmResetModule.set(false);
@@ -69,7 +81,6 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
     const layer = getScopeOverride(snap, nextScope);
     draft.set(layer);
     numberInputs.set(evaporationToInputs(layer));
-    summaryNote.set("");
     draftResetRev.set(++resetRevCounter);
     resetConfirmStates();
   };
@@ -77,36 +88,44 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
   effect(() => {
     const clientApi = api();
     const connState = props.connectionState ?? "connected";
-    const projectCwd = props.activeProjectCwd;
+    const requestedCwd = props.activeProjectCwd;
     const epoch = ++requestEpoch;
+    missingProject.set(null);
     snapshot.set(null);
     draft.set({});
     numberInputs.set({});
-    summaryNote.set("");
     draftResetRev.set(++resetRevCounter);
     saving.set(false);
+    trusting.set(false);
     feedback.set(null);
     resetConfirmStates();
     if (!clientApi || connState !== "connected") return;
     let cancelled = false;
-    void clientApi.get(projectCwd ? { projectCwd } : {}).then(
-      (snap) => {
-        if (cancelled || epoch !== requestEpoch) return;
-        snapshot.set(snap);
-        hydrateDraft(snap, scope());
-      },
-      (err) => {
-        if (cancelled || epoch !== requestEpoch) return;
-        feedback.set({
-          tone: "err",
-          text: extractErrorMessage(err, harnessT("loadErrorFallback"), harnessT("loadErrorFallback")),
-        });
-      },
-    );
+    const stale = () => cancelled || epoch !== requestEpoch;
+    const onLoaded = (snap: HarnessConfigSnapshot) => {
+      if (stale()) return;
+      snapshot.set(snap);
+      hydrateDraft(snap, scope());
+    };
+    const onFailed = (err: unknown) => {
+      if (!stale()) feedback.set({ tone: "err", text: errText(err) });
+    };
+    void clientApi.get(requestedCwd ? { projectCwd: requestedCwd } : {}).then(onLoaded, (err) => {
+      if (stale()) return;
+      if (!requestedCwd || !isMissingProjectDirError(err)) return onFailed(err);
+      // The project folder was deleted or renamed: fall back to the global layer instead of failing.
+      missingProject.set(requestedCwd);
+      scope.set("global");
+      void clientApi.get({}).then(onLoaded, onFailed);
+    });
     return () => {
       cancelled = true;
     };
   });
+
+  const projectLocked = () => isProjectLayerLocked(snapshot());
+  const isReadOnly = () => scope() === "project" && projectLocked();
+  const isDirty = () => isDraftDirty(snapshot(), scope(), draft(), numberInputs(), "");
 
   const switchScope = (nextScope: HarnessScope) => {
     if (saving()) return;
@@ -115,10 +134,6 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
     const snap = snapshot();
     if (snap) hydrateDraft(snap, nextScope);
   };
-
-  const projectLocked = () => isProjectLayerLocked(snapshot());
-  const isReadOnly = () => scope() === "project" && projectLocked();
-  const isDirty = () => isDraftDirty(snapshot(), scope(), draft(), numberInputs(), summaryNote());
 
   const currentSeal = () => {
     const snap = snapshot();
@@ -136,8 +151,7 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
 
   const hasErrors = () => {
     const snap = snapshot();
-    if (!snap) return false;
-    return hasDraftValidationErrors(draft(), numberInputs(), snap.evaporationBounds, summaryNote());
+    return snap ? hasDraftValidationErrors(draft(), numberInputs(), snap.evaporationBounds) : false;
   };
 
   const runMutation = async (
@@ -154,18 +168,11 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
       if (epoch !== requestEpoch) return;
       const shouldHydrate = affectedScope === "all" || affectedScope === scope() || !isDirty();
       snapshot.set(next);
-      if (shouldHydrate) {
-        hydrateDraft(next, scope());
-      } else {
-        resetConfirmStates();
-      }
+      if (shouldHydrate) hydrateDraft(next, scope());
+      else resetConfirmStates();
       feedback.set({ tone: "ok", text: successMsg });
     } catch (err) {
-      if (epoch !== requestEpoch) return;
-      feedback.set({
-        tone: "err",
-        text: extractErrorMessage(err, harnessT("loadErrorFallback"), harnessT("loadErrorFallback")),
-      });
+      if (epoch === requestEpoch) feedback.set({ tone: "err", text: errText(err) });
     } finally {
       if (epoch === requestEpoch) saving.set(false);
     }
@@ -177,33 +184,28 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
     if (!clientApi || !snap || saving() || isReadOnly() || hasErrors()) return;
     const targetScope = scope();
     const override = buildSaveOverridePayload(draft(), numberInputs(), snap.evaporationBounds);
-    const note = summaryNote().trim();
-    const projectCwd = props.activeProjectCwd;
+    const modules = changedModules(snap, targetScope, draft(), numberInputs()).map(harnessNodeTitle);
+    const summary = modules.length > 0 ? harnessT("saveSummary", { modules: modules.join("、") }) : undefined;
+    const params = cwdParams();
     void runMutation(
-      () =>
-        clientApi.save({
-          ...(projectCwd ? { projectCwd } : {}),
-          scope: targetScope,
-          override,
-          ...(note ? { summary: note } : {}),
-        }),
+      () => clientApi.save({ ...params, scope: targetScope, override, ...(summary ? { summary } : {}) }),
       reseal ? harnessT("resealSuccess") : harnessT("saveSuccess"),
       targetScope,
     );
+  };
+
+  const handleRevert = () => {
+    const snap = snapshot();
+    if (snap && !saving()) hydrateDraft(snap, scope());
   };
 
   const handleReset = (section: HarnessModuleId | "all") => {
     const clientApi = api();
     if (!clientApi || saving() || isReadOnly()) return;
     const targetScope = scope();
-    const projectCwd = props.activeProjectCwd;
+    const params = cwdParams();
     void runMutation(
-      () =>
-        clientApi.reset({
-          ...(projectCwd ? { projectCwd } : {}),
-          scope: targetScope,
-          section,
-        }),
+      () => clientApi.reset({ ...params, scope: targetScope, section }),
       section === "all" ? harnessT("resetAllSuccess") : harnessT("resetModuleSuccess"),
       targetScope,
     );
@@ -212,165 +214,109 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
   const handleRollback = (entry: HarnessHistoryEntry) => {
     const clientApi = api();
     if (!clientApi || saving() || (entry.scope === "project" && projectLocked())) return;
-    const projectCwd = props.activeProjectCwd;
+    const params = cwdParams();
     void runMutation(
-      () =>
-        clientApi.rollback({
-          ...(projectCwd ? { projectCwd } : {}),
-          scope: entry.scope,
-          historyId: entry.id,
-        }),
+      () => clientApi.rollback({ ...params, scope: entry.scope, historyId: entry.id }),
       harnessT("rollbackSuccess"),
       entry.scope,
     );
   };
 
-  const moduleLabel = (id: HarnessModuleId) => {
-    switch (id) {
-      case "promptFragments":
-        return harnessT("modPrompt");
-      case "domainAliases":
-        return harnessT("modAliases");
-      case "deliveryStyle":
-        return harnessT("modDelivery");
-      case "evaporation":
-        return harnessT("modEvaporation");
+  /** Mark the open project trusted (same project flag as 项目 → 受信任), then reload the layers. */
+  const handleTrustProject = async () => {
+    const clientApi = api();
+    const cwd = snapshot()?.projectCwd ?? projectCwd();
+    const ops = props.client.ops;
+    if (!clientApi || !cwd || trusting() || saving()) return;
+    trusting.set(true);
+    feedback.set(null);
+    const epoch = requestEpoch;
+    try {
+      const target = normalizeProjectCwd(cwd);
+      const project = (await ops.listProjects()).find((p) => !p.archived && normalizeProjectCwd(p.cwd) === target);
+      if (epoch !== requestEpoch) return;
+      if (!project) {
+        feedback.set({ tone: "err", text: harnessT("trustNotFound") });
+        return;
+      }
+      await ops.updateProject(project.id, { trusted: true });
+      if (epoch !== requestEpoch) return;
+      trusting.set(false);
+      await runMutation(() => clientApi.get(cwdParams()), harnessT("trustSuccess"), "project");
+    } catch (err) {
+      if (epoch === requestEpoch) feedback.set({ tone: "err", text: errText(err) });
+    } finally {
+      if (epoch === requestEpoch) trusting.set(false);
     }
   };
 
-  const isThreePane = () => (props.contentWidth ?? 960) >= 840;
+  const stageCustomized = () => {
+    const snap = snapshot();
+    const v = view();
+    if (!snap || v === "redlines" || v === "effective") return false;
+    const saved = getScopeOverride(snap, scope());
+    return countModuleOverrides(saved, evaporationToInputs(saved), v) > 0;
+  };
 
   return (
-    <View testID="harness-settings-section" style={{ gap: 14 }}>
+    <View testID="harness-settings-section" style={{ gap: 12 }}>
       <If when={!api()}>
         <InlineBanner testID="harness-unavailable" tone="warn" title={harnessT("unavailableTitle")} />
       </If>
 
+      <If when={missingProject() !== null}>
+        <InlineBanner testID="harness-missing-project-banner" tone="info" title={harnessT("missingProjectTitle")}>
+          {`${harnessT("missingProjectBody")} ${missingProject() ?? ""}`}
+        </InlineBanner>
+      </If>
+
+      <HarnessScopeHeader
+        scope={scope()}
+        readOnly={snapshot() !== null && isReadOnly()}
+        hasProject={Boolean(snapshot()?.projectCwd)}
+        trusting={trusting()}
+        sealState={currentSeal()}
+        otherScopeTampered={otherScopeTampered()}
+        saving={saving()}
+        hasErrors={hasErrors()}
+        onSelectScope={switchScope}
+        onTrustProject={() => void handleTrustProject()}
+        onReseal={() => handleSave(true)}
+        onResetDefaults={() => handleReset("all")}
+      />
+
       <If when={feedback() !== null}>
-        <InlineBanner
-          testID="harness-feedback-banner"
-          tone={feedback()!.tone}
-          title={feedback()!.text}
-        />
+        <InlineBanner testID="harness-feedback-banner" tone={feedback()!.tone} title={feedback()!.text} />
       </If>
 
       <If when={snapshot() !== null}>
-        <HarnessScopeHeader
+        <HarnessPipelineCanvas
           snapshot={snapshot()!}
-          scope={scope()}
-          projectLocked={projectLocked()}
-          readOnly={isReadOnly()}
-          dirty={isDirty()}
-          sealState={currentSeal()}
-          otherScopeTampered={otherScopeTampered()}
-          saving={saving()}
-          hasErrors={hasErrors()}
-          onSelectScope={switchScope}
-          onReseal={() => handleSave(true)}
-          onResetDefaults={() => handleReset("all")}
+          draft={draft()}
+          numberInputs={numberInputs()}
+          selected={view()}
+          onSelect={(next) => {
+            view.set(next);
+            resetConfirmStates();
+          }}
         />
 
-        <View
-          testID="harness-workbench-grid"
-          style={{
-            flexDirection: isThreePane() ? "row" : "column",
-            alignItems: isThreePane() ? "flex-start" : "stretch",
-            gap: 12,
-          }}
-        >
-          <View
-            testID="harness-module-pane"
-            style={{
-              ...(isThreePane() ? { width: 196 } : {}),
-              gap: 10,
-            }}
-          >
-            <CardFrame density="compact">
-              <View style={{ gap: 6 }}>
-                <Each of={HARNESS_MODULES} key={(id) => id}>
-                  {(id) => {
-                    const selected = () => activeModule() === id();
-                    const count = () => countModuleOverrides(draft(), numberInputs(), id());
-                    return (
-                      <Button
-                        testID={`harness-mod-${id()}`}
-                        selected={selected()}
-                        onPress={() => {
-                          activeModule.set(id());
-                          confirmResetModule.set(false);
-                        }}
-                        style={{
-                          ...selectableRowStyle({ selected: selected() }),
-                          flexDirection: "row",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                        }}
-                      >
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            fontWeight: selected() ? "600" : "400",
-                            color: selected() ? palette().ink : palette().inkMuted,
-                          }}
-                        >
-                          {moduleLabel(id())}
-                        </Text>
-                        <CountBadge testID={`harness-mod-badge-${id()}`} count={count()} />
-                      </Button>
-                    );
-                  }}
-                </Each>
-              </View>
-            </CardFrame>
-
-            <View
-              testID="harness-redline-notice"
-              style={{
-                padding: 10,
-                borderRadius: RADIUS.overlay,
-                borderWidth: 1,
-                borderColor: palette().border,
-                backgroundColor: palette().surfaceSubtle,
-                gap: 4,
-              }}
-            >
-              <Text style={{ fontSize: 11, fontWeight: "600", color: palette().ink }}>
-                {harnessT("redlineTitle")}
-              </Text>
-              <Text style={{ fontSize: 11, color: palette().inkMuted }}>
-                {harnessT("redlineBody")}
-              </Text>
-            </View>
-          </View>
-
-          <View style={{ ...(isThreePane() ? { flex: 1.25, minWidth: 0 } : {}) }}>
-            <HarnessEditorPane
-              moduleId={activeModule()}
-              snapshot={snapshot()!}
-              draft={draft()}
-              numberInputs={numberInputs()}
-              summaryNote={summaryNote()}
-              readOnly={isReadOnly()}
-              saving={saving()}
-              hasErrors={hasErrors()}
-              resetKey={draftResetRev()}
-              confirmResetModule={confirmResetModule()}
-              onPatchDraft={(patch) => draft.set({ ...draft(), ...patch })}
-              onEditNumber={(key: HarnessEvaporationKey, value: string) =>
-                numberInputs.set({ ...numberInputs(), [key]: value })
-              }
-              onSummaryChange={(value) => summaryNote.set(value)}
-              onSave={() => handleSave(false)}
-              onRequestResetModule={() => confirmResetModule.set(true)}
-              onConfirmResetModule={() => handleReset(activeModule())}
-              onCancelResetModule={() => confirmResetModule.set(false)}
-            />
-          </View>
-
-          <View style={{ ...(isThreePane() ? { flex: 1, minWidth: 0 } : {}) }}>
+        <HarnessWorkbench
+          view={view()}
+          snapshot={snapshot()!}
+          draft={draft()}
+          numberInputs={numberInputs()}
+          readOnly={isReadOnly()}
+          saving={saving()}
+          hasErrors={hasErrors()}
+          dirty={isDirty()}
+          wide={(props.contentWidth ?? 960) >= 760}
+          resetKey={draftResetRev()}
+          stageCustomized={stageCustomized()}
+          confirmResetModule={confirmResetModule()}
+          effectivePane={
             <HarnessEffectivePane
               snapshot={snapshot()!}
-              scope={scope()}
               readOnly={isReadOnly()}
               saving={saving()}
               confirmResetAll={confirmResetAll()}
@@ -382,8 +328,18 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
               onConfirmRollback={handleRollback}
               onCancelRollback={() => confirmRollbackKey.set(null)}
             />
-          </View>
-        </View>
+          }
+          onPatchDraft={(patch) => draft.set({ ...draft(), ...patch })}
+          onEditNumber={(key: HarnessEvaporationKey, value: string) => numberInputs.set({ ...numberInputs(), [key]: value })}
+          onSave={() => handleSave(false)}
+          onRevert={handleRevert}
+          onRequestResetModule={() => confirmResetModule.set(true)}
+          onConfirmResetModule={() => {
+            const v = view();
+            if (v !== "redlines" && v !== "effective") handleReset(v);
+          }}
+          onCancelResetModule={() => confirmResetModule.set(false)}
+        />
       </If>
     </View>
   );

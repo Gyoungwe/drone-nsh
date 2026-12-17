@@ -3,13 +3,39 @@ import { Button, Input } from "nsh/base";
 import { fieldStyle, UnderlineTabs, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import type { SettingsDomainId } from "./helpers";
+import { iaT } from "./strings-ia";
 import { settingsT } from "./strings";
+
+/** Shared geometry of the settings pane (rail flush left, content fills the rest). */
+export const SETTINGS_LAYOUT = {
+  railWidth: 220,
+  railPad: 14,
+  contentPadX: 28,
+  contentPadTop: 20,
+  sectionGap: 14,
+  formMaxWidth: 1040,
+} as const;
 
 export interface SettingsNavItem {
   readonly id: SettingsDomainId;
   readonly label: string;
   readonly shortLabel: string;
   readonly badge?: number;
+}
+
+/**
+ * The six settings domains in rail order, with live counts where they help. Skills & extensions and
+ * ACP & MCP live in the sidebar's 资源库 (Resources) page.
+ */
+export function buildSettingsNavItems(counts: { readonly enabledModels: number }): SettingsNavItem[] {
+  return [
+    { id: "appearance", label: iaT("navAppearance"), shortLabel: iaT("navAppearanceShort") },
+    { id: "models", label: iaT("navModels"), shortLabel: iaT("navModelsShort"), badge: counts.enabledModels },
+    { id: "usage", label: iaT("navUsage"), shortLabel: iaT("navUsageShort") },
+    { id: "sync", label: iaT("navSync"), shortLabel: iaT("navSyncShort") },
+    { id: "harness", label: iaT("navCustomize"), shortLabel: iaT("navCustomizeShort") },
+    { id: "about", label: iaT("navAbout"), shortLabel: iaT("navAboutShort") },
+  ];
 }
 
 export function SettingsSearchField(props: {
@@ -51,10 +77,14 @@ export function SettingsWideNavRail(props: {
       testID="settings-left-nav"
       accessibilityLabel={settingsT("tabsAria")}
       style={{
-        width: 212,
+        width: SETTINGS_LAYOUT.railWidth,
+        flexShrink: 0,
+        alignSelf: "stretch",
         borderRightWidth: 1,
         borderRightColor: palette().border,
-        paddingRight: 14,
+        paddingHorizontal: SETTINGS_LAYOUT.railPad,
+        paddingTop: SETTINGS_LAYOUT.contentPadTop,
+        paddingBottom: SETTINGS_LAYOUT.railPad,
         gap: 12,
       }}
     >

@@ -172,8 +172,9 @@ test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quot
   expect(app.texts().join("\n")).toContain("Claude Sonnet 4.6");
   expect(app.texts().includes("models-enabled:2")).toBe(true);
 
-  // DOMAIN 2: Skills & Extensions (merged)
-  await app.press("id:settings-nav-skills");
+  // DOMAIN 2: Skills & Extensions now live in 资源库
+  await app.press("id:v2-open-resources");
+  await app.press("id:resources-tab-extensions");
   await app.waitFor("id:settings-tab-extensions");
   const extText = app.texts().join("\n");
   expect(extText).not.toContain("@gyoungwe/drone-harness");
@@ -181,8 +182,12 @@ test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quot
   await app.press("id:builtin-ext-update-ext-research");
   await app.waitUntil(() => app.texts().join("\n").includes("v1.8.3"));
 
-  // First repo is expanded by default; preview skill inline summary & update skill (2.3.1 -> 2.3.2)
+  // Skill shelf: every repo group starts folded; open one, preview inline summary & update (2.3.1 -> 2.3.2)
+  await app.press("id:resources-tab-skill");
+  await app.waitFor("id:settings-tab-skills");
+  expect(app.shows("id:settings-skill-select-skill-nature-figure")).toBe(false);
   expect(app.texts().join(" ")).toContain("drone-bio/bio-skills");
+  await app.press("id:settings-repo-toggle-drone-bio/bio-skills");
   expect(app.texts().join(" ")).toContain("drone-lab/knowledge-skills");
   await app.press("id:settings-skill-select-skill-nature-figure");
   await app.waitFor("id:settings-skill-preview");
@@ -190,10 +195,12 @@ test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quot
   await app.press("id:settings-skill-update-skill-nature-figure");
   await app.waitUntil(() => app.texts().join("\n").includes("v2.3.2"));
 
-  // DOMAIN 3: ACP & MCP (merged with Connectors)
-  await app.press("id:settings-nav-integrations");
+  // DOMAIN 3: ACP shelf, then MCP shelf (servers + connectors)
+  await app.press("id:resources-tab-acp");
   await app.waitFor("id:settings-section-acp");
   expect(app.texts().join("\n")).toContain("Claude Code");
+  await app.press("id:resources-tab-mcp");
+  await app.waitFor("id:settings-tab-mcp");
   await app.press("id:settings-mcp-tools-int-mcp-pubmed");
   await app.waitFor("int-mcp-pubmed.search");
   await app.press("id:settings-mcp-remove-int-mcp-pubmed");
@@ -202,12 +209,15 @@ test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quot
   await app.waitFor("id:settings-tab-connections");
   await app.waitFor("GitHub");
 
-  // DOMAIN 4: General & Task Assistance
-  await app.press("id:settings-nav-fastbrain");
-  await app.waitFor("id:settings-tab-fastbrain");
+  // DOMAIN 4: General & Task Assistance (back in settings)
+  await app.press("id:v2-open-settings");
+  await app.press("id:settings-nav-about");
+  await app.waitFor("id:settings-tab-about");
   await app.waitFor("id:assistance-mode");
   await app.press("id:assistance-mode >> 关闭");
   await app.waitUntil(() => app.texts().includes("fb:off"));
+  await app.press("id:settings-nav-appearance");
+  await app.waitFor("id:settings-language-seg");
   await app.press("English");
   await app.waitUntil(() => app.texts().includes("lang:en"));
   await app.press("简体中文");
@@ -255,8 +265,8 @@ async function openAssistance(assistance = "installed") {
     width: 1120, height: 820, platform: "macos", host: { params: { assistance } },
   });
   await app.press("id:v2-open-settings");
-  await app.press("id:settings-nav-fastbrain");
-  await app.waitFor("id:settings-section-session");
+  await app.press("id:settings-nav-about");
+  await app.waitFor("id:settings-tab-about");
   return app;
 }
 
@@ -267,6 +277,9 @@ test("optional task assistance is absent without hiding session preferences", as
   expect(app.texts().join(" ").toLowerCase()).not.toContain("fastbrain");
   expect(app.shows("id:assistance-mode")).toBe(false);
   expect(app.shows("id:assistance-key")).toBe(false);
+  // Session preferences live under 外观 and stay available without task assistance.
+  await app.press("id:settings-nav-appearance");
+  await app.waitFor("id:settings-section-session");
 });
 
 test("Jev accepts a key on submit, shows only its presence, and clears it independently of mode", async () => {
@@ -297,7 +310,7 @@ test("Jev accepts a key on submit, shows only its presence, and clears it indepe
   expect(app.value("id:assistance-key")).toBe("");
   expect(app.shows("id:assistance-key-set")).toBe(false);
   await app.press("id:settings-nav-sync");
-  await app.press("id:settings-nav-fastbrain");
+  await app.press("id:settings-nav-about");
   await app.waitFor("id:assistance-key");
   expect(app.value("id:assistance-key")).toBe("");
 });

@@ -1,0 +1,288 @@
+import { batch, effect } from "nsh";
+import { buildOptimisticMessages, isOptimisticSessionId } from "../../app/optimistic-session";
+import { getSessionMessageLru, mergeSessionMessages } from "../../app/session-message-lru";
+import type { ChatMessage, DroneEvent } from "../../client";
+import { actionError, taskLabel } from "../../i18n/feedback";
+import type { ConversationState } from "./conversation-state";
+import type { TurnActions } from "./conversation-turn-actions";
+import type { ConversationScreenProps } from "./conversation-screen-types";
+import { resetSource, turnMemory } from "./Sources";
+import type { StageSnapshot } from "./StageProgressCard";
+import { StreamDeltaBatcher } from "./stream-buffer";
+import { hydrateChild, updateChildren, upsertHandoff, upsertTrace } from "./turn";
+
+/** Session lifecycle effects: load + subscribe per session, optimistic placeholder rows, slash commands. */
+export function useConversationSession(props: ConversationScreenProps, state: ConversationState, turn: TurnActions) {
+  const { sessionMeta, messages, initialMaxTokens, contextUsage, running, streamingMessageId, activeStage, reviews, mentions, slashCommands, thinking, modelChoice, pendingQueue, queueLimitNotice, errorMessage, files, attachments, awayFromBottom, failedPrompt, stressBadge, activeSubagent, batchMetrics, rt, normalizeUsage, notifyMetrics } = state;
+  const { applyFlushedBatch, dispatchPrompt } = turn;
+
+  // Lifecycle: load session + subscribe to unified DroneEvent stream with 50ms batcher
+  effect(() => {
+    const sid = props.sessionId;
+    const activeClient = props.client;
+    resetSource();
+    let cancelled = false;
+
+    rt.turnGen += 1;
+    rt.suppressAutoDequeue = false;
+    rt.streamTerminated = false;
+    rt.terminatedMessageId = null;
+    rt.stageStartedAt = null;
+    rt.pendingConnectStage = false;
+
+    const lru = getSessionMessageLru(activeClient);
+    const cachedSession = !isOptimisticSessionId(sid) ? lru.get(sid) : undefined;
+    batch(() => {
+      activeSubagent.set(null);
+      sessionMeta.set(cachedSession?.meta ?? null);
+      slashCommands.set([]);
+      messages.set(cachedSession?.messages ?? []);
+      running.set(Boolean(cachedSession?.meta?.running));
+      contextUsage.set(cachedSession?.context ?? { usedTokens: 0, maxTokens: initialMaxTokens, ratio: 0 });
+      mentions.set([]);
+      files.recovery.set(false);
+      files.blocked.set(false);
+      attachments.set(props.initialAttachments??[]);
+      rt.scrollY = 0;
+      rt.maxScrollY = 0;
+      rt.restoreY = null;
+      awayFromBottom.set(false);
+      streamingMessageId.set(null);
+      pendingQueue.set([]);
+      queueLimitNotice.set(false);
+      stressBadge.set(null);
+      activeStage.set(null);
+      reviews.reset();
+      thinking.set(undefined);
+      modelChoice.set(undefined);
+      errorMessage.set(null);
+      failedPrompt.set(null);
+      batchMetrics.set({ receivedChunks: 0, flushedBatches: 0, avgBatchSize: 0, maxBatchSize: 0, pendingBuffers: 0 });
+    });
+    if (cachedSession?.todos) props.onTodosChange?.(cachedSession.todos);
+
+    if (isOptimisticSessionId(sid)) return;
+
+    const batcher = new StreamDeltaBatcher({
+      flushIntervalMs: props.flushIntervalMs ?? 50,
+      onFlush: applyFlushedBatch,
+    });
+    rt.activeBatcher = batcher;
+
+    const hydrate=(row:ChatMessage)=>{
+      if (row.subagentHandoff) void hydrateChild(activeClient,row.subagentHandoff,
+        apply=>{if(!cancelled) messages.update(apply);});
+    };
+    let receivedStreamTodos = false;
+    void activeClient.sessions
+      .get(sid)
+      .then((detail) => {
+        if (cancelled) return;
+        const normalizedContext = normalizeUsage(detail.context, undefined, detail.meta);
+        const mergedMessages = mergeSessionMessages(messages(), detail.messages, streamingMessageId());
+        lru.set(sid, { meta: detail.meta, messages: mergedMessages, context: normalizedContext, todos: detail.todos, updatedAt: Date.now() });
+        batch(() => {
+          sessionMeta.set(detail.meta);
+          messages.set(mergedMessages);
+          for (const message of mergedMessages) hydrate(message);
+          contextUsage.set(normalizedContext);
+          running.set(detail.meta.running);
+          reviews.restore(detail);
+          activeStage.set(null);
+          errorMessage.set(null);
+          failedPrompt.set(null);
+        });
+        props.onContextUsageChange?.(normalizedContext);
+        if (!receivedStreamTodos) {
+          props.onTodosChange?.(detail.todos ?? []);
+        }
+        notifyMetrics();
+        const first = props.takeFirstTurn?.(sid);
+        if (first) void dispatchPrompt(first.text, first.attachments);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        errorMessage.set(actionError(err, "未能加载对话，请重新打开。", "Reopen the conversation to try again."));
+      });
+
+    const unsubscribe = activeClient.events.subscribe((event: DroneEvent) => {
+      if (cancelled) return;
+      if((event.type==="stream_delta"||event.type==="tool_stage") && event.sessionId!==sid){
+        if(messages().some(m=>m.subagentHandoff?.childSessionId===event.sessionId)) messages.set(updateChildren(messages(),event));
+        return;
+      }
+      switch (event.type) {
+        case "stream_delta":
+          if (event.sessionId !== sid) return;
+          if (Array.isArray(event.todos)) {
+            receivedStreamTodos = true;
+          }
+          if (rt.streamTerminated && !event.done) {
+            const isFreshWakeMessage =
+              Boolean(event.messageId) &&
+              event.messageId !== rt.terminatedMessageId &&
+              !messages().some((m) => m.id === event.messageId) &&
+              Boolean(event.delta);
+            if (!isFreshWakeMessage) return;
+            rt.streamTerminated = false;
+            rt.terminatedMessageId = null;
+            activeStage.set(null);
+          }
+          if (rt.pendingConnectStage || event.done) {
+            rt.pendingConnectStage = false;
+            activeStage.set(null);
+          }
+          batcher.push(event);
+          if (event.done) {
+            void activeClient.sessions.contextUsage(sid).then((u) => {
+              if (!cancelled) {
+                const normalized = normalizeUsage(u);
+                contextUsage.set(normalized);
+                props.onContextUsageChange?.(normalized);
+              }
+            }).catch(() => {});
+          }
+          break;
+
+        case "subagent_handoff": {
+          if (event.sessionId !== sid) return;
+          const updated = upsertHandoff(messages(), event);
+          messages.set(updated);
+          if (activeSubagent()?.childSessionId === event.handoff.childSessionId) {
+            const latest = updated.find(
+              (m) => m.subagentHandoff?.childSessionId === event.handoff.childSessionId,
+            )?.subagentHandoff;
+            if (latest) activeSubagent.set(latest);
+          }
+          for (const message of updated) {
+            if (message.subagentHandoff?.childSessionId === event.handoff.childSessionId) hydrate(message);
+          }
+          break;
+        }
+
+        case "tool_stage": {
+          if (event.sessionId !== sid) return;
+          if (event.messageId && event.steps) {
+            if (rt.pendingConnectStage) {
+              rt.pendingConnectStage = false;
+              activeStage.set(null);
+            }
+            const isStaleTerminated =
+              rt.streamTerminated &&
+              rt.terminatedMessageId !== null &&
+              event.messageId === rt.terminatedMessageId;
+            if (isStaleTerminated) break;
+            const updated = upsertTrace(messages(), event);
+            const shouldWake =
+              !event.handoff &&
+              event.steps.some((s) => s.status === "running") &&
+              !running() &&
+              event.messageId !== rt.terminatedMessageId;
+            if (shouldWake) {
+              rt.streamTerminated = false;
+              rt.terminatedMessageId = null;
+              batch(() => {
+                activeStage.set(null);
+                messages.set(updated);
+                running.set(true);
+                streamingMessageId.set(event.messageId!);
+              });
+            } else {
+              messages.set(updated);
+            }
+            if (event.handoff) {
+              for (const message of updated) {
+                if (message.subagentHandoff?.childSessionId === event.handoff.childSessionId) hydrate(message);
+              }
+            }
+            break;
+          }
+          rt.pendingConnectStage = false;
+          const elapsedMs =
+            rt.stageStartedAt !== null ? Math.max(0, Date.now() - rt.stageStartedAt) : undefined;
+          const nextStage: StageSnapshot = {
+            phase: event.phase,
+            label: taskLabel(event.stage),
+            progress: event.progress,
+            elapsedMs: event.phase === "done" ? elapsedMs : undefined,
+          };
+          if (event.phase === "error") {
+            rt.streamTerminated = true;
+            rt.terminatedMessageId = streamingMessageId();
+            rt.suppressAutoDequeue = true;
+            batcher.flushNow();
+            batch(() => {
+              activeStage.set(nextStage);
+              running.set(false);
+              streamingMessageId.set(null);
+            });
+          } else {
+            batch(() => {
+              activeStage.set(nextStage);
+              if (event.phase === "running") {
+                rt.streamTerminated = false;
+                rt.terminatedMessageId = null;
+                running.set(true);
+              }
+            });
+          }
+          break;
+        }
+
+        default:
+          reviews.receive(event, sid, activeClient);
+          break;
+      }
+    });
+
+    return () => {
+      batcher.flushNow();
+      if (!isOptimisticSessionId(sid)) {
+        const persisted = messages().filter((m) => !m.id.startsWith("local-u-"));
+        if (persisted.length > 0) lru.set(sid, { meta: sessionMeta(), messages: persisted, context: contextUsage(), updatedAt: Date.now() });
+        else lru.invalidate(sid);
+      }
+      turnMemory.set(null);
+      resetSource();
+      cancelled = true;
+      unsubscribe();
+      reviews.reset(true);
+      batcher.dispose();
+      if (rt.activeBatcher === batcher) rt.activeBatcher = null;
+      if (rt.copyResetTimer !== null) {
+        clearTimeout(rt.copyResetTimer);
+        rt.copyResetTimer = null;
+      }
+    };
+  });
+
+  effect(() => {
+    if (!isOptimisticSessionId(props.sessionId)) return;
+    const opt = props.optimisticEntry;
+    messages.set(opt ? buildOptimisticMessages(opt) : []);
+    running.set(opt?.status === "initializing");
+  });
+
+  effect(() => {
+    const sid = props.sessionId;
+    if (isOptimisticSessionId(sid)) { slashCommands.set([]); return; }
+    const activeClient = props.client;
+    const cwd = sessionMeta()?.cwd;
+    if (!activeClient.sessions.listSlashCommands) {
+      slashCommands.set([]);
+      return;
+    }
+    let cancelled = false;
+    void activeClient.sessions
+      .listSlashCommands(sid, cwd)
+      .then((list) => {
+        if (!cancelled && Array.isArray(list)) slashCommands.set(list);
+      })
+      .catch(() => {
+        // Keep previously loaded slash commands if transient fetch fails
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
+}

@@ -1,20 +1,16 @@
 import { Text, View } from "nsh";
-import type {
-  IntegrationToggleEntry,
-  McpServerRefreshResult,
-  McpToolInfo,
-} from "../../client";
+import type { IntegrationScopeMeta, IntegrationToggleEntry, McpServerRefreshResult, McpToolInfo } from "../../client";
 import { language } from "../../i18n";
 import {
   MetaTag,
   Segmented,
-  StatusChip,
   Switch,
   UiIcon,
   V2Button,
 } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import { formatCapabilityUsageBadge } from "./IdleCapabilityCleanupCard";
+import { mcpTestResultFromRefresh, type McpTestResult, McpTestResultStrip } from "./McpTestResultStrip";
 import { settingsT } from "./strings";
 
 export type McpExposureMode = "codemode" | "deferred" | "hidden" | "direct";
@@ -113,13 +109,18 @@ export function exposureBadge(
 }
 
 export interface McpServerCardProps {
-  readonly server: IntegrationToggleEntry;
+  readonly server: IntegrationToggleEntry & IntegrationScopeMeta;
   readonly index: number;
   readonly loadedTools?: readonly McpToolInfo[];
   readonly expanded: boolean;
   readonly loadingTools: boolean;
+  /** True while this server's 「测通」 runs (the strip inside the row shows "testing…"). */
   readonly refreshing: boolean;
-  readonly refreshResult: McpServerRefreshResult | null;
+  /** Legacy raw ping result; used only when `testResult` is not given. */
+  readonly refreshResult?: McpServerRefreshResult | null;
+  /** This server's own test outcome, rendered inside this row (never in a page banner). */
+  readonly testResult?: McpTestResult | null;
+  readonly onDismissTestResult?: () => void;
   readonly toolCount?: number;
   readonly canRefresh: boolean;
   readonly canUpdateExposure: boolean;
@@ -138,6 +139,12 @@ export function McpServerCard(props: McpServerCardProps) {
   const defaultExposure = () => resolveServerDefaultExposure(props.server, props.loadedTools);
   const defaultBadge = () => exposureBadge(defaultExposure(), isZh());
   const usageBadge = () => formatCapabilityUsageBadge(props.server.usageCount, props.server.lastUsedAt);
+  const testResult = (): McpTestResult | null =>
+    props.testResult !== undefined
+      ? props.testResult
+      : props.refreshResult
+        ? mcpTestResultFromRefresh(props.server.name, props.refreshResult, isZh())
+        : null;
   const toolsBtnLabel = () => {
     const count = props.toolCount ?? props.loadedTools?.length;
     const suffix = count !== undefined ? ` (${count})` : "";
@@ -153,8 +160,8 @@ export function McpServerCard(props: McpServerCardProps) {
       style={{
         borderTopWidth: props.index === 0 ? 0 : 1,
         borderTopColor: palette().border,
-        paddingTop: props.index === 0 ? 4 : 10,
-        paddingBottom: 6,
+        paddingTop: props.index === 0 ? 0 : 12,
+        paddingBottom: 2,
         gap: 8,
       }}
     >
@@ -165,6 +172,12 @@ export function McpServerCard(props: McpServerCardProps) {
               {props.server.name}
             </Text>
             <MetaTag testID={`settings-mcp-transport-${props.server.id}`}>{transportLabel()}</MetaTag>
+            <If when={props.server.scope === "project"}>
+              <MetaTag testID={`settings-mcp-scope-${props.server.id}`} tone="accent">{isZh() ? "当前项目" : "This project"}</MetaTag>
+            </If>
+            <If when={props.server.overriddenByProject === true}>
+              <MetaTag testID={`settings-mcp-override-${props.server.id}`} tone="warn">{isZh() ? "项目覆写" : "Project override"}</MetaTag>
+            </If>
             <If when={Boolean(usageBadge())}>
               <MetaTag
                 testID={`settings-mcp-usage-${props.server.id}`}
@@ -179,16 +192,6 @@ export function McpServerCard(props: McpServerCardProps) {
             >
               {defaultBadge().label}
             </MetaTag>
-            <If when={props.refreshResult !== null}>
-              <StatusChip
-                testID={`settings-mcp-ping-status-${props.server.id}`}
-                tone={props.refreshResult!.ok ? "ok" : "err"}
-              >
-                {props.refreshResult!.ok
-                  ? `${props.refreshResult!.latencyMs} ms · ${props.refreshResult!.toolCount}${isZh() ? " 工具" : " tools"}`
-                  : (isZh() ? "连接失败" : "Failed")}
-              </StatusChip>
-            </If>
           </View>
           <Text
             testID={`settings-mcp-subtitle-${props.server.id}`}
@@ -219,7 +222,7 @@ export function McpServerCard(props: McpServerCardProps) {
                 <Text style={{ fontSize: 11, color: palette().ink }}>
                   {props.refreshing
                     ? (isZh() ? "测通中…" : "Pinging…")
-                    : (isZh() ? "刷新 / 测通" : "Refresh")}
+                    : (isZh() ? "测试连接" : "Test")}
                 </Text>
               </View>
             </V2Button>
@@ -233,22 +236,21 @@ export function McpServerCard(props: McpServerCardProps) {
           >
             {toolsBtnLabel()}
           </V2Button>
-          <V2Button
-            testID={`settings-mcp-edit-${props.server.id}`}
-            variant="ghost"
-            size="xs"
-            onPress={props.onEdit}
-          >
-            {settingsT("editButton")}
-          </V2Button>
-          <V2Button
-            testID={`settings-mcp-remove-${props.server.id}`}
-            variant="ghost"
-            size="xs"
-            onPress={props.onRemove}
-          >
-            {settingsT("mcpRemoveButton")}
-          </V2Button>
+          <If when={props.server.scope !== "project"}>
+            <V2Button
+              testID={`settings-mcp-edit-${props.server.id}`}
+              variant="ghost"
+              size="xs"
+              onPress={props.onEdit}
+            >
+              {settingsT("editButton")}
+            </V2Button>
+          </If>
+          <If when={props.server.scope !== "project"}>
+            <V2Button testID={`settings-mcp-remove-${props.server.id}`} variant="ghost" size="xs" onPress={props.onRemove}>
+              {settingsT("mcpRemoveButton")}
+            </V2Button>
+          </If>
           <Switch
             testID={`settings-integration-switch-${props.server.id}`}
             checked={props.server.enabled}
@@ -258,6 +260,13 @@ export function McpServerCard(props: McpServerCardProps) {
         </View>
       </View>
 
+      <McpTestResultStrip
+        serverId={props.server.id}
+        testing={props.refreshing}
+        result={testResult()}
+        onDismiss={props.onDismissTestResult}
+      />
+
       {/* Compact MCP Tools Panel: server-level default exposure + high-density rows (exception badges only) */}
       <If when={props.expanded}>
         <View
@@ -265,8 +274,6 @@ export function McpServerCard(props: McpServerCardProps) {
           style={{
             backgroundColor: palette().surfaceSubtle,
             borderRadius: RADIUS.control,
-            borderWidth: 1,
-            borderColor: palette().border,
             paddingHorizontal: 10,
             paddingVertical: 8,
             gap: 6,

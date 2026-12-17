@@ -1,4 +1,4 @@
-import { effect, Scroll, signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import type {
   KnowledgeProposal,
   KnowledgeProposalPreview,
@@ -8,7 +8,7 @@ import type {
   ResolveProposalOptions,
 } from "../../client/types";
 import { language } from "../../i18n";
-import { InlineBanner, MetaTag, Segmented, V2Button } from "../../primitives";
+import { InlineBanner, InsetScrollArea, MetaTag, Segmented, V2Button } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { ProposalCard } from "../knowledge/ProposalCard";
 import { resolveProjectName } from "../knowledge/ProposalMetaSection";
@@ -136,9 +136,8 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
   };
 
   return (
-    <Scroll
+    <InsetScrollArea
       testID="inspector-knowledge-panel"
-      style={{ flex: 1 }}
       contentStyle={{ paddingHorizontal: 14, paddingVertical: 12, gap: 10 }}
     >
       {/* Minimalist Header */}
@@ -292,6 +291,6 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
           </If>
         </View>
       </If>
-    </Scroll>
+    </InsetScrollArea>
   );
 }

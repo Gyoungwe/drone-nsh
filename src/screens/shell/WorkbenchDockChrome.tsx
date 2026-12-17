@@ -9,11 +9,15 @@ import { DOCK_PANEL_OPTIONS, type DockPanelId } from "./DockLayoutManager";
 import type { ArtifactPreviewInfo } from "./RightInspectorPane";
 import type { SessionSplitDragPayload, SplitEdgeZone } from "./session-split-drag";
 import type { ShellRoute } from "./SidebarPane";
+import { renderDockDropPreview } from "./SplitDropPreview";
+import { groupPanelsOf } from "./pane-tab-groups";
+import { isExtraPanelKey, renderRegisteredPanel } from "./panel-registry";
+import { canCloseStage } from "./stage-dismiss";
 import { collectLayoutPanelKeys } from "./window-layout-ops";
+import { isTerminalPanelKey, terminalStripFor } from "../terminal/terminal-panes";
 import type { DropOutcome, WorkbenchWindowRegistry } from "./workbench-window-registry";
 import {
   DockPanelFrame,
-  DockSessionSplitPane,
   DockSplitFallback,
   DockTabItem,
   DockTerminalFallback,
@@ -21,11 +25,10 @@ import {
   type DockContextMenuActions,
 } from "./WorkbenchDockParts";
 import {
-  dockDropIndicatorStyle,
-  dockGroupCardStyle,
-  dockHandleStyle,
+  centerDockFrameStyle,
+  centerDockGroupStyle,
+  centerSplitHairlineStyle,
   dockTabBarStyle,
-  resizeHandleGripStyle,
 } from "./workbench-dock-styles";
 import { resolveRailTestID, ROUTE_TITLES } from "./workbench-shell-types";
 
@@ -53,8 +56,13 @@ export interface WorkbenchDockChromeProps {
   readonly onDockDragActiveChange?: (active: boolean) => void;
   readonly onDropSessionSplit?: (payload: SessionSplitDragPayload, edge: SplitEdgeZone) => void;
   readonly onSelectSession?: (sessionId: string) => void;
+  /** A session dragged onto a pane's merge zone joins that pane (anchored by one of its panels) as a tab. */
+  readonly onMergeSessionIntoPane?: (payload: SessionSplitDragPayload, anchorPanel: string) => void;
+  /** A panel became its pane's displayed tab (click in a shared pane, merge-activate…). */
+  readonly onPanelActivated?: (panel: string) => void;
   readonly resolvePanelTitle?: (panelKey: string) => string | undefined;
   readonly onToggleLocked: () => void;
+  readonly onOpenRegistryPanel?: (panelKey: string) => void;
   readonly onRestoreDefault: () => void;
   readonly onToggleTerminal: () => void;
   readonly onOpenRoute: (route: ShellRoute) => void;
@@ -65,10 +73,23 @@ export interface WorkbenchDockChromeProps {
   readonly children: JSX.Element;
 }
 
+/** Height (pt) of the main window's top band (title bar + session strip) that takes merge-back drops. */
+export const TOP_BAR_MERGE_BAND = 56;
+
+/** A registry panel (`session:<id>`…) dropped over the main window's own top session strip. */
+export function isTopBarMergeBackDrop(event: DockPanelOutsideDropEvent, registry: WorkbenchWindowRegistry): boolean {
+  const point = event.screenPoint;
+  const bounds = registry.windowBoundsMap().get("main");
+  if (!point || !bounds || !isExtraPanelKey(event.panel)) return false;
+  const insideX = point.x >= bounds.x && point.x <= bounds.x + bounds.width;
+  return insideX && point.y >= bounds.y && point.y - bounds.y <= TOP_BAR_MERGE_BAND;
+}
+
 /**
  * Guarded main-window `onPanelDropOutside` handler:
  * - Always clears `isDockDragging()` so WebView shields never stick.
  * - Rejects drops when `dockLocked` is true or when `panel === "stage"` (main stage cannot be torn out).
+ * - A registry panel dropped back on the top session strip merges back (its split pane closes).
  * - Routes all other panels (`literature`, `knowledge`, `terminal`, `inspector`, `session:<id>`)
  *   to `registry.dropPanelOutside("main", panel, screenPoint)`.
  */
@@ -82,6 +103,13 @@ export function createMainDockOutsideDropHandler(options: {
     if (options.isLocked() || event.panel === "stage") {
       return { kind: "rejected" };
     }
+    if (isTopBarMergeBackDrop(event, options.registry)) {
+      // Dragged back onto the top session strip: the split pane folds away, the session stays a top tab.
+      options.registry.closePanel(event.panel);
+      const outcome: DropOutcome = { kind: "docked", targetWindowId: "main", quadrant: "center" };
+      options.onHandled?.(event.panel, outcome);
+      return outcome;
+    }
     const outcome = options.registry.dropPanelOutside("main", event.panel, event.screenPoint);
     options.onHandled?.(event.panel, outcome);
     return outcome;
@@ -90,7 +118,7 @@ export function createMainDockOutsideDropHandler(options: {
 
 /**
  * Center free-form DockArea chrome extracted from `WorkbenchShell`.
- * Preserves Item #513 adaptive layouts, minimalist corner `X` close chrome,
+ * Preserves Item #513 adaptive layouts, tab-embedded close `×` (no floating corner button),
  * zero-blur `DockDragPreview`, `onPanelDropOutside`, and single-window session edge drop zones.
  */
 export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
@@ -104,6 +132,9 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
     onClosePanel: props.onClosePanel,
     onToggleLocked: props.onToggleLocked,
     onResetLayout: props.onRestoreDefault,
+    onOpenRegistryPanel: props.onOpenRegistryPanel,
+    openRegistryKeys: new Set(collectLayoutPanelKeys(props.dockLayout).filter(isExtraPanelKey)),
+    stageClosable: canCloseStage(props.dockLayout),
   });
 
   const renderDockPanel = (panelId: string) => {
@@ -159,18 +190,13 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
       );
     }
 
-    if (panelId.startsWith("session:")) {
-      const sessionId = panelId.slice("session:".length);
-      const title = props.resolvePanelTitle?.(panelId) || (props.isZh ? `会话 ${sessionId.slice(0, 8)}` : `Session ${sessionId.slice(0, 8)}`);
+    if (isExtraPanelKey(panelId)) {
+      // First-class registry panel (live session, swarm board, settings…): always the real component.
       return (
         <DockPanelFrame panelId={panelId} closable={true} menuActions={dockMenuActions()}>
-          <DockSessionSplitPane
-            sessionId={sessionId}
-            title={title}
-            isZh={props.isZh}
-            onFocusInStage={() => props.onSelectSession?.(sessionId)}
-            onOpenInNewWindow={() => props.onTearOutPanel?.(panelId)}
-          />
+          <View testID={`dock-panel-${panelId}`} style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}>
+            {renderRegisteredPanel(panelId, { windowId: "main" }) ?? <View style={{ flex: 1 }} />}
+          </View>
         </DockPanelFrame>
       );
     }
@@ -194,12 +220,24 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
     );
   };
 
-  const renderDockTab = (tab: DockTab) => (
+  // Terminal panes draw their own single-row strip in the tab bar (prefix); the dock tab itself stays empty.
+  const renderTabBarPrefix = (tab: DockTab) => (
+    <If when={isTerminalPanelKey(tab.panel) && Boolean(terminalStripFor(tab.panel))} else={<View />}>
+      {(() => terminalStripFor(tab.panel)?.() ?? <View />)()}
+    </If>
+  );
+
+  const renderDockTab = (tab: DockTab) => isTerminalPanelKey(tab.panel) ? (
+    <View testID={`dock-tab-${tab.panel}`} style={{ width: 0, height: 0 }} />
+  ) : (
     <DockTabItem
       tab={tab}
+      route={props.route}
+      groupPanels={groupPanelsOf(props.dockLayout, tab.panel)}
       naturalStageTitle={t(ROUTE_TITLES[props.route])}
       titleOverride={props.resolvePanelTitle?.(tab.panel)}
       menuActions={dockMenuActions()}
+      activeSessionId={props.activeSessionId}
     />
   );
 
@@ -217,7 +255,7 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
     const keys = collectLayoutPanelKeys(props.dockLayout);
     const extras: DockPanelOptions[] = [];
     for (const key of keys) {
-      if (key.startsWith("session:")) {
+      if (isExtraPanelKey(key)) {
         extras.push({ id: key, closable: true, zoomable: true, visible: true });
       }
     }
@@ -235,22 +273,27 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
         locked={props.dockLocked}
         panels={dynamicPanels()}
         onLayoutChange={(e) => props.onDockLayoutChange(e.layout)}
+        onPanelActiveChange={(e) => { if (e.active) props.onPanelActivated?.(e.panel); }}
         {...outsideDropProps()}
         renderPanel={(p) => renderDockPanel(p.id)}
         renderTab={renderDockTab}
+        renderTabBarPrefix={renderTabBarPrefix}
         renderDragPreview={renderDragPreview}
-        renderHandle={(ctx) => <View style={resizeHandleGripStyle(ctx.axis)} />}
-        renderDropIndicator={() => <View style={dockDropIndicatorStyle()} />}
-        groupStyle={dockGroupCardStyle()}
+        renderHandle={(ctx) => <View style={centerSplitHairlineStyle(ctx.axis)} />}
+        renderDropIndicator={(indicator) => renderDockDropPreview(indicator, props.isZh)}
+        groupStyle={centerDockGroupStyle()}
+        dockStyle={centerDockFrameStyle()}
         tabBarStyle={dockTabBarStyle(props.hideDockTabBar)}
-        handleStyle={dockHandleStyle()}
+        handleStyle={{ backgroundColor: "transparent", width: 5, height: 5 }}
         style={{ flex: 1, width: "100%", height: "100%" }}
       />
       <If when={Boolean(props.onDropSessionSplit)}>
         <SessionEdgeDropOverlay
           locked={props.dockLocked}
           isZh={props.isZh}
+          layout={props.dockLayout}
           onDropSession={(payload, edge) => props.onDropSessionSplit?.(payload, edge)}
+          onMergeSession={props.onMergeSessionIntoPane}
         />
       </If>
     </View>

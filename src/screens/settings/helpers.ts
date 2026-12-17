@@ -2,20 +2,37 @@ import type { IntegrationToggleEntry, LocalLayaStatusView } from "../../client";
 import { language } from "../../i18n";
 import { safePreviewLinkUrl, sanitizeBotDocPreviewMarkdown } from "../ops/doc-preview";
 
-export type SettingsDomainId = "models" | "skills" | "integrations" | "usage" | "fastbrain" | "sync" | "harness";
+export type SettingsDomainId =
+  | "appearance"
+  | "models"
+  | "usage"
+  | "sync"
+  | "harness"
+  | "about"
+  | "skills"
+  | "integrations";
 
 export type SettingsTabId =
   | SettingsDomainId
+  | "fastbrain"
+  | "general"
+  | "customize"
   | "rules"
   | "providers"
   | "extensions"
   | "mcp"
+  | "acp"
   | "connections"
   | "stats";
 
+/** Maps current and legacy tab ids (e.g. `fastbrain`, `general`, `rules`) onto the six settings domains. */
 export function normalizeSettingsTab(tab?: SettingsTabId): SettingsDomainId {
   switch (tab) {
+    case "appearance":
+    case "general":
+      return "appearance";
     case "rules":
+    case "customize":
     case "harness":
       return "harness";
     case "providers":
@@ -26,13 +43,15 @@ export function normalizeSettingsTab(tab?: SettingsTabId): SettingsDomainId {
       return "skills";
     case "integrations":
     case "mcp":
+    case "acp":
     case "connections":
       return "integrations";
     case "usage":
     case "stats":
       return "usage";
+    case "about":
     case "fastbrain":
-      return "fastbrain";
+      return "about";
     case "sync":
       return "sync";
     default:

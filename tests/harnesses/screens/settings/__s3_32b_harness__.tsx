@@ -7,6 +7,7 @@ import { V2Button } from "../../../../src/primitives";
 import { applyDroneTheme, palette } from "../../../../src/theme";
 import { LiteratureReaderView } from "../../../../src/screens/literature/LiteratureReaderView";
 import { ExtensionsSettingsScreen, type SettingsTabId } from "../../../../src/screens/settings/ExtensionsSettingsScreen";
+import { ResourceLibraryScreen, resourceLibraryTab, resourceTabForSettingsTab } from "../../../../src/screens/settings/ResourceLibraryScreen";
 import { TaskAssistance } from "../../../../src/screens/settings/TaskAssistance";
 
 export default function SettingsS332bHarness() {
@@ -29,6 +30,7 @@ export default function SettingsS332bHarness() {
     initialConnectorCatalogConfirmId?: string;
     installMethod?: InstallMethod;
     language?: Language;
+    quotaMode?: "refresh" | "refresh-fail";
   };
 
   if (params.language) {
@@ -45,6 +47,27 @@ export default function SettingsS332bHarness() {
       homebrewAvailable: params.installMethod === "homebrew-cask",
     });
   }
+
+  // Quota refresh: count real statusBar.quota calls; later reads return new numbers (or fail).
+  const quotaCalls = signal(0);
+  if (params.quotaMode && client.statusBar) {
+    const origQuota = client.statusBar.quota.bind(client.statusBar);
+    let calls = 0; // plain counter: reading the signal here would subscribe the caller's effect
+    client.statusBar.quota = async () => {
+      const n = ++calls;
+      quotaCalls.set(n);
+      const base = await origQuota();
+      if (n === 1) return base;
+      if (params.quotaMode === "refresh-fail") throw new Error("quota backend offline");
+      return {
+        ...base,
+        providers: (base.providers ?? []).map((p) =>
+          p.provider === "anthropic" ? { ...p, fiveHourRemainingPct: 55, sevenDayRemainingPct: 33 } : p,
+        ),
+      };
+    };
+  }
+  const lastQuotaPush = signal("none");
 
   if (params.layaInitial === "not_installed") {
     void client.settings.uninstallLocalLaya?.();
@@ -226,20 +249,42 @@ export default function SettingsS332bHarness() {
     };
   }
 
-  const activeTab = signal<SettingsTabId>(params.initialTab ?? "models");
+  // Skills / ACP & MCP moved to 资源库: old tab requests land on that page, like the real app.
+  const initialShelf = resourceTabForSettingsTab(params.initialTab);
+  if (initialShelf) resourceLibraryTab.set(initialShelf);
+  const page = signal<"settings" | "resources">(initialShelf ? "resources" : "settings");
+  const activeTab = signal<SettingsTabId>(initialShelf ? "models" : (params.initialTab ?? "models"));
   return (
     <View style={{ flex: 1, backgroundColor: palette().canvas }}>
-      <ExtensionsSettingsScreen
-        testID="screen-settings"
-        stageWidth={params.stageWidth}
-        client={client}
-        connectionState="connected"
-        activeTab={activeTab()}
-        onTabChange={(t) => activeTab.set(t)}
-        initialUsageSelectedDate={params.initialUsageSelectedDate}
-        initialConnectorCatalogOpen={params.initialConnectorCatalogOpen}
-        initialConnectorCatalogConfirmId={params.initialConnectorCatalogConfirmId}
-      />
+      <If when={Boolean(params.quotaMode)}>
+        <Text testID="harness-quota-calls">{`quota-calls:${quotaCalls()}`}</Text>
+        <Text testID="harness-quota-push">{`quota-push:${lastQuotaPush()}`}</Text>
+      </If>
+      <If when={page() === "settings"}>
+        <ExtensionsSettingsScreen
+          testID="screen-settings"
+          stageWidth={params.stageWidth}
+          client={client}
+          connectionState="connected"
+          activeTab={activeTab()}
+          onTabChange={(t) => {
+            const shelf = resourceTabForSettingsTab(t);
+            if (shelf) { resourceLibraryTab.set(shelf); page.set("resources"); return; }
+            activeTab.set(t);
+          }}
+          initialUsageSelectedDate={params.initialUsageSelectedDate}
+          onQuotaChange={(q) => lastQuotaPush.set(String(q?.providers?.[0]?.fiveHourRemainingPct ?? "null"))}
+        />
+      </If>
+      <If when={page() === "resources"}>
+        <ResourceLibraryScreen
+          client={client}
+          connectionState="connected"
+          initialConnectorCatalogOpen={params.initialConnectorCatalogOpen}
+          initialConnectorCatalogConfirmId={params.initialConnectorCatalogConfirmId}
+          onOpenUsageStats={() => { activeTab.set("usage"); page.set("settings"); }}
+        />
+      </If>
     </View>
   );
 }

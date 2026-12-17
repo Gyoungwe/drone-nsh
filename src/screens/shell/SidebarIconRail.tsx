@@ -1,5 +1,5 @@
 import { View } from "nsh";
-import { Button } from "nsh/base";
+import { Button, TitleBar } from "nsh/base";
 import type { SessionSummary } from "../../client/types";
 import { t, type I18nKey } from "../../i18n";
 import { BreathingPulse, motionTransition, SlidingIndicator } from "../../motion";
@@ -7,6 +7,7 @@ import { UiIcon, type UiIconName } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import { computeRailIndicatorY, RAIL_BUTTON_GAP, RAIL_BUTTON_SIZE, RAIL_INDICATOR_HEIGHT } from "./ShellMotion";
 import type { ShellRoute } from "./SidebarPane";
+import { SidebarSettingsButton } from "./SidebarSettingsButton";
 
 export interface SidebarIconRailProps {
   readonly route: ShellRoute;
@@ -16,6 +17,10 @@ export interface SidebarIconRailProps {
   readonly sessions?: readonly SessionSummary[];
   readonly onSelectSession?: (sessionId: string) => void;
   readonly onExpandSidebar?: () => void;
+  /** Open System Settings from the gear pinned at the bottom of the rail. */
+  readonly onOpenSettings?: () => void;
+  /** Reserve the window title bar band at the top (traffic lights sit over it). */
+  readonly titleBarSpacer?: boolean;
   readonly testID?: string;
 }
 
@@ -25,6 +30,7 @@ const RAIL_ROUTES: readonly { id: Exclude<ShellRoute, "conversation" | "settings
   { id: "knowledge", i18nKey: "nav.knowledge", icon: "layers" },
   { id: "literature", i18nKey: "nav.literature", icon: "book-open" },
   { id: "squadron", i18nKey: "nav.squadron", icon: "bot" },
+  { id: "resources", i18nKey: "nav.resources", icon: "package" },
 ];
 
 /**
@@ -51,6 +57,9 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
         gap: 8,
       }}
     >
+      <If when={Boolean(props.titleBarSpacer)}>
+        <TitleBar testID="sidebar-rail-titlebar" desktop={{ windowDrag: true }} style={{ width: "100%", minHeight: 22, marginTop: -10 }} />
+      </If>
       {/* Top primary actions: New Research (+) & Quick Search (⌘K) */}
       <View style={{ alignItems: "center", gap: 6 }}>
         <Button
@@ -176,6 +185,11 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
             size={8}
           />
         </Button>
+      </If>
+
+      <View style={{ flex: 1, minHeight: 0 }} />
+      <If when={Boolean(props.onOpenSettings)}>
+        <SidebarSettingsButton variant="rail" active={props.route === "settings"} onPress={() => props.onOpenSettings?.()} />
       </If>
     </View>
   );

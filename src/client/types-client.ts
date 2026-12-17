@@ -44,6 +44,12 @@ import type {
   UpdateMcpServerPatch,
 } from "./types-v0403";
 import type {
+  ExtensionListSnapshot,
+  McpStatusSnapshot,
+  ScopedIntegrationEntry,
+  SessionLoadedResources,
+} from "./types-resource-truth";
+import type {
   CleanupIdleCapabilityInput,
   CleanupIdleCapabilityResult,
 } from "./types-wave-c3";
@@ -139,6 +145,8 @@ export interface DroneClient {
     listSlashCommands?(sessionId?: string, cwd?: string): Promise<SlashCommandInfo[]>;
     sendToChild(childSessionId: string, text: string, parentSessionId?: string): Promise<{ messageId: string }>;
     getChild(childSessionId: string): Promise<SubagentHandoffSnapshot | null>;
+    /** Context files / SYSTEM / APPEND_SYSTEM the session really loaded (absent on older hosts). */
+    loadedResources?(sessionId: string): Promise<SessionLoadedResources>;
   };
 
   readonly workspace: {
@@ -277,13 +285,14 @@ export interface DroneClient {
     authorizeProvider?(provider: string, kind?: ProviderAuthInfo["authKind"]): Promise<AuthorizeProviderResult>;
     logoutProvider?(provider: string): Promise<LogoutProviderResult>;
     configureModel?(ref: string, patch: { contextWindow?: number; supportsVision?: boolean }): Promise<ModelInfo[]>;
-    setExtensionEnabled?(id: string, enabled: boolean): Promise<void>;
+    listExtensions?(cwd?: string): Promise<ExtensionListSnapshot>;
+    setExtensionEnabled?(id: string, enabled: boolean, cwd?: string): Promise<void>;
     pickExtensionFolder?(): Promise<string | null>;
     addMcpServer?(input?: AddMcpServerInput): Promise<IntegrationToggleEntry>;
     updateMcpServer?(name: string, patch: UpdateMcpServerPatch): Promise<IntegrationToggleEntry>;
     removeMcpServer?(id: string): Promise<void>;
     listMcpServers?(): Promise<IntegrationToggleEntry[]>;
-    listMcpTools?(id: string): Promise<McpToolInfo[]>;
+    listMcpTools?(id: string, cwd?: string): Promise<McpToolInfo[]>;
     refreshMcpServer?(name: string): Promise<McpServerRefreshResult>;
     listConnectors?(): Promise<{ id: string; name: string; connected: boolean }[]>;
     authorizeConnector?(id: string): Promise<void>;
@@ -293,7 +302,7 @@ export interface DroneClient {
     listProviders(): Promise<ProviderAuthInfo[]>;
     toggleModelEnabled(modelId: string, enabled: boolean): Promise<ModelInfo[]>;
     syncUpstreamModels(provider: string): Promise<{ added: number; total: number; models: ModelInfo[] }>;
-    listSkills(): Promise<SkillCatalogEntry[]>;
+    listSkills(cwd?: string): Promise<SkillCatalogEntry[]>;
     updateSkill(id: string): Promise<SkillCatalogEntry>;
     checkSkillRepoUpdates?(): Promise<SkillRepoUpdateCheckResult>;
     updateSkillRepo?(repo: string): Promise<SkillRepoUpdateResult>;
@@ -301,8 +310,10 @@ export interface DroneClient {
     browseSkillCatalog?(params?: SkillCatalogBrowseParams): Promise<SkillCatalogBrowseResult>;
     installSkill?(params: InstallSkillInput): Promise<InstallSkillResult>;
     removeSkill?(params: RemoveSkillInput): Promise<RemoveSkillResult>;
-    listIntegrations(): Promise<IntegrationToggleEntry[]>;
-    toggleIntegration(id: string, enabled: boolean): Promise<IntegrationToggleEntry>;
+    listIntegrations(cwd?: string): Promise<ScopedIntegrationEntry[]>;
+    toggleIntegration(id: string, enabled: boolean, cwd?: string): Promise<ScopedIntegrationEntry>;
+    getMcpStatus?(cwd?: string): Promise<McpStatusSnapshot>;
+    enableBuiltinMcp?(cwd?: string): Promise<McpStatusSnapshot>;
     updateBuiltinExtension(name: string): Promise<BuiltinExtensionInfo & { updated?: boolean; upToDate?: boolean; message?: string }>;
     testProvider(provider: string): Promise<{ ok: boolean; latencyMs: number; message: string }>;
     mobileLinkStatus(): Promise<MobileLinkStatus>;

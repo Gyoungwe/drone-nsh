@@ -34,6 +34,8 @@ export interface SegmentedProps<T extends string = string> {
 /**
  * Pill segmented control built on `nsh/base` `<ToggleGroup>` + `<Toggle>`.
  * Strict geometric grammar: 999px pill container & active capsule.
+ * Selected text is always `ink` 600 on a solid light capsule with a crisp border,
+ * so it never depends on the indicator painting (no white-on-white in any theme).
  * The active capsule is ONE shared solid `SlidingIndicator` that glides
  * between segments (frames come from `onLayout`, once per layout, never per
  * frame); until a segment is measured it paints its own background.
@@ -68,7 +70,7 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
             width={f().width}
             height={f().height}
             insetY={f().y - SEGMENTED_BORDER}
-            color={palette().primary}
+            color={palette().popover}
           />
         )}
       </If>
@@ -96,7 +98,9 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
                 alignItems: "center",
                 justifyContent: "center",
                 gap: 5,
-                backgroundColor: isSelected() && !activeFrame() ? palette().primary : "transparent",
+                borderWidth: 1,
+                borderColor: isSelected() ? palette().borderStrong : "transparent",
+                backgroundColor: isSelected() && !activeFrame() ? palette().popover : "transparent",
                 opacity: opt().disabled ? 0.45 : 1,
               }}
             >
@@ -104,7 +108,7 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
                 style={{
                   fontSize: (props.size ?? "md") === "sm" ? 11 : 12,
                   fontWeight: isSelected() ? "600" : "500",
-                  color: isSelected() ? palette().primaryForeground : palette().inkMuted,
+                  color: isSelected() ? palette().ink : palette().inkMuted,
                   ...motionTransition("colors", "micro"),
                 }}
               >
@@ -115,7 +119,7 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
                   style={{
                     fontSize: 10,
                     fontVariant: [...TYPOGRAPHY.tabularNums],
-                    color: isSelected() ? palette().primaryForeground : palette().inkSubtle,
+                    color: isSelected() ? palette().primary : palette().inkSubtle,
                     opacity: 0.85,
                   }}
                 >

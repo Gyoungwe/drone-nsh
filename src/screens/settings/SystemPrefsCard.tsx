@@ -6,7 +6,6 @@ import {
   setCloseToTrayEnabled,
   setQuickCaptureEnabled,
 } from "../../app/desktop-integration";
-import type { DroneClient } from "../../client";
 import { language, type Language } from "../../i18n";
 import { Segmented, Switch } from "../../primitives";
 import { droneToast } from "../../primitives/ToastHost";
@@ -14,20 +13,17 @@ import {
   droneFontSize,
   droneThemePreset,
   palette,
-  RADIUS,
   scaledFontSize,
   setDroneFontSize,
   setDroneThemePreset,
-  surfaceProps,
   type DroneFontSize,
   type DroneThemePreset,
 } from "../../theme";
-import { AppUpdatesCard } from "./AppUpdatesCard";
+import { SettingsSectionCard, settingsDividerStyle } from "./SettingsSectionCard";
 import { settingsT } from "./strings";
+import { iaT } from "./strings-ia";
 
 export interface SystemPrefsCardProps {
-  readonly client: DroneClient;
-  readonly connected: boolean;
   readonly onLanguageChange: (next: Language) => void;
 }
 
@@ -36,7 +32,7 @@ export interface SystemPrefsCardProps {
  * 1. Appearance theme (Soft Light Glass / Warm Alabaster, 0-restart)
  * 2. Global font size (13 / 14 / 15 / 16 px + Cmd+/Cmd-/Cmd+0 live scaling)
  * 3. Interface language (Chinese / English)
- * 4. Version & updates (`AppUpdatesCard`)
+ * 4. Desktop integration (tray keep-alive, global quick capture)
  */
 export function SystemPrefsCard(props: SystemPrefsCardProps) {
   const isZh = () => language() === "zh";
@@ -63,28 +59,12 @@ export function SystemPrefsCard(props: SystemPrefsCardProps) {
   };
 
   return (
-    <View testID="settings-system-prefs" style={{ gap: 14 }}>
-      <View
+    <View testID="settings-system-prefs">
+      <SettingsSectionCard
         testID="settings-section-appearance"
-        style={{
-          ...surfaceProps("card"),
-          borderWidth: 1,
-          borderRadius: RADIUS.panel,
-          padding: 14,
-          gap: 14,
-        }}
+        title={iaT("appearanceTitle")}
+        subtitle={iaT("appearanceSubtitle")}
       >
-        <View style={{ gap: 2 }}>
-          <Text style={{ fontSize: scaledFontSize(13.5), fontWeight: "600", color: palette().ink }}>
-            {isZh() ? "系统偏好设置" : "System Preferences"}
-          </Text>
-          <Text style={{ fontSize: scaledFontSize(11.5), color: palette().inkSubtle }}>
-            {isZh()
-              ? "外观材质、全局字号与语言均支持零重启实时生效，主阅读区始终保持低眩光。"
-              : "Theme, global font size, and language apply instantly without restart."}
-          </Text>
-        </View>
-
         {/* 1. Appearance Theme */}
         <View style={{ gap: 6 }}>
           <Text style={{ fontSize: scaledFontSize(12), fontWeight: "500", color: palette().ink }}>
@@ -112,9 +92,7 @@ export function SystemPrefsCard(props: SystemPrefsCardProps) {
         <View
           style={{
             gap: 6,
-            borderTopWidth: 1,
-            borderTopColor: palette().border,
-            paddingTop: 12,
+            ...settingsDividerStyle(),
           }}
         >
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
@@ -145,9 +123,7 @@ export function SystemPrefsCard(props: SystemPrefsCardProps) {
             justifyContent: "space-between",
             flexWrap: "wrap",
             gap: 10,
-            borderTopWidth: 1,
-            borderTopColor: palette().border,
-            paddingTop: 12,
+            ...settingsDividerStyle(),
           }}
         >
           <Text style={{ fontSize: scaledFontSize(12), fontWeight: "500", color: palette().ink }}>
@@ -170,9 +146,7 @@ export function SystemPrefsCard(props: SystemPrefsCardProps) {
           testID="settings-section-desktop-integration"
           style={{
             gap: 10,
-            borderTopWidth: 1,
-            borderTopColor: palette().border,
-            paddingTop: 12,
+            ...settingsDividerStyle(),
           }}
         >
           <Text style={{ fontSize: scaledFontSize(12), fontWeight: "600", color: palette().ink }}>
@@ -237,10 +211,7 @@ export function SystemPrefsCard(props: SystemPrefsCardProps) {
             />
           </View>
         </View>
-      </View>
-
-      {/* 4. Version & Signed Hot-Update / Homebrew Upgrade Panel */}
-      <AppUpdatesCard client={props.client} connected={props.connected} />
+      </SettingsSectionCard>
     </View>
   );
 }

@@ -1,14 +1,8 @@
-import { signal, View } from "nsh";
+import { effect, signal, View } from "nsh";
 import { language } from "../i18n";
 import { InlineBanner, V2Button } from "../primitives";
 import { palette } from "../theme";
-import {
-  BotDocEditorSlot,
-  JobLogPreviewSlot,
-  KeepAliveSlot,
-  SkillPreviewSlot,
-  type CustomInspectorState,
-} from "./index";
+import { KeepAliveSlot } from "./index";
 import type { createDroneApp } from "./use-drone-app";
 import type { createWave2Linkage } from "./wave2-linkage";
 import { ActiveSwarmPill, ConversationScreen } from "../screens/conversation";
@@ -19,7 +13,7 @@ import { LiteratureScreen } from "../screens/literature";
 import { SquadronScheduleScreen } from "../screens/ops";
 import { ProjectsScreen } from "../screens/projects";
 import { buildSwarmPrompt, SwarmSideDockPane } from "../screens/research-plan";
-import { ExtensionsSettingsScreen } from "../screens/settings";
+import { ExtensionsSettingsScreen, ResourceLibraryScreen, resourceLibraryTab, resourceTabForSettingsTab } from "../screens/settings";
 
 export type DroneAppController = ReturnType<typeof createDroneApp>;
 export type Wave2LinkageController = ReturnType<typeof createWave2Linkage>;
@@ -115,38 +109,7 @@ export function DroneAppStatusBanners(props: {
   );
 }
 
-export function CustomInspectorSlotHost(props: { readonly app: DroneAppController }) {
-  const custom = () => props.app.customInspector();
-  const botDoc = () => (custom()?.kind === "bot-doc" ? (custom() as Extract<CustomInspectorState, { kind: "bot-doc" }>) : null);
-  return (
-    <View>
-      <If when={botDoc() !== null}>
-        <BotDocEditorSlot
-          bot={botDoc()?.bot ?? { id: "bee", nameZh: "", nameEn: "", role: "", status: "idle", progressText: "", soulContent: "", memoryContent: "" }}
-          kind={botDoc()?.docKind ?? "soul"}
-          requestSeq={botDoc()?.requestSeq ?? 0}
-          registerCloseGuard={props.app.registerBotDocGuard}
-          onSave={props.app.saveBotDoc}
-          onClose={props.app.closeCustomInspector}
-        />
-      </If>
-      <If when={custom()?.kind === "job-log"}>
-        <JobLogPreviewSlot
-          job={(custom() as Extract<CustomInspectorState, { kind: "job-log" }>).job}
-          result={(custom() as Extract<CustomInspectorState, { kind: "job-log" }>).result}
-          logText={(custom() as Extract<CustomInspectorState, { kind: "job-log" }>).logText}
-          onClose={props.app.closeCustomInspector}
-        />
-      </If>
-      <If when={custom()?.kind === "skill"}>
-        <SkillPreviewSlot
-          skill={(custom() as Extract<CustomInspectorState, { kind: "skill" }>).skill}
-          onClose={props.app.closeCustomInspector}
-        />
-      </If>
-    </View>
-  );
-}
+export { CustomInspectorSlotHost } from "./CustomInspectorSlotHost";
 
 export interface DroneAppMainStageProps {
   readonly app: DroneAppController;
@@ -209,6 +172,15 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
     swarmDockOpen.update((open) => !open);
   };
 
+  // Old settings entry points for skills / ACP·MCP (usage "open extensions", deep links) land on 资源库.
+  effect(() => {
+    const shelf = app.route() === "settings" ? resourceTabForSettingsTab(app.settingsTab()) : null;
+    if (!shelf) return;
+    resourceLibraryTab.set(shelf);
+    app.settingsTab.set("models");
+    app.setRoute("resources");
+  });
+
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <KeepAliveSlot testID="keepalive-home" active={app.route() === "home"}>
@@ -260,7 +232,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
         canMount={Boolean(app.activeSessionId())}
       >
         <View style={{ flexDirection: "row", flex: 1, minHeight: 0 }}>
-          <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+          <View onMouseUp={() => { const sid = app.activeSessionId(); if (sid && app.focusedSessionId() !== sid) app.focusSession(sid); }} style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
             <ActiveSwarmPill
               active={app.route() === "conversation"}
               client={app.client()}
@@ -366,6 +338,18 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
         />
       </KeepAliveSlot>
 
+      <KeepAliveSlot testID="keepalive-resources" active={app.route() === "resources"}>
+        <ResourceLibraryScreen
+          active={app.route() === "resources"}
+          client={app.client()}
+          connectionState={app.connectionState()}
+          activeProjectCwd={app.activeCwd()}
+          onPreviewSkill={app.openSkillPreview}
+          onOpenUsageStats={() => app.openSettings("usage")}
+          onTabChange={(tab) => { if (tab !== "skill") app.closeCustomInspector(); }}
+        />
+      </KeepAliveSlot>
+
       <KeepAliveSlot testID="keepalive-settings" active={app.route() === "settings"}>
         <ExtensionsSettingsScreen
           testID="screen-settings"
@@ -375,7 +359,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           connectionState={app.connectionState()}
           activeTab={app.settingsTab()}
           onTabChange={(tab) => {
-            if (tab !== "skills" && tab !== "extensions") {
+            if (tab !== "skills" && tab !== "extensions" && tab !== "usage") {
               app.closeCustomInspector();
             }
             app.settingsTab.set(tab);
@@ -383,7 +367,9 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           onFastBrainChange={app.updateAssistance}
           onDefaultModelChange={app.selectModel}
           onModelsChanged={app.handleModelsChanged}
+          onQuotaChange={(q) => app.accountQuota.set(q)}
           onPreviewSkill={app.openSkillPreview}
+          onOpenGovernance={app.openGovernanceInspector}
           onOpenMobilePreview={props.onOpenMobilePreview}
           activeProjectCwd={app.activeCwd()}
         />

@@ -1,7 +1,8 @@
 import { Clipboard, Text, View, type JSX } from "nsh";
 import { ContextMenu as BaseContextMenu, MenuItem, MenuSeparator } from "nsh/base";
 import { language } from "../i18n";
-import { palette, RADIUS, scaledFontSize, surfaceProps } from "../theme";
+import { scaledFontSize } from "../theme";
+import { menuItemHoverStyle, menuItemStyle, menuLabelStyle, menuPopupStyle, menuSeparatorStyle } from "./menu-style";
 import { droneToast } from "./ToastHost";
 
 export type EntityKind = "file" | "note" | "paper" | "script" | "job" | "session";
@@ -143,7 +144,7 @@ export interface EntityContextMenuProps {
 
 /**
  * Unified cross-module native `ContextMenu` wrapper for files, notes, papers, scripts, jobs, and sessions.
- * Uses `surfaceProps("floating")` for Warm Alabaster / Soft Light Glass visual consistency.
+ * Shares `menu-style.ts` with every other drawn menu (Warm Alabaster / Soft Light Glass).
  */
 export function EntityContextMenu(props: EntityContextMenuProps) {
   const groups = () => buildEntityContextMenuGroups(props.target, props.actions);
@@ -155,25 +156,13 @@ export function EntityContextMenu(props: EntityContextMenuProps) {
       disabled={props.disabled || groups().length === 0}
       trigger={props.trigger}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}
-      popupStyle={{
-        ...surfaceProps("floating"),
-        borderRadius: RADIUS.overlay,
-        borderWidth: 1,
-        padding: 4,
-        minWidth: 196,
-      }}
+      popupStyle={menuPopupStyle()}
     >
       <Each of={groups()} key="index">
         {(group, groupIdx) => (
           <View>
             <If when={groupIdx() > 0}>
-              <MenuSeparator
-                style={{
-                  height: 1,
-                  backgroundColor: palette().border,
-                  marginVertical: 4,
-                }}
-              />
+              <MenuSeparator style={menuSeparatorStyle()} />
             </If>
             <Each of={group()} key={(item) => item.id}>
               {(item) => (
@@ -182,22 +171,11 @@ export function EntityContextMenu(props: EntityContextMenuProps) {
                   disabled={item().disabled}
                   destructive={item().danger}
                   onSelect={item().onSelect}
-                  style={{
-                    paddingHorizontal: 10,
-                    paddingVertical: 7,
-                    borderRadius: RADIUS.tag,
-                    opacity: item().disabled ? 0.45 : 1,
-                  }}
+                  style={menuItemStyle(item().disabled)}
+                  hoverStyle={menuItemHoverStyle()}
+                  focusStyle={menuItemHoverStyle()}
                 >
-                  <Text
-                    style={{
-                      fontSize: scaledFontSize(12),
-                      fontWeight: "500",
-                      color: item().danger ? palette().destructive : palette().ink,
-                    }}
-                  >
-                    {item().label}
-                  </Text>
+                  <Text style={menuLabelStyle(item().danger, scaledFontSize(12))}>{item().label}</Text>
                 </MenuItem>
               )}
             </Each>

@@ -1,4 +1,4 @@
-import type { TerminalTabController } from "./EmbeddedTerminalPanel";
+import type { TerminalTabController } from "./terminal-tab-controller";
 
 /**
  * App-level PTY controller registry (Item #519, Orca #68808 / #70159).

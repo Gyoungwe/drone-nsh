@@ -19,52 +19,62 @@ test("desktop 3-pane collapse/expand, slim TopBar without bots, 6-item sidebar, 
   expect(app.shows("id:workbench-status-bar")).toBe(true);
   expect(app.shows("id:topbar-insect-squadron")).toBe(false);
 
-  // Collapse and re-expand left sidebar — toggle button horizontal position must stay fixed (Orca-aligned)
-  const sidebarToggleBefore = app.layout("id:topbar-toggle-sidebar");
-  const inspectorToggleBefore = app.layout("id:topbar-toggle-inspector");
-  expect(sidebarToggleBefore).toBeDefined();
-  expect(inspectorToggleBefore).toBeDefined();
+  // Single-layer Orca chrome: the expanded sidebar owns the only [◧], at its header's top-right
+  const leftPanel = app.layout("id:workbench-left-panel")!;
+  const headerToggle = app.layout("id:topbar-toggle-sidebar")!;
+  expect(app.shows("id:sidebar-header-toggle-slot")).toBe(true);
+  expect(app.shows("id:center-strip-sidebar-slot")).toBe(false);
+  expect(headerToggle.x + headerToggle.width).toBeLessThanOrEqual(leftPanel.x + leftPanel.width);
+  expect(headerToggle.x).toBeGreaterThan(leftPanel.x + leftPanel.width / 2);
+  expect(headerToggle.y).toBeLessThan(leftPanel.y + 48);
+  // Home page: no [◨] inspector toggle at all
+  expect(app.shows("id:topbar-toggle-inspector")).toBe(false);
 
   await app.press("id:topbar-toggle-sidebar");
   expect(app.shows("id:workbench-sidebar")).toBe(false);
   expect(app.shows("id:sidebar-icon-rail")).toBe(true);
   expect(app.layout("id:workbench-left-panel")?.width).toBe(52);
-  expect(app.layout("id:topbar-toggle-sidebar")?.x).toBe(sidebarToggleBefore!.x);
-
+  // Collapsed: the one expand toggle moves to the center title strip, the header one is gone
+  expect(app.shows("id:center-strip-sidebar-slot")).toBe(true);
+  expect(app.shows("id:sidebar-header-toggle-slot")).toBe(false);
   // Clicking nav icons inside the 52px collapsed icon rail still navigates cleanly
   await app.press("id:sidebar-nav-literature");
   expect(app.texts()).toContain("route:literature");
+  // System Settings gear is pinned to the bottom of the 52px rail; the StatusBar no longer hosts it
+  expect(app.shows("id:sidebar-settings-footer-rail")).toBe(true);
+  expect(app.shows("id:statusbar-system-settings")).toBe(false);
+  await app.press("id:sidebar-system-settings");
+  expect(app.texts()).toContain("route:settings");
   await app.press("id:sidebar-nav-home");
   expect(app.texts()).toContain("route:home");
 
   await app.press("id:topbar-toggle-sidebar");
   expect(app.shows("id:workbench-sidebar")).toBe(true);
   expect(app.shows("id:sidebar-icon-rail")).toBe(false);
-  expect(app.layout("id:topbar-toggle-sidebar")?.x).toBe(sidebarToggleBefore!.x);
+  expect(app.shows("id:sidebar-header-toggle-slot")).toBe(true);
 
-  // System Settings lives in the bottom StatusBar (not desktop SidebarPane)
+  // System Settings lives at the bottom of the expanded sidebar card (not as a nav route)
+  expect(app.shows("id:sidebar-settings-footer-row")).toBe(true);
   expect(app.shows("id:sidebar-nav-settings")).toBe(false);
-  await app.press("id:statusbar-system-settings");
+  await app.press("id:sidebar-system-settings");
   expect(app.texts()).toContain("route:settings");
   await app.press("id:sidebar-nav-home");
   expect(app.texts()).toContain("route:home");
 
-  // TopBar Layout Popover opens on click and closes cleanly on second click (no double-toggle)
-  expect(app.shows("id:topbar-layout-menu")).toBe(false);
-  await app.press("id:topbar-layout-menu-btn");
-  await app.waitFor("id:topbar-layout-menu");
-  expect(app.shows("id:topbar-layout-menu")).toBe(true);
-  await app.press("id:topbar-layout-menu-btn");
-  await app.waitUntil(() => !app.shows("id:topbar-layout-menu"), { timeout: 2000 });
+  // Fixed layout preset button is gone from the TopBar (free drag + right-click tab menu only)
+  expect(app.shows("id:topbar-layout-menu-btn")).toBe(false);
   expect(app.shows("id:topbar-layout-menu")).toBe(false);
 
-  // Expand and collapse right inspector — right toggle horizontal position stays fixed too
+  // In a conversation in progress the [◨] shows top-right and toggles the inspector
+  await app.press("id:sidebar-session-open-sess-lung");
+  await app.waitFor("id:topbar-toggle-inspector");
   await app.press("id:topbar-toggle-inspector");
   expect(app.shows("id:workbench-inspector")).toBe(true);
-  expect(app.layout("id:topbar-toggle-inspector")?.x).toBe(inspectorToggleBefore!.x);
   await app.press("id:topbar-toggle-inspector");
   expect(app.shows("id:workbench-inspector")).toBe(false);
-  expect(app.layout("id:topbar-toggle-inspector")?.x).toBe(inspectorToggleBefore!.x);
+  // Back home: the toggle disappears again
+  await app.press("id:sidebar-nav-home");
+  expect(app.shows("id:topbar-toggle-inspector")).toBe(false);
 
   // Bottom StatusBar renders System Settings + multi-provider subscription logos & quotas (no redundant project slot)
   expect(app.shows("id:statusbar-project")).toBe(false);
@@ -160,6 +170,9 @@ test("RightInspectorPane card-separated stage/files/context breakdown (no shared
     platform: "macos",
     host: { params: { viewportMode: "desktop", defaultInspectorOpen: true } },
   });
+  // The inspector belongs to a conversation in progress (home shows none)
+  await app.press("id:sidebar-session-open-sess-lung");
+  await app.waitFor("id:inspector-stage-section");
 
   // Card-separated conversation inspector shows stage, files, RollingNumber context + breakdown, and NO shared memory
   expect(app.shows("id:inspector-stage-section")).toBe(true);
@@ -185,8 +198,12 @@ test("RightInspectorPane card-separated stage/files/context breakdown (no shared
   await app.press("id:inspector-artifact-close");
   expect(app.shows("id:inspector-artifact-preview")).toBe(false);
 
+  // Submit from the home composer, then return to the conversation: its inspector shows the new usage
+  await app.press("id:sidebar-nav-home");
   await app.type("id:research-composer-input", "检查统计分析");
   await app.press("id:composer-submit-btn");
+  await app.press("id:sidebar-session-open-sess-lung");
+  await app.waitFor("id:inspector-context-panel");
   expect(app.texts()).toContain("44,000 tok");
   expect(app.texts()).toContain("22%");
 });

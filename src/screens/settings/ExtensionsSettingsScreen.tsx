@@ -1,13 +1,10 @@
-import { effect, Scroll, signal, View, windowSize } from "nsh";
+import { effect, signal, View, windowSize } from "nsh";
 import type {
   AccountQuotaSnapshot,
-  BuiltinExtensionInfo,
   ConnectionState,
   DroneClient,
   DroneSettingsSnapshot,
   FastBrainStatus,
-  IntegrationToggleEntry,
-  LocalExtensionEntry,
   MobileLinkStatus,
   ModelInfo,
   ProviderAuthInfo,
@@ -15,12 +12,12 @@ import type {
 } from "../../client";
 import { connectedModels } from "../../client/model-options";
 import { settingsTabToUsageKey, trackUsageEvent } from "../../lib/usage-telemetry";
-import { InlineBanner } from "../../primitives";
-import { isCompactWidth, PAGE, pageStyle } from "../../theme/page";
-import { AcpMcpSection, type McpConnectorItem } from "./AcpMcpSection";
-import { GeneralFastBrainSection } from "./GeneralFastBrainSection";
+import { InlineBanner, InsetScrollArea } from "../../primitives";
+import { palette } from "../../theme";
+import { isCompactWidth, PAGE } from "../../theme/page";
+import { AboutSection } from "./AboutSection";
+import { AppearanceSection } from "./AppearanceSection";
 import {
-  countAvailableIntegrations,
   extractErrorMessage,
   normalizeSettingsTab,
   validateWebdavUrl,
@@ -28,15 +25,14 @@ import {
   type SettingsTabId,
 } from "./helpers";
 import { HarnessSettingsSection } from "./HarnessSettingsSection";
-import { harnessT } from "./harness-strings";
 import { LinkSyncSection } from "./LinkSyncSection";
 import { ModelsProvidersSection } from "./ModelsProvidersSection";
-import { SettingsCompactNav, SettingsWideNavRail, type SettingsNavItem } from "./SettingsNavRail";
-import { SkillsExtensionsSection } from "./SkillsExtensionsSection";
-import { settingsT } from "./strings";
+import { buildSettingsNavItems, SETTINGS_LAYOUT, SettingsCompactNav, SettingsWideNavRail } from "./SettingsNavRail";
 import { UsageStatsSection } from "./UsageStatsSection";
 
 export { validateWebdavUrl, type SettingsDomainId, type SettingsTabId };
+
+const FORM_DOMAINS: ReadonlySet<SettingsDomainId> = new Set<SettingsDomainId>(["appearance", "about", "sync"]);
 
 export interface ExtensionsSettingsScreenProps {
   client: DroneClient;
@@ -47,15 +43,13 @@ export interface ExtensionsSettingsScreenProps {
   onFastBrainChange?: (status: FastBrainStatus) => void;
   onDefaultModelChange?: (ref: string) => void;
   onModelsChanged?: (models: ModelInfo[]) => void;
+  /** Fired after a quota refresh so the status bar shows the same numbers. */
+  onQuotaChange?: (quota: AccountQuotaSnapshot | null) => void;
   onPreviewSkill?: (skill: SkillCatalogEntry) => void;
+  onOpenGovernance?: (onChanged: () => void) => void;
   onOpenMobilePreview?: () => void;
   activeProjectCwd?: string;
   initialUsageSelectedDate?: string | null;
-  initialSkillsExpandedRepos?: readonly string[];
-  initialSkillCatalogOpen?: boolean;
-  initialSkillCatalogPreviewSpec?: { readonly source: string; readonly slug?: string };
-  initialConnectorCatalogOpen?: boolean;
-  initialConnectorCatalogConfirmId?: string;
   active?: boolean;
   testID?: string;
 }
@@ -78,17 +72,14 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   const loadError = signal<string | null>(null);
 
   const quota = signal<AccountQuotaSnapshot | null>(null);
+  const quotaUpdatedAt = signal<number | null>(null);
   const providers = signal<ProviderAuthInfo[]>([]);
   const models = signal<ModelInfo[]>([]);
   const defaultModel = signal<string>("");
   const translationModel = signal<string>("");
 
   const skills = signal<SkillCatalogEntry[]>([]);
-  const builtinExtensions = signal<BuiltinExtensionInfo[]>([]);
-  const localExtensions = signal<LocalExtensionEntry[]>([]);
 
-  const integrations = signal<IntegrationToggleEntry[]>([]);
-  const connectors = signal<McpConnectorItem[]>([]);
 
   const autoCompact = signal<boolean>(true);
   const permissionMode = signal<DroneSettingsSnapshot["permissionMode"]>("default");
@@ -138,7 +129,9 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
     if (client.statusBar?.quota) {
       void client.statusBar.quota().then(
         (q) => {
-          if (!cancelled) quota.set(q);
+          if (cancelled) return;
+          quota.set(q);
+          quotaUpdatedAt.set(Date.now());
         },
         () => {
           if (!cancelled) quota.set(null);
@@ -163,16 +156,22 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       syncLoadedCatalog();
     });
     safe(client.settings.listSkills(), (list) => skills.set(list));
-    safe(client.extensions?.listBuiltin(), (list) => builtinExtensions.set(list));
-    safe(client.extensions?.listLocal(), (list) => localExtensions.set(list));
-    safe(client.settings.listIntegrations(), (list) => integrations.set(list));
-    safe(client.settings.listConnectors?.(), (list) => connectors.set(list));
     safe(client.settings.mobileLinkStatus(), (status) => mobileLink.set(status));
 
     return () => {
       cancelled = true;
     };
   });
+
+  /** Re-reads subscription quota from the host; throws so the caller can show an inline failure. */
+  const refreshQuota = async (): Promise<void> => {
+    const read = props.client.statusBar?.quota;
+    if (!read) throw new Error("quota unavailable");
+    const next = await read.call(props.client.statusBar);
+    quota.set(next);
+    quotaUpdatedAt.set(Date.now());
+    props.onQuotaChange?.(next);
+  };
 
   const handleModelsChanged = (next: ModelInfo[]) => {
     models.set(next);
@@ -186,60 +185,32 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
 
   const effectiveWidth = () => props.stageWidth ?? windowSize().width;
   const isWide = () => effectiveWidth() >= 720 && windowSize().width > 1080;
+  const padX = () => (isCompactWidth(windowSize().width) ? 16 : SETTINGS_LAYOUT.contentPadX);
   const contentWidth = () => {
-    const stage = Math.min(effectiveWidth(), PAGE.maxWidth);
-    const padX = isCompactWidth(windowSize().width) ? 24 : 40;
-    const inner = Math.max(320, stage - padX);
-    return isWide() ? Math.max(360, inner - 212 - 20) : inner;
+    const inner = Math.max(320, effectiveWidth() - padX() * 2);
+    return isWide() ? Math.max(360, inner - SETTINGS_LAYOUT.railWidth - 1) : inner;
   };
+  /** Form-style domains read best as a left-aligned column; canvases take the full width. */
+  const contentMaxWidth = () => (FORM_DOMAINS.has(currentDomain()) ? SETTINGS_LAYOUT.formMaxWidth : undefined);
 
-  const navItems = (): SettingsNavItem[] => [
-    {
-      id: "models",
-      label: settingsT("navModels"),
-      shortLabel: settingsT("navModelsShort"),
-      badge: connectedModels(models(), providers()).filter((m) => m.enabled === true).length,
-    },
-    {
-      id: "skills",
-      label: settingsT("navSkills"),
-      shortLabel: settingsT("navSkillsShort"),
-      badge: skills().length,
-    },
-    {
-      id: "integrations",
-      label: settingsT("navIntegrations"),
-      shortLabel: settingsT("navIntegrationsShort"),
-      badge: countAvailableIntegrations(integrations()),
-    },
-    {
-      id: "usage",
-      label: settingsT("navUsage"),
-      shortLabel: settingsT("navUsageShort"),
-    },
-    {
-      id: "fastbrain",
-      label: settingsT("navGeneral"),
-      shortLabel: settingsT("navGeneralShort"),
-    },
-    {
-      id: "harness",
-      label: harnessT("navLabel"),
-      shortLabel: harnessT("navShortLabel"),
-    },
-    {
-      id: "sync",
-      label: settingsT("navSync"),
-      shortLabel: settingsT("navSyncShort"),
-    },
-  ];
+  const navItems = () =>
+    buildSettingsNavItems({ enabledModels: connectedModels(models(), providers()).filter((m) => m.enabled === true).length });
 
   const renderContent = () => (
-    <Scroll
+    <InsetScrollArea
       testID="settings-content-scroll"
       style={{ flex: 1, minWidth: 0 }}
-      contentStyle={{ paddingBottom: PAGE.scrollBottom + 12, gap: 16 }}
+      contentStyle={{
+        paddingTop: SETTINGS_LAYOUT.contentPadTop,
+        paddingHorizontal: padX(),
+        paddingBottom: PAGE.scrollBottom + 12,
+        gap: SETTINGS_LAYOUT.sectionGap,
+      }}
     >
+      <View
+        testID="settings-content-column"
+        style={{ width: "100%", maxWidth: contentMaxWidth(), gap: SETTINGS_LAYOUT.sectionGap }}
+      >
       <If when={loadError() !== null}>
         <InlineBanner
           testID="settings-load-error"
@@ -252,6 +223,8 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         <ModelsProvidersSection
           client={props.client}
           quota={quota()}
+          quotaUpdatedAt={quotaUpdatedAt()}
+          onRefreshQuota={refreshQuota}
           providers={providers()}
           models={models()}
           defaultModel={defaultModel()}
@@ -267,43 +240,12 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         />
       </If>
 
-      <If when={currentDomain() === "skills"}>
-        <SkillsExtensionsSection
-          client={props.client}
-          skills={skills()}
-          builtinExtensions={builtinExtensions()}
-          localExtensions={localExtensions()}
-          searchQuery={searchQuery()}
-          onSkillsChange={(next) => skills.set(next)}
-          onBuiltinExtensionsChange={(next) => builtinExtensions.set(next)}
-          onLocalExtensionsChange={(next) => localExtensions.set(next)}
-          onPreviewSkill={props.onPreviewSkill}
-          onOpenUsageStats={() => setDomain("usage")}
-          activeProjectCwd={props.activeProjectCwd}
-          initialExpandedRepos={props.initialSkillsExpandedRepos}
-          initialCatalogOpen={props.initialSkillCatalogOpen}
-          initialCatalogPreviewSpec={props.initialSkillCatalogPreviewSpec}
-        />
-      </If>
-
-      <If when={currentDomain() === "integrations"}>
-        <AcpMcpSection
-          client={props.client}
-          integrations={integrations()}
-          connectors={connectors()}
-          searchQuery={searchQuery()}
-          onIntegrationsChange={(next) => integrations.set(next)}
-          onConnectorsChange={(next) => connectors.set(next)}
-          initialCatalogOpen={props.initialConnectorCatalogOpen}
-          initialCatalogConfirmId={props.initialConnectorCatalogConfirmId}
-        />
-      </If>
-
       <If when={currentDomain() === "usage"}>
         <UsageStatsSection
           client={props.client}
           contentWidth={contentWidth()}
           initialSelectedDate={props.initialUsageSelectedDate}
+          onOpenGovernance={props.onOpenGovernance}
           onUsageReset={() => {
             void props.client.settings.listSkills().then(
               (fresh) => skills.set(fresh),
@@ -313,13 +255,11 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         />
       </If>
 
-      <If when={currentDomain() === "fastbrain"}>
-        <GeneralFastBrainSection
+      <If when={currentDomain() === "appearance"}>
+        <AppearanceSection
           client={props.client}
-          connectionState={props.connectionState}
           autoCompact={autoCompact()}
           permissionMode={permissionMode()}
-          onFastBrainChange={props.onFastBrainChange}
           onAutoCompactChange={(next) => autoCompact.set(next)}
           onPermissionModeChange={(next) => permissionMode.set(next)}
         />
@@ -351,14 +291,26 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
           onOpenMobilePreview={props.onOpenMobilePreview}
         />
       </If>
-    </Scroll>
+
+      <If when={currentDomain() === "about"}>
+        <AboutSection
+          client={props.client}
+          connected={props.connectionState === "connected"}
+          onFastBrainChange={props.onFastBrainChange}
+        />
+      </If>
+      </View>
+    </InsetScrollArea>
   );
 
   return (
-    <View testID={props.testID ?? "screen-settings"} style={pageStyle()}>
-      {/* Wide Layout (>= 720px): 212px Left Hairline Nav + Full-Width Paper Light Workspace */}
+    <View
+      testID={props.testID ?? "screen-settings"}
+      style={{ flex: 1, width: "100%", minWidth: 0, minHeight: 0, backgroundColor: palette().stageCard }}
+    >
+      {/* Wide: nav rail flush against the left edge + hairline + full-width content */}
       <If when={isWide()}>
-        <View style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: 20 }}>
+        <View testID="settings-wide-layout" style={{ flex: 1, minHeight: 0, width: "100%", flexDirection: "row" }}>
           <SettingsWideNavRail
             items={navItems()}
             currentDomain={currentDomain()}
@@ -370,16 +322,18 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         </View>
       </If>
 
-      {/* Narrow Layout (< 720px): Compact Single-Row Top Switcher + Search + Full-Width Workspace */}
+      {/* Narrow: compact top switcher + search above the content */}
       <If when={!isWide()}>
-        <View style={{ flex: 1, minHeight: 0, gap: 12 }}>
-          <SettingsCompactNav
-            items={navItems()}
-            currentDomain={currentDomain()}
-            searchQuery={searchQuery()}
-            onSearchChange={(q) => searchQuery.set(q)}
-            onSelectDomain={setDomain}
-          />
+        <View style={{ flex: 1, minHeight: 0, gap: 12, paddingTop: 12 }}>
+          <View style={{ paddingHorizontal: padX() }}>
+            <SettingsCompactNav
+              items={navItems()}
+              currentDomain={currentDomain()}
+              searchQuery={searchQuery()}
+              onSearchChange={(q) => searchQuery.set(q)}
+              onSelectDomain={setDomain}
+            />
+          </View>
           {renderContent()}
         </View>
       </If>

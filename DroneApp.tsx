@@ -1,6 +1,7 @@
 import { computed, signal, effect, keymap, View, windowSize } from "nsh";
 import { ArtifactPreviewSlot, createDroneApp, registerDesktopChrome } from "./src/app";
 import { registerDesktopIntegration } from "./src/app/desktop-integration";
+import { registerDroneDockPanels } from "./src/app/DockPanelRegistry";
 import { CustomInspectorSlotHost, DroneAppMainStage, DroneAppStatusBanners } from "./src/app/DroneAppMainStage";
 import {
   closeAllTearOffWindows,
@@ -12,6 +13,7 @@ import { UnsavedCloseDialog } from "./src/app/UnsavedCloseDialog";
 import { useDroneWindowRouting } from "./src/app/use-drone-window-routing";
 import { createWave2Linkage } from "./src/app/wave2-linkage";
 import { language } from "./src/i18n";
+import { installInsetScrollbarTheme } from "./src/primitives/InsetScrollArea";
 import { droneToast, ToastHost } from "./src/primitives/ToastHost";
 import { CommandPalette } from "./src/screens/command";
 import { KnowledgeScreen } from "./src/screens/knowledge";
@@ -19,12 +21,13 @@ import { LiteratureScreen } from "./src/screens/literature";
 import { MOBILE_VIEWPORT_MAX_WIDTH, MobileAppShell, MobilePreviewModal } from "./src/screens/mobile";
 import { QuickCaptureWindow } from "./src/screens/quick-capture/QuickCaptureWindow";
 import { WorkbenchShell } from "./src/screens/shell";
+import { runWorkbenchCommand, WORKBENCH_SHORTCUTS as KEYS } from "./src/screens/shell/workbench-commands";
 import { EmbeddedTerminalPanel } from "./src/screens/terminal/EmbeddedTerminalPanel";
 import { terminalControllerRegistry } from "./src/screens/terminal/terminal-controller-registry";
 import { applyDroneTheme, palette, stepDroneFontSize } from "./src/theme";
 import { isCompactWidth, PAGE } from "./src/theme/page";
 
-applyDroneTheme();
+applyDroneTheme(); installInsetScrollbarTheme();
 
 export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const knowledgeInspector = signal<import("./src/screens/knowledge/notes").NoteContext | null>(null);
@@ -140,6 +143,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   });
 
   effect(() => app.client().events.subscribe((ev) => desktopIntegration.onBackendEvent(ev)));
+  const unregisterDockPanels = registerDroneDockPanels({ app, linkage, stageWidth, literatureRevision, pendingProposalsCount, onRevealSession: (id) => { app.focusSession(id); windowRouting.revealSession(id); }, onOpenNoteInKnowledge: (p) => { windowRouting.revealNote(p); }, onBumpLiteratureRevision: () => literatureRevision.update((n) => n + 1) });
 
   effect(() => {
     const unsubLitTearOff = registerLiteratureTearOffListener((paperId) => {
@@ -151,6 +155,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     });
     return () => {
       unsubLitTearOff();
+      unregisterDockPanels();
       desktopIntegration.dispose();
       closeAllTearOffWindows();
       terminalControllerRegistry.disposeAll();
@@ -188,6 +193,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
       if (app.route() === "settings" && !app.customInspector()) return;
       setInspectorOpen(!app.inspectorOpen());
     },
+    onToggleTerminal: () => { runWorkbenchCommand("terminal"); },
     onRouteChange: app.setRoute,
   });
 
@@ -202,25 +208,24 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   };
 
   keymap.bind({
-    "mod+k": () => app.toggleCommandPalette(),
-    "mod+1": () => app.setRoute("home"),
-    "mod+2": () => app.setRoute("projects"),
-    "mod+3": () => app.setRoute("knowledge"),
-    "mod+4": () => app.setRoute("literature"),
-    "mod+5": () => app.setRoute("squadron"),
-    "mod+,": () => app.setRoute("settings"),
-    "mod+n": () => { void app.createNewSession(); },
+    [KEYS.commandPalette]: () => app.toggleCommandPalette(),
+    [KEYS.home]: () => app.setRoute("home"),
+    [KEYS.projects]: () => app.setRoute("projects"),
+    [KEYS.knowledge]: () => app.setRoute("knowledge"),
+    [KEYS.literature]: () => app.setRoute("literature"),
+    [KEYS.squadron]: () => app.setRoute("squadron"),
+    [KEYS.resources]: () => app.setRoute("resources"),
+    [KEYS.settings]: () => app.setRoute("settings"),
+    [KEYS.newSession]: () => { void app.createNewSession(); },
     "mod+=": () => notifyFontScale(1),
     "mod+-": () => notifyFontScale(-1),
     "mod+0": () => notifyFontScale(0),
   });
 
   const hasCustomInspector = computed(() => Boolean(app.customInspector()));
-
   return (
     <View testID="drone-app-root" style={{ flex: 1, width: "100%", height: "100%", backgroundColor: palette().canvas }}>
       <DroneAppStatusBanners app={app} />
-
       <If when={isPhoneViewport()}>
         <MobileAppShell
           testID="drone-mobile-shell" client={app.client()} sessions={app.sessions()} projects={app.projects()}
@@ -237,10 +242,10 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         <WorkbenchShell
           testID="drone-workbench-shell" route={app.route()} onRouteChange={app.setRoute}
           sessions={app.sessions().map((s) => ({ ...s, cwd: app.displayCwd(s.cwd) }))}
-          activeSessionId={app.activeSessionId()} activeProjectName={app.activeProject()?.name}
+          activeSessionId={app.activeSessionId()} focusedSessionId={app.focusedSessionId()} activeProjectName={app.activeProject()?.name}
           onNewSession={() => { void app.createNewSession(); }}
           onNewSessionInProject={(cwd) => { void app.createNewSessionInProject(cwd); }}
-          onSelectSession={(id) => { windowRouting.revealSession(id); }}
+          onSelectSession={(id) => { app.focusSession(id); windowRouting.revealSession(id); }} onFocusDockSession={app.focusSession}
           onArchiveSession={(id) => { void app.archiveSession(id); }}
           onRenameSession={(id, title) => { void app.renameSession(id, title); }}
           onDeleteSession={(id) => { void app.deleteSession(id); }}
@@ -251,7 +256,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           onSelectFile={app.openFilePreview} onListSubdir={app.listWorkspaceSubdir}
           onSidebarWidthChange={(w) => sidebarWidth.set(w)} onInspectorWidthChange={(w) => inspectorWidth.set(w)}
           contextUsage={app.contextUsage()} stageSummary={app.stageSummary()} todos={app.todos()}
-          onMentionFile={linkage.handleMentionFile}
+          onMentionFile={linkage.handleMentionFile} client={app.client()}
           onCompactContext={app.activeSessionId() ? handleCompactContext : undefined}
           compactingContext={compactingContext()} linkedNotes={linkage.linkedNotes()}
           matchedMemories={app.memoryItems()} linkedPapers={linkage.linkedPapers()}
@@ -298,8 +303,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           terminalDockSlot={terminalOpen() ? (
             <EmbeddedTerminalPanel
               activeCwd={app.activeCwd()} computeHosts={app.hosts()}
-              onSendOutputToChat={linkage.handleTerminalTroubleshoot}
-              onHideDock={() => terminalOpen.set(false)}
+              inlineStrip={false}
+              onAllTabsClosed={() => terminalOpen.set(false)}
             />
           ) : undefined}
           onOpenCommandPalette={app.openCommandPalette}

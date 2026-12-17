@@ -1,9 +1,9 @@
-import { Scroll, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { signal, Text, View } from "nsh";
+import { Button, Input, TitleBar } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client/types";
 import { language, t, type I18nKey } from "../../i18n";
 import { SlidingIndicator } from "../../motion";
-import { fieldStyle, UiIcon, V2Button, type UiIconName } from "../../primitives";
+import { fieldStyle, InsetScrollArea, UiIcon, V2Button, type UiIconName } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import {
@@ -22,6 +22,8 @@ import {
 } from "./sidebar-projects";
 import { SidebarModals } from "./SidebarModals";
 import { buildSidebarProjectMenuGroups, revealProjectDirectory, SidebarProjectList } from "./SidebarProjectList";
+import { SidebarSettingsButton } from "./SidebarSettingsButton";
+import { SidebarToggleButton } from "./CenterTitleStrip";
 import { shellStr } from "./strings";
 import { workbenchWindowRegistry } from "./workbench-window-registry";
 
@@ -32,6 +34,7 @@ export type ShellRoute =
   | "knowledge"
   | "literature"
   | "squadron"
+  | "resources"
   | "settings";
 
 export interface SidebarPaneProps {
@@ -71,6 +74,10 @@ export interface SidebarPaneProps {
   onRevealProject?: (cwd: string) => void;
   /** Open Cmd+K command palette. */
   onOpenCommandPalette?: () => void;
+  /** Collapse the sidebar from the `[◧]` at the header's right (desktop). */
+  onCollapseSidebar?: () => void;
+  /** Open System Settings from the row pinned at the bottom of the sidebar card (desktop). */
+  onOpenSettings?: () => void;
   /** Compact/sheet mode flag (expands to full width inside EditorialSheet). */
   inSheet?: boolean;
   /** Fill parent ResizablePanel width on desktop. */
@@ -84,6 +91,7 @@ const NAV_ROUTES: readonly { id: Exclude<ShellRoute, "conversation" | "settings"
   { id: "knowledge", i18nKey: "nav.knowledge", icon: "layers" },
   { id: "literature", i18nKey: "nav.literature", icon: "book-open" },
   { id: "squadron", i18nKey: "nav.squadron", icon: "bot" },
+  { id: "resources", i18nKey: "nav.resources", icon: "package" },
 ];
 
 /** Compact/mobile drawer includes System Settings because the desktop StatusBar is hidden in compact mode. */
@@ -238,11 +246,16 @@ export function SidebarPane(props: SidebarPaneProps) {
         }}
       >
         <If when={!props.inSheet}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <TitleBar testID="sidebar-header-titlebar" desktop={{ windowDrag: true }} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 30, marginTop: -6 }}>
             <Text style={{ fontFamily: "Georgia", fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}>
               {t("app.name")}
             </Text>
-          </View>
+            <If when={Boolean(props.onCollapseSidebar)}>
+              <View testID="sidebar-header-toggle-slot">
+                <SidebarToggleButton open={true} onPress={() => props.onCollapseSidebar?.()} />
+              </View>
+            </If>
+          </TitleBar>
         </If>
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -321,7 +334,7 @@ export function SidebarPane(props: SidebarPaneProps) {
         />
       </View>
 
-      <Scroll testID="sidebar-session-list" style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 8, paddingVertical: 8, gap: 10 }}>
+      <InsetScrollArea testID="sidebar-session-list" contentStyle={{ paddingLeft: 8, paddingRight: 12, paddingVertical: 8, gap: 10 }}>
         <SidebarProjectList
           route={props.route}
           activeSessionId={props.activeSessionId}
@@ -332,6 +345,7 @@ export function SidebarPane(props: SidebarPaneProps) {
           prefs={prefs()}
           showAllGroups={showAllGroups()}
           onCycleSort={() => updatePrefs((cur) => ({ ...cur, sort: nextProjectSortMode(cur.sort) }))}
+          onReorderProjects={(keys) => updatePrefs((cur) => ({ ...cur, sort: "manual", manualOrder: [...keys] }))}
           onNewProject={() => (props.onNewProject ? props.onNewProject() : props.onRouteChange("projects"))}
           onToggleGroup={(key) => updatePrefs((cur) => toggleCollapsedGroup(cur, key))}
           onToggleShowAll={(key) => showAllGroups.set({ ...showAllGroups(), [key]: !showAllGroups()[key] })}
@@ -345,7 +359,11 @@ export function SidebarPane(props: SidebarPaneProps) {
           onRequestMoveSession={props.onMoveSessionToProject ? (s) => moveSessionTarget.set(s) : undefined}
           onRequestDeleteSession={props.onDeleteSession ? (s) => deleteSessionTarget.set(s) : undefined}
         />
-      </Scroll>
+      </InsetScrollArea>
+
+      <If when={!props.inSheet && Boolean(props.onOpenSettings)}>
+        <SidebarSettingsButton variant="row" active={props.route === "settings"} onPress={() => props.onOpenSettings?.()} />
+      </If>
 
       <SidebarModals
         renameSessionTarget={renameSessionTarget()}

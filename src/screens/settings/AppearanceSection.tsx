@@ -1,25 +1,25 @@
 import { signal, Text, View } from "nsh";
-import type { ConnectionState, DroneClient, DroneSettingsSnapshot, FastBrainStatus } from "../../client";
+import type { DroneClient, DroneSettingsSnapshot } from "../../client";
 import { language, setLanguage, type Language } from "../../i18n";
 import { InlineBanner, Segmented, Switch } from "../../primitives";
 import { droneToast } from "../../primitives/ToastHost";
 import { palette } from "../../theme";
 import { extractErrorMessage } from "./helpers";
+import { SETTINGS_CARD, SettingsSectionCard, settingsDividerStyle } from "./SettingsSectionCard";
 import { settingsT } from "./strings";
+import { iaT } from "./strings-ia";
 import { SystemPrefsCard } from "./SystemPrefsCard";
-import { TaskAssistance } from "./TaskAssistance";
 
-export interface GeneralFastBrainSectionProps {
+export interface AppearanceSectionProps {
   readonly client: DroneClient;
-  readonly connectionState: ConnectionState;
   readonly autoCompact: boolean;
   readonly permissionMode: DroneSettingsSnapshot["permissionMode"];
-  readonly onFastBrainChange?: (status: FastBrainStatus) => void;
   readonly onAutoCompactChange: (next: boolean) => void;
   readonly onPermissionModeChange: (next: DroneSettingsSnapshot["permissionMode"]) => void;
 }
 
-export function GeneralFastBrainSection(props: GeneralFastBrainSectionProps) {
+/** 外观: theme, font size, language and desktop integration, plus session preferences. */
+export function AppearanceSection(props: AppearanceSectionProps) {
   const prefError = signal<string | null>(null);
   const isZh = () => language() === "zh";
 
@@ -72,35 +72,10 @@ export function GeneralFastBrainSection(props: GeneralFastBrainSectionProps) {
   };
 
   return (
-    <View testID="settings-tab-fastbrain" style={{ gap: 20 }}>
-      {/* 1. System Preferences (Theme, Font Size, Language, Version & Updates) */}
-      <SystemPrefsCard
-        client={props.client}
-        connected={props.connectionState === "connected"}
-        onLanguageChange={handleLanguage}
-      />
+    <View testID="settings-tab-appearance" style={{ gap: SETTINGS_CARD.stackGap }}>
+      <SystemPrefsCard onLanguageChange={handleLanguage} />
 
-      {/* 2. Task Assistance (Local Laya HuggingFace + Jev Model Switcher) */}
-      <TaskAssistance
-        client={props.client}
-        connected={props.connectionState === "connected"}
-        onStatusChange={props.onFastBrainChange}
-      />
-
-      {/* 3. General Session Preferences */}
-      <View
-        testID="settings-section-session"
-        style={{
-          borderTopWidth: 1,
-          borderTopColor: palette().border,
-          paddingTop: 16,
-          gap: 14,
-        }}
-      >
-        <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
-          {settingsT("sectionSession")}
-        </Text>
-
+      <SettingsSectionCard testID="settings-section-session" title={iaT("sessionTitle")}>
         <If when={prefError() !== null}>
           <InlineBanner
             testID="settings-general-error"
@@ -135,9 +110,7 @@ export function GeneralFastBrainSection(props: GeneralFastBrainSectionProps) {
             justifyContent: "space-between",
             flexWrap: "wrap",
             gap: 10,
-            borderTopWidth: 1,
-            borderTopColor: palette().border,
-            paddingTop: 12,
+            ...settingsDividerStyle(),
           }}
         >
           <Text style={{ fontSize: 12, fontWeight: "500", color: palette().ink }}>
@@ -154,7 +127,7 @@ export function GeneralFastBrainSection(props: GeneralFastBrainSectionProps) {
             ]}
           />
         </View>
-      </View>
+      </SettingsSectionCard>
     </View>
   );
 }

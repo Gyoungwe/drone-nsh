@@ -60,6 +60,11 @@ export type CustomInspectorState =
   | {
       readonly kind: "skill";
       readonly skill: SkillCatalogEntry;
+    }
+  | {
+      /** Capability governance proposals opened from Settings → Usage. */
+      readonly kind: "governance";
+      readonly onChanged?: () => void;
     };
 
 export function fileExtensionKind(name: string): string {

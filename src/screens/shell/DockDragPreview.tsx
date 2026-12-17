@@ -3,6 +3,7 @@ import type { DockTab } from "nsh/base";
 import { UiIcon, type UiIconName } from "../../primitives";
 import { floatingSolid, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { DOCK_PANEL_LABELS, type DockPanelId } from "./DockLayoutManager";
+import { firstClassPanelIcon, firstClassPanelLabel } from "./panel-registry";
 
 export interface DockPanelDisplayMeta {
   readonly icon: UiIconName;
@@ -38,6 +39,11 @@ export function resolveDockPanelDisplay(
       title: titleOverride || (rawId ? (isZh ? `会话 ${rawId.slice(0, 8)}` : `Session ${rawId.slice(0, 8)}`) : (isZh ? "对比会话" : "Session")),
       canTearOut: true,
     };
+  }
+
+  const registryLabel = DOCK_PANEL_LABELS[panelKey as DockPanelId] ? undefined : firstClassPanelLabel(panelKey, isZh);
+  if (registryLabel) {
+    return { icon: firstClassPanelIcon(panelKey) ?? "layers", title: titleOverride || registryLabel, canTearOut: true };
   }
 
   const iconByPanel: Record<Exclude<DockPanelId, "stage">, UiIconName> = {
@@ -85,7 +91,7 @@ export function DockDragPreview(props: DockDragPreviewProps) {
 
   const hintText = () => {
     if (!meta().canTearOut) {
-      return props.isZh ? "主舞台不可拆出 · Esc 取消" : "Main stage stays docked · Esc to cancel";
+      return props.isZh ? "对话页签保持停靠 · Esc 取消" : "Chat tab stays docked · Esc to cancel";
     }
     return props.isZh ? "拖出窗边成独立窗 · Esc 取消" : "Drag outside for new window · Esc to cancel";
   };

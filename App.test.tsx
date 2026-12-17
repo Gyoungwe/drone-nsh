@@ -18,12 +18,13 @@ test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar,
   expect(homeText).not.toContain("NSH");
   expect(app.shows("id:statusbar-driver")).toBe(false);
   expect(app.shows("id:backend-unavailable")).toBe(false);
-  expect(app.shows("id:statusbar-system-settings")).toBe(true);
+  expect(app.shows("id:sidebar-system-settings")).toBe(true);
   expect(app.shows("id:statusbar-project")).toBe(false);
   expect(homeText).toContain("5h 78% · 7d 42%");
   expect(homeText).toContain("5h 91% · 7d 68%");
-  expect(homeText).toContain("HPC 2/2 在线 · 1 作业运行中");
-  expect(homeText).toContain("任务辅助已开启 · 12ms");
+  // Status bar 主机 / 任务辅助 are icon buttons: their full wording is the tooltip / accessibility label.
+  expect(app.shows("label:HPC 2/2 在线 · 1 作业运行中")).toBe(true);
+  expect(app.shows("label:任务辅助已开启 · 12ms")).toBe(true);
 
   // Open seeded conversation via sidebar session row
   await app.press("id:sidebar-session-open-sess-lung-gut-01");
@@ -86,7 +87,7 @@ test("E2E 2: 6-item sidebar, StatusBar quick jumps (Projects default-open inspec
   expect(app.shows("id:sidebar-nav-knowledge")).toBe(true);
   expect(app.shows("id:sidebar-nav-literature")).toBe(true);
   expect(app.shows("id:sidebar-nav-squadron")).toBe(true);
-  expect(app.shows("id:statusbar-system-settings")).toBe(true);
+  expect(app.shows("id:sidebar-system-settings")).toBe(true);
   expect(app.shows("id:sidebar-nav-conversation")).toBe(false);
 
   // Sidebar click -> Projects with default-open coplanar right inspector
@@ -281,23 +282,30 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   // 2. StatusBar Task Assistance slot jumps directly to Settings -> Task Assistance tab
   await app.press("id:statusbar-fastbrain");
   await app.waitFor("id:screen-settings");
-  await app.waitFor("id:settings-tab-fastbrain");
-  expect(app.texts().join("\n")).toContain("任务辅助已开启 · 12ms");
+  await app.waitFor("id:settings-tab-about");
+  expect(app.shows("label:任务辅助已开启 · 12ms")).toBe(true);
   await app.waitFor("id:assistance-mode");
   await app.press("id:assistance-mode >> Jev 密钥");
   await app.waitFor("id:assistance-key");
-  expect(app.texts()).toContain("任务辅助待设置密钥");
+  expect(app.shows("label:任务辅助待设置密钥")).toBe(true);
   await app.press("id:assistance-mode >> 关闭");
-  await app.waitUntil(() => app.texts().join("\n").includes("任务辅助已关闭"));
+  await app.waitUntil(() => app.shows("label:任务辅助已关闭"));
 
-  // 3. Skills & Extensions domain: local extension hot-load + skill click opens right-pane Chinese overview
-  await app.press("id:settings-nav-skills");
+  // 3. 资源库 › 拓展 local extension hot-load, then Skill shelf (groups folded) -> right-pane overview
+  expect(app.shows("id:settings-nav-skills")).toBe(false);
+  await app.press("id:sidebar-nav-resources");
+  await app.waitFor("id:screen-resources");
+  await app.press("id:resources-tab-extensions");
   await app.waitFor("id:settings-tab-extensions");
   expect(app.texts().join("\n")).not.toContain("@gyoungwe/drone-harness");
   await app.type("id:settings-local-ext-input", "~/dev/spatial-qc-ext");
   await app.press("id:settings-local-ext-add-btn");
   await app.waitUntil(() => app.texts().join("\n").includes("spatial-qc-ext"));
 
+  await app.press("id:resources-tab-skill");
+  await app.waitFor("id:settings-tab-skills");
+  await app.press("id:settings-repo-toggle-drone-bio/bio-skills");
+  await app.waitFor("id:settings-skill-select-skill-nature-figure");
   await app.press("id:settings-skill-select-skill-nature-figure");
   await app.waitFor("id:inspector-skill-slot");
   await app.waitFor("id:inspector-skill-summary");
@@ -306,6 +314,8 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   await app.waitUntil(() => !app.shows("id:workbench-inspector"));
 
   // 4. Models & Providers domain: disable deepseek-r1 & test provider connectivity
+  await app.press("id:sidebar-system-settings");
+  await app.waitFor("id:settings-left-nav");
   await app.press("id:settings-nav-models");
   await app.waitFor("id:settings-tab-models");
   await app.press("id:provider-collapse-deepseek");
@@ -427,22 +437,26 @@ test("E2E 6: Desktop 1280x820 layout geometry — centered approval dialog with 
   expect(cmdLayout!.y).toBeGreaterThanOrEqual(40);
 });
 
-test("main screens share centered page bounds and expand with the workbench", async () => {
+test("main screens fill the center card edge to edge and sit under the in-card session strip", async () => {
   for (const width of [1280, 2020]) {
     const app = await open("./__app_harness__.tsx", { width, height: 880, platform: "macos" });
     await app.waitFor("id:screen-home");
-    for (const route of ["home", "projects", "knowledge", "literature", "squadron", "settings"]) {
-      if (route === "settings") await app.press("id:statusbar-system-settings");
+    for (const route of ["home", "projects", "knowledge", "literature", "squadron", "resources", "settings"]) {
+      if (route === "settings") await app.press("id:sidebar-system-settings");
       else if (route !== "home") await app.press("id:sidebar-nav-" + route);
       await app.waitFor("id:screen-" + route);
       const stage = app.layout("id:workbench-stage")!;
       const page = app.layout("id:screen-" + route)!;
-      // Floating-card dock group owns the 1px hairline border; stage fills its inner width
-      expect(Math.abs(page.width - Math.min(stage.width, 1440)) <= 2).toBe(true);
-      expect(Math.abs(page.x - stage.x - (stage.width - page.width) / 2) <= 2).toBe(true);
-      const topBarBottom = app.layout("id:workbench-topbar")!.height;
-      expect(page.y).toBeGreaterThanOrEqual(topBarBottom);
-      expect(page.y).toBeLessThanOrEqual(topBarBottom + 10);
+      // No 1440 cap any more: every function page takes the full stage width (no side gutters on wide screens).
+      expect(Math.abs(page.width - stage.width) <= 2).toBe(true);
+      expect(Math.abs(page.x - stage.x) <= 2).toBe(true);
+      // The session strip is the first row inside the center card; the page starts right below its hairline.
+      const strip = app.layout("id:workbench-topbar")!;
+      const card = app.layout("id:workbench-center-panel")!;
+      expect(strip.y - card.y).toBeLessThanOrEqual(2);
+      expect(card.y).toBeLessThanOrEqual(8);
+      expect(page.y).toBeGreaterThanOrEqual(strip.y + strip.height);
+      expect(page.y).toBeLessThanOrEqual(strip.y + strip.height + 4);
     }
   }
 });
@@ -466,7 +480,7 @@ test("assistant models are independent, persist across navigation and fall back 
   await app.press("id:ops-bot-row-bee");
   expect(app.texts()).toContain("DeepSeek R1");
 
-  await app.press("id:statusbar-system-settings");
+  await app.press("id:sidebar-system-settings");
   await app.press("id:settings-nav-models");
   await app.press("id:provider-collapse-deepseek");
   await app.waitFor("id:settings-model-toggle-deepseek-r1");

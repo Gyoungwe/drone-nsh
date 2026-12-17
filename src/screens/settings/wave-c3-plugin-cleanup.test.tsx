@@ -204,6 +204,11 @@ test("Wave-C3 UI: idle capability cleanup handles source, removable: false, fail
     host: { params: { mode: "idle-cleanup", language: "zh", failOnce: true } },
   });
 
+  // Dashboard stays slim: cleanup proposals open on demand from the governance entry.
+  await app.waitFor("id:usage-governance-entry");
+  expect(app.shows("id:usage-idle-cleanup-card")).toBe(false);
+  await app.press("id:usage-governance-entry");
+  await app.waitFor("id:usage-governance-inline");
   await app.waitFor("id:usage-idle-cleanup-card");
   await app.waitFor("id:idle-cleanup-row-mcp-legacy-pubmed");
   await app.waitFor("id:idle-cleanup-row-skill-stale-skill");
@@ -251,6 +256,7 @@ test("Wave-C3 UI: idle capability cleanup hides card cleanly when candidates lis
 
   await app.waitFor("id:settings-tab-usage");
   expect(app.shows("id:usage-idle-cleanup-card")).toBe(false);
+  expect(app.shows("id:usage-governance-inline")).toBe(false);
 });
 
 test("Wave-C3 UI: McpServerCard displays active/idle usage badges and omits empty invalid badges", async () => {

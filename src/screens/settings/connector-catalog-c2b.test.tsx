@@ -212,10 +212,10 @@ test("C2b-connector-catalog UI: 3-source browse, 5 security badges, deferred/cod
     width: 1440,
     height: 900,
     platform: "macos",
-    host: { params: { initialTab: "integrations" } },
+    host: { params: { initialTab: "mcp" } },
   });
 
-  await app.waitFor("id:settings-tab-integrations");
+  await app.waitFor("id:settings-tab-mcp");
   await app.waitFor("id:settings-connectors-discover-btn");
 
   // Open Discover Research Connectors modal

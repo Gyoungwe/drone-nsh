@@ -1,12 +1,15 @@
 import { SystemOs } from "drone-host-nshm";
-import { openUrl, Text, View } from "nsh";
+import { openUrl, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { SessionSummary } from "../../client/types";
 import { ContextMenu, CountBadge, StatusChip, UiIcon, V2Button, type ContextMenuItemSpec } from "../../primitives";
+import { motionTransition } from "../../motion";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import {
   DEFAULT_VISIBLE_SESSIONS_PER_PROJECT,
   isProjectGroupExpanded,
+  projectDropIndex,
+  reorderProjectKeys,
   type ProjectSortMode,
   type SidebarProjectGroup,
   type SidebarProjectPrefs,
@@ -37,11 +40,14 @@ export interface SidebarProjectListProps {
   readonly onRequestRenameSession?: (session: SessionSummary) => void;
   readonly onRequestMoveSession?: (session: SessionSummary) => void;
   readonly onRequestDeleteSession?: (session: SessionSummary) => void;
+  /** Persist a manual project order (group keys, top to bottom) after a row was dragged. */
+  readonly onReorderProjects?: (orderedKeys: readonly string[]) => void;
 }
 
 function sortLabel(sort: ProjectSortMode): string {
   if (sort === "name") return shellStr("sidebar.project.sortName");
   if (sort === "count") return shellStr("sidebar.project.sortCount");
+  if (sort === "manual") return shellStr("sidebar.project.sortManual");
   return shellStr("sidebar.project.sortRecent");
 }
 
@@ -96,6 +102,38 @@ export function buildSidebarProjectMenuGroups(
 
 /** Running sessions + collapsible project-grouped sessions list extracted from `SidebarPane`. */
 export function SidebarProjectList(props: SidebarProjectListProps) {
+  // Manual drag reordering: row frames in the list's coordinates, the dragged key and the pointer.
+  const rowFrames = signal<Readonly<Record<string, { y: number; height: number }>>>({});
+  const dragKey = signal<string | null>(null);
+  const pointerY = signal<number | null>(null);
+  const rows = () => props.groups.map((g) => ({ key: g.key, y: rowFrames()[g.key]?.y ?? 0, height: rowFrames()[g.key]?.height ?? 0 }));
+  const dropIndex = () => {
+    const key = dragKey();
+    const y = pointerY();
+    return key !== null && y !== null ? projectDropIndex(rows(), key, y) : null;
+  };
+  /** Insertion line y (list coordinates) for the current drop slot. */
+  const insertionY = () => {
+    const idx = dropIndex();
+    if (idx === null) return null;
+    const others = rows().filter((r) => r.key !== dragKey());
+    if (others.length === 0) return null;
+    return idx < others.length ? others[idx]!.y - 2 : others[others.length - 1]!.y + others[others.length - 1]!.height + 1;
+  };
+  const recordFrame = (key: string, y: number, height: number) => {
+    const prev = rowFrames()[key];
+    if (prev && Math.abs(prev.y - y) < 0.5 && Math.abs(prev.height - height) < 0.5) return;
+    rowFrames.set({ ...rowFrames(), [key]: { y, height } });
+  };
+  const finishDrag = (key: string, cancelled: boolean, fallbackY: number | null) => {
+    const y = pointerY() ?? fallbackY;
+    dragKey.set(null);
+    pointerY.set(null);
+    if (cancelled || y === null || !props.onReorderProjects || props.hasQuery) return;
+    const keys = props.groups.map((g) => g.key);
+    const next = reorderProjectKeys(keys, key, projectDropIndex(rows(), key, y));
+    if (next.some((k, i) => k !== keys[i])) props.onReorderProjects(next);
+  };
   const renderRow = (session: () => SessionSummary, showCwdSubtitle: boolean) => (
     <SidebarSessionRow
       session={session()}
@@ -124,7 +162,27 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
         </View>
       </If>
 
-      <View testID="sidebar-group-projects" style={{ gap: 4 }}>
+      <View
+        testID="sidebar-group-projects"
+        onMouseMove={(e) => { if (dragKey() !== null) pointerY.set(e.position.y); }}
+        style={{ gap: 4, position: "relative" }}
+      >
+        <If when={insertionY() !== null}>
+          <View
+            testID="sidebar-project-insertion-line"
+            style={{
+              position: "absolute",
+              left: 6,
+              right: 6,
+              top: insertionY() ?? 0,
+              height: 2,
+              borderRadius: RADIUS.pill,
+              backgroundColor: palette().primary,
+              zIndex: 10,
+              pointerEvents: "none",
+            }}
+          />
+        </If>
         <View
           style={{
             flexDirection: "row",
@@ -187,7 +245,6 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
                 groupIndex={groupIdx()}
                 label={group().label}
                 daily={group().daily}
-                sessionCount={group().sessions.length}
                 expanded={isExpanded()}
                 containsActive={containsActive()}
                 onToggle={() => props.onToggleGroup(group().key)}
@@ -196,12 +253,26 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
             );
 
             return (
-              <View testID={`sidebar-project-group-${groupIdx()}`} style={{ gap: 2 }}>
-                <ContextMenu
-                  testID={`sidebar-project-menu-${groupIdx()}`}
-                  trigger={projectHeaderRow}
-                  groups={props.buildProjectMenuGroups(group())}
-                />
+              <View
+                testID={`sidebar-project-group-${groupIdx()}`}
+                onLayout={(e) => recordFrame(group().key, e.bounds.origin.y, e.bounds.size.height)}
+                style={{ gap: 2, opacity: dragKey() === group().key ? 0.55 : 1, ...motionTransition("opacity", "micro") }}
+              >
+                <View
+                  testID={`sidebar-project-drag-${groupIdx()}`}
+                  onPanStart={() => { if (props.onReorderProjects && !props.hasQuery) dragKey.set(group().key); }}
+                  onPanEnd={(e) => {
+                    if (dragKey() !== group().key) return;
+                    const frame = rowFrames()[group().key];
+                    finishDrag(group().key, e.cancelled, frame ? frame.y + 14 + e.translation.y : null);
+                  }}
+                >
+                  <ContextMenu
+                    testID={`sidebar-project-menu-${groupIdx()}`}
+                    trigger={projectHeaderRow}
+                    groups={props.buildProjectMenuGroups(group())}
+                  />
+                </View>
 
                 <If when={isExpanded() && group().sessions.length > 0}>
                   <View style={{ paddingLeft: 12, gap: 2 }}>

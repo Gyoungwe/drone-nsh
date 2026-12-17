@@ -4,11 +4,10 @@ import type {
   UsageCategory,
   UsageCounterItem,
   UsageModelItem,
-  UsageRecommendation,
   UsageStatsReport,
 } from "../../client";
 import { language } from "../../i18n";
-import { CountBadge, MetaTag, ProviderLogo, StatusChip } from "../../primitives";
+import { CountBadge, MetaTag, ProviderLogo } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { settingsT } from "./strings";
 import { CNY_PER_USD, formatCompactTokens, formatCurrency, type CurrencyCode } from "./UsageHeatmapCard";
@@ -44,18 +43,6 @@ function barPct(val: number, max: number): number {
 function cacheHitPct(total: number, cached: number): number {
   if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(cached) || cached <= 0) return 0;
   return Math.min(100, Math.round((cached / total) * 100));
-}
-
-function categoryBadge(cat: UsageCategory): string {
-  switch (cat) {
-    case "skills": return settingsT("usageCatSkills");
-    case "mcp": return settingsT("usageCatMcp");
-    case "connectors": return settingsT("usageCatConnectors");
-    case "plugins": return settingsT("usageCatPlugins");
-    case "tools": return settingsT("usageCatTools");
-    case "ui": return settingsT("usageCatUi");
-    default: return settingsT("usageCatAll");
-  }
 }
 
 function mergeFallbackCounters(a: readonly UsageCounterItem[], b: readonly UsageCounterItem[]): readonly UsageCounterItem[] {
@@ -137,7 +124,6 @@ export function UsageBentoRankings(props: UsageBentoRankingsProps) {
   const width = () => props.contentWidth ?? 1200;
   const isWide = () => width() >= 1100;
   const isMedium = () => width() >= 680 && width() < 1100;
-  const isRow4Wide = () => width() >= 1040;
 
   const projectRows = computed<readonly RankRowItem[]>(() =>
     (props.report?.rankings?.projects ?? []).slice(0, 8).map((p) => ({
@@ -187,7 +173,6 @@ export function UsageBentoRankings(props: UsageBentoRankingsProps) {
     for (const item of models()) if (safePos(item.totalTokens) > m) m = item.totalTokens;
     return m;
   });
-  const recommendations = computed<readonly UsageRecommendation[]>(() => props.report?.recommendations ?? []);
 
   const renderProjects = () => (
     <RankColumnCard testID="usage-rank-projects" title={isZh() ? "项目分布" : "Projects"} items={projectRows()} accentColor={palette().chartSeries[0]} emptyText={isZh() ? "暂无项目会话记录" : "No project sessions"} pending={props.pending} />
@@ -221,10 +206,10 @@ export function UsageBentoRankings(props: UsageBentoRankingsProps) {
         </If>
       </View>
 
-      <View testID="usage-bento-row4" style={{ flexDirection: isRow4Wide() ? "row" : "column", alignItems: "stretch", gap: 12 }}>
+      <View testID="usage-bento-row4" style={{ alignItems: "stretch", gap: 12 }}>
         <View
           testID="usage-models-list"
-          style={{ ...surfaceProps("card"), flex: isRow4Wide() ? 1.3 : undefined, minWidth: 0, borderRadius: RADIUS.panel, borderWidth: 1, padding: 16, gap: 11 }}
+          style={{ ...surfaceProps("card"), minWidth: 0, borderRadius: RADIUS.panel, borderWidth: 1, padding: 16, gap: 11 }}
         >
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
             <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
@@ -292,44 +277,6 @@ export function UsageBentoRankings(props: UsageBentoRankingsProps) {
           </Each>
         </View>
 
-        <View
-          testID="usage-recommendations-section"
-          style={{ ...surfaceProps("card"), flex: isRow4Wide() ? 1 : undefined, minWidth: 0, borderRadius: RADIUS.panel, borderWidth: 1, padding: 16, gap: 10 }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
-              {isZh() ? "闲置扩展瘦身建议" : settingsT("usageRecommendationsTitle")}
-            </Text>
-            <CountBadge count={recommendations().length} />
-          </View>
-
-          <If when={recommendations().length === 0}>
-            <Text testID="usage-rec-empty" style={{ fontSize: 12, color: palette().inkSubtle }}>{settingsT("usageRecEmpty")}</Text>
-          </If>
-
-          <Each of={recommendations()} key={(r) => `${r.kind}:${r.category}:${r.key}`}>
-            {(rec, idx) => {
-              const isPromote = () => rec().kind === "promote";
-              return (
-                <View
-                  testID={`usage-rec-${rec().kind}-${rec().key}`}
-                  style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: idx() === 0 ? 0 : 8, borderTopWidth: idx() === 0 ? 0 : 1, borderTopColor: palette().border }}
-                >
-                  <StatusChip tone={isPromote() ? "ok" : "warn"}>
-                    {isPromote() ? settingsT("usageRecPromoteBadge") : settingsT("usageRecRetireBadge")}
-                  </StatusChip>
-                  <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                    {props.formatKeyLabel(rec().category, rec().key, isZh())}
-                  </Text>
-                  <MetaTag>{categoryBadge(rec().category)}</MetaTag>
-                  <Text style={{ flex: 1, minWidth: 0, fontSize: 11, color: palette().inkMuted, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                    {rec().reason}
-                  </Text>
-                </View>
-              );
-            }}
-          </Each>
-        </View>
       </View>
     </View>
   );

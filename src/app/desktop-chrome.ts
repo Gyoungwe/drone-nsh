@@ -1,6 +1,7 @@
 import { effect, platform } from "nsh";
 import { isAvailable, Menu, type MenuItem } from "nsh/desktop";
-import { language } from "../i18n";
+import { language, t } from "../i18n";
+import { WORKBENCH_SHORTCUTS } from "../screens/shell/workbench-commands";
 import type { ShellRoute } from "../screens/shell";
 import { droneThemePreset, setDroneThemePreset } from "../theme";
 
@@ -9,6 +10,8 @@ export interface DesktopChromeBindings {
   readonly onToggleCommandPalette: () => void;
   readonly onToggleSidebar: () => void;
   readonly onToggleInspector: () => void;
+  /** Show / hide the bottom terminal (`⌘\``): a menu key equivalent so macOS never eats it for window cycling. */
+  readonly onToggleTerminal?: () => void;
   readonly onRouteChange: (route: ShellRoute) => void;
 }
 
@@ -76,15 +79,18 @@ export function buildApplicationMenuItems(
       label: zh ? "视图" : "View",
       submenu: [
         {
-          label: zh ? "切换左侧边栏" : "Toggle Left Sidebar",
-          shortcut: "mod+b",
+          label: zh ? "切换左边栏" : "Toggle Left Sidebar",
+          shortcut: WORKBENCH_SHORTCUTS.sidebar,
           onSelect: bindings.onToggleSidebar,
         },
         {
-          label: zh ? "切换右侧检查器" : "Toggle Right Inspector",
-          shortcut: "mod+shift+b",
+          label: zh ? "切换右边栏" : "Toggle Right Sidebar",
+          shortcut: WORKBENCH_SHORTCUTS.inspector,
           onSelect: bindings.onToggleInspector,
         },
+        ...(bindings.onToggleTerminal
+          ? [{ label: zh ? "切换底部终端" : "Toggle Bottom Terminal", shortcut: WORKBENCH_SHORTCUTS.terminal, onSelect: bindings.onToggleTerminal }]
+          : []),
         { type: "separator" },
         {
           label: zh ? "外观 · 浅色液态玻璃" : "Theme · Soft Light Glass",
@@ -97,36 +103,11 @@ export function buildApplicationMenuItems(
           onSelect: () => setDroneThemePreset("warm-alabaster"),
         },
         { type: "separator" },
-        {
-          label: zh ? "首页" : "Home",
-          shortcut: "mod+1",
-          onSelect: () => bindings.onRouteChange("home"),
-        },
-        {
-          label: zh ? "项目" : "Projects",
-          shortcut: "mod+2",
-          onSelect: () => bindings.onRouteChange("projects"),
-        },
-        {
-          label: zh ? "知识库" : "Knowledge",
-          shortcut: "mod+3",
-          onSelect: () => bindings.onRouteChange("knowledge"),
-        },
-        {
-          label: zh ? "文献书架" : "Literature",
-          shortcut: "mod+4",
-          onSelect: () => bindings.onRouteChange("literature"),
-        },
-        {
-          label: zh ? "研究编队" : "Squadron",
-          shortcut: "mod+5",
-          onSelect: () => bindings.onRouteChange("squadron"),
-        },
-        {
-          label: zh ? "设置" : "Settings",
-          shortcut: "mod+,",
-          onSelect: () => bindings.onRouteChange("settings"),
-        },
+        ...(["home", "projects", "knowledge", "literature", "squadron", "resources", "settings"] as const).map((route) => ({
+          label: t(`nav.${route}` as const),
+          shortcut: WORKBENCH_SHORTCUTS[route],
+          onSelect: () => bindings.onRouteChange(route),
+        })),
       ],
     },
     {

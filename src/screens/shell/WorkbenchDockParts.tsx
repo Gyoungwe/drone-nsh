@@ -1,15 +1,25 @@
-import { effect, Text, View, type JSX } from "nsh";
-import { Button, type DockTab } from "nsh/base";
+import { effect, signal, Text, View, type JSX } from "nsh";
+import { type DockAreaLayout, type DockTab } from "nsh/base";
 import { motionTransition } from "../../motion";
 import { ContextMenu, UiIcon, V2Button, type ContextMenuItemSpec } from "../../primitives";
-import { floatingSolid, palette, RADIUS, scaledFontSize, terminalTheme } from "../../theme";
+import { palette, RADIUS, scaledFontSize, terminalTheme } from "../../theme";
 import { resolveDockPanelDisplay } from "./DockDragPreview";
 import { DOCK_PANEL_LABELS, FREE_WORKBENCH_PANELS, type DockPanelId } from "./DockLayoutManager";
+import { FIRST_CLASS_PANELS } from "./panel-registry";
+import { MergeDropPreview, SplitDropPreview } from "./SplitDropPreview";
+import { computeCenterPaneRects, type PaneRect } from "./pane-rects";
+import { dividerBeforeTab, functionTabIcon } from "./pane-tab-groups";
+import { PaneTabCapsule } from "./PaneTabCapsule";
+import { sessionForPanel, sessionManagementGroups } from "./session-tab-menu";
 import {
+  activeSessionMergeTarget,
   activeSessionSplitDrag,
   activeSessionSplitEdge,
+  consumeSessionMergeDrop,
   consumeSessionSplitDrop,
+  registerSessionMergeDropHandler,
   registerSessionSplitDropHandler,
+  setHoveredSessionMergeTarget,
   setHoveredSessionSplitEdge,
   type SessionSplitDragPayload,
   type SplitEdgeZone,
@@ -17,6 +27,8 @@ import {
 
 export interface DockContextMenuActions {
   readonly openPanels: ReadonlySet<DockPanelId>;
+  /** Registry panel keys currently present in this window's layout (for menu check marks). */
+  readonly openRegistryKeys?: ReadonlySet<string>;
   readonly locked: boolean;
   readonly isZh: boolean;
   readonly onSplitPanel: (anchorPanel: DockPanelId, axis: "horizontal" | "vertical") => void;
@@ -25,6 +37,10 @@ export interface DockContextMenuActions {
   readonly onClosePanel: (panel: string) => void;
   readonly onToggleLocked: () => void;
   readonly onResetLayout: () => void;
+  /** Open any first-class registry panel (`home`, `swarm`, `projects`…) as a live split panel. */
+  readonly onOpenRegistryPanel?: (panelKey: string) => void;
+  /** The `stage` (首页 / main route) tab may close: the center holds another tab. */
+  readonly stageClosable?: boolean;
 }
 
 /** Build IDE-style split & layout context menu groups for right-clicking a panel tab or corner. */
@@ -33,6 +49,7 @@ export function buildDockContextMenuGroups(
   actions: DockContextMenuActions,
 ): readonly (readonly ContextMenuItemSpec[])[] {
   const { isZh, locked, openPanels } = actions;
+  const openRegistryKeys = actions.openRegistryKeys ?? new Set<string>();
   const anchorPanel: DockPanelId =
     panelId in DOCK_PANEL_LABELS ? (panelId as DockPanelId) : "stage";
 
@@ -64,6 +81,16 @@ export function buildDockContextMenuGroups(
     };
   });
 
+  const registryGroup: ContextMenuItemSpec[] = actions.onOpenRegistryPanel
+    ? FIRST_CLASS_PANELS.filter((p) => p.quickOpen).map((p) => ({
+        id: `open-panel-${p.kind}`,
+        label: isZh ? `分屏打开 · ${p.labelZh}` : `Open as Panel · ${p.labelEn}`,
+        checked: openRegistryKeys.has(p.kind),
+        disabled: locked,
+        onSelect: () => actions.onOpenRegistryPanel?.(p.kind),
+      }))
+    : [];
+
   const controlsGroup: ContextMenuItemSpec[] = [];
   if (panelId !== "stage" && actions.onTearOutPanel && !locked) {
     controlsGroup.push({
@@ -84,7 +111,7 @@ export function buildDockContextMenuGroups(
     label: isZh ? "重置默认布局" : "Reset Default Layout",
     onSelect: actions.onResetLayout,
   });
-  if (panelId !== "stage" && !locked) {
+  if ((panelId !== "stage" || actions.stageClosable) && !locked) {
     controlsGroup.push({
       id: "close-panel",
       label: isZh ? "关闭当前面板" : "Close Panel",
@@ -93,7 +120,9 @@ export function buildDockContextMenuGroups(
     });
   }
 
-  return [splitGroup, panelsGroup, controlsGroup];
+  return registryGroup.length > 0
+    ? [splitGroup, panelsGroup, registryGroup, controlsGroup]
+    : [splitGroup, panelsGroup, controlsGroup];
 }
 
 export function DockSplitFallback(props: {
@@ -142,71 +171,68 @@ export function DockTerminalFallback(props: {
 }
 
 /**
- * Minimalist Dock tab: natural content label only (no "主舞台", no zoom/close chrome).
- * Right-clicking opens the IDE split/dock layout context menu.
+ * Pane tab: a `PaneTabCapsule` (rounded capsule, soft hover fill, `×` only on hover). Function-page tabs
+ * carry a small icon and a divider separates them from the conversation group that follows. The last
+ * panel of a lone group, `stage` and locked layouts show no `×`. Right-click opens the dock menu.
  */
 export function DockTabItem(props: {
   readonly tab: DockTab;
+  readonly route: string;
+  /** The panels of this tab's group, in order (for the function | conversation divider). */
+  readonly groupPanels: readonly string[];
   readonly naturalStageTitle?: string;
   readonly titleOverride?: string;
   readonly menuActions: DockContextMenuActions;
+  /** The active session (the `stage` tab shows it during a conversation). */
+  readonly activeSessionId?: string | null;
 }) {
-  const displayLabel = () =>
+  const menuGroups = () => {
+    const session = sessionForPanel(props.tab.panel, props.route, props.activeSessionId);
+    const others = props.groupPanels.filter((p) => p !== props.tab.panel && p !== "stage");
+    const tabGroup: ContextMenuItemSpec[] = others.length > 0 && !props.menuActions.locked
+      ? [{ id: `close-others-${props.tab.panel}`, label: props.menuActions.isZh ? "关闭其他标签" : "Close Other Tabs", onSelect: () => others.forEach((p) => props.menuActions.onClosePanel(p)) }]
+      : [];
+    return [
+      ...(session ? sessionManagementGroups(session) : []),
+      ...(tabGroup.length > 0 ? [tabGroup] : []),
+      ...buildDockContextMenuGroups(props.tab.panel, props.menuActions),
+    ];
+  };
+  const display = () =>
     resolveDockPanelDisplay(props.tab.panel, {
       isZh: props.menuActions.isZh,
       naturalStageTitle: props.naturalStageTitle,
       titleOverride: props.titleOverride,
-    }).title;
+    });
+  const closable = () => !props.menuActions.locked && (props.tab.panel === "stage" ? Boolean(props.menuActions.stageClosable) : props.tab.closable);
+  const index = () => {
+    const i = props.groupPanels.indexOf(props.tab.panel);
+    return i >= 0 ? i : props.tab.index;
+  };
   return (
     <ContextMenu
       testID={`dock-tab-menu-${props.tab.panel}`}
-      groups={buildDockContextMenuGroups(props.tab.panel, props.menuActions)}
+      groups={menuGroups()}
       trigger={
-        <View
+        <PaneTabCapsule
           testID={`dock-tab-${props.tab.panel}`}
-          style={{
-            position: "relative",
-            flexDirection: "row",
-            alignItems: "center",
-            paddingHorizontal: 10,
-            paddingVertical: 4,
-            ...motionTransition("colors", "micro"),
-          }}
-        >
-          <Text
-            style={{
-              fontSize: 11.5,
-              fontWeight: props.tab.active ? "600" : "400",
-              color: props.tab.active ? palette().ink : palette().inkMuted,
-              ...motionTransition("colors", "micro"),
-            }}
-          >
-            {displayLabel()}
-          </Text>
-          <View
-            style={{
-              position: "absolute",
-              left: 8,
-              right: 8,
-              bottom: 0,
-              height: 1.5,
-              borderRadius: RADIUS.pill,
-              backgroundColor: props.tab.active ? palette().primary : "transparent",
-              pointerEvents: "none",
-              ...motionTransition("colors", "micro"),
-            }}
-          />
-        </View>
+          closeTestID={`dock-tab-close-${props.tab.panel}`}
+          label={display().title}
+          icon={functionTabIcon(props.tab.panel, props.route, display().icon)}
+          selected={props.tab.active}
+          closable={closable()}
+          closeLabel={props.menuActions.isZh ? "关闭面板" : "Close panel"}
+          onClose={() => props.menuActions.onClosePanel(props.tab.panel)}
+          dividerBefore={dividerBeforeTab(props.groupPanels, index(), props.route)}
+        />
       }
     />
   );
 }
 
 /**
- * Clean panel container:
- * - Wraps content without thick headers or zoom chrome.
- * - Closable panels get a minimalist top-right corner `X` icon button (`UiIcon name="x"`).
- * - Right-clicking the top corner triggers the IDE split/dock layout `ContextMenu`.
+ * Clean panel container: wraps content without headers or floating chrome. Closing lives in the tab
+ * itself (`DockTabItem`); only the always-tabless `stage` keeps an invisible right-click menu corner.
  */
 export function DockPanelFrame(props: {
   readonly panelId: string;
@@ -214,107 +240,68 @@ export function DockPanelFrame(props: {
   readonly menuActions: DockContextMenuActions;
   readonly children: JSX.Element;
 }) {
-  const showCornerClose = () => props.closable && !props.menuActions.locked;
   return (
     <View style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "hidden" }}>
       {props.children}
-      <View
-        style={{
-          position: "absolute",
-          top: 6,
-          right: 6,
-          zIndex: 20,
-          flexDirection: "row",
-          alignItems: "center",
-        }}
-      >
-        <ContextMenu
-          testID={`dock-panel-menu-${props.panelId}`}
-          groups={buildDockContextMenuGroups(props.panelId, props.menuActions)}
-          trigger={
-            <If
-              when={showCornerClose()}
-              else={
-                <View
-                  testID={`dock-corner-menu-zone-${props.panelId}`}
-                  style={{ width: 22, height: 22, borderRadius: RADIUS.tag }}
-                />
-              }
-            >
-              <Button
-                testID={`dock-corner-close-${props.panelId}`}
-                accessibilityLabel={props.menuActions.isZh ? "关闭面板" : "Close panel"}
-                onPress={() => props.menuActions.onClosePanel(props.panelId)}
-                style={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: RADIUS.tag,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: "transparent",
-                  ...motionTransition("colors", "micro"),
-                }}
-                hoverStyle={{ backgroundColor: palette().surfaceHover }}
-              >
-                <UiIcon name="x" size={12} color={palette().inkSubtle} strokeWidth={1.8} />
-              </Button>
-            </If>
-          }
-        />
-      </View>
+      <If when={props.panelId === "stage"}>
+        <View style={{ position: "absolute", top: 6, right: 6, zIndex: 20 }}>
+          <ContextMenu
+            testID={`dock-panel-menu-${props.panelId}`}
+            groups={buildDockContextMenuGroups(props.panelId, props.menuActions)}
+            trigger={
+              <View testID={`dock-corner-menu-zone-${props.panelId}`} style={{ width: 22, height: 22, borderRadius: RADIUS.tag }} />
+            }
+          />
+        </View>
+      </If>
     </View>
   );
 }
 
-/** Coplanar comparison pane rendered when a `session:<id>` panel is docked into the main window. */
-export function DockSessionSplitPane(props: {
-  readonly sessionId: string;
-  readonly title: string;
-  readonly isZh: boolean;
-  readonly onFocusInStage: () => void;
-  readonly onOpenInNewWindow: () => void;
-}) {
-  return (
-    <View testID={`dock-panel-session-${props.sessionId}`} style={{ flex: 1, padding: 16, gap: 10 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingRight: 28 }}>
-        <UiIcon name="message-square" size={14} color={palette().primary} strokeWidth={1.6} />
-        <Text style={{ flex: 1, fontSize: scaledFontSize(13), fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
-          {props.title}
-        </Text>
-      </View>
-      <Text style={{ fontSize: scaledFontSize(12), color: palette().inkMuted }}>
-        {props.isZh
-          ? "会话已并排分屏对照，可直接拖动标签到窗边拆成独立窗口。"
-          : "Session docked for side-by-side comparison. Drag its tab outside to pop into a window."}
-      </Text>
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <V2Button size="xs" variant="primary" testID={`dock-session-focus-${props.sessionId}`} onPress={props.onFocusInStage}>
-          {props.isZh ? "切换到主舞台" : "Focus in Main Stage"}
-        </V2Button>
-        <V2Button size="xs" variant="secondary" testID={`dock-session-detach-${props.sessionId}`} onPress={props.onOpenInNewWindow}>
-          {props.isZh ? "独立窗口打开" : "Open in New Window"}
-        </V2Button>
-      </View>
-    </View>
-  );
+/** Half-pane landing rectangle previewed for each session edge hot zone. */
+const EDGE_PREVIEW_RECT: Record<SplitEdgeZone, Record<string, number | string>> = {
+  left: { top: 8, bottom: 8, left: 8, width: "50%" },
+  right: { top: 8, bottom: 8, right: 8, width: "50%" },
+  bottom: { left: 8, right: 8, bottom: 8, height: "50%" },
+};
+
+const EDGE_ZONE_WIDTH = 96;
+const EDGE_ZONE_HEIGHT = 64;
+
+/** Merge zone of a pane: its frame minus the area's split hot-zone strips it touches. */
+export function paneMergeZone(rect: PaneRect, areaWidth: number, areaHeight: number): { x: number; y: number; width: number; height: number } {
+  const inset = EDGE_ZONE_WIDTH + 8;
+  const x0 = rect.x < inset ? inset : rect.x;
+  const x1 = rect.x + rect.width > areaWidth - inset ? areaWidth - inset : rect.x + rect.width;
+  const y1 = rect.y + rect.height > areaHeight - (EDGE_ZONE_HEIGHT + 16) ? areaHeight - (EDGE_ZONE_HEIGHT + 16) : rect.y + rect.height;
+  return { x: x0, y: rect.y, width: Math.max(0, x1 - x0), height: Math.max(0, y1 - rect.y) };
 }
 
-/** Single-window edge split hotzones shown while dragging a session capsule or sidebar row (0 blur). */
+/**
+ * Session drag overlay (0 blur), shown while dragging a top-bar session tab or sidebar row:
+ * - edge hot zones split the center (never the inspector dock), previewing the half they take;
+ * - every pane's body/tab bar is a merge zone: the session joins that pane as a tab, previewed by the
+ *   distinct merge frame (tab bar insertion bar + "合并到此窗格" badge). Moving between the two switches
+ *   the preview at once, so a release is never ambiguous.
+ */
 export function SessionEdgeDropOverlay(props: {
   readonly locked: boolean;
   readonly isZh: boolean;
+  readonly layout: DockAreaLayout;
   readonly onDropSession: (payload: SessionSplitDragPayload, edge: SplitEdgeZone) => void;
+  readonly onMergeSession?: (payload: SessionSplitDragPayload, anchorPanel: string) => void;
 }) {
+  const size = signal({ width: 0, height: 0 });
   const visible = () => !props.locked && activeSessionSplitDrag() !== null;
   effect(() => {
     if (props.locked) return;
     return registerSessionSplitDropHandler((payload, edge) => props.onDropSession(payload, edge));
   });
-  const zoneLabel = (edge: SplitEdgeZone) => {
-    if (edge === "left") return props.isZh ? "左侧分屏对照" : "Split Left";
-    if (edge === "right") return props.isZh ? "右侧分屏对照" : "Split Right";
-    return props.isZh ? "底部分屏对照" : "Split Bottom";
-  };
+  effect(() => {
+    if (props.locked || !props.onMergeSession) return;
+    return registerSessionMergeDropHandler((payload, anchor) => props.onMergeSession?.(payload, anchor));
+  });
+  const panes = () => (props.onMergeSession ? computeCenterPaneRects(props.layout, size().width, size().height) : []);
   const renderZone = (edge: SplitEdgeZone, positionStyle: Record<string, number | string>) => {
     const hovered = () => activeSessionSplitEdge() === edge;
     return (
@@ -323,33 +310,61 @@ export function SessionEdgeDropOverlay(props: {
         onMouseEnter={() => setHoveredSessionSplitEdge(edge)}
         onMouseLeave={() => { if (activeSessionSplitEdge() === edge) setHoveredSessionSplitEdge(null); }}
         onMouseUp={() => { consumeSessionSplitDrop(edge, props.onDropSession); }}
-        style={{
-          ...floatingSolid(),
-          position: "absolute",
-          ...positionStyle,
-          zIndex: 40,
-          borderRadius: RADIUS.panel,
-          borderWidth: 2,
-          borderColor: hovered() ? palette().primary : palette().borderStrong,
-          opacity: hovered() ? 0.96 : 0.72,
-          alignItems: "center",
-          justifyContent: "center",
-          ...motionTransition("opacity", "micro"),
-        }}
+        style={{ position: "absolute", ...positionStyle, zIndex: 40, opacity: hovered() ? 0 : 1, ...motionTransition("opacity", "micro") }}
       >
-        <Text style={{ fontSize: 11.5, fontWeight: "600", color: hovered() ? palette().primary : palette().inkMuted }}>
-          {zoneLabel(edge)}
-        </Text>
+        <SplitDropPreview side={edge} isZh={props.isZh} emphasized={false} testID={`session-split-zone-hint-${edge}`} />
       </View>
     );
   };
+  const hoveredEdge = () => activeSessionSplitEdge();
+  const hoveredPane = () => panes().find((p) => p.anchor === activeSessionMergeTarget()) ?? null;
   return (
-    <If when={visible()}>
-      <View testID="session-split-dropzones" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 35, pointerEvents: "box-none" }}>
-        {renderZone("left", { top: 8, bottom: 72, left: 8, width: 96 })}
-        {renderZone("right", { top: 8, bottom: 72, right: 8, width: 96 })}
-        {renderZone("bottom", { left: 112, right: 112, bottom: 8, height: 64 })}
-      </View>
-    </If>
+    <View
+      testID="session-drop-overlay-host"
+      onLayout={(e) => size.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
+      style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 35, pointerEvents: "box-none" }}
+    >
+      <If when={visible()}>
+        <View testID="session-split-dropzones" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "box-none" }}>
+          <Each of={panes()} key={(p) => p.anchor}>
+            {(pane) => {
+              const zone = () => paneMergeZone(pane(), size().width, size().height);
+              return (
+                <View
+                  testID={`session-merge-zone-${pane().anchor}`}
+                  onMouseEnter={() => setHoveredSessionMergeTarget(pane().anchor)}
+                  onMouseLeave={() => { if (activeSessionMergeTarget() === pane().anchor) setHoveredSessionMergeTarget(null); }}
+                  onMouseUp={() => { if (props.onMergeSession) consumeSessionMergeDrop(pane().anchor, props.onMergeSession); }}
+                  style={{ position: "absolute", left: zone().x, top: zone().y, width: zone().width, height: zone().height, zIndex: 37 }}
+                />
+              );
+            }}
+          </Each>
+          <If when={hoveredPane() !== null}>
+            <View
+              testID="session-merge-preview-frame"
+              style={{ position: "absolute", left: hoveredPane()?.x ?? 0, top: hoveredPane()?.y ?? 0, width: hoveredPane()?.width ?? 0, height: hoveredPane()?.height ?? 0, zIndex: 38, pointerEvents: "none" }}
+            >
+              <MergeDropPreview
+                isZh={props.isZh}
+                insertX={Math.min(Math.max(12, (hoveredPane()?.width ?? 200) - 16), 8 + (hoveredPane()?.panels.length ?? 1) * 112)}
+                testID="session-merge-preview"
+              />
+            </View>
+          </If>
+          <If when={hoveredEdge() !== null}>
+            <View
+              testID="session-split-half-preview"
+              style={{ position: "absolute", ...EDGE_PREVIEW_RECT[hoveredEdge() ?? "right"], zIndex: 36, pointerEvents: "none" }}
+            >
+              <SplitDropPreview side={hoveredEdge()} isZh={props.isZh} testID={`session-split-preview-${hoveredEdge() ?? "right"}`} />
+            </View>
+          </If>
+          {renderZone("left", { top: 8, bottom: 72, left: 8, width: EDGE_ZONE_WIDTH })}
+          {renderZone("right", { top: 8, bottom: 72, right: 8, width: EDGE_ZONE_WIDTH })}
+          {renderZone("bottom", { left: 112, right: 112, bottom: 8, height: EDGE_ZONE_HEIGHT })}
+        </View>
+      </If>
+    </View>
   );
 }

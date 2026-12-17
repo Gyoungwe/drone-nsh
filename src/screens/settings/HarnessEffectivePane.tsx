@@ -1,13 +1,14 @@
 import { Text, View } from "nsh";
-import type { HarnessConfigSnapshot, HarnessHistoryEntry, HarnessScope } from "../../client";
-import { CardFrame, EmptyState, InlineBanner, MetaTag, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { formatDiffValue, shortHash } from "./harness-helpers";
+import type { HarnessConfigSnapshot, HarnessHistoryEntry } from "../../client";
+import { InlineBanner, V2Button } from "../../primitives";
+import { palette, TYPOGRAPHY } from "../../theme";
+import { clampedCount } from "./harness-canvas-helpers";
+import { diffPathLabel, diffValueLabel, humanizePaths } from "./harness-copy";
 import { harnessT, layerSourceLabel } from "./harness-strings";
+import { settingsDividerStyle } from "./SettingsSectionCard";
 
 export interface HarnessEffectivePaneProps {
   snapshot: HarnessConfigSnapshot;
-  scope: HarnessScope;
   readOnly: boolean;
   saving: boolean;
   confirmResetAll: boolean;
@@ -20,239 +21,122 @@ export interface HarnessEffectivePaneProps {
   onCancelRollback: () => void;
 }
 
+const rowLine = (index: number) => (index > 0 ? { borderTopWidth: 1, borderTopColor: palette().border } : {});
+
+/** 生效总览: every change in effect after merging both scopes, where it comes from, and save history. */
 export function HarnessEffectivePane(props: HarnessEffectivePaneProps) {
-  const provenanceFor = (path: string) => props.snapshot.provenance[path];
-
-  const sourceTone = (source: string): "default" | "accent" | "warn" => {
-    if (source === "project") return "accent";
-    if (source === "global") return "warn";
-    return "default";
-  };
-
+  const clamped = () => clampedCount(props.snapshot);
   return (
-    <CardFrame
-      testID="harness-effective-pane"
-      title={harnessT("effectiveTitle")}
-      trailing={
-        <MetaTag testID="harness-effective-hash" tone="accent">
-          {`${harnessT("effectiveHashLabel")} ${shortHash(props.snapshot.effectiveHash)}`}
-        </MetaTag>
-      }
-    >
+    <View testID="harness-effective-pane" style={{ gap: 12 }}>
       <If when={props.snapshot.validationWarnings.length > 0}>
-        <InlineBanner
-          testID="harness-validation-warnings"
-          tone="warn"
-          title={harnessT("warningsTitle")}
-        >
+        <InlineBanner testID="harness-validation-warnings" tone="info" title={harnessT("warningsTitle")}>
           <View style={{ gap: 4 }}>
             <Each of={props.snapshot.validationWarnings} key={(_, i) => i}>
-              {(warning) => (
-                <Text style={{ fontSize: 11, color: palette().ink }}>{`• ${warning()}`}</Text>
-              )}
+              {(warning) => <Text style={{ fontSize: 11, color: palette().ink }}>{`• ${humanizePaths(warning())}`}</Text>}
             </Each>
           </View>
         </InlineBanner>
       </If>
 
-      <View style={{ gap: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
-            {harnessT("diffTitle")}
-          </Text>
-          <Text style={{ fontSize: 11, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkSubtle }}>
-            {String(props.snapshot.diffs.length)}
-          </Text>
-        </View>
+      <If when={clamped() > 0}>
+        <Text testID="harness-clamped-note" style={{ fontSize: 12, color: palette().warn }}>
+          {harnessT("clampedNote", { count: clamped() })}
+        </Text>
+      </If>
 
-        <If when={props.snapshot.diffs.length === 0}>
-          <EmptyState testID="harness-diff-empty" density="compact" title={harnessT("diffEmpty")} />
-        </If>
+      <If when={props.snapshot.diffs.length === 0}>
+        <Text testID="harness-diff-empty" style={{ fontSize: 12, color: palette().inkSubtle }}>{harnessT("diffEmpty")}</Text>
+      </If>
 
+      <View>
         <Each of={props.snapshot.diffs} key={(entry) => entry.path}>
-          {(entry) => {
-            const prov = () => provenanceFor(entry().path);
-            const source = () => prov()?.source ?? "builtin";
-            const clamped = () => Boolean(prov()?.clamped);
+          {(entry, index) => {
+            const prov = () => props.snapshot.provenance[entry().path];
             return (
               <View
                 testID={`harness-diff-row-${entry().path}`}
-                style={{
-                  padding: 8,
-                  borderRadius: RADIUS.control,
-                  borderWidth: 1,
-                  borderColor: palette().border,
-                  backgroundColor: palette().canvas,
-                  gap: 5,
-                }}
+                style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, paddingVertical: 8, ...rowLine(index()) }}
               >
-                <View
-                  style={{
-                    flexDirection: "row",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 6,
-                  }}
-                >
-                  <Text style={{ fontSize: 11, fontWeight: "600", color: palette().ink }}>
-                    {entry().path}
-                  </Text>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                    <MetaTag
-                      testID={`harness-diff-source-${entry().path}`}
-                      tone={sourceTone(source())}
-                    >
-                      {`${layerSourceLabel(source())} (${source()})`}
-                    </MetaTag>
-                    <If when={clamped()}>
-                      <MetaTag testID={`harness-diff-clamped-${entry().path}`} tone="warn">
-                        {harnessT("clampedTag")}
-                      </MetaTag>
-                    </If>
-                  </View>
-                </View>
-
-                <Text
-                  style={{
-                    fontSize: 11,
-                    fontVariant: [...TYPOGRAPHY.tabularNums],
-                    color: palette().inkMuted,
-                  }}
-                >
-                  {`${formatDiffValue(entry().before)} → ${formatDiffValue(entry().after)}`}
+                <Text style={{ flexBasis: 200, flexGrow: 1, fontSize: 12, fontWeight: "500", color: palette().ink }}>
+                  {diffPathLabel(entry().path)}
                 </Text>
+                <Text style={{ flexBasis: 240, flexGrow: 2, minWidth: 0, fontSize: 12, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                  {`${diffValueLabel(entry().path, entry().before)} → ${diffValueLabel(entry().path, entry().after)}`}
+                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Text testID={`harness-diff-source-${entry().path}`} style={{ fontSize: 11, color: palette().inkSubtle }}>
+                    {layerSourceLabel(prov()?.source ?? "builtin")}
+                  </Text>
+                  <If when={Boolean(prov()?.clamped)}>
+                    <Text testID={`harness-diff-clamped-${entry().path}`} style={{ fontSize: 11, color: palette().warn }}>
+                      {harnessT("clampedTag")}
+                    </Text>
+                  </If>
+                </View>
               </View>
             );
           }}
         </Each>
       </View>
 
-      <View
-        style={{
-          borderTopWidth: 1,
-          borderTopColor: palette().border,
-          paddingTop: 10,
-          gap: 8,
-        }}
-      >
-        <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
-          {harnessT("historyTitle")}
-        </Text>
-
+      <View style={{ ...settingsDividerStyle(), gap: 4 }}>
+        <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>{harnessT("historyTitle")}</Text>
         <If when={props.snapshot.history.length === 0}>
-          <EmptyState testID="harness-history-empty" density="compact" title={harnessT("historyEmpty")} />
+          <Text testID="harness-history-empty" style={{ fontSize: 12, color: palette().inkSubtle }}>{harnessT("historyEmpty")}</Text>
         </If>
-
         <Each of={props.snapshot.history} key={(item) => `${item.scope}:${item.id}`}>
-          {(item) => {
+          {(item, index) => {
             const entryKey = () => `${item().scope}:${item().id}`;
-            const isConfirming = () => props.confirmRollbackKey === entryKey();
-            const lockedForEntry = () =>
-              item().scope === "project" && (!props.snapshot.projectCwd || !props.snapshot.projectTrusted);
+            const confirming = () => props.confirmRollbackKey === entryKey();
+            const locked = () => item().scope === "project" && (!props.snapshot.projectCwd || !props.snapshot.projectTrusted);
             return (
               <View
                 testID={`harness-history-row-${item().id}`}
-                style={{
-                  padding: 8,
-                  borderRadius: RADIUS.control,
-                  borderWidth: 1,
-                  borderColor: palette().border,
-                  backgroundColor: palette().canvas,
-                  gap: 6,
-                }}
+                style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, paddingVertical: 6, ...rowLine(index()) }}
               >
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                  <MetaTag tone={sourceTone(item().scope)}>
-                    {`${layerSourceLabel(item().scope)} (${item().scope})`}
-                  </MetaTag>
-                  <Text style={{ fontSize: 10, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkSubtle }}>
-                    {item().timestamp}
-                  </Text>
-                </View>
-
-                <Text style={{ fontSize: 11, color: palette().ink }}>{item().summary || item().id}</Text>
-
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <If when={!isConfirming()}>
-                    <V2Button
-                      testID={`harness-rollback-btn-${item().id}`}
-                      variant="secondary"
-                      size="xs"
-                      disabled={props.saving || lockedForEntry()}
-                      onPress={() => props.onRequestRollback(entryKey())}
-                    >
-                      {harnessT("rollbackBtn")}
-                    </V2Button>
-                  </If>
-                  <If when={isConfirming()}>
-                    <V2Button
-                      testID={`harness-rollback-confirm-${item().id}`}
-                      variant="primary"
-                      size="xs"
-                      disabled={props.saving || lockedForEntry()}
-                      onPress={() => props.onConfirmRollback(item())}
-                    >
-                      {harnessT("confirmRollbackBtn")}
-                    </V2Button>
-                    <V2Button
-                      testID={`harness-rollback-cancel-${item().id}`}
-                      variant="ghost"
-                      size="xs"
-                      onPress={props.onCancelRollback}
-                    >
-                      {harnessT("cancel")}
-                    </V2Button>
-                  </If>
-                </View>
+                <Text style={{ flex: 1, minWidth: 160, fontSize: 12, color: palette().ink }}>{item().summary || item().id}</Text>
+                <Text style={{ fontSize: 11, color: palette().inkSubtle }}>{layerSourceLabel(item().scope)}</Text>
+                <Text style={{ fontSize: 11, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{item().timestamp}</Text>
+                <If when={!confirming()}>
+                  <V2Button
+                    testID={`harness-rollback-btn-${item().id}`}
+                    variant="ghost"
+                    size="xs"
+                    disabled={props.saving || locked()}
+                    onPress={() => props.onRequestRollback(entryKey())}
+                  >
+                    {harnessT("rollbackBtn")}
+                  </V2Button>
+                </If>
+                <If when={confirming()}>
+                  <V2Button testID={`harness-rollback-confirm-${item().id}`} variant="primary" size="xs" disabled={props.saving || locked()} onPress={() => props.onConfirmRollback(item())}>
+                    {harnessT("confirmRollbackBtn")}
+                  </V2Button>
+                  <V2Button testID={`harness-rollback-cancel-${item().id}`} variant="ghost" size="xs" onPress={props.onCancelRollback}>
+                    {harnessT("cancel")}
+                  </V2Button>
+                </If>
               </View>
             );
           }}
         </Each>
       </View>
 
-      <View
-        style={{
-          borderTopWidth: 1,
-          borderTopColor: palette().border,
-          paddingTop: 10,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: 8,
-        }}
-      >
+      <View style={{ ...settingsDividerStyle(), flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
         <If when={!props.confirmResetAll}>
-          <V2Button
-            testID="harness-reset-all-btn"
-            variant="ghost"
-            size="xs"
-            disabled={props.readOnly || props.saving}
-            onPress={props.onRequestResetAll}
-          >
+          <V2Button testID="harness-reset-all-btn" variant="ghost" size="xs" disabled={props.readOnly || props.saving} onPress={props.onRequestResetAll}>
             {harnessT("resetAllBtn")}
           </V2Button>
         </If>
         <If when={props.confirmResetAll}>
-          <V2Button
-            testID="harness-reset-all-confirm"
-            variant="destructive"
-            size="xs"
-            disabled={props.readOnly || props.saving}
-            onPress={props.onConfirmResetAll}
-          >
+          <V2Button testID="harness-reset-all-confirm" variant="destructive" size="xs" disabled={props.readOnly || props.saving} onPress={props.onConfirmResetAll}>
             {harnessT("confirmResetAllBtn")}
           </V2Button>
-          <V2Button
-            testID="harness-reset-all-cancel"
-            variant="ghost"
-            size="xs"
-            onPress={props.onCancelResetAll}
-          >
+          <V2Button testID="harness-reset-all-cancel" variant="ghost" size="xs" onPress={props.onCancelResetAll}>
             {harnessT("cancel")}
           </V2Button>
         </If>
       </View>
-    </CardFrame>
+    </View>
   );
 }

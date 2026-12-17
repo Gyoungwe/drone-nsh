@@ -3,7 +3,6 @@ import type { DroneClient, LocalLayaStatusView, LocalLayaUpdateCheckResult } fro
 import { language } from "../../i18n";
 import {
   InlineBanner,
-  MetaTag,
   StatusChip,
   UiIcon,
   V2Button,
@@ -14,6 +13,7 @@ import {
   formatBytes,
   type NormalizedLocalLayaStatus,
 } from "./helpers";
+import { settingsDividerStyle, SettingsMetaLine, settingsInsetStyle } from "./SettingsSectionCard";
 import { settingsT as t } from "./strings";
 
 export type LocalLayaActionKind = "install" | "cancel" | "check-update" | "apply-update" | "other";
@@ -48,17 +48,20 @@ export function LocalLayaUpdateCard(props: LocalLayaUpdateCardProps) {
     return null;
   };
 
+  const readyMetaItems = () => {
+    const laya = props.localLaya;
+    const items: { id?: string; text: string }[] = [];
+    if (layaSourceLabel() !== null) items.push({ id: "laya-source-tag", text: layaSourceLabel()! });
+    if (laya?.installedVersion) items.push({ id: "laya-version-tag", text: `v${laya.installedVersion}` });
+    if (laya?.installedSha256Short) items.push({ id: "laya-sha-tag", text: `sha256:${laya.installedSha256Short}` });
+    if (laya?.dir) items.push({ id: "laya-dir", text: laya.dir });
+    return items;
+  };
+
   return (
     <View
       testID="settings-local-laya-panel"
-      style={{
-        backgroundColor: palette().surface,
-        borderRadius: RADIUS.panel,
-        borderWidth: 1,
-        borderColor: palette().border,
-        padding: 12,
-        gap: 10,
-      }}
+      style={{ ...settingsInsetStyle(), gap: 10 }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -82,7 +85,9 @@ export function LocalLayaUpdateCard(props: LocalLayaUpdateCardProps) {
                   ? t("layaErrorBadge")
                   : t("layaNotInstalledBadge")}
           </StatusChip>
-          <MetaTag>{props.localLaya?.modelId ?? "drone-laya-zh-en-v1"}</MetaTag>
+          <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+            {props.localLaya?.modelId ?? "drone-laya-zh-en-v1"}
+          </Text>
         </View>
       </View>
 
@@ -150,7 +155,7 @@ export function LocalLayaUpdateCard(props: LocalLayaUpdateCardProps) {
               }`}
             </Text>
           </View>
-          <View style={{ height: 6, borderRadius: RADIUS.pill, backgroundColor: palette().surfaceSubtle, overflow: "hidden" }}>
+          <View style={{ height: 6, borderRadius: RADIUS.pill, backgroundColor: palette().border, overflow: "hidden" }}>
             <View
               style={{
                 height: 6,
@@ -184,28 +189,7 @@ export function LocalLayaUpdateCard(props: LocalLayaUpdateCardProps) {
       {/* Ready */}
       <If when={props.layaState === "ready"}>
         <View style={{ gap: 8 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-            <If when={layaSourceLabel() !== null}>
-              <MetaTag testID="laya-source-tag" tone="accent">
-                {layaSourceLabel()!}
-              </MetaTag>
-            </If>
-            <If when={Boolean(props.localLaya?.installedVersion)}>
-              <MetaTag testID="laya-version-tag">
-                {`v${props.localLaya!.installedVersion!}`}
-              </MetaTag>
-            </If>
-            <If when={Boolean(props.localLaya?.installedSha256Short)}>
-              <MetaTag testID="laya-sha-tag">
-                {`sha256:${props.localLaya!.installedSha256Short!}`}
-              </MetaTag>
-            </If>
-          </View>
-          <If when={Boolean(props.localLaya?.dir)}>
-            <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle }}>
-              {props.localLaya!.dir!}
-            </Text>
-          </If>
+          <SettingsMetaLine testID="laya-meta-line" items={readyMetaItems()} />
           <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
             <If when={Boolean(props.client.settings.checkLocalLayaUpdate)}>
               <V2Button
@@ -288,11 +272,7 @@ export function LocalLayaUpdateCard(props: LocalLayaUpdateCardProps) {
             <View
               testID="laya-update-available-panel"
               style={{
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: palette().borderStrong,
-                backgroundColor: palette().surfaceSubtle,
-                padding: 10,
+                ...settingsDividerStyle(),
                 gap: 8,
               }}
             >

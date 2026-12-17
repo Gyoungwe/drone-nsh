@@ -1,5 +1,15 @@
 import type { DockAreaLayout, DockNode, DockRegion } from "nsh/base";
 import { DEFAULT_BOTTOM_DOCK_HEIGHT } from "./adaptive-dock-layout";
+import { isExtraPanelKey } from "./panel-registry";
+import {
+  insertAsTabBeside,
+  isBelowInCenter,
+  layoutsShareShape,
+  relaxNodeSizes,
+  syncStandardSelection,
+  tabMatesOf,
+  usesCenterSplitForBottom,
+} from "./session-split-layout";
 import type { DropQuadrant } from "./window-drop-geometry";
 
 /**
@@ -41,7 +51,7 @@ export function layoutHasPanelKey(layout: DockAreaLayout | null | undefined, key
   return collectLayoutPanelKeys(layout).includes(key);
 }
 
-function removeFromNode(node: DockNode, key: string): DockNode | null {
+export function removeFromNode(node: DockNode, key: string): DockNode | null {
   if (node.type === "tabs") {
     const idx = node.panels.indexOf(key);
     if (idx < 0) return node;
@@ -116,14 +126,19 @@ function appendToFirstTabs(node: DockNode, key: string): { node: DockNode; done:
 /**
  * Insert `key` according to the drop quadrant:
  * - `center` → tab in the first tab group of the center area;
- * - `left` / `right` → new column at that side of the center area;
- * - `bottom` → into the bottom dock (created/opened as needed; ideal for terminal / inspector).
+ * - `left` / `right` → new column at that side of the center area (never the inspector `right` dock);
+ * - `bottom` → registry panels (`session:<id>`, `swarm`…) split the center downwards; standard panels
+ *   (terminal / inspector) go into the bottom dock (created/opened as needed).
+ * Existing split sizes are relaxed so the new pane always gets a visible even share.
  */
 export function insertPanelKey(layout: DockAreaLayout | null, key: string, quadrant: DropQuadrant): DockAreaLayout {
   const base = layout ? removePanelKey(layout, key) : null;
   if (!base) return makeSinglePanelLayout(key);
   if (quadrant === "center") {
     return { ...base, center: asCenterRoot(appendToFirstTabs(base.center, key).node) };
+  }
+  if (quadrant === "bottom" && usesCenterSplitForBottom(key)) {
+    return { ...base, center: { type: "split", axis: "vertical", children: [relaxNodeSizes(base.center), tabs([key])] } };
   }
   if (quadrant === "bottom") {
     const bottom = base.bottom;
@@ -134,7 +149,7 @@ export function insertPanelKey(layout: DockAreaLayout | null, key: string, quadr
         : { layout: tabs([key]), size: DEFAULT_BOTTOM_DOCK_HEIGHT, open: true, collapsible: true },
     };
   }
-  const root = base.center;
+  const root = relaxNodeSizes(base.center);
   const existing = root.type === "split" && root.axis === "horizontal" ? root.children : [root];
   const children = quadrant === "left" ? [tabs([key]), ...existing] : [...existing, tabs([key])];
   return { ...base, center: { type: "split", axis: "horizontal", children } };
@@ -168,31 +183,39 @@ export function focusPanelKey(layout: DockAreaLayout, key: string): DockAreaLayo
   return layout;
 }
 
-/** True when `layout` contains at least one `session:<id>` panel key. */
+/**
+ * True when `layout` contains at least one first-class registry panel the standard dock manager
+ * does not own (`session:<id>`, `swarm`, `home`, `settings`, `artifact:<path>`…).
+ */
 export function hasSessionPanelKeys(layout: DockAreaLayout | null | undefined): boolean {
-  return collectLayoutPanelKeys(layout).some((k) => k.startsWith("session:"));
+  return collectLayoutPanelKeys(layout).some(isExtraPanelKey);
 }
 
-/** Return a copy of `layout` with all `session:*` keys stripped (for standard `DockLayoutManager` sync). */
+/** Return a copy of `layout` with all registry panel keys stripped (for standard `DockLayoutManager` sync). */
 export function stripSessionPanelKeys(layout: DockAreaLayout): DockAreaLayout | null {
   let next: DockAreaLayout | null = layout;
   for (const key of collectLayoutPanelKeys(layout)) {
-    if (key.startsWith("session:") && next) next = removePanelKey(next, key);
+    if (isExtraPanelKey(key) && next) next = removePanelKey(next, key);
   }
   return next;
 }
 
 /**
- * Re-apply any `session:*` panels present in `prevFullLayout` onto an updated `standardLayout`
- * (e.g. after TopBar panel toggle or Cmd+` terminal toggle), preserving their region placement.
+ * Re-apply any registry panels (`session:*`, `swarm`, `settings`…) present in `prevFullLayout` onto an updated `standardLayout`
+ * (e.g. after TopBar panel toggle or Cmd+` terminal toggle).
+ * - When the standard part did not change shape, `prevFullLayout` is kept as is: a session tab the user
+ *   merged into another group (or split anywhere) stays exactly where it was dropped.
+ * - Otherwise each registry panel goes back beside a surviving tab-mate, else to its previous side.
  */
 export function mergeStandardAndSessionLayout(
   standardLayout: DockAreaLayout,
   prevFullLayout: DockAreaLayout | null | undefined,
 ): DockAreaLayout {
   if (!prevFullLayout) return standardLayout;
-  const sessionKeys = collectLayoutPanelKeys(prevFullLayout).filter((k) => k.startsWith("session:"));
+  const sessionKeys = collectLayoutPanelKeys(prevFullLayout).filter(isExtraPanelKey);
   if (sessionKeys.length === 0) return standardLayout;
+  const prevStandard = stripSessionPanelKeys(prevFullLayout);
+  if (prevStandard && layoutsShareShape(prevStandard, standardLayout)) return syncStandardSelection(prevFullLayout, standardLayout);
   const bottomKeys = new Set(collectNodePanelKeys(prevFullLayout.bottom?.layout));
   const leftKeys = new Set(collectNodePanelKeys(prevFullLayout.left?.layout));
   const firstCenterKeys =
@@ -201,7 +224,13 @@ export function mergeStandardAndSessionLayout(
       : new Set<string>();
   let merged = standardLayout;
   for (const key of sessionKeys) {
-    const quadrant: DropQuadrant = bottomKeys.has(key)
+    const mates = tabMatesOf(prevFullLayout, key).filter((m) => layoutHasPanelKey(merged, m));
+    const beside = mates.length > 0 ? insertAsTabBeside(merged, mates[mates.length - 1]!, key) : null;
+    if (beside) {
+      merged = beside;
+      continue;
+    }
+    const quadrant: DropQuadrant = bottomKeys.has(key) || isBelowInCenter(prevFullLayout, key)
       ? "bottom"
       : leftKeys.has(key) || firstCenterKeys.has(key)
         ? "left"
@@ -209,4 +238,16 @@ export function mergeStandardAndSessionLayout(
     merged = insertPanelKey(merged, key, quadrant);
   }
   return merged;
+}
+
+/**
+ * Merge `key` as a tab into the pane that holds `anchor` and display it; a pane already holding `key`
+ * just displays it (no duplicate). The pane `key` left is pruned when it empties. `null` without anchor.
+ */
+export function mergePanelKeyIntoPane(layout: DockAreaLayout, anchor: string, key: string): DockAreaLayout | null {
+  if (!layoutHasPanelKey(layout, anchor)) return null;
+  if (anchor === key || tabMatesOf(layout, anchor).includes(key)) return focusPanelKey(layout, key);
+  const base = layoutHasPanelKey(layout, key) ? removePanelKey(layout, key) : layout;
+  const merged = base ? insertAsTabBeside(base, anchor, key) : null;
+  return merged ? focusPanelKey(merged, key) : null;
 }

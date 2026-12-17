@@ -9,9 +9,10 @@ import type {
   UpdateStatusSnapshot,
 } from "../../client";
 import { HorizonStreamBar } from "../../motion";
-import { MetaTag, Segmented, StatusChip } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { Segmented, StatusChip } from "../../primitives";
+import { palette, TYPOGRAPHY } from "../../theme";
 import { clampPct, formatBytes } from "./helpers";
+import { settingsInsetStyle } from "./SettingsSectionCard";
 
 export function installMethodLabel(method: InstallMethod, isZh: boolean): string {
   if (method === "homebrew-cask") return "Homebrew Cask";
@@ -28,14 +29,9 @@ export function formatCheckedAt(iso: string | null | undefined, isZh: boolean): 
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export const updateCodeBoxStyle = () => ({
-  backgroundColor: palette().canvas,
-  borderRadius: RADIUS.control,
-  borderWidth: 1,
-  borderColor: palette().border,
-  padding: 10,
-  gap: 4,
-});
+const metaText = () => ({ fontSize: 11, color: palette().inkSubtle });
+
+export const updateCodeBoxStyle = () => ({ ...settingsInsetStyle(), padding: 10, gap: 4 });
 
 export function formatShortSha(sha: string | null | undefined): string | null {
   if (!sha) return null;
@@ -97,33 +93,16 @@ export function UpdateChannelToggle(props: UpdateChannelToggleProps) {
   );
 }
 
-export interface RollingStatusTagsProps {
-  readonly status: UpdateStatusSnapshot;
-  readonly isZh: boolean;
-}
-
-export function RollingStatusTags(props: RollingStatusTagsProps) {
-  const activeSeq = () => props.status.activeSeq ?? 0;
-  const shortSha = () => formatShortSha(props.status.activeCommitSha);
-  const showRollingMeta = () => props.status.channel === "rolling" || activeSeq() > 0;
-
-  return (
-    <If when={showRollingMeta()}>
-      <If when={activeSeq() > 0}>
-        <MetaTag testID="updates-active-seq">
-          {props.isZh ? `热更 #${activeSeq()}` : `Hot #${activeSeq()}`}
-        </MetaTag>
-      </If>
-      <If when={Boolean(shortSha())}>
-        <MetaTag testID="updates-active-sha">{shortSha()!}</MetaTag>
-      </If>
-      <If when={Boolean(props.status.uiHotApplied)}>
-        <MetaTag testID="updates-ui-fullstack-tag">
-          {props.isZh ? "含 UI + 后端" : "UI + Backend"}
-        </MetaTag>
-      </If>
-    </If>
-  );
+/** Rolling-channel facts for the muted meta line (hot seq, commit, full-stack flag). */
+export function rollingMetaItems(status: UpdateStatusSnapshot, isZh: boolean): { id: string; text: string }[] {
+  const activeSeq = status.activeSeq ?? 0;
+  if (status.channel !== "rolling" && activeSeq <= 0) return [];
+  const items: { id: string; text: string }[] = [];
+  if (activeSeq > 0) items.push({ id: "updates-active-seq", text: isZh ? `热更 #${activeSeq}` : `Hot #${activeSeq}` });
+  const sha = formatShortSha(status.activeCommitSha);
+  if (sha) items.push({ id: "updates-active-sha", text: sha });
+  if (status.uiHotApplied) items.push({ id: "updates-ui-fullstack-tag", text: isZh ? "含 UI + 后端" : "UI + Backend" });
+  return items;
 }
 
 export interface UpdateCheckDetailsBoxProps {
@@ -138,14 +117,7 @@ export function UpdateCheckDetailsBox(props: UpdateCheckDetailsBoxProps) {
   return (
     <View
       testID="updates-check-details"
-      style={{
-        backgroundColor: palette().canvas,
-        borderRadius: RADIUS.control,
-        borderWidth: 1,
-        borderColor: palette().border,
-        padding: 10,
-        gap: 4,
-      }}
+      style={updateCodeBoxStyle()}
     >
       <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
         <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
@@ -157,15 +129,15 @@ export function UpdateCheckDetailsBox(props: UpdateCheckDetailsBoxProps) {
           {props.result.verified ? (props.isZh ? "Ed25519 已验签" : "Ed25519 Verified") : (props.isZh ? "未验签警告" : "Unverified")}
         </StatusChip>
         <If when={Boolean(shortSha())}>
-          <MetaTag testID="updates-latest-sha">{shortSha()!}</MetaTag>
+          <Text testID="updates-latest-sha" style={metaText()}>{`· ${shortSha()!}`}</Text>
         </If>
         <If when={Boolean(props.result.hasUiBundle)}>
-          <MetaTag testID="updates-has-ui-bundle">
-            {props.isZh ? "含 UI + 后端" : "UI + Backend"}
-          </MetaTag>
+          <Text testID="updates-has-ui-bundle" style={metaText()}>
+            {props.isZh ? "· 含 UI + 后端" : "· UI + Backend"}
+          </Text>
         </If>
         <If when={Boolean(props.result.assetBytes)}>
-          <MetaTag>{formatBytes(props.result.assetBytes ?? undefined)}</MetaTag>
+          <Text style={metaText()}>{`· ${formatBytes(props.result.assetBytes ?? undefined)}`}</Text>
         </If>
       </View>
       <If when={Boolean(props.result.reason)}>

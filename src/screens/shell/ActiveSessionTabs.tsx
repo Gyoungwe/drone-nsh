@@ -4,9 +4,10 @@ import type { SessionSummary } from "../../client/types";
 import { language } from "../../i18n";
 import { BreathingPulse, motionAllowed, motionTransition } from "../../motion";
 import { ContextMenu, type ContextMenuItemSpec } from "../../primitives";
-import { palette, pillTrack, RADIUS, TYPOGRAPHY } from "../../theme";
+import { capsuleTone, capsuleTones, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { sessionTitle } from "../conversation/layout";
 import { sessionDragSourceProps } from "./session-split-drag";
+import { buildSessionTabMenuGroups } from "./session-tab-menu";
 import {
   isPendingSessionTab,
   nextClosingTabGhost,
@@ -18,7 +19,6 @@ import {
   type ClosingTabGhost,
   type TabBounds,
 } from "./SessionTabMarker";
-import { workbenchWindowRegistry } from "./workbench-window-registry";
 
 export interface ActiveSessionTabsProps {
   readonly sessions: readonly SessionSummary[];
@@ -29,8 +29,6 @@ export interface ActiveSessionTabsProps {
   readonly maxTabs?: number;
   readonly onSelectSession: (sessionId: string) => void;
   readonly onDismissTab?: (sessionId: string) => void;
-  /** Optional override for opening a session capsule in a standalone secondary window. */
-  readonly onOpenInNewWindow?: (session: SessionSummary) => void;
 }
 
 /**
@@ -53,10 +51,10 @@ export function selectTopBarSessionTabs(
   );
 }
 
-function statusDotColor(session: SessionSummary, pendingIds?: ReadonlySet<string>): string {
+function statusDotColor(session: SessionSummary, pendingIds?: ReadonlySet<string>, current = false): string {
   if (session.running) return palette().ok;
   if (isPendingSessionTab(session, pendingIds)) return palette().warn;
-  return palette().idle;
+  return current ? capsuleTones().selected.dot : palette().idle;
 }
 
 /**
@@ -106,35 +104,13 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
     props.onDismissTab?.(id);
   };
 
-  const handleOpenInNewWindow = (session: SessionSummary) => {
-    if (props.onOpenInNewWindow) {
-      props.onOpenInNewWindow(session);
-      return;
-    }
-    workbenchWindowRegistry.openPanelInSecondaryWindow(`session:${session.id}`, {
-      title: sessionTitle(session.title),
-      sessionId: session.id,
-    });
-  };
-
-  const buildTabMenuGroups = (session: SessionSummary): readonly (readonly ContextMenuItemSpec[])[] => {
-    const isZh = language() === "zh";
-    const items: ContextMenuItemSpec[] = [
-      {
-        id: `open-window-${session.id}`,
-        label: isZh ? "独立窗口打开" : "Open in New Window",
-        onSelect: () => handleOpenInNewWindow(session),
-      },
-    ];
-    if (props.onDismissTab) {
-      items.push({
-        id: `dismiss-tab-${session.id}`,
-        label: isZh ? "隐藏此标签" : "Dismiss Tab",
-        onSelect: () => handleDismiss(session.id),
-      });
-    }
-    return [items];
-  };
+  const buildTabMenuGroups = (session: SessionSummary): readonly (readonly ContextMenuItemSpec[])[] =>
+    buildSessionTabMenuGroups(session, props.onDismissTab
+      ? {
+          onDismiss: () => handleDismiss(session.id),
+          onCloseOthers: () => { for (const t of tabs()) if (t.id !== session.id) props.onDismissTab?.(t.id); },
+        }
+      : {});
 
   return (
     <If when={tabs().length > 0}>
@@ -142,15 +118,12 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
         testID="topbar-session-tabs"
         desktop={{ windowDrag: false }}
         style={{
-          ...pillTrack(),
           position: "relative",
           flexDirection: "row",
           alignItems: "center",
           height: 30,
-          borderRadius: RADIUS.pill,
-          borderWidth: 1,
-          padding: 2,
-          gap: 2,
+          paddingVertical: 2,
+          gap: 4,
           flexShrink: 1,
           minWidth: 0,
           overflow: "hidden",
@@ -167,6 +140,7 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
           {(session) => {
             const isCurrent = () =>
               props.activeRoute === "conversation" && props.activeSessionId === session().id;
+            const hovered = signal(false);
             const dragProps = sessionDragSourceProps(() => ({
               sessionId: session().id,
               title: sessionTitle(session().title),
@@ -177,15 +151,19 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
                 desktop={{ windowDrag: false }}
                 {...dragProps}
                 onLayout={(e) => recordTabBounds(session().id, e.bounds.origin.x, e.bounds.size.width)}
+                onMouseEnter={() => hovered.set(true)}
+                onMouseLeave={() => hovered.set(false)}
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
                   height: 26,
-                  maxWidth: 148,
+                  maxWidth: 156,
                   borderRadius: RADIUS.pill,
                   borderWidth: 1,
-                  borderColor: isCurrent() ? palette().primary : "transparent",
-                  backgroundColor: "transparent",
+                  // Rest: warm sand fill + hairline; hover a step deeper; selected: the sliding accent-soft
+                  // pill shows through, framed by a 1px accent line.
+                  borderColor: capsuleTone(isCurrent(), hovered()).border,
+                  backgroundColor: isCurrent() ? "transparent" : capsuleTone(false, hovered()).background,
                   paddingLeft: 8,
                   paddingRight: props.onDismissTab ? 4 : 8,
                   gap: 5,
@@ -215,7 +193,7 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
                           width: 6,
                           height: 6,
                           borderRadius: RADIUS.pill,
-                          backgroundColor: statusDotColor(session(), props.pendingSessionIds),
+                          backgroundColor: statusDotColor(session(), props.pendingSessionIds, isCurrent()),
                           flexShrink: 0,
                         }}
                       />
@@ -232,7 +210,7 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
                     style={{
                       fontSize: TYPOGRAPHY.fontSize.xs,
                       fontWeight: isCurrent() ? "600" : "500",
-                      color: isCurrent() ? palette().ink : palette().inkMuted,
+                      color: capsuleTone(isCurrent(), hovered()).ink,
                       numberOfLines: 1,
                       textOverflow: "ellipsis",
                       flexShrink: 1,

@@ -4,6 +4,8 @@ import { language, setLanguage, type Language } from "../../i18n";
 import { INSECT_COLORS, type InsectId } from "../../theme";
 import type { OpsTabId } from "../ops";
 import { cmdT } from "./strings";
+import { WORKBENCH_SHORTCUTS } from "../shell/workbench-commands";
+import { buildWorkbenchCommandItems } from "./workbench-command-items";
 
 export type ScreenId =
   | "home"
@@ -12,6 +14,7 @@ export type ScreenId =
   | "knowledge"
   | "literature"
   | "squadron"
+  | "resources"
   | "settings";
 
 export type CommandEntityKind =
@@ -123,7 +126,7 @@ export function buildCommandCatalog(
       label: cmdT("navHome"),
       group: navGroup,
       entityKind: "command",
-      shortcut: "mod+1",
+      shortcut: WORKBENCH_SHORTCUTS.home,
       checked: ctx?.activeScreen === "home",
       keywords: ["home", "shouye", "首页", "start", "workbench"],
       run: () => actions.onNavigateScreen?.("home"),
@@ -133,7 +136,7 @@ export function buildCommandCatalog(
       label: cmdT("navProjects"),
       group: navGroup,
       entityKind: "command",
-      shortcut: "mod+2",
+      shortcut: WORKBENCH_SHORTCUTS.projects,
       checked: ctx?.activeScreen === "projects",
       keywords: ["project", "projects", "xiangmu", "项目", "cwd", "goals"],
       run: () => actions.onNavigateScreen?.("projects"),
@@ -143,7 +146,7 @@ export function buildCommandCatalog(
       label: cmdT("navKnowledge"),
       group: navGroup,
       entityKind: "command",
-      shortcut: "mod+3",
+      shortcut: WORKBENCH_SHORTCUTS.knowledge,
       checked: ctx?.activeScreen === "knowledge",
       keywords: ["knowledge", "kb", "vault", "memory", "zhishi", "知识", "记忆", "diff"],
       run: () => actions.onNavigateScreen?.("knowledge"),
@@ -153,7 +156,7 @@ export function buildCommandCatalog(
       label: cmdT("navLiterature"),
       group: navGroup,
       entityKind: "command",
-      shortcut: "mod+4",
+      shortcut: WORKBENCH_SHORTCUTS.literature,
       checked: ctx?.activeScreen === "literature",
       keywords: ["literature", "lit", "paper", "wenxian", "文献", "doi", "pdf", "pubmed"],
       run: () => actions.onNavigateScreen?.("literature"),
@@ -163,7 +166,7 @@ export function buildCommandCatalog(
       label: cmdT("navSquadron"),
       group: navGroup,
       entityKind: "command",
-      shortcut: "mod+5",
+      shortcut: WORKBENCH_SHORTCUTS.squadron,
       checked: ctx?.activeScreen === "squadron",
       keywords: ["squadron", "schedule", "ops", "slurm", "hpc", "编队", "日程", "算力"],
       run: () => actions.onNavigateScreen?.("squadron"),
@@ -173,11 +176,12 @@ export function buildCommandCatalog(
       label: cmdT("navSettings"),
       group: navGroup,
       entityKind: "command",
-      shortcut: "mod+,",
+      shortcut: WORKBENCH_SHORTCUTS.settings,
       checked: ctx?.activeScreen === "settings",
       keywords: ["settings", "extensions", "shezhi", "设置", "系统设置", "扩展", "fastbrain", "任务辅助"],
       run: () => (actions.onOpenSettings ? actions.onOpenSettings() : actions.onNavigateScreen?.("settings")),
     },
+    ...buildWorkbenchCommandItems({ activeScreen: ctx?.activeScreen, navGroup, actionGroup, onNavigate: (screen) => actions.onNavigateScreen?.(screen) }),
     {
       id: "nav:conversation",
       label: cmdT("navConversation"),
@@ -192,7 +196,7 @@ export function buildCommandCatalog(
       label: cmdT("actionNewSession"),
       group: actionGroup,
       entityKind: "command",
-      shortcut: "mod+n",
+      shortcut: WORKBENCH_SHORTCUTS.newSession,
       keywords: ["new", "session", "xinjian", "新建", "对话", "chat", "create"],
       run: () => actions.onNewSession?.(),
     },

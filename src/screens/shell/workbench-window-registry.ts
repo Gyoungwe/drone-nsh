@@ -3,6 +3,7 @@ import type { DockAreaLayout } from "nsh/base";
 import { displays as desktopDisplays, isAvailable as desktopAvailable } from "nsh/desktop";
 import { language } from "../../i18n";
 import { buildDefaultFreeLayout, DOCK_PANEL_LABELS } from "./DockLayoutManager";
+import { firstClassPanelLabel } from "./panel-registry";
 import {
   DEFAULT_SECONDARY_WINDOW_SIZE,
   placeNewWindow,
@@ -36,7 +37,7 @@ export function defaultPanelTitle(key: string): string {
   const label = (DOCK_PANEL_LABELS as Record<string, { zh: string; en: string } | undefined>)[key];
   if (label) return zh ? label.zh : label.en;
   if (key.startsWith("session:")) return zh ? "会话" : "Session";
-  return key;
+  return firstClassPanelLabel(key, zh) ?? key;
 }
 
 /** Natural re-dock quadrant when none is given (mirrors `addPanelToFreeLayout` sides). */

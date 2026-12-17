@@ -20,7 +20,7 @@ test("P1-2: cold start syncs pre-checked models to Home selector even if an unre
   expect(homeTexts).not.toContain("DeepSeek V4 Pro");
 
   // Open Settings -> Models & Providers: verify 2 enabled models, toggle off DeepSeek V4.1 Flash, return Home
-  await app.press("id:statusbar-system-settings");
+  await app.press("id:sidebar-system-settings");
   await app.waitFor("id:settings-tab-models");
   await app.press("id:providers-toggle-all-collapse");
   await app.waitFor("id:settings-model-toggle-deepseek-flash");
@@ -36,7 +36,7 @@ test("P1-2: cold start syncs pre-checked models to Home selector even if an unre
   expect(afterToggleTexts).not.toContain("DeepSeek V4 Pro");
 
   // Uncheck the last remaining model -> Home shows disabled "暂无可用模型"
-  await app.press("id:statusbar-system-settings");
+  await app.press("id:sidebar-system-settings");
   await app.waitFor("id:settings-model-toggle-aws-quick-cc/claude-sonnet-5-5");
   await app.press("id:settings-model-toggle-aws-quick-cc/claude-sonnet-5-5");
   await app.press("id:sidebar-nav-home");
@@ -44,7 +44,7 @@ test("P1-2: cold start syncs pre-checked models to Home selector even if an unre
   await app.waitUntil(() => app.texts().join("\n").includes("暂无可用模型"), { timeout: 4000 });
 
   // Re-check DeepSeek V4 Pro -> Home immediately enables and selects it
-  await app.press("id:statusbar-system-settings");
+  await app.press("id:sidebar-system-settings");
   await app.waitFor("id:settings-model-toggle-deepseek-pro");
   await app.press("id:settings-model-toggle-deepseek-pro");
   await app.press("id:sidebar-nav-home");
@@ -79,13 +79,13 @@ test("P1-1: Antigravity google-antigravity alias matches models & Local Laya but
   });
 
   await app.waitFor("id:screen-home");
-  await app.press("id:statusbar-system-settings");
+  await app.press("id:sidebar-system-settings");
   await app.waitFor("id:settings-provider-group-google-antigravity");
   await app.press("id:provider-collapse-google-antigravity");
   await app.waitFor("id:settings-model-toggle-gemini-3.1-pro");
 
   // Switch to General & Task Assistance -> not-installed shows one-click install button
-  await app.press("id:settings-nav-fastbrain");
+  await app.press("id:settings-nav-about");
   await app.waitFor("id:settings-local-laya-panel");
   await app.waitFor("id:laya-install-btn");
 
@@ -108,9 +108,9 @@ test("P1-1: Local Laya ready state renders test connection and uninstall buttons
   });
 
   await app.waitFor("id:screen-home");
-  await app.press("id:statusbar-system-settings");
-  await app.waitFor("id:settings-nav-fastbrain");
-  await app.press("id:settings-nav-fastbrain");
+  await app.press("id:sidebar-system-settings");
+  await app.waitFor("id:settings-nav-about");
+  await app.press("id:settings-nav-about");
   await app.waitFor("id:settings-local-laya-panel");
   await app.waitFor("id:fastbrain-test-btn");
   await app.waitFor("id:laya-uninstall-btn");

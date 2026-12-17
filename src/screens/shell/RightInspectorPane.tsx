@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View, type JSX } from "nsh";
+import { signal, Text, View, type JSX } from "nsh";
 import type {
   ComputeHost,
   ComputeJob,
@@ -13,7 +13,7 @@ import type {
   WorkspaceEntry,
 } from "../../client/types";
 import { language } from "../../i18n";
-import { CardFrame, MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
+import { CardFrame, InsetScrollArea, MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import { InspectorComputeTab, type ComputeJobTroubleshootPayload } from "./InspectorComputeTab";
@@ -25,6 +25,7 @@ import {
   type InspectorLinkedPaper,
   type InspectorLinkTarget,
 } from "./InspectorLinksTab";
+import { InspectorLoadedContextCard } from "./InspectorLoadedContextCard";
 import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
 import { InspectorContextCard, InspectorLegacyMemoryCard, InspectorTaskCard } from "./InspectorTaskAndContext";
 import { createInspectorFileTree } from "./InspectorWorkspaceTree";
@@ -102,6 +103,9 @@ export interface RightInspectorPaneProps {
   customSlot?: JSX.Element;
   customTitle?: string;
   inSheet?: boolean;
+  /** Used to read what the active session loaded (AGENTS.md / SYSTEM.md / APPEND_SYSTEM.md). */
+  client?: import("../../client").DroneClient;
+  sessionId?: string | null;
   testID?: string;
 }
 
@@ -202,7 +206,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
               {shellStr("inspector.back")}
             </V2Button>
           </View>
-          <Scroll style={{ flex: 1 }} contentStyle={{ padding: 12, gap: 8 }}>
+          <InsetScrollArea contentStyle={{ padding: 12, gap: 8 }}>
             <If when={Boolean(activePreview()?.subtitle)}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}>
                 {activePreview()?.subtitle ?? ""}
@@ -218,13 +222,13 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                 </Text>
               </View>
             </If>
-          </Scroll>
+          </InsetScrollArea>
         </View>
       </If>
 
       {/* Priority 2: Generic Coplanar Custom Slot */}
       <If when={!activePreview() && hasCustomSlot()}>
-        <Scroll testID="inspector-custom-panel" style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 14, paddingVertical: 12, gap: 10 }}>
+        <InsetScrollArea testID="inspector-custom-panel" contentStyle={{ paddingHorizontal: 14, paddingVertical: 12, gap: 10 }}>
           <If when={Boolean(props.customTitle)}>
             <CardFrame density="compact" testID="inspector-custom-card" title={props.customTitle ?? shellStr("inspector.title")}>
               <View>{props.customSlot}</View>
@@ -233,12 +237,12 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
           <If when={!props.customTitle}>
             <View testID="inspector-custom-card">{props.customSlot}</View>
           </If>
-        </Scroll>
+        </InsetScrollArea>
       </If>
 
       {/* Priority 3: Projects Mode Inspector */}
       <If when={!activePreview() && isProjectsMode()}>
-        <Scroll testID="inspector-projects-panel" style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 12, paddingVertical: 12, gap: 10 }}>
+        <InsetScrollArea testID="inspector-projects-panel" contentStyle={{ paddingHorizontal: 12, paddingVertical: 12, gap: 10 }}>
           <CardFrame density="compact" testID="inspector-files-panel" title={zh() ? "工作区文件" : "Workspace Files"} trailing={<MetaTag>{`${fileTree.visibleCount(props.workspaceFiles)}`}</MetaTag>}>
             <View style={{ gap: 6 }}>
               <If when={Boolean(props.workspacePath)}>
@@ -254,7 +258,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
               {fileTree.renderRows(projectArtifacts(), shellStr("inspector.artifactsEmpty"), "inspector-artifact-row", false)}
             </CardFrame>
           </If>
-        </Scroll>
+        </InsetScrollArea>
       </If>
 
       {/* Priority 4: Knowledge Route Inspector */}
@@ -295,7 +299,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
             />
           </View>
 
-          <Scroll style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 12, paddingVertical: 10, gap: 10 }}>
+          <InsetScrollArea contentStyle={{ paddingHorizontal: 12, paddingVertical: 10, gap: 10 }}>
             <If when={currentTab() === "overview"}>
               <InspectorTaskCard isRunning={props.isRunning} stageSummary={props.stageSummary} todos={props.todos} />
               <CardFrame density="compact" testID="inspector-files-panel" title={shellStr("inspector.sectionFiles")} trailing={<MetaTag>{`${fileTree.visibleCount(props.workspaceFiles)}`}</MetaTag>}>
@@ -306,6 +310,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                 onCompactContext={props.onCompactContext}
                 compactingContext={props.compactingContext}
               />
+              <InspectorLoadedContextCard client={props.client} sessionId={props.sessionId} />
               <If when={(props.subagents?.length ?? 0) > 0}>
                 <CardFrame density="compact" testID="inspector-subagents-panel" title={zh() ? "子助手状态" : "Subagents"} trailing={<MetaTag>{String(props.subagents?.length ?? 0)}</MetaTag>}>
                   <View style={{ gap: 6 }}>
@@ -367,7 +372,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                 onRefresh={props.onRefreshCompute}
               />
             </If>
-          </Scroll>
+          </InsetScrollArea>
         </View>
       </If>
     </View>

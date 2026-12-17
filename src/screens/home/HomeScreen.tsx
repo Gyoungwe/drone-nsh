@@ -1,5 +1,6 @@
 import { pageStyle, PAGE } from "../../theme/page";
-import { effect, Scroll, signal, View } from "nsh";
+import { effect, signal, View } from "nsh";
+import { InsetScrollArea } from "../../primitives";
 import type { LiteratureRecord, ModelInfo, ProjectSpace, SessionSummary, SlashCommandInfo } from "../../client/types";
 import { language } from "../../i18n";
 import { MeadowLine } from "../../motion";
@@ -132,8 +133,7 @@ export function HomeScreen(props: HomeScreenProps) {
       testID={props.testID ?? "home-screen"}
       style={pageStyle()}
     >
-      <Scroll
-        style={{ flex: 1 }}
+      <InsetScrollArea
         contentStyle={{
           flexGrow: 1,
           justifyContent: "center",
@@ -172,7 +172,7 @@ export function HomeScreen(props: HomeScreenProps) {
           onOpenLiterature={props.onOpenLiterature}
           compact={props.compact}
         />
-      </Scroll>
+      </InsetScrollArea>
 
       {/* Quiet botanical horizon closure (opacity 0.55, 1px hairline) */}
       <MeadowLine testID="home-meadow-line" height={props.compact ? 48 : 64} opacity={0.55} />

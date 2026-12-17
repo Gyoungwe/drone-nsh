@@ -7,17 +7,23 @@ import { shellBackdropStyle, surfaceProps } from "../../theme";
 import { isNarrowShellWidth, PAGE } from "../../theme/page";
 import { MemorySources } from "../conversation/Sources";
 import { sessionTitle, workspaceLabel } from "../conversation/layout";
-import type { DockPanelId } from "./DockLayoutManager";
 import { clampLeftSidebarWidth, clampRightInspectorWidth, loadPersistedPanelWidths, saveLeftSidebarWidth, saveRightInspectorWidth } from "./layout-persistence";
 import { MobileTabBar } from "./MobileTabBar";
 import { RightInspectorPane, type ArtifactPreviewInfo, type InspectorMode, type InspectorTodoItem } from "./RightInspectorPane";
-import { endSessionSplitDrag, type SessionSplitDragPayload, type SplitEdgeZone } from "./session-split-drag";
+import { isExtraPanelKey } from "./panel-registry";
+import { endSessionSplitDrag } from "./session-split-drag";
+import { fitCenterSizesToWidth } from "./session-split-layout";
+import { orderFunctionTabsFirst } from "./pane-tab-groups";
 import { ShellPanelReveal, ShellThemeCrossfade } from "./ShellMotion";
 import { SidebarIconRail } from "./SidebarIconRail";
 import { SidebarPane, type ShellRoute } from "./SidebarPane";
 import { StatusBar } from "./StatusBar";
 import { shellStr } from "./strings";
 import { TopBar } from "./TopBar";
+import { CenterTitleStrip, inspectorToggleVisible } from "./CenterTitleStrip";
+import { createMainDockActions } from "./main-dock-actions";
+import { SessionMenuHost } from "./session-tab-menu";
+import { bindStageAutoRestore, isStageDismissed, preserveHiddenStage, restoreStage, withStageVisibility } from "./stage-dismiss";
 import { useWorkbenchDock } from "./use-workbench-dock";
 import {
   collectLayoutPanelKeys,
@@ -25,16 +31,19 @@ import {
   mergeStandardAndSessionLayout,
   stripSessionPanelKeys,
 } from "./window-layout-ops";
+import { registerWorkbenchCommands, WORKBENCH_SHORTCUTS } from "./workbench-commands";
 import { workbenchWindowRegistry } from "./workbench-window-registry";
-import { createMainDockOutsideDropHandler, WorkbenchDockChrome } from "./WorkbenchDockChrome";
+import { WorkbenchDockChrome } from "./WorkbenchDockChrome";
 import {
+  DOCK_GAP,
   ICON_RAIL_WIDTH,
   resizeHandleGripStyle,
+  centerColumnCardStyle,
   splitHandleStyle,
   workbenchBodyStyle,
   workbenchPanelCardStyle,
 } from "./workbench-dock-styles";
-import { resolveRailTestID, ROUTE_TITLES, type ViewportMode, type WorkbenchShellProps } from "./workbench-shell-types";
+import { isShelfRoute, resolveRailTestID, ROUTE_TITLES, type ViewportMode, type WorkbenchShellProps } from "./workbench-shell-types";
 
 export type { ArtifactPreviewInfo, InspectorMode, InspectorTodoItem, ShellRoute, ViewportMode, WorkbenchShellProps };
 
@@ -76,13 +85,20 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   const desktopSidebarOpen = () => (props.sidebarOpen !== undefined ? props.sidebarOpen : internalSidebarOpen());
   const inspectorSupported = () =>
     props.route === "conversation" || props.route === "projects" || props.route === "knowledge" || props.route === "literature" || Boolean(props.hasCustomInspector);
+  /** `[◨]` and the inspector belong here only during a conversation / custom inspector (never home or a fresh session). */
+  const inspectorHere = () => inspectorToggleVisible({
+    route: props.route,
+    activeSession: props.sessions.find((s) => s.id === props.activeSessionId && !s.archived) ?? null,
+    hasCustomInspector: props.hasCustomInspector,
+    previewArtifact: Boolean(props.previewArtifact),
+  });
   const desktopInspectorOpen = () =>
-    props.route === "settings" && !props.hasCustomInspector
+    (isShelfRoute(props.route) && !props.hasCustomInspector) || !inspectorHere()
       ? false
       : props.inspectorOpen !== undefined
         ? props.inspectorOpen
         : internalInspectorOpen() || Boolean(props.previewArtifact);
-  const hideInspectorToggle = () => props.route === "literature" || (props.route === "settings" && !props.hasCustomInspector);
+  const hideInspectorToggle = () => props.route === "literature" || (isShelfRoute(props.route) && !props.hasCustomInspector);
 
   const toggleSidebar = () => {
     if (isCompact()) return mobileSessionsOpen.set(!mobileSessionsOpen());
@@ -118,11 +134,13 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     onTearOutPanel: props.onTearOutPanel,
   });
 
+  const toggleInspectorIfHere = () => { if (!hideInspectorToggle() && (isCompact() || inspectorHere())) toggleInspector(); };
   keymap.bind({
-    "mod+b": () => toggleSidebar(),
-    "mod+shift+b": () => { if (!hideInspectorToggle()) toggleInspector(); },
-    "mod+`": () => dock.toggleTerminal(),
+    [WORKBENCH_SHORTCUTS.sidebar]: () => toggleSidebar(),
+    [WORKBENCH_SHORTCUTS.inspector]: toggleInspectorIfHere,
+    [WORKBENCH_SHORTCUTS.terminal]: () => dock.toggleTerminal(),
   });
+  effect(() => registerWorkbenchCommands({ terminal: () => dock.toggleTerminal(), sidebar: toggleSidebar, inspector: toggleInspectorIfHere }));
   keymap.bind(
     "escape",
     () => {
@@ -157,15 +175,19 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     }
   });
 
+  /** Registry panels split the center; stale fixed sizes are relaxed so every pane fits beside the inspector. */
   const renderedDockLayout = (): DockAreaLayout => {
     const regLayout = workbenchWindowRegistry.mainLayout();
-    return hasSessionPanelKeys(regLayout) ? regLayout : dock.effectiveDockLayout();
+    const base = hasSessionPanelKeys(regLayout) ? fitCenterSizesToWidth(regLayout, dock.dockAvailableWidth(), DOCK_GAP) : dock.effectiveDockLayout();
+    return orderFunctionTabsFirst(withStageVisibility(base), props.route);
   };
+  bindStageAutoRestore(() => workbenchWindowRegistry.mainLayout(), () => props.route);
 
   const handleMainDockLayoutChange = (nextLayout: DockAreaLayout) => {
-    lastRegSyncKey = JSON.stringify(nextLayout);
-    workbenchWindowRegistry.setMainLayout(nextLayout);
-    const standardOnly = stripSessionPanelKeys(nextLayout);
+    const modelLayout = isStageDismissed() ? preserveHiddenStage(nextLayout) : nextLayout;
+    lastRegSyncKey = JSON.stringify(modelLayout);
+    workbenchWindowRegistry.setMainLayout(modelLayout);
+    const standardOnly = stripSessionPanelKeys(modelLayout);
     if (standardOnly) {
       lastDockSyncKey = JSON.stringify(standardOnly);
       dock.handleDockLayoutChange(standardOnly);
@@ -173,71 +195,34 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   };
 
   const handleRestoreDockDefault = () => {
-    for (const k of collectLayoutPanelKeys(workbenchWindowRegistry.mainLayout())) {
-      if (k.startsWith("session:")) workbenchWindowRegistry.closePanel(k);
-    }
+    for (const k of collectLayoutPanelKeys(workbenchWindowRegistry.mainLayout())) if (isExtraPanelKey(k)) workbenchWindowRegistry.closePanel(k);
     dock.restoreDockDefault();
   };
 
-  const resolveDockPanelTitle = (panelKey: string): string | undefined => {
-    if (!panelKey.startsWith("session:")) return undefined;
-    const sid = panelKey.slice("session:".length);
-    const matched = props.sessions.find((s) => s.id === sid);
-    if (matched) return sessionTitle(matched.title);
-    return workbenchWindowRegistry.metaFor(panelKey)?.title;
-  };
-
-  const handleMainDockDropOutside = createMainDockOutsideDropHandler({
-    isLocked: () => dock.dockLocked(),
+  const actions = createMainDockActions({
     registry: workbenchWindowRegistry,
+    isLocked: () => dock.dockLocked(),
+    sessions: () => props.sessions,
+    activeSessionId: () => props.activeSessionId,
+    closeDockPanel: dock.closeDockPanel,
+    onTearOutPanel: props.onTearOutPanel,
+    onFocusSession: props.onFocusDockSession,
   });
-
-  const handleMainTearOutPanel = (panelKey: string) => {
-    if (panelKey === "stage" || dock.dockLocked()) return;
-    if (panelKey.startsWith("session:")) {
-      workbenchWindowRegistry.openPanelInSecondaryWindow(panelKey, {
-        title: resolveDockPanelTitle(panelKey),
-        sessionId: panelKey.slice("session:".length),
-      });
-      return;
-    }
-    if (props.onTearOutPanel) {
-      props.onTearOutPanel(panelKey as DockPanelId, null);
-      return;
-    }
-    workbenchWindowRegistry.openPanelInSecondaryWindow(panelKey);
-  };
-
-  const handleMainClosePanel = (panelKey: string) => {
-    if (panelKey === "stage") return;
-    workbenchWindowRegistry.closePanel(panelKey);
-    if (!panelKey.startsWith("session:")) dock.closeDockPanel(panelKey as DockPanelId);
-  };
-
-  const handleDropSessionSplit = (payload: SessionSplitDragPayload, edge: SplitEdgeZone) => {
-    if (dock.dockLocked()) return;
-    const panelKey = `session:${payload.sessionId}`;
-    workbenchWindowRegistry.movePanelToWindow(panelKey, "main", edge, {
-      sessionId: payload.sessionId,
-      title: payload.title,
-    });
-  };
 
   const activeSession = () => props.sessions.find((s) => s.id === props.activeSessionId && !s.archived) ?? null;
   const headerTitle = () =>
     props.route === "conversation" ? sessionTitle(activeSession()?.title ?? t("nav.conversation")) : t(ROUTE_TITLES[props.route]);
-  const breadcrumbPrefix = () => (props.route === "conversation" && props.activeProjectName ? props.activeProjectName : undefined);
   const inspectorMode = (): InspectorMode =>
     props.hasCustomInspector ? "custom" : props.route === "knowledge" ? "knowledge" : props.route === "projects" ? "projects" : "conversation";
   const isRunning = () => Boolean(activeSession()?.running);
 
   const handleSelectSession = (sessionId: string) => {
     if (dismissedTabIds().has(sessionId)) { const next = new Set(dismissedTabIds()); next.delete(sessionId); dismissedTabIds.set(next); }
-    props.onSelectSession(sessionId);
+    restoreStage(); props.onSelectSession(sessionId);
     if (isCompact()) mobileSessionsOpen.set(false);
   };
   const handleDismissSessionTab = (sessionId: string) => { const next = new Set(dismissedTabIds()); next.add(sessionId); dismissedTabIds.set(next); };
-  const handleRouteChange = (next: ShellRoute) => { props.onRouteChange(next); if (isCompact()) mobileSessionsOpen.set(false); };
+  const handleRouteChange = (next: ShellRoute) => { restoreStage(); props.onRouteChange(next); if (isCompact()) mobileSessionsOpen.set(false); };
 
   const renderSidebar = (inSheet: boolean) => (
     <SidebarPane
@@ -251,7 +236,8 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       onMoveSessionToProject={props.onMoveSessionToProject} onRenameProject={props.onRenameProject}
       onOpenProjectSpace={(target) => { if (props.onOpenProjectSpace) props.onOpenProjectSpace(target); else props.onRouteChange("projects"); if (isCompact()) mobileSessionsOpen.set(false); }}
       onNewProject={props.onNewProject} onOpenCommandPalette={props.onOpenCommandPalette}
-      inSheet={inSheet} fillWidth={!inSheet}
+      onOpenSettings={() => handleRouteChange("settings")}
+      inSheet={inSheet} fillWidth={!inSheet} onCollapseSidebar={inSheet ? undefined : toggleSidebar}
     />
   );
 
@@ -274,24 +260,28 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       proposalError={props.proposalError} onClearProposalError={props.onClearProposalError}
       projects={props.projects} activeProjectCwd={props.activeProjectCwd}
       previewArtifact={props.previewArtifact} artifactPreviewSlot={props.artifactPreviewSlot} onCloseArtifactPreview={props.onCloseArtifactPreview}
-      customSlot={props.customInspectorSlot} customTitle={props.customInspectorTitle} inSheet={inSheet}
+      customSlot={props.customInspectorSlot} customTitle={props.customInspectorTitle} inSheet={inSheet} client={props.client} sessionId={props.focusedSessionId ?? props.activeSessionId}
     />
   );
 
   return (
     <View testID={props.testID ?? "workbench-shell"} style={{ ...shellBackdropStyle(), position: "relative", flex: 1, width: "100%", height: "100%", flexDirection: "column" }}>
       <ShellThemeCrossfade />
-      <TopBar
-        compact={isCompact()}
-        sidebarOpen={isCompact() ? mobileSessionsOpen() : dock.effectiveSidebarOpen()} onToggleSidebar={toggleSidebar}
-        inspectorOpen={isCompact() ? mobileInspectorOpen() : dock.effectiveInspectorOpen()} onToggleInspector={toggleInspector}
-        inspectorSupported={inspectorSupported()} hideInspectorToggle={hideInspectorToggle()}
-        breadcrumbPrefix={breadcrumbPrefix()} title={headerTitle()} isRunning={isRunning()} route={props.route}
-        sessions={props.sessions} activeSessionId={props.activeSessionId} dismissedSessionTabIds={dismissedTabIds()}
-        onSelectSession={handleSelectSession} onDismissSessionTab={handleDismissSessionTab}
-        openDockPanels={dock.openMenuPanels()} onToggleDockPanel={dock.toggleDockPanel}
-        dockLocked={dock.dockLocked()} onToggleDockLocked={dock.toggleDockLocked} onRestoreDockDefault={handleRestoreDockDefault}
-      />
+      <SessionMenuHost deps={{
+        sessions: props.sessions, projects: props.projects, terminalOpen: dock.isTerminalOpen(), onSelectSession: handleSelectSession, onArchiveSession: props.onArchiveSession,
+        onRenameSession: props.onRenameSession, onDeleteSession: props.onDeleteSession, onMoveSessionToProject: props.onMoveSessionToProject,
+      }} />
+      <If when={isCompact()}>
+        <TopBar
+          compact={isCompact()}
+          sidebarOpen={isCompact() ? mobileSessionsOpen() : dock.effectiveSidebarOpen()} onToggleSidebar={toggleSidebar}
+          inspectorOpen={isCompact() ? mobileInspectorOpen() : dock.effectiveInspectorOpen()} onToggleInspector={toggleInspector}
+          inspectorSupported={inspectorSupported()} hideInspectorToggle={hideInspectorToggle()}
+          onNewSession={() => props.onNewSession()} title={headerTitle()} isRunning={isRunning()} route={props.route}
+          sessions={props.sessions} activeSessionId={props.activeSessionId} dismissedSessionTabIds={dismissedTabIds()}
+          onSelectSession={handleSelectSession} onDismissSessionTab={handleDismissSessionTab}
+        />
+      </If>
 
       <If when={!isCompact()}>
         <View style={workbenchBodyStyle()}>
@@ -301,7 +291,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
             handleStyle={splitHandleStyle()}
             renderHandle={(ctx) => {
               const isRightHandle = dock.effectiveInspectorOpen() && ctx.index === 1;
-              return <View testID={isRightHandle ? "rail-resize" : "sidebar-resize"} style={resizeHandleGripStyle("horizontal")} />;
+              return <View testID={isRightHandle ? "rail-resize" : "sidebar-resize"} style={resizeHandleGripStyle("horizontal", ctx.state)} />;
             }}
           >
             <ResizablePanel testID="workbench-left-panel" visible={true} fixed={true} size={dock.effectiveSidebarOpen() ? leftWidth() : ICON_RAIL_WIDTH} minSize={dock.effectiveSidebarOpen() ? PAGE.sidebarMin : ICON_RAIL_WIDTH} maxSize={dock.effectiveSidebarOpen() ? PAGE.sidebarMax : ICON_RAIL_WIDTH} onResize={(e) => { if (!dock.effectiveSidebarOpen()) return; const c = clampLeftSidebarWidth(e.size); leftWidth.set(c); saveLeftSidebarWidth(c); }} style={workbenchPanelCardStyle()}>
@@ -309,7 +299,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
                 when={dock.effectiveSidebarOpen()}
                 else={
                   <ShellPanelReveal side="left" testID="shell-rail-reveal">
-                    <SidebarIconRail route={props.route} onRouteChange={handleRouteChange} onNewSession={() => props.onNewSession()} onOpenCommandPalette={props.onOpenCommandPalette} sessions={props.sessions} onSelectSession={handleSelectSession} onExpandSidebar={toggleSidebar} />
+                    <SidebarIconRail route={props.route} onRouteChange={handleRouteChange} onNewSession={() => props.onNewSession()} onOpenCommandPalette={props.onOpenCommandPalette} sessions={props.sessions} onSelectSession={handleSelectSession} onExpandSidebar={toggleSidebar} titleBarSpacer={true} onOpenSettings={() => handleRouteChange("settings")} />
                   </ShellPanelReveal>
                 }
               >
@@ -319,7 +309,13 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
               </If>
             </ResizablePanel>
 
-            <ResizablePanel testID="workbench-center-panel" minSize={PAGE.stageMin} style={{ flex: 1, flexDirection: "column", minWidth: 0, minHeight: 0 }}>
+            <ResizablePanel testID="workbench-center-panel" minSize={PAGE.stageMin} style={centerColumnCardStyle()}>
+              <CenterTitleStrip
+                sidebarOpen={dock.effectiveSidebarOpen()} onToggleSidebar={toggleSidebar}
+                showInspectorToggle={inspectorHere() && !hideInspectorToggle()} inspectorOpen={dock.effectiveInspectorOpen()} onToggleInspector={toggleInspector}
+                route={props.route} sessions={props.sessions} activeSessionId={props.activeSessionId} dismissedSessionTabIds={dismissedTabIds()}
+                onSelectSession={handleSelectSession} onDismissSessionTab={handleDismissSessionTab} onNewSession={() => props.onNewSession()}
+              />
               <WorkbenchDockChrome
                 route={props.route}
                 activeSessionId={props.activeSessionId}
@@ -336,16 +332,19 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
                 visibleDockPanels={dock.visibleDockPanels()}
                 isTerminalOpen={dock.isTerminalOpen()}
                 onDockLayoutChange={handleMainDockLayoutChange}
-                onPanelDropOutside={handleMainDockDropOutside}
+                onPanelDropOutside={actions.dropOutside}
                 onDockDragActiveChange={(active) => workbenchWindowRegistry.setDockDragging(active)}
-                onDropSessionSplit={handleDropSessionSplit}
+                onDropSessionSplit={actions.dropSessionSplit}
+                onMergeSessionIntoPane={actions.mergeSession}
+                onPanelActivated={actions.panelActivated}
                 onSelectSession={handleSelectSession}
-                resolvePanelTitle={resolveDockPanelTitle}
+                resolvePanelTitle={actions.resolveTitle}
                 onSplitPanel={dock.splitDockPanel}
                 onTogglePanel={dock.toggleDockPanel}
-                onTearOutPanel={handleMainTearOutPanel}
-                onClosePanel={handleMainClosePanel}
+                onTearOutPanel={actions.tearOut}
+                onClosePanel={actions.close}
                 onToggleLocked={dock.toggleDockLocked}
+                onOpenRegistryPanel={actions.openRegistryPanel}
                 onRestoreDefault={handleRestoreDockDefault}
                 onToggleTerminal={dock.toggleTerminal}
                 onOpenRoute={handleRouteChange}
@@ -380,8 +379,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
 
       <If when={!isCompact()}>
         <StatusBar
-          settingsActive={props.route === "settings"}
-          onOpenSettings={() => handleRouteChange("settings")}
+          terminalOpen={dock.isTerminalOpen()} onToggleTerminal={dock.toggleTerminal}
           items={(props.statusBarItems ?? []).map((item) => item.id === "project" && workspaceLabel(item.label) !== item.label ? { ...item, label: workspaceLabel(item.label), detail: undefined } : item)}
         />
       </If>

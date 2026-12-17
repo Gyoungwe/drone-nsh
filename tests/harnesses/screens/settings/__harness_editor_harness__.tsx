@@ -55,7 +55,8 @@ function createStatefulHarnessApi(opts: {
   projectSeal: HarnessSealState | "skipped";
   slowFirstProjectMs?: number;
   includeProjectHistory?: boolean;
-}): HarnessConfigApi {
+  missingProjectDir?: boolean;
+}): HarnessConfigApi & { trust(): void } {
   let version = 1;
   let globalOverride: HarnessOverridePayload = {
     promptFragments: [
@@ -217,9 +218,16 @@ function createStatefulHarnessApi(opts: {
   let getCount = 0;
 
   return {
+    trust: () => {
+      opts.projectTrusted = true;
+      if (projectSeal === "skipped") projectSeal = "ok";
+    },
     get: async (params) => {
       getCount += 1;
       const cwd = params?.projectCwd ?? null;
+      if (opts.missingProjectDir && cwd) {
+        throw new Error(`ENOENT: no such file or directory, realpath '${cwd}'`);
+      }
       if (getCount === 1 && opts.slowFirstProjectMs && cwd !== "/lab/project-b") {
         await new Promise((resolve) => setTimeout(resolve, opts.slowFirstProjectMs));
       }
@@ -299,6 +307,7 @@ export default function HarnessEditorHarness() {
     slowFirstProjectMs?: number;
     includeProjectHistory?: boolean;
     enableSwitchControls?: boolean;
+    missingProjectDir?: boolean;
   };
 
   setLanguage(params.language ?? "zh");
@@ -308,14 +317,28 @@ export default function HarnessEditorHarness() {
   const activeCwd = signal<string | null>(initialCwd);
 
   const client = createMockFixtureDriver({ streamChunkDelayMs: 5 }) as DroneClientWithHarnessConfig;
-  (client as { harnessConfig?: HarnessConfigApi }).harnessConfig = createStatefulHarnessApi({
+  const harnessApi = createStatefulHarnessApi({
     projectTrusted,
     projectCwd: initialCwd,
     globalSeal: params.globalSeal ?? "ok",
     projectSeal: params.projectSeal ?? "ok",
     slowFirstProjectMs: params.slowFirstProjectMs,
     includeProjectHistory: params.includeProjectHistory,
+    missingProjectDir: params.missingProjectDir,
   });
+  (client as { harnessConfig?: HarnessConfigApi }).harnessConfig = harnessApi;
+  // Project list for the inline "trust this project" action: trusting flips the harness layer too.
+  let trusted = projectTrusted;
+  const project = () => ({ id: "proj-lung", name: "Lung-gut axis", cwd: `${initialCwd ?? ""}/`, trusted, archived: false });
+  const ops = client.ops as unknown as Record<string, unknown>;
+  ops.listProjects = async () => [project()];
+  ops.updateProject = async (_id: string, patch: { trusted?: boolean }) => {
+    if (patch.trusted) {
+      trusted = true;
+      harnessApi.trust();
+    }
+    return project();
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: palette().canvas }}>

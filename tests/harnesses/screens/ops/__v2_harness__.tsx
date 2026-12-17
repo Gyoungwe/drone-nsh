@@ -4,7 +4,7 @@ import { type ConnectionState } from "../../../../src/client";
 import { language } from "../../../../src/i18n";
 import { V2Button } from "../../../../src/primitives";
 import { applyDroneTheme, palette, type InsectId } from "../../../../src/theme";
-import { ExtensionsSettingsScreen, type SettingsTabId } from "../../../../src/screens/settings";
+import { ExtensionsSettingsScreen, ResourceLibraryScreen, type SettingsTabId } from "../../../../src/screens/settings";
 import { SquadronScheduleScreen, type SquadronTabId } from "../../../../src/screens/ops/SquadronScheduleScreen";
 
 export default function OpsSettingsV2Harness() {
@@ -29,7 +29,7 @@ export default function OpsSettingsV2Harness() {
       revision.update(n => n + 1);
     });
   }
-  const mode = signal<"squadron" | "settings">("squadron");
+  const mode = signal<"squadron" | "settings" | "resources">("squadron");
   const squadronTab = signal<SquadronTabId>("bots");
   const settingsTab = signal<SettingsTabId>("models");
   const connectionState = signal<ConnectionState>("connected");
@@ -70,6 +70,14 @@ export default function OpsSettingsV2Harness() {
           >
             Settings
           </V2Button>
+          <V2Button
+            testID="v2-open-resources"
+            size="xs"
+            variant={mode() === "resources" ? "primary" : "secondary"}
+            onPress={() => mode.set("resources")}
+          >
+            Resources
+          </V2Button>
         </View>
         <View style={{ flexDirection: "row", gap: 10 }}>
           <Text testID="v2-lang">{`lang:${language()}`}</Text>
@@ -105,6 +113,10 @@ export default function OpsSettingsV2Harness() {
             lastEvent.set(`models:${list.length}`);
           }}
         />
+      </If>
+
+      <If when={mode() === "resources"}>
+        <ResourceLibraryScreen client={client} connectionState={connectionState()} />
       </If>
     </View>
   );

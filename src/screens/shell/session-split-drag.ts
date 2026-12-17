@@ -15,6 +15,36 @@ export const activeSessionSplitDrag = signal<SessionSplitDragPayload | null>(nul
 /** Reactive signal holding the currently hovered split edge zone (if any). */
 export const activeSessionSplitEdge = signal<SplitEdgeZone | null>(null);
 
+/** Anchor panel of the pane whose merge zone the dragged session hovers (merge as a tab there). */
+export const activeSessionMergeTarget = signal<string | null>(null);
+
+let activeMergeHandler: ((payload: SessionSplitDragPayload, anchorPanel: string) => void) | null = null;
+
+export function registerSessionMergeDropHandler(
+  handler: (payload: SessionSplitDragPayload, anchorPanel: string) => void,
+): () => void {
+  activeMergeHandler = handler;
+  return () => { if (activeMergeHandler === handler) activeMergeHandler = null; };
+}
+
+/** Hover a pane's merge zone (clears any split edge: the two previews never show together). */
+export function setHoveredSessionMergeTarget(anchor: string | null): void {
+  if (anchor !== null && activeSessionSplitEdge() !== null) activeSessionSplitEdge.set(null);
+  if (activeSessionMergeTarget() !== anchor) activeSessionMergeTarget.set(anchor);
+}
+
+/** Complete an active session drag onto a pane's merge zone; `null` when no session drag was active. */
+export function consumeSessionMergeDrop(
+  anchor: string,
+  onMerge: (payload: SessionSplitDragPayload, anchorPanel: string) => void,
+): SessionSplitDragPayload | null {
+  const payload = activeSessionSplitDrag();
+  if (!payload) return null;
+  endSessionSplitDrag();
+  onMerge(payload, anchor);
+  return payload;
+}
+
 let pendingEndTimer: ReturnType<typeof setTimeout> | null = null;
 let activeDropHandler: ((payload: SessionSplitDragPayload, edge: SplitEdgeZone) => void) | null = null;
 
@@ -61,6 +91,7 @@ export function startSessionSplitDrag(payload: SessionSplitDragPayload): void {
 }
 
 export function setHoveredSessionSplitEdge(edge: SplitEdgeZone | null): void {
+  if (edge !== null && activeSessionMergeTarget() !== null) activeSessionMergeTarget.set(null);
   if (activeSessionSplitEdge() !== edge) {
     activeSessionSplitEdge.set(edge);
   }
@@ -70,6 +101,7 @@ export function endSessionSplitDrag(): void {
   cancelPendingEnd();
   if (activeSessionSplitDrag() !== null) activeSessionSplitDrag.set(null);
   if (activeSessionSplitEdge() !== null) activeSessionSplitEdge.set(null);
+  if (activeSessionMergeTarget() !== null) activeSessionMergeTarget.set(null);
 }
 
 /**
@@ -109,7 +141,10 @@ export function sessionDragSourceProps(
         pendingEndTimer = null;
         if (activeSessionSplitDrag()?.sessionId !== current.sessionId) return;
         const hoveredEdge = activeSessionSplitEdge();
-        if (hoveredEdge && activeDropHandler) {
+        const mergeAnchor = activeSessionMergeTarget();
+        if (mergeAnchor && activeMergeHandler) {
+          consumeSessionMergeDrop(mergeAnchor, activeMergeHandler);
+        } else if (hoveredEdge && activeDropHandler) {
           consumeSessionSplitDrop(hoveredEdge, activeDropHandler);
         } else {
           endSessionSplitDrag();

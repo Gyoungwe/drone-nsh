@@ -184,9 +184,28 @@ test("拖宽右栏时阅读区最多 1040", async () => {
   await app.press("id:sidebar-session-open-sess-lung-gut-01");
   await app.press("id:review-later");
   await app.waitFor("id:conversation-message-list");
-  expect(app.layout("id:conversation-message-list")!.width).toBe(1040);
+  const list = app.layout("id:conversation-message-list")!;
+  const row = app.layout("id:conv-row-column-msg-u1")!;
+  expect(list.width > 1040).toBe(true);
+  // Reading width stays 1040: 1080 column minus the two 20pt scrollbar gutters.
+  expect(row.width).toBe(1080);
   await app.drag("id:rail-resize", { x: -100 });
   expect(app.layout("id:conversation-rail")!.width > 350).toBe(true);
+});
+
+test("会话 List 铺满窗格全宽，滚动条贴画布外缘且不压气泡", async () => {
+  const app = await open("../../../__app_harness__.tsx", { width: 1280, height: 820, platform: "macos" });
+  await app.press("id:sidebar-session-open-sess-lung-gut-01");
+  await app.press("id:review-later");
+  await app.waitFor("id:conversation-message-list");
+  const screen = (app.layout("id:dock-conversation-sess-lung-gut-01") ?? app.layout("id:screen-conversation"))!;
+  const list = app.layout("id:conversation-message-list")!;
+  const row = app.layout("id:conv-row-column-msg-u1")!;
+  // The list spans the whole pane (no 16pt side inset), so its scrollbar rides the canvas edge.
+  expect(list.x).toBe(screen.x);
+  expect(list.width).toBe(screen.width);
+  // Rows keep a ≥20pt gutter on the right: the 5pt bar never reaches a bubble.
+  expect(list.x + list.width - (row.x + row.width - 20) >= 20).toBe(true);
 });
 
 test("附件失效时阻止发送，保留草稿并允许移除", async () => {
