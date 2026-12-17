@@ -183,6 +183,8 @@ function SwarmBoardMembersHarness() {
   const dockOpen = signal(false);
   const expandClicks = signal(0);
   const listeners = new Set<(event: DroneEvent | ResearchPlanUpdatedEvent) => void>();
+  const listCalls = signal(0);
+  const listenerCount = signal(0);
   let currentPlan = makeSwarmPlan();
 
   const client = {
@@ -204,13 +206,20 @@ function SwarmBoardMembersHarness() {
       sendToChild: async () => ({ messageId: "m-1" }),
     },
     researchPlans: {
-      listResearchPlans: async () => [currentPlan],
+      listResearchPlans: async () => {
+        listCalls.update(count => count + 1);
+        return [currentPlan];
+      },
       getResearchPlan: async (id: string) => (id === currentPlan.planId ? currentPlan : null),
     },
     events: {
       subscribe: (fn: (event: DroneEvent) => void) => {
         listeners.add(fn as (event: DroneEvent | ResearchPlanUpdatedEvent) => void);
-        return () => listeners.delete(fn as (event: DroneEvent | ResearchPlanUpdatedEvent) => void);
+        listenerCount.set(listeners.size);
+        return () => {
+          listeners.delete(fn as (event: DroneEvent | ResearchPlanUpdatedEvent) => void);
+          listenerCount.set(listeners.size);
+        };
       },
     },
   } as unknown as DroneClientWithResearchPlans as DroneClient;
@@ -293,6 +302,7 @@ function SwarmBoardMembersHarness() {
               onOpenResearchPlan={() => expandClicks.update((n) => n + 1)}
             />
             <Text testID="dock-conversation-alive">Conversation stays mounted</Text>
+            <Text>{`sync:${listCalls()}:${listenerCount()}`}</Text>
           </View>
           <If when={dockOpen()}>
             <SwarmSideDockPane

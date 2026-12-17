@@ -209,7 +209,7 @@ export function PluginBundlePreviewCard(props: PluginBundlePreviewCardProps) {
                             testID={`plugin-bundle-mcp-exposure-${srv().name}`}
                             tone={exposureTone()}
                           >
-                            {activeExposure()}
+                            {waveC3T(activeExposure() === "codemode" ? "bundleExposureCodemode" : "bundleExposureDeferred")}
                           </MetaTag>
                         </If>
                         <If when={!isBlocked() && !props.readOnly && !props.options.installMcp()}>

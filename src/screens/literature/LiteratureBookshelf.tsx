@@ -2,7 +2,8 @@ import { List, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { LiteratureRecord } from "../../client";
 import { literatureDragSourceProps } from "../../lib/literature-drag";
-import { Checkbox, EmptyState, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { Checkbox, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { LiteratureEmptyState } from "./LiteratureEmptyState";
 import { BOOK_SPINE_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { formatPaperYear } from "./bibtex";
 import { chunkBookshelfRows, resolveBookshelfColumns, type PaperShelfRow } from "./bookshelf-rows";
@@ -80,36 +81,12 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
             backgroundColor: palette().surface,
           }}
         >
-          <EmptyState
+          <LiteratureEmptyState
             testID="lit-bookshelf-empty"
-            title={lt("lit.emptyTable")}
-            hint={props.hasActiveFilter ? lt("lit.emptySearchHint") : undefined}
-            action={
-              props.hasActiveFilter ? (
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 6 }}>
-                  <If when={Boolean(props.onClearFilters)}>
-                    <V2Button
-                      variant="secondary"
-                      size="sm"
-                      testID="lit-empty-clear-btn"
-                      onPress={props.onClearFilters}
-                    >
-                      {lt("lit.emptyClearFilters")}
-                    </V2Button>
-                  </If>
-                  <If when={Boolean(props.searchQuery?.trim()) && Boolean(props.onOnlineImport)}>
-                    <V2Button
-                      variant="primary"
-                      size="sm"
-                      testID="lit-empty-online-import-btn"
-                      onPress={() => props.onOnlineImport?.(props.searchQuery!.trim())}
-                    >
-                      {lt("lit.emptyOnlineImport")}
-                    </V2Button>
-                  </If>
-                </View>
-              ) : undefined
-            }
+            hasActiveFilter={props.hasActiveFilter}
+            searchQuery={props.searchQuery}
+            onClearFilters={props.onClearFilters}
+            onOnlineImport={props.onOnlineImport}
           />
         </View>
       </If>

@@ -15,7 +15,7 @@ const WAVE_C3_STRINGS = {
     en: "Composite Plugin",
   },
   bundleSkillsSection: {
-    zh: "将落盘的科研技能（skills/）",
+    zh: "待安装的科研技能",
     en: "Research Skills to Install (skills/)",
   },
   bundleSkillFiles: {
@@ -23,7 +23,7 @@ const WAVE_C3_STRINGS = {
     en: "{count} files",
   },
   bundleMcpSection: {
-    zh: "将接入的 MCP 连接器（.mcp.json）",
+    zh: "待接入的 MCP 服务",
     en: "MCP Connectors to Register (.mcp.json)",
   },
   bundleSyncMcpLabel: {
@@ -31,20 +31,20 @@ const WAVE_C3_STRINGS = {
     en: "Sync MCP configuration",
   },
   bundleExposureLabel: {
-    zh: "默认暴露模式",
+    zh: "默认调用方式",
     en: "Default Exposure",
   },
   bundleExposureDeferred: {
-    zh: "按需调用 (deferred)",
-    en: "deferred",
+    zh: "按需调用",
+    en: "On demand",
   },
   bundleExposureCodemode: {
-    zh: "代码模式 (codemode)",
-    en: "codemode",
+    zh: "代码模式",
+    en: "Code mode",
   },
   bundleExposureHint: {
-    zh: "零信任策略仅允许 deferred / codemode，禁止直连注入",
-    en: "Zero-trust policy allows deferred / codemode only (no direct injection)",
+    zh: "零信任策略仅支持按需调用或代码模式，禁止直连注入",
+    en: "Zero-trust policy allows only on-demand calls or code mode (no direct injection)",
   },
   bundleMcpBlockedFallback: {
     zh: "安全闸门已拦截",

@@ -248,6 +248,8 @@ test("ResearchPlanPanel full UI: host protocol, blind redaction, DAG graph, Suba
   expect(initialText).not.toContain("JSONL");
   expect(initialText).toContain("68.5k / 200.0k");
   expect(initialText).toContain("ev-plan-42");
+  expect(initialText).toContain("未受污染 · 已冻结");
+  expect(initialText).not.toContain("tainted");
   expect(initialText).toContain("pbmc2025.pdf · p.14 · L22-28");
   expect(app.shows("id:param-card-T3")).toBe(true);
   expect(app.shows("id:blocker-card-T6")).toBe(true);

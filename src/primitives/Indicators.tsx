@@ -194,17 +194,17 @@ export interface MetaTagProps {
  * Read-only monospace metadata / wiki-link tag (`RADIUS.tag` = 6px).
  */
 export function MetaTag(props: MetaTagProps) {
-  const tone = props.tone ?? "default";
+  const tone = () => props.tone ?? "default";
   const borderColor = () => {
     const p = palette();
-    if (tone === "accent") return p.stream.mid;
-    if (tone === "warn") return p.warn;
+    if (tone() === "accent") return p.stream.mid;
+    if (tone() === "warn") return p.warn;
     return p.border;
   };
   const textColor = () => {
     const p = palette();
-    if (tone === "accent") return p.ok;
-    if (tone === "warn") return p.warn;
+    if (tone() === "accent") return p.ok;
+    if (tone() === "warn") return p.warn;
     return p.inkMuted;
   };
 

@@ -4,6 +4,7 @@ import type { ResearchParamCardView, ResearchTicketSnapshot } from "../../client
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
 import { MetaTag, StatusChip, UiIcon, V2Button } from "../../primitives";
+import { taintLabel } from "./taint-label";
 import { assistantName, palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import {
   basenamePath,
@@ -65,21 +66,14 @@ export function ParameterCardView(props: ParameterCardViewProps) {
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           <If when={!isolated()}>
-            <View
+            <MetaTag
               testID={`param-card-freeze-badge-${props.ticket.id}`}
-              style={{
-                paddingHorizontal: 7,
-                paddingVertical: 2,
-                borderRadius: RADIUS.tag,
-                backgroundColor: isFrozen() ? p().okSurface : p().warnSurface,
-              }}
+              tone={isFrozen() && !props.ticket.tainted ? "accent" : "warn"}
             >
-              <Text style={{ fontSize: 11, fontWeight: "600", color: isFrozen() ? p().ok : p().warn, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                {isFrozen()
-                  ? `${isZh() ? "已冻结 untainted" : "Frozen untainted"} · ${truncateText(frozenId(), 24)} #${frozenSha()}`
-                  : (isZh() ? "待人确认冻结 · 冻结后下游保持 untainted" : "Pending approval · freeze keeps compute untainted")}
-              </Text>
-            </View>
+              {isFrozen()
+                ? taintLabel(props.ticket.tainted, isZh(), `${truncateText(frozenId(), 24)} #${frozenSha()}`)
+                : (isZh() ? "待确认冻结 · 冻结后下游保持未受污染" : "Pending approval · freeze keeps compute untainted")}
+            </MetaTag>
           </If>
           <If when={!isolated() && Boolean(props.ticket.childSessionId && props.onOpenChildSession)}>
             <V2Button
@@ -273,23 +267,9 @@ export function ResearchTicketRow(props: ResearchTicketRowProps) {
           <If when={Boolean(props.ticket.assigneeBotId)}>
             <MetaTag>{assistantName(props.ticket.assigneeBotId!, isZh())}</MetaTag>
           </If>
-          <View
-            testID={`ticket-taint-badge-${props.ticket.id}`}
-            style={{
-              paddingHorizontal: 6,
-              paddingVertical: 1,
-              borderRadius: RADIUS.tag,
-              backgroundColor: props.ticket.tainted ? p().warnSurface : p().okSurface,
-            }}
-          >
-            <Text style={{ fontSize: 10.5, fontWeight: "600", color: props.ticket.tainted ? p().warn : p().ok }}>
-              {props.ticket.tainted
-                ? "tainted"
-                : frozenRef()
-                  ? (frozenSha() ? `untainted (frozen #${frozenSha()})` : "untainted (frozen)")
-                  : "untainted"}
-            </Text>
-          </View>
+          <MetaTag testID={`ticket-taint-badge-${props.ticket.id}`} tone={props.ticket.tainted ? "warn" : "accent"}>
+            {taintLabel(props.ticket.tainted, isZh(), frozenRef() ? (frozenSha() ? `#${frozenSha()}` : "") : undefined)}
+          </MetaTag>
           <If when={props.ticket.reworkRound > 0 || props.ticket.kind === "question" || props.ticket.kind === "blocker"}>
             <MetaTag>{`${isZh() ? "返工" : "Rework"} ${props.ticket.reworkRound}/${props.ticket.maxReworkRounds}`}</MetaTag>
           </If>
