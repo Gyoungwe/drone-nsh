@@ -20,6 +20,8 @@ type Choice = NonNullable<FastBrainStatus["mode"]> | "off";
 export function TaskAssistance(props: {
   client: DroneClient;
   connected: boolean;
+  /** Card heading; defaults to the task-assistance section title. */
+  title?: string;
   onStatusChange?: (status: FastBrainStatus) => void;
 }) {
   const keyError = signal<ViewRef | null>(null);
@@ -248,7 +250,7 @@ export function TaskAssistance(props: {
   return (
     <SettingsSectionCard
       testID="settings-fastbrain-card"
-      title={t("sectionFastBrain")}
+      title={props.title ?? t("sectionFastBrain")}
       trailing={
         <If when={status()?.installed}>
           <StatusChip testID="settings-fastbrain-status" tone={needsKey() ? "warn" : status()?.mode ? "ok" : "idle"}>

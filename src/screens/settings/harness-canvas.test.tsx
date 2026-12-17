@@ -89,7 +89,8 @@ describe("Item #544 round 3: Harness pipeline canvas", () => {
     await app.press("id:harness-fragment-up-1");
     await app.waitUntil(() => {
       const t = app.texts();
-      return t.indexOf("可重复性") >= 0 && t.indexOf("可重复性") < t.indexOf("统计置信区间");
+      // The editor lane renders after the built-in inventory, so compare the last occurrences.
+      return t.lastIndexOf("可重复性") >= 0 && t.lastIndexOf("可重复性") < t.lastIndexOf("统计置信区间");
     });
     expect(app.shows("id:harness-fragment-down-0")).toBe(true);
 
@@ -98,6 +99,8 @@ describe("Item #544 round 3: Harness pipeline canvas", () => {
     await app.waitUntil(() => !app.shows("id:harness-dirty-badge"));
     // Saved order survives the refreshed snapshot.
     const t = app.texts();
+    expect(t.lastIndexOf("可重复性")).toBeLessThan(t.lastIndexOf("统计置信区间"));
+    // The inventory lists the saved override in the same order.
     expect(t.indexOf("可重复性")).toBeLessThan(t.indexOf("统计置信区间"));
   });
 });

@@ -120,7 +120,7 @@ export function createAppStatusBar(
         align: "right",
         label: fbLabel,
         tone: state.needsJevKey() ? "warn" : fbOn ? "ok" : "neutral",
-        onPress: () => nav.openSettings("fastbrain"),
+        onPress: () => nav.openSettings("about"),
         testID: "statusbar-fastbrain",
       },
       {

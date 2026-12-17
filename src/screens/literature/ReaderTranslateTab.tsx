@@ -98,8 +98,8 @@ export function ReaderTranslateTab(props: ReaderTranslateTabProps) {
           style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, lineHeight: 17 }}
         >
           {language() === "zh"
-            ? "暂无已启用模型，请在「扩展与设置 → 模型与提供商」中勾选至少一个模型。"
-            : "No enabled models. Enable at least one model in Settings → Models & Providers."}
+            ? "暂无已启用模型，请在「设置 → 模型」中勾选至少一个模型。"
+            : "No enabled models. Enable at least one model in Settings → Models."}
         </Text>
       </If>
 

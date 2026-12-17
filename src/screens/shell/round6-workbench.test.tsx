@@ -69,8 +69,8 @@ test("one shortcut table drives the native menu, ⌘K and the shell handlers (�
   expect(runWorkbenchCommand("terminal")).toBe(false);
 });
 
-test("settings keeps five domains; skills and ACP/MCP requests resolve to 资源库 shelves", () => {
-  expect(buildSettingsNavItems({ enabledModels: 2 }).map((i) => i.id)).toEqual(["models", "usage", "fastbrain", "harness", "sync"]);
+test("settings keeps six domains; skills and ACP/MCP requests resolve to 资源库 shelves", () => {
+  expect(buildSettingsNavItems({ enabledModels: 2 }).map((i) => i.id)).toEqual(["appearance", "models", "usage", "sync", "harness", "about"]);
   expect(resourceTabForSettingsTab("skills")).toBe("skills");
   expect(resourceTabForSettingsTab("integrations")).toBe("integrations");
   expect(resourceTabForSettingsTab("models")).toBeNull();

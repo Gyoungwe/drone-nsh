@@ -45,8 +45,8 @@ test("S3-32b: DroneApp 5-domain settings eliminates right-rail ghost leak, suppo
   // Back to settings › General & Task Assistance -> zero ghost leak
   await app.press("id:sidebar-system-settings");
   await app.waitFor("id:settings-left-nav");
-  await app.press("id:settings-nav-fastbrain");
-  await app.waitFor("id:settings-tab-fastbrain");
+  await app.press("id:settings-nav-about");
+  await app.waitFor("id:settings-tab-about");
   expect(app.shows("id:workbench-inspector")).toBe(false);
 
   // Switch to Link & Sync -> zero ghost leak
@@ -75,11 +75,11 @@ test("S3-32b: Narrow viewport (<720px stage) renders compact top switcher with z
 
 test("S3-32b: Provider logout with confirmation, context window 128K/200K/1M presets, and multi-subscription quota switch", async () => {
   const app = await open("../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", { width: 1120, height: 860, platform: "macos" });
-  await app.waitFor("id:settings-quota-strip");
-
-  // Switch quota subscription from Anthropic (78%) to Google (91%)
-  await app.press("id:settings-quota-switch-1");
-  await app.waitUntil(() => app.texts().includes("91%"));
+  // Each subscription's quota sits inside its own provider card (Anthropic 78%, Google 91%)
+  await app.waitFor("id:settings-provider-quota-anthropic");
+  await app.waitFor("id:settings-provider-quota-google");
+  expect(app.shows("id:settings-provider-quota-anthropic >> 78%")).toBe(true);
+  expect(app.shows("id:settings-provider-quota-google >> 91%")).toBe(true);
 
   // Quick preset 200K on DeepSeek R1 (expand default-collapsed provider first)
   await app.press("id:provider-collapse-deepseek");
@@ -151,7 +151,7 @@ test("S3-32b: Local Laya HuggingFace 1-click install / progress / uninstall / im
     platform: "macos",
     host: { params: { layaInitial: "not_installed" } },
   });
-  await app.press("id:settings-nav-fastbrain");
+  await app.press("id:settings-nav-about");
   await app.waitFor("id:settings-local-laya-panel");
   await app.waitFor("id:laya-install-btn");
 

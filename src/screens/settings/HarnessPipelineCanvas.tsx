@@ -12,6 +12,8 @@ import {
 } from "./harness-canvas-helpers";
 import { shortHash } from "./harness-helpers";
 import { harnessT } from "./harness-strings";
+import { settingsCardStyle } from "./SettingsSectionCard";
+import { iaT } from "./strings-ia";
 
 export interface HarnessPipelineCanvasProps {
   snapshot: HarnessConfigSnapshot;
@@ -46,12 +48,15 @@ export function HarnessPipelineCanvas(props: HarnessPipelineCanvasProps) {
     switch (node) {
       case "promptFragments": {
         const list = d.promptFragments ?? [];
-        if (list.length === 0) return harnessT("nodeInherit");
+        if (list.length === 0) return `${iaT("nodeBuiltin")} · ${iaT("fragmentsSummary", { count: props.snapshot.builtin.promptFragments.length + 1 })}`;
         return `${list.length} ${harnessT("nodeRules")} · ${list.filter((f) => f.enabled).length} ${harnessT("nodeRulesOn")}`;
       }
       case "domainAliases": {
         const entries = Object.values(d.domainAliases ?? {}).filter((t) => t.length > 0);
-        if (entries.length === 0) return harnessT("nodeInherit");
+        if (entries.length === 0) {
+          const builtinDomains = Object.keys(props.snapshot.builtin.domainAliases).length || props.snapshot.builtinDomainIds.length;
+          return `${iaT("nodeBuiltin")} · ${builtinDomains} ${harnessT("nodeDomains")}`;
+        }
         const kw = entries.reduce((sum, t) => sum + t.length, 0);
         return `${entries.length} ${harnessT("nodeDomains")} · ${kw} ${harnessT("nodeKeywords")}`;
       }
@@ -65,7 +70,7 @@ export function HarnessPipelineCanvas(props: HarnessPipelineCanvasProps) {
       }
       case "evaporation": {
         const n = pipelineNodeCount("evaporation", props.snapshot, d, props.numberInputs);
-        return n === 0 ? harnessT("nodeInherit") : `${n} ${harnessT("nodeThresholds")}`;
+        return n === 0 ? `${iaT("nodeBuiltin")} · ${iaT("paramsSummary", { count: Object.keys(props.snapshot.builtin.evaporation).length })}` : `${n} ${harnessT("nodeThresholds")}`;
       }
       case "effective": {
         const clamped = clampedCount(props.snapshot);
@@ -100,14 +105,7 @@ export function HarnessPipelineCanvas(props: HarnessPipelineCanvasProps) {
   return (
     <View
       testID="harness-pipeline-canvas"
-      style={{
-        padding: 12,
-        gap: 12,
-        borderRadius: RADIUS.overlay,
-        borderWidth: 1,
-        borderColor: palette().border,
-        backgroundColor: palette().surfaceSubtle,
-      }}
+      style={{ ...settingsCardStyle(), padding: 14, gap: 12 }}
     >
       <View testID="harness-scope-flow" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
         {flowChip(harnessT("flowGlobal"), props.scope === "global", "harness-flow-global", () => props.onSelectScope("global"))}
@@ -138,8 +136,8 @@ export function HarnessPipelineCanvas(props: HarnessPipelineCanvasProps) {
                     gap: 4,
                     borderRadius: RADIUS.control,
                     borderWidth: 1,
-                    borderColor: selected() ? palette().primary : palette().border,
-                    backgroundColor: palette().canvas,
+                    borderColor: selected() ? palette().primary : "transparent",
+                    backgroundColor: palette().surfaceSubtle,
                     ...motionTransition("colors", "micro"),
                   }}
                 >
@@ -155,6 +153,14 @@ export function HarnessPipelineCanvas(props: HarnessPipelineCanvasProps) {
                   <Text style={{ numberOfLines: 1, textOverflow: "ellipsis",  fontSize: 12, fontWeight: selected() ? "600" : "500", color: palette().ink }}>
                     {harnessNodeTitle(node())}
                   </Text>
+                  <If when={!isOutput()}>
+                    <Text
+                      testID={`harness-node-origin-${node()}`}
+                      style={{ fontSize: 10, fontWeight: "600", color: pipelineNodeCount(node(), props.snapshot, props.draft, props.numberInputs) > 0 ? palette().warn : palette().ok }}
+                    >
+                      {pipelineNodeCount(node(), props.snapshot, props.draft, props.numberInputs) > 0 ? iaT("nodeOverridden") : iaT("nodeBuiltin")}
+                    </Text>
+                  </If>
                   <Text testID={`harness-node-summary-${node()}`} style={{ numberOfLines: 1, textOverflow: "ellipsis",  fontSize: 11, color: palette().inkMuted }}>
                     {summary(node())}
                   </Text>

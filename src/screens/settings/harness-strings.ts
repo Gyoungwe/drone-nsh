@@ -2,8 +2,8 @@ import { language } from "../../i18n";
 import type { HarnessEvaporationKey, HarnessLayerSource } from "../../client";
 
 const ZH = {
-  navLabel: "规则与 Harness",
-  navShortLabel: "规则",
+  navLabel: "自定义",
+  navShortLabel: "自定义",
   scopeAria: "选择规则覆盖作用域",
   scopeGlobal: "全局覆盖（Global）",
   scopeProject: "当前项目（Project）",
@@ -72,7 +72,7 @@ const ZH = {
   resetModule: "重置当前模块",
   confirmResetModule: "确认重置模块",
   cancel: "取消",
-  effectiveTitle: "生效视图（Effective Harness）",
+  effectiveTitle: "生效视图",
   effectiveHashLabel: "生效指纹",
   warningsTitle: "配置校验提示",
   diffTitle: "与内置默认值的差异",
@@ -87,8 +87,8 @@ const ZH = {
   confirmRollbackBtn: "确认回滚",
   resetAllBtn: "恢复本层全部默认",
   confirmResetAllBtn: "确认恢复全部默认",
-  unavailableTitle: "当前连接未启用自定义 Harness 编辑器",
-  loadErrorFallback: "读取 Harness 配置失败，请稍后重试。",
+  unavailableTitle: "当前连接未启用自定义编辑器",
+  loadErrorFallback: "读取自定义配置失败，请稍后重试。",
   saveSuccess: "已保存本层覆盖并重新计算生效指纹。",
   resealSuccess: "已以当前编辑重新签封并保存。",
   resetModuleSuccess: "已重置当前模块覆盖。",
@@ -117,8 +117,8 @@ const ZH = {
 } as const;
 
 const EN: Record<keyof typeof ZH, string> = {
-  navLabel: "Rules & Harness",
-  navShortLabel: "Rules",
+  navLabel: "Customize",
+  navShortLabel: "Custom",
   scopeAria: "Select harness override scope",
   scopeGlobal: "Global Override",
   scopeProject: "Project Override",
@@ -187,7 +187,7 @@ const EN: Record<keyof typeof ZH, string> = {
   resetModule: "Reset Module",
   confirmResetModule: "Confirm Reset",
   cancel: "Cancel",
-  effectiveTitle: "Effective Harness View",
+  effectiveTitle: "Effective View",
   effectiveHashLabel: "Fingerprint",
   warningsTitle: "Validation Warnings",
   diffTitle: "Diff vs Built-in Defaults",
@@ -202,7 +202,7 @@ const EN: Record<keyof typeof ZH, string> = {
   confirmRollbackBtn: "Confirm Rollback",
   resetAllBtn: "Reset Entire Layer",
   confirmResetAllBtn: "Confirm Full Reset",
-  unavailableTitle: "Custom Harness Editor is not available on this connection",
+  unavailableTitle: "The Customize editor is not available on this connection",
   loadErrorFallback: "Failed to load harness configuration.",
   saveSuccess: "Saved layer override and refreshed effective fingerprint.",
   resealSuccess: "Resealed and saved current edits.",

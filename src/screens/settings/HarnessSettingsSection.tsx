@@ -12,6 +12,7 @@ import {
 } from "../../client";
 import { InlineBanner } from "../../primitives";
 import { palette } from "../../theme";
+import { HarnessBuiltinInventory } from "./HarnessBuiltinInventory";
 import { HarnessEditorPane } from "./HarnessEditorPane";
 import { HarnessEffectivePane } from "./HarnessEffectivePane";
 import { HarnessPipelineCanvas } from "./HarnessPipelineCanvas";
@@ -28,6 +29,7 @@ import {
 } from "./harness-helpers";
 import { harnessT } from "./harness-strings";
 import { extractErrorMessage } from "./helpers";
+import { iaT } from "./strings-ia";
 
 export interface HarnessSettingsSectionProps {
   client: DroneClient;
@@ -263,6 +265,10 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
 
   return (
     <View testID="harness-settings-section" style={{ gap: 12 }}>
+      <View testID="harness-page-header" style={{ gap: 2 }}>
+        <Text style={{ fontSize: 16, fontWeight: "600", color: palette().ink }}>{iaT("customizeTitle")}</Text>
+        <Text style={{ fontSize: 12, color: palette().inkMuted }}>{iaT("customizeSubtitle")}</Text>
+      </View>
       <If when={!api()}>
         <InlineBanner testID="harness-unavailable" tone="warn" title={harnessT("unavailableTitle")} />
       </If>
@@ -310,6 +316,8 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
           }}
           onSelectScope={switchScope}
         />
+
+        <HarnessBuiltinInventory snapshot={snapshot()!} />
 
         <View
           testID="harness-workbench-grid"

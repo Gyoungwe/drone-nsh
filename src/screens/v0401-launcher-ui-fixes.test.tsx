@@ -85,7 +85,7 @@ test("P1-1: Antigravity google-antigravity alias matches models & Local Laya but
   await app.waitFor("id:settings-model-toggle-gemini-3.1-pro");
 
   // Switch to General & Task Assistance -> not-installed shows one-click install button
-  await app.press("id:settings-nav-fastbrain");
+  await app.press("id:settings-nav-about");
   await app.waitFor("id:settings-local-laya-panel");
   await app.waitFor("id:laya-install-btn");
 
@@ -109,8 +109,8 @@ test("P1-1: Local Laya ready state renders test connection and uninstall buttons
 
   await app.waitFor("id:screen-home");
   await app.press("id:sidebar-system-settings");
-  await app.waitFor("id:settings-nav-fastbrain");
-  await app.press("id:settings-nav-fastbrain");
+  await app.waitFor("id:settings-nav-about");
+  await app.press("id:settings-nav-about");
   await app.waitFor("id:settings-local-laya-panel");
   await app.waitFor("id:fastbrain-test-btn");
   await app.waitFor("id:laya-uninstall-btn");

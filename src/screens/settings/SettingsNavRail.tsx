@@ -3,7 +3,7 @@ import { Button, Input } from "nsh/base";
 import { fieldStyle, UnderlineTabs, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import type { SettingsDomainId } from "./helpers";
-import { harnessT } from "./harness-strings";
+import { iaT } from "./strings-ia";
 import { settingsT } from "./strings";
 
 /** Shared geometry of the settings pane (rail flush left, content fills the rest). */
@@ -24,16 +24,17 @@ export interface SettingsNavItem {
 }
 
 /**
- * The five settings domains in rail order, with live counts where they help. Skills & extensions and
- * ACP & MCP live in the sidebar's 资源库 (Resources) page now.
+ * The six settings domains in rail order, with live counts where they help. Skills & extensions and
+ * ACP & MCP live in the sidebar's 资源库 (Resources) page.
  */
 export function buildSettingsNavItems(counts: { readonly enabledModels: number }): SettingsNavItem[] {
   return [
-    { id: "models", label: settingsT("navModels"), shortLabel: settingsT("navModelsShort"), badge: counts.enabledModels },
-    { id: "usage", label: settingsT("navUsage"), shortLabel: settingsT("navUsageShort") },
-    { id: "fastbrain", label: settingsT("navGeneral"), shortLabel: settingsT("navGeneralShort") },
-    { id: "harness", label: harnessT("navLabel"), shortLabel: harnessT("navShortLabel") },
-    { id: "sync", label: settingsT("navSync"), shortLabel: settingsT("navSyncShort") },
+    { id: "appearance", label: iaT("navAppearance"), shortLabel: iaT("navAppearanceShort") },
+    { id: "models", label: iaT("navModels"), shortLabel: iaT("navModelsShort"), badge: counts.enabledModels },
+    { id: "usage", label: iaT("navUsage"), shortLabel: iaT("navUsageShort") },
+    { id: "sync", label: iaT("navSync"), shortLabel: iaT("navSyncShort") },
+    { id: "harness", label: iaT("navCustomize"), shortLabel: iaT("navCustomizeShort") },
+    { id: "about", label: iaT("navAbout"), shortLabel: iaT("navAboutShort") },
   ];
 }
 

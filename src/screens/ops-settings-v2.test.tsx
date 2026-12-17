@@ -205,11 +205,13 @@ test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quot
 
   // DOMAIN 4: General & Task Assistance (back in settings)
   await app.press("id:v2-open-settings");
-  await app.press("id:settings-nav-fastbrain");
-  await app.waitFor("id:settings-tab-fastbrain");
+  await app.press("id:settings-nav-about");
+  await app.waitFor("id:settings-tab-about");
   await app.waitFor("id:assistance-mode");
   await app.press("id:assistance-mode >> 关闭");
   await app.waitUntil(() => app.texts().includes("fb:off"));
+  await app.press("id:settings-nav-appearance");
+  await app.waitFor("id:settings-language-seg");
   await app.press("English");
   await app.waitUntil(() => app.texts().includes("lang:en"));
   await app.press("简体中文");
@@ -257,8 +259,8 @@ async function openAssistance(assistance = "installed") {
     width: 1120, height: 820, platform: "macos", host: { params: { assistance } },
   });
   await app.press("id:v2-open-settings");
-  await app.press("id:settings-nav-fastbrain");
-  await app.waitFor("id:settings-section-session");
+  await app.press("id:settings-nav-about");
+  await app.waitFor("id:settings-tab-about");
   return app;
 }
 
@@ -269,6 +271,9 @@ test("optional task assistance is absent without hiding session preferences", as
   expect(app.texts().join(" ").toLowerCase()).not.toContain("fastbrain");
   expect(app.shows("id:assistance-mode")).toBe(false);
   expect(app.shows("id:assistance-key")).toBe(false);
+  // Session preferences live under 外观 and stay available without task assistance.
+  await app.press("id:settings-nav-appearance");
+  await app.waitFor("id:settings-section-session");
 });
 
 test("Jev accepts a key on submit, shows only its presence, and clears it independently of mode", async () => {
@@ -299,7 +304,7 @@ test("Jev accepts a key on submit, shows only its presence, and clears it indepe
   expect(app.value("id:assistance-key")).toBe("");
   expect(app.shows("id:assistance-key-set")).toBe(false);
   await app.press("id:settings-nav-sync");
-  await app.press("id:settings-nav-fastbrain");
+  await app.press("id:settings-nav-about");
   await app.waitFor("id:assistance-key");
   expect(app.value("id:assistance-key")).toBe("");
 });

@@ -123,6 +123,7 @@ export function squadronTabToUsageKey(tab: SquadronTabId): string {
 export function settingsTabToUsageKey(tab: SettingsTabId): string {
   switch (tab) {
     case "rules":
+    case "customize":
     case "harness":
       return "tab:settings:harness";
     case "skills":
@@ -135,8 +136,12 @@ export function settingsTabToUsageKey(tab: SettingsTabId): string {
     case "usage":
     case "stats":
       return "tab:settings:usage";
+    case "appearance":
+    case "general":
+      return "tab:settings:appearance";
+    case "about":
     case "fastbrain":
-      return "tab:settings:general";
+      return "tab:settings:about";
     case "sync":
       return "tab:settings:mobile";
     case "models":

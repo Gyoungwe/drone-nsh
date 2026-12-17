@@ -1,32 +1,24 @@
 import { signal, Storage, Text, View } from "nsh";
-import type {
-  AccountQuotaProviderItem,
-  AccountQuotaSnapshot,
-  DroneClient,
-  ModelInfo,
-  ProviderAuthInfo,
-} from "../../client";
-import { canonicalProviderId, connectedModels, modelOptions, modelRef, providerTitle } from "../../client/model-options";
-import { language } from "../../i18n";
-import {
-  ActionChip,
-  EditorialModal,
-  Fold,
-  InlineBanner,
-  MetaTag,
-  ProviderLogo,
-  Select,
-  V2Button,
-} from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { clampPct, extractErrorMessage } from "./helpers";
-import { HiddenProvidersDrawer, ProviderCardHeader } from "./ProviderCardParts";
-import { ProviderModelVirtualList } from "./ProviderModelVirtualList";
+import type { AccountQuotaSnapshot, DroneClient, ModelInfo, ProviderAuthInfo } from "../../client";
+import { canonicalProviderId, connectedModels, modelOptions, providerTitle } from "../../client/model-options";
+import { EditorialModal, InlineBanner, V2Button } from "../../primitives";
+import { palette } from "../../theme";
+import { ModelDefaultsCard } from "./ModelDefaultsCard";
+import { createProviderActions } from "./provider-actions";
+import { HiddenProvidersDrawer } from "./ProviderCardParts";
+import { orphanQuotaEntries, ProviderQuotaStrip, quotaEntries, quotaForProvider } from "./ProviderQuotaStrip";
+import { ProviderSectionCard } from "./ProviderSectionCard";
+import { SETTINGS_CARD, SettingsSectionCard, settingsInsetStyle } from "./SettingsSectionCard";
 import { settingsT } from "./strings";
+import { iaT } from "./strings-ia";
 
 export interface ModelsProvidersSectionProps {
   readonly client: DroneClient;
   readonly quota: AccountQuotaSnapshot | null;
+  /** When the quota snapshot was last read (ms epoch). */
+  readonly quotaUpdatedAt?: number | null;
+  /** Re-reads subscription quota from the host; rejects on failure. */
+  readonly onRefreshQuota?: () => Promise<void>;
   readonly providers: readonly ProviderAuthInfo[];
   readonly models: readonly ModelInfo[];
   readonly defaultModel: string;
@@ -36,19 +28,6 @@ export interface ModelsProvidersSectionProps {
   readonly onModelsChange: (next: ModelInfo[]) => void;
   readonly onDefaultModelChange: (ref: string) => void;
   readonly onTranslationModelChange: (ref: string) => void;
-}
-
-interface ProviderTestResult {
-  readonly provider: string;
-  readonly ok: boolean;
-  readonly latencyMs: number;
-  readonly message: string;
-}
-
-interface SyncNotice {
-  readonly provider: string;
-  readonly added: number;
-  readonly total: number;
 }
 
 const EXPANDED_PROVIDERS_KEY = "drone.settings.expandedProviders";
@@ -65,21 +44,8 @@ function parseStringSet(raw: string | null): ReadonlySet<string> {
   }
 }
 
+/** 模型: default models card, then one single-layer card per provider with its own quota row. */
 export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
-  const isZh = () => language() === "zh";
-  const selectedQuotaIdx = signal(0);
-  const busyProvider = signal<string | null>(null);
-  const busyAction = signal<"authorize" | "logout" | null>(null);
-  const testingProvider = signal<string | null>(null);
-  const testResult = signal<ProviderTestResult | null>(null);
-  const syncingProvider = signal<string | null>(null);
-  const syncNotice = signal<SyncNotice | null>(null);
-  const logoutTarget = signal<ProviderAuthInfo | null>(null);
-  const statusNotice = signal<{ tone: "ok" | "err"; text: string } | null>(null);
-  const editingModelRef = signal<string | null>(null);
-  const ctxDraft = signal<string>("");
-  const visionDraft = signal<boolean>(false);
-  const savingModel = signal(false);
   const expandedProviders = signal<ReadonlySet<string>>(new Set());
   const hiddenProviders = signal<ReadonlySet<string>>(new Set());
   const hiddenDrawerOpen = signal<boolean>(false);
@@ -140,28 +106,6 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
     persistSet(HIDDEN_PROVIDERS_KEY, empty);
   };
 
-  const quotaEntries = (): AccountQuotaProviderItem[] => {
-    const q = props.quota;
-    if (!q || !q.accountName) return [];
-    if (q.providers && q.providers.length > 0) return [...q.providers];
-    return [
-      {
-        provider: q.provider,
-        accountName: q.accountName,
-        tier: q.tier ?? "Pro",
-        fiveHourRemainingPct: q.fiveHourRemainingPct,
-        sevenDayRemainingPct: q.sevenDayRemainingPct,
-      },
-    ];
-  };
-
-  const activeQuota = (): AccountQuotaProviderItem | null => {
-    const entries = quotaEntries();
-    if (entries.length === 0) return null;
-    const idx = Math.min(selectedQuotaIdx(), entries.length - 1);
-    return entries[idx] ?? entries[0] ?? null;
-  };
-
   const availableModels = () => connectedModels(props.models, props.providers);
   const enabledModelOpts = () => modelOptions(availableModels());
   const resolveEnabledModelValue = (...candidates: (string | undefined)[]) => {
@@ -171,8 +115,6 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
     }
     return opts[0]?.value ?? null;
   };
-  let defaultModelSeq = 0;
-  let translationModelSeq = 0;
 
   const query = () => props.searchQuery.trim().toLowerCase();
 
@@ -241,442 +183,44 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
     return matched.length > 0 ? matched : list;
   };
 
-  const handleDefaultModelChange = (ref: string) => {
-    if (!enabledModelOpts().some((o) => o.value === ref)) return;
-    const prev = props.defaultModel;
-    const seq = ++defaultModelSeq;
-    statusNotice.set(null);
-    props.onDefaultModelChange(ref);
-    void props.client.settings.patch({ defaultModel: ref }).catch((err) => {
-      if (seq !== defaultModelSeq) return;
-      props.onDefaultModelChange(prev);
-      statusNotice.set({
-        tone: "err",
-        text: extractErrorMessage(err, "保存默认模型失败", "Failed to save default model"),
-      });
-    });
-  };
+  const actions = createProviderActions({
+    client: () => props.client,
+    defaultModel: () => props.defaultModel,
+    translationModel: () => props.translationModel,
+    enabledModelRefs: () => enabledModelOpts().map((o) => o.value),
+    onProvidersChange: (next) => props.onProvidersChange(next),
+    onModelsChange: (next) => props.onModelsChange(next),
+    onDefaultModelChange: (ref) => props.onDefaultModelChange(ref),
+    onTranslationModelChange: (ref) => props.onTranslationModelChange(ref),
+    expandProvider,
+  });
 
-  const handleTranslationModelChange = (ref: string) => {
-    if (!enabledModelOpts().some((o) => o.value === ref)) return;
-    const prev = props.translationModel;
-    const seq = ++translationModelSeq;
-    statusNotice.set(null);
-    props.onTranslationModelChange(ref);
-    void props.client.settings.patch({ translationModel: ref }).catch((err) => {
-      if (seq !== translationModelSeq) return;
-      props.onTranslationModelChange(prev);
-      statusNotice.set({
-        tone: "err",
-        text: extractErrorMessage(err, "保存文献翻译模型失败", "Failed to save translation model"),
-      });
-    });
-  };
-
-  const handleAuthorize = async (provider: ProviderAuthInfo) => {
-    if (!props.client.settings.authorizeProvider) {
-      statusNotice.set({
-        tone: "err",
-        text: isZh() ? "当前后台暂不支持直接授权该供应商。" : "Provider authorization is unavailable in this host.",
-      });
-      return;
-    }
-    busyProvider.set(provider.provider);
-    busyAction.set("authorize");
-    statusNotice.set(null);
-    try {
-      const result = await props.client.settings.authorizeProvider(provider.provider, provider.authKind);
-      if (result && "ok" in result && result.ok === false) {
-        statusNotice.set({
-          tone: "err",
-          text: result.message?.trim() || (isZh() ? "供应商授权未完成" : "Provider authorization failed"),
-        });
-        return;
-      }
-      const [refreshedProviders, refreshedModels] = await Promise.all([
-        props.client.settings.listProviders(),
-        props.client.settings.listModels(),
-      ]);
-      props.onProvidersChange(refreshedProviders);
-      props.onModelsChange(refreshedModels);
-      expandProvider(provider.provider);
-      statusNotice.set({
-        tone: "ok",
-        text: settingsT("providerLoggedIn", { provider: providerTitle(provider.provider, provider.label) }),
-      });
-    } catch (err) {
-      statusNotice.set({
-        tone: "err",
-        text: extractErrorMessage(err, "供应商授权未完成", "Provider authorization failed"),
-      });
-    } finally {
-      busyProvider.set(null);
-      busyAction.set(null);
-    }
-  };
-
-  const handleConfirmLogout = async () => {
-    const target = logoutTarget();
-    if (!target) return;
-    logoutTarget.set(null);
-    if (!props.client.settings.logoutProvider) {
-      statusNotice.set({
-        tone: "err",
-        text: isZh() ? "当前后台暂不支持登出操作。" : "Provider sign-out is unavailable in this host.",
-      });
-      return;
-    }
-    busyProvider.set(target.provider);
-    busyAction.set("logout");
-    statusNotice.set(null);
-    try {
-      const result = await props.client.settings.logoutProvider(target.provider);
-      if (result && typeof result === "object" && !Array.isArray(result) && "ok" in result && result.ok === false) {
-        statusNotice.set({
-          tone: "err",
-          text: isZh() ? "登出供应商失败" : "Failed to sign out provider",
-        });
-        return;
-      }
-      const [refreshedProviders, refreshedModels] = await Promise.all([
-        props.client.settings.listProviders(),
-        props.client.settings.listModels(),
-      ]);
-      props.onProvidersChange(refreshedProviders);
-      props.onModelsChange(refreshedModels);
-      statusNotice.set({
-        tone: "ok",
-        text: settingsT("providerLoggedOut", { provider: providerTitle(target.provider, target.label) }),
-      });
-    } catch (err) {
-      statusNotice.set({
-        tone: "err",
-        text: extractErrorMessage(err, "登出供应商失败", "Failed to sign out provider"),
-      });
-    } finally {
-      busyProvider.set(null);
-      busyAction.set(null);
-    }
-  };
-
-  const handleTestProvider = async (providerId: string) => {
-    testingProvider.set(providerId);
-    testResult.set(null);
-    statusNotice.set(null);
-    expandProvider(providerId);
-    try {
-      const res = await props.client.settings.testProvider(providerId);
-      testResult.set({
-        provider: providerId,
-        ok: res.ok,
-        latencyMs: res.latencyMs,
-        message: res.message,
-      });
-    } catch (err) {
-      testResult.set({
-        provider: providerId,
-        ok: false,
-        latencyMs: 0,
-        message: extractErrorMessage(err, "连通测试失败", "Connectivity probe failed"),
-      });
-    } finally {
-      testingProvider.set(null);
-    }
-  };
-
-  const handleSyncUpstream = async (providerId: string) => {
-    syncingProvider.set(providerId);
-    syncNotice.set(null);
-    statusNotice.set(null);
-    expandProvider(providerId);
-    try {
-      const res = await props.client.settings.syncUpstreamModels(providerId);
-      props.onModelsChange(res.models);
-      syncNotice.set({ provider: providerId, added: res.added, total: res.total });
-    } catch (err) {
-      statusNotice.set({
-        tone: "err",
-        text: extractErrorMessage(err, "同步上游模型列表失败", "Failed to sync upstream models"),
-      });
-    } finally {
-      syncingProvider.set(null);
-    }
-  };
-
-  const handleToggleModel = async (m: ModelInfo) => {
-    statusNotice.set(null);
-    try {
-      const next = await props.client.settings.toggleModelEnabled(modelRef(m), !(m.enabled === true));
-      props.onModelsChange(next);
-    } catch (err) {
-      statusNotice.set({
-        tone: "err",
-        text: extractErrorMessage(err, "切换模型状态失败", "Failed to toggle model"),
-      });
-    }
-  };
-
-  const openModelEditor = (m: ModelInfo) => {
-    const ref = modelRef(m);
-    if (editingModelRef() === ref) {
-      editingModelRef.set(null);
-      return;
-    }
-    editingModelRef.set(ref);
-    ctxDraft.set(String(m.contextWindow || ""));
-    visionDraft.set(Boolean(m.supportsVision));
-  };
-
-  const saveModelConfig = async (m: ModelInfo) => {
-    if (!props.client.settings.configureModel) {
-      statusNotice.set({
-        tone: "err",
-        text: isZh() ? "当前后台暂不支持自定义模型参数。" : "Model configuration is unavailable in this host.",
-      });
-      return;
-    }
-    const parsed = Number(ctxDraft().replace(/[_\s,]/g, ""));
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      statusNotice.set({
-        tone: "err",
-        text: isZh() ? "请输入大于 0 的上下文窗口 Token 数。" : "Enter a positive context window token count.",
-      });
-      return;
-    }
-    savingModel.set(true);
-    statusNotice.set(null);
-    try {
-      const next = await props.client.settings.configureModel(modelRef(m), {
-        contextWindow: Math.round(parsed),
-        supportsVision: visionDraft(),
-      });
-      props.onModelsChange(next);
-      editingModelRef.set(null);
-    } catch (err) {
-      statusNotice.set({
-        tone: "err",
-        text: extractErrorMessage(err, "保存模型参数失败", "Failed to update model configuration"),
-      });
-    } finally {
-      savingModel.set(false);
-    }
-  };
+  const quotas = () => quotaEntries(props.quota);
+  const orphanQuotas = () => orphanQuotaEntries(quotas(), props.providers.map((p) => p.provider));
 
   return (
-    <View testID="settings-tab-models" style={{ gap: 20 }}>
-      {/* 1. Subscription Quota Strip (supports multi-subscription switching) */}
-      <If when={activeQuota() !== null}>
-        <View
-          testID="settings-quota-strip"
-          style={{
-            backgroundColor: palette().surface,
-            borderRadius: RADIUS.panel,
-            borderWidth: 1,
-            borderColor: palette().border,
-            padding: 14,
-            gap: 10,
-          }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
-                {settingsT("sectionAccountQuota")}
-              </Text>
-              <MetaTag>{activeQuota()!.accountName}</MetaTag>
-              <Text style={{ fontSize: 11, color: palette().inkMuted }}>
-                {settingsT("subscriptionTier", { tier: activeQuota()!.tier ?? "Pro" })}
-              </Text>
-            </View>
-            <If when={quotaEntries().length > 1}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <Each of={quotaEntries()} key={(item) => `${item.provider ?? ""}-${item.accountName}`}>
-                  {(item, idx) => (
-                    <ActionChip
-                      testID={`settings-quota-switch-${idx()}`}
-                      label={item().provider ? providerTitle(item().provider!) : item().accountName}
-                      active={selectedQuotaIdx() === idx()}
-                      onPress={() => selectedQuotaIdx.set(idx())}
-                    />
-                  )}
-                </Each>
-              </View>
-            </If>
-          </View>
+    <View testID="settings-tab-models" style={{ gap: SETTINGS_CARD.stackGap }}>
+      <ModelDefaultsCard
+        options={enabledModelOpts()}
+        defaultValue={resolveEnabledModelValue(props.defaultModel)}
+        translationValue={resolveEnabledModelValue(props.translationModel, props.defaultModel)}
+        onDefaultChange={actions.handleDefaultModelChange}
+        onTranslationChange={actions.handleTranslationModelChange}
+      />
 
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
-            <View style={{ flex: 1, minWidth: 180, gap: 4 }}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                <Text style={{ fontSize: 11, color: palette().inkMuted }}>{settingsT("quota5h")}</Text>
-                <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                  {`${clampPct(activeQuota()!.fiveHourRemainingPct)}%`}
-                </Text>
-              </View>
-              <View style={{ height: 5, borderRadius: RADIUS.pill, backgroundColor: palette().surfaceSubtle, overflow: "hidden" }}>
-                <View
-                  style={{
-                    height: 5,
-                    width: `${clampPct(activeQuota()!.fiveHourRemainingPct)}%`,
-                    backgroundColor: palette().ink,
-                    borderRadius: RADIUS.pill,
-                  }}
-                />
-              </View>
-            </View>
-
-            <View style={{ flex: 1, minWidth: 180, gap: 4 }}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                <Text style={{ fontSize: 11, color: palette().inkMuted }}>{settingsT("quota7d")}</Text>
-                <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                  {`${clampPct(activeQuota()!.sevenDayRemainingPct)}%`}
-                </Text>
-              </View>
-              <View style={{ height: 5, borderRadius: RADIUS.pill, backgroundColor: palette().surfaceSubtle, overflow: "hidden" }}>
-                <View
-                  style={{
-                    height: 5,
-                    width: `${clampPct(activeQuota()!.sevenDayRemainingPct)}%`,
-                    backgroundColor: palette().ok,
-                    borderRadius: RADIUS.pill,
-                  }}
-                />
-              </View>
-            </View>
-          </View>
-        </View>
-      </If>
-
-      {/* 2. Default Chat Model & Literature Translation Model */}
-      <View
-        style={{
-          borderTopWidth: activeQuota() ? 1 : 0,
-          borderTopColor: palette().border,
-          paddingTop: activeQuota() ? 16 : 0,
-          gap: 12,
-        }}
-      >
-        <View style={{ gap: 2 }}>
-          <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
-            {settingsT("sectionModel")}
-          </Text>
-          <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-            {settingsT("modelSelectionHint")}
-          </Text>
-        </View>
-
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
-          <View style={{ flex: 1, minWidth: 220, gap: 6 }}>
-            <Text style={{ fontSize: 12, fontWeight: "500", color: palette().inkMuted }}>
-              {settingsT("modelLabel")}
-            </Text>
-            <If when={enabledModelOpts().length > 0}>
-              <Select
-                testID="settings-default-model-select"
-                label={settingsT("modelLabel")}
-                placeholder={settingsT("modelPlaceholder")}
-                size="sm"
-                triggerWidth={240}
-                value={resolveEnabledModelValue(props.defaultModel)}
-                options={enabledModelOpts()}
-                renderLeading={(opt) =>
-                  opt ? <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} /> : null
-                }
-                renderItem={(opt) => (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
-                    <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} />
-                    <Text
-                      style={{
-                        fontSize: 13,
-                        color: palette().ink,
-                        flexShrink: 1,
-                        numberOfLines: 1,
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {opt.label}
-                    </Text>
-                  </View>
-                )}
-                onChange={handleDefaultModelChange}
-              />
-            </If>
-            <If when={enabledModelOpts().length === 0}>
-              <Text testID="settings-default-model-empty" style={{ fontSize: 11, color: palette().inkSubtle }}>
-                {settingsT("modelEmptyHint")}
-              </Text>
-            </If>
-          </View>
-
-          <View style={{ flex: 1, minWidth: 220, gap: 6 }}>
-            <Text style={{ fontSize: 12, fontWeight: "500", color: palette().inkMuted }}>
-              {settingsT("translationModelLabel")}
-            </Text>
-            <If when={enabledModelOpts().length > 0}>
-              <Select
-                testID="settings-translation-model-select"
-                label={settingsT("translationModelLabel")}
-                placeholder={settingsT("modelPlaceholder")}
-                size="sm"
-                triggerWidth={240}
-                value={resolveEnabledModelValue(props.translationModel, props.defaultModel)}
-                options={enabledModelOpts()}
-                renderLeading={(opt) =>
-                  opt ? <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} /> : null
-                }
-                renderItem={(opt) => (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}>
-                    <ProviderLogo providerId={opt.value} name={opt.group ?? opt.label} size={16} />
-                    <Text
-                      style={{
-                        fontSize: 13,
-                        color: palette().ink,
-                        flexShrink: 1,
-                        numberOfLines: 1,
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {opt.label}
-                    </Text>
-                  </View>
-                )}
-                onChange={handleTranslationModelChange}
-              />
-            </If>
-            <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-              {settingsT("translationModelDesc")}
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      <If when={statusNotice() !== null}>
+      <If when={actions.statusNotice() !== null}>
         <InlineBanner
           testID="settings-models-notice"
-          tone={statusNotice()!.tone}
-          title={statusNotice()!.text}
+          tone={actions.statusNotice()!.tone}
+          title={actions.statusNotice()!.text}
         />
       </If>
 
-      {/* 3. Providers & Inline Model Capsules */}
-      <View
-        testID="settings-tab-providers"
-        style={{
-          borderTopWidth: 1,
-          borderTopColor: palette().border,
-          paddingTop: 16,
-          gap: 12,
-        }}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-          <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
-            {settingsT("providerAuthTitle")}
-          </Text>
+      <View testID="settings-tab-providers" style={{ gap: SETTINGS_CARD.stackGap }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>{iaT("providersTitle")}</Text>
           <If when={filteredProviders().length > 0}>
-            <V2Button
-              testID="providers-toggle-all-collapse"
-              variant="ghost"
-              size="xs"
-              onPress={handleToggleAllCollapse}
-            >
+            <V2Button testID="providers-toggle-all-collapse" variant="ghost" size="xs" onPress={handleToggleAllCollapse}>
               {allVisibleCollapsed() ? settingsT("providerExpandAll") : settingsT("providerCollapseAll")}
             </V2Button>
           </If>
@@ -685,14 +229,7 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
         <If when={matchingHiddenProviders().length > 0}>
           <View
             testID="providers-hidden-search-hint"
-            style={{
-              gap: 6,
-              padding: 10,
-              borderRadius: RADIUS.control,
-              borderWidth: 1,
-              borderColor: palette().border,
-              backgroundColor: palette().surfaceSubtle,
-            }}
+            style={settingsInsetStyle()}
           >
             <Each of={matchingHiddenProviders()} key={(p) => `hidden-match-${p.provider}`}>
               {(hp) => (
@@ -718,164 +255,43 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
 
         <Each of={filteredProviders()} key={(p) => p.provider}>
           {(prov, idx) => {
-            const provModels = () => modelsForProvider(prov().provider);
-            const allProvModels = () => allModelsForProvider(prov().provider);
-            const enabledCount = () => allProvModels().filter((m) => m.enabled === true).length;
-            const isCollapsed = () => query().length === 0 && !expandedProviders().has(prov().provider);
-            const isBusy = () => busyProvider() === prov().provider;
-            const isTesting = () => testingProvider() === prov().provider;
-            const isSyncing = () => syncingProvider() === prov().provider;
-            const provTest = () =>
-              testResult()?.provider === prov().provider ? testResult() : null;
-            const provSync = () =>
-              syncNotice()?.provider === prov().provider ? syncNotice() : null;
-
+            const all = () => allModelsForProvider(prov().provider);
             return (
-              <View
-                testID={`settings-provider-group-${prov().provider}`}
-                style={{
-                  borderTopWidth: idx() === 0 ? 0 : 1,
-                  borderTopColor: palette().border,
-                  paddingTop: idx() === 0 ? 0 : 14,
-                  gap: 10,
-                }}
-              >
-                <Fold
-                  borderless
-                  open={!isCollapsed()}
-                  onToggle={() => toggleProviderCollapsed(prov().provider)}
-                  triggerTestID={`provider-collapse-${prov().provider}`}
-                  triggerLabel={
-                    isCollapsed() ? settingsT("providerExpandAll") : settingsT("providerCollapseAll")
-                  }
-                  contentStyle={{ gap: 10, paddingTop: 10 }}
-                  header={
-                    <ProviderCardHeader
-                      provider={prov()}
-                      totalModels={allProvModels().length}
-                      enabledModels={enabledCount()}
-                    />
-                  }
-                  trailing={
-                    <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-                      <If when={prov().connected}>
-                        <V2Button
-                          testID={idx() === 0 ? "settings-test-provider-btn" : `settings-test-provider-${prov().provider}`}
-                          variant="secondary"
-                          size="xs"
-                          disabled={isTesting() || isBusy()}
-                          onPress={() => void handleTestProvider(prov().provider)}
-                        >
-                          {isTesting() ? settingsT("testingButton") : settingsT("testButton")}
-                        </V2Button>
-                        <V2Button
-                          testID={`settings-sync-models-${prov().provider}`}
-                          variant="secondary"
-                          size="xs"
-                          disabled={isSyncing() || isBusy()}
-                          onPress={() => void handleSyncUpstream(prov().provider)}
-                        >
-                          {isSyncing() ? settingsT("syncingUpstreamButton") : settingsT("syncUpstreamButton")}
-                        </V2Button>
-                        <V2Button
-                          testID={`settings-reauth-${prov().provider}`}
-                          variant="ghost"
-                          size="xs"
-                          disabled={isBusy()}
-                          onPress={() => void handleAuthorize(prov())}
-                        >
-                          {isBusy() && busyAction() === "authorize"
-                            ? settingsT("providerLoggingIn")
-                            : settingsT("providerRelogin")}
-                        </V2Button>
-                        <V2Button
-                          testID={`settings-logout-${prov().provider}`}
-                          variant="ghost"
-                          size="xs"
-                          disabled={isBusy()}
-                          onPress={() => logoutTarget.set(prov())}
-                        >
-                          {isBusy() && busyAction() === "logout"
-                            ? settingsT("providerLoggingOut")
-                            : settingsT("providerLogout")}
-                        </V2Button>
-                      </If>
-                      <If when={!prov().connected}>
-                        <V2Button
-                          testID={`settings-auth-${prov().provider}`}
-                          variant="primary"
-                          size="xs"
-                          disabled={isBusy()}
-                          onPress={() => void handleAuthorize(prov())}
-                        >
-                          {isBusy() && busyAction() === "authorize"
-                            ? settingsT("providerLoggingIn")
-                            : prov().authKind === "oauth"
-                              ? settingsT("providerLogin")
-                              : settingsT("providerApiKey")}
-                        </V2Button>
-                      </If>
-                      <V2Button
-                        testID={`provider-hide-${prov().provider}`}
-                        variant="ghost"
-                        size="xs"
-                        onPress={() => hideProvider(prov().provider)}
-                      >
-                        {settingsT("providerHideButton")}
-                      </V2Button>
-                    </View>
-                  }
-                >
-                  {/* Inline Test / Sync feedback banners */}
-                  <If when={provTest() !== null}>
-                    <InlineBanner
-                      testID="settings-test-result-banner"
-                      tone={provTest()!.ok ? "ok" : "err"}
-                      title={
-                        provTest()!.ok
-                          ? settingsT("testOkTitle", { ms: provTest()!.latencyMs })
-                          : settingsT("testErrTitle", { ms: provTest()!.latencyMs })
-                      }
-                    >
-                      {provTest()!.message}
-                    </InlineBanner>
-                  </If>
-                  <If when={provSync() !== null}>
-                    <InlineBanner
-                      testID={`settings-sync-banner-${prov().provider}`}
-                      tone="ok"
-                      title={settingsT("syncResultText", {
-                        provider: providerTitle(prov().provider, prov().label),
-                        added: provSync()!.added,
-                        total: provSync()!.total,
-                      })}
-                    />
-                  </If>
-
-                  {/* Inline Model Capsules underneath connected provider */}
-                  <If when={prov().connected && provModels().length > 0}>
-                    <ProviderModelVirtualList
-                      providerId={prov().provider}
-                      models={provModels()}
-                      editingModelRef={editingModelRef}
-                      ctxDraft={ctxDraft}
-                      visionDraft={visionDraft}
-                      savingModel={savingModel}
-                      onToggleModel={(m) => void handleToggleModel(m)}
-                      onOpenModelEditor={openModelEditor}
-                      onCtxDraftChange={(v) => ctxDraft.set(v)}
-                      onVisionDraftChange={(v) => visionDraft.set(v)}
-                      onCancelEdit={() => editingModelRef.set(null)}
-                      onSaveModelConfig={(m) => void saveModelConfig(m)}
-                    />
-                  </If>
-                </Fold>
-              </View>
+              <ProviderSectionCard
+                provider={prov()}
+                models={modelsForProvider(prov().provider)}
+                totalModels={all().length}
+                enabledModels={all().filter((m) => m.enabled === true).length}
+                collapsed={query().length === 0 && !expandedProviders().has(prov().provider)}
+                first={idx() === 0}
+                actions={actions}
+                quota={quotaForProvider(quotas(), prov().provider)}
+                quotaUpdatedAt={props.quotaUpdatedAt ?? null}
+                onRefreshQuota={props.onRefreshQuota}
+                onToggleCollapsed={() => toggleProviderCollapsed(prov().provider)}
+                onHide={() => hideProvider(prov().provider)}
+              />
             );
           }}
         </Each>
 
-        {/* Collapsible Hidden Providers Restore Drawer */}
+        <If when={orphanQuotas().length > 0}>
+          <SettingsSectionCard testID="settings-quota-other-card" title={iaT("quotaOtherTitle")}>
+            <View style={{ gap: 10 }}>
+              <Each of={orphanQuotas()} key={(q) => `${q.provider ?? ""}-${q.accountName}`}>
+                {(q, i) => (
+                  <ProviderQuotaStrip
+                    id={q().provider ? canonicalProviderId(q().provider!) : `account-${i()}`}
+                    entry={q()}
+                    updatedAt={props.quotaUpdatedAt ?? null}
+                    onRefresh={props.onRefreshQuota}
+                  />
+                )}
+              </Each>
+            </View>
+          </SettingsSectionCard>
+        </If>
+
         <If when={hiddenProvidersList().length > 0}>
           <HiddenProvidersDrawer
             providers={hiddenProvidersList()}
@@ -890,30 +306,30 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
       {/* Logout Confirmation Modal */}
       <EditorialModal
         testID="settings-logout-modal"
-        open={logoutTarget() !== null}
+        open={actions.logoutTarget() !== null}
         tone="danger"
         size="sm"
         title={
-          logoutTarget()
+          actions.logoutTarget()
             ? settingsT("providerLogoutTitle", {
-                provider: providerTitle(logoutTarget()!.provider, logoutTarget()!.label),
+                provider: providerTitle(actions.logoutTarget()!.provider, actions.logoutTarget()!.label),
               })
             : ""
         }
         subtitle={settingsT("providerLogoutDesc")}
-        onClose={() => logoutTarget.set(null)}
+        onClose={() => actions.logoutTarget.set(null)}
         actions={[
           {
             id: "cancel",
             label: settingsT("providerLogoutCancel"),
             variant: "ghost",
-            onPress: () => logoutTarget.set(null),
+            onPress: () => actions.logoutTarget.set(null),
           },
           {
             id: "confirm",
             label: settingsT("providerLogoutConfirm"),
             variant: "destructive",
-            onPress: () => void handleConfirmLogout(),
+            onPress: () => void actions.handleConfirmLogout(),
           },
         ]}
       />

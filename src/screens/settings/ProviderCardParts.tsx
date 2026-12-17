@@ -1,8 +1,9 @@
 import { Text, View } from "nsh";
 import type { ProviderAuthInfo } from "../../client";
 import { Fold, MetaTag, ProviderLogo, StatusChip, V2Button } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { palette } from "../../theme";
 import { providerTitle } from "../../client/model-options";
+import { settingsInsetStyle } from "./SettingsSectionCard";
 import { settingsT } from "./strings";
 
 export interface ProviderCardHeaderProps {
@@ -67,14 +68,7 @@ export function HiddenProvidersDrawer(props: HiddenProvidersDrawerProps) {
     >
       <View
         testID="providers-hidden-drawer-body"
-        style={{
-          gap: 6,
-          padding: 10,
-          borderRadius: RADIUS.control,
-          borderWidth: 1,
-          borderColor: palette().border,
-          backgroundColor: palette().surface,
-        }}
+        style={{ ...settingsInsetStyle(), gap: 6 }}
       >
         <Each of={props.providers} key={(hp) => `hidden-row-${hp.provider}`}>
           {(hp) => (

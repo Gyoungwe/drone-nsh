@@ -15,7 +15,8 @@ import { settingsTabToUsageKey, trackUsageEvent } from "../../lib/usage-telemetr
 import { InlineBanner, InsetScrollArea } from "../../primitives";
 import { palette } from "../../theme";
 import { isCompactWidth, PAGE } from "../../theme/page";
-import { GeneralFastBrainSection } from "./GeneralFastBrainSection";
+import { AboutSection } from "./AboutSection";
+import { AppearanceSection } from "./AppearanceSection";
 import {
   extractErrorMessage,
   normalizeSettingsTab,
@@ -31,7 +32,7 @@ import { UsageStatsSection } from "./UsageStatsSection";
 
 export { validateWebdavUrl, type SettingsDomainId, type SettingsTabId };
 
-const FORM_DOMAINS: ReadonlySet<SettingsDomainId> = new Set<SettingsDomainId>(["fastbrain", "sync"]);
+const FORM_DOMAINS: ReadonlySet<SettingsDomainId> = new Set<SettingsDomainId>(["appearance", "about", "sync"]);
 
 export interface ExtensionsSettingsScreenProps {
   client: DroneClient;
@@ -42,6 +43,8 @@ export interface ExtensionsSettingsScreenProps {
   onFastBrainChange?: (status: FastBrainStatus) => void;
   onDefaultModelChange?: (ref: string) => void;
   onModelsChanged?: (models: ModelInfo[]) => void;
+  /** Fired after a quota refresh so the status bar shows the same numbers. */
+  onQuotaChange?: (quota: AccountQuotaSnapshot | null) => void;
   onPreviewSkill?: (skill: SkillCatalogEntry) => void;
   onOpenGovernance?: (onChanged: () => void) => void;
   onOpenMobilePreview?: () => void;
@@ -69,6 +72,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   const loadError = signal<string | null>(null);
 
   const quota = signal<AccountQuotaSnapshot | null>(null);
+  const quotaUpdatedAt = signal<number | null>(null);
   const providers = signal<ProviderAuthInfo[]>([]);
   const models = signal<ModelInfo[]>([]);
   const defaultModel = signal<string>("");
@@ -125,7 +129,9 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
     if (client.statusBar?.quota) {
       void client.statusBar.quota().then(
         (q) => {
-          if (!cancelled) quota.set(q);
+          if (cancelled) return;
+          quota.set(q);
+          quotaUpdatedAt.set(Date.now());
         },
         () => {
           if (!cancelled) quota.set(null);
@@ -156,6 +162,16 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       cancelled = true;
     };
   });
+
+  /** Re-reads subscription quota from the host; throws so the caller can show an inline failure. */
+  const refreshQuota = async (): Promise<void> => {
+    const read = props.client.statusBar?.quota;
+    if (!read) throw new Error("quota unavailable");
+    const next = await read.call(props.client.statusBar);
+    quota.set(next);
+    quotaUpdatedAt.set(Date.now());
+    props.onQuotaChange?.(next);
+  };
 
   const handleModelsChanged = (next: ModelInfo[]) => {
     models.set(next);
@@ -207,6 +223,8 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         <ModelsProvidersSection
           client={props.client}
           quota={quota()}
+          quotaUpdatedAt={quotaUpdatedAt()}
+          onRefreshQuota={refreshQuota}
           providers={providers()}
           models={models()}
           defaultModel={defaultModel()}
@@ -237,13 +255,11 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         />
       </If>
 
-      <If when={currentDomain() === "fastbrain"}>
-        <GeneralFastBrainSection
+      <If when={currentDomain() === "appearance"}>
+        <AppearanceSection
           client={props.client}
-          connectionState={props.connectionState}
           autoCompact={autoCompact()}
           permissionMode={permissionMode()}
-          onFastBrainChange={props.onFastBrainChange}
           onAutoCompactChange={(next) => autoCompact.set(next)}
           onPermissionModeChange={(next) => permissionMode.set(next)}
         />
@@ -273,6 +289,14 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
             webdavEnabled.set(patch.enabled);
           }}
           onOpenMobilePreview={props.onOpenMobilePreview}
+        />
+      </If>
+
+      <If when={currentDomain() === "about"}>
+        <AboutSection
+          client={props.client}
+          connected={props.connectionState === "connected"}
+          onFastBrainChange={props.onFastBrainChange}
         />
       </If>
       </View>

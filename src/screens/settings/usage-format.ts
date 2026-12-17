@@ -12,11 +12,14 @@ const UI_KEY_LABELS: Readonly<Record<string, readonly [zh: string, en: string]>>
   "tab:squadron:bots": ["助手编队", "Assistant Squadron"],
   "tab:squadron:schedules": ["定时日程", "Schedules"],
   "tab:squadron:compute": ["远程算力", "Compute"],
-  "tab:settings:models": ["设置 · 模型与提供商", "Settings · Models"],
+  "tab:settings:appearance": ["设置 · 外观", "Settings · Appearance"],
+  "tab:settings:models": ["设置 · 模型", "Settings · Models"],
   "tab:settings:skills": ["设置 · 技能与扩展", "Settings · Skills"],
   "tab:settings:integrations": ["设置 · ACP 与 MCP", "Settings · ACP & MCP"],
   "tab:settings:usage": ["设置 · 使用统计", "Settings · Usage Stats"],
   "tab:settings:general": ["设置 · 通用与任务辅助", "Settings · General"],
+  "tab:settings:harness": ["设置 · 自定义", "Settings · Customize"],
+  "tab:settings:about": ["设置 · 关于", "Settings · About"],
   "tab:settings:mobile": ["设置 · 互联与同步", "Settings · Link & Sync"],
 };
 

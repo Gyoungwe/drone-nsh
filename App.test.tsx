@@ -281,7 +281,7 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   // 2. StatusBar Task Assistance slot jumps directly to Settings -> Task Assistance tab
   await app.press("id:statusbar-fastbrain");
   await app.waitFor("id:screen-settings");
-  await app.waitFor("id:settings-tab-fastbrain");
+  await app.waitFor("id:settings-tab-about");
   expect(app.texts().join("\n")).toContain("任务辅助已开启 · 12ms");
   await app.waitFor("id:assistance-mode");
   await app.press("id:assistance-mode >> Jev 密钥");

@@ -30,6 +30,7 @@ export default function SettingsS332bHarness() {
     initialConnectorCatalogConfirmId?: string;
     installMethod?: InstallMethod;
     language?: Language;
+    quotaMode?: "refresh" | "refresh-fail";
   };
 
   if (params.language) {
@@ -46,6 +47,27 @@ export default function SettingsS332bHarness() {
       homebrewAvailable: params.installMethod === "homebrew-cask",
     });
   }
+
+  // Quota refresh: count real statusBar.quota calls; later reads return new numbers (or fail).
+  const quotaCalls = signal(0);
+  if (params.quotaMode && client.statusBar) {
+    const origQuota = client.statusBar.quota.bind(client.statusBar);
+    let calls = 0; // plain counter: reading the signal here would subscribe the caller's effect
+    client.statusBar.quota = async () => {
+      const n = ++calls;
+      quotaCalls.set(n);
+      const base = await origQuota();
+      if (n === 1) return base;
+      if (params.quotaMode === "refresh-fail") throw new Error("quota backend offline");
+      return {
+        ...base,
+        providers: (base.providers ?? []).map((p) =>
+          p.provider === "anthropic" ? { ...p, fiveHourRemainingPct: 55, sevenDayRemainingPct: 33 } : p,
+        ),
+      };
+    };
+  }
+  const lastQuotaPush = signal("none");
 
   if (params.layaInitial === "not_installed") {
     void client.settings.uninstallLocalLaya?.();
@@ -234,6 +256,10 @@ export default function SettingsS332bHarness() {
   const activeTab = signal<SettingsTabId>(initialShelf ? "models" : (params.initialTab ?? "models"));
   return (
     <View style={{ flex: 1, backgroundColor: palette().canvas }}>
+      <If when={Boolean(params.quotaMode)}>
+        <Text testID="harness-quota-calls">{`quota-calls:${quotaCalls()}`}</Text>
+        <Text testID="harness-quota-push">{`quota-push:${lastQuotaPush()}`}</Text>
+      </If>
       <If when={page() === "settings"}>
         <ExtensionsSettingsScreen
           testID="screen-settings"
@@ -247,6 +273,7 @@ export default function SettingsS332bHarness() {
             activeTab.set(t);
           }}
           initialUsageSelectedDate={params.initialUsageSelectedDate}
+          onQuotaChange={(q) => lastQuotaPush.set(String(q?.providers?.[0]?.fiveHourRemainingPct ?? "null"))}
         />
       </If>
       <If when={page() === "resources"}>

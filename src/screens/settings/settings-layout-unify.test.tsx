@@ -26,34 +26,31 @@ describe("Settings full-width layout & single-layer cards (#544 round 5)", () =>
     expect(Math.abs(rightGap - leftGap)).toBeLessThanOrEqual(2);
   });
 
-  test("General tab wraps every block in one aligned card and caps the form column", async () => {
-    const app = await open(HARNESS, {
-      width: 1680,
-      height: 1000,
-      platform: "macos",
-      host: { params: { initialTab: "fastbrain" } },
-    });
-    await app.waitFor("id:settings-updates-card");
-    await app.waitFor("id:settings-fastbrain-card");
-
-    const column = app.layout("id:settings-content-column")!;
-    expect(column.width).toBeLessThanOrEqual(1040);
-
-    const ids = [
-      "id:settings-section-appearance",
-      "id:settings-updates-card",
-      "id:settings-fastbrain-card",
-      "id:settings-section-session",
-    ];
-    const boxes = ids.map((id) => app.layout(id)!);
-    for (const box of boxes) {
-      expect(Math.abs(box.x - column.x)).toBeLessThanOrEqual(1);
-      expect(Math.abs(box.width - column.width)).toBeLessThanOrEqual(1);
+  test("Appearance and About tabs wrap every block in one aligned card and cap the form column", async () => {
+    for (const [tab, ids] of [
+      ["appearance", ["id:settings-section-appearance", "id:settings-section-session"]],
+      ["about", ["id:settings-updates-card", "id:settings-fastbrain-card"]],
+    ] as const) {
+      const app = await open(HARNESS, {
+        width: 1680,
+        height: 1000,
+        platform: "macos",
+        host: { params: { initialTab: tab } },
+      });
+      for (const id of ids) await app.waitFor(id);
+      const column = app.layout("id:settings-content-column")!;
+      expect(column.width).toBeLessThanOrEqual(1040);
+      for (const id of ids) {
+        const box = app.layout(id)!;
+        expect(Math.abs(box.x - column.x)).toBeLessThanOrEqual(1);
+        expect(Math.abs(box.width - column.width)).toBeLessThanOrEqual(1);
+      }
+      if (tab === "about") {
+        // Technical facts collapse to one muted meta line instead of tag pills.
+        await app.waitFor("id:updates-meta-line");
+        await app.waitFor("id:updates-install-method");
+      }
     }
-
-    // Technical facts collapse to one muted meta line instead of tag pills.
-    await app.waitFor("id:updates-meta-line");
-    await app.waitFor("id:updates-install-method");
   });
 
   test("nested blocks inside cards are borderless insets (no card-in-card)", async () => {
@@ -61,7 +58,7 @@ describe("Settings full-width layout & single-layer cards (#544 round 5)", () =>
       width: 1680,
       height: 1000,
       platform: "macos",
-      host: { params: { initialTab: "fastbrain", layaInitial: "ready" } },
+      host: { params: { initialTab: "about", layaInitial: "ready" } },
     });
     await app.waitFor("id:settings-fastbrain-card");
     await app.waitFor("id:assistance-mode");

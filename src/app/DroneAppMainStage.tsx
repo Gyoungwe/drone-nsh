@@ -367,6 +367,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           onFastBrainChange={app.updateAssistance}
           onDefaultModelChange={app.selectModel}
           onModelsChanged={app.handleModelsChanged}
+          onQuotaChange={(q) => app.accountQuota.set(q)}
           onPreviewSkill={app.openSkillPreview}
           onOpenGovernance={app.openGovernanceInspector}
           onOpenMobilePreview={props.onOpenMobilePreview}
