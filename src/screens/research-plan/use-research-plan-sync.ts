@@ -40,14 +40,20 @@ function createPlanStore(client: DroneClient, projectDir: string) {
       const listed = await listResearchPlans(client, projectDir ? { projectDir } : undefined);
       if (request !== epoch) return;
       const scoped = listed.filter(item => matchesProjectDir(item.projectDir, projectDir));
+      let focusError: unknown;
       for (const focus of focused) {
         const planId = focus();
         if (!planId || scoped.some(item => item.planId === planId)) continue;
-        const single = await getResearchPlan(client, planId);
+        // One consumer's focused plan failing must not starve the shared list.
+        const single = await getResearchPlan(client, planId).catch((error: unknown) => {
+          focusError ??= error;
+          return null;
+        });
         if (request !== epoch) return;
         if (single) scoped.unshift(single);
       }
       plans.update(previous => reconcilePlanRefresh(previous, scoped, liveIds));
+      if (focusError !== undefined) throw focusError;
       retryDelay = 2000;
     } catch (error) {
       if (request !== epoch) return;
@@ -74,6 +80,7 @@ function createPlanStore(client: DroneClient, projectDir: string) {
         reconnect = true;
       } else if (event.state === "connected" && reconnect) {
         reconnect = false;
+        retryDelay = 2000;
         void refresh();
       }
     }
