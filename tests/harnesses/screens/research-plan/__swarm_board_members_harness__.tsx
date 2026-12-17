@@ -238,6 +238,16 @@ function SwarmBoardMembersHarness() {
     for (const fn of [...listeners]) fn(evt);
   };
 
+  // Live push that reassigns @hic-scaffold onto the unrevealed blind-review ticket T3.
+  const emitBlindReassign = () => {
+    currentPlan = makeSwarmPlan({
+      updatedAt: "2026-12-17T08:03:00Z",
+      members: INITIAL_MEMBERS.map((m) => (m.memberId === "hic-scaffold" ? { ...m, currentTicketId: "T3" } : m)),
+    });
+    const evt: ResearchPlanUpdatedEvent = { type: "researchPlan.updated", planId: currentPlan.planId, plan: currentPlan };
+    for (const fn of [...listeners]) fn(evt);
+  };
+
   return (
     <View testID="sbm-harness" style={{ flex: 1, padding: 10, gap: 8, backgroundColor: palette().canvas }}>
       <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -246,6 +256,7 @@ function SwarmBoardMembersHarness() {
         <Button testID="mode-panel" onPress={() => mode.set("panel")}>Panel</Button>
         <Button testID="mode-dock" onPress={() => mode.set("dock")}>Dock</Button>
         <Button testID="emit-live-post" onPress={emitNewBoardPost}>EmitLivePost</Button>
+        <Button testID="emit-blind-reassign" onPress={emitBlindReassign}>EmitBlindReassign</Button>
         <Text testID="inspected-member">{`inspected:${inspectedMember()}`}</Text>
         <Text testID="expand-clicks">{`expand:${expandClicks()}`}</Text>
       </View>

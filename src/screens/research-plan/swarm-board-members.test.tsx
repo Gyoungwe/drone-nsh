@@ -96,6 +96,53 @@ test("normalizeResearchPlanSnapshot preserves members, boardPosts, redactedBoard
   expect(parsed?.plan.redactedBoardPostCount).toBe(3);
 });
 
+test("normalizeResearchPlanSnapshot fail-closes board posts tied to unrevealed blind-review tickets", () => {
+  const ticket = (id: string, status: string, blindVisibility: string) => ({
+    id, title: id, kind: "task", status, blindVisibility, deps: [], artifactDigests: [],
+    reworkRound: 0, maxReworkRounds: 2, tainted: false, taintSources: [], updatedAt: "2026-12-17T07:59:00Z",
+  });
+  const post = (seq: number, extra: Record<string, unknown>) => ({
+    seq, authorId: "verifier", targetIds: [], kind: "review", text: `draft-${seq}`, createdAt: "2026-12-17T07:59:00Z", ...extra,
+  });
+  const snap = normalizeResearchPlanSnapshot({
+    planId: "plan-blind-posts",
+    title: "Blind posts",
+    status: "active",
+    rootBudgetUsed: 0,
+    rootBudgetLimit: 0,
+    redactedBoardPostCount: 1,
+    tickets: [ticket("T_BLIND", "running", "isolated"), ticket("T_DONE", "done", "isolated"), ticket("T_OPEN", "running", "revealed")],
+    boardPosts: [
+      post(1, { ticketId: "T_BLIND" }),
+      post(2, { ticketId: "T_OPEN", isolated: true }),
+      post(3, { isolated: true }),
+      post(4, { ticketId: "T_DONE", isolated: true }),
+      post(5, { ticketId: "T_OPEN" }),
+    ],
+  })!;
+  expect(snap.boardPosts?.map((p) => p.seq)).toEqual([4, 5]);
+  expect(snap.boardPosts?.some((p) => p.text.includes("draft-1"))).toBe(false);
+  // Host count (1) plus the 3 posts the client guard withheld.
+  expect(snap.redactedBoardPostCount).toBe(4);
+});
+
+test("open member sub-session closes when a live push moves the member onto an unrevealed blind-review ticket", async () => {
+  const app = await open(HARNESS, { width: 1200, height: 820, platform: "macos" });
+  await app.waitFor("id:sbm-harness");
+  await app.press("id:mode-panel");
+  await app.waitFor("id:research-plan-summary");
+  await app.press("id:rp-tab-members");
+  await app.waitFor("id:swarm-member-inspect-hic-scaffold");
+  await app.press("id:swarm-member-inspect-hic-scaffold");
+  await app.waitFor("id:research-plan-child-view");
+
+  await app.press("id:emit-blind-reassign");
+  await app.waitUntil(() => !app.shows("id:research-plan-child-view"));
+  await app.waitFor("id:swarm-members-view");
+  expect(app.shows("id:swarm-member-inspect-hic-scaffold")).toBe(false);
+  expect(app.shows("id:swarm-member-blind-badge-hic-scaffold")).toBe(true);
+});
+
 test("SwarmBoardFeed, SwarmMembersView, 4-tab ResearchPlanPanel & SwarmSideDockPane full interactive flows", async () => {
   const app = await open(HARNESS, { width: 1200, height: 820, platform: "macos" });
   await app.waitFor("id:sbm-harness");

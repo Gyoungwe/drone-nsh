@@ -91,11 +91,36 @@ export function normalizeSwarmMembers(
   return out;
 }
 
-export function normalizeSwarmBoardPosts(raw: unknown): ResearchSwarmBoardPostSnapshot[] | undefined {
+export interface SwarmBoardBlindGuard {
+  readonly isolatedTicketIds: ReadonlySet<string>;
+  readonly doneTicketIds: ReadonlySet<string>;
+}
+
+/**
+ * Fail-closed client mirror of the host projection: a post flagged `isolated` is shown only once
+ * its ticket exists and is done; a post tied to an unrevealed blind-review ticket is never shown.
+ */
+export function isBoardPostBlindIsolated(rec: Rec, guard: SwarmBoardBlindGuard | undefined): boolean {
+  const ticketId = asStr(rec.ticketId);
+  if (rec.isolated === true || rec.isolated === 1) {
+    return !ticketId || !guard?.doneTicketIds.has(ticketId);
+  }
+  return Boolean(ticketId && guard?.isolatedTicketIds.has(ticketId));
+}
+
+export function normalizeSwarmBoardPosts(
+  raw: unknown,
+  guard?: SwarmBoardBlindGuard,
+  onRedacted?: () => void,
+): ResearchSwarmBoardPostSnapshot[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const out: ResearchSwarmBoardPostSnapshot[] = [];
   for (let i = 0; i < raw.length; i += 1) {
     const rec = asRec(raw[i]);
+    if (rec && isBoardPostBlindIsolated(rec, guard)) {
+      onRedacted?.();
+      continue;
+    }
     const authorId = asStr(rec?.authorId);
     if (!rec || !authorId) continue;
     const seq = typeof rec.seq === "number" && Number.isFinite(rec.seq) ? Math.max(0, Math.floor(rec.seq)) : i + 1;

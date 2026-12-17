@@ -246,8 +246,14 @@ export function normalizeResearchPlanSnapshot(raw: unknown): ResearchPlanSnapsho
   const revision = typeof rec.revision === "number" && Number.isFinite(rec.revision) ? rec.revision : undefined;
   const isolatedTicketIds = new Set(tickets.filter(isBlindDraftIsolated).map((t) => t.id));
   const members = normalizeSwarmMembers(rec.members, isolatedTicketIds);
-  const boardPosts = normalizeSwarmBoardPosts(rec.boardPosts);
-  const redactedBoardPostCount = normalizeRedactedBoardPostCount(rec.redactedBoardPostCount);
+  const doneTicketIds = new Set(tickets.filter((t) => t.status === "done").map((t) => t.id));
+  let clientRedacted = 0;
+  const boardPosts = normalizeSwarmBoardPosts(rec.boardPosts, { isolatedTicketIds, doneTicketIds }, () => {
+    clientRedacted += 1;
+  });
+  const hostRedacted = normalizeRedactedBoardPostCount(rec.redactedBoardPostCount);
+  const redactedBoardPostCount =
+    hostRedacted === undefined && clientRedacted === 0 ? undefined : (hostRedacted ?? 0) + clientRedacted;
   return {
     planId,
     title: asStr(rec.title) ?? planId,

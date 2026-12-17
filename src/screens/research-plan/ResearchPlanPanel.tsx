@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { effect, Scroll, signal, Text, View } from "nsh";
 import type {
   DroneClient,
   ResearchSwarmMemberSnapshot,
@@ -65,6 +65,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
   const filter = signal<ResearchPlanFilterId>("all");
   const activeTab = signal<ResearchPlanTab>(props.defaultTab ?? "overview");
   const activeChildHandoff = signal<SubagentHandoffSnapshot | null>(null);
+  const memberChildSource = signal<{ readonly planId: string; readonly memberId: string } | null>(null);
   const launcherOpen = signal(false);
 
   const sync = createResearchPlanSync({
@@ -73,6 +74,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
     getInitialPlanId: () => props.initialPlanId,
     onReset: () => {
       activeChildHandoff.set(null);
+      memberChildSource.set(null);
       launcherOpen.set(false);
     },
   });
@@ -83,13 +85,34 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
       props.onOpenChildSession(ticket.childSessionId, ticket);
       return;
     }
+    memberChildSource.set(null);
     activeChildHandoff.set(buildFallbackHandoff(ticket));
   };
 
   const inspectMemberSession = (member: ResearchSwarmMemberSnapshot) => {
-    if (!member.childSessionId || isMemberBlindIsolated(member, allTickets())) return;
+    const planId = sync.activePlan()?.planId;
+    if (!planId || !member.childSessionId || isMemberBlindIsolated(member, allTickets())) return;
+    memberChildSource.set({ planId, memberId: member.memberId });
     activeChildHandoff.set(buildMemberHandoff(member));
   };
+
+  // Live re-check: close an open member sub-session once a push moves that member onto an
+  // unrevealed blind-review ticket, drops/changes its child session, or the shown plan changes.
+  effect(() => {
+    const source = memberChildSource();
+    const handoff = activeChildHandoff();
+    if (!source || !handoff) return;
+    const plan = sync.activePlan();
+    const member = plan?.planId === source.planId ? plan.members?.find((m) => m.memberId === source.memberId) : undefined;
+    const stillVisible =
+      member !== undefined &&
+      member.childSessionId === handoff.childSessionId &&
+      !isMemberBlindIsolated(member, plan?.tickets ?? []);
+    if (!stillVisible) {
+      activeChildHandoff.set(null);
+      memberChildSource.set(null);
+    }
+  });
 
   const allTickets = () => sync.activePlan()?.tickets ?? [];
   const planMembers = () => sync.activePlan()?.members ?? [];
@@ -124,7 +147,10 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
             parentSessionId={sync.activePlan()?.planId ?? "research-plan"}
             client={props.client}
             handoff={activeChildHandoff()!}
-            onBack={() => activeChildHandoff.set(null)}
+            onBack={() => {
+              activeChildHandoff.set(null);
+              memberChildSource.set(null);
+            }}
           />
         )}
       </If>
