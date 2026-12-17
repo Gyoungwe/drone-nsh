@@ -121,7 +121,10 @@ export function useWorkbenchDock(opts: UseWorkbenchDockOptions) {
     const open = isTerminalOpen();
     const cur = userDockLayout();
     if (layoutContainsPanel(cur, "terminal") !== open) {
-      userDockLayout.set(toggleBottomTerminalLayout(cur, open));
+      // Menu / ⌘K / status bar / a closed last tab flip the prop; the layout follows and is kept.
+      const next = toggleBottomTerminalLayout(cur, open);
+      userDockLayout.set(next);
+      if (userMutatedDock) persistCurrentDock(next);
     }
   });
 

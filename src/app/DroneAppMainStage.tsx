@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { effect, signal, View } from "nsh";
 import { language } from "../i18n";
 import { InlineBanner, V2Button } from "../primitives";
 import { palette } from "../theme";
@@ -13,7 +13,7 @@ import { LiteratureScreen } from "../screens/literature";
 import { SquadronScheduleScreen } from "../screens/ops";
 import { ProjectsScreen } from "../screens/projects";
 import { buildSwarmPrompt, SwarmSideDockPane } from "../screens/research-plan";
-import { ExtensionsSettingsScreen } from "../screens/settings";
+import { ExtensionsSettingsScreen, ResourceLibraryScreen, resourceLibraryTab, resourceTabForSettingsTab } from "../screens/settings";
 
 export type DroneAppController = ReturnType<typeof createDroneApp>;
 export type Wave2LinkageController = ReturnType<typeof createWave2Linkage>;
@@ -172,6 +172,15 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
     swarmDockOpen.update((open) => !open);
   };
 
+  // Old settings entry points for skills / ACP·MCP (usage "open extensions", deep links) land on 资源库.
+  effect(() => {
+    const shelf = app.route() === "settings" ? resourceTabForSettingsTab(app.settingsTab()) : null;
+    if (!shelf) return;
+    resourceLibraryTab.set(shelf);
+    app.settingsTab.set("models");
+    app.setRoute("resources");
+  });
+
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <KeepAliveSlot testID="keepalive-home" active={app.route() === "home"}>
@@ -326,6 +335,18 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           onInspectJobLog={app.openJobLogInspector}
           onLaunchSwarm={handleLaunchSwarm}
           revision={app.squadronRevision()}
+        />
+      </KeepAliveSlot>
+
+      <KeepAliveSlot testID="keepalive-resources" active={app.route() === "resources"}>
+        <ResourceLibraryScreen
+          active={app.route() === "resources"}
+          client={app.client()}
+          connectionState={app.connectionState()}
+          activeProjectCwd={app.activeCwd()}
+          onPreviewSkill={app.openSkillPreview}
+          onOpenUsageStats={() => app.openSettings("usage")}
+          onTabChange={(tab) => { if (tab !== "skills") app.closeCustomInspector(); }}
         />
       </KeepAliveSlot>
 

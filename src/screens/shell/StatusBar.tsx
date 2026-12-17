@@ -2,12 +2,36 @@ import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { StatusBarItem } from "../../client/types";
 import { ProviderLogo, UiIcon } from "../../primitives";
+import { language } from "../../i18n";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { formatShortcut, WORKBENCH_SHORTCUTS } from "./workbench-commands";
 
 export interface StatusBarProps {
   /** Extension- and host-contributed status bar slots (left & right aligned). */
   items: readonly StatusBarItem[];
+  /** The bottom terminal is showing (the toggle reads active). */
+  terminalOpen?: boolean;
+  /** Show / hide the bottom terminal, exactly as `⌘\``. */
+  onToggleTerminal?: () => void;
   testID?: string;
+}
+
+/** Quiet `>_ 终端` toggle at the start of the status bar, in sync with `⌘\`` (active while open). */
+function TerminalToggle(props: { readonly open: boolean; readonly onPress: () => void }) {
+  const zh = () => language() === "zh";
+  return (
+    <Button
+      testID="statusbar-terminal-toggle"
+      accessibilityLabel={`${zh() ? "终端" : "Terminal"} (${formatShortcut(WORKBENCH_SHORTCUTS.terminal)})`}
+      selected={props.open}
+      onPress={props.onPress}
+      style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, height: 22, borderRadius: RADIUS.tag, flexShrink: 0, backgroundColor: props.open ? palette().surfaceHover : "transparent" }}
+      hoverStyle={{ backgroundColor: palette().surfaceHover }}
+    >
+      <UiIcon name="terminal" size={12} color={props.open ? palette().ink : palette().inkSubtle} strokeWidth={1.7} />
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: props.open ? "600" : "500", color: props.open ? palette().ink : palette().inkMuted }}>{zh() ? "终端" : "Terminal"}</Text>
+    </Button>
+  );
 }
 
 function toneDotColor(tone?: StatusBarItem["tone"]): string | null {
@@ -179,6 +203,9 @@ export function StatusBar(props: StatusBarProps) {
           overflow: "hidden",
         }}
       >
+        <If when={Boolean(props.onToggleTerminal)}>
+          <TerminalToggle open={Boolean(props.terminalOpen)} onPress={() => props.onToggleTerminal?.()} />
+        </If>
         <Each of={leftItems()} key={(it) => it.id}>
           {(it) => renderSlot(it)}
         </Each>

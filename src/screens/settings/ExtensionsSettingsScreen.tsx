@@ -1,13 +1,10 @@
 import { effect, Scroll, signal, View, windowSize } from "nsh";
 import type {
   AccountQuotaSnapshot,
-  BuiltinExtensionInfo,
   ConnectionState,
   DroneClient,
   DroneSettingsSnapshot,
   FastBrainStatus,
-  IntegrationToggleEntry,
-  LocalExtensionEntry,
   MobileLinkStatus,
   ModelInfo,
   ProviderAuthInfo,
@@ -18,10 +15,8 @@ import { settingsTabToUsageKey, trackUsageEvent } from "../../lib/usage-telemetr
 import { InlineBanner } from "../../primitives";
 import { palette } from "../../theme";
 import { isCompactWidth, PAGE } from "../../theme/page";
-import { AcpMcpSection, type McpConnectorItem } from "./AcpMcpSection";
 import { GeneralFastBrainSection } from "./GeneralFastBrainSection";
 import {
-  countAvailableIntegrations,
   extractErrorMessage,
   normalizeSettingsTab,
   validateWebdavUrl,
@@ -32,7 +27,6 @@ import { HarnessSettingsSection } from "./HarnessSettingsSection";
 import { LinkSyncSection } from "./LinkSyncSection";
 import { ModelsProvidersSection } from "./ModelsProvidersSection";
 import { buildSettingsNavItems, SETTINGS_LAYOUT, SettingsCompactNav, SettingsWideNavRail } from "./SettingsNavRail";
-import { SkillsExtensionsSection } from "./SkillsExtensionsSection";
 import { UsageStatsSection } from "./UsageStatsSection";
 
 export { validateWebdavUrl, type SettingsDomainId, type SettingsTabId };
@@ -53,11 +47,6 @@ export interface ExtensionsSettingsScreenProps {
   onOpenMobilePreview?: () => void;
   activeProjectCwd?: string;
   initialUsageSelectedDate?: string | null;
-  initialSkillsExpandedRepos?: readonly string[];
-  initialSkillCatalogOpen?: boolean;
-  initialSkillCatalogPreviewSpec?: { readonly source: string; readonly slug?: string };
-  initialConnectorCatalogOpen?: boolean;
-  initialConnectorCatalogConfirmId?: string;
   active?: boolean;
   testID?: string;
 }
@@ -86,11 +75,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   const translationModel = signal<string>("");
 
   const skills = signal<SkillCatalogEntry[]>([]);
-  const builtinExtensions = signal<BuiltinExtensionInfo[]>([]);
-  const localExtensions = signal<LocalExtensionEntry[]>([]);
 
-  const integrations = signal<IntegrationToggleEntry[]>([]);
-  const connectors = signal<McpConnectorItem[]>([]);
 
   const autoCompact = signal<boolean>(true);
   const permissionMode = signal<DroneSettingsSnapshot["permissionMode"]>("default");
@@ -165,10 +150,6 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       syncLoadedCatalog();
     });
     safe(client.settings.listSkills(), (list) => skills.set(list));
-    safe(client.extensions?.listBuiltin(), (list) => builtinExtensions.set(list));
-    safe(client.extensions?.listLocal(), (list) => localExtensions.set(list));
-    safe(client.settings.listIntegrations(), (list) => integrations.set(list));
-    safe(client.settings.listConnectors?.(), (list) => connectors.set(list));
     safe(client.settings.mobileLinkStatus(), (status) => mobileLink.set(status));
 
     return () => {
@@ -197,11 +178,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   const contentMaxWidth = () => (FORM_DOMAINS.has(currentDomain()) ? SETTINGS_LAYOUT.formMaxWidth : undefined);
 
   const navItems = () =>
-    buildSettingsNavItems({
-      enabledModels: connectedModels(models(), providers()).filter((m) => m.enabled === true).length,
-      skills: skills().length,
-      integrations: countAvailableIntegrations(integrations()),
-    });
+    buildSettingsNavItems({ enabledModels: connectedModels(models(), providers()).filter((m) => m.enabled === true).length });
 
   const renderContent = () => (
     <Scroll
@@ -242,38 +219,6 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
             props.onDefaultModelChange?.(ref);
           }}
           onTranslationModelChange={(ref) => translationModel.set(ref)}
-        />
-      </If>
-
-      <If when={currentDomain() === "skills"}>
-        <SkillsExtensionsSection
-          client={props.client}
-          skills={skills()}
-          builtinExtensions={builtinExtensions()}
-          localExtensions={localExtensions()}
-          searchQuery={searchQuery()}
-          onSkillsChange={(next) => skills.set(next)}
-          onBuiltinExtensionsChange={(next) => builtinExtensions.set(next)}
-          onLocalExtensionsChange={(next) => localExtensions.set(next)}
-          onPreviewSkill={props.onPreviewSkill}
-          onOpenUsageStats={() => setDomain("usage")}
-          activeProjectCwd={props.activeProjectCwd}
-          initialExpandedRepos={props.initialSkillsExpandedRepos}
-          initialCatalogOpen={props.initialSkillCatalogOpen}
-          initialCatalogPreviewSpec={props.initialSkillCatalogPreviewSpec}
-        />
-      </If>
-
-      <If when={currentDomain() === "integrations"}>
-        <AcpMcpSection
-          client={props.client}
-          integrations={integrations()}
-          connectors={connectors()}
-          searchQuery={searchQuery()}
-          onIntegrationsChange={(next) => integrations.set(next)}
-          onConnectorsChange={(next) => connectors.set(next)}
-          initialCatalogOpen={props.initialConnectorCatalogOpen}
-          initialCatalogConfirmId={props.initialConnectorCatalogConfirmId}
         />
       </If>
 

@@ -5,8 +5,9 @@ import { LiteratureScreen } from "../screens/literature";
 import { SquadronScheduleScreen } from "../screens/ops";
 import { ProjectsScreen } from "../screens/projects";
 import { ResearchPlanPanel } from "../screens/research-plan";
-import { ExtensionsSettingsScreen } from "../screens/settings";
+import { ExtensionsSettingsScreen, ResourceLibraryScreen, resourceLibraryTab, resourceTabForSettingsTab } from "../screens/settings";
 import type { ParsedPanelKey } from "../screens/shell/panel-registry";
+import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
 import { EmbeddedTerminalPanel } from "../screens/terminal/EmbeddedTerminalPanel";
 import { surfaceProps } from "../theme";
 import { ArtifactPreviewSlot } from "./ArtifactPreviewSlot";
@@ -48,6 +49,8 @@ export function DockRegistryPanelContent(props: {
   readonly deps: DockPanelRendererDeps;
   readonly panelKey: string;
   readonly parsed: ParsedPanelKey;
+  /** Window hosting the panel (`"main"` draws terminal strips in its DockArea tab bar). */
+  readonly windowId?: string;
 }): JSX.Element {
   const { deps } = props;
   const { app, linkage } = deps;
@@ -132,7 +135,8 @@ export function DockRegistryPanelContent(props: {
           panelKey={props.panelKey}
           activeCwd={app.activeCwd() || "~"}
           computeHosts={app.hosts()}
-          onSendOutputToChat={linkage.handleTerminalTroubleshoot}
+          inlineStrip={(props.windowId ?? "main") !== "main"}
+          onAllTabsClosed={() => workbenchWindowRegistry.closePanel(props.panelKey)}
         />,
       );
     case "projects":
@@ -178,13 +182,31 @@ export function DockRegistryPanelContent(props: {
           client={app.client()}
           connectionState={app.connectionState()}
           activeTab={app.settingsTab()}
-          onTabChange={(tab) => app.settingsTab.set(tab)}
+          onTabChange={(tab) => {
+            const shelf = resourceTabForSettingsTab(tab);
+            if (!shelf) return app.settingsTab.set(tab);
+            resourceLibraryTab.set(shelf);
+            app.setRoute("resources");
+          }}
           onFastBrainChange={app.updateAssistance}
           onDefaultModelChange={app.selectModel}
           onModelsChanged={app.handleModelsChanged}
           onPreviewSkill={app.openSkillPreview}
           onOpenGovernance={app.openGovernanceInspector}
           activeProjectCwd={app.activeCwd()}
+        />,
+      );
+    case "resources":
+      return frame(
+        <ResourceLibraryScreen
+          testID="dock-screen-resources"
+          active={true}
+          client={app.client()}
+          connectionState={app.connectionState()}
+          activeProjectCwd={app.activeCwd()}
+          onPreviewSkill={app.openSkillPreview}
+          onOpenUsageStats={() => app.openSettings("usage")}
+          onTabChange={(tab) => { if (tab !== "skills") app.closeCustomInspector(); }}
         />,
       );
     default:

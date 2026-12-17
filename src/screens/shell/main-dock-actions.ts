@@ -1,5 +1,6 @@
 import { batch } from "nsh";
 import { sessionTitle } from "../conversation/layout";
+import { dropTerminalTabAtEdge, mergeTerminalTabIntoPane, parseTerminalDragId } from "../terminal/terminal-panes";
 import type { DockPanelId } from "./DockLayoutManager";
 import { isExtraPanelKey } from "./panel-registry";
 import type { SessionSplitDragPayload, SplitEdgeZone } from "./session-split-drag";
@@ -77,10 +78,12 @@ export function createMainDockActions(opts: MainDockActionsOptions) {
     },
     dropSessionSplit: (payload: SessionSplitDragPayload, edge: SplitEdgeZone) => {
       if (opts.isLocked()) return;
+      if (parseTerminalDragId(payload.sessionId)) return void dropTerminalTabAtEdge(payload.sessionId, edge, { registry });
       registry.movePanelToWindow(`session:${payload.sessionId}`, "main", edge, { sessionId: payload.sessionId, title: payload.title });
     },
     mergeSession: (payload: SessionSplitDragPayload, anchor: string) => {
       if (opts.isLocked()) return;
+      if (parseTerminalDragId(payload.sessionId)) return void mergeTerminalTabIntoPane(payload.sessionId, anchor, { registry });
       if (mergeSessionIntoMainPane(registry, payload.sessionId, payload.title, anchor)) opts.onFocusSession?.(payload.sessionId);
     },
     panelActivated: (panel: string) => {

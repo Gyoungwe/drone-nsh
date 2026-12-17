@@ -7,6 +7,7 @@ import { ContextMenu, type ContextMenuItemSpec } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { sessionTitle } from "../conversation/layout";
 import { sessionDragSourceProps } from "./session-split-drag";
+import { buildSessionTabMenuGroups } from "./session-tab-menu";
 import {
   isPendingSessionTab,
   nextClosingTabGhost,
@@ -18,7 +19,6 @@ import {
   type ClosingTabGhost,
   type TabBounds,
 } from "./SessionTabMarker";
-import { workbenchWindowRegistry } from "./workbench-window-registry";
 
 export interface ActiveSessionTabsProps {
   readonly sessions: readonly SessionSummary[];
@@ -29,8 +29,6 @@ export interface ActiveSessionTabsProps {
   readonly maxTabs?: number;
   readonly onSelectSession: (sessionId: string) => void;
   readonly onDismissTab?: (sessionId: string) => void;
-  /** Optional override for opening a session capsule in a standalone secondary window. */
-  readonly onOpenInNewWindow?: (session: SessionSummary) => void;
 }
 
 /**
@@ -106,35 +104,13 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
     props.onDismissTab?.(id);
   };
 
-  const handleOpenInNewWindow = (session: SessionSummary) => {
-    if (props.onOpenInNewWindow) {
-      props.onOpenInNewWindow(session);
-      return;
-    }
-    workbenchWindowRegistry.openPanelInSecondaryWindow(`session:${session.id}`, {
-      title: sessionTitle(session.title),
-      sessionId: session.id,
-    });
-  };
-
-  const buildTabMenuGroups = (session: SessionSummary): readonly (readonly ContextMenuItemSpec[])[] => {
-    const isZh = language() === "zh";
-    const items: ContextMenuItemSpec[] = [
-      {
-        id: `open-window-${session.id}`,
-        label: isZh ? "独立窗口打开" : "Open in New Window",
-        onSelect: () => handleOpenInNewWindow(session),
-      },
-    ];
-    if (props.onDismissTab) {
-      items.push({
-        id: `dismiss-tab-${session.id}`,
-        label: isZh ? "隐藏此标签" : "Dismiss Tab",
-        onSelect: () => handleDismiss(session.id),
-      });
-    }
-    return [items];
-  };
+  const buildTabMenuGroups = (session: SessionSummary): readonly (readonly ContextMenuItemSpec[])[] =>
+    buildSessionTabMenuGroups(session, props.onDismissTab
+      ? {
+          onDismiss: () => handleDismiss(session.id),
+          onCloseOthers: () => { for (const t of tabs()) if (t.id !== session.id) props.onDismissTab?.(t.id); },
+        }
+      : {});
 
   return (
     <If when={tabs().length > 0}>

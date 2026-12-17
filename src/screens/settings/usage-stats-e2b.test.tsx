@@ -205,11 +205,15 @@ test("E2b-heatmap-ui: mock-driver & RustPipeDriver align with Token/Request/Cost
 });
 
 test("E2b-heatmap-ui: 4-row Bento dashboard, 53-week heatmap expansion, model ranking & reset preserving tokens", async () => {
-  const app = await open("../../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", { width: 1400, height: 900, platform: "macos" });
-  await app.waitFor("id:settings-left-nav");
+  const app = await open("../../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
+    width: 1400,
+    height: 900,
+    platform: "macos",
+    host: { params: { initialTab: "skills" } },
+  });
 
-  // Switch to clean Skills page and jump via "查看热力图 →"
-  await app.press("id:settings-nav-skills");
+  // Skills live in 资源库; jump to settings usage via "查看热力图 →"
+  await app.waitFor("id:screen-resources");
   await app.waitFor("id:settings-tab-skills");
   expect(app.shows("id:settings-usage-insights-panel")).toBe(false);
   await app.press("id:settings-open-usage-heatmap");

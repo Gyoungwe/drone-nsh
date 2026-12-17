@@ -151,12 +151,18 @@ export const ROUTE_TITLES: Record<ShellRoute, I18nKey> = {
   knowledge: "nav.knowledge",
   literature: "nav.literature",
   squadron: "nav.squadron",
+  resources: "nav.resources",
   settings: "nav.settings",
 };
+
+/** Settings and 资源库: pages whose right rail only opens for a custom preview (e.g. a skill). */
+export function isShelfRoute(route: ShellRoute): boolean {
+  return route === "settings" || route === "resources";
+}
 
 export function resolveRailTestID(route: ShellRoute): string {
   if (route === "conversation") return "conversation-rail";
   if (route === "knowledge") return "knowledge-rail";
-  if (route === "settings") return "settings-rail";
+  if (isShelfRoute(route)) return "settings-rail";
   return "projects-rail";
 }

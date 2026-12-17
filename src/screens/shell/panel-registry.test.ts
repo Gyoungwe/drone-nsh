@@ -17,10 +17,11 @@ import {
   collectLayoutPanelKeys,
 } from "./window-layout-ops";
 
-test("registry describes all 10 first-class panels and parses their keys", () => {
+test("registry describes all 11 first-class panels (incl. 资源库) and parses their keys", () => {
   expect(FIRST_CLASS_PANELS.map((p) => p.kind)).toEqual([
-    "session", "home", "swarm", "literature", "knowledge", "artifact", "terminal", "projects", "squadron", "settings",
+    "session", "home", "swarm", "literature", "knowledge", "artifact", "terminal", "projects", "squadron", "resources", "settings",
   ]);
+  expect(parsePanelKey("resources")).toEqual({ kind: "resources" });
   expect(parsePanelKey("session:abc")).toEqual({ kind: "session", arg: "abc" });
   expect(parsePanelKey("swarm:plan-1")).toEqual({ kind: "swarm", arg: "plan-1" });
   expect(parsePanelKey("research-plan")).toEqual({ kind: "swarm" });

@@ -10,6 +10,7 @@ import { MergeDropPreview, SplitDropPreview } from "./SplitDropPreview";
 import { computeCenterPaneRects, type PaneRect } from "./pane-rects";
 import { dividerBeforeTab, functionTabIcon } from "./pane-tab-groups";
 import { PaneTabCapsule } from "./PaneTabCapsule";
+import { sessionForPanel, sessionManagementGroups } from "./session-tab-menu";
 import {
   activeSessionMergeTarget,
   activeSessionSplitDrag,
@@ -180,7 +181,21 @@ export function DockTabItem(props: {
   readonly naturalStageTitle?: string;
   readonly titleOverride?: string;
   readonly menuActions: DockContextMenuActions;
+  /** The active session (the `stage` tab shows it during a conversation). */
+  readonly activeSessionId?: string | null;
 }) {
+  const menuGroups = () => {
+    const session = sessionForPanel(props.tab.panel, props.route, props.activeSessionId);
+    const others = props.groupPanels.filter((p) => p !== props.tab.panel && p !== "stage");
+    const tabGroup: ContextMenuItemSpec[] = others.length > 0 && !props.menuActions.locked
+      ? [{ id: `close-others-${props.tab.panel}`, label: props.menuActions.isZh ? "关闭其他标签" : "Close Other Tabs", onSelect: () => others.forEach((p) => props.menuActions.onClosePanel(p)) }]
+      : [];
+    return [
+      ...(session ? sessionManagementGroups(session) : []),
+      ...(tabGroup.length > 0 ? [tabGroup] : []),
+      ...buildDockContextMenuGroups(props.tab.panel, props.menuActions),
+    ];
+  };
   const display = () =>
     resolveDockPanelDisplay(props.tab.panel, {
       isZh: props.menuActions.isZh,
@@ -195,7 +210,7 @@ export function DockTabItem(props: {
   return (
     <ContextMenu
       testID={`dock-tab-menu-${props.tab.panel}`}
-      groups={buildDockContextMenuGroups(props.tab.panel, props.menuActions)}
+      groups={menuGroups()}
       trigger={
         <PaneTabCapsule
           testID={`dock-tab-${props.tab.panel}`}

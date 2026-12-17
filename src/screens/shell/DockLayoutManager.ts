@@ -202,15 +202,26 @@ export function toggleBottomTerminalLayout(layout: DockAreaLayout, forceOpen?: b
         : undefined,
     });
   }
+  // A bottom dock left holding other panels (or none) still gets the terminal back when it opens.
+  const kept = collectDockNodePanels(normalized.bottom?.layout);
+  const withTerminal = kept.includes("terminal") ? focusTerminalIn(normalized.bottom!.layout) : makeTabsNode([...kept, "terminal"], kept.length);
   return pruneAndNormalizeDockLayout({
     ...normalized,
     bottom: {
-      layout: normalized.bottom?.layout ?? makeTabsNode(["terminal"], 0),
+      layout: withTerminal,
       size: normalized.bottom?.size ?? DEFAULT_TERMINAL_DOCK_HEIGHT,
       open: true,
       collapsible: true,
     },
   });
+}
+
+function focusTerminalIn(node: DockNode): DockNode {
+  if (node.type === "tabs") {
+    const idx = node.panels.indexOf("terminal");
+    return idx >= 0 ? { ...node, activeIndex: idx } : node;
+  }
+  return { ...node, children: node.children.map(focusTerminalIn) };
 }
 
 function appendPanelAsTab(node: DockNode, panelId: DockPanelId): DockNode {

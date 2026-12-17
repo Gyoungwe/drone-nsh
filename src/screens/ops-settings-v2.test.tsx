@@ -172,8 +172,9 @@ test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quot
   expect(app.texts().join("\n")).toContain("Claude Sonnet 4.6");
   expect(app.texts().includes("models-enabled:2")).toBe(true);
 
-  // DOMAIN 2: Skills & Extensions (merged)
-  await app.press("id:settings-nav-skills");
+  // DOMAIN 2: Skills & Extensions now live in 资源库
+  await app.press("id:v2-open-resources");
+  await app.press("id:resources-tab-skills");
   await app.waitFor("id:settings-tab-extensions");
   const extText = app.texts().join("\n");
   expect(extText).not.toContain("@gyoungwe/drone-harness");
@@ -190,8 +191,8 @@ test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quot
   await app.press("id:settings-skill-update-skill-nature-figure");
   await app.waitUntil(() => app.texts().join("\n").includes("v2.3.2"));
 
-  // DOMAIN 3: ACP & MCP (merged with Connectors)
-  await app.press("id:settings-nav-integrations");
+  // DOMAIN 3: ACP & MCP (merged with Connectors), the other 资源库 shelf
+  await app.press("id:resources-tab-integrations");
   await app.waitFor("id:settings-section-acp");
   expect(app.texts().join("\n")).toContain("Claude Code");
   await app.press("id:settings-mcp-tools-int-mcp-pubmed");
@@ -202,7 +203,8 @@ test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quot
   await app.waitFor("id:settings-tab-connections");
   await app.waitFor("GitHub");
 
-  // DOMAIN 4: General & Task Assistance
+  // DOMAIN 4: General & Task Assistance (back in settings)
+  await app.press("id:v2-open-settings");
   await app.press("id:settings-nav-fastbrain");
   await app.waitFor("id:settings-tab-fastbrain");
   await app.waitFor("id:assistance-mode");

@@ -98,8 +98,7 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
           panelKey={panelKey}
           activeCwd={props.activeCwd ?? "~"}
           computeHosts={props.computeHosts ?? []}
-          onSendOutputToChat={props.onSendTerminalOutputToChat}
-          onHideDock={() => props.onRequestClosePanel(panelKey)}
+          onAllTabsClosed={() => props.onRequestClosePanel(panelKey)}
         />
       );
     }

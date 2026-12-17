@@ -19,6 +19,7 @@ export type FirstClassPanelKind =
   | "terminal"
   | "projects"
   | "squadron"
+  | "resources"
   | "settings";
 
 export interface FirstClassPanelSpec {
@@ -40,6 +41,7 @@ export const FIRST_CLASS_PANELS: readonly FirstClassPanelSpec[] = [
   { kind: "terminal", labelZh: "终端", labelEn: "Terminal", icon: "terminal", quickOpen: false },
   { kind: "projects", labelZh: "项目空间", labelEn: "Projects", icon: "folder", quickOpen: true },
   { kind: "squadron", labelZh: "编队与日程", labelEn: "Squadron", icon: "clock", quickOpen: true },
+  { kind: "resources", labelZh: "资源库", labelEn: "Resources", icon: "package", quickOpen: true },
   { kind: "settings", labelZh: "系统设置", labelEn: "Settings", icon: "settings", quickOpen: true },
 ];
 
@@ -78,6 +80,7 @@ const KIND_ALIASES: Readonly<Record<string, FirstClassPanelKind>> = {
   terminal: "terminal",
   projects: "projects",
   squadron: "squadron",
+  resources: "resources",
   settings: "settings",
 };
 

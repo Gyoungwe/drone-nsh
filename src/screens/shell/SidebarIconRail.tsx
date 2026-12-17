@@ -30,6 +30,7 @@ const RAIL_ROUTES: readonly { id: Exclude<ShellRoute, "conversation" | "settings
   { id: "knowledge", i18nKey: "nav.knowledge", icon: "layers" },
   { id: "literature", i18nKey: "nav.literature", icon: "book-open" },
   { id: "squadron", i18nKey: "nav.squadron", icon: "bot" },
+  { id: "resources", i18nKey: "nav.resources", icon: "package" },
 ];
 
 /**

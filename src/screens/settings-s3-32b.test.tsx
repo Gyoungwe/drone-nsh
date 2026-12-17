@@ -17,8 +17,14 @@ test("S3-32b: DroneApp 5-domain settings eliminates right-rail ghost leak, suppo
   expect(app.shows("id:workbench-inspector")).toBe(false);
   expect(app.shows("id:settings-tab-models")).toBe(true);
 
-  // Switch to Skills & Extensions -> first repo auto-expanded -> click nature-figure
-  await app.press("id:settings-nav-skills");
+  // Settings no longer lists skills / ACP & MCP: they live in 资源库
+  expect(app.shows("id:settings-nav-skills")).toBe(false);
+  expect(app.shows("id:settings-nav-integrations")).toBe(false);
+
+  // 资源库 › Skills & Extensions -> first repo auto-expanded -> click nature-figure
+  await app.press("id:sidebar-nav-resources");
+  await app.waitFor("id:screen-resources");
+  await app.press("id:resources-tab-skills");
   await app.waitFor("id:settings-skill-select-skill-nature-figure");
   await app.press("id:settings-skill-select-skill-nature-figure");
 
@@ -31,12 +37,14 @@ test("S3-32b: DroneApp 5-domain settings eliminates right-rail ghost leak, suppo
   expect(allTexts.some((t) => t.startsWith("技能简介 ·"))).toBe(false);
 
   // Switch to ACP & MCP -> right rail MUST close completely (zero ghost leak!)
-  await app.press("id:settings-nav-integrations");
+  await app.press("id:resources-tab-integrations");
   await app.waitFor("id:settings-section-acp");
   expect(app.shows("id:workbench-inspector")).toBe(false);
   expect(app.texts().join("\n")).not.toContain("工作区文件与产物");
 
-  // Switch to General & Task Assistance -> zero ghost leak
+  // Back to settings › General & Task Assistance -> zero ghost leak
+  await app.press("id:sidebar-system-settings");
+  await app.waitFor("id:settings-left-nav");
   await app.press("id:settings-nav-fastbrain");
   await app.waitFor("id:settings-tab-fastbrain");
   expect(app.shows("id:workbench-inspector")).toBe(false);
@@ -92,8 +100,12 @@ test("S3-32b: Provider logout with confirmation, context window 128K/200K/1M pre
 });
 
 test("S3-32b: ACP detection, MCP native modal (HTTPS & stdio + real error surfacing), and structured tool exposures", async () => {
-  const app = await open("../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", { width: 1120, height: 860, platform: "macos" });
-  await app.press("id:settings-nav-integrations");
+  const app = await open("../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx", {
+    width: 1120,
+    height: 860,
+    platform: "macos",
+    host: { params: { initialTab: "integrations" } },
+  });
   await app.waitFor("id:settings-section-acp");
 
   // Local ACP agents with real binary path, version, full-permission & tool routing badges

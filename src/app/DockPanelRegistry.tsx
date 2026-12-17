@@ -100,7 +100,7 @@ export function createDockPanelRenderer(deps: DockPanelRendererDeps): PanelRende
         />
       );
     }
-    return <DockRegistryPanelContent deps={deps} panelKey={panelKey} parsed={parsed} />;
+    return <DockRegistryPanelContent deps={deps} panelKey={panelKey} parsed={parsed} windowId={ctx.windowId} />;
   };
 }
 

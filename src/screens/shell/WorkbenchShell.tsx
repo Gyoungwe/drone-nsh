@@ -22,6 +22,7 @@ import { shellStr } from "./strings";
 import { TopBar } from "./TopBar";
 import { CenterTitleStrip, inspectorToggleVisible } from "./CenterTitleStrip";
 import { createMainDockActions } from "./main-dock-actions";
+import { SessionMenuHost } from "./session-tab-menu";
 import { useWorkbenchDock } from "./use-workbench-dock";
 import {
   collectLayoutPanelKeys,
@@ -29,17 +30,19 @@ import {
   mergeStandardAndSessionLayout,
   stripSessionPanelKeys,
 } from "./window-layout-ops";
+import { registerWorkbenchCommands, WORKBENCH_SHORTCUTS } from "./workbench-commands";
 import { workbenchWindowRegistry } from "./workbench-window-registry";
 import { WorkbenchDockChrome } from "./WorkbenchDockChrome";
 import {
   DOCK_GAP,
   ICON_RAIL_WIDTH,
   resizeHandleGripStyle,
+  centerColumnCardStyle,
   splitHandleStyle,
   workbenchBodyStyle,
   workbenchPanelCardStyle,
 } from "./workbench-dock-styles";
-import { resolveRailTestID, ROUTE_TITLES, type ViewportMode, type WorkbenchShellProps } from "./workbench-shell-types";
+import { isShelfRoute, resolveRailTestID, ROUTE_TITLES, type ViewportMode, type WorkbenchShellProps } from "./workbench-shell-types";
 
 export type { ArtifactPreviewInfo, InspectorMode, InspectorTodoItem, ShellRoute, ViewportMode, WorkbenchShellProps };
 
@@ -89,12 +92,12 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     previewArtifact: Boolean(props.previewArtifact),
   });
   const desktopInspectorOpen = () =>
-    (props.route === "settings" && !props.hasCustomInspector) || !inspectorHere()
+    (isShelfRoute(props.route) && !props.hasCustomInspector) || !inspectorHere()
       ? false
       : props.inspectorOpen !== undefined
         ? props.inspectorOpen
         : internalInspectorOpen() || Boolean(props.previewArtifact);
-  const hideInspectorToggle = () => props.route === "literature" || (props.route === "settings" && !props.hasCustomInspector);
+  const hideInspectorToggle = () => props.route === "literature" || (isShelfRoute(props.route) && !props.hasCustomInspector);
 
   const toggleSidebar = () => {
     if (isCompact()) return mobileSessionsOpen.set(!mobileSessionsOpen());
@@ -130,11 +133,13 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     onTearOutPanel: props.onTearOutPanel,
   });
 
+  const toggleInspectorIfHere = () => { if (!hideInspectorToggle() && (isCompact() || inspectorHere())) toggleInspector(); };
   keymap.bind({
-    "mod+b": () => toggleSidebar(),
-    "mod+shift+b": () => { if (!hideInspectorToggle() && (isCompact() || inspectorHere())) toggleInspector(); },
-    "mod+`": () => dock.toggleTerminal(),
+    [WORKBENCH_SHORTCUTS.sidebar]: () => toggleSidebar(),
+    [WORKBENCH_SHORTCUTS.inspector]: toggleInspectorIfHere,
+    [WORKBENCH_SHORTCUTS.terminal]: () => dock.toggleTerminal(),
   });
+  effect(() => registerWorkbenchCommands({ terminal: () => dock.toggleTerminal(), sidebar: toggleSidebar, inspector: toggleInspectorIfHere }));
   keymap.bind(
     "escape",
     () => {
@@ -259,6 +264,10 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   return (
     <View testID={props.testID ?? "workbench-shell"} style={{ ...shellBackdropStyle(), position: "relative", flex: 1, width: "100%", height: "100%", flexDirection: "column" }}>
       <ShellThemeCrossfade />
+      <SessionMenuHost deps={{
+        sessions: props.sessions, projects: props.projects, terminalOpen: dock.isTerminalOpen(), onSelectSession: handleSelectSession, onArchiveSession: props.onArchiveSession,
+        onRenameSession: props.onRenameSession, onDeleteSession: props.onDeleteSession, onMoveSessionToProject: props.onMoveSessionToProject,
+      }} />
       <If when={isCompact()}>
         <TopBar
           compact={isCompact()}
@@ -297,7 +306,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
               </If>
             </ResizablePanel>
 
-            <ResizablePanel testID="workbench-center-panel" minSize={PAGE.stageMin} style={{ flex: 1, flexDirection: "column", minWidth: 0, minHeight: 0 }}>
+            <ResizablePanel testID="workbench-center-panel" minSize={PAGE.stageMin} style={centerColumnCardStyle()}>
               <CenterTitleStrip
                 sidebarOpen={dock.effectiveSidebarOpen()} onToggleSidebar={toggleSidebar}
                 showInspectorToggle={inspectorHere() && !hideInspectorToggle()} inspectorOpen={dock.effectiveInspectorOpen()} onToggleInspector={toggleInspector}
@@ -367,6 +376,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
 
       <If when={!isCompact()}>
         <StatusBar
+          terminalOpen={dock.isTerminalOpen()} onToggleTerminal={dock.toggleTerminal}
           items={(props.statusBarItems ?? []).map((item) => item.id === "project" && workspaceLabel(item.label) !== item.label ? { ...item, label: workspaceLabel(item.label), detail: undefined } : item)}
         />
       </If>

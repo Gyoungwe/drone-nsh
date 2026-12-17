@@ -7,3 +7,10 @@ export {
 } from "./ExtensionsSettingsScreen";
 export { TaskAssistance } from "./TaskAssistance";
 export { settingsT } from "./strings";
+export {
+  ResourceLibraryScreen,
+  resourceLibraryTab,
+  resourceTabForSettingsTab,
+  type ResourceLibraryScreenProps,
+  type ResourceLibraryTab,
+} from "./ResourceLibraryScreen";

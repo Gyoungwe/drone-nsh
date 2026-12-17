@@ -13,6 +13,7 @@ const ROUTE_ICONS: Readonly<Record<string, UiIconName>> = {
   knowledge: "layers",
   literature: "book-open",
   squadron: "bot",
+  resources: "package",
   settings: "settings",
 };
 

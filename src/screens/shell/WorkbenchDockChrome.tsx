@@ -13,6 +13,7 @@ import { renderDockDropPreview } from "./SplitDropPreview";
 import { groupPanelsOf } from "./pane-tab-groups";
 import { isExtraPanelKey, renderRegisteredPanel } from "./panel-registry";
 import { collectLayoutPanelKeys } from "./window-layout-ops";
+import { isTerminalPanelKey, terminalStripFor } from "../terminal/terminal-panes";
 import type { DropOutcome, WorkbenchWindowRegistry } from "./workbench-window-registry";
 import {
   DockPanelFrame,
@@ -23,10 +24,10 @@ import {
   type DockContextMenuActions,
 } from "./WorkbenchDockParts";
 import {
-  dockGroupCardStyle,
-  dockHandleStyle,
+  centerDockFrameStyle,
+  centerDockGroupStyle,
+  centerSplitHairlineStyle,
   dockTabBarStyle,
-  resizeHandleGripStyle,
 } from "./workbench-dock-styles";
 import { resolveRailTestID, ROUTE_TITLES } from "./workbench-shell-types";
 
@@ -217,7 +218,16 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
     );
   };
 
-  const renderDockTab = (tab: DockTab) => (
+  // Terminal panes draw their own single-row strip in the tab bar (prefix); the dock tab itself stays empty.
+  const renderTabBarPrefix = (tab: DockTab) => (
+    <If when={isTerminalPanelKey(tab.panel) && Boolean(terminalStripFor(tab.panel))} else={<View />}>
+      {(() => terminalStripFor(tab.panel)?.() ?? <View />)()}
+    </If>
+  );
+
+  const renderDockTab = (tab: DockTab) => isTerminalPanelKey(tab.panel) ? (
+    <View testID={`dock-tab-${tab.panel}`} style={{ width: 0, height: 0 }} />
+  ) : (
     <DockTabItem
       tab={tab}
       route={props.route}
@@ -225,6 +235,7 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
       naturalStageTitle={t(ROUTE_TITLES[props.route])}
       titleOverride={props.resolvePanelTitle?.(tab.panel)}
       menuActions={dockMenuActions()}
+      activeSessionId={props.activeSessionId}
     />
   );
 
@@ -264,12 +275,14 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
         {...outsideDropProps()}
         renderPanel={(p) => renderDockPanel(p.id)}
         renderTab={renderDockTab}
+        renderTabBarPrefix={renderTabBarPrefix}
         renderDragPreview={renderDragPreview}
-        renderHandle={(ctx) => <View style={resizeHandleGripStyle(ctx.axis)} />}
+        renderHandle={(ctx) => <View style={centerSplitHairlineStyle(ctx.axis)} />}
         renderDropIndicator={(indicator) => renderDockDropPreview(indicator, props.isZh)}
-        groupStyle={dockGroupCardStyle()}
+        groupStyle={centerDockGroupStyle()}
+        dockStyle={centerDockFrameStyle()}
         tabBarStyle={dockTabBarStyle(props.hideDockTabBar)}
-        handleStyle={dockHandleStyle()}
+        handleStyle={{ backgroundColor: "transparent", width: 5, height: 5 }}
         style={{ flex: 1, width: "100%", height: "100%" }}
       />
       <If when={Boolean(props.onDropSessionSplit)}>

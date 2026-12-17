@@ -7,6 +7,7 @@ import { applyDroneTheme, palette } from "../../../src/theme";
 import { LiteratureScreen } from "../../../src/screens/literature/LiteratureScreen";
 import { SquadronScheduleScreen, type SquadronTabId } from "../../../src/screens/ops/SquadronScheduleScreen";
 import { ExtensionsSettingsScreen, type SettingsTabId } from "../../../src/screens/settings/ExtensionsSettingsScreen";
+import { ResourceLibraryScreen } from "../../../src/screens/settings/ResourceLibraryScreen";
 
 export default function S335bHarness() {
   applyDroneTheme();
@@ -189,6 +190,9 @@ export default function S335bHarness() {
         activeTab={tab()}
         onTabChange={(next) => tab.set(next)}
       />
+      <View style={{ height: 320 }}>
+        <ResourceLibraryScreen client={client} connectionState="connected" />
+      </View>
     </View>
   );
 }

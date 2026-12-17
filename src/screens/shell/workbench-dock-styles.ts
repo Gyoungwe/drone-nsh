@@ -29,6 +29,30 @@ export function workbenchPanelCardStyle(): ViewStyle {
   };
 }
 
+/**
+ * The center column is one full-height card (session strip on top, panes below), so its DockArea
+ * groups are flat: they share the card's surface and are told apart by hairlines only.
+ */
+export function centerColumnCardStyle(): ViewStyle {
+  return { ...panelCardStyle(), flex: 1, flexDirection: "column", minWidth: 0, minHeight: 0 };
+}
+
+export function centerDockGroupStyle(): ViewStyle {
+  return { overflow: "hidden", minWidth: 0, minHeight: 0 };
+}
+
+/** Hairline between flat panes inside the center card (the handle's band keeps its own hit area). */
+export function centerSplitHairlineStyle(axis: "horizontal" | "vertical"): ViewStyle {
+  return axis === "vertical"
+    ? { width: "100%", height: 1, backgroundColor: palette().border }
+    : { width: 1, height: "100%", backgroundColor: palette().border };
+}
+
+/** A dock (the bottom terminal) meets the panes above it at one hairline. */
+export function centerDockFrameStyle(): ViewStyle {
+  return { borderTopWidth: 1, borderTopColor: palette().border };
+}
+
 /** Unified floating card frame applied to every DockArea group (`stage`, `literature`, `knowledge`, `inspector`, `terminal`). */
 export function dockGroupCardStyle(): ViewStyle {
   return panelCardStyle();

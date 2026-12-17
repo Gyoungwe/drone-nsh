@@ -24,8 +24,6 @@ export function pageStyle() {
   return {
     flex: 1,
     width: "100%",
-    maxWidth: PAGE.maxWidth,
-    alignSelf: "center",
     minWidth: 0,
     minHeight: 0,
     padding: isCompactWidth(windowSize().width) ? 12 : 20,

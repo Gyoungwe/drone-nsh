@@ -23,21 +23,13 @@ export interface SettingsNavItem {
   readonly badge?: number;
 }
 
-/** The seven settings domains in rail order, with live counts where they help. */
-export function buildSettingsNavItems(counts: {
-  readonly enabledModels: number;
-  readonly skills: number;
-  readonly integrations: number;
-}): SettingsNavItem[] {
+/**
+ * The five settings domains in rail order, with live counts where they help. Skills & extensions and
+ * ACP & MCP live in the sidebar's 资源库 (Resources) page now.
+ */
+export function buildSettingsNavItems(counts: { readonly enabledModels: number }): SettingsNavItem[] {
   return [
     { id: "models", label: settingsT("navModels"), shortLabel: settingsT("navModelsShort"), badge: counts.enabledModels },
-    { id: "skills", label: settingsT("navSkills"), shortLabel: settingsT("navSkillsShort"), badge: counts.skills },
-    {
-      id: "integrations",
-      label: settingsT("navIntegrations"),
-      shortLabel: settingsT("navIntegrationsShort"),
-      badge: counts.integrations,
-    },
     { id: "usage", label: settingsT("navUsage"), shortLabel: settingsT("navUsageShort") },
     { id: "fastbrain", label: settingsT("navGeneral"), shortLabel: settingsT("navGeneralShort") },
     { id: "harness", label: harnessT("navLabel"), shortLabel: harnessT("navShortLabel") },

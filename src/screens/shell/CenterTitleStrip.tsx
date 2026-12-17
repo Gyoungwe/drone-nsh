@@ -44,8 +44,8 @@ export interface CenterTitleStripProps {
 }
 
 /**
- * Desktop single-layer top of the center column (Orca full-height three columns, no global top bar):
- * a native `TitleBar` (drags the window, double-click zooms, pads itself clear of the traffic lights
+ * First row inside the center column's full-height card (Orca three cards reaching the window top, no
+ * global top bar), closed by a hairline over the panes: a native `TitleBar` (drags the window, double-click zooms, pads itself clear of the traffic lights
  * when the collapsed sidebar lets it reach them) holding the session tab capsules and a minimal `+`.
  * The expand `[◧]` appears here only while the sidebar is collapsed; `[◨]` only during a conversation.
  */
@@ -55,7 +55,10 @@ export function CenterTitleStrip(props: CenterTitleStripProps) {
     <TitleBar
       testID="workbench-topbar"
       desktop={{ windowDrag: true }}
-      style={{ minHeight: PAGE.titleBarHeight - 6, paddingHorizontal: 6, flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}
+      style={{
+        minHeight: PAGE.titleBarHeight - 6, paddingHorizontal: 6, flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0,
+        borderBottomWidth: 1, borderBottomColor: palette().border,
+      }}
     >
       <If when={!props.sidebarOpen}>
         <View testID="center-strip-sidebar-slot" style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>

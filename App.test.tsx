@@ -290,8 +290,11 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   await app.press("id:assistance-mode >> 关闭");
   await app.waitUntil(() => app.texts().join("\n").includes("任务辅助已关闭"));
 
-  // 3. Skills & Extensions domain: local extension hot-load + skill click opens right-pane Chinese overview
-  await app.press("id:settings-nav-skills");
+  // 3. 资源库 › Skills & Extensions: local extension hot-load + skill click opens right-pane Chinese overview
+  expect(app.shows("id:settings-nav-skills")).toBe(false);
+  await app.press("id:sidebar-nav-resources");
+  await app.waitFor("id:screen-resources");
+  await app.press("id:resources-tab-skills");
   await app.waitFor("id:settings-tab-extensions");
   expect(app.texts().join("\n")).not.toContain("@gyoungwe/drone-harness");
   await app.type("id:settings-local-ext-input", "~/dev/spatial-qc-ext");
@@ -306,6 +309,8 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   await app.waitUntil(() => !app.shows("id:workbench-inspector"));
 
   // 4. Models & Providers domain: disable deepseek-r1 & test provider connectivity
+  await app.press("id:sidebar-system-settings");
+  await app.waitFor("id:settings-left-nav");
   await app.press("id:settings-nav-models");
   await app.waitFor("id:settings-tab-models");
   await app.press("id:provider-collapse-deepseek");
@@ -427,25 +432,26 @@ test("E2E 6: Desktop 1280x820 layout geometry — centered approval dialog with 
   expect(cmdLayout!.y).toBeGreaterThanOrEqual(40);
 });
 
-test("main screens share centered page bounds and expand with the workbench", async () => {
+test("main screens fill the center card edge to edge and sit under the in-card session strip", async () => {
   for (const width of [1280, 2020]) {
     const app = await open("./__app_harness__.tsx", { width, height: 880, platform: "macos" });
     await app.waitFor("id:screen-home");
-    for (const route of ["home", "projects", "knowledge", "literature", "squadron", "settings"]) {
+    for (const route of ["home", "projects", "knowledge", "literature", "squadron", "resources", "settings"]) {
       if (route === "settings") await app.press("id:sidebar-system-settings");
       else if (route !== "home") await app.press("id:sidebar-nav-" + route);
       await app.waitFor("id:screen-" + route);
       const stage = app.layout("id:workbench-stage")!;
       const page = app.layout("id:screen-" + route)!;
-      // Floating-card dock group owns the 1px hairline border; stage fills its inner width.
-      // Settings is a full-width two-pane surface (rail flush left), so it is not capped at 1440.
-      const expectedWidth = route === "settings" ? stage.width : Math.min(stage.width, 1440);
-      expect(Math.abs(page.width - expectedWidth) <= 2).toBe(true);
-      expect(Math.abs(page.x - stage.x - (stage.width - page.width) / 2) <= 2).toBe(true);
-      const topBarBottom = app.layout("id:workbench-topbar")!.height;
-      expect(page.y).toBeGreaterThanOrEqual(topBarBottom);
-      // Widened top breathing room between the title bar and the three cards (10pt inset + 1px card border).
-      expect(page.y).toBeLessThanOrEqual(topBarBottom + 16);
+      // No 1440 cap any more: every function page takes the full stage width (no side gutters on wide screens).
+      expect(Math.abs(page.width - stage.width) <= 2).toBe(true);
+      expect(Math.abs(page.x - stage.x) <= 2).toBe(true);
+      // The session strip is the first row inside the center card; the page starts right below its hairline.
+      const strip = app.layout("id:workbench-topbar")!;
+      const card = app.layout("id:workbench-center-panel")!;
+      expect(strip.y - card.y).toBeLessThanOrEqual(2);
+      expect(card.y).toBeLessThanOrEqual(8);
+      expect(page.y).toBeGreaterThanOrEqual(strip.y + strip.height);
+      expect(page.y).toBeLessThanOrEqual(strip.y + strip.height + 4);
     }
   }
 });
