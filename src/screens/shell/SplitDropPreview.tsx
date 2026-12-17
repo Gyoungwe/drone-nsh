@@ -18,8 +18,13 @@ export function splitPreviewLabel(side: SplitPreviewSide, isZh: boolean): string
     case "top":
       return isZh ? "向上新建拆分" : "Split Up";
     default:
-      return isZh ? "合并到此页签栏" : "Merge into this tab group";
+      return mergePreviewLabel(isZh);
   }
+}
+
+/** Badge of the merge preview: the drop joins the pane as a tab instead of splitting it. */
+export function mergePreviewLabel(isZh: boolean): string {
+  return isZh ? "合并到此窗格" : "Merge into pane";
 }
 
 /** Map a session edge hot zone to the preview side it previews. */
@@ -97,7 +102,49 @@ export function SplitDropPreview(props: {
   );
 }
 
+/**
+ * Merge preview, unmistakably different from the half-pane split preview: the whole pane gets a 2px
+ * `primary` frame and a faint wash, its tab bar band lights up with a vertical insertion bar where the
+ * tab will land, and a centered badge says "合并到此窗格". Zero blur, theme tokens only.
+ */
+export function MergeDropPreview(props: {
+  readonly isZh: boolean;
+  /** Insertion bar x inside the tab bar band (points); defaults to just after the first tab. */
+  readonly insertX?: number;
+  readonly testID?: string;
+}) {
+  const id = () => props.testID ?? "dock-merge-preview";
+  return (
+    <View
+      testID={id()}
+      style={{ flex: 1, width: "100%", height: "100%", position: "relative", borderRadius: RADIUS.panel, borderWidth: 2, borderColor: palette().primary, overflow: "hidden", pointerEvents: "none" }}
+    >
+      <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: palette().primary, opacity: 0.06 }} />
+      <View testID={`${id()}-tabbar`} style={{ position: "absolute", top: 0, left: 0, right: 0, height: 30, borderBottomWidth: 1, borderBottomColor: palette().primary }}>
+        <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: palette().primary, opacity: 0.14 }} />
+        <View
+          testID={`${id()}-insertion`}
+          style={{ position: "absolute", top: 5, bottom: 5, left: props.insertX ?? 120, width: 3, borderRadius: RADIUS.pill, backgroundColor: palette().primary }}
+        />
+      </View>
+      <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "center" }}>
+        <View
+          testID={`${id()}-badge`}
+          style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, height: 26, borderRadius: RADIUS.pill, backgroundColor: palette().primary }}
+        >
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "700", color: palette().primaryForeground }}>{"⇥"}</Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().primaryForeground }}>
+            {mergePreviewLabel(props.isZh)}
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 /** `DockArea.renderDropIndicator` adapter: split edges preview a new split, the group body a merge. */
 export function renderDockDropPreview(indicator: DockDropIndicator, isZh: boolean) {
-  return <SplitDropPreview side={indicator.side ?? null} isZh={isZh} testID="dock-drop-preview" />;
+  return indicator.side
+    ? <SplitDropPreview side={indicator.side} isZh={isZh} testID="dock-drop-preview" />
+    : <MergeDropPreview isZh={isZh} testID="dock-drop-merge-preview" />;
 }

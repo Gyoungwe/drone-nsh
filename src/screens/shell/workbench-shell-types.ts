@@ -65,6 +65,8 @@ export interface WorkbenchShellProps extends InspectorBindings {
   onNewSessionInProject?: (cwd: string) => void;
   /** Select a session from the sidebar. */
   onSelectSession: (sessionId: string) => void;
+  /** Focus a session shown in a pane (tab switch in a shared pane, merge, pane click): inspector follows. */
+  onFocusDockSession?: (sessionId: string) => void;
   /** Archive a session. */
   onArchiveSession: (sessionId: string) => void;
   /** Rename a session title. */

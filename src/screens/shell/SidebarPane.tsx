@@ -1,5 +1,5 @@
 import { Scroll, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Button, Input, TitleBar } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client/types";
 import { language, t, type I18nKey } from "../../i18n";
 import { SlidingIndicator } from "../../motion";
@@ -23,6 +23,7 @@ import {
 import { SidebarModals } from "./SidebarModals";
 import { buildSidebarProjectMenuGroups, revealProjectDirectory, SidebarProjectList } from "./SidebarProjectList";
 import { SidebarSettingsButton } from "./SidebarSettingsButton";
+import { SidebarToggleButton } from "./CenterTitleStrip";
 import { shellStr } from "./strings";
 import { workbenchWindowRegistry } from "./workbench-window-registry";
 
@@ -72,6 +73,8 @@ export interface SidebarPaneProps {
   onRevealProject?: (cwd: string) => void;
   /** Open Cmd+K command palette. */
   onOpenCommandPalette?: () => void;
+  /** Collapse the sidebar from the `[◧]` at the header's right (desktop). */
+  onCollapseSidebar?: () => void;
   /** Open System Settings from the row pinned at the bottom of the sidebar card (desktop). */
   onOpenSettings?: () => void;
   /** Compact/sheet mode flag (expands to full width inside EditorialSheet). */
@@ -241,11 +244,16 @@ export function SidebarPane(props: SidebarPaneProps) {
         }}
       >
         <If when={!props.inSheet}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <TitleBar testID="sidebar-header-titlebar" desktop={{ windowDrag: true }} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 30, marginTop: -6 }}>
             <Text style={{ fontFamily: "Georgia", fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}>
               {t("app.name")}
             </Text>
-          </View>
+            <If when={Boolean(props.onCollapseSidebar)}>
+              <View testID="sidebar-header-toggle-slot">
+                <SidebarToggleButton open={true} onPress={() => props.onCollapseSidebar?.()} />
+              </View>
+            </If>
+          </TitleBar>
         </If>
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>

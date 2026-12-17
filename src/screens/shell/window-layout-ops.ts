@@ -239,3 +239,15 @@ export function mergeStandardAndSessionLayout(
   }
   return merged;
 }
+
+/**
+ * Merge `key` as a tab into the pane that holds `anchor` and display it; a pane already holding `key`
+ * just displays it (no duplicate). The pane `key` left is pruned when it empties. `null` without anchor.
+ */
+export function mergePanelKeyIntoPane(layout: DockAreaLayout, anchor: string, key: string): DockAreaLayout | null {
+  if (!layoutHasPanelKey(layout, anchor)) return null;
+  if (anchor === key || tabMatesOf(layout, anchor).includes(key)) return focusPanelKey(layout, key);
+  const base = layoutHasPanelKey(layout, key) ? removePanelKey(layout, key) : layout;
+  const merged = base ? insertAsTabBeside(base, anchor, key) : null;
+  return merged ? focusPanelKey(merged, key) : null;
+}

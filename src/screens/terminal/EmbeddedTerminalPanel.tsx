@@ -1,12 +1,12 @@
 import { effect, signal, Text, untracked, View } from "nsh";
-import { Button, Popover, Terminal, type TerminalRef } from "nsh/base";
+import { Terminal, type TerminalRef } from "nsh/base";
 import { stripAnsiCodes } from "../../app/wave2-linkage";
 import { spawnLocalTerminal, spawnSshTerminal, type TerminalSession } from "../../client/terminal-pty";
 import type { ComputeHost } from "../../client/types";
 import { language } from "../../i18n";
-import { UiIcon, V2Button } from "../../primitives";
+import { V2Button } from "../../primitives";
 import { droneToast } from "../../primitives/ToastHost";
-import { droneFontSize, palette, RADIUS, scaledFontSize, surfaceProps } from "../../theme";
+import { droneFontSize, palette, scaledFontSize } from "../../theme";
 import { workbenchWindowRegistry, type WorkbenchWindowRegistry } from "../shell/workbench-window-registry";
 import {
   TERMINAL_RING_BUFFER_BYTES,
@@ -14,6 +14,7 @@ import {
   trimTerminalRingBuffer,
   type TerminalControllerRegistry,
 } from "./terminal-controller-registry";
+import { TerminalFallbackHint, TerminalTabStrip } from "./TerminalTabStrip";
 
 export { TERMINAL_RING_BUFFER_BYTES, trimTerminalRingBuffer };
 
@@ -242,7 +243,6 @@ export function EmbeddedTerminalPanel(props: EmbeddedTerminalPanelProps) {
   const { controller: ctrl, created } = controllers.acquire(panelKey, () =>
     createTerminalTabController({ spawnLocal: props.spawnLocal, spawnSsh: props.spawnSsh }),
   );
-  const sshMenuOpen = signal(false);
   const isZh = () => language() === "zh";
   const viewRefs = new Map<string, TerminalRef>();
   const attachViewRef = (tabId: string, ref: TerminalRef | null) => {
@@ -289,61 +289,14 @@ export function EmbeddedTerminalPanel(props: EmbeddedTerminalPanelProps) {
 
   return (
     <View testID={props.testID ?? "dock-panel-terminal"} style={{ flex: 1, minHeight: 0, backgroundColor: tt().background, flexDirection: "column" }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 8, paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: tt().border, backgroundColor: palette().surfaceSubtle, gap: 6 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flex: 1, minWidth: 0 }}>
-          <Each of={ctrl.tabs()} key={(t) => t.id}>
-            {(tab) => {
-              const selected = () => ctrl.activeTabId() === tab().id;
-              return (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: RADIUS.tag, backgroundColor: selected() ? tt().background : "transparent", borderWidth: selected() ? 1 : 0, borderColor: tt().border }}>
-                  <Button testID={`terminal-tab-${tab().id}`} onPress={() => ctrl.selectTab(tab().id)}>
-                    <Text style={{ fontSize: 11.5, fontWeight: selected() ? "600" : "400", color: selected() ? tt().foreground : palette().inkMuted }}>{tab().title}</Text>
-                  </Button>
-                  <Button testID={`terminal-tab-close-${tab().id}`} accessibilityLabel={isZh() ? "关闭终端标签" : "Close terminal tab"} onPress={() => ctrl.closeTab(tab().id)} style={{ padding: 2 }}>
-                    <UiIcon name="x" size={10} color={palette().inkSubtle} strokeWidth={1.8} />
-                  </Button>
-                </View>
-              );
-            }}
-          </Each>
-
-          <Button testID="terminal-new-local-btn" accessibilityLabel={isZh() ? "新建本地终端" : "New Local Terminal"} onPress={() => ctrl.openLocalTab(props.activeCwd ?? "")} style={{ padding: 4, borderRadius: RADIUS.tag }} hoverStyle={{ backgroundColor: palette().surfaceHover }}>
-            <UiIcon name="plus" size={12} color={palette().inkMuted} strokeWidth={1.8} />
-          </Button>
-
-          <If when={(props.computeHosts?.length ?? 0) > 0}>
-            <Popover
-              open={sshMenuOpen()}
-              onOpenChange={(e) => sshMenuOpen.set(e.open)}
-              placement="top"
-              offset={4}
-              popupStyle={{ ...surfaceProps("floating"), borderRadius: RADIUS.overlay, borderWidth: 1, padding: 6, minWidth: 180, gap: 3 }}
-              trigger={<V2Button testID="terminal-ssh-menu-btn" variant="ghost" size="xs">SSH ▾</V2Button>}
-            >
-              <View testID="terminal-ssh-menu" style={{ gap: 2 }}>
-                <Each of={props.computeHosts ?? []} key={(h) => h.id}>
-                  {(host) => (
-                    <Button testID={`terminal-ssh-host-${host().id}`} onPress={() => { sshMenuOpen.set(false); ctrl.openSshTab(host()); }} style={{ paddingHorizontal: 8, paddingVertical: 5, borderRadius: RADIUS.tag }} hoverStyle={{ backgroundColor: palette().surfaceHover }}>
-                      <Text style={{ fontSize: 11.5, color: palette().ink }}>{`${host().label || host().address} (${host().address})`}</Text>
-                    </Button>
-                  )}
-                </Each>
-              </View>
-            </Popover>
-          </If>
-        </View>
-
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
-          <V2Button testID="terminal-send-to-chat-btn" variant="secondary" size="xs" onPress={handleSendToChat}>
-            {isZh() ? "发给当前对话排错" : "Send to Chat"}
-          </V2Button>
-          <If when={Boolean(props.onHideDock)}>
-            <V2Button testID="terminal-hide-dock-btn" variant="ghost" size="xs" onPress={() => props.onHideDock?.()}>
-              {isZh() ? "收起 ⌘`" : "Hide ⌘`"}
-            </V2Button>
-          </If>
-        </View>
-      </View>
+      <TerminalTabStrip
+        ctrl={ctrl}
+        isZh={isZh()}
+        computeHosts={props.computeHosts}
+        onNewLocal={() => ctrl.openLocalTab(props.activeCwd ?? "")}
+        onSendToChat={handleSendToChat}
+        onHideDock={props.onHideDock}
+      />
 
       <View style={{ flex: 1, minHeight: 0 }}>
         <If when={ctrl.tabs().length === 0}>
@@ -363,13 +316,7 @@ export function EmbeddedTerminalPanel(props: EmbeddedTerminalPanelProps) {
                 </View>
               </If>
               <If when={Boolean(tab().fallbackNotice)}>
-                <View testID={`terminal-fallback-notice-${tab().id}`} style={{ paddingHorizontal: 10, paddingVertical: 4, backgroundColor: palette().surfaceSubtle, borderBottomWidth: 1, borderBottomColor: tt().border, flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <Text style={{ fontSize: 11, color: palette().inkMuted }}>
-                    {isZh()
-                      ? `项目目录 ${tab().fallbackNotice} 在本机不存在，已自动回退至本地主目录（~）启动 Shell`
-                      : `Directory ${tab().fallbackNotice} does not exist locally; started shell in home (~).`}
-                  </Text>
-                </View>
+                <TerminalFallbackHint tabId={tab().id} dir={tab().fallbackNotice ?? ""} isZh={isZh()} />
               </If>
               <If when={Boolean(tab().session)}>
                 <Terminal

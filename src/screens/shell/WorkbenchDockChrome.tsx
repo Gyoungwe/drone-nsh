@@ -10,6 +10,7 @@ import type { ArtifactPreviewInfo } from "./RightInspectorPane";
 import type { SessionSplitDragPayload, SplitEdgeZone } from "./session-split-drag";
 import type { ShellRoute } from "./SidebarPane";
 import { renderDockDropPreview } from "./SplitDropPreview";
+import { groupPanelsOf } from "./pane-tab-groups";
 import { isExtraPanelKey, renderRegisteredPanel } from "./panel-registry";
 import { collectLayoutPanelKeys } from "./window-layout-ops";
 import type { DropOutcome, WorkbenchWindowRegistry } from "./workbench-window-registry";
@@ -53,6 +54,10 @@ export interface WorkbenchDockChromeProps {
   readonly onDockDragActiveChange?: (active: boolean) => void;
   readonly onDropSessionSplit?: (payload: SessionSplitDragPayload, edge: SplitEdgeZone) => void;
   readonly onSelectSession?: (sessionId: string) => void;
+  /** A session dragged onto a pane's merge zone joins that pane (anchored by one of its panels) as a tab. */
+  readonly onMergeSessionIntoPane?: (payload: SessionSplitDragPayload, anchorPanel: string) => void;
+  /** A panel became its pane's displayed tab (click in a shared pane, merge-activate…). */
+  readonly onPanelActivated?: (panel: string) => void;
   readonly resolvePanelTitle?: (panelKey: string) => string | undefined;
   readonly onToggleLocked: () => void;
   readonly onOpenRegistryPanel?: (panelKey: string) => void;
@@ -215,6 +220,8 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
   const renderDockTab = (tab: DockTab) => (
     <DockTabItem
       tab={tab}
+      route={props.route}
+      groupPanels={groupPanelsOf(props.dockLayout, tab.panel)}
       naturalStageTitle={t(ROUTE_TITLES[props.route])}
       titleOverride={props.resolvePanelTitle?.(tab.panel)}
       menuActions={dockMenuActions()}
@@ -253,6 +260,7 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
         locked={props.dockLocked}
         panels={dynamicPanels()}
         onLayoutChange={(e) => props.onDockLayoutChange(e.layout)}
+        onPanelActiveChange={(e) => { if (e.active) props.onPanelActivated?.(e.panel); }}
         {...outsideDropProps()}
         renderPanel={(p) => renderDockPanel(p.id)}
         renderTab={renderDockTab}
@@ -268,7 +276,9 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
         <SessionEdgeDropOverlay
           locked={props.dockLocked}
           isZh={props.isZh}
+          layout={props.dockLayout}
           onDropSession={(payload, edge) => props.onDropSessionSplit?.(payload, edge)}
+          onMergeSession={props.onMergeSessionIntoPane}
         />
       </If>
     </View>

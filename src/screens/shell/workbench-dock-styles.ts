@@ -13,8 +13,8 @@ export function workbenchBodyStyle(): ViewStyle {
     minHeight: 0,
     minWidth: 0,
     paddingHorizontal: DOCK_GAP,
-    // Generous top breathing room so the three cards never stick to the title bar (Orca parity).
-    paddingTop: 10,
+    // The three columns reach the window top (single-layer Orca layout); a slim even inset above them.
+    paddingTop: 6,
     paddingBottom: DOCK_GAP,
   };
 }

@@ -1,5 +1,5 @@
 import { View } from "nsh";
-import { Button } from "nsh/base";
+import { Button, TitleBar } from "nsh/base";
 import type { SessionSummary } from "../../client/types";
 import { t, type I18nKey } from "../../i18n";
 import { BreathingPulse, motionTransition, SlidingIndicator } from "../../motion";
@@ -19,6 +19,8 @@ export interface SidebarIconRailProps {
   readonly onExpandSidebar?: () => void;
   /** Open System Settings from the gear pinned at the bottom of the rail. */
   readonly onOpenSettings?: () => void;
+  /** Reserve the window title bar band at the top (traffic lights sit over it). */
+  readonly titleBarSpacer?: boolean;
   readonly testID?: string;
 }
 
@@ -54,6 +56,9 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
         gap: 8,
       }}
     >
+      <If when={Boolean(props.titleBarSpacer)}>
+        <TitleBar testID="sidebar-rail-titlebar" desktop={{ windowDrag: true }} style={{ width: "100%", minHeight: 22, marginTop: -10 }} />
+      </If>
       {/* Top primary actions: New Research (+) & Quick Search (⌘K) */}
       <View style={{ alignItems: "center", gap: 6 }}>
         <Button

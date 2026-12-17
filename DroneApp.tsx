@@ -243,7 +243,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           activeSessionId={app.activeSessionId()} activeProjectName={app.activeProject()?.name}
           onNewSession={() => { void app.createNewSession(); }}
           onNewSessionInProject={(cwd) => { void app.createNewSessionInProject(cwd); }}
-          onSelectSession={(id) => { app.focusSession(id); windowRouting.revealSession(id); }}
+          onSelectSession={(id) => { app.focusSession(id); windowRouting.revealSession(id); }} onFocusDockSession={app.focusSession}
           onArchiveSession={(id) => { void app.archiveSession(id); }}
           onRenameSession={(id, title) => { void app.renameSession(id, title); }}
           onDeleteSession={(id) => { void app.deleteSession(id); }}
