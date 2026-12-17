@@ -4,6 +4,7 @@ import type { ResearchTicketSnapshot } from "../../client/research-plan-types";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
 import { MetaTag, StatusChip, UiIcon, V2Button } from "../../primitives";
+import { taintLabel } from "./taint-label";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import {
   computeDagLayers,
@@ -233,7 +234,9 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
               <Text style={{ fontSize: 12.5, fontWeight: "600", color: p().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                 {`${selectedTicket()?.id ?? ""} · ${truncateText(selectedTicket()?.title, 72)}`}
               </Text>
-              <MetaTag>{selectedTicket()?.tainted ? "tainted" : "untainted"}</MetaTag>
+              <MetaTag tone={selectedTicket()?.tainted ? "warn" : "accent"}>
+                {taintLabel(Boolean(selectedTicket()?.tainted), isZh())}
+              </MetaTag>
               <If when={!selectedIsolated() && Boolean(shortSha(selectedTicket()?.artifactDigests[0]?.sha256))}>
                 <MetaTag>{`sha256:${shortSha(selectedTicket()?.artifactDigests[0]?.sha256)}`}</MetaTag>
               </If>

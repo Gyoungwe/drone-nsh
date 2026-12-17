@@ -1,4 +1,4 @@
-import { batch, effect, signal } from "nsh";
+import { batch, effect, signal, untracked } from "nsh";
 import {
   getResearchPlan,
   listResearchPlans,
@@ -11,112 +11,151 @@ import { matchesProjectDir, mergePlanUpdate, reconcilePlanRefresh } from "./rese
 export interface ResearchPlanSyncOptions {
   readonly getClient: () => DroneClient;
   readonly getProjectDir: () => string | undefined;
-  readonly getInitialPlanId: () => string | undefined;
+  readonly getInitialPlanId?: () => string | undefined;
+  readonly getActive?: () => boolean;
   readonly onReset?: () => void;
 }
 
-/**
- * Reactive subscription & reconnect-recovery controller for `ResearchPlanPanel`.
- */
-export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
+type PlanStore = ReturnType<typeof createPlanStore>;
+const stores = new WeakMap<DroneClient, Map<string, PlanStore>>();
+
+function createPlanStore(client: DroneClient, projectDir: string) {
   const plans = signal<ResearchPlanSnapshot[]>([]);
-  const selectedPlanId = signal<string | null>(opts.getInitialPlanId() ?? null);
   const loading = signal(false);
   const loadError = signal<string | null>(null);
-  let loadEpoch = 0;
-  let inFlightLivePlanIds = new Set<string>();
-  let needsReconnectRefresh = false;
+  const focused = new Set<() => string | null>();
+  let epoch = 0;
+  let liveIds = new Set<string>();
+  let reconnect = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let retryDelay = 2000;
 
-  const refresh = async (
-    client: DroneClient,
-    projectDir: string | undefined,
-    targetPlanId?: string | null,
-  ) => {
-    const epoch = ++loadEpoch;
-    const liveDuringFetch = new Set<string>();
-    inFlightLivePlanIds = liveDuringFetch;
+  const refresh = async () => {
+    clearTimeout(retry);
+    const request = ++epoch;
+    liveIds = new Set();
     loading.set(true);
     loadError.set(null);
     try {
-      const trimmedDir = projectDir?.trim();
-      const listed = await listResearchPlans(client, trimmedDir ? { projectDir: trimmedDir } : undefined);
-      if (epoch !== loadEpoch) return;
-      let merged = listed;
-      const focusId = targetPlanId ?? opts.getInitialPlanId() ?? null;
-      if (focusId && !merged.some((item) => item.planId === focusId)) {
-        const single = await getResearchPlan(client, focusId);
-        if (epoch !== loadEpoch) return;
-        if (single) merged = [single, ...merged];
+      const listed = await listResearchPlans(client, projectDir ? { projectDir } : undefined);
+      if (request !== epoch) return;
+      const scoped = listed.filter(item => matchesProjectDir(item.projectDir, projectDir));
+      let focusError: unknown;
+      for (const focus of focused) {
+        const planId = focus();
+        if (!planId || scoped.some(item => item.planId === planId)) continue;
+        // One consumer's focused plan failing must not starve the shared list.
+        const single = await getResearchPlan(client, planId).catch((error: unknown) => {
+          focusError ??= error;
+          return null;
+        });
+        if (request !== epoch) return;
+        if (single) scoped.unshift(single);
       }
-      const nextPlans = reconcilePlanRefresh(plans(), merged, liveDuringFetch);
-      batch(() => {
-        plans.set(nextPlans);
-        const preferred = focusId ?? selectedPlanId();
-        selectedPlanId.set(
-          preferred && nextPlans.some((item) => item.planId === preferred)
-            ? preferred
-            : (nextPlans[0]?.planId ?? null),
-        );
-      });
-    } catch (err) {
-      if (epoch === loadEpoch) {
-        needsReconnectRefresh = true;
-        loadError.set(err instanceof Error ? err.message : String(err));
-      }
+      plans.update(previous => reconcilePlanRefresh(previous, scoped, liveIds));
+      if (focusError !== undefined) throw focusError;
+      retryDelay = 2000;
+    } catch (error) {
+      if (request !== epoch) return;
+      reconnect = true;
+      loadError.set(error instanceof Error ? error.message : String(error));
+      retry = setTimeout(refresh, retryDelay);
+      retryDelay = Math.min(30000, retryDelay * 2);
     } finally {
-      if (epoch === loadEpoch) loading.set(false);
+      if (request === epoch) loading.set(false);
     }
   };
 
+  const unsubscribe = client.events.subscribe(event => {
+    if (!focused.size) return;
+    const parsed = parseResearchPlanUpdatedEvent(event);
+    if (parsed) {
+      const incoming = parsed.plan;
+      if (!matchesProjectDir(incoming.projectDir, projectDir)
+        && !Array.from(focused).some(focus => focus() === incoming.planId)) return;
+      if (loading()) liveIds.add(incoming.planId);
+      plans.update(previous => mergePlanUpdate(previous, incoming));
+    } else if (event.type === "connection_state") {
+      if (event.state === "disconnected" || event.state === "connecting") {
+        reconnect = true;
+      } else if (event.state === "connected" && reconnect) {
+        reconnect = false;
+        retryDelay = 2000;
+        void refresh();
+      }
+    }
+  });
+
+  function dispose() {
+    epoch++;
+    clearTimeout(retry);
+    unsubscribe();
+  }
+
+  return { plans, loading, loadError, focused, refresh, dispose };
+}
+
+export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
+  const store = signal<PlanStore | null>(null);
+  const selectedPlanId = signal<string | null>(null);
+
   effect(() => {
+    if (opts.getActive?.() === false) {
+      store.set(null);
+      return;
+    }
     const client = opts.getClient();
-    const initId = opts.getInitialPlanId() ?? null;
-    const activeProjectDir = opts.getProjectDir();
-    let alive = true;
-    needsReconnectRefresh = false;
+    const dir = opts.getProjectDir()?.trim() ?? "";
+    const initial = opts.getInitialPlanId?.() ?? null;
+    const projects = stores.get(client) ?? new Map<string, PlanStore>();
+    stores.set(client, projects);
+    const shared = projects.get(dir) ?? createPlanStore(client, dir);
+    projects.set(dir, shared);
+    const focus = () => opts.getInitialPlanId ? untracked(selectedPlanId) : null;
+    shared.focused.add(focus);
     batch(() => {
-      plans.set([]);
-      selectedPlanId.set(initId);
+      selectedPlanId.set(initial);
+      store.set(shared);
       opts.onReset?.();
     });
-    void refresh(client, activeProjectDir, initId);
-
-    const unsubscribe = client.events.subscribe((event) => {
-      if (!alive) return;
-      const parsed = parseResearchPlanUpdatedEvent(event);
-      if (parsed) {
-        const incoming = parsed.plan;
-        const alreadyTracked = plans().some((item) => item.planId === incoming.planId);
-        if (!alreadyTracked && incoming.planId !== initId && !matchesProjectDir(incoming.projectDir, activeProjectDir)) {
-          return;
-        }
-        inFlightLivePlanIds.add(incoming.planId);
-        plans.update((prev) => mergePlanUpdate(prev, incoming));
-        if (!selectedPlanId()) selectedPlanId.set(incoming.planId);
-        return;
-      }
-      if (event.type === "connection_state") {
-        if (event.state === "disconnected" || event.state === "connecting") {
-          needsReconnectRefresh = true;
-        } else if (event.state === "connected" && needsReconnectRefresh) {
-          needsReconnectRefresh = false;
-          void refresh(client, activeProjectDir, selectedPlanId() ?? initId);
-        }
-      }
-    });
+    if (shared.focused.size === 1 || (initial && !untracked(shared.loading)
+      && !untracked(shared.plans).some(plan => plan.planId === initial))) {
+      void shared.refresh();
+    }
     return () => {
-      alive = false;
-      loadEpoch += 1;
-      inFlightLivePlanIds = new Set<string>();
-      unsubscribe();
+      shared.focused.delete(focus);
+      if (!shared.focused.size) {
+        shared.dispose();
+        projects.delete(dir);
+      }
     };
   });
 
-  const activePlan = (): ResearchPlanSnapshot | null => {
+  const plans = () => {
+    const all = store()?.plans() ?? [];
+    const initial = opts.getInitialPlanId?.();
+    return all.filter(plan => plan.planId === initial || matchesProjectDir(plan.projectDir, opts.getProjectDir()));
+  };
+  effect(() => {
+    const shared = store();
+    if (!opts.getInitialPlanId || !shared || shared.loading() || shared.loadError()) return;
+    const available = plans();
+    const selected = untracked(selectedPlanId);
+    if (!available.some(plan => plan.planId === selected)) {
+      selectedPlanId.set(available[0]?.planId ?? null);
+    }
+  });
+
+  const activePlan = () => {
     const all = plans();
-    const curId = selectedPlanId();
-    return (curId ? all.find((item) => item.planId === curId) : null) ?? all[0] ?? null;
+    const selected = selectedPlanId();
+    return all.find(plan => plan.planId === selected) ?? all[0] ?? null;
   };
 
-  return { plans, selectedPlanId, loading, loadError, activePlan, refresh };
+  return {
+    plans, selectedPlanId, activePlan,
+    loading: () => store()?.loading() ?? false,
+    loadError: () => store()?.loadError() ?? null,
+    refresh: () => store()?.refresh(),
+  };
 }

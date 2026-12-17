@@ -233,6 +233,7 @@ test("SwarmBoardFeed, SwarmMembersView, 4-tab ResearchPlanPanel & SwarmSideDockP
   await app.press("id:active-swarm-pill");
   await app.waitFor("id:swarm-side-dock-pane");
   await app.waitFor("id:swarm-board-feed");
+  expect(app.texts()).toContain("sync:2:1");
   expect(app.shows("id:dock-conversation-alive")).toBe(true);
   expect(app.shows("id:swarm-dock-live-badge")).toBe(true);
 

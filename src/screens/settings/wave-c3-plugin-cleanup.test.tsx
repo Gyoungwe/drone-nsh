@@ -135,6 +135,7 @@ test("Wave-C3 UI: composite plugin preview, no direct/STDIO exposure, retry reco
 
   const previewText = app.texts().join("\n");
   expect(previewText).toContain("复合包双落盘清单");
+  expect(previewText).toContain("仅支持按需调用或代码模式");
   expect(previewText).toContain("Single-Cell QC");
   expect(previewText).toContain("pubmed-readonly");
   expect(previewText).toContain("未签名本地命令被零信任闸门拦截");
@@ -181,7 +182,7 @@ test("Wave-C3 UI: toggling off MCP sync sends installMcp: false and reports 0 in
   await app.waitFor("id:plugin-bundle-preview-card");
   await app.waitFor("id:plugin-bundle-sync-mcp-switch");
   // Backend exposure: "codemode" initializes preview to codemode
-  expect(app.texts().join("\n")).toContain("codemode");
+  expect(app.texts().join("\n")).toContain("代码模式");
 
   // Disable MCP sync -> shows "将跳过写入" and submits installMcp: false
   await app.press("id:plugin-bundle-sync-mcp-switch");

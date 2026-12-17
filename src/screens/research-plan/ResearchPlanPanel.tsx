@@ -240,7 +240,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
                         testID="research-plan-refresh"
                         variant="ghost"
                         size="xs"
-                        onPress={() => void sync.refresh(props.client, props.projectDir, sync.activePlan()?.planId ?? props.initialPlanId)}
+                        onPress={() => void sync.refresh()}
                       >
                         <UiIcon name="refresh-cw" size={13} color={p().inkMuted} strokeWidth={1.7} />
                       </V2Button>

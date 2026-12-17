@@ -1,20 +1,11 @@
-import { effect, signal, Text, View } from "nsh";
+import { Text, View } from "nsh";
 import { Button } from "nsh/base";
-import {
-  listResearchPlans,
-  parseResearchPlanUpdatedEvent,
-  type DroneClient,
-  type ResearchPlanSnapshot,
-} from "../../client";
+import type { DroneClient, ResearchPlanSnapshot } from "../../client";
 import { language } from "../../i18n";
 import { UiIcon } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
-import {
-  matchesProjectDir,
-  mergePlanUpdate,
-  reconcilePlanRefresh,
-  truncateText,
-} from "../research-plan/research-plan-helpers";
+import { truncateText } from "../research-plan/research-plan-helpers";
+import { createResearchPlanSync } from "../research-plan/use-research-plan-sync";
 import { isActiveSwarmPlan, summarizeSwarmPlan } from "../research-plan/swarm-strings";
 
 export interface ActiveSwarmPillProps {
@@ -35,73 +26,10 @@ export interface ActiveSwarmPillProps {
 export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
   const isZh = () => language() === "zh";
   const p = () => palette();
-  const plans = signal<ResearchPlanSnapshot[]>([]);
-  let loadEpoch = 0;
-
-  effect(() => {
-    if (props.active === false) {
-      loadEpoch += 1;
-      plans.set([]);
-      return;
-    }
-    const client = props.client;
-    const activeProjectDir = props.projectDir;
-    let alive = true;
-    let needsReconnectRefresh = false;
-    let inFlightLivePlanIds = new Set<string>();
-
-    const refresh = async () => {
-      const fetchEpoch = ++loadEpoch;
-      const liveDuringFetch = new Set<string>();
-      inFlightLivePlanIds = liveDuringFetch;
-      try {
-        const trimmedDir = activeProjectDir?.trim();
-        const listed = await listResearchPlans(
-          client,
-          trimmedDir ? { projectDir: trimmedDir } : undefined,
-        );
-        if (!alive || fetchEpoch !== loadEpoch) return;
-        const scoped = listed.filter((item) => matchesProjectDir(item.projectDir, activeProjectDir));
-        plans.set(reconcilePlanRefresh(plans(), scoped, liveDuringFetch));
-      } catch {
-        if (alive && fetchEpoch === loadEpoch) {
-          needsReconnectRefresh = true;
-        }
-      }
-    };
-
-    plans.set([]);
-    void refresh();
-
-    const unsubscribe = client.events.subscribe((event) => {
-      if (!alive) return;
-      const parsed = parseResearchPlanUpdatedEvent(event);
-      if (parsed) {
-        const incoming = parsed.plan;
-        const tracked = plans().some((item) => item.planId === incoming.planId);
-        if (!tracked && !matchesProjectDir(incoming.projectDir, activeProjectDir)) {
-          return;
-        }
-        inFlightLivePlanIds.add(incoming.planId);
-        plans.update((prev) => mergePlanUpdate(prev, incoming));
-        return;
-      }
-      if (event.type === "connection_state") {
-        if (event.state === "disconnected" || event.state === "connecting") {
-          needsReconnectRefresh = true;
-        } else if (event.state === "connected" && needsReconnectRefresh) {
-          needsReconnectRefresh = false;
-          void refresh();
-        }
-      }
-    });
-
-    return () => {
-      alive = false;
-      loadEpoch += 1;
-      inFlightLivePlanIds = new Set<string>();
-      unsubscribe();
-    };
+  const { plans } = createResearchPlanSync({
+    getClient: () => props.client,
+    getProjectDir: () => props.projectDir,
+    getActive: () => props.active !== false,
   });
 
   const activePlans = () => plans().filter(isActiveSwarmPlan);
