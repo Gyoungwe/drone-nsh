@@ -67,12 +67,12 @@ test("inset scrollbar: hidden while content fits, proportional pill with a 28pt 
   expect(insetThumbMetrics(300, 400, 0)).toBeNull();
 
   const top = insetThumbMetrics(800, 400, 0)!;
-  expect(top.top).toBe(INSET_SCROLLBAR.inset);
+  expect(top.top).toBe(INSET_SCROLLBAR.insetY);
   expect(top.height).toBe((400 - 8) * 0.5);
   const mid = insetThumbMetrics(800, 400, 200)!;
   const end = insetThumbMetrics(800, 400, 400)!;
   expect(mid.top).toBeGreaterThan(top.top);
-  expect(end.top + end.height).toBe(400 - INSET_SCROLLBAR.inset);
+  expect(end.top + end.height).toBe(400 - INSET_SCROLLBAR.insetY);
   const long = insetThumbMetrics(100_000, 400, 0)!;
   expect(long.height).toBe(INSET_SCROLLBAR.minThumb);
 
@@ -81,8 +81,13 @@ test("inset scrollbar: hidden while content fits, proportional pill with a 28pt 
   expect(theme.mode).toBe("always");
   expect(theme.minThumbLength).toBe(28);
   const bar = theme.vertical!.style as Record<string, unknown>;
-  expect(bar.right).toBe(4);
-  expect(bar.width).toBe(6);
+  // Round 9: the bar rides the column's outer edge (1pt off it), 5pt thin.
+  expect(bar.right).toBe(1);
+  expect(bar.width).toBe(5);
+  // Horizontal strips (dock tab bars, session capsules) never show a bar.
+  const hbar = theme.horizontal!.style as Record<string, unknown>;
+  expect(hbar.height).toBe(0);
+  expect(hbar.opacity).toBe(0);
   const thumb = theme.vertical!.thumbStyle as Record<string, unknown>;
   expect(thumb.borderRadius).toBe(RADIUS.pill);
   expect(thumb.backgroundColor).toBe(palette().inkSubtle);
@@ -100,7 +105,7 @@ test("sidebar: header and nav stay put, only the project / session list scrolls,
   const searchBefore = tight.layout("id:sidebar-session-search")!;
   const thumbBefore = tight.layout("id:sidebar-session-list-thumb")!;
   const listFrame = tight.layout("id:sidebar-session-list-frame")!;
-  // The thumb sits 4pt inside the list's right edge.
+  // The thumb rides the list's outer right edge.
   expect(Math.round(listFrame.x + listFrame.width - (thumbBefore.x + thumbBefore.width))).toBe(INSET_SCROLLBAR.inset);
 
   await tight.scroll("id:sidebar-session-list", 160);

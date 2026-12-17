@@ -1,6 +1,6 @@
 import type { DockAreaLayout } from "nsh/base";
 import { expect, open, test } from "nsh/test";
-import { STATUS_ACTION_IDS, STATUS_CHIP_HEIGHT, statusChipStyle } from "./StatusBar";
+import { STATUS_ACTION_IDS, STATUS_CHIP_HEIGHT, STATUS_ICON_BUTTON, statusIconButtonStyle } from "./StatusBar";
 import {
   canCloseStage,
   dismissStage,
@@ -75,15 +75,15 @@ test("the 首页 tab menu offers 关闭 only while it is closable", () => {
   expect(ids(false)).not.toContain("close-panel");
 });
 
-test("status bar small buttons share one capsule: 22pt, 6pt radius, 8pt padding, quiet at rest, soft when selected", () => {
-  const rest = statusChipStyle(false) as Record<string, unknown>;
-  const on = statusChipStyle(true) as Record<string, unknown>;
+test("status bar small buttons are 24×22 icon buttons: 6pt radius, frameless and quiet at rest, soft when selected", () => {
+  const rest = statusIconButtonStyle(false) as Record<string, unknown>;
+  const on = statusIconButtonStyle(true) as Record<string, unknown>;
+  expect(rest.width).toBe(STATUS_ICON_BUTTON.width);
   expect(rest.height).toBe(STATUS_CHIP_HEIGHT);
   expect(rest.borderRadius).toBe(RADIUS.tag);
-  expect(rest.paddingHorizontal).toBe(8);
+  expect(rest.borderWidth).toBeUndefined();
   expect(rest.backgroundColor).toBe("transparent");
   expect(on.backgroundColor).toBe(palette().surfaceHover);
-  expect(on.borderColor).toBe(palette().border);
   expect(STATUS_ACTION_IDS).toEqual(["compute", "fastbrain", "language"]);
 });
 
@@ -100,7 +100,14 @@ test("status bar: 终端 moved right, then 主机 · 任务辅助 · 中 / EN; e
   expect(term.x).toBeLessThan(compute.x);
   expect(compute.x).toBeLessThan(assist.x);
   expect(assist.x).toBeLessThan(lang.x);
-  for (const l of [term, compute, assist, lang]) expect(l.height).toBe(STATUS_CHIP_HEIGHT);
+  for (const l of [term, compute, assist, lang]) {
+    expect(l.height).toBe(STATUS_CHIP_HEIGHT);
+    expect(l.width).toBe(STATUS_ICON_BUTTON.width);
+  }
+  // Icons only: the long wording lives in tooltips / accessibility labels, the tone in a 5pt dot.
+  expect(app.shows("id:statusbar-compute-dot")).toBe(true);
+  expect(app.shows("id:statusbar-fastbrain-dot")).toBe(true);
+  expect(app.texts().some((t) => t.startsWith("HPC "))).toBe(false);
 
   await app.press("id:statusbar-terminal-toggle");
   await app.waitFor("id:terminal-tab-strip");
@@ -112,7 +119,7 @@ test("status bar: 终端 moved right, then 主机 · 任务辅助 · 中 / EN; e
   await app.press("id:statusbar-compute");
   await app.waitFor("id:screen-squadron");
   await app.press("id:statusbar-lang");
-  await app.waitUntil(() => app.texts().includes("Terminal"));
+  await app.waitUntil(() => app.texts().includes("System Settings"));
 });
 
 test("pure terminal mode: split a terminal under 首页, close 首页 from its tab menu, sidebar 首页 brings it back", async () => {

@@ -2,7 +2,7 @@ import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { motionTransition } from "../../motion";
 import { UiIcon, type UiIconName } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { capsuleTone, palette, RADIUS } from "../../theme";
 
 export interface PaneTabCapsuleProps {
   readonly label: string;
@@ -25,8 +25,9 @@ export interface PaneTabCapsuleProps {
 
 /**
  * Shared pane tab capsule (dock pane tabs and terminal tabs): rounded capsule wrapping label and `×`;
- * selected = soft warm fill + ink text, unselected = clean transparent with a soft rounded hover fill
- * (the icon-rail hover look), and the `×` only appears while the pointer is over the capsule.
+ * the same three tones as the top session tabs (`capsuleTone`: warm sand at rest, a step deeper on
+ * hover, the accent's soft tint with a 1px accent frame when selected), and the `×` only appears
+ * while the pointer is over the capsule.
  * Its width never jumps: the `×` slot is reserved and only fades in.
  */
 export function PaneTabCapsule(props: PaneTabCapsuleProps) {
@@ -42,7 +43,7 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
         style={{
           fontSize: 11.5,
           fontWeight: props.selected ? "600" : "400",
-          color: props.selected || hovered() ? palette().ink : palette().inkMuted,
+          color: capsuleTone(props.selected, hovered()).ink,
           numberOfLines: 1,
           textOverflow: "ellipsis",
           maxWidth: props.maxLabelWidth ?? 180,
@@ -71,7 +72,9 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
           paddingRight: props.closable ? 4 : 10,
           paddingVertical: 4,
           borderRadius: RADIUS.control,
-          backgroundColor: props.selected ? palette().surfaceSubtle : hovered() ? palette().surfaceHover : "transparent",
+          borderWidth: 1,
+          borderColor: capsuleTone(props.selected, hovered()).border,
+          backgroundColor: capsuleTone(props.selected, hovered()).background,
           ...motionTransition("colors", "micro"),
         }}
       >

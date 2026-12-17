@@ -1,7 +1,7 @@
 import { Text, View, type ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import type { StatusBarItem } from "../../client/types";
-import { ProviderLogo, UiIcon } from "../../primitives";
+import { ProviderLogo, UiIcon, type UiIconName } from "../../primitives";
 import { language } from "../../i18n";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { formatShortcut, WORKBENCH_SHORTCUTS } from "./workbench-commands";
@@ -19,24 +19,43 @@ export interface StatusBarProps {
 /** Host-provided slots that join the terminal button in the right-hand group, in display order. */
 export const STATUS_ACTION_IDS: readonly string[] = ["compute", "fastbrain", "language"];
 
-/** Height of every small button in the status bar's right-hand group. */
-export const STATUS_CHIP_HEIGHT = 22;
+/** Size of every small icon button in the status bar's right-hand group. */
+export const STATUS_ICON_BUTTON = { width: 24, height: 22 } as const;
+/** Kept for callers that only need the height. */
+export const STATUS_CHIP_HEIGHT = STATUS_ICON_BUTTON.height;
+/** The status micro-dot on 主机 / 任务辅助. */
+export const STATUS_DOT_SIZE = 5;
+
+/** Icon of each right-hand action when the slot gives none. */
+const STATUS_ACTION_ICONS: Readonly<Record<string, UiIconName>> = { compute: "server", fastbrain: "sparkles", language: "globe" };
 
 /**
- * One look for the right-hand group (终端 · HPC · 任务辅助 · 中 / EN): compact 22pt capsules, quiet
- * at rest (a transparent hairline keeps their size steady), the icon rail's soft fill on hover and
- * a subtle selected state (terminal open) — same capsule language as the tab strip.
+ * One look for the right-hand group (终端 · 主机 · 任务辅助 · 中 / EN): 24×22 icon-only buttons with a
+ * 6pt radius, transparent and frameless at rest, the icon rail's soft fill on hover, and a subtle
+ * selected state (terminal open). The full wording lives in the tooltip and accessibility label.
  */
+export function statusIconButtonStyle(active: boolean): ViewStyle {
+  return {
+    position: "relative",
+    width: STATUS_ICON_BUTTON.width,
+    height: STATUS_ICON_BUTTON.height,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: RADIUS.tag,
+    backgroundColor: active ? palette().surfaceHover : "transparent",
+    flexShrink: 0,
+  };
+}
+
+/** Text capsule for the other right-hand slots (account quota…): 22pt, quiet at rest, soft when active. */
 export function statusChipStyle(active: boolean): ViewStyle {
   return {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    height: STATUS_CHIP_HEIGHT,
+    height: STATUS_ICON_BUTTON.height,
     paddingHorizontal: 8,
     borderRadius: RADIUS.tag,
-    borderWidth: 1,
-    borderColor: active ? palette().border : "transparent",
     backgroundColor: active ? palette().surfaceHover : "transparent",
     flexShrink: 0,
   };
@@ -46,20 +65,57 @@ export function statusChipHoverStyle(): ViewStyle {
   return { backgroundColor: palette().surfaceHover };
 }
 
-/** `>_ 终端` small button at the right of the status bar, in sync with `⌘\`` (selected while open). */
+/** `>_` icon button at the right of the status bar, in sync with `⌘\`` (selected while open). */
 function TerminalToggle(props: { readonly open: boolean; readonly onPress: () => void }) {
-  const zh = () => language() === "zh";
+  const label = () => `${language() === "zh" ? "终端" : "Terminal"} (${formatShortcut(WORKBENCH_SHORTCUTS.terminal)})`;
   return (
     <Button
       testID="statusbar-terminal-toggle"
-      accessibilityLabel={`${zh() ? "终端" : "Terminal"} (${formatShortcut(WORKBENCH_SHORTCUTS.terminal)})`}
+      accessibilityLabel={label()}
+      tooltip={label()}
       selected={props.open}
       onPress={props.onPress}
-      style={statusChipStyle(props.open)}
+      style={statusIconButtonStyle(props.open)}
       hoverStyle={statusChipHoverStyle()}
     >
-      <UiIcon name="terminal" size={12} color={props.open ? palette().ink : palette().inkSubtle} strokeWidth={1.7} />
-      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: props.open ? "600" : "500", color: props.open ? palette().ink : palette().inkMuted }}>{zh() ? "终端" : "Terminal"}</Text>
+      <UiIcon name="terminal" size={13} color={props.open ? palette().primary : palette().inkSubtle} strokeWidth={1.8} />
+    </Button>
+  );
+}
+
+/** 主机 / 任务辅助 / 中 · EN as one icon button: the slot's label becomes its tooltip, its tone a 5pt dot. */
+function StatusIconAction(props: { readonly item: StatusBarItem }) {
+  const dot = () => (props.item.id === "language" ? null : (toneDotColor(props.item.tone) ?? palette().idle));
+  const label = () => (props.item.detail ? `${props.item.label} · ${props.item.detail}` : props.item.label);
+  return (
+    <Button
+      testID={props.item.testID ?? `statusbar-item-${props.item.id}`}
+      accessibilityLabel={label()}
+      tooltip={label()}
+      onPress={() => props.item.onPress?.()}
+      style={statusIconButtonStyle(Boolean(props.item.active))}
+      hoverStyle={statusChipHoverStyle()}
+    >
+      <UiIcon
+        name={props.item.icon ?? STATUS_ACTION_ICONS[props.item.id] ?? "sliders"}
+        size={13}
+        color={props.item.active ? palette().primary : palette().inkSubtle}
+        strokeWidth={1.7}
+      />
+      <If when={dot() !== null}>
+        <View
+          testID={`${props.item.testID ?? `statusbar-item-${props.item.id}`}-dot`}
+          style={{
+            position: "absolute",
+            right: 3,
+            bottom: 3,
+            width: STATUS_DOT_SIZE,
+            height: STATUS_DOT_SIZE,
+            borderRadius: RADIUS.pill,
+            backgroundColor: dot() ?? palette().idle,
+          }}
+        />
+      </If>
     </Button>
   );
 }
@@ -249,7 +305,7 @@ export function StatusBar(props: StatusBarProps) {
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 4,
+          gap: 2,
           flexShrink: 0,
         }}
       >
@@ -260,7 +316,7 @@ export function StatusBar(props: StatusBarProps) {
           <TerminalToggle open={Boolean(props.terminalOpen)} onPress={() => props.onToggleTerminal?.()} />
         </If>
         <Each of={rightActionItems()} key={(it) => it.id}>
-          {(it) => renderSlot(it)}
+          {(it) => <StatusIconAction item={it()} />}
         </Each>
       </View>
     </View>

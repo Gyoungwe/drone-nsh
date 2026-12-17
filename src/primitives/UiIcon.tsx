@@ -142,6 +142,17 @@ export const UI_ICON_PATHS = {
     "m3.3 7 8.7 5 8.7-5",
     "m7.5 4.27 9 5.15",
   ],
+  server: [
+    "M4 2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z",
+    "M4 14h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2Z",
+    "M6 6h.01",
+    "M6 18h.01",
+  ],
+  globe: [
+    "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
+    "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20",
+    "M2 12h20",
+  ],
 } as const satisfies Record<string, readonly string[]>;
 
 export type UiIconName = keyof typeof UI_ICON_PATHS;

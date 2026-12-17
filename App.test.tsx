@@ -22,8 +22,9 @@ test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar,
   expect(app.shows("id:statusbar-project")).toBe(false);
   expect(homeText).toContain("5h 78% · 7d 42%");
   expect(homeText).toContain("5h 91% · 7d 68%");
-  expect(homeText).toContain("HPC 2/2 在线 · 1 作业运行中");
-  expect(homeText).toContain("任务辅助已开启 · 12ms");
+  // Status bar 主机 / 任务辅助 are icon buttons: their full wording is the tooltip / accessibility label.
+  expect(app.shows("label:HPC 2/2 在线 · 1 作业运行中")).toBe(true);
+  expect(app.shows("label:任务辅助已开启 · 12ms")).toBe(true);
 
   // Open seeded conversation via sidebar session row
   await app.press("id:sidebar-session-open-sess-lung-gut-01");
@@ -282,13 +283,13 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   await app.press("id:statusbar-fastbrain");
   await app.waitFor("id:screen-settings");
   await app.waitFor("id:settings-tab-about");
-  expect(app.texts().join("\n")).toContain("任务辅助已开启 · 12ms");
+  expect(app.shows("label:任务辅助已开启 · 12ms")).toBe(true);
   await app.waitFor("id:assistance-mode");
   await app.press("id:assistance-mode >> Jev 密钥");
   await app.waitFor("id:assistance-key");
-  expect(app.texts()).toContain("任务辅助待设置密钥");
+  expect(app.shows("label:任务辅助待设置密钥")).toBe(true);
   await app.press("id:assistance-mode >> 关闭");
-  await app.waitUntil(() => app.texts().join("\n").includes("任务辅助已关闭"));
+  await app.waitUntil(() => app.shows("label:任务辅助已关闭"));
 
   // 3. 资源库 › Skills & Extensions: local extension hot-load + skill click opens right-pane Chinese overview
   expect(app.shows("id:settings-nav-skills")).toBe(false);

@@ -6,7 +6,7 @@ import {
   SlidingIndicator,
   springTo,
 } from "../../motion";
-import { palette, RADIUS } from "../../theme";
+import { capsuleTones, palette, RADIUS } from "../../theme";
 
 export interface TabBounds {
   readonly x: number;
@@ -232,7 +232,7 @@ export function SessionTabActiveIndicator(props: {
         width={props.rect?.width ?? 0}
         height={26}
         insetY={2}
-        color={palette().surface}
+        color={capsuleTones().selected.background}
       />
     </If>
   );

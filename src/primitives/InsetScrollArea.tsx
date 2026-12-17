@@ -3,18 +3,24 @@ import { Scrollbar, type ScrollbarTheme } from "nsh/base";
 import { palette, RADIUS } from "../theme";
 
 /**
- * Inset scroll indicator shared by every column (Item #544 round 7).
+ * Inset scroll indicator shared by every column (Item #544 rounds 7 and 9).
  *
  * The bar is nsh's own built-in `Scrollbar` drawn with our look (`ScrollbarTheme`), so there is
- * exactly one bar per view (no platform indicator underneath, no second hand-drawn one): a 6pt
- * pill thumb kept 4pt off the column's right edge, tinted with theme tokens. The core never
- * shows a bar while the content fits its viewport, so it appears only when there is more to see.
+ * exactly one bar per view (no platform indicator underneath, no second hand-drawn one): a 5pt
+ * pill thumb riding the column's outer right edge (1pt off it), clear of the reading text and of
+ * floating buttons inset from that edge, tinted with theme tokens. The core never shows a bar while
+ * the content fits its viewport, so it appears only when there is more to see.
+ *
+ * Only vertical views get a visible bar. Horizontal scroll views are tab strips (the dock tab bars,
+ * session capsules, segmented rows): they scroll with the wheel or trackpad and never show a bar.
  */
 export const INSET_SCROLLBAR = {
   /** Thumb thickness. */
-  width: 6,
-  /** Distance from the column's edge (and from the viewport's top / bottom). */
-  inset: 4,
+  width: 5,
+  /** Distance from the column's outer right edge. */
+  inset: 1,
+  /** Distance from the viewport's top / bottom. */
+  insetY: 4,
   /** Shortest thumb, so a very long list still shows a grabbable pill. */
   minThumb: 28,
   /** Content must exceed the viewport by more than this to count as overflowing. */
@@ -36,7 +42,7 @@ export interface InsetThumbMetrics {
  */
 export function insetThumbMetrics(contentHeight: number, viewportHeight: number, scrollY: number): InsetThumbMetrics | null {
   if (!isScrollOverflowing(contentHeight, viewportHeight)) return null;
-  const { inset, minThumb } = INSET_SCROLLBAR;
+  const { insetY: inset, minThumb } = INSET_SCROLLBAR;
   const track = Math.max(0, viewportHeight - inset * 2);
   const height = Math.min(track, Math.max(minThumb, (track * viewportHeight) / contentHeight));
   const range = contentHeight - viewportHeight;
@@ -47,7 +53,7 @@ export function insetThumbMetrics(contentHeight: number, viewportHeight: number,
 /** The bar's look for both axes, from the active palette (Warm Alabaster / Soft Light Glass). */
 export function insetScrollbarTheme(): ScrollbarTheme {
   const p = palette();
-  const { width, inset, minThumb } = INSET_SCROLLBAR;
+  const { width, inset, insetY, minThumb } = INSET_SCROLLBAR;
   const thumbStyle: ViewStyle = { borderRadius: RADIUS.pill, backgroundColor: p.inkSubtle };
   // Resting a touch lighter, darker under the pointer or while dragged (opacity only: no colour literals).
   const thumbClass = "opacity-40 hover:opacity-70 active:opacity-80";
@@ -55,19 +61,22 @@ export function insetScrollbarTheme(): ScrollbarTheme {
     mode: "always",
     minThumbLength: minThumb,
     vertical: {
-      style: { position: "absolute", top: inset, bottom: inset, right: inset, width },
+      style: { position: "absolute", top: insetY, bottom: insetY, right: inset, width },
       thumbStyle: { ...thumbStyle, width: "100%" },
       thumbClass,
       accessibilityLabel: "scrollbar",
     },
-    horizontal: {
-      style: { position: "absolute", left: inset, right: inset, bottom: inset, height: width },
-      thumbStyle: { ...thumbStyle, height: "100%" },
-      thumbClass,
-      accessibilityLabel: "scrollbar",
-    },
+    // A look of its own (else the platform's indicator would come back), never seen and never hit.
+    horizontal: HIDDEN_HORIZONTAL_BAR,
   };
 }
+
+/** The horizontal bar of tab strips and other sideways rows: zero-height, transparent, takes no presses. */
+export const HIDDEN_HORIZONTAL_BAR = {
+  style: { position: "absolute", left: 0, right: 0, bottom: 0, height: 0, opacity: 0, pointerEvents: "none" },
+  thumbStyle: { height: 0, opacity: 0 },
+  accessibilityLabel: null,
+} as const satisfies NonNullable<ScrollbarTheme["horizontal"]>;
 
 let installed = false;
 

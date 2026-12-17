@@ -4,7 +4,7 @@ import type { SessionSummary } from "../../client/types";
 import { language } from "../../i18n";
 import { BreathingPulse, motionAllowed, motionTransition } from "../../motion";
 import { ContextMenu, type ContextMenuItemSpec } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { capsuleTone, capsuleTones, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { sessionTitle } from "../conversation/layout";
 import { sessionDragSourceProps } from "./session-split-drag";
 import { buildSessionTabMenuGroups } from "./session-tab-menu";
@@ -51,10 +51,10 @@ export function selectTopBarSessionTabs(
   );
 }
 
-function statusDotColor(session: SessionSummary, pendingIds?: ReadonlySet<string>): string {
+function statusDotColor(session: SessionSummary, pendingIds?: ReadonlySet<string>, current = false): string {
   if (session.running) return palette().ok;
   if (isPendingSessionTab(session, pendingIds)) return palette().warn;
-  return palette().idle;
+  return current ? capsuleTones().selected.dot : palette().idle;
 }
 
 /**
@@ -141,7 +141,6 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
             const isCurrent = () =>
               props.activeRoute === "conversation" && props.activeSessionId === session().id;
             const hovered = signal(false);
-            const emphasized = () => isCurrent() || hovered();
             const dragProps = sessionDragSourceProps(() => ({
               sessionId: session().id,
               title: sessionTitle(session().title),
@@ -161,9 +160,10 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
                   maxWidth: 156,
                   borderRadius: RADIUS.pill,
                   borderWidth: 1,
-                  // Unselected tabs keep a quiet hairline frame; hover previews the selected capsule.
-                  borderColor: isCurrent() ? palette().primary : hovered() ? palette().borderStrong : palette().border,
-                  backgroundColor: isCurrent() ? "transparent" : hovered() ? palette().surfaceHover : "transparent",
+                  // Rest: warm sand fill + hairline; hover a step deeper; selected: the sliding accent-soft
+                  // pill shows through, framed by a 1px accent line.
+                  borderColor: capsuleTone(isCurrent(), hovered()).border,
+                  backgroundColor: isCurrent() ? "transparent" : capsuleTone(false, hovered()).background,
                   paddingLeft: 8,
                   paddingRight: props.onDismissTab ? 4 : 8,
                   gap: 5,
@@ -193,7 +193,7 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
                           width: 6,
                           height: 6,
                           borderRadius: RADIUS.pill,
-                          backgroundColor: statusDotColor(session(), props.pendingSessionIds),
+                          backgroundColor: statusDotColor(session(), props.pendingSessionIds, isCurrent()),
                           flexShrink: 0,
                         }}
                       />
@@ -210,7 +210,7 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
                     style={{
                       fontSize: TYPOGRAPHY.fontSize.xs,
                       fontWeight: isCurrent() ? "600" : "500",
-                      color: emphasized() ? palette().ink : palette().inkMuted,
+                      color: capsuleTone(isCurrent(), hovered()).ink,
                       numberOfLines: 1,
                       textOverflow: "ellipsis",
                       flexShrink: 1,

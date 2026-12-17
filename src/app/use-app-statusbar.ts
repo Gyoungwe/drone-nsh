@@ -114,6 +114,7 @@ export function createAppStatusBar(
         tone: runningJobs > 0 ? "working" : onlineHosts > 0 ? "ok" : "warn",
         onPress: () => nav.openSquadron("compute"),
         testID: "statusbar-compute",
+        icon: "server",
       },
       {
         id: "fastbrain",
@@ -122,6 +123,7 @@ export function createAppStatusBar(
         tone: state.needsJevKey() ? "warn" : fbOn ? "ok" : "neutral",
         onPress: () => nav.openSettings("about"),
         testID: "statusbar-fastbrain",
+        icon: "sparkles",
       },
       {
         id: "language",
@@ -130,6 +132,7 @@ export function createAppStatusBar(
         tone: "neutral",
         onPress: toggleLanguage,
         testID: "statusbar-lang",
+        icon: "globe",
       },
     ];
   };
