@@ -2,11 +2,14 @@ import { effect, signal, Text, View, windowSize } from "nsh";
 import type {
   BuiltinExtensionInfo,
   ConnectionState,
+  DiscoveredExtensionEntry,
   DroneClient,
   IntegrationToggleEntry,
   LocalExtensionEntry,
+  McpStatusSnapshot,
   SkillCatalogEntry,
 } from "../../client";
+import { isMethodMissingError } from "../../client/types-resource-truth";
 import { language } from "../../i18n";
 import { InlineBanner, InsetScrollArea, UnderlineTabs } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
@@ -84,6 +87,41 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
   const localExtensions = signal<LocalExtensionEntry[]>([]);
   const integrations = signal<IntegrationToggleEntry[]>([]);
   const connectors = signal<McpConnectorItem[]>([]);
+  const discoveredExtensions = signal<DiscoveredExtensionEntry[] | null>(null);
+  const mcpStatus = signal<McpStatusSnapshot | null>(null);
+  const cwd = () => props.activeProjectCwd || undefined;
+
+  /** Extensions: Pi-native inventory on new hosts, `builtin + local` on older ones. */
+  const loadExtensions = async (client: DroneClient, isCancelled: () => boolean) => {
+    const legacy = async () => {
+      const [builtin, local] = await Promise.all([client.extensions?.listBuiltin(), client.extensions?.listLocal()]);
+      if (isCancelled()) return;
+      if (builtin) builtinExtensions.set(builtin);
+      if (local) localExtensions.set(local);
+      discoveredExtensions.set(null);
+    };
+    if (!client.settings.listExtensions) return legacy();
+    try {
+      const snap = await client.settings.listExtensions(cwd());
+      if (isCancelled()) return;
+      builtinExtensions.set(snap.builtin ?? []);
+      localExtensions.set(snap.local ?? []);
+      discoveredExtensions.set(Array.isArray(snap.discovered) ? snap.discovered : null);
+    } catch (err) {
+      if (isMethodMissingError(err)) return legacy();
+      throw err;
+    }
+  };
+  /** `-builtin:mcp` status; older hosts without the method simply show no banner. */
+  const loadMcpStatus = async (client: DroneClient) => {
+    if (!client.settings.getMcpStatus) return null;
+    try {
+      return await client.settings.getMcpStatus(cwd());
+    } catch (err) {
+      if (isMethodMissingError(err)) return null;
+      throw err;
+    }
+  };
 
   let lastFetchedAt = 0;
   let lastKey = "";
@@ -109,10 +147,10 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
         },
       );
     };
-    safe(client.settings.listSkills(), (list) => skills.set(list));
-    safe(client.extensions?.listBuiltin(), (list) => builtinExtensions.set(list));
-    safe(client.extensions?.listLocal(), (list) => localExtensions.set(list));
-    safe(client.settings.listIntegrations(), (list) => integrations.set(list));
+    safe(client.settings.listSkills(cwd()), (list) => skills.set(list));
+    safe(loadExtensions(client, () => cancelled), () => {});
+    safe(client.settings.listIntegrations(cwd()), (list) => integrations.set(list));
+    safe(loadMcpStatus(client), (status) => mcpStatus.set(status));
     safe(client.settings.listConnectors?.(), (list) => connectors.set(list));
     return () => { cancelled = true; };
   });
@@ -129,7 +167,7 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
     {
       id: "extensions" as const,
       label: zh() ? "拓展" : "Extensions",
-      count: countShelfExtensions(builtinExtensions(), localExtensions()),
+      count: countShelfExtensions(builtinExtensions(), localExtensions(), discoveredExtensions()),
       testID: "resources-tab-extensions",
     },
     { id: "acp" as const, label: "ACP", count: countDetectedAcpAgents(integrations()), testID: "resources-tab-acp" },
@@ -160,7 +198,7 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
         />
         <View style={{ flex: 1 }} />
         <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, paddingBottom: 10 }}>
-          {zh() ? "技能、MCP、拓展与 ACP 代理，全部项目共享" : "Skills, MCP, extensions and ACP agents shared by every project"}
+          {zh() ? "技能、MCP、拓展与 ACP 代理，随当前项目刷新" : "Skills, MCP, extensions and ACP agents for the current project"}
         </Text>
       </View>
 
@@ -192,6 +230,9 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
             connectors={connectors()}
             onIntegrationsChange={(next) => integrations.set(next)}
             onConnectorsChange={(next) => connectors.set(next)}
+            activeProjectCwd={cwd()}
+            mcpStatus={mcpStatus()}
+            onMcpStatusChange={(next) => mcpStatus.set(next)}
             initialCatalogOpen={props.initialConnectorCatalogOpen}
             initialCatalogConfirmId={props.initialConnectorCatalogConfirmId}
           />
@@ -203,6 +244,10 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
             localExtensions={localExtensions()}
             onBuiltinExtensionsChange={(next) => builtinExtensions.set(next)}
             onLocalExtensionsChange={(next) => localExtensions.set(next)}
+            discoveredExtensions={discoveredExtensions()}
+            onDiscoveredExtensionsChange={(next) => discoveredExtensions.set(next)}
+            activeProjectCwd={cwd()}
+            onReload={() => void loadExtensions(props.client, () => false).catch(() => {})}
           />
         </If>
         <If when={resourceLibraryTab() === "acp"}>

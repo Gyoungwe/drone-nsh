@@ -17,6 +17,8 @@ export interface SkillShelfActionDeps {
   readonly onSkillsChange: (next: SkillCatalogEntry[]) => void;
   /** Opens a repo group after an install so the new skill is visible. */
   readonly revealRepo: (repo: string) => void;
+  /** Active project folder: the skill list is the one sessions in that project really load. */
+  readonly cwd?: () => string | undefined;
 }
 
 /** State + async handlers of the 资源库 › Skill shelf (kept apart from the render tree). */
@@ -36,7 +38,7 @@ export function createSkillShelfActions(deps: SkillShelfActionDeps) {
 
   const refreshSkills = async (fallback: () => SkillCatalogEntry[]) => {
     try {
-      deps.onSkillsChange(await settings().listSkills());
+      deps.onSkillsChange(await settings().listSkills(deps.cwd?.() || undefined));
     } catch {
       deps.onSkillsChange(fallback());
     }
@@ -113,7 +115,7 @@ export function createSkillShelfActions(deps: SkillShelfActionDeps) {
     try {
       const res = await settings().updateSkillRepo!(repo);
       try {
-        deps.onSkillsChange(await settings().listSkills());
+        deps.onSkillsChange(await settings().listSkills(deps.cwd?.() || undefined));
       } catch {
         // Keep the current list when the refresh fails.
       }

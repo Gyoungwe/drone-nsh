@@ -256,7 +256,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           onSelectFile={app.openFilePreview} onListSubdir={app.listWorkspaceSubdir}
           onSidebarWidthChange={(w) => sidebarWidth.set(w)} onInspectorWidthChange={(w) => inspectorWidth.set(w)}
           contextUsage={app.contextUsage()} stageSummary={app.stageSummary()} todos={app.todos()}
-          onMentionFile={linkage.handleMentionFile}
+          onMentionFile={linkage.handleMentionFile} client={app.client()}
           onCompactContext={app.activeSessionId() ? handleCompactContext : undefined}
           compactingContext={compactingContext()} linkedNotes={linkage.linkedNotes()}
           matchedMemories={app.memoryItems()} linkedPapers={linkage.linkedPapers()}

@@ -25,6 +25,7 @@ import {
   type InspectorLinkedPaper,
   type InspectorLinkTarget,
 } from "./InspectorLinksTab";
+import { InspectorLoadedContextCard } from "./InspectorLoadedContextCard";
 import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
 import { InspectorContextCard, InspectorLegacyMemoryCard, InspectorTaskCard } from "./InspectorTaskAndContext";
 import { createInspectorFileTree } from "./InspectorWorkspaceTree";
@@ -102,6 +103,9 @@ export interface RightInspectorPaneProps {
   customSlot?: JSX.Element;
   customTitle?: string;
   inSheet?: boolean;
+  /** Used to read what the active session loaded (AGENTS.md / SYSTEM.md / APPEND_SYSTEM.md). */
+  client?: import("../../client").DroneClient;
+  sessionId?: string | null;
   testID?: string;
 }
 
@@ -306,6 +310,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                 onCompactContext={props.onCompactContext}
                 compactingContext={props.compactingContext}
               />
+              <InspectorLoadedContextCard client={props.client} sessionId={props.sessionId} />
               <If when={(props.subagents?.length ?? 0) > 0}>
                 <CardFrame density="compact" testID="inspector-subagents-panel" title={zh() ? "子助手状态" : "Subagents"} trailing={<MetaTag>{String(props.subagents?.length ?? 0)}</MetaTag>}>
                   <View style={{ gap: 6 }}>

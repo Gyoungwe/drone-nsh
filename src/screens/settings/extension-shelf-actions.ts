@@ -1,5 +1,5 @@
 import { signal } from "nsh";
-import type { BuiltinExtensionInfo, DroneClient, LocalExtensionEntry } from "../../client";
+import type { BuiltinExtensionInfo, DiscoveredExtensionEntry, DroneClient, LocalExtensionEntry } from "../../client";
 import { language } from "../../i18n";
 import { toSafeUsageSlug, trackUsageEvent } from "../../lib/usage-telemetry";
 import { extensionName, extractErrorMessage } from "./helpers";
@@ -12,6 +12,13 @@ export interface ExtensionShelfActionDeps {
   readonly locals: () => readonly LocalExtensionEntry[];
   readonly onBuiltinsChange: (next: BuiltinExtensionInfo[]) => void;
   readonly onLocalsChange: (next: LocalExtensionEntry[]) => void;
+  /** Active project folder, passed to the host so project extensions resolve against it. */
+  readonly cwd?: () => string | undefined;
+  /** Pi-native inventory (null on older hosts). */
+  readonly discovered?: () => readonly DiscoveredExtensionEntry[] | null;
+  readonly onDiscoveredChange?: (next: DiscoveredExtensionEntry[]) => void;
+  /** Re-reads the inventory after an add / remove. */
+  readonly reload?: () => void;
 }
 
 /** State + async handlers of the 资源库 › 拓展 shelf. */
@@ -22,6 +29,8 @@ export function createExtensionShelfActions(deps: ExtensionShelfActionDeps) {
   const checkingAll = signal(false);
   const localPathDraft = signal("");
   const addingLocal = signal(false);
+  const togglingId = signal<string | null>(null);
+  const cwd = () => deps.cwd?.() || undefined;
   const fail = (zh: string, en: string) => notice.set({ tone: "err", text: isZh() ? zh : en });
   const track = (label: string) => {
     const slug = toSafeUsageSlug(label);
@@ -33,7 +42,7 @@ export function createExtensionShelfActions(deps: ExtensionShelfActionDeps) {
     const setEnabled = deps.client().settings.setExtensionEnabled;
     if (!setEnabled) return fail("当前后台暂不支持切换扩展开关。", "Toggling extensions is unavailable in this host.");
     try {
-      await deps.client().settings.setExtensionEnabled!(id, enabled);
+      await deps.client().settings.setExtensionEnabled!(id, enabled, cwd());
       if (isLocal) {
         track(deps.locals().find((e) => e.id === id)?.label || id);
         deps.onLocalsChange(deps.locals().map((e) => (e.id === id ? { ...e, enabled } : e)));
@@ -118,6 +127,7 @@ export function createExtensionShelfActions(deps: ExtensionShelfActionDeps) {
       const added = await deps.client().extensions!.addLocal!(trimmed);
       deps.onLocalsChange([...deps.locals(), added]);
       localPathDraft.set("");
+      deps.reload?.();
     } catch (err) {
       notice.set({ tone: "err", text: extractErrorMessage(err, "添加本地扩展失败", "Failed to add local extension") });
     } finally {
@@ -144,13 +154,43 @@ export function createExtensionShelfActions(deps: ExtensionShelfActionDeps) {
     try {
       await deps.client().extensions!.removeLocal!(id);
       deps.onLocalsChange(deps.locals().filter((e) => e.id !== id));
+      const list = deps.discovered?.();
+      if (list) deps.onDiscoveredChange?.(list.filter((e) => e.id !== id));
     } catch (err) {
       notice.set({ tone: "err", text: extractErrorMessage(err, "移除本地扩展失败", "Failed to remove local extension") });
     }
   };
 
+  /** Real Drone-side switch for one Pi-discovered extension (e.g. `~/.pi/agent/extensions/orca-*.ts`). */
+  const toggleDiscovered = async (entry: DiscoveredExtensionEntry, enabled: boolean) => {
+    if (!entry.toggleable || togglingId() !== null) return;
+    notice.set(null);
+    if (!deps.client().settings.setExtensionEnabled) {
+      return fail("当前后台暂不支持切换扩展开关。", "Toggling extensions is unavailable in this host.");
+    }
+    togglingId.set(entry.id);
+    try {
+      await deps.client().settings.setExtensionEnabled!(entry.id, enabled, cwd());
+      track(entry.label || entry.id);
+      const list = deps.discovered?.() ?? [];
+      deps.onDiscoveredChange?.(
+        list.map((e) =>
+          e.id === entry.id
+            ? { ...e, disabledByDrone: !enabled, enabled: enabled && e.enabledNative && !e.shadowedByBundled }
+            : e,
+        ),
+      );
+    } catch (err) {
+      notice.set({ tone: "err", text: extractErrorMessage(err, "切换扩展状态失败", "Failed to toggle extension") });
+    } finally {
+      togglingId.set(null);
+    }
+  };
+
   return {
     notice,
+    togglingId,
+    toggleDiscovered,
     updatingExtId,
     checkingAll,
     localPathDraft,

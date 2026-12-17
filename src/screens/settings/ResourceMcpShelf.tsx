@@ -1,10 +1,11 @@
 import { signal, Text, View } from "nsh";
-import type { DroneClient, IntegrationToggleEntry } from "../../client";
+import type { DroneClient, IntegrationToggleEntry, McpStatusSnapshot } from "../../client";
 import { language } from "../../i18n";
 import { StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import { ConnectorCatalogModal } from "./ConnectorCatalogModal";
 import { createMcpShelfActions, type McpConnectorItem } from "./mcp-shelf-actions";
+import { McpBuiltinBanner } from "./McpBuiltinBanner";
 import { McpServerCard } from "./McpServerCard";
 import { McpServerEditModal } from "./McpServerEditModal";
 import { ShelfCard, ShelfEmpty, ShelfNoticeBanner, ShelfSearch, ShelfToolbar, SHELF_GAP, shelfRowStyle } from "./ResourceShelfParts";
@@ -22,6 +23,11 @@ export interface ResourceMcpShelfProps {
   readonly searchQuery?: string;
   readonly initialCatalogOpen?: boolean;
   readonly initialCatalogConfirmId?: string;
+  /** Active project folder: project `.pi/mcp.json` servers, switches and tests resolve against it. */
+  readonly activeProjectCwd?: string;
+  /** `settings.getMcpStatus(cwd)`; null on older hosts (no banner). */
+  readonly mcpStatus?: McpStatusSnapshot | null;
+  readonly onMcpStatusChange?: (next: McpStatusSnapshot) => void;
 }
 
 /**
@@ -40,6 +46,8 @@ export function ResourceMcpShelf(props: ResourceMcpShelfProps) {
     connectors: () => props.connectors,
     onIntegrationsChange: (next) => props.onIntegrationsChange(next),
     onConnectorsChange: (next) => props.onConnectorsChange(next),
+    cwd: () => props.activeProjectCwd,
+    onMcpStatusChange: (next) => props.onMcpStatusChange?.(next),
   });
 
   const query = () => `${props.searchQuery ?? ""} ${searchDraft()}`.trim().toLowerCase();
@@ -61,6 +69,12 @@ export function ResourceMcpShelf(props: ResourceMcpShelfProps) {
 
   return (
     <View testID="settings-tab-mcp" style={{ gap: SHELF_GAP }}>
+      <McpBuiltinBanner
+        status={props.mcpStatus}
+        restoring={a.restoringMcp()}
+        canRestore={Boolean(props.client.settings.enableBuiltinMcp)}
+        onRestore={() => void a.restoreBuiltinMcp()}
+      />
       <ShelfNoticeBanner testID="settings-integrations-notice" notice={a.notice()} />
 
       <If when={a.pendingOauthPrompt() !== null}>

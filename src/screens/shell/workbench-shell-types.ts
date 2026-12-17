@@ -46,6 +46,7 @@ type InspectorBindings = Pick<
   | "previewArtifact"
   | "artifactPreviewSlot"
   | "onCloseArtifactPreview"
+  | "client"
 >;
 
 export interface WorkbenchShellProps extends InspectorBindings {

@@ -259,7 +259,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       proposalError={props.proposalError} onClearProposalError={props.onClearProposalError}
       projects={props.projects} activeProjectCwd={props.activeProjectCwd}
       previewArtifact={props.previewArtifact} artifactPreviewSlot={props.artifactPreviewSlot} onCloseArtifactPreview={props.onCloseArtifactPreview}
-      customSlot={props.customInspectorSlot} customTitle={props.customInspectorTitle} inSheet={inSheet}
+      customSlot={props.customInspectorSlot} customTitle={props.customInspectorTitle} inSheet={inSheet} client={props.client} sessionId={props.activeSessionId}
     />
   );
 

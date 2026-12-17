@@ -49,6 +49,7 @@ export function ResourceSkillShelf(props: ResourceSkillShelfProps) {
     skills: () => props.skills,
     onSkillsChange: (next) => props.onSkillsChange(next),
     revealRepo: (repo) => expandedRepos.update((list) => (list.includes(repo) ? list : [...list, repo])),
+    cwd: () => props.activeProjectCwd,
   });
 
   const isRemovableSkill = (sk: SkillCatalogEntry): boolean =>

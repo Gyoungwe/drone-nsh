@@ -4,6 +4,7 @@ import type {
   DroneClient,
   InstallCatalogConnectorResult,
   IntegrationToggleEntry,
+  McpStatusSnapshot,
   McpToolInfo,
 } from "../../client";
 import { language } from "../../i18n";
@@ -25,6 +26,9 @@ export interface McpShelfActionDeps {
   readonly connectors: () => readonly McpConnectorItem[];
   readonly onIntegrationsChange: (next: IntegrationToggleEntry[]) => void;
   readonly onConnectorsChange: (next: McpConnectorItem[]) => void;
+  /** Active project folder: project `.pi/mcp.json` rows and their switches resolve against it. */
+  readonly cwd?: () => string | undefined;
+  readonly onMcpStatusChange?: (next: McpStatusSnapshot) => void;
 }
 
 /**
@@ -44,6 +48,8 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
   const authConnectorId = signal<string | null>(null);
   const pendingOauthPrompt = signal<{ connectorId: string; name: string } | null>(null);
   const authorizingPrompt = signal(false);
+  const restoringMcp = signal(false);
+  const cwd = () => deps.cwd?.() || undefined;
 
   const settings = () => deps.client().settings;
   const fail = (zh: string, en: string) => notice.set({ tone: "err", text: isZh() ? zh : en });
@@ -61,7 +67,7 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
   const toggleServer = async (item: IntegrationToggleEntry, enabled: boolean) => {
     notice.set(null);
     try {
-      const updated = await settings().toggleIntegration(item.id, enabled);
+      const updated = await settings().toggleIntegration(item.id, enabled, cwd());
       track("mcp", item.name || item.id);
       deps.onIntegrationsChange(deps.integrations().map((row) => (row.id === updated.id ? updated : row)));
     } catch (err) {
@@ -76,7 +82,7 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
     loadingToolsId.set(item.id);
     notice.set(null);
     try {
-      const tools = await settings().listMcpTools!(item.id);
+      const tools = await settings().listMcpTools!(item.id, cwd());
       track("mcp", item.name || item.id);
       setTools(item.id, tools);
       expandedServerIds.update((m) => ({ ...m, [item.id]: true }));
@@ -123,7 +129,7 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
       );
       if (settings().listMcpTools && expandedServerIds()[item.id]) {
         try {
-          setTools(item.id, await settings().listMcpTools!(item.id));
+          setTools(item.id, await settings().listMcpTools!(item.id, cwd()));
         } catch {
           // Keep the cached tools when the refresh fails.
         }
@@ -165,7 +171,7 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
 
   const catalogInstalled = async (item: ConnectorCatalogItem, result: InstallCatalogConnectorResult) => {
     try {
-      deps.onIntegrationsChange(await settings().listIntegrations());
+      deps.onIntegrationsChange(await settings().listIntegrations(cwd()));
     } catch {
       const created = result.entry ?? result.integration;
       if (created) {
@@ -215,8 +221,30 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
     }
   };
 
+  /** 「恢复启用 MCP」: removes the global `-builtin:mcp` and refreshes the status + server list. */
+  const restoreBuiltinMcp = async () => {
+    if (restoringMcp() || !settings().enableBuiltinMcp) return;
+    restoringMcp.set(true);
+    notice.set(null);
+    try {
+      deps.onMcpStatusChange?.(await settings().enableBuiltinMcp!(cwd()));
+      try {
+        deps.onIntegrationsChange(await settings().listIntegrations(cwd()));
+      } catch {
+        // The banner already reflects the new status; keep the current rows.
+      }
+      notice.set({ tone: "ok", text: isZh() ? "已恢复内置 MCP，新会话会重新加载 MCP 服务器。" : "Built-in MCP restored; new conversations load MCP servers again." });
+    } catch (err) {
+      notice.set({ tone: "err", text: extractErrorMessage(err, "恢复内置 MCP 失败", "Failed to restore built-in MCP") });
+    } finally {
+      restoringMcp.set(false);
+    }
+  };
+
   return {
     notice,
+    restoringMcp,
+    restoreBuiltinMcp,
     testResultsById,
     toolsByServer,
     toolCountByServer,

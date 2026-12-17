@@ -24,6 +24,8 @@ export {
 export type * from "./harness-config-types";
 export type * from "./types";
 export type * from "./types-wave-c3";
+export type * from "./types-resource-truth";
+export { isMethodMissingError } from "./types-resource-truth";
 
 export function createDroneClient(config: DroneClientConfig): DroneClient {
   switch (config.kind) {

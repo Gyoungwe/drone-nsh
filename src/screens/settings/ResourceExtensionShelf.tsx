@@ -1,11 +1,12 @@
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import type { BuiltinExtensionInfo, DroneClient, LocalExtensionEntry } from "../../client";
+import type { BuiltinExtensionInfo, DiscoveredExtensionEntry, DroneClient, LocalExtensionEntry } from "../../client";
 import { language } from "../../i18n";
 import { fieldStyle, MetaTag, Switch, UiIcon, V2Button } from "../../primitives";
 import { palette } from "../../theme";
 import { createExtensionShelfActions } from "./extension-shelf-actions";
 import { extensionName } from "./helpers";
+import { DiscoveredExtensionGroups, isPiBuiltinExtension, isUserDiscoveredExtension } from "./ResourceDiscoveredExtensions";
 import { ShelfCard, ShelfEmpty, ShelfNoticeBanner, ShelfSearch, ShelfToolbar, SHELF_GAP, shelfRowStyle } from "./ResourceShelfParts";
 import { settingsInsetStyle } from "./SettingsSectionCard";
 import { settingsT } from "./strings";
@@ -18,11 +19,32 @@ export interface ResourceExtensionShelfProps {
   readonly onLocalExtensionsChange: (next: LocalExtensionEntry[]) => void;
   /** Extra filter from a host search box; the shelf also has its own search field. */
   readonly searchQuery?: string;
+  /** Pi-native inventory from `settings.listExtensions(cwd).discovered`; null/absent on older hosts. */
+  readonly discoveredExtensions?: readonly DiscoveredExtensionEntry[] | null;
+  readonly onDiscoveredExtensionsChange?: (next: DiscoveredExtensionEntry[]) => void;
+  /** Active project folder: project extensions and switches resolve against it. */
+  readonly activeProjectCwd?: string;
+  /** Re-reads the inventory after adding / removing a local folder. */
+  readonly onReload?: () => void;
 }
 
-/** Number of extensions the 拓展 shelf lists (official minus the hidden harness + local). */
-export function countShelfExtensions(builtins: readonly BuiltinExtensionInfo[], locals: readonly LocalExtensionEntry[]): number {
-  return builtins.filter((e) => !e.name.toLowerCase().includes("drone-harness")).length + locals.length;
+const isHarness = (name: string) => name.toLowerCase().includes("drone-harness");
+
+/**
+ * Number of extensions the 拓展 shelf lists: official packs minus the hidden harness, plus either
+ * the Pi-native inventory (user / project / package / local + Pi built-ins) or, on older hosts,
+ * the local folders.
+ */
+export function countShelfExtensions(
+  builtins: readonly BuiltinExtensionInfo[],
+  locals: readonly LocalExtensionEntry[],
+  discovered?: readonly DiscoveredExtensionEntry[] | null,
+): number {
+  const official = builtins.filter((e) => !isHarness(e.name)).length;
+  if (discovered && discovered.length > 0) {
+    return official + discovered.filter((e) => isUserDiscoveredExtension(e) || isPiBuiltinExtension(e)).length;
+  }
+  return official + locals.length;
 }
 
 /** 资源库 › 拓展: official Pi extension packs (update / enable) and local extension folders. */
@@ -35,14 +57,25 @@ export function ResourceExtensionShelf(props: ResourceExtensionShelfProps) {
     locals: () => props.localExtensions,
     onBuiltinsChange: (next) => props.onBuiltinExtensionsChange(next),
     onLocalsChange: (next) => props.onLocalExtensionsChange(next),
+    cwd: () => props.activeProjectCwd,
+    discovered: () => props.discoveredExtensions ?? null,
+    onDiscoveredChange: (next) => props.onDiscoveredExtensionsChange?.(next),
+    reload: () => props.onReload?.(),
   });
+  const hasDiscovered = () => (props.discoveredExtensions?.length ?? 0) > 0;
+  const matchesDiscovered = (e: DiscoveredExtensionEntry) => {
+    const q = query();
+    return !q || `${e.label} ${e.path} ${e.source ?? ""}`.toLowerCase().includes(q);
+  };
+  const userEntries = () => (props.discoveredExtensions ?? []).filter((e) => isUserDiscoveredExtension(e) && matchesDiscovered(e));
+  const piBuiltinEntries = () => (props.discoveredExtensions ?? []).filter((e) => isPiBuiltinExtension(e) && matchesDiscovered(e));
 
   const query = () => `${props.searchQuery ?? ""} ${searchDraft()}`.trim().toLowerCase();
 
   const visibleBuiltins = () => {
     const q = query();
     return props.builtinExtensions
-      .filter((e) => !e.name.toLowerCase().includes("drone-harness"))
+      .filter((e) => !isHarness(e.name))
       .filter((e) => !q || `${extensionName(e.name)} ${e.name} ${e.description}`.toLowerCase().includes(q));
   };
 
@@ -142,10 +175,20 @@ export function ResourceExtensionShelf(props: ResourceExtensionShelfProps) {
         </View>
       </ShelfCard>
 
+      <If when={hasDiscovered()}>
+        <DiscoveredExtensionGroups
+          userEntries={userEntries()}
+          builtinEntries={piBuiltinEntries()}
+          togglingId={a.togglingId()}
+          onToggle={(entry, next) => void a.toggleDiscovered(entry, next)}
+          onRemove={(entry) => void a.removeLocal(entry.id)}
+        />
+      </If>
+
       <ShelfCard
         testID="resources-extensions-local-card"
-        title={settingsT("localExtensionsTitle")}
-        count={visibleLocals().length}
+        title={hasDiscovered() ? (isZh() ? "添加本地扩展目录" : "Add a local extension folder") : settingsT("localExtensionsTitle")}
+        count={hasDiscovered() ? undefined : visibleLocals().length}
         hint={settingsT("localExtensionHint")}
       >
         <View style={{ ...settingsInsetStyle(), flexDirection: "row", alignItems: "center", flexWrap: "wrap" }}>
@@ -167,11 +210,11 @@ export function ResourceExtensionShelf(props: ResourceExtensionShelfProps) {
           </V2Button>
         </View>
 
-        <If when={visibleLocals().length === 0}>
+        <If when={!hasDiscovered() && visibleLocals().length === 0}>
           <ShelfEmpty text={settingsT("localExtensionEmpty")} />
         </If>
         <View style={{ gap: 10 }}>
-          <Each of={visibleLocals()} key={(e) => e.id}>
+          <Each of={hasDiscovered() ? [] : visibleLocals()} key={(e) => e.id}>
             {(ext, idx) => (
               <View
                 testID={`settings-local-ext-row-${ext().id}`}

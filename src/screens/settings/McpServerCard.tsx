@@ -1,9 +1,5 @@
 import { Text, View } from "nsh";
-import type {
-  IntegrationToggleEntry,
-  McpServerRefreshResult,
-  McpToolInfo,
-} from "../../client";
+import type { IntegrationScopeMeta, IntegrationToggleEntry, McpServerRefreshResult, McpToolInfo } from "../../client";
 import { language } from "../../i18n";
 import {
   MetaTag,
@@ -113,7 +109,7 @@ export function exposureBadge(
 }
 
 export interface McpServerCardProps {
-  readonly server: IntegrationToggleEntry;
+  readonly server: IntegrationToggleEntry & IntegrationScopeMeta;
   readonly index: number;
   readonly loadedTools?: readonly McpToolInfo[];
   readonly expanded: boolean;
@@ -176,6 +172,12 @@ export function McpServerCard(props: McpServerCardProps) {
               {props.server.name}
             </Text>
             <MetaTag testID={`settings-mcp-transport-${props.server.id}`}>{transportLabel()}</MetaTag>
+            <If when={props.server.scope === "project"}>
+              <MetaTag testID={`settings-mcp-scope-${props.server.id}`} tone="accent">{isZh() ? "当前项目" : "This project"}</MetaTag>
+            </If>
+            <If when={props.server.overriddenByProject === true}>
+              <MetaTag testID={`settings-mcp-override-${props.server.id}`} tone="warn">{isZh() ? "项目覆写" : "Project override"}</MetaTag>
+            </If>
             <If when={Boolean(usageBadge())}>
               <MetaTag
                 testID={`settings-mcp-usage-${props.server.id}`}
@@ -242,14 +244,11 @@ export function McpServerCard(props: McpServerCardProps) {
           >
             {settingsT("editButton")}
           </V2Button>
-          <V2Button
-            testID={`settings-mcp-remove-${props.server.id}`}
-            variant="ghost"
-            size="xs"
-            onPress={props.onRemove}
-          >
-            {settingsT("mcpRemoveButton")}
-          </V2Button>
+          <If when={props.server.scope !== "project"}>
+            <V2Button testID={`settings-mcp-remove-${props.server.id}`} variant="ghost" size="xs" onPress={props.onRemove}>
+              {settingsT("mcpRemoveButton")}
+            </V2Button>
+          </If>
           <Switch
             testID={`settings-integration-switch-${props.server.id}`}
             checked={props.server.enabled}
