@@ -10,8 +10,41 @@ export {
 export {
   ResearchPlanPanel,
   type ResearchPlanPanelProps,
+  type ResearchPlanTab,
   type ResearchPlanViewMode,
 } from "./ResearchPlanPanel";
+export {
+  SwarmBoardFeed,
+  type SwarmBoardFeedProps,
+} from "./SwarmBoardFeed";
+export {
+  SwarmMembersView,
+  type SwarmMembersViewProps,
+} from "./SwarmMembersView";
+export {
+  SwarmSideDockPane,
+  type SwarmSideDockPaneProps,
+} from "./SwarmSideDockPane";
+export {
+  SwarmOverviewBanner,
+  type SwarmOverviewBannerProps,
+} from "./SwarmOverviewBanner";
+export {
+  SwarmQuickLaunchCard,
+  type SwarmQuickLaunchCardProps,
+} from "./SwarmQuickLaunchCard";
+export {
+  buildSwarmPrompt,
+  isActiveSwarmPlan,
+  summarizeSwarmPlan,
+  SWARM_TEMPLATES,
+  swarmStateLabel,
+  type SwarmMemberPill,
+  type SwarmMemberStatus,
+  type SwarmOverallState,
+  type SwarmProgressSummary,
+  type SwarmTemplateSpec,
+} from "./swarm-strings";
 export {
   buildParamCardRows,
   computeDagLayers,

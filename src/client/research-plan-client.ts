@@ -17,6 +17,11 @@ import type {
   ResearchTicketSnapshot,
   ResearchTicketStatus,
 } from "./research-plan-types";
+import {
+  normalizeRedactedBoardPostCount,
+  normalizeSwarmBoardPosts,
+  normalizeSwarmMembers,
+} from "./research-swarm-normalize";
 import type { DroneClient } from "./types";
 
 export interface DroneClientWithResearchPlans extends DroneClient {
@@ -239,6 +244,16 @@ export function normalizeResearchPlanSnapshot(raw: unknown): ResearchPlanSnapsho
   const projectDir = asStr(rec.projectDir);
   const planHash = asStr(rec.planHash);
   const revision = typeof rec.revision === "number" && Number.isFinite(rec.revision) ? rec.revision : undefined;
+  const isolatedTicketIds = new Set(tickets.filter(isBlindDraftIsolated).map((t) => t.id));
+  const members = normalizeSwarmMembers(rec.members, isolatedTicketIds);
+  const doneTicketIds = new Set(tickets.filter((t) => t.status === "done").map((t) => t.id));
+  let clientRedacted = 0;
+  const boardPosts = normalizeSwarmBoardPosts(rec.boardPosts, { isolatedTicketIds, doneTicketIds }, () => {
+    clientRedacted += 1;
+  });
+  const hostRedacted = normalizeRedactedBoardPostCount(rec.redactedBoardPostCount);
+  const redactedBoardPostCount =
+    hostRedacted === undefined && clientRedacted === 0 ? undefined : (hostRedacted ?? 0) + clientRedacted;
   return {
     planId,
     title: asStr(rec.title) ?? planId,
@@ -248,6 +263,9 @@ export function normalizeResearchPlanSnapshot(raw: unknown): ResearchPlanSnapsho
     rootBudgetUsed: Math.max(0, asNum(rec.rootBudgetUsed, 0)),
     rootBudgetLimit: Math.max(0, asNum(rec.rootBudgetLimit, 0)),
     tickets,
+    ...(members !== undefined ? { members } : {}),
+    ...(boardPosts !== undefined ? { boardPosts } : {}),
+    ...(redactedBoardPostCount !== undefined ? { redactedBoardPostCount } : {}),
     createdAt: asStr(rec.createdAt) ?? new Date(0).toISOString(),
     updatedAt: asStr(rec.updatedAt) ?? new Date(0).toISOString(),
     ...(planHash ? { planHash } : {}),

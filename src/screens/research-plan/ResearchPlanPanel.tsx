@@ -1,12 +1,9 @@
-import { batch, effect, Scroll, signal, Text, View } from "nsh";
-import {
-  getResearchPlan,
-  listResearchPlans,
-  parseResearchPlanUpdatedEvent,
-  type DroneClient,
-  type ResearchPlanSnapshot,
-  type ResearchTicketSnapshot,
-  type SubagentHandoffSnapshot,
+import { effect, Scroll, signal, Text, View } from "nsh";
+import type {
+  DroneClient,
+  ResearchSwarmMemberSnapshot,
+  ResearchTicketSnapshot,
+  SubagentHandoffSnapshot,
 } from "../../client";
 import { language } from "../../i18n";
 import {
@@ -24,160 +21,105 @@ import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { SubagentChildView } from "../conversation/SubagentChildView";
 import { ResearchDependencyGraph } from "./ResearchDependencyGraph";
 import { BlockerDecisionCard, ParameterCardView, ResearchTicketRow } from "./ResearchPlanCards";
+import { SwarmBoardFeed } from "./SwarmBoardFeed";
+import { SwarmMembersView } from "./SwarmMembersView";
+import { SwarmOverviewBanner } from "./SwarmOverviewBanner";
+import { SwarmQuickLaunchCard } from "./SwarmQuickLaunchCard";
 import {
   buildFallbackHandoff,
   formatBudgetCompact,
   isAttentionTicket,
   isBlindDraftIsolated,
-  matchesProjectDir,
   matchesTicketFilter,
-  mergePlanUpdate,
   planStatusTone,
-  reconcilePlanRefresh,
   shortSha,
   truncateText,
   type ResearchPlanFilterId,
 } from "./research-plan-helpers";
+import { buildMemberHandoff, isMemberBlindIsolated } from "./swarm-strings";
+import { createResearchPlanSync } from "./use-research-plan-sync";
 
-export type ResearchPlanViewMode = "ledger" | "graph";
+export type ResearchPlanTab = "overview" | "board" | "members" | "graph";
+export type ResearchPlanViewMode = ResearchPlanTab;
 
 export interface ResearchPlanPanelProps {
   readonly client: DroneClient;
   readonly projectDir?: string;
   readonly initialPlanId?: string;
+  readonly compact?: boolean;
+  readonly defaultTab?: ResearchPlanTab;
   readonly onOpenChildSession?: (childSessionId: string, ticket: ResearchTicketSnapshot) => void;
+  readonly onLaunchSwarm?: (prompt: string) => void;
   readonly testID?: string;
 }
 
 /**
- * Single-page high-signal research ticket & evidence board (Item #523 Phase 2).
- * Zero chat-stream clutter: compact summary bar, pinned parameter/blocker cards,
- * ticket ledger with taint/rework/sha256 badges, on-demand DAG invalidation graph,
- * live `researchPlan.updated` sync with reconnect recovery, and coplanar `SubagentChildView`.
+ * Antigravity-grade 4-tab live Swarm board (Overview / Board / Members / Graph):
+ * live `researchPlan.updated` sync with reconnect recovery, real-time `@sender -> @receiver`
+ * board feed, dynamic ephemeral role roster, pinned parameter/blocker cards,
+ * on-demand DAG invalidation graph, and coplanar `SubagentChildView`.
  */
 export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
   const isZh = () => language() === "zh";
   const p = () => palette();
-
-  const plans = signal<ResearchPlanSnapshot[]>([]);
-  const selectedPlanId = signal<string | null>(props.initialPlanId ?? null);
   const filter = signal<ResearchPlanFilterId>("all");
-  const viewMode = signal<ResearchPlanViewMode>("ledger");
-  const loading = signal(false);
-  const loadError = signal<string | null>(null);
+  const activeTab = signal<ResearchPlanTab>(props.defaultTab ?? "overview");
   const activeChildHandoff = signal<SubagentHandoffSnapshot | null>(null);
-  let loadEpoch = 0;
-  let inFlightLivePlanIds = new Set<string>();
-  let needsReconnectRefresh = false;
+  const memberChildSource = signal<{ readonly planId: string; readonly memberId: string } | null>(null);
+  const launcherOpen = signal(false);
 
-  const refreshFullSnapshot = async (
-    client: DroneClient,
-    projectDir: string | undefined,
-    targetPlanId?: string | null,
-  ) => {
-    const epoch = ++loadEpoch;
-    const liveDuringFetch = new Set<string>();
-    inFlightLivePlanIds = liveDuringFetch;
-    loading.set(true);
-    loadError.set(null);
-    try {
-      const trimmedDir = projectDir?.trim();
-      const listed = await listResearchPlans(client, trimmedDir ? { projectDir: trimmedDir } : undefined);
-      if (epoch !== loadEpoch) return;
-      let merged = listed;
-      const focusId = targetPlanId ?? props.initialPlanId ?? null;
-      if (focusId && !merged.some((item) => item.planId === focusId)) {
-        const single = await getResearchPlan(client, focusId);
-        if (epoch !== loadEpoch) return;
-        if (single) merged = [single, ...merged];
-      }
-      const nextPlans = reconcilePlanRefresh(plans(), merged, liveDuringFetch);
-      batch(() => {
-        plans.set(nextPlans);
-        const preferred = focusId ?? selectedPlanId();
-        selectedPlanId.set(
-          preferred && nextPlans.some((item) => item.planId === preferred)
-            ? preferred
-            : (nextPlans[0]?.planId ?? null),
-        );
-      });
-    } catch (err) {
-      if (epoch === loadEpoch) {
-        needsReconnectRefresh = true;
-        loadError.set(err instanceof Error ? err.message : String(err));
-      }
-    } finally {
-      if (epoch === loadEpoch) loading.set(false);
-    }
-  };
-
-  effect(() => {
-    const client = props.client;
-    const initId = props.initialPlanId ?? null;
-    const activeProjectDir = props.projectDir;
-    let alive = true;
-    needsReconnectRefresh = false;
-    batch(() => {
-      plans.set([]);
-      selectedPlanId.set(initId);
+  const sync = createResearchPlanSync({
+    getClient: () => props.client,
+    getProjectDir: () => props.projectDir,
+    getInitialPlanId: () => props.initialPlanId,
+    onReset: () => {
       activeChildHandoff.set(null);
-    });
-    void refreshFullSnapshot(client, activeProjectDir, initId);
-
-    const unsubscribe = client.events.subscribe((event) => {
-      if (!alive) return;
-      const parsed = parseResearchPlanUpdatedEvent(event);
-      if (parsed) {
-        const incoming = parsed.plan;
-        const alreadyTracked = plans().some((item) => item.planId === incoming.planId);
-        if (!alreadyTracked && incoming.planId !== initId && !matchesProjectDir(incoming.projectDir, activeProjectDir)) {
-          return;
-        }
-        inFlightLivePlanIds.add(incoming.planId);
-        plans.update((prev) => mergePlanUpdate(prev, incoming));
-        if (!selectedPlanId()) selectedPlanId.set(incoming.planId);
-        return;
-      }
-      if (event.type === "connection_state") {
-        if (event.state === "disconnected" || event.state === "connecting") {
-          needsReconnectRefresh = true;
-        } else if (event.state === "connected" && needsReconnectRefresh) {
-          needsReconnectRefresh = false;
-          void refreshFullSnapshot(client, activeProjectDir, selectedPlanId() ?? initId);
-        }
-      }
-    });
-    return () => {
-      alive = false;
-      loadEpoch += 1;
-      inFlightLivePlanIds = new Set<string>();
-      unsubscribe();
-    };
+      memberChildSource.set(null);
+      launcherOpen.set(false);
+    },
   });
 
-  const activePlan = (): ResearchPlanSnapshot | null => {
-    const all = plans();
-    const curId = selectedPlanId();
-    return (curId ? all.find((item) => item.planId === curId) : null) ?? all[0] ?? null;
-  };
-
   const openChildSession = (ticket: ResearchTicketSnapshot) => {
-    if (isBlindDraftIsolated(ticket)) return;
-    const childId = ticket.childSessionId;
-    if (!childId) return;
+    if (isBlindDraftIsolated(ticket) || !ticket.childSessionId) return;
     if (props.onOpenChildSession) {
-      props.onOpenChildSession(childId, ticket);
+      props.onOpenChildSession(ticket.childSessionId, ticket);
       return;
     }
+    memberChildSource.set(null);
     activeChildHandoff.set(buildFallbackHandoff(ticket));
   };
 
-  const allTickets = () => activePlan()?.tickets ?? [];
+  const inspectMemberSession = (member: ResearchSwarmMemberSnapshot) => {
+    const planId = sync.activePlan()?.planId;
+    if (!planId || !member.childSessionId || isMemberBlindIsolated(member, allTickets())) return;
+    memberChildSource.set({ planId, memberId: member.memberId });
+    activeChildHandoff.set(buildMemberHandoff(member));
+  };
+
+  // Live re-check: close an open member sub-session once a push moves that member onto an
+  // unrevealed blind-review ticket, drops/changes its child session, or the shown plan changes.
+  effect(() => {
+    const source = memberChildSource();
+    const handoff = activeChildHandoff();
+    if (!source || !handoff) return;
+    const plan = sync.activePlan();
+    const member = plan?.planId === source.planId ? plan.members?.find((m) => m.memberId === source.memberId) : undefined;
+    const stillVisible =
+      member !== undefined &&
+      member.childSessionId === handoff.childSessionId &&
+      !isMemberBlindIsolated(member, plan?.tickets ?? []);
+    if (!stillVisible) {
+      activeChildHandoff.set(null);
+      memberChildSource.set(null);
+    }
+  });
+
+  const allTickets = () => sync.activePlan()?.tickets ?? [];
+  const planMembers = () => sync.activePlan()?.members ?? [];
+  const boardPosts = () => sync.activePlan()?.boardPosts ?? [];
   const filteredTickets = () => allTickets().filter((t) => matchesTicketFilter(t, filter()));
-  const pinnedParamCards = () =>
-    filteredTickets().filter((t) => !isBlindDraftIsolated(t) && Boolean(t.pendingParamCard));
-  const pinnedBlockers = () =>
-    filteredTickets().filter((t) => !isBlindDraftIsolated(t) && (t.kind === "blocker" || t.status === "blocked"));
+  const pinnedParamCards = () => filteredTickets().filter((t) => !isBlindDraftIsolated(t) && Boolean(t.pendingParamCard));
+  const pinnedBlockers = () => filteredTickets().filter((t) => !isBlindDraftIsolated(t) && (t.kind === "blocker" || t.status === "blocked"));
 
   const filterItems = (): FilterPillItem[] => {
     const list = allTickets();
@@ -191,42 +133,45 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
   };
 
   const budgetPct = () => {
-    const plan = activePlan();
+    const plan = sync.activePlan();
     if (!plan || plan.rootBudgetLimit <= 0) return 0;
     return Math.round(Math.min(1, Math.max(0, plan.rootBudgetUsed / plan.rootBudgetLimit)) * 100);
   };
 
   return (
-    <View testID={props.testID ?? "research-plan-panel"} style={{ flex: 1, minHeight: 0, gap: 10 }}>
+    <View testID={props.testID ?? "research-plan-panel"} style={{ flex: 1, minHeight: 0, gap: props.compact ? 8 : 10 }}>
       <If when={activeChildHandoff() !== null}>
         {() => (
           <SubagentChildView
             testID="research-plan-child-view"
-            parentSessionId={activePlan()?.planId ?? "research-plan"}
+            parentSessionId={sync.activePlan()?.planId ?? "research-plan"}
             client={props.client}
             handoff={activeChildHandoff()!}
-            onBack={() => activeChildHandoff.set(null)}
+            onBack={() => {
+              activeChildHandoff.set(null);
+              memberChildSource.set(null);
+            }}
           />
         )}
       </If>
 
       <If when={activeChildHandoff() === null}>
-        <View style={{ flex: 1, minHeight: 0, gap: 10 }}>
-          <If when={Boolean(loadError())}>
-            <InlineBanner testID="research-plan-error" tone="err">{loadError() ?? ""}</InlineBanner>
+        <View style={{ flex: 1, minHeight: 0, gap: props.compact ? 8 : 10 }}>
+          <If when={Boolean(sync.loadError())}>
+            <InlineBanner testID="research-plan-error" tone="err">{sync.loadError() ?? ""}</InlineBanner>
           </If>
 
-          <If when={plans().length > 1}>
+          <If when={sync.plans().length > 1}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <Each of={plans()} key={(item) => item.planId}>
+              <Each of={sync.plans()} key={(item) => item.planId}>
                 {(item) => (
                   <V2Button
                     testID={`research-plan-select-${item().planId}`}
-                    variant={activePlan()?.planId === item().planId ? "primary" : "secondary"}
+                    variant={sync.activePlan()?.planId === item().planId ? "primary" : "secondary"}
                     size="xs"
-                    onPress={() => selectedPlanId.set(item().planId)}
+                    onPress={() => sync.selectedPlanId.set(item().planId)}
                   >
-                    {truncateText(item().title, 40)}
+                    {truncateText(item().title, props.compact ? 26 : 40)}
                   </V2Button>
                 )}
               </Each>
@@ -234,111 +179,123 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
           </If>
 
           <If
-            when={activePlan() !== null}
+            when={sync.activePlan() !== null}
             else={
-              <EmptyState
-                testID="research-plan-empty"
-                title={loading()
-                  ? (isZh() ? "正在加载研究工单…" : "Loading research plans…")
-                  : (isZh() ? "暂无活跃研究工单计划" : "No active research plans")}
-                hint={isZh()
-                  ? "当科研协作编队启动确定性工单账本后，此处将实时展示参数对比卡、盲审隔离状态与 DAG 依赖失效图。"
-                  : "When a research plan ledger is active, parameter cards, blind-review states, and the DAG invalidation graph appear here."}
-              />
+              <View testID="research-plan-empty" style={{ flex: 1, minHeight: 0, gap: 10 }}>
+                <If
+                  when={sync.loading()}
+                  else={<SwarmQuickLaunchCard testID="research-plan-empty-launcher" compact={props.compact} onLaunchSwarm={props.onLaunchSwarm} />}
+                >
+                  <EmptyState
+                    title={isZh() ? "正在加载研究协同看板…" : "Loading Swarm board…"}
+                    hint={isZh() ? "正在同步当前项目的协作角色、实时动态与工单账本。" : "Syncing collaborating roles, live updates, and ticket ledgers."}
+                  />
+                </If>
+              </View>
             }
           >
             {() => (
-              <View style={{ flex: 1, minHeight: 0, gap: 10 }}>
+              <View style={{ flex: 1, minHeight: 0, gap: props.compact ? 8 : 10 }}>
                 <View
                   testID="research-plan-summary"
-                  style={{ ...surfaceProps("card"), borderRadius: RADIUS.panel, paddingHorizontal: 12, paddingVertical: 10, gap: 8 }}
+                  style={{ ...surfaceProps("card"), borderRadius: RADIUS.panel, paddingHorizontal: 12, paddingVertical: props.compact ? 8 : 10, gap: 8 }}
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1, minWidth: 0, flexWrap: "wrap" }}>
-                      <Text style={{ fontSize: 14, fontWeight: "600", color: p().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                        {truncateText(activePlan()?.title, 72)}
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flexShrink: 1, minWidth: 0, flexWrap: "wrap" }}>
+                      <Text style={{ fontSize: props.compact ? 13 : 14, fontWeight: "600", color: p().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                        {truncateText(sync.activePlan()?.title, props.compact ? 42 : 72)}
                       </Text>
-                      <MetaTag testID="research-plan-storage-badge">
-                        {activePlan()?.storageBackend === "jsonl" ? "JSONL" : "SQLite WAL"}
-                      </MetaTag>
-                      <If when={Boolean(shortSha(activePlan()?.planHash))}>
-                        <MetaTag>{`#${shortSha(activePlan()?.planHash)}`}</MetaTag>
+                      <If
+                        when={sync.activePlan()?.status === "active"}
+                        else={<StatusChip tone={planStatusTone(sync.activePlan()?.status)}>{sync.activePlan()?.status ?? "active"}</StatusChip>}
+                      >
+                        <View
+                          testID="research-plan-live-badge"
+                          style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 7, paddingVertical: 2, borderRadius: RADIUS.pill, backgroundColor: p().okSurface }}
+                        >
+                          <View style={{ width: 6, height: 6, borderRadius: RADIUS.pill, backgroundColor: p().ok }} />
+                          <Text style={{ fontSize: 11, fontWeight: "600", color: p().ok }}>Live</Text>
+                        </View>
                       </If>
-                      <StatusChip tone={planStatusTone(activePlan()?.status)}>
-                        {activePlan()?.status ?? "active"}
-                      </StatusChip>
+                      <If when={Boolean(shortSha(sync.activePlan()?.planHash))}>
+                        <MetaTag>{`#${shortSha(sync.activePlan()?.planHash)}`}</MetaTag>
+                      </If>
                     </View>
 
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                      <View testID="research-plan-budget" style={{ gap: 2, minWidth: 112 }}>
+                      <View testID="research-plan-budget" style={{ gap: 2, minWidth: props.compact ? 92 : 112 }}>
                         <Text style={{ fontSize: 11, color: p().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                          {`${isZh() ? "预算" : "Budget"} ${formatBudgetCompact(activePlan()?.rootBudgetUsed ?? 0, activePlan()?.rootBudgetLimit ?? 0)} (${budgetPct()}%)`}
+                          {`${isZh() ? "预算" : "Budget"} ${formatBudgetCompact(sync.activePlan()?.rootBudgetUsed ?? 0, sync.activePlan()?.rootBudgetLimit ?? 0)} (${budgetPct()}%)`}
                         </Text>
                         <View style={{ height: 4, borderRadius: RADIUS.pill, backgroundColor: p().surfaceSubtle, overflow: "hidden" }}>
-                          <View
-                            style={{
-                              height: 4,
-                              width: `${budgetPct()}%`,
-                              backgroundColor: budgetPct() >= 90 ? p().destructive : budgetPct() >= 75 ? p().warn : p().primary,
-                            }}
-                          />
+                          <View style={{ height: 4, width: `${budgetPct()}%`, backgroundColor: budgetPct() >= 90 ? p().destructive : budgetPct() >= 75 ? p().warn : p().primary }} />
                         </View>
                       </View>
-
-                      <Segmented<ResearchPlanViewMode>
-                        testID="research-plan-view-toggle"
-                        label={isZh() ? "研究工单视图切换" : "Research plan view mode"}
-                        value={viewMode()}
-                        onChange={(next) => viewMode.set(next)}
-                        options={[
-                          { value: "ledger" as const, label: isZh() ? "工单流" : "Tickets" },
-                          { value: "graph" as const, label: isZh() ? "依赖失效图" : "DAG Graph" },
-                        ]}
-                      />
-
+                      <If when={Boolean(props.onLaunchSwarm) && !props.compact && activeTab() !== "overview"}>
+                        <V2Button testID="research-plan-launch-toggle" variant={launcherOpen() ? "primary" : "secondary"} size="xs" onPress={() => launcherOpen.update((v) => !v)}>
+                          {isZh() ? "+ 发起新 Swarm" : "+ New Swarm"}
+                        </V2Button>
+                      </If>
                       <V2Button
                         testID="research-plan-refresh"
                         variant="ghost"
                         size="xs"
-                        onPress={() => {
-                          const pid = activePlan()?.planId;
-                          void refreshFullSnapshot(props.client, props.projectDir, pid ?? props.initialPlanId);
-                        }}
+                        onPress={() => void sync.refresh(props.client, props.projectDir, sync.activePlan()?.planId ?? props.initialPlanId)}
                       >
                         <UiIcon name="refresh-cw" size={13} color={p().inkMuted} strokeWidth={1.7} />
                       </V2Button>
                     </View>
                   </View>
 
-                  <If when={viewMode() === "ledger"}>
+                  <Segmented<ResearchPlanTab>
+                    testID="research-plan-view-toggle"
+                    label={isZh() ? "Swarm 看板页签切换" : "Swarm board tabs"}
+                    size={props.compact ? "sm" : "md"}
+                    value={activeTab()}
+                    onChange={(next) => activeTab.set(next)}
+                    options={[
+                      { value: "overview" as const, label: isZh() ? "概览" : "Overview", testID: "rp-tab-overview" },
+                      { value: "board" as const, label: isZh() ? "看板" : "Board", count: boardPosts().length, testID: "rp-tab-board" },
+                      { value: "members" as const, label: isZh() ? "成员" : "Members", count: planMembers().length, testID: "rp-tab-members" },
+                      { value: "graph" as const, label: isZh() ? "依赖图" : "Graph", testID: "rp-tab-graph" },
+                    ]}
+                  />
+                </View>
+
+                <If when={launcherOpen() && Boolean(props.onLaunchSwarm)}>
+                  <SwarmQuickLaunchCard
+                    testID="research-plan-inline-launcher"
+                    compact={true}
+                    onLaunchSwarm={(prompt) => {
+                      launcherOpen.set(false);
+                      props.onLaunchSwarm?.(prompt);
+                    }}
+                  />
+                </If>
+
+                <If when={activeTab() === "overview"}>
+                  <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 10, paddingBottom: 16 }}>
+                    <SwarmOverviewBanner
+                      plan={sync.activePlan()!}
+                      launcherOpen={launcherOpen()}
+                      onLaunchSwarm={props.onLaunchSwarm ? () => launcherOpen.update((v) => !v) : undefined}
+                    />
                     <FilterPillGroup
                       testID="research-plan-filters"
                       ariaLabel={isZh() ? "工单状态筛选" : "Filter tickets by status"}
                       items={filterItems()}
                       onToggle={(id) => filter.set(id as ResearchPlanFilterId)}
                     />
-                  </If>
-                </View>
-
-                <If when={viewMode() === "ledger"}>
-                  <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 10, paddingBottom: 16 }}>
                     <If when={pinnedParamCards().length > 0 || pinnedBlockers().length > 0}>
                       <View testID="research-plan-pinned-zone" style={{ gap: 8 }}>
                         <Each of={pinnedBlockers()} key={(t) => `blk:${t.id}`}>
                           {(ticket) => <BlockerDecisionCard ticket={ticket()} onOpenChildSession={openChildSession} />}
                         </Each>
                         <Each of={pinnedParamCards()} key={(t) => `pc:${t.id}`}>
-                          {(ticket) => (
-                            <ParameterCardView
-                              ticket={ticket()}
-                              card={ticket().pendingParamCard!}
-                              onOpenChildSession={openChildSession}
-                            />
-                          )}
+                          {(ticket) => <ParameterCardView ticket={ticket()} card={ticket().pendingParamCard!} onOpenChildSession={openChildSession} />}
                         </Each>
                       </View>
                     </If>
-
                     <View testID="research-plan-ticket-list" style={{ gap: 6 }}>
                       <Each of={filteredTickets()} key={(t) => t.id}>
                         {(ticket) => <ResearchTicketRow ticket={ticket()} onOpenChildSession={openChildSession} />}
@@ -347,7 +304,15 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
                   </Scroll>
                 </If>
 
-                <If when={viewMode() === "graph"}>
+                <If when={activeTab() === "board"}>
+                  <SwarmBoardFeed posts={boardPosts()} members={planMembers()} redactedCount={sync.activePlan()?.redactedBoardPostCount} compact={props.compact} />
+                </If>
+
+                <If when={activeTab() === "members"}>
+                  <SwarmMembersView members={planMembers()} tickets={allTickets()} compact={props.compact} onInspectMemberSession={inspectMemberSession} />
+                </If>
+
+                <If when={activeTab() === "graph"}>
                   <ResearchDependencyGraph tickets={allTickets()} onOpenChildSession={openChildSession} />
                 </If>
               </View>

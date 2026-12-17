@@ -11,13 +11,14 @@ import {
 } from "./index";
 import type { createDroneApp } from "./use-drone-app";
 import type { createWave2Linkage } from "./wave2-linkage";
-import { ConversationScreen } from "../screens/conversation";
+import { ActiveSwarmPill, ConversationScreen } from "../screens/conversation";
 import { HomeScreen } from "../screens/home";
 import { KnowledgeScreen } from "../screens/knowledge";
 import type { NoteContext } from "../screens/knowledge/notes";
 import { LiteratureScreen } from "../screens/literature";
 import { SquadronScheduleScreen } from "../screens/ops";
 import { ProjectsScreen } from "../screens/projects";
+import { buildSwarmPrompt, SwarmSideDockPane } from "../screens/research-plan";
 import { ExtensionsSettingsScreen } from "../screens/settings";
 
 export type DroneAppController = ReturnType<typeof createDroneApp>;
@@ -114,29 +115,16 @@ export function DroneAppStatusBanners(props: {
   );
 }
 
-export function CustomInspectorSlotHost(props: {
-  readonly app: DroneAppController;
-}) {
+export function CustomInspectorSlotHost(props: { readonly app: DroneAppController }) {
   const custom = () => props.app.customInspector();
+  const botDoc = () => (custom()?.kind === "bot-doc" ? (custom() as Extract<CustomInspectorState, { kind: "bot-doc" }>) : null);
   return (
     <View>
-      <If when={custom()?.kind === "bot-doc"}>
+      <If when={botDoc() !== null}>
         <BotDocEditorSlot
-          bot={
-            custom()?.kind === "bot-doc"
-              ? (custom() as Extract<CustomInspectorState, { kind: "bot-doc" }>).bot
-              : ({ id: "bee", nameZh: "", nameEn: "", role: "", status: "idle", progressText: "", soulContent: "", memoryContent: "" })
-          }
-          kind={
-            custom()?.kind === "bot-doc"
-              ? (custom() as Extract<CustomInspectorState, { kind: "bot-doc" }>).docKind
-              : "soul"
-          }
-          requestSeq={
-            custom()?.kind === "bot-doc"
-              ? (custom() as Extract<CustomInspectorState, { kind: "bot-doc" }>).requestSeq
-              : 0
-          }
+          bot={botDoc()?.bot ?? { id: "bee", nameZh: "", nameEn: "", role: "", status: "idle", progressText: "", soulContent: "", memoryContent: "" }}
+          kind={botDoc()?.docKind ?? "soul"}
+          requestSeq={botDoc()?.requestSeq ?? 0}
           registerCloseGuard={props.app.registerBotDocGuard}
           onSave={props.app.saveBotDoc}
           onClose={props.app.closeCustomInspector}
@@ -179,6 +167,48 @@ export interface DroneAppMainStageProps {
 /** Main stage keep-alive screen router extracted from `DroneApp.tsx` to satisfy Item #509 400-line ceiling. */
 export function DroneAppMainStage(props: DroneAppMainStageProps) {
   const { app, linkage } = props;
+  const pendingHomeDraft = signal<{ readonly text: string; readonly seq: number } | null>(null);
+  const swarmDockOpen = signal(false);
+
+  const handleLaunchSwarm = (prompt: string) => {
+    if (app.botDocClosingBlocked()) return;
+    const normalized = buildSwarmPrompt(prompt);
+    const goalPart = normalized.replace(/^\/swarm(?:\s+|$)/i, "").trim();
+    if (goalPart.length > 0) {
+      if (app.submittingHome()) return;
+      void app.submitFromHome({
+        text: normalized,
+        botId: app.activeBot(),
+        modelId: app.selectedModelId(),
+        thinkingLevel: "medium",
+        attachments: [],
+        projectId: app.activeProject()?.id ?? null,
+        projectCwd: app.activeCwd() || undefined,
+      }).catch(() => {
+        pendingHomeDraft.set({ text: normalized, seq: (pendingHomeDraft()?.seq ?? 0) + 1 });
+        app.setRoute("home");
+      });
+      return;
+    }
+    pendingHomeDraft.set({ text: "/swarm ", seq: (pendingHomeDraft()?.seq ?? 0) + 1 });
+    app.setRoute("home");
+  };
+
+  const handleOpenResearchPlan = () => {
+    if (app.botDocClosingBlocked()) return;
+    swarmDockOpen.set(false);
+    app.squadronTab.set("research-plan");
+    app.setRoute("squadron");
+  };
+
+  const handleToggleSwarmDock = () => {
+    if (props.stageWidth < 820) {
+      handleOpenResearchPlan();
+      return;
+    }
+    swarmDockOpen.update((open) => !open);
+  };
+
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <KeepAliveSlot testID="keepalive-home" active={app.route() === "home"}>
@@ -204,6 +234,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           onOpenKnowledge={props.onRevealKnowledge}
           onOpenLiterature={props.onRevealLiterature}
           submitting={app.submittingHome()}
+          draftPrefill={pendingHomeDraft()}
         />
       </KeepAliveSlot>
 
@@ -228,37 +259,59 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
         active={app.route() === "conversation"}
         canMount={Boolean(app.activeSessionId())}
       >
-        <ConversationScreen
-          takeFirstTurn={app.takeFirstTurn}
-          testID="screen-conversation"
-          active={app.route() === "conversation"}
-          client={app.client()}
-          sessionId={app.activeSessionId() ?? ""}
-          project={app.activeProject()?.name}
-          workspacePath={app.displayCwd(app.activeCwd())}
-          computeHost={app.hosts().find((h) => h.online)?.label}
-          todoDone={app.todos().filter((t) => t.done).length}
-          todoTotal={app.todos().length}
-          optimisticEntry={app.optimisticEntry(app.activeSessionId())}
-          onRetryOptimistic={app.retryOptimisticSession}
-          pendingQuote={linkage.pendingQuote()}
-          workspaceFiles={app.workspaceFiles()}
-          selectedBot={app.activeBot()}
-          onSelectBot={(botId) => app.activeBot.set(botId)}
-          models={app.models()}
-          selectedModelId={app.selectedModelId()}
-          onSelectModel={app.selectModel}
-          onForkMessage={app.forkFromMessage}
-          onOpenAttachment={app.openAttachmentPreview}
-          onContextUsageChange={(usage) => {
-            const sid = app.activeSessionId();
-            if (sid) app.syncContextUsage(sid, usage);
-          }}
-          onTodosChange={(items) => {
-            const sid = app.activeSessionId();
-            if (sid) app.syncSessionTodos(sid, items);
-          }}
-        />
+        <View style={{ flexDirection: "row", flex: 1, minHeight: 0 }}>
+          <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+            <ActiveSwarmPill
+              active={app.route() === "conversation"}
+              client={app.client()}
+              projectDir={app.activeCwd()}
+              dockOpen={swarmDockOpen() && props.stageWidth >= 820}
+              onToggleSideDock={handleToggleSwarmDock}
+              onOpenResearchPlan={handleOpenResearchPlan}
+            />
+            <ConversationScreen
+              takeFirstTurn={app.takeFirstTurn}
+              testID="screen-conversation"
+              active={app.route() === "conversation"}
+              client={app.client()}
+              sessionId={app.activeSessionId() ?? ""}
+              project={app.activeProject()?.name}
+              workspacePath={app.displayCwd(app.activeCwd())}
+              computeHost={app.hosts().find((h) => h.online)?.label}
+              todoDone={app.todos().filter((t) => t.done).length}
+              todoTotal={app.todos().length}
+              optimisticEntry={app.optimisticEntry(app.activeSessionId())}
+              onRetryOptimistic={app.retryOptimisticSession}
+              pendingQuote={linkage.pendingQuote()}
+              workspaceFiles={app.workspaceFiles()}
+              selectedBot={app.activeBot()}
+              onSelectBot={(botId) => app.activeBot.set(botId)}
+              models={app.models()}
+              selectedModelId={app.selectedModelId()}
+              onSelectModel={app.selectModel}
+              onForkMessage={app.forkFromMessage}
+              onOpenAttachment={app.openAttachmentPreview}
+              onContextUsageChange={(usage) => {
+                const sid = app.activeSessionId();
+                if (sid) app.syncContextUsage(sid, usage);
+              }}
+              onTodosChange={(items) => {
+                const sid = app.activeSessionId();
+                if (sid) app.syncSessionTodos(sid, items);
+              }}
+            />
+          </View>
+          <If when={swarmDockOpen() && props.stageWidth >= 820}>
+            <SwarmSideDockPane
+              client={app.client()}
+              projectDir={app.activeCwd()}
+              stageWidth={props.stageWidth}
+              onExpandFullScreen={handleOpenResearchPlan}
+              onClose={() => swarmDockOpen.set(false)}
+              onLaunchSwarm={handleLaunchSwarm}
+            />
+          </If>
+        </View>
       </KeepAliveSlot>
 
       <KeepAliveSlot testID="keepalive-knowledge" active={app.route() === "knowledge"}>
@@ -308,6 +361,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           onChatWithBot={app.chatWithBot}
           onEditBotDoc={app.openBotDocEditor}
           onInspectJobLog={app.openJobLogInspector}
+          onLaunchSwarm={handleLaunchSwarm}
           revision={app.squadronRevision()}
         />
       </KeepAliveSlot>

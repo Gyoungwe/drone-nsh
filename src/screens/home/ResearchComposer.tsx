@@ -1,6 +1,7 @@
 import { InlineBanner } from "../../primitives";
-import { signal, View } from "nsh";
+import { effect, signal, View } from "nsh";
 import { ConversationComposer } from "../conversation/ConversationComposer";
+import { applyDraftPrefill, withSwarmSlashCommand } from "../conversation/composer-slash-helpers";
 import { modelOptions } from "../../client/model-options";
 import type { DroneClient, WorkspaceEntry, ModelInfo, ProjectSpace, SlashCommandInfo } from "../../client";
 import { language } from "../../i18n";
@@ -34,12 +35,20 @@ export interface ResearchComposerProps {
   onSelectProject?: (project: ProjectSpace | null) => void;
   workspaceFiles?: readonly WorkspaceEntry[];
   slashCommands?: readonly SlashCommandInfo[];
+  draftPrefill?: { readonly text: string; readonly seq: number } | null;
   active?: boolean;
   testID?: string;
 }
 
 export function ResearchComposer(props: ResearchComposerProps) {
   const draft = signal("");
+  let lastPrefillSeq = -1;
+  effect(() => {
+    const prefill = props.draftPrefill;
+    if (!prefill || prefill.seq === lastPrefillSeq) return;
+    lastPrefillSeq = prefill.seq;
+    draft.update((current) => applyDraftPrefill(current, prefill.text));
+  });
   const mentions = signal<readonly MentionReference[]>([]);
   const error = signal<string | null>(null);
   const files = useFiles({ get client() { return props.client; }, sessionId: "home" }, message => error.set(message));
@@ -97,7 +106,9 @@ export function ResearchComposer(props: ResearchComposerProps) {
         projects={props.projects}
         selectedProjectId={effectiveProjectId()}
         onSelectProject={props.projects ? handleSelectProject : undefined}
-        workspaceFiles={props.workspaceFiles} slashCommands={props.slashCommands} draft={draft()} onDraftChange={value => draft.set(value)}
+        workspaceFiles={props.workspaceFiles}
+        slashCommands={withSwarmSlashCommand(props.slashCommands, language() === "zh")}
+        draft={draft()} onDraftChange={value => draft.set(value)}
         running={false} queueCount={0} blocked={busy()} attachments={files.attachments()}
         onAddAttachment={() => void files.pick()}
         onDropFiles={(uris) => void files.dropFiles(uris)}
