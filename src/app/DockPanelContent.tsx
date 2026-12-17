@@ -207,7 +207,7 @@ export function DockRegistryPanelContent(props: {
           activeProjectCwd={app.activeCwd()}
           onPreviewSkill={app.openSkillPreview}
           onOpenUsageStats={() => app.openSettings("usage")}
-          onTabChange={(tab) => { if (tab !== "skills") app.closeCustomInspector(); }}
+          onTabChange={(tab) => { if (tab !== "skill") app.closeCustomInspector(); }}
         />,
       );
     default:

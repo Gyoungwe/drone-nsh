@@ -291,17 +291,21 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   await app.press("id:assistance-mode >> 关闭");
   await app.waitUntil(() => app.shows("label:任务辅助已关闭"));
 
-  // 3. 资源库 › Skills & Extensions: local extension hot-load + skill click opens right-pane Chinese overview
+  // 3. 资源库 › 拓展 local extension hot-load, then Skill shelf (groups folded) -> right-pane overview
   expect(app.shows("id:settings-nav-skills")).toBe(false);
   await app.press("id:sidebar-nav-resources");
   await app.waitFor("id:screen-resources");
-  await app.press("id:resources-tab-skills");
+  await app.press("id:resources-tab-extensions");
   await app.waitFor("id:settings-tab-extensions");
   expect(app.texts().join("\n")).not.toContain("@gyoungwe/drone-harness");
   await app.type("id:settings-local-ext-input", "~/dev/spatial-qc-ext");
   await app.press("id:settings-local-ext-add-btn");
   await app.waitUntil(() => app.texts().join("\n").includes("spatial-qc-ext"));
 
+  await app.press("id:resources-tab-skill");
+  await app.waitFor("id:settings-tab-skills");
+  await app.press("id:settings-repo-toggle-drone-bio/bio-skills");
+  await app.waitFor("id:settings-skill-select-skill-nature-figure");
   await app.press("id:settings-skill-select-skill-nature-figure");
   await app.waitFor("id:inspector-skill-slot");
   await app.waitFor("id:inspector-skill-summary");

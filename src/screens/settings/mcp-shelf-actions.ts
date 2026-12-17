@@ -1,0 +1,239 @@
+import { signal } from "nsh";
+import type {
+  ConnectorCatalogItem,
+  DroneClient,
+  InstallCatalogConnectorResult,
+  IntegrationToggleEntry,
+  McpToolInfo,
+} from "../../client";
+import { language } from "../../i18n";
+import { toSafeUsageSlug, trackUsageEvent } from "../../lib/usage-telemetry";
+import { extractErrorMessage } from "./helpers";
+import { mcpTestResultFromRefresh, type McpTestResult } from "./McpTestResultStrip";
+import type { ShelfNotice } from "./skill-shelf-actions";
+import { settingsT } from "./strings";
+
+export interface McpConnectorItem {
+  readonly id: string;
+  readonly name: string;
+  readonly connected: boolean;
+}
+
+export interface McpShelfActionDeps {
+  readonly client: () => DroneClient;
+  readonly integrations: () => readonly IntegrationToggleEntry[];
+  readonly connectors: () => readonly McpConnectorItem[];
+  readonly onIntegrationsChange: (next: IntegrationToggleEntry[]) => void;
+  readonly onConnectorsChange: (next: McpConnectorItem[]) => void;
+}
+
+/**
+ * State + async handlers of the 资源库 › MCP shelf. A server's 「测通」 result lives in
+ * `testResultsById` and is rendered inside that server's own row, never in the shelf banner.
+ */
+export function createMcpShelfActions(deps: McpShelfActionDeps) {
+  const isZh = () => language() === "zh";
+  const notice = signal<ShelfNotice | null>(null);
+  const testResultsById = signal<Record<string, McpTestResult>>({});
+  const toolsByServer = signal<Record<string, readonly McpToolInfo[]>>({});
+  const toolCountByServer = signal<Record<string, number>>({});
+  const expandedServerIds = signal<Record<string, boolean>>({});
+  const loadingToolsId = signal<string | null>(null);
+  const testingServerId = signal<string | null>(null);
+  const updatingExposureId = signal<string | null>(null);
+  const authConnectorId = signal<string | null>(null);
+  const pendingOauthPrompt = signal<{ connectorId: string; name: string } | null>(null);
+  const authorizingPrompt = signal(false);
+
+  const settings = () => deps.client().settings;
+  const fail = (zh: string, en: string) => notice.set({ tone: "err", text: isZh() ? zh : en });
+  const track = (kind: "mcp" | "connectors", label: string) => {
+    const slug = toSafeUsageSlug(label);
+    if (slug) trackUsageEvent(deps.client(), kind, slug);
+  };
+  const setTools = (id: string, tools: readonly McpToolInfo[], count = tools.length) => {
+    toolsByServer.update((m) => ({ ...m, [id]: tools }));
+    toolCountByServer.update((m) => ({ ...m, [id]: count }));
+  };
+  const markConnected = (connectorId: string) =>
+    deps.onConnectorsChange(deps.connectors().map((c) => (c.id === connectorId ? { ...c, connected: true } : c)));
+
+  const toggleServer = async (item: IntegrationToggleEntry, enabled: boolean) => {
+    notice.set(null);
+    try {
+      const updated = await settings().toggleIntegration(item.id, enabled);
+      track("mcp", item.name || item.id);
+      deps.onIntegrationsChange(deps.integrations().map((row) => (row.id === updated.id ? updated : row)));
+    } catch (err) {
+      notice.set({ tone: "err", text: extractErrorMessage(err, "切换集成状态失败", "Failed to toggle integration") });
+    }
+  };
+
+  const toggleTools = async (item: IntegrationToggleEntry) => {
+    if (expandedServerIds()[item.id]) return expandedServerIds.update((m) => ({ ...m, [item.id]: false }));
+    if (toolsByServer()[item.id] !== undefined) return expandedServerIds.update((m) => ({ ...m, [item.id]: true }));
+    if (!settings().listMcpTools) return fail("当前后台暂不支持查看 MCP 工具列表。", "Listing MCP tools is unavailable in this host.");
+    loadingToolsId.set(item.id);
+    notice.set(null);
+    try {
+      const tools = await settings().listMcpTools!(item.id);
+      track("mcp", item.name || item.id);
+      setTools(item.id, tools);
+      expandedServerIds.update((m) => ({ ...m, [item.id]: true }));
+    } catch (err) {
+      notice.set({ tone: "err", text: extractErrorMessage(err, "获取 MCP 工具列表失败", "Failed to load MCP tools") });
+    } finally {
+      loadingToolsId.set(null);
+    }
+  };
+
+  /** 「测通」: ping one server; the outcome lands in that server's row only. */
+  const testServer = async (item: IntegrationToggleEntry) => {
+    if (testingServerId() !== null || !settings().refreshMcpServer) return;
+    testingServerId.set(item.id);
+    try {
+      const res = await settings().refreshMcpServer!(item.name);
+      if (res.ok) setTools(item.id, res.tools, res.toolCount);
+      testResultsById.update((m) => ({ ...m, [item.id]: mcpTestResultFromRefresh(item.name, res, isZh()) }));
+    } catch (err) {
+      const text = extractErrorMessage(err, `测试 MCP「${item.name}」失败`, `Failed to test MCP "${item.name}"`);
+      testResultsById.update((m) => ({ ...m, [item.id]: { tone: "error", text, testedAt: Date.now() } }));
+    } finally {
+      testingServerId.set(null);
+    }
+  };
+
+  const dismissTestResult = (id: string) =>
+    testResultsById.update((m) => {
+      const next = { ...m };
+      delete next[id];
+      return next;
+    });
+
+  const changeExposure = async (item: IntegrationToggleEntry, exposure: "codemode" | "deferred" | "hidden") => {
+    if (updatingExposureId() !== null || !settings().updateMcpServer) return;
+    updatingExposureId.set(item.id);
+    notice.set(null);
+    try {
+      const updated = await settings().updateMcpServer!(item.name, { exposure });
+      deps.onIntegrationsChange(
+        deps.integrations().map((row) =>
+          row.id === updated.id || row.name === updated.name ? { ...row, ...updated, exposure } : row,
+        ),
+      );
+      if (settings().listMcpTools && expandedServerIds()[item.id]) {
+        try {
+          setTools(item.id, await settings().listMcpTools!(item.id));
+        } catch {
+          // Keep the cached tools when the refresh fails.
+        }
+      }
+    } catch (err) {
+      notice.set({ tone: "err", text: extractErrorMessage(err, "更新默认暴露模式失败", "Failed to update default exposure mode") });
+    } finally {
+      updatingExposureId.set(null);
+    }
+  };
+
+  const removeServer = async (item: IntegrationToggleEntry) => {
+    if (!settings().removeMcpServer) return fail("当前后台暂不支持移除 MCP 服务器。", "Removing MCP servers is unavailable in this host.");
+    notice.set(null);
+    try {
+      await settings().removeMcpServer!(item.id);
+      deps.onIntegrationsChange(deps.integrations().filter((row) => row.id !== item.id));
+      dismissTestResult(item.id);
+    } catch (err) {
+      notice.set({ tone: "err", text: extractErrorMessage(err, "移除 MCP 服务器失败", "Failed to remove MCP server") });
+    }
+  };
+
+  const authorizeConnector = async (connector: McpConnectorItem) => {
+    if (authConnectorId() !== null || authorizingPrompt()) return;
+    if (!settings().authorizeConnector) return fail("当前后台暂不支持授权该连接器。", "Connector authorization is unavailable.");
+    authConnectorId.set(connector.id);
+    notice.set(null);
+    try {
+      await settings().authorizeConnector!(connector.id);
+      track("connectors", connector.id || connector.name);
+      markConnected(connector.id);
+    } catch (err) {
+      notice.set({ tone: "err", text: extractErrorMessage(err, "连接器授权未完成", "Connector authorization failed") });
+    } finally {
+      authConnectorId.set(null);
+    }
+  };
+
+  const catalogInstalled = async (item: ConnectorCatalogItem, result: InstallCatalogConnectorResult) => {
+    try {
+      deps.onIntegrationsChange(await settings().listIntegrations());
+    } catch {
+      const created = result.entry ?? result.integration;
+      if (created) {
+        const list = deps.integrations();
+        deps.onIntegrationsChange(
+          list.some((row) => row.id === created.id) ? list.map((row) => (row.id === created.id ? created : row)) : [...list, created],
+        );
+      }
+    }
+    if (settings().listConnectors) {
+      try {
+        deps.onConnectorsChange(await settings().listConnectors!());
+      } catch {
+        // Keep the current connectors when the refresh is unavailable.
+      }
+    }
+    if (item.authKind === "oauth" || result.authKind === "oauth") {
+      pendingOauthPrompt.set({ connectorId: result.connectorId ?? item.connectorId ?? result.serverName, name: item.name });
+      notice.set(null);
+    } else {
+      pendingOauthPrompt.set(null);
+      notice.set({ tone: "ok", text: settingsT("connectorInstalledSuccess", { name: item.name, exposure: result.exposure }) });
+    }
+  };
+
+  const quickAuthorizeOauth = async () => {
+    const prompt = pendingOauthPrompt();
+    if (!prompt || authorizingPrompt() || authConnectorId() !== null) return;
+    if (!settings().authorizeConnector) return fail("当前后台暂不支持授权该连接器。", "Connector authorization is unavailable.");
+    authorizingPrompt.set(true);
+    notice.set(null);
+    try {
+      await settings().authorizeConnector!(prompt.connectorId);
+      track("connectors", prompt.connectorId || prompt.name);
+      try {
+        if (!settings().listConnectors) throw new Error("no list");
+        deps.onConnectorsChange(await settings().listConnectors!());
+      } catch {
+        markConnected(prompt.connectorId);
+      }
+      pendingOauthPrompt.set(null);
+      notice.set({ tone: "ok", text: settingsT("connectorOauthSuccess", { name: prompt.name }) });
+    } catch (err) {
+      notice.set({ tone: "err", text: extractErrorMessage(err, "OAuth 自动授权未完成", "OAuth authorization failed") });
+    } finally {
+      authorizingPrompt.set(false);
+    }
+  };
+
+  return {
+    notice,
+    testResultsById,
+    toolsByServer,
+    toolCountByServer,
+    expandedServerIds,
+    loadingToolsId,
+    testingServerId,
+    authConnectorId,
+    pendingOauthPrompt,
+    authorizingPrompt,
+    toggleServer,
+    toggleTools,
+    testServer,
+    dismissTestResult,
+    changeExposure,
+    removeServer,
+    authorizeConnector,
+    catalogInstalled,
+    quickAuthorizeOauth,
+  };
+}

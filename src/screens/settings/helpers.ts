@@ -21,6 +21,7 @@ export type SettingsTabId =
   | "providers"
   | "extensions"
   | "mcp"
+  | "acp"
   | "connections"
   | "stats";
 
@@ -42,6 +43,7 @@ export function normalizeSettingsTab(tab?: SettingsTabId): SettingsDomainId {
       return "skills";
     case "integrations":
     case "mcp":
+    case "acp":
     case "connections":
       return "integrations";
     case "usage":

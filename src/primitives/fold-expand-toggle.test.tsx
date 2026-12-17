@@ -21,22 +21,22 @@ test("Fold renders 22x22 ExpandToggleBadge with vector chevron-right/down and ze
   expect(caretLayout!.width).toBe(22);
   expect(caretLayout!.height).toBe(22);
 
-  // Single-repo group starts expanded with chevron-down vector icon and zero legacy triangle text
-  expect(app.shows("id:ui-icon-chevron-down")).toBe(true);
-  expect(app.shows("id:ui-icon-chevron-right")).toBe(false);
+  // Repo groups start folded (#544 round 12): chevron-right vector icon, zero legacy triangle text
+  expect(app.shows("id:ui-icon-chevron-right")).toBe(true);
+  expect(app.shows("id:ui-icon-chevron-down")).toBe(false);
   const texts = app.texts();
   expect(texts).not.toContain("▸");
   expect(texts).not.toContain("▾");
 
-  // Collapse repo fold -> switches to chevron-right vector icon
-  await app.press(triggerId);
-  await app.waitFor("id:ui-icon-chevron-right");
-  expect(app.shows("id:ui-icon-chevron-right")).toBe(true);
-  expect(app.shows("id:ui-icon-chevron-down")).toBe(false);
-
-  // Expand again -> returns to high-contrast chevron-down vector icon
+  // Expand repo fold -> switches to chevron-down vector icon
   await app.press(triggerId);
   await app.waitFor("id:ui-icon-chevron-down");
   expect(app.shows("id:ui-icon-chevron-down")).toBe(true);
   expect(app.shows("id:ui-icon-chevron-right")).toBe(false);
+
+  // Collapse again -> back to chevron-right
+  await app.press(triggerId);
+  await app.waitFor("id:ui-icon-chevron-right");
+  expect(app.shows("id:ui-icon-chevron-right")).toBe(true);
+  expect(app.shows("id:ui-icon-chevron-down")).toBe(false);
 });

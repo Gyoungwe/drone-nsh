@@ -21,10 +21,13 @@ test("S3-32b: DroneApp 5-domain settings eliminates right-rail ghost leak, suppo
   expect(app.shows("id:settings-nav-skills")).toBe(false);
   expect(app.shows("id:settings-nav-integrations")).toBe(false);
 
-  // 资源库 › Skills & Extensions -> first repo auto-expanded -> click nature-figure
+  // 资源库 › Skill -> repo groups folded by default -> open drone-bio -> click nature-figure
   await app.press("id:sidebar-nav-resources");
   await app.waitFor("id:screen-resources");
-  await app.press("id:resources-tab-skills");
+  await app.press("id:resources-tab-skill");
+  await app.waitFor("id:settings-tab-skills");
+  expect(app.shows("id:settings-skill-select-skill-nature-figure")).toBe(false);
+  await app.press("id:settings-repo-toggle-drone-bio/bio-skills");
   await app.waitFor("id:settings-skill-select-skill-nature-figure");
   await app.press("id:settings-skill-select-skill-nature-figure");
 
@@ -36,8 +39,8 @@ test("S3-32b: DroneApp 5-domain settings eliminates right-rail ghost leak, suppo
   const allTexts = app.texts();
   expect(allTexts.some((t) => t.startsWith("技能简介 ·"))).toBe(false);
 
-  // Switch to ACP & MCP -> right rail MUST close completely (zero ghost leak!)
-  await app.press("id:resources-tab-integrations");
+  // Switch to ACP -> right rail MUST close completely (zero ghost leak!)
+  await app.press("id:resources-tab-acp");
   await app.waitFor("id:settings-section-acp");
   expect(app.shows("id:workbench-inspector")).toBe(false);
   expect(app.texts().join("\n")).not.toContain("工作区文件与产物");
@@ -104,7 +107,7 @@ test("S3-32b: ACP detection, MCP native modal (HTTPS & stdio + real error surfac
     width: 1120,
     height: 860,
     platform: "macos",
-    host: { params: { initialTab: "integrations" } },
+    host: { params: { initialTab: "acp" } },
   });
   await app.waitFor("id:settings-section-acp");
 
@@ -116,7 +119,9 @@ test("S3-32b: ACP detection, MCP native modal (HTTPS & stdio + real error surfac
   expect(text).toContain("完全权限托管");
   expect(text).toContain("Drone 工具路由");
 
-  // Expand MCP tools -> shows deferred / codemode / hidden badges
+  // MCP shelf: expand tools -> shows deferred / codemode / hidden badges
+  await app.press("id:resources-tab-mcp");
+  await app.waitFor("id:settings-tab-mcp");
   await app.press("id:settings-mcp-tools-int-mcp-pubmed");
   await app.waitFor("id:settings-mcp-tools-list-int-mcp-pubmed");
   const toolsText = app.texts().join("\n");

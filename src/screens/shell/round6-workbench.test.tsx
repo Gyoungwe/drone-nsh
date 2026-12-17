@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 import { buildApplicationMenuItems } from "../../app/desktop-chrome";
 import { buildWorkbenchCommandItems } from "../command/workbench-command-items";
 import { buildSettingsNavItems } from "../settings/SettingsNavRail";
-import { resourceTabForSettingsTab } from "../settings/ResourceLibraryScreen";
+import { normalizeResourceLibraryTab, resourceTabForSettingsTab } from "../settings/ResourceLibraryScreen";
 import { formatShortcut, registerWorkbenchCommands, runWorkbenchCommand, WORKBENCH_SHORTCUTS } from "./workbench-commands";
 
 type Labeled = { readonly label?: string; readonly shortcut?: string; readonly submenu?: readonly MenuItem[]; readonly onSelect?: () => void };
@@ -69,10 +69,16 @@ test("one shortcut table drives the native menu, ⌘K and the shell handlers (�
   expect(runWorkbenchCommand("terminal")).toBe(false);
 });
 
-test("settings keeps six domains; skills and ACP/MCP requests resolve to 资源库 shelves", () => {
+test("settings keeps six domains; skills / extensions / MCP / ACP requests resolve to the four 资源库 shelves", () => {
   expect(buildSettingsNavItems({ enabledModels: 2 }).map((i) => i.id)).toEqual(["appearance", "models", "usage", "sync", "harness", "about"]);
-  expect(resourceTabForSettingsTab("skills")).toBe("skills");
-  expect(resourceTabForSettingsTab("integrations")).toBe("integrations");
+  expect(resourceTabForSettingsTab("skills")).toBe("skill");
+  expect(resourceTabForSettingsTab("extensions")).toBe("extensions");
+  expect(resourceTabForSettingsTab("mcp")).toBe("mcp");
+  expect(resourceTabForSettingsTab("connections")).toBe("mcp");
+  expect(resourceTabForSettingsTab("integrations")).toBe("mcp");
+  expect(resourceTabForSettingsTab("acp")).toBe("acp");
+  expect(normalizeResourceLibraryTab("skills")).toBe("skill");
+  expect(normalizeResourceLibraryTab("bogus")).toBe("skill");
   expect(resourceTabForSettingsTab("models")).toBeNull();
   expect(resourceTabForSettingsTab(undefined)).toBeNull();
 });
@@ -106,15 +112,19 @@ test("⌘` and the status bar button toggle one bottom terminal; closing its las
   await app.waitUntil(() => app.count("label:关闭终端标签") === 1);
 });
 
-test("资源库 sits in the sidebar with skills / ACP & MCP shelves; ⌘6 and settings deep links land there", async () => {
+test("资源库 sits in the sidebar with Skill / MCP / 拓展 / ACP shelves; ⌘6 and settings deep links land there", async () => {
   const app = await open("../../../__app_harness__.tsx", { width: 1440, height: 900, platform: "macos" });
   await app.waitFor("id:screen-home");
   await app.press("id:sidebar-nav-resources");
   await app.waitFor("id:screen-resources");
   await app.waitFor("id:settings-tab-skills");
-  await app.press("id:resources-tab-integrations");
+  await app.press("id:resources-tab-mcp");
+  await app.waitFor("id:settings-tab-mcp");
+  await app.press("id:resources-tab-extensions");
+  await app.waitFor("id:settings-tab-extensions");
+  await app.press("id:resources-tab-acp");
   await app.waitFor("id:settings-section-acp");
-  await app.press("id:resources-tab-skills");
+  await app.press("id:resources-tab-skill");
   await app.waitFor("id:settings-tab-skills");
 
   await app.press("id:sidebar-system-settings");

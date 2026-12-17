@@ -52,7 +52,8 @@ test("Wave2B #4: SkillsExtensionsSection supports global checkSkillRepoUpdates a
   expect(afterCheck).toContain("检测到 1 个技能仓库有可用更新");
   expect(afterCheck).toContain("有更新");
 
-  // Per-repo batch update
+  // Per-repo batch update (open the folded group to see the bumped version)
+  await app.press("id:settings-repo-toggle-Gyoungwe/drone-plugins");
   await app.press("id:settings-repo-update-Gyoungwe/drone-plugins");
   await app.waitUntil(() => app.texts().join("\n").includes("已更新 1 项技能"));
   const afterUpdate = app.texts().join("\n");
@@ -81,7 +82,7 @@ test("Wave2B #5: AcpMcpSection shows server default exposure once, fixes HTTPS/H
   await app.waitFor("id:settings-mcp-ping-status-mcp-biomcp");
   const afterPing = app.texts().join("\n");
   expect(afterPing).toContain("37 ms");
-  expect(afterPing).toContain("5 工具");
+  expect(afterPing).toContain("发现 5 个工具");
   expect(afterPing).toContain("展开工具 (5)");
 
   // Expand tools -> shows count (5), descriptions, and ONLY exception badge (not 5x repeated codemode pills)

@@ -169,7 +169,9 @@ test("C1c-skill-catalog UI: 5-source browse, scriptsReview preview, blocked disa
   await app.waitFor("id:settings-tab-skills");
   await app.waitFor("id:settings-skills-discover-btn");
 
-  // Builtin skill has NO uninstall button
+  // Repo groups start folded; open one to reach its skills. Builtin skill has NO uninstall button
+  expect(app.shows("id:settings-skill-select-skill-nature-figure")).toBe(false);
+  await app.press("id:settings-repo-toggle-drone-bio/bio-skills");
   await app.waitFor("id:settings-skill-select-skill-nature-figure");
   expect(app.shows("id:settings-skill-remove-skill-nature-figure")).toBe(false);
 

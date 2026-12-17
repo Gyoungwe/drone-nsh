@@ -11,16 +11,38 @@ import { language } from "../../i18n";
 import { InlineBanner, InsetScrollArea, UnderlineTabs } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { isCompactWidth, PAGE } from "../../theme/page";
-import { AcpMcpSection, type McpConnectorItem } from "./AcpMcpSection";
-import { countAvailableIntegrations, extractErrorMessage, normalizeSettingsTab, type SettingsTabId } from "./helpers";
+import { extractErrorMessage, normalizeSettingsTab, type SettingsTabId } from "./helpers";
+import type { McpConnectorItem } from "./mcp-shelf-actions";
+import { countDetectedAcpAgents, ResourceAcpShelf } from "./ResourceAcpShelf";
+import { countShelfExtensions, ResourceExtensionShelf } from "./ResourceExtensionShelf";
+import { ResourceMcpShelf } from "./ResourceMcpShelf";
+import { ResourceSkillShelf } from "./ResourceSkillShelf";
 import { SETTINGS_LAYOUT } from "./SettingsNavRail";
-import { SkillsExtensionsSection } from "./SkillsExtensionsSection";
 
-/** The two shelves of the 资源库 (Resources) page. */
-export type ResourceLibraryTab = "skills" | "integrations";
+/** The four shelves of the 资源库 (Resources) page, in the order the owner asked for. */
+export type ResourceLibraryTab = "skill" | "mcp" | "extensions" | "acp";
 
 /** Which shelf the 资源库 shows; old settings entry points (`skills`, `mcp`…) land here too. */
-export const resourceLibraryTab = signal<ResourceLibraryTab>("skills");
+export const resourceLibraryTab = signal<ResourceLibraryTab>("skill");
+
+/**
+ * Maps any shelf id, current or legacy (`skills`, `integrations`, `connections`…), onto one of
+ * the four shelves; unknown ids fall back to `skill`.
+ */
+export function normalizeResourceLibraryTab(raw: string | undefined | null): ResourceLibraryTab {
+  switch (raw) {
+    case "mcp":
+    case "integrations":
+    case "connections":
+      return "mcp";
+    case "extensions":
+      return "extensions";
+    case "acp":
+      return "acp";
+    default:
+      return "skill";
+  }
+}
 
 /**
  * The settings sub-tabs that moved to 资源库: returns the shelf an old `settings` + tab request
@@ -29,7 +51,7 @@ export const resourceLibraryTab = signal<ResourceLibraryTab>("skills");
 export function resourceTabForSettingsTab(tab: SettingsTabId | undefined): ResourceLibraryTab | null {
   if (!tab) return null;
   const domain = normalizeSettingsTab(tab);
-  return domain === "skills" || domain === "integrations" ? domain : null;
+  return domain === "skills" || domain === "integrations" ? normalizeResourceLibraryTab(tab) : null;
 }
 
 export interface ResourceLibraryScreenProps {
@@ -42,7 +64,7 @@ export interface ResourceLibraryScreenProps {
   /** Fired when the viewer switches shelves (the host closes a skill preview off the skills shelf). */
   readonly onTabChange?: (tab: ResourceLibraryTab) => void;
   readonly testID?: string;
-  /** Test / deep-link seeds, passed straight to the two sections. */
+  /** Test / deep-link seeds, passed straight to the shelves. */
   readonly initialSkillsExpandedRepos?: readonly string[];
   readonly initialSkillCatalogOpen?: boolean;
   readonly initialSkillCatalogPreviewSpec?: { readonly source: string; readonly slug?: string };
@@ -51,8 +73,8 @@ export interface ResourceLibraryScreenProps {
 }
 
 /**
- * 资源库: a full-width page with one quiet header row (title + `技能与扩展 n | ACP 与 MCP n`) over
- * the very same skills/extensions and ACP/MCP sections settings used to host.
+ * 资源库: a full-width page with one quiet header row (title + `Skill n | MCP n | 拓展 n | ACP n`)
+ * over four single-purpose shelves, each a stack of single-layer cards.
  */
 export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
   const zh = () => language() === "zh";
@@ -97,14 +119,25 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
 
   const padX = () => (isCompactWidth(windowSize().width) ? 16 : SETTINGS_LAYOUT.contentPadX);
   const tabs = () => [
-    { id: "skills" as const, label: zh() ? "技能与扩展" : "Skills & Extensions", count: skills().length, testID: "resources-tab-skills" },
+    { id: "skill" as const, label: "Skill", count: skills().length, testID: "resources-tab-skill" },
     {
-      id: "integrations" as const,
-      label: zh() ? "ACP 与 MCP" : "ACP & MCP",
-      count: countAvailableIntegrations(integrations()),
-      testID: "resources-tab-integrations",
+      id: "mcp" as const,
+      label: "MCP",
+      count: integrations().filter((i) => i.kind === "mcp").length,
+      testID: "resources-tab-mcp",
     },
+    {
+      id: "extensions" as const,
+      label: zh() ? "拓展" : "Extensions",
+      count: countShelfExtensions(builtinExtensions(), localExtensions()),
+      testID: "resources-tab-extensions",
+    },
+    { id: "acp" as const, label: "ACP", count: countDetectedAcpAgents(integrations()), testID: "resources-tab-acp" },
   ];
+  const selectTab = (next: ResourceLibraryTab) => {
+    resourceLibraryTab.set(next);
+    props.onTabChange?.(next);
+  };
 
   return (
     <View
@@ -113,7 +146,7 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
     >
       <View
         testID="resources-header"
-        style={{ flexDirection: "row", alignItems: "flex-end", gap: 24, paddingHorizontal: padX(), paddingTop: 14, borderBottomWidth: 1, borderBottomColor: palette().border }}
+        style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", columnGap: 24, rowGap: 4, paddingHorizontal: padX(), paddingTop: 14, borderBottomWidth: 1, borderBottomColor: palette().border }}
       >
         <Text style={{ fontSize: PAGE.title, fontWeight: "600", color: palette().ink, paddingBottom: 9 }}>
           {zh() ? "资源库" : "Resources"}
@@ -122,12 +155,12 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
           testID="resources-tabs"
           ariaLabel={zh() ? "资源库分栏" : "Resource shelves"}
           value={resourceLibraryTab()}
-          onChange={(next) => { resourceLibraryTab.set(next); props.onTabChange?.(next); }}
+          onChange={selectTab}
           tabs={tabs()}
         />
         <View style={{ flex: 1 }} />
         <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, paddingBottom: 10 }}>
-          {zh() ? "技能、扩展与外部连接，全部项目共享" : "Skills, extensions and connections shared by every project"}
+          {zh() ? "技能、MCP、拓展与 ACP 代理，全部项目共享" : "Skills, MCP, extensions and ACP agents shared by every project"}
         </Text>
       </View>
 
@@ -139,16 +172,11 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
         <If when={loadError() !== null}>
           <InlineBanner testID="resources-load-error" tone="err" title={loadError()!} />
         </If>
-        <If when={resourceLibraryTab() === "skills"}>
-          <SkillsExtensionsSection
+        <If when={resourceLibraryTab() === "skill"}>
+          <ResourceSkillShelf
             client={props.client}
             skills={skills()}
-            builtinExtensions={builtinExtensions()}
-            localExtensions={localExtensions()}
-            searchQuery=""
             onSkillsChange={(next) => skills.set(next)}
-            onBuiltinExtensionsChange={(next) => builtinExtensions.set(next)}
-            onLocalExtensionsChange={(next) => localExtensions.set(next)}
             onPreviewSkill={props.onPreviewSkill}
             onOpenUsageStats={props.onOpenUsageStats}
             activeProjectCwd={props.activeProjectCwd}
@@ -157,16 +185,31 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
             initialCatalogPreviewSpec={props.initialSkillCatalogPreviewSpec}
           />
         </If>
-        <If when={resourceLibraryTab() === "integrations"}>
-          <AcpMcpSection
+        <If when={resourceLibraryTab() === "mcp"}>
+          <ResourceMcpShelf
             client={props.client}
             integrations={integrations()}
             connectors={connectors()}
-            searchQuery=""
             onIntegrationsChange={(next) => integrations.set(next)}
             onConnectorsChange={(next) => connectors.set(next)}
             initialCatalogOpen={props.initialConnectorCatalogOpen}
             initialCatalogConfirmId={props.initialConnectorCatalogConfirmId}
+          />
+        </If>
+        <If when={resourceLibraryTab() === "extensions"}>
+          <ResourceExtensionShelf
+            client={props.client}
+            builtinExtensions={builtinExtensions()}
+            localExtensions={localExtensions()}
+            onBuiltinExtensionsChange={(next) => builtinExtensions.set(next)}
+            onLocalExtensionsChange={(next) => localExtensions.set(next)}
+          />
+        </If>
+        <If when={resourceLibraryTab() === "acp"}>
+          <ResourceAcpShelf
+            client={props.client}
+            integrations={integrations()}
+            onIntegrationsChange={(next) => integrations.set(next)}
           />
         </If>
       </InsetScrollArea>

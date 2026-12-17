@@ -150,15 +150,15 @@ describe("S3-35b E2E UI polish regressions", () => {
     });
 
     await app.waitFor("id:screen-settings");
-    await app.waitFor("id:resources-tab-integrations");
+    await app.waitFor("id:resources-tab-acp");
 
     // Zero red error banner for Subscription quota unavailable
     expect(app.shows("id:settings-load-error")).toBe(false);
     expect(app.texts().join("\n")).not.toContain("Subscription quota unavailable");
 
-    // 资源库 › ACP & MCP count reflects the 2 detected local CLIs (not 0)
-    await app.waitUntil(() => app.shows("id:resources-tab-integrations >> 2"));
-    expect(app.shows("id:resources-tab-integrations >> 0")).toBe(false);
+    // 资源库 › ACP count reflects the 2 detected local CLIs (not 0)
+    await app.waitUntil(() => app.shows("id:resources-tab-acp >> 2"));
+    expect(app.shows("id:resources-tab-acp >> 0")).toBe(false);
   });
 
   test("P2-6: Opening a session or returning to conversation refreshes workspace files without wiping active project cwd", async () => {

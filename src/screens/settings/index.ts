@@ -8,6 +8,7 @@ export {
 export { TaskAssistance } from "./TaskAssistance";
 export { settingsT } from "./strings";
 export {
+  normalizeResourceLibraryTab,
   ResourceLibraryScreen,
   resourceLibraryTab,
   resourceTabForSettingsTab,

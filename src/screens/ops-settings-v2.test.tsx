@@ -174,7 +174,7 @@ test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quot
 
   // DOMAIN 2: Skills & Extensions now live in 资源库
   await app.press("id:v2-open-resources");
-  await app.press("id:resources-tab-skills");
+  await app.press("id:resources-tab-extensions");
   await app.waitFor("id:settings-tab-extensions");
   const extText = app.texts().join("\n");
   expect(extText).not.toContain("@gyoungwe/drone-harness");
@@ -182,8 +182,12 @@ test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quot
   await app.press("id:builtin-ext-update-ext-research");
   await app.waitUntil(() => app.texts().join("\n").includes("v1.8.3"));
 
-  // First repo is expanded by default; preview skill inline summary & update skill (2.3.1 -> 2.3.2)
+  // Skill shelf: every repo group starts folded; open one, preview inline summary & update (2.3.1 -> 2.3.2)
+  await app.press("id:resources-tab-skill");
+  await app.waitFor("id:settings-tab-skills");
+  expect(app.shows("id:settings-skill-select-skill-nature-figure")).toBe(false);
   expect(app.texts().join(" ")).toContain("drone-bio/bio-skills");
+  await app.press("id:settings-repo-toggle-drone-bio/bio-skills");
   expect(app.texts().join(" ")).toContain("drone-lab/knowledge-skills");
   await app.press("id:settings-skill-select-skill-nature-figure");
   await app.waitFor("id:settings-skill-preview");
@@ -191,10 +195,12 @@ test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quot
   await app.press("id:settings-skill-update-skill-nature-figure");
   await app.waitUntil(() => app.texts().join("\n").includes("v2.3.2"));
 
-  // DOMAIN 3: ACP & MCP (merged with Connectors), the other 资源库 shelf
-  await app.press("id:resources-tab-integrations");
+  // DOMAIN 3: ACP shelf, then MCP shelf (servers + connectors)
+  await app.press("id:resources-tab-acp");
   await app.waitFor("id:settings-section-acp");
   expect(app.texts().join("\n")).toContain("Claude Code");
+  await app.press("id:resources-tab-mcp");
+  await app.waitFor("id:settings-tab-mcp");
   await app.press("id:settings-mcp-tools-int-mcp-pubmed");
   await app.waitFor("int-mcp-pubmed.search");
   await app.press("id:settings-mcp-remove-int-mcp-pubmed");
