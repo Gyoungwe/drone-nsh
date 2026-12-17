@@ -6,6 +6,7 @@ import {
   countModuleOverrides,
   HARNESS_MAX_CUSTOM_NOTE_CHARS,
   HARNESS_MAX_SUMMARY_CHARS,
+  changedModules,
   HARNESS_PROMPT_MAX_CHARS,
   HARNESS_PROMPT_TITLE_MAX_CHARS,
   hasDraftValidationErrors,
@@ -169,9 +170,14 @@ describe("Item #390: Customizable Harness three-pane visual editor", () => {
     expect(isDraftDirty(snap, "global", { deliveryStyle: { verbosity: "concise" } }, {}, "")).toBe(false);
     expect(isDraftDirty(snap, "global", { deliveryStyle: { verbosity: "detailed" } }, {}, "")).toBe(true);
     expect(isDraftDirty(snap, "global", { deliveryStyle: { verbosity: "concise" } }, {}, "note")).toBe(true);
+    expect(changedModules(snap, "global", { deliveryStyle: { verbosity: "detailed" } }, { budgetTokens: "64000" })).toEqual([
+      "deliveryStyle",
+      "evaporation",
+    ]);
+    expect(changedModules(snap, "global", { deliveryStyle: { verbosity: "concise" } }, {})).toEqual([]);
   });
 
-  test("renders three-pane workbench, edits all 4 modules, saves, displays Diff/provenance/clamped, and rolls back history", async () => {
+  test("one-screen pipeline + workbench: edits all 4 stages, saves from the card header, shows the overview and rolls back", async () => {
     const app = await open(HARNESS, {
       width: 1200,
       height: 860,
@@ -180,181 +186,163 @@ describe("Item #390: Customizable Harness three-pane visual editor", () => {
 
     await app.waitFor("id:harness-scope-bar");
     await app.waitFor("id:harness-pipeline-canvas");
-    await app.waitFor("id:harness-scope-flow");
     await app.waitFor("id:harness-editor-pane");
+    await app.waitFor("id:harness-builtin-rules");
     expect(app.shows("id:harness-effective-pane")).toBe(false);
+    expect(app.shows("id:harness-save-summary")).toBe(false);
 
     const initialText = app.texts().join("\n");
-    expect(initialText).toContain("安全红线锁定说明");
-    expect(initialText).toContain("sha256-v1a");
-    expect(initialText).toContain("1 条规则 · 1 启用");
-    expect(initialText).toContain("处已夹紧");
+    expect(initialText).toContain("① 科研规则");
+    expect(initialText).toContain("1 条已自定义");
+    expect(initialText).toContain("3 个内置领域");
+    expect(initialText).toContain("48k 预算");
+    expect(initialText).toContain("🔒 安全红线 (5)");
+    for (const noise of ["sha256", "签封校验正常", "系统提示追加", "领域路由别名", "有界蒸发参数", "全局基底", "已夹紧"]) {
+      expect(initialText).not.toContain(noise);
+    }
+    // Only customized stages carry the warm dot.
+    expect(app.shows("id:harness-node-dot-promptFragments")).toBe(true);
+    expect(app.shows("id:harness-node-dot-deliveryStyle")).toBe(false);
 
-    // Output node expands the full effective view (diffs, provenance, history)
+    // Overview: human labels, source, clamp note in plain words.
     await app.press("id:harness-node-effective");
     await app.waitFor("id:harness-effective-pane");
-    expect(app.texts().join("\n")).toContain("evaporation.budgetTokens");
-    expect(app.texts().join("\n")).toContain("已夹紧");
-    await app.press("id:harness-mod-promptFragments");
-    await app.waitFor("id:harness-editor-pane");
+    const overview = app.texts().join("\n");
+    expect(overview).toContain("长文压缩 · 单次对话上下文预算");
+    expect(overview).toContain("1 项已自动限位至安全范围");
+    expect(overview).toContain("来自全局默认");
+    expect(overview).not.toContain("evaporation.budgetTokens");
 
-    // 1. Prompt fragments: add a fragment, edit fields, verify char count, and save
+    // 1. Research rules: add a rule; the header save bar appears; save; revert works too.
+    await app.press("id:harness-mod-promptFragments");
     await app.press("id:harness-fragment-add");
     await app.waitFor("id:harness-fragment-card-1");
+    await app.waitFor("id:harness-dirty-badge");
+    await app.press("id:harness-revert-btn");
+    await app.waitUntil(() => !app.shows("id:harness-fragment-card-1") && !app.shows("id:harness-dirty-badge"));
+    await app.press("id:harness-fragment-add");
     await app.type("id:harness-fragment-title-1", "实验可重复性");
     await app.type("id:harness-fragment-content-1", "固定随机种子并记录环境版本");
-    await app.type("id:harness-save-summary", "新增可重复性约束");
     await app.press("id:harness-save-btn");
     await app.waitFor("id:harness-feedback-banner");
-    expect(app.texts().join("\n")).toContain("已保存本层覆盖");
+    expect(app.texts().join("\n")).toContain("已保存，新设置立即生效");
+    await app.waitUntil(() => app.texts().join("\n").includes("2 条已自定义"));
 
-    // 2. Domain aliases: switch module, add keyword to builtin domain, save
+    // 2. Domain routing lanes: built-in keywords visible, add a custom keyword, save.
     await app.press("id:harness-mod-domainAliases");
-    await app.waitFor("id:harness-alias-domain-bioinformatics");
+    await app.waitFor("id:harness-alias-domain-statistics");
+    expect(app.shows("id:harness-alias-builtin-bioinformatics-DESeq2")).toBe(true);
+    expect(app.texts().join("\n")).toContain("统计分析");
     await app.type("id:harness-alias-input-bioinformatics", "spatial-omics");
     await app.press("id:harness-alias-add-bioinformatics");
     await app.waitFor("id:harness-alias-tag-bioinformatics-spatial-omics");
     await app.press("id:harness-save-btn");
-    await app.waitUntil(() => app.texts().join("\n").includes("1 个领域 · 1 个关键词") && !app.shows("id:harness-dirty-badge"));
-    await app.press("id:harness-node-effective");
-    await app.waitUntil(() => app.texts().join("\n").includes("domainAliases.bioinformatics"));
+    await app.waitUntil(() => app.texts().join("\n").includes("+1 自定义") && !app.shows("id:harness-dirty-badge"));
 
-    // 3. Delivery style: switch module, select concise & en, toggle evidence, add note, save
+    // 3. Reply style rows.
     await app.press("id:harness-mod-deliveryStyle");
     await app.waitFor("id:harness-style-verbosity");
+    expect(app.shows("id:harness-style-row-verbosity-customized")).toBe(false);
     await app.press("id:harness-verbosity-concise");
+    await app.waitFor("id:harness-style-row-verbosity-customized");
     await app.press("id:harness-lang-en");
     await app.press("id:harness-style-evidence");
     await app.type("id:harness-style-note", "优先给出 p 值与效应量");
     await app.press("id:harness-save-btn");
-    await app.waitUntil(() => app.texts().join("\n").includes("简洁 · 英文") && !app.shows("id:harness-dirty-badge"));
-    await app.press("id:harness-node-effective");
-    await app.waitUntil(() => app.texts().join("\n").includes("deliveryStyle.language"));
+    await app.waitUntil(() => app.texts().join("\n").includes("简明 · English") && !app.shows("id:harness-dirty-badge"));
 
-    // 4. Evaporation bounds: out-of-range shows inline warning, valid value saves
+    // 4. Long-context compression: out-of-range warning, valid value saves.
     await app.press("id:harness-mod-evaporation");
     await app.waitFor("id:harness-evap-input-budgetTokens");
+    expect(app.texts().join("\n")).toContain("默认 32,000 · 范围 8,000–128,000");
     await app.clear("id:harness-evap-input-budgetTokens");
     await app.type("id:harness-evap-input-budgetTokens", "999999");
     await app.waitFor("id:harness-evap-err-budgetTokens");
-    expect(app.texts().join("\n")).toContain("数值超出安全范围");
-
     await app.clear("id:harness-evap-input-budgetTokens");
     await app.type("id:harness-evap-input-budgetTokens", "56000");
     await app.press("id:harness-save-btn");
-    await app.waitUntil(() => !app.shows("id:harness-dirty-badge"));
-    await app.press("id:harness-node-effective");
-    await app.waitUntil(() => app.texts().join("\n").includes("56000"));
-    await app.press("id:harness-mod-evaporation");
-    await app.waitFor("id:harness-reset-module-btn");
+    await app.waitUntil(() => app.texts().join("\n").includes("56k 预算") && !app.shows("id:harness-dirty-badge"));
 
-    // 5. Inline two-step module reset
+    // 5. Two-step stage reset from the card header.
     await app.press("id:harness-reset-module-btn");
-    await app.waitFor("id:harness-reset-module-confirm");
     await app.press("id:harness-reset-module-confirm");
-    await app.waitUntil(() => app.texts().join("\n").includes("已重置当前模块覆盖"));
+    await app.waitUntil(() => app.texts().join("\n").includes("已重置本项"));
 
-    // 6. Rollback to .history/ snapshot hist-001 (from the effective output node)
+    // 6. Safety lines view.
+    await app.press("id:harness-node-redlines");
+    await app.waitFor("id:harness-redline-bio");
+    expect(app.texts().join("\n")).toContain("高危操作强制审查");
+
+    // 7. History rollback and full clear from the overview; saves carry an automatic note.
     await app.press("id:harness-node-effective");
+    await app.waitUntil(() => app.texts().join("\n").includes("更新科研规则"));
     await app.press("id:harness-rollback-btn-hist-001");
-    await app.waitFor("id:harness-rollback-confirm-hist-001");
     await app.press("id:harness-rollback-confirm-hist-001");
-    await app.waitUntil(() => app.texts().join("\n").includes("已回滚到所选历史快照"));
-
-    // 7. Inline two-step full layer reset
+    await app.waitUntil(() => app.texts().join("\n").includes("已恢复到所选版本"));
     await app.press("id:harness-reset-all-btn");
-    await app.waitFor("id:harness-reset-all-confirm");
     await app.press("id:harness-reset-all-confirm");
-    await app.waitUntil(() => app.texts().join("\n").includes("已恢复本层全部默认配置"));
+    await app.waitUntil(() => app.texts().join("\n").includes("已清空本范围全部自定义"));
   });
 
-  test("locks project layer when untrusted and shows tampered seal warning with reseal/reset actions", async () => {
+  test("untrusted project is read-only with an inline trust action; tampered seal shows reseal/reset", async () => {
     const app = await open(HARNESS, {
       width: 1180,
       height: 820,
-      host: {
-        params: {
-          projectTrusted: false,
-          globalSeal: "tampered",
-          projectSeal: "skipped",
-        },
-      },
+      host: { params: { projectTrusted: false, globalSeal: "tampered", projectSeal: "skipped" } },
     });
 
-    await app.waitFor("id:harness-project-lock-badge");
     await app.waitFor("id:harness-tampered-banner");
-
-    const text = app.texts().join("\n");
-    expect(text).toContain("项目未信任 · 自动跳过项目层");
-    expect(text).toContain("检测到防篡改印章异常");
-    expect(app.shows("id:harness-tampered-reseal-btn")).toBe(true);
-    expect(app.shows("id:harness-tampered-reset-btn")).toBe(true);
-
-    // Reseal clears tampered alert on global layer
+    expect(app.texts().join("\n")).toContain("检测到配置文件被外部改动");
     await app.press("id:harness-tampered-reseal-btn");
     await app.waitUntil(() => !app.shows("id:harness-tampered-banner"));
-    expect(app.texts().join("\n")).toContain("已以当前编辑重新签封并保存");
+    expect(app.texts().join("\n")).toContain("已用当前内容重新保存");
 
-    // Switching to project scope shows read-only hint and hides add button
     await app.press("id:harness-scope-project");
     await app.waitFor("id:harness-readonly-hint");
+    expect(app.texts().join("\n")).toContain("当前项目尚未信任");
     expect(app.shows("id:harness-fragment-add")).toBe(false);
+
+    await app.press("id:harness-trust-project-btn");
+    await app.waitUntil(() => !app.shows("id:harness-readonly-hint"));
+    expect(app.texts().join("\n")).toContain("已信任当前项目");
+    expect(app.shows("id:harness-fragment-add")).toBe(true);
   });
 
-  test("prevents stale activeProjectCwd race, blocks untrusted project rollback, syncs dirty state across scopes, and surfaces other-scope tampered seal", async () => {
-    // 1. Project switch race: slow Project A response must not overwrite fast Project B
+  test("prevents stale activeProjectCwd race, blocks untrusted project rollback, resets dirty state across scopes, and surfaces other-scope tampered seal", async () => {
     const raceApp = await open(HARNESS, {
       width: 1180,
       height: 820,
-      host: {
-        params: {
-          projectTrusted: true,
-          slowFirstProjectMs: 250,
-          enableSwitchControls: true,
-        },
-      },
+      host: { params: { projectTrusted: true, slowFirstProjectMs: 250, enableSwitchControls: true } },
     });
     await raceApp.waitFor("id:harness-test-switch-project-b");
     await raceApp.press("id:harness-test-switch-project-b");
-    await raceApp.waitUntil(() => raceApp.texts().join("\n").includes("sha256-pro"));
-    // Wait past slowFirstProjectMs to prove stale Project A response does not clobber Project B
+    await raceApp.waitFor("id:harness-node-effective");
+    await raceApp.press("id:harness-node-effective");
+    await raceApp.waitUntil(() => raceApp.texts().join("\n").includes("Project B Rule"));
     await new Promise((resolve) => setTimeout(resolve, 350));
-    expect(raceApp.texts().join("\n")).toContain("sha256-pro");
+    expect(raceApp.texts().join("\n")).toContain("Project B Rule");
 
-    // 2. Dirty badge & summaryNote reset when switching scope
-    await raceApp.type("id:harness-save-summary", "临时未保存备注");
+    await raceApp.press("id:harness-mod-promptFragments");
+    await raceApp.press("id:harness-fragment-add");
     await raceApp.waitFor("id:harness-dirty-badge");
     await raceApp.press("id:harness-scope-project");
     await raceApp.waitUntil(() => !raceApp.shows("id:harness-dirty-badge"));
-    expect(raceApp.texts().join("\n")).toContain("24 / 4000");
+    expect(raceApp.texts().join("\n")).toContain("Project B Rule");
 
-    // 3. Other-scope tampered seal surfaces banner on global scope and allows jumping to project scope
     const tamperApp = await open(HARNESS, {
       width: 1180,
       height: 820,
-      host: {
-        params: {
-          projectTrusted: true,
-          globalSeal: "ok",
-          projectSeal: "tampered",
-        },
-      },
+      host: { params: { projectTrusted: true, globalSeal: "ok", projectSeal: "tampered" } },
     });
     await tamperApp.waitFor("id:harness-other-scope-tampered-banner");
     await tamperApp.press("id:harness-switch-tampered-scope-btn");
     await tamperApp.waitFor("id:harness-tampered-banner");
     expect(tamperApp.shows("id:harness-tampered-reseal-btn")).toBe(true);
 
-    // 4. Untrusted project history rollback button stays locked
     const lockedApp = await open(HARNESS, {
       width: 1180,
       height: 820,
-      host: {
-        params: {
-          projectTrusted: false,
-          includeProjectHistory: true,
-        },
-      },
+      host: { params: { projectTrusted: false, includeProjectHistory: true } },
     });
     await lockedApp.waitFor("id:harness-node-effective");
     await lockedApp.press("id:harness-node-effective");

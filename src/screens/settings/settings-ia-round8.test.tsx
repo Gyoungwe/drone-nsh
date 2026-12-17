@@ -1,13 +1,10 @@
 import { describe, expect, open, test } from "nsh/test";
-import type { HarnessConfigSnapshot } from "../../client";
 import { setLanguage } from "../../i18n";
-import { buildBuiltinInventory } from "./HarnessBuiltinInventory";
 import { normalizeSettingsTab } from "./helpers";
 import { orphanQuotaEntries, quotaEntries, quotaForProvider } from "./ProviderQuotaStrip";
 import { buildSettingsNavItems } from "./SettingsNavRail";
 
 const S332B = "../../../tests/harnesses/screens/settings/__s3_32b_harness__.tsx";
-const HARNESS_EDITOR = "../../../tests/harnesses/screens/settings/__harness_editor_harness__.tsx";
 
 describe("Settings six-domain layout (#544 round 8)", () => {
   test("rail lists 外观 · 模型 · 使用统计 · 互联与同步 · 自定义 · 关于 and maps legacy tab ids", () => {
@@ -122,88 +119,5 @@ describe("Models page: quota inside each provider card", () => {
     expect(app.texts()).toContain("quota-calls:2");
     expect(app.shows("id:settings-provider-quota-google >> 91%")).toBe(true);
     expect(app.texts()).toContain("quota-push:none");
-  });
-});
-
-function snapshotFixture(): HarnessConfigSnapshot {
-  const builtin = {
-    promptFragments: [{ id: "cite", title: "引用核查", content: "x", enabled: true }],
-    domainAliases: { bioinformatics: ["scRNA-seq"], statistics: ["ANOVA", "FDR"] },
-    deliveryStyle: { verbosity: "balanced" as const, language: "auto" as const, includeEvidenceSummary: false, customNote: "" },
-    evaporation: {
-      snipThreshold: 4000,
-      pruneThreshold: 8000,
-      summarizeThreshold: 12000,
-      protectedHeadLines: 20,
-      protectedTailLines: 40,
-      budgetTokens: 32000,
-      protectedTokens: 4000,
-    },
-  };
-  return {
-    effectiveHash: "abc",
-    builtin,
-    globalOverride: {},
-    projectOverride: {},
-    effective: {
-      ...builtin,
-      promptFragments: [...builtin.promptFragments, { id: "mine", title: "我的约定", content: "y", enabled: true }],
-      domainAliases: { ...builtin.domainAliases, statistics: ["ANOVA", "FDR", "t-test"] },
-      deliveryStyle: { ...builtin.deliveryStyle, verbosity: "detailed" },
-      evaporation: { ...builtin.evaporation, budgetTokens: 64000 },
-    },
-    provenance: {
-      promptFragments: { source: "global" },
-      "domainAliases.statistics": { source: "project" },
-      "deliveryStyle.verbosity": { source: "global" },
-      "evaporation.budgetTokens": { source: "global", clamped: true },
-    },
-    diffs: [],
-    projectTrusted: true,
-    projectCwd: null,
-    sealStatus: { global: "ok", project: "skipped" },
-    validationWarnings: [],
-    builtinDomainIds: ["bioinformatics", "statistics", "literature"],
-    evaporationBounds: {} as HarnessConfigSnapshot["evaporationBounds"],
-    history: [],
-  };
-}
-
-describe("自定义 shows the built-in configuration", () => {
-  test("inventory lists built-in items as active and marks overridden ones from provenance", () => {
-    setLanguage("zh");
-    const groups = buildBuiltinInventory(snapshotFixture());
-    expect(groups.map((g) => g.id)).toEqual(["promptFragments", "domainAliases", "deliveryStyle", "evaporation", "redlines"]);
-    const row = (g: string, id: string) => groups.find((x) => x.id === g)!.rows.find((r) => r.id === id)!;
-    expect(row("promptFragments", "prompt-core").state).toBe("active");
-    expect(row("promptFragments", "prompt-cite").state).toBe("active");
-    expect(row("promptFragments", "prompt-mine").custom).toBe(true);
-    expect(row("promptFragments", "prompt-mine").state).toBe("overridden");
-    expect(row("domainAliases", "domain-bioinformatics").state).toBe("active");
-    expect(row("domainAliases", "domain-literature").value).toBe("0 个关键词");
-    expect(row("domainAliases", "domain-statistics").state).toBe("overridden");
-    expect(row("domainAliases", "domain-statistics").value).toBe("3 个关键词");
-    expect(row("deliveryStyle", "delivery-verbosity").state).toBe("overridden");
-    expect(row("deliveryStyle", "delivery-language").state).toBe("active");
-    expect(row("evaporation", "evap-budgetTokens").state).toBe("overridden");
-    expect(row("evaporation", "evap-snipThreshold").state).toBe("active");
-    expect(groups.find((g) => g.id === "redlines")!.rows.every((r) => r.state === "locked")).toBe(true);
-  });
-
-  test("opening 自定义 shows the built-in inventory with 内置 / 当前生效 badges and built-in node summaries", async () => {
-    const app = await open(HARNESS_EDITOR, { width: 1400, height: 1000, platform: "macos" });
-    await app.waitFor("id:harness-page-header");
-    expect(app.shows("id:harness-page-header >> 自定义")).toBe(true);
-    await app.waitFor("id:harness-builtin-inventory");
-    await app.waitFor("id:harness-builtin-row-domain-bioinformatics");
-    await app.waitFor("id:harness-builtin-badge-domain-bioinformatics");
-    expect(app.shows("id:harness-builtin-state-domain-bioinformatics >> 当前生效")).toBe(true);
-    await app.waitFor("id:harness-builtin-row-evap-budgetTokens");
-    await app.waitFor("id:harness-builtin-row-redline-redlineBio");
-    expect(app.shows("id:harness-builtin-state-redline-redlineBio >> 锁定")).toBe(true);
-    expect(app.texts().join("\n")).toContain("当前内置与生效配置");
-    // Canvas stages say where their content comes from instead of an empty "inherit".
-    await app.waitFor("id:harness-node-origin-domainAliases");
-    expect(app.texts().join("\n")).not.toContain("继承上层");
   });
 });

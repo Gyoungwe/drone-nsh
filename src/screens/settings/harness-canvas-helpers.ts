@@ -1,16 +1,11 @@
-import type { HarnessConfigSnapshot, HarnessOverridePayload, HarnessPromptFragment } from "../../client";
-import { countModuleOverrides, type HarnessModuleId } from "./harness-helpers";
+import type { HarnessConfigSnapshot, HarnessPromptFragment } from "../../client";
+import { HARNESS_MODULES, type HarnessModuleId } from "./harness-helpers";
 
-/** Pipeline nodes of the Harness canvas, left to right: the four editable stages, then the merged output. */
-export const HARNESS_PIPELINE_NODES = [
-  "promptFragments",
-  "domainAliases",
-  "deliveryStyle",
-  "evaporation",
-  "effective",
-] as const;
+/** The four editable stages of the 自定义 pipeline, in execution order. */
+export const HARNESS_PIPELINE_NODES = HARNESS_MODULES;
 
-export type HarnessPipelineNodeId = (typeof HARNESS_PIPELINE_NODES)[number];
+/** What the workbench under the pipeline shows: one stage, the safety lines, or the merged overview. */
+export type HarnessWorkbenchView = HarnessModuleId | "redlines" | "effective";
 
 /** True when a load failed because the project folder no longer exists (deleted or renamed). */
 export function isMissingProjectDirError(err: unknown): boolean {
@@ -81,15 +76,26 @@ export function moveAliasTag(
   return next;
 }
 
-/** Override count shown on a stage node (the merged output node counts effective changes). */
-export function pipelineNodeCount(
-  node: HarnessPipelineNodeId,
-  snapshot: HarnessConfigSnapshot,
-  draft: HarnessOverridePayload,
-  numberInputs: Record<string, string>,
-): number {
-  if (node === "effective") return snapshot.diffs.length;
-  return countModuleOverrides(draft, numberInputs, node as HarnessModuleId);
+export interface LaneRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The lane (by key) containing the point, or the one whose centre is nearest. */
+export function laneKeyAt(frames: Readonly<Record<string, LaneRect>>, x: number, y: number): string | null {
+  let best: string | null = null;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const [key, f] of Object.entries(frames)) {
+    if (x >= f.x && x <= f.x + f.width && y >= f.y && y <= f.y + f.height) return key;
+    const dist = Math.hypot(x - (f.x + f.width / 2), y - (f.y + f.height / 2));
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = key;
+    }
+  }
+  return best;
 }
 
 /** Number of effective fields the kernel clamped to safe bounds. */

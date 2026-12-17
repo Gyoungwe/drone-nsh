@@ -44,12 +44,6 @@ export function nextPromptFragmentId(existing: readonly HarnessPromptFragment[])
   return `rule-${index}`;
 }
 
-export function shortHash(hash: string | null | undefined): string {
-  const clean = (hash ?? "").trim();
-  if (!clean) return "—";
-  return clean.length > 10 ? clean.slice(0, 10) : clean;
-}
-
 export function isProjectLayerLocked(snapshot: HarnessConfigSnapshot | null): boolean {
   if (!snapshot) return true;
   return !snapshot.projectCwd || !snapshot.projectTrusted;
@@ -245,6 +239,23 @@ export function isDraftDirty(
   return JSON.stringify(normalizeBase(draft)) !== JSON.stringify(normalizeBase(saved));
 }
 
+/** Stages whose draft differs from the saved layer (used for the automatic save note). */
+export function changedModules(
+  snapshot: HarnessConfigSnapshot | null,
+  scope: HarnessScope,
+  draft: HarnessOverridePayload,
+  numberInputs: Record<string, string>,
+): HarnessModuleId[] {
+  if (!snapshot) return [];
+  const saved = getScopeOverride(snapshot, scope);
+  const savedNumbers = evaporationToInputs(saved);
+  return HARNESS_MODULES.filter((m) => {
+    const mixed: HarnessOverridePayload = { ...saved };
+    if (m !== "evaporation") (mixed as Record<string, unknown>)[m] = draft[m];
+    return isDraftDirty(snapshot, scope, mixed, m === "evaporation" ? numberInputs : savedNumbers, "");
+  });
+}
+
 export function buildSaveOverridePayload(
   draft: HarnessOverridePayload,
   numberInputs: Record<string, string>,
@@ -297,18 +308,4 @@ export function buildSaveOverridePayload(
     payload.evaporation = evap;
   }
   return payload;
-}
-
-export function formatDiffValue(value: unknown): string {
-  if (value === undefined) return "—";
-  if (value === null) return "null";
-  if (typeof value === "string") return value.length > 48 ? `${value.slice(0, 48)}…` : value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  if (Array.isArray(value)) return `[${value.length}]`;
-  try {
-    const json = JSON.stringify(value);
-    return json.length > 52 ? `${json.slice(0, 52)}…` : json;
-  } catch {
-    return String(value);
-  }
 }
