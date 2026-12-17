@@ -232,7 +232,7 @@ export function SessionTabActiveIndicator(props: {
         width={props.rect?.width ?? 0}
         height={26}
         insetY={2}
-        color={palette().surfaceHover}
+        color={palette().surface}
       />
     </If>
   );

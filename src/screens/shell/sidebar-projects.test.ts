@@ -10,6 +10,8 @@ import {
   nextProjectSortMode,
   normalizeProjectCwd,
   parseSidebarProjectPrefs,
+  projectDropIndex,
+  reorderProjectKeys,
   restoreAllHiddenProjects,
   setProjectAlias,
   toggleCollapsedGroup,
@@ -171,7 +173,8 @@ describe("sidebar-projects pure logic", () => {
   test("supports recent, name, and count sorting while keeping Daily Space pinned first", () => {
     expect(nextProjectSortMode("recent")).toBe("name");
     expect(nextProjectSortMode("name")).toBe("count");
-    expect(nextProjectSortMode("count")).toBe("recent");
+    expect(nextProjectSortMode("count")).toBe("manual");
+    expect(nextProjectSortMode("manual")).toBe("recent");
 
     const byName = groupSessionsByProject(
       SESSIONS,
@@ -277,5 +280,29 @@ describe("sidebar-projects pure logic", () => {
       aliases: { "/a": "My A" },
       hidden: { "/c": 12345 },
     });
+  });
+
+  test("manual drag order: reorder keys, persist through prefs and apply to groups", () => {
+    const rows = [
+      { key: DAILY_GROUP_KEY, y: 0, height: 28 },
+      { key: "/research/lung-gut-atlas", y: 30, height: 120 },
+      { key: "/research/virome-pipeline", y: 152, height: 28 },
+      { key: "/research/alpha-study", y: 182, height: 28 },
+    ];
+    // Drag alpha (last) up between Daily and lung: pointer above lung's midpoint.
+    expect(projectDropIndex(rows, "/research/alpha-study", 50)).toBe(1);
+    const keys = rows.map((r) => r.key);
+    const next = reorderProjectKeys(keys, "/research/alpha-study", 1);
+    expect(next).toEqual([DAILY_GROUP_KEY, "/research/alpha-study", "/research/lung-gut-atlas", "/research/virome-pipeline"]);
+    // Drag to the very bottom.
+    expect(reorderProjectKeys(keys, DAILY_GROUP_KEY, projectDropIndex(rows, DAILY_GROUP_KEY, 400))).toEqual([
+      "/research/lung-gut-atlas", "/research/virome-pipeline", "/research/alpha-study", DAILY_GROUP_KEY,
+    ]);
+
+    const prefs = parseSidebarProjectPrefs(JSON.stringify({ sort: "manual", manualOrder: next }));
+    expect(prefs.sort).toBe("manual");
+    expect(prefs.manualOrder).toEqual(next);
+    const res = groupSessionsByProject(SESSIONS, PROJECTS, prefs, { locale: "en-US" });
+    expect(res.groups.map((g) => g.key).slice(0, 3)).toEqual([DAILY_GROUP_KEY, "/research/alpha-study", "/research/lung-gut-atlas"]);
   });
 });

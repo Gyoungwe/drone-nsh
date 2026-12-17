@@ -13,6 +13,7 @@ import { MobileTabBar } from "./MobileTabBar";
 import { RightInspectorPane, type ArtifactPreviewInfo, type InspectorMode, type InspectorTodoItem } from "./RightInspectorPane";
 import { isExtraPanelKey } from "./panel-registry";
 import { endSessionSplitDrag, type SessionSplitDragPayload, type SplitEdgeZone } from "./session-split-drag";
+import { fitCenterSizesToWidth } from "./session-split-layout";
 import { ShellPanelReveal, ShellThemeCrossfade } from "./ShellMotion";
 import { SidebarIconRail } from "./SidebarIconRail";
 import { SidebarPane, type ShellRoute } from "./SidebarPane";
@@ -29,6 +30,7 @@ import {
 import { workbenchWindowRegistry } from "./workbench-window-registry";
 import { createMainDockOutsideDropHandler, WorkbenchDockChrome } from "./WorkbenchDockChrome";
 import {
+  DOCK_GAP,
   ICON_RAIL_WIDTH,
   resizeHandleGripStyle,
   splitHandleStyle,
@@ -158,9 +160,10 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     }
   });
 
+  /** Registry panels split the center; stale fixed sizes are relaxed so every pane fits beside the inspector. */
   const renderedDockLayout = (): DockAreaLayout => {
     const regLayout = workbenchWindowRegistry.mainLayout();
-    return hasSessionPanelKeys(regLayout) ? regLayout : dock.effectiveDockLayout();
+    return hasSessionPanelKeys(regLayout) ? fitCenterSizesToWidth(regLayout, dock.dockAvailableWidth(), DOCK_GAP) : dock.effectiveDockLayout();
   };
 
   const handleMainDockLayoutChange = (nextLayout: DockAreaLayout) => {
@@ -228,7 +231,6 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   const activeSession = () => props.sessions.find((s) => s.id === props.activeSessionId && !s.archived) ?? null;
   const headerTitle = () =>
     props.route === "conversation" ? sessionTitle(activeSession()?.title ?? t("nav.conversation")) : t(ROUTE_TITLES[props.route]);
-  const breadcrumbPrefix = () => (props.route === "conversation" && props.activeProjectName ? props.activeProjectName : undefined);
   const inspectorMode = (): InspectorMode =>
     props.hasCustomInspector ? "custom" : props.route === "knowledge" ? "knowledge" : props.route === "projects" ? "projects" : "conversation";
   const isRunning = () => Boolean(activeSession()?.running);
@@ -253,6 +255,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       onMoveSessionToProject={props.onMoveSessionToProject} onRenameProject={props.onRenameProject}
       onOpenProjectSpace={(target) => { if (props.onOpenProjectSpace) props.onOpenProjectSpace(target); else props.onRouteChange("projects"); if (isCompact()) mobileSessionsOpen.set(false); }}
       onNewProject={props.onNewProject} onOpenCommandPalette={props.onOpenCommandPalette}
+      onOpenSettings={() => handleRouteChange("settings")}
       inSheet={inSheet} fillWidth={!inSheet}
     />
   );
@@ -288,7 +291,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
         sidebarOpen={isCompact() ? mobileSessionsOpen() : dock.effectiveSidebarOpen()} onToggleSidebar={toggleSidebar}
         inspectorOpen={isCompact() ? mobileInspectorOpen() : dock.effectiveInspectorOpen()} onToggleInspector={toggleInspector}
         inspectorSupported={inspectorSupported()} hideInspectorToggle={hideInspectorToggle()}
-        breadcrumbPrefix={breadcrumbPrefix()} title={headerTitle()} isRunning={isRunning()} route={props.route}
+        onNewSession={() => props.onNewSession()} title={headerTitle()} isRunning={isRunning()} route={props.route}
         sessions={props.sessions} activeSessionId={props.activeSessionId} dismissedSessionTabIds={dismissedTabIds()}
         onSelectSession={handleSelectSession} onDismissSessionTab={handleDismissSessionTab}
       />
@@ -309,7 +312,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
                 when={dock.effectiveSidebarOpen()}
                 else={
                   <ShellPanelReveal side="left" testID="shell-rail-reveal">
-                    <SidebarIconRail route={props.route} onRouteChange={handleRouteChange} onNewSession={() => props.onNewSession()} onOpenCommandPalette={props.onOpenCommandPalette} sessions={props.sessions} onSelectSession={handleSelectSession} onExpandSidebar={toggleSidebar} />
+                    <SidebarIconRail route={props.route} onRouteChange={handleRouteChange} onNewSession={() => props.onNewSession()} onOpenCommandPalette={props.onOpenCommandPalette} sessions={props.sessions} onSelectSession={handleSelectSession} onExpandSidebar={toggleSidebar} onOpenSettings={() => handleRouteChange("settings")} />
                   </ShellPanelReveal>
                 }
               >
@@ -381,8 +384,6 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
 
       <If when={!isCompact()}>
         <StatusBar
-          settingsActive={props.route === "settings"}
-          onOpenSettings={() => handleRouteChange("settings")}
           items={(props.statusBarItems ?? []).map((item) => item.id === "project" && workspaceLabel(item.label) !== item.label ? { ...item, label: workspaceLabel(item.label), detail: undefined } : item)}
         />
       </If>

@@ -1,6 +1,15 @@
 import type { DockAreaLayout, DockNode, DockRegion } from "nsh/base";
 import { DEFAULT_BOTTOM_DOCK_HEIGHT } from "./adaptive-dock-layout";
 import { isExtraPanelKey } from "./panel-registry";
+import {
+  insertAsTabBeside,
+  isBelowInCenter,
+  layoutsShareShape,
+  relaxNodeSizes,
+  syncStandardSelection,
+  tabMatesOf,
+  usesCenterSplitForBottom,
+} from "./session-split-layout";
 import type { DropQuadrant } from "./window-drop-geometry";
 
 /**
@@ -117,14 +126,19 @@ function appendToFirstTabs(node: DockNode, key: string): { node: DockNode; done:
 /**
  * Insert `key` according to the drop quadrant:
  * - `center` → tab in the first tab group of the center area;
- * - `left` / `right` → new column at that side of the center area;
- * - `bottom` → into the bottom dock (created/opened as needed; ideal for terminal / inspector).
+ * - `left` / `right` → new column at that side of the center area (never the inspector `right` dock);
+ * - `bottom` → registry panels (`session:<id>`, `swarm`…) split the center downwards; standard panels
+ *   (terminal / inspector) go into the bottom dock (created/opened as needed).
+ * Existing split sizes are relaxed so the new pane always gets a visible even share.
  */
 export function insertPanelKey(layout: DockAreaLayout | null, key: string, quadrant: DropQuadrant): DockAreaLayout {
   const base = layout ? removePanelKey(layout, key) : null;
   if (!base) return makeSinglePanelLayout(key);
   if (quadrant === "center") {
     return { ...base, center: asCenterRoot(appendToFirstTabs(base.center, key).node) };
+  }
+  if (quadrant === "bottom" && usesCenterSplitForBottom(key)) {
+    return { ...base, center: { type: "split", axis: "vertical", children: [relaxNodeSizes(base.center), tabs([key])] } };
   }
   if (quadrant === "bottom") {
     const bottom = base.bottom;
@@ -135,7 +149,7 @@ export function insertPanelKey(layout: DockAreaLayout | null, key: string, quadr
         : { layout: tabs([key]), size: DEFAULT_BOTTOM_DOCK_HEIGHT, open: true, collapsible: true },
     };
   }
-  const root = base.center;
+  const root = relaxNodeSizes(base.center);
   const existing = root.type === "split" && root.axis === "horizontal" ? root.children : [root];
   const children = quadrant === "left" ? [tabs([key]), ...existing] : [...existing, tabs([key])];
   return { ...base, center: { type: "split", axis: "horizontal", children } };
@@ -188,7 +202,10 @@ export function stripSessionPanelKeys(layout: DockAreaLayout): DockAreaLayout | 
 
 /**
  * Re-apply any registry panels (`session:*`, `swarm`, `settings`…) present in `prevFullLayout` onto an updated `standardLayout`
- * (e.g. after TopBar panel toggle or Cmd+` terminal toggle), preserving their region placement.
+ * (e.g. after TopBar panel toggle or Cmd+` terminal toggle).
+ * - When the standard part did not change shape, `prevFullLayout` is kept as is: a session tab the user
+ *   merged into another group (or split anywhere) stays exactly where it was dropped.
+ * - Otherwise each registry panel goes back beside a surviving tab-mate, else to its previous side.
  */
 export function mergeStandardAndSessionLayout(
   standardLayout: DockAreaLayout,
@@ -197,6 +214,8 @@ export function mergeStandardAndSessionLayout(
   if (!prevFullLayout) return standardLayout;
   const sessionKeys = collectLayoutPanelKeys(prevFullLayout).filter(isExtraPanelKey);
   if (sessionKeys.length === 0) return standardLayout;
+  const prevStandard = stripSessionPanelKeys(prevFullLayout);
+  if (prevStandard && layoutsShareShape(prevStandard, standardLayout)) return syncStandardSelection(prevFullLayout, standardLayout);
   const bottomKeys = new Set(collectNodePanelKeys(prevFullLayout.bottom?.layout));
   const leftKeys = new Set(collectNodePanelKeys(prevFullLayout.left?.layout));
   const firstCenterKeys =
@@ -205,7 +224,13 @@ export function mergeStandardAndSessionLayout(
       : new Set<string>();
   let merged = standardLayout;
   for (const key of sessionKeys) {
-    const quadrant: DropQuadrant = bottomKeys.has(key)
+    const mates = tabMatesOf(prevFullLayout, key).filter((m) => layoutHasPanelKey(merged, m));
+    const beside = mates.length > 0 ? insertAsTabBeside(merged, mates[mates.length - 1]!, key) : null;
+    if (beside) {
+      merged = beside;
+      continue;
+    }
+    const quadrant: DropQuadrant = bottomKeys.has(key) || isBelowInCenter(prevFullLayout, key)
       ? "bottom"
       : leftKeys.has(key) || firstCenterKeys.has(key)
         ? "left"

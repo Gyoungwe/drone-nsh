@@ -9,6 +9,7 @@ import { DOCK_PANEL_OPTIONS, type DockPanelId } from "./DockLayoutManager";
 import type { ArtifactPreviewInfo } from "./RightInspectorPane";
 import type { SessionSplitDragPayload, SplitEdgeZone } from "./session-split-drag";
 import type { ShellRoute } from "./SidebarPane";
+import { renderDockDropPreview } from "./SplitDropPreview";
 import { isExtraPanelKey, renderRegisteredPanel } from "./panel-registry";
 import { collectLayoutPanelKeys } from "./window-layout-ops";
 import type { DropOutcome, WorkbenchWindowRegistry } from "./workbench-window-registry";
@@ -21,7 +22,6 @@ import {
   type DockContextMenuActions,
 } from "./WorkbenchDockParts";
 import {
-  dockDropIndicatorStyle,
   dockGroupCardStyle,
   dockHandleStyle,
   dockTabBarStyle,
@@ -66,10 +66,23 @@ export interface WorkbenchDockChromeProps {
   readonly children: JSX.Element;
 }
 
+/** Height (pt) of the main window's top band (title bar + session strip) that takes merge-back drops. */
+export const TOP_BAR_MERGE_BAND = 56;
+
+/** A registry panel (`session:<id>`…) dropped over the main window's own top session strip. */
+export function isTopBarMergeBackDrop(event: DockPanelOutsideDropEvent, registry: WorkbenchWindowRegistry): boolean {
+  const point = event.screenPoint;
+  const bounds = registry.windowBoundsMap().get("main");
+  if (!point || !bounds || !isExtraPanelKey(event.panel)) return false;
+  const insideX = point.x >= bounds.x && point.x <= bounds.x + bounds.width;
+  return insideX && point.y >= bounds.y && point.y - bounds.y <= TOP_BAR_MERGE_BAND;
+}
+
 /**
  * Guarded main-window `onPanelDropOutside` handler:
  * - Always clears `isDockDragging()` so WebView shields never stick.
  * - Rejects drops when `dockLocked` is true or when `panel === "stage"` (main stage cannot be torn out).
+ * - A registry panel dropped back on the top session strip merges back (its split pane closes).
  * - Routes all other panels (`literature`, `knowledge`, `terminal`, `inspector`, `session:<id>`)
  *   to `registry.dropPanelOutside("main", panel, screenPoint)`.
  */
@@ -83,6 +96,13 @@ export function createMainDockOutsideDropHandler(options: {
     if (options.isLocked() || event.panel === "stage") {
       return { kind: "rejected" };
     }
+    if (isTopBarMergeBackDrop(event, options.registry)) {
+      // Dragged back onto the top session strip: the split pane folds away, the session stays a top tab.
+      options.registry.closePanel(event.panel);
+      const outcome: DropOutcome = { kind: "docked", targetWindowId: "main", quadrant: "center" };
+      options.onHandled?.(event.panel, outcome);
+      return outcome;
+    }
     const outcome = options.registry.dropPanelOutside("main", event.panel, event.screenPoint);
     options.onHandled?.(event.panel, outcome);
     return outcome;
@@ -91,7 +111,7 @@ export function createMainDockOutsideDropHandler(options: {
 
 /**
  * Center free-form DockArea chrome extracted from `WorkbenchShell`.
- * Preserves Item #513 adaptive layouts, minimalist corner `X` close chrome,
+ * Preserves Item #513 adaptive layouts, tab-embedded close `×` (no floating corner button),
  * zero-blur `DockDragPreview`, `onPanelDropOutside`, and single-window session edge drop zones.
  */
 export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
@@ -238,7 +258,7 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
         renderTab={renderDockTab}
         renderDragPreview={renderDragPreview}
         renderHandle={(ctx) => <View style={resizeHandleGripStyle(ctx.axis)} />}
-        renderDropIndicator={() => <View style={dockDropIndicatorStyle()} />}
+        renderDropIndicator={(indicator) => renderDockDropPreview(indicator, props.isZh)}
         groupStyle={dockGroupCardStyle()}
         tabBarStyle={dockTabBarStyle(props.hideDockTabBar)}
         handleStyle={dockHandleStyle()}

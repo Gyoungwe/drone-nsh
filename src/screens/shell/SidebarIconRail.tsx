@@ -7,6 +7,7 @@ import { UiIcon, type UiIconName } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import { computeRailIndicatorY, RAIL_BUTTON_GAP, RAIL_BUTTON_SIZE, RAIL_INDICATOR_HEIGHT } from "./ShellMotion";
 import type { ShellRoute } from "./SidebarPane";
+import { SidebarSettingsButton } from "./SidebarSettingsButton";
 
 export interface SidebarIconRailProps {
   readonly route: ShellRoute;
@@ -16,6 +17,8 @@ export interface SidebarIconRailProps {
   readonly sessions?: readonly SessionSummary[];
   readonly onSelectSession?: (sessionId: string) => void;
   readonly onExpandSidebar?: () => void;
+  /** Open System Settings from the gear pinned at the bottom of the rail. */
+  readonly onOpenSettings?: () => void;
   readonly testID?: string;
 }
 
@@ -176,6 +179,11 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
             size={8}
           />
         </Button>
+      </If>
+
+      <View style={{ flex: 1, minHeight: 0 }} />
+      <If when={Boolean(props.onOpenSettings)}>
+        <SidebarSettingsButton variant="rail" active={props.route === "settings"} onPress={() => props.onOpenSettings?.()} />
       </If>
     </View>
   );

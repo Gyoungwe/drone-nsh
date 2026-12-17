@@ -18,7 +18,7 @@ test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar,
   expect(homeText).not.toContain("NSH");
   expect(app.shows("id:statusbar-driver")).toBe(false);
   expect(app.shows("id:backend-unavailable")).toBe(false);
-  expect(app.shows("id:statusbar-system-settings")).toBe(true);
+  expect(app.shows("id:sidebar-system-settings")).toBe(true);
   expect(app.shows("id:statusbar-project")).toBe(false);
   expect(homeText).toContain("5h 78% · 7d 42%");
   expect(homeText).toContain("5h 91% · 7d 68%");
@@ -86,7 +86,7 @@ test("E2E 2: 6-item sidebar, StatusBar quick jumps (Projects default-open inspec
   expect(app.shows("id:sidebar-nav-knowledge")).toBe(true);
   expect(app.shows("id:sidebar-nav-literature")).toBe(true);
   expect(app.shows("id:sidebar-nav-squadron")).toBe(true);
-  expect(app.shows("id:statusbar-system-settings")).toBe(true);
+  expect(app.shows("id:sidebar-system-settings")).toBe(true);
   expect(app.shows("id:sidebar-nav-conversation")).toBe(false);
 
   // Sidebar click -> Projects with default-open coplanar right inspector
@@ -432,7 +432,7 @@ test("main screens share centered page bounds and expand with the workbench", as
     const app = await open("./__app_harness__.tsx", { width, height: 880, platform: "macos" });
     await app.waitFor("id:screen-home");
     for (const route of ["home", "projects", "knowledge", "literature", "squadron", "settings"]) {
-      if (route === "settings") await app.press("id:statusbar-system-settings");
+      if (route === "settings") await app.press("id:sidebar-system-settings");
       else if (route !== "home") await app.press("id:sidebar-nav-" + route);
       await app.waitFor("id:screen-" + route);
       const stage = app.layout("id:workbench-stage")!;
@@ -442,7 +442,8 @@ test("main screens share centered page bounds and expand with the workbench", as
       expect(Math.abs(page.x - stage.x - (stage.width - page.width) / 2) <= 2).toBe(true);
       const topBarBottom = app.layout("id:workbench-topbar")!.height;
       expect(page.y).toBeGreaterThanOrEqual(topBarBottom);
-      expect(page.y).toBeLessThanOrEqual(topBarBottom + 10);
+      // Widened top breathing room between the title bar and the three cards (10pt inset + 1px card border).
+      expect(page.y).toBeLessThanOrEqual(topBarBottom + 16);
     }
   }
 });
@@ -466,7 +467,7 @@ test("assistant models are independent, persist across navigation and fall back 
   await app.press("id:ops-bot-row-bee");
   expect(app.texts()).toContain("DeepSeek R1");
 
-  await app.press("id:statusbar-system-settings");
+  await app.press("id:sidebar-system-settings");
   await app.press("id:settings-nav-models");
   await app.press("id:provider-collapse-deepseek");
   await app.waitFor("id:settings-model-toggle-deepseek-r1");

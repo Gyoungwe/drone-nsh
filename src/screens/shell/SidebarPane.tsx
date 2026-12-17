@@ -22,6 +22,7 @@ import {
 } from "./sidebar-projects";
 import { SidebarModals } from "./SidebarModals";
 import { buildSidebarProjectMenuGroups, revealProjectDirectory, SidebarProjectList } from "./SidebarProjectList";
+import { SidebarSettingsButton } from "./SidebarSettingsButton";
 import { shellStr } from "./strings";
 import { workbenchWindowRegistry } from "./workbench-window-registry";
 
@@ -71,6 +72,8 @@ export interface SidebarPaneProps {
   onRevealProject?: (cwd: string) => void;
   /** Open Cmd+K command palette. */
   onOpenCommandPalette?: () => void;
+  /** Open System Settings from the row pinned at the bottom of the sidebar card (desktop). */
+  onOpenSettings?: () => void;
   /** Compact/sheet mode flag (expands to full width inside EditorialSheet). */
   inSheet?: boolean;
   /** Fill parent ResizablePanel width on desktop. */
@@ -332,6 +335,7 @@ export function SidebarPane(props: SidebarPaneProps) {
           prefs={prefs()}
           showAllGroups={showAllGroups()}
           onCycleSort={() => updatePrefs((cur) => ({ ...cur, sort: nextProjectSortMode(cur.sort) }))}
+          onReorderProjects={(keys) => updatePrefs((cur) => ({ ...cur, sort: "manual", manualOrder: [...keys] }))}
           onNewProject={() => (props.onNewProject ? props.onNewProject() : props.onRouteChange("projects"))}
           onToggleGroup={(key) => updatePrefs((cur) => toggleCollapsedGroup(cur, key))}
           onToggleShowAll={(key) => showAllGroups.set({ ...showAllGroups(), [key]: !showAllGroups()[key] })}
@@ -346,6 +350,10 @@ export function SidebarPane(props: SidebarPaneProps) {
           onRequestDeleteSession={props.onDeleteSession ? (s) => deleteSessionTarget.set(s) : undefined}
         />
       </Scroll>
+
+      <If when={!props.inSheet && Boolean(props.onOpenSettings)}>
+        <SidebarSettingsButton variant="row" active={props.route === "settings"} onPress={() => props.onOpenSettings?.()} />
+      </If>
 
       <SidebarModals
         renameSessionTarget={renameSessionTarget()}

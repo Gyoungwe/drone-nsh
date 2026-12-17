@@ -13,7 +13,8 @@ export function workbenchBodyStyle(): ViewStyle {
     minHeight: 0,
     minWidth: 0,
     paddingHorizontal: DOCK_GAP,
-    paddingTop: 4,
+    // Generous top breathing room so the three cards never stick to the title bar (Orca parity).
+    paddingTop: 10,
     paddingBottom: DOCK_GAP,
   };
 }
@@ -33,17 +34,21 @@ export function dockGroupCardStyle(): ViewStyle {
   return panelCardStyle();
 }
 
-/** Symmetrical 30px tab bar shared by all visible dock groups in multi-panel layouts, or collapsed in minimal single-stage mode. */
+/**
+ * Symmetrical 30px tab bar shared by all visible dock groups in multi-panel layouts, or collapsed in
+ * minimal single-stage mode. It paints the very same `stageCard` as the group card and its content, so
+ * the card reads as one piece from its rounded top to the composer: only a hairline separates the bar.
+ */
 export function dockTabBarStyle(hidden: boolean): ViewStyle {
   if (hidden) {
     return { height: 0, overflow: "hidden" };
   }
   return {
     height: DOCK_TAB_BAR_HEIGHT,
-    backgroundColor: palette().surfaceSubtle,
+    backgroundColor: palette().stageCard,
     borderBottomWidth: 1,
     borderBottomColor: palette().border,
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
     flexDirection: "row",
     alignItems: "center",
   };

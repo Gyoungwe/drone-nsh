@@ -34,6 +34,11 @@ test("desktop 3-pane collapse/expand, slim TopBar without bots, 6-item sidebar, 
   // Clicking nav icons inside the 52px collapsed icon rail still navigates cleanly
   await app.press("id:sidebar-nav-literature");
   expect(app.texts()).toContain("route:literature");
+  // System Settings gear is pinned to the bottom of the 52px rail; the StatusBar no longer hosts it
+  expect(app.shows("id:sidebar-settings-footer-rail")).toBe(true);
+  expect(app.shows("id:statusbar-system-settings")).toBe(false);
+  await app.press("id:sidebar-system-settings");
+  expect(app.texts()).toContain("route:settings");
   await app.press("id:sidebar-nav-home");
   expect(app.texts()).toContain("route:home");
 
@@ -42,9 +47,10 @@ test("desktop 3-pane collapse/expand, slim TopBar without bots, 6-item sidebar, 
   expect(app.shows("id:sidebar-icon-rail")).toBe(false);
   expect(app.layout("id:topbar-toggle-sidebar")?.x).toBe(sidebarToggleBefore!.x);
 
-  // System Settings lives in the bottom StatusBar (not desktop SidebarPane)
+  // System Settings lives at the bottom of the expanded sidebar card (not as a nav route)
+  expect(app.shows("id:sidebar-settings-footer-row")).toBe(true);
   expect(app.shows("id:sidebar-nav-settings")).toBe(false);
-  await app.press("id:statusbar-system-settings");
+  await app.press("id:sidebar-system-settings");
   expect(app.texts()).toContain("route:settings");
   await app.press("id:sidebar-nav-home");
   expect(app.texts()).toContain("route:home");

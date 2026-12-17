@@ -1,17 +1,12 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { StatusBarItem } from "../../client/types";
-import { language } from "../../i18n";
 import { ProviderLogo, UiIcon } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 
 export interface StatusBarProps {
   /** Extension- and host-contributed status bar slots (left & right aligned). */
   items: readonly StatusBarItem[];
-  /** Whether the System Settings route is currently active. */
-  settingsActive?: boolean;
-  /** Open System Settings from the bottom status bar. */
-  onOpenSettings?: () => void;
   testID?: string;
 }
 
@@ -184,46 +179,6 @@ export function StatusBar(props: StatusBarProps) {
           overflow: "hidden",
         }}
       >
-        <If when={Boolean(props.onOpenSettings)}>
-          <Button
-            testID="statusbar-system-settings"
-            selected={Boolean(props.settingsActive)}
-            accessibilityLabel={language() === "zh" ? "系统设置" : "System Settings"}
-            onPress={() => props.onOpenSettings?.()}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 5,
-              paddingHorizontal: 7,
-              height: 21,
-              borderRadius: RADIUS.tag,
-              backgroundColor: props.settingsActive ? palette().infoSurface : "transparent",
-              borderWidth: props.settingsActive ? 1 : 0,
-              borderColor: props.settingsActive ? palette().borderStrong : "transparent",
-              flexShrink: 0,
-            }}
-            hoverStyle={{ backgroundColor: palette().surfaceHover }}
-          >
-            <UiIcon
-              name="settings"
-              size={12}
-              color={props.settingsActive ? palette().primary : palette().inkSubtle}
-              strokeWidth={1.7}
-            />
-            <Text
-              style={{
-                fontSize: TYPOGRAPHY.fontSize.xs,
-                fontWeight: props.settingsActive ? "600" : "500",
-                color: props.settingsActive ? palette().primary : palette().inkMuted,
-              }}
-            >
-              {language() === "zh" ? "系统设置" : "System Settings"}
-            </Text>
-          </Button>
-          <If when={leftItems().length > 0}>
-            <View style={{ width: 1, height: 12, backgroundColor: palette().border, flexShrink: 0 }} />
-          </If>
-        </If>
         <Each of={leftItems()} key={(it) => it.id}>
           {(it) => renderSlot(it)}
         </Each>

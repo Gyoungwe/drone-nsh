@@ -132,8 +132,8 @@ test("DroneApp integrates iPhone 16 Pro mobile mode (393x852) and Settings -> Li
     height: 820,
     platform: "macos",
   });
-  await desktopApp.waitFor("id:statusbar-system-settings");
-  await desktopApp.press("id:statusbar-system-settings");
+  await desktopApp.waitFor("id:sidebar-system-settings");
+  await desktopApp.press("id:sidebar-system-settings");
   await desktopApp.waitFor("id:screen-settings");
   await desktopApp.press("id:settings-nav-sync");
   await desktopApp.waitFor("id:open-iphone16pro-preview");

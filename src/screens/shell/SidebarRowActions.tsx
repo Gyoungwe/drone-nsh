@@ -1,6 +1,6 @@
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { CountBadge, UiIcon, V2Button } from "../../primitives";
+import { UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { shellStr } from "./strings";
 
@@ -8,7 +8,6 @@ export interface SidebarProjectHeaderProps {
   readonly groupIndex: number;
   readonly label: string;
   readonly daily: boolean;
-  readonly sessionCount: number;
   readonly expanded: boolean;
   readonly containsActive: boolean;
   readonly onToggle: () => void;
@@ -74,7 +73,6 @@ export function SidebarProjectHeader(props: SidebarProjectHeaderProps) {
       </Button>
 
       <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
-        <CountBadge count={props.sessionCount} />
         <View style={{ opacity: showAdd() ? 1 : 0 }}>
           <V2Button
             testID={`sidebar-project-new-session-${props.groupIndex}`}

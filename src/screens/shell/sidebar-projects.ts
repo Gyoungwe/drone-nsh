@@ -2,13 +2,15 @@ import { Storage } from "nsh";
 import type { ProjectSpace, SessionSummary } from "../../client/types";
 import { pathTail } from "../../text";
 
-export type ProjectSortMode = "recent" | "name" | "count";
+export type ProjectSortMode = "recent" | "name" | "count" | "manual";
 
 export interface SidebarProjectPrefs {
   readonly sort: ProjectSortMode;
   readonly collapsedCwds: readonly string[];
   readonly aliases: Readonly<Record<string, string>>;
   readonly hidden: Readonly<Record<string, number>>;
+  /** Group keys in the order the user dragged them to (`sort: "manual"`). */
+  readonly manualOrder?: readonly string[];
 }
 
 export interface SidebarProjectGroup {
@@ -37,7 +39,7 @@ export const DEFAULT_SIDEBAR_PROJECT_PREFS: SidebarProjectPrefs = {
   hidden: {},
 };
 
-const VALID_SORTS: ReadonlySet<ProjectSortMode> = new Set(["recent", "name", "count"]);
+const VALID_SORTS: ReadonlySet<ProjectSortMode> = new Set(["recent", "name", "count", "manual"]);
 
 export function normalizeProjectCwd(cwd: string | null | undefined): string {
   const trimmed = (cwd ?? "").trim();
@@ -58,6 +60,7 @@ export function isDailyCwd(cwd: string | null | undefined): boolean {
 export function nextProjectSortMode(current: ProjectSortMode): ProjectSortMode {
   if (current === "recent") return "name";
   if (current === "name") return "count";
+  if (current === "count") return "manual";
   return "recent";
 }
 
@@ -104,7 +107,10 @@ export function parseSidebarProjectPrefs(raw: string | null): SidebarProjectPref
     rec.hidden,
     (v): v is number => typeof v === "number" && Number.isFinite(v),
   );
-  return { sort, collapsedCwds, aliases, hidden };
+  const manualOrder = Array.isArray(rec.manualOrder)
+    ? [...new Set(rec.manualOrder.filter((item): item is string => typeof item === "string" && item.length > 0))]
+    : [];
+  return { sort, collapsedCwds, aliases, hidden, ...(manualOrder.length > 0 ? { manualOrder } : {}) };
 }
 
 export async function loadSidebarProjectPrefs(): Promise<SidebarProjectPrefs> {
@@ -191,7 +197,7 @@ export function isProjectGroupExpanded(
 export function groupSessionsByProject(
   sessions: readonly SessionSummary[],
   projects: readonly ProjectSpace[],
-  prefs: Pick<SidebarProjectPrefs, "sort" | "aliases" | "hidden">,
+  prefs: Pick<SidebarProjectPrefs, "sort" | "aliases" | "hidden"> & Partial<Pick<SidebarProjectPrefs, "manualOrder">>,
   options?: {
     query?: string;
     locale?: string;
@@ -348,12 +354,46 @@ export function groupSessionsByProject(
     recent: byRecent,
     name: (a, b) => a.label.localeCompare(b.label, locale) || byRecent(a, b),
     count: (a, b) => b.sessions.length - a.sessions.length || byRecent(a, b),
+    manual: byRecent,
   };
 
   projectGroups.sort(compare[prefs.sort]);
+  const ordered = dailyGroup ? [dailyGroup, ...projectGroups] : projectGroups;
 
   return {
-    groups: dailyGroup ? [dailyGroup, ...projectGroups] : projectGroups,
+    groups: prefs.sort === "manual" ? applyManualProjectOrder(ordered, prefs.manualOrder ?? []) : ordered,
     hiddenCount,
   };
+}
+
+/** Stable-sort groups by the user's dragged order; groups not in it keep their place after those that are. */
+export function applyManualProjectOrder(
+  groups: readonly SidebarProjectGroup[],
+  manualOrder: readonly string[],
+): SidebarProjectGroup[] {
+  const rank = new Map(manualOrder.map((key, i) => [key, i]));
+  return groups
+    .map((g, i) => ({ g, i, r: rank.get(g.key) ?? Number.POSITIVE_INFINITY }))
+    .sort((a, b) => (a.r === b.r ? a.i - b.i : a.r - b.r))
+    .map((x) => x.g);
+}
+
+/** Move `dragKey` to slot `toIndex` of the remaining keys (the result is the new manual order). */
+export function reorderProjectKeys(keys: readonly string[], dragKey: string, toIndex: number): string[] {
+  const rest = keys.filter((k) => k !== dragKey);
+  if (rest.length === keys.length) return [...keys];
+  const at = Math.max(0, Math.min(rest.length, Math.round(toIndex)));
+  return [...rest.slice(0, at), dragKey, ...rest.slice(at)];
+}
+
+/**
+ * Slot a dragged project lands in: how many of the other rows' vertical midpoints lie above `pointerY`
+ * (all in the list's coordinates). `rows` lists every row's top and height in display order.
+ */
+export function projectDropIndex(
+  rows: readonly { readonly key: string; readonly y: number; readonly height: number }[],
+  dragKey: string,
+  pointerY: number,
+): number {
+  return rows.filter((r) => r.key !== dragKey && r.y + r.height / 2 < pointerY).length;
 }

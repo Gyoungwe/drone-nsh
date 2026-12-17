@@ -101,6 +101,8 @@ export function useWorkbenchDock(opts: UseWorkbenchDockOptions) {
   const effectiveSidebarOpen = () => adaptive().effectiveSidebarOpen;
   const effectiveInspectorOpen = () => adaptive().effectiveInspectorOpen;
   const effectiveDockLayout = () => adaptive().layout;
+  /** Width (pt) the DockArea gets once the sidebar/rail and inspector took theirs. */
+  const dockAvailableWidth = () => adaptive().dockAvailableWidth;
 
   effect(() => opts.onSidebarWidthChange?.(!opts.isCompact() ? (effectiveSidebarOpen() ? opts.leftWidth() : ICON_RAIL_WIDTH) : 0));
   effect(() => opts.onInspectorWidthChange?.(!opts.isCompact() && effectiveInspectorOpen() ? opts.rightWidth() : 0));
@@ -328,6 +330,7 @@ export function useWorkbenchDock(opts: UseWorkbenchDockOptions) {
     effectiveSidebarOpen,
     effectiveInspectorOpen,
     effectiveDockLayout,
+    dockAvailableWidth,
     visibleDockPanels,
     openMenuPanels,
     hideDockTabBar,

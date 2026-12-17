@@ -4,7 +4,7 @@ import type { SessionSummary } from "../../client/types";
 import { language } from "../../i18n";
 import { BreathingPulse, motionAllowed, motionTransition } from "../../motion";
 import { ContextMenu, type ContextMenuItemSpec } from "../../primitives";
-import { palette, pillTrack, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { sessionTitle } from "../conversation/layout";
 import { sessionDragSourceProps } from "./session-split-drag";
 import {
@@ -142,15 +142,12 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
         testID="topbar-session-tabs"
         desktop={{ windowDrag: false }}
         style={{
-          ...pillTrack(),
           position: "relative",
           flexDirection: "row",
           alignItems: "center",
           height: 30,
-          borderRadius: RADIUS.pill,
-          borderWidth: 1,
-          padding: 2,
-          gap: 2,
+          paddingVertical: 2,
+          gap: 4,
           flexShrink: 1,
           minWidth: 0,
           overflow: "hidden",
@@ -167,6 +164,8 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
           {(session) => {
             const isCurrent = () =>
               props.activeRoute === "conversation" && props.activeSessionId === session().id;
+            const hovered = signal(false);
+            const emphasized = () => isCurrent() || hovered();
             const dragProps = sessionDragSourceProps(() => ({
               sessionId: session().id,
               title: sessionTitle(session().title),
@@ -177,15 +176,18 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
                 desktop={{ windowDrag: false }}
                 {...dragProps}
                 onLayout={(e) => recordTabBounds(session().id, e.bounds.origin.x, e.bounds.size.width)}
+                onMouseEnter={() => hovered.set(true)}
+                onMouseLeave={() => hovered.set(false)}
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
                   height: 26,
-                  maxWidth: 148,
+                  maxWidth: 156,
                   borderRadius: RADIUS.pill,
                   borderWidth: 1,
-                  borderColor: isCurrent() ? palette().primary : "transparent",
-                  backgroundColor: "transparent",
+                  // Unselected tabs keep a quiet hairline frame; hover previews the selected capsule.
+                  borderColor: isCurrent() ? palette().primary : hovered() ? palette().borderStrong : palette().border,
+                  backgroundColor: isCurrent() ? "transparent" : hovered() ? palette().surfaceHover : "transparent",
                   paddingLeft: 8,
                   paddingRight: props.onDismissTab ? 4 : 8,
                   gap: 5,
@@ -232,7 +234,7 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
                     style={{
                       fontSize: TYPOGRAPHY.fontSize.xs,
                       fontWeight: isCurrent() ? "600" : "500",
-                      color: isCurrent() ? palette().ink : palette().inkMuted,
+                      color: emphasized() ? palette().ink : palette().inkMuted,
                       numberOfLines: 1,
                       textOverflow: "ellipsis",
                       flexShrink: 1,

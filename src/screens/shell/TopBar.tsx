@@ -3,6 +3,7 @@ import { TitleBar } from "nsh/base";
 import { titleBar as desktopTitleBar } from "nsh/desktop";
 import type { SessionSummary } from "../../client/types";
 import { StatusChip, UiIcon, V2Button } from "../../primitives";
+import { t } from "../../i18n";
 import { palette, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import { ActiveSessionTabs } from "./ActiveSessionTabs";
@@ -23,10 +24,10 @@ export interface TopBarProps {
   inspectorSupported?: boolean;
   /** Hide the right inspector toggle icon completely on routes without a global inspector (e.g. Literature). */
   hideInspectorToggle?: boolean;
-  /** Optional breadcrumb prefix (e.g. current project or section). */
-  breadcrumbPrefix?: string;
-  /** Active session title or current route title. */
+  /** Active session title or current route title (shown only in the compact bar; desktop stays clean). */
   title: string;
+  /** Start a new session from the minimal `+` after the session tabs. */
+  onNewSession?: () => void;
   /** Whether the active session is currently running/streaming. */
   isRunning?: boolean;
   /** Current top-level route name. */
@@ -65,16 +66,25 @@ export function TopBar(props: TopBarProps) {
         minWidth: 0,
       }}
     >
-      {/* Left: sidebar toggle + breadcrumb + title + running chip */}
+      {/* Left: brand + sidebar toggle (desktop keeps no project/title breadcrumb, Orca-clean) */}
       <View
         style={{
           flexDirection: "row",
           alignItems: "center",
           gap: 8,
-          flexShrink: 1,
+          flexShrink: props.compact ? 1 : 0,
           minWidth: 0,
         }}
       >
+        <If when={!props.compact}>
+          <Text
+            testID="topbar-brand"
+            style={{ fontFamily: "Georgia", fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, flexShrink: 0 }}
+          >
+            {t("app.name")}
+          </Text>
+        </If>
+
         <View desktop={{ windowDrag: false }}>
           <V2Button
             testID="topbar-toggle-sidebar"
@@ -109,50 +119,34 @@ export function TopBar(props: TopBarProps) {
           />
         </If>
 
-        <If when={Boolean(props.breadcrumbPrefix) && !props.compact}>
+        <If when={props.compact}>
           <Text
-            testID="topbar-breadcrumb-prefix"
-            style={{
-              fontSize: TYPOGRAPHY.fontSize.xs,
-              color: palette().inkSubtle,
-              numberOfLines: 1,
-            }}
+            testID="topbar-title"
+            style={{ fontSize: PAGE.title, fontWeight: "600", color: palette().ink, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}
           >
-            {`${props.breadcrumbPrefix} /`}
+            {props.title}
           </Text>
-        </If>
-
-        <Text
-          testID="topbar-title"
-          style={{
-            fontSize: PAGE.title,
-            fontWeight: "600",
-            color: palette().ink,
-            flexShrink: 1,
-            numberOfLines: 1,
-            textOverflow: "ellipsis",
-          }}
-        >
-          {props.title}
-        </Text>
-
-        <If when={Boolean(props.isRunning)}>
-          <StatusChip testID="topbar-status" tone="working">
-            {shellStr("topbar.statusRunning")}
-          </StatusChip>
+          <If when={Boolean(props.isRunning)}>
+            <StatusChip testID="topbar-status" tone="working">
+              {shellStr("topbar.statusRunning")}
+            </StatusChip>
+          </If>
         </If>
       </View>
 
-      {/* Center-Right: active session quick-switch capsule tabs + right inspector toggle */}
+      {/* Center: draggable session tabs + minimal new-session button; right: inspector toggle */}
       <View
         style={{
+          flex: 1,
           flexDirection: "row",
           alignItems: "center",
+          justifyContent: "space-between",
           gap: 8,
           flexShrink: 1,
           minWidth: 0,
         }}
       >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 }}>
         <If when={!props.compact && Boolean(props.onSelectSession) && (props.sessions?.length ?? 0) > 0}>
           <ActiveSessionTabs
             sessions={props.sessions ?? []}
@@ -164,6 +158,21 @@ export function TopBar(props: TopBarProps) {
             onDismissTab={props.onDismissSessionTab}
           />
         </If>
+        <If when={!props.compact && Boolean(props.onNewSession)}>
+          <View desktop={{ windowDrag: false }}>
+            <V2Button
+              testID="topbar-new-session"
+              variant="ghost"
+              size="xs"
+              iconOnly={true}
+              accessibilityLabel={shellStr("topbar.newSession")}
+              onPress={() => props.onNewSession?.()}
+            >
+              <UiIcon name="plus" size={14} color={palette().inkMuted} strokeWidth={1.8} />
+            </V2Button>
+          </View>
+        </If>
+        </View>
 
         <If when={!props.hideInspectorToggle}>
           <View
