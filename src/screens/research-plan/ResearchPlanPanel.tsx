@@ -231,7 +231,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
                           <View style={{ height: 4, width: `${budgetPct()}%`, backgroundColor: budgetPct() >= 90 ? p().destructive : budgetPct() >= 75 ? p().warn : p().primary }} />
                         </View>
                       </View>
-                      <If when={Boolean(props.onLaunchSwarm) && !props.compact}>
+                      <If when={Boolean(props.onLaunchSwarm) && !props.compact && activeTab() !== "overview"}>
                         <V2Button testID="research-plan-launch-toggle" variant={launcherOpen() ? "primary" : "secondary"} size="xs" onPress={() => launcherOpen.update((v) => !v)}>
                           {isZh() ? "+ 发起新 Swarm" : "+ New Swarm"}
                         </V2Button>

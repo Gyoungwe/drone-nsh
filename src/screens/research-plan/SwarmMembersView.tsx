@@ -26,15 +26,6 @@ function memberStatusTone(status: ResearchSwarmMemberStatus): StatusTone {
   return "idle";
 }
 
-function memberStatusDotColor(status: ResearchSwarmMemberStatus): string {
-  const p = palette();
-  if (status === "working") return p.primary;
-  if (status === "done") return p.ok;
-  if (status === "failed") return p.destructive;
-  if (status === "waiting") return p.warn;
-  return p.idle;
-}
-
 /**
  * Dynamic ephemeral Swarm roster view:
  * highlights task-scoped one-shot roles (`@busco-qc`, `@hic-scaffold`, etc.)
@@ -149,7 +140,6 @@ export function SwarmMembersView(props: SwarmMembersViewProps) {
                       </View>
 
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                        <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: memberStatusDotColor(member().status) }} />
                         <StatusChip tone={memberStatusTone(member().status)}>
                           {memberStatusLabel(member().status, isZh())}
                         </StatusChip>
