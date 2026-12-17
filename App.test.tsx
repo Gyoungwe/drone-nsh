@@ -437,8 +437,10 @@ test("main screens share centered page bounds and expand with the workbench", as
       await app.waitFor("id:screen-" + route);
       const stage = app.layout("id:workbench-stage")!;
       const page = app.layout("id:screen-" + route)!;
-      // Floating-card dock group owns the 1px hairline border; stage fills its inner width
-      expect(Math.abs(page.width - Math.min(stage.width, 1440)) <= 2).toBe(true);
+      // Floating-card dock group owns the 1px hairline border; stage fills its inner width.
+      // Settings is a full-width two-pane surface (rail flush left), so it is not capped at 1440.
+      const expectedWidth = route === "settings" ? stage.width : Math.min(stage.width, 1440);
+      expect(Math.abs(page.width - expectedWidth) <= 2).toBe(true);
       expect(Math.abs(page.x - stage.x - (stage.width - page.width) / 2) <= 2).toBe(true);
       const topBarBottom = app.layout("id:workbench-topbar")!.height;
       expect(page.y).toBeGreaterThanOrEqual(topBarBottom);

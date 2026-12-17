@@ -8,8 +8,9 @@ import type {
 } from "../../client";
 import { language } from "../../i18n";
 import { Fold, InlineBanner, MetaTag, Switch, V2Button } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { palette } from "../../theme";
 import { extractErrorMessage } from "./helpers";
+import { settingsInsetStyle } from "./SettingsSectionCard";
 
 export interface TaskAssistanceAdvancedFoldProps {
   readonly client: DroneClient;
@@ -136,14 +137,7 @@ export function TaskAssistanceAdvancedFold(props: TaskAssistanceAdvancedFoldProp
       >
         <View
           testID="fastbrain-advanced-content"
-          style={{
-            backgroundColor: palette().surface,
-            borderRadius: RADIUS.panel,
-            borderWidth: 1,
-            borderColor: palette().border,
-            padding: 12,
-            gap: 12,
-          }}
+          style={{ ...settingsInsetStyle(), gap: 12 }}
         >
           {/* 1. Six Scientific Decision Points */}
           <If when={points().length > 0}>

@@ -1,17 +1,9 @@
 import type { ViewRef } from "nsh";
 import { effect, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
 import type { DroneClient, FastBrainStatus, LocalLayaStatusView, LocalLayaUpdateCheckResult } from "../../client";
 import { language } from "../../i18n";
-import {
-  fieldStyle,
-  InlineBanner,
-  Segmented,
-  Select,
-  StatusChip,
-  V2Button,
-} from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { InlineBanner, Segmented, StatusChip, V2Button } from "../../primitives";
+import { palette } from "../../theme";
 import {
   extractErrorMessage,
   normalizeLocalLayaStatus,
@@ -19,7 +11,9 @@ import {
 } from "./helpers";
 import { LocalLayaUpdateCard } from "./LocalLayaUpdateCard";
 import { settingsT as t } from "./strings";
+import { SettingsSectionCard } from "./SettingsSectionCard";
 import { TaskAssistanceAdvancedFold } from "./TaskAssistanceAdvancedFold";
+import { TaskAssistanceJevPanel } from "./TaskAssistanceJevPanel";
 
 type Choice = NonNullable<FastBrainStatus["mode"]> | "off";
 
@@ -250,20 +244,19 @@ export function TaskAssistance(props: {
   const needsKey = () => status()?.mode === "jev" && !status()?.keySet;
   const hint = () => ({ fontSize: 12, color: palette().inkMuted, lineHeight: 18 });
   const layaState = () => localLaya()?.state ?? (localLaya()?.installed ? "ready" : "not_installed");
-  const jevModelOptions = () =>
-    (status()?.availableModels ?? []).map((m) => ({ value: m, label: m }));
 
   return (
-    <View testID="settings-fastbrain-card" style={{ gap: 12 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>{t("sectionFastBrain")}</Text>
+    <SettingsSectionCard
+      testID="settings-fastbrain-card"
+      title={t("sectionFastBrain")}
+      trailing={
         <If when={status()?.installed}>
           <StatusChip testID="settings-fastbrain-status" tone={needsKey() ? "warn" : status()?.mode ? "ok" : "idle"}>
             {needsKey() ? t("assistanceKeyNeeded") : status()?.mode ? t("fastBrainOn") : t("fastBrainOff")}
           </StatusChip>
         </If>
-      </View>
-
+      }
+    >
       <If when={!status() && !error()}>
         <Text style={hint()}>{t("assistanceLoading")}</Text>
       </If>
@@ -308,89 +301,19 @@ export function TaskAssistance(props: {
 
         {/* Jev Key + Model Selector + Test Connection */}
         <If when={status()?.mode === "jev"}>
-          <View
-            testID="settings-jev-panel"
-            style={{
-              backgroundColor: palette().surface,
-              borderRadius: RADIUS.panel,
-              borderWidth: 1,
-              borderColor: palette().border,
-              padding: 12,
-              gap: 10,
-            }}
-          >
-            <If when={status()?.keySet}>
-              <View style={{ flexDirection: "row", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                <StatusChip testID="assistance-key-set" tone="ok">
-                  {t("assistanceKeySaved")}
-                </StatusChip>
-                <V2Button
-                  testID="assistance-key-clear"
-                  variant="ghost"
-                  size="xs"
-                  disabled={busy()}
-                  onPress={() => update(props.client.settings.setFastBrainKey(null))}
-                >
-                  {t("assistanceKeyClear")}
-                </V2Button>
-                <V2Button
-                  testID="fastbrain-test-btn"
-                  variant="secondary"
-                  size="xs"
-                  disabled={testing() || busy()}
-                  onPress={() => void handleTestConnection()}
-                >
-                  {testing() ? t("fastBrainTestingBtn") : t("fastBrainTestBtn")}
-                </V2Button>
-              </View>
-            </If>
-
-            {/* Only the native masked input owns the text. Unmount it on every submission. */}
-            <If when={!status()?.keySet && !busy()}>
-              <View style={{ gap: 6, maxWidth: 440 }}>
-                <Text style={hint()}>{t("assistanceKeyHint")}</Text>
-                <Input
-                  testID="assistance-key"
-                  accessibilityDescribedBy={error() ? keyError() : null}
-                  accessibilityLabel={t("assistanceKeyInput")}
-                  masked={true}
-                  autoComplete="off"
-                  autoCorrect={false}
-                  autoCapitalize="none"
-                  returnKeyType="done"
-                  submitBehavior="blurAndSubmit"
-                  onSubmit={({ text }) => {
-                    if (busy() || !needsKey()) return;
-                    if (!text.trim()) {
-                      error.set("empty");
-                      return;
-                    }
-                    update(props.client.settings.setFastBrainKey(text.trim()));
-                  }}
-                  style={fieldStyle()}
-                />
-              </View>
-            </If>
-
-            {/* Jev Model Selector */}
-            <If when={jevModelOptions().length > 0}>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-                <Text style={{ fontSize: 12, fontWeight: "500", color: palette().inkMuted }}>
-                  {t("fastBrainJevModelLabel")}
-                </Text>
-                <Select
-                  testID="fastbrain-jev-model-select"
-                  label={t("fastBrainJevModelLabel")}
-                  size="sm"
-                  triggerWidth={220}
-                  disabled={busy()}
-                  value={status()?.model ?? jevModelOptions()[0]?.value ?? null}
-                  options={jevModelOptions()}
-                  onChange={handleJevModelChange}
-                />
-              </View>
-            </If>
-          </View>
+          <TaskAssistanceJevPanel
+            client={props.client}
+            status={status()!}
+            busy={busy()}
+            testing={testing()}
+            needsKey={needsKey()}
+            hasError={Boolean(error())}
+            errorRef={keyError()}
+            onUpdate={update}
+            onEmptyKey={() => error.set("empty")}
+            onTestConnection={() => void handleTestConnection()}
+            onModelChange={handleJevModelChange}
+          />
         </If>
 
         <If when={testResult() !== null}>
@@ -433,6 +356,6 @@ export function TaskAssistance(props: {
           </V2Button>
         </If>
       </If>
-    </View>
+    </SettingsSectionCard>
   );
 }

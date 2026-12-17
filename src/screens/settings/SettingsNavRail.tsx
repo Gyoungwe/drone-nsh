@@ -3,13 +3,46 @@ import { Button, Input } from "nsh/base";
 import { fieldStyle, UnderlineTabs, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import type { SettingsDomainId } from "./helpers";
+import { harnessT } from "./harness-strings";
 import { settingsT } from "./strings";
+
+/** Shared geometry of the settings pane (rail flush left, content fills the rest). */
+export const SETTINGS_LAYOUT = {
+  railWidth: 220,
+  railPad: 14,
+  contentPadX: 28,
+  contentPadTop: 20,
+  sectionGap: 14,
+  formMaxWidth: 1040,
+} as const;
 
 export interface SettingsNavItem {
   readonly id: SettingsDomainId;
   readonly label: string;
   readonly shortLabel: string;
   readonly badge?: number;
+}
+
+/** The seven settings domains in rail order, with live counts where they help. */
+export function buildSettingsNavItems(counts: {
+  readonly enabledModels: number;
+  readonly skills: number;
+  readonly integrations: number;
+}): SettingsNavItem[] {
+  return [
+    { id: "models", label: settingsT("navModels"), shortLabel: settingsT("navModelsShort"), badge: counts.enabledModels },
+    { id: "skills", label: settingsT("navSkills"), shortLabel: settingsT("navSkillsShort"), badge: counts.skills },
+    {
+      id: "integrations",
+      label: settingsT("navIntegrations"),
+      shortLabel: settingsT("navIntegrationsShort"),
+      badge: counts.integrations,
+    },
+    { id: "usage", label: settingsT("navUsage"), shortLabel: settingsT("navUsageShort") },
+    { id: "fastbrain", label: settingsT("navGeneral"), shortLabel: settingsT("navGeneralShort") },
+    { id: "harness", label: harnessT("navLabel"), shortLabel: harnessT("navShortLabel") },
+    { id: "sync", label: settingsT("navSync"), shortLabel: settingsT("navSyncShort") },
+  ];
 }
 
 export function SettingsSearchField(props: {
@@ -51,10 +84,14 @@ export function SettingsWideNavRail(props: {
       testID="settings-left-nav"
       accessibilityLabel={settingsT("tabsAria")}
       style={{
-        width: 212,
+        width: SETTINGS_LAYOUT.railWidth,
+        flexShrink: 0,
+        alignSelf: "stretch",
         borderRightWidth: 1,
         borderRightColor: palette().border,
-        paddingRight: 14,
+        paddingHorizontal: SETTINGS_LAYOUT.railPad,
+        paddingTop: SETTINGS_LAYOUT.contentPadTop,
+        paddingBottom: SETTINGS_LAYOUT.railPad,
         gap: 12,
       }}
     >

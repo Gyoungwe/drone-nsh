@@ -9,14 +9,15 @@ import type {
   UpdateStatusSnapshot,
 } from "../../client";
 import { language } from "../../i18n";
-import { CardFrame, InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { InlineBanner, StatusChip, V2Button } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { extractErrorMessage } from "./helpers";
+import { SettingsMetaLine, SettingsSectionCard } from "./SettingsSectionCard";
 import {
   formatCheckedAt,
   formatUpdateVersion,
   installMethodLabel,
-  RollingStatusTags,
+  rollingMetaItems,
   UpdateActivityLogs,
   UpdateChannelToggle,
   UpdateCheckDetailsBox,
@@ -288,7 +289,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
   };
 
   return (
-    <CardFrame
+    <SettingsSectionCard
       testID="settings-updates-card"
       title={isZh() ? "版本与更新" : "Version & Updates"}
       trailing={<StatusChip testID="updates-status-chip" tone={statusChipTone()}>{statusChipLabel()}</StatusChip>}
@@ -309,14 +310,15 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
               {formatVersion(status()?.currentVersion)}
             </Text>
             <If when={Boolean(status())}>
-              <MetaTag testID="updates-shell-version">
-                {`${isZh() ? "宿主壳" : "Shell"} ${formatVersion(status()!.shellVersion)}`}
-              </MetaTag>
-              <MetaTag testID="updates-install-method">{installMethodLabel(status()!.installMethod, isZh())}</MetaTag>
-              <MetaTag testID="updates-active-slot">
-                {`${isZh() ? "槽位" : "Slot"} ${status()!.activeSlot ?? "--"}`}
-              </MetaTag>
-              <RollingStatusTags status={status()!} isZh={isZh()} />
+              <SettingsMetaLine
+                testID="updates-meta-line"
+                items={[
+                  { id: "updates-shell-version", text: `${isZh() ? "宿主壳" : "Shell"} ${formatVersion(status()!.shellVersion)}` },
+                  { id: "updates-install-method", text: installMethodLabel(status()!.installMethod, isZh()) },
+                  { id: "updates-active-slot", text: `${isZh() ? "槽位" : "Slot"} ${status()!.activeSlot ?? "--"}` },
+                  ...rollingMetaItems(status()!, isZh()),
+                ]}
+              />
             </If>
           </View>
           <Text testID="updates-last-checked" style={{ fontSize: 11, color: palette().inkSubtle }}>
@@ -383,6 +385,6 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
           </InlineBanner>
         </If>
       </If>
-    </CardFrame>
+    </SettingsSectionCard>
   );
 }

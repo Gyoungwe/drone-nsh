@@ -16,7 +16,8 @@ import type {
 import { connectedModels } from "../../client/model-options";
 import { settingsTabToUsageKey, trackUsageEvent } from "../../lib/usage-telemetry";
 import { InlineBanner } from "../../primitives";
-import { isCompactWidth, PAGE, pageStyle } from "../../theme/page";
+import { palette } from "../../theme";
+import { isCompactWidth, PAGE } from "../../theme/page";
 import { AcpMcpSection, type McpConnectorItem } from "./AcpMcpSection";
 import { GeneralFastBrainSection } from "./GeneralFastBrainSection";
 import {
@@ -28,15 +29,15 @@ import {
   type SettingsTabId,
 } from "./helpers";
 import { HarnessSettingsSection } from "./HarnessSettingsSection";
-import { harnessT } from "./harness-strings";
 import { LinkSyncSection } from "./LinkSyncSection";
 import { ModelsProvidersSection } from "./ModelsProvidersSection";
-import { SettingsCompactNav, SettingsWideNavRail, type SettingsNavItem } from "./SettingsNavRail";
+import { buildSettingsNavItems, SETTINGS_LAYOUT, SettingsCompactNav, SettingsWideNavRail } from "./SettingsNavRail";
 import { SkillsExtensionsSection } from "./SkillsExtensionsSection";
-import { settingsT } from "./strings";
 import { UsageStatsSection } from "./UsageStatsSection";
 
 export { validateWebdavUrl, type SettingsDomainId, type SettingsTabId };
+
+const FORM_DOMAINS: ReadonlySet<SettingsDomainId> = new Set<SettingsDomainId>(["fastbrain", "sync"]);
 
 export interface ExtensionsSettingsScreenProps {
   client: DroneClient;
@@ -187,60 +188,36 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
 
   const effectiveWidth = () => props.stageWidth ?? windowSize().width;
   const isWide = () => effectiveWidth() >= 720 && windowSize().width > 1080;
+  const padX = () => (isCompactWidth(windowSize().width) ? 16 : SETTINGS_LAYOUT.contentPadX);
   const contentWidth = () => {
-    const stage = Math.min(effectiveWidth(), PAGE.maxWidth);
-    const padX = isCompactWidth(windowSize().width) ? 24 : 40;
-    const inner = Math.max(320, stage - padX);
-    return isWide() ? Math.max(360, inner - 212 - 20) : inner;
+    const inner = Math.max(320, effectiveWidth() - padX() * 2);
+    return isWide() ? Math.max(360, inner - SETTINGS_LAYOUT.railWidth - 1) : inner;
   };
+  /** Form-style domains read best as a left-aligned column; canvases take the full width. */
+  const contentMaxWidth = () => (FORM_DOMAINS.has(currentDomain()) ? SETTINGS_LAYOUT.formMaxWidth : undefined);
 
-  const navItems = (): SettingsNavItem[] => [
-    {
-      id: "models",
-      label: settingsT("navModels"),
-      shortLabel: settingsT("navModelsShort"),
-      badge: connectedModels(models(), providers()).filter((m) => m.enabled === true).length,
-    },
-    {
-      id: "skills",
-      label: settingsT("navSkills"),
-      shortLabel: settingsT("navSkillsShort"),
-      badge: skills().length,
-    },
-    {
-      id: "integrations",
-      label: settingsT("navIntegrations"),
-      shortLabel: settingsT("navIntegrationsShort"),
-      badge: countAvailableIntegrations(integrations()),
-    },
-    {
-      id: "usage",
-      label: settingsT("navUsage"),
-      shortLabel: settingsT("navUsageShort"),
-    },
-    {
-      id: "fastbrain",
-      label: settingsT("navGeneral"),
-      shortLabel: settingsT("navGeneralShort"),
-    },
-    {
-      id: "harness",
-      label: harnessT("navLabel"),
-      shortLabel: harnessT("navShortLabel"),
-    },
-    {
-      id: "sync",
-      label: settingsT("navSync"),
-      shortLabel: settingsT("navSyncShort"),
-    },
-  ];
+  const navItems = () =>
+    buildSettingsNavItems({
+      enabledModels: connectedModels(models(), providers()).filter((m) => m.enabled === true).length,
+      skills: skills().length,
+      integrations: countAvailableIntegrations(integrations()),
+    });
 
   const renderContent = () => (
     <Scroll
       testID="settings-content-scroll"
       style={{ flex: 1, minWidth: 0 }}
-      contentStyle={{ paddingBottom: PAGE.scrollBottom + 12, gap: 16 }}
+      contentStyle={{
+        paddingTop: SETTINGS_LAYOUT.contentPadTop,
+        paddingHorizontal: padX(),
+        paddingBottom: PAGE.scrollBottom + 12,
+        gap: SETTINGS_LAYOUT.sectionGap,
+      }}
     >
+      <View
+        testID="settings-content-column"
+        style={{ width: "100%", maxWidth: contentMaxWidth(), gap: SETTINGS_LAYOUT.sectionGap }}
+      >
       <If when={loadError() !== null}>
         <InlineBanner
           testID="settings-load-error"
@@ -353,14 +330,18 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
           onOpenMobilePreview={props.onOpenMobilePreview}
         />
       </If>
+      </View>
     </Scroll>
   );
 
   return (
-    <View testID={props.testID ?? "screen-settings"} style={pageStyle()}>
-      {/* Wide Layout (>= 720px): 212px Left Hairline Nav + Full-Width Paper Light Workspace */}
+    <View
+      testID={props.testID ?? "screen-settings"}
+      style={{ flex: 1, width: "100%", minWidth: 0, minHeight: 0, backgroundColor: palette().stageCard }}
+    >
+      {/* Wide: nav rail flush against the left edge + hairline + full-width content */}
       <If when={isWide()}>
-        <View style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: 20 }}>
+        <View testID="settings-wide-layout" style={{ flex: 1, minHeight: 0, width: "100%", flexDirection: "row" }}>
           <SettingsWideNavRail
             items={navItems()}
             currentDomain={currentDomain()}
@@ -372,16 +353,18 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
         </View>
       </If>
 
-      {/* Narrow Layout (< 720px): Compact Single-Row Top Switcher + Search + Full-Width Workspace */}
+      {/* Narrow: compact top switcher + search above the content */}
       <If when={!isWide()}>
-        <View style={{ flex: 1, minHeight: 0, gap: 12 }}>
-          <SettingsCompactNav
-            items={navItems()}
-            currentDomain={currentDomain()}
-            searchQuery={searchQuery()}
-            onSearchChange={(q) => searchQuery.set(q)}
-            onSelectDomain={setDomain}
-          />
+        <View style={{ flex: 1, minHeight: 0, gap: 12, paddingTop: 12 }}>
+          <View style={{ paddingHorizontal: padX() }}>
+            <SettingsCompactNav
+              items={navItems()}
+              currentDomain={currentDomain()}
+              searchQuery={searchQuery()}
+              onSearchChange={(q) => searchQuery.set(q)}
+              onSelectDomain={setDomain}
+            />
+          </View>
           {renderContent()}
         </View>
       </If>

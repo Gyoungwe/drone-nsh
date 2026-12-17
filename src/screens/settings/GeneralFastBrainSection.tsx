@@ -5,6 +5,7 @@ import { InlineBanner, Segmented, Switch } from "../../primitives";
 import { droneToast } from "../../primitives/ToastHost";
 import { palette } from "../../theme";
 import { extractErrorMessage } from "./helpers";
+import { SETTINGS_CARD, SettingsSectionCard, settingsDividerStyle } from "./SettingsSectionCard";
 import { settingsT } from "./strings";
 import { SystemPrefsCard } from "./SystemPrefsCard";
 import { TaskAssistance } from "./TaskAssistance";
@@ -72,7 +73,7 @@ export function GeneralFastBrainSection(props: GeneralFastBrainSectionProps) {
   };
 
   return (
-    <View testID="settings-tab-fastbrain" style={{ gap: 20 }}>
+    <View testID="settings-tab-fastbrain" style={{ gap: SETTINGS_CARD.stackGap }}>
       {/* 1. System Preferences (Theme, Font Size, Language, Version & Updates) */}
       <SystemPrefsCard
         client={props.client}
@@ -88,18 +89,7 @@ export function GeneralFastBrainSection(props: GeneralFastBrainSectionProps) {
       />
 
       {/* 3. General Session Preferences */}
-      <View
-        testID="settings-section-session"
-        style={{
-          borderTopWidth: 1,
-          borderTopColor: palette().border,
-          paddingTop: 16,
-          gap: 14,
-        }}
-      >
-        <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
-          {settingsT("sectionSession")}
-        </Text>
+      <SettingsSectionCard testID="settings-section-session" title={settingsT("sectionSession")}>
 
         <If when={prefError() !== null}>
           <InlineBanner
@@ -135,9 +125,7 @@ export function GeneralFastBrainSection(props: GeneralFastBrainSectionProps) {
             justifyContent: "space-between",
             flexWrap: "wrap",
             gap: 10,
-            borderTopWidth: 1,
-            borderTopColor: palette().border,
-            paddingTop: 12,
+            ...settingsDividerStyle(),
           }}
         >
           <Text style={{ fontSize: 12, fontWeight: "500", color: palette().ink }}>
@@ -154,7 +142,7 @@ export function GeneralFastBrainSection(props: GeneralFastBrainSectionProps) {
             ]}
           />
         </View>
-      </View>
+      </SettingsSectionCard>
     </View>
   );
 }
