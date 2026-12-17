@@ -259,8 +259,10 @@ test("E2b-heatmap-ui: 4-row Bento dashboard, 53-week heatmap expansion, model ra
   expect(app.texts().join("\n")).toContain("不删除历史会话与 Token 记录");
   await app.press("id:usage-reset-confirm-btn");
 
-  await app.waitFor("id:usage-rec-empty");
   await app.waitFor("id:settings-usage-notice");
+  // Governance suggestions live in the right inspector, never inline on the dashboard.
+  expect(app.shows("id:usage-recommendations-section")).toBe(false);
+  expect(app.shows("id:usage-idle-cleanup-card")).toBe(false);
   await app.waitFor("id:usage-model-row-anthropic/claude-sonnet-4-5");
 });
 

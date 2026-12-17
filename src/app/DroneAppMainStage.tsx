@@ -2,13 +2,7 @@ import { signal, View } from "nsh";
 import { language } from "../i18n";
 import { InlineBanner, V2Button } from "../primitives";
 import { palette } from "../theme";
-import {
-  BotDocEditorSlot,
-  JobLogPreviewSlot,
-  KeepAliveSlot,
-  SkillPreviewSlot,
-  type CustomInspectorState,
-} from "./index";
+import { KeepAliveSlot } from "./index";
 import type { createDroneApp } from "./use-drone-app";
 import type { createWave2Linkage } from "./wave2-linkage";
 import { ActiveSwarmPill, ConversationScreen } from "../screens/conversation";
@@ -115,38 +109,7 @@ export function DroneAppStatusBanners(props: {
   );
 }
 
-export function CustomInspectorSlotHost(props: { readonly app: DroneAppController }) {
-  const custom = () => props.app.customInspector();
-  const botDoc = () => (custom()?.kind === "bot-doc" ? (custom() as Extract<CustomInspectorState, { kind: "bot-doc" }>) : null);
-  return (
-    <View>
-      <If when={botDoc() !== null}>
-        <BotDocEditorSlot
-          bot={botDoc()?.bot ?? { id: "bee", nameZh: "", nameEn: "", role: "", status: "idle", progressText: "", soulContent: "", memoryContent: "" }}
-          kind={botDoc()?.docKind ?? "soul"}
-          requestSeq={botDoc()?.requestSeq ?? 0}
-          registerCloseGuard={props.app.registerBotDocGuard}
-          onSave={props.app.saveBotDoc}
-          onClose={props.app.closeCustomInspector}
-        />
-      </If>
-      <If when={custom()?.kind === "job-log"}>
-        <JobLogPreviewSlot
-          job={(custom() as Extract<CustomInspectorState, { kind: "job-log" }>).job}
-          result={(custom() as Extract<CustomInspectorState, { kind: "job-log" }>).result}
-          logText={(custom() as Extract<CustomInspectorState, { kind: "job-log" }>).logText}
-          onClose={props.app.closeCustomInspector}
-        />
-      </If>
-      <If when={custom()?.kind === "skill"}>
-        <SkillPreviewSlot
-          skill={(custom() as Extract<CustomInspectorState, { kind: "skill" }>).skill}
-          onClose={props.app.closeCustomInspector}
-        />
-      </If>
-    </View>
-  );
-}
+export { CustomInspectorSlotHost } from "./CustomInspectorSlotHost";
 
 export interface DroneAppMainStageProps {
   readonly app: DroneAppController;
@@ -375,7 +338,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           connectionState={app.connectionState()}
           activeTab={app.settingsTab()}
           onTabChange={(tab) => {
-            if (tab !== "skills" && tab !== "extensions") {
+            if (tab !== "skills" && tab !== "extensions" && tab !== "usage") {
               app.closeCustomInspector();
             }
             app.settingsTab.set(tab);
@@ -384,6 +347,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           onDefaultModelChange={app.selectModel}
           onModelsChanged={app.handleModelsChanged}
           onPreviewSkill={app.openSkillPreview}
+          onOpenGovernance={app.openGovernanceInspector}
           onOpenMobilePreview={props.onOpenMobilePreview}
           activeProjectCwd={app.activeCwd()}
         />

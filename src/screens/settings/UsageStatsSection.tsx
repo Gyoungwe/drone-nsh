@@ -2,7 +2,6 @@ import { effect, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type {
   DroneClient,
-  UsageCategory,
   UsageStatsQuery,
   UsageStatsRange,
   UsageStatsReport,
@@ -16,8 +15,15 @@ import {
 } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { extractErrorMessage } from "./helpers";
+import { formatUsageKeyLabel } from "./usage-format";
 import { settingsT } from "./strings";
-import { IdleCapabilityCleanupCard } from "./IdleCapabilityCleanupCard";
+import { waveC3T } from "./strings-wave-c3";
+import {
+  governanceCount,
+  ignoredRecommendations,
+  ignoreRecommendation,
+  UsageGovernancePanel,
+} from "./UsageGovernancePanel";
 import { UsageBentoDonuts } from "./UsageBentoDonuts";
 import { UsageBentoRankings } from "./UsageBentoRankings";
 import { UsageBentoRow1 } from "./UsageBentoRow1";
@@ -34,47 +40,11 @@ export interface UsageStatsSectionProps {
   readonly initialSelectedDate?: string | null;
   readonly onOpenProject?: (projectKey: string) => void;
   readonly onOpenExtension?: (key: string) => void;
+  /** Open the capability governance proposals in the app's right inspector (refresh runs after actions). */
+  readonly onOpenGovernance?: (onChanged: () => void) => void;
 }
 
-const UI_KEY_LABELS: Readonly<Record<string, readonly [zh: string, en: string]>> = {
-  "screen:chat": ["对话工作台", "Chat Workbench"],
-  "screen:projects": ["项目空间", "Projects"],
-  "screen:knowledge": ["知识与记忆", "Knowledge & Memory"],
-  "screen:literature": ["文献阅读", "Literature"],
-  "screen:squadron": ["编队与日程", "Squadron & Schedule"],
-  "screen:settings": ["扩展与设置", "Extensions & Settings"],
-  "tab:knowledge:vault": ["知识库笔记", "Knowledge Vault"],
-  "tab:knowledge:memory": ["共享记忆", "Shared Memory"],
-  "tab:squadron:bots": ["助手编队", "Assistant Squadron"],
-  "tab:squadron:schedules": ["定时日程", "Schedules"],
-  "tab:squadron:compute": ["远程算力", "Compute"],
-  "tab:settings:models": ["设置 · 模型与提供商", "Settings · Models"],
-  "tab:settings:skills": ["设置 · 技能与扩展", "Settings · Skills"],
-  "tab:settings:integrations": ["设置 · ACP 与 MCP", "Settings · ACP & MCP"],
-  "tab:settings:usage": ["设置 · 使用统计", "Settings · Usage Stats"],
-  "tab:settings:general": ["设置 · 通用与任务辅助", "Settings · General"],
-  "tab:settings:mobile": ["设置 · 互联与同步", "Settings · Link & Sync"],
-};
-
-export function formatUsageKeyLabel(category: UsageCategory, key: string, zh: boolean): string {
-  if (category === "ui" && Object.hasOwn(UI_KEY_LABELS, key)) {
-    const mapped = UI_KEY_LABELS[key];
-    if (mapped) return zh ? mapped[0] : mapped[1];
-  }
-  return key;
-}
-
-export function formatShortTimestamp(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const parsed = Date.parse(iso);
-  if (!Number.isFinite(parsed)) return "";
-  const d = new Date(parsed);
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  const hh = String(d.getHours()).padStart(2, "0");
-  const min = String(d.getMinutes()).padStart(2, "0");
-  return `${mm}-${dd} ${hh}:${min}`;
-}
+export { formatShortTimestamp, formatUsageKeyLabel } from "./usage-format";
 
 export function UsageStatsSection(props: UsageStatsSectionProps) {
   const isZh = () => language() === "zh";
@@ -90,6 +60,8 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
   const expanded53w = signal(false);
   const heatmapDimension = signal<HeatmapDimension>("tokens");
   const resetModalOpen = signal(false);
+  /** Inline fallback when no right inspector is attached (e.g. settings mounted standalone). */
+  const governanceInline = signal(false);
 
   let usageRequestSeq = 0;
   const refresh = signal(0);
@@ -165,6 +137,13 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
         resetting.set(false);
       }
     }
+  };
+
+  const pendingGovernance = () => governanceCount(report(), ignoredRecommendations());
+  const openGovernance = () => {
+    const bump = () => refresh.update((value) => value + 1);
+    if (props.onOpenGovernance) props.onOpenGovernance(bump);
+    else governanceInline.set(!governanceInline());
   };
 
   const totalCapabilities = () => {
@@ -250,9 +229,14 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
           </View>
         </If>
 
-        {/* Right: Currency Toggle + Reset */}
+        {/* Right: Governance entry + Currency Toggle + Reset */}
         <If when={!unsupported()}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <If when={pendingGovernance() > 0}>
+              <V2Button testID="usage-governance-entry" variant="secondary" size="xs" onPress={openGovernance}>
+                {waveC3T("govEntry", { count: pendingGovernance() })}
+              </V2Button>
+            </If>
             <Segmented<CurrencyCode>
               testID="usage-currency-toggle"
               size="sm"
@@ -279,6 +263,25 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
 
       <If when={notice() !== null}>
         <InlineBanner testID="settings-usage-notice" tone={notice()!.tone} title={notice()!.text} />
+      </If>
+
+      <If when={!unsupported() && governanceInline() && !props.onOpenGovernance}>
+        <View
+          testID="usage-governance-inline"
+          style={{ ...surfaceProps("card"), borderRadius: RADIUS.panel, borderWidth: 1, padding: 14, gap: 8 }}
+        >
+          <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>{waveC3T("govTitle")}</Text>
+          <UsageGovernancePanel
+            client={props.client}
+            candidates={report()?.cleanupCandidates ?? []}
+            recommendations={report()?.recommendations ?? []}
+            pending={loading()}
+            formatKeyLabel={formatUsageKeyLabel}
+            ignored={ignoredRecommendations()}
+            onIgnore={ignoreRecommendation}
+            onRefresh={() => refresh.update((value) => value + 1)}
+          />
+        </View>
       </If>
 
       <If when={unsupported()}>
@@ -324,8 +327,6 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
           />
         </If>
 
-        <IdleCapabilityCleanupCard client={props.client} candidates={report()?.cleanupCandidates ?? []}
-          pending={loading()} onRefresh={() => refresh.update((value) => value + 1)} />
         {/* Row 2: Token Breakdown Donut + Timing Breakdown Donut */}
         <UsageBentoDonuts
           report={report()}
@@ -333,7 +334,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
           contentWidth={props.contentWidth}
         />
 
-        {/* Row 3 (4-Column Rankings) + Row 4 (Model Cost w/ ProviderLogo & Idle Pruning) */}
+        {/* Row 3 (4-Column Rankings) + Row 4 (Model Cost w/ ProviderLogo) */}
         <UsageBentoRankings
           report={report()}
           pending={loading() && report() !== null}

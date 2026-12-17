@@ -179,15 +179,24 @@ describe("Item #390: Customizable Harness three-pane visual editor", () => {
     });
 
     await app.waitFor("id:harness-scope-bar");
-    await app.waitFor("id:harness-module-pane");
+    await app.waitFor("id:harness-pipeline-canvas");
+    await app.waitFor("id:harness-scope-flow");
     await app.waitFor("id:harness-editor-pane");
-    await app.waitFor("id:harness-effective-pane");
+    expect(app.shows("id:harness-effective-pane")).toBe(false);
 
     const initialText = app.texts().join("\n");
     expect(initialText).toContain("安全红线锁定说明");
     expect(initialText).toContain("sha256-v1a");
-    expect(initialText).toContain("已夹紧");
-    expect(initialText).toContain("evaporation.budgetTokens");
+    expect(initialText).toContain("1 条规则 · 1 启用");
+    expect(initialText).toContain("处已夹紧");
+
+    // Output node expands the full effective view (diffs, provenance, history)
+    await app.press("id:harness-node-effective");
+    await app.waitFor("id:harness-effective-pane");
+    expect(app.texts().join("\n")).toContain("evaporation.budgetTokens");
+    expect(app.texts().join("\n")).toContain("已夹紧");
+    await app.press("id:harness-mod-promptFragments");
+    await app.waitFor("id:harness-editor-pane");
 
     // 1. Prompt fragments: add a fragment, edit fields, verify char count, and save
     await app.press("id:harness-fragment-add");
@@ -206,6 +215,8 @@ describe("Item #390: Customizable Harness three-pane visual editor", () => {
     await app.press("id:harness-alias-add-bioinformatics");
     await app.waitFor("id:harness-alias-tag-bioinformatics-spatial-omics");
     await app.press("id:harness-save-btn");
+    await app.waitUntil(() => app.texts().join("\n").includes("1 个领域 · 1 个关键词") && !app.shows("id:harness-dirty-badge"));
+    await app.press("id:harness-node-effective");
     await app.waitUntil(() => app.texts().join("\n").includes("domainAliases.bioinformatics"));
 
     // 3. Delivery style: switch module, select concise & en, toggle evidence, add note, save
@@ -216,6 +227,8 @@ describe("Item #390: Customizable Harness three-pane visual editor", () => {
     await app.press("id:harness-style-evidence");
     await app.type("id:harness-style-note", "优先给出 p 值与效应量");
     await app.press("id:harness-save-btn");
+    await app.waitUntil(() => app.texts().join("\n").includes("简洁 · 英文") && !app.shows("id:harness-dirty-badge"));
+    await app.press("id:harness-node-effective");
     await app.waitUntil(() => app.texts().join("\n").includes("deliveryStyle.language"));
 
     // 4. Evaporation bounds: out-of-range shows inline warning, valid value saves
@@ -229,7 +242,11 @@ describe("Item #390: Customizable Harness three-pane visual editor", () => {
     await app.clear("id:harness-evap-input-budgetTokens");
     await app.type("id:harness-evap-input-budgetTokens", "56000");
     await app.press("id:harness-save-btn");
+    await app.waitUntil(() => !app.shows("id:harness-dirty-badge"));
+    await app.press("id:harness-node-effective");
     await app.waitUntil(() => app.texts().join("\n").includes("56000"));
+    await app.press("id:harness-mod-evaporation");
+    await app.waitFor("id:harness-reset-module-btn");
 
     // 5. Inline two-step module reset
     await app.press("id:harness-reset-module-btn");
@@ -237,7 +254,8 @@ describe("Item #390: Customizable Harness three-pane visual editor", () => {
     await app.press("id:harness-reset-module-confirm");
     await app.waitUntil(() => app.texts().join("\n").includes("已重置当前模块覆盖"));
 
-    // 6. Rollback to .history/ snapshot hist-001
+    // 6. Rollback to .history/ snapshot hist-001 (from the effective output node)
+    await app.press("id:harness-node-effective");
     await app.press("id:harness-rollback-btn-hist-001");
     await app.waitFor("id:harness-rollback-confirm-hist-001");
     await app.press("id:harness-rollback-confirm-hist-001");
@@ -298,8 +316,7 @@ describe("Item #390: Customizable Harness three-pane visual editor", () => {
     });
     await raceApp.waitFor("id:harness-test-switch-project-b");
     await raceApp.press("id:harness-test-switch-project-b");
-    await raceApp.waitFor("id:harness-effective-hash");
-    expect(raceApp.texts().join("\n")).toContain("sha256-pro");
+    await raceApp.waitUntil(() => raceApp.texts().join("\n").includes("sha256-pro"));
     // Wait past slowFirstProjectMs to prove stale Project A response does not clobber Project B
     await new Promise((resolve) => setTimeout(resolve, 350));
     expect(raceApp.texts().join("\n")).toContain("sha256-pro");
@@ -339,6 +356,8 @@ describe("Item #390: Customizable Harness three-pane visual editor", () => {
         },
       },
     });
+    await lockedApp.waitFor("id:harness-node-effective");
+    await lockedApp.press("id:harness-node-effective");
     await lockedApp.waitFor("id:harness-rollback-btn-proj-hist-001");
     let rejected = false;
     try {

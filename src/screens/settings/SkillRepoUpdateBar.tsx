@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import type { SkillCatalogEntry, SkillRepoUpdateCheckItem } from "../../client";
 import { language } from "../../i18n";
 import { MetaTag, StatusChip, UiIcon, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette } from "../../theme";
 import { openSafePreviewLink } from "../ops/doc-preview";
 import { normalizeSkillRepo } from "./helpers";
 import { settingsT } from "./strings";
@@ -90,10 +90,18 @@ export interface SkillRowItemProps {
   readonly onRequestRemove: () => void;
 }
 
+/**
+ * Where a catalog row comes from: built-in, an external folder shared with other tools
+ * (e.g. ~/.agents/skills, marked removable: false), or a Drone-managed install.
+ */
+export function skillOrigin(skill: SkillCatalogEntry, removable: boolean): "builtin" | "shared" | "managed" {
+  if (skill.source === "builtin") return "builtin";
+  if (!removable && skill.removable === false) return "shared";
+  return "managed";
+}
+
 export function SkillRowItem(props: SkillRowItemProps) {
   const isZh = () => language() === "zh";
-  const usageCount = () => props.skill.usageCount ?? 0;
-  const isHot = () => usageCount() >= 5;
 
   return (
     <View
@@ -120,6 +128,12 @@ export function SkillRowItem(props: SkillRowItemProps) {
           <If when={Boolean(props.skill.version)}>
             <MetaTag>{`v${props.skill.version}`}</MetaTag>
           </If>
+          <If when={skillOrigin(props.skill, props.removable) === "builtin"}>
+            <MetaTag testID={`settings-skill-builtin-${props.skill.id}`}>{isZh() ? "内置" : "Built-in"}</MetaTag>
+          </If>
+          <If when={skillOrigin(props.skill, props.removable) === "shared"}>
+            <MetaTag testID={`settings-skill-shared-${props.skill.id}`}>{isZh() ? "外部共享" : "Shared"}</MetaTag>
+          </If>
           <If when={Boolean(props.showRepoName)}>
             <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
               {normalizeSkillRepo(props.skill.repo)}
@@ -137,47 +151,14 @@ export function SkillRowItem(props: SkillRowItemProps) {
         >
           {isZh() ? props.skill.summaryZh : props.skill.summaryEn}
         </Text>
+        <If when={skillOrigin(props.skill, props.removable) === "shared"}>
+          <Text testID={`settings-skill-shared-hint-${props.skill.id}`} style={{ fontSize: 10, color: palette().inkSubtle }}>
+            {isZh() ? "由多个工具共享，请在源目录管理" : "Shared across tools; manage in source folder"}
+          </Text>
+        </If>
       </Button>
 
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <View
-          testID={`settings-skill-usage-${props.skill.id}`}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 4,
-            paddingHorizontal: usageCount() > 0 ? 8 : 4,
-            paddingVertical: 2,
-            borderRadius: RADIUS.pill,
-            backgroundColor: usageCount() > 0 ? palette().surfaceSubtle : "transparent",
-            borderWidth: usageCount() > 0 ? 1 : 0,
-            borderColor: palette().border,
-          }}
-        >
-          <If when={isHot()}>
-            <View
-              style={{
-                width: 5,
-                height: 5,
-                borderRadius: RADIUS.pill,
-                backgroundColor: palette().ok,
-              }}
-            />
-          </If>
-          <Text
-            style={{
-              fontSize: 10,
-              fontWeight: usageCount() > 0 ? "600" : "400",
-              color: usageCount() > 0 ? palette().ink : palette().inkSubtle,
-              fontVariant: [...TYPOGRAPHY.tabularNums],
-            }}
-          >
-            {usageCount() > 0
-              ? settingsT("skillUsageCount", { count: usageCount() })
-              : settingsT("skillUsageUnused")}
-          </Text>
-        </View>
-
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0, paddingRight: 4 }}>
         <If when={Boolean(props.skill.updatable)}>
           <V2Button
             testID={`settings-skill-update-${props.skill.id}`}

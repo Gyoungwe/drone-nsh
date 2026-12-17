@@ -182,6 +182,17 @@ const WAVE_C3_STRINGS = {
     zh: "闲置 · {days} 天未用",
     en: "Idle · {days}d unused",
   },
+
+  // Capability governance proposals (right inspector)
+  govEntry: { zh: "治理提案 · {count} 条待处理 →", en: "Governance · {count} pending →" },
+  govTitle: { zh: "能力治理与清理提案", en: "Capability Governance" },
+  govSubtitle: { zh: "闲置能力清理与低频优化建议，处理后热力图自动刷新", en: "Idle cleanup and low-use tuning; the dashboard refreshes after each action" },
+  govRecTitle: { zh: "低频优化建议", en: "Low-use Suggestions" },
+  govRecIgnore: { zh: "忽略", en: "Ignore" },
+  govEmpty: { zh: "暂无待处理的治理提案", en: "No pending governance proposals" },
+  govLoading: { zh: "正在载入治理提案…", en: "Loading proposals…" },
+  govClose: { zh: "关闭", en: "Close" },
+  govLoadFailed: { zh: "治理提案载入失败", en: "Failed to load proposals" },
 } as const;
 
 export type WaveC3StringKey = keyof typeof WAVE_C3_STRINGS;

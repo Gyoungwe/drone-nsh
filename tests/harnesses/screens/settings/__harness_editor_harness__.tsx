@@ -55,6 +55,7 @@ function createStatefulHarnessApi(opts: {
   projectSeal: HarnessSealState | "skipped";
   slowFirstProjectMs?: number;
   includeProjectHistory?: boolean;
+  missingProjectDir?: boolean;
 }): HarnessConfigApi {
   let version = 1;
   let globalOverride: HarnessOverridePayload = {
@@ -220,6 +221,9 @@ function createStatefulHarnessApi(opts: {
     get: async (params) => {
       getCount += 1;
       const cwd = params?.projectCwd ?? null;
+      if (opts.missingProjectDir && cwd) {
+        throw new Error(`ENOENT: no such file or directory, realpath '${cwd}'`);
+      }
       if (getCount === 1 && opts.slowFirstProjectMs && cwd !== "/lab/project-b") {
         await new Promise((resolve) => setTimeout(resolve, opts.slowFirstProjectMs));
       }
@@ -299,6 +303,7 @@ export default function HarnessEditorHarness() {
     slowFirstProjectMs?: number;
     includeProjectHistory?: boolean;
     enableSwitchControls?: boolean;
+    missingProjectDir?: boolean;
   };
 
   setLanguage(params.language ?? "zh");
@@ -315,6 +320,7 @@ export default function HarnessEditorHarness() {
     projectSeal: params.projectSeal ?? "ok",
     slowFirstProjectMs: params.slowFirstProjectMs,
     includeProjectHistory: params.includeProjectHistory,
+    missingProjectDir: params.missingProjectDir,
   });
 
   return (

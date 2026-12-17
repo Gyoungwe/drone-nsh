@@ -26,7 +26,8 @@ describe("Item #480: Translation & Summary model + Skills batch translation", ()
     expect(texts).toContain("单细胞 RNA-seq 质控与双细胞过滤。");
     expect(texts).toContain("蛋白质结构预测与 pLDDT 置信度评估。");
     expect(texts).toContain("已完成 3 条技能中文简介翻译并缓存");
-    expect(texts).toContain("7 次");
+    // Per-row usage chips were removed (#544 round 3); frequency lives in the usage heatmap.
+    expect(texts).not.toContain("7 次");
 
     // Click a translated skill to verify preview shows zh summary banner + original detailMarkdown
     await app.press("id:settings-skill-select-sk-1");

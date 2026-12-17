@@ -48,6 +48,7 @@ export interface ExtensionsSettingsScreenProps {
   onDefaultModelChange?: (ref: string) => void;
   onModelsChanged?: (models: ModelInfo[]) => void;
   onPreviewSkill?: (skill: SkillCatalogEntry) => void;
+  onOpenGovernance?: (onChanged: () => void) => void;
   onOpenMobilePreview?: () => void;
   activeProjectCwd?: string;
   initialUsageSelectedDate?: string | null;
@@ -304,6 +305,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
           client={props.client}
           contentWidth={contentWidth()}
           initialSelectedDate={props.initialUsageSelectedDate}
+          onOpenGovernance={props.onOpenGovernance}
           onUsageReset={() => {
             void props.client.settings.listSkills().then(
               (fresh) => skills.set(fresh),

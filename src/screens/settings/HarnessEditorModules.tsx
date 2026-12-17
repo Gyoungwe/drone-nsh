@@ -1,17 +1,12 @@
 import { effect, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import type { HarnessPromptFragment } from "../../client";
-import { EmptyState, fieldStyle, MetaTag, Switch, V2Button } from "../../primitives";
+import { fieldStyle, MetaTag, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { frameKeyAt, moveAliasTag } from "./harness-canvas-helpers";
 import {
-  countChars,
   exceedsMaxChars,
   HARNESS_MAX_ALIAS_CHARS,
   HARNESS_MAX_ALIASES_PER_DOMAIN,
-  HARNESS_MAX_PROMPT_FRAGMENTS,
-  HARNESS_PROMPT_MAX_CHARS,
-  nextPromptFragmentId,
-  validatePromptFragment,
 } from "./harness-helpers";
 import { harnessT } from "./harness-strings";
 
@@ -22,160 +17,16 @@ const rowStyle = {
   gap: 8,
 } as const;
 
-export function PromptFragmentsEditor(props: {
-  fragments: HarnessPromptFragment[];
-  readOnly: boolean;
-  onChange: (next: HarnessPromptFragment[]) => void;
-}) {
-  const update = (index: number, patch: Partial<HarnessPromptFragment>) => {
-    if (props.readOnly) return;
-    props.onChange(
-      props.fragments.map((item, pos) => (pos === index ? { ...item, ...patch } : item)),
-    );
-  };
-
-  const remove = (index: number) => {
-    if (props.readOnly) return;
-    props.onChange(props.fragments.filter((_, pos) => pos !== index));
-  };
-
-  const add = () => {
-    if (props.readOnly || props.fragments.length >= HARNESS_MAX_PROMPT_FRAGMENTS) return;
-    props.onChange([
-      ...props.fragments,
-      { id: nextPromptFragmentId(props.fragments), title: "", content: "", enabled: true },
-    ]);
-  };
-
-  return (
-    <View style={{ gap: 10 }}>
-      <If when={props.fragments.length === 0}>
-        <EmptyState density="compact" title={harnessT("fragmentEmpty")} />
-      </If>
-
-      <Each of={props.fragments} key={(_, index) => index}>
-        {(item, index) => {
-          const charCount = () => countChars(item().content);
-          const err = () => validatePromptFragment(item(), props.fragments);
-          return (
-            <View
-              testID={`harness-fragment-card-${index()}`}
-              style={{
-                padding: 10,
-                borderRadius: RADIUS.control,
-                borderWidth: 1,
-                borderColor: err() ? palette().warn : palette().border,
-                backgroundColor: palette().canvas,
-                gap: 8,
-              }}
-            >
-              <View style={{ ...rowStyle, justifyContent: "space-between" }}>
-                <View style={rowStyle}>
-                  <Switch
-                    testID={`harness-fragment-toggle-${index()}`}
-                    checked={item().enabled}
-                    disabled={props.readOnly}
-                    accessibilityLabel={harnessT("fragmentEnabledAria")}
-                    onCheckedChange={(enabled) => update(index(), { enabled })}
-                  />
-                  <Text
-                    testID={`harness-fragment-chars-${index()}`}
-                    style={{
-                      fontSize: 11,
-                      fontVariant: [...TYPOGRAPHY.tabularNums],
-                      color:
-                        exceedsMaxChars(item().content, HARNESS_PROMPT_MAX_CHARS)
-                          ? palette().destructive
-                          : palette().inkMuted,
-                    }}
-                  >
-                    {`${charCount()} / ${HARNESS_PROMPT_MAX_CHARS}`}
-                  </Text>
-                </View>
-                <If when={!props.readOnly}>
-                  <V2Button
-                    testID={`harness-fragment-delete-${index()}`}
-                    variant="ghost"
-                    size="xs"
-                    onPress={() => remove(index())}
-                  >
-                    {harnessT("fragmentDelete")}
-                  </V2Button>
-                </If>
-              </View>
-
-              <Input
-                testID={`harness-fragment-id-${index()}`}
-                value={item().id}
-                disabled={props.readOnly}
-                placeholder={harnessT("fragmentIdPlaceholder")}
-                style={fieldStyle({ density: "compact" })}
-                onChange={(e) => update(index(), { id: e.value })}
-              />
-              <Input
-                testID={`harness-fragment-title-${index()}`}
-                value={item().title}
-                disabled={props.readOnly}
-                placeholder={harnessT("fragmentTitlePlaceholder")}
-                style={fieldStyle({ density: "compact" })}
-                onChange={(e) => update(index(), { title: e.value })}
-              />
-              <Input
-                testID={`harness-fragment-content-${index()}`}
-                multiline={true}
-                value={item().content}
-                disabled={props.readOnly}
-                placeholder={harnessT("fragmentContentPlaceholder")}
-                style={{ ...fieldStyle({ multiline: true }), height: 96 }}
-                onChange={(e) => update(index(), { content: e.value })}
-              />
-
-              <If when={err() !== null}>
-                <Text
-                  testID={`harness-fragment-err-${index()}`}
-                  style={{ fontSize: 11, color: palette().warn }}
-                >
-                  {err() === "tooLong"
-                    ? harnessT("fragmentErrTooLong")
-                    : err() === "invalidId"
-                      ? harnessT("fragmentErrInvalidId")
-                      : err() === "titleTooLong"
-                        ? harnessT("fragmentErrTitleTooLong")
-                        : err() === "duplicate"
-                          ? harnessT("fragmentErrDuplicate")
-                          : harnessT("fragmentErrEmpty")}
-                </Text>
-              </If>
-            </View>
-          );
-        }}
-      </Each>
-
-      <If when={!props.readOnly}>
-        <V2Button
-          testID="harness-fragment-add"
-          variant="secondary"
-          size="sm"
-          disabled={props.fragments.length >= HARNESS_MAX_PROMPT_FRAGMENTS}
-          onPress={add}
-        >
-          {harnessT("fragmentAdd")}
-        </V2Button>
-      </If>
-      <If when={props.fragments.length >= HARNESS_MAX_PROMPT_FRAGMENTS}>
-        <Text testID="harness-fragment-limit" style={{ fontSize: 11, color: palette().inkMuted }}>
-          {harnessT("fragmentLimitReached")}
-        </Text>
-      </If>
-    </View>
-  );
-}
-
 function DomainAliasRow(props: {
   domain: string;
   tags: string[];
   disabled: boolean;
   resetKey: number;
+  dropTarget: boolean;
+  draggingTag: string | null;
+  onLayout: (y: number, height: number) => void;
+  onDragTagStart: (tag: string) => void;
+  onDragTagEnd: (tag: string, cancelled: boolean, translationY: number) => void;
   onChange: (tags: string[]) => void;
 }) {
   const input = signal("");
@@ -199,12 +50,13 @@ function DomainAliasRow(props: {
   return (
     <View
       testID={`harness-alias-domain-${props.domain}`}
+      onLayout={(e) => props.onLayout(e.bounds.origin.y, e.bounds.size.height)}
       style={{
         padding: 10,
         borderRadius: RADIUS.control,
         borderWidth: 1,
-        borderColor: palette().border,
-        backgroundColor: palette().canvas,
+        borderColor: props.dropTarget ? palette().primary : palette().border,
+        backgroundColor: props.dropTarget ? palette().surfaceSubtle : palette().canvas,
         gap: 8,
       }}
     >
@@ -227,17 +79,24 @@ function DomainAliasRow(props: {
         <View style={rowStyle}>
           <Each of={props.tags} key={(tag) => tag}>
             {(tag) => (
-              <MetaTag
-                testID={`harness-alias-tag-${props.domain}-${tag()}`}
-                tone="accent"
-                onPress={
-                  props.disabled
-                    ? undefined
-                    : () => props.onChange(props.tags.filter((item) => item !== tag()))
-                }
+              <View
+                testID={`harness-alias-drag-${props.domain}-${tag()}`}
+                onPanStart={() => { if (!props.disabled) props.onDragTagStart(tag()); }}
+                onPanEnd={(e) => props.onDragTagEnd(tag(), e.cancelled, e.translation.y)}
+                style={{ opacity: props.draggingTag === tag() ? 0.5 : 1 }}
               >
-                {props.disabled ? tag() : `${tag()} ×`}
-              </MetaTag>
+                <MetaTag
+                  testID={`harness-alias-tag-${props.domain}-${tag()}`}
+                  tone="accent"
+                  onPress={
+                    props.disabled
+                      ? undefined
+                      : () => props.onChange(props.tags.filter((item) => item !== tag()))
+                  }
+                >
+                  {props.disabled ? tag() : `${tag()} ×`}
+                </MetaTag>
+              </View>
             )}
           </Each>
         </View>
@@ -288,8 +147,40 @@ export function DomainAliasesEditor(props: {
   resetKey: number;
   onChange: (next: Record<string, string[]>) => void;
 }) {
+  const frames = signal<Record<string, { y: number; height: number }>>({});
+  const drag = signal<{ tag: string; from: string } | null>(null);
+  const pointerY = signal<number | null>(null);
+  const target = () => {
+    const y = pointerY();
+    return drag() && y !== null ? frameKeyAt(frames(), y) : null;
+  };
+  const recordFrame = (domain: string, y: number, height: number) => {
+    const prev = frames()[domain];
+    if (prev && Math.abs(prev.y - y) < 0.5 && Math.abs(prev.height - height) < 0.5) return;
+    frames.set({ ...frames(), [domain]: { y, height } });
+  };
+  const endDrag = (tag: string, from: string, cancelled: boolean, translationY: number) => {
+    const current = drag();
+    if (!current || current.tag !== tag || current.from !== from) return;
+    const f = frames()[from];
+    const y = pointerY() ?? (f ? f.y + f.height / 2 + translationY : null);
+    drag.set(null);
+    pointerY.set(null);
+    if (cancelled || y === null || props.readOnly) return;
+    const to = frameKeyAt(frames(), y);
+    if (!to || to === from) return;
+    props.onChange(moveAliasTag(props.aliases, tag, from, to));
+  };
+
   return (
-    <View style={{ gap: 10 }}>
+    <View
+      testID="harness-alias-lane"
+      onMouseMove={(e) => { if (drag() !== null) pointerY.set(e.position.y); }}
+      style={{ gap: 10 }}
+    >
+      <If when={!props.readOnly}>
+        <Text style={{ fontSize: 11, color: palette().inkSubtle }}>{harnessT("aliasDragHint")}</Text>
+      </If>
       <Each of={props.builtinDomainIds} key={(domain) => domain}>
         {(domain) => (
           <DomainAliasRow
@@ -297,6 +188,11 @@ export function DomainAliasesEditor(props: {
             tags={props.aliases[domain()] ?? []}
             disabled={props.readOnly}
             resetKey={props.resetKey}
+            dropTarget={drag() !== null && drag()!.from !== domain() && target() === domain()}
+            draggingTag={drag()?.from === domain() ? drag()!.tag : null}
+            onLayout={(y, height) => recordFrame(domain(), y, height)}
+            onDragTagStart={(tag) => drag.set({ tag, from: domain() })}
+            onDragTagEnd={(tag, cancelled, ty) => endDrag(tag, domain(), cancelled, ty)}
             onChange={(tags) => {
               const next = { ...props.aliases };
               if (tags.length > 0) next[domain()] = tags;

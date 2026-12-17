@@ -183,6 +183,7 @@ export function DockRegistryPanelContent(props: {
           onDefaultModelChange={app.selectModel}
           onModelsChanged={app.handleModelsChanged}
           onPreviewSkill={app.openSkillPreview}
+          onOpenGovernance={app.openGovernanceInspector}
           activeProjectCwd={app.activeCwd()}
         />,
       );

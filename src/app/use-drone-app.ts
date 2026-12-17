@@ -1,4 +1,4 @@
-import { effect, signal, untracked } from "nsh";
+import { batch, effect, signal, untracked } from "nsh";
 import {
   createDroneClient,
   type AccountQuotaSnapshot,
@@ -348,6 +348,14 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     chatWithBot: sessionActions.chatWithBot,
     openJobLogInspector: knowledgeInspector.openJobLogInspector,
     openSkillPreview: knowledgeInspector.openSkillPreview,
+    openGovernanceInspector: (onChanged?: () => void) => {
+      if (botDocClosingBlocked()) return;
+      batch(() => {
+        previewArtifact.set(null);
+        customInspector.set({ kind: "governance", onChanged });
+        inspectorOpen.set(true);
+      });
+    },
     closeCustomInspector: knowledgeInspector.closeCustomInspector,
     openCommandPalette: () => commandOpen.set(true),
     closeCommandPalette: () => commandOpen.set(false),

@@ -8,7 +8,8 @@ import type {
 } from "../../client";
 import { CardFrame, fieldStyle, MetaTag, Segmented, Switch, V2Button } from "../../primitives";
 import { palette } from "../../theme";
-import { DomainAliasesEditor, PromptFragmentsEditor } from "./HarnessEditorModules";
+import { DomainAliasesEditor } from "./HarnessEditorModules";
+import { HarnessRuleLane } from "./HarnessRuleLane";
 import {
   exceedsMaxChars,
   HARNESS_MAX_CUSTOM_NOTE_CHARS,
@@ -78,7 +79,7 @@ export function HarnessEditorPane(props: HarnessEditorPaneProps) {
       <Text style={{ fontSize: 12, color: palette().inkMuted }}>{moduleMeta().hint}</Text>
 
       <If when={props.moduleId === "promptFragments"}>
-        <PromptFragmentsEditor
+        <HarnessRuleLane
           fragments={props.draft.promptFragments ?? []}
           readOnly={props.readOnly}
           onChange={(promptFragments) => props.onPatchDraft({ promptFragments })}
