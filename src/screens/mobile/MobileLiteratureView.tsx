@@ -144,7 +144,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
             <V2Button
               testID="mobile-lit-open-source"
               variant="secondary"
-              size="xs"
+              size="sm"
               onPress={() => void handleOpenSource()}
             >
               {isZh() ? "打开原文" : "Open Source"}
@@ -241,6 +241,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
                   <Input
                     testID="mobile-lit-ask-input"
                     value={question()}
+                    returnKeyType="send" 
                     onChange={(e) => question.set(e.value)}
                     onSubmit={() => void handleAsk()}
                     placeholder={isZh() ? "问问这篇论文的核心方法或结论…" : "Ask about methods or findings…"}
@@ -300,6 +301,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
             <Input
               testID="mobile-lit-search"
               value={query()}
+              returnKeyType="search" 
               onChange={(e) => { query.set(e.value); visibleLimit.set(80); }}
               placeholder={isZh() ? "搜索标题、期刊或年份…" : "Search papers…"}
               style={fieldStyle({ density: "compact" })}

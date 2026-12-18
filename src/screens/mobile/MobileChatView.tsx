@@ -567,6 +567,7 @@ export function MobileChatView(props: MobileChatViewProps) {
             <Input
               testID="mobile-chat-input"
               value={draft()}
+              returnKeyType="send"
               onChange={(e) => draft.set(e.value)}
               onSubmit={() => void handleSend()}
               placeholder={isZh() ? "输入研究指令…" : "Message Drone…"}
@@ -580,7 +581,7 @@ export function MobileChatView(props: MobileChatViewProps) {
             <V2Button
               testID="mobile-chat-stop-btn"
               variant="destructive"
-              size="md"
+              size="touch"
               onPress={() => void handleStop()}
             >
               {isZh() ? "停止" : "Stop"}
@@ -590,7 +591,7 @@ export function MobileChatView(props: MobileChatViewProps) {
             <V2Button
               testID="mobile-chat-send-btn"
               variant="primary"
-              size="md"
+              size="touch"
               disabled={sending() || !draft().trim()}
               onPress={() => void handleSend()}
             >

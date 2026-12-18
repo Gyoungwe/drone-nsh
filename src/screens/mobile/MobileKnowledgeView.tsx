@@ -363,6 +363,7 @@ export function MobileKnowledgeView(props: MobileKnowledgeViewProps) {
             <Input
               testID="mobile-knowledge-search"
               value={query()}
+              returnKeyType="search"
               onChange={(e) => query.set(e.value)}
               placeholder={
                 segment() === "notes"
