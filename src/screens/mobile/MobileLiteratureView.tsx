@@ -164,7 +164,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
                   }}
                 />
                 <MetaTag>{verificationLabel(selectedPaper()!.verification, isZh())}</MetaTag>
-                <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
                   {[selectedPaper()!.year, selectedPaper()!.journal?.trim()].filter(Boolean).join(" · ")}
                 </Text>
               </View>
@@ -247,15 +247,17 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
                     style={fieldStyle({ density: "compact" })}
                   />
                 </View>
-                <V2Button
-                  testID="mobile-lit-ask-btn"
-                  variant="primary"
-                  size="sm"
-                  disabled={asking() || !question().trim()}
-                  onPress={() => void handleAsk()}
-                >
-                  {asking() ? "…" : isZh() ? "提问" : "Ask"}
-                </V2Button>
+                <View style={{ minWidth: 62, flexShrink: 0 }}>
+                  <V2Button
+                    testID="mobile-lit-ask-btn"
+                    variant="primary"
+                    size="sm"
+                    disabled={asking() || !question().trim()}
+                    onPress={() => void handleAsk()}
+                  >
+                    {asking() ? "…" : isZh() ? "提问" : "Ask"}
+                  </V2Button>
+                </View>
               </View>
               <If when={answerText() !== null}>
                 <View
@@ -355,6 +357,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
                         minWidth: 0,
                         fontSize: TYPOGRAPHY.fontSize.xs,
                         color: palette().inkMuted,
+                        fontVariant: [...TYPOGRAPHY.tabularNums],
                         numberOfLines: 1,
                         textOverflow: "ellipsis",
                       }}

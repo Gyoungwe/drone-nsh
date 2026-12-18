@@ -122,7 +122,7 @@ export function Checkbox(props: CheckboxProps) {
         <Text
           style={{
             fontSize: 12,
-            fontWeight: props.checked ? "600" : "400",
+            fontWeight: "500",
             color: props.checked ? palette().ink : palette().inkMuted,
           }}
         >

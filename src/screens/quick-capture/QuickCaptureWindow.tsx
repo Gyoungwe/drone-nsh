@@ -195,16 +195,19 @@ export function QuickCaptureWindow(props: QuickCaptureWindowProps) {
         }}
       />
 
-      <If when={Boolean(errorText())}>
-        <Text testID="quick-capture-error" style={{ fontSize: scaledFontSize(11.5), color: palette().warn }}>
-          {errorText() ?? ""}
-        </Text>
-      </If>
-
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <Text style={{ fontSize: scaledFontSize(11), color: palette().inkSubtle }}>
-          {isZh() ? "自动识别 DOI · 一键入库或后台研究" : "Auto-detects DOI · Save or ask in background"}
-        </Text>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 32 }}>
+        <If
+          when={Boolean(errorText())}
+          else={
+            <Text style={{ flex: 1, minWidth: 0, fontSize: scaledFontSize(11), color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+              {isZh() ? "自动识别 DOI · 一键入库或后台研究" : "Auto-detects DOI · Save or ask in background"}
+            </Text>
+          }
+        >
+          <Text testID="quick-capture-error" style={{ flex: 1, minWidth: 0, fontSize: scaledFontSize(11.5), color: palette().warn, numberOfLines: 1, textOverflow: "ellipsis" }}>
+            {errorText() ?? ""}
+          </Text>
+        </If>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <V2Button
             testID="quick-capture-save-kb"

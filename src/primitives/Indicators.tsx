@@ -115,7 +115,7 @@ export function FilterPillGroup(props: FilterPillGroupProps) {
             <Text
               style={{
                 fontSize: 11,
-                fontWeight: item().active ? "600" : "400",
+                fontWeight: "500",
                 color: item().active ? palette().primaryForeground : palette().inkMuted,
               }}
             >
