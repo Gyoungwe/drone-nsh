@@ -294,7 +294,7 @@ export function ToastHost(props: ToastHostProps = {}) {
                         </View>
                       </If>
                     </View>
-                    <Button testID={`drone-toast-close-${entry().id}`} accessibilityLabel="Dismiss notification" onPress={() => droneToast.dismiss(entry().id)} style={{ padding: 4, borderRadius: RADIUS.tag, flexShrink: 0 }}>
+                    <Button testID={`drone-toast-close-${entry().id}`} accessibilityLabel="Dismiss notification" onPress={() => droneToast.dismiss(entry().id)} style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center", borderRadius: RADIUS.tag, flexShrink: 0, ...motionTransition("transform", "micro") }} hoverStyle={{ backgroundColor: palette().surfaceHover }} activeStyle={{ transform: [{ scale: 0.94 }] }}>
                       <UiIcon name="x" size={12} color={palette().inkSubtle} strokeWidth={1.8} />
                     </Button>
                   </Toast>

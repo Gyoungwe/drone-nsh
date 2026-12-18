@@ -1,5 +1,6 @@
 import { Text, View, type JSX } from "nsh";
 import { Button, Toggle, ToggleGroup } from "nsh/base";
+import { motionTransition } from "../motion";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 
 export type StatusTone = "ok" | "idle" | "err" | "working" | "warn";
@@ -110,7 +111,10 @@ export function FilterPillGroup(props: FilterPillGroupProps) {
               alignItems: "center",
               gap: 5,
               opacity: item().disabled ? 0.45 : 1,
+              ...motionTransition("transform", "micro"),
             }}
+            activeStyle={item().disabled ? undefined : { transform: [{ scale: 0.97 }] }}
+            hoverStyle={!item().disabled && !item().active ? { backgroundColor: palette().surfaceHover } : undefined}
           >
             <Text
               style={{
@@ -171,7 +175,10 @@ export function ActionChip(props: ActionChipProps) {
         alignItems: "center",
         gap: 5,
         opacity: props.disabled ? 0.45 : 1,
+        ...motionTransition("transform", "micro"),
       }}
+      activeStyle={props.disabled ? undefined : { transform: [{ scale: 0.97 }] }}
+      hoverStyle={props.disabled ? undefined : { backgroundColor: palette().surfaceHover }}
     >
       {props.icon}
       <Text style={{ fontSize: 11, fontWeight: "500", color: palette().ink }}>{props.label}</Text>
@@ -236,7 +243,7 @@ export function MetaTag(props: MetaTagProps) {
 
   if (props.onPress) {
     return (
-      <Button testID={props.testID} onPress={props.onPress} style={{ flexShrink: 0 }}>
+      <Button testID={props.testID} onPress={props.onPress} style={{ flexShrink: 0, ...motionTransition("transform", "micro") }} activeStyle={{ transform: [{ scale: 0.96 }] }}>
         {inner}
       </Button>
     );

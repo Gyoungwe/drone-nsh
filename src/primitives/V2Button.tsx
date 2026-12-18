@@ -118,7 +118,7 @@ export function V2Button(props: V2ButtonProps) {
       style={{ ...containerStyle(), ...pressTransition() }}
       activeStyle={pressStyle()}
       hoverStyle={
-        variant() === "ghost" && !props.disabled
+        (variant() === "ghost" || variant() === "secondary") && !props.disabled
           ? { backgroundColor: palette().surfaceHover }
           : undefined
       }
