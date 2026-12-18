@@ -107,3 +107,12 @@ test("resolveProviderLogoKey returns null and providerFallbackInitial computes c
   expect(providerFallbackInitial("", "科研中转")).toBe("科");
   expect(providerFallbackInitial("", "")).toBe("?");
 });
+
+test("providerFallbackInitial handles grapheme clusters, accented Latin, Kana, and leading emoji without surrogate corruption", () => {
+  expect(providerFallbackInitial("", "Ólafur LLM")).toBe("Ó");
+  expect(providerFallbackInitial("", "Đặng Lab")).toBe("Đ");
+  expect(providerFallbackInitial("", "さくらLLM")).toBe("さ");
+  expect(providerFallbackInitial("", "🦊 Fox Proxy")).toBe("F");
+  expect(providerFallbackInitial("", "🦊")).toBe("🦊");
+  expect(providerFallbackInitial("", "   ")).toBe("?");
+});

@@ -225,10 +225,26 @@ export function resolveProviderLogoKey(providerId?: string | null): ProviderLogo
   return null;
 }
 
-/** Extract a clean single uppercase glyph for the monochrome fallback badge. */
+const GRAPHEME_SEG =
+  typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : null;
+
+function splitGraphemes(input: string): string[] {
+  if (!input) return [];
+  if (GRAPHEME_SEG) return Array.from(GRAPHEME_SEG.segment(input), (s) => s.segment);
+  return Array.from(input);
+}
+
+/** Extract a clean single uppercase grapheme glyph for the monochrome fallback badge. */
 export function providerFallbackInitial(providerId?: string | null, name?: string | null): string {
-  const source = (name?.trim() || providerId?.trim() || "?").replace(/^[^a-zA-Z0-9\u4e00-\u9fff]+/, "");
-  return (source[0] ?? "?").toUpperCase();
+  const raw = (name?.trim() || providerId?.trim() || "").trim();
+  if (!raw) return "?";
+  const clusters = splitGraphemes(raw);
+  const wordGlyph = clusters.find((g) => /[\p{L}\p{N}]/u.test(g));
+  if (wordGlyph) return wordGlyph.toLocaleUpperCase();
+  const visibleGlyph = clusters.find((g) => g.trim().length > 0 && !/^[\p{P}\p{S}]$/u.test(g)) ?? clusters.find((g) => g.trim().length > 0);
+  return visibleGlyph ? visibleGlyph.toLocaleUpperCase() : "?";
 }
 
 export interface ProviderLogoProps {

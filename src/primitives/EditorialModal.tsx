@@ -67,9 +67,9 @@ export function EditorialModal(props: EditorialModalProps) {
       style={modalStyle(maxWidth)}
     >
       <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
-        <View style={{ flex: 1, gap: 4 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Text style={{ fontSize: 16, fontWeight: "600", color: palette().ink }}>{props.title}</Text>
+        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
+            <Text style={{ fontSize: 16, fontWeight: "600", color: palette().ink, flexShrink: 1, minWidth: 0, numberOfLines: 2, textOverflow: "ellipsis" }}>{props.title}</Text>
             <If when={Boolean(props.badgeText)}>
               <View
                 style={{
@@ -78,6 +78,7 @@ export function EditorialModal(props: EditorialModalProps) {
                   borderColor: palette().border,
                   paddingHorizontal: 6,
                   paddingVertical: 2,
+                  flexShrink: 0,
                 }}
               >
                 <Text testID={props.badgeTestID} style={{ fontSize: 11, color: palette().inkMuted }}>{props.badgeText}</Text>
@@ -189,7 +190,7 @@ export function EditorialSheet(props: EditorialSheetProps) {
             borderBottomColor: palette().border,
           }}
         >
-          <Text style={{ fontSize: 16, fontWeight: "600", color: palette().ink }}>
+          <Text style={{ flex: 1, minWidth: 0, fontSize: 16, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
             {props.title ?? ""}
           </Text>
           <If when={Boolean(props.onClose)}>

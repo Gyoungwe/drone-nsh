@@ -34,6 +34,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
   const records = signal<LiteratureRecord[]>([]);
   const loading = signal(false);
   const query = signal("");
+  const visibleLimit = signal(80);
   const selectedPaper = signal<LiteratureRecord | null>(null);
   const question = signal("");
   const asking = signal(false);
@@ -152,26 +153,29 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
 
           <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: 16, gap: 14 }}>
             <View style={{ gap: 6 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
                 <View
                   style={{
                     width: 8,
                     height: 8,
                     borderRadius: RADIUS.pill,
                     backgroundColor: verificationColor(selectedPaper()!.verification),
+                    flexShrink: 0,
                   }}
                 />
                 <MetaTag>{verificationLabel(selectedPaper()!.verification, isZh())}</MetaTag>
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-                  {selectedPaper()!.year} · {selectedPaper()!.journal}
+                <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                  {[selectedPaper()!.year, selectedPaper()!.journal?.trim()].filter(Boolean).join(" · ")}
                 </Text>
               </View>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "700", color: palette().ink, lineHeight: 24 }}>
-                {selectedPaper()!.title}
+                {selectedPaper()!.title.trim() || (isZh() ? "未命名文献" : "Untitled Paper")}
               </Text>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
-                {selectedPaper()!.authors}
-              </Text>
+              <If when={Boolean(selectedPaper()!.authors?.trim())}>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
+                  {selectedPaper()!.authors}
+                </Text>
+              </If>
             </View>
 
             <If when={sourceNotice() !== null}>
@@ -294,7 +298,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
             <Input
               testID="mobile-lit-search"
               value={query()}
-              onChange={(e) => query.set(e.value)}
+              onChange={(e) => { query.set(e.value); visibleLimit.set(80); }}
               placeholder={isZh() ? "搜索标题、期刊或年份…" : "Search papers…"}
               style={fieldStyle({ density: "compact" })}
             />
@@ -317,7 +321,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
               </View>
             </If>
 
-            <Each of={filtered()} key={(r) => r.id}>
+            <Each of={filtered().slice(0, visibleLimit())} key={(r) => r.id}>
               {(r) => (
                 <Button
                   testID={`mobile-lit-card-${r().id}`}
@@ -337,12 +341,12 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
                       fontSize: TYPOGRAPHY.fontSize.md,
                       fontWeight: "600",
                       color: palette().ink,
-                      lineHeight: 20,
+                      lineHeight: 21,
                       numberOfLines: 2,
                       textOverflow: "ellipsis",
                     }}
                   >
-                    {r().title}
+                    {r().title.trim() || (isZh() ? "未命名文献" : "Untitled Paper")}
                   </Text>
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                     <Text
@@ -355,7 +359,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
                         textOverflow: "ellipsis",
                       }}
                     >
-                      {r().year} · {r().journal}
+                      {[r().year, r().journal?.trim()].filter(Boolean).join(" · ")}
                     </Text>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
                       <View
@@ -374,6 +378,18 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
                 </Button>
               )}
             </Each>
+            <If when={filtered().length > visibleLimit()}>
+              <V2Button
+                testID="mobile-lit-load-more"
+                variant="secondary"
+                size="touch"
+                onPress={() => visibleLimit.update((n) => n + 100)}
+              >
+                {isZh()
+                  ? `显示更多文献（剩余 ${(filtered().length - visibleLimit()).toLocaleString("en-US")} 篇）`
+                  : `Show more (${(filtered().length - visibleLimit()).toLocaleString("en-US")} remaining)`}
+              </V2Button>
+            </If>
           </Scroll>
         </View>
       </If>

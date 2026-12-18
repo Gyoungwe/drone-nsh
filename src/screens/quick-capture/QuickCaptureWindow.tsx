@@ -152,17 +152,17 @@ export function QuickCaptureWindow(props: QuickCaptureWindowProps) {
         gap: 10,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
           <UiIcon name="sparkles" size={14} color={palette().primary} strokeWidth={1.7} />
-          <Text style={{ fontSize: scaledFontSize(13), fontWeight: "600", color: palette().ink }}>
+          <Text style={{ fontSize: scaledFontSize(13), fontWeight: "600", color: palette().ink, flexShrink: 0 }}>
             {isZh() ? "Drone 全局快捕" : "Drone Quick Capture"}
           </Text>
           <If when={Boolean(props.activeProjectName)}>
-            <MetaTag>{props.activeProjectName ?? ""}</MetaTag>
+            <MetaTag>{(props.activeProjectName ?? "").length > 26 ? `${(props.activeProjectName ?? "").slice(0, 25)}…` : (props.activeProjectName ?? "")}</MetaTag>
           </If>
           <If when={Boolean(detectedDoi())}>
-            <MetaTag>{`DOI ${detectedDoi()}`}</MetaTag>
+            <MetaTag>{`DOI ${(detectedDoi() ?? "").length > 28 ? `${(detectedDoi() ?? "").slice(0, 27)}…` : (detectedDoi() ?? "")}`}</MetaTag>
           </If>
         </View>
         <V2Button

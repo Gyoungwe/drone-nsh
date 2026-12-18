@@ -253,21 +253,31 @@ export interface CountBadgeProps {
 /**
  * Pill numeric badge (`999px` radius + `tabular-nums`).
  */
+export function formatBadgeCount(count: number): { display: string; full: string } {
+  const safe = typeof count === "number" && Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+  const full = safe.toLocaleString("en-US");
+  const display = safe > 999 ? "999+" : String(safe);
+  return { display, full };
+}
+
 export function CountBadge(props: CountBadgeProps) {
-  const isWarn = props.tone === "warn";
+  const isWarn = () => props.tone === "warn";
+  const formatted = () => formatBadgeCount(props.count);
   return (
     <View
       testID={props.testID}
+      accessibilityLabel={formatted().full}
       style={{
         minWidth: 18,
         height: 18,
         paddingHorizontal: 6,
         borderRadius: RADIUS.pill,
-        backgroundColor: isWarn ? palette().warnSurface : palette().surfaceSubtle,
+        backgroundColor: isWarn() ? palette().warnSurface : palette().surfaceSubtle,
         borderWidth: 1,
-        borderColor: isWarn ? palette().warn : palette().border,
+        borderColor: isWarn() ? palette().warn : palette().border,
         alignItems: "center",
         justifyContent: "center",
+        flexShrink: 0,
       }}
     >
       <Text
@@ -275,10 +285,10 @@ export function CountBadge(props: CountBadgeProps) {
           fontSize: 10,
           fontWeight: "600",
           fontVariant: [...TYPOGRAPHY.tabularNums],
-          color: isWarn ? palette().warn : palette().inkMuted,
+          color: isWarn() ? palette().warn : palette().inkMuted,
         }}
       >
-        {String(props.count)}
+        {formatted().display}
       </Text>
     </View>
   );
