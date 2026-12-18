@@ -15,11 +15,11 @@ export interface IconSwapProps {
   testID?: string;
 }
 
-const OUT_SCALE = 0.85;
+const OUT_SCALE = 0.92;
 
 /**
  * Two-slot icon cross-fade in a fixed box: incoming opacity 0→1 + scale
- * 0.85→1, outgoing the reverse, both on `snap`; the outgoing layer unmounts
+ * 0.92→1, outgoing the reverse, both on `snap`; the outgoing layer unmounts
  * once its exit finishes. A third rapid swap reuses the fading slot from
  * where it is (velocity kept). Key-repeat bursts (<90ms) land at once.
  * Reduced motion: NSH lands every play at once.
