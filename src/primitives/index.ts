@@ -32,6 +32,7 @@ export {
   ActionChip,
   CountBadge,
   FilterPillGroup,
+  formatBadgeCount,
   MetaTag,
   StatusChip,
   type ActionChipProps,

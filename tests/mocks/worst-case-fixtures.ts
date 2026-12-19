@@ -213,7 +213,7 @@ export function buildBreakUiMockDataset(mode: Exclude<BreakUiDatasetMode, "demo"
     },
     {
       id: "sess-worst-4",
-      title: "👩‍🏽‍💻 Priya · نور الهدى عبد الرحمن · 王秀英",
+      title: "👩🏽‍💻 Priya · نور الهدى عبد الرحمن · 王秀英",
       cwd: "/research/rtl-cjk",
       botId: "mantis",
       updatedAt: now - 720_000,

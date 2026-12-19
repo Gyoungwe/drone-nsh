@@ -3,7 +3,7 @@ import { splitGraphemes, truncateGraphemes } from "./graphemes";
 import { formatBadgeCount } from "./Indicators";
 
 test("splitGraphemes keeps ZWJ, flag and combining sequences whole", () => {
-  expect(splitGraphemes("👩‍🏽‍💻ab")).toEqual(["👩‍🏽‍💻", "a", "b"]);
+  expect(splitGraphemes("👩🏽‍💻ab")).toEqual(["👩🏽‍💻", "a", "b"]);
   expect(splitGraphemes("🇨🇳🇺🇸x")).toEqual(["🇨🇳", "🇺🇸", "x"]);
   expect(splitGraphemes("é")).toEqual(["é"]);
   expect(splitGraphemes("")).toEqual([]);
@@ -11,7 +11,7 @@ test("splitGraphemes keeps ZWJ, flag and combining sequences whole", () => {
 
 test("truncateGraphemes cuts on cluster boundaries with a trailing ellipsis", () => {
   expect(truncateGraphemes("short", 26)).toBe("short");
-  expect(truncateGraphemes("👩‍🏽‍💻👩‍🏽‍💻👩‍🏽‍💻👩‍🏽‍💻", 3)).toBe("👩‍🏽‍💻👩‍🏽‍💻…");
+  expect(truncateGraphemes("👩🏽‍💻👩🏽‍💻👩🏽‍💻👩🏽‍💻", 3)).toBe("👩🏽‍💻👩🏽‍💻…");
   expect(truncateGraphemes("Konstantin Oberhauser-Wettstein — 跨洲际多中心临床单细胞队列", 26).length).toBeLessThan(40);
 });
 

@@ -7,6 +7,7 @@ import type {
   WorkspaceEntry,
 } from "../client";
 import { language } from "../i18n";
+import { truncateGraphemes } from "../primitives/graphemes";
 import { routeToUsageKey, trackUsageEvent } from "../lib/usage-telemetry";
 import type { ResearchComposerSubmitPayload } from "../screens/home";
 import { noteBody } from "../screens/knowledge/notes";
@@ -217,8 +218,7 @@ export function createAppSessionActions(
         state.selectedModelId.set(payload.modelId);
       });
       const rawTitle = payload.text.trim() || payload.attachments[0]?.name || "";
-      const title =
-        rawTitle.length > 42 ? `${rawTitle.slice(0, 42)}…` : (rawTitle || undefined);
+      const title = rawTitle ? truncateGraphemes(rawTitle, 43) : undefined;
       await createNewSession({
         title,
         home: payload,
@@ -371,7 +371,7 @@ export function createAppSessionActions(
       ? `请精读并核验文献《${paper.title}》（${paper.journal}, ${paper.year}, DOI: ${paper.doi}），提炼核心方法与可复现要点。`
       : `Critically review "${paper.title}" (${paper.journal}, ${paper.year}, DOI: ${paper.doi}) and extract reproducible methods.`;
     void createNewSession({
-      title: paper.title.length > 42 ? `${paper.title.slice(0, 42)}…` : paper.title,
+      title: truncateGraphemes(paper.title, 43),
       initialPrompt: prompt,
       botId: "dragonfly",
     });

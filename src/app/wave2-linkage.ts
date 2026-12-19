@@ -1,6 +1,7 @@
 import { signal } from "nsh";
 import type { DroneClient, LiteratureRecord, WorkspaceEntry } from "../client";
 import { language } from "../i18n";
+import { truncateGraphemes } from "../primitives/graphemes";
 import { droneToast } from "../primitives/ToastHost";
 import type { CommandEntityRef } from "../screens/command/command-catalog";
 import type { AskDronePaperContext, LiteratureNotice } from "../screens/literature/LiteratureDetailPane";
@@ -47,7 +48,7 @@ export function buildPaperPromptFromContext(
   return {
     prompt: lines.join("\n"),
     mention: { id: `paper:${paper.id}`, kind: "paper", label: title, path: pdfPath, subtitle: meta || undefined },
-    title: title.length > 42 ? `${title.slice(0, 42)}…` : title,
+    title: truncateGraphemes(title, 43),
   };
 }
 

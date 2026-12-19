@@ -2,7 +2,7 @@ import { Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
-import { CountBadge, EditorialSheet, fieldStyle, V2Button } from "../../primitives";
+import { CountBadge, EditorialSheet, fieldStyle, formatBadgeCount, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { sessionTitle } from "../conversation/layout";
 import {
@@ -168,6 +168,7 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
                               height: 7,
                               borderRadius: RADIUS.pill,
                               backgroundColor: palette().ok,
+                              flexShrink: 0,
                             }}
                           />
                           <Text
@@ -175,7 +176,7 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
                               flex: 1,
                               minWidth: 0,
                               fontSize: TYPOGRAPHY.fontSize.sm,
-                              fontWeight: active() ? "600" : "400",
+                              fontWeight: "500",
                               color: palette().ink,
                               numberOfLines: 1,
                               textOverflow: "ellipsis",
@@ -189,9 +190,10 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
                             fontSize: TYPOGRAPHY.fontSize.xs,
                             color: palette().inkSubtle,
                             fontVariant: [...TYPOGRAPHY.tabularNums],
+                            flexShrink: 0,
                           }}
                         >
-                          {String(s().messageCount)}
+                          {formatBadgeCount(s().messageCount).full}
                         </Text>
                       </Button>
                     );
@@ -214,6 +216,8 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
                     <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
                       <Text
                         style={{
+                          flexShrink: 1,
+                          minWidth: 0,
                           fontSize: TYPOGRAPHY.fontSize.xs,
                           fontWeight: "600",
                           color: palette().inkMuted,
@@ -266,7 +270,7 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
                               flex: 1,
                               minWidth: 0,
                               fontSize: TYPOGRAPHY.fontSize.sm,
-                              fontWeight: active() ? "600" : "400",
+                              fontWeight: "500",
                               color: palette().ink,
                               numberOfLines: 1,
                               textOverflow: "ellipsis",
@@ -279,9 +283,10 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
                               fontSize: TYPOGRAPHY.fontSize.xs,
                               color: palette().inkSubtle,
                               fontVariant: [...TYPOGRAPHY.tabularNums],
+                              flexShrink: 0,
                             }}
                           >
-                            {String(s().messageCount)}
+                            {formatBadgeCount(s().messageCount).full}
                           </Text>
                         </Button>
                       );
