@@ -3,6 +3,7 @@ import { Button } from "nsh/base";
 import type { LiteratureRecord, SessionSummary } from "../../client/types";
 import { language } from "../../i18n";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { formatBadgeCount } from "../../primitives";
 import { sessionTitle } from "../conversation/layout";
 
 export interface HomeLaunchCardsProps {
@@ -189,7 +190,7 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
                 fontVariant: [...TYPOGRAPHY.tabularNums],
               }}
             >
-              {isZh() ? `${props.paperCount} 篇` : `${props.paperCount} papers`}
+              {isZh() ? `${formatBadgeCount(props.paperCount ?? 0).full} 篇` : `${formatBadgeCount(props.paperCount ?? 0).full} papers`}
             </Text>
           </If>
         </View>

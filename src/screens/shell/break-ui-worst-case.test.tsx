@@ -12,6 +12,7 @@ test("break-ui desktop: worst-case, empty and 1,000-row datasets boot the workbe
     const text = app.texts().join("\n");
     expect(text).not.toContain("NaN");
     expect(text).not.toContain("undefined");
+    if (mode === "huge") expect(text).toMatch(/1,020 (篇|papers)/);
   }
 });
 
