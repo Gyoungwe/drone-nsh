@@ -1,6 +1,7 @@
-import { hostParams, mount, signal, Text, View } from "nsh";
+import { host, mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { DroneApp } from "../../../DroneApp";
+import { palette } from "../../../src/theme";
 import { createMockFixtureDriver, type BreakUiDatasetMode } from "../../mocks";
 
 const SEGMENTS: ReadonlyArray<readonly [BreakUiDatasetMode, string]> = [
@@ -12,8 +13,8 @@ const SEGMENTS: ReadonlyArray<readonly [BreakUiDatasetMode, string]> = [
 ];
 
 function BreakUiHarness() {
-  const params = hostParams<{ mode?: BreakUiDatasetMode }>();
-  const mode = signal<BreakUiDatasetMode>(params?.mode ?? "worst");
+  const params = (host.params ?? {}) as { mode?: BreakUiDatasetMode };
+  const mode = signal<BreakUiDatasetMode>(params.mode ?? "worst");
 
   return (
     <View style={{ flex: 1, width: "100%", height: "100%", position: "relative" }}>
@@ -45,9 +46,9 @@ function BreakUiHarness() {
             gap: 2,
             padding: 3,
             borderRadius: 999,
-            backgroundColor: "#E2E0DA",
+            backgroundColor: palette().surfaceSubtle,
             borderWidth: 1,
-            borderColor: "#C8C4B8",
+            borderColor: palette().border,
           }}
         >
           <Each of={SEGMENTS} key={(s) => s[0]}>
@@ -62,14 +63,14 @@ function BreakUiHarness() {
                     paddingHorizontal: 9,
                     paddingVertical: 4,
                     borderRadius: 999,
-                    backgroundColor: active() ? "#FFFFFF" : "transparent",
+                    backgroundColor: active() ? palette().surface : "transparent",
                   }}
                 >
                   <Text
                     style={{
                       fontSize: 11,
-                      fontWeight: active() ? "600" : "500",
-                      color: active() ? "#1C1B18" : "#5A574E",
+                      fontWeight: "600",
+                      color: active() ? palette().ink : palette().inkMuted,
                     }}
                   >
                     {seg()[1]}

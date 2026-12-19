@@ -28,6 +28,7 @@ export interface BreakUiMockDataset {
 
 export function buildBreakUiMockDataset(mode: Exclude<BreakUiDatasetMode, "demo">): BreakUiMockDataset {
   const now = Date.now();
+  const isoNow = new Date(now).toISOString();
   if (mode === "empty") {
     return {
       sessions: [],
@@ -71,7 +72,7 @@ export function buildBreakUiMockDataset(mode: Exclude<BreakUiDatasetMode, "demo"
           name: "Jo",
           cwd: "/research/one",
           sessionCount: 1,
-          updatedAt: now - 30_000,
+          trusted: true,
         },
       ],
       knowledgeTree: [
@@ -99,9 +100,11 @@ export function buildBreakUiMockDataset(mode: Exclude<BreakUiDatasetMode, "demo"
           targetPath: "notes/one.md",
           title: "Jo",
           summary: "1 pending update.",
+          proposalHash: "sha256:0000000000000001",
           status: "pending",
-          createdAt: now,
-          diffText: "--- a/notes/one.md\n+++ b/notes/one.md\n@@ -1 +1 @@\n-old\n+new",
+          createdAt: isoNow,
+          diffPreview: "--- a/notes/one.md\n+++ b/notes/one.md\n@@ -1 +1 @@\n-old\n+new",
+          proposedMarkdown: "# J\n\nnew",
         },
       ],
       memoryProposals: [],
@@ -116,6 +119,8 @@ export function buildBreakUiMockDataset(mode: Exclude<BreakUiDatasetMode, "demo"
           verification: "verified",
           abstractZh: "单条文献边界核验。",
           abstractEn: "Single item boundary check.",
+          previewKind: "pdf",
+          previewPath: "/research/papers/break-ui-stress.pdf",
         },
       ],
     };
@@ -140,6 +145,8 @@ export function buildBreakUiMockDataset(mode: Exclude<BreakUiDatasetMode, "demo"
       verification: i % 3 === 0 ? "verified" : i % 3 === 1 ? "pending" : "conflict",
       abstractZh: "千级文献滚动性能与渐进分页压测。",
       abstractEn: "1,000+ unpaginated rows stress benchmark.",
+      previewKind: "pdf",
+      previewPath: "/research/papers/break-ui-stress.pdf",
     }));
     return {
       sessions,
@@ -160,7 +167,7 @@ export function buildBreakUiMockDataset(mode: Exclude<BreakUiDatasetMode, "demo"
           name: "千级样本队列 (1,284 成员)",
           cwd: "/research/lung-gut-atlas",
           sessionCount: 1000,
-          updatedAt: now,
+          trusted: true,
         },
       ],
       knowledgeTree: Array.from({ length: 240 }, (_, i) => ({
@@ -244,14 +251,14 @@ export function buildBreakUiMockDataset(mode: Exclude<BreakUiDatasetMode, "demo"
         name: "Konstantin Oberhauser-Wettstein — 跨洲际多中心临床单细胞队列",
         cwd: "/Users/bartholomew.fitzgerald/northwind-industries-holdings/lung-gut-atlas-2026-v12",
         sessionCount: 1284,
-        updatedAt: now,
+        trusted: true,
       },
       {
         id: "proj-worst-2",
         name: "Jo",
         cwd: "/a",
         sessionCount: 1,
-        updatedAt: now - 100_000,
+        trusted: true,
       },
     ],
     knowledgeTree: [
@@ -287,9 +294,11 @@ export function buildBreakUiMockDataset(mode: Exclude<BreakUiDatasetMode, "demo"
         targetPath: "protocols/compound/contact.md",
         title: "Paramètres de confidentialité et de sécurité — Benachrichtigungseinstellungen",
         summary: "bartholomew.fitzgerald@northwind-industries-holdings.example.com 跨队列元数据审校提案。",
+        proposalHash: "sha256:9f8e7d6c5b4a4c3d",
         status: "pending",
-        createdAt: now,
-        diffText: "+bartholomew.fitzgerald@northwind-industries-holdings.example.com",
+        createdAt: isoNow,
+        diffPreview: "+bartholomew.fitzgerald@northwind-industries-holdings.example.com",
+        proposedMarkdown: "# 极端标识符\n\nbartholomew.fitzgerald@northwind-industries-holdings.example.com",
       },
     ],
     memoryProposals: [],
@@ -304,6 +313,8 @@ export function buildBreakUiMockDataset(mode: Exclude<BreakUiDatasetMode, "demo"
         verification: "conflict",
         abstractZh: "验证超长期刊名、多语言声调与无空格 URL https://example.com/papers/9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f 的排版边界。",
         abstractEn: "Stress test for long compound titles, stacked diacritics, and unbreakable strings.",
+        previewKind: "pdf",
+        previewPath: "/research/papers/break-ui-stress.pdf",
       },
       {
         id: "lit-worst-2",
@@ -315,13 +326,15 @@ export function buildBreakUiMockDataset(mode: Exclude<BreakUiDatasetMode, "demo"
         verification: "pending",
         abstractZh: "",
         abstractEn: "",
+        previewKind: "pdf",
+        previewPath: "/research/papers/break-ui-stress.pdf",
       },
     ],
     pendingPerm: {
       requestId: "perm-worst-1",
       sessionId: "sess-worst-1",
-      toolName: "ssh_exec",
-      summary: "ssh://bartholomew.fitzgerald@northwind-industries-holdings.example.com:2222/scratch/9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f/run_scvi_v12.sh",
+      action: "ssh_exec",
+      subject: "ssh://bartholomew.fitzgerald@northwind-industries-holdings.example.com:2222/scratch/9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f/run_scvi_v12.sh",
       risk: "high",
     },
     pendingAsk: {
@@ -331,13 +344,9 @@ export function buildBreakUiMockDataset(mode: Exclude<BreakUiDatasetMode, "demo"
       questions: [
         {
           id: "qw-1",
-          header: "Benachrichtigungseinstellungen",
-          question: "选择 Aleksandra Wiśniewska-Kowalczyk 队列整合参数：",
+          prompt: "Benachrichtigungseinstellungen — 选择 Aleksandra Wiśniewska-Kowalczyk 队列整合参数：",
           multiSelect: true,
-          options: [
-            { label: "scVI (n_latent=30) — Q3_Board_Deck_FINAL_v12_[approved].pdf", description: "保留稀有亚群" },
-            { label: "J", description: "单字符选项" },
-          ],
+          options: ["scVI (n_latent=30) — Q3_Board_Deck_FINAL_v12_[approved].pdf · 保留稀有亚群", "J"],
         },
       ],
     },
