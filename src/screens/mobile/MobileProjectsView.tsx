@@ -135,7 +135,7 @@ export function MobileProjectsView(props: MobileProjectsViewProps) {
                     {isZh() ? `${stats().count} 个会话` : `${stats().count} sessions`}
                   </Text>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                     {formatRecentTime(stats().latest, isZh())}
                   </Text>
                 </View>

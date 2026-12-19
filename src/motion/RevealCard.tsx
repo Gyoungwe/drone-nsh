@@ -6,7 +6,7 @@ export interface RevealCardProps {
   show: boolean;
   /** Axis of the small entrance offset (default "y"). */
   axis?: "x" | "y";
-  /** Entrance offset in points, clamped to 0..8 (default 4). */
+  /** Signed entrance offset in points, clamped to -8..8 (default 4). */
   distance?: number;
   /** Also animate the very first mount when `show` starts true (default false: first paint is never choreographed). */
   appear?: boolean;
@@ -24,7 +24,7 @@ export interface RevealCardProps {
  * withdrawn the moment `show` turns false. Reduced motion: NSH lands at once.
  */
 export function RevealCard(props: RevealCardProps) {
-  const distance = () => Math.max(0, Math.min(8, props.distance ?? 4));
+  const distance = () => Math.max(-8, Math.min(8, props.distance ?? 4));
   const channel = () => (props.axis === "x" ? "translateX" : "translateY");
   const initiallyShown = untracked(() => props.show);
   const appear = untracked(() => props.appear === true);

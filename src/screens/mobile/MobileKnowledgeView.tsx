@@ -292,7 +292,7 @@ export function MobileKnowledgeView(props: MobileKnowledgeViewProps) {
             <V2Button
               testID="mobile-note-reader-back"
               variant="ghost"
-              size="sm"
+              size="sm" touchSlop
               onPress={() => activeDoc.set(null)}
             >
               {isZh() ? "← 笔记" : "← Notes"}
@@ -363,6 +363,7 @@ export function MobileKnowledgeView(props: MobileKnowledgeViewProps) {
             <Input
               testID="mobile-knowledge-search"
               value={query()}
+              returnKeyType="search"
               onChange={(e) => query.set(e.value)}
               placeholder={
                 segment() === "notes"

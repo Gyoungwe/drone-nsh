@@ -3,6 +3,7 @@ import { Button } from "nsh/base";
 import type { StatusBarItem } from "../../client/types";
 import { ProviderLogo, UiIcon, type UiIconName } from "../../primitives";
 import { language } from "../../i18n";
+import { motionTransition } from "../../motion";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { formatShortcut, WORKBENCH_SHORTCUTS } from "./workbench-commands";
 
@@ -75,7 +76,8 @@ function TerminalToggle(props: { readonly open: boolean; readonly onPress: () =>
       tooltip={label()}
       selected={props.open}
       onPress={props.onPress}
-      style={statusIconButtonStyle(props.open)}
+      style={{ ...statusIconButtonStyle(props.open), ...motionTransition("transform", "micro") }}
+      activeStyle={{ transform: [{ scale: 0.95 }] }}
       hoverStyle={statusChipHoverStyle()}
     >
       <UiIcon name="terminal" size={13} color={props.open ? palette().primary : palette().inkSubtle} strokeWidth={1.8} />
@@ -93,7 +95,8 @@ function StatusIconAction(props: { readonly item: StatusBarItem }) {
       accessibilityLabel={label()}
       tooltip={label()}
       onPress={() => props.item.onPress?.()}
-      style={statusIconButtonStyle(Boolean(props.item.active))}
+      style={{ ...statusIconButtonStyle(Boolean(props.item.active)), ...motionTransition("transform", "micro") }}
+      activeStyle={{ transform: [{ scale: 0.95 }] }}
       hoverStyle={statusChipHoverStyle()}
     >
       <UiIcon

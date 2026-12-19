@@ -123,3 +123,17 @@ test("modelHasEmbeddedEffort detects antigravity models and effort-suffixed mode
     }),
   ).toBe(false);
 });
+
+test("abbreviateFileName never tears emoji clusters and keeps shared-prefix versions distinguishable", () => {
+  const family = "👩‍👩‍👧‍👦";
+  const emojiName = abbreviateFileName(`${family}${family}${family} lab retreat photos archive final.zip`);
+  expect(emojiName.startsWith(`${family}${family}${family}`)).toBe(true);
+  expect(emojiName.endsWith(".zip")).toBe(true);
+  expect(emojiName).not.toContain("‍…");
+
+  const draft = abbreviateFileName("Q3_scVI_Atlas_Integration_FINAL_(revised)_v11_[draft].tsv");
+  const approved = abbreviateFileName("Q3_scVI_Atlas_Integration_FINAL_(revised)_v12_[approved_by_PI].tsv");
+  expect(draft).not.toBe(approved);
+  expect(draft.endsWith(".tsv")).toBe(true);
+  expect(approved.endsWith(".tsv")).toBe(true);
+});

@@ -194,7 +194,7 @@ export function UnderlineTabs<T extends string = string>(props: UnderlineTabsPro
               <Text
                 style={{
                   fontSize: 13,
-                  fontWeight: isSelected() ? "600" : "400",
+                  fontWeight: "500",
                   color: isSelected() ? palette().ink : palette().inkMuted,
                 }}
               >

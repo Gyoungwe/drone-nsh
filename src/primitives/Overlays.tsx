@@ -7,7 +7,7 @@ import {
   MenuSeparator,
   Popover,
 } from "nsh/base";
-import { createSpringMotion, MOTION_TOKENS, SHAKE_KEYFRAMES, SPRING } from "../motion";
+import { createSpringMotion, MOTION_TOKENS, motionAllowed, SHAKE_KEYFRAMES, SPRING } from "../motion";
 import { palette, RADIUS } from "../theme";
 import { ExpandToggleBadge } from "./ExpandToggleBadge";
 import {
@@ -163,7 +163,7 @@ export function Fold(props: FoldProps) {
   return (
     <Collapsible
       open={isOpen()}
-      reveal={true}
+      reveal={motionAllowed()}
       revealSpring={SPRING.glide}
       testID={props.testID}
       style={
@@ -254,7 +254,7 @@ export function InlineBanner(props: InlineBannerProps) {
   let lastTone: InlineBannerTone | undefined;
   effect(() => {
     const next = tone();
-    if (next === "err" && lastTone !== "err") {
+    if (next === "err" && lastTone !== "err" && motionAllowed()) {
       void shake.play({ keyframes: { translateX: SHAKE_KEYFRAMES }, duration: MOTION_TOKENS.shake.duration });
     }
     lastTone = next;

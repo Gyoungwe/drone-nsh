@@ -20,6 +20,7 @@ export {
   type ExpandToggleBadgeSize,
 } from "./ExpandToggleBadge";
 export { fieldStyle } from "./fields";
+export { splitGraphemes, truncateGraphemes } from "./graphemes";
 export {
   CardFrame,
   EmptyState,
@@ -31,6 +32,7 @@ export {
   ActionChip,
   CountBadge,
   FilterPillGroup,
+  formatBadgeCount,
   MetaTag,
   StatusChip,
   type ActionChipProps,

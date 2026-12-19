@@ -1,4 +1,4 @@
-import { createMockFixtureDriver } from "../../../mocks";
+import { createMockFixtureDriver, type BreakUiDatasetMode } from "../../../mocks";
 import { effect, host, mount, signal, View } from "nsh";
 import { createDroneClient, type KnowledgeProposal, type MemoryProposal, type ModelInfo, type ProjectSpace, type SessionSummary } from "../../../../src/client";
 import { setLanguage } from "../../../../src/i18n";
@@ -13,7 +13,8 @@ setLanguage("zh");
 function MobileIphone16ProHarness() {
   const mode = (host.params?.mode as "shell" | "preview" | undefined) ?? "shell";
   const withHiddenEntries = Boolean(host.params?.withHiddenEntries);
-  const rawClient = createMockFixtureDriver({ streamChunkDelayMs: 5  });
+  const datasetMode = host.params?.dataset as BreakUiDatasetMode | undefined;
+  const rawClient = createMockFixtureDriver({ streamChunkDelayMs: 5, datasetMode });
   const client = withHiddenEntries
     ? {
         ...rawClient,
