@@ -72,7 +72,7 @@ export function ParameterCardView(props: ParameterCardViewProps) {
             >
               {isFrozen()
                 ? taintLabel(props.ticket.tainted, isZh(), `${truncateText(frozenId(), 24)} #${frozenSha()}`)
-                : (isZh() ? "待确认冻结 · 冻结后下游保持未受污染" : "Pending approval · freeze keeps compute untainted")}
+                : (isZh() ? "待人工确认锁定参数" : "Pending parameter confirmation")}
             </MetaTag>
           </If>
           <If when={!isolated() && Boolean(props.ticket.childSessionId && props.onOpenChildSession)}>
@@ -92,7 +92,7 @@ export function ParameterCardView(props: ParameterCardViewProps) {
         when={!isolated()}
         else={
           <Text testID={`param-card-blind-banner-${props.ticket.id}`} style={{ fontSize: 11.5, color: p().info }}>
-            {isZh() ? "盲审隔离中 · 完成后揭盲" : "Blind review isolated · revealed on completion"}
+            {isZh() ? "独立核验进行中 · 完成后公开" : "Independent verification in progress"}
           </Text>
         }
       >

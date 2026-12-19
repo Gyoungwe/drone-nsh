@@ -1,5 +1,7 @@
 export function taintLabel(tainted: boolean, zh: boolean, frozenSummary?: string): string {
-  const state = tainted ? (zh ? "受污染" : "Tainted") : (zh ? "未受污染" : "Untainted");
+  const state = tainted
+    ? (zh ? "含外部未确认输入" : "Unverified External Input")
+    : (zh ? "参数已核实" : "Verified Input");
   if (frozenSummary === undefined) return state;
-  return [state, zh ? "已冻结" : "Frozen", frozenSummary].filter(Boolean).join(" · ");
+  return [state, zh ? "已锁定" : "Locked", frozenSummary].filter(Boolean).join(" · ");
 }

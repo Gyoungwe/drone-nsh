@@ -277,6 +277,7 @@ function ResearchPlanHarness() {
               planId: "plan-pbmc-01",
               plan: makeHostProtocolPlan({
                 storageBackend: "jsonl",
+                title: "PBMC scRNA-seq 文献复现计划 · 第二版",
                 rootBudgetUsed: 120_000,
                 updatedAt: "2026-12-16T10:20:00Z",
               }),
@@ -293,6 +294,7 @@ function ResearchPlanHarness() {
               planId: "plan-pbmc-01",
               plan: makeHostProtocolPlan({
                 storageBackend: "sqlite",
+                title: "STALE_DELTA_MUST_NOT_SHOW",
                 rootBudgetUsed: 11_000,
                 updatedAt: "2026-12-16T10:05:00Z",
               }),
@@ -306,6 +308,7 @@ function ResearchPlanHarness() {
           onPress={() => {
             activePlans = [
               makeHostProtocolPlan({
+                title: "PBMC scRNA-seq 文献复现计划 · 第三版",
                 rootBudgetUsed: 150_000,
                 updatedAt: "2026-12-16T10:25:00Z",
               }),
@@ -373,7 +376,7 @@ function ResearchPlanHarness() {
               makeHostProtocolPlan({
                 planId: "plan-beta-1",
                 projectDir: "/lab/beta",
-                title: "Beta Primary Plan",
+                title: "STALE_LIST_MUST_NOT_SHOW",
                 rootBudgetUsed: 30_000,
                 updatedAt: "2026-12-16T10:15:00Z",
               }),

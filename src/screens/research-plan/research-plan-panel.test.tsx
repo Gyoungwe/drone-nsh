@@ -242,62 +242,63 @@ test("ResearchPlanPanel full UI: host protocol, blind redaction, DAG graph, Suba
   const app = await open(HARNESS, { width: 1120, height: 820, platform: "macos" });
 
   await app.waitFor("id:research-plan-summary");
+  await app.waitFor("id:swarm-overview-banner");
   const initialText = app.texts().join("\n");
   expect(app.shows("id:research-plan-live-badge")).toBe(true);
-  expect(initialText).not.toContain("SQLite");
-  expect(initialText).not.toContain("JSONL");
-  expect(initialText).toContain("68.5k / 200.0k");
-  expect(initialText).toContain("ev-plan-42");
-  expect(initialText).toContain("未受污染 · 已冻结");
-  expect(initialText).not.toContain("tainted");
-  expect(initialText).toContain("pbmc2025.pdf · p.14 · L22-28");
-  expect(app.shows("id:param-card-T3")).toBe(true);
+  for (const jargon of ["SQLite", "JSONL", "tainted", "流水线", "运行时", "管道"]) {
+    expect(initialText).not.toContain(jargon);
+  }
+  expect(initialText).toContain("共 6 项步骤 · 3 项已完成 · 2 项正在推进");
+  // Blocked steps are pinned for a decision; finished param cards fold into the completed bar.
   expect(app.shows("id:blocker-card-T6")).toBe(true);
+  expect(app.shows("id:param-card-T3")).toBe(false);
+  expect(app.shows("id:research-ticket-row-T6")).toBe(true);
+  expect(app.shows("id:research-ticket-row-T4")).toBe(false);
 
   // Blind review isolation: banner shown and NO draft/reason/artifact secret leaks
   expect(app.shows("id:ticket-blind-banner-T5")).toBe(true);
+  expect(initialText).toContain("独立核验进行中，全部完成后自动公开结果。");
   expect(initialText).not.toContain("SECRET_UNREVEALED_REVIEW_DRAFT_MUST_NOT_LEAK");
   expect(initialText).not.toContain("SECRET_BLIND_RETRY_REASON_MUST_NOT_LEAK");
   expect(initialText).not.toContain("SECRET_BLIND_BLOCKER_MUST_NOT_LEAK");
   expect(initialText).not.toContain("SECRET_ARTIFACT_MUST_NOT_LEAK");
 
-  // Filter to invalidated tickets only
-  await app.press("id:rp-filter-invalidated");
+  // Completed bar expands to the settled steps (done + superseded), still leak-free
+  await app.press("id:research-plan-completed-toggle");
+  await app.waitFor("id:research-plan-completed-list");
   expect(app.shows("id:research-ticket-row-T4")).toBe(true);
-  expect(app.shows("id:research-ticket-row-T1")).toBe(false);
+  expect(app.shows("id:research-ticket-row-T1")).toBe(true);
+  expect(app.texts().join("\n")).not.toContain("SECRET_");
+  await app.press("id:research-plan-completed-toggle");
+  await app.waitUntil(() => !app.shows("id:research-plan-completed-list"));
 
-  // Restore all filter and switch to DAG Dependency Graph
-  await app.press("id:rp-filter-all");
+  // Swarm status page (stage flow)
   await app.press("id:rp-tab-graph");
   await app.waitFor("id:research-dependency-graph");
   expect(app.shows("id:dag-node-T4")).toBe(true);
 
-  // Clicking isolated blind node T5 in DAG must NOT expose child-session jump button
+  // Clicking isolated blind node T5 in DAG must NOT expose child-session jump button nor its secrets
   await app.press("id:dag-node-T5");
   expect(app.shows("id:dag-open-session-T5")).toBe(false);
+  expect(app.texts().join("\n")).not.toContain("SECRET_");
 
   // Clicking invalidated node T4 exposes 1-click jump to SubagentChildView and back
   await app.press("id:dag-node-T4");
-  expect(app.texts().join("\n")).toContain("T3");
+  expect(app.texts().join("\n")).toContain("参数卡升级至 v2，等待重跑聚类");
   await app.press("id:dag-open-session-T4");
   await app.waitFor("id:research-plan-child-view");
   await app.press("text:← 返回父会话");
   await app.waitFor("id:research-plan-summary");
 
-  // Live incremental delta updates budget without extra RPC or internal storage jargon
+  // Live delta, a stale (older) delta and a reconnect all keep the newest snapshot on screen
   await app.press("id:harness-emit-delta");
-  const afterDelta = app.texts().join("\n");
-  expect(afterDelta).not.toContain("JSONL");
-  expect(afterDelta).toContain("120.0k / 200.0k");
-
-  // Out-of-order stale delta (older updatedAt) must NOT overwrite newer snapshot
+  await app.waitUntil(() => app.texts().join("\n").includes("第二版"));
+  expect(app.texts().join("\n")).not.toContain("JSONL");
   await app.press("id:harness-emit-stale");
-  expect(app.texts().join("\n")).toContain("120.0k / 200.0k");
-  expect(app.texts().join("\n")).not.toContain("11.0k / 200.0k");
-
-  // Disconnect -> reconnect triggers full snapshot recovery
+  expect(app.texts().join("\n")).toContain("第二版");
+  expect(app.texts().join("\n")).not.toContain("STALE_DELTA_MUST_NOT_SHOW");
   await app.press("id:harness-reconnect");
-  expect(app.texts().join("\n")).toContain("150.0k / 200.0k");
+  await app.waitUntil(() => app.texts().join("\n").includes("第三版"));
 
   // Switching projectDir clears old project plans immediately, rejects old-project pushes,
   // and preserves in-flight live pushes (newer updates & newly created plans) when stale list resolves
@@ -314,8 +315,8 @@ test("ResearchPlanPanel full UI: host protocol, blind redaction, DAG graph, Suba
   await app.press("id:harness-resolve-deferred-list");
   await app.press("id:research-plan-select-plan-beta-1");
   const afterDeferredList = app.texts().join("\n");
-  expect(afterDeferredList).toContain("90.0k / 200.0k");
-  expect(afterDeferredList).not.toContain("30.0k / 200.0k");
+  expect(afterDeferredList).toContain("Beta Primary Plan");
+  expect(afterDeferredList).not.toContain("STALE_LIST_MUST_NOT_SHOW");
   expect(app.shows("id:research-plan-select-plan-beta-live")).toBe(true);
   expect(afterDeferredList).not.toContain("OLD_PROJECT_MUST_NOT_LEAK");
 

@@ -15,7 +15,7 @@ import { ResearchPlanPanel } from "../../../../src/screens/research-plan/Researc
 import { SwarmBoardFeed } from "../../../../src/screens/research-plan/SwarmBoardFeed";
 import { SwarmMembersView } from "../../../../src/screens/research-plan/SwarmMembersView";
 import { SwarmSideDockPane } from "../../../../src/screens/research-plan/SwarmSideDockPane";
-import { applyDroneTheme, palette } from "../../../../src/theme";
+import { applyDroneTheme, droneThemePreset, palette, setDroneThemePreset } from "../../../../src/theme";
 
 applyDroneTheme();
 setLanguage("zh");
@@ -266,6 +266,14 @@ function SwarmBoardMembersHarness() {
         <Button testID="mode-dock" onPress={() => mode.set("dock")}>Dock</Button>
         <Button testID="emit-live-post" onPress={emitNewBoardPost}>EmitLivePost</Button>
         <Button testID="emit-blind-reassign" onPress={emitBlindReassign}>EmitBlindReassign</Button>
+        <Button
+          testID="theme-toggle"
+          onPress={() =>
+            setDroneThemePreset(droneThemePreset() === "light-glass" ? "warm-alabaster" : "light-glass", { persist: false })
+          }
+        >
+          {`theme:${droneThemePreset()}`}
+        </Button>
         <Text testID="inspected-member">{`inspected:${inspectedMember()}`}</Text>
         <Text testID="expand-clicks">{`expand:${expandClicks()}`}</Text>
       </View>
@@ -274,6 +282,7 @@ function SwarmBoardMembersHarness() {
         <SwarmBoardFeed
           posts={INITIAL_POSTS}
           members={INITIAL_MEMBERS}
+          tickets={currentPlan.tickets}
           redactedCount={2}
         />
       </If>
@@ -282,6 +291,7 @@ function SwarmBoardMembersHarness() {
         <SwarmMembersView
           members={INITIAL_MEMBERS}
           tickets={currentPlan.tickets}
+          boardPosts={INITIAL_POSTS}
           onInspectMemberSession={(m) => inspectedMember.set(m.memberId)}
         />
       </If>

@@ -1,32 +1,35 @@
 import { Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import type { ResearchTicketSnapshot } from "../../client/research-plan-types";
+import type {
+  ResearchSwarmBoardPostSnapshot,
+  ResearchSwarmMemberSnapshot,
+  ResearchTicketSnapshot,
+} from "../../client/research-plan-types";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
-import { MetaTag, StatusChip, UiIcon, V2Button } from "../../primitives";
-import { taintLabel } from "./taint-label";
+import { UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import {
   computeDagLayers,
-  computeInvalidationImpact,
   isBlindDraftIsolated,
-  shortSha,
-  ticketKindLabel,
   ticketStatusLabel,
-  ticketStatusTone,
   truncateText,
 } from "./research-plan-helpers";
+import { displayMemberId, stepSubtitle } from "./research-plan-receipts";
+import { buildInsectIconUri } from "./swarm-strings";
 
 export interface ResearchDependencyGraphProps {
   readonly tickets: readonly ResearchTicketSnapshot[];
+  readonly members?: readonly ResearchSwarmMemberSnapshot[];
+  readonly boardPosts?: readonly ResearchSwarmBoardPostSnapshot[];
   readonly onOpenChildSession?: (ticket: ResearchTicketSnapshot) => void;
   readonly testID?: string;
 }
 
 /**
- * On-demand topological DAG dependency & invalidation-wave view.
- * Clearly distinguishes upstream change triggers, invalidated downstream nodes,
- * and unaffected `done` branches with zero dynamic blur and 1-click child-session navigation.
+ * Streamlined Page 4 Swarm Status View:
+ * Clean 3-metric top strip + left-to-right stage flow topology + selected step spotlight,
+ * with zero internal jargon or redundant bottom progress/checklist clutter.
  */
 export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
   const isZh = () => language() === "zh";
@@ -34,7 +37,8 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
   const selectedId = signal<string | null>(props.tickets[0]?.id ?? null);
 
   const layers = () => computeDagLayers(props.tickets);
-  const impact = () => computeInvalidationImpact(props.tickets);
+  const doneCount = () => props.tickets.filter((t) => t.status === "done").length;
+  const activeMemberCount = () => (props.members ?? []).filter((m) => m.status === "working").length;
 
   const dependentsMap = () => {
     const out = new Map<string, ResearchTicketSnapshot[]>();
@@ -57,232 +61,231 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
     return cur ? isBlindDraftIsolated(cur) : false;
   };
 
-  const nodeAccentColor = (ticket: ResearchTicketSnapshot, isTrigger: boolean): string => {
+  /** Spotlight line of the selected step: why it is stuck, else its newest receipt, else its summary. */
+  const spotlightText = (): string => {
+    const cur = selectedTicket();
+    if (!cur) return "";
+    if (isBlindDraftIsolated(cur)) {
+      return isZh() ? "独立核验进行中，完成后公开详情。" : "Independent verification in progress.";
+    }
+    return truncateText(
+      stepSubtitle(cur, props.boardPosts ?? [], props.members ?? []) ?? (isZh() ? "按阶段顺序等待执行。" : "Queued in stage order."),
+      160,
+    );
+  };
+
+  const nodeDotColor = (ticket: ResearchTicketSnapshot): string => {
     const pal = p();
-    if (ticket.status === "invalidated" || isTrigger) return pal.warn;
     if (ticket.status === "blocked" || ticket.status === "failed") return pal.destructive;
     if (ticket.status === "done") return pal.ok;
     if (ticket.status === "running" || ticket.status === "claimed") return pal.primary;
-    return pal.borderStrong;
+    if (ticket.status === "invalidated" || ticket.status === "parked") return pal.warn;
+    return pal.idle;
   };
 
-  const nodeSurfaceBg = (ticket: ResearchTicketSnapshot, isTrigger: boolean): string => {
+  const nodeSurfaceBg = (ticket: ResearchTicketSnapshot): string => {
     const pal = p();
-    if (ticket.status === "invalidated") return pal.warnSurface;
     if (ticket.status === "blocked" || ticket.status === "failed") return pal.destructiveSurface;
-    if (isTrigger) return pal.surfaceSubtle;
     if (ticket.status === "done") return pal.okSurface;
-    return pal.surface;
+    return pal.canvas;
   };
 
   const formatIdList = (ids: readonly string[]) =>
-    ids.length <= 4 ? ids.join(", ") : `${ids.slice(0, 4).join(", ")} +${ids.length - 4}`;
+    ids.length <= 3 ? ids.join(", ") : `${ids.slice(0, 3).join(", ")} +${ids.length - 3}`;
 
   return (
-    <View testID={props.testID ?? "research-dependency-graph"} style={{ gap: 10, flex: 1, minHeight: 0 }}>
-      {/* Compact legend highlighting invalidation wave vs preserved done branches */}
+    <View testID={props.testID ?? "research-dependency-graph"} style={{ gap: 12, flex: 1, minHeight: 0 }}>
+      {/* Minimal 3-stat summary strip */}
       <View
         style={{
+          ...surfaceProps("card"),
+          borderRadius: RADIUS.panel,
+          paddingHorizontal: 16,
+          paddingVertical: 12,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 8,
+          gap: 12,
           flexWrap: "wrap",
-          paddingHorizontal: 10,
-          paddingVertical: 8,
-          borderRadius: RADIUS.control,
-          ...surfaceProps("card"),
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <StatusChip tone="warn">
-            {isZh() ? `失效波及 (${impact().invalidatedIds.size})` : `Invalidated (${impact().invalidatedIds.size})`}
-          </StatusChip>
-          <StatusChip tone="ok">
-            {isZh() ? `无关分支保持完成 (${impact().preservedDoneIds.size})` : `Preserved Done (${impact().preservedDoneIds.size})`}
-          </StatusChip>
-          <StatusChip tone="working">{isZh() ? "运行中 / 就绪" : "Running / Ready"}</StatusChip>
-        </View>
-        <Text style={{ fontSize: 11, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-          {isZh() ? `${layers().length} 拓扑层 · ${props.tickets.length} 节点` : `${layers().length} layers · ${props.tickets.length} nodes`}
-        </Text>
-      </View>
-
-      {/* Topological columns arranged left-to-right */}
-      <Scroll horizontal={true} style={{ flexGrow: 0 }} contentStyle={{ gap: 12, paddingBottom: 4 }}>
-        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
-          <Each of={layers()} key={(col) => String(col.depth)}>
-            {(col) => (
-              <View
-                testID={`dag-layer-${col().depth}`}
-                style={{
-                  width: 224,
-                  gap: 8,
-                  padding: 10,
-                  borderRadius: RADIUS.panel,
-                  backgroundColor: p().surfaceSubtle,
-                  borderWidth: 1,
-                  borderColor: p().border,
-                }}
-              >
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                  <Text style={{ fontSize: 11, fontWeight: "600", color: p().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                    {isZh() ? `阶段 L${col().depth}` : `Stage L${col().depth}`}
-                  </Text>
-                  <Text style={{ fontSize: 11, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                    {`${col().tickets.length}`}
-                  </Text>
-                </View>
-
-                <Each of={col().tickets} key={(t) => t.id}>
-                  {(ticket) => {
-                    const isSelected = () => selectedTicket()?.id === ticket().id;
-                    const isTrigger = () => impact().triggerIds.has(ticket().id);
-                    const isPreserved = () => impact().preservedDoneIds.has(ticket().id);
-                    const outgoing = () => dependentsMap().get(ticket().id) ?? [];
-                    return (
-                      <Button
-                        testID={`dag-node-${ticket().id}`}
-                        selected={isSelected()}
-                        onPress={() => selectedId.set(ticket().id)}
-                        style={{
-                          borderRadius: RADIUS.control,
-                          borderWidth: isSelected() ? 1.5 : 1,
-                          borderColor: isSelected() ? p().primary : p().border,
-                          borderLeftWidth: 3,
-                          borderLeftColor: nodeAccentColor(ticket(), isTrigger()),
-                          backgroundColor: nodeSurfaceBg(ticket(), isTrigger()),
-                          padding: 9,
-                          gap: 5,
-                          alignItems: "stretch",
-                          ...motionTransition("colors", "micro"),
-                        }}
-                        hoverStyle={{ backgroundColor: p().surfaceHover }}
-                      >
-                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
-                          <Text style={{ fontSize: 11, fontWeight: "700", color: p().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                            {ticket().id}
-                          </Text>
-                          <StatusChip tone={ticketStatusTone(ticket().status)}>
-                            {ticketStatusLabel(ticket().status, isZh())}
-                          </StatusChip>
-                        </View>
-
-                        <Text style={{ fontSize: 12, fontWeight: "600", color: p().ink, numberOfLines: 2, textOverflow: "ellipsis" }}>
-                          {truncateText(ticket().title, 56)}
-                        </Text>
-
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
-                          <MetaTag>{ticketKindLabel(ticket().kind, isZh())}</MetaTag>
-                          <If when={isTrigger()}>
-                            <MetaTag>{isZh() ? "上游变更源" : "Change root"}</MetaTag>
-                          </If>
-                          <If when={ticket().status === "invalidated"}>
-                            <MetaTag>{isZh() ? "波及重跑" : "Rerun"}</MetaTag>
-                          </If>
-                          <If when={isPreserved()}>
-                            <MetaTag>{isZh() ? "未受波及" : "Preserved"}</MetaTag>
-                          </If>
-                        </View>
-
-                        <If when={ticket().deps.length > 0}>
-                          <Text style={{ fontSize: 10.5, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
-                            {`← ${formatIdList(ticket().deps)}`}
-                          </Text>
-                        </If>
-
-                        <If when={outgoing().length > 0}>
-                          <Text
-                            style={{
-                              fontSize: 10.5,
-                              color: outgoing().some((d) => d.status === "invalidated") ? p().warn : p().inkSubtle,
-                              fontVariant: [...TYPOGRAPHY.tabularNums],
-                              numberOfLines: 1,
-                              textOverflow: "ellipsis",
-                            }}
-                          >
-                            {`→ ${formatIdList(outgoing().map((d) => (d.status === "invalidated" ? `${d.id}!` : d.id)))}`}
-                          </Text>
-                        </If>
-                      </Button>
-                    );
-                  }}
-                </Each>
-              </View>
-            )}
-          </Each>
-        </View>
-      </Scroll>
-
-      {/* Selected node inspection & 1-click child-session jump */}
-      <If when={selectedTicket() !== null}>
-        <View
-          testID="dag-selected-detail"
-          style={{
-            ...surfaceProps("card"),
-            borderRadius: RADIUS.control,
-            padding: 10,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-            flexWrap: "wrap",
-          }}
-        >
-          <View style={{ gap: 3, flex: 1, minWidth: 180 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <Text style={{ fontSize: 12.5, fontWeight: "600", color: p().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
-                {`${selectedTicket()?.id ?? ""} · ${truncateText(selectedTicket()?.title, 72)}`}
-              </Text>
-              <MetaTag tone={selectedTicket()?.tainted ? "warn" : "accent"}>
-                {taintLabel(Boolean(selectedTicket()?.tainted), isZh())}
-              </MetaTag>
-              <If when={!selectedIsolated() && Boolean(shortSha(selectedTicket()?.artifactDigests[0]?.sha256))}>
-                <MetaTag>{`sha256:${shortSha(selectedTicket()?.artifactDigests[0]?.sha256)}`}</MetaTag>
-              </If>
-            </View>
-            <Text style={{ fontSize: 11.5, color: p().inkMuted, numberOfLines: 2, textOverflow: "ellipsis" }}>
-              {(() => {
-                const cur = selectedTicket();
-                if (!cur) return "";
-                if (isBlindDraftIsolated(cur)) {
-                  return isZh() ? "盲审隔离中 · 完成后揭盲" : "Blind review isolated · revealed on completion";
-                }
-                if (cur.status === "invalidated") {
-                  return cur.invalidatedBy
-                    ? (isZh()
-                      ? `因上游 ${cur.invalidatedBy} 参数/产物版本升级被标记失效，仅需重跑本分支。`
-                      : `Invalidated by upstream ${cur.invalidatedBy} update; only this branch needs rerun.`)
-                    : (isZh() ? "上游变更触发局部失效，待重跑。" : "Marked invalidated by upstream update.");
-                }
-                return truncateText(
-                  cur.blockerReason || cur.retryReason || cur.summary ||
-                  (isZh() ? "点击右侧按钮可直达对应子会话。" : "Open the linked child session on the right."),
-                  180,
-                );
-              })()}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
+          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+            <Text style={{ fontSize: 12, color: p().inkSubtle }}>{isZh() ? "步骤完成" : "Completed"}</Text>
+            <Text style={{ fontSize: 14, fontWeight: "700", color: p().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+              {`${doneCount()} / ${props.tickets.length}`}
             </Text>
           </View>
-          <If when={!selectedIsolated() && Boolean(selectedTicket()?.childSessionId && props.onOpenChildSession)}>
-            <V2Button
-              testID={`dag-open-session-${selectedTicket()?.id ?? ""}`}
-              variant="primary"
-              size="xs"
-              onPress={() => {
-                const cur = selectedTicket();
-                if (cur && !isBlindDraftIsolated(cur)) props.onOpenChildSession?.(cur);
-              }}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <Text style={{ fontSize: 11.5, fontWeight: "600", color: p().primaryForeground }}>
-                  {isZh() ? "直达子会话" : "Open Child Session"}
-                </Text>
-                <UiIcon name="external-link" size={11} color={p().primaryForeground} strokeWidth={1.8} />
-              </View>
-            </V2Button>
+
+          <If when={(props.members?.length ?? 0) > 0}>
+            <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+              <Text style={{ fontSize: 12, color: p().inkSubtle }}>{isZh() ? "活跃成员" : "Active Members"}</Text>
+              <Text style={{ fontSize: 14, fontWeight: "700", color: p().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                {`${activeMemberCount()} / ${props.members?.length ?? 0}`}
+              </Text>
+            </View>
           </If>
+
+          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+            <Text style={{ fontSize: 12, color: p().inkSubtle }}>{isZh() ? "阶段" : "Stages"}</Text>
+            <Text style={{ fontSize: 14, fontWeight: "700", color: p().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+              {String(layers().length)}
+            </Text>
+          </View>
         </View>
-      </If>
+
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: p().ok }} />
+            <Text style={{ fontSize: 11.5, color: p().inkSubtle }}>{isZh() ? "已完成" : "Done"}</Text>
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: p().primary }} />
+            <Text style={{ fontSize: 11.5, color: p().inkSubtle }}>{isZh() ? "运行中" : "Running"}</Text>
+          </View>
+        </View>
+      </View>
+
+      {/* Left-to-right Swarm Stage Flow */}
+      <View
+        style={{
+          ...surfaceProps("card"),
+          borderRadius: RADIUS.panel,
+          padding: 14,
+          gap: 12,
+        }}
+      >
+        <Scroll horizontal={true} style={{ flexGrow: 0 }} contentStyle={{ gap: 12, paddingBottom: 4 }}>
+          <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
+            <Each of={layers()} key={(col) => String(col.depth)}>
+              {(col) => (
+                <View
+                  testID={`dag-layer-${col().depth}`}
+                  style={{
+                    width: 244,
+                    gap: 8,
+                    padding: 10,
+                    borderRadius: RADIUS.panel,
+                    backgroundColor: p().surface,
+                    borderWidth: 1,
+                    borderColor: p().border,
+                  }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 2 }}>
+                    <Text style={{ fontSize: 11.5, fontWeight: "600", color: p().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                      {isZh() ? `阶段 ${col().depth + 1}` : `Stage ${col().depth + 1}`}
+                    </Text>
+                    <Text style={{ fontSize: 11, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                      {String(col().tickets.length)}
+                    </Text>
+                  </View>
+
+                  <Each of={col().tickets} key={(t) => t.id}>
+                    {(ticket) => {
+                      const isSelected = () => selectedTicket()?.id === ticket().id;
+                      const outgoing = () => dependentsMap().get(ticket().id) ?? [];
+                      const assignee = () => displayMemberId(ticket().assigneeBotId);
+
+                      return (
+                        <Button
+                          testID={`dag-node-${ticket().id}`}
+                          selected={isSelected()}
+                          onPress={() => selectedId.set(ticket().id)}
+                          style={{
+                            borderRadius: RADIUS.control,
+                            borderWidth: isSelected() ? 1.5 : 1,
+                            borderColor: isSelected() ? p().ink : p().border,
+                            backgroundColor: nodeSurfaceBg(ticket()),
+                            padding: 10,
+                            gap: 6,
+                            alignItems: "stretch",
+                            ...motionTransition("colors", "micro"),
+                          }}
+                          hoverStyle={{ backgroundColor: p().surfaceHover }}
+                          activeStyle={{ backgroundColor: p().surfaceSubtle }}
+                        >
+                          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                              <View style={{ width: 6.5, height: 6.5, borderRadius: RADIUS.pill, backgroundColor: nodeDotColor(ticket()) }} />
+                              <Text style={{ fontSize: 11, fontWeight: "600", color: p().inkMuted }}>
+                                {ticketStatusLabel(ticket().status, isZh())}
+                              </Text>
+                            </View>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}>
+                              <UiIcon name="bot" iconUri={buildInsectIconUri(assignee())} size={11} />
+                              <Text style={{ fontSize: 10.5, color: p().inkSubtle, textAlign: "left", fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
+                                {assignee()}
+                              </Text>
+                            </View>
+                          </View>
+
+                          <Text style={{ fontSize: 12.5, fontWeight: "600", color: p().ink, textAlign: "left", numberOfLines: 2, textOverflow: "ellipsis", lineHeight: 18 }}>
+                            {truncateText(ticket().title, 54)}
+                          </Text>
+
+                          <If when={outgoing().length > 0}>
+                            <Text style={{ fontSize: 10.5, color: p().inkSubtle, textAlign: "left", fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
+                              {`→ ${formatIdList(outgoing().map((d) => d.id))}`}
+                            </Text>
+                          </If>
+                        </Button>
+                      );
+                    }}
+                  </Each>
+                </View>
+              )}
+            </Each>
+          </View>
+        </Scroll>
+
+        {/* Clean Selected Step Spotlight Strip */}
+        <If when={selectedTicket() !== null}>
+          <View
+            testID="dag-selected-detail"
+            style={{
+              borderRadius: RADIUS.control,
+              backgroundColor: p().surface,
+              borderWidth: 1,
+              borderColor: p().border,
+              paddingHorizontal: 14,
+              paddingVertical: 11,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              flexWrap: "wrap",
+            }}
+          >
+            <View style={{ gap: 3, flex: 1, minWidth: 180 }}>
+              <Text style={{ fontSize: 13, fontWeight: "600", color: p().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                {truncateText(selectedTicket()?.title, 76)}
+              </Text>
+              <Text testID="dag-selected-subtitle" style={{ fontSize: 12, color: p().inkMuted, numberOfLines: 2, textOverflow: "ellipsis" }}>
+                {spotlightText()}
+              </Text>
+            </View>
+
+            <If when={!selectedIsolated() && Boolean(selectedTicket()?.childSessionId && props.onOpenChildSession)}>
+              <V2Button
+                testID={`dag-open-session-${selectedTicket()?.id ?? ""}`}
+                variant="secondary"
+                size="xs"
+                onPress={() => {
+                  const cur = selectedTicket();
+                  if (cur && !isBlindDraftIsolated(cur)) props.onOpenChildSession?.(cur);
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: "500", color: p().ink }}>
+                    {isZh() ? "查看对话" : "Open Session"}
+                  </Text>
+                  <UiIcon name="chevron-right" size={12} color={p().inkMuted} strokeWidth={1.8} />
+                </View>
+              </V2Button>
+            </If>
+          </View>
+        </If>
+      </View>
     </View>
   );
 }

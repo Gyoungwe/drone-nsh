@@ -45,6 +45,14 @@ export interface ProposalCardProps {
 }
 
 /**
+ * Body text of a proposal card: the edit draft, else the summary. Hosts may send a proposal without
+ * a summary, so this is always a string (the inline variant slices it).
+ */
+export function proposalDisplayBody(proposal: Pick<MemoryProposal, "summary">, bodyDraft?: string): string {
+  return bodyDraft ?? proposal.summary ?? "";
+}
+
+/**
  * Unified Memory Proposal Card shared across TurnProposals (inline conversation),
  * RightInspectorPane (expandable inspector list with inline edit & source-project lock),
  * and MobileKnowledgeView (touch-sized card).
@@ -61,7 +69,7 @@ export function ProposalCard(props: ProposalCardProps) {
         : "New memory"
       : props.proposal.title);
 
-  const displayBody = () => props.bodyDraft ?? props.proposal.summary;
+  const displayBody = () => proposalDisplayBody(props.proposal, props.bodyDraft);
   const acceptProjectLabel = () => (isZh() ? "采纳到项目" : "Accept to Project");
   const acceptGlobalLabel = () => (isZh() ? "采纳到全局" : "Accept Global");
   const dismissLabel = () => (isZh() ? "忽略" : "Dismiss");
