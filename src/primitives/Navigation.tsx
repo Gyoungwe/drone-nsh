@@ -1,6 +1,7 @@
 import { signal, Text, View } from "nsh";
 import { Tab, Tabs, Toggle, ToggleGroup } from "nsh/base";
 import { motionTransition, SlidingIndicator } from "../motion";
+import { formatBadgeCount } from "./Indicators";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 
 /** Container border: `onLayout` frames include it, absolute offsets do not. */
@@ -216,7 +217,7 @@ export function UnderlineTabs<T extends string = string>(props: UnderlineTabsPro
                       fontVariant: [...TYPOGRAPHY.tabularNums],
                     }}
                   >
-                    {String(tab().count)}
+                    {formatBadgeCount(tab().count ?? 0).display}
                   </Text>
                 </View>
               </If>
