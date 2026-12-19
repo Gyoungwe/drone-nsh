@@ -1,5 +1,6 @@
 import { Text, View, type JSX } from "nsh";
 import { Button, Toggle, ToggleGroup } from "nsh/base";
+import { motionTransition } from "../motion";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 
 export type StatusTone = "ok" | "idle" | "err" | "working" | "warn";
@@ -110,12 +111,15 @@ export function FilterPillGroup(props: FilterPillGroupProps) {
               alignItems: "center",
               gap: 5,
               opacity: item().disabled ? 0.45 : 1,
+              ...motionTransition("transform", "micro"),
             }}
+            activeStyle={item().disabled ? undefined : { transform: [{ scale: 0.97 }] }}
+            hoverStyle={!item().disabled && !item().active ? { backgroundColor: palette().surfaceHover } : undefined}
           >
             <Text
               style={{
                 fontSize: 11,
-                fontWeight: item().active ? "600" : "400",
+                fontWeight: "500",
                 color: item().active ? palette().primaryForeground : palette().inkMuted,
               }}
             >
@@ -171,7 +175,10 @@ export function ActionChip(props: ActionChipProps) {
         alignItems: "center",
         gap: 5,
         opacity: props.disabled ? 0.45 : 1,
+        ...motionTransition("transform", "micro"),
       }}
+      activeStyle={props.disabled ? undefined : { transform: [{ scale: 0.97 }] }}
+      hoverStyle={props.disabled ? undefined : { backgroundColor: palette().surfaceHover }}
     >
       {props.icon}
       <Text style={{ fontSize: 11, fontWeight: "500", color: palette().ink }}>{props.label}</Text>
@@ -236,7 +243,7 @@ export function MetaTag(props: MetaTagProps) {
 
   if (props.onPress) {
     return (
-      <Button testID={props.testID} onPress={props.onPress} style={{ flexShrink: 0 }}>
+      <Button testID={props.testID} onPress={props.onPress} style={{ flexShrink: 0, ...motionTransition("transform", "micro") }} activeStyle={{ transform: [{ scale: 0.96 }] }}>
         {inner}
       </Button>
     );
@@ -253,21 +260,31 @@ export interface CountBadgeProps {
 /**
  * Pill numeric badge (`999px` radius + `tabular-nums`).
  */
+export function formatBadgeCount(count: number): { display: string; full: string } {
+  const safe = typeof count === "number" && Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+  const full = safe.toLocaleString("en-US");
+  const display = safe > 999 ? "999+" : String(safe);
+  return { display, full };
+}
+
 export function CountBadge(props: CountBadgeProps) {
-  const isWarn = props.tone === "warn";
+  const isWarn = () => props.tone === "warn";
+  const formatted = () => formatBadgeCount(props.count);
   return (
     <View
       testID={props.testID}
+      accessibilityLabel={formatted().full}
       style={{
         minWidth: 18,
         height: 18,
         paddingHorizontal: 6,
         borderRadius: RADIUS.pill,
-        backgroundColor: isWarn ? palette().warnSurface : palette().surfaceSubtle,
+        backgroundColor: isWarn() ? palette().warnSurface : palette().surfaceSubtle,
         borderWidth: 1,
-        borderColor: isWarn ? palette().warn : palette().border,
+        borderColor: isWarn() ? palette().warn : palette().border,
         alignItems: "center",
         justifyContent: "center",
+        flexShrink: 0,
       }}
     >
       <Text
@@ -275,10 +292,10 @@ export function CountBadge(props: CountBadgeProps) {
           fontSize: 10,
           fontWeight: "600",
           fontVariant: [...TYPOGRAPHY.tabularNums],
-          color: isWarn ? palette().warn : palette().inkMuted,
+          color: isWarn() ? palette().warn : palette().inkMuted,
         }}
       >
-        {String(props.count)}
+        {formatted().display}
       </Text>
     </View>
   );

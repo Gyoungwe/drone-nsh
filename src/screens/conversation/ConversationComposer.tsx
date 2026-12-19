@@ -340,7 +340,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
           ...surfaceProps("floating"),
           borderRadius: RADIUS.panel,
           borderStyle: drop.highlighted() ? "dashed" : "solid",
-          borderWidth: drop.highlighted() ? 2 : 1,
+          borderWidth: 1,
           borderColor: drop.highlighted() ? palette().primary : focused() ? palette().borderStrong : palette().border,
           ...(drop.highlighted() ? { backgroundColor: palette().surfaceSubtle } : {}),
           paddingHorizontal: 12, paddingVertical: 10, gap: 8,

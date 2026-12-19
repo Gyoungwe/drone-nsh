@@ -38,6 +38,8 @@ Run the full verification suite:
 cargo test --manifest-path ext/drone-host-nshm/Cargo.toml
 
 # 2. NSH typecheck and native module check
+#    (a fresh checkout seeds .nsh/ with a lockfile that pins nsh-core 0.9.0)
+node scripts/seed-nsh-cargo-lock.mjs
 nsh check
 
 # 3. Full NSH test suite

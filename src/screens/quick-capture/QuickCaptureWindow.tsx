@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import { isAvailable, Window } from "nsh/desktop";
 import type { DroneClient } from "../../client";
 import { language } from "../../i18n";
-import { MetaTag, UiIcon, V2Button } from "../../primitives";
+import { MetaTag, truncateGraphemes, UiIcon, V2Button } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
 import { droneToast } from "../../primitives/ToastHost";
 import { palette, RADIUS, scaledFontSize, surfaceProps } from "../../theme";
@@ -152,17 +152,17 @@ export function QuickCaptureWindow(props: QuickCaptureWindowProps) {
         gap: 10,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
           <UiIcon name="sparkles" size={14} color={palette().primary} strokeWidth={1.7} />
-          <Text style={{ fontSize: scaledFontSize(13), fontWeight: "600", color: palette().ink }}>
+          <Text style={{ fontSize: scaledFontSize(13), fontWeight: "600", color: palette().ink, flexShrink: 0 }}>
             {isZh() ? "Drone 全局快捕" : "Drone Quick Capture"}
           </Text>
           <If when={Boolean(props.activeProjectName)}>
-            <MetaTag>{props.activeProjectName ?? ""}</MetaTag>
+            <MetaTag>{truncateGraphemes(props.activeProjectName ?? "", 26)}</MetaTag>
           </If>
           <If when={Boolean(detectedDoi())}>
-            <MetaTag>{`DOI ${detectedDoi()}`}</MetaTag>
+            <MetaTag>{`DOI ${truncateGraphemes(detectedDoi() ?? "", 28)}`}</MetaTag>
           </If>
         </View>
         <V2Button
@@ -195,16 +195,19 @@ export function QuickCaptureWindow(props: QuickCaptureWindowProps) {
         }}
       />
 
-      <If when={Boolean(errorText())}>
-        <Text testID="quick-capture-error" style={{ fontSize: scaledFontSize(11.5), color: palette().warn }}>
-          {errorText() ?? ""}
-        </Text>
-      </If>
-
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <Text style={{ fontSize: scaledFontSize(11), color: palette().inkSubtle }}>
-          {isZh() ? "自动识别 DOI · 一键入库或后台研究" : "Auto-detects DOI · Save or ask in background"}
-        </Text>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 32 }}>
+        <If
+          when={Boolean(errorText())}
+          else={
+            <Text style={{ flex: 1, minWidth: 0, fontSize: scaledFontSize(11), color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+              {isZh() ? "自动识别 DOI · 一键入库或后台研究" : "Auto-detects DOI · Save or ask in background"}
+            </Text>
+          }
+        >
+          <Text testID="quick-capture-error" style={{ flex: 1, minWidth: 0, fontSize: scaledFontSize(11.5), color: palette().warn, numberOfLines: 1, textOverflow: "ellipsis" }}>
+            {errorText() ?? ""}
+          </Text>
+        </If>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <V2Button
             testID="quick-capture-save-kb"

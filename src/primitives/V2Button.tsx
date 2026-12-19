@@ -16,6 +16,8 @@ export interface V2ButtonProps {
   iconOnly?: boolean;
   height?: number;
   maxWidth?: number;
+  /** Pads the hit area vertically to the 44pt touch minimum without changing layout (mobile dense headers). */
+  touchSlop?: boolean;
   accessibilityLabel?: string;
   testID?: string;
   buttonRef?: (button: ViewRef) => void;
@@ -29,6 +31,11 @@ const SIZE_METRICS: Record<V2ButtonSize, { minHeight: number; px: number; fontSi
   md: { minHeight: 36, px: 14, fontSize: 13 },
   touch: { minHeight: TYPOGRAPHY.touchMinHeight, px: 16, fontSize: 14 },
 };
+
+function touchSlopFor(height: number): { top: number; bottom: number } | undefined {
+  const pad = Math.ceil((TYPOGRAPHY.touchMinHeight - height) / 2);
+  return pad > 0 ? { top: pad, bottom: pad } : undefined;
+}
 
 /**
  * Standard Drone V2 action button built on `nsh/base` `<Button>`.
@@ -114,11 +121,12 @@ export function V2Button(props: V2ButtonProps) {
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       ref={props.buttonRef}
+      hitSlop={props.touchSlop ? touchSlopFor(props.height ?? metrics.minHeight) : undefined}
       onPress={props.onPress}
       style={{ ...containerStyle(), ...pressTransition() }}
       activeStyle={pressStyle()}
       hoverStyle={
-        variant() === "ghost" && !props.disabled
+        (variant() === "ghost" || variant() === "secondary") && !props.disabled
           ? { backgroundColor: palette().surfaceHover }
           : undefined
       }

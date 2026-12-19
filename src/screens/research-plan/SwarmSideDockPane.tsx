@@ -17,7 +17,7 @@ export interface SwarmSideDockPaneProps {
 }
 
 /**
- * Coplanar right-side Live Swarm Board dock pane rendered beside ConversationScreen
+ * Coplanar right-side task panel dock rendered beside ConversationScreen
  * without unmounting or interrupting the active conversation stream.
  */
 export function SwarmSideDockPane(props: SwarmSideDockPaneProps) {
@@ -42,7 +42,6 @@ export function SwarmSideDockPane(props: SwarmSideDockPaneProps) {
         gap: 8,
       }}
     >
-      {/* Minimal dock chrome header */}
       <View
         testID="swarm-dock-header"
         style={{
@@ -58,7 +57,7 @@ export function SwarmSideDockPane(props: SwarmSideDockPaneProps) {
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flexShrink: 1, minWidth: 0 }}>
           <Text style={{ fontSize: 13, fontWeight: "600", color: p().ink }}>
-            {isZh() ? "Swarm 实时看板" : "Live Swarm Board"}
+            {isZh() ? "任务协作面板" : "Task Board"}
           </Text>
           <View
             testID="swarm-dock-live-badge"
@@ -81,7 +80,7 @@ export function SwarmSideDockPane(props: SwarmSideDockPaneProps) {
               }}
             />
             <Text style={{ fontSize: 10, fontWeight: "600", color: p().ok }}>
-              Live
+              {isZh() ? "运行中" : "Live"}
             </Text>
           </View>
         </View>
@@ -97,7 +96,7 @@ export function SwarmSideDockPane(props: SwarmSideDockPaneProps) {
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                 <UiIcon name="external-link" size={12} color={p().inkMuted} strokeWidth={1.7} />
                 <Text style={{ fontSize: 11, color: p().inkMuted }}>
-                  {isZh() ? "全屏展开" : "Full View"}
+                  {isZh() ? "全屏" : "Full View"}
                 </Text>
               </View>
             </V2Button>
@@ -113,13 +112,12 @@ export function SwarmSideDockPane(props: SwarmSideDockPaneProps) {
         </View>
       </View>
 
-      {/* Embedded compact 4-tab live Swarm board */}
       <ResearchPlanPanel
         testID="swarm-dock-plan-panel"
         client={props.client}
         projectDir={props.projectDir}
         compact={true}
-        defaultTab={props.defaultTab ?? "board"}
+        defaultTab={props.defaultTab ?? "overview"}
         onLaunchSwarm={props.onLaunchSwarm}
       />
     </View>

@@ -1,5 +1,6 @@
 import { Text, View } from "nsh";
 import { Button, Select as BaseSelect, Switch as BaseSwitch } from "nsh/base";
+import { motionTransition } from "../motion";
 import { palette, RADIUS } from "../theme";
 
 export interface SwitchProps {
@@ -35,6 +36,7 @@ export function Switch(props: SwitchProps) {
         padding: 2,
         justifyContent: "center",
         backgroundColor: props.checked ? palette().primary : palette().borderStrong,
+        ...motionTransition("colors", "micro"),
       }}
       thumbStyle={{
         width: 16,
@@ -42,6 +44,7 @@ export function Switch(props: SwitchProps) {
         borderRadius: RADIUS.pill,
         backgroundColor: props.checked ? palette().primaryForeground : palette().surface,
         transform: [{ translateX: props.checked ? 16 : 0 }],
+        ...motionTransition("transform", "micro"),
       }}
     >
       <If when={Boolean(props.label)}>
@@ -122,7 +125,7 @@ export function Checkbox(props: CheckboxProps) {
         <Text
           style={{
             fontSize: 12,
-            fontWeight: props.checked ? "600" : "400",
+            fontWeight: "500",
             color: props.checked ? palette().ink : palette().inkMuted,
           }}
         >

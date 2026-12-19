@@ -59,7 +59,7 @@ jobs:
             target
             .nsh/rust
             .nsh/rust-describe
-          key: nsh-build-${{ runner.os }}-${{ env.NSH_TOOLCHAIN_TAG }}-${{ hashFiles('ext/drone-host-nshm/**', 'nsh.json', 'nsh.lock') }}
+          key: nsh-build-${{ runner.os }}-${{ env.NSH_TOOLCHAIN_TAG }}-${{ hashFiles('ext/drone-host-nshm/**', 'nsh.json', 'nsh.lock', 'scripts/nsh-cargo-seed.lock') }}
           restore-keys: |
             nsh-build-${{ runner.os }}-${{ env.NSH_TOOLCHAIN_TAG }}-
 
@@ -106,6 +106,10 @@ jobs:
       - name: Run structure and UI guardrails check
         shell: pwsh
         run: node scripts/check-structure.mjs
+
+      - name: Seed nsh Rust lockfiles (pin nsh-core 0.9.0)
+        shell: pwsh
+        run: node scripts/seed-nsh-cargo-lock.mjs
 
       - name: Run nsh check
         shell: pwsh

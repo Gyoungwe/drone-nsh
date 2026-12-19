@@ -12,3 +12,5 @@ export function mockAppConfig(config?: Omit<MockDriverConfig, "kind">): CustomCl
     clientFactory: () => createMockFixtureDriver(config),
   };
 }
+
+export { buildBreakUiMockDataset, type BreakUiDatasetMode } from "./worst-case-fixtures";

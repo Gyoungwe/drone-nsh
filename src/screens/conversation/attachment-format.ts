@@ -4,6 +4,8 @@
  * and user-bubble attachment parsing).
  */
 
+import { splitGraphemes } from "../../primitives/graphemes";
+
 const COMMON_FILE_EXTENSIONS =
   "png|jpe?g|webp|gif|bmp|svg|tiff?|heic|ico|avif|" +
   "pdf|docx?|xlsx?|pptx?|csv|tsv|txt|md|markdown|json|jsonl|yaml|yml|toml|xml|html?|rtf|odt|ods|odp|" +
@@ -68,12 +70,13 @@ export function decodeFileUri(uriOrPath: string): string {
 
 /**
  * Middle-truncates long filenames while preserving the leading keywords,
- * trailing disambiguator (e.g. `(1)` or hash tail), and file extension.
- * Short filenames (`<= maxChars` Unicode code points) are returned unchanged.
+ * trailing disambiguator (e.g. `(1)`, `v12` or hash tail), and file extension.
+ * Counts and cuts whole grapheme clusters, so emoji / accented names never tear.
+ * Short filenames (`<= maxChars` clusters) are returned unchanged.
  */
 export function abbreviateFileName(name: string, maxChars = 24): string {
   const base = name.includes("/") || name.includes("\\") ? fileBasename(name) : name;
-  const chars = Array.from(base);
+  const chars = splitGraphemes(base);
   const limit = Math.max(8, maxChars);
   if (chars.length <= limit) return base;
 
@@ -86,9 +89,8 @@ export function abbreviateFileName(name: string, maxChars = 24): string {
 
   if (hasExt) {
     const ext = base.slice(lastDot);
-    const stemChars = Array.from(base.slice(0, lastDot));
-    const extChars = Array.from(ext);
-    const availableForStem = limit - extChars.length - 1; // 1 for "…"
+    const stemChars = splitGraphemes(base.slice(0, lastDot));
+    const availableForStem = limit - ext.length - 1; // 1 for "…"; ext is ASCII
     if (availableForStem <= 2) {
       return `${stemChars.slice(0, 1).join("")}…${ext}`;
     }

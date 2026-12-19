@@ -97,7 +97,7 @@ export function MobileTabBar(props: MobileTabBarProps) {
                 <Text
                   style={{
                     fontSize: TYPOGRAPHY.fontSize.xs,
-                    fontWeight: isSelected() ? "600" : "400",
+                    fontWeight: "500",
                     color: isSelected() ? palette().ink : palette().inkMuted,
                     numberOfLines: 1,
                   }}

@@ -1,3 +1,4 @@
+import { buildBreakUiMockDataset, type BreakUiDatasetMode } from "./worst-case-fixtures";
 import {
   buildContextUsage,
   buildMockPaperPreviewUrl,
@@ -165,6 +166,7 @@ function buildUnifiedDiff(path: string, before: string, after: string): string {
 export interface MockDriverConfig {
   kind: "mock";
   streamChunkDelayMs?: number;
+  datasetMode?: BreakUiDatasetMode;
 }
 
 export interface MockDroneClient extends DroneClient {
@@ -180,29 +182,36 @@ export interface MockDroneClient extends DroneClient {
 export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">): MockDroneClient {
   const chunkDelayMs = config?.streamChunkDelayMs ?? 25;
   const listeners = new Set<(event: DroneEvent) => void>();
-  const sessions = INITIAL_SESSIONS.map((s) => ({ ...s }));
+  const alt = config?.datasetMode && config.datasetMode !== "demo"
+    ? buildBreakUiMockDataset(config.datasetMode)
+    : null;
+  const sessions = (alt ? alt.sessions : INITIAL_SESSIONS).map((s) => ({ ...s }));
   const messagesBySession = new Map<string, ChatMessage[]>(
-    Object.entries(INITIAL_MESSAGES).map(([k, v]) => [k, v.map(cloneMessage)]),
+    Object.entries(alt ? alt.messages : INITIAL_MESSAGES).map(([k, v]) => [k, v.map(cloneMessage)]),
   );
   const childSessions = new Map<string, SubagentHandoffSnapshot>(
-    Object.entries(INITIAL_SUBAGENT_HANDOFFS).map(([k, v]) => [k, cloneHandoff(v)]),
+    Object.entries(alt ? {} : INITIAL_SUBAGENT_HANDOFFS).map(([k, v]) => [k, cloneHandoff(v)]),
   );
-  const pendingAsks = new Map<string, AskRequest>([
-    [DEMO_ASK_REQUEST.sessionId, { ...DEMO_ASK_REQUEST }],
-  ]);
-  const pendingPerms = new Map<string, PermissionRequest>([
-    [DEMO_PERMISSION_REQUEST.sessionId, { ...DEMO_PERMISSION_REQUEST }],
-  ]);
-  const knowledgeTree: KnowledgeNode[] = INITIAL_KNOWLEDGE_TREE.map(cloneKnowledgeNode);
+  const pendingAsks = new Map<string, AskRequest>(
+    alt
+      ? alt.pendingAsk ? [[alt.pendingAsk.sessionId, { ...alt.pendingAsk }]] : []
+      : [[DEMO_ASK_REQUEST.sessionId, { ...DEMO_ASK_REQUEST }]],
+  );
+  const pendingPerms = new Map<string, PermissionRequest>(
+    alt
+      ? alt.pendingPerm ? [[alt.pendingPerm.sessionId, { ...alt.pendingPerm }]] : []
+      : [[DEMO_PERMISSION_REQUEST.sessionId, { ...DEMO_PERMISSION_REQUEST }]],
+  );
+  const knowledgeTree: KnowledgeNode[] = (alt ? alt.knowledgeTree : INITIAL_KNOWLEDGE_TREE).map(cloneKnowledgeNode);
   const docs = new Map<string, KnowledgeDocument>(
-    Object.entries(INITIAL_KNOWLEDGE_DOCS).map(([k, v]) => [k, { ...v, tags: [...v.tags] }]),
+    Object.entries(alt ? alt.docs : INITIAL_KNOWLEDGE_DOCS).map(([k, v]) => [k, { ...v, tags: [...v.tags] }]),
   );
   const vaults: KnowledgeVaultInfo[] = INITIAL_KNOWLEDGE_VAULTS.map((v) => ({ ...v }));
-  const knowledgeProposals: MockKnowledgeProposalFixture[] = INITIAL_KNOWLEDGE_PROPOSALS.map((p) => ({
+  const knowledgeProposals: MockKnowledgeProposalFixture[] = (alt ? alt.knowledgeProposals : INITIAL_KNOWLEDGE_PROPOSALS).map((p) => ({
     ...p,
     ...(p.warnings ? { warnings: [...p.warnings] } : {}),
   }));
-  const literatureRecords: LiteratureRecord[] = INITIAL_LITERATURE.map((r) => ({ ...r }));
+  const literatureRecords: LiteratureRecord[] = (alt ? alt.literature : INITIAL_LITERATURE).map((r) => ({ ...r }));
   const literatureAnnotations = new Map<string, LiteratureAnnotation[]>();
   let institutionStatus: InstitutionLoginStatus = { ...INITIAL_INSTITUTION_STATUS };
   const workspaceFiles = new Map<string, string>([
@@ -232,12 +241,12 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     ],
   ]);
   const bots: BotSquadronMember[] = INITIAL_BOTS.map(bot => ({ ...cloneBot(bot), model: null }));
-  const projects: ProjectSpace[] = INITIAL_PROJECTS.map(cloneProject);
+  const projects: ProjectSpace[] = (alt ? alt.projects : INITIAL_PROJECTS).map(cloneProject);
   const hosts: ComputeHost[] = INITIAL_HOSTS.map((h) => ({ ...h }));
   const jobs: ComputeJob[] = INITIAL_JOBS.map((j) => ({ ...j }));
   const schedules: ScheduleEntry[] = INITIAL_SCHEDULES.map((s) => ({ ...s }));
   const memoryItems: MemoryItem[] = INITIAL_MEMORY_ITEMS.map((m) => ({ ...m }));
-  const memoryProposals: MemoryProposal[] = INITIAL_MEMORY_PROPOSALS.map((p) => ({ ...p }));
+  const memoryProposals: MemoryProposal[] = (alt ? alt.memoryProposals : INITIAL_MEMORY_PROPOSALS).map((p) => ({ ...p }));
   const builtinExtensions: BuiltinExtensionInfo[] = INITIAL_BUILTIN_EXTENSIONS.map((e) => ({ ...e }));
   const localExtensions: LocalExtensionEntry[] = INITIAL_LOCAL_EXTENSIONS.map((e) => ({ ...e }));
   const models: ModelInfo[] = INITIAL_MODELS.map((m) => ({ ...m }));

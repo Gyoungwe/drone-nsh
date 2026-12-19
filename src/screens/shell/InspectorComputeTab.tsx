@@ -81,6 +81,12 @@ function jobStateLabel(state: ComputeJob["state"], zh: boolean): string {
   return zh ? labels[state][0] : labels[state][1];
 }
 
+/** `CPU 42% · MEM 7%`; a load the host has not reported (`NaN`, a missing field) reads `—`. */
+export function formatHostLoad(cpuUsage: number, memUsage: number): string {
+  const pct = (v: number) => (Number.isFinite(v) ? `${Math.round(v)}%` : "—");
+  return `CPU ${pct(cpuUsage)} · MEM ${pct(memUsage)}`;
+}
+
 /**
  * Right Inspector "算力 / Compute" tab:
  * Shows project compute hosts and live job logs with a one-click "发给分析助手排错" action.
@@ -143,7 +149,7 @@ export function InspectorComputeTab(props: InspectorComputeTabProps) {
                       {`${host().scheduler.toUpperCase()} · ${host().address}`}
                     </Text>
                     <Text style={{ fontSize: 10, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                      {`CPU ${Math.round(host().cpuUsage)}% · MEM ${Math.round(host().memUsage)}%`}
+                      {formatHostLoad(host().cpuUsage, host().memUsage)}
                     </Text>
                   </View>
                 </View>

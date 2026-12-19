@@ -1,5 +1,6 @@
 import { Canvas, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { IconSwap, motionTransition } from "../../motion";
 import { palette, RADIUS } from "../../theme";
 import { ct } from "./strings";
 
@@ -74,13 +75,31 @@ export function MessageAction(props: {
         testID={`msg-${props.action}-${props.messageId}`}
         accessibilityLabel={label()}
         onPress={props.onPress}
-        style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center", padding: 0 }}
+        style={{
+          width: 28,
+          height: 28,
+          borderRadius: RADIUS.tag,
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 0,
+          ...motionTransition("transform", "micro"),
+        }}
+        activeStyle={{ transform: [{ scale: 0.95 }] }}
+        hoverStyle={{ backgroundColor: palette().surfaceHover }}
       >
-        <If when={props.copied} else={<Glyph icon={props.action} />}>
-          <View testID={`msg-copied-${props.messageId}`}>
-            <Glyph icon="check" />
-          </View>
-        </If>
+        <IconSwap
+          size={16}
+          swapKey={props.copied ? "check" : props.action}
+          render={(k) =>
+            k === "check" ? (
+              <View testID={props.copied ? `msg-copied-${props.messageId}` : undefined}>
+                <Glyph icon="check" />
+              </View>
+            ) : (
+              <Glyph icon={k as Action} />
+            )
+          }
+        />
       </Button>
     </View>
   );

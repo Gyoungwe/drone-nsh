@@ -200,7 +200,7 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
             <V2Button
               testID="mobile-host-files-close"
               variant="ghost"
-              size="sm"
+              size="sm" touchSlop
               accessibilityLabel={isZh() ? "关闭宿主机文件" : "Close host files"}
               onPress={props.onClose}
             >
@@ -223,7 +223,7 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
                   borderBottomColor: palette().border,
                 }}
               >
-                <V2Button testID="mobile-host-file-preview-back" variant="ghost" size="sm" onPress={closePreview}>
+                <V2Button testID="mobile-host-file-preview-back" variant="ghost" size="sm" touchSlop onPress={closePreview}>
                   {isZh() ? "← 返回目录" : "← Back"}
                 </V2Button>
                 <MetaTag>{previewArtifact()!.kind || ""}</MetaTag>

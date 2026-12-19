@@ -188,10 +188,10 @@ export function memberStatusLabel(status: ResearchSwarmMemberStatus, isZh: boole
   if (isZh) {
     switch (status) {
       case "working": return "运行中";
-      case "waiting": return "等待中";
-      case "idle": return "空闲";
+      case "waiting": return "等待上游";
+      case "idle": return "待命";
       case "done": return "已完成";
-      case "failed": return "失败";
+      case "failed": return "异常退出";
       case "stopped": return "已停止";
     }
   }
@@ -352,14 +352,16 @@ export function swarmStateLabel(state: SwarmOverallState, isZh: boolean): string
     switch (state) {
       case "running": return "运行中";
       case "awaiting_confirmation": return "等待参数确认";
-      case "blocked": return "存在阻塞";
+      case "blocked": return "需处理";
       case "completed": return "已完成";
     }
   }
   switch (state) {
     case "running": return "Running";
     case "awaiting_confirmation": return "Awaiting Confirmation";
-    case "blocked": return "Blocked";
+    case "blocked": return "Attention";
     case "completed": return "Completed";
   }
 }
+
+export { buildInsectIconUri } from "../../theme/capsule-tones";

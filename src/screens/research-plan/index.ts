@@ -34,6 +34,7 @@ export {
   type SwarmQuickLaunchCardProps,
 } from "./SwarmQuickLaunchCard";
 export {
+  buildInsectIconUri,
   buildSwarmPrompt,
   isActiveSwarmPlan,
   summarizeSwarmPlan,

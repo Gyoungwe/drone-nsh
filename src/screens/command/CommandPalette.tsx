@@ -294,6 +294,7 @@ export function CommandPalette(props: CommandPaletteProps) {
       title={cmdT("modalTitle")}
       badgeText="⌘K"
       size="md"
+      animation="none"
       testID={props.testID ?? "command-palette-modal"}
       onClose={closePalette}
     >
