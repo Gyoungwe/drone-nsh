@@ -143,96 +143,85 @@ test("open member sub-session closes when a live push moves the member onto an u
   expect(app.shows("id:swarm-member-blind-badge-hic-scaffold")).toBe(true);
 });
 
-test("SwarmBoardFeed, SwarmMembersView, 4-tab ResearchPlanPanel & SwarmSideDockPane full interactive flows", async () => {
+test("SwarmBoardFeed, SwarmMembersView, 4-page ResearchPlanPanel & SwarmSideDockPane full interactive flows", async () => {
   const app = await open(HARNESS, { width: 1200, height: 820, platform: "macos" });
   await app.waitFor("id:sbm-harness");
 
-  // 1. SwarmBoardFeed: renders @author -> @target, #seq · HH:MM, redaction notice & filters
+  // 1. Board: newest receipt first, member capsules, step titles instead of ids, redaction notice.
   await app.waitFor("id:swarm-board-feed");
   const boardText = app.texts().join("\n");
-  expect(boardText).toContain("@coordinator");
-  expect(boardText).toContain("→ @hic-scaffold, @busco-qc");
+  expect(boardText).toContain("coordinator");
+  expect(boardText).toContain("→ hic-scaffold, busco-qc");
   expect(boardText).toContain("#1 · ");
-  expect(boardText).toContain("#2 · ");
+  expect(boardText).toContain("#3 · ");
+  expect(boardText).toContain("进展回执");
+  expect(boardText).toContain("已交付可接手");
   expect(boardText).toContain("busco_summary.json · 12345678");
+  expect(boardText).toContain("Hi-C 染色体挂载");
+  expect(boardText.indexOf("#3 · ")).toBeLessThan(boardText.indexOf("#1 · "));
   expect(app.shows("id:swarm-board-redaction-banner")).toBe(true);
-  expect(boardText).toContain("已有 2 条盲审独立评审草稿处于隔离保护中");
+  expect(boardText).toContain("另有 2 份独立核验中间底稿暂不公开");
 
-  // Filter by kind = handoff
-  await app.press("id:swarm-board-kind-handoff");
-  expect(app.shows("id:swarm-board-post-2")).toBe(true);
-  expect(app.shows("id:swarm-board-post-1")).toBe(false);
-  expect(app.shows("id:swarm-board-post-3")).toBe(false);
-  await app.press("id:swarm-board-kind-all");
-
-  // Filter by member pill @busco-qc
-  await app.press("id:swarm-board-member-pill-busco-qc");
-  expect(app.shows("id:swarm-board-post-1")).toBe(true);
-  expect(app.shows("id:swarm-board-post-2")).toBe(true);
-  expect(app.shows("id:swarm-board-post-3")).toBe(false);
-  await app.press("id:swarm-board-member-pill-busco-qc");
-
-  // Search keyword filtering
-  await app.type("id:swarm-board-search", "12 条染色体");
-  expect(app.shows("id:swarm-board-post-3")).toBe(true);
-  expect(app.shows("id:swarm-board-post-1")).toBe(false);
-  await app.press("id:swarm-board-search-clear");
-  expect(app.shows("id:swarm-board-post-1")).toBe(true);
-
-  // 2. SwarmMembersView: ephemeral vs preset badges, capability chips, blind isolation UI guard & inspect callback
+  // 2. Members: latest receipt per member, no id/name duplication, blind isolation & inspect callback.
   await app.press("id:mode-members");
   await app.waitFor("id:swarm-members-view");
   const membersText = app.texts().join("\n");
-  expect(membersText).toContain("3 个任务专属临时角色");
-  expect(membersText).toContain("@hic-scaffold");
-  expect(membersText).toContain("临时角色");
-  expect(membersText).toContain("预置角色");
-  expect(app.shows("id:swarm-member-cap-exec-hic-scaffold")).toBe(true);
-  expect(app.shows("id:swarm-member-cap-readonly-busco-qc")).toBe(true);
-  expect(app.shows("id:swarm-member-cap-egress-literature-preset")).toBe(true);
-
-  // Blind-review isolated member MUST hide inspect button & show blind protection badge
+  expect(membersText).toContain("Hi-C 挂载工程师");
+  expect(membersText).toContain("已完成 12 条染色体锚定，正在生成接触矩阵热图。");
+  expect(membersText).toContain("BUSCO 完整性达到 98.4%，报告已归档，可继续挂载。");
+  expect(membersText).not.toContain("SECRET");
   expect(app.shows("id:swarm-member-inspect-blind-verifier")).toBe(false);
   expect(app.shows("id:swarm-member-blind-badge-blind-verifier")).toBe(true);
-
-  // Normal member inspect button fires callback
+  expect(membersText).toContain("独立核验进行中，完成后公开详情");
   await app.press("id:swarm-member-inspect-hic-scaffold");
   expect(app.texts()).toContain("inspected:hic-scaffold");
 
-  // 3. ResearchPlanPanel: 4-tab switching + Live badge + real-time push preserves active Board tab
+  // 3. Panel: overview first, running step subtitle follows the newest receipt of that step.
   await app.press("id:mode-panel");
   await app.waitFor("id:research-plan-summary");
   expect(app.shows("id:research-plan-live-badge")).toBe(true);
+  await app.waitFor("id:swarm-overview-banner");
+  expect(app.texts().join("\n")).toContain("请并行完成 Hi-C 挂载与 BUSCO 完整性基线评估。");
+  expect(app.shows("id:research-ticket-row-T2")).toBe(true);
+  expect(app.shows("id:research-ticket-row-T1")).toBe(false);
+  expect(app.shows("id:ticket-blind-banner-T3")).toBe(true);
+  expect(app.texts().join("\n")).toContain("已完成 12 条染色体锚定，正在生成接触矩阵热图。");
+
+  await app.press("id:emit-live-post");
+  await app.waitUntil(() => app.texts().join("\n").includes("挂载锚定率 99.1% 达标"));
+  expect(app.texts().join("\n")).not.toContain("已完成 12 条染色体锚定，正在生成接触矩阵热图。");
+
+  // Completed steps stay folded until asked for.
+  await app.press("id:research-plan-completed-toggle");
+  await app.waitFor("id:research-plan-completed-list");
+  expect(app.shows("id:research-ticket-row-T1")).toBe(true);
 
   await app.press("id:rp-tab-board");
   await app.waitFor("id:swarm-board-feed");
-  expect(app.shows("id:swarm-board-post-3")).toBe(true);
-  expect(app.shows("id:swarm-board-post-4")).toBe(false);
-
-  // Live push arrives while on Board tab -> post #4 appears immediately without losing tab state
-  await app.press("id:emit-live-post");
-  await app.waitFor("id:swarm-board-post-4");
-  expect(app.texts().join("\n")).toContain("挂载锚定率 99.1% 达标");
-
-  // Switch to Members and Graph tabs
+  expect(app.shows("id:swarm-board-post-4")).toBe(true);
   await app.press("id:rp-tab-members");
   await app.waitFor("id:swarm-members-view");
   await app.press("id:rp-tab-graph");
   await app.waitFor("id:research-dependency-graph");
+  await app.press("id:dag-node-T2");
+  expect(app.texts().join("\n")).toContain("挂载锚定率 99.1% 达标");
+  expect(app.texts().join("\n")).not.toContain("流水线");
+  await app.press("id:dag-node-T3");
+  expect(app.shows("id:dag-open-session-T3")).toBe(false);
   await app.press("id:rp-tab-overview");
   await app.waitFor("id:swarm-overview-banner");
 
-  // 4. ActiveSwarmPill + SwarmSideDockPane side-by-side toggle without unmounting conversation
+  // 4. ActiveSwarmPill + side dock (opens on the overview) beside a live conversation.
   await app.press("id:mode-dock");
   await app.waitFor("id:active-swarm-pill");
-  const pillText = app.texts().join("\n");
-  expect(pillText).toContain("3 临时蜂 · 4 条动态");
+  expect(app.texts().join("\n")).toContain("3 临时蜂 · 4 条动态");
   expect(app.shows("id:swarm-side-dock-pane")).toBe(false);
   expect(app.shows("id:dock-conversation-alive")).toBe(true);
 
   await app.press("id:active-swarm-pill");
   await app.waitFor("id:swarm-side-dock-pane");
-  await app.waitFor("id:swarm-board-feed");
+  await app.waitFor("id:swarm-overview-banner");
+  expect(app.texts().join("\n")).toContain("任务协作面板");
   expect(app.texts()).toContain("sync:2:1");
   expect(app.shows("id:dock-conversation-alive")).toBe(true);
   expect(app.shows("id:swarm-dock-live-badge")).toBe(true);
@@ -243,4 +232,9 @@ test("SwarmBoardFeed, SwarmMembersView, 4-tab ResearchPlanPanel & SwarmSideDockP
   await app.press("id:swarm-dock-close");
   await app.waitUntil(() => !app.shows("id:swarm-side-dock-pane"));
   expect(app.shows("id:dock-conversation-alive")).toBe(true);
+
+  // No framework jargon on any page.
+  for (const word of ["Swarm 实时看板", "流水线", "运行时", "管道", "stdio", "JSONL", "SQLite"]) {
+    expect(app.texts().join("\n")).not.toContain(word);
+  }
 });
