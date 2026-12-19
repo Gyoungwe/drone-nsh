@@ -98,7 +98,7 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
               <V2Button
                 testID="mobile-sessions-new-btn"
                 variant="primary"
-                size="sm"
+                size="sm" touchSlop
                 onPress={() => startNew()}
               >
                 {isZh() ? "+ 新建" : "+ New"}
@@ -106,7 +106,7 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
               <V2Button
                 testID="mobile-sessions-close"
                 variant="ghost"
-                size="sm"
+                size="sm" touchSlop
                 accessibilityLabel={isZh() ? "关闭会话列表" : "Close sessions"}
                 onPress={props.onClose}
               >
@@ -120,7 +120,7 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
             <Input
               testID="mobile-sessions-search"
               value={query()}
-              returnKeyType="search" 
+              returnKeyType="search"
               onChange={(e) => query.set(e.value)}
               placeholder={isZh() ? "搜索会话或项目…" : "Search sessions…"}
               style={fieldStyle({ density: "compact" })}

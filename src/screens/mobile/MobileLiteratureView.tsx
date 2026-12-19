@@ -1,27 +1,16 @@
 import { effect, Scroll, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import type { DroneClient, LiteratureRecord } from "../../client";
 import { language } from "../../i18n";
 import { CountBadge, MetaTag, V2Button } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { openLocalAttachment } from "../conversation/files";
+import { MobileLiteratureCard, verificationColor, verificationLabel } from "./MobileLiteratureCard";
 
 export interface MobileLiteratureViewProps {
   readonly client: DroneClient;
   readonly testID?: string;
-}
-
-function verificationColor(status: LiteratureRecord["verification"]): string {
-  if (status === "verified") return palette().ok;
-  if (status === "conflict") return palette().destructive;
-  return palette().warn;
-}
-
-function verificationLabel(status: LiteratureRecord["verification"], zh: boolean): string {
-  if (status === "verified") return zh ? "已核验" : "Verified";
-  if (status === "conflict") return zh ? "元数据冲突" : "Conflict";
-  return zh ? "待核验" : "Pending";
 }
 
 /**
@@ -136,7 +125,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
             <V2Button
               testID="mobile-lit-reader-back"
               variant="ghost"
-              size="sm"
+              size="sm" touchSlop
               onPress={() => selectedPaper.set(null)}
             >
               {isZh() ? "← 文献" : "← Papers"}
@@ -144,7 +133,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
             <V2Button
               testID="mobile-lit-open-source"
               variant="secondary"
-              size="sm"
+              size="sm" touchSlop
               onPress={() => void handleOpenSource()}
             >
               {isZh() ? "打开原文" : "Open Source"}
@@ -241,7 +230,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
                   <Input
                     testID="mobile-lit-ask-input"
                     value={question()}
-                    returnKeyType="send" 
+                    returnKeyType="send"
                     onChange={(e) => question.set(e.value)}
                     onSubmit={() => void handleAsk()}
                     placeholder={isZh() ? "问问这篇论文的核心方法或结论…" : "Ask about methods or findings…"}
@@ -252,7 +241,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
                   <V2Button
                     testID="mobile-lit-ask-btn"
                     variant="primary"
-                    size="sm"
+                    size="sm" touchSlop
                     disabled={asking() || !question().trim()}
                     onPress={() => void handleAsk()}
                   >
@@ -301,7 +290,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
             <Input
               testID="mobile-lit-search"
               value={query()}
-              returnKeyType="search" 
+              returnKeyType="search"
               onChange={(e) => { query.set(e.value); visibleLimit.set(80); }}
               placeholder={isZh() ? "搜索标题、期刊或年份…" : "Search papers…"}
               style={fieldStyle({ density: "compact" })}
@@ -327,60 +316,7 @@ export function MobileLiteratureView(props: MobileLiteratureViewProps) {
 
             <Each of={filtered().slice(0, visibleLimit())} key={(r) => r.id}>
               {(r) => (
-                <Button
-                  testID={`mobile-lit-card-${r().id}`}
-                  onPress={() => openPaper(r())}
-                  style={{
-                    minHeight: TYPOGRAPHY.touchMinHeight,
-                    backgroundColor: palette().surface,
-                    borderRadius: RADIUS.panel,
-                    borderWidth: 1,
-                    borderColor: palette().border,
-                    padding: 14,
-                    gap: 6,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: TYPOGRAPHY.fontSize.md,
-                      fontWeight: "600",
-                      color: palette().ink,
-                      lineHeight: 21,
-                      numberOfLines: 2,
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {r().title.trim() || (isZh() ? "未命名文献" : "Untitled Paper")}
-                  </Text>
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <Text
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        fontSize: TYPOGRAPHY.fontSize.xs,
-                        color: palette().inkMuted,
-                        fontVariant: [...TYPOGRAPHY.tabularNums],
-                        numberOfLines: 1,
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {[r().year, r().journal?.trim()].filter(Boolean).join(" · ")}
-                    </Text>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                      <View
-                        style={{
-                          width: 7,
-                          height: 7,
-                          borderRadius: RADIUS.pill,
-                          backgroundColor: verificationColor(r().verification),
-                        }}
-                      />
-                      <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
-                        {verificationLabel(r().verification, isZh())}
-                      </Text>
-                    </View>
-                  </View>
-                </Button>
+                <MobileLiteratureCard record={r()} zh={isZh()} onPress={() => openPaper(r())} />
               )}
             </Each>
             <If when={filtered().length > visibleLimit()}>

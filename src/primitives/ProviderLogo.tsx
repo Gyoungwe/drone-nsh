@@ -35,6 +35,7 @@ import volcengine from "../assets/providers/volcengine.png";
 import xai from "../assets/providers/xai.png";
 import xiaomi from "../assets/providers/xiaomi.png";
 import zhipu from "../assets/providers/zhipu.png";
+import { splitGraphemes } from "./graphemes";
 
 /** Bundled offline 64x64 (@3x) provider logo assets (MIT @lobehub/icons-static-svg@1.107.0). */
 export const PROVIDER_LOGO_ASSETS = {
@@ -223,17 +224,6 @@ export function resolveProviderLogoKey(providerId?: string | null): ProviderLogo
     return PROVIDER_LOGO_ALIASES[firstSeg]!;
   }
   return null;
-}
-
-const GRAPHEME_SEG =
-  typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
-    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
-    : null;
-
-function splitGraphemes(input: string): string[] {
-  if (!input) return [];
-  if (GRAPHEME_SEG) return Array.from(GRAPHEME_SEG.segment(input), (s) => s.segment);
-  return Array.from(input);
 }
 
 /** Extract a clean single uppercase grapheme glyph for the monochrome fallback badge. */

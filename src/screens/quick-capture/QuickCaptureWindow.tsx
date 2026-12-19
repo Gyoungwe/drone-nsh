@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import { isAvailable, Window } from "nsh/desktop";
 import type { DroneClient } from "../../client";
 import { language } from "../../i18n";
-import { MetaTag, UiIcon, V2Button } from "../../primitives";
+import { MetaTag, truncateGraphemes, UiIcon, V2Button } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
 import { droneToast } from "../../primitives/ToastHost";
 import { palette, RADIUS, scaledFontSize, surfaceProps } from "../../theme";
@@ -159,10 +159,10 @@ export function QuickCaptureWindow(props: QuickCaptureWindowProps) {
             {isZh() ? "Drone 全局快捕" : "Drone Quick Capture"}
           </Text>
           <If when={Boolean(props.activeProjectName)}>
-            <MetaTag>{(props.activeProjectName ?? "").length > 26 ? `${(props.activeProjectName ?? "").slice(0, 25)}…` : (props.activeProjectName ?? "")}</MetaTag>
+            <MetaTag>{truncateGraphemes(props.activeProjectName ?? "", 26)}</MetaTag>
           </If>
           <If when={Boolean(detectedDoi())}>
-            <MetaTag>{`DOI ${(detectedDoi() ?? "").length > 28 ? `${(detectedDoi() ?? "").slice(0, 27)}…` : (detectedDoi() ?? "")}`}</MetaTag>
+            <MetaTag>{`DOI ${truncateGraphemes(detectedDoi() ?? "", 28)}`}</MetaTag>
           </If>
         </View>
         <V2Button
