@@ -769,9 +769,8 @@ impl SystemOs {
     /// IFileOpenDialog on Windows, GtkFileDialog on Linux) and returns a JSON array
     /// of selected absolute file paths (empty array when cancelled).
     pub async fn pick_attachment_paths() -> Result<String, String> {
-        let picked = pick_paths(nsh_core::file_dialog::OpenDialog::files().multiple(true)).await?;
+        let picked = nsh_core::file_dialog::FileDialog::new().open_files().await?;
         let paths: Vec<String> = picked
-            .unwrap_or_default()
             .into_iter()
             .map(|p| p.to_string_lossy().into_owned())
             .collect();
