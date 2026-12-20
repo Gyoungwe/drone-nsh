@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { isMethodMissingError, trimArgs } from "./types-resource-truth";
+import { isMethodMissingError, trimArgs } from "./resource-truth-utils";
 
 test("#544 r13: omitted cwd is not sent as a trailing null", () => {
   expect(trimArgs([])).toEqual([]);

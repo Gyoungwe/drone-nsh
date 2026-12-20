@@ -4,7 +4,7 @@ import type {
   ResearchSwarmBoardPostSnapshot,
   ResearchSwarmMemberSnapshot,
   ResearchTicketSnapshot,
-} from "../../client/research-plan-types";
+} from "../../client/research-plan-ui-types";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
 import { UiIcon, V2Button } from "../../primitives";

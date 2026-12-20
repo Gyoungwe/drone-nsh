@@ -61,6 +61,8 @@ function isTestFile(rel) {
 const allSrcFiles = walkFiles(SRC_DIR).sort();
 const violations = [];
 const currentOverLimit = {};
+const MAX_RAW_BUTTONS = 117;
+let rawButtonCount = 0;
 
 for (const absPath of allSrcFiles) {
   const rel = toPosix(path.relative(ROOT, absPath));
@@ -88,6 +90,8 @@ for (const absPath of allSrcFiles) {
       currentOverLimit[rel] = lines;
     }
   }
+
+  rawButtonCount += (content.match(/<Button\b/g) ?? []).length;
 
   // Guard 3: UI design-system zero-regression checks
   if (/\bboxShadow\b/.test(content)) {
@@ -141,6 +145,10 @@ for (const [rel, lines] of Object.entries(currentOverLimit)) {
       `[line-ratchet] ${rel} grew from ${limit} -> ${lines} lines (ratchet prohibits growth)`,
     );
   }
+}
+
+if (rawButtonCount > MAX_RAW_BUTTONS) {
+  violations.push(`[ui-guard] Raw <Button count grew from ${MAX_RAW_BUTTONS} -> ${rawButtonCount}`);
 }
 
 if (violations.length > 0) {

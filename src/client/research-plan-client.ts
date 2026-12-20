@@ -16,7 +16,7 @@ import type {
   ResearchTicketKind,
   ResearchTicketSnapshot,
   ResearchTicketStatus,
-} from "./research-plan-types";
+} from "./protocol.generated";
 import {
   normalizeRedactedBoardPostCount,
   normalizeSwarmBoardPosts,

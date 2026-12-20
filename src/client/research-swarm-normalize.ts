@@ -4,7 +4,7 @@ import type {
   ResearchSwarmBoardPostSnapshot,
   ResearchSwarmMemberSnapshot,
   ResearchSwarmMemberStatus,
-} from "./research-plan-types";
+} from "./protocol.generated";
 
 type Rec = Record<string, unknown>;
 const asRec = (v: unknown): Rec | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : null);

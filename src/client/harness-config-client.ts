@@ -5,7 +5,7 @@ import type {
   HarnessResetInput,
   HarnessRollbackInput,
   HarnessSaveInput,
-} from "./harness-config-types";
+} from "./protocol.generated";
 import type { DroneClient } from "./types";
 
 export interface DroneClientWithHarnessConfig extends DroneClient {

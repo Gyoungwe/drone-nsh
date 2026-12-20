@@ -209,6 +209,9 @@ export interface NshRpcV041Methods {
 		limit?: number,
 	) => Promise<WorkspaceSearchFileEntry[]>;
 	"settings.getUsageStats": (input?: UsageStatsQuery) => Promise<UsageStatsReport>;
+	"settings.cleanupIdleCapability": (
+		input: UsageCleanupInput,
+	) => Promise<UsageCleanupInput & { ok: boolean }>;
 }
 
 export interface FileDiffPreview {
@@ -421,30 +424,20 @@ export interface AccountQuotaSnapshot {
 	providers?: readonly AccountQuotaProviderItem[];
 }
 
-export interface MemoryItem {
-	id: string;
-	scope: "project" | "global";
-	title: string;
-	content: string;
-	projectCwd?: string;
-	updatedAt: number;
-}
-
-export interface MemoryProposal {
-	id: string;
-	sourcePath: string;
-	sourceSessionTitle?: string;
-	title: string;
-	summary: string;
-	suggestedScope: "project" | "global";
-	status: "pending" | "accepted" | "dismissed";
-}
-
-export interface ResolveProposalOptions {
-	readonly projectCwd?: string;
-	readonly editedTitle?: string;
-	readonly editedContent?: string;
-}
+export type {
+	MemoryGroomAction,
+	MemoryGroomApplyInput,
+	MemoryGroomApplyResult,
+	MemoryGroomDiffItem,
+	MemoryGroomPreviewInput,
+	MemoryGroomPreviewResult,
+	MemoryGroomSuggestion,
+	MemoryItem,
+	MemoryProposal,
+	MemoryProposalBasis,
+	MemoryProposalType,
+	ResolveProposalOptions,
+} from "./types-memory.ts";
 
 export interface BuiltinExtensionInfo {
 	source: string;
@@ -588,6 +581,8 @@ export interface SkillCatalogEntry {
 }
 
 export interface IntegrationToggleEntry {
+	readonly usageCount?: number;
+	readonly lastUsedAt?: string | null;
 	readonly id: string;
 	readonly kind: "mcp" | "acp";
 	readonly name: string;
@@ -752,6 +747,7 @@ export type DroneEvent =
 	| { type: "access_mode"; mode: MobileAccessMode }
 	| { type: "local_laya_progress"; status: LocalLayaStatusView }
 	| { type: "subagent_handoff"; sessionId: string; handoff: SubagentHandoffSnapshot }
+	| ResearchPlanUpdatedEvent
 	| UpdateProgressEvent;
 
 export interface NshRpcV0403Methods {
@@ -921,11 +917,29 @@ export interface LiteratureExcerptPayload {
 	tags?: readonly string[];
 }
 
+export type LiteratureRefinedBlockKind = "heading" | "paragraph" | "code" | "list" | "caption" | "figure";
+
+export interface LiteratureRefinedBlock {
+	kind: LiteratureRefinedBlockKind;
+	level?: number;
+	text?: string;
+	imageUrl?: string;
+	width?: number;
+	height?: number;
+}
+
+export interface LiteraturePreviewOptions {
+	quality?: "fast" | "standard" | "high";
+	dpi?: number;
+	maxEdgePx?: number;
+}
+
 export interface LiteraturePreviewResult {
 	html: string;
 	pages: number;
 	pageCount: number;
 	text?: string;
+	blocks?: LiteratureRefinedBlock[];
 }
 
 export type LiteratureAnnotationKind = "highlight" | "underline" | "note" | "bookmark";
@@ -1058,7 +1072,33 @@ export interface SkillCatalogBrowseResult {
 	readonly warning?: string | null;
 }
 
+export interface PluginBundleSkillPreview {
+	readonly slug: string;
+	readonly name: string;
+	readonly fileCount: number;
+}
+export interface PluginBundleMcpPreview {
+	readonly name: string;
+	readonly transport: "https" | "stdio";
+	readonly url?: string;
+	readonly command?: string;
+	readonly args?: readonly string[];
+	readonly exposure: "deferred" | "codemode";
+	readonly blockedReason?: string;
+	readonly installed?: boolean;
+}
+export interface PluginBundleSummary {
+	readonly isCompositePlugin: boolean;
+	readonly skills: readonly PluginBundleSkillPreview[];
+	readonly mcpServers: readonly PluginBundleMcpPreview[];
+	readonly skippedClaudeHooks: readonly string[];
+	readonly skippedClaudeCommands: readonly string[];
+}
+
 export interface InstallSkillInput {
+	readonly dryRun?: boolean;
+	readonly installMcp?: boolean;
+	readonly mcpExposure?: "deferred" | "codemode";
 	readonly source: string;
 	readonly slug?: string;
 	readonly scope?: "global" | "project";
@@ -1082,6 +1122,7 @@ export interface InstallSkillFinding {
 }
 
 export interface InstallSkillResult {
+	readonly pluginBundle?: PluginBundleSummary;
 	readonly ok: boolean;
 	readonly previewOnly: boolean;
 	readonly slug: string;
@@ -1435,7 +1476,23 @@ export interface UsageRankings {
 	readonly commands: readonly UsageCommandRankItem[];
 }
 
+export interface UsageCleanupInput {
+	readonly kind: "skill" | "mcp";
+	readonly id: string;
+	readonly action: "disable" | "remove";
+}
+export interface UsageCleanupCandidate extends Pick<UsageCleanupInput, "kind" | "id"> {
+	readonly name: string;
+	readonly source?: string;
+	readonly usageCount: number;
+	readonly lastUsedAt: string | null;
+	readonly idleDays: number | null;
+	readonly enabled: boolean;
+	readonly removable: boolean;
+}
+
 export interface UsageStatsReport {
+	readonly cleanupCandidates?: readonly UsageCleanupCandidate[];
 	readonly version: 1;
 	readonly updatedAt: string | null;
 	readonly range?: UsageStatsRange;
@@ -1474,6 +1531,472 @@ export interface RecordUsageEventResult {
 	readonly key: string;
 	readonly count: number;
 	readonly lastUsedAt: string;
+}
+
+// --- research-plan-types.ts ---
+export type ResearchTicketKind = "task" | "blind_review" | "question" | "param_card" | "blocker";
+
+export type ResearchTicketStatus =
+	| "pending"
+	| "ready"
+	| "claimed"
+	| "running"
+	| "parked"
+	| "done"
+	| "blocked"
+	| "invalidated"
+	| "failed";
+
+export type ResearchBlindVisibility = "isolated" | "revealed";
+
+export type ResearchPlanStatus = "active" | "completed" | "blocked" | "failed";
+
+export type ResearchPlanStorageBackend = "sqlite" | "jsonl";
+
+export interface ResearchArtifactDigestView {
+	readonly path: string;
+	readonly sha256: string;
+}
+
+export interface ResearchParamExcerptPointer {
+	readonly path: string;
+	readonly lineStart: number;
+	readonly lineEnd: number;
+	readonly note?: string;
+}
+
+export interface ResearchParamConventionDiff {
+	readonly key: string;
+	readonly paperValue: string;
+	readonly localValue: string;
+	readonly rationale: string;
+}
+
+export interface ResearchFrozenPlanRef {
+	readonly planId: string;
+	readonly planPath: string;
+	readonly planSha256: string;
+}
+
+export interface ResearchParamCardView {
+	readonly cardId: string;
+	readonly studyId: string;
+	readonly parameters: Readonly<Record<string, number | boolean | string | readonly string[]>>;
+	readonly excerptPointers: readonly ResearchParamExcerptPointer[];
+	readonly conventionDiffs?: readonly ResearchParamConventionDiff[];
+	readonly frozenPlanRef?: ResearchFrozenPlanRef;
+}
+
+export interface ResearchTicketSnapshot {
+	readonly id: string;
+	readonly title: string;
+	readonly kind: ResearchTicketKind;
+	readonly status: ResearchTicketStatus;
+	readonly assigneeBotId?: string;
+	readonly childSessionId?: string;
+	readonly deps: readonly string[];
+	readonly artifactDigests: readonly ResearchArtifactDigestView[];
+	readonly reworkRound: number;
+	readonly maxReworkRounds: number;
+	readonly blindVisibility: ResearchBlindVisibility;
+	readonly tainted: boolean;
+	readonly taintSources: readonly string[];
+	readonly operationId?: string;
+	readonly retryReason?: string;
+	readonly blockerReason?: string;
+	readonly pendingParamCard?: ResearchParamCardView;
+	readonly frozenPlanRef?: ResearchFrozenPlanRef;
+	readonly updatedAt: string;
+}
+
+export type ResearchSwarmMemberStatus = "working" | "waiting" | "idle" | "done" | "failed" | "stopped";
+
+export interface ResearchSwarmMemberCapabilities {
+	readonly exec: boolean;
+	readonly egress: boolean;
+}
+
+export interface ResearchSwarmMemberSnapshot {
+	readonly memberId: string;
+	readonly displayName: string;
+	readonly roleSummary: string;
+	readonly brief: string;
+	readonly ephemeral: boolean;
+	readonly presetBotId?: string;
+	readonly status: ResearchSwarmMemberStatus;
+	readonly capabilities: ResearchSwarmMemberCapabilities;
+	readonly model?: string;
+	readonly currentTicketId?: string;
+	readonly childSessionId?: string;
+	readonly spawnedAt: string;
+	readonly updatedAt: string;
+	readonly stoppedAt?: string;
+}
+
+export type ResearchSwarmBoardPostKind =
+	| "brief"
+	| "progress"
+	| "handoff"
+	| "review"
+	| "question"
+	| "decision"
+	| "system";
+
+export interface ResearchSwarmBoardPostSnapshot {
+	readonly seq: number;
+	readonly authorId: string;
+	readonly authorName?: string;
+	readonly targetIds: readonly string[];
+	readonly kind: ResearchSwarmBoardPostKind;
+	readonly ticketId?: string;
+	readonly text: string;
+	readonly artifacts?: readonly ResearchArtifactDigestView[];
+	readonly createdAt: string;
+}
+
+export interface ResearchPlanSnapshot {
+	readonly planId: string;
+	readonly title: string;
+	readonly projectDir?: string;
+	readonly status: ResearchPlanStatus;
+	readonly storageBackend: ResearchPlanStorageBackend;
+	readonly rootBudgetUsed: number;
+	readonly rootBudgetLimit: number;
+	readonly tickets: readonly ResearchTicketSnapshot[];
+	readonly members?: readonly ResearchSwarmMemberSnapshot[];
+	readonly boardPosts?: readonly ResearchSwarmBoardPostSnapshot[];
+	readonly redactedBoardPostCount?: number;
+	readonly createdAt: string;
+	readonly updatedAt: string;
+}
+
+export interface ResearchPlanUpdatedEvent {
+	readonly type: "researchPlan.updated";
+	readonly planId: string;
+	readonly plan: ResearchPlanSnapshot;
+}
+
+export interface ResearchPlansListInput {
+	readonly projectDir?: string;
+	readonly status?: string;
+}
+
+export interface ResearchPlansListResult {
+	readonly plans: ResearchPlanSnapshot[];
+}
+
+export interface ResearchPlansGetInput {
+	readonly planId: string;
+}
+
+export interface ResearchPlansGetResult {
+	readonly plan: ResearchPlanSnapshot | null;
+}
+
+// --- types-harness-config.ts ---
+export type HarnessScope = "global" | "project";
+
+export type HarnessSection = "promptFragments" | "domainAliases" | "deliveryStyle" | "evaporation";
+
+export interface HarnessPromptFragment {
+	id: string;
+	title: string;
+	content: string;
+	enabled: boolean;
+}
+
+export interface HarnessDeliveryStyle {
+	verbosity: "concise" | "balanced" | "detailed";
+	language: "auto" | "zh" | "en";
+	includeEvidenceSummary: boolean;
+	customNote: string;
+}
+
+export type HarnessEvaporationKey =
+	| "snipThreshold"
+	| "pruneThreshold"
+	| "summarizeThreshold"
+	| "protectedHeadLines"
+	| "protectedTailLines"
+	| "budgetTokens"
+	| "protectedTokens";
+
+export type HarnessEvaporationOverride = Record<HarnessEvaporationKey, number>;
+
+export interface HarnessEffective {
+	promptFragments: HarnessPromptFragment[];
+	domainAliases: Record<string, string[]>;
+	deliveryStyle: HarnessDeliveryStyle;
+	evaporation: HarnessEvaporationOverride;
+}
+
+export type HarnessOverridePayload = Partial<Pick<HarnessEffective, "promptFragments" | "domainAliases">> & {
+	deliveryStyle?: Partial<HarnessDeliveryStyle>;
+	evaporation?: Partial<HarnessEvaporationOverride>;
+};
+
+export type HarnessSealStatus = "ok" | "missing" | "tampered";
+
+export interface HarnessConfigProvenance {
+	source: HarnessScope | "builtin";
+	clamped?: boolean;
+}
+
+export interface HarnessConfigDiff {
+	path: string;
+	before: unknown;
+	after: unknown;
+}
+
+export interface HarnessConfigHistoryEntry {
+	id: string;
+	scope: HarnessScope;
+	timestamp: string;
+	summary: string;
+}
+
+export interface HarnessConfigSnapshot {
+	effectiveHash: string;
+	builtin: HarnessEffective;
+	globalOverride: HarnessOverridePayload;
+	projectOverride: HarnessOverridePayload;
+	effective: HarnessEffective;
+	provenance: Record<string, HarnessConfigProvenance>;
+	diffs: HarnessConfigDiff[];
+	projectTrusted: boolean;
+	projectCwd: string | null;
+	sealStatus: {
+		global: HarnessSealStatus;
+		project: HarnessSealStatus | "skipped";
+	};
+	validationWarnings: string[];
+	builtinDomainIds: string[];
+	evaporationBounds: Record<HarnessEvaporationKey, { min: number; max: number }>;
+	history: HarnessConfigHistoryEntry[];
+}
+
+export interface HarnessConfigGetParams {
+	projectCwd?: string;
+}
+
+export interface HarnessConfigSaveParams {
+	scope: HarnessScope;
+	projectCwd?: string;
+	override: HarnessOverridePayload;
+	summary?: string;
+}
+
+export interface HarnessConfigResetParams {
+	scope: HarnessScope | "all";
+	section?: HarnessSection | "all";
+	projectCwd?: string;
+}
+
+export interface HarnessConfigRollbackParams {
+	scope: HarnessScope;
+	historyId: string;
+	projectCwd?: string;
+}
+
+export interface HarnessConfigClient {
+	get(params?: HarnessConfigGetParams): Promise<HarnessConfigSnapshot>;
+	save(params: HarnessConfigSaveParams): Promise<HarnessConfigSnapshot>;
+	reset(params: HarnessConfigResetParams): Promise<HarnessConfigSnapshot>;
+	rollback(params: HarnessConfigRollbackParams): Promise<HarnessConfigSnapshot>;
+}
+
+// --- types-memory.ts ---
+export type MemoryProposalType = "user" | "feedback" | "project" | "reference";
+export type MemoryProposalBasis = "user-stated" | "ask-user-confirmed";
+export type MemoryGroomAction = "merge" | "supersede" | "compress";
+
+export interface MemoryItem {
+	id: string;
+	scope: "project" | "global";
+	title: string;
+	content: string;
+	projectCwd?: string;
+	type?: MemoryProposalType;
+	host?: string;
+	editedByUser?: boolean;
+	updatedAt: number;
+}
+
+export interface MemoryProposal {
+	id: string;
+	sourcePath: string;
+	sourceSessionId?: string;
+	sourceSessionTitle?: string;
+	sourceProjectCwd?: string;
+	title: string;
+	summary: string;
+	basis?: MemoryProposalBasis;
+	userQuote?: string;
+	suggestedScope: "project" | "global";
+	suggestedLayer?: "project" | "global";
+	suggestedType?: MemoryProposalType;
+	host?: string;
+	status: "pending" | "accepted" | "dismissed";
+}
+
+export interface ResolveProposalOptions {
+	readonly projectCwd?: string;
+	readonly editedTitle?: string;
+	readonly editedContent?: string;
+	readonly suggestedType?: MemoryProposalType;
+	readonly host?: string;
+	readonly idempotencyKey?: string;
+}
+
+export interface MemoryGroomDiffItem {
+	readonly file: string;
+	readonly before: string;
+	readonly after: string | null;
+}
+
+export interface MemoryGroomSuggestion {
+	readonly id: string;
+	readonly scope: "project" | "global";
+	readonly projectCwd?: string;
+	readonly action: MemoryGroomAction;
+	readonly title: string;
+	readonly reason: string;
+	readonly type?: MemoryProposalType;
+	readonly host?: string;
+	readonly affectedIds: readonly string[];
+	readonly affectedFiles: readonly string[];
+	readonly before: string;
+	readonly after: string;
+	readonly diff: readonly MemoryGroomDiffItem[];
+	readonly baselineHash: string;
+	readonly userProtected: boolean;
+}
+
+export interface MemoryGroomPreviewInput {
+	readonly scope?: "project" | "global";
+	readonly projectCwd?: string;
+	readonly limit?: number;
+}
+
+export interface MemoryGroomPreviewResult {
+	readonly supported: boolean;
+	readonly unsupportedReason?: string;
+	readonly suggestions: readonly MemoryGroomSuggestion[];
+}
+
+export interface MemoryGroomApplyInput {
+	readonly proposalId: string;
+	readonly baselineHash: string;
+	readonly scope?: "project" | "global";
+	readonly projectCwd?: string;
+}
+
+export interface MemoryGroomApplyResult {
+	readonly applied: true;
+	readonly proposalId: string;
+	readonly action: MemoryGroomAction;
+	readonly affectedIds: readonly string[];
+	readonly revisionIds: readonly number[];
+}
+
+// --- types-resource-truth.ts ---
+/**
+ * Item #544: what a Drone session really loads, as Pi resolves it (extensions, MCP, context files).
+ * Every field is additive to the older settings shapes; older clients keep working.
+ */
+
+/** Where an extension comes from. */
+export type ExtensionSourceKind =
+	/** Bundled with the App (locked by plugins.lock.json). */
+	| "drone-bundled"
+	/** Installed through Drone's "add local extension". */
+	| "drone-local"
+	/** Pi user scope: `~/.pi/agent/extensions/*` or a path in the global settings `extensions`. */
+	| "pi-user"
+	/** Trusted project scope: `<cwd>/.pi/extensions/*` or a path in the project settings `extensions`. */
+	| "pi-project"
+	/** A package from settings `packages` (npm / git / local), global or trusted project. */
+	| "pi-package"
+	/** Pi built-in extension (`builtin:<name>`), switched with `-builtin:<name>` in Pi settings. */
+	| "pi-builtin";
+
+export interface DiscoveredExtensionEntry {
+	/** Toggle id: bundled key, or the absolute path Pi loads (package root for a package). */
+	readonly id: string;
+	readonly path: string;
+	readonly label: string;
+	readonly sourceKind: ExtensionSourceKind;
+	readonly scope: "global" | "project" | "builtin";
+	/** Runs in Drone main sessions: enabledNative && !disabledByDrone && !shadowedByBundled. */
+	readonly enabled: boolean;
+	/** Pi's own verdict from settings (`!`/`-`/`+` patterns, `-builtin:*`). */
+	readonly enabledNative: boolean;
+	/** Switched off in Drone only (`drone/nsh/disabled-extensions.json`); Pi CLI is unaffected. */
+	readonly disabledByDrone: boolean;
+	/** A user/project copy of a host package: the bundled version runs instead. */
+	readonly shadowedByBundled?: boolean;
+	/** Configured package that is not installed; listing never installs it. */
+	readonly missing?: boolean;
+	/** `settings.setExtensionEnabled(id, …)` accepts it. */
+	readonly toggleable: boolean;
+	/** `settings.removeLocalExtension(id)` accepts it. */
+	readonly removable: boolean;
+	/** Settings source string (`npm:foo`, `./ext.ts`, `auto`). */
+	readonly source?: string;
+	readonly version?: string;
+}
+
+/** Extra fields on MCP rows of `settings.listIntegrations(cwd?)`. */
+export interface McpIntegrationScopeMeta {
+	readonly scope: "global" | "project";
+	/** A trusted project's `.pi/mcp.json` overrides `enabled/exposure/toolExposure` of a global server. */
+	readonly overriddenByProject?: boolean;
+	/** Path of the mcp.json that defines (or overrides) the row. */
+	readonly configPath?: string;
+	/** False when `-builtin:mcp` switches the whole built-in MCP off. */
+	readonly builtinMcpEnabled: boolean;
+}
+
+export interface McpStatusSnapshot {
+	readonly cwd: string;
+	readonly projectTrusted: boolean;
+	readonly builtinMcpEnabled: boolean;
+	/** Where `-builtin:mcp` comes from when disabled. */
+	readonly builtinMcpDisabledBy?: "global" | "project";
+	/** A third-party `/mcp` extension (e.g. pi-mcp-adapter) replaces the built-in one. */
+	readonly thirdPartyMcp: boolean;
+	readonly globalConfig: string;
+	readonly projectConfig?: string;
+	readonly errors: readonly string[];
+}
+
+/** `sessions.loadedResources(sessionId)`: the files the live session really loaded. */
+export interface SessionLoadedResources {
+	readonly sessionId: string;
+	readonly cwd: string;
+	readonly projectTrusted: boolean;
+	/** Load order: global agent dir first, then from the filesystem root down to `cwd`. */
+	readonly contextFiles: readonly LoadedResourceFile[];
+	readonly systemPromptSource?: LoadedResourceFile;
+	readonly appendSystemPromptSources: readonly LoadedResourceFile[];
+	readonly extensionErrors: readonly { readonly path: string; readonly error: string }[];
+}
+
+export interface LoadedResourceFile {
+	/** Normalized absolute path. */
+	readonly path: string;
+	/** Same path with the home directory shown as `~`. */
+	readonly displayPath: string;
+	readonly scope: "global" | "project" | "ancestor";
+}
+
+/**
+ * ACP rows of `settings.listIntegrations`: only a probe of a local CLI. Nothing routes sessions to
+ * it, so there is no switch (`settings.toggleIntegration("acp:…")` answers UNSUPPORTED).
+ */
+export interface AcpDetectedMeta {
+	readonly readOnly: true;
+	readonly mode: "detected-only";
 }
 
 // --- frames.ts ---

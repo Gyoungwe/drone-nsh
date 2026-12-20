@@ -29,7 +29,7 @@ import type {
   MemoryItem,
   MemoryProposal,
   ResolveProposalOptions,
-} from "./types-memory";
+} from "./protocol.generated";
 import type {
   AddMcpServerInput,
   LocalLayaStatusView,
@@ -48,7 +48,7 @@ import type {
   McpStatusSnapshot,
   ScopedIntegrationEntry,
   SessionLoadedResources,
-} from "./types-resource-truth";
+} from "./resource-truth-utils";
 import type {
   CleanupIdleCapabilityInput,
   CleanupIdleCapabilityResult,

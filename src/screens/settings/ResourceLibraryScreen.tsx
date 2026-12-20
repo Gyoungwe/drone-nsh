@@ -9,7 +9,7 @@ import type {
   McpStatusSnapshot,
   SkillCatalogEntry,
 } from "../../client";
-import { isMethodMissingError } from "../../client/types-resource-truth";
+import { isMethodMissingError } from "../../client/resource-truth-utils";
 import { language } from "../../i18n";
 import { InlineBanner, InsetScrollArea, UnderlineTabs } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";

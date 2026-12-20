@@ -37,6 +37,15 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - name: Check NSH protocol sync
+        uses: actions/checkout@v6
+        with:
+          repository: Gyoungwe/Drone
+          ref: 3716604fca01661e5bb44c841ef7d080daf90637
+          path: .drone-contracts
+      - name: Verify generated protocol
+        run: node .drone-contracts/scripts/sync-nsh-protocol.mjs --target . --check
+
       - name: Setup sccache
         uses: Mozilla-Actions/sccache-action@v0.0.11
 

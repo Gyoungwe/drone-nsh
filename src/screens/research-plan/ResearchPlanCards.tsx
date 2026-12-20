@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
-import type { ResearchParamCardView, ResearchTicketSnapshot } from "../../client/research-plan-types";
+import type { ResearchParamCardView, ResearchTicketSnapshot } from "../../client/research-plan-ui-types";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
 import { MetaTag, StatusChip, UiIcon, V2Button } from "../../primitives";
