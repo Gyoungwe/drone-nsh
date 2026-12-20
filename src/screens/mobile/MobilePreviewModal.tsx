@@ -20,6 +20,7 @@ export interface MobilePreviewModalProps extends Omit<MobileAppShellProps, "inPr
  */
 export function MobilePreviewModal(props: MobilePreviewModalProps) {
   const isZh = () => language() === "zh";
+  const preview = devicePreviewTokens(palette());
   const scrollHeight = () => Math.max(360, Math.min(windowSize().height - 140, IPHONE_16_PRO.height + 28));
 
   const renderDeviceBezel = () => (
