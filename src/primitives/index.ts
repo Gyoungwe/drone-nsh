@@ -57,6 +57,7 @@ export {
   type UnderlineTabsProps,
 } from "./Navigation";
 export {
+  LabelTooltip,
   ContextMenu,
   Fold,
   InlineBanner,

@@ -1,7 +1,7 @@
 import { Text, View, type ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import type { StatusBarItem } from "../../client/types";
-import { ProviderLogo, UiIcon, type UiIconName } from "../../primitives";
+import { LabelTooltip, ProviderLogo, UiIcon, type UiIconName } from "../../primitives";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
@@ -73,7 +73,7 @@ function TerminalToggle(props: { readonly open: boolean; readonly onPress: () =>
     <Button
       testID="statusbar-terminal-toggle"
       accessibilityLabel={label()}
-      tooltip={label()}
+      tooltip={<LabelTooltip label={label()} />}
       selected={props.open}
       onPress={props.onPress}
       style={{ ...statusIconButtonStyle(props.open), ...motionTransition("transform", "micro") }}
@@ -93,7 +93,7 @@ function StatusIconAction(props: { readonly item: StatusBarItem }) {
     <Button
       testID={props.item.testID ?? `statusbar-item-${props.item.id}`}
       accessibilityLabel={label()}
-      tooltip={label()}
+      tooltip={<LabelTooltip label={label()} />}
       onPress={() => props.item.onPress?.()}
       style={{ ...statusIconButtonStyle(Boolean(props.item.active)), ...motionTransition("transform", "micro") }}
       activeStyle={{ transform: [{ scale: 0.95 }] }}

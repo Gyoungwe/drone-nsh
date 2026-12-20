@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
-import { UiIcon } from "../../primitives";
+import { LabelTooltip, UiIcon } from "../../primitives";
 import { droneThemePreset, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { RAIL_BUTTON_SIZE } from "./ShellMotion";
 
@@ -41,7 +41,7 @@ export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
         testID="sidebar-system-settings"
         selected={props.active}
         accessibilityLabel={systemSettingsLabel()}
-        tooltip={isRail() ? systemSettingsLabel() : undefined}
+        tooltip={isRail() ? <LabelTooltip label={systemSettingsLabel()} /> : undefined}
         onPress={props.onPress}
         style={{
           width: isRail() ? RAIL_BUTTON_SIZE : "100%",

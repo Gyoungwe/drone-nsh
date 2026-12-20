@@ -8,6 +8,7 @@ import {
   MenuItem,
   MenuSeparator,
   Popover,
+  Tooltip,
 } from "nsh/base";
 import { createSpringMotion, MOTION_TOKENS, motionAllowed, SHAKE_KEYFRAMES, SPRING } from "../motion";
 import { palette, RADIUS } from "../theme";
@@ -56,6 +57,18 @@ export function PopoverCard(props: PopoverCardProps) {
     >
       <View testID={props.testID}>{props.children}</View>
     </Popover>
+  );
+}
+
+/**
+ * Hover hint bubble for icon buttons: `tooltip={<LabelTooltip label="…" />}`. NSH renders a
+ * `tooltip` only when it is an element (plain text shows nothing; 0.10 also warns).
+ */
+export function LabelTooltip(props: { readonly label: string }) {
+  return (
+    <Tooltip style={{ backgroundColor: palette().ink, borderRadius: RADIUS.tag, paddingHorizontal: 7, paddingVertical: 4 }}>
+      <Text style={{ fontSize: 12, color: palette().surface }}>{props.label}</Text>
+    </Tooltip>
   );
 }
 
