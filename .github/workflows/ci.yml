@@ -14,6 +14,10 @@ permissions:
   contents: read
 
 env:
+  # nsh toolchain pin: the mirrored CLI, the crate rev and the seed lock are one nsh commit.
+  # Moving the pin touches exactly: NSH_TOOLCHAIN_TAG and the matrix sha256 values below,
+  # the nsh-core rev in ext/drone-host-nshm/Cargo.toml (+ its Cargo.lock), and
+  # scripts/nsh-cargo-seed.lock (see scripts/seed-nsh-cargo-lock.mjs).
   NSH_TOOLCHAIN_REPO: "Gyoungwe/drone-nsh"
   NSH_TOOLCHAIN_TAG: "nsh-toolchain-0.9.0-nightly.20261214-ec27ee3"
   RUSTC_WRAPPER: sccache
@@ -133,7 +137,7 @@ jobs:
         shell: pwsh
         run: node scripts/check-structure.mjs
 
-      - name: Seed nsh Rust lockfiles (pin nsh-core 0.9.0)
+      - name: Seed nsh Rust lockfiles (one nsh-core at the toolchain rev)
         shell: pwsh
         run: node scripts/seed-nsh-cargo-lock.mjs
 
