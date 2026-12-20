@@ -167,7 +167,7 @@ export function KnowledgeScreen(props: KnowledgeScreenProps) {
       ...related(),
       path: doc.path,
       outline,
-      open: (path) => void loadNote(path),
+      open: (path: string) => void loadNote(path),
     };
   });
 
