@@ -40,8 +40,6 @@ function normalizeArtifactList(raw: unknown): ResearchArtifactDigestView[] {
       {
         path,
         sha256,
-        ...(typeof item?.sizeBytes === "number" && Number.isFinite(item.sizeBytes) ? { sizeBytes: item.sizeBytes } : {}),
-        ...(asStr(item?.label) ? { label: asStr(item?.label) } : {}),
       },
     ];
   });

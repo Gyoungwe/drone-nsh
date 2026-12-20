@@ -1,5 +1,5 @@
 import { Text, View } from "nsh";
-import type { HarnessConfigSnapshot, HarnessHistoryEntry } from "../../client";
+import type { HarnessConfigSnapshot, HarnessConfigHistoryEntry } from "../../client";
 import { InlineBanner, V2Button } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { clampedCount } from "./harness-canvas-helpers";
@@ -17,7 +17,7 @@ export interface HarnessEffectivePaneProps {
   onConfirmResetAll: () => void;
   onCancelResetAll: () => void;
   onRequestRollback: (key: string) => void;
-  onConfirmRollback: (entry: HarnessHistoryEntry) => void;
+  onConfirmRollback: (entry: HarnessConfigHistoryEntry) => void;
   onCancelRollback: () => void;
 }
 

@@ -20,7 +20,7 @@ export interface MobilePreviewModalProps extends Omit<MobileAppShellProps, "inPr
  */
 export function MobilePreviewModal(props: MobilePreviewModalProps) {
   const isZh = () => language() === "zh";
-  const preview = devicePreviewTokens(palette());
+  const preview = () => devicePreviewTokens(palette());
   const scrollHeight = () => Math.max(360, Math.min(windowSize().height - 140, IPHONE_16_PRO.height + 28));
 
   const renderDeviceBezel = () => (
@@ -29,10 +29,10 @@ export function MobilePreviewModal(props: MobilePreviewModalProps) {
       <View
         style={{
           padding: 10,
-          borderRadius: preview.outerRadius,
-          backgroundColor: preview.bezelBg,
+          borderRadius: preview().outerRadius,
+          backgroundColor: preview().bezelBg,
           borderWidth: 2,
-          borderColor: preview.bezelBorder,
+          borderColor: preview().bezelBorder,
         }}
       >
         {/* Exact 393 × 852 pt iPhone 16 Pro Logical Viewport */}
@@ -41,7 +41,7 @@ export function MobilePreviewModal(props: MobilePreviewModalProps) {
           style={{
             width: IPHONE_16_PRO.width,
             height: IPHONE_16_PRO.height,
-            borderRadius: preview.screenRadius,
+            borderRadius: preview().screenRadius,
             backgroundColor: palette().canvas,
             overflow: "hidden",
             flexDirection: "column",
@@ -76,7 +76,7 @@ export function MobilePreviewModal(props: MobilePreviewModalProps) {
                 width: 120,
                 height: 32,
                 borderRadius: RADIUS.pill,
-                backgroundColor: preview.islandBg,
+                backgroundColor: preview().islandBg,
               }}
             />
             <Text

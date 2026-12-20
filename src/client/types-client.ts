@@ -44,11 +44,12 @@ import type {
   UpdateMcpServerPatch,
 } from "./types-v0403";
 import type {
-  ExtensionListSnapshot,
+  AcpDetectedMeta,
+  DiscoveredExtensionEntry,
+  McpIntegrationScopeMeta,
   McpStatusSnapshot,
-  ScopedIntegrationEntry,
   SessionLoadedResources,
-} from "./resource-truth-utils";
+} from "./protocol.generated";
 import type {
   CleanupIdleCapabilityInput,
   CleanupIdleCapabilityResult,
@@ -123,6 +124,18 @@ import type {
   WebdavSyncResult,
   WebdavTestResult,
 } from "./types";
+
+/** `settings.listExtensions(cwd?)`; `discovered` is absent on hosts older than the Pi resource-truth round. */
+export interface ExtensionListSnapshot {
+  readonly builtin: BuiltinExtensionInfo[];
+  readonly local: LocalExtensionEntry[];
+  readonly discovered?: DiscoveredExtensionEntry[];
+}
+
+/** Scope metadata a project-aware host adds to MCP / ACP integration rows (absent on older hosts). */
+export type IntegrationScopeMeta = Partial<McpIntegrationScopeMeta> & Partial<AcpDetectedMeta>;
+
+export type ScopedIntegrationEntry = IntegrationToggleEntry & IntegrationScopeMeta;
 
 export interface DroneClient {
   readonly driverKind: DriverKind;

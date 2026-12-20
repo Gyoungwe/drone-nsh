@@ -5,7 +5,7 @@ import {
   type DroneClient,
   type HarnessConfigSnapshot,
   type HarnessEvaporationKey,
-  type HarnessHistoryEntry,
+  type HarnessConfigHistoryEntry,
   type HarnessOverridePayload,
   type HarnessScope,
 } from "../../client";
@@ -211,7 +211,7 @@ export function HarnessSettingsSection(props: HarnessSettingsSectionProps) {
     );
   };
 
-  const handleRollback = (entry: HarnessHistoryEntry) => {
+  const handleRollback = (entry: HarnessConfigHistoryEntry) => {
     const clientApi = api();
     if (!clientApi || saving() || (entry.scope === "project" && projectLocked())) return;
     const params = cwdParams();

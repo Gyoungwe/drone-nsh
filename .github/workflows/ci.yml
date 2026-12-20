@@ -37,14 +37,32 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Check NSH protocol sync
+      # Blocking. Drone owns the NSH protocol; src/client/protocol.generated.ts must equal
+      # what Drone's generator produces at a pinned commit.
+      # PINNED SHA: Drone branch chore/item553-protocol-sync-gate @ 67daadb97 (not merged yet).
+      # After the Drone PR merges, the ticket manager replaces it with the merge commit SHA.
+      # Contract change order: merge the Drone change first, then in this repo run
+      #   node <drone>/scripts/sync-nsh-protocol.mjs --target .
+      # and bump this SHA in the same PR.
+      - name: Check out Drone protocol contract (pinned)
         uses: actions/checkout@v6
         with:
           repository: Gyoungwe/Drone
-          ref: 3716604fca01661e5bb44c841ef7d080daf90637
-          path: .drone-contracts
-      - name: Verify generated protocol
-        run: node .drone-contracts/scripts/sync-nsh-protocol.mjs --target . --check
+          ref: 67daadb97e6e521c394ff49b89e4bd85241236dd
+          path: .drone-contract
+          sparse-checkout: |
+            scripts/sync-nsh-protocol.mjs
+            scripts/is-main-module.mjs
+            packages/contracts/src/nsh-protocol
+          sparse-checkout-cone-mode: false
+
+      - name: Check protocol.generated.ts matches pinned Drone contract
+        shell: pwsh
+        run: |
+          node .drone-contract/scripts/sync-nsh-protocol.mjs --target . --check
+          $code = $LASTEXITCODE
+          Remove-Item -LiteralPath .drone-contract -Recurse -Force
+          exit $code
 
       - name: Setup sccache
         uses: Mozilla-Actions/sccache-action@v0.0.11

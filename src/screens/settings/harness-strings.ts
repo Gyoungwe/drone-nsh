@@ -1,5 +1,5 @@
 import { language } from "../../i18n";
-import type { HarnessLayerSource } from "../../client";
+import type { HarnessConfigProvenance } from "../../client";
 
 /** Copy of the 自定义 page: plain research-user language, no engine jargon. */
 const ZH = {
@@ -252,7 +252,7 @@ export function harnessT(key: HarnessStringKey, vars?: Record<string, string | n
   return text;
 }
 
-export function layerSourceLabel(source: HarnessLayerSource): string {
+export function layerSourceLabel(source: HarnessConfigProvenance["source"]): string {
   if (source === "global") return harnessT("sourceGlobal");
   if (source === "project") return harnessT("sourceProject");
   return harnessT("sourceBuiltin");

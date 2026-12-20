@@ -373,13 +373,13 @@ export const LIGHT_PALETTE: SemanticPalette = WARM_ALABASTER_PALETTE;
 /** Semantic bar colors for the 6 usage telemetry categories. */
 export function usageCategoryColors(p: SemanticPalette) {
   return {
-  skills: "#3F3F46",
-  mcp: "#57534E",
-  connectors: p.info,
-  plugins: "#6B5B7B",
-  tools: p.ok,
-  ui: p.inkMuted,
-} as const;
+    skills: "#3F3F46",
+    mcp: "#57534E",
+    connectors: p.info,
+    plugins: "#6B5B7B",
+    tools: p.ok,
+    ui: p.inkMuted,
+  } as const;
 }
 
 /** 4-color editorial highlighter tokens for literature PDF & refined text annotations. */
@@ -435,5 +435,12 @@ export const CONTEXT_SEGMENT_COLORS = {
 
 /** Device bezel & framing tokens for the live iPhone preview modal. */
 export function devicePreviewTokens(p: SemanticPalette) {
-  return { bezelBg: "#141414", bezelBorder: "#3A3A38", captionMuted: "#D4D4D0", islandBg: p.ink, outerRadius: RADIUS.dialog, screenRadius: RADIUS.panel } as const;
+  return {
+    bezelBg: "#141414",
+    bezelBorder: "#3A3A38",
+    captionMuted: "#D4D4D0",
+    islandBg: p.ink,
+    outerRadius: RADIUS.dialog,
+    screenRadius: RADIUS.panel,
+  } as const;
 }
