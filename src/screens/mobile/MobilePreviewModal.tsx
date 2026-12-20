@@ -1,7 +1,7 @@
 import { Scroll, Text, View, windowSize } from "nsh";
 import { language } from "../../i18n";
 import { EditorialModal } from "../../primitives";
-import { DEVICE_PREVIEW_TOKENS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { devicePreviewTokens, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { IPHONE_16_PRO } from "./constants";
 import { MobileAppShell, type MobileAppShellProps } from "./MobileAppShell";
 
@@ -28,10 +28,10 @@ export function MobilePreviewModal(props: MobilePreviewModalProps) {
       <View
         style={{
           padding: 10,
-          borderRadius: DEVICE_PREVIEW_TOKENS.outerRadius,
-          backgroundColor: DEVICE_PREVIEW_TOKENS.bezelBg,
+          borderRadius: preview.outerRadius,
+          backgroundColor: preview.bezelBg,
           borderWidth: 2,
-          borderColor: DEVICE_PREVIEW_TOKENS.bezelBorder,
+          borderColor: preview.bezelBorder,
         }}
       >
         {/* Exact 393 × 852 pt iPhone 16 Pro Logical Viewport */}
@@ -40,7 +40,7 @@ export function MobilePreviewModal(props: MobilePreviewModalProps) {
           style={{
             width: IPHONE_16_PRO.width,
             height: IPHONE_16_PRO.height,
-            borderRadius: DEVICE_PREVIEW_TOKENS.screenRadius,
+            borderRadius: preview.screenRadius,
             backgroundColor: palette().canvas,
             overflow: "hidden",
             flexDirection: "column",
@@ -75,7 +75,7 @@ export function MobilePreviewModal(props: MobilePreviewModalProps) {
                 width: 120,
                 height: 32,
                 borderRadius: RADIUS.pill,
-                backgroundColor: DEVICE_PREVIEW_TOKENS.islandBg,
+                backgroundColor: preview.islandBg,
               }}
             />
             <Text
