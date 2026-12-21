@@ -190,7 +190,7 @@ test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quot
   await app.press("id:settings-repo-toggle-drone-bio/bio-skills");
   expect(app.texts().join(" ")).toContain("drone-lab/knowledge-skills");
   await app.press("id:settings-skill-select-skill-nature-figure");
-  await app.waitFor("id:settings-skill-preview");
+  await app.waitFor("id:resources-skill-inspector");
   expect(app.texts().join("\n")).toContain("支持 Python/Matplotlib 与 R/ggplot2 双链路");
   await app.press("id:settings-skill-update-skill-nature-figure");
   await app.waitUntil(() => app.texts().join("\n").includes("v2.3.2"));

@@ -39,6 +39,7 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
   const isZh = () => language() === "zh";
   const notice = signal<ShelfNotice | null>(null);
   const testResultsById = signal<Record<string, McpTestResult>>({});
+  const lastLatencyMsById = signal<Record<string, number>>({});
   const toolsByServer = signal<Record<string, readonly McpToolInfo[]>>({});
   const toolCountByServer = signal<Record<string, number>>({});
   const expandedServerIds = signal<Record<string, boolean>>({});
@@ -61,6 +62,11 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
     toolCountByServer.set({});
     expandedServerIds.set({});
     testResultsById.set({});
+    lastLatencyMsById.set({});
+    loadingToolsId.set(null);
+    testingServerId.set(null);
+    updatingExposureId.set(null);
+    restoringMcp.set(false);
   });
 
   const settings = () => deps.client().settings;
@@ -77,12 +83,16 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
     deps.onConnectorsChange(deps.connectors().map((c) => (c.id === connectorId ? { ...c, connected: true } : c)));
 
   const toggleServer = async (item: ScopedIntegrationEntry, enabled: boolean) => {
+    const reqEpoch = cwdEpoch;
+    const reqCwd = cwd();
     notice.set(null);
     try {
-      const updated = await settings().toggleIntegration(item.id, enabled, cwd());
+      const updated = await settings().toggleIntegration(item.id, enabled, reqCwd);
+      if (reqEpoch !== cwdEpoch) return;
       track("mcp", item.name || item.id);
-      deps.onIntegrationsChange(deps.integrations().map((row) => (row.id === updated.id ? updated : row)));
+      deps.onIntegrationsChange(deps.integrations().map((row) => (row.id === updated.id ? { ...row, ...updated } : row)));
     } catch (err) {
+      if (reqEpoch !== cwdEpoch) return;
       notice.set({ tone: "err", text: extractErrorMessage(err, "切换集成状态失败", "Failed to toggle integration") });
     }
   };
@@ -105,7 +115,7 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
       if (reqEpoch !== cwdEpoch) return;
       notice.set({ tone: "err", text: extractErrorMessage(err, "获取 MCP 工具列表失败", "Failed to load MCP tools") });
     } finally {
-      if (loadingToolsId() === item.id) loadingToolsId.set(null);
+      if (reqEpoch === cwdEpoch && loadingToolsId() === item.id) loadingToolsId.set(null);
     }
   };
 
@@ -131,6 +141,7 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
         if (reqEpoch !== cwdEpoch) return;
         const latencyMs = Math.max(0, Date.now() - start);
         setTools(item.id, tools, tools.length);
+        lastLatencyMsById.update((m) => ({ ...m, [item.id]: latencyMs }));
         testResultsById.update((m) => ({
           ...m,
           [item.id]: mcpTestResultFromRefresh(item.name, { ok: true, name: item.name, toolCount: tools.length, tools, latencyMs }, isZh()),
@@ -139,14 +150,17 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
       }
       const res = await settings().refreshMcpServer!(item.name);
       if (reqEpoch !== cwdEpoch) return;
-      if (res.ok) setTools(item.id, res.tools, res.toolCount);
+      if (res.ok) {
+        setTools(item.id, res.tools, res.toolCount);
+        lastLatencyMsById.update((m) => ({ ...m, [item.id]: res.latencyMs }));
+      }
       testResultsById.update((m) => ({ ...m, [item.id]: mcpTestResultFromRefresh(item.name, res, isZh()) }));
     } catch (err) {
       if (reqEpoch !== cwdEpoch) return;
       const text = extractErrorMessage(err, `测试 MCP「${item.name}」失败`, `Failed to test MCP "${item.name}"`);
       testResultsById.update((m) => ({ ...m, [item.id]: { tone: "error", text, testedAt: Date.now() } }));
     } finally {
-      if (testingServerId() === item.id) testingServerId.set(null);
+      if (reqEpoch === cwdEpoch && testingServerId() === item.id) testingServerId.set(null);
     }
   };
 
@@ -159,38 +173,53 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
 
   const changeExposure = async (item: ScopedIntegrationEntry, exposure: "codemode" | "deferred" | "hidden") => {
     if (item.scope === "project" || updatingExposureId() !== null || !settings().updateMcpServer) return;
+    const reqEpoch = cwdEpoch;
+    const reqCwd = cwd();
     updatingExposureId.set(item.id);
     notice.set(null);
     try {
       const updated = await settings().updateMcpServer!(item.name, { exposure });
+      if (reqEpoch !== cwdEpoch) return;
       deps.onIntegrationsChange(
         deps.integrations().map((row) =>
-          row.id === updated.id || row.name === updated.name ? { ...row, ...updated, exposure } : row,
+          row.scope !== "project" && (row.id === updated.id || row.name === updated.name)
+            ? { ...row, ...updated, exposure }
+            : row,
         ),
       );
       if (settings().listMcpTools && expandedServerIds()[item.id]) {
         try {
-          setTools(item.id, await settings().listMcpTools!(item.id, cwd()));
+          const tools = await settings().listMcpTools!(item.id, reqCwd);
+          if (reqEpoch !== cwdEpoch) return;
+          setTools(item.id, tools);
         } catch {
           // Keep the cached tools when the refresh fails.
         }
       }
     } catch (err) {
+      if (reqEpoch !== cwdEpoch) return;
       notice.set({ tone: "err", text: extractErrorMessage(err, "更新默认暴露模式失败", "Failed to update default exposure mode") });
     } finally {
-      updatingExposureId.set(null);
+      if (reqEpoch === cwdEpoch) updatingExposureId.set(null);
     }
   };
 
   const removeServer = async (item: ScopedIntegrationEntry) => {
     if (item.scope === "project") return;
     if (!settings().removeMcpServer) return fail("当前后台暂不支持移除 MCP 服务器。", "Removing MCP servers is unavailable in this host.");
+    const reqEpoch = cwdEpoch;
     notice.set(null);
     try {
       await settings().removeMcpServer!(item.id);
+      if (reqEpoch !== cwdEpoch) return;
       deps.onIntegrationsChange(deps.integrations().filter((row) => row.id !== item.id));
       dismissTestResult(item.id);
+      lastLatencyMsById.update((m) => { const next = { ...m }; delete next[item.id]; return next; });
+      toolsByServer.update((m) => { const next = { ...m }; delete next[item.id]; return next; });
+      toolCountByServer.update((m) => { const next = { ...m }; delete next[item.id]; return next; });
+      expandedServerIds.update((m) => { const next = { ...m }; delete next[item.id]; return next; });
     } catch (err) {
+      if (reqEpoch !== cwdEpoch) return;
       notice.set({ tone: "err", text: extractErrorMessage(err, "移除 MCP 服务器失败", "Failed to remove MCP server") });
     }
   };
@@ -212,9 +241,14 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
   };
 
   const catalogInstalled = async (item: ConnectorCatalogItem, result: InstallCatalogConnectorResult) => {
+    const reqEpoch = cwdEpoch;
+    const reqCwd = cwd();
     try {
-      deps.onIntegrationsChange(await settings().listIntegrations(cwd()));
+      const nextList = await settings().listIntegrations(reqCwd);
+      if (reqEpoch !== cwdEpoch) return;
+      deps.onIntegrationsChange(nextList);
     } catch {
+      if (reqEpoch !== cwdEpoch) return;
       const created = result.entry ?? result.integration;
       if (created) {
         const list = deps.integrations();
@@ -266,20 +300,28 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
   /** 「恢复启用 MCP」: removes the global `-builtin:mcp` and refreshes the status + server list. */
   const restoreBuiltinMcp = async () => {
     if (restoringMcp() || !settings().enableBuiltinMcp) return;
+    const reqEpoch = cwdEpoch;
+    const reqCwd = cwd();
     restoringMcp.set(true);
     notice.set(null);
     try {
-      deps.onMcpStatusChange?.(await settings().enableBuiltinMcp!(cwd()));
+      const status = await settings().enableBuiltinMcp!(reqCwd);
+      if (reqEpoch !== cwdEpoch) return;
+      deps.onMcpStatusChange?.(status);
       try {
-        deps.onIntegrationsChange(await settings().listIntegrations(cwd()));
+        const list = await settings().listIntegrations(reqCwd);
+        if (reqEpoch !== cwdEpoch) return;
+        deps.onIntegrationsChange(list);
       } catch {
         // The banner already reflects the new status; keep the current rows.
       }
+      if (reqEpoch !== cwdEpoch) return;
       notice.set({ tone: "ok", text: isZh() ? "已恢复内置 MCP，新会话会重新加载 MCP 服务器。" : "Built-in MCP restored; new conversations load MCP servers again." });
     } catch (err) {
+      if (reqEpoch !== cwdEpoch) return;
       notice.set({ tone: "err", text: extractErrorMessage(err, "恢复内置 MCP 失败", "Failed to restore built-in MCP") });
     } finally {
-      restoringMcp.set(false);
+      if (reqEpoch === cwdEpoch) restoringMcp.set(false);
     }
   };
 
@@ -288,6 +330,7 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
     restoringMcp,
     restoreBuiltinMcp,
     testResultsById,
+    lastLatencyMsById,
     toolsByServer,
     toolCountByServer,
     expandedServerIds,
@@ -307,3 +350,5 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
     quickAuthorizeOauth,
   };
 }
+
+export type McpShelfActions = ReturnType<typeof createMcpShelfActions>;

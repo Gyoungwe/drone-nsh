@@ -30,6 +30,8 @@ test("S3-32b: DroneApp 5-domain settings eliminates right-rail ghost leak, suppo
   await app.press("id:settings-repo-toggle-drone-bio/bio-skills");
   await app.waitFor("id:settings-skill-select-skill-nature-figure");
   await app.press("id:settings-skill-select-skill-nature-figure");
+  await app.waitFor("id:resources-skill-inspector");
+  await app.press("id:resources-skill-full-preview-btn");
 
   // Resizable settings right rail opens with single title and Open Repo button
   await app.waitFor("id:settings-rail");
