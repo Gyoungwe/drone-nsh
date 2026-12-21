@@ -7,12 +7,19 @@ import { sessionAge } from "../screens/shell/SidebarSessionRow";
 import { getPaletteForPreset, setDroneThemePreset } from "../theme";
 import { overlayShadow, popupPaper } from "../theme/overlay";
 import { toastDuration } from "./ToastHost";
-import { treeBranches } from "./TreeConnector";
+import { treeBranches } from "./index";
 import { UI_ICON_PATHS } from "./UiIcon";
 
-test("tree branches share a parent trunk and return to the root after nested siblings", () => {
+test("tree branches share a parent trunk, clamp negative depths, and handle large flat lists", () => {
   expect(treeBranches([])).toEqual([]);
   expect(treeBranches([0, 1, 2, 1, 0, 1]).map(row => row.parent)).toEqual([-1, 0, 1, 0, -1, 4]);
+  expect(treeBranches([-2, 0, 1]).map(row => ({ parent: row.parent, depth: row.depth }))).toEqual([
+    { parent: -1, depth: 0 },
+    { parent: -1, depth: 0 },
+    { parent: 1, depth: 1 },
+  ]);
+  const big = new Array<number>(70000).fill(0);
+  expect(treeBranches(big).length).toBe(70000);
 });
 
 test("sidebar shows compact age, chevrons-up-down settings row, and aligns search with collapse above a full-width CTA", async () => {
@@ -28,6 +35,10 @@ test("sidebar shows compact age, chevrons-up-down settings row, and aligns searc
   expect(app.shows("id:sidebar-branches-0")).toBe(true);
   expect(app.shows("id:ui-icon-chevrons-up-down")).toBe(true);
   expect(app.texts().includes("⌘N")).toBe(true);
+  // T12: home composer paper stays flat (popover paper, no shadow token)
+  const composerStyle = app.viewStyle("id:research-composer-card");
+  expect(composerStyle).not.toBeNull();
+  expect((composerStyle as unknown as Record<string, unknown>).boxShadow).toBeUndefined();
 });
 
 test("Tone UI T12/T25/T29/T36 tokens: warm dual-theme shadows, opaque popovers, 160ms curves, and spinner timing", () => {

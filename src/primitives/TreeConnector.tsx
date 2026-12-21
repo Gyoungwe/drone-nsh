@@ -7,12 +7,19 @@ export const TREE_INDENT = 18;
 /** Parent indices for a pre-order list. The section heading is the implicit root. */
 export function treeBranches(depths: readonly number[]) {
   const stack: number[] = [];
-  return depths.map((depth, index) => {
+  return depths.map((rawDepth, index) => {
+    const depth = Math.max(0, rawDepth);
     const parent = stack[depth - 1] ?? -1;
     stack.length = depth;
     stack.push(index);
     return { parent, depth, index };
   });
+}
+
+function maxDepth(depths: readonly number[]): number {
+  let max = 0;
+  for (const d of depths) if (d > max) max = d;
+  return max;
 }
 
 interface TreeConnectorProps {
@@ -24,7 +31,7 @@ interface TreeConnectorProps {
 
 /** Paint behind the entire list, with one continuous highlight from parent to child. */
 export function TreeConnector(props: TreeConnectorProps) {
-  const width = () => 26 + TREE_INDENT * Math.max(0, ...props.depths);
+  const width = () => 26 + TREE_INDENT * maxDepth(props.depths);
   const height = () => props.depths.length * TREE_PITCH;
   return (
     <View testID={props.testID} style={{ position: "absolute", top: 0, left: 0, width: width(), height: height(), pointerEvents: "none" }}>

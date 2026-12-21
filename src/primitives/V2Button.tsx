@@ -60,12 +60,14 @@ export function V2Button(props: V2ButtonProps) {
 
   const containerStyle = (): ViewStyle => {
     const p = palette();
+    const locked = props.busy && idleWidth !== undefined;
     const base: ViewStyle = {
       minHeight: props.height ?? metrics.minHeight,
       height: props.height,
       maxWidth: props.maxWidth,
-      width: props.busy ? idleWidth : undefined,
-      paddingHorizontal: props.iconOnly ? Math.round(metrics.px * 0.65) : metrics.px,
+      width: locked ? (spinning() ? Math.max(idleWidth!, 16) : idleWidth) : undefined,
+      paddingHorizontal:
+        spinning() && locked ? 0 : props.iconOnly ? Math.round(metrics.px * 0.65) : metrics.px,
       borderRadius: RADIUS.control,
       flexDirection: "row",
       alignItems: "center",
@@ -98,7 +100,7 @@ export function V2Button(props: V2ButtonProps) {
           ...base,
           minHeight: undefined,
           height: undefined,
-          paddingHorizontal: 2,
+          paddingHorizontal: spinning() && locked ? 0 : 2,
           backgroundColor: "transparent",
         };
     }
@@ -130,18 +132,27 @@ export function V2Button(props: V2ButtonProps) {
       disabled={props.disabled}
       busy={props.busy}
       selected={props.selected}
-      accessibilityLabel={props.accessibilityLabel}
+      accessibilityLabel={
+        props.accessibilityLabel ??
+        (spinning() && typeof props.children === "string" ? props.children : undefined)
+      }
       testID={props.testID}
       ref={props.buttonRef}
       onLayout={(e) => {
         if (!props.busy && e.bounds.size.width > 0) idleWidth = e.bounds.size.width;
       }}
       hitSlop={props.touchSlop ? touchSlopFor(props.height ?? metrics.minHeight) : undefined}
-      onPress={props.onPress}
+      onPress={
+        props.onPress
+          ? () => {
+              if (!props.busy && !props.disabled) props.onPress?.();
+            }
+          : undefined
+      }
       style={{ ...containerStyle(), ...pressTransition() }}
       activeStyle={pressStyle()}
       hoverStyle={
-        (variant() === "ghost" || variant() === "secondary") && !props.disabled
+        (variant() === "ghost" || variant() === "secondary") && !props.disabled && !props.busy
           ? { backgroundColor: palette().surfaceHover }
           : undefined
       }
@@ -155,6 +166,7 @@ export function V2Button(props: V2ButtonProps) {
             fontWeight: variant() === "primary" ? "600" : "500",
             color: textColor(),
             textDecorationLine: variant() === "link" ? "underline" : "none",
+            ...(props.busy ? { numberOfLines: 1, textOverflow: "ellipsis" as const } : {}),
           }}
         >
           {props.children}

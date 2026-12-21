@@ -260,7 +260,7 @@ export function ToastHost(props: ToastHostProps = {}) {
                     swipingClass="transition-none"
                     style={{
                       ...surfaceProps("floatingSolid"),
-                      ...motionTransition("opacity, transform", "standard"),
+                      ...motionTransition("opacity, transform", entry().status === "ending" ? "micro" : "standard"),
                       borderRadius: RADIUS.overlay,
                       borderWidth: 1,
                       paddingHorizontal: 12,

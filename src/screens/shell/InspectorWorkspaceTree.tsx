@@ -49,6 +49,7 @@ export function createInspectorFileTree(opts: {
   const dirChildren = signal<Record<string, readonly WorkspaceEntry[]>>({});
   const loadingDirs = signal<Record<string, boolean>>({});
   const showHiddenFiles = signal(false);
+  const selectedPath = signal("");
   let treeEpoch = 0;
 
   effect(() => {
@@ -58,6 +59,7 @@ export function createInspectorFileTree(opts: {
     dirChildren.set({});
     loadingDirs.set({});
     showHiddenFiles.set(false);
+    selectedPath.set("");
   });
 
   const zh = () => language() === "zh";
@@ -169,7 +171,6 @@ export function createInspectorFileTree(opts: {
     return [primary, secondary];
   };
 
-  const selectedPath = signal("");
   const renderRows = (
     entries: readonly WorkspaceEntry[],
     emptyText: string,
@@ -199,7 +200,7 @@ export function createInspectorFileTree(opts: {
                 <Button
                   testID={`${idPrefix}-${row().entry.name}`}
                   onMouseEnter={() => hoverPath.set(row().entry.path)}
-                  onMouseLeave={() => hoverPath.set("")}
+                  onMouseLeave={() => { if (hoverPath() === row().entry.path) hoverPath.set(""); }}
                   accessibilityState={
                     row().entry.kind === "dir" && expandable
                       ? { expanded: row().expanded }

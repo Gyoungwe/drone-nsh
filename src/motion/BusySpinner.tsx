@@ -8,6 +8,7 @@ export function BusySpinner(props: { color: string }) {
   const angle = createAnimatedValue(0);
   effect(() => {
     if (!motionAllowed()) return;
+    angle.set(0);
     const spin = Animated.loop(Animated.timing(angle, {
       toValue: Math.PI * 2, duration: BUSY_CYCLE_MS, easing: "linear",
     }));

@@ -278,7 +278,10 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
                       active={props.route === "conversation" ? visibleGroupSessions().findIndex(s => s.id === props.activeSessionId) : -1}
                       hover={visibleGroupSessions().findIndex(s => s.id === hoverId())} />
                     <Each of={visibleGroupSessions()} key={(s) => s.id}>
-                      {(session) => renderRow(session, false, id => hoverId.set(id))}
+                      {(session) => renderRow(session, false, (id) => {
+                        if (id !== null) hoverId.set(id);
+                        else if (hoverId() === session().id) hoverId.set(null);
+                      })}
                     </Each>
 
                     <If when={hasMoreSessions()}>

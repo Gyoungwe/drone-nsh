@@ -1,7 +1,7 @@
 import { motionAllowed, createSpringMotion, SPRING } from "../motion";
 import { overlayShadow } from "../theme/overlay";
 import { droneThemePreset } from "../theme";
-import { effect, Text, View, type JSX } from "nsh";
+import { cleanup, effect, Text, View, type JSX } from "nsh";
 import { Dialog, Sheet } from "nsh/base";
 import { floatingSolid, palette, RADIUS, surfaceProps } from "../theme";
 import { V2Button } from "./V2Button";
@@ -51,14 +51,28 @@ export function EditorialModal(props: EditorialModalProps) {
   const enter = createSpringMotion({ translateY: 0, scale: 1 });
   const move = () => droneThemePreset() === "warm-alabaster" && motionAllowed() && props.animation !== "none";
   let wasOpen = false;
+  let enterEpoch = 0;
+  let needsReset = false;
   effect(() => {
     const open = props.open !== false;
-    if (open && !wasOpen && move()) {
+    const canMove = move();
+    if (open && !wasOpen && canMove) {
+      const epoch = ++enterEpoch;
+      needsReset = true;
       void enter.play({ keyframes: { translateY: [4], scale: [0.97] }, duration: 0 }).then(() => {
-        if (wasOpen && move()) void enter.play({ keyframes: { translateY: [0], scale: [1] }, spring: SPRING.settle });
+        if (epoch !== enterEpoch || !wasOpen || !move()) return;
+        needsReset = false;
+        void enter.play({ keyframes: { translateY: [0], scale: [1] }, spring: SPRING.settle });
       });
+    } else if (!open || !canMove) {
+      enterEpoch += 1;
+      if (needsReset) {
+        needsReset = false;
+        void enter.play({ keyframes: { translateY: [0], scale: [1] }, duration: 0 });
+      }
     }
     wasOpen = open;
+    cleanup(() => { enterEpoch += 1; });
   });
   return (
     <Dialog
