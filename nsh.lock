@@ -9,10 +9,10 @@
     },
     {
       "name": "nsh-graph",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "source": "git+https://github.com/JetSquirrel/nsh-graph",
-      "commit": "160097043e92a738056b700aa8207f84629e4a10",
-      "dir": "github.com/JetSquirrel/nsh-graph/0.6.0",
+      "commit": "ac8a001f14124f221067964247a66634299fd533",
+      "dir": "github.com/JetSquirrel/nsh-graph/0.7.0",
       "module": "nsh-graph/native",
       "exports": {
         "nsh-graph": "src/index.ts",

@@ -2,11 +2,9 @@ import type { DockAreaProps } from "nsh/base";
 import type { ScreenPoint } from "./window-drop-geometry";
 
 /**
- * Toolchain-neutral bridge for `DockArea.onPanelDropOutside` (longbridge/nsh#5653).
- *
- * Local nsh `0.9.0 (24aaed6)` typings lack the prop while CI / packaging (`ec27ee3`) ship it natively.
- * Spreading `{...dockAreaOutsideDropProps(handler)}` into `<DockArea>` type-checks on both without
- * `declare module` augmentation (which would clash with the native field on `ec27ee3`).
+ * Typed bridge for `DockArea.onPanelDropOutside` (longbridge/nsh#5653): spread
+ * `{...dockAreaOutsideDropProps(handler)}` into `<DockArea>`. Native events are normalized
+ * defensively (finite screen point, non-empty panel id) before they reach window routing.
  */
 export interface DockPanelOutsideDropEvent {
   readonly panel: string;
@@ -28,13 +26,12 @@ function normalizeOutsideDropEvent(raw: unknown): DockPanelOutsideDropEvent | nu
   return { panel, screenPoint: point };
 }
 
-/** `Partial<DockAreaProps>` carrying a validated `onPanelDropOutside` handler (malformed events are dropped). */
-export function dockAreaOutsideDropProps(handler: DockPanelOutsideDropHandler): Partial<DockAreaProps> {
-  const props: Record<string, unknown> = {
+/** `onPanelDropOutside` for `<DockArea>`, forwarding only well-formed events (malformed ones are dropped). */
+export function dockAreaOutsideDropProps(handler: DockPanelOutsideDropHandler): Pick<DockAreaProps, "onPanelDropOutside"> {
+  return {
     onPanelDropOutside: (raw: unknown) => {
       const event = normalizeOutsideDropEvent(raw);
       if (event) handler(event);
     },
   };
-  return props as Partial<DockAreaProps>;
 }
