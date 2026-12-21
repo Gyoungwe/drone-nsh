@@ -15,17 +15,35 @@ export {
   parseResearchPlanUpdatedEvent,
   type DroneClientWithResearchPlans,
 } from "./research-plan-client";
-export type * from "./research-plan-types";
+export type * from "./research-plan-ui-types";
 export {
   createHarnessConfigRpcApi,
   getHarnessConfigApi,
   type DroneClientWithHarnessConfig,
 } from "./harness-config-client";
-export type * from "./harness-config-types";
+export type {
+  HarnessConfigClient,
+  HarnessConfigDiff,
+  HarnessConfigGetParams,
+  HarnessConfigHistoryEntry,
+  HarnessConfigProvenance,
+  HarnessConfigResetParams,
+  HarnessConfigRollbackParams,
+  HarnessConfigSaveParams,
+  HarnessConfigSnapshot,
+  HarnessDeliveryStyle,
+  HarnessEffective,
+  HarnessEvaporationKey,
+  HarnessEvaporationOverride,
+  HarnessOverridePayload,
+  HarnessPromptFragment,
+  HarnessScope,
+  HarnessSealStatus,
+  HarnessSection,
+} from "./protocol.generated";
 export type * from "./types";
 export type * from "./types-wave-c3";
-export type * from "./types-resource-truth";
-export { isMethodMissingError } from "./types-resource-truth";
+export { isMethodMissingError } from "./resource-truth-utils";
 
 export function createDroneClient(config: DroneClientConfig): DroneClient {
   switch (config.kind) {

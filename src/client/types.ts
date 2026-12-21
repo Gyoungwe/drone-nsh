@@ -8,7 +8,25 @@ import type {
 
 export type * from "./session-types";
 export type * from "./types-v0403";
-export type * from "./types-memory";
+export type {
+  DiscoveredExtensionEntry,
+  ExtensionSourceKind,
+  LoadedResourceFile,
+  McpStatusSnapshot,
+  MemoryGroomAction,
+  MemoryGroomApplyInput,
+  MemoryGroomApplyResult,
+  MemoryGroomDiffItem,
+  MemoryGroomPreviewInput,
+  MemoryGroomPreviewResult,
+  MemoryGroomSuggestion,
+  MemoryItem,
+  MemoryProposal,
+  MemoryProposalBasis,
+  MemoryProposalType,
+  ResolveProposalOptions,
+  SessionLoadedResources,
+} from "./protocol.generated";
 export type * from "./types-wave-c3";
 export type * from "./types-client";
 

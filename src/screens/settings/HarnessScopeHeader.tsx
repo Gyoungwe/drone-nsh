@@ -1,5 +1,5 @@
 import { Text, View } from "nsh";
-import type { HarnessScope, HarnessSealState } from "../../client";
+import type { HarnessScope, HarnessSealStatus } from "../../client";
 import { InlineBanner, Segmented, V2Button } from "../../primitives";
 import { palette } from "../../theme";
 import { harnessT } from "./harness-strings";
@@ -11,7 +11,7 @@ export interface HarnessScopeHeaderProps {
   readOnly: boolean;
   hasProject: boolean;
   trusting: boolean;
-  sealState: HarnessSealState | "skipped";
+  sealState: HarnessSealStatus | "skipped";
   otherScopeTampered: HarnessScope | null;
   saving: boolean;
   hasErrors: boolean;

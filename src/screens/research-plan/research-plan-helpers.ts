@@ -8,7 +8,7 @@ import type {
   ResearchTicketKind,
   ResearchTicketSnapshot,
   ResearchTicketStatus,
-} from "../../client/research-plan-types";
+} from "../../client/research-plan-ui-types";
 import type { SubagentHandoffSnapshot } from "../../client";
 import type { StatusTone } from "../../primitives";
 import { assistantInsect } from "../../theme";

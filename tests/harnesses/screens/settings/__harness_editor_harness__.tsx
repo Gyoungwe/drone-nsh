@@ -2,19 +2,19 @@ import { host, mount, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import {
   type DroneClientWithHarnessConfig,
-  type HarnessConfigApi,
+  type HarnessConfigClient,
   type HarnessConfigSnapshot,
-  type HarnessEffectiveConfig,
+  type HarnessEffective,
   type HarnessOverridePayload,
   type HarnessScope,
-  type HarnessSealState,
+  type HarnessSealStatus,
 } from "../../../../src/client";
 import { setLanguage, type Language } from "../../../../src/i18n";
 import { ExtensionsSettingsScreen, type SettingsTabId } from "../../../../src/screens/settings/ExtensionsSettingsScreen";
 import { applyDroneTheme, palette } from "../../../../src/theme";
 import { createMockFixtureDriver } from "../../../mocks";
 
-const BUILTIN: HarnessEffectiveConfig = {
+const BUILTIN: HarnessEffective = {
   promptFragments: [],
   domainAliases: {
     bioinformatics: ["scRNA-seq", "DESeq2"],
@@ -51,12 +51,12 @@ const BOUNDS: HarnessConfigSnapshot["evaporationBounds"] = {
 function createStatefulHarnessApi(opts: {
   projectTrusted: boolean;
   projectCwd: string | null;
-  globalSeal: HarnessSealState;
-  projectSeal: HarnessSealState | "skipped";
+  globalSeal: HarnessSealStatus;
+  projectSeal: HarnessSealStatus | "skipped";
   slowFirstProjectMs?: number;
   includeProjectHistory?: boolean;
   missingProjectDir?: boolean;
-}): HarnessConfigApi & { trust(): void } {
+}): HarnessConfigClient & { trust(): void } {
   let version = 1;
   let globalOverride: HarnessOverridePayload = {
     promptFragments: [
@@ -75,8 +75,8 @@ function createStatefulHarnessApi(opts: {
       deliveryStyle: { verbosity: "concise" },
     },
   };
-  let globalSeal: HarnessSealState = opts.globalSeal;
-  let projectSeal: HarnessSealState | "skipped" = opts.projectTrusted ? opts.projectSeal : "skipped";
+  let globalSeal: HarnessSealStatus = opts.globalSeal;
+  let projectSeal: HarnessSealStatus | "skipped" = opts.projectTrusted ? opts.projectSeal : "skipped";
   let warnings: string[] = ["evaporation.budgetTokens 已按安全上界校准"];
   const historyStore: Array<{
     id: string;
@@ -113,7 +113,7 @@ function createStatefulHarnessApi(opts: {
     const activeCwd = cwdOverride === undefined ? opts.projectCwd : cwdOverride;
     const projectOverride = (activeCwd ? projectOverridesByCwd[activeCwd] : undefined) ?? {};
     const activeProject = opts.projectTrusted && activeCwd ? projectOverride : {};
-    const effective: HarnessEffectiveConfig = {
+    const effective: HarnessEffective = {
       promptFragments: [
         ...(globalOverride.promptFragments ?? []),
         ...(activeProject.promptFragments ?? []),
@@ -299,8 +299,8 @@ export default function HarnessEditorHarness() {
   const params = (host.params ?? {}) as {
     projectTrusted?: boolean;
     projectCwd?: string | null;
-    globalSeal?: HarnessSealState;
-    projectSeal?: HarnessSealState | "skipped";
+    globalSeal?: HarnessSealStatus;
+    projectSeal?: HarnessSealStatus | "skipped";
     stageWidth?: number;
     initialTab?: SettingsTabId;
     language?: Language;
@@ -326,7 +326,7 @@ export default function HarnessEditorHarness() {
     includeProjectHistory: params.includeProjectHistory,
     missingProjectDir: params.missingProjectDir,
   });
-  (client as { harnessConfig?: HarnessConfigApi }).harnessConfig = harnessApi;
+  (client as { harnessConfig?: HarnessConfigClient }).harnessConfig = harnessApi;
   // Project list for the inline "trust this project" action: trusting flips the harness layer too.
   let trusted = projectTrusted;
   const project = () => ({ id: "proj-lung", name: "Lung-gut axis", cwd: `${initialCwd ?? ""}/`, trusted, archived: false });

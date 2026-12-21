@@ -48,7 +48,7 @@ export function DeliveryStyleForm(props: {
   const ds = () => props.draft.deliveryStyle ?? {};
   const eff = () => props.snapshot.effective.deliveryStyle;
   const base = () => props.snapshot.builtin.deliveryStyle;
-  const patch = (next: HarnessDeliveryStyle) => {
+  const patch = (next: Partial<HarnessDeliveryStyle>) => {
     if (!props.readOnly) props.onPatchDraft({ deliveryStyle: { ...ds(), ...next } });
   };
   const note = (value: string) => harnessT("defaultValue", { value });

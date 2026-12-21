@@ -295,7 +295,7 @@ export function buildSaveOverridePayload(
       payload.deliveryStyle = cleanedStyle;
     }
   }
-  const evap: HarnessEvaporationOverride = {};
+  const evap: Partial<HarnessEvaporationOverride> = {};
   for (const key of Object.keys(bounds) as HarnessEvaporationKey[]) {
     const trimmed = (numberInputs[key] ?? "").trim();
     if (!trimmed) continue;

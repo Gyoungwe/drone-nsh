@@ -1,32 +1,32 @@
 import type {
-  HarnessConfigApi,
+  HarnessConfigClient,
+  HarnessConfigGetParams,
+  HarnessConfigResetParams,
+  HarnessConfigRollbackParams,
+  HarnessConfigSaveParams,
   HarnessConfigSnapshot,
-  HarnessProjectParams,
-  HarnessResetInput,
-  HarnessRollbackInput,
-  HarnessSaveInput,
-} from "./harness-config-types";
+} from "./protocol.generated";
 import type { DroneClient } from "./types";
 
 export interface DroneClientWithHarnessConfig extends DroneClient {
-  readonly harnessConfig?: HarnessConfigApi;
+  readonly harnessConfig?: HarnessConfigClient;
 }
 
 export function createHarnessConfigRpcApi(
   invoke: <T>(method: string, args: unknown[]) => Promise<T>,
-): HarnessConfigApi {
+): HarnessConfigClient {
   return {
-    get: (params: HarnessProjectParams = {}) =>
+    get: (params: HarnessConfigGetParams = {}) =>
       invoke<HarnessConfigSnapshot>("harnessConfig.get", [params]),
-    save: (params: HarnessSaveInput) =>
+    save: (params: HarnessConfigSaveParams) =>
       invoke<HarnessConfigSnapshot>("harnessConfig.save", [params]),
-    reset: (params: HarnessResetInput) =>
+    reset: (params: HarnessConfigResetParams) =>
       invoke<HarnessConfigSnapshot>("harnessConfig.reset", [params]),
-    rollback: (params: HarnessRollbackInput) =>
+    rollback: (params: HarnessConfigRollbackParams) =>
       invoke<HarnessConfigSnapshot>("harnessConfig.rollback", [params]),
   };
 }
 
-export function getHarnessConfigApi(client: DroneClient): HarnessConfigApi | null {
+export function getHarnessConfigApi(client: DroneClient): HarnessConfigClient | null {
   return (client as DroneClientWithHarnessConfig).harnessConfig ?? null;
 }

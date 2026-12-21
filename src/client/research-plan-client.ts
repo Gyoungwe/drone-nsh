@@ -16,7 +16,7 @@ import type {
   ResearchTicketKind,
   ResearchTicketSnapshot,
   ResearchTicketStatus,
-} from "./research-plan-types";
+} from "./research-plan-ui-types";
 import {
   normalizeRedactedBoardPostCount,
   normalizeSwarmBoardPosts,
@@ -80,14 +80,12 @@ function normalizeExcerpt(raw: unknown): ResearchParamExcerptPointer | null {
   const lineEnd = Math.max(lineStart, Math.floor(asNum(rec?.lineEnd, lineStart)));
   const page = typeof rec?.page === "number" && Number.isFinite(rec.page) && rec.page > 0 ? Math.floor(rec.page) : undefined;
   const note = asStr(rec?.note);
-  const sourceSha256 = asStr(rec?.sourceSha256);
   return {
     path,
     lineStart,
     lineEnd,
     ...(note ? { note } : {}),
     ...(page !== undefined ? { page } : {}),
-    ...(sourceSha256 ? { sourceSha256 } : {}),
   };
 }
 
@@ -182,8 +180,6 @@ export function normalizeResearchTicket(raw: unknown): ResearchTicketSnapshot | 
           return [{
             path,
             sha256,
-            ...(typeof item?.sizeBytes === "number" && Number.isFinite(item.sizeBytes) ? { sizeBytes: item.sizeBytes } : {}),
-            ...(asStr(item?.label) ? { label: asStr(item?.label) } : {}),
           }];
         })
       : [];
@@ -242,7 +238,6 @@ export function normalizeResearchPlanSnapshot(raw: unknown): ResearchPlanSnapsho
   });
   const storageBackend: ResearchPlanStorageBackend = rec.storageBackend === "jsonl" ? "jsonl" : "sqlite";
   const projectDir = asStr(rec.projectDir);
-  const planHash = asStr(rec.planHash);
   const revision = typeof rec.revision === "number" && Number.isFinite(rec.revision) ? rec.revision : undefined;
   const isolatedTicketIds = new Set(tickets.filter(isBlindDraftIsolated).map((t) => t.id));
   const members = normalizeSwarmMembers(rec.members, isolatedTicketIds);
@@ -268,7 +263,6 @@ export function normalizeResearchPlanSnapshot(raw: unknown): ResearchPlanSnapsho
     ...(redactedBoardPostCount !== undefined ? { redactedBoardPostCount } : {}),
     createdAt: asStr(rec.createdAt) ?? new Date(0).toISOString(),
     updatedAt: asStr(rec.updatedAt) ?? new Date(0).toISOString(),
-    ...(planHash ? { planHash } : {}),
     ...(revision !== undefined ? { revision } : {}),
   };
 }

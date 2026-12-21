@@ -13,7 +13,7 @@ import {
 } from "./rust-pipe-helpers";
 import { createHarnessConfigRpcApi } from "./harness-config-client";
 import { createResearchPlanRpcApi } from "./research-plan-client";
-import { trimArgs as t } from "./types-resource-truth";
+import { trimArgs as t } from "./resource-truth-utils";
 import type { DroneClient, DroneEvent, PipeTransport, RustPipeDriverConfig } from "./types";
 
 type Pending<T> = {

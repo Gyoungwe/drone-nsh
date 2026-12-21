@@ -1,5 +1,5 @@
 import { effect, Scroll, signal, Text, View } from "nsh";
-import type { DroneClient, MemoryGroomSuggestion, MemoryLayer } from "../../client";
+import type { DroneClient, MemoryGroomSuggestion } from "../../client";
 import { language } from "../../i18n";
 import { EditorialModal, InlineBanner, V2Button } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
@@ -8,7 +8,7 @@ import { MemoryGroomSuggestionCard, type GroomItemError } from "./MemoryGroomSug
 export interface MemoryGroomModalProps {
   readonly open: boolean;
   readonly client: DroneClient;
-  readonly scope: MemoryLayer;
+  readonly scope: MemoryGroomSuggestion["scope"];
   readonly projectCwd?: string;
   readonly scopeTitle: string;
   readonly onClose: () => void;
