@@ -16,7 +16,7 @@ import { getPaletteForPreset, palette, RADIUS, setDroneThemePreset } from "../..
 
 const HARNESS = "../../../tests/harnesses/screens/shell/__test_harness.tsx";
 
-test("right-click menus share one theme look: popover card, hairline, hover capsules, no shadow", () => {
+test("right-click menus share one theme look: popover card, hairline, hover capsules, warm shadow", () => {
   for (const preset of ["warm-alabaster", "light-glass"] as const) {
     setDroneThemePreset(preset, { persist: false });
     const p = getPaletteForPreset(preset);
@@ -27,7 +27,8 @@ test("right-click menus share one theme look: popover card, hairline, hover caps
     expect(popup.borderRadius).toBe(RADIUS.overlay);
     expect(popup.minWidth).toBe(MENU_WIDTH.min);
     expect(popup.maxWidth).toBe(MENU_WIDTH.max);
-    expect("boxShadow" in popup).toBe(false);
+    expect(String(popup.boxShadow)).toContain(preset === "light-glass" ? "0.10)" : "0.14)");
+    expect(p.popover.startsWith("#")).toBe(true);
     expect("backdropFilter" in popup).toBe(false);
     expect(menuItemHoverStyle().backgroundColor).toBe(p.surfaceHover);
     expect(menuSeparatorStyle().backgroundColor).toBe(p.border);

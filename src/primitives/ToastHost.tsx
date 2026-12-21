@@ -23,7 +23,13 @@ export interface DroneToastPayload {
 }
 
 export const MAX_VISIBLE_TOASTS = 3;
-const DEFAULT_TOAST_DURATION_MS = 4200;
+export const TOAST_DURATION = { short: 2400, medium: 4200, long: 7000 } as const;
+
+export function toastDuration(ms?: number | null) {
+  if (ms === null || (ms !== undefined && ms < 1000)) return ms;
+  if (ms === undefined) return TOAST_DURATION.medium;
+  return ms <= 3000 ? TOAST_DURATION.short : ms <= 5000 ? TOAST_DURATION.medium : TOAST_DURATION.long;
+}
 const ADVANCE_TICK_MS = 60;
 
 const REDUCED_TOAST_MOTION: ToastMotion = {
@@ -122,7 +128,7 @@ export const droneToast = {
     if (input.action) actionMap.set(id, input.action);
     else actionMap.delete(id);
     const m = getManager();
-    const timeout = input.durationMs === undefined ? DEFAULT_TOAST_DURATION_MS : input.durationMs;
+    const timeout = toastDuration(input.durationMs);
     timeoutMap.set(id, { timeout, pushedAt: Date.now() });
     m.push(id, payload, { timeout });
     m.advance(false);

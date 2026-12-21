@@ -1,5 +1,6 @@
 import type { ViewRef } from "nsh";
-import { Text, type JSX, type ViewStyle } from "nsh";
+import { BusySpinner, BUSY_DELAY_MS } from "../motion/BusySpinner";
+import { cleanup, effect, signal, Text, type JSX, type ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { motionTransition } from "../motion";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
@@ -46,6 +47,16 @@ export function V2Button(props: V2ButtonProps) {
   const variant = () => props.variant ?? "secondary";
   const size = props.size ?? "md";
   const metrics = SIZE_METRICS[size];
+  const spinning = signal(false);
+  let idleWidth: number | undefined;
+  effect(() => {
+    if (!props.busy) {
+      spinning.set(false);
+      return;
+    }
+    const timer = setTimeout(() => spinning.set(true), BUSY_DELAY_MS);
+    cleanup(() => clearTimeout(timer));
+  });
 
   const containerStyle = (): ViewStyle => {
     const p = palette();
@@ -53,6 +64,7 @@ export function V2Button(props: V2ButtonProps) {
       minHeight: props.height ?? metrics.minHeight,
       height: props.height,
       maxWidth: props.maxWidth,
+      width: props.busy ? idleWidth : undefined,
       paddingHorizontal: props.iconOnly ? Math.round(metrics.px * 0.65) : metrics.px,
       borderRadius: RADIUS.control,
       flexDirection: "row",
@@ -97,7 +109,7 @@ export function V2Button(props: V2ButtonProps) {
   const pressScales = () => variant() !== "link" && !props.disabled && !props.busy;
   const pressStyle = (): ViewStyle | undefined =>
     pressScales() ? { transform: [{ scale: 0.97 }] } : undefined;
-  const pressTransition = (): ViewStyle => (pressScales() ? motionTransition("transform", "micro") : {});
+  const pressTransition = (): ViewStyle => (pressScales() ? motionTransition("colors, transform", "micro") : {});
 
   const textColor = (): string => {
     const p = palette();
@@ -121,6 +133,9 @@ export function V2Button(props: V2ButtonProps) {
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       ref={props.buttonRef}
+      onLayout={(e) => {
+        if (!props.busy && e.bounds.size.width > 0) idleWidth = e.bounds.size.width;
+      }}
       hitSlop={props.touchSlop ? touchSlopFor(props.height ?? metrics.minHeight) : undefined}
       onPress={props.onPress}
       style={{ ...containerStyle(), ...pressTransition() }}
@@ -131,6 +146,8 @@ export function V2Button(props: V2ButtonProps) {
           : undefined
       }
     >
+      <If when={spinning()}><BusySpinner color={textColor()} /></If>
+      <If when={!spinning()}>
       {typeof props.children === "string" ? (
         <Text
           style={{
@@ -145,6 +162,7 @@ export function V2Button(props: V2ButtonProps) {
       ) : (
         props.children
       )}
+      </If>
     </Button>
   );
 }

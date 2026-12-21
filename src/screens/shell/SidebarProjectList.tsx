@@ -1,3 +1,5 @@
+import { language } from "../../i18n";
+import { TreeConnector } from "../../primitives";
 import { SystemOs } from "drone-host-nshm";
 import { openUrl, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
@@ -134,9 +136,9 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
     const next = reorderProjectKeys(keys, key, projectDropIndex(rows(), key, y));
     if (next.some((k, i) => k !== keys[i])) props.onReorderProjects(next);
   };
-  const renderRow = (session: () => SessionSummary, showCwdSubtitle: boolean) => (
+  const renderRow = (session: () => SessionSummary, showCwdSubtitle: boolean, onHover?: (id: string | null) => void) => (
     <SidebarSessionRow
-      session={session()}
+      session={session()} onHover={onHover}
       selected={props.route === "conversation" && props.activeSessionId === session().id}
       showCwdSubtitle={showCwdSubtitle}
       onSelect={props.onSelectSession}
@@ -194,24 +196,19 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>
-              {shellStr("sidebar.group.projects")}
+              {language() === "zh" ? "项目与会话" : "PROJECTS & SESSIONS"}
             </Text>
-            <CountBadge count={props.groups.length} />
+
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
             <V2Button
               testID="sidebar-project-sort"
               variant="ghost"
               size="xs"
-              accessibilityLabel={shellStr("sidebar.project.sortLabel")}
+              accessibilityLabel={shellStr("sidebar.project.sortLabel") + " · " + sortLabel(props.prefs.sort)}
               onPress={props.onCycleSort}
             >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <UiIcon name="arrow-up-down" size={12} color={palette().inkSubtle} strokeWidth={1.6} />
-                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().inkMuted }}>
-                  {sortLabel(props.prefs.sort)}
-                </Text>
-              </View>
+              <Text style={{ letterSpacing: 2, color: palette().inkMuted }}>···</Text>
             </V2Button>
             <V2Button
               testID="sidebar-new-project"
@@ -228,6 +225,7 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
 
         <Each of={props.groups} key={(g) => g.key}>
           {(group, groupIdx) => {
+            const hoverId = signal<string | null>(null);
             const isExpanded = () =>
               isProjectGroupExpanded(group(), props.prefs, {
                 activeSessionId: props.activeSessionId,
@@ -275,9 +273,12 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
                 </View>
 
                 <If when={isExpanded() && group().sessions.length > 0}>
-                  <View style={{ paddingLeft: 12, gap: 2 }}>
+                  <View style={{ marginLeft: 7, position: "relative" }}>
+                    <TreeConnector testID={`sidebar-branches-${groupIdx()}`} depths={visibleGroupSessions().map(() => 0)}
+                      active={props.route === "conversation" ? visibleGroupSessions().findIndex(s => s.id === props.activeSessionId) : -1}
+                      hover={visibleGroupSessions().findIndex(s => s.id === hoverId())} />
                     <Each of={visibleGroupSessions()} key={(s) => s.id}>
-                      {(session) => renderRow(session, false)}
+                      {(session) => renderRow(session, false, id => hoverId.set(id))}
                     </Each>
 
                     <If when={hasMoreSessions()}>

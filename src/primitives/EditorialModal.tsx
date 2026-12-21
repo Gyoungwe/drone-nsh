@@ -1,4 +1,7 @@
-import { Text, View, type JSX } from "nsh";
+import { motionAllowed, createSpringMotion, SPRING } from "../motion";
+import { overlayShadow } from "../theme/overlay";
+import { droneThemePreset } from "../theme";
+import { effect, Text, View, type JSX } from "nsh";
 import { Dialog, Sheet } from "nsh/base";
 import { floatingSolid, palette, RADIUS, surfaceProps } from "../theme";
 import { V2Button } from "./V2Button";
@@ -45,6 +48,18 @@ const MODAL_MAX_WIDTH: Record<NonNullable<EditorialModalProps["size"]>, number> 
  */
 export function EditorialModal(props: EditorialModalProps) {
   const maxWidth = MODAL_MAX_WIDTH[props.size ?? "md"];
+  const enter = createSpringMotion({ translateY: 0, scale: 1 });
+  const move = () => droneThemePreset() === "warm-alabaster" && motionAllowed() && props.animation !== "none";
+  let wasOpen = false;
+  effect(() => {
+    const open = props.open !== false;
+    if (open && !wasOpen && move()) {
+      void enter.play({ keyframes: { translateY: [4], scale: [0.97] }, duration: 0 }).then(() => {
+        if (wasOpen && move()) void enter.play({ keyframes: { translateY: [0], scale: [1] }, spring: SPRING.settle });
+      });
+    }
+    wasOpen = open;
+  });
   return (
     <Dialog
       open={props.open}
@@ -55,7 +70,7 @@ export function EditorialModal(props: EditorialModalProps) {
       autoFocus={true}
       onClose={() => props.restoreFocus?.()}
       closeOnEscape={props.closeOnEscape ?? true}
-      animation={props.animation ?? "fade"}
+      animation={motionAllowed() ? props.animation ?? "fade" : "none"}
       testID={props.testID}
       backdropTestID={props.backdropTestID}
       onOpenChange={(e) => {
@@ -64,7 +79,7 @@ export function EditorialModal(props: EditorialModalProps) {
       backdropStyle={{
         backgroundColor: palette().backdrop,
       }}
-      style={modalStyle(maxWidth)}
+      style={move() ? { ...modalStyle(maxWidth), transform: [{ translateY: enter.translateY }, { scale: enter.scale }] } : modalStyle(maxWidth)}
     >
       <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
         <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
@@ -276,6 +291,7 @@ export function modalStyle(maxWidth: number) {
   return {
     // motion-audit: static-glass desktop centered dialog (opacity-only fade, locked by presets.test.ts)
     ...surfaceProps("floating"),
+    ...overlayShadow(),
     width: "92%",
     maxWidth,
     maxHeight: "84%",

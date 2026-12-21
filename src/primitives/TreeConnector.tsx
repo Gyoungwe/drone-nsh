@@ -1,0 +1,68 @@
+import { Canvas, View } from "nsh";
+import { palette } from "../theme";
+
+export const TREE_PITCH = 34;
+export const TREE_INDENT = 18;
+
+/** Parent indices for a pre-order list. The section heading is the implicit root. */
+export function treeBranches(depths: readonly number[]) {
+  const stack: number[] = [];
+  return depths.map((depth, index) => {
+    const parent = stack[depth - 1] ?? -1;
+    stack.length = depth;
+    stack.push(index);
+    return { parent, depth, index };
+  });
+}
+
+interface TreeConnectorProps {
+  depths: readonly number[];
+  active: number;
+  hover: number;
+  testID?: string;
+}
+
+/** Paint behind the entire list, with one continuous highlight from parent to child. */
+export function TreeConnector(props: TreeConnectorProps) {
+  const width = () => 26 + TREE_INDENT * Math.max(0, ...props.depths);
+  const height = () => props.depths.length * TREE_PITCH;
+  return (
+    <View testID={props.testID} style={{ position: "absolute", top: 0, left: 0, width: width(), height: height(), pointerEvents: "none" }}>
+      <Canvas style={{ width: width(), height: height() }} draw={(cx, size) => {
+        cx.clearRect(0, 0, size.width, size.height);
+        cx.lineCap = "round";
+        const rows = treeBranches(props.depths);
+        const p = palette();
+        const last = new Map<number, number>();
+        for (const row of rows) last.set(row.parent, row.index);
+        const branch = (index: number, mode: "base" | "hover" | "active") => {
+          const row = rows[index];
+          if (!row) return;
+          const x = 6 + row.depth * TREE_INDENT;
+          const y = (index + 0.5) * TREE_PITCH;
+          const top = (row.parent + 1) * TREE_PITCH + 4;
+          const active = mode === "active";
+          cx.beginPath();
+          cx.strokeStyle = active ? p.accent : mode === "hover" ? p.treePreview : p.treeLine;
+          cx.lineWidth = active ? 1.5 : mode === "hover" ? 1.2 : 1;
+          if (mode !== "base" || last.get(row.parent) === index) {
+            cx.moveTo(x, top);
+            cx.lineTo(x, y - 8);
+          } else cx.moveTo(x, y - 8);
+          cx.quadraticCurveTo(x, y, x + 8, y);
+          cx.lineTo(x + (active ? 14 : 16), y);
+          cx.stroke();
+          if (active) {
+            cx.beginPath();
+            cx.arc(x + 15, y, 2.2, 0, Math.PI * 2);
+            cx.fillStyle = p.accent;
+            cx.fill();
+          }
+        };
+        for (const row of rows) branch(row.index, "base");
+        if (props.hover !== props.active) branch(props.hover, "hover");
+        branch(props.active, "active");
+      }} />
+    </View>
+  );
+}

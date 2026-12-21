@@ -219,6 +219,12 @@ export function SidebarPane(props: SidebarPaneProps) {
       onHideProject: (cwd) => updatePrefs((cur) => hideProjectGroup(cur, cwd)),
     });
 
+  const searchButton = () => (
+    <V2Button testID="sidebar-cmdk" variant="ghost" size="xs" iconOnly
+      accessibilityLabel={t("nav.commandPalette") + " ⌘K"} onPress={() => props.onOpenCommandPalette?.()}>
+      <UiIcon name="search" size={15} color={palette().inkMuted} strokeWidth={1.6} />
+    </V2Button>
+  );
   return (
     <View
       testID={props.testID ?? "workbench-sidebar"}
@@ -247,32 +253,34 @@ export function SidebarPane(props: SidebarPaneProps) {
       >
         <If when={!props.inSheet}>
           <TitleBar testID="sidebar-header-titlebar" desktop={{ windowDrag: true }} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 30, marginTop: -6 }}>
-            <Text style={{ fontFamily: "Georgia", fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}>
-              {t("app.name")}
-            </Text>
-            <If when={Boolean(props.onCollapseSidebar)}>
-              <View testID="sidebar-header-toggle-slot">
-                <SidebarToggleButton open={true} onPress={() => props.onCollapseSidebar?.()} />
-              </View>
-            </If>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <UiIcon name="sparkles" size={16} color={palette().accent} />
+              <Text style={{ fontFamily: "Georgia", fontSize: 19, fontWeight: "600", color: palette().ink }}>Drone</Text>
+            </View>
+            <View desktop={{ windowDrag: false }} style={{ flexDirection: "row", alignItems: "center" }}>
+              {searchButton()}
+              <If when={Boolean(props.onCollapseSidebar)}>
+                <View testID="sidebar-header-toggle-slot">
+                  <SidebarToggleButton open={true} onPress={() => props.onCollapseSidebar?.()} />
+                </View>
+              </If>
+            </View>
           </TitleBar>
         </If>
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <View style={{ flex: 1 }}>
-            <V2Button testID="sidebar-new-session" variant="primary" size="sm" onPress={props.onNewSession}>
-              {t("nav.newSession")}
+            <V2Button testID="sidebar-new-session" variant="primary" onPress={props.onNewSession}>
+              <View style={{ width: "100%", flexDirection: "row", alignItems: "center", gap: 7 }}>
+                <UiIcon name="sparkles" size={14} color={palette().primaryForeground} />
+                <Text style={{ flex: 1, color: palette().primaryForeground, fontWeight: "600", fontSize: 13 }}>
+                  {language() === "zh" ? "新建研究" : "New research"}
+                </Text>
+                <Text style={{ fontSize: 11, color: palette().primaryForeground, opacity: 0.7 }}>⌘N</Text>
+              </View>
             </V2Button>
           </View>
-          <V2Button
-            testID="sidebar-cmdk"
-            variant="secondary"
-            size="sm"
-            accessibilityLabel={t("nav.commandPalette")}
-            onPress={() => props.onOpenCommandPalette?.()}
-          >
-            {shellStr("sidebar.cmdK")}
-          </V2Button>
+          <If when={props.inSheet}>{searchButton()}</If>
         </View>
 
         <View testID="sidebar-nav-routes" style={{ position: "relative", gap: 2 }}>
@@ -328,7 +336,7 @@ export function SidebarPane(props: SidebarPaneProps) {
             ...fieldStyle({ density: "compact", tone: "surface" }),
             height: 30,
             paddingHorizontal: 9,
-            borderColor: palette().border,
+            borderWidth: 0, backgroundColor: palette().paperTint,
             fontSize: TYPOGRAPHY.fontSize.sm,
           }}
         />

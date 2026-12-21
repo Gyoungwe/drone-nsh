@@ -89,7 +89,7 @@ describe("S3-26b Knowledge & Memory Screen Redesign", () => {
     expect(popText).toContain("拟批量差异表达核查清单");
 
     await app.press("id:knowledge-outline-popover-close");
-    expect(app.shows("id:knowledge-outline-popover")).toBe(false);
+    await app.waitUntil(() => !app.shows("id:knowledge-outline-popover"));
   });
 
   test("Narrow stage (< 720px) switches both Vault and Shared Memory tabs to compact top switcher bars", async () => {

@@ -1,3 +1,4 @@
+import { popupStart, popupEnd } from "../motion/popup";
 import { Clipboard, Text, View, type JSX } from "nsh";
 import { ContextMenu as BaseContextMenu, MenuItem, MenuSeparator } from "nsh/base";
 import { language } from "../i18n";
@@ -156,6 +157,8 @@ export function EntityContextMenu(props: EntityContextMenuProps) {
       disabled={props.disabled || groups().length === 0}
       trigger={props.trigger}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}
+      popupStartingStyle={popupStart()}
+      popupEndingStyle={popupEnd()}
       popupStyle={menuPopupStyle()}
     >
       <Each of={groups()} key="index">

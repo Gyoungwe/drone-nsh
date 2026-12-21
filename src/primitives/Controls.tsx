@@ -1,3 +1,5 @@
+import { popupStart, popupEnd, popupTransition } from "../motion/popup";
+import { popupPaper } from "../theme/overlay";
 import { Text, View } from "nsh";
 import { Button, Select as BaseSelect, Switch as BaseSwitch } from "nsh/base";
 import { motionTransition } from "../motion";
@@ -253,8 +255,10 @@ export function Select(props: SelectProps) {
           <Text style={{ fontSize: 10, color: palette().inkSubtle, flexShrink: 0 }}>▾</Text>
         </View>
       }
+      popupStartingStyle={popupStart()}
+      popupEndingStyle={popupEnd()}
       popupStyle={{
-        backgroundColor: palette().popover,
+        ...popupPaper(), ...popupTransition(),
         borderRadius: RADIUS.overlay,
         borderWidth: 1,
         borderColor: palette().border,

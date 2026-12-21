@@ -6,6 +6,7 @@ export * from "./editorial-markdown";
 export * from "./motion-surface";
 export * from "./presets";
 export * from "./tokens";
+export * from "./reading";
 
 /** Reactive semantic palette accessor driven by `droneThemePreset()`. */
 export function palette(): SemanticPalette {

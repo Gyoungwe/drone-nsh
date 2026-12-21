@@ -191,6 +191,7 @@ export function ActionChip(props: ActionChipProps) {
 }
 
 export interface MetaTagProps {
+  framed?: boolean;
   tone?: "default" | "accent" | "warn";
   onPress?: () => void;
   testID?: string;
@@ -220,9 +221,9 @@ export function MetaTag(props: MetaTagProps) {
       testID={props.onPress ? undefined : props.testID}
       style={{
         borderRadius: RADIUS.tag,
-        borderWidth: 1,
+        borderWidth: tone() === "default" && !props.framed ? 0 : 1,
         borderColor: borderColor(),
-        backgroundColor: palette().surfaceSubtle,
+        backgroundColor: tone() === "default" ? "transparent" : palette().surfaceSubtle,
         paddingHorizontal: 6,
         paddingVertical: 2,
         alignSelf: "flex-start",

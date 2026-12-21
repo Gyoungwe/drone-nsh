@@ -1,3 +1,5 @@
+import { popupStart, popupEnd, popupTransition } from "../../motion/popup";
+import { popupPaper } from "../../theme/overlay";
 import { effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button, Popover } from "nsh/base";
 import {
@@ -111,8 +113,10 @@ export function MentionPickerPopover(props: MentionPickerPopoverProps) {
       onOpenChange={(e) => { if (!e.open) props.onDismiss(); }}
       onCancel={props.onDismiss}
       trigger={<View style={{ height: 1, width: "100%" }} />}
+      popupStartingStyle={popupStart(4)}
+      popupEndingStyle={popupEnd()}
       popupStyle={{
-        ...surfaceProps("floating"),
+        ...popupPaper(), ...popupTransition(),
         width: 440,
         maxWidth: 520,
         borderRadius: RADIUS.overlay,

@@ -243,7 +243,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
       {/* Priority 3: Projects Mode Inspector */}
       <If when={!activePreview() && isProjectsMode()}>
         <InsetScrollArea testID="inspector-projects-panel" contentStyle={{ paddingHorizontal: 12, paddingVertical: 12, gap: 10 }}>
-          <CardFrame density="compact" testID="inspector-files-panel" title={zh() ? "工作区文件" : "Workspace Files"} trailing={<MetaTag>{`${fileTree.visibleCount(props.workspaceFiles)}`}</MetaTag>}>
+          <FileSection first testID="inspector-files-panel" title={zh() ? "工作区文件" : "Workspace Files"} trailing={<MetaTag>{`${fileTree.visibleCount(props.workspaceFiles)}`}</MetaTag>}>
             <View style={{ gap: 6 }}>
               <If when={Boolean(props.workspacePath)}>
                 <Text testID="inspector-workspace-path" style={{ fontSize: 10, fontFamily: "monospace", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
@@ -252,7 +252,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
               </If>
               {fileTree.renderRows(props.workspaceFiles, shellStr("inspector.filesEmpty"), "inspector-file", true)}
             </View>
-          </CardFrame>
+          </FileSection>
           <If when={projectArtifacts().length > 0}>
             <CardFrame density="compact" testID="inspector-projects-artifacts" title={shellStr("inspector.sectionProjectArtifacts")} trailing={<MetaTag>{`${projectArtifacts().length}`}</MetaTag>}>
               {fileTree.renderRows(projectArtifacts(), shellStr("inspector.artifactsEmpty"), "inspector-artifact-row", false)}
@@ -302,9 +302,14 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
           <InsetScrollArea contentStyle={{ paddingHorizontal: 12, paddingVertical: 10, gap: 10 }}>
             <If when={currentTab() === "overview"}>
               <InspectorTaskCard isRunning={props.isRunning} stageSummary={props.stageSummary} todos={props.todos} />
-              <CardFrame density="compact" testID="inspector-files-panel" title={shellStr("inspector.sectionFiles")} trailing={<MetaTag>{`${fileTree.visibleCount(props.workspaceFiles)}`}</MetaTag>}>
+              <FileSection
+                first={!props.isRunning && !props.stageSummary && (props.todos?.length ?? 0) === 0}
+                testID="inspector-files-panel"
+                title={shellStr("inspector.sectionFiles")}
+                trailing={<MetaTag>{`${fileTree.visibleCount(props.workspaceFiles)}`}</MetaTag>}
+              >
                 {fileTree.renderRows(props.workspaceFiles, shellStr("inspector.filesEmpty"), "inspector-file", true)}
-              </CardFrame>
+              </FileSection>
               <InspectorContextCard
                 contextUsage={props.contextUsage}
                 onCompactContext={props.onCompactContext}
@@ -345,7 +350,12 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
 
             <If when={currentTab() === "files"}>
               <View testID="inspector-files-tab" style={{ gap: 10 }}>
-                <CardFrame density="compact" testID="inspector-files-tree-card" title={zh() ? "工作目录文件树" : "Workspace Files"} trailing={<MetaTag>{`${fileTree.visibleCount(props.workspaceFiles)}`}</MetaTag>}>
+                <If when={projectArtifacts().length > 0}>
+                  <FileSection first testID="inspector-files-artifacts" title={zh() ? "本会话产出" : "Session outputs"} trailing={<MetaTag>{`${projectArtifacts().length}`}</MetaTag>}>
+                    {fileTree.renderRows(projectArtifacts(), shellStr("inspector.artifactsEmpty"), "inspector-tree-artifact", false)}
+                  </FileSection>
+                </If>
+                <FileSection first={projectArtifacts().length === 0} testID="inspector-files-tree-card" title={zh() ? "工作目录文件树" : "Workspace Files"} trailing={<MetaTag>{`${fileTree.visibleCount(props.workspaceFiles)}`}</MetaTag>}>
                   <View style={{ gap: 6 }}>
                     <If when={Boolean(props.workspacePath)}>
                       <Text testID="inspector-files-workspace-path" style={{ fontSize: 10, fontFamily: "monospace", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
@@ -354,12 +364,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
                     </If>
                     {fileTree.renderRows(props.workspaceFiles, shellStr("inspector.filesEmpty"), "inspector-tree-file", true)}
                   </View>
-                </CardFrame>
-                <If when={projectArtifacts().length > 0}>
-                  <CardFrame density="compact" testID="inspector-files-artifacts" title={shellStr("inspector.sectionProjectArtifacts")} trailing={<MetaTag>{`${projectArtifacts().length}`}</MetaTag>}>
-                    {fileTree.renderRows(projectArtifacts(), shellStr("inspector.artifactsEmpty"), "inspector-tree-artifact", false)}
-                  </CardFrame>
-                </If>
+                </FileSection>
               </View>
             </If>
 
@@ -375,6 +380,18 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
           </InsetScrollArea>
         </View>
       </If>
+    </View>
+  );
+}
+
+function FileSection(props: { first?: boolean; testID: string; title: string; trailing: JSX.Element; children?: JSX.Element }) {
+  return (
+    <View testID={props.testID} style={{ borderTopWidth: props.first ? 0 : 1, borderTopColor: palette().border, paddingTop: props.first ? 2 : 10, gap: 6 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+        <Text style={{ fontSize: 11, letterSpacing: 1, color: palette().inkMuted, fontWeight: "600" }}>{props.title}</Text>
+        {props.trailing}
+      </View>
+      {props.children}
     </View>
   );
 }

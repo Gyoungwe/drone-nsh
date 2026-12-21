@@ -126,6 +126,10 @@ export interface SemanticPalette {
   readonly inkSubtle: string;
   readonly border: string;
   readonly borderStrong: string;
+  readonly treeLine: string;
+  readonly treePreview: string;
+  readonly accent: string;
+  readonly paperTint: string;
   readonly primary: string;
   readonly primaryForeground: string;
   readonly secondary: string;
@@ -257,6 +261,10 @@ export const WARM_ALABASTER_PALETTE: SemanticPalette = {
   inkSubtle: "#7A766B",
   border: "#DDD9CE",
   borderStrong: "#C9C4B6",
+  accent: "#2F6655",
+  treeLine: "rgba(31,30,26,0.09)",
+  treePreview: "rgba(31,30,26,0.26)",
+  paperTint: "rgba(31,30,26,0.05)",
   primary: "#2F6655",
   primaryForeground: "#FAF8F3",
   secondary: "#ECE9E0",
@@ -314,13 +322,17 @@ export const LIGHT_GLASS_PALETTE: SemanticPalette = {
   surface: "rgba(253, 252, 249, 0.78)",
   surfaceSubtle: "rgba(236, 233, 224, 0.78)",
   surfaceHover: "rgba(229, 226, 215, 0.82)",
-  popover: "rgba(251, 250, 247, 0.96)",
+  popover: "#FBFAF7",
   backdrop: "rgba(31, 30, 26, 0.20)",
   ink: "#1F1E1A",
   inkMuted: "#5A574E",
   inkSubtle: "#7A766B",
   border: "rgba(210, 208, 198, 0.72)",
   borderStrong: "rgba(186, 183, 172, 0.88)",
+  accent: "#A65438",
+  treeLine: "rgba(31,30,26,0.09)",
+  treePreview: "rgba(31,30,26,0.26)",
+  paperTint: "rgba(31,30,26,0.05)",
   primary: "#A65438",
   primaryForeground: "#FAF8F3",
   secondary: "rgba(236, 233, 224, 0.78)",
@@ -379,68 +391,5 @@ export function usageCategoryColors(p: SemanticPalette) {
     plugins: "#6B5B7B",
     tools: p.ok,
     ui: p.inkMuted,
-  } as const;
-}
-
-/** 4-color editorial highlighter tokens for literature PDF & refined text annotations. */
-export const LITERATURE_ANNOTATION_STYLES = {
-  yellow: {
-    dot: "#D97706",
-    fill: "rgba(253, 224, 71, 0.42)",
-    softBg: "rgba(254, 240, 138, 0.28)",
-    underline: "#B45309",
-    border: "#D97706",
-  },
-  green: {
-    dot: "#059669",
-    fill: "rgba(134, 239, 172, 0.40)",
-    softBg: "rgba(187, 247, 208, 0.26)",
-    underline: "#047857",
-    border: "#059669",
-  },
-  blue: {
-    dot: "#0284C7",
-    fill: "rgba(147, 197, 253, 0.40)",
-    softBg: "rgba(191, 219, 254, 0.26)",
-    underline: "#0369A1",
-    border: "#0284C7",
-  },
-  pink: {
-    dot: "#BE185D",
-    fill: "rgba(249, 168, 212, 0.40)",
-    softBg: "rgba(251, 207, 232, 0.26)",
-    underline: "#9D174D",
-    border: "#BE185D",
-  },
-} as const;
-
-/** 5 muted warm academic book-spine accent colors for LiteratureBookshelf cards (zero cold blue). */
-export const BOOK_SPINE_COLORS = [
-  "#A65438",
-  "#4A7C65",
-  "#8C6D46",
-  "#7B5B6E",
-  "#7A736B",
-] as const;
-
-/** Semantic colors for the right-inspector context composition breakdown bar. */
-export const CONTEXT_SEGMENT_COLORS = {
-  system: INSECT_COLORS.beetle.stroke,
-  tools: INSECT_COLORS.dragonfly.stroke,
-  skills: "#5B3A6B",
-  history: INSECT_COLORS.bee.stroke,
-  files: INSECT_COLORS.mantis.stroke,
-  memory: INSECT_COLORS.ant.stroke,
-} as const;
-
-/** Device bezel & framing tokens for the live iPhone preview modal. */
-export function devicePreviewTokens(p: SemanticPalette) {
-  return {
-    bezelBg: "#141414",
-    bezelBorder: "#3A3A38",
-    captionMuted: "#D4D4D0",
-    islandBg: p.ink,
-    outerRadius: RADIUS.dialog,
-    screenRadius: RADIUS.panel,
   } as const;
 }
