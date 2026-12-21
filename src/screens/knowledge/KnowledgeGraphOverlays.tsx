@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { LayoutKind } from "nsh-graph";
-import { fieldStyle, V2Button } from "../../primitives";
+import { fieldStyle, inputFocusStyle, V2Button } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import {
   type KnowledgeGraphColorMode,
@@ -124,6 +124,7 @@ export function KnowledgeGraphToolbar(props: KnowledgeGraphToolbarProps) {
           value={props.query}
           placeholder={props.isZh ? "搜索节点或标签…" : "Search nodes or tags…"}
           onChange={(e) => props.onQueryChange(e.value)}
+          focusVisibleStyle={inputFocusStyle()}
           style={{ ...fieldStyle({ density: "compact" }), width: 156, height: 28 }}
         />
         <View

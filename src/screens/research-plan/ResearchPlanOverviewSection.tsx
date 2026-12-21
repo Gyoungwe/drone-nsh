@@ -222,7 +222,7 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
                     </View>
                   );
 
-                  const rowStyle = {
+                  const rowStyle = () => ({
                     height: stepPitch(),
                     paddingHorizontal: 12,
                     paddingVertical: 10,
@@ -230,7 +230,7 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
                     backgroundColor: isActive() ? p().paperTint : "transparent",
                     justifyContent: "center" as const,
                     alignItems: "stretch" as const,
-                  };
+                  });
 
                   return (
                     <If
@@ -239,8 +239,8 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
                         <View
                           testID={`research-ticket-row-${ticket().id}`}
                           onMouseEnter={() => hoveredStepIdx.set(idx())}
-                          onMouseLeave={() => hoveredStepIdx.set(-1)}
-                          style={rowStyle}
+                          onMouseLeave={() => { if (hoveredStepIdx() === idx()) hoveredStepIdx.set(-1); }}
+                          style={rowStyle()}
                         >
                           {rowBody()}
                         </View>
@@ -251,9 +251,9 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
                         accessibilityLabel={isZh() ? `打开「${ticket().title}」的对话` : `Open conversation for ${ticket().title}`}
                         onPress={() => props.onOpenChildSession(ticket())}
                         onMouseEnter={() => hoveredStepIdx.set(idx())}
-                        onMouseLeave={() => hoveredStepIdx.set(-1)}
+                        onMouseLeave={() => { if (hoveredStepIdx() === idx()) hoveredStepIdx.set(-1); }}
                         focusVisibleStyle={focusRingStyle()}
-                        style={{ ...rowStyle, ...motionTransition("colors", "micro") }}
+                        style={{ ...rowStyle(), ...motionTransition("colors", "micro") }}
                         hoverStyle={{ backgroundColor: p().paperTint }}
                         activeStyle={{ backgroundColor: p().surfaceSubtle }}
                       >

@@ -72,15 +72,21 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
                 </If>
                 <If when={hasValidPaperYear(props.paper?.year)}><MetaTag testID="lit-detail-year">{String(props.paper?.year)}</MetaTag></If>
                 <If when={Boolean(props.paper?.doi?.trim())}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
+                  <If when={Boolean(props.paper?.journal?.trim()) || hasValidPaperYear(props.paper?.year)}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
+                  </If>
                   <MetaTag>{`DOI: ${props.paper?.doi ?? ""}`}</MetaTag>
                 </If>
                 <If when={Boolean(props.paper?.category)}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
+                  <If when={Boolean(props.paper?.journal?.trim()) || hasValidPaperYear(props.paper?.year) || Boolean(props.paper?.doi?.trim())}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
+                  </If>
                   <MetaTag testID="lit-detail-category">{props.paper?.category ?? ""}</MetaTag>
                 </If>
                 <If when={Boolean(props.paper?.pageCount)}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
+                  <If when={Boolean(props.paper?.journal?.trim()) || hasValidPaperYear(props.paper?.year) || Boolean(props.paper?.doi?.trim()) || Boolean(props.paper?.category)}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
+                  </If>
                   <MetaTag>{lt("lit.readingProgress", { current: props.paper?.lastPage ?? 1, total: props.paper?.pageCount ?? 1 })}</MetaTag>
                 </If>
               </View>

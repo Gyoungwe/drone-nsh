@@ -183,7 +183,7 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
                           focusVisibleStyle={focusRingStyle()}
                           style={{
                             borderRadius: RADIUS.control,
-                            borderWidth: isSelected() ? 1.5 : 0,
+                            borderWidth: 1.5,
                             borderColor: isSelected() ? p().accent : "transparent",
                             backgroundColor: nodeSurfaceBg(ticket()),
                             padding: 10,
