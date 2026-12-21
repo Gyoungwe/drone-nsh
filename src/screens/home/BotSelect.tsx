@@ -1,3 +1,5 @@
+import { popupStart, popupEnd, popupTransition } from "../../motion/popup";
+import { popupPaper } from "../../theme/overlay";
 import { Image, Text, View } from "nsh";
 import { Select } from "nsh/base";
 import { language } from "../../i18n";
@@ -43,7 +45,9 @@ export function BotSelect(props: { testID?: string; value: InsectId; onChange: (
           <Text style={{ fontSize: 10, color: palette().inkSubtle }}>▾</Text>
         </View>
       }
-      popupStyle={{ backgroundColor: palette().popover, padding: 4, borderRadius: RADIUS.overlay, borderWidth: 1, borderColor: palette().border }}
+      popupStartingStyle={popupStart()}
+      popupEndingStyle={popupEnd()}
+      popupStyle={{ ...popupPaper(), ...popupTransition(), padding: 4, borderRadius: RADIUS.overlay, borderWidth: 1, borderColor: palette().border }}
       itemStyle={{ paddingHorizontal: 10, paddingVertical: 6 }}
       renderItem={entry => <Portrait id={entry.value as InsectId} />}
     />

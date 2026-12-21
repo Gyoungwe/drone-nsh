@@ -108,3 +108,4 @@ export {
   type InsetScrollAreaProps,
   type InsetThumbMetrics,
 } from "./InsetScrollArea";
+export { TreeConnector, treeBranches, TREE_PITCH, TREE_INDENT } from "./TreeConnector";

@@ -1,3 +1,5 @@
+import { popupTransition } from "../motion/popup";
+import { popupPaper } from "../theme/overlay";
 import type { TextStyle, ViewStyle } from "nsh";
 import { palette, RADIUS } from "../theme";
 
@@ -16,7 +18,7 @@ export const MENU_ITEM_PADDING_X = 10;
 export function menuPopupStyle(): ViewStyle {
   const p = palette();
   return {
-    backgroundColor: p.popover,
+    ...popupPaper(), ...popupTransition(),
     borderColor: p.border,
     borderWidth: 1,
     borderRadius: RADIUS.overlay,

@@ -1,3 +1,4 @@
+import { popupStart, popupEnd } from "../../motion/popup";
 import { signal, Text, View } from "nsh";
 import { Button, Popover } from "nsh/base";
 import type { ComputeHost } from "../../client/types";
@@ -102,6 +103,8 @@ export function TerminalTabStrip(props: {
           onOpenChange={(e) => sshMenuOpen.set(e.open)}
           placement="top"
           offset={4}
+          popupStartingStyle={popupStart(4)}
+          popupEndingStyle={popupEnd()}
           popupStyle={{ ...menuPopupStyle(), gap: 2 }}
           trigger={<GhostAction testID="terminal-ssh-menu-btn" label="SSH ▾" onPress={() => sshMenuOpen.set(!sshMenuOpen())} />}
         >

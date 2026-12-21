@@ -49,6 +49,10 @@ export const UI_ICON_PATHS = {
   "chevron-down": [
     "m6 9 6 6 6-6",
   ],
+  "chevrons-up-down": [
+    "m7 15 5 5 5-5",
+    "m7 9 5-5 5 5",
+  ],
   "refresh-cw": [
     "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8",
     "M21 3v5h-5",

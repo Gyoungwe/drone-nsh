@@ -4,7 +4,7 @@ import type { WorkspaceEntry } from "../../client/types";
 import { language } from "../../i18n";
 import { formatBytes } from "../../lib/format";
 import {
-  ContextMenu,
+  ContextMenu, TreeConnector, TREE_INDENT, TREE_PITCH,
   ExpandToggleBadge,
   Switch,
   UiIcon,
@@ -49,6 +49,7 @@ export function createInspectorFileTree(opts: {
   const dirChildren = signal<Record<string, readonly WorkspaceEntry[]>>({});
   const loadingDirs = signal<Record<string, boolean>>({});
   const showHiddenFiles = signal(false);
+  const selectedPath = signal("");
   let treeEpoch = 0;
 
   effect(() => {
@@ -58,6 +59,7 @@ export function createInspectorFileTree(opts: {
     dirChildren.set({});
     loadingDirs.set({});
     showHiddenFiles.set(false);
+    selectedPath.set("");
   });
 
   const zh = () => language() === "zh";
@@ -175,11 +177,15 @@ export function createInspectorFileTree(opts: {
     idPrefix: string,
     expandable = false,
   ) => {
+    const hoverPath = signal("");
     const treeState = () => flattenTree(entries, expandable);
     const rows = () => treeState().rows;
     const hiddenCount = () => treeState().hiddenCount;
     return (
-      <View style={{ gap: 2 }}>
+      <View style={{ position: "relative" }}>
+        <TreeConnector testID={`${idPrefix}-branches`} depths={rows().map(r => r.depth)}
+          active={rows().findIndex(r => r.entry.path === selectedPath())}
+          hover={rows().findIndex(r => r.entry.path === hoverPath())} />
         <If when={rows().length === 0}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
             {emptyText}
@@ -193,6 +199,8 @@ export function createInspectorFileTree(opts: {
               trigger={
                 <Button
                   testID={`${idPrefix}-${row().entry.name}`}
+                  onMouseEnter={() => hoverPath.set(row().entry.path)}
+                  onMouseLeave={() => { if (hoverPath() === row().entry.path) hoverPath.set(""); }}
                   accessibilityState={
                     row().entry.kind === "dir" && expandable
                       ? { expanded: row().expanded }
@@ -200,6 +208,7 @@ export function createInspectorFileTree(opts: {
                   }
                   onPress={() => {
                     const entry = row().entry;
+                    selectedPath.set(entry.path);
                     if (entry.kind === "dir" && expandable) {
                       toggleDir(entry);
                     } else {
@@ -207,12 +216,13 @@ export function createInspectorFileTree(opts: {
                     }
                   }}
                   style={{
-                    minHeight: 34,
+                    height: TREE_PITCH,
                     flexDirection: "row",
                     alignItems: "center",
                     justifyContent: "space-between",
                     gap: 8,
-                    paddingLeft: 8 + row().depth * 16,
+                    marginLeft: 25 + row().depth * TREE_INDENT,
+                    paddingLeft: 3,
                     paddingRight: 10,
                     paddingVertical: 5,
                     borderRadius: RADIUS.control,

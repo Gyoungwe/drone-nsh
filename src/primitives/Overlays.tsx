@@ -1,3 +1,5 @@
+import { popupStart, popupEnd, popupTransition } from "../motion/popup";
+import { popupPaper } from "../theme/overlay";
 import type { ViewRef, ViewStyle } from "nsh";
 import { effect, signal, Text, View, type JSX } from "nsh";
 import {
@@ -41,8 +43,10 @@ export function PopoverCard(props: PopoverCardProps) {
       offset={6}
       trigger={props.trigger}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}
+      popupStartingStyle={popupStart((props.placement ?? "bottom") === "top" ? 4 : -4)}
+      popupEndingStyle={popupEnd()}
       popupStyle={{
-        backgroundColor: palette().popover,
+        ...popupPaper(), ...popupTransition(),
         borderRadius: RADIUS.overlay,
         borderWidth: 1,
         borderColor: palette().border,
@@ -84,6 +88,8 @@ export function ContextMenu(props: ContextMenuProps) {
       trigger={props.trigger}
       testID={props.testID}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}
+      popupStartingStyle={popupStart()}
+      popupEndingStyle={popupEnd()}
       popupStyle={menuPopupStyle()}
     >
       <Each of={props.groups} key="index">

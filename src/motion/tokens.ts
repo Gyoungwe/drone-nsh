@@ -13,7 +13,7 @@ import type { PlotMotion } from "nsh/base/plot";
  * are effectively critical so nothing in a research workbench "bounces".
  */
 export type SpringKind = "snap" | "glide" | "spatial" | "settle";
-export type MotionTier = "instant" | "micro" | "standard" | "spatial";
+export type MotionTier = "instant" | "micro" | "short" | "standard" | "spatial";
 export type MotionTarget = Partial<Record<MotionChannel, number>>;
 
 export const SPRING: Readonly<Record<SpringKind, MotionSpring>> = Object.freeze({
@@ -27,9 +27,12 @@ export const SPRING: Readonly<Record<SpringKind, MotionSpring>> = Object.freeze(
   settle: { stiffness: 520, damping: 34, mass: 1 },
 });
 
+export const EASING = { out: [0.23, 1, 0.32, 1], exit: [0.4, 0, 1, 1] } as const;
+
 export const DURATION = {
   instant: 0,
   micro: 120,
+  short: 160,
   standard: 200,
   spatial: 240,
   loop: 1600,
@@ -59,7 +62,7 @@ export const MOTION_TOKENS = {
 /** Shared by `ToastManager` and `ToastStack` so presence deadline and spring agree. */
 export const DRONE_TOAST_MOTION: ToastMotion = Object.freeze<ToastMotion>({
   duration: 360,
-  exitDuration: 180,
+  exitDuration: DURATION.micro,
   collapsedPeek: 10,
   expandedGap: 8,
   collapsedScaleStep: 0.04,

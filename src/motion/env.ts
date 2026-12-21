@@ -31,6 +31,7 @@ export function setReducedMotionOverrideForTests(value: boolean | null): void {
  * animate a `blur()` radius frame by frame (nsh types.d.ts:357).
  */
 export type MotionTransitionProperty =
+  | "colors, transform"
   | "colors"
   | "opacity"
   | "transform"
@@ -38,6 +39,7 @@ export type MotionTransitionProperty =
   | "clip-path";
 
 const ALLOWED_TRANSITIONS: ReadonlySet<string> = new Set<MotionTransitionProperty>([
+  "colors, transform",
   "colors",
   "opacity",
   "transform",

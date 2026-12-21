@@ -30,7 +30,7 @@ export function SidebarProjectHeader(props: SidebarProjectHeaderProps) {
         paddingHorizontal: 6,
         paddingVertical: 5,
         borderRadius: RADIUS.control,
-        backgroundColor: props.containsActive ? palette().surface : "transparent",
+        backgroundColor: props.containsActive || props.expanded ? palette().paperTint : "transparent",
       }}
       hoverStyle={{ backgroundColor: palette().surfaceHover }}
     >

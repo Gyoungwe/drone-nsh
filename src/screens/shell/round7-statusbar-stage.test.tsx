@@ -145,7 +145,7 @@ test("status bar: 终端 moved right, then 主机 · 任务辅助 · 中 / EN; e
   await app.press("id:statusbar-compute");
   await app.waitFor("id:screen-squadron");
   await app.press("id:statusbar-lang");
-  await app.waitUntil(() => app.texts().includes("System Settings"));
+  await app.waitUntil(() => app.texts().includes("Settings"));
 });
 
 test("pure terminal mode: split a terminal under 首页, close 首页 from its tab menu, sidebar 首页 brings it back", async () => {

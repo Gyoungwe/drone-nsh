@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
 import { UiIcon } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { droneThemePreset, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { RAIL_BUTTON_SIZE } from "./ShellMotion";
 
 export interface SidebarSettingsButtonProps {
@@ -45,7 +45,7 @@ export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
         onPress={props.onPress}
         style={{
           width: isRail() ? RAIL_BUTTON_SIZE : "100%",
-          height: isRail() ? RAIL_BUTTON_SIZE : 32,
+          height: isRail() ? RAIL_BUTTON_SIZE : 50,
           paddingHorizontal: isRail() ? 0 : 10,
           borderRadius: RADIUS.control,
           flexDirection: "row",
@@ -55,26 +55,25 @@ export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
           backgroundColor: props.active ? palette().infoSurface : "transparent",
           borderWidth: 1,
           borderColor: props.active ? palette().borderStrong : "transparent",
-          ...motionTransition("colors", "micro"),
+          ...motionTransition("colors, transform", "micro"),
         }}
+        activeStyle={{ transform: [{ scale: 0.975 }] }}
         hoverStyle={{ backgroundColor: palette().surfaceHover }}
       >
-        <UiIcon
-          name="settings"
-          size={isRail() ? 15 : 14}
-          color={props.active ? palette().primary : palette().inkMuted}
-          strokeWidth={props.active ? 1.9 : 1.6}
-        />
+        <View style={{ width: 28, height: 28, borderRadius: RADIUS.pill, backgroundColor: palette().paperTint, alignItems: "center", justifyContent: "center" }}>
+          <UiIcon name="settings" size={15} color={props.active ? palette().accent : palette().inkMuted} strokeWidth={1.6} />
+        </View>
         <If when={!isRail()}>
-          <Text
-            style={{
-              fontSize: TYPOGRAPHY.fontSize.sm,
-              fontWeight: props.active ? "600" : "400",
-              color: props.active ? palette().ink : palette().inkMuted,
-            }}
-          >
-            {systemSettingsLabel()}
-          </Text>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "500", color: palette().ink }}>
+              {language() === "zh" ? "设置" : "Settings"}
+            </Text>
+            <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+              {(droneThemePreset() === "light-glass" ? (language() === "zh" ? "浅色液态玻璃" : "Light Glass")
+                : (language() === "zh" ? "温润亚麻" : "Warm Alabaster")) + "  ·  ⌘,"}
+            </Text>
+          </View>
+          <UiIcon name="chevrons-up-down" size={14} color={palette().inkSubtle} />
         </If>
       </Button>
     </View>

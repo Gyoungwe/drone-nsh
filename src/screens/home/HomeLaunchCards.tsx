@@ -30,11 +30,11 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
   const pendingCount = () => props.pendingProposalsCount ?? 0;
 
   const cardBaseStyle = () => ({
-    ...surfaceProps("card"),
+    backgroundColor: palette().paperTint,
     flex: 1,
     minWidth: props.compact ? 220 : 196,
     borderRadius: RADIUS.panel,
-    borderWidth: 1,
+    borderWidth: 0,
     paddingHorizontal: 14,
     paddingVertical: 12,
     gap: 6,
@@ -60,7 +60,7 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
           const s = latestSession();
           if (s) props.onOpenSession?.(s.id);
         }}
-        style={cardBaseStyle()}
+        style={cardBaseStyle()} hoverStyle={{ backgroundColor: palette().surfaceHover }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", width: "100%", gap: 6 }}>
           <Text
@@ -110,7 +110,7 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
         testID="home-card-knowledge"
         disabled={!props.onOpenKnowledge}
         onPress={() => props.onOpenKnowledge?.()}
-        style={cardBaseStyle()}
+        style={cardBaseStyle()} hoverStyle={{ backgroundColor: palette().surfaceHover }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", width: "100%", gap: 6 }}>
           <Text
@@ -130,14 +130,14 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
                 paddingHorizontal: 6,
                 paddingVertical: 1,
                 borderRadius: RADIUS.pill,
-                backgroundColor: palette().chips.note.bg,
+
               }}
             >
               <Text
                 style={{
                   fontSize: TYPOGRAPHY.fontSize.xs,
                   fontWeight: "600",
-                  color: palette().chips.note.fg,
+                  color: palette().accent,
                   fontVariant: [...TYPOGRAPHY.tabularNums],
                 }}
               >
@@ -169,7 +169,7 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
         testID="home-card-literature"
         disabled={!props.onOpenLiterature}
         onPress={() => props.onOpenLiterature?.()}
-        style={cardBaseStyle()}
+        style={cardBaseStyle()} hoverStyle={{ backgroundColor: palette().surfaceHover }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", width: "100%", gap: 6 }}>
           <Text

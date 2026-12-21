@@ -2,7 +2,7 @@ import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { SessionSummary } from "../../client/types";
 import { language } from "../../i18n";
-import { ContextMenu, UiIcon, V2Button, type ContextMenuItemSpec } from "../../primitives";
+import { TREE_PITCH, ContextMenu, UiIcon, V2Button, type ContextMenuItemSpec } from "../../primitives";
 import { pathTail } from "../../text";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { sessionDragSourceProps } from "./session-split-drag";
@@ -10,6 +10,7 @@ import { shellStr } from "./strings";
 
 export interface SidebarSessionRowProps {
   readonly session: SessionSummary;
+  readonly onHover?: (id: string | null) => void;
   readonly selected: boolean;
   readonly showCwdSubtitle: boolean;
   readonly onSelect: (sessionId: string) => void;
@@ -74,9 +75,14 @@ export function buildSidebarSessionMenuGroups(props: SidebarSessionRowProps): re
  * Draggable sidebar session row with single-window split drag (`sessionDragSourceProps`)
  * and context menu including "Open in New Window".
  */
+export function sessionAge(timestamp: number, now = Date.now()) {
+  const minutes = Math.max(0, Math.floor((now - timestamp) / 60000));
+  return minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`;
+}
+
 export function SidebarSessionRow(props: SidebarSessionRowProps) {
   const hovered = signal(false);
-  const showQuickAction = () => hovered() || props.selected;
+  const showQuickAction = () => hovered();
   const dragProps = sessionDragSourceProps(() => ({
     sessionId: props.session.id,
     title: props.session.title,
@@ -85,16 +91,18 @@ export function SidebarSessionRow(props: SidebarSessionRowProps) {
   const rowContent = (
     <View
       testID={`sidebar-session-${props.session.id}`}
-      onMouseEnter={() => hovered.set(true)}
-      onMouseLeave={() => hovered.set(false)}
+      onMouseEnter={() => { hovered.set(true); props.onHover?.(props.session.id); }}
+      onMouseLeave={() => { hovered.set(false); props.onHover?.(null); }}
       {...dragProps}
       style={{
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "space-between",
         gap: 6,
-        paddingHorizontal: 8,
-        paddingVertical: props.showCwdSubtitle ? 6 : 5,
+        marginLeft: props.showCwdSubtitle ? 0 : 25,
+        height: props.showCwdSubtitle ? undefined : TREE_PITCH,
+        paddingHorizontal: 5,
+        paddingVertical: props.showCwdSubtitle ? 6 : 0,
         borderRadius: RADIUS.control,
         backgroundColor: props.selected ? palette().surfaceHover : "transparent",
       }}
@@ -106,6 +114,7 @@ export function SidebarSessionRow(props: SidebarSessionRowProps) {
         onPress={() => props.onSelect(props.session.id)}
         style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}
       >
+        <If when={props.showCwdSubtitle || props.session.running}>
         <View
           style={{
             width: 14,
@@ -131,6 +140,7 @@ export function SidebarSessionRow(props: SidebarSessionRowProps) {
             />
           </If>
         </View>
+        </If>
         <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
           <Text
             style={{
@@ -151,7 +161,11 @@ export function SidebarSessionRow(props: SidebarSessionRowProps) {
         </View>
       </Button>
 
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0, opacity: showQuickAction() ? 1 : 0 }}>
+      <View style={{ width: 30, alignItems: "flex-end", justifyContent: "center" }}>
+        <If when={!showQuickAction()}>
+          <Text style={{ color: palette().inkSubtle, fontSize: 11, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{sessionAge(props.session.updatedAt)}</Text>
+        </If>
+        <View style={{ position: "absolute", right: 0, opacity: showQuickAction() ? 1 : 0 }}>
         <V2Button
           testID={`sidebar-session-archive-${props.session.id}`}
           variant="ghost"
@@ -162,6 +176,7 @@ export function SidebarSessionRow(props: SidebarSessionRowProps) {
         >
           <UiIcon name="x" size={12} color={palette().inkSubtle} strokeWidth={1.6} />
         </V2Button>
+        </View>
       </View>
     </View>
   );

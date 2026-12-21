@@ -1,3 +1,5 @@
+import { popupStart, popupEnd, popupTransition } from "../../motion/popup";
+import { popupPaper } from "../../theme/overlay";
 import { signal, Text, View } from "nsh";
 import { Button, HoverCard, type MarkdownExtension, type TextViewCustomNode } from "nsh/base";
 import type { DroneClient } from "../../client";
@@ -206,8 +208,10 @@ export function InlineEntityChip(props: InlineEntityChipProps) {
       align="start"
       offset={6}
       onOpen={ensureDetail}
+      popupStartingStyle={popupStart(4)}
+      popupEndingStyle={popupEnd()}
       popupStyle={{
-        ...surfaceProps("floating"),
+        ...popupPaper(), ...popupTransition(),
         width: 280,
         maxWidth: 320,
         borderRadius: RADIUS.overlay,

@@ -10,7 +10,7 @@
  *    - Zero `__*harness*__.tsx`, zero `__*.tsx`, zero `mock-*.ts` inside `src/`.
  *    - Zero imports from `tests/` inside production `src/` files.
  * 3. UI design-system zero-regression guards on production `src/` (excluding `*.test.*`):
- *    - `boxShadow` occurrences === 0
+ *    - `boxShadow` restricted to src/theme/overlay.ts
  *    - `<Dialog` in `src/screens/` === 0
  *    - `<WebView` outside `LazyArtifactWebView.tsx` === 0
  *    - `<Collapsible` in `src/screens/` === 0
@@ -94,7 +94,7 @@ for (const absPath of allSrcFiles) {
   rawButtonCount += (content.match(/<Button\b/g) ?? []).length;
 
   // Guard 3: UI design-system zero-regression checks
-  if (/\bboxShadow\b/.test(content)) {
+  if (rel !== "src/theme/overlay.ts" && /\bboxShadow\b/.test(content)) {
     violations.push(`[ui-guard] Forbidden boxShadow usage in ${rel}`);
   }
   if (rel.startsWith("src/screens/") && /<Dialog\b/.test(content)) {
