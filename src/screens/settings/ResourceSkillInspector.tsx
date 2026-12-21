@@ -46,11 +46,10 @@ export function ResourceSkillInspector(props: ResourceSkillInspectorProps) {
   return (
     <InspectorFrame narrow={props.narrow} testID="resources-skill-inspector">
       <If
-        when={props.skill !== null}
+        when={props.skill}
         else={<InspectorEmptyState text={zh() ? "点选左侧任意一项技能查看详情与操作" : "Select a skill to inspect details and actions"} />}
       >
-        {() => {
-          const sk = () => props.skill!;
+        {(sk) => {
           const removable = () => props.removable;
           const origin = () => skillOrigin(sk(), removable());
           const repo = () => normalizeSkillRepo(sk().repo);

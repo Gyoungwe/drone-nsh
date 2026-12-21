@@ -141,7 +141,7 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
   let lastKey = "";
   let lastClient: DroneClient | null = null;
   effect(() => {
-    if (props.connectionState !== "connected") { fetchEpoch += 1; lastFetchedAt = 0; return; }
+    if (props.connectionState !== "connected") { fetchEpoch += 1; lastFetchedAt = 0; refreshingAcp.set(false); return; }
     if (props.active === false) return;
     const client = props.client;
     const key = props.activeProjectCwd ?? "";
@@ -149,6 +149,7 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
     const now = Date.now();
     if (lastClient === client && lastKey === key && lastFetchedAt > 0 && now - lastFetchedAt < 30_000) return;
     const epoch = ++fetchEpoch;
+    refreshingAcp.set(false);
     lastClient = client; lastKey = key; lastFetchedAt = now;
     let cancelled = false;
     let pending = 0;
@@ -181,14 +182,18 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
 
   const refreshAcp = async () => {
     if (refreshingAcp()) return;
+    const reqEpoch = fetchEpoch;
+    const reqCwd = cwd();
     refreshingAcp.set(true);
     try {
-      const next = await props.client.settings.listIntegrations(cwd());
+      const next = await props.client.settings.listIntegrations(reqCwd);
+      if (reqEpoch !== fetchEpoch) return;
       integrations.set(next);
     } catch (err) {
+      if (reqEpoch !== fetchEpoch) return;
       loadError.set(extractErrorMessage(err, "重新扫描 ACP 代理失败。", "Failed to scan ACP agents."));
     } finally {
-      refreshingAcp.set(false);
+      if (reqEpoch === fetchEpoch) refreshingAcp.set(false);
     }
   };
 
@@ -210,7 +215,9 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
   ];
 
   const onlyActiveLabel = () => {
-    if (resourceLibraryTab() === "acp") {
+    const tab = resourceLibraryTab();
+    if (tab === "skill") return zh() ? "仅看已装" : "Installed only";
+    if (tab === "acp") {
       const acpList = integrations().filter((i) => i.kind === "acp");
       if (acpList.length > 0 && acpList.every(isReadOnlyAcp)) {
         return zh() ? "仅看已装" : "Installed only";
@@ -220,6 +227,10 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
   };
 
   const selectTab = (next: ResourceLibraryTab) => {
+    if (next !== resourceLibraryTab()) {
+      searchQuery.set("");
+      onlyActive.set(false);
+    }
     resourceLibraryTab.set(next);
     props.onTabChange?.(next);
   };

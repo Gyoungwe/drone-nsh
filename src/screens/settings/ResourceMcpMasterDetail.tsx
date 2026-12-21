@@ -245,7 +245,11 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
           props.onIntegrationsChange(
             created
               ? [...props.integrations, entry]
-              : props.integrations.map((row) => (row.id === entry.id || row.name === entry.name ? entry : row)),
+              : props.integrations.map((row) =>
+                  row.scope !== "project" && (row.id === entry.id || row.name === entry.name)
+                    ? { ...row, ...entry }
+                    : row,
+                ),
           )
         }
       />

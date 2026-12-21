@@ -21,6 +21,7 @@ export function InspectorFrame(props: {
         ...(props.narrow
           ? {
               width: "100%",
+              flex: 1,
               maxHeight: 340,
               borderTopWidth: 1,
               borderTopColor: palette().border,

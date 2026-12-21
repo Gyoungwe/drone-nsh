@@ -44,11 +44,10 @@ export function ResourceMcpInspector(props: ResourceMcpInspectorProps) {
   return (
     <InspectorFrame narrow={props.narrow} testID="resources-mcp-inspector">
       <If
-        when={props.server !== null}
+        when={props.server}
         else={<InspectorEmptyState text={zh() ? "点选左侧任意一台 MCP 服务器查看工具与操作" : "Select an MCP server to inspect tools and actions"} />}
       >
-        {() => {
-          const s = () => props.server!;
+        {(s) => {
           const isProject = () => s().scope === "project";
           const tools = () => a.toolsByServer()[s().id];
           const toolsExpanded = () => Boolean(a.expandedServerIds()[s().id]) && tools() !== undefined;
@@ -149,7 +148,7 @@ export function ResourceMcpInspector(props: ResourceMcpInspectorProps) {
                     variant="primary"
                     size="xs"
                     busy={a.testingServerId() === s().id}
-                    disabled={a.testingServerId() === s().id}
+                    disabled={a.testingServerId() !== null}
                     onPress={() => void a.testServer(s())}
                   >
                     {a.testingServerId() === s().id ? (zh() ? "测通中…" : "Pinging…") : (zh() ? "测试连接" : "Test")}

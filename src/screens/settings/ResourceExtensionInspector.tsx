@@ -39,10 +39,8 @@ export function ResourceExtensionInspector(props: ResourceExtensionInspectorProp
         <InspectorEmptyState text={zh() ? "点选左侧任意一项扩展查看路径与管理选项" : "Select an extension to inspect path and controls"} />
       </If>
 
-      <If when={props.selected?.kind === "official"}>
-        {() => {
-          const ext = () => (props.selected as Extract<SelectedExtensionItem, { kind: "official" }>).item;
-          return (
+      <If when={props.selected?.kind === "official" ? props.selected.item : null}>
+        {(ext) => (
             <>
               <View style={{ gap: 6 }}>
                 <InspectorHeader
@@ -70,14 +68,11 @@ export function ResourceExtensionInspector(props: ResourceExtensionInspectorProp
                 </V2Button>
               </InspectorActionsFooter>
             </>
-          );
-        }}
+          )}
       </If>
 
-      <If when={props.selected?.kind === "local"}>
-        {() => {
-          const ext = () => (props.selected as Extract<SelectedExtensionItem, { kind: "local" }>).item;
-          return (
+      <If when={props.selected?.kind === "local" ? props.selected.item : null}>
+        {(ext) => (
             <>
               <View style={{ gap: 6 }}>
                 <InspectorHeader
@@ -96,22 +91,21 @@ export function ResourceExtensionInspector(props: ResourceExtensionInspectorProp
                 </V2Button>
               </InspectorActionsFooter>
             </>
-          );
-        }}
+          )}
       </If>
 
-      <If when={props.selected?.kind === "discovered"}>
-        {() => {
-          const entry = () => (props.selected as Extract<SelectedExtensionItem, { kind: "discovered" }>).item;
+      <If when={props.selected?.kind === "discovered" ? props.selected.item : null}>
+        {(entry) => {
           const st = () => extensionStateLabel(entry(), zh());
+          const canToggle = () => entry().toggleable && entry().sourceKind !== "pi-builtin";
           return (
             <>
               <View style={{ gap: 6 }}>
                 <InspectorHeader
                   title={entry().label}
-                  switchChecked={entry().toggleable ? !entry().disabledByDrone : undefined}
+                  switchChecked={canToggle() ? !entry().disabledByDrone : undefined}
                   switchDisabled={a.togglingId() === entry().id}
-                  onToggleSwitch={entry().toggleable ? (next) => void a.toggleDiscovered(entry(), next) : undefined}
+                  onToggleSwitch={canToggle() ? (next) => void a.toggleDiscovered(entry(), next) : undefined}
                 />
                 <InspectorMetaLine
                   parts={[

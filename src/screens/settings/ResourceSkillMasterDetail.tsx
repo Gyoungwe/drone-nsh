@@ -66,6 +66,7 @@ export function ResourceSkillMasterDetail(props: ResourceSkillMasterDetailProps)
   const filtered = (): SkillCatalogEntry[] => {
     const q = query();
     return props.skills.filter((sk) => {
+      if (props.onlyActive && sk.source === "builtin") return false;
       if (!q) return true;
       return `${sk.name} ${normalizeSkillRepo(sk.repo)} ${sk.summaryZh} ${sk.summaryEn} ${sk.source ?? ""}`.toLowerCase().includes(q);
     });

@@ -39,11 +39,13 @@ export function ResourceAcpMasterDetail(props: ResourceAcpMasterDetailProps) {
 
   const isDetected = (agent: IntegrationToggleEntry & IntegrationScopeMeta) =>
     isReadOnlyAcp(agent)
-      ? Boolean(agent.binaryPath?.trim() || agent.available)
+      ? agent.available !== false && (agent.available === true || Boolean(agent.binaryPath?.trim()) || agent.mode === "detected-only")
       : agent.enabled || agent.available === true || Boolean(agent.binaryPath?.trim());
 
   const statusText = (agent: IntegrationToggleEntry & IntegrationScopeMeta) => {
-    if (isReadOnlyAcp(agent)) return zh() ? "本机已检测到" : "Detected";
+    if (isReadOnlyAcp(agent)) {
+      return isDetected(agent) ? (zh() ? "本机已检测到" : "Detected") : (zh() ? "未检测到" : "Not found");
+    }
     return isDetected(agent) ? (zh() ? "已安装" : "Installed") : (zh() ? "未检测到" : "Not found");
   };
 
@@ -117,11 +119,10 @@ export function ResourceAcpMasterDetail(props: ResourceAcpMasterDetailProps) {
 
       <InspectorFrame narrow={props.narrow} testID="resources-acp-inspector">
         <If
-          when={selected() !== null}
+          when={selected()}
           else={<InspectorEmptyState text={zh() ? "点选左侧任意一项 ACP 代理查看路径与版本" : "Select an ACP agent to inspect path and version"} />}
         >
-          {() => {
-            const ag = () => selected()!;
+          {(ag) => {
             const readonly = () => isReadOnlyAcp(ag());
             return (
               <>
