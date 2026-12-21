@@ -181,9 +181,9 @@ checksum = "fd307490d624467aa6f74b0eabb77633d1f758a7b25f12bceb0b22e08d9726f6"
 
 [[package]]
 name = "base62"
-version = "2.2.6"
+version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a3a647dce9631f152a99ec16cfc09267ae55fe280d5dc288964027d458076323"
+checksum = "84e9c8874692250393ab7171cda29ebd106778dfaeda25eb8adcdf8e0281b2f9"
 
 [[package]]
 name = "base64"
@@ -2830,7 +2830,7 @@ dependencies = [
 [[package]]
 name = "nsh-base"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "chrono",
  "html5ever",
@@ -2863,7 +2863,7 @@ dependencies = [
 [[package]]
 name = "nsh-core"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -2904,7 +2904,7 @@ dependencies = [
 [[package]]
 name = "nsh-dev"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "base64 0.22.1",
  "dunce",
@@ -2917,7 +2917,7 @@ dependencies = [
 [[package]]
 name = "nsh-engine"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "block2",
  "crossbeam-channel",
@@ -2947,7 +2947,7 @@ dependencies = [
 [[package]]
 name = "nsh-gpu"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "js-sys",
  "log",
@@ -2969,7 +2969,7 @@ dependencies = [
 [[package]]
 name = "nsh-i18n"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 
 [[package]]
 name = "nsh-icon"
@@ -2981,7 +2981,7 @@ dependencies = [
 [[package]]
 name = "nsh-ios-app"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "log",
  "nsh-base",
@@ -2993,7 +2993,7 @@ dependencies = [
 [[package]]
 name = "nsh-ios-host"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "log",
  "nsh-base",
@@ -3005,7 +3005,7 @@ dependencies = [
 [[package]]
 name = "nsh-js"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "futures-util",
  "getrandom 0.4.4",
@@ -3031,7 +3031,7 @@ dependencies = [
 [[package]]
 name = "nsh-linux-app"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "log",
  "nsh-base",
@@ -3044,7 +3044,7 @@ dependencies = [
 [[package]]
 name = "nsh-linux-host"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "log",
  "nsh-base",
@@ -3056,7 +3056,7 @@ dependencies = [
 [[package]]
 name = "nsh-macos-app"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "log",
  "nsh-base",
@@ -3070,7 +3070,7 @@ dependencies = [
 [[package]]
 name = "nsh-macos-host"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "log",
  "nsh-base",
@@ -3082,7 +3082,7 @@ dependencies = [
 [[package]]
 name = "nsh-macros"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "imagesize",
  "proc-macro2",
@@ -3095,7 +3095,7 @@ dependencies = [
 [[package]]
 name = "nsh-package"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek 3.0.0",
@@ -3110,7 +3110,7 @@ dependencies = [
 [[package]]
 name = "nsh-platform-android"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "jni 0.21.1",
  "jni 0.22.5",
@@ -3132,7 +3132,7 @@ dependencies = [
 [[package]]
 name = "nsh-platform-apple"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "block2",
  "cc",
@@ -3158,7 +3158,7 @@ dependencies = [
 [[package]]
 name = "nsh-platform-ios"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "block2",
  "dispatch2",
@@ -3188,7 +3188,7 @@ dependencies = [
 [[package]]
 name = "nsh-platform-linux"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "crossbeam-channel",
  "gtk4",
@@ -3210,7 +3210,7 @@ dependencies = [
 [[package]]
 name = "nsh-platform-macos"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "block2",
  "crossbeam-channel",
@@ -3241,7 +3241,7 @@ dependencies = [
 [[package]]
 name = "nsh-platform-web"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "brotli",
  "crc32c",
@@ -3268,8 +3268,9 @@ dependencies = [
 [[package]]
 name = "nsh-platform-windows"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
+ "cc",
  "crossbeam-channel",
  "image",
  "log",
@@ -3292,7 +3293,7 @@ dependencies = [
 [[package]]
 name = "nsh-testing"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "base64 0.22.1",
  "crossbeam-channel",
@@ -3313,7 +3314,7 @@ dependencies = [
 [[package]]
 name = "nsh-updater"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek 3.0.0",
@@ -3333,7 +3334,7 @@ dependencies = [
 [[package]]
 name = "nsh-windows-app"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "log",
  "nsh-base",
@@ -3346,7 +3347,7 @@ dependencies = [
 [[package]]
 name = "nsh-windows-host"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 dependencies = [
  "log",
  "nsh-base",
@@ -5368,9 +5369,9 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tokio"
-version = "1.54.2"
+version = "1.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
+checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
 dependencies = [
  "bytes",
  "libc",
@@ -5378,7 +5379,7 @@ dependencies = [
  "pin-project-lite",
  "socket2",
  "tokio-macros",
- "windows-sys 0.61.2",
+ "windows-link 0.101.0",
 ]
 
 [[package]]
@@ -6775,19 +6776,19 @@ dependencies = [
 [[patch.unused]]
 name = "nsh-bundler"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 
 [[patch.unused]]
 name = "nsh-extra"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 
 [[patch.unused]]
 name = "nsh-platform-tui"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
 
 [[patch.unused]]
 name = "nsh-tui-host"
 version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9#cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9"
+source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"

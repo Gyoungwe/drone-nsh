@@ -14,7 +14,7 @@ publish = false
 # nsh-core 0.10.x comes from the release branch and lags the nightly API. `nsh update`
 # moves this rev to the CLI's own when the toolchain pin changes.
 [patch.crates-io]
-nsh-core = { git = "https://github.com/longbridge/nsh", rev = "cfaa0a8183c8ea043adbbd9cfb580924eeeb54c9" }
+nsh-core = { git = "https://github.com/longbridge/nsh", rev = "31e5a008422cfc6b5238ff54287503d510b83e9f" }
 
 [dependencies]
 base64 = "0.22"
