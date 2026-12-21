@@ -175,8 +175,10 @@ test("C1c-skill-catalog UI: 5-source browse, scriptsReview preview, blocked disa
   await app.waitFor("id:settings-skill-select-skill-nature-figure");
   expect(app.shows("id:settings-skill-remove-skill-nature-figure")).toBe(false);
 
-  // Non-builtin skill (scvi-batch-qc) HAS uninstall button
+  // Non-builtin skill (scvi-batch-qc) HAS uninstall button in the right inspector
   await app.press("id:settings-repo-toggle-Gyoungwe/drone-plugins");
+  await app.waitFor("id:settings-skill-select-skill-drone-scvi-qc");
+  await app.press("id:settings-skill-select-skill-drone-scvi-qc");
   await app.waitFor("id:settings-skill-remove-skill-drone-scvi-qc");
 
   // Open Discover Scientific Skills modal
@@ -245,9 +247,12 @@ test("C1c-skill-catalog UI: 5-source browse, scriptsReview preview, blocked disa
   await app.press("id:skill-preview-confirm-install-btn");
   await app.waitFor("id:settings-skills-notice");
   await app.waitFor("id:settings-skill-select-skill-bulk-rnaseq");
+  await app.press("id:settings-skill-select-skill-bulk-rnaseq");
   await app.waitFor("id:settings-skill-remove-skill-bulk-rnaseq");
 
   // Uninstall non-builtin skill with secondary confirmation modal
+  await app.press("id:settings-skill-select-skill-drone-scvi-qc");
+  await app.waitFor("id:settings-skill-remove-skill-drone-scvi-qc");
   await app.press("id:settings-skill-remove-skill-drone-scvi-qc");
   await app.waitFor("id:settings-skill-remove-confirm-modal");
   await app.press("id:settings-skill-remove-confirm-btn");

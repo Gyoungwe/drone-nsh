@@ -39,6 +39,7 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
   const isZh = () => language() === "zh";
   const notice = signal<ShelfNotice | null>(null);
   const testResultsById = signal<Record<string, McpTestResult>>({});
+  const lastLatencyMsById = signal<Record<string, number>>({});
   const toolsByServer = signal<Record<string, readonly McpToolInfo[]>>({});
   const toolCountByServer = signal<Record<string, number>>({});
   const expandedServerIds = signal<Record<string, boolean>>({});
@@ -61,6 +62,7 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
     toolCountByServer.set({});
     expandedServerIds.set({});
     testResultsById.set({});
+    lastLatencyMsById.set({});
   });
 
   const settings = () => deps.client().settings;
@@ -131,6 +133,7 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
         if (reqEpoch !== cwdEpoch) return;
         const latencyMs = Math.max(0, Date.now() - start);
         setTools(item.id, tools, tools.length);
+        lastLatencyMsById.update((m) => ({ ...m, [item.id]: latencyMs }));
         testResultsById.update((m) => ({
           ...m,
           [item.id]: mcpTestResultFromRefresh(item.name, { ok: true, name: item.name, toolCount: tools.length, tools, latencyMs }, isZh()),
@@ -139,7 +142,10 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
       }
       const res = await settings().refreshMcpServer!(item.name);
       if (reqEpoch !== cwdEpoch) return;
-      if (res.ok) setTools(item.id, res.tools, res.toolCount);
+      if (res.ok) {
+        setTools(item.id, res.tools, res.toolCount);
+        lastLatencyMsById.update((m) => ({ ...m, [item.id]: res.latencyMs }));
+      }
       testResultsById.update((m) => ({ ...m, [item.id]: mcpTestResultFromRefresh(item.name, res, isZh()) }));
     } catch (err) {
       if (reqEpoch !== cwdEpoch) return;
@@ -288,6 +294,7 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
     restoringMcp,
     restoreBuiltinMcp,
     testResultsById,
+    lastLatencyMsById,
     toolsByServer,
     toolCountByServer,
     expandedServerIds,
@@ -307,3 +314,5 @@ export function createMcpShelfActions(deps: McpShelfActionDeps) {
     quickAuthorizeOauth,
   };
 }
+
+export type McpShelfActions = ReturnType<typeof createMcpShelfActions>;

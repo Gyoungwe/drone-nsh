@@ -1,4 +1,4 @@
-import { effect, signal, Text, View, windowSize } from "nsh";
+import { effect, signal, View, windowSize } from "nsh";
 import type {
   BuiltinExtensionInfo,
   ConnectionState,
@@ -11,19 +11,23 @@ import type {
 } from "../../client";
 import { isMethodMissingError } from "../../client/resource-truth-utils";
 import { language } from "../../i18n";
-import { InlineBanner, InsetScrollArea, UnderlineTabs } from "../../primitives";
-import { palette, TYPOGRAPHY } from "../../theme";
-import { isCompactWidth, PAGE } from "../../theme/page";
+import { InlineBanner } from "../../primitives";
+import { palette } from "../../theme";
 import { extractErrorMessage, normalizeSettingsTab, type SettingsTabId } from "./helpers";
 import type { McpConnectorItem } from "./mcp-shelf-actions";
-import { countDetectedAcpAgents, ResourceAcpShelf } from "./ResourceAcpShelf";
-import { countShelfExtensions, ResourceExtensionShelf } from "./ResourceExtensionShelf";
-import { ResourceMcpShelf } from "./ResourceMcpShelf";
-import { ResourceSkillShelf } from "./ResourceSkillShelf";
-import { SETTINGS_LAYOUT } from "./SettingsNavRail";
+import { countDetectedAcpAgents, isReadOnlyAcp } from "./ResourceAcpShelf";
+import { ResourceAcpMasterDetail } from "./ResourceAcpMasterDetail";
+import { countShelfExtensions } from "./ResourceExtensionShelf";
+import { ResourceExtensionMasterDetail } from "./ResourceExtensionMasterDetail";
+import { ResourceLibraryHeader } from "./ResourceLibraryHeader";
+import { ResourceMcpMasterDetail } from "./ResourceMcpMasterDetail";
+import { ResourceSkillMasterDetail } from "./ResourceSkillMasterDetail";
 
 /** The four shelves of the 资源库 (Resources) page, in the order the owner asked for. */
 export type ResourceLibraryTab = "skill" | "mcp" | "extensions" | "acp";
+
+/** Responsive breakpoint: below 780pt, inspector degrades smoothly to a stacked bottom panel. */
+export const RESOURCE_NARROW_BREAKPOINT = 780;
 
 /** Which shelf the 资源库 shows; old settings entry points (`skills`, `mcp`…) land here too. */
 export const resourceLibraryTab = signal<ResourceLibraryTab>("skill");
@@ -76,8 +80,9 @@ export interface ResourceLibraryScreenProps {
 }
 
 /**
- * 资源库: a full-width page with one quiet header row (title + `Skill n | MCP n | 拓展 n | ACP n`)
- * over four single-purpose shelves, each a stack of single-layer cards.
+ * 资源库 (Plan A Master-Detail):
+ * single-row editorial header + left 36px compact index list + right ~300px inspector panel.
+ * Smoothly degrades to single-column / bottom inspector when width < 780pt.
  */
 export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
   const zh = () => language() === "zh";
@@ -89,7 +94,15 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
   const connectors = signal<McpConnectorItem[]>([]);
   const discoveredExtensions = signal<DiscoveredExtensionEntry[] | null>(null);
   const mcpStatus = signal<McpStatusSnapshot | null>(null);
+  const searchQuery = signal("");
+  const onlyActive = signal(false);
+  const skillCatalogOpen = signal(Boolean(props.initialSkillCatalogOpen));
+  const mcpAddNonce = signal(0);
+  const extPickNonce = signal(0);
+  const refreshingAcp = signal(false);
+  const containerWidth = signal<number | null>(null);
   const cwd = () => props.activeProjectCwd || undefined;
+  const isNarrow = () => (containerWidth() ?? windowSize().width) < RESOURCE_NARROW_BREAKPOINT;
 
   /** Extensions: Pi-native inventory on new hosts, `builtin + local` on older ones. */
   const loadExtensions = async (client: DroneClient, requestCwd: string | undefined, isCancelled: () => boolean) => {
@@ -166,7 +179,19 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
     };
   });
 
-  const padX = () => (isCompactWidth(windowSize().width) ? 16 : SETTINGS_LAYOUT.contentPadX);
+  const refreshAcp = async () => {
+    if (refreshingAcp()) return;
+    refreshingAcp.set(true);
+    try {
+      const next = await props.client.settings.listIntegrations(cwd());
+      integrations.set(next);
+    } catch (err) {
+      loadError.set(extractErrorMessage(err, "重新扫描 ACP 代理失败。", "Failed to scan ACP agents."));
+    } finally {
+      refreshingAcp.set(false);
+    }
+  };
+
   const tabs = () => [
     { id: "skill" as const, label: "Skill", count: skills().length, testID: "resources-tab-skill" },
     {
@@ -183,62 +208,95 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
     },
     { id: "acp" as const, label: "ACP", count: countDetectedAcpAgents(integrations()), testID: "resources-tab-acp" },
   ];
+
+  const onlyActiveLabel = () => {
+    if (resourceLibraryTab() === "acp") {
+      const acpList = integrations().filter((i) => i.kind === "acp");
+      if (acpList.length > 0 && acpList.every(isReadOnlyAcp)) {
+        return zh() ? "仅看已装" : "Installed only";
+      }
+    }
+    return zh() ? "仅看启用" : "Active only";
+  };
+
   const selectTab = (next: ResourceLibraryTab) => {
     resourceLibraryTab.set(next);
     props.onTabChange?.(next);
   };
 
+  const handlePrimaryAction = () => {
+    switch (resourceLibraryTab()) {
+      case "skill":
+        skillCatalogOpen.set(true);
+        break;
+      case "mcp":
+        mcpAddNonce.update((n) => n + 1);
+        break;
+      case "extensions":
+        extPickNonce.update((n) => n + 1);
+        break;
+      case "acp":
+        void refreshAcp();
+        break;
+    }
+  };
+
   return (
     <View
       testID={props.testID ?? "screen-resources"}
+      onLayout={(e) => {
+        const w = e.bounds.size.width;
+        if (w > 0 && containerWidth() !== w) containerWidth.set(w);
+      }}
       style={{ flex: 1, width: "100%", minWidth: 0, minHeight: 0, backgroundColor: palette().stageCard }}
     >
-      <View
-        testID="resources-header"
-        style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", columnGap: 24, rowGap: 4, paddingHorizontal: padX(), paddingTop: 14, borderBottomWidth: 1, borderBottomColor: palette().border }}
-      >
-        <Text style={{ fontSize: PAGE.title, fontWeight: "600", color: palette().ink, paddingBottom: 9 }}>
-          {zh() ? "资源库" : "Resources"}
-        </Text>
-        <UnderlineTabs<ResourceLibraryTab>
-          testID="resources-tabs"
-          ariaLabel={zh() ? "资源库分栏" : "Resource shelves"}
-          value={resourceLibraryTab()}
-          onChange={selectTab}
-          tabs={tabs()}
-        />
-        <View style={{ flex: 1 }} />
-        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, paddingBottom: 10 }}>
-          {zh() ? "技能、MCP、拓展与 ACP 代理，随当前项目刷新" : "Skills, MCP, extensions and ACP agents for the current project"}
-        </Text>
-      </View>
+      <ResourceLibraryHeader
+        activeTab={resourceLibraryTab()}
+        tabs={tabs()}
+        searchQuery={searchQuery()}
+        onlyActive={onlyActive()}
+        onlyActiveLabel={onlyActiveLabel()}
+        refreshingAcp={refreshingAcp()}
+        narrow={isNarrow()}
+        onSelectTab={selectTab}
+        onSearchChange={(next) => searchQuery.set(next)}
+        onToggleOnlyActive={() => onlyActive.update((v) => !v)}
+        onPrimaryAction={handlePrimaryAction}
+      />
 
-      <InsetScrollArea
-        testID="resources-content-scroll"
-        style={{ flex: 1, minWidth: 0 }}
-        contentStyle={{ paddingTop: SETTINGS_LAYOUT.contentPadTop, paddingHorizontal: padX(), paddingBottom: PAGE.scrollBottom + 12, gap: SETTINGS_LAYOUT.sectionGap }}
-      >
-        <If when={loadError() !== null}>
+      <If when={loadError() !== null}>
+        <View style={{ paddingHorizontal: 14, paddingTop: 10 }}>
           <InlineBanner testID="resources-load-error" tone="err" title={loadError()!} />
-        </If>
+        </View>
+      </If>
+
+      <View testID="resources-workbench-body" style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
         <If when={resourceLibraryTab() === "skill"}>
-          <ResourceSkillShelf
+          <ResourceSkillMasterDetail
             client={props.client}
             skills={skills()}
+            searchQuery={searchQuery()}
+            onlyActive={onlyActive()}
+            narrow={isNarrow()}
+            catalogOpen={skillCatalogOpen()}
+            onCatalogOpenChange={(open) => skillCatalogOpen.set(open)}
             onSkillsChange={(next) => skills.set(next)}
             onPreviewSkill={props.onPreviewSkill}
             onOpenUsageStats={props.onOpenUsageStats}
             activeProjectCwd={props.activeProjectCwd}
             initialExpandedRepos={props.initialSkillsExpandedRepos}
-            initialCatalogOpen={props.initialSkillCatalogOpen}
             initialCatalogPreviewSpec={props.initialSkillCatalogPreviewSpec}
           />
         </If>
         <If when={resourceLibraryTab() === "mcp"}>
-          <ResourceMcpShelf
+          <ResourceMcpMasterDetail
             client={props.client}
             integrations={integrations()}
             connectors={connectors()}
+            searchQuery={searchQuery()}
+            onlyActive={onlyActive()}
+            narrow={isNarrow()}
+            addModalNonce={mcpAddNonce()}
             onIntegrationsChange={(next) => integrations.set(next)}
             onConnectorsChange={(next) => connectors.set(next)}
             activeProjectCwd={cwd()}
@@ -249,13 +307,17 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
           />
         </If>
         <If when={resourceLibraryTab() === "extensions"}>
-          <ResourceExtensionShelf
+          <ResourceExtensionMasterDetail
             client={props.client}
             builtinExtensions={builtinExtensions()}
             localExtensions={localExtensions()}
+            discoveredExtensions={discoveredExtensions()}
+            searchQuery={searchQuery()}
+            onlyActive={onlyActive()}
+            narrow={isNarrow()}
+            pickNonce={extPickNonce()}
             onBuiltinExtensionsChange={(next) => builtinExtensions.set(next)}
             onLocalExtensionsChange={(next) => localExtensions.set(next)}
-            discoveredExtensions={discoveredExtensions()}
             onDiscoveredExtensionsChange={(next) => discoveredExtensions.set(next)}
             activeProjectCwd={cwd()}
             onReload={() => {
@@ -265,13 +327,16 @@ export function ResourceLibraryScreen(props: ResourceLibraryScreenProps) {
           />
         </If>
         <If when={resourceLibraryTab() === "acp"}>
-          <ResourceAcpShelf
+          <ResourceAcpMasterDetail
             client={props.client}
             integrations={integrations()}
+            searchQuery={searchQuery()}
+            onlyActive={onlyActive()}
+            narrow={isNarrow()}
             onIntegrationsChange={(next) => integrations.set(next)}
           />
         </If>
-      </InsetScrollArea>
+      </View>
     </View>
   );
 }

@@ -26,27 +26,31 @@ test("#544 r12: 资源库 shows four shelves in order Skill | MCP | 拓展 | ACP
   expect(app.shows("id:settings-tab-mcp")).toBe(false);
 });
 
-test("#544 r12: testing MCP server B shows the result inside B's own row, never as a page-top banner", async () => {
+test("#544 r12 / #557: testing MCP server B shows result inside the right inspector, never as a page-top banner", async () => {
   const app = await open(HARNESS, { width: 1280, height: 860, platform: "macos", host: { params: { shelf: "mcp" } } });
-  await app.waitFor("id:settings-integration-row-int-mcp-slurm");
+  await app.waitFor("id:settings-mcp-select-int-mcp-slurm");
 
+  await app.press("id:settings-mcp-select-int-mcp-slurm");
+  await app.waitFor("id:settings-mcp-refresh-int-mcp-slurm");
   await app.press("id:settings-mcp-refresh-int-mcp-slurm");
   await app.waitFor("id:settings-mcp-ping-status-int-mcp-slurm");
   expect(app.texts().join("\n")).toContain("ECONNREFUSED");
-  // Result lives inside server B's row; server A has none; nothing at the top of the page.
-  expect(inside(app.layout("id:settings-mcp-ping-status-int-mcp-slurm")!, app.layout("id:settings-integration-row-int-mcp-slurm")!)).toBe(true);
+  // Result lives inside the right inspector pane; server A has none; nothing at the top of the page.
+  expect(inside(app.layout("id:settings-mcp-ping-status-int-mcp-slurm")!, app.layout("id:resources-mcp-inspector")!)).toBe(true);
   expect(app.shows("id:settings-mcp-ping-status-int-mcp-pubmed")).toBe(false);
   expect(app.shows("id:settings-integrations-notice")).toBe(false);
 
-  // × clears just that row's result
+  // × clears just that server's result
   await app.press("id:settings-mcp-test-dismiss-int-mcp-slurm");
   await app.waitUntil(() => !app.shows("id:settings-mcp-ping-status-int-mcp-slurm"));
 
-  // A healthy server reports inline: connected · N tools · latency
+  // Selecting server A and testing reports inline: connected · N tools · latency
+  await app.press("id:settings-mcp-select-int-mcp-pubmed");
+  await app.waitFor("id:settings-mcp-refresh-int-mcp-pubmed");
   await app.press("id:settings-mcp-refresh-int-mcp-pubmed");
   await app.waitFor("id:settings-mcp-ping-status-int-mcp-pubmed");
   expect(app.texts().join("\n")).toMatch(/连接正常 · 发现 \d+ 个工具 · \d+ ms/);
-  expect(inside(app.layout("id:settings-mcp-ping-status-int-mcp-pubmed")!, app.layout("id:settings-integration-row-int-mcp-pubmed")!)).toBe(true);
+  expect(inside(app.layout("id:settings-mcp-ping-status-int-mcp-pubmed")!, app.layout("id:resources-mcp-inspector")!)).toBe(true);
   expect(app.shows("id:settings-integrations-notice")).toBe(false);
 });
 

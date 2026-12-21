@@ -307,6 +307,8 @@ test("E2E 5: Squadron SOUL.md right-pane editor + Settings 4 tabs (model sync to
   await app.press("id:settings-repo-toggle-drone-bio/bio-skills");
   await app.waitFor("id:settings-skill-select-skill-nature-figure");
   await app.press("id:settings-skill-select-skill-nature-figure");
+  await app.waitFor("id:resources-skill-inspector");
+  await app.press("id:resources-skill-full-preview-btn");
   await app.waitFor("id:inspector-skill-slot");
   await app.waitFor("id:inspector-skill-summary");
   expect(app.texts().join("\n")).toContain("nature-figure");
