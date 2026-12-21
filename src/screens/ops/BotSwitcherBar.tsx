@@ -8,7 +8,7 @@ import {
   StatusChip,
   type StatusTone,
 } from "../../primitives";
-import { assistantName, assistantTheme, palette, RADIUS, type InsectId } from "../../theme";
+import { assistantName, assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { opsT } from "./strings";
 
 export interface BotSwitcherBarProps {
@@ -114,7 +114,7 @@ export function BotSwitcherBar(props: BotSwitcherBarProps) {
                 />
                 <Text
                   style={{
-                    fontSize: 12.5,
+                    fontSize: TYPOGRAPHY.fontSize.sm,
                     fontWeight: isSelected() ? "600" : "500",
                     color: palette().ink,
                     numberOfLines: 1,

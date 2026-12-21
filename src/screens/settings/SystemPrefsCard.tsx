@@ -7,6 +7,7 @@ import {
   setQuickCaptureEnabled,
 } from "../../app/desktop-integration";
 import { language, type Language } from "../../i18n";
+import { motionPreference, setMotionPreference, type MotionPreference } from "../../motion";
 import { Segmented, Switch } from "../../primitives";
 import { droneToast } from "../../primitives/ToastHost";
 import {
@@ -31,8 +32,9 @@ export interface SystemPrefsCardProps {
  * Top-level System Preferences card anchored to the bottom status bar "System Settings" entry:
  * 1. Appearance theme (Soft Light Glass / Warm Alabaster, 0-restart)
  * 2. Global font size (13 / 14 / 15 / 16 px + Cmd+/Cmd-/Cmd+0 live scaling)
- * 3. Interface language (Chinese / English)
- * 4. Desktop integration (tray keep-alive, global quick capture)
+ * 3. Reduced motion (Full / Reduced / Instant, T38, 0-restart)
+ * 4. Interface language (Chinese / English)
+ * 5. Desktop integration (tray keep-alive, global quick capture)
  */
 export function SystemPrefsCard(props: SystemPrefsCardProps) {
   const isZh = () => language() === "zh";
@@ -55,6 +57,17 @@ export function SystemPrefsCard(props: SystemPrefsCardProps) {
       description: isZh() ? "可使用 ⌘+ / ⌘- / ⌘0 随时实时缩放。" : "Use ⌘+ / ⌘- / ⌘0 anytime to scale live.",
       tone: "info",
       durationMs: 2400,
+    });
+  };
+
+  const handleMotionChange = (next: MotionPreference) => {
+    setMotionPreference(next);
+    droneToast.push({
+      title: isZh()
+        ? next === "full" ? "已开启完整动效" : next === "reduced" ? "已切换为减少动态效果" : "已切换为即时（无动画）"
+        : next === "full" ? "Full motion enabled" : next === "reduced" ? "Reduced motion enabled" : "Instant (no animation) enabled",
+      tone: "info",
+      durationMs: 2200,
     });
   };
 
@@ -115,7 +128,30 @@ export function SystemPrefsCard(props: SystemPrefsCardProps) {
           />
         </View>
 
-        {/* 3. Interface Language */}
+        {/* 3. Reduced Motion (T38: three tiers) */}
+        <View style={{ gap: 6, ...settingsDividerStyle() }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <Text style={{ fontSize: scaledFontSize(12), fontWeight: "500", color: palette().ink }}>
+              {isZh() ? "减少动态效果" : "Reduce Motion"}
+            </Text>
+            <Text style={{ fontSize: scaledFontSize(11), color: palette().inkSubtle }}>
+              {isZh() ? "即时生效，无需重启" : "Applies instantly"}
+            </Text>
+          </View>
+          <Segmented<MotionPreference>
+            testID="settings-motion-pref-seg"
+            label={isZh() ? "减少动态效果" : "Reduce Motion"}
+            value={motionPreference()}
+            onChange={handleMotionChange}
+            options={[
+              { value: "full", label: isZh() ? "完整动效" : "Full" },
+              { value: "reduced", label: isZh() ? "减少动态（保留淡入淡出）" : "Reduced (keep fades)" },
+              { value: "instant", label: isZh() ? "即时（无动画）" : "Instant (none)" },
+            ]}
+          />
+        </View>
+
+        {/* 4. Interface Language */}
         <View
           style={{
             flexDirection: "row",
@@ -141,7 +177,7 @@ export function SystemPrefsCard(props: SystemPrefsCardProps) {
           />
         </View>
 
-        {/* 4. Desktop Integration (Tray keep-alive + Global Quick Capture shortcut) */}
+        {/* 5. Desktop Integration (Tray keep-alive + Global Quick Capture shortcut) */}
         <View
           testID="settings-section-desktop-integration"
           style={{

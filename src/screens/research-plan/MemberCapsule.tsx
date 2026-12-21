@@ -23,9 +23,7 @@ export function MemberCapsule(props: MemberCapsuleProps) {
         height: 22,
         paddingHorizontal: 9,
         borderRadius: RADIUS.pill,
-        backgroundColor: p().surface,
-        borderWidth: 1,
-        borderColor: p().border,
+        backgroundColor: p().paperTint,
         flexShrink: 0,
         maxWidth: 180,
       }}
@@ -33,7 +31,7 @@ export function MemberCapsule(props: MemberCapsuleProps) {
       <UiIcon name="bot" iconUri={buildInsectIconUri(id())} size={13} />
       <Text
         style={{
-          fontSize: 11.5,
+          fontSize: TYPOGRAPHY.fontSize.xs,
           fontWeight: "600",
           color: p().ink,
           fontVariant: [...TYPOGRAPHY.tabularNums],

@@ -4,7 +4,7 @@ import type { SessionSummary } from "../../client/types";
 import { language } from "../../i18n";
 import { BreathingPulse, motionAllowed, motionTransition } from "../../motion";
 import { ContextMenu, type ContextMenuItemSpec } from "../../primitives";
-import { capsuleTone, capsuleTones, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { capsuleTone, capsuleTones, focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { sessionTitle } from "../conversation/layout";
 import { sessionDragSourceProps } from "./session-split-drag";
 import { buildSessionTabMenuGroups } from "./session-tab-menu";
@@ -175,12 +175,14 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
                   desktop={{ windowDrag: false }}
                   accessibilityLabel={sessionTitle(session().title)}
                   onPress={() => props.onSelectSession(session().id)}
+                  focusVisibleStyle={focusRingStyle({ offset: 1 })}
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
                     gap: 5,
                     flexShrink: 1,
                     minWidth: 0,
+                    borderRadius: RADIUS.pill,
                     backgroundColor: "transparent",
                   }}
                 >
@@ -208,7 +210,7 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
                   </If>
                   <Text
                     style={{
-                      fontSize: TYPOGRAPHY.fontSize.xs,
+                      fontSize: TYPOGRAPHY.fontSize.dense,
                       fontWeight: isCurrent() ? "600" : "500",
                       color: capsuleTone(isCurrent(), hovered()).ink,
                       numberOfLines: 1,
@@ -226,6 +228,7 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
                     desktop={{ windowDrag: false }}
                     accessibilityLabel={language() === "zh" ? "隐藏此标签" : "Dismiss tab"}
                     onPress={() => handleDismiss(session().id)}
+                    focusVisibleStyle={focusRingStyle({ offset: 1 })}
                     style={{
                       width: 16,
                       height: 16,

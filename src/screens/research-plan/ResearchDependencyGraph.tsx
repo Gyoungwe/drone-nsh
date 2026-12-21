@@ -7,8 +7,8 @@ import type {
 } from "../../client/research-plan-ui-types";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
-import { UiIcon, V2Button } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { CardFrame, UiIcon, V2Button } from "../../primitives";
+import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import {
   computeDagLayers,
   isBlindDraftIsolated,
@@ -96,65 +96,56 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
   return (
     <View testID={props.testID ?? "research-dependency-graph"} style={{ gap: 12, flex: 1, minHeight: 0 }}>
       {/* Minimal 3-stat summary strip */}
-      <View
-        style={{
-          ...surfaceProps("card"),
-          borderRadius: RADIUS.panel,
-          paddingHorizontal: 16,
-          paddingVertical: 12,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          flexWrap: "wrap",
-        }}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
-          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
-            <Text style={{ fontSize: 12, color: p().inkSubtle }}>{isZh() ? "步骤完成" : "Completed"}</Text>
-            <Text style={{ fontSize: 14, fontWeight: "700", color: p().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-              {`${doneCount()} / ${props.tickets.length}`}
-            </Text>
-          </View>
-
-          <If when={(props.members?.length ?? 0) > 0}>
+      <CardFrame density="compact">
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
             <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
-              <Text style={{ fontSize: 12, color: p().inkSubtle }}>{isZh() ? "活跃成员" : "Active Members"}</Text>
-              <Text style={{ fontSize: 14, fontWeight: "700", color: p().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                {`${activeMemberCount()} / ${props.members?.length ?? 0}`}
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle }}>{isZh() ? "步骤完成" : "Completed"}</Text>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "700", color: p().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                {`${doneCount()} / ${props.tickets.length}`}
               </Text>
             </View>
-          </If>
 
-          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
-            <Text style={{ fontSize: 12, color: p().inkSubtle }}>{isZh() ? "阶段" : "Stages"}</Text>
-            <Text style={{ fontSize: 14, fontWeight: "700", color: p().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-              {String(layers().length)}
-            </Text>
+            <If when={(props.members?.length ?? 0) > 0}>
+              <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle }}>{isZh() ? "活跃成员" : "Active Members"}</Text>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "700", color: p().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                  {`${activeMemberCount()} / ${props.members?.length ?? 0}`}
+                </Text>
+              </View>
+            </If>
+
+            <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle }}>{isZh() ? "阶段" : "Stages"}</Text>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "700", color: p().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                {String(layers().length)}
+              </Text>
+            </View>
+          </View>
+
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+              <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: p().ok }} />
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle }}>{isZh() ? "已完成" : "Done"}</Text>
+            </View>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+              <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: p().primary }} />
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle }}>{isZh() ? "运行中" : "Running"}</Text>
+            </View>
           </View>
         </View>
+      </CardFrame>
 
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-            <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: p().ok }} />
-            <Text style={{ fontSize: 11.5, color: p().inkSubtle }}>{isZh() ? "已完成" : "Done"}</Text>
-          </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-            <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: p().primary }} />
-            <Text style={{ fontSize: 11.5, color: p().inkSubtle }}>{isZh() ? "运行中" : "Running"}</Text>
-          </View>
-        </View>
-      </View>
-
-      {/* Left-to-right Swarm Stage Flow */}
-      <View
-        style={{
-          ...surfaceProps("card"),
-          borderRadius: RADIUS.panel,
-          padding: 14,
-          gap: 12,
-        }}
-      >
+      {/* Left-to-right Swarm Stage Flow (single outer CardFrame, zero nested bordered cards — T08) */}
+      <CardFrame density="compact">
         <Scroll horizontal={true} style={{ flexGrow: 0 }} contentStyle={{ gap: 12, paddingBottom: 4 }}>
           <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
             <Each of={layers()} key={(col) => String(col.depth)}>
@@ -165,17 +156,15 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
                     width: 244,
                     gap: 8,
                     padding: 10,
-                    borderRadius: RADIUS.panel,
-                    backgroundColor: p().surface,
-                    borderWidth: 1,
-                    borderColor: p().border,
+                    borderRadius: RADIUS.control,
+                    backgroundColor: p().paperTint,
                   }}
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 2 }}>
-                    <Text style={{ fontSize: 11.5, fontWeight: "600", color: p().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: p().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                       {isZh() ? `阶段 ${col().depth + 1}` : `Stage ${col().depth + 1}`}
                     </Text>
-                    <Text style={{ fontSize: 11, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                       {String(col().tickets.length)}
                     </Text>
                   </View>
@@ -191,10 +180,11 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
                           testID={`dag-node-${ticket().id}`}
                           selected={isSelected()}
                           onPress={() => selectedId.set(ticket().id)}
+                          focusVisibleStyle={focusRingStyle()}
                           style={{
                             borderRadius: RADIUS.control,
-                            borderWidth: isSelected() ? 1.5 : 1,
-                            borderColor: isSelected() ? p().ink : p().border,
+                            borderWidth: isSelected() ? 1.5 : 0,
+                            borderColor: isSelected() ? p().accent : "transparent",
                             backgroundColor: nodeSurfaceBg(ticket()),
                             padding: 10,
                             gap: 6,
@@ -206,25 +196,25 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
                         >
                           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
                             <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                              <View style={{ width: 6.5, height: 6.5, borderRadius: RADIUS.pill, backgroundColor: nodeDotColor(ticket()) }} />
-                              <Text style={{ fontSize: 11, fontWeight: "600", color: p().inkMuted }}>
+                              <View style={{ width: 6, height: 6, borderRadius: RADIUS.pill, backgroundColor: nodeDotColor(ticket()) }} />
+                              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: p().inkMuted }}>
                                 {ticketStatusLabel(ticket().status, isZh())}
                               </Text>
                             </View>
                             <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}>
                               <UiIcon name="bot" iconUri={buildInsectIconUri(assignee())} size={11} />
-                              <Text style={{ fontSize: 10.5, color: p().inkSubtle, textAlign: "left", fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
+                              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: p().inkSubtle, textAlign: "left", fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
                                 {assignee()}
                               </Text>
                             </View>
                           </View>
 
-                          <Text style={{ fontSize: 12.5, fontWeight: "600", color: p().ink, textAlign: "left", numberOfLines: 2, textOverflow: "ellipsis", lineHeight: 18 }}>
+                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: p().ink, textAlign: "left", numberOfLines: 2, textOverflow: "ellipsis", lineHeight: 18 }}>
                             {truncateText(ticket().title, 54)}
                           </Text>
 
                           <If when={outgoing().length > 0}>
-                            <Text style={{ fontSize: 10.5, color: p().inkSubtle, textAlign: "left", fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
+                            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: p().inkSubtle, textAlign: "left", fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
                               {`→ ${formatIdList(outgoing().map((d) => d.id))}`}
                             </Text>
                           </If>
@@ -238,15 +228,13 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
           </View>
         </Scroll>
 
-        {/* Clean Selected Step Spotlight Strip */}
+        {/* Clean Selected Step Spotlight Strip (borderless tint inside outer CardFrame — T08) */}
         <If when={selectedTicket() !== null}>
           <View
             testID="dag-selected-detail"
             style={{
               borderRadius: RADIUS.control,
-              backgroundColor: p().surface,
-              borderWidth: 1,
-              borderColor: p().border,
+              backgroundColor: p().paperTint,
               paddingHorizontal: 14,
               paddingVertical: 11,
               flexDirection: "row",
@@ -257,10 +245,10 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
             }}
           >
             <View style={{ gap: 3, flex: 1, minWidth: 180 }}>
-              <Text style={{ fontSize: 13, fontWeight: "600", color: p().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: p().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                 {truncateText(selectedTicket()?.title, 76)}
               </Text>
-              <Text testID="dag-selected-subtitle" style={{ fontSize: 12, color: p().inkMuted, numberOfLines: 2, textOverflow: "ellipsis" }}>
+              <Text testID="dag-selected-subtitle" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkMuted, numberOfLines: 2, textOverflow: "ellipsis" }}>
                 {spotlightText()}
               </Text>
             </View>
@@ -268,7 +256,7 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
             <If when={!selectedIsolated() && Boolean(selectedTicket()?.childSessionId && props.onOpenChildSession)}>
               <V2Button
                 testID={`dag-open-session-${selectedTicket()?.id ?? ""}`}
-                variant="secondary"
+                variant="ghost"
                 size="xs"
                 onPress={() => {
                   const cur = selectedTicket();
@@ -276,7 +264,7 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
                 }}
               >
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}>
-                  <Text style={{ fontSize: 11.5, fontWeight: "500", color: p().ink }}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: p().ink }}>
                     {isZh() ? "查看对话" : "Open Session"}
                   </Text>
                   <UiIcon name="chevron-right" size={12} color={p().inkMuted} strokeWidth={1.8} />
@@ -285,7 +273,7 @@ export function ResearchDependencyGraph(props: ResearchDependencyGraphProps) {
             </If>
           </View>
         </If>
-      </View>
+      </CardFrame>
     </View>
   );
 }

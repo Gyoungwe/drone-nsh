@@ -226,7 +226,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
             testID="artifact-preview-code"
             style={{
               fontFamily: "monospace",
-              fontSize: 11.5,
+              fontSize: TYPOGRAPHY.fontSize.xs,
               lineHeight: 17,
               color: palette().ink,
             }}
@@ -263,9 +263,9 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
               codeBlockActions={[{ id: "copy" }]}
               styles={{
                 heading1: { fontSize: 15, fontWeight: "600", lineHeight: 22, color: palette().ink },
-                heading2: { fontSize: 13.5, fontWeight: "600", lineHeight: 20, color: palette().ink },
-                heading3: { fontSize: 12.5, fontWeight: "600", lineHeight: 18, color: palette().ink },
-                paragraph: { color: palette().ink, fontSize: 12.5, lineHeight: 19 },
+                heading2: { fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", lineHeight: 20, color: palette().ink },
+                heading3: { fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", lineHeight: 18, color: palette().ink },
+                paragraph: { color: palette().ink, fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 19 },
               }}
             />
           </View>
@@ -371,7 +371,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
               ? (fmt().descriptionZh ?? "二进制数据文件，不支持纯文本直接展示。")
               : (fmt().descriptionEn ?? "Binary file. Open with the system default application.")}
           </Text>
-          <Text style={{ fontSize: 10.5, fontFamily: "monospace", color: palette().inkSubtle }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}>
             {props.artifact.path}
           </Text>
           <View style={{ flexDirection: "row", paddingTop: 4 }}>

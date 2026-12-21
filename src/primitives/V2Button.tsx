@@ -3,7 +3,7 @@ import { BusySpinner, BUSY_DELAY_MS } from "../motion/BusySpinner";
 import { cleanup, effect, signal, Text, type JSX, type ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { motionTransition } from "../motion";
-import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { focusRingStyle, palette, RADIUS, scaledFontSize, TYPOGRAPHY } from "../theme";
 
 export type V2ButtonVariant = "primary" | "secondary" | "ghost" | "destructive" | "link";
 export type V2ButtonSize = "xs" | "sm" | "md" | "touch";
@@ -27,7 +27,7 @@ export interface V2ButtonProps {
 }
 
 const SIZE_METRICS: Record<V2ButtonSize, { minHeight: number; px: number; fontSize: number }> = {
-  xs: { minHeight: 26, px: 8, fontSize: 11 },
+  xs: { minHeight: 26, px: 8, fontSize: 12 },
   sm: { minHeight: 32, px: 12, fontSize: 12 },
   md: { minHeight: 36, px: 14, fontSize: 13 },
   touch: { minHeight: TYPOGRAPHY.touchMinHeight, px: 16, fontSize: 14 },
@@ -151,6 +151,7 @@ export function V2Button(props: V2ButtonProps) {
       }
       style={{ ...containerStyle(), ...pressTransition() }}
       activeStyle={pressStyle()}
+      focusVisibleStyle={props.disabled ? undefined : focusRingStyle()}
       hoverStyle={
         (variant() === "ghost" || variant() === "secondary") && !props.disabled && !props.busy
           ? { backgroundColor: palette().surfaceHover }
@@ -162,7 +163,7 @@ export function V2Button(props: V2ButtonProps) {
       {typeof props.children === "string" ? (
         <Text
           style={{
-            fontSize: metrics.fontSize,
+            fontSize: scaledFontSize(metrics.fontSize),
             fontWeight: variant() === "primary" ? "600" : "500",
             color: textColor(),
             textDecorationLine: variant() === "link" ? "underline" : "none",

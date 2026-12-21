@@ -203,10 +203,10 @@ export function KnowledgeGraphLegend(props: {
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <Text style={{ fontSize: 10.5, fontWeight: "600", color: palette().inkSubtle }}>{heading()}</Text>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>{heading()}</Text>
         <If when={props.activeFilterKey !== null}>
           <Button testID="knowledge-graph-legend-clear" onPress={props.onClearFilter}>
-            <Text style={{ fontSize: 10.5, fontWeight: "600", color: palette().primary }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().primary }}>
               {props.isZh ? "全部" : "All"}
             </Text>
           </Button>
@@ -229,7 +229,7 @@ export function KnowledgeGraphLegend(props: {
             >
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
                 <View style={{ width: 8, height: 8, borderRadius: RADIUS.pill, backgroundColor: item().color, flexShrink: 0 }} />
-                <Text style={{ fontSize: 11.5, fontWeight: active() ? "600" : "400", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: active() ? "600" : "400", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                   {item().label}
                 </Text>
               </View>
@@ -295,7 +295,7 @@ export function KnowledgeGraphEmptyState(props: {
             ? (props.isZh ? "未找到匹配的知识节点" : "No matching knowledge nodes")
             : (props.isZh ? "暂无可展示的知识图谱" : "No knowledge nodes yet")}
         </Text>
-        <Text style={{ fontSize: 11.5, color: palette().inkMuted, textAlign: "center", lineHeight: 16 }}>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, textAlign: "center", lineHeight: 16 }}>
           {props.hasAnyNodes
             ? (props.isZh ? "当前搜索词、图例过滤或局部邻域条件下没有可见节点。" : "No nodes match the current search, legend filter, or local scope.")
             : (props.isZh ? "在知识库中新建笔记或添加 [[双链]] 后即可生成星团图谱。" : "Create notes or add [[wikilinks]] to populate the graph.")}

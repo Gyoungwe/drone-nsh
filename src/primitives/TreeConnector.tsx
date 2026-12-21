@@ -26,18 +26,22 @@ interface TreeConnectorProps {
   depths: readonly number[];
   active: number;
   hover: number;
+  /** Row pitch in points (defaults to `TREE_PITCH = 34`). */
+  pitch?: number;
   testID?: string;
 }
 
 /** Paint behind the entire list, with one continuous highlight from parent to child. */
 export function TreeConnector(props: TreeConnectorProps) {
+  const pitch = () => props.pitch ?? TREE_PITCH;
   const width = () => 26 + TREE_INDENT * maxDepth(props.depths);
-  const height = () => props.depths.length * TREE_PITCH;
+  const height = () => props.depths.length * pitch();
   return (
     <View testID={props.testID} style={{ position: "absolute", top: 0, left: 0, width: width(), height: height(), pointerEvents: "none" }}>
       <Canvas style={{ width: width(), height: height() }} draw={(cx, size) => {
         cx.clearRect(0, 0, size.width, size.height);
         cx.lineCap = "round";
+        const step = pitch();
         const rows = treeBranches(props.depths);
         const p = palette();
         const last = new Map<number, number>();
@@ -46,8 +50,8 @@ export function TreeConnector(props: TreeConnectorProps) {
           const row = rows[index];
           if (!row) return;
           const x = 6 + row.depth * TREE_INDENT;
-          const y = (index + 0.5) * TREE_PITCH;
-          const top = (row.parent + 1) * TREE_PITCH + 4;
+          const y = (index + 0.5) * step;
+          const top = (row.parent + 1) * step + 4;
           const active = mode === "active";
           cx.beginPath();
           cx.strokeStyle = active ? p.accent : mode === "hover" ? p.treePreview : p.treeLine;

@@ -4,7 +4,7 @@ import { Button, Popover } from "nsh/base";
 import type { ComputeHost } from "../../client/types";
 import { motionTransition } from "../../motion";
 import { ContextMenu, menuPopupStyle, UiIcon, type ContextMenuItemSpec } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { PaneTabCapsule } from "../shell/PaneTabCapsule";
 import { sessionDragSourceProps } from "../shell/session-split-drag";
 import { terminalDragId } from "./terminal-panes";
@@ -18,7 +18,7 @@ function GhostAction(props: { readonly testID: string; readonly label: string; r
       style={{ paddingHorizontal: 8, height: 22, borderRadius: RADIUS.control, justifyContent: "center", backgroundColor: "transparent", ...motionTransition("colors", "micro") }}
       hoverStyle={{ backgroundColor: palette().surfaceHover }}
     >
-      <Text style={{ fontSize: 11.5, color: palette().inkMuted }}>{props.label}</Text>
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}>{props.label}</Text>
     </Button>
   );
 }
@@ -112,7 +112,7 @@ export function TerminalTabStrip(props: {
             <Each of={props.computeHosts ?? []} key={(h) => h.id}>
               {(host) => (
                 <Button testID={`terminal-ssh-host-${host().id}`} onPress={() => { sshMenuOpen.set(false); props.ctrl.openSshTab(host()); }} style={{ paddingHorizontal: 8, paddingVertical: 5, borderRadius: RADIUS.tag }} hoverStyle={{ backgroundColor: palette().surfaceHover }}>
-                  <Text style={{ fontSize: 11.5, color: palette().ink }}>{`${host().label || host().address} (${host().address})`}</Text>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink }}>{`${host().label || host().address} (${host().address})`}</Text>
                 </Button>
               )}
             </Each>
@@ -129,7 +129,7 @@ export function TerminalFallbackHint(props: { readonly tabId: string; readonly d
   return (
     <If when={!dismissed()}>
       <View testID={`terminal-fallback-notice-${props.tabId}`} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 2 }}>
-        <Text style={{ flex: 1, fontSize: 10.5, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+        <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
           {props.isZh ? `目录 ${props.dir} 不存在，已在 ~ 启动` : `${props.dir} missing; started in ~`}
         </Text>
         <Button testID={`terminal-fallback-dismiss-${props.tabId}`} accessibilityLabel={props.isZh ? "关闭提示" : "Dismiss"} onPress={() => dismissed.set(true)} style={{ padding: 2, borderRadius: RADIUS.tag }} hoverStyle={{ backgroundColor: palette().surfaceHover }}>

@@ -119,8 +119,8 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                         minWidth: 0,
                         borderRadius: RADIUS.panel,
                         borderWidth: 1,
-                        borderColor: selected() ? palette().ink : palette().border,
-                        backgroundColor: palette().surface,
+                        borderColor: selected() ? palette().accent : palette().border,
+                        backgroundColor: selected() ? palette().paperTint : palette().surface,
                         overflow: "hidden",
                       }}
                     >
@@ -268,7 +268,7 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                         >
                           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                             <V2Button
-                              variant="primary"
+                              variant="secondary"
                               size="xs"
                               testID={`lit-shelf-read-${rec().id}`}
                               onPress={() => props.onOpenPreview(rec())}
@@ -276,7 +276,7 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                               {localPdf() ? lt("lit.btnOpenPdf") : lt("lit.btnOpenBrowser")}
                             </V2Button>
                             <V2Button
-                              variant="secondary"
+                              variant="ghost"
                               size="xs"
                               testID={`lit-shelf-ask-${rec().id}`}
                               onPress={() => props.onOpenAsk(rec())}

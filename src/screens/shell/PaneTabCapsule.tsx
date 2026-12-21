@@ -2,7 +2,7 @@ import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { motionTransition } from "../../motion";
 import { UiIcon, type UiIconName } from "../../primitives";
-import { capsuleTone, palette, RADIUS } from "../../theme";
+import { capsuleTone, focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 
 export interface PaneTabCapsuleProps {
   readonly label: string;
@@ -41,7 +41,7 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
       <Text
         testID={props.labelTestID}
         style={{
-          fontSize: 11.5,
+          fontSize: TYPOGRAPHY.fontSize.dense,
           fontWeight: props.selected ? "600" : "400",
           color: capsuleTone(props.selected, hovered()).ink,
           numberOfLines: 1,
@@ -79,7 +79,7 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
         }}
       >
         <If when={Boolean(props.onPress)} else={label}>
-          <Button onPress={() => props.onPress?.()} style={{ flexShrink: 1, minWidth: 0, backgroundColor: "transparent" }}>
+          <Button onPress={() => props.onPress?.()} focusVisibleStyle={focusRingStyle({ offset: 1 })} style={{ flexShrink: 1, minWidth: 0, borderRadius: RADIUS.tag, backgroundColor: "transparent" }}>
             {label}
           </Button>
         </If>
@@ -88,6 +88,7 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
             testID={props.closeTestID}
             accessibilityLabel={props.closeLabel}
             onPress={() => props.onClose?.()}
+            focusVisibleStyle={focusRingStyle({ offset: 1 })}
             style={{
               width: 16,
               height: 16,

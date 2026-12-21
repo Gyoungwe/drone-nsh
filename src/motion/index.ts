@@ -8,10 +8,19 @@ export { RollingNumber, type RollingNumberProps } from "./RollingNumber";
 export { SlidingIndicator, type SlidingIndicatorProps } from "./SlidingIndicator";
 export {
   createCadenceGate,
+  hydrateMotionPreference,
+  isValidMotionPreference,
+  MOTION_PREF_STORAGE_KEY,
+  MOTION_PREFERENCES,
   motionAllowed,
+  motionFadeAllowed,
+  motionPreference,
   motionReduced,
   motionTransition,
+  resetMotionPreferenceForTests,
+  setMotionPreference,
   setReducedMotionOverrideForTests,
+  type MotionPreference,
   type MotionTransitionProperty,
 } from "./env";
 export {

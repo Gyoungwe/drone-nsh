@@ -223,7 +223,7 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
         </View>
         <Text
           style={{
-            fontSize: 10.5,
+            fontSize: TYPOGRAPHY.fontSize.xs,
             fontFamily: "monospace",
             color: palette().inkSubtle,
             numberOfLines: 2,

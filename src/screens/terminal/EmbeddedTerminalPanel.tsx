@@ -137,7 +137,7 @@ export function EmbeddedTerminalPanel(props: EmbeddedTerminalPanelProps) {
               <If when={Boolean(tab().error && !tab().session)}>
                 <View style={{ padding: 12, gap: 4 }}>
                   <Text style={{ fontSize: scaledFontSize(12), fontWeight: "600", color: tt().foreground }}>{`${tab().title} (${props.activeCwd || "~"})`}</Text>
-                  <Text style={{ fontSize: 11.5, color: palette().inkMuted }}>{tab().error ?? ""}</Text>
+                  <Text style={{ fontSize: scaledFontSize(12), color: palette().inkMuted }}>{tab().error ?? ""}</Text>
                 </View>
               </If>
               <If when={Boolean(tab().fallbackNotice)}>

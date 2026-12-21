@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { MemoryItem, MemoryProposalType } from "../../client";
 import { language } from "../../i18n";
-import { fieldStyle, MetaTag, V2Button } from "../../primitives";
+import { fieldStyle, inputFocusStyle, MetaTag, V2Button } from "../../primitives";
 import { textStats } from "../../text";
 import { palette, TYPOGRAPHY } from "../../theme";
 
@@ -112,6 +112,7 @@ export function SharedMemoryItemRow(props: SharedMemoryItemRowProps) {
             testID={`memory-item-edit-title-${props.item.id}`}
             value={props.editTitle}
             onChange={(e) => props.onEditTitleChange(e.value)}
+            focusVisibleStyle={inputFocusStyle()}
             style={{ ...fieldStyle({ density: "compact", tone: "surface" }), fontWeight: "600" }}
           />
           <Input
@@ -119,13 +120,14 @@ export function SharedMemoryItemRow(props: SharedMemoryItemRowProps) {
             multiline={true}
             value={props.editContent}
             onChange={(e) => props.onEditContentChange(e.value)}
+            focusVisibleStyle={inputFocusStyle()}
             style={{ ...fieldStyle({ multiline: true, tone: "surface" }), minHeight: 72, lineHeight: 20 }}
           />
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <Text
               testID={`memory-item-stats-${props.item.id}`}
               style={{
-                fontSize: 11,
+                fontSize: TYPOGRAPHY.fontSize.xs,
                 fontVariant: [...TYPOGRAPHY.tabularNums],
                 color: palette().inkSubtle,
               }}
@@ -145,7 +147,7 @@ export function SharedMemoryItemRow(props: SharedMemoryItemRowProps) {
               </V2Button>
               <V2Button
                 testID={`memory-item-edit-save-${props.item.id}`}
-                variant="primary"
+                variant="secondary"
                 size="xs"
                 disabled={props.busy}
                 busy={props.busy}
@@ -208,7 +210,7 @@ export function SharedMemoryItemRow(props: SharedMemoryItemRowProps) {
               <Text
                 testID={`memory-item-stats-${props.item.id}`}
                 style={{
-                  fontSize: 11,
+                  fontSize: TYPOGRAPHY.fontSize.xs,
                   fontVariant: [...TYPOGRAPHY.tabularNums],
                   color: palette().inkSubtle,
                 }}

@@ -6,6 +6,7 @@ import {
   CardFrame,
   fieldStyle,
   Fold,
+  inputFocusStyle,
   V2Button,
 } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
@@ -73,6 +74,12 @@ export function ProposalCard(props: ProposalCardProps) {
   const acceptProjectLabel = () => (isZh() ? "采纳到项目" : "Accept to Project");
   const acceptGlobalLabel = () => (isZh() ? "采纳到全局" : "Accept Global");
   const dismissLabel = () => (isZh() ? "忽略" : "Dismiss");
+  const statusInfo = () => {
+    const st = props.proposal.status;
+    if (st === "accepted") return { label: isZh() ? "已采纳" : "Accepted", color: palette().ok };
+    if (st === "dismissed") return { label: isZh() ? "已忽略" : "Dismissed", color: palette().inkSubtle };
+    return { label: isZh() ? "待审" : "Pending", color: palette().accent };
+  };
 
   const lockedCwd = () =>
     props.lockedSourceProjectCwd?.trim() || props.proposal.sourceProjectCwd?.trim() || undefined;
@@ -166,7 +173,14 @@ export function ProposalCard(props: ProposalCardProps) {
               {displayTitle()}
             </Text>
           }
-          trailing={<ProposalBadges proposal={props.proposal} />}
+          trailing={
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
+              <ProposalBadges proposal={props.proposal} />
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: statusInfo().color, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                {statusInfo().label}
+              </Text>
+            </View>
+          }
         >
           <View style={{ gap: 8 }}>
             <View
@@ -206,7 +220,7 @@ export function ProposalCard(props: ProposalCardProps) {
                 gap: 2,
               }}
             >
-              <Text style={{ fontSize: 12, lineHeight: 18, color: palette().inkMuted }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().inkMuted }}>
                 {displayBody()}
               </Text>
             </View>
@@ -217,6 +231,7 @@ export function ProposalCard(props: ProposalCardProps) {
                   testID={`proposal-title-input-${id()}`}
                   value={displayTitle()}
                   onChange={(e) => props.onTitleDraftChange?.(e.value)}
+                  focusVisibleStyle={inputFocusStyle()}
                   style={fieldStyle({ density: "compact", tone: "surface" })}
                 />
                 <Input
@@ -224,6 +239,7 @@ export function ProposalCard(props: ProposalCardProps) {
                   value={displayBody()}
                   multiline={true}
                   onChange={(e) => props.onBodyDraftChange?.(e.value)}
+                  focusVisibleStyle={inputFocusStyle()}
                   style={{ ...fieldStyle({ multiline: true, tone: "surface" }), minHeight: 54 }}
                 />
               </View>
@@ -241,7 +257,7 @@ export function ProposalCard(props: ProposalCardProps) {
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 2 }}>
               <V2Button
                 testID={props.acceptProjectTestID ?? `proposal-accept-project-${id()}`}
-                variant="secondary"
+                variant="primary"
                 size="xs"
                 disabled={props.busy}
                 onPress={() => props.onResolve("accept_project")}
@@ -250,7 +266,7 @@ export function ProposalCard(props: ProposalCardProps) {
               </V2Button>
               <V2Button
                 testID={props.acceptGlobalTestID ?? `proposal-accept-global-${id()}`}
-                variant="secondary"
+                variant="ghost"
                 size="xs"
                 disabled={props.busy}
                 onPress={() => props.onResolve("accept_global")}
@@ -276,20 +292,25 @@ export function ProposalCard(props: ProposalCardProps) {
   // Default: compact inline turn card
   return (
     <View testID={props.testID} style={{ gap: 6 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-        <Text style={{ color: palette().ink, fontWeight: "600", fontSize: 12 }}>
-          {(isZh() ? "◇ 已提议记住：" : "◇ Proposed memory: ") + displayTitle()}
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap", flex: 1, minWidth: 0 }}>
+          <Text style={{ color: palette().ink, fontWeight: "600", fontSize: TYPOGRAPHY.fontSize.xs }}>
+            {(isZh() ? "◇ 已提议记住：" : "◇ Proposed memory: ") + displayTitle()}
+          </Text>
+          <ProposalBadges proposal={props.proposal} />
+        </View>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: statusInfo().color, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+          {statusInfo().label}
         </Text>
-        <ProposalBadges proposal={props.proposal} />
       </View>
-      <Text style={{ fontSize: 12, color: palette().inkMuted }}>
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
         {displayBody().slice(0, 140)}
       </Text>
       <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
         <V2Button
           testID={props.acceptProjectTestID}
           size="xs"
-          variant="secondary"
+          variant="primary"
           disabled={props.busy}
           onPress={() => props.onResolve("accept_project")}
         >
@@ -298,7 +319,7 @@ export function ProposalCard(props: ProposalCardProps) {
         <V2Button
           testID={props.acceptGlobalTestID}
           size="xs"
-          variant="secondary"
+          variant="ghost"
           disabled={props.busy}
           onPress={() => props.onResolve("accept_global")}
         >

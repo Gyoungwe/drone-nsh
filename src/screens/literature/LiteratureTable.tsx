@@ -152,10 +152,8 @@ export function LiteratureTable(props: LiteratureTableProps) {
       testID={props.testID ?? "literature-table-container"}
       style={{
         flex: 1,
-        borderRadius: RADIUS.panel,
-        borderWidth: 1,
-        borderColor: palette().border,
-        backgroundColor: palette().surface,
+        borderRadius: RADIUS.none,
+        backgroundColor: "transparent",
         overflow: "hidden",
       }}
     >
@@ -208,11 +206,11 @@ export function LiteratureTable(props: LiteratureTableProps) {
         renderCell={(cell: DataTableCell) => {
           const rec = displayedRecords()[cell.row];
           if (!rec) {
-            return <Text style={{ fontSize: 12, color: palette().inkMuted }}>{cell.text}</Text>;
+            return <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{cell.text}</Text>;
           }
 
           const isSelected = rec.id === props.selectedId;
-          const rowBg = isSelected ? palette().surfaceHover : palette().surface;
+          const rowBg = isSelected ? palette().paperTint : "transparent";
           const dragProps = literatureDragSourceProps(() => toLiteratureDragPayload(rec));
 
           if (cell.key === "select") {
@@ -295,12 +293,12 @@ export function LiteratureTable(props: LiteratureTableProps) {
                   backgroundColor: rowBg,
                 }}
               >
-                {/* Left high-contrast indicator bar on selected row */}
+                {/* Left warm-accent hairline mark on selected row */}
                 <View
                   style={{
-                    width: 3,
+                    width: 2,
                     height: "100%",
-                    backgroundColor: isSelected ? palette().ink : "transparent",
+                    backgroundColor: isSelected ? palette().accent : "transparent",
                   }}
                 />
                 <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: 8, gap: 2, minWidth: 0 }}>
@@ -319,7 +317,7 @@ export function LiteratureTable(props: LiteratureTableProps) {
                     <Text
                       testID={`lit-compact-sub-${rec.id}`}
                       style={{
-                        fontSize: 11,
+                        fontSize: TYPOGRAPHY.fontSize.xs,
                         color: palette().inkMuted,
                         numberOfLines: 1,
                         textOverflow: "ellipsis",

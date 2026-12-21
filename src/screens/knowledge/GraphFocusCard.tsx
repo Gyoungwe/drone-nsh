@@ -2,7 +2,7 @@ import { effect, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { RevealCard } from "../../motion";
 import { MetaTag, V2Button } from "../../primitives";
-import { palette, RADIUS, surfaceProps } from "../../theme";
+import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import {
   healthRoleLabel,
   type KnowledgeGraphNodePayload,
@@ -111,7 +111,7 @@ export function GraphFocusCard(props: GraphFocusCardProps) {
           <If when={Boolean(activeNode()!.summary)}>
             <Text
               style={{
-                fontSize: 11.5,
+                fontSize: TYPOGRAPHY.fontSize.xs,
                 color: palette().inkMuted,
                 lineHeight: 16,
                 numberOfLines: 2,

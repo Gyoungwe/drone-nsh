@@ -195,7 +195,7 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
           }}
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkSubtle }}>
               {language() === "zh" ? "项目与会话" : "PROJECTS & SESSIONS"}
             </Text>
 
@@ -290,7 +290,7 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
                         onPress={() => props.onToggleShowAll(group().key)}
                         style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: RADIUS.control }}
                       >
-                        <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
                           {isShowingAll()
                             ? shellStr("sidebar.project.collapse")
                             : `${shellStr("sidebar.project.showAllPrefix")} ${group().sessions.length}${shellStr("sidebar.project.showAllSuffix") ? ` ${shellStr("sidebar.project.showAllSuffix")}` : ""}`}
@@ -318,7 +318,7 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
             onPress={props.onRestoreHiddenProjects}
             style={{ marginTop: 4, paddingHorizontal: 8, paddingVertical: 6, borderRadius: RADIUS.control, alignItems: "center" }}
           >
-            <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
               {`${shellStr("sidebar.project.hiddenPrefix")} ${props.hiddenCount} ${shellStr("sidebar.project.hiddenSuffix")}`}
             </Text>
           </Button>

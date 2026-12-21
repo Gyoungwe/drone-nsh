@@ -3,7 +3,7 @@ import { popupPaper } from "../theme/overlay";
 import { Text, View } from "nsh";
 import { Button, Select as BaseSelect, Switch as BaseSwitch } from "nsh/base";
 import { motionTransition } from "../motion";
-import { palette, RADIUS } from "../theme";
+import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../theme";
 
 export interface SwitchProps {
   checked: boolean;
@@ -25,6 +25,7 @@ export function Switch(props: SwitchProps) {
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       testID={props.testID}
       onChange={(e) => props.onCheckedChange(e.checked)}
+      focusVisibleStyle={props.disabled ? undefined : focusRingStyle()}
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -50,7 +51,7 @@ export function Switch(props: SwitchProps) {
       }}
     >
       <If when={Boolean(props.label)}>
-        <Text style={{ fontSize: 13, color: palette().ink }}>{props.label}</Text>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().ink }}>{props.label}</Text>
       </If>
     </BaseSwitch>
   );
@@ -114,11 +115,13 @@ export function Checkbox(props: CheckboxProps) {
       selected={props.checked}
       accessibilityLabel={props.accessibilityLabel}
       onPress={() => props.onCheckedChange?.(!props.checked)}
+      focusVisibleStyle={props.disabled ? undefined : focusRingStyle()}
       style={{
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
         flexShrink: 1,
+        borderRadius: RADIUS.tag,
         opacity: props.disabled ? 0.45 : 1,
       }}
     >
@@ -126,7 +129,7 @@ export function Checkbox(props: CheckboxProps) {
       <If when={Boolean(props.label)}>
         <Text
           style={{
-            fontSize: 12,
+            fontSize: TYPOGRAPHY.fontSize.xs,
             fontWeight: "500",
             color: props.checked ? palette().ink : palette().inkMuted,
           }}
@@ -168,7 +171,7 @@ export interface SelectProps {
  * Strict geometric grammar: `RADIUS.control` (8px) trigger, `RADIUS.overlay` (10px) popup.
  */
 export function Select(props: SelectProps) {
-  const defaultHeight = (props.size ?? "md") === "sm" ? 30 : 36;
+  const defaultHeight = (props.size ?? "md") === "sm" ? 32 : 36;
   const height = props.triggerHeight ?? defaultHeight;
   const fitContent = Boolean(props.fitContent);
   const selectedOption = () => props.options.find((o) => o.value === props.value);
@@ -182,6 +185,7 @@ export function Select(props: SelectProps) {
       searchable={props.searchable}
       accessibilityLabel={props.label}
       testID={props.testID}
+      focusVisibleStyle={props.disabled ? undefined : focusRingStyle()}
       items={props.options.map((o) => ({
         value: o.value,
         title: o.label,
@@ -241,7 +245,7 @@ export function Select(props: SelectProps) {
             {props.renderLeading?.(selectedOption())}
             <Text
               style={{
-                fontSize: (props.size ?? "md") === "sm" ? 12 : 13,
+                fontSize: (props.size ?? "md") === "sm" ? TYPOGRAPHY.fontSize.xs : TYPOGRAPHY.fontSize.sm,
                 flexShrink: 1,
                 minWidth: 0,
                 numberOfLines: 1,
@@ -252,7 +256,7 @@ export function Select(props: SelectProps) {
               {selectedLabel()}
             </Text>
           </View>
-          <Text style={{ fontSize: 10, color: palette().inkSubtle, flexShrink: 0 }}>▾</Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, flexShrink: 0 }}>▾</Text>
         </View>
       }
       popupStartingStyle={popupStart()}
@@ -268,7 +272,7 @@ export function Select(props: SelectProps) {
         paddingHorizontal: 10,
         paddingVertical: 7,
         borderRadius: RADIUS.tag,
-        fontSize: 13,
+        fontSize: TYPOGRAPHY.fontSize.sm,
         color: palette().ink,
       }}
       renderItem={

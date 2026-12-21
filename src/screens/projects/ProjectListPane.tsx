@@ -2,9 +2,10 @@ import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
+import { motionTransition } from "../../motion";
 import { CountBadge, InsetScrollArea, MetaTag, V2Button } from "../../primitives";
 import { SectionActions } from "../../primitives/Frames";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { editorialTitleStyle, focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import { activeSessionCountForProject, PROJECT_LIST_WIDTH } from "./project-helpers";
 
@@ -40,26 +41,28 @@ export function ProjectListPane(props: ProjectListPaneProps) {
         borderRightColor: palette().border,
       }}
     >
-      <SectionActions>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
-            {isZh() ? "项目空间" : "Projects"}
-          </Text>
-          <CountBadge count={props.activeProjects.length} />
-        </View>
-        <V2Button
-          testID="project-create-open-btn"
-          variant="secondary"
-          size="xs"
-          onPress={props.onOpenCreate}
-        >
-          {isZh() ? "+ 新建" : "+ New"}
-        </V2Button>
-      </SectionActions>
+      <View style={{ paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: palette().border }}>
+        <SectionActions>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Text style={{ ...editorialTitleStyle("lg"), color: palette().ink }}>
+              {isZh() ? "项目空间" : "Projects"}
+            </Text>
+            <CountBadge count={props.activeProjects.length} />
+          </View>
+          <V2Button
+            testID="project-create-open-btn"
+            variant="ghost"
+            size="xs"
+            onPress={props.onOpenCreate}
+          >
+            {isZh() ? "+ 新建" : "+ New"}
+          </V2Button>
+        </SectionActions>
+      </View>
 
-      <InsetScrollArea contentStyle={{ gap: 4, paddingBottom: PAGE.scrollBottom }}>
+      <InsetScrollArea contentStyle={{ gap: 0, paddingBottom: PAGE.scrollBottom }}>
         <Each of={props.activeProjects} key={(p) => p.id}>
-          {(proj) => {
+          {(proj, idx) => {
             const isSelected = () => props.selectedProjectId === proj().id;
             const sessionCount = () => activeSessionCountForProject(proj(), props.sessions);
             const totalGoals = () => (proj().goals ?? []).length;
@@ -69,13 +72,18 @@ export function ProjectListPane(props: ProjectListPaneProps) {
                 testID={`project-card-${proj().id}`}
                 selected={isSelected()}
                 onPress={() => props.onSelectProject(proj())}
+                focusVisibleStyle={focusRingStyle()}
+                hoverStyle={{ backgroundColor: palette().paperTint }}
                 style={{
                   paddingHorizontal: 10,
-                  paddingVertical: 9,
+                  paddingVertical: 10,
+                  borderTopWidth: idx() === 0 ? 0 : 1,
+                  borderTopColor: palette().border,
                   borderRadius: RADIUS.control,
-                  backgroundColor: isSelected() ? palette().surfaceHover : "transparent",
+                  backgroundColor: isSelected() ? palette().paperTint : "transparent",
                   alignItems: "stretch",
                   gap: 4,
+                  ...motionTransition("colors", "micro"),
                 }}
               >
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
@@ -95,7 +103,7 @@ export function ProjectListPane(props: ProjectListPaneProps) {
                 </View>
                 <Text
                   style={{
-                    fontSize: 10,
+                    fontSize: TYPOGRAPHY.fontSize.dense,
                     fontFamily: "monospace",
                     color: palette().inkSubtle,
                     numberOfLines: 1,
@@ -104,10 +112,10 @@ export function ProjectListPane(props: ProjectListPaneProps) {
                 >
                   {proj().cwd}
                 </Text>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 1 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, marginTop: 1 }}>
                   <Text
                     style={{
-                      fontSize: 10,
+                      fontSize: TYPOGRAPHY.fontSize.dense,
                       color: palette().inkMuted,
                       fontVariant: [...TYPOGRAPHY.tabularNums],
                     }}

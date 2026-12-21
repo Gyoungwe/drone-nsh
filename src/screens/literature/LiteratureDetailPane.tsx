@@ -1,8 +1,8 @@
 import { openUrl, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { InlineBanner, MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
-import { fieldStyle } from "../../primitives/fields";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
+import { editorialTitleStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { hasValidPaperYear } from "./bibtex";
 import { PaperAskCard } from "./LiteratureReaderView";
 import { verificationLabel, verificationTone } from "./LiteratureTable";
@@ -27,11 +27,12 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
       style={{
         flex: 1,
         minHeight: 0,
-        borderRadius: RADIUS.panel,
-        borderWidth: 1,
-        borderColor: palette().border,
-        backgroundColor: palette().surface,
-        padding: 16,
+        borderLeftWidth: 1,
+        borderLeftColor: palette().border,
+        backgroundColor: "transparent",
+        paddingLeft: 18,
+        paddingRight: 4,
+        paddingVertical: 4,
       }}
     >
       <If when={props.loading}>
@@ -57,20 +58,30 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
             <View style={{ gap: 6 }}>
               <Text
                 testID="lit-detail-title"
-                style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink, lineHeight: 23 }}
+                style={{ ...editorialTitleStyle("lg"), color: palette().ink, lineHeight: 24 }}
               >
                 {cleanTitle()}
               </Text>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkMuted }}>
                 {props.paper?.authors ?? ""}
               </Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-                <If when={Boolean(props.paper?.journal?.trim())}><MetaTag framed>{props.paper?.journal ?? ""}</MetaTag></If>
-                <If when={hasValidPaperYear(props.paper?.year)}><MetaTag framed testID="lit-detail-year">{String(props.paper?.year)}</MetaTag></If>
-                <If when={Boolean(props.paper?.doi?.trim())}><MetaTag framed>{`DOI: ${props.paper?.doi ?? ""}`}</MetaTag></If>
-                <If when={Boolean(props.paper?.category)}><MetaTag framed testID="lit-detail-category">{props.paper?.category ?? ""}</MetaTag></If>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+                <If when={Boolean(props.paper?.journal?.trim())}><MetaTag>{props.paper?.journal ?? ""}</MetaTag></If>
+                <If when={Boolean(props.paper?.journal?.trim()) && hasValidPaperYear(props.paper?.year)}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
+                </If>
+                <If when={hasValidPaperYear(props.paper?.year)}><MetaTag testID="lit-detail-year">{String(props.paper?.year)}</MetaTag></If>
+                <If when={Boolean(props.paper?.doi?.trim())}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
+                  <MetaTag>{`DOI: ${props.paper?.doi ?? ""}`}</MetaTag>
+                </If>
+                <If when={Boolean(props.paper?.category)}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
+                  <MetaTag testID="lit-detail-category">{props.paper?.category ?? ""}</MetaTag>
+                </If>
                 <If when={Boolean(props.paper?.pageCount)}>
-                  <MetaTag framed>{lt("lit.readingProgress", { current: props.paper?.lastPage ?? 1, total: props.paper?.pageCount ?? 1 })}</MetaTag>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>·</Text>
+                  <MetaTag>{lt("lit.readingProgress", { current: props.paper?.lastPage ?? 1, total: props.paper?.pageCount ?? 1 })}</MetaTag>
                 </If>
               </View>
             </View>
@@ -81,14 +92,14 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
               testID="lit-detail-edit-form"
               style={{ gap: 8, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: palette().border }}
             >
-              <Input testID="lit-edit-title-input" value={draftTitle()} placeholder={lt("lit.colTitle")} onChange={(e) => draftTitle.set(e.value)} style={fieldStyle({ density: "compact" })} />
+              <Input testID="lit-edit-title-input" value={draftTitle()} placeholder={lt("lit.colTitle")} onChange={(e) => draftTitle.set(e.value)} focusVisibleStyle={inputFocusStyle()} style={fieldStyle({ density: "compact" })} />
               <View style={{ flexDirection: "row", gap: 8 }}>
-                <Input testID="lit-edit-category-input" value={draftCategory()} placeholder={lt("lit.importCategoryPlaceholder")} onChange={(e) => draftCategory.set(e.value)} style={{ ...fieldStyle({ density: "compact" }), flex: 1 }} />
-                <Input testID="lit-edit-year-input" value={draftYear()} placeholder={lt("lit.colYear")} onChange={(e) => draftYear.set(e.value)} style={{ ...fieldStyle({ density: "compact" }), width: 84 }} />
+                <Input testID="lit-edit-category-input" value={draftCategory()} placeholder={lt("lit.importCategoryPlaceholder")} onChange={(e) => draftCategory.set(e.value)} focusVisibleStyle={inputFocusStyle()} style={{ ...fieldStyle({ density: "compact" }), flex: 1 }} />
+                <Input testID="lit-edit-year-input" value={draftYear()} placeholder={lt("lit.colYear")} onChange={(e) => draftYear.set(e.value)} focusVisibleStyle={inputFocusStyle()} style={{ ...fieldStyle({ density: "compact" }), width: 84 }} />
               </View>
-              <Input testID="lit-edit-doi-input" value={draftDoi()} placeholder="DOI" onChange={(e) => draftDoi.set(e.value)} style={fieldStyle({ density: "compact" })} />
+              <Input testID="lit-edit-doi-input" value={draftDoi()} placeholder="DOI" onChange={(e) => draftDoi.set(e.value)} focusVisibleStyle={inputFocusStyle()} style={fieldStyle({ density: "compact" })} />
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <V2Button variant="primary" size="sm" testID="lit-edit-save-btn" disabled={savingMeta()} onPress={saveEdit}>{lt("lit.btnSaveMeta")}</V2Button>
+                <V2Button variant="secondary" size="sm" testID="lit-edit-save-btn" disabled={savingMeta()} onPress={saveEdit}>{lt("lit.btnSaveMeta")}</V2Button>
                 <V2Button variant="ghost" size="sm" testID="lit-edit-cancel-btn" onPress={() => editing.set(false)}>{lt("lit.btnCancelEdit")}</V2Button>
               </View>
             </View>
@@ -105,8 +116,8 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
                 title={lt("lit.verifyTitleConflict")}
                 actions={
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                    <V2Button variant="secondary" size="xs" testID="lit-reverify-btn" disabled={reverifying()} onPress={() => handleReverify(false)}>{lt("lit.btnReverify")}</V2Button>
-                    <V2Button variant="primary" size="xs" testID="lit-apply-suggested-btn" disabled={reverifying()} onPress={() => handleReverify(true)}>{lt("lit.btnApplySuggested")}</V2Button>
+                    <V2Button variant="ghost" size="xs" testID="lit-reverify-btn" disabled={reverifying()} onPress={() => handleReverify(false)}>{lt("lit.btnReverify")}</V2Button>
+                    <V2Button variant="secondary" size="xs" testID="lit-apply-suggested-btn" disabled={reverifying()} onPress={() => handleReverify(true)}>{lt("lit.btnApplySuggested")}</V2Button>
                   </View>
                 }
               >
@@ -133,18 +144,18 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
           <View style={{ gap: 8 }}>
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
               <If when={localPdf()}>
-                <V2Button variant="primary" size="sm" testID="lit-open-preview-btn" onPress={() => { if (props.paper) props.onOpenPreview(props.paper); }}>
+                <V2Button variant="secondary" size="sm" testID="lit-open-preview-btn" onPress={() => { if (props.paper) props.onOpenPreview(props.paper); }}>
                   {lt("lit.btnOpenPdf")}
                 </V2Button>
               </If>
               <If when={!localPdf()}>
-                <V2Button variant="primary" size="sm" testID="lit-open-browser-btn" onPress={() => { if (props.paper) void openUrl(browserUrl(props.paper)); }}>
+                <V2Button variant="secondary" size="sm" testID="lit-open-browser-btn" onPress={() => { if (props.paper) void openUrl(browserUrl(props.paper)); }}>
                   {lt("lit.btnOpenBrowser")}
                 </V2Button>
               </If>
 
               <V2Button
-                variant="secondary"
+                variant="ghost"
                 size="sm"
                 testID="lit-ask-drone-btn"
                 onPress={() => {
@@ -158,7 +169,7 @@ export function LiteratureDetailPane(props: LiteratureDetailPaneProps) {
 
               <If when={Boolean(props.client?.literature.saveExcerptToVault)}>
                 <V2Button
-                  variant="secondary"
+                  variant="ghost"
                   size="sm"
                   testID="lit-save-to-vault-btn"
                   disabled={savingVault()}

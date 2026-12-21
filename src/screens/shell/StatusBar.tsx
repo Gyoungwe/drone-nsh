@@ -206,7 +206,7 @@ export function StatusBar(props: StatusBarProps) {
         </If>
         <Text
           style={{
-            fontSize: TYPOGRAPHY.fontSize.xs,
+            fontSize: TYPOGRAPHY.fontSize.dense,
             fontWeight: item().active ? "600" : "500",
             color: labelColor(),
             fontVariant: [...TYPOGRAPHY.tabularNums],
@@ -219,7 +219,7 @@ export function StatusBar(props: StatusBarProps) {
         <If when={Boolean(item().detail)}>
           <Text
             style={{
-              fontSize: TYPOGRAPHY.fontSize.xs,
+              fontSize: TYPOGRAPHY.fontSize.dense,
               color: palette().inkSubtle,
               fontVariant: [...TYPOGRAPHY.tabularNums],
               numberOfLines: 1,

@@ -63,6 +63,7 @@ export function SwarmMembersView(props: SwarmMembersViewProps) {
           <View
             style={{
               ...surfaceProps("card"),
+              borderWidth: 1,
               borderRadius: RADIUS.panel,
               overflow: "hidden",
             }}
@@ -128,7 +129,7 @@ export function SwarmMembersView(props: SwarmMembersViewProps) {
                     </View>
 
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 }}>
-                      <Text style={{ fontSize: 11.5, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                         {formatPostTime(member().updatedAt)}
                       </Text>
 

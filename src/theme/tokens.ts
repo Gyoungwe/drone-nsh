@@ -1,3 +1,5 @@
+export { TYPOGRAPHY } from "./typography";
+
 /** Quiet Monochrome v2 — 8-level geometric radius grammar (in points). */
 export const avatarBackgrounds = { bee: "#FFF1CC", dragonfly: "#DDF3FB", beetle: "#E9E4F7", mantis: "#DDF3E6", ant: "#F8E6DD" };
 
@@ -62,20 +64,6 @@ export function assistantName(name: string, zh: boolean): string {
   const theme = assistantTheme(name);
   return zh ? theme.labelZh : theme.labelEn;
 }
-
-/** Typography conventions: tabular numerals for all metrics, counts, and clocks. */
-export const TYPOGRAPHY = {
-  tabularNums: ["tabular-nums"] as const,
-  fontSize: {
-    xs: 11,
-    sm: 12,
-    md: 14,
-    lg: 16,
-    xl: 20,
-    hero: 28,
-  },
-  touchMinHeight: 44,
-} as const;
 
 /** Semantic chip token pair for inline @entity chips. */
 export interface SemanticChipTone {

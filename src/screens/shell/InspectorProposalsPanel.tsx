@@ -8,8 +8,8 @@ import type {
   ResolveProposalOptions,
 } from "../../client/types";
 import { language } from "../../i18n";
-import { InlineBanner, InsetScrollArea, MetaTag, Segmented, V2Button } from "../../primitives";
-import { palette, TYPOGRAPHY } from "../../theme";
+import { InlineBanner, InsetScrollArea, Segmented, V2Button } from "../../primitives";
+import { editorialTitleStyle, palette, TYPOGRAPHY } from "../../theme";
 import { ProposalCard } from "../knowledge/ProposalCard";
 import { resolveProjectName } from "../knowledge/ProposalMetaSection";
 import { KnowledgeProposalCard } from "./KnowledgeProposalCard";
@@ -151,12 +151,20 @@ export function InspectorProposalsPanel(props: InspectorProposalsPanelProps) {
           borderBottomColor: palette().border,
         }}
       >
-        <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
+        <Text style={{ ...editorialTitleStyle("lg"), color: palette().ink }}>
           {shellStr("inspector.kbProposalsTitle")}
         </Text>
-        <MetaTag testID="inspector-kb-proposals-count" tone={totalPending() > 0 ? "accent" : "default"}>
+        <Text
+          testID="inspector-kb-proposals-count"
+          style={{
+            fontSize: TYPOGRAPHY.fontSize.xs,
+            fontWeight: "600",
+            fontVariant: [...TYPOGRAPHY.tabularNums],
+            color: totalPending() > 0 ? palette().accent : palette().inkSubtle,
+          }}
+        >
           {`${totalPending()}`}
-        </MetaTag>
+        </Text>
       </View>
 
       {/* Lightweight Segmented Filter: All | Knowledge | Memory */}
