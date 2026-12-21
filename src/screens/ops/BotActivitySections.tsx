@@ -170,7 +170,7 @@ export function BotActivitySections(props: {
                         </StatusChip>
                         <Text
                           style={{
-                            fontSize: 12.5,
+                            fontSize: TYPOGRAPHY.fontSize.sm,
                             fontWeight: "600",
                             color: palette().ink,
                             flex: 1,
@@ -192,7 +192,7 @@ export function BotActivitySections(props: {
                       </If>
                     </View>
                     <If when={Boolean(formatRunSummary(run().status, run().summary))}>
-                      <Text style={{ fontSize: 11.5, lineHeight: 17, color: palette().inkMuted }}>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 17, color: palette().inkMuted }}>
                         {formatRunSummary(run().status, run().summary)}
                       </Text>
                     </If>
@@ -295,7 +295,7 @@ export function BotActivitySections(props: {
                             <MetaTag>{dirLabel()}</MetaTag>
                             <Text
                               style={{
-                                fontSize: 12.5,
+                                fontSize: TYPOGRAPHY.fontSize.sm,
                                 fontWeight: "600",
                                 color: palette().ink,
                                 flex: 1,
@@ -307,7 +307,7 @@ export function BotActivitySections(props: {
                           <If when={!isOpen() && Boolean(ho().summary)}>
                             <Text
                               style={{
-                                fontSize: 11.5,
+                                fontSize: TYPOGRAPHY.fontSize.xs,
                                 color: palette().inkMuted,
                                 numberOfLines: 1,
                                 textOverflow: "ellipsis",

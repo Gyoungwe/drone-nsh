@@ -7,9 +7,10 @@ import {
   fieldStyle,
   FilterPillGroup,
   InlineBanner,
+  inputFocusStyle,
   V2Button,
 } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { editorialTitleStyle, palette, TYPOGRAPHY } from "../../theme";
 import { MemoryGroomModal } from "./MemoryGroomModal";
 import { SharedMemoryCreateForm } from "./SharedMemoryCreateForm";
 import {
@@ -201,23 +202,18 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
     const title = newTitle().trim();
     const content = newContent().trim();
     if (!title || !content) {
-      notice.set({
-        tone: "err",
-        text: isZh() ? "记忆标题与正文均不能为空" : "Memory title and content are required",
-      });
+      notice.set({ tone: "err", text: isZh() ? "记忆标题与正文均不能为空" : "Memory title and content are required" });
       return;
     }
     const target = selectedScope();
-    await runMutation(() => props.client.memory!.upsert({
-      scope: target.kind,
-      title,
-      content,
-      projectCwd: target.kind === "project" ? target.project.cwd : undefined,
-    }), () => {
-      newTitle.set("");
-      newContent.set("");
-      adding.set(false);
-    }, isZh() ? `已新增共享记忆「${title}」` : `Added shared memory "${title}"`);
+    await runMutation(
+      () => props.client.memory!.upsert({
+        scope: target.kind, title, content,
+        projectCwd: target.kind === "project" ? target.project.cwd : undefined,
+      }),
+      () => { newTitle.set(""); newContent.set(""); adding.set(false); },
+      isZh() ? `已新增共享记忆「${title}」` : `Added shared memory "${title}"`,
+    );
   };
 
   const handleSaveEdit = async (item: MemoryItem) => {
@@ -225,31 +221,26 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
     const title = editTitle().trim();
     const content = editContent().trim();
     if (!title || !content) {
-      notice.set({
-        tone: "err",
-        text: isZh() ? "记忆标题与正文均不能为空" : "Memory title and content are required",
-      });
+      notice.set({ tone: "err", text: isZh() ? "记忆标题与正文均不能为空" : "Memory title and content are required" });
       return;
     }
-    await runMutation(() => props.client.memory!.upsert({
-      id: item.id,
-      scope: item.scope,
-      title,
-      content,
-      projectCwd: item.projectCwd,
-      type: item.type,
-      host: item.host,
-    }), () => {
-      editingId.set(null);
-    }, isZh() ? `已更新记忆「${title}」` : `Updated memory "${title}"`);
+    await runMutation(
+      () => props.client.memory!.upsert({
+        id: item.id, scope: item.scope, title, content,
+        projectCwd: item.projectCwd, type: item.type, host: item.host,
+      }),
+      () => { editingId.set(null); },
+      isZh() ? `已更新记忆「${title}」` : `Updated memory "${title}"`,
+    );
   };
 
   const handleConfirmDelete = async (item: MemoryItem) => {
     if (!props.client.memory || busy()) return;
-    await runMutation(() => props.client.memory!.remove(item.id, item.projectCwd), () => {
-      confirmDeleteId.set(null);
-      if (editingId() === item.id) editingId.set(null);
-    }, isZh() ? `已删除记忆「${item.title}」` : `Deleted memory "${item.title}"`);
+    await runMutation(
+      () => props.client.memory!.remove(item.id, item.projectCwd),
+      () => { confirmDeleteId.set(null); if (editingId() === item.id) editingId.set(null); },
+      isZh() ? `已删除记忆「${item.title}」` : `Deleted memory "${item.title}"`,
+    );
   };
 
   const activeScopeProjectCwd = () => {
@@ -277,21 +268,15 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
 
       <View
         testID="memory-workspace"
-        style={{
-          flex: 1, minWidth: 0, backgroundColor: palette().surface,
-          borderRadius: RADIUS.panel, borderWidth: 1, borderColor: palette().border,
-          paddingHorizontal: 18, paddingVertical: 14, gap: 10,
-        }}
+        style={{ flex: 1, minWidth: 0, backgroundColor: "transparent", paddingHorizontal: 8, paddingVertical: 2, gap: 10 }}
       >
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-          <View style={{ gap: 2, flex: 1, minWidth: 160 }}>
-            <Text testID="memory-scope-title" style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink }}>
-              {activeScopeTitle()}
-            </Text>
-          </View>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
+          <Text testID="memory-scope-title" style={{ ...editorialTitleStyle("lg"), color: palette().ink, flex: 1, minWidth: 160 }}>
+            {activeScopeTitle()}
+          </Text>
           <If when={isWide()}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <V2Button testID="memory-groom-open-btn" variant="secondary" size="xs" onPress={() => groomOpen.set(true)}>
+              <V2Button testID="memory-groom-open-btn" variant="ghost" size="xs" onPress={() => groomOpen.set(true)}>
                 {isZh() ? "记忆园艺建议（预览）" : "Groom Suggestions (Preview)"}
               </V2Button>
               <V2Button testID="memory-add-btn" variant="primary" size="xs" onPress={toggleAdding}>
@@ -308,6 +293,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
               value={searchQuery()}
               placeholder={isZh() ? "搜索记忆标题、正文或 host…" : "Filter memory entries or host…"}
               onChange={(e) => searchQuery.set(e.value)}
+              focusVisibleStyle={inputFocusStyle()}
               style={{ ...fieldStyle({ density: "compact" }), flex: 1 }}
             />
             <If when={searchQuery().trim().length > 0}>

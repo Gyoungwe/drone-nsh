@@ -102,6 +102,7 @@ export function SwarmBoardFeed(props: SwarmBoardFeedProps) {
           <View
             style={{
               ...surfaceProps("card"),
+              borderWidth: 1,
               borderRadius: RADIUS.panel,
               overflow: "hidden",
             }}
@@ -130,7 +131,7 @@ export function SwarmBoardFeed(props: SwarmBoardFeedProps) {
                         </If>
 
                         <If when={post().targetIds.length > 0}>
-                          <Text style={{ fontSize: 11.5, color: p().inkSubtle }}>
+                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle }}>
                             {`→ ${post().targetIds.map((t) => t.replace(/^@/, "")).join(", ")}`}
                           </Text>
                         </If>
@@ -149,7 +150,7 @@ export function SwarmBoardFeed(props: SwarmBoardFeedProps) {
                             {receiptStatusLabel(post().kind, isZh())}
                           </Text>
                         </View>
-                        <Text style={{ fontSize: 11.5, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                           {`#${post().seq} · ${formatPostTime(post().createdAt)}`}
                         </Text>
                       </View>

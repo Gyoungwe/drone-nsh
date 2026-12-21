@@ -19,7 +19,7 @@ export {
   type ExpandToggleBadgeProps,
   type ExpandToggleBadgeSize,
 } from "./ExpandToggleBadge";
-export { fieldStyle } from "./fields";
+export { fieldStyle, inputFocusStyle } from "./fields";
 export { splitGraphemes, truncateGraphemes } from "./graphemes";
 export {
   CardFrame,

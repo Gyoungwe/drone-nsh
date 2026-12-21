@@ -155,7 +155,7 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
       >
         <Text
           style={{
-            fontSize: 11.5,
+            fontSize: scaledFontSize(12),
             fontWeight: tab.active ? "600" : "400",
             color: tab.active ? palette().ink : palette().inkMuted,
           }}

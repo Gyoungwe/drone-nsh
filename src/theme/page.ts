@@ -17,7 +17,9 @@ export const PAGE = {
   scrollBottom: 20,
   maxWidth: 1440,
   gap: 14,
-  title: TYPOGRAPHY.fontSize.lg,
+  get title() {
+    return TYPOGRAPHY.fontSize.lg;
+  },
 } as const;
 
 export function pageStyle() {

@@ -62,6 +62,7 @@ export function SwarmOverviewBanner(props: SwarmOverviewBannerProps) {
       testID={props.testID ?? "swarm-overview-banner"}
       style={{
         ...surfaceProps("card"),
+        borderWidth: 1,
         borderRadius: RADIUS.panel,
         paddingHorizontal: 14,
         paddingVertical: 11,
@@ -84,9 +85,7 @@ export function SwarmOverviewBanner(props: SwarmOverviewBannerProps) {
               width: 24,
               height: 24,
               borderRadius: RADIUS.tag,
-              backgroundColor: p().surfaceSubtle,
-              borderWidth: 1,
-              borderColor: p().border,
+              backgroundColor: p().paperTint,
               alignItems: "center",
               justifyContent: "center",
             }}
@@ -275,9 +274,7 @@ export function SwarmOverviewBanner(props: SwarmOverviewBannerProps) {
                   paddingHorizontal: 8,
                   paddingVertical: 3,
                   borderRadius: RADIUS.pill,
-                  backgroundColor: p().surfaceSubtle,
-                  borderWidth: 1,
-                  borderColor: p().border,
+                  backgroundColor: p().paperTint,
                 }}
               >
                 <View

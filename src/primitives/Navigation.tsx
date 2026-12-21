@@ -2,7 +2,7 @@ import { signal, Text, View } from "nsh";
 import { Tab, Tabs, Toggle, ToggleGroup } from "nsh/base";
 import { motionTransition, SlidingIndicator } from "../motion";
 import { formatBadgeCount } from "./Indicators";
-import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../theme";
 
 /** Container border: `onLayout` frames include it, absolute offsets do not. */
 const SEGMENTED_BORDER = 1;
@@ -84,6 +84,7 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
               pressed={isSelected()}
               disabled={opt().disabled}
               onChange={() => props.onChange(opt().value)}
+              focusVisibleStyle={opt().disabled ? undefined : focusRingStyle({ offset: 1 })}
               onLayout={(e) => {
                 const { origin, size } = e.bounds;
                 const prev = frames()[opt().value];
@@ -107,7 +108,7 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
             >
               <Text
                 style={{
-                  fontSize: (props.size ?? "md") === "sm" ? 11 : 12,
+                  fontSize: TYPOGRAPHY.fontSize.xs,
                   fontWeight: isSelected() ? "600" : "500",
                   color: isSelected() ? palette().ink : palette().inkMuted,
                   ...motionTransition("colors", "micro"),
@@ -118,7 +119,7 @@ export function Segmented<T extends string = string>(props: SegmentedProps<T>) {
               <If when={opt().count !== undefined}>
                 <Text
                   style={{
-                    fontSize: 10,
+                    fontSize: TYPOGRAPHY.fontSize.dense,
                     fontVariant: [...TYPOGRAPHY.tabularNums],
                     color: isSelected() ? palette().primary : palette().inkSubtle,
                     opacity: 0.85,
@@ -184,8 +185,10 @@ export function UnderlineTabs<T extends string = string>(props: UnderlineTabsPro
               selected={isSelected()}
               disabled={tab().disabled}
               onPress={() => props.onChange(tab().id)}
+              focusVisibleStyle={tab().disabled ? undefined : focusRingStyle({ offset: 1 })}
               style={{
                 paddingVertical: 8,
+                borderRadius: RADIUS.tag,
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 6,
@@ -194,7 +197,7 @@ export function UnderlineTabs<T extends string = string>(props: UnderlineTabsPro
             >
               <Text
                 style={{
-                  fontSize: 13,
+                  fontSize: TYPOGRAPHY.fontSize.sm,
                   fontWeight: "500",
                   color: isSelected() ? palette().ink : palette().inkMuted,
                 }}
@@ -212,7 +215,7 @@ export function UnderlineTabs<T extends string = string>(props: UnderlineTabsPro
                 >
                   <Text
                     style={{
-                      fontSize: 10,
+                      fontSize: TYPOGRAPHY.fontSize.dense,
                       color: palette().inkMuted,
                       fontVariant: [...TYPOGRAPHY.tabularNums],
                     }}

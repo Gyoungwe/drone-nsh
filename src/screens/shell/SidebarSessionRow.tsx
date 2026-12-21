@@ -154,7 +154,7 @@ export function SidebarSessionRow(props: SidebarSessionRowProps) {
             {props.session.title}
           </Text>
           <If when={props.showCwdSubtitle && Boolean(props.session.cwd)}>
-            <Text style={{ fontSize: 10, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
               {pathTail(props.session.cwd)}
             </Text>
           </If>
@@ -163,7 +163,7 @@ export function SidebarSessionRow(props: SidebarSessionRowProps) {
 
       <View style={{ width: 30, alignItems: "flex-end", justifyContent: "center" }}>
         <If when={!showQuickAction()}>
-          <Text style={{ color: palette().inkSubtle, fontSize: 11, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{sessionAge(props.session.updatedAt)}</Text>
+          <Text style={{ color: palette().inkSubtle, fontSize: TYPOGRAPHY.fontSize.dense, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{sessionAge(props.session.updatedAt)}</Text>
         </If>
         <View style={{ position: "absolute", right: 0, opacity: showQuickAction() ? 1 : 0 }}>
         <V2Button

@@ -14,7 +14,7 @@ import {
   V2Button,
   type UnderlineTabItem,
 } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { editorialTitleStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { SubagentChildView } from "../conversation/SubagentChildView";
 import { ResearchDependencyGraph } from "./ResearchDependencyGraph";
 import { ResearchPlanOverviewSection } from "./ResearchPlanOverviewSection";
@@ -174,8 +174,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                     <Text
                       style={{
-                        fontSize: props.compact ? 14 : 17,
-                        fontWeight: "700",
+                        ...(props.compact ? { fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "700" } : editorialTitleStyle("lg")),
                         color: p().ink,
                         flex: 1,
                         minWidth: 0,
@@ -198,7 +197,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
                     >
                       <View testID="research-plan-live-badge" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                         <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: p().ok }} />
-                        <Text style={{ fontSize: 12, fontWeight: "500", color: p().inkMuted }}>
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: p().inkMuted }}>
                           {isZh() ? "运行中" : "Live"}
                         </Text>
                       </View>

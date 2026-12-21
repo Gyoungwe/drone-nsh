@@ -5,7 +5,7 @@ import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
 import { MetaTag, StatusChip, UiIcon, V2Button } from "../../primitives";
 import { taintLabel } from "./taint-label";
-import { assistantName, palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { assistantName, focusRingStyle, palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import {
   basenamePath,
   buildParamCardRows,
@@ -91,7 +91,7 @@ export function ParameterCardView(props: ParameterCardViewProps) {
       <If
         when={!isolated()}
         else={
-          <Text testID={`param-card-blind-banner-${props.ticket.id}`} style={{ fontSize: 11.5, color: p().info }}>
+          <Text testID={`param-card-blind-banner-${props.ticket.id}`} style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().info }}>
             {isZh() ? "独立核验进行中 · 完成后公开" : "Independent verification in progress"}
           </Text>
         }
@@ -105,7 +105,7 @@ export function ParameterCardView(props: ParameterCardViewProps) {
           </View>
 
           <If when={rows().length === 0}>
-            <Text style={{ fontSize: 11.5, color: p().inkSubtle, paddingHorizontal: 4 }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle, paddingHorizontal: 4 }}>
               {isZh() ? "暂无参数条目" : "No parameter entries"}
             </Text>
           </If>
@@ -297,7 +297,7 @@ export function ResearchTicketRow(props: ResearchTicketRowProps) {
       <If when={Boolean(statusNote())}>
         <Text
           testID={`ticket-reason-${props.ticket.id}`}
-          style={{ fontSize: 11.5, color: props.ticket.status === "blocked" || props.ticket.status === "failed" ? p().destructive : p().warn, numberOfLines: 2, textOverflow: "ellipsis" }}
+          style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: props.ticket.status === "blocked" || props.ticket.status === "failed" ? p().destructive : p().warn, numberOfLines: 2, textOverflow: "ellipsis" }}
         >
           {statusNote()}
         </Text>
@@ -352,6 +352,7 @@ export function ResearchTicketRow(props: ResearchTicketRowProps) {
       <Button
         testID={props.testID ?? `research-ticket-row-${props.ticket.id}`}
         onPress={() => props.onOpenChildSession?.(props.ticket)}
+        focusVisibleStyle={focusRingStyle()}
         style={{ ...cardStyle, ...motionTransition("colors", "micro") }}
         hoverStyle={{ backgroundColor: p().surfaceHover }}
       >

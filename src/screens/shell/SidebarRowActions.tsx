@@ -61,7 +61,7 @@ export function SidebarProjectHeader(props: SidebarProjectHeaderProps) {
         <Text
           style={{
             flex: 1,
-            fontSize: TYPOGRAPHY.fontSize.xs,
+            fontSize: TYPOGRAPHY.fontSize.dense,
             fontWeight: props.containsActive ? "600" : "500",
             color: props.containsActive ? palette().ink : palette().inkMuted,
             numberOfLines: 1,

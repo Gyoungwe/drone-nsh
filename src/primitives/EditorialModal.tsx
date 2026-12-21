@@ -1,9 +1,9 @@
-import { motionAllowed, createSpringMotion, SPRING } from "../motion";
+import { motionAllowed, motionFadeAllowed, createSpringMotion, SPRING } from "../motion";
 import { overlayShadow } from "../theme/overlay";
 import { droneThemePreset } from "../theme";
 import { cleanup, effect, Text, View, type JSX } from "nsh";
 import { Dialog, Sheet } from "nsh/base";
-import { floatingSolid, palette, RADIUS, surfaceProps } from "../theme";
+import { floatingSolid, palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../theme";
 import { V2Button } from "./V2Button";
 
 export interface EditorialModalAction {
@@ -84,7 +84,7 @@ export function EditorialModal(props: EditorialModalProps) {
       autoFocus={true}
       onClose={() => props.restoreFocus?.()}
       closeOnEscape={props.closeOnEscape ?? true}
-      animation={motionAllowed() ? props.animation ?? "fade" : "none"}
+      animation={motionFadeAllowed() ? props.animation ?? "fade" : "none"}
       testID={props.testID}
       backdropTestID={props.backdropTestID}
       onOpenChange={(e) => {
@@ -98,7 +98,7 @@ export function EditorialModal(props: EditorialModalProps) {
       <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
         <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
-            <Text style={{ fontSize: 16, fontWeight: "600", color: palette().ink, flexShrink: 1, minWidth: 0, numberOfLines: 2, textOverflow: "ellipsis" }}>{props.title}</Text>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink, flexShrink: 1, minWidth: 0, numberOfLines: 2, textOverflow: "ellipsis" }}>{props.title}</Text>
             <If when={Boolean(props.badgeText)}>
               <View
                 style={{
@@ -110,7 +110,7 @@ export function EditorialModal(props: EditorialModalProps) {
                   flexShrink: 0,
                 }}
               >
-                <Text testID={props.badgeTestID} style={{ fontSize: 11, color: palette().inkMuted }}>{props.badgeText}</Text>
+                <Text testID={props.badgeTestID} style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{props.badgeText}</Text>
               </View>
             </If>
           </View>

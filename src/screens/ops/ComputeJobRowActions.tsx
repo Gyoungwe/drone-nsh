@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import type { ComputeHost, ComputeJob, DroneClient } from "../../client";
 import { language } from "../../i18n";
 import { UiIcon, V2Button } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { DirectTask } from "./DirectTask";
 import { opsT } from "./strings";
 import { TaskCard } from "./TaskCard";
@@ -51,7 +51,7 @@ export function ComputeJobsSection(props: ComputeJobsSectionProps) {
         }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <Text style={{ fontSize: 12.5, fontWeight: "600", color: palette().ink }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
             {opsT("computeJobsHeading")}
           </Text>
           <View style={{ flexDirection: "row", gap: 4 }}>

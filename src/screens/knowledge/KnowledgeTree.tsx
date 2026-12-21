@@ -1,4 +1,4 @@
-import { fieldStyle } from "../../primitives/fields";
+import { fieldStyle, inputFocusStyle } from "../../primitives/fields";
 import { EmptyState } from "../../primitives/Frames";
 import type { ViewRef } from "nsh";
 import { List, Text, View } from "nsh";
@@ -120,11 +120,10 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
       testID={props.testID ?? "knowledge-tree-pane"}
       style={{
         flex: 1,
-        backgroundColor: palette().surface,
-        borderRadius: RADIUS.panel,
-        borderWidth: 1,
-        borderColor: palette().border,
-        padding: 10,
+        backgroundColor: "transparent",
+        borderRightWidth: 1,
+        borderRightColor: palette().border,
+        paddingRight: 10,
         gap: 8,
       }}
     >
@@ -157,6 +156,7 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
           value={props.searchQuery}
           placeholder={kt("kb.searchPlaceholder")}
           onChange={(e) => props.onSearchChange(e.value)}
+          focusVisibleStyle={inputFocusStyle()}
           style={{ ...fieldStyle({ density: "compact" }), flex: 1 }}
         />
         <If when={isSearching()}>

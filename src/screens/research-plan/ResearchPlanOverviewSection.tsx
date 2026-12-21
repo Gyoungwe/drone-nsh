@@ -7,8 +7,8 @@ import type {
 } from "../../client";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
-import { StatusChip } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { CardFrame, StatusChip, TreeConnector } from "../../primitives";
+import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { MemberCapsule } from "./MemberCapsule";
 import { BlockerDecisionCard, ParameterCardView } from "./ResearchPlanCards";
 import { ResearchPlanCompletedSection } from "./ResearchPlanCompletedSection";
@@ -63,10 +63,17 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
   const isZh = () => language() === "zh";
   const p = () => palette();
   const measuredNarrow = signal<boolean | null>(null);
+  const hoveredStepIdx = signal<number>(-1);
   const narrow = () => props.compact === true || measuredNarrow() === true;
+  const stepPitch = () => (narrow() ? 82 : 66);
 
   const posts = () => props.plan.boardPosts ?? [];
   const runningTickets = () => props.tickets.filter(isRunningStep);
+  const activeStepIndex = () => {
+    const list = runningTickets();
+    const runningIdx = list.findIndex((t) => t.status === "running" || t.status === "claimed");
+    return runningIdx >= 0 ? runningIdx : (list.length > 0 ? 0 : -1);
+  };
   const doneCount = () => props.tickets.filter((t) => t.status === "done").length;
   const inReviewCount = () => runningTickets().filter(isInReviewStep).length;
   const workingMembersCount = () => props.members.filter((m) => m.status === "working").length;
@@ -106,16 +113,15 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
         if (measuredNarrow() !== next) measuredNarrow.set(next);
       }}
     >
-      <View
-        testID="swarm-overview-banner"
-        style={{ ...surfaceProps("card"), borderRadius: RADIUS.panel, paddingHorizontal: 16, paddingVertical: 14, gap: 4 }}
-      >
-        <Text style={{ fontSize: 11, fontWeight: "600", color: p().inkSubtle }}>{isZh() ? "任务目标" : "GOAL"}</Text>
-        <Text testID="swarm-overview-goal" style={{ fontSize: 14.5, fontWeight: "700", color: p().ink, lineHeight: 21 }}>
-          {goalHeadline(props.plan.title, posts(), props.members)}
-        </Text>
-        <Text style={{ fontSize: 12, color: p().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{goalSubtitle()}</Text>
-      </View>
+      <CardFrame testID="swarm-overview-banner" density="compact">
+        <View style={{ gap: 4 }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: p().inkSubtle }}>{isZh() ? "任务目标" : "GOAL"}</Text>
+          <Text testID="swarm-overview-goal" style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "700", color: p().ink, lineHeight: 21 }}>
+            {goalHeadline(props.plan.title, posts(), props.members)}
+          </Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{goalSubtitle()}</Text>
+        </View>
+      </CardFrame>
 
       <If when={pinnedParamCards().length > 0 || pinnedBlockers().length > 0}>
         <View testID="research-plan-pinned-zone" style={{ gap: 8 }}>
@@ -130,19 +136,11 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
         </View>
       </If>
 
-      <View testID="research-plan-ticket-list" style={{ ...surfaceProps("card"), borderRadius: RADIUS.panel, overflow: "hidden" }}>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            paddingHorizontal: 16,
-            paddingVertical: 11,
-          }}
-        >
+      <CardFrame testID="research-plan-ticket-list" density="compact">
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <StepArc alert={false} />
-          <Text style={{ fontSize: 12.5, fontWeight: "700", color: p().ink }}>{isZh() ? "进行中" : "In progress"}</Text>
-          <Text style={{ fontSize: 12, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "700", color: p().ink }}>{isZh() ? "进行中" : "In progress"}</Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
             {String(runningTickets().length)}
           </Text>
         </View>
@@ -150,103 +148,125 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
         <If
           when={runningTickets().length > 0}
           else={
-            <View style={{ paddingHorizontal: 16, paddingVertical: 18, alignItems: "center" }}>
-              <Text style={{ fontSize: 12, color: p().inkSubtle }}>
+            <View style={{ paddingVertical: 14, alignItems: "center" }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle }}>
                 {isZh() ? "当前所有步骤均已执行完毕" : "All steps have completed"}
               </Text>
             </View>
           }
         >
-          <Each of={runningTickets()} key={(t) => t.id}>
-            {(ticket) => {
-              const isolated = () => isBlindDraftIsolated(ticket());
-              const canOpen = () => !isolated() && Boolean(ticket().childSessionId);
-              const alert = () => isAlert(ticket());
+          <View style={{ position: "relative" }}>
+            <TreeConnector
+              testID="swarm-step-branches"
+              depths={runningTickets().map(() => 0)}
+              active={activeStepIndex()}
+              hover={hoveredStepIdx()}
+              pitch={stepPitch()}
+            />
+            <View style={{ paddingLeft: 26 }}>
+              <Each of={runningTickets()} key={(t) => t.id}>
+                {(ticket, idx) => {
+                  const isolated = () => isBlindDraftIsolated(ticket());
+                  const canOpen = () => !isolated() && Boolean(ticket().childSessionId);
+                  const alert = () => isAlert(ticket());
+                  const isActive = () => idx() === activeStepIndex();
 
-              const rowBody = () => (
-                <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 11, flex: 1, minWidth: 0 }}>
-                  <StepArc alert={alert()} />
-                  <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-                    <View
-                      testID={`research-ticket-head-${ticket().id}`}
-                      style={{
-                        flexDirection: narrow() ? "column" : "row",
-                        alignItems: narrow() ? "flex-start" : "center",
-                        justifyContent: "space-between",
-                        gap: narrow() ? 6 : 8,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 13.5,
-                          fontWeight: "600",
-                          color: p().ink,
-                          textAlign: "left",
-                          lineHeight: 19,
-                          textOverflow: "ellipsis",
-                          ...(narrow() ? { numberOfLines: 2, alignSelf: "stretch" as const } : { flex: 1, minWidth: 0, numberOfLines: 1 }),
-                        }}
-                      >
-                        {ticket().title}
-                      </Text>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                        <If when={alert()}>
-                          <StatusChip tone="err">{isZh() ? "需处理" : "Needs you"}</StatusChip>
-                        </If>
-                        <If when={!alert() && isInReviewStep(ticket())}>
-                          <View
-                            testID={isolated() ? `ticket-blind-banner-${ticket().id}` : undefined}
-                            style={{ paddingHorizontal: 8, height: 20, justifyContent: "center", borderRadius: RADIUS.pill, backgroundColor: p().infoSurface }}
+                  const rowBody = () => (
+                    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10, flex: 1, minWidth: 0 }}>
+                      <StepArc alert={alert()} />
+                      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                        <View
+                          testID={`research-ticket-head-${ticket().id}`}
+                          style={{
+                            flexDirection: narrow() ? "column" : "row",
+                            alignItems: narrow() ? "flex-start" : "center",
+                            justifyContent: "space-between",
+                            gap: narrow() ? 4 : 8,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: TYPOGRAPHY.fontSize.sm,
+                              fontWeight: "600",
+                              color: p().ink,
+                              textAlign: "left",
+                              lineHeight: 19,
+                              textOverflow: "ellipsis",
+                              ...(narrow() ? { numberOfLines: 2, alignSelf: "stretch" as const } : { flex: 1, minWidth: 0, numberOfLines: 1 }),
+                            }}
                           >
-                            <Text style={{ fontSize: 11, fontWeight: "500", color: p().info }}>{isZh() ? "核验中" : "In review"}</Text>
+                            {ticket().title}
+                          </Text>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                            <If when={alert()}>
+                              <StatusChip tone="err">{isZh() ? "需处理" : "Needs you"}</StatusChip>
+                            </If>
+                            <If when={!alert() && isInReviewStep(ticket())}>
+                              <View
+                                testID={isolated() ? `ticket-blind-banner-${ticket().id}` : undefined}
+                                style={{ paddingHorizontal: 8, height: 20, justifyContent: "center", borderRadius: RADIUS.pill, backgroundColor: p().infoSurface }}
+                              >
+                                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: p().info }}>{isZh() ? "核验中" : "In review"}</Text>
+                              </View>
+                            </If>
+                            <MemberCapsule memberId={ticket().assigneeBotId} />
                           </View>
-                        </If>
-                        <MemberCapsule memberId={ticket().assigneeBotId} />
+                        </View>
+                        <Text
+                          testID={`research-ticket-subtitle-${ticket().id}`}
+                          style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkMuted, lineHeight: 17, numberOfLines: 1, textOverflow: "ellipsis", textAlign: "left" }}
+                        >
+                          {subtitleFor(ticket())}
+                        </Text>
                       </View>
                     </View>
-                    <Text
-                      testID={`research-ticket-subtitle-${ticket().id}`}
-                      style={{ fontSize: 12, color: p().inkMuted, lineHeight: 18, numberOfLines: 2, textOverflow: "ellipsis", textAlign: "left" }}
+                  );
+
+                  const rowStyle = () => ({
+                    height: stepPitch(),
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    borderRadius: RADIUS.control,
+                    backgroundColor: isActive() ? p().paperTint : "transparent",
+                    justifyContent: "center" as const,
+                    alignItems: "stretch" as const,
+                  });
+
+                  return (
+                    <If
+                      when={canOpen()}
+                      else={
+                        <View
+                          testID={`research-ticket-row-${ticket().id}`}
+                          onMouseEnter={() => hoveredStepIdx.set(idx())}
+                          onMouseLeave={() => { if (hoveredStepIdx() === idx()) hoveredStepIdx.set(-1); }}
+                          style={rowStyle()}
+                        >
+                          {rowBody()}
+                        </View>
+                      }
                     >
-                      {subtitleFor(ticket())}
-                    </Text>
-                  </View>
-                </View>
-              );
-
-              const rowStyle = {
-                paddingHorizontal: 16,
-                paddingVertical: 12,
-                borderTopWidth: 1,
-                borderTopColor: p().border,
-                alignItems: "stretch" as const,
-              };
-
-              return (
-                <If
-                  when={canOpen()}
-                  else={
-                    <View testID={`research-ticket-row-${ticket().id}`} style={rowStyle}>
-                      {rowBody()}
-                    </View>
-                  }
-                >
-                  <Button
-                    testID={`research-ticket-row-${ticket().id}`}
-                    accessibilityLabel={isZh() ? `打开「${ticket().title}」的对话` : `Open conversation for ${ticket().title}`}
-                    onPress={() => props.onOpenChildSession(ticket())}
-                    style={{ ...rowStyle, ...motionTransition("colors", "micro") }}
-                    hoverStyle={{ backgroundColor: p().surfaceHover }}
-                    activeStyle={{ backgroundColor: p().surfaceSubtle }}
-                  >
-                    {rowBody()}
-                  </Button>
-                </If>
-              );
-            }}
-          </Each>
+                      <Button
+                        testID={`research-ticket-row-${ticket().id}`}
+                        accessibilityLabel={isZh() ? `打开「${ticket().title}」的对话` : `Open conversation for ${ticket().title}`}
+                        onPress={() => props.onOpenChildSession(ticket())}
+                        onMouseEnter={() => hoveredStepIdx.set(idx())}
+                        onMouseLeave={() => { if (hoveredStepIdx() === idx()) hoveredStepIdx.set(-1); }}
+                        focusVisibleStyle={focusRingStyle()}
+                        style={{ ...rowStyle(), ...motionTransition("colors", "micro") }}
+                        hoverStyle={{ backgroundColor: p().paperTint }}
+                        activeStyle={{ backgroundColor: p().surfaceSubtle }}
+                      >
+                        {rowBody()}
+                      </Button>
+                    </If>
+                  );
+                }}
+              </Each>
+            </View>
+          </View>
         </If>
-      </View>
+      </CardFrame>
 
       <ResearchPlanCompletedSection
         tickets={props.tickets}

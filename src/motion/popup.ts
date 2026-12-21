@@ -1,9 +1,17 @@
 import type { ViewStyle } from "nsh";
-import { motionAllowed } from "./env";
+import { motionPreference } from "./env";
 import { DURATION, EASING } from "./tokens";
 
 export function popupTransition(exit = false): ViewStyle {
-  if (!motionAllowed()) return {};
+  const mode = motionPreference();
+  if (mode === "instant") return {};
+  if (mode === "reduced") {
+    return {
+      transitionProperty: "opacity",
+      transitionDuration: DURATION.micro,
+      transitionTimingFunction: "ease-out",
+    };
+  }
   return {
     transitionProperty: "opacity, transform",
     transitionDuration: exit ? DURATION.micro : DURATION.standard,
@@ -12,11 +20,15 @@ export function popupTransition(exit = false): ViewStyle {
 }
 
 export function popupStart(dy = -4): ViewStyle | undefined {
-  return motionAllowed() ? { opacity: 0, transform: [{ translateY: dy }, { scale: 0.96 }] } : undefined;
+  const mode = motionPreference();
+  if (mode === "instant") return undefined;
+  if (mode === "reduced") return { opacity: 0 };
+  return { opacity: 0, transform: [{ translateY: dy }, { scale: 0.96 }] };
 }
 
 export function popupEnd(): ViewStyle | undefined {
-  return motionAllowed()
-    ? { opacity: 0, transform: [{ translateY: 0 }, { scale: 0.98 }], ...popupTransition(true) }
-    : undefined;
+  const mode = motionPreference();
+  if (mode === "instant") return undefined;
+  if (mode === "reduced") return { opacity: 0, ...popupTransition(true) };
+  return { opacity: 0, transform: [{ translateY: 0 }, { scale: 0.98 }], ...popupTransition(true) };
 }

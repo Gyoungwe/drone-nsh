@@ -4,7 +4,7 @@ import type { ResearchTicketSnapshot } from "../../client";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
 import { UiIcon } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { focusRingStyle, palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { MemberCapsule } from "./MemberCapsule";
 import { isBlindDraftIsolated } from "./research-plan-helpers";
 
@@ -50,12 +50,13 @@ export function ResearchPlanCompletedSection(props: ResearchPlanCompletedSection
   const allDone = () => total() > 0 && doneCount() === total();
 
   return (
-    <View style={{ ...surfaceProps("card"), borderRadius: RADIUS.panel, overflow: "hidden" }}>
+    <View style={{ ...surfaceProps("card"), borderWidth: 1, borderRadius: RADIUS.panel, overflow: "hidden" }}>
       <Button
         testID="research-plan-completed-toggle"
         selected={expanded()}
         disabled={settled().length === 0}
         onPress={() => expanded.update((v) => !v)}
+        focusVisibleStyle={focusRingStyle()}
         style={{
           paddingHorizontal: 16,
           paddingVertical: 12,
@@ -86,7 +87,7 @@ export function ResearchPlanCompletedSection(props: ResearchPlanCompletedSection
           >
             <DoneRing />
           </If>
-          <Text style={{ fontSize: 12.5, fontWeight: "600", color: p().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: p().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
             {isZh() ? `${doneCount()} / ${total()} 项步骤已完成` : `${doneCount()} of ${total()} steps done`}
           </Text>
         </View>
@@ -143,7 +144,7 @@ export function ResearchPlanCompletedSection(props: ResearchPlanCompletedSection
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                     <Text
                       style={{
-                        fontSize: 12.5,
+                        fontSize: TYPOGRAPHY.fontSize.sm,
                         fontWeight: "600",
                         color: ticket().status === "invalidated" ? p().inkSubtle : p().ink,
                         flex: 1,
@@ -157,7 +158,7 @@ export function ResearchPlanCompletedSection(props: ResearchPlanCompletedSection
                     <MemberCapsule memberId={ticket().assigneeBotId} />
                   </View>
                   <If when={!isBlindDraftIsolated(ticket()) && Boolean(ticket().summary)}>
-                    <Text style={{ fontSize: 11.5, color: p().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
                       {ticket().summary ?? ""}
                     </Text>
                   </If>

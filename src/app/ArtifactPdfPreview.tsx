@@ -179,7 +179,7 @@ export function ArtifactPdfPreview(props: ArtifactPdfPreviewProps) {
               ? "PDF 文档可直接点击下方按钮使用系统预览或默认阅读器打开完整阅读。"
               : "Open this PDF with your system Preview or default PDF viewer."}
           </Text>
-          <Text style={{ fontSize: 10.5, fontFamily: "monospace", color: palette().inkSubtle }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}>
             {props.path}
           </Text>
           <View style={{ flexDirection: "row", paddingTop: 4 }}>

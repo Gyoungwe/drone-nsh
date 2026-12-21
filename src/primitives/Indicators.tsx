@@ -1,7 +1,7 @@
 import { Text, View, type JSX } from "nsh";
 import { Button, Toggle, ToggleGroup } from "nsh/base";
 import { motionTransition } from "../motion";
-import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../theme";
 
 export type StatusTone = "ok" | "idle" | "err" | "working" | "warn";
 
@@ -51,7 +51,7 @@ export function StatusChip(props: StatusChipProps) {
       />
       <Text
         style={{
-          fontSize: 11,
+          fontSize: TYPOGRAPHY.fontSize.xs,
           color: props.tone === "err" ? palette().destructive : palette().inkMuted,
         }}
       >
@@ -114,11 +114,12 @@ export function FilterPillGroup(props: FilterPillGroupProps) {
               ...motionTransition("transform", "micro"),
             }}
             activeStyle={item().disabled ? undefined : { transform: [{ scale: 0.97 }] }}
+            focusVisibleStyle={item().disabled ? undefined : focusRingStyle()}
             hoverStyle={!item().disabled && !item().active ? { backgroundColor: palette().surfaceHover } : undefined}
           >
             <Text
               style={{
-                fontSize: 11,
+                fontSize: TYPOGRAPHY.fontSize.xs,
                 fontWeight: "500",
                 color: item().active ? palette().primaryForeground : palette().inkMuted,
               }}
@@ -128,7 +129,7 @@ export function FilterPillGroup(props: FilterPillGroupProps) {
             <If when={item().count !== undefined}>
               <Text
                 style={{
-                  fontSize: 10,
+                  fontSize: TYPOGRAPHY.fontSize.dense,
                   fontVariant: [...TYPOGRAPHY.tabularNums],
                   color: item().active ? palette().primaryForeground : palette().inkSubtle,
                 }}
@@ -178,13 +179,14 @@ export function ActionChip(props: ActionChipProps) {
         ...motionTransition("transform", "micro"),
       }}
       activeStyle={props.disabled ? undefined : { transform: [{ scale: 0.97 }] }}
+      focusVisibleStyle={props.disabled ? undefined : focusRingStyle()}
       hoverStyle={props.disabled ? undefined : { backgroundColor: palette().surfaceHover }}
     >
       {props.icon}
-      <Text style={{ fontSize: 11, fontWeight: "500", color: palette().ink }}>{props.label}</Text>
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().ink }}>{props.label}</Text>
       {props.trailing}
       <If when={Boolean(props.caret)}>
-        <Text style={{ fontSize: 9, color: palette().inkSubtle }}>▾</Text>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>▾</Text>
       </If>
     </Button>
   );
@@ -232,7 +234,7 @@ export function MetaTag(props: MetaTagProps) {
     >
       <Text
         style={{
-          fontSize: 11,
+          fontSize: TYPOGRAPHY.fontSize.xs,
           fontVariant: [...TYPOGRAPHY.tabularNums],
           color: textColor(),
         }}
@@ -244,7 +246,13 @@ export function MetaTag(props: MetaTagProps) {
 
   if (props.onPress) {
     return (
-      <Button testID={props.testID} onPress={props.onPress} style={{ flexShrink: 0, ...motionTransition("transform", "micro") }} activeStyle={{ transform: [{ scale: 0.96 }] }}>
+      <Button
+        testID={props.testID}
+        onPress={props.onPress}
+        focusVisibleStyle={focusRingStyle()}
+        style={{ flexShrink: 0, borderRadius: RADIUS.tag, ...motionTransition("transform", "micro") }}
+        activeStyle={{ transform: [{ scale: 0.96 }] }}
+      >
         {inner}
       </Button>
     );
@@ -290,7 +298,7 @@ export function CountBadge(props: CountBadgeProps) {
     >
       <Text
         style={{
-          fontSize: 10,
+          fontSize: TYPOGRAPHY.fontSize.dense,
           fontWeight: "600",
           fontVariant: [...TYPOGRAPHY.tabularNums],
           color: isWarn() ? palette().warn : palette().inkMuted,
