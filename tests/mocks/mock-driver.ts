@@ -3486,6 +3486,11 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       async check(): Promise<UpdateCheckResult> {
         const checkedAt = new Date().toISOString();
         const channel = updateStatus.channel ?? "stable";
+        const isWin = updateStatus.installMethod === "windows-portable";
+        const defaultReleaseUrl = `https://github.com/Gyoungwe/Drone/releases/tag/v0.40.1`;
+        const defaultDownloadUrl = isWin
+          ? `https://github.com/Gyoungwe/Drone/releases/download/v0.40.1/Drone-0.40.1-windows-x64.zip`
+          : `https://github.com/Gyoungwe/Drone/releases/download/v0.40.1/Drone-0.40.1-macOS-arm64.dmg`;
         if (channel === "rolling") {
           const latestSeq = 42;
           const latestCommitSha = "a8f3c19e2d4b";
@@ -3507,6 +3512,10 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
             latestSeq,
             latestCommitSha,
             hasUiBundle: true,
+            minShellVersion: updateStatus.shellVersion,
+            shellUpgradeRequired: false,
+            releaseUrl: "https://github.com/Gyoungwe/Drone/releases/tag/hot-latest",
+            downloadUrl: null,
           };
           updateStatus = { ...updateStatus, lastCheckedAt: checkedAt, lastResult: result };
           return { ...result };
@@ -3530,6 +3539,10 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           latestSeq: null,
           latestCommitSha: null,
           hasUiBundle: false,
+          minShellVersion: updateStatus.shellVersion,
+          shellUpgradeRequired: false,
+          releaseUrl: defaultReleaseUrl,
+          downloadUrl: updateAvailable ? defaultDownloadUrl : null,
         };
         updateStatus = { ...updateStatus, lastCheckedAt: checkedAt, lastResult: result };
         return { ...result };

@@ -113,6 +113,15 @@ export interface UpdateCheckDetailsBoxProps {
 export function UpdateCheckDetailsBox(props: UpdateCheckDetailsBoxProps) {
   const shortSha = () => formatShortSha(props.result.latestCommitSha);
   const isRolling = () => props.result.channel === "rolling";
+  const reasonText = () => {
+    if (props.result.reason?.trim()) return props.result.reason.trim();
+    if (!props.result.verified) {
+      return props.isZh
+        ? "签名校验未通过，出于安全考虑已禁用一键热更新，请稍后重试检查或前往官方发布页下载安装包。"
+        : "Signature verification failed; one-click hot update is disabled for safety. Retry or download from the official release page.";
+    }
+    return null;
+  };
 
   return (
     <View
@@ -126,7 +135,7 @@ export function UpdateCheckDetailsBox(props: UpdateCheckDetailsBoxProps) {
             : `${props.isZh ? "最新版本" : "Latest"} ${formatUpdateVersion(props.result.latestVersion)}`}
         </Text>
         <StatusChip testID="updates-verify-chip" tone={props.result.verified ? "ok" : "warn"}>
-          {props.result.verified ? (props.isZh ? "Ed25519 已验签" : "Ed25519 Verified") : (props.isZh ? "未验签警告" : "Unverified")}
+          {props.result.verified ? (props.isZh ? "签名已验证" : "Signature verified") : (props.isZh ? "未验签警告" : "Unverified")}
         </StatusChip>
         <If when={Boolean(shortSha())}>
           <Text testID="updates-latest-sha" style={metaText()}>{`· ${shortSha()!}`}</Text>
@@ -136,13 +145,20 @@ export function UpdateCheckDetailsBox(props: UpdateCheckDetailsBoxProps) {
             {props.isZh ? "· 含 UI + 后端" : "· UI + Backend"}
           </Text>
         </If>
+        <If when={Boolean(props.result.minShellVersion && !props.result.hotUpdateAvailable && props.result.verified)}>
+          <Text testID="updates-min-shell" style={metaText()}>
+            {props.isZh
+              ? `· 最低客户端 ${formatUpdateVersion(props.result.minShellVersion)}`
+              : `· Requires ${formatUpdateVersion(props.result.minShellVersion)}`}
+          </Text>
+        </If>
         <If when={Boolean(props.result.assetBytes)}>
           <Text style={metaText()}>{`· ${formatBytes(props.result.assetBytes ?? undefined)}`}</Text>
         </If>
       </View>
-      <If when={Boolean(props.result.reason)}>
+      <If when={Boolean(reasonText())}>
         <Text testID="updates-check-reason" style={{ fontSize: 12, color: palette().warn, lineHeight: 18 }}>
-          {props.result.reason}
+          {reasonText()!}
         </Text>
       </If>
       <If when={Boolean(props.result.releaseNotes)}>
@@ -154,6 +170,8 @@ export function UpdateCheckDetailsBox(props: UpdateCheckDetailsBoxProps) {
 
 export interface UpdateActivityLogsProps {
   readonly hotRunning: boolean;
+  readonly brewRunning?: boolean;
+  readonly isZh?: boolean;
   readonly progress: UpdateProgressEvent | null;
   readonly hotResult: HotUpdateApplyResult | null;
   readonly brewResult: HomebrewUpgradeResult | null;
@@ -164,35 +182,52 @@ export function UpdateActivityLogs(props: UpdateActivityLogsProps) {
     const r = props.brewResult;
     return r ? [r.stdout, r.stderr].filter((s) => Boolean(s && s.trim())).join("\n").trim() : "";
   };
+  const showProgress = () =>
+    props.hotRunning ||
+    Boolean(props.brewRunning) ||
+    (props.progress !== null && props.progress.stage !== "done" && props.progress.stage !== "error");
+  const progressMessage = () => {
+    if (props.progress) return props.progress.message;
+    if (props.brewRunning) {
+      return (props.isZh ?? true)
+        ? "正在通过 Homebrew 下载并升级客户端，请稍候…"
+        : "Upgrading client via Homebrew, please wait...";
+    }
+    return null;
+  };
+  const hotLogLines = () => {
+    const lines = [...(props.hotResult?.steps ?? [])];
+    if (props.hotResult?.activeSlot) {
+      lines.push(`slot: ${props.hotResult.activeSlot}`);
+    }
+    return lines;
+  };
 
   return (
     <>
-      <If
-        when={
-          props.hotRunning ||
-          (props.progress !== null && props.progress.stage !== "done" && props.progress.stage !== "error")
-        }
-      >
+      <If when={showProgress()}>
         <View testID="updates-progress-box" style={{ gap: 6 }}>
           <HorizonStreamBar
             active={true}
             progress={props.progress ? clampPct(props.progress.percent) / 100 : undefined}
             height={2}
           />
-          <If when={props.progress !== null}>
+          <If when={Boolean(progressMessage())}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-              <Text style={{ fontSize: 11, color: palette().inkMuted }}>{props.progress!.message}</Text>
-              <Text style={{ fontSize: 11, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                {`${clampPct(props.progress!.percent)}%`}
-              </Text>
+              <Text style={{ fontSize: 11, color: palette().inkMuted }}>{progressMessage()!}</Text>
+              <If when={props.progress !== null}>
+                <Text style={{ fontSize: 11, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                  {`${clampPct(props.progress!.percent)}%`}
+                </Text>
+              </If>
             </View>
           </If>
         </View>
       </If>
 
-      <If when={Boolean(props.hotResult?.steps?.length)}>
+      <If when={hotLogLines().length > 0}>
         <View testID="updates-hot-steps" style={updateCodeBoxStyle()}>
-          <Each of={props.hotResult!.steps} key="index">
+          <Each of={hotLogLines()} key="index">
             {(step) => (
               <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkMuted }}>{`• ${step()}`}</Text>
             )}

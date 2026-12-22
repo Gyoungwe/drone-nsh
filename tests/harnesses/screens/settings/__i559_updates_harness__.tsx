@@ -1,0 +1,227 @@
+import { host, mount, View } from "nsh";
+import { type InstallMethod, type UpdateCheckResult } from "../../../../src/client";
+import { setLanguage, type Language } from "../../../../src/i18n";
+import { V2Button } from "../../../../src/primitives";
+import { applyDroneTheme, palette, setDroneThemePreset, type DroneThemePreset } from "../../../../src/theme";
+import { ExtensionsSettingsScreen } from "../../../../src/screens/settings/ExtensionsSettingsScreen";
+import { createMockFixtureDriver } from "../../../mocks";
+
+export type I559Scenario =
+  | "hot-ready"
+  | "ui-skipped"
+  | "old-shell-brew"
+  | "old-shell-dmg"
+  | "old-shell-win"
+  | "unsafe-url"
+  | "check-reason-no-update"
+  | "status-fail-recover"
+  | "unverified"
+  | "brew-slow"
+  | "restart-fail";
+
+export default function I559UpdatesHarness() {
+  const params = (host.params ?? {}) as {
+    scenario?: I559Scenario;
+    theme?: DroneThemePreset;
+    language?: Language;
+    installMethod?: InstallMethod;
+  };
+  applyDroneTheme();
+  if (params.theme) {
+    setDroneThemePreset(params.theme, { persist: false });
+  }
+  setLanguage(params.language ?? "zh");
+
+  const scenario = params.scenario ?? "hot-ready";
+  const client = createMockFixtureDriver({ streamChunkDelayMs: 5 });
+  const baseUpdates = client.updates!;
+
+  const installMethod: InstallMethod =
+    params.installMethod ??
+    (scenario === "old-shell-win"
+      ? "windows-portable"
+      : scenario === "old-shell-dmg" || scenario === "unsafe-url"
+        ? "dmg-portable"
+        : "homebrew-cask");
+  const homebrewAvailable = installMethod === "homebrew-cask";
+
+  let statusCalls = 0;
+  let resolveSlowBrew: (() => void) | null = null;
+
+  const updatesApi: NonNullable<typeof client.updates> = {
+    ...baseUpdates,
+    async status() {
+      statusCalls += 1;
+      if (scenario === "status-fail-recover" && statusCalls === 1) {
+        throw new Error("ENOTFOUND update server unreachable");
+      }
+      const base = await baseUpdates.status();
+      const shellVersion =
+        scenario === "old-shell-brew" || scenario === "old-shell-dmg" || scenario === "old-shell-win" || scenario === "unsafe-url"
+          ? "0.42.0"
+          : "0.42.1";
+      const lastResult: UpdateCheckResult | null =
+        scenario === "hot-ready"
+          ? {
+              currentVersion: "0.42.1",
+              latestVersion: "0.42.1",
+              updateAvailable: true,
+              hotUpdateAvailable: true,
+              homebrewUpgradeAvailable: false,
+              installMethod,
+              releaseNotes: "rolling #56 (c4e91a2): 优化关于页更新提示与冷壳升级引导，验证签名后一键重启生效。",
+              assetBytes: 18_200_000,
+              verified: true,
+              checkedAt: "2026-12-22T00:05:00.000Z",
+              channel: "rolling",
+              latestSeq: 56,
+              latestCommitSha: "c4e91a2b3d4e",
+              hasUiBundle: true,
+              minShellVersion: "0.42.1",
+              shellUpgradeRequired: false,
+              releaseUrl: "https://github.com/Gyoungwe/Drone/releases/tag/hot-latest",
+              downloadUrl: null,
+            }
+          : scenario === "old-shell-brew" || scenario === "old-shell-dmg" || scenario === "old-shell-win" || scenario === "unsafe-url"
+            ? {
+                currentVersion: "0.42.0",
+                latestVersion: "0.42.1",
+                updateAvailable: true,
+                hotUpdateAvailable: false,
+                homebrewUpgradeAvailable: homebrewAvailable,
+                installMethod,
+                releaseNotes: "v0.42.1: 升级底层运行环境，修复 Windows/macOS 热更新回滚边界与字体渲染细节。",
+                assetBytes: 94_500_000,
+                verified: true,
+                checkedAt: "2026-12-22T00:05:00.000Z",
+                channel: "stable",
+                minShellVersion: "0.42.1",
+                shellUpgradeRequired: true,
+                releaseUrl:
+                  scenario === "unsafe-url"
+                    ? "https://evil.example/fake-release"
+                    : "https://github.com/Gyoungwe/Drone/releases/tag/v0.42.1",
+                downloadUrl:
+                  scenario === "unsafe-url"
+                    ? "https://evil.example/Drone-0.42.1.dmg"
+                    : installMethod === "windows-portable"
+                      ? "https://github.com/Gyoungwe/Drone/releases/download/v0.42.1/Drone-0.42.1-windows-x64.zip"
+                      : "https://github.com/Gyoungwe/Drone/releases/download/v0.42.1/Drone-0.42.1-macOS-arm64.dmg",
+              }
+            : null;
+      return {
+        ...base,
+        currentVersion: shellVersion,
+        shellVersion,
+        installMethod,
+        homebrewAvailable,
+        channel: scenario === "hot-ready" ? "rolling" : base.channel,
+        activeSeq: scenario === "hot-ready" ? 55 : base.activeSeq,
+        lastCheckedAt: lastResult?.checkedAt ?? base.lastCheckedAt,
+        lastResult,
+      };
+    },
+    async check() {
+      const checkedAt = "2026-12-22T00:06:00.000Z";
+      if (scenario === "check-reason-no-update") {
+        return {
+          currentVersion: "0.42.1",
+          latestVersion: "0.42.1",
+          updateAvailable: false,
+          hotUpdateAvailable: false,
+          homebrewUpgradeAvailable: false,
+          installMethod,
+          releaseNotes: "",
+          assetBytes: null,
+          verified: true,
+          reason: "GitHub API rate limit exceeded (403)",
+          checkedAt,
+        };
+      }
+      if (scenario === "unverified") {
+        return {
+          currentVersion: "0.42.1",
+          latestVersion: "0.42.2",
+          updateAvailable: true,
+          hotUpdateAvailable: true,
+          homebrewUpgradeAvailable: false,
+          installMethod,
+          releaseNotes: "Unsigned preview",
+          assetBytes: 12_000_000,
+          verified: false,
+          checkedAt,
+        };
+      }
+      if (scenario === "old-shell-brew" || scenario === "old-shell-dmg" || scenario === "old-shell-win" || scenario === "unsafe-url") {
+        const snap = await updatesApi.status();
+        return snap.lastResult!;
+      }
+      return baseUpdates.check();
+    },
+    async applyHotUpdate() {
+      const res = await baseUpdates.applyHotUpdate();
+      if (scenario === "ui-skipped") {
+        return {
+          ...res,
+          uiApplied: false,
+          uiSkippedReason: "bundle.nshc locked by active session",
+          status: {
+            ...res.status,
+            // Deliberately return stale hotUpdateAvailable to verify UI clears it.
+            lastResult: res.status.lastResult
+              ? { ...res.status.lastResult, updateAvailable: true, hotUpdateAvailable: true }
+              : null,
+          },
+        };
+      }
+      return res;
+    },
+    async upgradeHomebrew() {
+      if (scenario === "brew-slow") {
+        await new Promise<void>((r) => {
+          resolveSlowBrew = r;
+        });
+      }
+      return baseUpdates.upgradeHomebrew();
+    },
+    async restartApp() {
+      if (scenario === "restart-fail") {
+        return {
+          ok: false,
+          method: "unsupported" as const,
+          message: "当前环境不支持自动重启，请手动重启应用生效。",
+          reason: "DRONE_APP_EXEC_PATH missing",
+        };
+      }
+      return baseUpdates.restartApp();
+    },
+  };
+
+  const wrappedClient = { ...client, updates: updatesApi };
+
+  return (
+    <View style={{ flex: 1, backgroundColor: palette().canvas }}>
+      <If when={scenario === "brew-slow"}>
+        <V2Button
+          testID="i559-finish-brew-btn"
+          variant="secondary"
+          size="xs"
+          onPress={() => {
+            resolveSlowBrew?.();
+            resolveSlowBrew = null;
+          }}
+        >
+          Finish Brew
+        </V2Button>
+      </If>
+      <ExtensionsSettingsScreen
+        testID="screen-settings"
+        client={wrappedClient}
+        connectionState="connected"
+        activeTab="about"
+      />
+    </View>
+  );
+}
+
+mount(I559UpdatesHarness);

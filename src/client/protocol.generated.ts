@@ -347,6 +347,10 @@ export interface UpdateCheckResult {
 	readonly latestSeq?: number | null;
 	readonly latestCommitSha?: string | null;
 	readonly hasUiBundle?: boolean;
+	readonly minShellVersion?: string | null;
+	readonly shellUpgradeRequired?: boolean;
+	readonly releaseUrl?: string | null;
+	readonly downloadUrl?: string | null;
 }
 
 export interface UpdateStatusSnapshot {

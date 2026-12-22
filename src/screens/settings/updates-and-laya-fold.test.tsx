@@ -67,21 +67,21 @@ describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
     expect(app.shows("id:updates-upgrade-brew-btn")).toBe(true);
     expect(app.shows("id:updates-apply-hot-btn")).toBe(false);
 
-    // 1. Check for updates -> shows Ed25519 Verified + v0.40.1 + hot update button
+    // 1. Check for updates -> shows verified signature + v0.40.1 + hot update button
     await app.press("id:updates-check-btn");
     await app.waitFor("id:updates-check-details");
     await app.waitFor("id:updates-apply-hot-btn");
     const afterCheck = app.texts().join("\n");
     expect(afterCheck).toContain("v0.40.1");
-    expect(afterCheck).toContain("Ed25519 已验签");
+    expect(afterCheck).toContain("签名已验证");
 
-    // 2. Apply signed hot update -> version switches to v0.40.1 & slot-b + banner
+    // 2. Apply signed hot update -> version switches to v0.40.1 & banner (slot stays in detail log)
     await app.press("id:updates-apply-hot-btn");
     await app.waitFor("id:updates-hot-steps");
     await app.waitFor("id:updates-banner");
     const afterHot = app.texts().join("\n");
-    expect(afterHot).toContain("热更新已切换至 v0.40.1 · 槽位 slot-b");
-    expect(afterHot).toContain("槽位 slot-b");
+    expect(afterHot).toContain("热更新已切换至 v0.40.1");
+    expect(afterHot).toContain("slot: slot-b");
 
     // 3. Upgrade via Homebrew -> shows command output and success banner
     await app.press("id:updates-upgrade-brew-btn");
