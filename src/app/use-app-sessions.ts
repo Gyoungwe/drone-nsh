@@ -75,7 +75,7 @@ export function createAppSessionActions(
     }
   };
 
-  const openSession = (sessionId: string) => {
+  const openSession = (sessionId: string, options?: { readonly keepRoute?: boolean }) => {
     if (state.leavingBlocked()) return;
     sync.resetStreamContextFlag();
     const prev = state.route();
@@ -91,7 +91,8 @@ export function createAppSessionActions(
         state.contextUsage.set(sync.createEmptyContextUsage(state.models(), found?.model || state.selectedModelId()));
       }
       if (found) { state.activeBot.set(found.botId); if (targetCwd) state.activeCwd.set(targetCwd); }
-      state.route.set("conversation"); state.inspectorOpen.set(true);
+      if (!options?.keepRoute) state.route.set("conversation");
+      state.inspectorOpen.set(true);
     });
     const cur = state.client();
     if (prev !== "conversation") trackUsageEvent(cur, "ui", "screen:chat");

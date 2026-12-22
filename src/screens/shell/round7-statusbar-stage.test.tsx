@@ -151,7 +151,8 @@ test("status bar: 终端 moved right, then 主机 · 任务辅助 · 中 / EN; e
 test("pure terminal mode: split a terminal under 首页, close 首页 from its tab menu, sidebar 首页 brings it back", async () => {
   const app = await open(APP, { width: 1440, height: 900, platform: "macos" });
   await app.waitFor("id:screen-home");
-  await app.rightClick("id:dock-corner-menu-zone-stage");
+  await app.waitFor("id:dock-tab-stage");
+  await app.rightClick("id:dock-tab-stage");
   await app.press("向下分屏");
   await app.waitFor("id:terminal-tab-strip");
   await app.waitFor("id:dock-tab-stage");

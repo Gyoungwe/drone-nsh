@@ -23,7 +23,7 @@ import {
 import { SidebarModals } from "./SidebarModals";
 import { buildSidebarProjectMenuGroups, revealProjectDirectory, SidebarProjectList } from "./SidebarProjectList";
 import { SidebarSettingsButton } from "./SidebarSettingsButton";
-import { SidebarToggleButton } from "./CenterTitleStrip";
+import { SidebarToggleButton } from "./sidebar-toggle-button";
 import { shellStr } from "./strings";
 import { workbenchWindowRegistry } from "./workbench-window-registry";
 

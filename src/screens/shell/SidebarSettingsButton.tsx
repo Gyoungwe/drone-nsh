@@ -83,7 +83,7 @@ export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
             justifyContent: "center",
           }}
         >
-          <UiIcon name="settings" size={15} color={props.active ? palette().accent : palette().inkMuted} strokeWidth={1.6} />
+          <UiIcon testID="sidebar-settings-gear-icon" name="settings" size={15} color={props.active ? palette().accent : palette().inkMuted} strokeWidth={1.6} />
         </View>
         <If when={!isRail()}>
           <Text

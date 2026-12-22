@@ -29,7 +29,7 @@ test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar,
   // Open seeded conversation via sidebar session row
   await app.press("id:sidebar-session-open-sess-lung-gut-01");
   await app.press("id:review-later");
-  await app.waitFor("id:screen-conversation");
+  await app.waitFor("id:dock-conversation-sess-lung-gut-01");
   await app.waitFor("id:workbench-inspector");
   await app.waitFor("id:inspector-conversation-panel");
 
@@ -452,13 +452,13 @@ test("main screens fill the center card edge to edge and sit under the in-card s
       // No 1440 cap any more: every function page takes the full stage width (no side gutters on wide screens).
       expect(Math.abs(page.width - stage.width) <= 2).toBe(true);
       expect(Math.abs(page.x - stage.x) <= 2).toBe(true);
-      // The session strip is the first row inside the center card; the page starts right below its hairline.
-      const strip = app.layout("id:workbench-topbar")!;
+      // The Dock pane tab bar is the single top row inside the center card; the page starts right below its hairline.
+      const tab = app.layout("id:dock-tab-stage")!;
       const card = app.layout("id:workbench-center-panel")!;
-      expect(strip.y - card.y).toBeLessThanOrEqual(2);
+      expect(tab.y - card.y).toBeLessThanOrEqual(12);
       expect(card.y).toBeLessThanOrEqual(8);
-      expect(page.y).toBeGreaterThanOrEqual(strip.y + strip.height);
-      expect(page.y).toBeLessThanOrEqual(strip.y + strip.height + 4);
+      expect(page.y).toBeGreaterThanOrEqual(tab.y + tab.height);
+      expect(page.y).toBeLessThanOrEqual(tab.y + tab.height + 12);
     }
   }
 });

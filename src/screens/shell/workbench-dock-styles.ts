@@ -5,20 +5,22 @@ import { palette, panelCardStyle, RADIUS } from "../../theme";
 
 export const ICON_RAIL_WIDTH = 52;
 export const DOCK_GAP = 8;
-export const DOCK_TAB_BAR_HEIGHT = 30;
+/** NSH ResizablePanelGroup/DockArea reserves a fixed 1pt handle slot; adding 3.5pt margin per card yields an exact 8pt (16px @2x) visual gap everywhere. */
+export const CARD_HALF_GAP = (DOCK_GAP - 1) / 2;
+export const DOCK_TAB_BAR_HEIGHT = 36;
 /** Length of the hover-only accent line drawn in a resize seam. */
 const GRIP_LENGTH = 48;
 
-/** Outer desktop workspace container giving every panel identical top/bottom/edge insets. */
+/** Outer desktop workspace container giving every card identical top/bottom/edge insets (6pt top, 8pt left/right/bottom after CARD_HALF_GAP). */
 export function workbenchBodyStyle(): ViewStyle {
   return {
     flex: 1,
     minHeight: 0,
     minWidth: 0,
-    paddingHorizontal: DOCK_GAP,
+    paddingHorizontal: DOCK_GAP - CARD_HALF_GAP,
     // The three columns reach the window top (single-layer Orca layout); a slim even inset above them.
-    paddingTop: 6,
-    paddingBottom: DOCK_GAP,
+    paddingTop: 6 - CARD_HALF_GAP,
+    paddingBottom: DOCK_GAP - CARD_HALF_GAP,
   };
 }
 
@@ -26,45 +28,36 @@ export function workbenchBodyStyle(): ViewStyle {
 export function workbenchPanelCardStyle(): ViewStyle {
   return {
     ...panelCardStyle(),
+    margin: CARD_HALF_GAP,
     flexDirection: "column",
     minWidth: 0,
     minHeight: 0,
   };
 }
 
-/**
- * The center column is one full-height card (session strip on top, panes below), so its DockArea
- * groups are flat: they share the card's surface and are told apart by hairlines only.
- */
-export function centerColumnCardStyle(): ViewStyle {
-  return { ...panelCardStyle(), flex: 1, flexDirection: "column", minWidth: 0, minHeight: 0 };
+/** Transparent non-clipping wrapper for the center column so each Dock leaf renders as its own card. */
+export function workbenchCenterSlotStyle(): ViewStyle {
+  return {
+    flex: 1,
+    flexDirection: "column",
+    minWidth: 0,
+    minHeight: 0,
+    backgroundColor: "transparent",
+  };
 }
 
-export function centerDockGroupStyle(): ViewStyle {
-  return { overflow: "hidden", minWidth: 0, minHeight: 0 };
-}
-
-/** Hairline between flat panes inside the center card (the handle's band keeps its own hit area). */
-export function centerSplitHairlineStyle(axis: "horizontal" | "vertical"): ViewStyle {
-  return axis === "vertical"
-    ? { width: "100%", height: 1, backgroundColor: palette().border }
-    : { width: 1, height: "100%", backgroundColor: palette().border };
-}
-
-/** A dock (the bottom terminal) meets the panes above it at one hairline. */
-export function centerDockFrameStyle(): ViewStyle {
-  return { borderTopWidth: 1, borderTopColor: palette().border };
-}
-
-/** Unified floating card frame applied to every DockArea group (`stage`, `literature`, `knowledge`, `inspector`, `terminal`). */
+/** Unified floating card frame applied to every DockArea group (`stage`, `literature`, `knowledge`, `inspector`, `terminal`, `session:*`). */
 export function dockGroupCardStyle(): ViewStyle {
-  return panelCardStyle();
+  return {
+    ...panelCardStyle(),
+    margin: CARD_HALF_GAP,
+  };
 }
 
 /**
- * Symmetrical 30px tab bar shared by all visible dock groups in multi-panel layouts, or collapsed in
- * minimal single-stage mode. It paints the very same `stageCard` as the group card and its content, so
- * the card reads as one piece from its rounded top to the composer: only a hairline separates the bar.
+ * Symmetrical 36px tab bar shared by all visible dock groups (matching the former title strip
+ * proportion). It paints the very same `stageCard` as the group card and its content, so the card
+ * reads as one piece from its rounded top to the composer: only a hairline separates the bar.
  */
 export function dockTabBarStyle(hidden: boolean): ViewStyle {
   if (hidden) {

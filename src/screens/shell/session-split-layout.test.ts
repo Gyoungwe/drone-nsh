@@ -3,7 +3,7 @@ import type { DockAreaLayout, DockNode } from "nsh/base";
 import { fitCenterSizesToWidth, layoutsShareShape, nodeShape, syncStandardSelection } from "./session-split-layout";
 import { createWorkbenchWindowRegistry } from "./workbench-window-registry";
 import { insertPanelKey, mergeStandardAndSessionLayout, removePanelKey, stripSessionPanelKeys } from "./window-layout-ops";
-import { createMainDockOutsideDropHandler, isTopBarMergeBackDrop } from "./WorkbenchDockChrome";
+import { createMainDockOutsideDropHandler } from "./WorkbenchDockChrome";
 
 const tabs = (panels: string[], activeIndex = 0): DockNode => ({ type: "tabs", panels, activeIndex });
 const row = (children: DockNode[], sizes?: (number | null)[]): DockNode =>
@@ -77,14 +77,10 @@ test("fixed sizes that overflow the narrowed center (inspector opened) are dropp
   expect(roomy.center.type === "split" ? roomy.center.sizes : null).toEqual([900, null]);
 });
 
-test("dropping a split session tab back onto the top session strip folds its pane", () => {
+test("outside drop handler no longer intercepts top-edge drops as top-bar merge-back (Item #568)", () => {
   const reg = createWorkbenchWindowRegistry({ initialMainLayout: { center: row([tabs(["stage"]), tabs(["session:a"])]) } });
   reg.updateWindowBounds("main", { x: 100, y: 25, width: 1200, height: 800 });
-  const onTop = { panel: "session:a", screenPoint: { x: 400, y: 50 } };
-  expect(isTopBarMergeBackDrop(onTop, reg)).toBe(true);
-  expect(isTopBarMergeBackDrop({ panel: "terminal", screenPoint: { x: 400, y: 50 } }, reg)).toBe(false);
-  expect(isTopBarMergeBackDrop({ panel: "session:a", screenPoint: { x: 400, y: 400 } }, reg)).toBe(false);
   const handler = createMainDockOutsideDropHandler({ isLocked: () => false, registry: reg });
-  expect(handler(onTop).kind).toBe("docked");
-  expect(nodeShape(reg.mainLayout().center)).toEqual(["stage"]);
+  expect(handler({ panel: "stage", screenPoint: { x: 400, y: 50 } }).kind).toBe("rejected");
+  expect(handler({ panel: "session:a", screenPoint: { x: 400, y: 50 } }).kind).toBe("new-window");
 });

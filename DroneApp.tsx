@@ -1,7 +1,7 @@
 import { computed, signal, effect, keymap, View, windowSize } from "nsh";
 import { ArtifactPreviewSlot, createDroneApp, registerDesktopChrome } from "./src/app";
 import { registerDesktopIntegration } from "./src/app/desktop-integration";
-import { registerDroneDockPanels } from "./src/app/DockPanelRegistry";
+import { focusStageRoute, openSessionInDockOrRoute, registerDroneDockPanels } from "./src/app/DockPanelRegistry";
 import { CustomInspectorSlotHost, DroneAppMainStage, DroneAppStatusBanners } from "./src/app/DroneAppMainStage";
 import {
   closeAllTearOffWindows,
@@ -103,13 +103,10 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   });
 
   const windowRouting = useDroneWindowRouting({
-    openSessionInMain: app.openSession,
-    openNoteInMain: (relPath) => {
-      if (relPath) app.knowledgeFocusPath.set(relPath);
-      app.setRoute("knowledge");
-    },
+    openSessionInMain: (id) => openSessionInDockOrRoute(app, id, isPhoneViewport()),
+    openNoteInMain: (relPath) => { if (relPath) app.knowledgeFocusPath.set(relPath); focusStageRoute(app, "knowledge", isPhoneViewport()); },
     onFocusNoteInMainDock: (relPath) => { if (relPath) app.knowledgeFocusPath.set(relPath); },
-    openPaperInMain: () => app.setRoute("literature"),
+    openPaperInMain: () => focusStageRoute(app, "literature", isPhoneViewport()),
     openTerminalInMain: () => terminalOpen.set(true),
     onSelectInspectorLinkFallback: linkage.handleSelectInspectorLink,
     onRefreshLiterature: () => literatureRevision.update((n) => n + 1),
@@ -240,7 +237,9 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           activeSessionId={app.activeSessionId()} focusedSessionId={app.focusedSessionId()} activeProjectName={app.activeProject()?.name}
           onNewSession={() => { void app.createNewSession(); }}
           onNewSessionInProject={(cwd) => { void app.createNewSessionInProject(cwd); }}
-          onSelectSession={(id) => { app.focusSession(id); windowRouting.revealSession(id); }} onFocusDockSession={app.focusSession}
+          onSelectSession={(id) => { app.focusSession(id); windowRouting.revealSession(id); }}
+          onSelectSessionTab={(id) => { app.focusSession(id); app.openSession(id, { keepRoute: app.route() !== "conversation" }); }}
+          onFocusDockSession={app.focusSession}
           onArchiveSession={(id) => { void app.archiveSession(id); }}
           onRenameSession={(id, title) => { void app.renameSession(id, title); }}
           onDeleteSession={(id) => { void app.deleteSession(id); }}

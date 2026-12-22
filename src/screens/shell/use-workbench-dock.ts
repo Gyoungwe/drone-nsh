@@ -14,7 +14,6 @@ import {
   collectNodePanels,
   dockPanelBackIntoLayout,
   focusPanelInLayout,
-  isSinglePanelMinimalLayout,
   layoutContainsPanel,
   loadPersistedDockState,
   PANEL_MIN_WIDTHS,
@@ -325,7 +324,7 @@ export function useWorkbenchDock(opts: UseWorkbenchDockOptions) {
     droneToast.push({ title: isZh() ? "已重置默认布局" : "Layout reset to default", tone: "success", durationMs: 2400 });
   };
 
-  const hideDockTabBar = () => isSinglePanelMinimalLayout(effectiveDockLayout()) && !isTerminalOpen();
+  const hideDockTabBar = () => false;
 
   return {
     dockLocked,
