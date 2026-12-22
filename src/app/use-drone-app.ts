@@ -289,6 +289,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     accountQuota,
     setAccountQuota: sync.setAccountQuota,
     loggedInAccountLabel,
+    setLoggedInAccountLabel: sync.setLoggedInAccountLabel,
     submittingHome,
     sidebarOpen,
     inspectorOpen,

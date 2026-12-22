@@ -34,6 +34,8 @@ export function hydrateAppClient(opts: {
   readonly initialRevision: number;
   readonly initialModelsSeq: number;
   readonly getModelsRefreshSeq: () => number;
+  readonly initialAccountLabelSeq?: number;
+  readonly getAccountLabelSeq?: () => number;
   readonly initialQuotaSeq?: number;
   readonly getQuotaRefreshSeq?: () => number;
   readonly commitSessionsList?: (list: SessionSummary[]) => SessionSummary[] | null;
@@ -121,7 +123,13 @@ export function hydrateAppClient(opts: {
           state.contextUsage.set(withContextWindow(state.contextUsage(), configuredWindow));
         }
       }
-      state.loggedInAccountLabel.set(oauthAccount);
+      if (
+        opts.initialAccountLabelSeq === undefined ||
+        !opts.getAccountLabelSeq ||
+        opts.initialAccountLabelSeq === opts.getAccountLabelSeq()
+      ) {
+        state.loggedInAccountLabel.set(oauthAccount);
+      }
       if (settingsSnap?.fastBrainLatencyMs !== undefined) {
         state.fastBrainLatencyMs.set(settingsSnap.fastBrainLatencyMs);
       }

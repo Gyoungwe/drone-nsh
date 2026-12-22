@@ -26,6 +26,7 @@ export function createAuthAndModelSync(
   isDisposed: () => boolean,
 ) {
   let modelsRefreshSeq = 0;
+  let accountLabelSeq = 0;
   let quotaRefreshSeq = 0;
 
   const resolveCurrentContextWindow = (
@@ -56,6 +57,11 @@ export function createAuthAndModelSync(
     state.accountQuota.set(next);
   };
 
+  const setLoggedInAccountLabel = (label: string) => {
+    accountLabelSeq += 1;
+    state.loggedInAccountLabel.set(label);
+  };
+
   const refreshQuota = async (activeClient: DroneClient, force = false) => {
     const reqSeq = ++quotaRefreshSeq;
     const read = activeClient.statusBar?.quota;
@@ -77,32 +83,40 @@ export function createAuthAndModelSync(
   };
 
   const refreshModels = async (activeClient: DroneClient) => {
-    const reqSeq = ++modelsRefreshSeq;
+    const reqModelsSeq = ++modelsRefreshSeq;
+    const reqAccountSeq = ++accountLabelSeq;
     try {
-      const [rawModels, providers, settingsSnap] = await Promise.all([
-        activeClient.settings.listModels().catch(() => null),
-        activeClient.settings.listProviders().catch(() => null),
-        activeClient.settings.get().catch(() => null),
-      ]);
+      const modelsP = activeClient.settings.listModels().catch(() => null);
+      const providersP = activeClient.settings.listProviders().catch(() => null);
+      const settingsP = activeClient.settings.get().catch(() => null);
+
+      const providers = await providersP;
+      if (isDisposed() || state.client() !== activeClient) return;
+      if (providers && reqAccountSeq === accountLabelSeq) {
+        const oauthAccount = extractLoggedInAccountLabel(providers);
+        const hasOAuth = providers.some((p) => p.connected && p.authKind !== "api-key");
+        batch(() => {
+          state.loggedInAccountLabel.set(oauthAccount);
+          if (!hasOAuth) {
+            quotaRefreshSeq += 1;
+            state.accountQuota.set(null);
+          }
+        });
+      }
+
+      const [rawModels, settingsSnap] = await Promise.all([modelsP, settingsP]);
       if (
         isDisposed() ||
         state.client() !== activeClient ||
-        reqSeq !== modelsRefreshSeq ||
+        reqModelsSeq !== modelsRefreshSeq ||
         !rawModels ||
         !providers
       ) {
         return;
       }
       const modelList = connectedModels(rawModels, providers);
-      const oauthAccount = extractLoggedInAccountLabel(providers);
-      const hasOAuth = providers.some((p) => p.connected && p.authKind !== "api-key");
       batch(() => {
         state.models.set(modelList);
-        state.loggedInAccountLabel.set(oauthAccount);
-        if (!hasOAuth) {
-          quotaRefreshSeq += 1;
-          state.accountQuota.set(null);
-        }
         const preferred = state.selectedModelId() || settingsSnap?.defaultModel || "";
         const nextModelId = pickEnabledModelId(modelList, preferred);
         state.selectedModelId.set(nextModelId);
@@ -129,6 +143,7 @@ export function createAuthAndModelSync(
     createEmptyContextUsage,
     normalizeAppContextUsage,
     setAccountQuota,
+    setLoggedInAccountLabel,
     refreshQuota,
     refreshModels,
     handleAuthChanged,
@@ -137,6 +152,8 @@ export function createAuthAndModelSync(
     bumpModelsRefreshSeq: () => {
       modelsRefreshSeq += 1;
     },
+    nextAccountLabelSeq: () => ++accountLabelSeq,
+    getAccountLabelSeq: () => accountLabelSeq,
     nextQuotaSeq: () => ++quotaRefreshSeq,
     getQuotaRefreshSeq: () => quotaRefreshSeq,
   };

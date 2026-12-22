@@ -1,5 +1,6 @@
-import { signal } from "nsh";
+import { cleanup, signal } from "nsh";
 import type { DroneClient, ProviderAuthInfo } from "../../client";
+import { canonicalProviderId } from "../../client/model-options";
 import {
   formatAuthErrorMessage,
   validateSafeAuthUrl,
@@ -61,6 +62,7 @@ export function createOAuthModalController(deps: {
 
     const client = deps.client();
     authModal.set({
+      attemptId: seq,
       mode: "waiting",
       provider,
       isSwitchingAccount: provider.connected,
@@ -71,11 +73,12 @@ export function createOAuthModalController(deps: {
       submittingPrompt: false,
     });
     if (client.events?.subscribe) {
+      const targetProvider = canonicalProviderId(provider.provider);
       unsubscribeAuthEvents = client.events.subscribe((rawEvent) => {
         if (seq !== authSeq) return;
         const ev = rawEvent as unknown as OptionalAuthEvent;
         if (!ev || typeof ev !== "object") return;
-        if (ev.provider && ev.provider !== provider.provider) return;
+        if (ev.provider && canonicalProviderId(ev.provider) !== targetProvider) return;
         const cur = authModal();
         if (!cur) return;
         if (ev.type === "auth_url") {
@@ -96,6 +99,12 @@ export function createOAuthModalController(deps: {
     return seq;
   };
 
+  const bump = (): number => {
+    const seq = ++authSeq;
+    reset();
+    return seq;
+  };
+
   const isCurrent = (seq: number) => seq === authSeq;
 
   const cancel = () => {
@@ -105,9 +114,16 @@ export function createOAuthModalController(deps: {
     deps.onCancelled();
     if (active) {
       const ext = deps.client().settings as unknown as OptionalAuthSettings;
-      void ext.cancelAuthorize?.(active.provider.provider)?.catch?.(() => {});
+      void Promise.resolve()
+        .then(() => ext.cancelAuthorize?.(active.provider.provider))
+        .catch(() => {});
     }
   };
+
+  cleanup(() => {
+    authSeq += 1;
+    teardownListener();
+  });
 
   const submitPrompt = async () => {
     const active = authModal();
@@ -146,6 +162,7 @@ export function createOAuthModalController(deps: {
     promptDraft,
     promptError,
     begin,
+    bump,
     isCurrent,
     reset,
     cancel,

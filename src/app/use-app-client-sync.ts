@@ -293,6 +293,8 @@ export function createAppClientSync(state: DroneAppState) {
         initialRevision: state.getAssistanceRevision(),
         initialModelsSeq: authSync.nextModelsSeq(),
         getModelsRefreshSeq: authSync.getModelsRefreshSeq,
+        initialAccountLabelSeq: authSync.nextAccountLabelSeq(),
+        getAccountLabelSeq: authSync.getAccountLabelSeq,
         initialQuotaSeq: authSync.nextQuotaSeq(),
         getQuotaRefreshSeq: authSync.getQuotaRefreshSeq,
         commitSessionsList: (list) => {
@@ -346,6 +348,7 @@ export function createAppClientSync(state: DroneAppState) {
     refreshModels: authSync.refreshModels,
     refreshQuota: authSync.refreshQuota,
     setAccountQuota: authSync.setAccountQuota,
+    setLoggedInAccountLabel: authSync.setLoggedInAccountLabel,
     mountClient,
     reconnect,
     dispose,

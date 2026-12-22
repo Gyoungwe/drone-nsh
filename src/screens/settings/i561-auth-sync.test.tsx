@@ -1,20 +1,69 @@
 import { expect, open, test } from "nsh/test";
 import { createDroneApp } from "../../app/use-drone-app";
 import type { PipeTransport } from "../../client";
-import { formatAuthErrorMessage, validateSafeAuthUrl } from "./auth-helpers";
+import {
+  formatAuthErrorMessage,
+  openSafeAuthUrl,
+  redactAuthSecrets,
+  validateSafeAuthUrl,
+} from "./auth-helpers";
 
 const HARNESS = "../../../tests/harnesses/screens/settings/__i561_auth_harness__.tsx";
 
-test("I561: validateSafeAuthUrl strictly allows https:// only and formatAuthErrorMessage maps Google/models.json errors", () => {
+test("I561: validateSafeAuthUrl strictly allows https:// only, rejects leading/trailing control/whitespace & userinfo, openSafeAuthUrl handles sync throw/{opened:false}, and formatAuthErrorMessage redacts secrets", async () => {
   expect(
-    validateSafeAuthUrl("https://accounts.google.com/o/oauth2/v2/auth?client_id=abc&state=1"),
-  ).toBe("https://accounts.google.com/o/oauth2/v2/auth?client_id=abc&state=1");
-  expect(validateSafeAuthUrl("http://127.0.0.1:8080/callback")).toBe(null);
-  expect(validateSafeAuthUrl("javascript:alert(1)")).toBe(null);
-  expect(validateSafeAuthUrl("data:text/html,hi")).toBe(null);
-  expect(validateSafeAuthUrl("https://user:pass@accounts.google.com/")).toBe(null);
-  expect(validateSafeAuthUrl("https://accounts.google.com/a\nb")).toBe(null);
-  expect(validateSafeAuthUrl("")).toBe(null);
+    validateSafeAuthUrl("https://accounts.google.com/o/oauth2/v2/auth?client_id=abc&login_hint=alice@example.edu&state=1"),
+  ).toBe("https://accounts.google.com/o/oauth2/v2/auth?client_id=abc&login_hint=alice@example.edu&state=1");
+
+  // Leading/trailing control characters and whitespace MUST NOT be trimmed away
+  for (const unsafe of [
+    "\r\nhttps://accounts.google.com/o/oauth2/v2/auth",
+    "https://accounts.google.com/o/oauth2/v2/auth\r\n",
+    "\thttps://accounts.google.com/o/oauth2/v2/auth",
+    " https://accounts.google.com/o/oauth2/v2/auth",
+    "https://accounts.google.com/o/oauth2/v2/auth ",
+    "\u2028https://accounts.google.com/o/oauth2/v2/auth",
+    "\ufeffhttps://accounts.google.com/o/oauth2/v2/auth",
+    "https://accounts.google.com/a b",
+    "https://accounts.google.com/a\nb",
+    "http://127.0.0.1:8080/callback",
+    "javascript:alert(1)",
+    "file:///etc/passwd",
+    "data:text/html,hi",
+    "https:accounts.google.com/auth",
+    "https:///path",
+    "https://user:pass@accounts.google.com/",
+    "https://@accounts.google.com/",
+    "https://:@accounts.google.com/",
+    "https://evil.com\\@accounts.google.com/",
+    "",
+  ]) {
+    expect(validateSafeAuthUrl(unsafe)).toBe(null);
+  }
+
+  // openSafeAuthUrl guards unsafe URLs, sync throw, rejected promise, and { opened: false }
+  let called = 0;
+  expect(
+    await openSafeAuthUrl("\r\nhttps://accounts.google.com/auth", () => {
+      called += 1;
+      return { opened: true };
+    }),
+  ).toBe(false);
+  expect(called).toBe(0);
+  expect(
+    await openSafeAuthUrl("https://accounts.google.com/auth", () => {
+      throw new Error("sync failure");
+    }),
+  ).toBe(false);
+  expect(
+    await openSafeAuthUrl("https://accounts.google.com/auth", () => Promise.reject(new Error("async failure"))),
+  ).toBe(false);
+  expect(
+    await openSafeAuthUrl("https://accounts.google.com/auth", () => ({ opened: false })),
+  ).toBe(false);
+  expect(
+    await openSafeAuthUrl("https://accounts.google.com/auth", () => ({ opened: true })),
+  ).toBe(true);
 
   const googleMsg = formatAuthErrorMessage(
     new Error("Account verification is required (SUBSCRIPTION_REQUIRED)"),
@@ -29,6 +78,19 @@ test("I561: validateSafeAuthUrl strictly allows https:// only and formatAuthErro
     "fallback",
   );
   expect(modelsMsg).toContain("models.json");
+
+  // Token / secret redaction in error banners
+  const leaky =
+    "OAuth exchange failed: Authorization: Bearer ya29.a0AfH6SMB_secret_token_value_123 " +
+    "refresh_token=1//0gSecretRefresh&client_secret=GOCSPX-secret999&code=4/0A-secret-code-123456 " +
+    "sk-live-secretkey1234567890";
+  const redacted = formatAuthErrorMessage(new Error(leaky), "fallback", "fallback");
+  expect(redacted).not.toContain("ya29.a0AfH6SMB_secret_token_value_123");
+  expect(redacted).not.toContain("1//0gSecretRefresh");
+  expect(redacted).not.toContain("GOCSPX-secret999");
+  expect(redacted).not.toContain("4/0A-secret-code-123456");
+  expect(redacted).not.toContain("sk-live-secretkey1234567890");
+  expect(redactAuthSecrets("Bearer secretToken12345")).toBe("Bearer [REDACTED]");
 });
 
 test("I561: loopback OAuth waiting modal hides paste input by default, rejects unsafe URL, exposes safe https link, and syncs status bar on login", async () => {
@@ -289,6 +351,121 @@ test("I561: auth_changed event refreshes models, updates account label, calls qu
       }),
     );
     await new Promise((r) => setTimeout(r, 15));
+    expect(app.accountQuota()).toBe(null);
+  } finally {
+    app.dispose();
+  }
+});
+
+test("I561: stale startup hydration cannot overwrite newer loggedInAccountLabel, and listModels failure on logout still clears account & quota", async () => {
+  let pushLine: ((line: string) => void) | undefined;
+  let seq = 0;
+  let connected = true;
+  let email = "new.user@example.edu";
+  let failListModels = false;
+  let heldInitialProvidersId: string | null = null;
+  let providersCallCount = 0;
+
+  const pipeFactory = (): PipeTransport => ({
+    listen(onLine) {
+      pushLine = onLine;
+    },
+    write(raw) {
+      const frame = JSON.parse(raw) as { type: string; id?: string; method?: string };
+      if (frame.type === "hello") {
+        queueMicrotask(() =>
+          pushLine?.(JSON.stringify({ type: "welcome", protocolVersion: 1, currentSeq: 0, hostPid: 999 })),
+        );
+        return;
+      }
+      if (frame.type !== "invoke" || !frame.id) return;
+      const frameId = frame.id;
+      if (frame.method === "settings.listProviders") {
+        providersCallCount += 1;
+        if (providersCallCount === 1) {
+          heldInitialProvidersId = frameId;
+          return;
+        }
+        queueMicrotask(() =>
+          pushLine?.(
+            JSON.stringify({
+              type: "result",
+              id: frameId,
+              ok: true,
+              data: [
+                {
+                  provider: "antigravity",
+                  label: "Antigravity",
+                  authKind: "oauth",
+                  connected,
+                  ...(email ? { accountHint: `${email} · Antigravity OAuth` } : {}),
+                },
+              ],
+            }),
+          ),
+        );
+        return;
+      }
+      if (frame.method === "settings.listModels" && failListModels) {
+        queueMicrotask(() =>
+          pushLine?.(JSON.stringify({ type: "result", id: frameId, ok: false, error: "Failed to parse models.json" })),
+        );
+        return;
+      }
+      const data =
+        frame.method === "statusBar.quota"
+          ? {
+              provider: "antigravity",
+              accountName: email || "stale@example.edu",
+              fiveHourRemainingPct: 90,
+              sevenDayRemainingPct: 80,
+            }
+          : frame.method === "settings.get"
+            ? { language: "zh", defaultModel: "", autoCompact: true, permissionMode: "default" }
+            : frame.method === "settings.getFastBrain"
+              ? null
+              : [];
+      queueMicrotask(() => pushLine?.(JSON.stringify({ type: "result", id: frameId, ok: true, data })));
+    },
+    close() {},
+  });
+
+  const app = createDroneApp({ kind: "rust-pipe", pipeFactory });
+  try {
+    for (let i = 0; i < 40 && (app.connectionState() !== "connected" || !heldInitialProvidersId); i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(heldInitialProvidersId).not.toBe(null);
+
+    // Newer login updates label via Settings callback before startup hydration finishes
+    app.setLoggedInAccountLabel("new.user@example.edu");
+    expect(app.loggedInAccountLabel()).toBe("new.user@example.edu");
+
+    // Stale startup listProviders resolves late with empty logged-out state -> MUST NOT overwrite
+    pushLine?.(
+      JSON.stringify({
+        type: "result",
+        id: heldInitialProvidersId,
+        ok: true,
+        data: [{ provider: "antigravity", label: "Antigravity", authKind: "oauth", connected: false }],
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(app.loggedInAccountLabel()).toBe("new.user@example.edu");
+
+    // Now logout occurs while listModels() fails (e.g. corrupt models.json) -> account & quota MUST still clear
+    connected = false;
+    email = "";
+    failListModels = true;
+    pushLine?.(
+      JSON.stringify({
+        type: "event",
+        seq: ++seq,
+        event: { type: "auth_changed", provider: "antigravity", action: "logout" },
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 25));
+    expect(app.loggedInAccountLabel()).toBe("");
     expect(app.accountQuota()).toBe(null);
   } finally {
     app.dispose();

@@ -182,6 +182,29 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
     props.onQuotaChange?.(next);
   };
 
+  const refreshQuotaOnAuth = async (): Promise<void> => {
+    const read = props.client.statusBar?.quota;
+    const reqSeq = ++quotaSeq;
+    if (!read) {
+      quota.set(null);
+      quotaUpdatedAt.set(null);
+      props.onQuotaChange?.(null);
+      return;
+    }
+    try {
+      const next = await read.call(props.client.statusBar, true);
+      if (reqSeq !== quotaSeq) return;
+      quota.set(next);
+      quotaUpdatedAt.set(Date.now());
+      props.onQuotaChange?.(next);
+    } catch {
+      if (reqSeq !== quotaSeq) return;
+      quota.set(null);
+      quotaUpdatedAt.set(null);
+      props.onQuotaChange?.(null);
+    }
+  };
+
   const handleAuthChanged = (nextProviders: ProviderAuthInfo[], _action: "login" | "logout") => {
     props.onAccountLabelChange?.(extractLoggedInAccountLabel(nextProviders));
     if (!hasConnectedOAuthProvider(nextProviders)) {
@@ -189,14 +212,12 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
       quota.set(null);
       quotaUpdatedAt.set(null);
       props.onQuotaChange?.(null);
-      void props.client.statusBar?.quota?.(true)?.catch?.(() => {});
+      void Promise.resolve()
+        .then(() => props.client.statusBar?.quota?.(true))
+        .catch(() => {});
       return;
     }
-    void refreshQuota(true).catch(() => {
-      quota.set(null);
-      quotaUpdatedAt.set(null);
-      props.onQuotaChange?.(null);
-    });
+    void refreshQuotaOnAuth();
   };
 
   const handleModelsChanged = (next: ModelInfo[]) => {

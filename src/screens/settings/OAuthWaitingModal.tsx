@@ -4,7 +4,7 @@ import { providerTitle } from "../../client/model-options";
 import { BusySpinner } from "../../motion/BusySpinner";
 import { EditorialModal, fieldStyle, InlineBanner, ProviderLogo, V2Button } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
-import { validateSafeAuthUrl, type OAuthModalState } from "./auth-helpers";
+import { openSafeAuthUrl, validateSafeAuthUrl, type OAuthModalState } from "./auth-helpers";
 import { authT } from "./strings-auth";
 
 export interface OAuthWaitingModalProps {
@@ -25,9 +25,11 @@ export interface OAuthWaitingModalProps {
  * mode for headless/remote setups) does the code/URL field expand.
  */
 export function OAuthWaitingModal(props: OAuthWaitingModalProps) {
-  const copied = signal(false);
-  const openFailed = signal(false);
+  const copiedMark = signal<{ readonly attemptId: number | undefined; readonly url: string } | null>(null);
+  const openFailedMark = signal<{ readonly attemptId: number | undefined; readonly url: string } | null>(null);
   let copyTimer: number | undefined;
+  let openSeq = 0;
+  let copySeq = 0;
 
   const current = () => props.state;
   const safeAuthUrl = () => validateSafeAuthUrl(current()?.authUrl);
@@ -36,30 +38,45 @@ export function OAuthWaitingModal(props: OAuthWaitingModalProps) {
     const s = current();
     return s ? providerTitle(s.provider.provider, s.provider.label) : "";
   };
+  const copied = () => {
+    const mark = copiedMark();
+    const s = current();
+    const url = safeAuthUrl();
+    return mark !== null && s !== null && url !== null && mark.attemptId === s.attemptId && mark.url === url;
+  };
+  const openFailed = () => {
+    const mark = openFailedMark();
+    const s = current();
+    const url = safeAuthUrl();
+    return mark !== null && s !== null && url !== null && mark.attemptId === s.attemptId && mark.url === url;
+  };
 
   const handleOpenLink = () => {
+    const s = current();
     const url = safeAuthUrl();
-    if (!url) return;
-    openFailed.set(false);
-    void Promise.resolve()
-      .then(() => openUrl(url))
-      .then((res) => {
-        if (res && res.opened === false) openFailed.set(true);
-      })
-      .catch(() => {
-        openFailed.set(true);
-      });
+    if (!s || !url) return;
+    const attemptId = s.attemptId;
+    const seq = ++openSeq;
+    openFailedMark.set(null);
+    void openSafeAuthUrl(url, openUrl).then((ok) => {
+      if (seq === openSeq && !ok) openFailedMark.set({ attemptId, url });
+    });
   };
 
   const handleCopyLink = () => {
+    const s = current();
     const url = safeAuthUrl();
-    if (!url) return;
-    void Clipboard.writeText(url)
+    if (!s || !url) return;
+    const attemptId = s.attemptId;
+    const seq = ++copySeq;
+    void Promise.resolve()
+      .then(() => Clipboard.writeText(url))
       .then(() => {
-        copied.set(true);
+        if (seq !== copySeq) return;
+        copiedMark.set({ attemptId, url });
         if (copyTimer !== undefined) clearTimeout(copyTimer);
         copyTimer = setTimeout(() => {
-          copied.set(false);
+          copiedMark.set(null);
           copyTimer = undefined;
         }, 1800);
       })
@@ -209,7 +226,7 @@ export function OAuthWaitingModal(props: OAuthWaitingModalProps) {
             </View>
           </If>
 
-          <If when={openFailed()}>
+          <If when={openFailed() && safeAuthUrl() !== null}>
             <Text
               testID="settings-oauth-open-error"
               style={{ fontSize: 11, color: palette().warn }}

@@ -160,15 +160,18 @@ export function createProviderActions(deps: ProviderActionsDeps) {
       });
       return;
     }
+    const seq = oauth.bump();
     busyProvider.set(target.provider);
     busyAction.set("logout");
     statusNotice.set(null);
     try {
       const result = await logoutProvider.call(client.settings, target.provider);
+      if (!oauth.isCurrent(seq)) return;
       if (result && typeof result === "object" && !Array.isArray(result) && "ok" in result && result.ok === false) {
+        const msg = "message" in result ? (result as { message?: unknown }).message : undefined;
         statusNotice.set({
           tone: "err",
-          text: isZh() ? "登出供应商失败" : "Failed to sign out provider",
+          text: formatAuthErrorMessage(msg, "登出供应商失败", "Failed to sign out provider"),
         });
         return;
       }
@@ -176,6 +179,7 @@ export function createProviderActions(deps: ProviderActionsDeps) {
         client.settings.listProviders(),
         client.settings.listModels(),
       ]);
+      if (!oauth.isCurrent(seq)) return;
       deps.onProvidersChange(refreshedProviders);
       deps.onModelsChange(refreshedModels);
       deps.onAuthChanged?.(refreshedProviders, "logout");
@@ -184,13 +188,16 @@ export function createProviderActions(deps: ProviderActionsDeps) {
         text: settingsT("providerLoggedOut", { provider: providerTitle(target.provider, target.label) }),
       });
     } catch (err) {
+      if (!oauth.isCurrent(seq)) return;
       statusNotice.set({
         tone: "err",
         text: formatAuthErrorMessage(err, "登出供应商失败", "Failed to sign out provider"),
       });
     } finally {
-      busyProvider.set(null);
-      busyAction.set(null);
+      if (oauth.isCurrent(seq)) {
+        busyProvider.set(null);
+        busyAction.set(null);
+      }
     }
   };
 
