@@ -65,6 +65,26 @@ export type ConnectionState = "connecting" | "connected" | "reconnecting" | "rev
 export type MobileAccessMode = "readonly" | "collaborate";
 export type PermissionDecision = "deny" | "once" | "session" | "always";
 
+export interface SessionsListFilter {
+	readonly cwd?: string;
+	readonly includeArchived?: boolean;
+}
+
+export interface OpsListJobsFilter {
+	readonly projectDir?: string;
+	readonly sessionId?: string;
+	readonly hostId?: string;
+	readonly includeGlobal?: boolean;
+}
+
+export interface OpsJobScopeOptions {
+	readonly projectDir?: string;
+}
+
+export interface OpsProjectFilter {
+	readonly projectDir?: string;
+}
+
 export interface SessionSummary {
 	thinkingLevel?: string;
 	id: string;
@@ -458,6 +478,7 @@ export interface ComputeHost {
 
 export interface ComputeJob {
 	sessionId?: string;
+	readonly projectDir?: string;
 	started?: number;
 	finished?: number;
 	exitCode?: number;
@@ -477,6 +498,7 @@ export interface BotRunRecord {
 	readonly title: string;
 	readonly taskTitle?: string;
 	readonly status: "running" | "done" | "failed" | "queued" | "skipped";
+	readonly projectDir?: string;
 	readonly startedAt?: string;
 	readonly finishedAt?: string;
 	readonly durationMs?: number;
@@ -491,6 +513,7 @@ export interface BotHandoffRecord {
 	readonly direction: "in" | "out";
 	readonly title: string;
 	readonly status: string;
+	readonly projectDir?: string;
 	readonly summary?: string;
 	readonly updatedAt?: string;
 	readonly toBotId?: InsectId;
@@ -518,6 +541,7 @@ export interface ScheduleRunRecord {
 	readonly startedAt: string;
 	readonly finishedAt?: string;
 	readonly outcome: "passed" | "failed" | "running" | "skipped";
+	readonly projectDir?: string;
 	readonly summary?: string;
 }
 
