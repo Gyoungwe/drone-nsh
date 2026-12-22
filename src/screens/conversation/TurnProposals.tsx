@@ -91,6 +91,7 @@ export function TurnProposals(props: {
       <SessionTasks
         session={props.session}
         client={props.client}
+        projectDir={props.cwd}
         activeBots={props.activeBots}
         onOpenSubagent={props.onOpenSubagent}
       />

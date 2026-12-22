@@ -66,6 +66,7 @@ function resolveBotCurrentStep(bot: SubagentHandoffSnapshot, zh: boolean): strin
 export interface SessionTasksProps {
   client: DroneClient;
   session: string;
+  projectDir?: string;
   activeBots?: readonly SubagentHandoffSnapshot[];
   onOpenSubagent?: (handoff: SubagentHandoffSnapshot) => void;
 }
@@ -108,7 +109,10 @@ export function SessionTasks(props: SessionTasksProps) {
       changed.add(event.job.id);
       update(event.job);
     });
-    void client.ops.listJobs().then(
+    const filter = props.projectDir?.trim()
+      ? { sessionId: session, projectDir: props.projectDir.trim() }
+      : { sessionId: session };
+    void client.ops.listJobs(filter).then(
       (list) => {
         if (!disposed) {
           for (const job of list) if (!changed.has(job.id)) update(job);
@@ -305,6 +309,7 @@ export function SessionTasks(props: SessionTasksProps) {
                 <TaskCard
                   job={job()}
                   ops={props.client.ops}
+                  projectDir={props.projectDir}
                   open={Boolean(openIds()[job().id])}
                   onToggle={(next) => openIds.update((map) => ({ ...map, [job().id]: next }))}
                   cancel={async (id) => update(await props.client.ops.cancelJob(id))}

@@ -102,6 +102,8 @@ function useOutput(props: Props, expanded: () => boolean) {
     if (!expanded()) return;
     const id = props.job.id;
     const live = active(props.job);
+    void props.projectDir;
+    text.set(""); cursor.set(undefined);
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const follow = async () => {
@@ -385,12 +387,8 @@ export function TaskCard(props: Props) {
         }
       >
         <TaskDetails
-          job={props.job}
-          ops={props.ops}
-          cancel={props.cancel}
-          result={props.result}
-          hostLabel={props.hostLabel}
-          expanded={expanded()}
+          job={props.job} ops={props.ops} projectDir={props.projectDir}
+          cancel={props.cancel} result={props.result} hostLabel={props.hostLabel} expanded={expanded()}
         />
       </Fold>
     </View>

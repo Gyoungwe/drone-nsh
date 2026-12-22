@@ -171,6 +171,10 @@ test("queryGlobalAssets pins Library/Scripts into dedicated script group and ran
   const jobGroup = res.groups.find((g) => g.kind === "job")!;
   expect(jobGroup.items.map((i) => i.id)).toEqual(["job:j-run", "job:j-done"]);
   expect(jobGroup.items.some((i) => i.summary?.includes("OTHER_SECRET_LOG"))).toBe(false);
+
+  // Empty cwd MUST fail-closed and exclude all jobs
+  const noCwdRes = await queryGlobalAssets({ client, cwd: "", query: "", kind: "job", cache: new GlobalAssetIndexCache(10_000) });
+  expect(noCwdRes.items).toEqual([]);
 });
 
 test("queryGlobalAssets gracefully falls back to workspaceFiles when workspace.searchFiles is missing or fails", async () => {

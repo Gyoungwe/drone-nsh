@@ -27,11 +27,22 @@ const SESSIONS: readonly SessionSummary[] = [
 ];
 
 describe("job-project-scope pure isolation", () => {
-  test("normalizes trailing slashes, backslashes, casing, and subdirectories", () => {
+  test("normalizes trailing slashes, backslashes, casing, dot-segments, and rejects traversal/relative paths", () => {
     expect(normalizeScopePath(" /Research/Lung-Gut-Atlas/// ")).toBe("/research/lung-gut-atlas");
     expect(normalizeScopePath("C:\\Research\\Atlas\\")).toBe("c:/research/atlas");
+    expect(normalizeScopePath("/research//lung-gut-atlas/./sub/")).toBe("/research/lung-gut-atlas/sub");
+    expect(normalizeScopePath("/research/lung-gut-atlas/../virome-pipeline")).toBe("/research/virome-pipeline");
+    expect(normalizeScopePath("~/Documents/Drone/Projects/Atlas/")).toBe("~/documents/drone/projects/atlas");
+    expect(normalizeScopePath("~/../escape")).toBe("");
+    expect(normalizeScopePath("relative/path")).toBe("");
+    expect(normalizeScopePath("./scripts")).toBe("");
+    expect(normalizeScopePath("C:relative")).toBe("");
+    expect(normalizeScopePath("/research/bad\0path")).toBe("");
     expect(matchesProjectScope(`${PROJ_A.toUpperCase()}/scripts/run`, `${PROJ_A}/`)).toBe(true);
     expect(matchesProjectScope(`${PROJ_A}-copy`, PROJ_A)).toBe(false);
+    expect(matchesProjectScope(`${PROJ_A}/../virome-pipeline`, PROJ_A)).toBe(false);
+    expect(matchesProjectScope(`${PROJ_A}/../virome-pipeline`, PROJ_B)).toBe(true);
+    expect(matchesProjectScope("scripts/run", "scripts")).toBe(false);
     expect(matchesProjectScope("/scratch/remote", PROJ_A)).toBe(false);
   });
 
@@ -99,6 +110,59 @@ describe("job-project-scope pure isolation", () => {
     expect(filterJobsForProject([explicitWins, localCwd], "", SESSIONS, PROJECTS)).toEqual([]);
     expect(resolveJobProjectLabel(explicitWins, SESSIONS, PROJECTS)).toBe("Lung Gut");
     expect(resolveJobProjectLabel(remoteSamePath, SESSIONS, PROJECTS)).toBeNull();
+
+    // Unresolved sessionId on local host MUST fail-closed (never fall through to local cwd!)
+    const unresolvedLocalSession: ComputeJob = {
+      id: "j5",
+      hostId: "local",
+      sessionId: "s-archived-other",
+      cwd: PROJ_A,
+      name: "local-orphaned-session",
+      state: "running",
+      progress: 0.4,
+      elapsed: "20s",
+    };
+    expect(resolveJobProjectDir(unresolvedLocalSession, SESSIONS, PROJECTS)).toBeNull();
+    expect(classifyJobScope(unresolvedLocalSession, PROJ_A, SESSIONS, PROJECTS)).toBe("unscoped");
+
+    // Non-local hostId variants MUST NEVER match hostId === "local"
+    const upperLocalHost: ComputeJob = {
+      id: "j6",
+      hostId: "LOCAL",
+      cwd: PROJ_A,
+      name: "upper-local",
+      state: "running",
+      progress: 0.1,
+      elapsed: "5s",
+    };
+    expect(resolveJobProjectDir(upperLocalHost, SESSIONS, PROJECTS)).toBeNull();
+    expect(classifyJobScope(upperLocalHost, PROJ_A, SESSIONS, PROJECTS)).toBe("unscoped");
+
+    // Explicit projectDir pointing to another project or invalid relative string NEVER falls back to sessionId/cwd
+    const otherExplicit: ComputeJob = {
+      id: "j7",
+      hostId: "local",
+      projectDir: PROJ_B,
+      sessionId: "s-a",
+      cwd: PROJ_A,
+      name: "explicit-other",
+      state: "succeeded",
+      progress: 1,
+      elapsed: "1m",
+    };
+    expect(classifyJobScope(otherExplicit, PROJ_A, SESSIONS, PROJECTS)).toBe("other");
+    const relativeExplicit: ComputeJob = {
+      id: "j8",
+      hostId: "local",
+      projectDir: "relative/dir",
+      sessionId: "s-a",
+      cwd: PROJ_A,
+      name: "relative-explicit",
+      state: "succeeded",
+      progress: 1,
+      elapsed: "1m",
+    };
+    expect(classifyJobScope(relativeExplicit, PROJ_A, SESSIONS, PROJECTS)).toBe("unscoped");
   });
 
   test("filterSessionsForProject isolates sessions per project", () => {
@@ -123,6 +187,8 @@ describe("mock driver project filtering compatibility", () => {
 
       expect(await driver.ops.getJobLog("job-4821", { projectDir: PROJ_A })).toContain("Epoch");
       await expect(driver.ops.getJobLog("job-4821", { projectDir: PROJ_B })).rejects.toThrow();
+      await expect(driver.ops.getJobLog("job-4821", { projectDir: `${PROJ_A}/../virome-pipeline` })).rejects.toThrow();
+      await expect(driver.ops.getJobLog("job-4821", { projectDir: "relative/dir" })).rejects.toThrow();
 
       const sessA = await driver.sessions.list({ cwd: PROJ_A });
       expect(sessA.length).toBeGreaterThan(0);
@@ -186,6 +252,26 @@ describe("DroneApp project switch detaches session and blocks cross-project fall
       await app.archiveSession(sessA.id);
       expect(app.activeSessionId()).toBeNull();
       expect(app.route()).toBe("home");
+
+      // Cross-project openSession clears previous project's previewArtifact & job-log inspector
+      if (sessB) {
+        app.selectProjectCwd(PROJ_A);
+        app.openJobLogInspector(
+          { id: "job-4821", hostId: "host-hpc-01", projectDir: PROJ_A, name: "jobA", state: "running", progress: 0.5, elapsed: "1m" },
+          "log from A",
+        );
+        app.previewArtifact.set({ id: "file:a.R", title: "a.R", path: `${PROJ_A}/a.R`, loading: false, error: null });
+        app.openSession(sessB.id);
+        expect(app.activeCwd()).toBe(PROJ_B);
+        expect(app.activeSessionId()).toBe(sessB.id);
+        expect(app.customInspector()).toBeNull();
+        expect(app.previewArtifact()).toBeNull();
+
+        // inspectJobById refuses cross-project job while in project B
+        app.inspectJobById("job-4821");
+        await new Promise((r) => setTimeout(r, 10));
+        expect(app.customInspector()).toBeNull();
+      }
     } finally {
       app.dispose();
     }

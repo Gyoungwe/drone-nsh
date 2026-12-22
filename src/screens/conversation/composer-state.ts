@@ -125,6 +125,7 @@ export function createComposerState(props: ConversationComposerProps) {
     client: () => props.client,
     cwd: () => props.searchCwd || props.workspacePath,
     workspaceFiles: () => props.workspaceFiles ?? [],
+    projects: () => props.projects ?? [],
   });
   effect(() => { void props.draft; mentionDismissed.set(false); });
   const handleSelectMention = (ref: MentionReference) => {

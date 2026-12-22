@@ -219,6 +219,7 @@ export function bindOptimisticSessionActions(
   sync: AppClientSync,
   deps: {
     readonly onSetFirstTurn: (sessionId: string, prompt: ResearchComposerSubmitPayload) => void;
+    readonly onClearActiveSession?: () => void;
     readonly onFallbackHome: () => void;
   },
 ) {
@@ -309,11 +310,14 @@ export function bindOptimisticSessionActions(
 
   const dismissOptimisticSession = (pid: string) => {
     store.dismiss(pid);
-    state.sessions.update((list) => list.filter((s) => s.id !== pid));
-    if (state.activeSessionId() === pid) {
-      state.activeSessionId.set(null);
-      if (state.route() === "conversation") deps.onFallbackHome();
-    }
+    batch(() => {
+      state.sessions.update((list) => list.filter((s) => s.id !== pid));
+      if (state.activeSessionId() === pid) {
+        if (deps.onClearActiveSession) deps.onClearActiveSession();
+        else state.activeSessionId.set(null);
+        if (state.route() === "conversation") deps.onFallbackHome();
+      }
+    });
   };
 
   return {

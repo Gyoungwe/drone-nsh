@@ -35,6 +35,7 @@ import { createAppClientSync } from "./use-app-client-sync";
 import { createAppKnowledgeInspector } from "./use-app-knowledge-inspector";
 import { createAppSessionActions } from "./use-app-sessions";
 import { createAppStatusBar } from "./use-app-statusbar";
+import { isJobInProject, normalizeScopePath } from "./job-project-scope";
 import { createProjectScopedCwd, createWorkspaceFocus, normalizeWorkspaceCwd, resolveSessionProjectCwd } from "./session-workspace-focus";
 
 export {
@@ -228,9 +229,30 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     const found = sessionId ? sessions().find((s) => s.id === sessionId) : undefined;
     if (!found) return;
     const cwd = resolveSessionProjectCwd(found, projects(), activeCwd());
+    const projectChanged = normalizeScopePath(cwd) !== normalizeScopePath(activeCwd());
+    if (projectChanged) {
+      if (previewArtifact()) { knowledgeInspector.invalidateArtifactPreview(); previewArtifact.set(null); }
+      const inspector = customInspector();
+      if (inspector?.kind === "job-log" && !isJobInProject(inspector.job, cwd, sessions(), projects())) {
+        customInspector.set(null);
+      }
+    }
     if (normalizeWorkspaceCwd(cwd) !== normalizeWorkspaceCwd(activeCwd()) || cwd !== activeCwd()) {
       void workspaceFocus.switchCwd(cwd);
     }
+  };
+  const inspectJobById = (jobId: string) => {
+    const found = jobs().find((j) => j.id === jobId);
+    if (!found) return;
+    const reqCwd = activeCwd();
+    const reqClient = client();
+    if (reqCwd.trim() && !isJobInProject(found, reqCwd, sessions(), projects())) return;
+    void reqClient.ops.getJobLog(found.id, reqCwd.trim() ? { projectDir: reqCwd } : undefined)
+      .then((log) => {
+        if (client() !== reqClient || normalizeScopePath(activeCwd()) !== normalizeScopePath(reqCwd)) return;
+        knowledgeInspector.openJobLogInspector(found, log);
+      })
+      .catch(() => {});
   };
   let lastActiveSessionId: string | null = null;
   effect(() => {
@@ -348,6 +370,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     saveBotDoc: knowledgeInspector.saveBotDoc,
     chatWithBot: sessionActions.chatWithBot,
     openJobLogInspector: knowledgeInspector.openJobLogInspector,
+    inspectJobById,
     openSkillPreview: knowledgeInspector.openSkillPreview,
     openGovernanceInspector: (onChanged?: () => void) => {
       if (botDocClosingBlocked()) return;

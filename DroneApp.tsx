@@ -122,12 +122,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     onOpenSession: (id) => { windowRouting.revealSession(id); },
     onOpenJob: (jobId) => {
       app.openSquadron("compute");
-      const found = app.jobs().find((j) => j.id === jobId);
-      if (found) {
-        void app.client().ops.getJobLog(found.id, app.activeCwd() ? { projectDir: app.activeCwd() } : undefined)
-          .then((log) => app.openJobLogInspector(found, log))
-          .catch(() => app.openJobLogInspector(found, ""));
-      }
+      app.inspectJobById(jobId);
     },
     onOpenNote: (relPath) => { windowRouting.revealNote(relPath); },
     onOpenPaper: (paperId) => { windowRouting.revealPaper(paperId); },

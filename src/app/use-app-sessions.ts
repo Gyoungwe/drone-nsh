@@ -1,11 +1,5 @@
 import { batch } from "nsh";
-import type {
-  ChatMessage,
-  KnowledgeDocument,
-  LiteratureRecord,
-  ProjectSpace,
-  WorkspaceEntry,
-} from "../client";
+import type { ChatMessage, KnowledgeDocument, LiteratureRecord, ProjectSpace, WorkspaceEntry } from "../client";
 import { language } from "../i18n";
 import { truncateGraphemes } from "../primitives/graphemes";
 import { routeToUsageKey, trackUsageEvent } from "../lib/usage-telemetry";
@@ -19,6 +13,7 @@ import type { InsectId } from "../theme";
 import { isJobInProject, normalizeScopePath } from "./job-project-scope";
 import { defaultInspectorOpenForRoute, type DroneAppState } from "./app-helpers";
 import { bindOptimisticSessionActions, isOptimisticSessionId } from "./optimistic-session";
+import { resolveSessionProjectCwd } from "./session-workspace-focus";
 import type { AppClientSync } from "./use-app-client-sync";
 
 export function createAppSessionActions(
@@ -79,46 +74,43 @@ export function createAppSessionActions(
     sync.resetStreamContextFlag();
     const prev = state.route();
     const found = state.sessions().find((s) => s.id === sessionId);
-    const targetCwd = found?.cwd || state.activeCwd();
+    const targetCwd = found ? resolveSessionProjectCwd(found, state.projects(), state.activeCwd()) : state.activeCwd();
+    const projectChanged = Boolean(targetCwd) && normalizeScopePath(targetCwd) !== normalizeScopePath(state.activeCwd());
     const switchingSession = state.activeSessionId() !== sessionId;
     batch(() => {
       state.activeSessionId.set(sessionId);
       state.stageSummary.set(undefined);
       if (switchingSession) {
         state.todos.set([]);
-        state.contextUsage.set(
-          sync.createEmptyContextUsage(state.models(), found?.model || state.selectedModelId()),
-        );
+        state.contextUsage.set(sync.createEmptyContextUsage(state.models(), found?.model || state.selectedModelId()));
       }
       if (found) {
         state.activeBot.set(found.botId);
-        if (found.cwd) state.activeCwd.set(found.cwd);
+        if (targetCwd) state.activeCwd.set(targetCwd);
+      }
+      if (projectChanged) {
+        if (state.previewArtifact()) { deps.invalidateArtifactPreview(); state.previewArtifact.set(null); }
+        const inspector = state.customInspector();
+        if (inspector?.kind === "job-log" && !isJobInProject(inspector.job, targetCwd, state.sessions(), state.projects())) {
+          state.customInspector.set(null);
+        }
       }
       state.route.set("conversation");
       state.inspectorOpen.set(true);
     });
     const cur = state.client();
-    if (prev !== "conversation") {
-      trackUsageEvent(cur, "ui", "screen:chat");
-    }
+    if (prev !== "conversation") trackUsageEvent(cur, "ui", "screen:chat");
     // Perf P3: ConversationScreen calls `sessions.get(sessionId)` which already returns
     // `context` & `todos`; avoid firing a duplicate concurrent `contextUsage` RPC here.
-    if (targetCwd) {
-      void sync.refreshWorkspaceFiles(targetCwd, cur);
-    }
+    if (targetCwd) void sync.refreshWorkspaceFiles(targetCwd, cur);
   };
 
-  const {
-    createNewSession,
-    optimisticEntry,
-    retryOptimisticSession,
-    dismissOptimisticSession,
-  } = bindOptimisticSessionActions(state, sync, {
-    onSetFirstTurn: (sessionId, prompt) => {
-      firstTurns.set(sessionId, prompt);
-    },
-    onFallbackHome: () => applyRouteAndInspectorDefault("home"),
-  });
+  const { createNewSession, optimisticEntry, retryOptimisticSession, dismissOptimisticSession } =
+    bindOptimisticSessionActions(state, sync, {
+      onSetFirstTurn: (sessionId, prompt) => { firstTurns.set(sessionId, prompt); },
+      onClearActiveSession: clearActiveSessionState,
+      onFallbackHome: () => applyRouteAndInspectorDefault("home"),
+    });
 
   const openConversation = () => {
     if (state.route() !== "conversation" && state.leavingBlocked()) return;
@@ -153,18 +145,13 @@ export function createAppSessionActions(
   };
 
   const openSettings = (tab?: SettingsTabId) => {
-    if (tab) {
-      state.settingsTab.set(tab);
-    }
+    if (tab) state.settingsTab.set(tab);
     setRoute("settings");
   };
 
   const createSessionInProject = (project: ProjectSpace) => {
     const isZh = language() === "zh";
-    void createNewSession({
-      cwd: project.cwd,
-      title: isZh ? `${project.name} · 新研究` : `${project.name} · New Study`,
-    });
+    void createNewSession({ cwd: project.cwd, title: isZh ? `${project.name} · 新研究` : `${project.name} · New Study` });
   };
 
   const selectProjectCwd = (cwd: string, options?: { readonly detachEvenIfSameCwd?: boolean }) => {
@@ -202,13 +189,8 @@ export function createAppSessionActions(
     return entries;
   };
 
-  const selectProject = (project: ProjectSpace) => {
-    selectProjectCwd(project.cwd);
-  };
-
-  const selectHomeProject = (project: ProjectSpace | null) => {
-    selectProjectCwd(project ? project.cwd : "");
-  };
+  const selectProject = (project: ProjectSpace) => selectProjectCwd(project.cwd);
+  const selectHomeProject = (project: ProjectSpace | null) => selectProjectCwd(project ? project.cwd : "");
 
   const forkFromMessage = (message: ChatMessage) => {
     const isZh = language() === "zh";
@@ -403,32 +385,11 @@ export function createAppSessionActions(
   };
 
   return {
-    setRoute,
-    openConversation,
-    openSession,
-    openSquadron,
-    openSettings,
-    takeFirstTurn,
-    createNewSession,
-    optimisticEntry,
-    retryOptimisticSession,
-    dismissOptimisticSession,
-    createNewSessionInProject,
-    createSessionInProject,
-    renameProject,
-    openProjectSpace,
-    selectProjectCwd,
-    listWorkspaceSubdir,
-    selectProject,
-    selectHomeProject,
-    forkFromMessage,
-    submitFromHome,
-    archiveSession,
-    renameSession,
-    deleteSession,
-    moveSessionToProject,
-    citeKnowledgeInConversation,
-    askDroneAboutPaper,
-    chatWithBot,
+    setRoute, openConversation, openSession, openSquadron, openSettings, takeFirstTurn,
+    createNewSession, optimisticEntry, retryOptimisticSession, dismissOptimisticSession,
+    createNewSessionInProject, createSessionInProject, renameProject, openProjectSpace,
+    selectProjectCwd, listWorkspaceSubdir, selectProject, selectHomeProject, forkFromMessage,
+    submitFromHome, archiveSession, renameSession, deleteSession, moveSessionToProject,
+    citeKnowledgeInConversation, askDroneAboutPaper, chatWithBot,
   };
 }

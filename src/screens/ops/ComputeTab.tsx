@@ -84,6 +84,7 @@ export function ComputeTab(props: ComputeTabProps) {
     const key = props.projectDir?.trim() ?? "";
     if (key === lastProjectKey) return;
     lastProjectKey = key;
+    openJobIds.set({});
     jobScope.set(key ? "project" : "all");
   });
   const scopedJobs = () => {
@@ -404,7 +405,7 @@ export function ComputeTab(props: ComputeTabProps) {
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                         <StatusChip tone={host().online ? "ok" : "err"}>{host().online ? opsT("computeOnline") : opsT("computeOffline")}</StatusChip>
                         <If when={host().scheduler === "ssh" && host().id !== "local"}>
-                          <DirectTask hostId={host().id} hostLabel={host().label} ops={props.ops} testID={`ops-host-direct-${host().id}`} />
+                          <DirectTask hostId={host().id} hostLabel={host().label} ops={props.ops} sessionId={props.activeSessionId} projectDir={props.projectDir} testID={`ops-host-direct-${host().id}`} />
                         </If>
                         <V2Button testID={`ops-host-test-${host().id}`} variant="secondary" size="xs" busy={isTesting()} disabled={isTesting()} onPress={() => handleTestHost(host().id)}>
                           {isTesting() ? opsT("computeHostTesting") : opsT("computeHostTest")}
@@ -471,7 +472,7 @@ export function ComputeTab(props: ComputeTabProps) {
             <View testID="ops-jobs-scope-bar" style={{ flexDirection: "row", gap: 4 }}>
               <Each of={(["project", "unscoped", "all"] as const)} key={(s) => s}>
                 {(s) => (
-                  <V2Button testID={`ops-jobs-scope-${s()}`} size="xs" variant={jobScope() === s() ? "secondary" : "ghost"} disabled={s() === "project" && !hasProject()} onPress={() => jobScope.set(s())}>
+                  <V2Button testID={`ops-jobs-scope-${s()}`} size="xs" variant={jobScope() === s() ? "secondary" : "ghost"} disabled={s() === "project" && !hasProject()} onPress={() => { openJobIds.set({}); jobScope.set(s()); }}>
                     {zh() ? { project: "当前项目", unscoped: "未归属", all: "全部" }[s()] : { project: "Project", unscoped: "Unscoped", all: "All" }[s()]}
                   </V2Button>
                 )}
@@ -597,7 +598,7 @@ export function ComputeTab(props: ComputeTabProps) {
                 <TaskCard
                   job={job()}
                   ops={props.ops}
-                  projectDir={props.projectDir}
+                  projectDir={jobScope() === "project" ? props.projectDir : undefined}
                   hostLabel={hostNameMap()[job().hostId]}
                   open={true}
                   onToggle={(next) => openJobIds.update((map) => ({ ...map, [job().id]: next }))}

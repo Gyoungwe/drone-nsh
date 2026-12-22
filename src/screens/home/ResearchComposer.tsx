@@ -106,6 +106,7 @@ export function ResearchComposer(props: ResearchComposerProps) {
         projects={props.projects}
         selectedProjectId={effectiveProjectId()}
         onSelectProject={props.projects ? handleSelectProject : undefined}
+        searchCwd={selectedProject()?.cwd}
         workspaceFiles={props.workspaceFiles}
         slashCommands={withSwarmSlashCommand(props.slashCommands, language() === "zh")}
         draft={draft()} onDraftChange={value => draft.set(value)}

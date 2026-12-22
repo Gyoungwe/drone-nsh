@@ -209,17 +209,16 @@ async function queryJobs(input: GlobalAssetQueryInput, limit: number): Promise<M
   if (!input.client?.ops) return [];
   const q = input.query.trim();
   const scopeKey = normalizeScopePath(input.cwd);
-  const cacheKey = `ops:jobs:${scopeKey || "*"}`;
+  if (!scopeKey) return [];
+  const cacheKey = `ops:jobs:${scopeKey}`;
   let jobs = input.cache?.get<ComputeJob[]>(cacheKey) ?? null;
   if (!jobs) {
     try {
-      jobs = await input.client.ops.listJobs(input.cwd?.trim() ? { projectDir: input.cwd } : undefined);
+      jobs = await input.client.ops.listJobs({ projectDir: input.cwd!.trim() });
       input.cache?.set(cacheKey, jobs);
     } catch { jobs = []; }
   }
-  const scoped = scopeKey
-    ? filterJobsForProject(jobs, input.cwd, input.sessions ?? [], input.projects ?? [])
-    : jobs;
+  const scoped = filterJobsForProject(jobs, input.cwd, input.sessions ?? [], input.projects ?? []);
   const rank = (s: ComputeJob["state"]) => (s === "running" ? 0 : s === "queued" ? 1 : 2);
   return scoped
     .filter((j) => matchesText(`${j.name} ${j.id} ${j.state} ${j.command ?? ""} ${j.hostId}`, q))
@@ -286,6 +285,8 @@ export interface UseGlobalAssetIndexOptions {
   readonly client?: () => DroneClient | undefined;
   readonly cwd?: () => string | undefined;
   readonly workspaceFiles?: () => readonly WorkspaceEntry[];
+  readonly sessions?: () => readonly SessionSummary[];
+  readonly projects?: () => readonly ProjectSpace[];
   readonly debounceMs?: number;
 }
 
@@ -303,6 +304,8 @@ export function useGlobalAssetIndex(options: UseGlobalAssetIndexOptions) {
     const client = options.client?.();
     const cwd = options.cwd?.();
     const workspaceFiles = options.workspaceFiles?.() ?? [];
+    const sessions = options.sessions?.() ?? [];
+    const projects = options.projects?.() ?? [];
     if (!enabled) {
       ++seq;
       loading.set(false);
@@ -312,7 +315,7 @@ export function useGlobalAssetIndex(options: UseGlobalAssetIndexOptions) {
     const mySeq = ++seq;
     loading.set(true);
     const timer = setTimeout(() => {
-      void queryGlobalAssets({ client, cwd, workspaceFiles, query: parsed.query, kind: parsed.kind ?? forcedKind, cache })
+      void queryGlobalAssets({ client, cwd, workspaceFiles, sessions, projects, query: parsed.query, kind: parsed.kind ?? forcedKind, cache })
         .then((res) => { if (mySeq === seq) { groups.set(res.groups); items.set(res.items); loading.set(false); } })
         .catch(() => { if (mySeq === seq) { groups.set([]); items.set([]); loading.set(false); } });
     }, options.debounceMs ?? 120);

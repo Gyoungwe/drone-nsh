@@ -1,3 +1,4 @@
+import { matchesProjectScope, resolveJobProjectDir } from "../../src/app/job-project-scope";
 import { buildBreakUiMockDataset, type BreakUiDatasetMode } from "./worst-case-fixtures";
 import {
   buildContextUsage,
@@ -766,14 +767,10 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
 
     sessions: {
       async list(filter) {
-        const wantCwd = filter?.cwd?.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() ?? "";
+        const wantCwd = filter?.cwd?.trim() ?? "";
         return sessions
           .filter((s) => (filter?.includeArchived ? true : !s.archived))
-          .filter((s) => {
-            if (!wantCwd) return true;
-            const scwd = (s.cwd ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-            return scwd === wantCwd || scwd.startsWith(`${wantCwd}/`);
-          })
+          .filter((s) => !wantCwd || matchesProjectScope(s.cwd, wantCwd))
           .map((s) => ({ ...s }));
       },
 
@@ -1887,19 +1884,14 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
 
     ops: {
       async listBots(filter) {
-        const wantDir = filter?.projectDir?.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() ?? "";
-        const matchDir = (dir?: string) => {
-          if (!wantDir) return true;
-          const norm = (dir ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-          return Boolean(norm) && (norm === wantDir || norm.startsWith(`${wantDir}/`));
-        };
+        const wantDir = filter?.projectDir?.trim() ?? "";
         return bots.map((b) => {
           const cloned = cloneBot(b);
           if (!wantDir) return cloned;
           return {
             ...cloned,
-            recentRuns: cloned.recentRuns?.filter((r) => matchDir(r.projectDir)),
-            handoffs: cloned.handoffs?.filter((h) => matchDir(h.projectDir)),
+            recentRuns: cloned.recentRuns?.filter((r) => matchesProjectScope(r.projectDir, wantDir)),
+            handoffs: cloned.handoffs?.filter((h) => matchesProjectScope(h.projectDir, wantDir)),
           };
         });
       },
@@ -2054,19 +2046,15 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       },
 
       async listJobs(filter) {
-        const wantDir = filter?.projectDir?.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() ?? "";
-        const matchDir = (dir?: string) => {
-          const norm = (dir ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-          return Boolean(norm) && (norm === wantDir || norm.startsWith(`${wantDir}/`));
-        };
+        const wantDir = filter?.projectDir?.trim() ?? "";
         return jobs
           .filter((j) => {
             if (filter?.hostId && j.hostId !== filter.hostId) return false;
             if (filter?.sessionId && j.sessionId !== filter.sessionId) return false;
             if (!wantDir) return true;
-            const owner = j.projectDir ?? (j.hostId === "local" ? j.cwd : undefined) ?? sessions.find((s) => s.id === j.sessionId)?.cwd;
+            const owner = resolveJobProjectDir(j, sessions, projects);
             if (!owner) return Boolean(filter?.includeGlobal);
-            return matchDir(owner);
+            return matchesProjectScope(owner, wantDir);
           })
           .map((j) => ({ ...j }));
       },
@@ -2107,9 +2095,8 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         const job = jobs.find((j) => j.id === id);
         if (!job) throw new Error(`Job not found: ${id}`);
         if (options?.projectDir?.trim()) {
-          const wantDir = options.projectDir.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-          const owner = (job.projectDir ?? (job.hostId === "local" ? job.cwd : undefined) ?? sessions.find((s) => s.id === job.sessionId)?.cwd ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-          if (!owner || (owner !== wantDir && !owner.startsWith(`${wantDir}/`))) {
+          const owner = resolveJobProjectDir(job, sessions, projects);
+          if (!owner || !matchesProjectScope(owner, options.projectDir)) {
             throw new Error(`Job ${id} does not belong to project ${options.projectDir}`);
           }
         }
@@ -2117,16 +2104,11 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
       },
 
       async listSchedules(filter) {
-        const wantDir = filter?.projectDir?.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() ?? "";
-        const matchDir = (dir?: string) => {
-          if (!wantDir) return true;
-          const norm = (dir ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-          return Boolean(norm) && (norm === wantDir || norm.startsWith(`${wantDir}/`));
-        };
+        const wantDir = filter?.projectDir?.trim() ?? "";
         return schedules.map((s) => ({
           ...s,
           recentRuns: s.recentRuns
-            ? s.recentRuns.filter((r) => matchDir(r.projectDir)).map((r) => ({ ...r }))
+            ? s.recentRuns.filter((r) => !wantDir || matchesProjectScope(r.projectDir, wantDir)).map((r) => ({ ...r }))
             : undefined,
         }));
       },

@@ -105,10 +105,14 @@ export function CommandPalette(props: CommandPaletteProps) {
     if (!props.open) {
       query.set("");
       highlightedId.set(null);
+      remoteJobs.set([]);
+      remoteScripts.set([]);
       return;
     }
     const client = props.client;
     if (!client) return;
+    remoteJobs.set([]);
+    remoteScripts.set([]);
 
     void client.knowledge?.tree?.().then((res) => {
       if (seq !== fetchSeq) return;
@@ -138,24 +142,24 @@ export function CommandPalette(props: CommandPaletteProps) {
     }).catch(() => {});
 
     const activeCwd = props.activeCwd?.trim() || "";
-    void client.ops?.listJobs?.(activeCwd ? { projectDir: activeCwd } : undefined).then((res) => {
-      if (seq !== fetchSeq) return;
-      const rawJobs = (res as { jobs?: any[] })?.jobs ?? (Array.isArray(res) ? res : []);
-      const jobs = activeCwd
-        ? filterJobsForProject(rawJobs, activeCwd, props.sessions ?? [], props.projects ?? [])
-        : rawJobs;
-      remoteJobs.set(jobs.map((j: any) => ({
-        id: String(j.id ?? ""),
-        name: String(j.name ?? j.command ?? j.id ?? "Job"),
-        status: String(j.state ?? j.status ?? "unknown"),
-        hostLabel:
-          typeof j.hostLabel === "string"
-            ? j.hostLabel
-            : typeof j.hostId === "string"
-              ? j.hostId
-              : undefined,
-      })));
-    }).catch(() => {});
+    if (activeCwd) {
+      void client.ops?.listJobs?.({ projectDir: activeCwd }).then((res) => {
+        if (seq !== fetchSeq) return;
+        const rawJobs = (res as { jobs?: any[] })?.jobs ?? (Array.isArray(res) ? res : []);
+        const jobs = filterJobsForProject(rawJobs, activeCwd, props.sessions ?? [], props.projects ?? []);
+        remoteJobs.set(jobs.map((j: any) => ({
+          id: String(j.id ?? ""),
+          name: String(j.name ?? j.command ?? j.id ?? "Job"),
+          status: String(j.state ?? j.status ?? "unknown"),
+          hostLabel:
+            typeof j.hostLabel === "string"
+              ? j.hostLabel
+              : typeof j.hostId === "string"
+                ? j.hostId
+                : undefined,
+        })));
+      }).catch(() => {});
+    }
 
     const searchFiles = client.workspace?.searchFiles;
     if (typeof searchFiles === "function" && props.activeCwd) {

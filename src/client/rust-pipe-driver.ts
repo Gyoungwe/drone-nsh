@@ -285,8 +285,7 @@ export class RustPipeDriver implements DroneClient {
     cancelJob: (...args) => this.invoke("ops.cancelJob", args),
     deleteJob: (id) => this.invoke("ops.deleteJob", [id]),
     clearFinishedJobs: () => this.invoke("ops.clearFinishedJobs", []),
-    getJobPage: (id, cursor, options) =>
-      this.invoke("ops.getJobPage", options ? [id, cursor, options] : cursor !== undefined ? [id, cursor] : [id]),
+    getJobPage: (id, cursor, options) => this.invoke("ops.getJobPage", options ? [id, cursor, options] : cursor !== undefined ? [id, cursor] : [id]),
     getJobLog: (id, options) => this.invoke("ops.getJobLog", options ? [id, options] : [id]),
     listSchedules: (filter) => this.invoke("ops.listSchedules", filter ? [filter] : []),
     createSchedule: (...args) => this.invoke("ops.createSchedule", args),

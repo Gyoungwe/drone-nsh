@@ -63,6 +63,9 @@ export function hydrateAppClient(opts: {
           !sessionList.some((s) => s.id === state.activeSessionId() && !s.archived)
         ) {
           state.activeSessionId.set(null);
+          state.stageSummary.set(undefined);
+          state.todos.set([]);
+          if (state.route() === "conversation") state.route.set("home");
         }
         const activeSession = sessionList.find(
           (s) => s.id === state.activeSessionId() && !s.archived,

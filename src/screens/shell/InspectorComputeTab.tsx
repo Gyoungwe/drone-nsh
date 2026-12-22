@@ -105,9 +105,10 @@ export function InspectorComputeTab(props: InspectorComputeTabProps) {
       : null;
   const jobs = () => {
     const p = partitioned();
-    return p ? p.current : (props.jobs ?? []);
+    return p ? p.current : [];
   };
-  const hiddenUnscopedCount = () => props.unscopedCount ?? partitioned()?.unscoped.length ?? 0;
+  const hiddenUnscopedCount = () =>
+    props.unscopedCount ?? (partitioned()?.unscoped.length ?? (props.jobs?.length ?? 0));
   const hostById = (hostId: string) => hosts().find((h) => h.id === hostId);
   const onlineCount = () => hosts().filter((h) => h.online).length;
 

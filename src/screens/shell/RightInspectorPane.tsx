@@ -1,32 +1,12 @@
 import { signal, Text, View, type JSX } from "nsh";
 import { partitionJobsByProject } from "../../app/job-project-scope";
-import type {
-  ComputeHost,
-  ComputeJob,
-  ContextUsageSnapshot,
-  KnowledgeProposal,
-  KnowledgeProposalPreview,
-  MemoryItem,
-  MemoryProposal,
-  ProjectSpace,
-  ResolveKnowledgeProposalOptions,
-  ResolveProposalOptions,
-  SessionSummary,
-  WorkspaceEntry,
-} from "../../client/types";
+import type { ComputeHost, ComputeJob, ContextUsageSnapshot, KnowledgeProposal, KnowledgeProposalPreview, MemoryItem, MemoryProposal, ProjectSpace, ResolveKnowledgeProposalOptions, ResolveProposalOptions, SessionSummary, WorkspaceEntry } from "../../client/types";
 import { language } from "../../i18n";
 import { CardFrame, InsetScrollArea, MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import { InspectorComputeTab, type ComputeJobTroubleshootPayload } from "./InspectorComputeTab";
-import {
-  countInspectorLinks,
-  InspectorLinksTab,
-  linkTargetToPreview,
-  type InspectorLinkedNote,
-  type InspectorLinkedPaper,
-  type InspectorLinkTarget,
-} from "./InspectorLinksTab";
+import { countInspectorLinks, InspectorLinksTab, linkTargetToPreview, type InspectorLinkedNote, type InspectorLinkedPaper, type InspectorLinkTarget } from "./InspectorLinksTab";
 import { InspectorLoadedContextCard } from "./InspectorLoadedContextCard";
 import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
 import { InspectorContextCard, InspectorLegacyMemoryCard, InspectorTaskCard } from "./InspectorTaskAndContext";
