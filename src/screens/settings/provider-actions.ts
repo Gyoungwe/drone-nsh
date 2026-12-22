@@ -2,7 +2,9 @@ import { signal } from "nsh";
 import type { DroneClient, ModelInfo, ProviderAuthInfo } from "../../client";
 import { modelRef, providerTitle } from "../../client/model-options";
 import { language } from "../../i18n";
+import { formatAuthErrorMessage } from "./auth-helpers";
 import { extractErrorMessage } from "./helpers";
+import { createOAuthModalController } from "./provider-auth-flow";
 import { settingsT } from "./strings";
 
 export interface ProviderTestResult {
@@ -28,9 +30,11 @@ export interface ProviderActionsDeps {
   readonly onDefaultModelChange: (ref: string) => void;
   readonly onTranslationModelChange: (ref: string) => void;
   readonly expandProvider: (providerId: string) => void;
+  /** Fired after login or logout with the refreshed provider list so App status bar syncs immediately. */
+  readonly onAuthChanged?: (providers: ProviderAuthInfo[], action: "login" | "logout") => void;
 }
 
-/** State and RPC handlers behind the 模型 page: sign-in, sign-out, probes, upstream sync, per-model config. */
+/** State and RPC handlers behind the 模型 page: browser loopback OAuth, sign-out, probes, upstream sync, model config. */
 export function createProviderActions(deps: ProviderActionsDeps) {
   const isZh = () => language() === "zh";
   const busyProvider = signal<string | null>(null);
@@ -45,10 +49,19 @@ export function createProviderActions(deps: ProviderActionsDeps) {
   const ctxDraft = signal<string>("");
   const visionDraft = signal<boolean>(false);
   const savingModel = signal(false);
+
   let defaultModelSeq = 0;
   let translationModelSeq = 0;
   const expandProvider = deps.expandProvider;
   const enabledModelOpts = () => deps.enabledModelRefs().map((value) => ({ value }));
+
+  const oauth = createOAuthModalController({
+    client: deps.client,
+    onCancelled: () => {
+      busyProvider.set(null);
+      busyAction.set(null);
+    },
+  });
 
   const handleDefaultModelChange = (ref: string) => {
     if (!enabledModelOpts().some((o) => o.value === ref)) return;
@@ -83,7 +96,8 @@ export function createProviderActions(deps: ProviderActionsDeps) {
   };
 
   const handleAuthorize = async (provider: ProviderAuthInfo) => {
-    const authorizeProvider = deps.client().settings.authorizeProvider;
+    const client = deps.client();
+    const authorizeProvider = client.settings.authorizeProvider;
     if (!authorizeProvider) {
       statusNotice.set({
         tone: "err",
@@ -91,37 +105,45 @@ export function createProviderActions(deps: ProviderActionsDeps) {
       });
       return;
     }
+    const seq = oauth.begin(provider);
     busyProvider.set(provider.provider);
     busyAction.set("authorize");
     statusNotice.set(null);
     try {
-      const result = await authorizeProvider.call(deps.client().settings, provider.provider, provider.authKind);
+      const result = await authorizeProvider.call(client.settings, provider.provider, provider.authKind);
+      if (!oauth.isCurrent(seq)) return;
       if (result && "ok" in result && result.ok === false) {
         statusNotice.set({
           tone: "err",
-          text: result.message?.trim() || (isZh() ? "供应商授权未完成" : "Provider authorization failed"),
+          text: formatAuthErrorMessage(result.message, "供应商授权未完成", "Provider authorization failed"),
         });
         return;
       }
       const [refreshedProviders, refreshedModels] = await Promise.all([
-        deps.client().settings.listProviders(),
-        deps.client().settings.listModels(),
+        client.settings.listProviders(),
+        client.settings.listModels(),
       ]);
+      if (!oauth.isCurrent(seq)) return;
       deps.onProvidersChange(refreshedProviders);
       deps.onModelsChange(refreshedModels);
+      deps.onAuthChanged?.(refreshedProviders, "login");
       expandProvider(provider.provider);
       statusNotice.set({
         tone: "ok",
         text: settingsT("providerLoggedIn", { provider: providerTitle(provider.provider, provider.label) }),
       });
     } catch (err) {
+      if (!oauth.isCurrent(seq)) return;
       statusNotice.set({
         tone: "err",
-        text: extractErrorMessage(err, "供应商授权未完成", "Provider authorization failed"),
+        text: formatAuthErrorMessage(err, "供应商授权未完成", "Provider authorization failed"),
       });
     } finally {
-      busyProvider.set(null);
-      busyAction.set(null);
+      if (oauth.isCurrent(seq)) {
+        oauth.reset();
+        busyProvider.set(null);
+        busyAction.set(null);
+      }
     }
   };
 
@@ -129,7 +151,8 @@ export function createProviderActions(deps: ProviderActionsDeps) {
     const target = logoutTarget();
     if (!target) return;
     logoutTarget.set(null);
-    const logoutProvider = deps.client().settings.logoutProvider;
+    const client = deps.client();
+    const logoutProvider = client.settings.logoutProvider;
     if (!logoutProvider) {
       statusNotice.set({
         tone: "err",
@@ -137,36 +160,44 @@ export function createProviderActions(deps: ProviderActionsDeps) {
       });
       return;
     }
+    const seq = oauth.bump();
     busyProvider.set(target.provider);
     busyAction.set("logout");
     statusNotice.set(null);
     try {
-      const result = await logoutProvider.call(deps.client().settings, target.provider);
+      const result = await logoutProvider.call(client.settings, target.provider);
+      if (!oauth.isCurrent(seq)) return;
       if (result && typeof result === "object" && !Array.isArray(result) && "ok" in result && result.ok === false) {
+        const msg = "message" in result ? (result as { message?: unknown }).message : undefined;
         statusNotice.set({
           tone: "err",
-          text: isZh() ? "登出供应商失败" : "Failed to sign out provider",
+          text: formatAuthErrorMessage(msg, "登出供应商失败", "Failed to sign out provider"),
         });
         return;
       }
       const [refreshedProviders, refreshedModels] = await Promise.all([
-        deps.client().settings.listProviders(),
-        deps.client().settings.listModels(),
+        client.settings.listProviders(),
+        client.settings.listModels(),
       ]);
+      if (!oauth.isCurrent(seq)) return;
       deps.onProvidersChange(refreshedProviders);
       deps.onModelsChange(refreshedModels);
+      deps.onAuthChanged?.(refreshedProviders, "logout");
       statusNotice.set({
         tone: "ok",
         text: settingsT("providerLoggedOut", { provider: providerTitle(target.provider, target.label) }),
       });
     } catch (err) {
+      if (!oauth.isCurrent(seq)) return;
       statusNotice.set({
         tone: "err",
-        text: extractErrorMessage(err, "登出供应商失败", "Failed to sign out provider"),
+        text: formatAuthErrorMessage(err, "登出供应商失败", "Failed to sign out provider"),
       });
     } finally {
-      busyProvider.set(null);
-      busyAction.set(null);
+      if (oauth.isCurrent(seq)) {
+        busyProvider.set(null);
+        busyAction.set(null);
+      }
     }
   };
 
@@ -177,12 +208,7 @@ export function createProviderActions(deps: ProviderActionsDeps) {
     expandProvider(providerId);
     try {
       const res = await deps.client().settings.testProvider(providerId);
-      testResult.set({
-        provider: providerId,
-        ok: res.ok,
-        latencyMs: res.latencyMs,
-        message: res.message,
-      });
+      testResult.set({ provider: providerId, ok: res.ok, latencyMs: res.latencyMs, message: res.message });
     } catch (err) {
       testResult.set({
         provider: providerId,
@@ -287,9 +313,14 @@ export function createProviderActions(deps: ProviderActionsDeps) {
     ctxDraft,
     visionDraft,
     savingModel,
+    authModal: oauth.authModal,
+    promptDraft: oauth.promptDraft,
+    promptError: oauth.promptError,
     handleDefaultModelChange,
     handleTranslationModelChange,
     handleAuthorize,
+    handleCancelAuth: oauth.cancel,
+    handleSubmitAuthPrompt: oauth.submitPrompt,
     handleConfirmLogout,
     handleTestProvider,
     handleSyncUpstream,

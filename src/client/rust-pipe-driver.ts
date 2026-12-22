@@ -47,9 +47,7 @@ export class RustPipeDriver implements DroneClient {
   };
 
   private emit(event: DroneEvent) {
-    for (const listener of [...this.listeners]) {
-      try { listener(event); } catch { /* One subscriber cannot interrupt delivery. */ }
-    }
+    for (const listener of [...this.listeners]) { try { listener(event); } catch { /* Isolate subscriber errors. */ } }
   }
 
   private pipeError(reason: unknown, code?: string) {
@@ -315,6 +313,7 @@ export class RustPipeDriver implements DroneClient {
     patch: (...args) => this.invoke("settings.patch", args),
     authorizeProvider: (...args) => this.invoke("settings.authorizeProvider", args),
     logoutProvider: (...args) => this.invoke("settings.logoutProvider", args),
+    accountQuota: (force) => this.invoke("settings.accountQuota", force !== undefined ? [force] : []),
     configureModel: (...args) => this.invoke("settings.configureModel", args),
     listExtensions: (...args) => this.invoke("settings.listExtensions", t(args)),
     setExtensionEnabled: (...args) => this.invoke("settings.setExtensionEnabled", t(args)),
@@ -382,7 +381,7 @@ export class RustPipeDriver implements DroneClient {
 
   readonly statusBar: NonNullable<DroneClient["statusBar"]> = {
     listItems: (...args) => this.invoke("statusBar.listItems", args),
-    quota: (...args) => this.invoke("statusBar.quota", args),
+    quota: (force) => this.invoke("statusBar.quota", force !== undefined ? [force] : []),
   };
 
   readonly updates: NonNullable<DroneClient["updates"]> = {

@@ -8,6 +8,7 @@ import { ProviderModelVirtualList } from "./ProviderModelVirtualList";
 import { ProviderQuotaStrip } from "./ProviderQuotaStrip";
 import { settingsCardStyle } from "./SettingsSectionCard";
 import { settingsT } from "./strings";
+import { authT } from "./strings-auth";
 
 export interface ProviderSectionCardProps {
   readonly provider: ProviderAuthInfo;
@@ -75,15 +76,21 @@ export function ProviderSectionCard(props: ProviderSectionCardProps) {
               testID={`settings-reauth-${id()}`}
               variant="ghost"
               size="xs"
+              busy={authorizing()}
               disabled={isBusy()}
               onPress={() => void a.handleAuthorize(props.provider)}
             >
-              {authorizing() ? settingsT("providerLoggingIn") : settingsT("providerRelogin")}
+              {authorizing()
+                ? settingsT("providerLoggingIn")
+                : props.provider.authKind === "oauth"
+                  ? authT("switchAccountBtn")
+                  : settingsT("providerRelogin")}
             </V2Button>
             <V2Button
               testID={`settings-logout-${id()}`}
               variant="ghost"
               size="xs"
+              busy={isBusy() && a.busyAction() === "logout"}
               disabled={isBusy()}
               onPress={() => a.logoutTarget.set(props.provider)}
             >
@@ -95,6 +102,7 @@ export function ProviderSectionCard(props: ProviderSectionCardProps) {
               testID={`settings-auth-${id()}`}
               variant="primary"
               size="xs"
+              busy={authorizing()}
               disabled={isBusy()}
               onPress={() => void a.handleAuthorize(props.provider)}
             >

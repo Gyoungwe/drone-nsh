@@ -265,7 +265,7 @@ export interface DroneClient {
 
   readonly statusBar?: {
     listItems(): Promise<StatusBarItem[]>;
-    quota(): Promise<AccountQuotaSnapshot>;
+    quota(force?: boolean): Promise<AccountQuotaSnapshot>;
   };
 
   readonly updates?: {
@@ -297,6 +297,7 @@ export interface DroneClient {
     patch(patch: Partial<DroneSettingsSnapshot>): Promise<DroneSettingsSnapshot>;
     authorizeProvider?(provider: string, kind?: ProviderAuthInfo["authKind"]): Promise<AuthorizeProviderResult>;
     logoutProvider?(provider: string): Promise<LogoutProviderResult>;
+    accountQuota?(force?: boolean): Promise<AccountQuotaSnapshot>;
     configureModel?(ref: string, patch: { contextWindow?: number; supportsVision?: boolean }): Promise<ModelInfo[]>;
     listExtensions?(cwd?: string): Promise<ExtensionListSnapshot>;
     setExtensionEnabled?(id: string, enabled: boolean, cwd?: string): Promise<void>;

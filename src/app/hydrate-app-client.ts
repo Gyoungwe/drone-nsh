@@ -34,6 +34,10 @@ export function hydrateAppClient(opts: {
   readonly initialRevision: number;
   readonly initialModelsSeq: number;
   readonly getModelsRefreshSeq: () => number;
+  readonly initialAccountLabelSeq?: number;
+  readonly getAccountLabelSeq?: () => number;
+  readonly initialQuotaSeq?: number;
+  readonly getQuotaRefreshSeq?: () => number;
   readonly commitSessionsList?: (list: SessionSummary[]) => SessionSummary[] | null;
   readonly refreshWorkspaceFiles: (cwd: string, activeClient: DroneClient) => Promise<void>;
   readonly refreshSessionContext: (sessionId: string, activeClient: DroneClient) => Promise<void>;
@@ -119,7 +123,13 @@ export function hydrateAppClient(opts: {
           state.contextUsage.set(withContextWindow(state.contextUsage(), configuredWindow));
         }
       }
-      state.loggedInAccountLabel.set(oauthAccount);
+      if (
+        opts.initialAccountLabelSeq === undefined ||
+        !opts.getAccountLabelSeq ||
+        opts.initialAccountLabelSeq === opts.getAccountLabelSeq()
+      ) {
+        state.loggedInAccountLabel.set(oauthAccount);
+      }
       if (settingsSnap?.fastBrainLatencyMs !== undefined) {
         state.fastBrainLatencyMs.set(settingsSnap.fastBrainLatencyMs);
       }
@@ -134,11 +144,17 @@ export function hydrateAppClient(opts: {
 
   // Background async wave: never blocks sidebar sessions, projects, or composer.
   if (nextClient.statusBar) {
+    const initialQuotaSeq = opts.initialQuotaSeq;
+    const isQuotaCurrent = () =>
+      isCurrent() &&
+      (initialQuotaSeq === undefined ||
+        !opts.getQuotaRefreshSeq ||
+        initialQuotaSeq === opts.getQuotaRefreshSeq());
     void nextClient.statusBar
       .quota()
       .catch(() => null)
       .then((quotaSnap) => {
-        if (!isCurrent()) return;
+        if (!isQuotaCurrent()) return;
         state.accountQuota.set(quotaSnap);
       });
   } else {
