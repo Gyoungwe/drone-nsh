@@ -3,8 +3,9 @@ import { Button } from "nsh/base";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
 import { LabelTooltip, UiIcon } from "../../primitives";
-import { droneThemePreset, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { RAIL_BUTTON_SIZE } from "./ShellMotion";
+import { formatShortcut, WORKBENCH_SHORTCUTS } from "./workbench-commands";
 
 export interface SidebarSettingsButtonProps {
   /** `rail`: centered gear in the 52px collapsed icon rail; `row`: full-width row in the expanded sidebar. */
@@ -13,8 +14,15 @@ export interface SidebarSettingsButtonProps {
   readonly onPress: () => void;
 }
 
+const SETTINGS_ICON_BOX_SIZE = 28;
+const SETTINGS_ROW_HEIGHT = 40;
+
+export function settingsLabel(): string {
+  return language() === "zh" ? "设置" : "Settings";
+}
+
 export function systemSettingsLabel(): string {
-  return language() === "zh" ? "系统设置" : "System Settings";
+  return `${settingsLabel()} (${formatShortcut(WORKBENCH_SHORTCUTS.settings)})`;
 }
 
 /**
@@ -23,6 +31,8 @@ export function systemSettingsLabel(): string {
  */
 export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
   const isRail = () => props.variant === "rail";
+  const a11yLabel = () => systemSettingsLabel();
+  const labelLineHeight = () => TYPOGRAPHY.fontSize.sm + 5;
   return (
     <View
       testID={`sidebar-settings-footer-${props.variant}`}
@@ -30,7 +40,7 @@ export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
         width: "100%",
         alignItems: isRail() ? "center" : "stretch",
         paddingTop: 8,
-        paddingBottom: isRail() ? 0 : 10,
+        paddingBottom: isRail() ? 0 : 8,
         paddingHorizontal: isRail() ? 0 : 10,
         borderTopWidth: 1,
         borderTopColor: palette().border,
@@ -40,12 +50,12 @@ export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
       <Button
         testID="sidebar-system-settings"
         selected={props.active}
-        accessibilityLabel={systemSettingsLabel()}
-        tooltip={isRail() ? <LabelTooltip label={systemSettingsLabel()} /> : undefined}
+        accessibilityLabel={a11yLabel()}
+        tooltip={<LabelTooltip label={a11yLabel()} />}
         onPress={props.onPress}
         style={{
           width: isRail() ? RAIL_BUTTON_SIZE : "100%",
-          height: isRail() ? RAIL_BUTTON_SIZE : 50,
+          height: isRail() ? RAIL_BUTTON_SIZE : SETTINGS_ROW_HEIGHT,
           paddingHorizontal: isRail() ? 0 : 10,
           borderRadius: RADIUS.control,
           flexDirection: "row",
@@ -60,19 +70,34 @@ export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
         activeStyle={{ transform: [{ scale: 0.975 }] }}
         hoverStyle={{ backgroundColor: palette().surfaceHover }}
       >
-        <View style={{ width: 28, height: 28, borderRadius: RADIUS.pill, backgroundColor: palette().paperTint, alignItems: "center", justifyContent: "center" }}>
+        <View
+          testID="sidebar-settings-icon-box"
+          style={{
+            width: SETTINGS_ICON_BOX_SIZE,
+            height: SETTINGS_ICON_BOX_SIZE,
+            flexShrink: 0,
+            borderRadius: RADIUS.pill,
+            backgroundColor: palette().paperTint,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
           <UiIcon name="settings" size={15} color={props.active ? palette().accent : palette().inkMuted} strokeWidth={1.6} />
         </View>
         <If when={!isRail()}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "500", color: palette().ink }}>
-              {language() === "zh" ? "设置" : "Settings"}
-            </Text>
-            <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
-              {(droneThemePreset() === "light-glass" ? (language() === "zh" ? "浅色液态玻璃" : "Light Glass")
-                : (language() === "zh" ? "温润亚麻" : "Warm Alabaster")) + "  ·  ⌘,"}
-            </Text>
-          </View>
+          <Text
+            testID="sidebar-settings-label"
+            style={{
+              flex: 1,
+              fontSize: TYPOGRAPHY.fontSize.sm,
+              lineHeight: labelLineHeight(),
+              fontWeight: props.active ? "600" : "500",
+              color: palette().ink,
+              numberOfLines: 1,
+            }}
+          >
+            {settingsLabel()}
+          </Text>
           <UiIcon name="chevrons-up-down" size={14} color={palette().inkSubtle} />
         </If>
       </Button>
