@@ -1,4 +1,4 @@
-import { matchesProjectScope, resolveJobProjectDir } from "../../src/app/job-project-scope";
+import { isSameProjectScope, matchesProjectScope, resolveJobProjectDir } from "../../src/app/job-project-scope";
 import { buildBreakUiMockDataset, type BreakUiDatasetMode } from "./worst-case-fixtures";
 import {
   buildContextUsage,
@@ -1890,8 +1890,8 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
           if (!wantDir) return cloned;
           return {
             ...cloned,
-            recentRuns: cloned.recentRuns?.filter((r) => matchesProjectScope(r.projectDir, wantDir)),
-            handoffs: cloned.handoffs?.filter((h) => matchesProjectScope(h.projectDir, wantDir)),
+            recentRuns: cloned.recentRuns?.filter((r) => isSameProjectScope(r.projectDir, wantDir)),
+            handoffs: cloned.handoffs?.filter((h) => isSameProjectScope(h.projectDir, wantDir)),
           };
         });
       },
@@ -2032,7 +2032,17 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return { ...input, id: "direct-fixture", host: id };
       },
       async reviewDirect() { throw new Error("Offline"); },
-      async getJobResult() { throw new Error("Offline"); },
+      async getJobResult(id, options) {
+        if (options?.projectDir?.trim()) {
+          const job = jobs.find((j) => j.id === id);
+          if (!job) throw new Error(`Job not found: ${id}`);
+          const owner = resolveJobProjectDir(job, sessions, projects);
+          if (!owner || !isSameProjectScope(owner, options.projectDir)) {
+            throw new Error(`Job ${id} does not belong to project ${options.projectDir}`);
+          }
+        }
+        throw new Error("Offline");
+      },
       async testHost(id) {
         const host = hosts.find((h) => h.id === id);
         if (!host) throw new Error(`Host not found: ${id}`);
@@ -2054,7 +2064,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
             if (!wantDir) return true;
             const owner = resolveJobProjectDir(j, sessions, projects);
             if (!owner) return Boolean(filter?.includeGlobal);
-            return matchesProjectScope(owner, wantDir);
+            return isSameProjectScope(owner, wantDir);
           })
           .map((j) => ({ ...j }));
       },
@@ -2096,7 +2106,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         if (!job) throw new Error(`Job not found: ${id}`);
         if (options?.projectDir?.trim()) {
           const owner = resolveJobProjectDir(job, sessions, projects);
-          if (!owner || !matchesProjectScope(owner, options.projectDir)) {
+          if (!owner || !isSameProjectScope(owner, options.projectDir)) {
             throw new Error(`Job ${id} does not belong to project ${options.projectDir}`);
           }
         }
@@ -2108,7 +2118,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return schedules.map((s) => ({
           ...s,
           recentRuns: s.recentRuns
-            ? s.recentRuns.filter((r) => !wantDir || matchesProjectScope(r.projectDir, wantDir)).map((r) => ({ ...r }))
+            ? s.recentRuns.filter((r) => !wantDir || isSameProjectScope(r.projectDir, wantDir)).map((r) => ({ ...r }))
             : undefined,
         }));
       },

@@ -220,6 +220,7 @@ export function bindOptimisticSessionActions(
   deps: {
     readonly onSetFirstTurn: (sessionId: string, prompt: ResearchComposerSubmitPayload) => void;
     readonly onClearActiveSession?: () => void;
+    readonly onBeforeProjectChange?: (targetCwd: string) => void;
     readonly onFallbackHome: () => void;
   },
 ) {
@@ -288,6 +289,7 @@ export function bindOptimisticSessionActions(
     });
     sync.resetStreamContextFlag();
     batch(() => {
+      deps.onBeforeProjectChange?.(cwd);
       state.activeBot.set(bot);
       state.activeCwd.set(cwd);
       state.sessions.update((list) => [summary, ...list]);

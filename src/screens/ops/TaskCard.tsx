@@ -162,8 +162,9 @@ function TaskDetails(props: Props & { expanded: boolean }) {
     if (!result) cancelling.set(true);
     try {
       if (result) {
-        const text = await props.ops.getJobResult(props.job.id);
-        if (!disposed) props.result?.(props.job, text, true);
+        const reqJobId = props.job.id, reqProjectDir = props.projectDir;
+        const text = await props.ops.getJobResult(reqJobId, reqProjectDir ? { projectDir: reqProjectDir } : undefined);
+        if (!disposed && props.job.id === reqJobId && props.projectDir === reqProjectDir) props.result?.(props.job, text, true);
       } else {
         await props.cancel(props.job.id);
       }

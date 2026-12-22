@@ -2,6 +2,7 @@ import { expect, test } from "nsh/test";
 import type { DroneClient, WorkspaceEntry } from "../client";
 import {
   extractActiveMention,
+  filterMentionsForProject,
   formatMentionsForPrompt,
   GlobalAssetIndexCache,
   isLibraryScriptPath,
@@ -230,4 +231,14 @@ test("formatMentionsForPrompt appends structured referenced assets block", () =>
   expect(out).toContain("@paper:Single-cell RNA-seq");
   expect(out).toContain("annotations=3");
   expect(out).toContain("@script:volcano_plot.R (path=Library/Scripts/volcano_plot.R)");
+
+  // Cross-project job mentions are stripped when formatting for a different or empty project
+  const jobRefA = { id: "job:a", kind: "job" as const, label: "jobA", projectDir: "/research/a", summary: "SECRET_LOG_A" };
+  const jobRefB = { id: "job:b", kind: "job" as const, label: "jobB", projectDir: "/research/b", summary: "OK_LOG_B" };
+  expect(filterMentionsForProject([jobRefA, jobRefB], "/research/b").map((r) => r.id)).toEqual(["job:b"]);
+  expect(filterMentionsForProject([jobRefA, jobRefB], "")).toEqual([]);
+  const filteredOut = formatMentionsForPrompt([jobRefA, jobRefB], "run", { targetProjectDir: "/research/b" });
+  expect(filteredOut).toContain("OK_LOG_B");
+  expect(filteredOut).not.toContain("SECRET_LOG_A");
+  expect(formatMentionsForPrompt([jobRefA], "run", { targetProjectDir: "" })).toBe("run");
 });

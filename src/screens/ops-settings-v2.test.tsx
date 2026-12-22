@@ -104,6 +104,11 @@ test("SquadronScheduleScreen: Compute tab omits CPU/MEM charts, tests/adds hosts
   await app.press("算力");
   await app.waitFor("id:ops-compute-tab");
 
+  // Harness has no active projectDir -> fail-closed empty list until user explicitly opts into "全部"
+  expect(app.shows("id:ops-job-row-job-4821")).toBe(false);
+  await app.press("id:ops-jobs-scope-all");
+  await app.waitFor("id:ops-job-row-job-4821");
+
   // 1. Strictly NO ComputeMetricsPlot and NO CPU%/MEM% text
   expect(app.shows("id:ops-compute-plot")).toBe(false);
   const text = app.texts().join("\n");

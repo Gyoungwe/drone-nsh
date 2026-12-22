@@ -1,5 +1,5 @@
 import { effect, signal } from "nsh";
-import { filterJobsForProject, normalizeScopePath } from "./job-project-scope";
+import { filterJobsForProject, isSameProjectScope, normalizeScopePath } from "./job-project-scope";
 import type { ComputeJob, DroneClient, KnowledgeDocument, KnowledgeNode, LiteratureRecord, ProjectSpace, SessionSummary, WorkspaceEntry } from "../client";
 
 export type MentionAssetKind = "file" | "note" | "paper" | "script" | "job";
@@ -11,6 +11,7 @@ export interface MentionReference {
   readonly label: string;
   readonly subtitle?: string;
   readonly path?: string;
+  readonly projectDir?: string;
   readonly summary?: string;
   readonly badge?: string;
   readonly meta?: {
@@ -230,6 +231,7 @@ async function queryJobs(input: GlobalAssetQueryInput, limit: number): Promise<M
       kind: "job",
       label: j.name || j.id,
       subtitle: [j.state, j.elapsed, j.hostId].filter(Boolean).join(" · "),
+      projectDir: input.cwd!.trim(),
       summary: j.logSnippet || j.command,
       badge: j.state,
       meta: { jobState: j.state, hostId: j.hostId },
@@ -259,9 +261,29 @@ export async function queryGlobalAssets(input: GlobalAssetQueryInput): Promise<G
   return { groups, items: groups.flatMap((g) => g.items), usedFallbackFiles: fileRes.usedFallback };
 }
 
-export function formatMentionsForPrompt(refs: readonly MentionReference[], text: string): string {
-  if (refs.length === 0) return text;
-  const lines = refs.map((ref) => {
+/** Drop job mentions (or any mention tagged with a projectDir) that do not belong to `targetProjectDir`. */
+export function filterMentionsForProject(
+  refs: readonly MentionReference[],
+  targetProjectDir: string | null | undefined,
+): MentionReference[] {
+  const hasTarget = Boolean(normalizeScopePath(targetProjectDir));
+  return refs.filter((ref) => {
+    if (ref.projectDir) return hasTarget && isSameProjectScope(ref.projectDir, targetProjectDir);
+    if (ref.kind === "job") return false;
+    return true;
+  });
+}
+
+export function formatMentionsForPrompt(
+  refs: readonly MentionReference[],
+  text: string,
+  options?: { readonly targetProjectDir?: string },
+): string {
+  const scoped = options?.targetProjectDir !== undefined
+    ? filterMentionsForProject(refs, options.targetProjectDir)
+    : refs;
+  if (scoped.length === 0) return text;
+  const lines = scoped.map((ref) => {
     const details = [
       ref.path ? `path=${ref.path}` : "",
       ref.meta?.authors ? `authors=${ref.meta.authors}` : "",

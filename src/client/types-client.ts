@@ -256,7 +256,7 @@ export interface DroneClient {
     testHost(id: string, fingerprint?: string): Promise<{ ok: boolean; latencyMs: number; message: string; direct?: boolean; fingerprint?: string; address?: string; changed?: boolean }>;
     prepareDirect(id: string, input: DirectInput): Promise<DirectReview>;
     reviewDirect(id: string, allow: boolean, options?: OpsReviewDirectOptions): Promise<ComputeJob | void>;
-    getJobResult(id: string): Promise<string>;
+    getJobResult(id: string, options?: OpsJobLogOptions): Promise<string>;
     listJobs(filter?: OpsListJobsFilter): Promise<ComputeJob[]>;
     cancelJob(id: string): Promise<ComputeJob>;
     deleteJob?(id: string): Promise<OpsDeleteJobResult>;

@@ -27,23 +27,58 @@ const SESSIONS: readonly SessionSummary[] = [
 ];
 
 describe("job-project-scope pure isolation", () => {
-  test("normalizes trailing slashes, backslashes, casing, dot-segments, and rejects traversal/relative paths", () => {
-    expect(normalizeScopePath(" /Research/Lung-Gut-Atlas/// ")).toBe("/research/lung-gut-atlas");
-    expect(normalizeScopePath("C:\\Research\\Atlas\\")).toBe("c:/research/atlas");
+  test("platform-aware normalization preserves POSIX case, folds Windows/UNC, and rejects traversal/invalid/display paths", () => {
+    // POSIX preserves case, collapses duplicate slashes, resolves intra-root dot segments
+    expect(normalizeScopePath(" /Research/Lung-Gut-Atlas/// ")).toBe("/Research/Lung-Gut-Atlas");
     expect(normalizeScopePath("/research//lung-gut-atlas/./sub/")).toBe("/research/lung-gut-atlas/sub");
     expect(normalizeScopePath("/research/lung-gut-atlas/../virome-pipeline")).toBe("/research/virome-pipeline");
-    expect(normalizeScopePath("~/Documents/Drone/Projects/Atlas/")).toBe("~/documents/drone/projects/atlas");
+    expect(normalizeScopePath("/WORK")).not.toBe(normalizeScopePath("/work"));
+    // Windows drive & UNC fold case and unify separators
+    expect(normalizeScopePath("C:\\Research\\Atlas\\")).toBe("c:/research/atlas");
+    expect(normalizeScopePath("\\\\Server\\Share\\Atlas\\")).toBe("//server/share/atlas");
+    // Reject bare drive, relative drive, malformed leading backslashes, root-escaping .., control chars, and ~/display paths
+    expect(normalizeScopePath("C:")).toBe("");
+    expect(normalizeScopePath("C:relative")).toBe("");
+    expect(normalizeScopePath("\\work")).toBe("");
+    expect(normalizeScopePath("\\\\work")).toBe("");
+    expect(normalizeScopePath("/../work")).toBe("");
+    expect(normalizeScopePath("~/Documents/Drone/Projects/Atlas/")).toBe("");
+    expect(normalizeScopePath("~/x")).toBe("");
     expect(normalizeScopePath("~/../escape")).toBe("");
+    expect(normalizeScopePath("~")).toBe("");
     expect(normalizeScopePath("relative/path")).toBe("");
     expect(normalizeScopePath("./scripts")).toBe("");
-    expect(normalizeScopePath("C:relative")).toBe("");
     expect(normalizeScopePath("/research/bad\0path")).toBe("");
-    expect(matchesProjectScope(`${PROJ_A.toUpperCase()}/scripts/run`, `${PROJ_A}/`)).toBe(true);
+    expect(normalizeScopePath("/research/bad\x01path")).toBe("");
+    expect(normalizeScopePath("/research/bad\x7fpath")).toBe("");
+    // Directory containment respects POSIX case and rejects traversal/prefix tricks
+    expect(matchesProjectScope(`${PROJ_A}/scripts/run`, `${PROJ_A}/`)).toBe(true);
+    expect(matchesProjectScope(`${PROJ_A.toUpperCase()}/scripts/run`, `${PROJ_A}/`)).toBe(false);
     expect(matchesProjectScope(`${PROJ_A}-copy`, PROJ_A)).toBe(false);
     expect(matchesProjectScope(`${PROJ_A}/../virome-pipeline`, PROJ_A)).toBe(false);
     expect(matchesProjectScope(`${PROJ_A}/../virome-pipeline`, PROJ_B)).toBe(true);
     expect(matchesProjectScope("scripts/run", "scripts")).toBe(false);
     expect(matchesProjectScope("/scratch/remote", PROJ_A)).toBe(false);
+  });
+
+  test("separates /work and /work/child project identities (no parent/child merging)", () => {
+    const parentProj: ProjectSpace = { id: "p-parent", name: "Work", cwd: "/work", trusted: true, sessionCount: 0, goals: [] };
+    const childProj: ProjectSpace = { id: "p-child", name: "Child", cwd: "/work/child", trusted: true, sessionCount: 0, goals: [] };
+    const nestedProjects = [parentProj, childProj];
+    const childExplicit: ComputeJob = {
+      id: "j-child-explicit", hostId: "hpc", projectDir: "/work/child", name: "child", state: "running", progress: 0.5, elapsed: "1m",
+    };
+    const childLocal: ComputeJob = {
+      id: "j-child-local", hostId: "local", cwd: "/work/child/sub", name: "child-local", state: "running", progress: 0.5, elapsed: "1m",
+    };
+    const upperPosix: ComputeJob = {
+      id: "j-upper", hostId: "hpc", projectDir: "/WORK", name: "upper", state: "running", progress: 0.5, elapsed: "1m",
+    };
+    expect(classifyJobScope(childExplicit, "/work", [], nestedProjects)).toBe("other");
+    expect(classifyJobScope(childExplicit, "/work/child", [], nestedProjects)).toBe("current");
+    expect(classifyJobScope(childLocal, "/work", [], nestedProjects)).toBe("other");
+    expect(classifyJobScope(childLocal, "/work/child", [], nestedProjects)).toBe("current");
+    expect(classifyJobScope(upperPosix, "/work", [], nestedProjects)).toBe("other");
   });
 
   test("resolves job ownership by priority: projectDir > sessionId > local cwd > unscoped (fail-closed)", () => {
@@ -189,6 +224,8 @@ describe("mock driver project filtering compatibility", () => {
       await expect(driver.ops.getJobLog("job-4821", { projectDir: PROJ_B })).rejects.toThrow();
       await expect(driver.ops.getJobLog("job-4821", { projectDir: `${PROJ_A}/../virome-pipeline` })).rejects.toThrow();
       await expect(driver.ops.getJobLog("job-4821", { projectDir: "relative/dir" })).rejects.toThrow();
+      // getJobResult enforces projectDir scope guard too
+      await expect(driver.ops.getJobResult("job-4821", { projectDir: PROJ_B })).rejects.toThrow(/does not belong/);
 
       const sessA = await driver.sessions.list({ cwd: PROJ_A });
       expect(sessA.length).toBeGreaterThan(0);
@@ -271,6 +308,41 @@ describe("DroneApp project switch detaches session and blocks cross-project fall
         app.inspectJobById("job-4821");
         await new Promise((r) => setTimeout(r, 10));
         expect(app.customInspector()).toBeNull();
+
+        // inspectJobById also fails closed when activeCwd is empty
+        app.selectProjectCwd("");
+        app.inspectJobById("job-4821");
+        await new Promise((r) => setTimeout(r, 10));
+        expect(app.customInspector()).toBeNull();
+
+        // Sidebar direct createNewSessionInProject(PROJ_B) cleans up Project A preview & job-log BEFORE overwriting activeCwd
+        app.openSession(sessA.id);
+        app.openJobLogInspector(
+          { id: "job-4821", hostId: "host-hpc-01", projectDir: PROJ_A, name: "jobA", state: "running", progress: 0.5, elapsed: "1m" },
+          "log from A",
+        );
+        app.previewArtifact.set({ id: "file:a.R", title: "a.R", path: `${PROJ_A}/a.R`, loading: false, error: null });
+        await app.createNewSessionInProject(PROJ_B);
+        expect(app.activeCwd()).toBe(PROJ_B);
+        expect(app.customInspector()).toBeNull();
+        expect(app.previewArtifact()).toBeNull();
+
+        // moveSessionToProject cleans cross-project inspector when still active, and respects mid-flight switch to another session
+        app.openSession(sessA.id);
+        app.openJobLogInspector(
+          { id: "job-4821", hostId: "host-hpc-01", projectDir: PROJ_A, name: "jobA", state: "running", progress: 0.5, elapsed: "1m" },
+          "log from A",
+        );
+        app.previewArtifact.set({ id: "file:move.R", title: "move.R", path: `${PROJ_A}/move.R`, loading: false, error: null });
+        const curClient = app.client();
+        let resolveMove!: (val: { sessionId: string; cwd: string }) => void;
+        curClient.sessions.moveToProject = () => new Promise((resolve) => { resolveMove = resolve; });
+        const movePromise = app.moveSessionToProject(sessA.id, PROJ_B);
+        // User switches to sessB while move is in flight -> MUST NOT be overwritten when move resolves!
+        app.openSession(sessB.id);
+        resolveMove({ sessionId: sessA.id, cwd: PROJ_B });
+        await movePromise;
+        expect(app.activeSessionId()).toBe(sessB.id);
       }
     } finally {
       app.dispose();

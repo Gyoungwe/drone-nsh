@@ -1,4 +1,5 @@
-import { signal, Text, View, Scroll } from "nsh";
+import { effect, signal, Text, View, Scroll } from "nsh";
+import { normalizeScopePath } from "../../app/job-project-scope";
 import { Input } from "nsh/base";
 import type { DirectReview, DroneClient } from "../../client";
 import { language } from "../../i18n";
@@ -30,7 +31,7 @@ export function DirectTask(props: DirectTaskProps) {
   const result = signal("");
   const resources = signal("");
   const review = signal<DirectReview | null>(null);
-
+  const scopeKey = () => `${props.hostId}|${props.sessionId ?? ""}|${normalizeScopePath(props.projectDir)}`;
   const reviewOpts = () =>
     props.sessionId || props.projectDir
       ? {
@@ -38,13 +39,35 @@ export function DirectTask(props: DirectTaskProps) {
           ...(props.projectDir ? { projectDir: props.projectDir } : {}),
         }
       : undefined;
+  let requestSeq = 0;
+  let lastScopeKey = scopeKey();
+  let lastDraftOpts = reviewOpts();
+  const discardDraft = (draft: DirectReview | null, opts = lastDraftOpts) => {
+    if (!draft) return;
+    void props.ops.reviewDirect(draft.id, false, opts).catch(() => {});
+  };
+  effect(() => {
+    const nextKey = scopeKey();
+    if (nextKey === lastScopeKey) return;
+    const prevDraft = review();
+    const prevOpts = lastDraftOpts;
+    lastScopeKey = nextKey;
+    lastDraftOpts = reviewOpts();
+    requestSeq += 1;
+    review.set(null);
+    busy.set(false);
+    error.set("");
+    open.set(false);
+    discardDraft(prevDraft, prevOpts);
+  });
 
   const close = () => {
     if (busy()) return;
     const draft = review();
+    requestSeq += 1;
     if (draft) {
       void props.ops
-        .reviewDirect(draft.id, false, reviewOpts())
+        .reviewDirect(draft.id, false, lastDraftOpts ?? reviewOpts())
         .catch(() => error.set(copy("取消失败", "Could not discard")));
     }
     review.set(null);
@@ -53,27 +76,38 @@ export function DirectTask(props: DirectTaskProps) {
 
   const submit = async () => {
     if (busy()) return;
+    const mySeq = ++requestSeq;
+    const myScope = scopeKey();
+    const opts = reviewOpts();
     error.set("");
     busy.set(true);
     try {
       const draft = review();
       if (draft) {
-        await props.ops.reviewDirect(draft.id, true, reviewOpts());
+        await props.ops.reviewDirect(draft.id, true, lastDraftOpts ?? opts);
+        if (mySeq !== requestSeq || scopeKey() !== myScope) return;
         open.set(false);
         review.set(null);
         command.set("");
       } else {
-        review.set(
-          await props.ops.prepareDirect(props.hostId, {
-            root: root(),
-            cwd: cwd() || root(),
-            command: command(),
-            result: result(),
-            resources: resources(),
-          }),
-        );
+        const prepared = await props.ops.prepareDirect(props.hostId, {
+          root: root(),
+          cwd: cwd() || root(),
+          command: command(),
+          result: result(),
+          resources: resources(),
+          ...(opts?.sessionId ? { sessionId: opts.sessionId } : {}),
+          ...(opts?.projectDir ? { projectDir: opts.projectDir } : {}),
+        });
+        if (mySeq !== requestSeq || scopeKey() !== myScope) {
+          discardDraft(prepared, opts);
+          return;
+        }
+        lastDraftOpts = opts;
+        review.set(prepared);
       }
     } catch {
+      if (mySeq !== requestSeq || scopeKey() !== myScope) return;
       error.set(
         review()
           ? copy("未确认启动，请先检查作业列表。", "Start not confirmed. Check jobs before retrying.")
@@ -81,7 +115,7 @@ export function DirectTask(props: DirectTaskProps) {
       );
       review.set(null);
     } finally {
-      busy.set(false);
+      if (mySeq === requestSeq) busy.set(false);
     }
   };
 

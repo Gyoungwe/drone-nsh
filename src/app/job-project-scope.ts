@@ -8,36 +8,52 @@ export interface PartitionedJobs {
   readonly unscoped: ComputeJob[];
 }
 
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+const WIN_DRIVE_PREFIX_RE = /^[A-Za-z]:[\\/]/;
+const WIN_UNC_PREFIX_RE = /^\\\\[^\\/]+[\\/][^\\/]+/;
+
 /**
- * Normalize a rooted project or workspace path for cross-platform scope comparison:
- * - Rejects empty strings, NUL bytes, and relative/unrooted paths (fail-closed -> `""`).
- * - Converts backslashes to forward slashes, collapses duplicate separators,
- *   resolves `.` and `..` segments lexically (preventing `/a/../b` prefix bypass),
- *   strips trailing slashes, and lowercases for case-insensitive filesystem compatibility.
+ * Normalize a rooted local project or workspace path into a deterministic comparison key:
+ * - Rejects empty strings, any control characters (`\x00-\x1f`, `\x7f`), display paths (`~`, `~/...`),
+ *   bare/relative drives (`C:`, `C:foo`), incomplete UNC (`\work`, `\\work`), and root-escaping `..` (`/../work`).
+ * - Windows drive / UNC paths: unifies separators to `/`, resolves `.`/`..`, strips trailing `/`, lowercases.
+ * - POSIX paths (`/`): collapses duplicate `/`, resolves `.`/`..` (rejecting escapes above `/`), preserves case.
  */
 export function normalizeScopePath(raw: string | null | undefined): string {
-  const trimmed = (raw ?? "").trim();
-  if (!trimmed || trimmed.includes("\0")) return "";
-  const slashed = trimmed.replace(/\\/g, "/");
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed || CONTROL_CHAR_RE.test(trimmed)) return "";
+  if (trimmed === "~" || trimmed.startsWith("~/") || trimmed.startsWith("~\\")) return "";
+
+  const isWinDrive = WIN_DRIVE_PREFIX_RE.test(trimmed);
+  const isWinUnc = WIN_UNC_PREFIX_RE.test(trimmed);
+  if (trimmed.startsWith("\\") && !isWinUnc) return "";
 
   let root = "";
   let rest = "";
-  const uncMatch = /^(\/\/[^/]+\/[^/]+)(\/.*)?$/.exec(slashed);
-  const driveMatch = /^([A-Za-z]:)(\/.*)?$/.exec(slashed);
-  if (uncMatch) {
-    root = uncMatch[1]!.toLowerCase();
-    rest = uncMatch[2] ?? "";
-  } else if (driveMatch) {
-    root = `${driveMatch[1]!.toLowerCase()}/`;
-    rest = driveMatch[2] ?? "";
-  } else if (slashed === "~" || slashed.startsWith("~/")) {
-    root = "~";
-    rest = slashed.slice(1);
-  } else if (slashed.startsWith("/")) {
+  let foldCase = false;
+
+  if (isWinUnc) {
+    const slashed = trimmed.replace(/\\/g, "/");
+    const m = /^(\/\/[^/]+\/[^/]+)(\/.*)?$/.exec(slashed);
+    if (!m) return "";
+    root = m[1]!.toLowerCase();
+    rest = m[2] ?? "";
+    foldCase = true;
+  } else if (isWinDrive) {
+    const slashed = trimmed.replace(/\\/g, "/");
+    const m = /^([A-Za-z]:)(\/.*)?$/.exec(slashed);
+    if (!m) return "";
+    root = `${m[1]!.toLowerCase()}/`;
+    rest = m[2] ?? "";
+    foldCase = true;
+  } else if (trimmed.startsWith("/")) {
+    // Reject malformed POSIX-ambiguous leading double slash like `//work` with no share or let POSIX collapse?
+    // On POSIX, `//` is treated as `/`; keep strict POSIX semantics and preserve case.
     root = "/";
-    rest = slashed.slice(1);
+    rest = trimmed.slice(1);
+    foldCase = false;
   } else {
-    // Relative / non-rooted path cannot unambiguously identify a project directory.
     return "";
   }
 
@@ -45,25 +61,31 @@ export function normalizeScopePath(raw: string | null | undefined): string {
   for (const seg of rest.split("/")) {
     if (!seg || seg === ".") continue;
     if (seg === "..") {
-      if (stack.length > 0) {
-        stack.pop();
-      } else if (root === "~") {
-        // Escaping above `~` cannot be resolved lexically -> fail-closed.
-        return "";
-      }
+      if (stack.length === 0) return "";
+      stack.pop();
       continue;
     }
     stack.push(seg);
   }
 
   if (stack.length === 0) return root;
-  const joined = stack.join("/").toLowerCase();
+  const joined = foldCase ? stack.join("/").toLowerCase() : stack.join("/");
   if (root === "/") return `/${joined}`;
   if (root.endsWith("/")) return `${root}${joined}`;
   return `${root}/${joined}`;
 }
 
-/** True when `candidate` equals `projectDir` or resides strictly inside it. */
+/** Exact identity comparison for two resolved project directory keys (fail-closed on invalid paths). */
+export function isSameProjectScope(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): boolean {
+  const keyA = normalizeScopePath(a);
+  const keyB = normalizeScopePath(b);
+  return Boolean(keyA && keyB && keyA === keyB);
+}
+
+/** Directory containment check (`candidate === dir` or `candidate` resides inside `dir/`). */
 export function matchesProjectScope(
   candidate: string | null | undefined,
   projectDir: string | null | undefined,
@@ -82,7 +104,7 @@ function resolveEnclosingProjectCwd(
   projects: readonly Pick<ProjectSpace, "cwd" | "archived">[],
 ): string {
   const trimmed = rawCwd.trim();
-  if (!trimmed) return "";
+  if (!normalizeScopePath(trimmed)) return "";
   let best: string | null = null;
   let bestLen = -1;
   for (const project of projects) {
@@ -100,7 +122,7 @@ function resolveEnclosingProjectCwd(
 /**
  * Resolve the owning local project directory for a compute job:
  * 1. Explicit `job.projectDir` (preferred, distinct from remote execution `cwd`; never falls back).
- * 2. Owning session's project directory via `job.sessionId` (if sessionId is set but unresolved, fail-closed `null`).
+ * 2. Owning session's project directory via `job.sessionId` (unresolved `sessionId` fails closed -> `null`).
  * 3. `job.cwd` only when running on `hostId === "local"` (and no `projectDir` / `sessionId` was present).
  * 4. Otherwise `null` (`unscoped`, fail-closed).
  */
@@ -110,7 +132,7 @@ export function resolveJobProjectDir(
   projects: readonly Pick<ProjectSpace, "cwd" | "archived">[] = [],
 ): string | null {
   if (job.projectDir && job.projectDir.trim()) {
-    return job.projectDir.trim();
+    return normalizeScopePath(job.projectDir) ? job.projectDir.trim() : null;
   }
   if (job.sessionId && job.sessionId.trim()) {
     const sid = job.sessionId.trim();
@@ -127,9 +149,9 @@ export function resolveJobProjectDir(
 }
 
 /**
- * Classify a job relative to `activeCwd`:
- * - When `activeCwd` is empty/unrooted, returns `"unscoped"` so callers can decide explicitly.
- * - Jobs with no resolvable rooted local project directory strictly classify as `"unscoped"` (fail-closed).
+ * Classify a job relative to `activeCwd` by EXACT resolved project identity:
+ * - `/work/child` explicitly belongs to `/work/child`, NOT `/work`.
+ * - Missing/invalid `owner` or `activeCwd` strictly classifies as `"unscoped"` (fail-closed).
  */
 export function classifyJobScope(
   job: Pick<ComputeJob, "projectDir" | "sessionId" | "hostId" | "cwd">,
@@ -140,7 +162,7 @@ export function classifyJobScope(
   const owner = resolveJobProjectDir(job, sessions, projects);
   if (!owner || !normalizeScopePath(owner)) return "unscoped";
   if (!normalizeScopePath(activeCwd)) return "unscoped";
-  return matchesProjectScope(owner, activeCwd) ? "current" : "other";
+  return isSameProjectScope(owner, activeCwd) ? "current" : "other";
 }
 
 export function isJobInProject(
@@ -182,8 +204,8 @@ export function filterJobsForProject(
 }
 
 /**
- * Filter sessions belonging to `activeCwd` (including enclosing project matches).
- * When `activeCwd` is empty, returns all sessions unchanged.
+ * Filter sessions belonging to `activeCwd` using resolved enclosing project identity.
+ * When `activeCwd` is empty/invalid, returns `[]` on scoped views or callers decide explicitly.
  */
 export function filterSessionsForProject(
   sessions: readonly SessionSummary[],
@@ -193,7 +215,7 @@ export function filterSessionsForProject(
   if (!normalizeScopePath(activeCwd)) return [...sessions];
   return sessions.filter((s) => {
     const resolved = resolveEnclosingProjectCwd(s.cwd, projects);
-    return matchesProjectScope(resolved || s.cwd, activeCwd);
+    return Boolean(resolved && isSameProjectScope(resolved, activeCwd));
   });
 }
 
@@ -205,7 +227,7 @@ export function resolveJobProjectLabel(
 ): string | null {
   const owner = resolveJobProjectDir(job, sessions, projects);
   if (!owner || !normalizeScopePath(owner)) return null;
-  const matched = projects.find((p) => !p.archived && matchesProjectScope(owner, p.cwd));
+  const matched = projects.find((p) => !p.archived && isSameProjectScope(owner, p.cwd));
   if (matched?.name?.trim()) return matched.name.trim();
   const tail = owner.replace(/[/\\]+$/, "").split(/[/\\]/).pop();
   return tail || owner;

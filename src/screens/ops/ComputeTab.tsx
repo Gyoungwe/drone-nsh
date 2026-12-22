@@ -75,7 +75,7 @@ export function ComputeTab(props: ComputeTabProps) {
   const openJobIds = signal<Record<string, boolean>>({});
   const jobFilter = signal<JobFilter>("all");
   const hasProject = () => Boolean(props.projectDir?.trim());
-  const jobScope = signal<JobScopeFilter>(hasProject() ? "project" : "all");
+  const jobScope = signal<JobScopeFilter>("project");
   const jobSort = signal<DataTableSort | null>(null);
   const deletingJobId = signal<string | null>(null);
   const clearingFinished = signal(false);
@@ -85,13 +85,16 @@ export function ComputeTab(props: ComputeTabProps) {
     if (key === lastProjectKey) return;
     lastProjectKey = key;
     openJobIds.set({});
-    jobScope.set(key ? "project" : "all");
+    jobScope.set("project");
   });
   const scopedJobs = () => {
+    if (jobScope() === "project") {
+      return hasProject()
+        ? partitionJobsByProject(props.jobs, props.projectDir, props.sessions ?? [], props.projects ?? []).current
+        : [];
+    }
     const part = partitionJobsByProject(props.jobs, props.projectDir, props.sessions ?? [], props.projects ?? []);
-    if (jobScope() === "project" && hasProject()) return part.current;
-    if (jobScope() === "unscoped") return part.unscoped;
-    return props.jobs;
+    return jobScope() === "unscoped" ? part.unscoped : props.jobs;
   };
 
   const errorBanner = signal<string | null>(null);
@@ -179,7 +182,9 @@ export function ComputeTab(props: ComputeTabProps) {
   };
 
   const sortedJobs = computed(() => sortComputeJobs(filteredJobs(), jobSort(), hostNameMap()));
-  const expandedJobs = computed(() => sortedJobs().filter((j) => Boolean(openJobIds()[j.id])));
+  const expandedJobs = computed(() =>
+    jobScope() === "project" && !hasProject() ? [] : sortedJobs().filter((j) => Boolean(openJobIds()[j.id])),
+  );
   const jobColumns = (): DataTableColumn[] => [
     { key: "title", title: zh() ? "作业" : "Job", width: 200, minWidth: 140, grow: 2, sortable: true, resizable: true },
     { key: "host", title: zh() ? "主机" : "Host", width: 150, minWidth: 100, grow: 1, sortable: true, resizable: true },

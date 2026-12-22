@@ -71,10 +71,14 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
   const boundsById = signal<Readonly<Record<string, TabBounds>>>({});
   const closingGhost = signal<ClosingTabGhost | null>(null);
 
-  const scopedSessions = () =>
-    props.activeCwd?.trim() && (props.activeRoute === "projects" || props.activeRoute === "conversation")
-      ? filterSessionsForProject(props.sessions, props.activeCwd, props.projects ?? [])
-      : props.sessions;
+  const scopedSessions = () => {
+    if (props.activeRoute === "projects" || props.activeRoute === "conversation") {
+      return props.activeCwd?.trim()
+        ? filterSessionsForProject(props.sessions, props.activeCwd, props.projects ?? [])
+        : [];
+    }
+    return props.sessions;
+  };
 
   const tabs = () => {
     const next = reconcileStableSessionTabs(

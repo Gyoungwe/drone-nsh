@@ -10,7 +10,7 @@ import { toWorkspaceRelativeSubPath } from "../screens/projects/project-helpers"
 import type { SettingsTabId } from "../screens/settings";
 import type { ShellRoute } from "../screens/shell";
 import type { InsectId } from "../theme";
-import { isJobInProject, normalizeScopePath } from "./job-project-scope";
+import { isJobInProject, isSameProjectScope } from "./job-project-scope";
 import { defaultInspectorOpenForRoute, type DroneAppState } from "./app-helpers";
 import { bindOptimisticSessionActions, isOptimisticSessionId } from "./optimistic-session";
 import { resolveSessionProjectCwd } from "./session-workspace-focus";
@@ -27,11 +27,17 @@ export function createAppSessionActions(
 ) {
   const firstTurns = new Map<string, ResearchComposerSubmitPayload>();
   const clearActiveSessionState = () => {
-    state.activeSessionId.set(null);
-    state.stageSummary.set(undefined);
-    state.todos.set([]);
-    state.contextUsage.set(sync.createEmptyContextUsage());
+    state.activeSessionId.set(null); state.stageSummary.set(undefined);
+    state.todos.set([]); state.contextUsage.set(sync.createEmptyContextUsage());
     deps.onDetachSession?.();
+  };
+  const cleanupCrossProjectInspector = (targetCwd: string) => {
+    const projectChanged = !isSameProjectScope(targetCwd, state.activeCwd());
+    if (projectChanged && state.previewArtifact()) { deps.invalidateArtifactPreview(); state.previewArtifact.set(null); }
+    const ci = state.customInspector();
+    if (ci?.kind === "job-log" && (projectChanged || !isJobInProject(ci.job, targetCwd, state.sessions(), state.projects()))) {
+      state.customInspector.set(null);
+    }
   };
 
   const takeFirstTurn = (sessionId: string) => {
@@ -75,28 +81,17 @@ export function createAppSessionActions(
     const prev = state.route();
     const found = state.sessions().find((s) => s.id === sessionId);
     const targetCwd = found ? resolveSessionProjectCwd(found, state.projects(), state.activeCwd()) : state.activeCwd();
-    const projectChanged = Boolean(targetCwd) && normalizeScopePath(targetCwd) !== normalizeScopePath(state.activeCwd());
     const switchingSession = state.activeSessionId() !== sessionId;
     batch(() => {
+      cleanupCrossProjectInspector(targetCwd);
       state.activeSessionId.set(sessionId);
       state.stageSummary.set(undefined);
       if (switchingSession) {
         state.todos.set([]);
         state.contextUsage.set(sync.createEmptyContextUsage(state.models(), found?.model || state.selectedModelId()));
       }
-      if (found) {
-        state.activeBot.set(found.botId);
-        if (targetCwd) state.activeCwd.set(targetCwd);
-      }
-      if (projectChanged) {
-        if (state.previewArtifact()) { deps.invalidateArtifactPreview(); state.previewArtifact.set(null); }
-        const inspector = state.customInspector();
-        if (inspector?.kind === "job-log" && !isJobInProject(inspector.job, targetCwd, state.sessions(), state.projects())) {
-          state.customInspector.set(null);
-        }
-      }
-      state.route.set("conversation");
-      state.inspectorOpen.set(true);
+      if (found) { state.activeBot.set(found.botId); if (targetCwd) state.activeCwd.set(targetCwd); }
+      state.route.set("conversation"); state.inspectorOpen.set(true);
     });
     const cur = state.client();
     if (prev !== "conversation") trackUsageEvent(cur, "ui", "screen:chat");
@@ -109,6 +104,7 @@ export function createAppSessionActions(
     bindOptimisticSessionActions(state, sync, {
       onSetFirstTurn: (sessionId, prompt) => { firstTurns.set(sessionId, prompt); },
       onClearActiveSession: clearActiveSessionState,
+      onBeforeProjectChange: cleanupCrossProjectInspector,
       onFallbackHome: () => applyRouteAndInspectorDefault("home"),
     });
 
@@ -156,24 +152,15 @@ export function createAppSessionActions(
 
   const selectProjectCwd = (cwd: string, options?: { readonly detachEvenIfSameCwd?: boolean }) => {
     const cur = state.client();
-    const changed = normalizeScopePath(cwd) !== normalizeScopePath(state.activeCwd());
+    const changed = !isSameProjectScope(cwd, state.activeCwd());
     batch(() => {
+      cleanupCrossProjectInspector(cwd);
       state.activeCwd.set(cwd);
       if (changed || options?.detachEvenIfSameCwd) {
         clearActiveSessionState();
-        if (state.previewArtifact()) {
-          deps.invalidateArtifactPreview();
-          state.previewArtifact.set(null);
-        }
+        if (state.previewArtifact()) { deps.invalidateArtifactPreview(); state.previewArtifact.set(null); }
       }
-      const inspector = state.customInspector();
-      if (inspector?.kind === "job-log" && !isJobInProject(inspector.job, cwd, state.sessions(), state.projects())) {
-        state.customInspector.set(null);
-      }
-      if (!cwd.trim()) {
-        state.workspaceFiles.set([]);
-        if (state.previewArtifact()) deps.closeArtifactPreview();
-      }
+      if (!cwd.trim()) { state.workspaceFiles.set([]); if (state.previewArtifact()) deps.closeArtifactPreview(); }
     });
     void sync.refreshWorkspaceFiles(cwd, cur);
     void sync.refreshSessionsList(cur);
@@ -320,27 +307,24 @@ export function createAppSessionActions(
     if (isOptimisticSessionId(sessionId)) return;
     const cur = state.client();
     if (!cur.sessions.moveToProject) return;
-    const wasActive = state.activeSessionId() === sessionId;
     const res = await cur.sessions.moveToProject(sessionId, targetCwd);
     if (state.client() !== cur) return;
     const nextSessionId = res.sessionId || sessionId;
     const nextCwd = res.cwd ?? targetCwd;
+    const stillActive = state.activeSessionId() === sessionId;
     batch(() => {
       state.sessions.update((list) =>
-        list.map((s) =>
-          s.id === sessionId
-            ? { ...s, id: nextSessionId, cwd: nextCwd, updatedAt: Date.now() }
-            : s,
-        ),
+        list.map((s) => (s.id === sessionId ? { ...s, id: nextSessionId, cwd: nextCwd, updatedAt: Date.now() } : s)),
       );
-      if (wasActive) {
+      if (stillActive) {
+        cleanupCrossProjectInspector(nextCwd);
         state.activeSessionId.set(nextSessionId);
         state.activeCwd.set(nextCwd);
       }
     });
     void sync.refreshSessionsList(cur);
     void sync.refreshIfCurrent(cur, () => cur.ops.listProjects(), (list) => state.projects.set(list));
-    if (wasActive) {
+    if (stillActive) {
       void sync.refreshSessionContext(nextSessionId, cur);
       void sync.refreshWorkspaceFiles(nextCwd, cur);
     }

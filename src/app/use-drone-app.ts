@@ -35,7 +35,7 @@ import { createAppClientSync } from "./use-app-client-sync";
 import { createAppKnowledgeInspector } from "./use-app-knowledge-inspector";
 import { createAppSessionActions } from "./use-app-sessions";
 import { createAppStatusBar } from "./use-app-statusbar";
-import { isJobInProject, normalizeScopePath } from "./job-project-scope";
+import { isJobInProject, isSameProjectScope, normalizeScopePath } from "./job-project-scope";
 import { createProjectScopedCwd, createWorkspaceFocus, normalizeWorkspaceCwd, resolveSessionProjectCwd } from "./session-workspace-focus";
 
 export {
@@ -229,7 +229,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     const found = sessionId ? sessions().find((s) => s.id === sessionId) : undefined;
     if (!found) return;
     const cwd = resolveSessionProjectCwd(found, projects(), activeCwd());
-    const projectChanged = normalizeScopePath(cwd) !== normalizeScopePath(activeCwd());
+    const projectChanged = !isSameProjectScope(cwd, activeCwd());
     if (projectChanged) {
       if (previewArtifact()) { knowledgeInspector.invalidateArtifactPreview(); previewArtifact.set(null); }
       const inspector = customInspector();
@@ -242,14 +242,14 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     }
   };
   const inspectJobById = (jobId: string) => {
+    const reqCwd = activeCwd().trim();
+    if (!reqCwd || !normalizeScopePath(reqCwd)) return;
     const found = jobs().find((j) => j.id === jobId);
-    if (!found) return;
-    const reqCwd = activeCwd();
+    if (!found || !isJobInProject(found, reqCwd, sessions(), projects())) return;
     const reqClient = client();
-    if (reqCwd.trim() && !isJobInProject(found, reqCwd, sessions(), projects())) return;
-    void reqClient.ops.getJobLog(found.id, reqCwd.trim() ? { projectDir: reqCwd } : undefined)
+    void reqClient.ops.getJobLog(found.id, { projectDir: reqCwd })
       .then((log) => {
-        if (client() !== reqClient || normalizeScopePath(activeCwd()) !== normalizeScopePath(reqCwd)) return;
+        if (client() !== reqClient || !isSameProjectScope(activeCwd(), reqCwd)) return;
         knowledgeInspector.openJobLogInspector(found, log);
       })
       .catch(() => {});

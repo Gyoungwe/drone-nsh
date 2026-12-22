@@ -6,7 +6,8 @@ import { modelOptions } from "../../client/model-options";
 import type { DroneClient, WorkspaceEntry, ModelInfo, ProjectSpace, SlashCommandInfo } from "../../client";
 import { language } from "../../i18n";
 import { type InsectId } from "../../theme";
-import { formatMentionsForPrompt, type MentionReference } from "../../app/use-global-asset-index";
+import { normalizeScopePath } from "../../app/job-project-scope";
+import { filterMentionsForProject, formatMentionsForPrompt, type MentionReference } from "../../app/use-global-asset-index";
 import { openLocalAttachment, useFiles } from "../conversation/files";
 import type { AttachmentChipItem } from "../conversation/ConversationComposer";
 
@@ -61,8 +62,22 @@ export function ResearchComposer(props: ResearchComposerProps) {
     const id = effectiveProjectId();
     return id ? (activeProjects().find(p => p.id === id) ?? null) : null;
   };
+  let lastProjectKey = normalizeScopePath(selectedProject()?.cwd);
+  const pruneMentionsFor = (cwd: string | undefined) => {
+    const next = filterMentionsForProject(mentions(), cwd);
+    if (next.length !== mentions().length) mentions.set(next);
+  };
+  effect(() => {
+    const cwd = selectedProject()?.cwd;
+    const key = normalizeScopePath(cwd);
+    if (key === lastProjectKey) return;
+    lastProjectKey = key;
+    pruneMentionsFor(cwd);
+  });
   const handleSelectProject = (project: ProjectSpace | null) => {
     localProjectId.set(project?.id ?? null);
+    lastProjectKey = normalizeScopePath(project?.cwd);
+    pruneMentionsFor(project?.cwd);
     props.onSelectProject?.(project);
   };
   const models = () => modelOptions(props.models);
@@ -70,13 +85,13 @@ export function ResearchComposer(props: ResearchComposerProps) {
   const busy = () => props.submitting || files.picking();
   let submittingLocal = false;
   const commitSubmit = async (input = draft()) => {
+    const chosenProject = selectedProject();
     const rawText = input.trim();
-    const currentMentions = mentions();
+    const currentMentions = filterMentionsForProject(mentions(), chosenProject?.cwd ?? "");
     if ((!rawText && files.attachments().length === 0 && currentMentions.length === 0) || busy() || submittingLocal) return;
-    const text = formatMentionsForPrompt(currentMentions, rawText);
+    const text = formatMentionsForPrompt(currentMentions, rawText, { targetProjectDir: chosenProject?.cwd ?? "" });
     submittingLocal = true;
     error.set(null);
-    const chosenProject = selectedProject();
     const hasProjects = activeProjects().length > 0;
     try {
       await props.onSubmitPrompt({
