@@ -231,7 +231,8 @@ export const HOT_UPDATE_AUTO_RESTART_DELAY_MS = 800;
 export function shouldAutoRestartAfterHotUpdate(res: HotUpdateApplyResult): boolean {
   return Boolean(
     res.ok &&
-      res.status?.restartRecommended &&
+      res.restartRecommended &&
+      (res.status ? res.status.restartRecommended : true) &&
       !res.uiSkippedReason?.trim(),
   );
 }
@@ -282,21 +283,22 @@ export function buildHotUpdateBanner(
 }
 
 export function buildRestartResultBanner(res: AppRestartResult, isZh: boolean): UpdateBannerCopy {
+  const message = res.message?.trim() || "";
   if (res.ok) {
     return {
       tone: "ok",
       title: isZh ? "正在重启 Drone…" : "Restarting Drone...",
-      detail: res.message || undefined,
+      detail: message || undefined,
     };
   }
   return {
     tone: "warn",
     title:
-      res.message ||
+      message ||
       (isZh
         ? "当前环境不支持自动重启，请点击「立即重启生效」重试或手动重启应用。"
         : "Automatic restart is unavailable; click Restart Now to retry or restart Drone manually."),
-    detail: res.reason,
+    detail: res.reason?.trim() || undefined,
   };
 }
 

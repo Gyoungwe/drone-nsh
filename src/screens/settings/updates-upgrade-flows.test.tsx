@@ -2,6 +2,7 @@ import { describe, expect, open, test } from "nsh/test";
 import { resolveInvokeTimeoutMs } from "../../client/rust-pipe-helpers";
 import {
   buildHotUpdateBanner,
+  buildRestartResultBanner,
   compareSemver,
   formatUpdateError,
   isOfficialColdReleaseWithoutHotManifest,
@@ -477,10 +478,27 @@ describe("Item #559 core upgrade UI flows (Scenarios A/B/C/D)", () => {
 
     expect(shouldAutoRestartAfterHotUpdate(baseApply)).toBe(true);
     expect(shouldAutoRestartAfterHotUpdate({ ...baseApply, ok: false })).toBe(false);
+    expect(shouldAutoRestartAfterHotUpdate({ ...baseApply, restartRecommended: false })).toBe(false);
     expect(shouldAutoRestartAfterHotUpdate({ ...baseApply, status: { ...baseStatus, restartRecommended: false } })).toBe(false);
+    expect(
+      shouldAutoRestartAfterHotUpdate({
+        ...baseApply,
+        status: undefined as unknown as typeof baseStatus,
+      }),
+    ).toBe(true);
     expect(shouldAutoRestartAfterHotUpdate({ ...baseApply, uiSkippedReason: "locked" })).toBe(false);
     expect(buildHotUpdateBanner(baseApply, true, true).title).toContain("热更新已就绪（v0.42.1），正在自动重启生效…");
     expect(buildHotUpdateBanner(baseApply, false, true).title).toContain("Hot update ready (v0.42.1), restarting automatically…");
+    expect(buildRestartResultBanner({ ok: true, method: "macos-open", message: "  " }, true)).toEqual({
+      tone: "ok",
+      title: "正在重启 Drone…",
+      detail: undefined,
+    });
+    expect(buildRestartResultBanner({ ok: false, method: "unsupported", message: "   ", reason: "  err  " }, false)).toEqual({
+      tone: "warn",
+      title: "Automatic restart is unavailable; click Restart Now to retry or restart Drone manually.",
+      detail: "err",
+    });
 
     // 1. restartApp throwing after auto-restart displays error reason and keeps clickable manual restart button
     const throwApp = await open(HARNESS, {
@@ -516,5 +534,73 @@ describe("Item #559 core upgrade UI flows (Scenarios A/B/C/D)", () => {
     await unmountApp.waitUntil(() => !unmountApp.shows("id:settings-updates-card"));
     await new Promise((r) => setTimeout(r, 1000));
     expect(unmountApp.texts().join("\n")).toContain("restarts:0");
+  });
+
+  test("Item #567 review regressions: disconnect cancel, unmount during in-flight apply, and in-flight restart re-entrancy guard", async () => {
+    // 1. Disconnecting during 800ms auto-restart delay cancels timer & reconnect recovers without stuck restarting state
+    const disconnectApp = await open(HARNESS, {
+      width: 1120,
+      height: 900,
+      platform: "macos",
+      host: { params: { scenario: "disconnect-during-auto-restart" } },
+    });
+    await disconnectApp.waitFor("id:updates-check-btn");
+    await disconnectApp.press("id:updates-check-btn");
+    await disconnectApp.waitFor("id:updates-apply-hot-btn");
+    await disconnectApp.press("id:updates-apply-hot-btn");
+    await disconnectApp.waitFor("id:updates-banner");
+    expect(disconnectApp.texts().join("\n")).toContain("正在自动重启生效…");
+    await disconnectApp.press("id:i559-toggle-conn-btn");
+    await new Promise((r) => setTimeout(r, 950));
+    expect(disconnectApp.texts().join("\n")).toContain("restarts:0");
+    await disconnectApp.press("id:i559-toggle-conn-btn");
+    await disconnectApp.waitFor("id:updates-meta-line");
+    expect(disconnectApp.texts().join("\n")).not.toContain("正在重启…");
+
+    // 2. Unmounting while applyHotUpdate() is still in flight prevents scheduling auto-restart when it resolves
+    const inflightUnmountApp = await open(HARNESS, {
+      width: 1120,
+      height: 900,
+      platform: "macos",
+      host: { params: { scenario: "unmount-during-hot-apply" } },
+    });
+    await inflightUnmountApp.waitFor("id:updates-check-btn");
+    await inflightUnmountApp.press("id:updates-check-btn");
+    await inflightUnmountApp.waitFor("id:updates-apply-hot-btn");
+    await inflightUnmountApp.press("id:updates-apply-hot-btn");
+    await inflightUnmountApp.press("id:i559-toggle-mount-btn");
+    await inflightUnmountApp.waitUntil(() => !inflightUnmountApp.shows("id:settings-updates-card"));
+    await inflightUnmountApp.press("id:i559-finish-hot-btn");
+    await new Promise((r) => setTimeout(r, 950));
+    expect(inflightUnmountApp.texts().join("\n")).toContain("restarts:0");
+
+    // 3. While restartApp() is in flight, button stays disabled (no duplicate invoke); whitespace failure falls back cleanly
+    const slowRestartApp = await open(HARNESS, {
+      width: 1120,
+      height: 900,
+      platform: "macos",
+      host: { params: { scenario: "restart-slow-fail" } },
+    });
+    await slowRestartApp.waitFor("id:updates-check-btn");
+    await slowRestartApp.press("id:updates-check-btn");
+    await slowRestartApp.waitFor("id:updates-apply-hot-btn");
+    await slowRestartApp.press("id:updates-apply-hot-btn");
+    await slowRestartApp.waitUntil(() => slowRestartApp.texts().join("\n").includes("restarts:1"));
+    let inFlightPressErr = "";
+    try {
+      await slowRestartApp.press("id:updates-restart-btn");
+    } catch (err) {
+      inFlightPressErr = String(err);
+    }
+    expect(inFlightPressErr).toContain("disabled");
+    expect(slowRestartApp.texts().join("\n")).toContain("restarts:1");
+    await slowRestartApp.press("id:i559-finish-restart-btn");
+    await slowRestartApp.waitUntil(() => slowRestartApp.texts().join("\n").includes("当前环境不支持自动重启"));
+    expect(slowRestartApp.texts().join("\n")).toContain("relaunch timed out");
+    expect(slowRestartApp.texts().join("\n")).toContain("立即重启生效");
+    await slowRestartApp.press("id:updates-restart-btn");
+    await slowRestartApp.waitUntil(() => slowRestartApp.texts().join("\n").includes("restarts:2"));
+    await slowRestartApp.press("id:i559-finish-restart-btn");
+    await slowRestartApp.waitUntil(() => slowRestartApp.texts().join("\n").includes("立即重启生效"));
   });
 });

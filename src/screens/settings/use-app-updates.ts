@@ -46,6 +46,7 @@ export function useAppUpdatesController(props: {
   let generation = 0;
   let statusSeq = 0;
   let initialized = false;
+  let restartingGen: number | null = null;
   let autoRestartTimer: ReturnType<typeof setTimeout> | null = null;
   const clearAutoRestartTimer = () => {
     if (autoRestartTimer !== null) {
@@ -209,12 +210,14 @@ export function useAppUpdatesController(props: {
     }
   };
 
-  const handleRestartApp = async (skipBusyGuard = false) => {
-    if (!props.connected || !props.client.updates || (!skipBusyGuard && action() !== null)) return;
-    clearAutoRestartTimer();
+  const runRestartApp = async (fromAutoRestart: boolean) => {
     const seq = generation;
+    const wrongState = fromAutoRestart ? action() !== "restart" : action() !== null;
+    if (!props.connected || !props.client.updates || restartingGen === seq || wrongState) return;
+    clearAutoRestartTimer();
+    restartingGen = seq;
     action.set("restart");
-    if (!skipBusyGuard) banner.set(null);
+    if (!fromAutoRestart) banner.set(null);
     try {
       const res = await props.client.updates.restartApp();
       if (seq !== generation) return;
@@ -227,9 +230,11 @@ export function useAppUpdatesController(props: {
         });
       }
     } finally {
+      if (restartingGen === seq) restartingGen = null;
       if (seq === generation) action.set(null);
     }
   };
+  const handleRestartApp = () => runRestartApp(false);
 
   const handleApplyHotUpdate = async () => {
     if (!props.connected || !props.client.updates || action() !== null || !canHotUpdate() || !checkResult()?.verified) return;
@@ -265,7 +270,7 @@ export function useAppUpdatesController(props: {
             if (seq === generation && action() === "restart") action.set(null);
             return;
           }
-          void handleRestartApp(true);
+          void runRestartApp(true);
         }, HOT_UPDATE_AUTO_RESTART_DELAY_MS);
       }
     } catch (err) {

@@ -26,7 +26,10 @@ export type I559Scenario =
   | "brew-slow"
   | "restart-fail"
   | "restart-throw"
+  | "restart-slow-fail"
   | "unmount-during-auto-restart"
+  | "unmount-during-hot-apply"
+  | "disconnect-during-auto-restart"
   | "race-disconnect";
 
 export default function I559UpdatesHarness() {
@@ -63,6 +66,8 @@ export default function I559UpdatesHarness() {
   let statusCalls = 0;
   let resolveSlowBrew: (() => void) | null = null;
   let resolveSlowCheck: (() => void) | null = null;
+  let resolveSlowHot: (() => void) | null = null;
+  let resolveSlowRestart: (() => void) | null = null;
   const checkCount = signal(0);
   const hotApplyCount = signal(0);
   const restartCount = signal(0);
@@ -279,6 +284,11 @@ export default function I559UpdatesHarness() {
     },
     async applyHotUpdate() {
       hotApplyCount.update((n) => n + 1);
+      if (scenario === "unmount-during-hot-apply") {
+        await new Promise<void>((r) => {
+          resolveSlowHot = r;
+        });
+      }
       const res = await baseUpdates.applyHotUpdate();
       if (scenario === "ui-skipped") {
         return {
@@ -306,6 +316,17 @@ export default function I559UpdatesHarness() {
     },
     async restartApp() {
       restartCount.update((n) => n + 1);
+      if (scenario === "restart-slow-fail") {
+        await new Promise<void>((r) => {
+          resolveSlowRestart = r;
+        });
+        return {
+          ok: false,
+          method: "unsupported" as const,
+          message: "   ",
+          reason: "relaunch timed out",
+        };
+      }
       if (scenario === "restart-throw") {
         throw new Error("spawn EACCES");
       }
@@ -375,10 +396,10 @@ export default function I559UpdatesHarness() {
           Reload Client
         </V2Button>
       </If>
-      <If when={scenario === "ui-skipped" || scenario === "restart-fail" || scenario === "restart-throw" || scenario === "unmount-during-auto-restart"}>
+      <If when={scenario === "ui-skipped" || scenario === "restart-fail" || scenario === "restart-throw" || scenario === "restart-slow-fail" || scenario === "unmount-during-auto-restart" || scenario === "unmount-during-hot-apply" || scenario === "disconnect-during-auto-restart"}>
         <View style={{ flexDirection: "row", gap: 6 }}>
           <Text testID="i559-restart-count">{`restarts:${restartCount()}`}</Text>
-          <If when={scenario === "unmount-during-auto-restart"}>
+          <If when={scenario === "unmount-during-auto-restart" || scenario === "unmount-during-hot-apply"}>
             <V2Button
               testID="i559-toggle-mount-btn"
               variant="secondary"
@@ -386,6 +407,42 @@ export default function I559UpdatesHarness() {
               onPress={() => mounted.set(!mounted())}
             >
               Toggle Mount
+            </V2Button>
+          </If>
+          <If when={scenario === "unmount-during-hot-apply"}>
+            <V2Button
+              testID="i559-finish-hot-btn"
+              variant="secondary"
+              size="xs"
+              onPress={() => {
+                resolveSlowHot?.();
+                resolveSlowHot = null;
+              }}
+            >
+              Finish Hot
+            </V2Button>
+          </If>
+          <If when={scenario === "disconnect-during-auto-restart"}>
+            <V2Button
+              testID="i559-toggle-conn-btn"
+              variant="secondary"
+              size="xs"
+              onPress={() => connectionState.set(connectionState() === "connected" ? "disconnected" : "connected")}
+            >
+              Toggle Conn
+            </V2Button>
+          </If>
+          <If when={scenario === "restart-slow-fail"}>
+            <V2Button
+              testID="i559-finish-restart-btn"
+              variant="secondary"
+              size="xs"
+              onPress={() => {
+                resolveSlowRestart?.();
+                resolveSlowRestart = null;
+              }}
+            >
+              Finish Restart
             </V2Button>
           </If>
         </View>
