@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
 import { LabelTooltip, UiIcon } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { RAIL_BUTTON_SIZE } from "./ShellMotion";
 import { formatShortcut, WORKBENCH_SHORTCUTS } from "./workbench-commands";
 
@@ -61,7 +61,7 @@ export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: isRail() ? "center" : "flex-start",
-          gap: 8,
+          gap: isRail() ? 0 : 8,
           backgroundColor: props.active ? palette().infoSurface : "transparent",
           borderWidth: 1,
           borderColor: props.active ? palette().borderStrong : "transparent",
@@ -69,6 +69,7 @@ export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
         }}
         activeStyle={{ transform: [{ scale: 0.975 }] }}
         hoverStyle={{ backgroundColor: palette().surfaceHover }}
+        focusVisibleStyle={focusRingStyle()}
       >
         <View
           testID="sidebar-settings-icon-box"
@@ -89,11 +90,13 @@ export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
             testID="sidebar-settings-label"
             style={{
               flex: 1,
+              minWidth: 0,
               fontSize: TYPOGRAPHY.fontSize.sm,
               lineHeight: labelLineHeight(),
               fontWeight: props.active ? "600" : "500",
               color: palette().ink,
               numberOfLines: 1,
+              textOverflow: "ellipsis",
             }}
           >
             {settingsLabel()}
