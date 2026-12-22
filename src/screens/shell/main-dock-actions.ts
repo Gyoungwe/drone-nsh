@@ -100,9 +100,9 @@ export function routeSessionSelection(opts: {
       return;
     }
     const found = opts.sessions.find((s) => s.id === opts.sessionId);
-    openSessionTabInMain(opts.registry, opts.sessionId, sessionTitle(found?.title ?? ""));
     if (opts.onSelectSessionTab) opts.onSelectSessionTab(opts.sessionId);
     else opts.onSelectSession(opts.sessionId);
+    openSessionTabInMain(opts.registry, opts.sessionId, sessionTitle(found?.title ?? ""));
     return;
   }
   opts.onSelectSession(opts.sessionId);
@@ -143,8 +143,10 @@ export function pruneCrossProjectSessionTabs(
   targetCwd: string | undefined,
   sessions: readonly SessionSummary[],
   projects: readonly ProjectSpace[] = [],
+  options?: { readonly focusStage?: boolean },
 ): number {
   const allowed = new Set(filterSessionSummariesForProject(sessions, targetCwd, projects).map((s) => s.id));
+  const focusStage = options?.focusStage !== false;
   let closed = 0;
   batch(() => {
     for (const key of collectLayoutPanelKeys(registry.mainLayout())) {
@@ -155,10 +157,12 @@ export function pruneCrossProjectSessionTabs(
         closed += 1;
       }
     }
-    restoreStage();
-    const layout = registry.mainLayout();
-    if (collectLayoutPanelKeys(layout).includes("stage")) {
-      registry.setMainLayout(focusPanelKey(layout, "stage"));
+    if (focusStage) {
+      restoreStage();
+      const layout = registry.mainLayout();
+      if (collectLayoutPanelKeys(layout).includes("stage")) {
+        registry.setMainLayout(focusPanelKey(layout, "stage"));
+      }
     }
   });
   return closed;

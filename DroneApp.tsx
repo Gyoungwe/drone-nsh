@@ -2,6 +2,7 @@ import { computed, signal, effect, keymap, View, windowSize } from "nsh";
 import { ArtifactPreviewSlot, createDroneApp, registerDesktopChrome } from "./src/app";
 import { registerDesktopIntegration } from "./src/app/desktop-integration";
 import { focusStageRoute, isFocusedDockConversation, openSessionInDockOrRoute, registerDroneDockPanels } from "./src/app/DockPanelRegistry";
+import { inspectorTargetSessionId, runCompactContextForInspector } from "./src/app/session-focus-helpers";
 import { CustomInspectorSlotHost, DroneAppMainStage, DroneAppStatusBanners } from "./src/app/DroneAppMainStage";
 import {
   closeAllTearOffWindows,
@@ -156,25 +157,26 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   });
 
   const handleCompactContext = () => {
-    const sid = app.activeSessionId();
-    if (!sid || compactingContext() || sid.startsWith("opt-")) return;
-    if (app.sessions().find((s) => s.id === sid)?.running) return;
-    compactingContext.set(true);
-    const activeClient = app.client();
-    void activeClient.sessions
-      .send(sid, "/compact", [], { modelRef: app.selectedModelId() })
-      .then(() => activeClient.sessions.contextUsage(sid).then((u) => app.syncContextUsage(sid, u)).catch(() => {}))
-      .then(() => droneToast.push({
+    void runCompactContextForInspector({
+      focusedSessionId: app.focusedSessionId(),
+      activeSessionId: app.activeSessionId(),
+      sessions: app.sessions(),
+      isCompacting: compactingContext,
+      setCompacting: (v) => compactingContext.set(v),
+      client: app.client(),
+      modelRef: app.selectedModelId(),
+      syncContextUsage: app.syncContextUsage,
+      onStarted: () => droneToast.push({
         title: language() === "zh" ? "已发起上下文压缩" : "Context compaction started",
         tone: "info",
         durationMs: 2200,
-      }))
-      .catch(() => droneToast.push({
+      }),
+      onFailed: () => droneToast.push({
         title: language() === "zh" ? "上下文压缩失败，请稍后重试" : "Failed to compact context",
         tone: "warn",
         durationMs: 2600,
-      }))
-      .finally(() => compactingContext.set(false));
+      }),
+    });
   };
 
   registerDesktopChrome({
@@ -251,7 +253,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           onSidebarWidthChange={(w) => sidebarWidth.set(w)} onInspectorWidthChange={(w) => inspectorWidth.set(w)}
           contextUsage={app.contextUsage()} stageSummary={app.stageSummary()} todos={app.todos()}
           onMentionFile={linkage.handleMentionFile} client={app.client()}
-          onCompactContext={app.activeSessionId() ? handleCompactContext : undefined}
+          onCompactContext={inspectorTargetSessionId(app.focusedSessionId(), app.activeSessionId()) ? handleCompactContext : undefined}
           compactingContext={compactingContext()} linkedNotes={linkage.linkedNotes()}
           matchedMemories={app.memoryItems()} linkedPapers={linkage.linkedPapers()}
           onSelectLink={windowRouting.revealInspectorLink}

@@ -81,7 +81,7 @@ export function DockSessionPanel(props: {
         selectedModelId={app.selectedModelId()}
         onSelectModel={app.selectModel}
         onForkMessage={forkFromHere}
-        onOpenAttachment={app.openAttachmentPreview}
+        onOpenAttachment={(att) => app.openAttachmentPreview(att, props.sessionId)}
         onContextUsageChange={(usage) => app.syncContextUsage(props.sessionId, usage)}
         onTodosChange={(items) => app.syncSessionTodos(props.sessionId, items)}
       />
@@ -111,8 +111,8 @@ export function createDockPanelRenderer(deps: DockPanelRendererDeps): PanelRende
 /** Register Drone's live renderers for all first-class panels; returns the unregister function. */
 export function registerDroneDockPanels(deps: DockPanelRendererDeps): () => void {
   const unregister = registerPanelRenderer(createDockPanelRenderer(deps));
-  deps.app.setProjectSwitchHook((nextCwd) => {
-    pruneCrossProjectSessionTabs(workbenchWindowRegistry, nextCwd, deps.app.sessions(), deps.app.projects());
+  deps.app.setProjectSwitchHook((nextCwd, options) => {
+    pruneCrossProjectSessionTabs(workbenchWindowRegistry, nextCwd, deps.app.sessions(), deps.app.projects(), options);
   });
   return () => {
     deps.app.setProjectSwitchHook(undefined);
@@ -137,8 +137,8 @@ export function isFocusedDockConversation(app: DroneAppController): boolean {
 export function openSessionInDockOrRoute(app: DroneAppController, sessionId: string, phone: boolean): void {
   const found = app.sessions().find((s) => s.id === sessionId);
   if (!phone && hasPanelRenderer()) {
-    openSessionTabInMain(workbenchWindowRegistry, sessionId, found?.title ?? "");
     app.openSession(sessionId, { keepRoute: app.route() !== "conversation" });
+    openSessionTabInMain(workbenchWindowRegistry, sessionId, found?.title ?? "");
     app.focusSession(sessionId);
     return;
   }

@@ -2,8 +2,9 @@ import { signal } from "nsh";
 import type { DockAreaLayout } from "nsh/base";
 import { expect, open, test } from "nsh/test";
 import { createDroneApp } from "../../app/use-drone-app";
+import { inspectorTargetSessionId, runCompactContextForInspector } from "../../app/session-focus-helpers";
 import { registerDroneDockPanels } from "../../app/DockPanelRegistry";
-import type { ProjectSpace, SessionSummary } from "../../client/types";
+import type { ContextUsageSnapshot, ProjectSpace, SessionSummary } from "../../client/types";
 import { createMockFixtureDriver } from "../../../tests/mocks/mock-driver";
 import { deserializeDockState, serializeDockState } from "./dock-layout-storage";
 import { computeCenteredTabSlotWidths, findCornerTabGroups } from "./dock-tab-bar-chrome";
@@ -13,6 +14,7 @@ import {
   openSessionTabInMain,
   pruneCrossProjectSessionTabs,
   resolveFocusedDockSession,
+  routeSessionSelection,
   sessionIdForActivatedPanel,
 } from "./main-dock-actions";
 import { buildMergedDockTabMenuGroups } from "./session-tab-menu";
@@ -31,6 +33,9 @@ const PROJECTS: readonly ProjectSpace[] = [
 
 const SESS_A: SessionSummary = {
   id: "s-a", title: "Session A", cwd: PROJ_A, botId: "bee", updatedAt: 1000, messageCount: 4, running: false,
+};
+const SESS_A2: SessionSummary = {
+  id: "s-a2", title: "Session A2", cwd: PROJ_A, botId: "beetle", updatedAt: 1500, messageCount: 2, running: false,
 };
 const SESS_B: SessionSummary = {
   id: "s-b", title: "Session B", cwd: PROJ_B, botId: "beetle", updatedAt: 2000, messageCount: 3, running: false,
@@ -137,22 +142,22 @@ test("resolveFocusedDockSession & createMainDockActions track active tab visibil
   expect(sessionIdForActivatedPanel("stage", "s-a", "conversation")).toBe("s-a");
   expect(sessionIdForActivatedPanel("session:s-b", "s-a", "home")).toBe("s-b");
 
-  // Closing session:s-b focuses remaining active session:s-a; closing last session clears focus
+  // Same-project close fallback: closing session:s-a2 focuses remaining active session:s-a; closing last session clears focus
   const reg = createWorkbenchWindowRegistry();
   openSessionTabInMain(reg, "s-a", "A");
-  openSessionTabInMain(reg, "s-b", "B");
+  openSessionTabInMain(reg, "s-a2", "A2");
   const events: string[] = [];
   const actions = createMainDockActions({
     registry: reg,
     isLocked: () => false,
-    sessions: () => [SESS_A, SESS_B],
-    activeSessionId: () => "s-b",
+    sessions: () => [SESS_A, SESS_A2],
+    activeSessionId: () => "s-a2",
     route: () => "home",
     closeDockPanel: () => {},
     onFocusSession: (id) => events.push(`focus:${id}`),
     onClearFocusedSession: () => events.push("clear"),
   });
-  actions.close("session:s-b");
+  actions.close("session:s-a2");
   actions.close("session:s-a");
   actions.panelActivated("stage");
   expect(events).toEqual(["focus:s-a", "clear", "clear"]);
@@ -314,4 +319,199 @@ test("E2E: opening a session from Settings shows inspector toggle/rail; switchin
   await app.waitFor("id:screen-settings");
   await app.waitUntil(() => !app.shows("id:topbar-toggle-inspector"));
   expect(app.shows("id:conversation-rail")).toBe(false);
+});
+
+test("I568 security #1: cross-project sidebar session selection prunes Project A before opening B and closing B never snaps back to A", async () => {
+  const mock = createMockFixtureDriver();
+  const app = createDroneApp({ kind: "custom", client: mock });
+  const unregister = registerDroneDockPanels({
+    app,
+    linkage: {} as never,
+    stageWidth: () => 900,
+    literatureRevision: () => 0,
+    pendingProposalsCount: () => 0,
+    onRevealSession: () => {},
+    onOpenNoteInKnowledge: () => {},
+    onBumpLiteratureRevision: () => {},
+  });
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    const sessA = app.sessions().find((s) => s.cwd === PROJ_A)!;
+    const sessB = app.sessions().find((s) => s.cwd === PROJ_B)!;
+    app.setRoute("projects");
+
+    const selectFromSidebar = (sessionId: string) =>
+      routeSessionSelection({
+        registry: workbenchWindowRegistry,
+        sessionId,
+        sessions: app.sessions(),
+        compact: false,
+        onSelectSession: (id) => app.focusSession(id),
+        onSelectSessionTab: (id) => {
+          app.openSession(id, { keepRoute: app.route() !== "conversation" });
+          app.focusSession(id);
+        },
+      });
+
+    selectFromSidebar(sessA.id);
+    expect(collectLayoutPanelKeys(workbenchWindowRegistry.mainLayout())).toEqual(["stage", `session:${sessA.id}`]);
+    expect(app.activeCwd()).toBe(PROJ_A);
+
+    // Selecting Project B session from sidebar MUST prune Project A tab BEFORE inserting B
+    selectFromSidebar(sessB.id);
+    expect(collectLayoutPanelKeys(workbenchWindowRegistry.mainLayout())).toEqual(["stage", `session:${sessB.id}`]);
+    expect(app.activeCwd()).toBe(PROJ_B);
+
+    // Closing Project B tab MUST NOT jump back to Project A
+    const events: string[] = [];
+    const actions = createMainDockActions({
+      registry: workbenchWindowRegistry,
+      isLocked: () => false,
+      sessions: () => app.sessions(),
+      activeSessionId: () => app.activeSessionId(),
+      route: () => app.route(),
+      closeDockPanel: () => {},
+      onFocusSession: (id) => { events.push(`focus:${id}`); app.focusSession(id); },
+      onClearFocusedSession: () => { events.push("clear"); app.focusSession(null); },
+    });
+    actions.close(`session:${sessB.id}`);
+    expect(events).toEqual(["clear"]);
+    expect(app.activeCwd()).toBe(PROJ_B);
+    expect(app.focusedSessionId()).toBeNull();
+    expect(collectLayoutPanelKeys(workbenchWindowRegistry.mainLayout())).toEqual(["stage"]);
+  } finally {
+    for (const key of collectLayoutPanelKeys(workbenchWindowRegistry.mainLayout())) {
+      if (key.startsWith("session:")) workbenchWindowRegistry.closePanel(key);
+    }
+    unregister();
+    app.dispose();
+  }
+});
+
+test("I568 security #2: on conversation route, focusing A aligns inspector target, clears stale state, and rejects B async write-backs", async () => {
+  const mock = createMockFixtureDriver();
+  let resolveCtxB!: (u: ContextUsageSnapshot) => void;
+  let resolveCtxA!: (u: ContextUsageSnapshot) => void;
+  const origContextUsage = mock.sessions.contextUsage.bind(mock.sessions);
+  mock.sessions.contextUsage = (sessionId: string) => {
+    if (sessionId === "s-a-same") return new Promise((r) => { resolveCtxA = r; });
+    if (sessionId === "s-b-same") return new Promise((r) => { resolveCtxB = r; });
+    return origContextUsage(sessionId);
+  };
+  const app = createDroneApp({ kind: "custom", client: mock });
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    const sessA: SessionSummary = { id: "s-a-same", title: "Same A", cwd: PROJ_A, botId: "bee", updatedAt: 3000, messageCount: 2, running: false };
+    const sessB: SessionSummary = { id: "s-b-same", title: "Same B", cwd: PROJ_A, botId: "beetle", updatedAt: 4000, messageCount: 5, running: false };
+    app.sessions.update((list) => [sessA, sessB, ...list]);
+
+    // Open B in conversation stage, populate B's inspector state
+    app.openSession(sessB.id);
+    expect(app.route()).toBe("conversation");
+    app.stageSummary.set("B running stage");
+    app.todos.set([{ id: "tb", label: "B todo", done: false }]);
+    app.syncContextUsage(sessB.id, { usedTokens: 9000, maxTokens: 100000, ratio: 0.09 });
+
+    // Focus A while keeping stage on B: activeSessionId stays B, focusedSessionId becomes A
+    app.focusSession(sessA.id);
+    expect(app.activeSessionId()).toBe(sessB.id);
+    expect(app.focusedSessionId()).toBe(sessA.id);
+    expect(inspectorTargetSessionId(app.focusedSessionId(), app.activeSessionId())).toBe(sessA.id);
+    expect(app.stageSummary()).toBeUndefined();
+    expect(app.todos()).toEqual([]);
+    expect(app.contextUsage().usedTokens).toBe(0);
+
+    // Late write-backs from B MUST be rejected; A's write-backs MUST be accepted
+    app.syncContextUsage(sessB.id, { usedTokens: 55555, maxTokens: 100000, ratio: 0.55 });
+    app.syncSessionTodos(sessB.id, [{ content: "stale B todo", status: "pending" }]);
+    expect(app.contextUsage().usedTokens).toBe(0);
+    expect(app.todos()).toEqual([]);
+
+    resolveCtxB?.({ usedTokens: 77777, maxTokens: 100000, ratio: 0.77 });
+    resolveCtxA?.({ usedTokens: 1234, maxTokens: 100000, ratio: 0.012 });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(app.contextUsage().usedTokens).toBe(1234);
+
+    app.syncSessionTodos(sessA.id, [{ content: "A todo", status: "completed" }]);
+    expect(app.todos()).toEqual([{ id: "todo-0", label: "A todo", done: true, status: "completed" }]);
+
+    // Triggering /compact through the shared inspector helper MUST target A (not stage's B)
+    mock.sessions.contextUsage = origContextUsage;
+    const sent: Array<{ sid: string; text: string }> = [];
+    const origSend = mock.sessions.send.bind(mock.sessions);
+    mock.sessions.send = (sid, text, attachments, opts) => {
+      sent.push({ sid, text });
+      return Promise.resolve({ messageId: "m-compact" } as Awaited<ReturnType<typeof origSend>>);
+    };
+    let compacting = false;
+    const ok = await runCompactContextForInspector({
+      focusedSessionId: app.focusedSessionId(),
+      activeSessionId: app.activeSessionId(),
+      sessions: app.sessions(),
+      isCompacting: () => compacting,
+      setCompacting: (v) => { compacting = v; },
+      client: app.client(),
+      modelRef: app.selectedModelId(),
+      syncContextUsage: app.syncContextUsage,
+    });
+    expect(ok).toBe(true);
+    expect(sent).toEqual([{ sid: sessA.id, text: "/compact" }]);
+  } finally {
+    app.dispose();
+  }
+});
+
+test("I568 security #3: switching same-project session or returning to stage closes att: preview (and invalidates in-flight read) while keeping file: preview", async () => {
+  const mock = createMockFixtureDriver();
+  let resolveAttA!: (text: string) => void;
+  const origReadFile = mock.workspace.readFile.bind(mock.workspace);
+  mock.workspace.readFile = (path: string) => {
+    if (path.endsWith("slow-a.txt")) return new Promise((r) => { resolveAttA = r; });
+    return origReadFile(path);
+  };
+  const app = createDroneApp({ kind: "custom", client: mock });
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    const sessA: SessionSummary = { id: "att-s-a", title: "Att A", cwd: PROJ_A, botId: "bee", updatedAt: 3000, messageCount: 2, running: false };
+    const sessB: SessionSummary = { id: "att-s-b", title: "Att B", cwd: PROJ_A, botId: "beetle", updatedAt: 4000, messageCount: 3, running: false };
+    app.sessions.update((list) => [sessA, sessB, ...list]);
+    app.setRoute("projects");
+    app.openSession(sessA.id, { keepRoute: true });
+    app.focusSession(sessA.id);
+
+    // 1. Project-level file: preview MUST stay open across same-project session switch and focusSession(null)
+    app.openFilePreview({ name: "README.md", path: "README.md", kind: "file" });
+    expect(app.previewArtifact()?.id).toBe("file:README.md");
+    app.focusSession(sessB.id);
+    expect(app.previewArtifact()?.id).toBe("file:README.md");
+    app.focusSession(null);
+    expect(app.previewArtifact()?.id).toBe("file:README.md");
+
+    // 2. Session A att: preview with in-flight read closes on focus switch to B and does NOT repopulate
+    app.focusSession(sessA.id);
+    app.openAttachmentPreview({ id: "a1", name: "slow-a.txt", path: `${PROJ_A}/slow-a.txt`, kind: "file" }, sessA.id);
+    expect(app.previewArtifact()?.id).toBe("att:a1");
+    expect(app.previewArtifact()?.sessionId).toBe(sessA.id);
+
+    app.focusSession(sessB.id);
+    expect(app.previewArtifact()).toBeNull();
+    resolveAttA?.("stale attachment bytes");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(app.previewArtifact()).toBeNull();
+
+    // 3. Session B att: preview closes when returning to stage (focusSession(null))
+    app.openAttachmentPreview({ id: "b1", name: "README.md", path: `${PROJ_A}/README.md`, kind: "file" }, sessB.id);
+    expect(app.previewArtifact()?.id).toBe("att:b1");
+    app.focusSession(null);
+    expect(app.previewArtifact()).toBeNull();
+
+    // 4. Same-project sidebar openSession switching from B to A also closes B's att: preview
+    app.focusSession(sessB.id);
+    app.openAttachmentPreview({ id: "b2", name: "README.md", path: `${PROJ_A}/README.md`, kind: "file" }, sessB.id);
+    expect(app.previewArtifact()?.id).toBe("att:b2");
+    app.openSession(sessA.id, { keepRoute: true });
+    expect(app.previewArtifact()).toBeNull();
+  } finally {
+    app.dispose();
+  }
 });

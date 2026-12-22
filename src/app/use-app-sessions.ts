@@ -13,6 +13,7 @@ import type { InsectId } from "../theme";
 import { isJobInProject, isSameProjectScope } from "./job-project-scope";
 import { defaultInspectorOpenForRoute, type DroneAppState } from "./app-helpers";
 import { bindOptimisticSessionActions, isOptimisticSessionId } from "./optimistic-session";
+import { shouldCloseAttachmentPreviewOnFocusChange } from "./session-focus-helpers";
 import { resolveSessionProjectCwd } from "./session-workspace-focus";
 import type { AppClientSync } from "./use-app-client-sync";
 
@@ -23,7 +24,7 @@ export function createAppSessionActions(
     readonly closeArtifactPreview: () => void;
     readonly invalidateArtifactPreview: () => void;
     readonly onDetachSession?: () => void;
-    readonly onProjectSwitch?: (nextCwd: string) => void;
+    readonly onProjectSwitch?: (nextCwd: string, options?: { readonly focusStage?: boolean }) => void;
     readonly onSessionRemoved?: (sessionId: string) => void;
   },
 ) {
@@ -84,8 +85,13 @@ export function createAppSessionActions(
     const found = state.sessions().find((s) => s.id === sessionId);
     const targetCwd = found ? resolveSessionProjectCwd(found, state.projects(), state.activeCwd()) : state.activeCwd();
     const switchingSession = state.activeSessionId() !== sessionId;
+    const projectChanged = !isSameProjectScope(targetCwd, state.activeCwd());
     batch(() => {
       cleanupCrossProjectInspector(targetCwd);
+      if (switchingSession && shouldCloseAttachmentPreviewOnFocusChange(state.previewArtifact(), sessionId)) {
+        deps.closeArtifactPreview();
+      }
+      if (projectChanged) deps.onProjectSwitch?.(targetCwd, { focusStage: false });
       state.activeSessionId.set(sessionId);
       state.stageSummary.set(undefined);
       if (switchingSession) {

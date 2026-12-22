@@ -262,7 +262,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
               selectedModelId={app.selectedModelId()}
               onSelectModel={app.selectModel}
               onForkMessage={app.forkFromMessage}
-              onOpenAttachment={app.openAttachmentPreview}
+              onOpenAttachment={(att) => app.openAttachmentPreview(att, app.activeSessionId())}
               onContextUsageChange={(usage) => {
                 const sid = app.activeSessionId();
                 if (sid) app.syncContextUsage(sid, usage);

@@ -37,6 +37,7 @@ export function classifyFailure(reason: string, wasReady: boolean): BackendIssue
 
 export interface ArtifactPreviewState extends ArtifactPreviewInfo {
   readonly path: string;
+  readonly sessionId?: string | null;
   readonly content?: string;
   readonly loading?: boolean;
   readonly error?: string | null;
@@ -205,6 +206,7 @@ export interface DroneAppState {
   readonly hosts: Signal<ComputeHost[]>;
   readonly jobs: Signal<ComputeJob[]>;
   readonly activeSessionId: Signal<string | null>;
+  readonly focusedSessionId?: Signal<string | null>;
   readonly activeBot: Signal<InsectId>;
   readonly activeCwd: Signal<string>;
   readonly defaultCwd: Signal<string>;

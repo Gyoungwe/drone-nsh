@@ -81,12 +81,14 @@ export function createAppClientSync(state: DroneAppState) {
       () => state.activeCwd() === cwd,
     );
 
+  const inspectorSessionId = () => state.focusedSessionId?.() ?? state.activeSessionId();
+
   const refreshSessionContext = (sessionId: string, activeClient: DroneClient) =>
     refreshIfCurrent(
       activeClient,
       () => activeClient.sessions.contextUsage(sessionId),
       (usage) => state.contextUsage.set(authSync.normalizeAppContextUsage(usage)),
-      () => state.activeSessionId() === sessionId,
+      () => inspectorSessionId() === sessionId,
     );
 
   const needsContextBreakdown = () => {
@@ -95,7 +97,7 @@ export function createAppClientSync(state: DroneAppState) {
   };
 
   const maybeRefreshSessionContext = (sessionId: string, activeClient: DroneClient) => {
-    if (state.activeSessionId() !== sessionId || !needsContextBreakdown()) return;
+    if (inspectorSessionId() !== sessionId || !needsContextBreakdown()) return;
     const now = Date.now();
     if (
       contextRefreshInFlightSessionId === sessionId ||
@@ -115,7 +117,7 @@ export function createAppClientSync(state: DroneAppState) {
   };
 
   const syncContextUsage = (sessionId: string, usage: ContextUsageSnapshot) => {
-    if (state.activeSessionId() === sessionId) {
+    if (inspectorSessionId() === sessionId) {
       state.contextUsage.set(authSync.normalizeAppContextUsage(usage));
     }
   };
@@ -124,13 +126,13 @@ export function createAppClientSync(state: DroneAppState) {
     sessionId: string,
     items: readonly SessionTodoItem[] | undefined,
   ) => {
-    if (state.activeSessionId() === sessionId) {
+    if (inspectorSessionId() === sessionId) {
       state.todos.set(mapSessionTodos(items));
     }
   };
 
   const refreshActiveContext = (sessionId: string) => {
-    if (state.activeSessionId() === sessionId) {
+    if (inspectorSessionId() === sessionId) {
       void refreshSessionContext(sessionId, state.client());
     }
   };
@@ -178,7 +180,7 @@ export function createAppClientSync(state: DroneAppState) {
         );
         break;
       case "tool_stage": {
-        if (event.sessionId === state.activeSessionId()) {
+        if (event.sessionId === inspectorSessionId()) {
           const pct =
             event.progress !== undefined ? ` · ${Math.round(event.progress * 100)}%` : "";
           state.stageSummary.set(`${taskLabel(event.stage)}${pct}`);
@@ -192,7 +194,7 @@ export function createAppClientSync(state: DroneAppState) {
         break;
       }
       case "stream_delta": {
-        if (event.sessionId === state.activeSessionId() && Array.isArray(event.todos)) {
+        if (event.sessionId === inspectorSessionId() && Array.isArray(event.todos)) {
           state.todos.set(mapSessionTodos(event.todos));
         }
         const nextRunning = streamDeltaRunningUpdate(event);
@@ -204,14 +206,14 @@ export function createAppClientSync(state: DroneAppState) {
           }
           void refreshSessionsListWithToken(activeClient, token);
           void refreshKnowledgeProposals(activeClient);
-          if (event.sessionId === state.activeSessionId()) {
+          if (event.sessionId === inspectorSessionId()) {
             void refreshSessionContext(event.sessionId, activeClient);
             void refreshWorkspaceFiles(state.activeCwd(), activeClient);
           }
         } else {
           if (nextRunning !== null) markSessionRunning(event.sessionId, nextRunning, event.messageId);
           if (
-            event.sessionId === state.activeSessionId() &&
+            event.sessionId === inspectorSessionId() &&
             streamDeltaContextRefreshedFor !== event.sessionId &&
             !state.contextUsage().breakdown
           ) {

@@ -7,24 +7,16 @@ import type {
   ResolveKnowledgeProposalOptions,
   ResolveProposalOptions,
   SkillCatalogEntry,
-  WorkspaceEntry,
 } from "../client";
 import { language } from "../i18n";
 import { actionError } from "../i18n/feedback";
-import type { AttachmentChipItem } from "../screens/conversation";
-import { resolveWorkspaceFilePath } from "../screens/projects/project-helpers";
 import type { InsectId } from "../theme";
-import {
-  defaultInspectorOpenForRoute,
-  fileExtensionKind,
-  sameMemoryKey,
-  type DroneAppState,
-} from "./app-helpers";
-import { detectArtifactFormat } from "./artifact-preview-format";
+import { defaultInspectorOpenForRoute, sameMemoryKey, type DroneAppState } from "./app-helpers";
+import { createArtifactPreviewActions } from "./artifact-preview-loader";
 import type { AppClientSync } from "./use-app-client-sync";
 
 export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClientSync) {
-  let artifactPreviewSeq = 0;
+  const previewActions = createArtifactPreviewActions(state);
   let botDocRequestSeq = 0;
   const resolvingProposalIds = new Set<string>();
   const resolvingKnowledgeProposalIds = new Set<string>();
@@ -235,123 +227,10 @@ export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClien
     }
   };
 
-  const openArtifactPath = async (info: {
-    id: string;
-    title: string;
-    path: string;
-    kind?: string;
-    subtitle?: string;
-  }) => {
-    const seq = ++artifactPreviewSeq;
-    const cur = state.client();
-    const fmt = detectArtifactFormat(info.path || info.title);
-    const displayKind = info.kind ?? fileExtensionKind(info.title || info.path);
-    state.inspectorOpen.set(true);
-
-    // Binary, image, and PDF files are rendered directly from their local path (never read as UTF-8 text).
-    if (fmt.skipTextRead) {
-      state.previewArtifact.set({
-        id: info.id,
-        title: info.title,
-        kind: displayKind,
-        subtitle: info.subtitle ?? info.path,
-        path: info.path,
-        webviewUrl: fmt.kind === "pdf" ? info.path : null,
-        webviewKind: fmt.kind === "pdf" ? "pdf" : undefined,
-        loading: false,
-        error: null,
-      });
-      return;
-    }
-
-    const isHtml = fmt.kind === "html";
-    state.previewArtifact.set({
-      id: info.id,
-      title: info.title,
-      kind: displayKind,
-      subtitle: info.subtitle ?? info.path,
-      path: info.path,
-      webviewUrl: isHtml ? info.path : null,
-      webviewKind: isHtml ? "html" : undefined,
-      loading: true,
-      error: null,
-    });
-
-    try {
-      const content = await cur.workspace.readFile(info.path);
-      if (
-        seq === artifactPreviewSeq &&
-        state.client() === cur &&
-        state.previewArtifact()?.id === info.id
-      ) {
-        state.previewArtifact.set({
-          id: info.id,
-          title: info.title,
-          kind: displayKind,
-          subtitle: info.subtitle ?? info.path,
-          path: info.path,
-          webviewUrl: isHtml ? info.path : null,
-          webviewKind: isHtml ? "html" : undefined,
-          content,
-          loading: false,
-          error: null,
-        });
-      }
-    } catch (err) {
-      if (
-        seq === artifactPreviewSeq &&
-        state.client() === cur &&
-        state.previewArtifact()?.id === info.id
-      ) {
-        state.previewArtifact.set({
-          id: info.id,
-          title: info.title,
-          kind: displayKind,
-          subtitle: info.subtitle ?? info.path,
-          path: info.path,
-          webviewUrl: isHtml ? info.path : null,
-          webviewKind: isHtml ? "html" : undefined,
-          loading: false,
-          error: actionError(
-            err,
-            "无法预览文件，请检查文件是否可用。",
-            "Check that the file is available for preview.",
-          ),
-        });
-      }
-    }
-  };
-
-  const openFilePreview = (entry: WorkspaceEntry) => {
-    if (entry.kind === "dir") return;
-    void openArtifactPath({
-      id: `file:${entry.path}`,
-      title: entry.name,
-      path: resolveWorkspaceFilePath(state.activeCwd(), entry.path),
-      kind: fileExtensionKind(entry.name),
-      subtitle: entry.path,
-    });
-  };
-
-  const openAttachmentPreview = (attachment: AttachmentChipItem) => {
-    void openArtifactPath({
-      id: `att:${attachment.id}`,
-      title: attachment.name,
-      path: attachment.path,
-      kind: attachment.kind.toUpperCase(),
-      subtitle: attachment.path,
-    });
-  };
-
-  const closeArtifactPreview = () => {
-    artifactPreviewSeq += 1;
-    state.previewArtifact.set(null);
-  };
-
   const openBotDocEditor = (bot: BotSquadronMember, docKind: "soul" | "memory") => {
     botDocRequestSeq += 1;
     batch(() => {
-      artifactPreviewSeq += 1;
+      previewActions.invalidateArtifactPreview();
       state.previewArtifact.set(null);
       state.customInspector.set({
         kind: "bot-doc",
@@ -380,7 +259,7 @@ export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClien
   const openJobLogInspector = (job: ComputeJob, logText: string, result = false) => {
     if (state.botDocClosingBlocked()) return;
     batch(() => {
-      artifactPreviewSeq += 1;
+      previewActions.invalidateArtifactPreview();
       state.previewArtifact.set(null);
       state.customInspector.set({ kind: "job-log", job, logText, result });
       state.inspectorOpen.set(true);
@@ -390,7 +269,7 @@ export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClien
   const openSkillPreview = (skill: SkillCatalogEntry) => {
     if (state.botDocClosingBlocked()) return;
     batch(() => {
-      artifactPreviewSeq += 1;
+      previewActions.invalidateArtifactPreview();
       state.previewArtifact.set(null);
       state.customInspector.set({ kind: "skill", skill });
       state.inspectorOpen.set(true);
@@ -417,12 +296,10 @@ export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClien
     resolveMemoryProposal,
     previewKnowledgeProposal,
     resolveKnowledgeProposal,
-    openFilePreview,
-    openAttachmentPreview,
-    closeArtifactPreview,
-    invalidateArtifactPreview: () => {
-      artifactPreviewSeq += 1;
-    },
+    openFilePreview: previewActions.openFilePreview,
+    openAttachmentPreview: previewActions.openAttachmentPreview,
+    closeArtifactPreview: previewActions.closeArtifactPreview,
+    invalidateArtifactPreview: previewActions.invalidateArtifactPreview,
     openBotDocEditor,
     saveBotDoc,
     openJobLogInspector,

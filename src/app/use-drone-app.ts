@@ -36,6 +36,7 @@ import { createAppKnowledgeInspector } from "./use-app-knowledge-inspector";
 import { createAppSessionActions } from "./use-app-sessions";
 import { createAppStatusBar } from "./use-app-statusbar";
 import { isJobInProject, isSameProjectScope, normalizeScopePath } from "./job-project-scope";
+import { createFocusSessionHandler } from "./session-focus-helpers";
 import { createProjectScopedCwd, createWorkspaceFocus, normalizeWorkspaceCwd, resolveSessionProjectCwd } from "./session-workspace-focus";
 
 export {
@@ -139,6 +140,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   const knowledgeFocusPath = signal<string | null>(null);
   const squadronRevision = signal(0);
   const commandOpen = signal(false);
+  const focusedSessionId = signal<string | null>(null);
 
   const activeProject = (): ProjectSpace | null =>
     projects().find((p) => !p.archived && p.cwd === activeCwd()) ?? null;
@@ -155,6 +157,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     hosts,
     jobs,
     activeSessionId,
+    focusedSessionId,
     activeBot,
     activeCwd,
     defaultCwd,
@@ -195,15 +198,14 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     leavingBlocked,
   };
 
-  const focusedSessionId = signal<string | null>(null);
-  let onProjectSwitchHook: ((nextCwd: string) => void) | undefined;
+  let onProjectSwitchHook: ((nextCwd: string, options?: { readonly focusStage?: boolean }) => void) | undefined;
   const sync = createAppClientSync(state);
   const knowledgeInspector = createAppKnowledgeInspector(state, sync);
   const sessionActions = createAppSessionActions(state, sync, {
     closeArtifactPreview: knowledgeInspector.closeArtifactPreview,
     invalidateArtifactPreview: knowledgeInspector.invalidateArtifactPreview,
     onDetachSession: () => focusedSessionId.set(null),
-    onProjectSwitch: (nextCwd) => onProjectSwitchHook?.(nextCwd),
+    onProjectSwitch: (nextCwd, options) => onProjectSwitchHook?.(nextCwd, options),
     onSessionRemoved: (id) => { if (focusedSessionId() === id) focusedSessionId.set(null); },
   });
   const statusBar = createAppStatusBar(state, sync, {
@@ -268,24 +270,15 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     });
   });
   /** Focus a session shown side by side (dock panel, own window): inspector + project follow it. */
-  const focusSession = (sessionId: string | null) => {
-    if (!sessionId) { focusedSessionId.set(null); return; }
-    const found = sessions().find((s) => s.id === sessionId);
-    const switching = route() !== "conversation" && activeSessionId() !== sessionId;
-    batch(() => {
-      focusedSessionId.set(sessionId);
-      if (switching) {
-        lastActiveSessionId = sessionId;
-        activeSessionId.set(sessionId);
-        stageSummary.set(undefined);
-        todos.set([]);
-        contextUsage.set(sync.createEmptyContextUsage(models(), found?.model || selectedModelId()));
-        if (found) activeBot.set(found.botId);
-      }
-    });
-    syncWorkspaceToSession(sessionId);
-    if (switching) void sync.refreshSessionContext(sessionId, client());
-  };
+  const focusSession = createFocusSessionHandler({
+    route, sessions, models, selectedModelId, activeSessionId, focusedSessionId,
+    activeBot, stageSummary, todos, contextUsage, previewArtifact, client,
+    closeArtifactPreview: knowledgeInspector.closeArtifactPreview,
+    createEmptyContextUsage: sync.createEmptyContextUsage,
+    refreshSessionContext: sync.refreshSessionContext,
+    syncWorkspaceToSession,
+    setLastActiveSessionId: (id) => { lastActiveSessionId = id; },
+  });
 
   void sync.mountClient(true);
 
@@ -353,7 +346,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     openConversation: sessionActions.openConversation,
     openSession: sessionActions.openSession,
     focusSession,
-    setProjectSwitchHook: (fn: ((nextCwd: string) => void) | undefined) => { onProjectSwitchHook = fn; },
+    setProjectSwitchHook: (fn: ((nextCwd: string, options?: { readonly focusStage?: boolean }) => void) | undefined) => { onProjectSwitchHook = fn; },
     openSquadron: sessionActions.openSquadron,
     openSettings: sessionActions.openSettings,
     createNewSession: sessionActions.createNewSession,
