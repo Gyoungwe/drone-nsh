@@ -48,13 +48,22 @@ export function V2Button(props: V2ButtonProps) {
   const size = props.size ?? "md";
   const metrics = SIZE_METRICS[size];
   const spinning = signal(false);
+  let isSpinning = false;
   let idleWidth: number | undefined;
   effect(() => {
     if (!props.busy) {
-      spinning.set(false);
+      if (isSpinning) {
+        isSpinning = false;
+        queueMicrotask(() => {
+          if (!isSpinning) spinning.set(false);
+        });
+      }
       return;
     }
-    const timer = setTimeout(() => spinning.set(true), BUSY_DELAY_MS);
+    const timer = setTimeout(() => {
+      isSpinning = true;
+      spinning.set(true);
+    }, BUSY_DELAY_MS);
     cleanup(() => clearTimeout(timer));
   });
 

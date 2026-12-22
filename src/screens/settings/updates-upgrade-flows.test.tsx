@@ -3,6 +3,7 @@ import { resolveInvokeTimeoutMs } from "../../client/rust-pipe-helpers";
 import {
   compareSemver,
   formatUpdateError,
+  isOfficialColdReleaseWithoutHotManifest,
   isShellUpgradeRequired,
   validateOfficialReleaseUrl,
 } from "./update-helpers";
@@ -59,6 +60,7 @@ describe("Item #559 update helpers & security gates", () => {
       "\r\nhttps://github.com/Gyoungwe/Drone/releases/tag/v0.42.1",
       "https://github.com/Gyoungwe/Drone/releases/tag/v0.42.1\x00",
       "https://github.com/Gyoungwe/Drone/releases/\ntag/v0.42.1",
+      "https://github.com/Gyoungwe/Drone/releases/tag/v0.42.1-α",
       " https://github.com/Gyoungwe/Drone/releases/tag/v0.42.1 ",
       "javascript:alert(1)",
       "",
@@ -107,6 +109,59 @@ describe("Item #559 update helpers & security gates", () => {
         { ...base, currentVersion: "0.42.1", updateAvailable: false, minShellVersion: "0.42.1" },
         "0.42.1",
       ),
+    ).toBe(false);
+  });
+
+  test("N1: compareSemver uses exact BigInt ordering and rejects leading zeros / invalid build meta", () => {
+    expect(compareSemver("1.0.9007199254740992", "1.0.9007199254740993")).toBe(-1);
+    expect(compareSemver("1.0.18446744073709551614", "1.0.18446744073709551615")).toBe(-1);
+    expect(compareSemver("1.0.0-9007199254740992", "1.0.0-9007199254740993")).toBe(-1);
+    expect(compareSemver("1.0.0-alpha.2", "1.0.0-alpha.10")).toBe(-1);
+    // SemVer 2.0.0: numeric identifiers < non-numeric, and ASCII '0' (48) < 'a' (97)
+    expect(compareSemver("1.0.0-99", "1.0.0-0alpha")).toBe(-1);
+    expect(compareSemver("1.0.0-0alpha", "1.0.0-alpha.10")).toBe(-1);
+    expect(compareSemver("1.0.0-rc.1", "1.0.0")).toBe(-1);
+    expect(compareSemver("1.0.0", "1.0.0+build.1")).toBe(0);
+    expect(compareSemver("v0.42.1", "0.42.1")).toBe(0);
+    for (const invalid of ["01.0.0", "1.00.0", "1.0.01", "1.0.0-01", "1.0.0-00", "1.0.0+", "vv1.0.0"]) {
+      expect(compareSemver(invalid, "1.0.0")).toBeNull();
+    }
+  });
+
+  test("isOfficialColdReleaseWithoutHotManifest matches B2 only and rejects tampered hot manifests", () => {
+    const b2 = {
+      currentVersion: "0.42.0",
+      latestVersion: "0.42.1",
+      updateAvailable: true,
+      hotUpdateAvailable: false,
+      homebrewUpgradeAvailable: false,
+      installMethod: "dmg-portable" as const,
+      releaseNotes: "",
+      assetBytes: null,
+      verified: false,
+      checkedAt: "",
+      latestSeq: null,
+      latestCommitSha: null,
+      hasUiBundle: false,
+      minShellVersion: null,
+      shellUpgradeRequired: false,
+      releaseUrl: "https://github.com/Gyoungwe/Drone/releases/tag/v0.42.1",
+      downloadUrl: "https://github.com/Gyoungwe/Drone/releases/download/v0.42.1/drone-mac-arm64.dmg",
+    };
+    expect(isOfficialColdReleaseWithoutHotManifest(b2)).toBe(true);
+    expect(isOfficialColdReleaseWithoutHotManifest({ ...b2, assetBytes: 123 })).toBe(false);
+    expect(isOfficialColdReleaseWithoutHotManifest({ ...b2, latestSeq: 42 })).toBe(false);
+    expect(isOfficialColdReleaseWithoutHotManifest({ ...b2, latestCommitSha: "abc1234" })).toBe(false);
+    expect(isOfficialColdReleaseWithoutHotManifest({ ...b2, hasUiBundle: true })).toBe(false);
+    expect(isOfficialColdReleaseWithoutHotManifest({ ...b2, hotUpdateAvailable: true })).toBe(false);
+    expect(isOfficialColdReleaseWithoutHotManifest({ ...b2, shellUpgradeRequired: true })).toBe(false);
+    expect(isOfficialColdReleaseWithoutHotManifest({ ...b2, minShellVersion: "0.42.1" })).toBe(false);
+    expect(
+      isOfficialColdReleaseWithoutHotManifest({
+        ...b2,
+        releaseUrl: "https://evil.example/r",
+        downloadUrl: "https://evil.example/d.dmg",
+      }),
     ).toBe(false);
   });
 
@@ -317,5 +372,72 @@ describe("Item #559 core upgrade UI flows (Scenarios A/B/C/D)", () => {
     await raceApp.press("id:i559-toggle-conn-btn");
     await raceApp.waitFor("id:updates-meta-line");
     expect(raceApp.texts().join("\n")).not.toContain("STALE_CHECK_SHOULD_NOT_APPEAR");
+  });
+
+  test("B1/B2 contract & reload cleanup: official cold releases work cleanly without false unverified warning, tampered manifests stay blocked", async () => {
+    // 1. B1: verified=true + shellUpgradeRequired=true -> amber banner, 签名已验证, 最低客户端 v0.42.1, primary CTA, no hot button
+    const b1Dmg = await open(HARNESS, {
+      width: 1120,
+      height: 900,
+      platform: "macos",
+      host: { params: { scenario: "old-shell-dmg" } },
+    });
+    await b1Dmg.waitFor("id:updates-shell-upgrade-banner");
+    await b1Dmg.waitFor("id:updates-min-shell");
+    await b1Dmg.waitFor("id:updates-download-shell-btn");
+    await b1Dmg.waitFor("id:updates-open-release-btn");
+    expect(b1Dmg.shows("id:updates-apply-hot-btn")).toBe(false);
+    const b1Text = b1Dmg.texts().join("\n");
+    expect(b1Text).toContain("签名已验证");
+    expect(b1Text).toContain("最低客户端 v0.42.1");
+
+    // 2. B2: official cold release without hot manifest -> download/brew CTA, NO forced shell banner, NO 未验签警告
+    for (const [scenario, expectedId, expectedLabel] of [
+      ["b2-cold-dmg", "id:updates-download-shell-btn", "便携版 DMG"],
+      ["b2-cold-win", "id:updates-download-shell-btn", "Windows 便携版"],
+      ["b2-cold-brew", "id:updates-upgrade-brew-btn", "Homebrew 一键升级"],
+    ] as const) {
+      const app = await open(HARNESS, {
+        width: 1120,
+        height: 900,
+        platform: "macos",
+        host: { params: { scenario } },
+      });
+      await app.waitFor(expectedId);
+      await app.waitFor("id:updates-verify-chip");
+      expect(app.shows("id:updates-shell-upgrade-banner")).toBe(false);
+      expect(app.shows("id:updates-apply-hot-btn")).toBe(false);
+      const t = app.texts().join("\n");
+      expect(t).toContain("正式版安装包");
+      expect(t).toContain(expectedLabel);
+      expect(t).not.toContain("未验签警告");
+      expect(t).not.toContain("签名校验未通过");
+    }
+
+    // 3. Tampered hot manifest (verified=false with assetBytes/latestSeq/sha) -> stays blocked with 未验签警告
+    const tampered = await open(HARNESS, {
+      width: 1120,
+      height: 900,
+      platform: "macos",
+      host: { params: { scenario: "tampered-hot-manifest" } },
+    });
+    await tampered.waitFor("id:updates-check-reason");
+    expect(tampered.shows("id:updates-download-shell-btn")).toBe(false);
+    expect(tampered.shows("id:updates-open-release-btn")).toBe(false);
+    expect(tampered.shows("id:updates-apply-hot-btn")).toBe(false);
+    const tamperedText = tampered.texts().join("\n");
+    expect(tamperedText).toContain("未验签警告");
+    expect(tamperedText).toContain("签名校验未通过");
+
+    // 4. Reload with lastResult=null clears stale checkResult
+    const reloadApp = await open(HARNESS, {
+      width: 1120,
+      height: 900,
+      platform: "macos",
+      host: { params: { scenario: "reload-clears-check" } },
+    });
+    await reloadApp.waitFor("id:updates-check-details");
+    await reloadApp.press("id:i559-reload-client-btn");
+    await reloadApp.waitUntil(() => !reloadApp.shows("id:updates-check-details"));
   });
 });

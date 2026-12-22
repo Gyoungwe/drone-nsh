@@ -11,41 +11,46 @@ export interface UpdateBannerCopy {
 }
 
 interface ParsedSemver {
-  readonly major: number;
-  readonly minor: number;
-  readonly patch: number;
+  readonly major: bigint;
+  readonly minor: bigint;
+  readonly patch: bigint;
   readonly prerelease: readonly string[];
 }
+
+const STRICT_NUM_RE = /^(?:0|[1-9]\d*)$/;
+const BUILD_META_RE = /^[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*$/;
 
 function parseSemver(raw: string | null | undefined): ParsedSemver | null {
   if (!raw) return null;
   const trimmed = raw.trim().replace(/^v/i, "");
   const plusIdx = trimmed.indexOf("+");
   const withoutBuild = plusIdx >= 0 ? trimmed.slice(0, plusIdx) : trimmed;
-  if (plusIdx >= 0 && !trimmed.slice(plusIdx + 1)) return null;
+  if (plusIdx >= 0 && !BUILD_META_RE.test(trimmed.slice(plusIdx + 1))) return null;
   const dashIdx = withoutBuild.indexOf("-");
   const core = dashIdx >= 0 ? withoutBuild.slice(0, dashIdx) : withoutBuild;
   const preRaw = dashIdx >= 0 ? withoutBuild.slice(dashIdx + 1) : null;
   const parts = core.split(".");
-  if (parts.length !== 3) return null;
-  const nums = parts.map((p) => (/^\d+$/.test(p) ? Number.parseInt(p, 10) : Number.NaN));
-  if (nums.some((n) => !Number.isFinite(n))) return null;
+  if (parts.length !== 3 || parts.some((p) => !STRICT_NUM_RE.test(p))) return null;
+  const [major, minor, patch] = parts.map((p) => BigInt(p));
   let prerelease: string[] = [];
   if (preRaw !== null) {
     if (!preRaw) return null;
     prerelease = preRaw.split(".");
-    if (prerelease.some((id) => !id || !/^[0-9A-Za-z-]+$/.test(id))) return null;
+    for (const id of prerelease) {
+      if (!id || !/^[0-9A-Za-z-]+$/.test(id)) return null;
+      if (/^\d+$/.test(id) && !STRICT_NUM_RE.test(id)) return null;
+    }
   }
-  return { major: nums[0]!, minor: nums[1]!, patch: nums[2]!, prerelease };
+  return { major: major!, minor: minor!, patch: patch!, prerelease };
 }
 
 export function compareSemver(a: string | null | undefined, b: string | null | undefined): number | null {
   const pa = parseSemver(a);
   const pb = parseSemver(b);
   if (!pa || !pb) return null;
-  if (pa.major !== pb.major) return pa.major - pb.major;
-  if (pa.minor !== pb.minor) return pa.minor - pb.minor;
-  if (pa.patch !== pb.patch) return pa.patch - pb.patch;
+  if (pa.major !== pb.major) return pa.major < pb.major ? -1 : 1;
+  if (pa.minor !== pb.minor) return pa.minor < pb.minor ? -1 : 1;
+  if (pa.patch !== pb.patch) return pa.patch < pb.patch ? -1 : 1;
   if (pa.prerelease.length === 0 && pb.prerelease.length === 0) return 0;
   if (pa.prerelease.length === 0) return 1;
   if (pb.prerelease.length === 0) return -1;
@@ -55,11 +60,12 @@ export function compareSemver(a: string | null | undefined, b: string | null | u
     const ib = pb.prerelease[i];
     if (ia === undefined) return -1;
     if (ib === undefined) return 1;
-    const na = /^\d+$/.test(ia);
-    const nb = /^\d+$/.test(ib);
+    const na = STRICT_NUM_RE.test(ia);
+    const nb = STRICT_NUM_RE.test(ib);
     if (na && nb) {
-      const diff = Number.parseInt(ia, 10) - Number.parseInt(ib, 10);
-      if (diff !== 0) return diff;
+      const ba = BigInt(ia);
+      const bb = BigInt(ib);
+      if (ba !== bb) return ba < bb ? -1 : 1;
     } else if (na !== nb) {
       return na ? -1 : 1;
     } else if (ia !== ib) {
@@ -101,6 +107,24 @@ export function validateOfficialReleaseUrl(raw: string | null | undefined): stri
   }
   if (!parsed.href.startsWith(OFFICIAL_RELEASE_PREFIX)) return null;
   return parsed.href;
+}
+
+/**
+ * True only for an official stable cold release that publishes no signed hot-update
+ * manifest (B2). Never matches unverified hot-update manifests or tampered payloads
+ * that carry assetBytes, latestSeq, latestCommitSha, hasUiBundle, or shell gates.
+ */
+export function isOfficialColdReleaseWithoutHotManifest(result: UpdateCheckResult | null): boolean {
+  if (!result) return false;
+  if (!result.updateAvailable || result.hotUpdateAvailable || result.verified) return false;
+  if (result.shellUpgradeRequired || result.minShellVersion) return false;
+  if (result.assetBytes != null || result.latestSeq != null || result.latestCommitSha || result.hasUiBundle) {
+    return false;
+  }
+  return (
+    validateOfficialReleaseUrl(result.downloadUrl) !== null ||
+    validateOfficialReleaseUrl(result.releaseUrl) !== null
+  );
 }
 
 /**

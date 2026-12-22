@@ -13,6 +13,11 @@ export type I559Scenario =
   | "old-shell-dmg"
   | "old-shell-win"
   | "old-shell-semver-override"
+  | "b2-cold-dmg"
+  | "b2-cold-win"
+  | "b2-cold-brew"
+  | "tampered-hot-manifest"
+  | "reload-clears-check"
   | "unsafe-url"
   | "check-reason-no-update"
   | "status-fail-recover"
@@ -41,9 +46,14 @@ export default function I559UpdatesHarness() {
 
   const installMethod: InstallMethod =
     params.installMethod ??
-    (scenario === "old-shell-win"
+    (scenario === "old-shell-win" || scenario === "b2-cold-win"
       ? "windows-portable"
-      : scenario === "old-shell-dmg" || scenario === "old-shell-semver-override" || scenario === "unsafe-url" || scenario === "unverified-shell-flag"
+      : scenario === "old-shell-dmg" ||
+          scenario === "b2-cold-dmg" ||
+          scenario === "tampered-hot-manifest" ||
+          scenario === "old-shell-semver-override" ||
+          scenario === "unsafe-url" ||
+          scenario === "unverified-shell-flag"
         ? "dmg-portable"
         : "homebrew-cask");
   const homebrewAvailable = installMethod === "homebrew-cask";
@@ -54,6 +64,11 @@ export default function I559UpdatesHarness() {
   const checkCount = signal(0);
   const hotApplyCount = signal(0);
   const connectionState = signal<"connected" | "disconnected">("connected");
+  const reloadToken = signal(0);
+  const clientHolder = () => {
+    reloadToken();
+    return wrappedClient;
+  };
 
   const updatesApi: NonNullable<typeof client.updates> = {
     ...baseUpdates,
@@ -67,12 +82,63 @@ export default function I559UpdatesHarness() {
         scenario === "old-shell-brew" ||
         scenario === "old-shell-dmg" ||
         scenario === "old-shell-win" ||
+        scenario === "b2-cold-dmg" ||
+        scenario === "b2-cold-win" ||
+        scenario === "b2-cold-brew" ||
+        scenario === "tampered-hot-manifest" ||
         scenario === "old-shell-semver-override" ||
         scenario === "unsafe-url"
           ? "0.42.0"
           : "0.42.1";
       const lastResult: UpdateCheckResult | null =
-        scenario === "hot-ready"
+        scenario === "reload-clears-check" && statusCalls > 1
+          ? null
+          : scenario === "b2-cold-dmg" || scenario === "b2-cold-win" || scenario === "b2-cold-brew"
+            ? {
+                currentVersion: "0.42.0",
+                latestVersion: "0.42.1",
+                updateAvailable: true,
+                hotUpdateAvailable: false,
+                homebrewUpgradeAvailable: homebrewAvailable,
+                installMethod,
+                releaseNotes: "v0.42.1: 官方稳定版安装包发布（无签名热更清单）。",
+                assetBytes: null,
+                verified: false,
+                checkedAt: "2026-12-22T00:05:00.000Z",
+                channel: "stable",
+                latestSeq: null,
+                latestCommitSha: null,
+                hasUiBundle: false,
+                minShellVersion: null,
+                shellUpgradeRequired: false,
+                releaseUrl: "https://github.com/Gyoungwe/Drone/releases/tag/v0.42.1",
+                downloadUrl:
+                  installMethod === "windows-portable"
+                    ? "https://github.com/Gyoungwe/Drone/releases/download/v0.42.1/drone-windows-x64.zip"
+                    : "https://github.com/Gyoungwe/Drone/releases/download/v0.42.1/drone-mac-arm64.dmg",
+              }
+            : scenario === "tampered-hot-manifest"
+              ? {
+                  currentVersion: "0.42.0",
+                  latestVersion: "0.42.1",
+                  updateAvailable: true,
+                  hotUpdateAvailable: false,
+                  homebrewUpgradeAvailable: false,
+                  installMethod,
+                  releaseNotes: "Tampered manifest disguised as official release",
+                  assetBytes: 18_200_000,
+                  verified: false,
+                  checkedAt: "2026-12-22T00:05:00.000Z",
+                  channel: "rolling",
+                  latestSeq: 99,
+                  latestCommitSha: "deadbeef1234",
+                  hasUiBundle: true,
+                  minShellVersion: null,
+                  shellUpgradeRequired: false,
+                  releaseUrl: "https://github.com/Gyoungwe/Drone/releases/tag/v0.42.1",
+                  downloadUrl: "https://github.com/Gyoungwe/Drone/releases/download/v0.42.1/drone-mac-arm64.dmg",
+                }
+              : scenario === "hot-ready" || scenario === "reload-clears-check"
           ? {
               currentVersion: "0.42.1",
               latestVersion: "0.42.1",
@@ -291,9 +357,19 @@ export default function I559UpdatesHarness() {
           </If>
         </View>
       </If>
+      <If when={scenario === "reload-clears-check"}>
+        <V2Button
+          testID="i559-reload-client-btn"
+          variant="secondary"
+          size="xs"
+          onPress={() => reloadToken.update((n) => n + 1)}
+        >
+          Reload Client
+        </V2Button>
+      </If>
       <ExtensionsSettingsScreen
         testID="screen-settings"
-        client={wrappedClient}
+        client={scenario === "reload-clears-check" ? { ...clientHolder() } : wrappedClient}
         connectionState={connectionState()}
         activeTab="about"
       />

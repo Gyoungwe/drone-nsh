@@ -14,6 +14,7 @@ import {
   buildHotUpdateBanner,
   clearAppliedCheckResult,
   formatUpdateError,
+  isOfficialColdReleaseWithoutHotManifest,
   isShellUpgradeRequired,
   OFFICIAL_RELEASE_PREFIX,
   validateOfficialReleaseUrl,
@@ -53,7 +54,7 @@ export function useAppUpdatesController(props: {
       .then((snap) => {
         if (seq !== generation || reqSeq !== statusSeq) return;
         status.set(snap);
-        if (snap.lastResult) checkResult.set(snap.lastResult);
+        checkResult.set(snap.lastResult ?? null);
       })
       .catch((err) => {
         if (seq === generation && reqSeq === statusSeq) {
@@ -329,8 +330,18 @@ export function useAppUpdatesController(props: {
 
   const busy = () => action() !== null;
   const shellUpgradeNeeded = () => isShellUpgradeRequired(checkResult(), status()?.shellVersion);
-  const coldUpgradeAvailable = () =>
-    shellUpgradeNeeded() || Boolean(checkResult()?.updateAvailable && !checkResult()?.hotUpdateAvailable && checkResult()?.verified !== false);
+  const coldUpgradeAvailable = () => {
+    const res = checkResult();
+    if (!res) return false;
+    return (
+      shellUpgradeNeeded() ||
+      Boolean(
+        res.updateAvailable &&
+          !res.hotUpdateAvailable &&
+          (res.verified || isOfficialColdReleaseWithoutHotManifest(res)),
+      )
+    );
+  };
   const canHotUpdate = () => Boolean(checkResult()?.hotUpdateAvailable) && !shellUpgradeNeeded();
   const showBrewBtn = () => Boolean(status()?.installMethod === "homebrew-cask" || status()?.homebrewAvailable);
   const showDownloadBtn = () => !showBrewBtn() && coldUpgradeAvailable();

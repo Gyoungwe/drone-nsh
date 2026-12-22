@@ -13,6 +13,7 @@ import { Segmented, StatusChip } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { clampPct, formatBytes } from "./helpers";
 import { settingsInsetStyle } from "./SettingsSectionCard";
+import { isOfficialColdReleaseWithoutHotManifest } from "./update-helpers";
 
 export function installMethodLabel(method: InstallMethod, isZh: boolean): string {
   if (method === "homebrew-cask") return "Homebrew Cask";
@@ -113,9 +114,10 @@ export interface UpdateCheckDetailsBoxProps {
 export function UpdateCheckDetailsBox(props: UpdateCheckDetailsBoxProps) {
   const shortSha = () => formatShortSha(props.result.latestCommitSha);
   const isRolling = () => props.result.channel === "rolling";
+  const isOfficialCold = () => isOfficialColdReleaseWithoutHotManifest(props.result);
   const reasonText = () => {
     if (props.result.reason?.trim()) return props.result.reason.trim();
-    if (!props.result.verified) {
+    if (!props.result.verified && !isOfficialCold()) {
       return props.isZh
         ? "签名校验未通过，出于安全考虑已禁用一键热更新，请稍后重试检查或前往官方发布页下载安装包。"
         : "Signature verification failed; one-click hot update is disabled for safety. Retry or download from the official release page.";
@@ -134,8 +136,15 @@ export function UpdateCheckDetailsBox(props: UpdateCheckDetailsBoxProps) {
             ? `${props.isZh ? "主干热更" : "Rolling Hot"} #${props.result.latestSeq}`
             : `${props.isZh ? "最新版本" : "Latest"} ${formatUpdateVersion(props.result.latestVersion)}`}
         </Text>
-        <StatusChip testID="updates-verify-chip" tone={props.result.verified ? "ok" : "warn"}>
-          {props.result.verified ? (props.isZh ? "签名已验证" : "Signature verified") : (props.isZh ? "未验签警告" : "Unverified")}
+        <StatusChip
+          testID="updates-verify-chip"
+          tone={props.result.verified ? "ok" : isOfficialCold() ? "idle" : "warn"}
+        >
+          {props.result.verified
+            ? (props.isZh ? "签名已验证" : "Signature verified")
+            : isOfficialCold()
+              ? (props.isZh ? "正式版安装包" : "Official release")
+              : (props.isZh ? "未验签警告" : "Unverified")}
         </StatusChip>
         <If when={Boolean(shortSha())}>
           <Text testID="updates-latest-sha" style={metaText()}>{`· ${shortSha()!}`}</Text>
