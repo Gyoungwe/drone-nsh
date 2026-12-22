@@ -1,3 +1,4 @@
+import { matchesProjectScope, normalizeScopePath } from "../../app/job-project-scope";
 import { effect, signal, View, windowSize } from "nsh";
 import type {
   DroneClient,
@@ -47,7 +48,12 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
   const archivedProjects = () => props.projects.filter((p) => Boolean(p.archived));
   const isWide = () => (props.stageWidth ?? windowSize().width) >= PROJECT_WIDE_STAGE_MIN;
 
-  const selectedId = signal<string | null>(activeProjects()[0]?.id ?? null);
+  const selectedId = signal<string | null>(
+    activeProjects().find((p) => matchesProjectScope(p.cwd, props.activeCwd))?.id ??
+      activeProjects()[0]?.id ??
+      null,
+  );
+  let lastSyncedActiveCwd = normalizeScopePath(props.activeCwd);
   const archivedExpanded = signal<boolean>(false);
 
   // Rename / Migrate / Background / Archive state
@@ -110,15 +116,16 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
     }
   }
 
+  const resetDrafts = (clearNewGoal = true) => {
+    renaming.set(false); migrateOpen.set(false); editingBg.set(false);
+    confirmArchive.set(false); editingGoalId.set(null); editingGoalDraft.set("");
+    if (clearNewGoal) newGoalDraft.set("");
+  };
+
   effect(() => {
     void props.client;
     notice.set(null);
-    renaming.set(false);
-    migrateOpen.set(false);
-    editingBg.set(false);
-    confirmArchive.set(false);
-    editingGoalId.set(null);
-    editingGoalDraft.set("");
+    resetDrafts(false);
   });
 
   const selectedProject = (): ProjectSpace | null => {
@@ -126,13 +133,19 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
     const id = selectedId();
     return (
       list.find((p) => p.id === id) ??
-      list.find((p) => p.cwd === props.activeCwd) ??
+      list.find((p) => matchesProjectScope(p.cwd, props.activeCwd)) ??
       list[0] ??
       null
     );
   };
 
   effect(() => {
+    const normCwd = normalizeScopePath(props.activeCwd);
+    if (normCwd !== lastSyncedActiveCwd) {
+      lastSyncedActiveCwd = normCwd;
+      const match = activeProjects().find((p) => matchesProjectScope(p.cwd, props.activeCwd));
+      if (match && selectedId() !== match.id) { selectedId.set(match.id); resetDrafts(false); notice.set(null); }
+    }
     const proj = selectedProject();
     if (proj) {
       if (selectedId() !== proj.id) selectedId.set(proj.id);
@@ -145,24 +158,13 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
   const projectSessions = () => {
     const proj = selectedProject();
     if (!proj) return [];
-    return props.sessions.filter((s) => !s.archived && s.cwd === proj.cwd);
+    return props.sessions.filter((s) => !s.archived && matchesProjectScope(s.cwd, proj.cwd));
   };
 
   const selectProject = (proj: ProjectSpace) => {
-    selectedId.set(proj.id);
-    renaming.set(false);
-    migrateOpen.set(false);
-    editingBg.set(false);
-    confirmArchive.set(false);
-    editingGoalId.set(null);
-    editingGoalDraft.set("");
-    newGoalDraft.set("");
-    notice.set(null);
-    nameDraft.set(proj.name);
-    cwdDraft.set(proj.cwd);
-    bgDraft.set(proj.background ?? "");
-    props.onSelectProjectCwd(proj.cwd);
-    props.onSelectProject?.(proj);
+    selectedId.set(proj.id); resetDrafts(); notice.set(null);
+    nameDraft.set(proj.name); cwdDraft.set(proj.cwd); bgDraft.set(proj.background ?? "");
+    props.onSelectProjectCwd(proj.cwd); props.onSelectProject?.(proj);
   };
 
   const persistProjectPatch = async (
@@ -304,13 +306,7 @@ export function ProjectsScreen(props: ProjectsScreenProps) {
         p.id === proj.id ? { ...p, archived: true } : p,
       );
       props.onProjectsChange(nextList);
-      confirmArchive.set(false);
-      renaming.set(false);
-      migrateOpen.set(false);
-      editingBg.set(false);
-      editingGoalId.set(null);
-      editingGoalDraft.set("");
-      newGoalDraft.set("");
+      resetDrafts();
       const nextProj = nextList.find((p) => !p.archived) ?? null;
       selectedId.set(nextProj?.id ?? null);
       if (nextProj) {

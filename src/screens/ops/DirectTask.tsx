@@ -12,6 +12,8 @@ export interface DirectTaskProps {
   hostId: string;
   hostLabel?: string;
   ops: DroneClient["ops"];
+  sessionId?: string | null;
+  projectDir?: string;
   buttonLabel?: string;
   buttonSize?: "xs" | "sm";
   buttonVariant?: "primary" | "secondary" | "ghost";
@@ -29,12 +31,20 @@ export function DirectTask(props: DirectTaskProps) {
   const resources = signal("");
   const review = signal<DirectReview | null>(null);
 
+  const reviewOpts = () =>
+    props.sessionId || props.projectDir
+      ? {
+          ...(props.sessionId ? { sessionId: props.sessionId } : {}),
+          ...(props.projectDir ? { projectDir: props.projectDir } : {}),
+        }
+      : undefined;
+
   const close = () => {
     if (busy()) return;
     const draft = review();
     if (draft) {
       void props.ops
-        .reviewDirect(draft.id, false)
+        .reviewDirect(draft.id, false, reviewOpts())
         .catch(() => error.set(copy("取消失败", "Could not discard")));
     }
     review.set(null);
@@ -48,7 +58,7 @@ export function DirectTask(props: DirectTaskProps) {
     try {
       const draft = review();
       if (draft) {
-        await props.ops.reviewDirect(draft.id, true);
+        await props.ops.reviewDirect(draft.id, true, reviewOpts());
         open.set(false);
         review.set(null);
         command.set("");

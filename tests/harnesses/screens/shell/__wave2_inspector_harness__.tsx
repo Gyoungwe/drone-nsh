@@ -37,6 +37,7 @@ const SAMPLE_JOBS: readonly ComputeJob[] = [
   {
     id: "job-4091",
     hostId: "hpc-slurm-1",
+    projectDir: "/research/lung",
     name: "scvi_train_gpu",
     state: "failed",
     progress: 74,
@@ -49,11 +50,32 @@ const SAMPLE_JOBS: readonly ComputeJob[] = [
   {
     id: "job-4092",
     hostId: "hpc-slurm-1",
+    projectDir: "/research/lung",
     name: "harmony_align",
     state: "running",
     progress: 55,
     elapsed: "06m 04s",
     logSnippet: "Iteration 12 converged",
+  },
+  {
+    id: "job-other-proj",
+    hostId: "hpc-slurm-1",
+    projectDir: "/research/other",
+    name: "other_project_secret_job",
+    state: "failed",
+    progress: 20,
+    elapsed: "02m 01s",
+    logSnippet: "OTHER_PROJECT_LOG_LEAK",
+  },
+  {
+    id: "job-unscoped",
+    hostId: "hpc-slurm-1",
+    name: "legacy_unscoped_job",
+    state: "running",
+    progress: 10,
+    elapsed: "01m 00s",
+    cwd: "/scratch/remote/dir",
+    logSnippet: "UNSCOPED_REMOTE_LOG",
   },
 ];
 

@@ -1,5 +1,6 @@
 import { Text, View } from "nsh";
-import type { ComputeHost, ComputeJob } from "../../client/types";
+import { partitionJobsByProject } from "../../app/job-project-scope";
+import type { ComputeHost, ComputeJob, ProjectSpace, SessionSummary } from "../../client/types";
 import { language } from "../../i18n";
 import { CardFrame, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
@@ -20,6 +21,10 @@ export interface InspectorComputeTabProps {
   readonly hosts?: readonly ComputeHost[];
   readonly jobs?: readonly ComputeJob[];
   readonly workspacePath?: string;
+  readonly sessions?: readonly SessionSummary[];
+  readonly projects?: readonly ProjectSpace[];
+  readonly unscopedCount?: number;
+  readonly onOpenGlobalCompute?: () => void;
   readonly onSendJobToAssistant?: (payload: ComputeJobTroubleshootPayload) => void;
   readonly onRefresh?: () => void;
   readonly testID?: string;
@@ -94,7 +99,15 @@ export function formatHostLoad(cpuUsage: number, memUsage: number): string {
 export function InspectorComputeTab(props: InspectorComputeTabProps) {
   const zh = () => language() === "zh";
   const hosts = () => props.hosts ?? [];
-  const jobs = () => props.jobs ?? [];
+  const partitioned = () =>
+    props.workspacePath?.trim()
+      ? partitionJobsByProject(props.jobs ?? [], props.workspacePath, props.sessions ?? [], props.projects ?? [])
+      : null;
+  const jobs = () => {
+    const p = partitioned();
+    return p ? p.current : (props.jobs ?? []);
+  };
+  const hiddenUnscopedCount = () => props.unscopedCount ?? partitioned()?.unscoped.length ?? 0;
   const hostById = (hostId: string) => hosts().find((h) => h.id === hostId);
   const onlineCount = () => hosts().filter((h) => h.online).length;
 
@@ -144,11 +157,11 @@ export function InspectorComputeTab(props: InspectorComputeTabProps) {
                       {host().online ? (zh() ? "在线" : "Online") : zh() ? "离线" : "Offline"}
                     </StatusChip>
                   </View>
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                    <Text style={{ fontSize: 10, fontFamily: "monospace", color: palette().inkSubtle }}>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
+                    <Text style={{ fontSize: 10, fontFamily: "monospace", color: palette().inkSubtle, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
                       {`${host().scheduler.toUpperCase()} · ${host().address}`}
                     </Text>
-                    <Text style={{ fontSize: 10, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                    <Text style={{ fontSize: 10, color: palette().inkMuted, flexShrink: 0, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                       {formatHostLoad(host().cpuUsage, host().memUsage)}
                     </Text>
                   </View>
@@ -242,6 +255,36 @@ export function InspectorComputeTab(props: InspectorComputeTabProps) {
           </View>
         </If>
       </CardFrame>
+
+      <If when={hiddenUnscopedCount() > 0}>
+        <View
+          testID="inspector-compute-unscoped-hint"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+            gap: 6,
+          }}
+        >
+          <Text style={{ flex: 1, fontSize: 10.5, color: palette().inkSubtle }}>
+            {zh()
+              ? `另有 ${hiddenUnscopedCount()} 个未归属任务已隐藏`
+              : `${hiddenUnscopedCount()} unscoped job(s) hidden`}
+          </Text>
+          <If when={Boolean(props.onOpenGlobalCompute)}>
+            <V2Button
+              testID="inspector-compute-open-global"
+              variant="ghost"
+              size="xs"
+              onPress={() => props.onOpenGlobalCompute?.()}
+            >
+              {zh() ? "全局算力" : "Global Compute"}
+            </V2Button>
+          </If>
+        </View>
+      </If>
     </View>
   );
 }

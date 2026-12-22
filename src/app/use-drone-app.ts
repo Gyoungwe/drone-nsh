@@ -194,11 +194,13 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     leavingBlocked,
   };
 
+  const focusedSessionId = signal<string | null>(null);
   const sync = createAppClientSync(state);
   const knowledgeInspector = createAppKnowledgeInspector(state, sync);
   const sessionActions = createAppSessionActions(state, sync, {
     closeArtifactPreview: knowledgeInspector.closeArtifactPreview,
     invalidateArtifactPreview: knowledgeInspector.invalidateArtifactPreview,
+    onDetachSession: () => focusedSessionId.set(null),
   });
   const statusBar = createAppStatusBar(state, sync, {
     setRoute: sessionActions.setRoute,
@@ -217,7 +219,6 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   // Item #544: the right inspector follows the focused session's own project, never a stale one.
-  const focusedSessionId = signal<string | null>(null);
   const workspaceFocus = createWorkspaceFocus({
     activeCwd,
     workspaceFiles,

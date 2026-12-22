@@ -1,6 +1,6 @@
 import { Text, View, windowSize } from "nsh";
 import { TitleBar } from "nsh/base";
-import type { SessionSummary } from "../../client/types";
+import type { ProjectSpace, SessionSummary } from "../../client/types";
 import { t } from "../../i18n";
 import { UiIcon, V2Button } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
@@ -35,6 +35,8 @@ export interface CenterTitleStripProps {
   readonly inspectorOpen: boolean;
   readonly onToggleInspector: () => void;
   readonly route: string;
+  readonly activeCwd?: string;
+  readonly projects?: readonly ProjectSpace[];
   readonly sessions: readonly SessionSummary[];
   readonly activeSessionId?: string | null;
   readonly dismissedSessionTabIds?: ReadonlySet<string>;
@@ -75,6 +77,8 @@ export function CenterTitleStrip(props: CenterTitleStripProps) {
             sessions={props.sessions}
             activeSessionId={props.activeSessionId}
             activeRoute={props.route}
+            activeCwd={props.activeCwd}
+            projects={props.projects}
             dismissedIds={props.dismissedSessionTabIds}
             maxTabs={maxTabs()}
             onSelectSession={props.onSelectSession}

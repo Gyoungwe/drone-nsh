@@ -1066,6 +1066,7 @@ export const INITIAL_JOBS: readonly ComputeJob[] = [
   {
     id: "job-4821",
     hostId: "host-hpc-01",
+    projectDir: "/research/lung-gut-atlas",
     name: "scvi_lung_gut_v3",
     state: "running",
     progress: 0.68,
@@ -1077,6 +1078,7 @@ export const INITIAL_JOBS: readonly ComputeJob[] = [
   {
     id: "job-4819",
     hostId: "host-hpc-01",
+    projectDir: "/research/virome-pipeline",
     name: "checkv_virome_batch2",
     state: "succeeded",
     progress: 1,

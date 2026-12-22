@@ -1,0 +1,193 @@
+import { describe, expect, test } from "nsh/test";
+import { createMockFixtureDriver } from "../../tests/mocks";
+import type { ComputeJob, ProjectSpace, SessionSummary } from "../client";
+import {
+  classifyJobScope,
+  filterJobsForProject,
+  filterSessionsForProject,
+  matchesProjectScope,
+  normalizeScopePath,
+  partitionJobsByProject,
+  resolveJobProjectDir,
+  resolveJobProjectLabel,
+} from "./job-project-scope";
+import { createDroneApp } from "./use-drone-app";
+
+const PROJ_A = "/research/lung-gut-atlas";
+const PROJ_B = "/research/virome-pipeline";
+
+const PROJECTS: readonly ProjectSpace[] = [
+  { id: "p-a", name: "Lung Gut", cwd: PROJ_A, trusted: true, sessionCount: 1, goals: [] },
+  { id: "p-b", name: "Virome", cwd: PROJ_B, trusted: true, sessionCount: 1, goals: [] },
+];
+
+const SESSIONS: readonly SessionSummary[] = [
+  { id: "s-a", title: "A session", cwd: PROJ_A, botId: "bee", updatedAt: 100, messageCount: 2, running: false },
+  { id: "s-b", title: "B session", cwd: PROJ_B, botId: "beetle", updatedAt: 200, messageCount: 1, running: false },
+];
+
+describe("job-project-scope pure isolation", () => {
+  test("normalizes trailing slashes, backslashes, casing, and subdirectories", () => {
+    expect(normalizeScopePath(" /Research/Lung-Gut-Atlas/// ")).toBe("/research/lung-gut-atlas");
+    expect(normalizeScopePath("C:\\Research\\Atlas\\")).toBe("c:/research/atlas");
+    expect(matchesProjectScope(`${PROJ_A.toUpperCase()}/scripts/run`, `${PROJ_A}/`)).toBe(true);
+    expect(matchesProjectScope(`${PROJ_A}-copy`, PROJ_A)).toBe(false);
+    expect(matchesProjectScope("/scratch/remote", PROJ_A)).toBe(false);
+  });
+
+  test("resolves job ownership by priority: projectDir > sessionId > local cwd > unscoped (fail-closed)", () => {
+    const explicitWins: ComputeJob = {
+      id: "j1",
+      hostId: "hpc",
+      projectDir: `${PROJ_A}/`,
+      sessionId: "s-b", // must lose to explicit projectDir
+      cwd: "/scratch/remote/dir",
+      name: "explicit",
+      state: "running",
+      progress: 0.5,
+      elapsed: "1m",
+    };
+    expect(resolveJobProjectDir(explicitWins, SESSIONS, PROJECTS)).toBe(`${PROJ_A}/`);
+    expect(classifyJobScope(explicitWins, PROJ_A, SESSIONS, PROJECTS)).toBe("current");
+    expect(classifyJobScope(explicitWins, PROJ_B, SESSIONS, PROJECTS)).toBe("other");
+
+    const viaSession: ComputeJob = {
+      id: "j2",
+      hostId: "hpc",
+      sessionId: "s-b",
+      cwd: "/scratch/remote/b",
+      name: "via-session",
+      state: "succeeded",
+      progress: 1,
+      elapsed: "2m",
+    };
+    expect(resolveJobProjectDir(viaSession, SESSIONS, PROJECTS)).toBe(PROJ_B);
+    expect(classifyJobScope(viaSession, PROJ_B, SESSIONS, PROJECTS)).toBe("current");
+    expect(classifyJobScope(viaSession, PROJ_A, SESSIONS, PROJECTS)).toBe("other");
+
+    const localCwd: ComputeJob = {
+      id: "j3",
+      hostId: "local",
+      cwd: `${PROJ_A}/sub`,
+      name: "local-job",
+      state: "running",
+      progress: 0.2,
+      elapsed: "10s",
+    };
+    expect(resolveJobProjectDir(localCwd, SESSIONS, PROJECTS)).toBe(PROJ_A);
+    expect(classifyJobScope(localCwd, PROJ_A, SESSIONS, PROJECTS)).toBe("current");
+
+    // Remote host cwd without projectDir or sessionId MUST NOT accidentally match even if string equals!
+    const remoteSamePath: ComputeJob = {
+      id: "j4",
+      hostId: "hpc-slurm",
+      cwd: PROJ_A,
+      name: "remote-unscoped",
+      state: "failed",
+      progress: 0.1,
+      elapsed: "3s",
+    };
+    expect(resolveJobProjectDir(remoteSamePath, SESSIONS, PROJECTS)).toBeNull();
+    expect(classifyJobScope(remoteSamePath, PROJ_A, SESSIONS, PROJECTS)).toBe("unscoped");
+
+    const part = partitionJobsByProject([explicitWins, viaSession, localCwd, remoteSamePath], PROJ_A, SESSIONS, PROJECTS);
+    expect(part.current.map((j) => j.id)).toEqual(["j1", "j3"]);
+    expect(part.other.map((j) => j.id)).toEqual(["j2"]);
+    expect(part.unscoped.map((j) => j.id)).toEqual(["j4"]);
+
+    // Empty activeCwd is strictly fail-closed in filterJobsForProject
+    expect(filterJobsForProject([explicitWins, localCwd], "", SESSIONS, PROJECTS)).toEqual([]);
+    expect(resolveJobProjectLabel(explicitWins, SESSIONS, PROJECTS)).toBe("Lung Gut");
+    expect(resolveJobProjectLabel(remoteSamePath, SESSIONS, PROJECTS)).toBeNull();
+  });
+
+  test("filterSessionsForProject isolates sessions per project", () => {
+    expect(filterSessionsForProject(SESSIONS, PROJ_A, PROJECTS).map((s) => s.id)).toEqual(["s-a"]);
+    expect(filterSessionsForProject(SESSIONS, PROJ_B, PROJECTS).map((s) => s.id)).toEqual(["s-b"]);
+    expect(filterSessionsForProject(SESSIONS, "", PROJECTS).map((s) => s.id)).toEqual(["s-a", "s-b"]);
+  });
+});
+
+describe("mock driver project filtering compatibility", () => {
+  test("filters sessions, jobs, and guards getJobLog by projectDir", async () => {
+    const driver = createMockFixtureDriver();
+    await driver.connect();
+    try {
+      const jobsA = await driver.ops.listJobs({ projectDir: PROJ_A });
+      expect(jobsA.some((j) => j.id === "job-4821")).toBe(true);
+      expect(jobsA.some((j) => j.id === "job-4819")).toBe(false);
+
+      const jobsB = await driver.ops.listJobs({ projectDir: PROJ_B });
+      expect(jobsB.some((j) => j.id === "job-4819")).toBe(true);
+      expect(jobsB.some((j) => j.id === "job-4821")).toBe(false);
+
+      expect(await driver.ops.getJobLog("job-4821", { projectDir: PROJ_A })).toContain("Epoch");
+      await expect(driver.ops.getJobLog("job-4821", { projectDir: PROJ_B })).rejects.toThrow();
+
+      const sessA = await driver.sessions.list({ cwd: PROJ_A });
+      expect(sessA.length).toBeGreaterThan(0);
+      expect(sessA.every((s) => matchesProjectScope(s.cwd, PROJ_A))).toBe(true);
+    } finally {
+      driver.disconnect();
+    }
+  });
+});
+
+describe("DroneApp project switch detaches session and blocks cross-project fallback", () => {
+  test("selectProjectCwd & openProjectSpace clear activeSessionId, todos, job-log without snapping activeCwd back", async () => {
+    const mock = createMockFixtureDriver();
+    const app = createDroneApp({ kind: "custom", client: mock });
+    try {
+      await new Promise((r) => setTimeout(r, 30));
+      const allSessions = app.sessions();
+      const sessA = allSessions.find((s) => matchesProjectScope(s.cwd, PROJ_A))!;
+      expect(sessA).toBeDefined();
+
+      // Open project A's session and inspect project A's job log
+      app.openSession(sessA.id);
+      app.todos.set([{ id: "t1", label: "step A", done: false }]);
+      app.openJobLogInspector(
+        { id: "job-4821", hostId: "host-hpc-01", projectDir: PROJ_A, name: "jobA", state: "running", progress: 0.5, elapsed: "1m" },
+        "log from A",
+      );
+      expect(app.activeSessionId()).toBe(sessA.id);
+      expect(app.focusedSessionId()).toBe(sessA.id);
+      expect(app.customInspector()?.kind).toBe("job-log");
+
+      // Switch to project B -> MUST detach session A, clear todos, close project A's job log, keep activeCwd at B
+      app.selectProjectCwd(PROJ_B);
+      await Promise.resolve();
+      expect(app.activeCwd()).toBe(PROJ_B);
+      expect(app.activeSessionId()).toBeNull();
+      expect(app.focusedSessionId()).toBeNull();
+      expect(app.todos()).toEqual([]);
+      expect(app.customInspector()).toBeNull();
+
+      // openConversation without activeSessionId MUST land on home, never auto-open session A or B
+      app.openConversation();
+      expect(app.route()).toBe("home");
+      expect(app.activeSessionId()).toBeNull();
+
+      // openProjectSpace on project A while session B is open MUST detach session B and stay on projects
+      const sessB = app.sessions().find((s) => matchesProjectScope(s.cwd, PROJ_B))!;
+      if (sessB) {
+        app.openSession(sessB.id);
+        expect(app.activeSessionId()).toBe(sessB.id);
+      }
+      app.openProjectSpace(PROJ_A);
+      await Promise.resolve();
+      expect(app.route()).toBe("projects");
+      expect(app.activeCwd()).toBe(PROJ_A);
+      expect(app.activeSessionId()).toBeNull();
+      expect(app.focusedSessionId()).toBeNull();
+
+      // Archiving active session clears activeSessionId to null instead of opening another project's session
+      app.openSession(sessA.id);
+      await app.archiveSession(sessA.id);
+      expect(app.activeSessionId()).toBeNull();
+      expect(app.route()).toBe("home");
+    } finally {
+      app.dispose();
+    }
+  });
+});

@@ -1,3 +1,4 @@
+import { filterJobsForProject } from "../../app/job-project-scope";
 import { effect, keymap, signal, Text, View } from "nsh";
 import { Command, type CommandEntry, type CommandGroup } from "nsh/base";
 import type { DroneClient, ProjectSpace, SessionSummary, WorkspaceEntry } from "../../client";
@@ -136,9 +137,13 @@ export function CommandPalette(props: CommandPaletteProps) {
       })));
     }).catch(() => {});
 
-    void client.ops?.listJobs?.().then((res) => {
+    const activeCwd = props.activeCwd?.trim() || "";
+    void client.ops?.listJobs?.(activeCwd ? { projectDir: activeCwd } : undefined).then((res) => {
       if (seq !== fetchSeq) return;
-      const jobs = (res as { jobs?: any[] })?.jobs ?? (Array.isArray(res) ? res : []);
+      const rawJobs = (res as { jobs?: any[] })?.jobs ?? (Array.isArray(res) ? res : []);
+      const jobs = activeCwd
+        ? filterJobsForProject(rawJobs, activeCwd, props.sessions ?? [], props.projects ?? [])
+        : rawJobs;
       remoteJobs.set(jobs.map((j: any) => ({
         id: String(j.id ?? ""),
         name: String(j.name ?? j.command ?? j.id ?? "Job"),

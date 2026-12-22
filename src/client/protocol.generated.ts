@@ -462,6 +462,7 @@ export interface ComputeJob {
 	finished?: number;
 	exitCode?: number;
 	cwd?: string;
+	readonly projectDir?: string;
 	id: string;
 	hostId: string;
 	name: string;
@@ -482,6 +483,7 @@ export interface BotRunRecord {
 	readonly durationMs?: number;
 	readonly durationText?: string;
 	readonly summary?: string;
+	readonly projectDir?: string;
 }
 
 export interface BotHandoffRecord {
@@ -495,6 +497,7 @@ export interface BotHandoffRecord {
 	readonly updatedAt?: string;
 	readonly toBotId?: InsectId;
 	readonly at?: string;
+	readonly projectDir?: string;
 }
 
 export interface BotSquadronMember {
@@ -519,6 +522,7 @@ export interface ScheduleRunRecord {
 	readonly finishedAt?: string;
 	readonly outcome: "passed" | "failed" | "running" | "skipped";
 	readonly summary?: string;
+	readonly projectDir?: string;
 }
 
 export interface ScheduleEntry {

@@ -192,7 +192,7 @@ export class RustPipeDriver implements DroneClient {
   }
 
   readonly sessions: DroneClient["sessions"] = {
-    list: (...args) => this.invoke("sessions.list", args),
+    list: (filter) => this.invoke("sessions.list", filter ? [filter] : []),
     get: (...args) => this.invoke("sessions.get", args),
     create: (...args) => this.invoke("sessions.create", args),
     reselectWorkspace: (...args) => this.invoke("sessions.reselectWorkspace", args),
@@ -266,7 +266,7 @@ export class RustPipeDriver implements DroneClient {
   };
 
   readonly ops: DroneClient["ops"] = {
-    listBots: (...args) => this.invoke("ops.listBots", args),
+    listBots: (filter) => this.invoke("ops.listBots", filter ? [filter] : []),
     setBotModel: (...args) => this.invoke("ops.setBotModel", args),
     updateBotDoc: (...args) => this.invoke("ops.updateBotDoc", args),
     listProjects: (...args) => this.invoke("ops.listProjects", args),
@@ -279,15 +279,16 @@ export class RustPipeDriver implements DroneClient {
     deleteHost: (...args) => this.invoke("ops.deleteHost", args),
     testHost: (...args) => this.invoke("ops.testHost", args),
     prepareDirect: (...args) => this.invoke("ops.prepareDirect", args),
-    reviewDirect: (...args) => this.invoke("ops.reviewDirect", args),
+    reviewDirect: (id, allow, options) => this.invoke("ops.reviewDirect", options ? [id, allow, options] : [id, allow]),
     getJobResult: (...args) => this.invoke("ops.getJobResult", args),
-    listJobs: (...args) => this.invoke("ops.listJobs", args),
+    listJobs: (filter) => this.invoke("ops.listJobs", filter ? [filter] : []),
     cancelJob: (...args) => this.invoke("ops.cancelJob", args),
     deleteJob: (id) => this.invoke("ops.deleteJob", [id]),
     clearFinishedJobs: () => this.invoke("ops.clearFinishedJobs", []),
-    getJobPage: (...args) => this.invoke("ops.getJobPage", args),
-    getJobLog: (...args) => this.invoke("ops.getJobLog", args),
-    listSchedules: (...args) => this.invoke("ops.listSchedules", args),
+    getJobPage: (id, cursor, options) =>
+      this.invoke("ops.getJobPage", options ? [id, cursor, options] : cursor !== undefined ? [id, cursor] : [id]),
+    getJobLog: (id, options) => this.invoke("ops.getJobLog", options ? [id, options] : [id]),
+    listSchedules: (filter) => this.invoke("ops.listSchedules", filter ? [filter] : []),
     createSchedule: (...args) => this.invoke("ops.createSchedule", args),
     updateSchedule: (...args) => this.invoke("ops.updateSchedule", args),
     triggerScheduleNow: (...args) => this.invoke("ops.triggerScheduleNow", args),

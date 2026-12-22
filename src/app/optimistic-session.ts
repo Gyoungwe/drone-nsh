@@ -311,9 +311,8 @@ export function bindOptimisticSessionActions(
     store.dismiss(pid);
     state.sessions.update((list) => list.filter((s) => s.id !== pid));
     if (state.activeSessionId() === pid) {
-      const fallback = state.sessions().find((s) => !s.archived && !isOptimisticSessionId(s.id));
-      state.activeSessionId.set(fallback?.id ?? null);
-      if (!fallback && state.route() === "conversation") deps.onFallbackHome();
+      state.activeSessionId.set(null);
+      if (state.route() === "conversation") deps.onFallbackHome();
     }
   };
 

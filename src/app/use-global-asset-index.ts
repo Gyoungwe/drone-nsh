@@ -1,5 +1,6 @@
 import { effect, signal } from "nsh";
-import type { ComputeJob, DroneClient, KnowledgeDocument, KnowledgeNode, LiteratureRecord, WorkspaceEntry } from "../client";
+import { filterJobsForProject, normalizeScopePath } from "./job-project-scope";
+import type { ComputeJob, DroneClient, KnowledgeDocument, KnowledgeNode, LiteratureRecord, ProjectSpace, SessionSummary, WorkspaceEntry } from "../client";
 
 export type MentionAssetKind = "file" | "note" | "paper" | "script" | "job";
 export const MENTION_ASSET_KINDS: readonly MentionAssetKind[] = ["script", "note", "paper", "file", "job"];
@@ -99,6 +100,8 @@ export interface GlobalAssetQueryInput {
   readonly client?: DroneClient;
   readonly cwd?: string;
   readonly workspaceFiles?: readonly WorkspaceEntry[];
+  readonly sessions?: readonly SessionSummary[];
+  readonly projects?: readonly ProjectSpace[];
   readonly query: string;
   readonly kind?: MentionAssetKind | null;
   readonly limitPerGroup?: number;
@@ -205,12 +208,20 @@ async function queryPapers(input: GlobalAssetQueryInput, limit: number): Promise
 async function queryJobs(input: GlobalAssetQueryInput, limit: number): Promise<MentionReference[]> {
   if (!input.client?.ops) return [];
   const q = input.query.trim();
-  let jobs = input.cache?.get<ComputeJob[]>("ops:jobs") ?? null;
+  const scopeKey = normalizeScopePath(input.cwd);
+  const cacheKey = `ops:jobs:${scopeKey || "*"}`;
+  let jobs = input.cache?.get<ComputeJob[]>(cacheKey) ?? null;
   if (!jobs) {
-    try { jobs = await input.client.ops.listJobs(); input.cache?.set("ops:jobs", jobs); } catch { jobs = []; }
+    try {
+      jobs = await input.client.ops.listJobs(input.cwd?.trim() ? { projectDir: input.cwd } : undefined);
+      input.cache?.set(cacheKey, jobs);
+    } catch { jobs = []; }
   }
+  const scoped = scopeKey
+    ? filterJobsForProject(jobs, input.cwd, input.sessions ?? [], input.projects ?? [])
+    : jobs;
   const rank = (s: ComputeJob["state"]) => (s === "running" ? 0 : s === "queued" ? 1 : 2);
-  return jobs
+  return scoped
     .filter((j) => matchesText(`${j.name} ${j.id} ${j.state} ${j.command ?? ""} ${j.hostId}`, q))
     .slice()
     .sort((a, b) => rank(a.state) - rank(b.state) || (b.finished ?? b.started ?? 0) - (a.finished ?? a.started ?? 0))

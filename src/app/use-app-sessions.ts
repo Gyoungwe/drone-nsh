@@ -16,6 +16,7 @@ import { toWorkspaceRelativeSubPath } from "../screens/projects/project-helpers"
 import type { SettingsTabId } from "../screens/settings";
 import type { ShellRoute } from "../screens/shell";
 import type { InsectId } from "../theme";
+import { isJobInProject, normalizeScopePath } from "./job-project-scope";
 import { defaultInspectorOpenForRoute, type DroneAppState } from "./app-helpers";
 import { bindOptimisticSessionActions, isOptimisticSessionId } from "./optimistic-session";
 import type { AppClientSync } from "./use-app-client-sync";
@@ -26,9 +27,17 @@ export function createAppSessionActions(
   deps: {
     readonly closeArtifactPreview: () => void;
     readonly invalidateArtifactPreview: () => void;
+    readonly onDetachSession?: () => void;
   },
 ) {
   const firstTurns = new Map<string, ResearchComposerSubmitPayload>();
+  const clearActiveSessionState = () => {
+    state.activeSessionId.set(null);
+    state.stageSummary.set(undefined);
+    state.todos.set([]);
+    state.contextUsage.set(sync.createEmptyContextUsage());
+    deps.onDetachSession?.();
+  };
 
   const takeFirstTurn = (sessionId: string) => {
     const prompt = firstTurns.get(sessionId);
@@ -118,12 +127,7 @@ export function createAppSessionActions(
       applyRouteAndInspectorDefault("conversation");
       return;
     }
-    const first = state.sessions().find((s) => !s.archived);
-    if (first) {
-      openSession(first.id);
-    } else {
-      void createNewSession();
-    }
+    applyRouteAndInspectorDefault("home");
   };
 
   const setRoute = (next: ShellRoute) => {
@@ -163,13 +167,27 @@ export function createAppSessionActions(
     });
   };
 
-  const selectProjectCwd = (cwd: string) => {
+  const selectProjectCwd = (cwd: string, options?: { readonly detachEvenIfSameCwd?: boolean }) => {
     const cur = state.client();
-    state.activeCwd.set(cwd);
-    if (!cwd.trim()) {
-      state.workspaceFiles.set([]);
-      if (state.previewArtifact()) deps.closeArtifactPreview();
-    }
+    const changed = normalizeScopePath(cwd) !== normalizeScopePath(state.activeCwd());
+    batch(() => {
+      state.activeCwd.set(cwd);
+      if (changed || options?.detachEvenIfSameCwd) {
+        clearActiveSessionState();
+        if (state.previewArtifact()) {
+          deps.invalidateArtifactPreview();
+          state.previewArtifact.set(null);
+        }
+      }
+      const inspector = state.customInspector();
+      if (inspector?.kind === "job-log" && !isJobInProject(inspector.job, cwd, state.sessions(), state.projects())) {
+        state.customInspector.set(null);
+      }
+      if (!cwd.trim()) {
+        state.workspaceFiles.set([]);
+        if (state.previewArtifact()) deps.closeArtifactPreview();
+      }
+    });
     void sync.refreshWorkspaceFiles(cwd, cur);
     void sync.refreshSessionsList(cur);
   };
@@ -250,7 +268,9 @@ export function createAppSessionActions(
     );
     const nextCwd = target?.cwd ?? projectIdOrCwd;
     if (nextCwd) {
-      selectProjectCwd(nextCwd);
+      selectProjectCwd(nextCwd, { detachEvenIfSameCwd: true });
+    } else {
+      batch(clearActiveSessionState);
     }
     setRoute("projects");
   };
@@ -269,12 +289,8 @@ export function createAppSessionActions(
     batch(() => {
       state.sessions.set(nextList);
       if (state.activeSessionId() === sessionId) {
-        const fallback = nextList.find((s) => !s.archived);
-        state.activeSessionId.set(fallback?.id ?? null);
-        state.todos.set([]);
-        if (!fallback && state.route() === "conversation") {
-          applyRouteAndInspectorDefault("home");
-        }
+        clearActiveSessionState();
+        if (state.route() === "conversation") applyRouteAndInspectorDefault("home");
       }
     });
   };
@@ -311,12 +327,8 @@ export function createAppSessionActions(
     batch(() => {
       state.sessions.set(nextList);
       if (state.activeSessionId() === sessionId) {
-        const fallback = nextList.find((s) => !s.archived);
-        state.activeSessionId.set(fallback?.id ?? null);
-        state.todos.set([]);
-        if (!fallback && state.route() === "conversation") {
-          applyRouteAndInspectorDefault("home");
-        }
+        clearActiveSessionState();
+        if (state.route() === "conversation") applyRouteAndInspectorDefault("home");
       }
     });
     void sync.refreshSessionsList(cur);

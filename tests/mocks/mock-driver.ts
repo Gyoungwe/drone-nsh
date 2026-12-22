@@ -765,8 +765,16 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     },
 
     sessions: {
-      async list() {
-        return sessions.filter((s) => !s.archived).map((s) => ({ ...s }));
+      async list(filter) {
+        const wantCwd = filter?.cwd?.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() ?? "";
+        return sessions
+          .filter((s) => (filter?.includeArchived ? true : !s.archived))
+          .filter((s) => {
+            if (!wantCwd) return true;
+            const scwd = (s.cwd ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+            return scwd === wantCwd || scwd.startsWith(`${wantCwd}/`);
+          })
+          .map((s) => ({ ...s }));
       },
 
       async get(sessionId) {
@@ -1878,8 +1886,22 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     },
 
     ops: {
-      async listBots() {
-        return bots.map(cloneBot);
+      async listBots(filter) {
+        const wantDir = filter?.projectDir?.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() ?? "";
+        const matchDir = (dir?: string) => {
+          if (!wantDir) return true;
+          const norm = (dir ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+          return Boolean(norm) && (norm === wantDir || norm.startsWith(`${wantDir}/`));
+        };
+        return bots.map((b) => {
+          const cloned = cloneBot(b);
+          if (!wantDir) return cloned;
+          return {
+            ...cloned,
+            recentRuns: cloned.recentRuns?.filter((r) => matchDir(r.projectDir)),
+            handoffs: cloned.handoffs?.filter((h) => matchDir(h.projectDir)),
+          };
+        });
       },
 
       async setBotModel(botId, model) {
@@ -2031,8 +2053,22 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         };
       },
 
-      async listJobs() {
-        return jobs.map((j) => ({ ...j }));
+      async listJobs(filter) {
+        const wantDir = filter?.projectDir?.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() ?? "";
+        const matchDir = (dir?: string) => {
+          const norm = (dir ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+          return Boolean(norm) && (norm === wantDir || norm.startsWith(`${wantDir}/`));
+        };
+        return jobs
+          .filter((j) => {
+            if (filter?.hostId && j.hostId !== filter.hostId) return false;
+            if (filter?.sessionId && j.sessionId !== filter.sessionId) return false;
+            if (!wantDir) return true;
+            const owner = j.projectDir ?? (j.hostId === "local" ? j.cwd : undefined) ?? sessions.find((s) => s.id === j.sessionId)?.cwd;
+            if (!owner) return Boolean(filter?.includeGlobal);
+            return matchDir(owner);
+          })
+          .map((j) => ({ ...j }));
       },
 
       async cancelJob(id) {
@@ -2067,16 +2103,31 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return { deletedCount: deletedIds.length, deletedIds };
       },
 
-      async getJobLog(id) {
+      async getJobLog(id, options) {
         const job = jobs.find((j) => j.id === id);
         if (!job) throw new Error(`Job not found: ${id}`);
+        if (options?.projectDir?.trim()) {
+          const wantDir = options.projectDir.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+          const owner = (job.projectDir ?? (job.hostId === "local" ? job.cwd : undefined) ?? sessions.find((s) => s.id === job.sessionId)?.cwd ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+          if (!owner || (owner !== wantDir && !owner.startsWith(`${wantDir}/`))) {
+            throw new Error(`Job ${id} does not belong to project ${options.projectDir}`);
+          }
+        }
         return job.logSnippet ?? `[${job.id}] ${job.name} (${job.state}) - no log output yet.`;
       },
 
-      async listSchedules() {
+      async listSchedules(filter) {
+        const wantDir = filter?.projectDir?.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() ?? "";
+        const matchDir = (dir?: string) => {
+          if (!wantDir) return true;
+          const norm = (dir ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+          return Boolean(norm) && (norm === wantDir || norm.startsWith(`${wantDir}/`));
+        };
         return schedules.map((s) => ({
           ...s,
-          recentRuns: s.recentRuns ? s.recentRuns.map((r) => ({ ...r })) : undefined,
+          recentRuns: s.recentRuns
+            ? s.recentRuns.filter((r) => matchDir(r.projectDir)).map((r) => ({ ...r }))
+            : undefined,
         }));
       },
 

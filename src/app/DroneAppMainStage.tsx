@@ -323,6 +323,9 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           models={app.models()}
           client={app.client()}
           projectDir={app.activeCwd()}
+          sessions={app.sessions()}
+          projects={app.projects()}
+          activeSessionId={app.activeSessionId()}
           stageWidth={props.stageWidth}
           activeTab={app.squadronTab()}
           onTabChange={(tab) => {

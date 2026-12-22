@@ -124,7 +124,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
       app.openSquadron("compute");
       const found = app.jobs().find((j) => j.id === jobId);
       if (found) {
-        void app.client().ops.getJobLog(found.id)
+        void app.client().ops.getJobLog(found.id, app.activeCwd() ? { projectDir: app.activeCwd() } : undefined)
           .then((log) => app.openJobLogInspector(found, log))
           .catch(() => app.openJobLogInspector(found, ""));
       }
@@ -261,7 +261,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           compactingContext={compactingContext()} linkedNotes={linkage.linkedNotes()}
           matchedMemories={app.memoryItems()} linkedPapers={linkage.linkedPapers()}
           onSelectLink={windowRouting.revealInspectorLink}
-          computeHosts={app.hosts()} computeJobs={app.jobs()}
+          computeHosts={app.hosts()} computeJobs={app.jobs()} onOpenGlobalCompute={() => app.openSquadron("compute")}
           onSendJobToAssistant={linkage.handleSendJobToAssistant} showLegacyMemory={false}
           noteContext={knowledgeInspector()} knowledgeDiffText={app.knowledgeDiffText()}
           memoryProposals={app.memoryProposals()} onResolveMemoryProposal={app.resolveMemoryProposal}

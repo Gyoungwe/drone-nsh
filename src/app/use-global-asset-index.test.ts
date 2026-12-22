@@ -129,8 +129,10 @@ function createMockClient(options?: { withSearchFiles?: boolean; failSearchFiles
     },
     ops: {
       listJobs: async () => [
-        { id: "j-done", hostId: "slurm-1", name: "qc_fastp", state: "succeeded", progress: 100, elapsed: "3m", finished: 200 },
-        { id: "j-run", hostId: "slurm-1", name: "deseq2_run", state: "running", progress: 55, elapsed: "1m", started: 300 },
+        { id: "j-done", hostId: "slurm-1", projectDir: "/research/rna", name: "qc_fastp", state: "succeeded", progress: 100, elapsed: "3m", finished: 200 },
+        { id: "j-run", hostId: "slurm-1", projectDir: "/research/rna", name: "deseq2_run", state: "running", progress: 55, elapsed: "1m", started: 300 },
+        { id: "j-other", hostId: "slurm-1", projectDir: "/research/other", name: "secret_other", state: "running", progress: 80, elapsed: "2m", started: 400, logSnippet: "OTHER_SECRET_LOG" },
+        { id: "j-unscoped", hostId: "slurm-1", cwd: "/scratch/remote", name: "legacy_unscoped", state: "running", progress: 90, elapsed: "4m", started: 500 },
       ],
     } as unknown as DroneClient["ops"],
   } as unknown as DroneClient;
@@ -165,9 +167,10 @@ test("queryGlobalAssets pins Library/Scripts into dedicated script group and ran
   const noteGroup = res.groups.find((g) => g.kind === "note")!;
   expect(noteGroup.items.some((i) => isLibraryScriptPath(i.path ?? ""))).toBe(false);
   expect(noteGroup.items.find((i) => i.path?.includes("DESeq2_Manual"))?.meta?.noteKind).toBe("handbook");
-  // Running job must come before succeeded job
+  // Running job must come before succeeded job; other-project and unscoped jobs must be excluded
   const jobGroup = res.groups.find((g) => g.kind === "job")!;
-  expect(jobGroup.items[0]!.id).toBe("job:j-run");
+  expect(jobGroup.items.map((i) => i.id)).toEqual(["job:j-run", "job:j-done"]);
+  expect(jobGroup.items.some((i) => i.summary?.includes("OTHER_SECRET_LOG"))).toBe(false);
 });
 
 test("queryGlobalAssets gracefully falls back to workspaceFiles when workspace.searchFiles is missing or fails", async () => {

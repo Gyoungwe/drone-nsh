@@ -9,6 +9,7 @@ import { opsT } from "./strings";
 type Props = {
   job: ComputeJob;
   ops: DroneClient["ops"];
+  projectDir?: string;
   cancel: (id: string) => Promise<ComputeJob | void> | void;
   onDelete?: (id: string) => Promise<void> | void;
   deleting?: boolean;
@@ -79,9 +80,10 @@ function useOutput(props: Props, expanded: () => boolean) {
     error.set(false);
     try {
       const ops = props.ops;
+      const logOpts = props.projectDir ? { projectDir: props.projectDir } : undefined;
       const page = !live && ops.getJobPage
-        ? await ops.getJobPage(id, offset)
-        : { text: await ops.getJobLog(id), cursor: undefined };
+        ? await ops.getJobPage(id, offset, logOpts)
+        : { text: await ops.getJobLog(id, logOpts), cursor: undefined };
       if (request !== revision) return;
       if (offset) {
         text.set(id.startsWith("direct-") ? `${page.text}${text()}` : `${text()}${page.text}`);

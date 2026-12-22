@@ -102,13 +102,18 @@ describe("RightInspectorPane Wave 2-C 4-tab workbench (总览 / 关联 / 文件 
     expect(app.shows("id:inspector-files-tree-card")).toBe(true);
     expect(app.shows("id:inspector-tree-file-deseq2.R")).toBe(true);
 
-    // 4. Switch to Compute tab (算力): shows hosts, live jobs, tail log, and one-click troubleshoot
+    // 4. Switch to Compute tab (算力): shows current-project hosts/jobs only, hides other & unscoped logs
     await app.press("id:inspector-tab-compute");
     await app.waitFor("id:inspector-compute-tab");
     expect(app.shows("id:inspector-compute-hosts")).toBe(true);
     expect(app.shows("id:inspector-compute-host-hpc-slurm-1")).toBe(true);
     expect(app.shows("id:inspector-compute-job-job-4091")).toBe(true);
     expect(app.shows("id:inspector-job-log-job-4091")).toBe(true);
+    expect(app.shows("id:inspector-compute-job-job-other-proj")).toBe(false);
+    expect(app.shows("id:inspector-compute-job-job-unscoped")).toBe(false);
+    expect(app.shows("id:inspector-compute-unscoped-hint")).toBe(true);
+    expect(app.texts().join("\n")).not.toContain("OTHER_PROJECT_LOG_LEAK");
+    expect(app.texts().join("\n")).not.toContain("UNSCOPED_REMOTE_LOG");
 
     await app.press("id:inspector-job-troubleshoot-job-4091");
     const joined = app.texts().join("\n");
