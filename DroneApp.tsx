@@ -122,12 +122,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     onOpenSession: (id) => { windowRouting.revealSession(id); },
     onOpenJob: (jobId) => {
       app.openSquadron("compute");
-      const found = app.jobs().find((j) => j.id === jobId);
-      if (found) {
-        void app.client().ops.getJobLog(found.id)
-          .then((log) => app.openJobLogInspector(found, log))
-          .catch(() => app.openJobLogInspector(found, ""));
-      }
+      app.inspectJobById(jobId);
     },
     onOpenNote: (relPath) => { windowRouting.revealNote(relPath); },
     onOpenPaper: (paperId) => { windowRouting.revealPaper(paperId); },
@@ -261,7 +256,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           compactingContext={compactingContext()} linkedNotes={linkage.linkedNotes()}
           matchedMemories={app.memoryItems()} linkedPapers={linkage.linkedPapers()}
           onSelectLink={windowRouting.revealInspectorLink}
-          computeHosts={app.hosts()} computeJobs={app.jobs()}
+          computeHosts={app.hosts()} computeJobs={app.jobs()} onOpenGlobalCompute={() => app.openSquadron("compute")}
           onSendJobToAssistant={linkage.handleSendJobToAssistant} showLegacyMemory={false}
           noteContext={knowledgeInspector()} knowledgeDiffText={app.knowledgeDiffText()}
           memoryProposals={app.memoryProposals()} onResolveMemoryProposal={app.resolveMemoryProposal}

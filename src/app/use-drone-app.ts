@@ -35,6 +35,7 @@ import { createAppClientSync } from "./use-app-client-sync";
 import { createAppKnowledgeInspector } from "./use-app-knowledge-inspector";
 import { createAppSessionActions } from "./use-app-sessions";
 import { createAppStatusBar } from "./use-app-statusbar";
+import { isJobInProject, isSameProjectScope, normalizeScopePath } from "./job-project-scope";
 import { createProjectScopedCwd, createWorkspaceFocus, normalizeWorkspaceCwd, resolveSessionProjectCwd } from "./session-workspace-focus";
 
 export {
@@ -194,11 +195,13 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     leavingBlocked,
   };
 
+  const focusedSessionId = signal<string | null>(null);
   const sync = createAppClientSync(state);
   const knowledgeInspector = createAppKnowledgeInspector(state, sync);
   const sessionActions = createAppSessionActions(state, sync, {
     closeArtifactPreview: knowledgeInspector.closeArtifactPreview,
     invalidateArtifactPreview: knowledgeInspector.invalidateArtifactPreview,
+    onDetachSession: () => focusedSessionId.set(null),
   });
   const statusBar = createAppStatusBar(state, sync, {
     setRoute: sessionActions.setRoute,
@@ -217,7 +220,6 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   // Item #544: the right inspector follows the focused session's own project, never a stale one.
-  const focusedSessionId = signal<string | null>(null);
   const workspaceFocus = createWorkspaceFocus({
     activeCwd,
     workspaceFiles,
@@ -227,9 +229,30 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     const found = sessionId ? sessions().find((s) => s.id === sessionId) : undefined;
     if (!found) return;
     const cwd = resolveSessionProjectCwd(found, projects(), activeCwd());
+    const projectChanged = !isSameProjectScope(cwd, activeCwd());
+    if (projectChanged) {
+      if (previewArtifact()) { knowledgeInspector.invalidateArtifactPreview(); previewArtifact.set(null); }
+      const inspector = customInspector();
+      if (inspector?.kind === "job-log" && !isJobInProject(inspector.job, cwd, sessions(), projects())) {
+        customInspector.set(null);
+      }
+    }
     if (normalizeWorkspaceCwd(cwd) !== normalizeWorkspaceCwd(activeCwd()) || cwd !== activeCwd()) {
       void workspaceFocus.switchCwd(cwd);
     }
+  };
+  const inspectJobById = (jobId: string) => {
+    const reqCwd = activeCwd().trim();
+    if (!reqCwd || !normalizeScopePath(reqCwd)) return;
+    const found = jobs().find((j) => j.id === jobId);
+    if (!found || !isJobInProject(found, reqCwd, sessions(), projects())) return;
+    const reqClient = client();
+    void reqClient.ops.getJobLog(found.id, { projectDir: reqCwd })
+      .then((log) => {
+        if (client() !== reqClient || !isSameProjectScope(activeCwd(), reqCwd)) return;
+        knowledgeInspector.openJobLogInspector(found, log);
+      })
+      .catch(() => {});
   };
   let lastActiveSessionId: string | null = null;
   effect(() => {
@@ -349,6 +372,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     saveBotDoc: knowledgeInspector.saveBotDoc,
     chatWithBot: sessionActions.chatWithBot,
     openJobLogInspector: knowledgeInspector.openJobLogInspector,
+    inspectJobById,
     openSkillPreview: knowledgeInspector.openSkillPreview,
     openGovernanceInspector: (onChanged?: () => void) => {
       if (botDocClosingBlocked()) return;

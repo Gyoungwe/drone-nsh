@@ -219,6 +219,8 @@ export function bindOptimisticSessionActions(
   sync: AppClientSync,
   deps: {
     readonly onSetFirstTurn: (sessionId: string, prompt: ResearchComposerSubmitPayload) => void;
+    readonly onClearActiveSession?: () => void;
+    readonly onBeforeProjectChange?: (targetCwd: string) => void;
     readonly onFallbackHome: () => void;
   },
 ) {
@@ -287,6 +289,7 @@ export function bindOptimisticSessionActions(
     });
     sync.resetStreamContextFlag();
     batch(() => {
+      deps.onBeforeProjectChange?.(cwd);
       state.activeBot.set(bot);
       state.activeCwd.set(cwd);
       state.sessions.update((list) => [summary, ...list]);
@@ -309,12 +312,14 @@ export function bindOptimisticSessionActions(
 
   const dismissOptimisticSession = (pid: string) => {
     store.dismiss(pid);
-    state.sessions.update((list) => list.filter((s) => s.id !== pid));
-    if (state.activeSessionId() === pid) {
-      const fallback = state.sessions().find((s) => !s.archived && !isOptimisticSessionId(s.id));
-      state.activeSessionId.set(fallback?.id ?? null);
-      if (!fallback && state.route() === "conversation") deps.onFallbackHome();
-    }
+    batch(() => {
+      state.sessions.update((list) => list.filter((s) => s.id !== pid));
+      if (state.activeSessionId() === pid) {
+        if (deps.onClearActiveSession) deps.onClearActiveSession();
+        else state.activeSessionId.set(null);
+        if (state.route() === "conversation") deps.onFallbackHome();
+      }
+    });
   };
 
   return {

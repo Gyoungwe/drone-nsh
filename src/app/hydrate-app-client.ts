@@ -66,7 +66,10 @@ export function hydrateAppClient(opts: {
           state.activeSessionId() &&
           !sessionList.some((s) => s.id === state.activeSessionId() && !s.archived)
         ) {
-          state.activeSessionId.set(sessionList.find((s) => !s.archived)?.id ?? null);
+          state.activeSessionId.set(null);
+          state.stageSummary.set(undefined);
+          state.todos.set([]);
+          if (state.route() === "conversation") state.route.set("home");
         }
         const activeSession = sessionList.find(
           (s) => s.id === state.activeSessionId() && !s.archived,
@@ -75,8 +78,7 @@ export function hydrateAppClient(opts: {
           state.activeCwd.set(activeSession.cwd);
           newlySetCwd = activeSession.cwd;
         }
-        contextSessionId =
-          state.activeSessionId() ?? sessionList.find((s) => !s.archived)?.id ?? null;
+        contextSessionId = activeSession?.id ?? null;
       });
       if (newlySetCwd) void opts.refreshWorkspaceFiles(newlySetCwd, nextClient);
       if (contextSessionId) void opts.refreshSessionContext(contextSessionId, nextClient);

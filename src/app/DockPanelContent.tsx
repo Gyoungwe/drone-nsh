@@ -162,6 +162,9 @@ export function DockRegistryPanelContent(props: {
           models={app.models()}
           client={app.client()}
           projectDir={app.activeCwd()}
+          sessions={app.sessions()}
+          projects={app.projects()}
+          activeSessionId={app.activeSessionId()}
           stageWidth={width()}
           activeTab={app.squadronTab()}
           onTabChange={(tab) => app.squadronTab.set(tab)}

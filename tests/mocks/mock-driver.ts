@@ -1,3 +1,4 @@
+import { isSameProjectScope, matchesProjectScope, resolveJobProjectDir } from "../../src/app/job-project-scope";
 import { buildBreakUiMockDataset, type BreakUiDatasetMode } from "./worst-case-fixtures";
 import {
   buildContextUsage,
@@ -765,8 +766,12 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     },
 
     sessions: {
-      async list() {
-        return sessions.filter((s) => !s.archived).map((s) => ({ ...s }));
+      async list(filter) {
+        const wantCwd = filter?.cwd?.trim() ?? "";
+        return sessions
+          .filter((s) => (filter?.includeArchived ? true : !s.archived))
+          .filter((s) => !wantCwd || matchesProjectScope(s.cwd, wantCwd))
+          .map((s) => ({ ...s }));
       },
 
       async get(sessionId) {
@@ -1878,8 +1883,17 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
     },
 
     ops: {
-      async listBots() {
-        return bots.map(cloneBot);
+      async listBots(filter) {
+        const wantDir = filter?.projectDir?.trim() ?? "";
+        return bots.map((b) => {
+          const cloned = cloneBot(b);
+          if (!wantDir) return cloned;
+          return {
+            ...cloned,
+            recentRuns: cloned.recentRuns?.filter((r) => isSameProjectScope(r.projectDir, wantDir)),
+            handoffs: cloned.handoffs?.filter((h) => isSameProjectScope(h.projectDir, wantDir)),
+          };
+        });
       },
 
       async setBotModel(botId, model) {
@@ -2018,7 +2032,17 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return { ...input, id: "direct-fixture", host: id };
       },
       async reviewDirect() { throw new Error("Offline"); },
-      async getJobResult() { throw new Error("Offline"); },
+      async getJobResult(id, options) {
+        if (options?.projectDir?.trim()) {
+          const job = jobs.find((j) => j.id === id);
+          if (!job) throw new Error(`Job not found: ${id}`);
+          const owner = resolveJobProjectDir(job, sessions, projects);
+          if (!owner || !isSameProjectScope(owner, options.projectDir)) {
+            throw new Error(`Job ${id} does not belong to project ${options.projectDir}`);
+          }
+        }
+        throw new Error("Offline");
+      },
       async testHost(id) {
         const host = hosts.find((h) => h.id === id);
         if (!host) throw new Error(`Host not found: ${id}`);
@@ -2031,8 +2055,18 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         };
       },
 
-      async listJobs() {
-        return jobs.map((j) => ({ ...j }));
+      async listJobs(filter) {
+        const wantDir = filter?.projectDir?.trim() ?? "";
+        return jobs
+          .filter((j) => {
+            if (filter?.hostId && j.hostId !== filter.hostId) return false;
+            if (filter?.sessionId && j.sessionId !== filter.sessionId) return false;
+            if (!wantDir) return true;
+            const owner = resolveJobProjectDir(j, sessions, projects);
+            if (!owner) return Boolean(filter?.includeGlobal);
+            return isSameProjectScope(owner, wantDir);
+          })
+          .map((j) => ({ ...j }));
       },
 
       async cancelJob(id) {
@@ -2067,16 +2101,25 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return { deletedCount: deletedIds.length, deletedIds };
       },
 
-      async getJobLog(id) {
+      async getJobLog(id, options) {
         const job = jobs.find((j) => j.id === id);
         if (!job) throw new Error(`Job not found: ${id}`);
+        if (options?.projectDir?.trim()) {
+          const owner = resolveJobProjectDir(job, sessions, projects);
+          if (!owner || !isSameProjectScope(owner, options.projectDir)) {
+            throw new Error(`Job ${id} does not belong to project ${options.projectDir}`);
+          }
+        }
         return job.logSnippet ?? `[${job.id}] ${job.name} (${job.state}) - no log output yet.`;
       },
 
-      async listSchedules() {
+      async listSchedules(filter) {
+        const wantDir = filter?.projectDir?.trim() ?? "";
         return schedules.map((s) => ({
           ...s,
-          recentRuns: s.recentRuns ? s.recentRuns.map((r) => ({ ...r })) : undefined,
+          recentRuns: s.recentRuns
+            ? s.recentRuns.filter((r) => !wantDir || isSameProjectScope(r.projectDir, wantDir)).map((r) => ({ ...r }))
+            : undefined,
         }));
       },
 

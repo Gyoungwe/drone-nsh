@@ -7,7 +7,9 @@ import type {
   ComputeHost,
   ComputeJob,
   DroneClient,
+  ProjectSpace,
   ScheduleEntry,
+  SessionSummary,
 } from "../../client";
 import { actionError } from "../../i18n/feedback";
 import { InlineBanner, InsetScrollArea, type UnderlineTabItem, UnderlineTabs } from "../../primitives";
@@ -24,8 +26,11 @@ export type SquadronTabId = "bots" | "research-plan" | "schedules" | "compute";
 export interface SquadronScheduleScreenProps {
   client: DroneClient;
   models?: readonly ModelInfo[];
-  /** Active project directory used to scope research plan ledger queries. */
+  /** Active project directory used to scope research plan ledger and compute job views. */
   projectDir?: string;
+  sessions?: readonly SessionSummary[];
+  projects?: readonly ProjectSpace[];
+  activeSessionId?: string | null;
   /** Center stage width in points for responsive narrow layout (< 720px). */
   stageWidth?: number;
   activeTab?: SquadronTabId;
@@ -234,6 +239,10 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
               <ComputeTab
                 hosts={hosts()}
                 jobs={jobs()}
+                projectDir={props.projectDir}
+                sessions={props.sessions}
+                projects={props.projects}
+                activeSessionId={props.activeSessionId}
                 onAddHost={actions.handleAddHost}
                 onUpdateHost={props.client.ops.updateHost ? actions.handleUpdateHost : undefined}
                 onDeleteHost={props.client.ops.deleteHost ? actions.handleDeleteHost : undefined}
@@ -241,7 +250,12 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
                 onCancelJob={actions.handleCancelJob}
                 onDeleteJob={props.client.ops.deleteJob ? actions.handleDeleteJob : undefined}
                 onClearFinishedJobs={props.client.ops.clearFinishedJobs ? actions.handleClearFinishedJobs : undefined}
-                onGetJobLog={jobId => props.client.ops.getJobLog(jobId)}
+                onGetJobLog={(jobId) =>
+                  props.client.ops.getJobLog(
+                    jobId,
+                    props.projectDir ? { projectDir: props.projectDir } : undefined,
+                  )
+                }
                 onInspectJobLog={props.onInspectJobLog}
               />
             </If>

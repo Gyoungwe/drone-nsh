@@ -1,5 +1,6 @@
 import { effect, signal } from "nsh";
-import type { ComputeJob, DroneClient, KnowledgeDocument, KnowledgeNode, LiteratureRecord, WorkspaceEntry } from "../client";
+import { filterJobsForProject, isSameProjectScope, normalizeScopePath } from "./job-project-scope";
+import type { ComputeJob, DroneClient, KnowledgeDocument, KnowledgeNode, LiteratureRecord, ProjectSpace, SessionSummary, WorkspaceEntry } from "../client";
 
 export type MentionAssetKind = "file" | "note" | "paper" | "script" | "job";
 export const MENTION_ASSET_KINDS: readonly MentionAssetKind[] = ["script", "note", "paper", "file", "job"];
@@ -10,6 +11,7 @@ export interface MentionReference {
   readonly label: string;
   readonly subtitle?: string;
   readonly path?: string;
+  readonly projectDir?: string;
   readonly summary?: string;
   readonly badge?: string;
   readonly meta?: {
@@ -99,6 +101,8 @@ export interface GlobalAssetQueryInput {
   readonly client?: DroneClient;
   readonly cwd?: string;
   readonly workspaceFiles?: readonly WorkspaceEntry[];
+  readonly sessions?: readonly SessionSummary[];
+  readonly projects?: readonly ProjectSpace[];
   readonly query: string;
   readonly kind?: MentionAssetKind | null;
   readonly limitPerGroup?: number;
@@ -205,12 +209,19 @@ async function queryPapers(input: GlobalAssetQueryInput, limit: number): Promise
 async function queryJobs(input: GlobalAssetQueryInput, limit: number): Promise<MentionReference[]> {
   if (!input.client?.ops) return [];
   const q = input.query.trim();
-  let jobs = input.cache?.get<ComputeJob[]>("ops:jobs") ?? null;
+  const scopeKey = normalizeScopePath(input.cwd);
+  if (!scopeKey) return [];
+  const cacheKey = `ops:jobs:${scopeKey}`;
+  let jobs = input.cache?.get<ComputeJob[]>(cacheKey) ?? null;
   if (!jobs) {
-    try { jobs = await input.client.ops.listJobs(); input.cache?.set("ops:jobs", jobs); } catch { jobs = []; }
+    try {
+      jobs = await input.client.ops.listJobs({ projectDir: input.cwd!.trim() });
+      input.cache?.set(cacheKey, jobs);
+    } catch { jobs = []; }
   }
+  const scoped = filterJobsForProject(jobs, input.cwd, input.sessions ?? [], input.projects ?? []);
   const rank = (s: ComputeJob["state"]) => (s === "running" ? 0 : s === "queued" ? 1 : 2);
-  return jobs
+  return scoped
     .filter((j) => matchesText(`${j.name} ${j.id} ${j.state} ${j.command ?? ""} ${j.hostId}`, q))
     .slice()
     .sort((a, b) => rank(a.state) - rank(b.state) || (b.finished ?? b.started ?? 0) - (a.finished ?? a.started ?? 0))
@@ -220,6 +231,7 @@ async function queryJobs(input: GlobalAssetQueryInput, limit: number): Promise<M
       kind: "job",
       label: j.name || j.id,
       subtitle: [j.state, j.elapsed, j.hostId].filter(Boolean).join(" · "),
+      projectDir: input.cwd!.trim(),
       summary: j.logSnippet || j.command,
       badge: j.state,
       meta: { jobState: j.state, hostId: j.hostId },
@@ -249,9 +261,29 @@ export async function queryGlobalAssets(input: GlobalAssetQueryInput): Promise<G
   return { groups, items: groups.flatMap((g) => g.items), usedFallbackFiles: fileRes.usedFallback };
 }
 
-export function formatMentionsForPrompt(refs: readonly MentionReference[], text: string): string {
-  if (refs.length === 0) return text;
-  const lines = refs.map((ref) => {
+/** Drop job mentions (or any mention tagged with a projectDir) that do not belong to `targetProjectDir`. */
+export function filterMentionsForProject(
+  refs: readonly MentionReference[],
+  targetProjectDir: string | null | undefined,
+): MentionReference[] {
+  const hasTarget = Boolean(normalizeScopePath(targetProjectDir));
+  return refs.filter((ref) => {
+    if (ref.projectDir) return hasTarget && isSameProjectScope(ref.projectDir, targetProjectDir);
+    if (ref.kind === "job") return false;
+    return true;
+  });
+}
+
+export function formatMentionsForPrompt(
+  refs: readonly MentionReference[],
+  text: string,
+  options?: { readonly targetProjectDir?: string },
+): string {
+  const scoped = options?.targetProjectDir !== undefined
+    ? filterMentionsForProject(refs, options.targetProjectDir)
+    : refs;
+  if (scoped.length === 0) return text;
+  const lines = scoped.map((ref) => {
     const details = [
       ref.path ? `path=${ref.path}` : "",
       ref.meta?.authors ? `authors=${ref.meta.authors}` : "",
@@ -275,6 +307,8 @@ export interface UseGlobalAssetIndexOptions {
   readonly client?: () => DroneClient | undefined;
   readonly cwd?: () => string | undefined;
   readonly workspaceFiles?: () => readonly WorkspaceEntry[];
+  readonly sessions?: () => readonly SessionSummary[];
+  readonly projects?: () => readonly ProjectSpace[];
   readonly debounceMs?: number;
 }
 
@@ -292,6 +326,8 @@ export function useGlobalAssetIndex(options: UseGlobalAssetIndexOptions) {
     const client = options.client?.();
     const cwd = options.cwd?.();
     const workspaceFiles = options.workspaceFiles?.() ?? [];
+    const sessions = options.sessions?.() ?? [];
+    const projects = options.projects?.() ?? [];
     if (!enabled) {
       ++seq;
       loading.set(false);
@@ -301,7 +337,7 @@ export function useGlobalAssetIndex(options: UseGlobalAssetIndexOptions) {
     const mySeq = ++seq;
     loading.set(true);
     const timer = setTimeout(() => {
-      void queryGlobalAssets({ client, cwd, workspaceFiles, query: parsed.query, kind: parsed.kind ?? forcedKind, cache })
+      void queryGlobalAssets({ client, cwd, workspaceFiles, sessions, projects, query: parsed.query, kind: parsed.kind ?? forcedKind, cache })
         .then((res) => { if (mySeq === seq) { groups.set(res.groups); items.set(res.items); loading.set(false); } })
         .catch(() => { if (mySeq === seq) { groups.set([]); items.set([]); loading.set(false); } });
     }, options.debounceMs ?? 120);

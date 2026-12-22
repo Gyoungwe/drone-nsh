@@ -1,7 +1,7 @@
 import { Text, View, windowSize } from "nsh";
 import { TitleBar } from "nsh/base";
 import { titleBar as desktopTitleBar } from "nsh/desktop";
-import type { SessionSummary } from "../../client/types";
+import type { ProjectSpace, SessionSummary } from "../../client/types";
 import { StatusChip, UiIcon, V2Button } from "../../primitives";
 import { t } from "../../i18n";
 import { palette, surfaceProps, TYPOGRAPHY } from "../../theme";
@@ -32,6 +32,10 @@ export interface TopBarProps {
   isRunning?: boolean;
   /** Current top-level route name. */
   route?: string;
+  /** Active project cwd used to scope top-bar session tabs. */
+  activeCwd?: string;
+  /** Registered projects used to resolve session project scopes. */
+  projects?: readonly ProjectSpace[];
   /** Sessions available for quick-switch capsule tabs. */
   sessions?: readonly SessionSummary[];
   /** Currently active session ID. */
@@ -152,6 +156,8 @@ export function TopBar(props: TopBarProps) {
             sessions={props.sessions ?? []}
             activeSessionId={props.activeSessionId}
             activeRoute={props.route ?? "home"}
+            activeCwd={props.activeCwd}
+            projects={props.projects}
             dismissedIds={props.dismissedSessionTabIds}
             maxTabs={maxTabs()}
             onSelectSession={(id) => props.onSelectSession?.(id)}

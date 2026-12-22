@@ -10,6 +10,9 @@ test("Wave2B #2: ComputeTab allows single delete and clear-finished on ended job
   });
 
   await app.waitFor("id:ops-compute-jobs-card");
+  // Harness has no active projectDir -> fail-closed empty list until user explicitly opts into "全部"
+  expect(app.shows("id:ops-job-row-job-4821")).toBe(false);
+  await app.press("id:ops-jobs-scope-all");
   await app.waitFor("id:ops-job-row-job-4821"); // running
   await app.waitFor("id:ops-job-row-job-4819"); // succeeded
 

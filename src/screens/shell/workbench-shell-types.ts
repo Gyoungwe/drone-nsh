@@ -26,6 +26,7 @@ type InspectorBindings = Pick<
   | "onSelectLink"
   | "computeHosts"
   | "computeJobs"
+  | "onOpenGlobalCompute"
   | "onSendJobToAssistant"
   | "onRefreshCompute"
   | "showLegacyMemory"

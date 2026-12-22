@@ -9,6 +9,7 @@ import { opsT } from "./strings";
 type Props = {
   job: ComputeJob;
   ops: DroneClient["ops"];
+  projectDir?: string;
   cancel: (id: string) => Promise<ComputeJob | void> | void;
   onDelete?: (id: string) => Promise<void> | void;
   deleting?: boolean;
@@ -79,9 +80,10 @@ function useOutput(props: Props, expanded: () => boolean) {
     error.set(false);
     try {
       const ops = props.ops;
+      const logOpts = props.projectDir ? { projectDir: props.projectDir } : undefined;
       const page = !live && ops.getJobPage
-        ? await ops.getJobPage(id, offset)
-        : { text: await ops.getJobLog(id), cursor: undefined };
+        ? await ops.getJobPage(id, offset, logOpts)
+        : { text: await ops.getJobLog(id, logOpts), cursor: undefined };
       if (request !== revision) return;
       if (offset) {
         text.set(id.startsWith("direct-") ? `${page.text}${text()}` : `${text()}${page.text}`);
@@ -100,6 +102,8 @@ function useOutput(props: Props, expanded: () => boolean) {
     if (!expanded()) return;
     const id = props.job.id;
     const live = active(props.job);
+    void props.projectDir;
+    text.set(""); cursor.set(undefined);
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const follow = async () => {
@@ -158,8 +162,9 @@ function TaskDetails(props: Props & { expanded: boolean }) {
     if (!result) cancelling.set(true);
     try {
       if (result) {
-        const text = await props.ops.getJobResult(props.job.id);
-        if (!disposed) props.result?.(props.job, text, true);
+        const reqJobId = props.job.id, reqProjectDir = props.projectDir;
+        const text = await props.ops.getJobResult(reqJobId, reqProjectDir ? { projectDir: reqProjectDir } : undefined);
+        if (!disposed && props.job.id === reqJobId && props.projectDir === reqProjectDir) props.result?.(props.job, text, true);
       } else {
         await props.cancel(props.job.id);
       }
@@ -383,12 +388,8 @@ export function TaskCard(props: Props) {
         }
       >
         <TaskDetails
-          job={props.job}
-          ops={props.ops}
-          cancel={props.cancel}
-          result={props.result}
-          hostLabel={props.hostLabel}
-          expanded={expanded()}
+          job={props.job} ops={props.ops} projectDir={props.projectDir}
+          cancel={props.cancel} result={props.result} hostLabel={props.hostLabel} expanded={expanded()}
         />
       </Fold>
     </View>

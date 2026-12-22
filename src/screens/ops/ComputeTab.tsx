@@ -1,8 +1,9 @@
+import { partitionJobsByProject } from "../../app/job-project-scope";
 import { fieldStyle } from "../../primitives/fields";
 import { actionError } from "../../i18n/feedback";
 import { computed, effect, signal, Text, View } from "nsh";
 import { DataTable, Input, type DataTableCell, type DataTableColumn, type DataTableSort } from "nsh/base";
-import type { ComputeHost, ComputeJob, DroneClient } from "../../client";
+import type { ComputeHost, ComputeJob, DroneClient, ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
 import { DirectTask } from "./DirectTask";
 import { type ComputeJobFilter } from "./ComputeJobRowActions";
@@ -13,80 +14,24 @@ import {
   MetaTag,
   Segmented,
   StatusChip,
-  type StatusTone,
   UiIcon,
   V2Button,
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { jobStateDisplay, sortComputeJobs, type HostTestResult } from "./compute-sort";
 import { opsT } from "./strings";
 
-const JOB_STATE_ORDER: Record<ComputeJob["state"], number> = {
-  running: 0,
-  queued: 1,
-  failed: 2,
-  cancelled: 3,
-  succeeded: 4,
-};
-
-function jobStateDisplay(state: ComputeJob["state"]): [StatusTone, string] {
-  switch (state) {
-    case "running": return ["working", opsT("jobStateRunning")];
-    case "succeeded": return ["ok", opsT("jobStateSucceeded")];
-    case "failed": return ["err", opsT("jobStateFailed")];
-    case "cancelled": return ["warn", opsT("jobStateCancelled")];
-    default: return ["idle", opsT("jobStateQueued")];
-  }
-}
-
-/** Deterministic multi-column sorter for ComputeTab's native `<DataTable>`. */
-export function sortComputeJobs(
-  jobs: readonly ComputeJob[],
-  sort: DataTableSort | null,
-  hostNameMap: Record<string, string>,
-): ComputeJob[] {
-  if (!sort) return [...jobs];
-  const sign = sort.direction === "ascending" ? 1 : -1;
-  return [...jobs].sort((a, b) => {
-    switch (sort.key) {
-      case "state":
-        return ((JOB_STATE_ORDER[a.state] ?? 9) - (JOB_STATE_ORDER[b.state] ?? 9)) * sign;
-      case "host": {
-        const ha = hostNameMap[a.hostId] ?? a.hostId;
-        const hb = hostNameMap[b.hostId] ?? b.hostId;
-        return ha.localeCompare(hb) * sign;
-      }
-      case "elapsed": {
-        const ta = a.started ?? 0;
-        const tb = b.started ?? 0;
-        if (ta !== tb) return (ta - tb) * sign;
-        return (a.elapsed ?? "").localeCompare(b.elapsed ?? "") * sign;
-      }
-      case "title":
-      default:
-        return a.name.localeCompare(b.name) * sign;
-    }
-  });
-}
-
-export interface HostTestResult {
-  direct?: boolean;
-  ok: boolean;
-  latencyMs: number;
-  message: string;
-}
+export { sortComputeJobs, type HostTestResult };
 
 export interface ComputeTabProps {
   hosts: readonly ComputeHost[];
   jobs: readonly ComputeJob[];
-  onAddHost?: (input: {
-    label: string;
-    address: string;
-    scheduler: "slurm" | "ssh";
-  }) => Promise<ComputeHost | void> | void;
-  onUpdateHost?: (
-    hostId: string,
-    patch: { label?: string; address?: string; scheduler?: "slurm" | "ssh" },
-  ) => Promise<ComputeHost | void> | void;
+  projectDir?: string;
+  sessions?: readonly SessionSummary[];
+  projects?: readonly ProjectSpace[];
+  activeSessionId?: string | null;
+  onAddHost?: (input: { label: string; address: string; scheduler: "slurm" | "ssh" }) => Promise<ComputeHost | void> | void;
+  onUpdateHost?: (hostId: string, patch: { label?: string; address?: string; scheduler?: "slurm" | "ssh" }) => Promise<ComputeHost | void> | void;
   onDeleteHost?: (hostId: string) => Promise<void> | void;
   ops: DroneClient["ops"];
   onCancelJob?: (jobId: string) => Promise<ComputeJob | void> | void;
@@ -95,8 +40,8 @@ export interface ComputeTabProps {
   onGetJobLog?: (jobId: string) => Promise<string>;
   onInspectJobLog?: (job: ComputeJob, logText: string, result?: boolean) => void;
 }
-
 type JobFilter = ComputeJobFilter;
+type JobScopeFilter = "project" | "unscoped" | "all";
 
 /**
  * Focused SSH/Slurm Compute & Jobs tab (Paper Light):
@@ -129,9 +74,28 @@ export function ComputeTab(props: ComputeTabProps) {
   const hostTestResults = signal<Record<string, HostTestResult>>({});
   const openJobIds = signal<Record<string, boolean>>({});
   const jobFilter = signal<JobFilter>("all");
+  const hasProject = () => Boolean(props.projectDir?.trim());
+  const jobScope = signal<JobScopeFilter>("project");
   const jobSort = signal<DataTableSort | null>(null);
   const deletingJobId = signal<string | null>(null);
   const clearingFinished = signal(false);
+  let lastProjectKey = props.projectDir?.trim() ?? "";
+  effect(() => {
+    const key = props.projectDir?.trim() ?? "";
+    if (key === lastProjectKey) return;
+    lastProjectKey = key;
+    openJobIds.set({});
+    jobScope.set("project");
+  });
+  const scopedJobs = () => {
+    if (jobScope() === "project") {
+      return hasProject()
+        ? partitionJobsByProject(props.jobs, props.projectDir, props.sessions ?? [], props.projects ?? []).current
+        : [];
+    }
+    const part = partitionJobsByProject(props.jobs, props.projectDir, props.sessions ?? [], props.projects ?? []);
+    return jobScope() === "unscoped" ? part.unscoped : props.jobs;
+  };
 
   const errorBanner = signal<string | null>(null);
   const noticeBanner = signal<string | null>(null);
@@ -211,17 +175,16 @@ export function ComputeTab(props: ComputeTabProps) {
 
   const filteredJobs = () => {
     const mode = jobFilter();
-    if (mode === "active") {
-      return props.jobs.filter((j) => j.state === "running" || j.state === "queued");
-    }
-    if (mode === "finished") {
-      return props.jobs.filter((j) => j.state !== "running" && j.state !== "queued");
-    }
-    return props.jobs;
+    const base = scopedJobs();
+    if (mode === "active") return base.filter((j) => j.state === "running" || j.state === "queued");
+    if (mode === "finished") return base.filter((j) => j.state !== "running" && j.state !== "queued");
+    return base;
   };
 
   const sortedJobs = computed(() => sortComputeJobs(filteredJobs(), jobSort(), hostNameMap()));
-  const expandedJobs = computed(() => sortedJobs().filter((j) => Boolean(openJobIds()[j.id])));
+  const expandedJobs = computed(() =>
+    jobScope() === "project" && !hasProject() ? [] : sortedJobs().filter((j) => Boolean(openJobIds()[j.id])),
+  );
   const jobColumns = (): DataTableColumn[] => [
     { key: "title", title: zh() ? "作业" : "Job", width: 200, minWidth: 140, grow: 2, sortable: true, resizable: true },
     { key: "host", title: zh() ? "主机" : "Host", width: 150, minWidth: 100, grow: 1, sortable: true, resizable: true },
@@ -447,7 +410,7 @@ export function ComputeTab(props: ComputeTabProps) {
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                         <StatusChip tone={host().online ? "ok" : "err"}>{host().online ? opsT("computeOnline") : opsT("computeOffline")}</StatusChip>
                         <If when={host().scheduler === "ssh" && host().id !== "local"}>
-                          <DirectTask hostId={host().id} hostLabel={host().label} ops={props.ops} testID={`ops-host-direct-${host().id}`} />
+                          <DirectTask hostId={host().id} hostLabel={host().label} ops={props.ops} sessionId={props.activeSessionId} projectDir={props.projectDir} testID={`ops-host-direct-${host().id}`} />
                         </If>
                         <V2Button testID={`ops-host-test-${host().id}`} variant="secondary" size="xs" busy={isTesting()} disabled={isTesting()} onPress={() => handleTestHost(host().id)}>
                           {isTesting() ? opsT("computeHostTesting") : opsT("computeHostTest")}
@@ -511,6 +474,15 @@ export function ComputeTab(props: ComputeTabProps) {
         <View style={{ ...rowStyle, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: palette().border }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <Text style={{ fontSize: 12.5, fontWeight: "600", color: palette().ink }}>{opsT("computeJobsHeading")}</Text>
+            <View testID="ops-jobs-scope-bar" style={{ flexDirection: "row", gap: 4 }}>
+              <Each of={(["project", "unscoped", "all"] as const)} key={(s) => s}>
+                {(s) => (
+                  <V2Button testID={`ops-jobs-scope-${s()}`} size="xs" variant={jobScope() === s() ? "secondary" : "ghost"} disabled={s() === "project" && !hasProject()} onPress={() => { openJobIds.set({}); jobScope.set(s()); }}>
+                    {zh() ? { project: "当前项目", unscoped: "未归属", all: "全部" }[s()] : { project: "Project", unscoped: "Unscoped", all: "All" }[s()]}
+                  </V2Button>
+                )}
+              </Each>
+            </View>
             <View style={{ flexDirection: "row", gap: 4 }}>
               <Each of={["all", "active", "finished"] as const} key={(f) => f}>
                 {(f) => (
@@ -531,7 +503,7 @@ export function ComputeTab(props: ComputeTabProps) {
               </V2Button>
             </If>
             <If when={defaultDirectHost() !== undefined}>
-              <DirectTask hostId={defaultDirectHost()!.id} hostLabel={defaultDirectHost()!.label} ops={props.ops} testID="ops-direct-task-topbar-btn" buttonLabel={zh() ? "+ 新建直连任务" : "+ New Direct Task"} />
+              <DirectTask hostId={defaultDirectHost()!.id} hostLabel={defaultDirectHost()!.label} ops={props.ops} sessionId={props.activeSessionId} projectDir={props.projectDir} testID="ops-direct-task-topbar-btn" buttonLabel={zh() ? "+ 新建直连任务" : "+ New Direct Task"} />
             </If>
           </View>
         </View>
@@ -631,6 +603,7 @@ export function ComputeTab(props: ComputeTabProps) {
                 <TaskCard
                   job={job()}
                   ops={props.ops}
+                  projectDir={jobScope() === "project" ? props.projectDir : undefined}
                   hostLabel={hostNameMap()[job().hostId]}
                   open={true}
                   onToggle={(next) => openJobIds.update((map) => ({ ...map, [job().id]: next }))}

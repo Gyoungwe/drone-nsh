@@ -137,13 +137,38 @@ export type IntegrationScopeMeta = Partial<McpIntegrationScopeMeta> & Partial<Ac
 
 export type ScopedIntegrationEntry = IntegrationToggleEntry & IntegrationScopeMeta;
 
+export interface SessionsListFilter {
+  readonly cwd?: string;
+  readonly includeArchived?: boolean;
+}
+
+export interface OpsProjectFilter {
+  readonly projectDir?: string;
+}
+
+export interface OpsListJobsFilter {
+  readonly projectDir?: string;
+  readonly sessionId?: string;
+  readonly hostId?: string;
+  readonly includeGlobal?: boolean;
+}
+
+export interface OpsJobLogOptions {
+  readonly projectDir?: string;
+}
+
+export interface OpsReviewDirectOptions {
+  readonly sessionId?: string;
+  readonly projectDir?: string;
+}
+
 export interface DroneClient {
   readonly driverKind: DriverKind;
   connect(): Promise<void>;
   disconnect(): void;
 
   readonly sessions: {
-    list(): Promise<SessionSummary[]>;
+    list(filter?: SessionsListFilter): Promise<SessionSummary[]>;
     get(sessionId: string): Promise<SessionDetail>;
     create(input: { cwd: string; title?: string; botId?: InsectId; modelRef?: string; thinkingLevel?: string }): Promise<SessionSummary>;
     reselectWorkspace?(sessionId: string): Promise<boolean>;
@@ -217,7 +242,7 @@ export interface DroneClient {
   };
 
   readonly ops: {
-    listBots(): Promise<BotSquadronMember[]>;
+    listBots(filter?: OpsProjectFilter): Promise<BotSquadronMember[]>;
     setBotModel?(botId: InsectId, providerAndId: string | null): Promise<void>;
     updateBotDoc(botId: InsectId, docKind: "soul" | "memory", content: string): Promise<BotSquadronMember>;
     listProjects(): Promise<ProjectSpace[]>;
@@ -230,15 +255,15 @@ export interface DroneClient {
     deleteHost?(id: string): Promise<void>;
     testHost(id: string, fingerprint?: string): Promise<{ ok: boolean; latencyMs: number; message: string; direct?: boolean; fingerprint?: string; address?: string; changed?: boolean }>;
     prepareDirect(id: string, input: DirectInput): Promise<DirectReview>;
-    reviewDirect(id: string, allow: boolean): Promise<ComputeJob | void>;
-    getJobResult(id: string): Promise<string>;
-    listJobs(): Promise<ComputeJob[]>;
+    reviewDirect(id: string, allow: boolean, options?: OpsReviewDirectOptions): Promise<ComputeJob | void>;
+    getJobResult(id: string, options?: OpsJobLogOptions): Promise<string>;
+    listJobs(filter?: OpsListJobsFilter): Promise<ComputeJob[]>;
     cancelJob(id: string): Promise<ComputeJob>;
     deleteJob?(id: string): Promise<OpsDeleteJobResult>;
     clearFinishedJobs?(): Promise<OpsClearFinishedJobsResult>;
-    getJobPage?(id: string, cursor?: string): Promise<{ text: string; cursor?: string }>;
-    getJobLog(id: string): Promise<string>;
-    listSchedules(): Promise<ScheduleEntry[]>;
+    getJobPage?(id: string, cursor?: string, options?: OpsJobLogOptions): Promise<{ text: string; cursor?: string }>;
+    getJobLog(id: string, options?: OpsJobLogOptions): Promise<string>;
+    listSchedules(filter?: OpsProjectFilter): Promise<ScheduleEntry[]>;
     createSchedule(input: { botId: InsectId; title: string; task?: string; rhythm: string }): Promise<ScheduleEntry>;
     updateSchedule(id: string, patch: { enabled?: boolean; rhythm?: string; title?: string; task?: string }): Promise<ScheduleEntry>;
     triggerScheduleNow(id: string): Promise<ScheduleEntry>;

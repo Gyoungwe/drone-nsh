@@ -249,7 +249,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       stageSummary={props.stageSummary} todos={props.todos} subagents={props.subagents}
       onMentionFile={props.onMentionFile} onCopyFilePath={props.onCopyFilePath} onCompactContext={props.onCompactContext} compactingContext={props.compactingContext}
       linkedNotes={props.linkedNotes} matchedMemories={props.matchedMemories} linkedPapers={props.linkedPapers} onSelectLink={props.onSelectLink}
-      computeHosts={props.computeHosts} computeJobs={props.computeJobs} onSendJobToAssistant={props.onSendJobToAssistant} onRefreshCompute={props.onRefreshCompute}
+      computeHosts={props.computeHosts} computeJobs={props.computeJobs} sessions={props.sessions} onOpenGlobalCompute={props.onOpenGlobalCompute ?? (() => handleRouteChange("squadron"))} onSendJobToAssistant={props.onSendJobToAssistant} onRefreshCompute={props.onRefreshCompute}
       isRunning={isRunning()}
       workspacePath={props.route === "conversation" ? workspaceLabel(props.workspacePath || activeSession()?.cwd || "") : (props.workspacePath ?? activeSession()?.cwd)}
       showLegacyMemory={props.showLegacyMemory} memoryItems={props.memoryItems} onSaveMemory={props.onSaveMemory}
@@ -313,7 +313,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
               <CenterTitleStrip
                 sidebarOpen={dock.effectiveSidebarOpen()} onToggleSidebar={toggleSidebar}
                 showInspectorToggle={inspectorHere() && !hideInspectorToggle()} inspectorOpen={dock.effectiveInspectorOpen()} onToggleInspector={toggleInspector}
-                route={props.route} sessions={props.sessions} activeSessionId={props.activeSessionId} dismissedSessionTabIds={dismissedTabIds()}
+                route={props.route} activeCwd={props.activeProjectCwd || props.workspacePath} projects={props.projects} sessions={props.sessions} activeSessionId={props.activeSessionId} dismissedSessionTabIds={dismissedTabIds()}
                 onSelectSession={handleSelectSession} onDismissSessionTab={handleDismissSessionTab} onNewSession={() => props.onNewSession()}
               />
               <WorkbenchDockChrome

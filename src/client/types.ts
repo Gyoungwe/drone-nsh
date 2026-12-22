@@ -297,6 +297,8 @@ export interface DirectInput {
   command: string;
   resources: string;
   result: string;
+  sessionId?: string;
+  projectDir?: string;
 }
 
 export interface DirectReview extends DirectInput {

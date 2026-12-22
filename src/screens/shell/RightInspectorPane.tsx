@@ -1,30 +1,12 @@
 import { signal, Text, View, type JSX } from "nsh";
-import type {
-  ComputeHost,
-  ComputeJob,
-  ContextUsageSnapshot,
-  KnowledgeProposal,
-  KnowledgeProposalPreview,
-  MemoryItem,
-  MemoryProposal,
-  ProjectSpace,
-  ResolveKnowledgeProposalOptions,
-  ResolveProposalOptions,
-  WorkspaceEntry,
-} from "../../client/types";
+import { partitionJobsByProject } from "../../app/job-project-scope";
+import type { ComputeHost, ComputeJob, ContextUsageSnapshot, KnowledgeProposal, KnowledgeProposalPreview, MemoryItem, MemoryProposal, ProjectSpace, ResolveKnowledgeProposalOptions, ResolveProposalOptions, SessionSummary, WorkspaceEntry } from "../../client/types";
 import { language } from "../../i18n";
 import { CardFrame, InsetScrollArea, MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import { InspectorComputeTab, type ComputeJobTroubleshootPayload } from "./InspectorComputeTab";
-import {
-  countInspectorLinks,
-  InspectorLinksTab,
-  linkTargetToPreview,
-  type InspectorLinkedNote,
-  type InspectorLinkedPaper,
-  type InspectorLinkTarget,
-} from "./InspectorLinksTab";
+import { countInspectorLinks, InspectorLinksTab, linkTargetToPreview, type InspectorLinkedNote, type InspectorLinkedPaper, type InspectorLinkTarget } from "./InspectorLinksTab";
 import { InspectorLoadedContextCard } from "./InspectorLoadedContextCard";
 import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
 import { InspectorContextCard, InspectorLegacyMemoryCard, InspectorTaskCard } from "./InspectorTaskAndContext";
@@ -80,6 +62,8 @@ export interface RightInspectorPaneProps {
   onSelectLink?: (target: InspectorLinkTarget) => void;
   computeHosts?: readonly ComputeHost[];
   computeJobs?: readonly ComputeJob[];
+  sessions?: readonly SessionSummary[];
+  onOpenGlobalCompute?: () => void;
   onSendJobToAssistant?: (payload: ComputeJobTroubleshootPayload) => void;
   onRefreshCompute?: () => void;
   memoryItems?: readonly MemoryItem[];
@@ -147,7 +131,16 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
       knowledgeProposals: props.knowledgeProposals,
       memoryProposals: props.memoryProposals,
     });
-  const activeJobsCount = () => (props.computeJobs ?? []).filter((j) => j.state === "running" || j.state === "queued").length;
+  const effectiveProjectCwd = () => props.activeProjectCwd?.trim() || props.workspacePath?.trim() || "";
+  const scopedCompute = () => {
+    const cwd = effectiveProjectCwd();
+    const all = props.computeJobs ?? [];
+    if (!cwd) return { current: [] as ComputeJob[], unscopedCount: all.length };
+    const part = partitionJobsByProject(all, cwd, props.sessions ?? [], props.projects ?? []);
+    return { current: part.current, unscopedCount: part.unscoped.length };
+  };
+  const activeJobsCount = () =>
+    scopedCompute().current.filter((j) => j.state === "running" || j.state === "queued").length;
   const activePreview = (): ArtifactPreviewInfo | null => props.previewArtifact ?? localLinkPreview()?.info ?? null;
 
   const handleClosePreview = () => {
@@ -371,8 +364,12 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
             <If when={currentTab() === "compute"}>
               <InspectorComputeTab
                 hosts={props.computeHosts}
-                jobs={props.computeJobs}
-                workspacePath={props.workspacePath}
+                jobs={scopedCompute().current}
+                workspacePath={effectiveProjectCwd() || undefined}
+                sessions={props.sessions}
+                projects={props.projects}
+                unscopedCount={scopedCompute().unscopedCount}
+                onOpenGlobalCompute={props.onOpenGlobalCompute}
                 onSendJobToAssistant={props.onSendJobToAssistant}
                 onRefresh={props.onRefreshCompute}
               />

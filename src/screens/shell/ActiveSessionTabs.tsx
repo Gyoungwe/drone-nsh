@@ -1,6 +1,7 @@
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import type { SessionSummary } from "../../client/types";
+import type { ProjectSpace, SessionSummary } from "../../client/types";
+import { filterSessionsForProject } from "../../app/job-project-scope";
 import { language } from "../../i18n";
 import { BreathingPulse, motionAllowed, motionTransition } from "../../motion";
 import { ContextMenu, type ContextMenuItemSpec } from "../../primitives";
@@ -24,6 +25,8 @@ export interface ActiveSessionTabsProps {
   readonly sessions: readonly SessionSummary[];
   readonly activeSessionId?: string | null;
   readonly activeRoute: string;
+  readonly activeCwd?: string;
+  readonly projects?: readonly ProjectSpace[];
   readonly pendingSessionIds?: ReadonlySet<string>;
   readonly dismissedIds?: ReadonlySet<string>;
   readonly maxTabs?: number;
@@ -68,10 +71,19 @@ export function ActiveSessionTabs(props: ActiveSessionTabsProps) {
   const boundsById = signal<Readonly<Record<string, TabBounds>>>({});
   const closingGhost = signal<ClosingTabGhost | null>(null);
 
+  const scopedSessions = () => {
+    if (props.activeRoute === "projects" || props.activeRoute === "conversation") {
+      return props.activeCwd?.trim()
+        ? filterSessionsForProject(props.sessions, props.activeCwd, props.projects ?? [])
+        : [];
+    }
+    return props.sessions;
+  };
+
   const tabs = () => {
     const next = reconcileStableSessionTabs(
       committedOrder,
-      props.sessions,
+      scopedSessions(),
       props.activeSessionId,
       props.dismissedIds,
       props.maxTabs ?? 5,
