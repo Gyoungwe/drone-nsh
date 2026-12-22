@@ -86,9 +86,9 @@ export function createAuthAndModelSync(
     const reqModelsSeq = ++modelsRefreshSeq;
     const reqAccountSeq = ++accountLabelSeq;
     try {
-      const modelsP = activeClient.settings.listModels().catch(() => null);
-      const providersP = activeClient.settings.listProviders().catch(() => null);
-      const settingsP = activeClient.settings.get().catch(() => null);
+      const modelsP = Promise.resolve().then(() => activeClient.settings.listModels()).catch(() => null);
+      const providersP = Promise.resolve().then(() => activeClient.settings.listProviders()).catch(() => null);
+      const settingsP = Promise.resolve().then(() => activeClient.settings.get()).catch(() => null);
 
       const providers = await providersP;
       if (isDisposed() || state.client() !== activeClient) return;

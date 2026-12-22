@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { createDroneApp } from "../../app/use-drone-app";
-import type { PipeTransport } from "../../client";
+import type { DroneClient, DroneEvent, PipeTransport } from "../../client";
+import { createMockFixtureDriver } from "../../../tests/mocks";
 import {
   formatAuthErrorMessage,
   openSafeAuthUrl,
@@ -91,6 +92,22 @@ test("I561: validateSafeAuthUrl strictly allows https:// only, rejects leading/t
   expect(redacted).not.toContain("4/0A-secret-code-123456");
   expect(redacted).not.toContain("sk-live-secretkey1234567890");
   expect(redactAuthSecrets("Bearer secretToken12345")).toBe("Bearer [REDACTED]");
+  expect(redactAuthSecrets("Bearer ab123")).toBe("Bearer [REDACTED]");
+  expect(redactAuthSecrets("token=ya29.a1")).not.toContain("ya29.a1");
+  expect(redactAuthSecrets("Google rejected ya29.x9")).toBe("Google rejected [REDACTED]");
+
+  const quoted = redactAuthSecrets(
+    `client_secret="sample value" access_token='foo bar' refresh_token="ref one two" code="4/0A part two"`,
+  );
+  expect(quoted).not.toContain("sample");
+  expect(quoted).not.toContain("value");
+  expect(quoted).not.toContain("foo");
+  expect(quoted).not.toContain("bar");
+  expect(quoted).not.toContain("ref one two");
+  expect(quoted).not.toContain("part two");
+  expect(quoted).toBe(
+    `client_secret="[REDACTED]" access_token='[REDACTED]' refresh_token="[REDACTED]" code="[REDACTED]"`,
+  );
 });
 
 test("I561: loopback OAuth waiting modal hides paste input by default, rejects unsafe URL, exposes safe https link, and syncs status bar on login", async () => {
@@ -465,6 +482,77 @@ test("I561: stale startup hydration cannot overwrite newer loggedInAccountLabel,
       }),
     );
     await new Promise((r) => setTimeout(r, 25));
+    expect(app.loggedInAccountLabel()).toBe("");
+    expect(app.accountQuota()).toBe(null);
+  } finally {
+    app.dispose();
+  }
+});
+
+test("I561: synchronous throw in listModels() never blocks logout from clearing loggedInAccountLabel and accountQuota", async () => {
+  const base = createMockFixtureDriver({ streamChunkDelayMs: 5 });
+  const listeners = new Set<(event: DroneEvent) => void>();
+  let connected = true;
+
+  const client: DroneClient = {
+    ...base,
+    events: {
+      subscribe(fn) {
+        listeners.add(fn);
+        return () => listeners.delete(fn);
+      },
+    },
+    statusBar: {
+      async listItems() {
+        return [];
+      },
+      async quota() {
+        return {
+          provider: "antigravity",
+          accountName: "alice@example.edu",
+          fiveHourRemainingPct: 90,
+          sevenDayRemainingPct: 80,
+        };
+      },
+    },
+    settings: {
+      ...base.settings,
+      listModels() {
+        throw new Error("sync listModels failure");
+      },
+      async listProviders() {
+        return [
+          {
+            provider: "antigravity",
+            label: "Antigravity",
+            authKind: "oauth",
+            connected,
+            ...(connected ? { accountHint: "alice@example.edu · Antigravity OAuth" } : {}),
+          },
+        ];
+      },
+      async get() {
+        return { language: "zh", defaultModel: "", autoCompact: true, permissionMode: "default" };
+      },
+    },
+  };
+
+  const app = createDroneApp({ kind: "custom", client });
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    app.setLoggedInAccountLabel("alice@example.edu");
+    app.setAccountQuota({
+      provider: "antigravity",
+      accountName: "alice@example.edu",
+      fiveHourRemainingPct: 90,
+      sevenDayRemainingPct: 80,
+    });
+
+    connected = false;
+    for (const fn of [...listeners]) {
+      fn({ type: "auth_changed", provider: "antigravity", action: "logout" });
+    }
+    await new Promise((r) => setTimeout(r, 30));
     expect(app.loggedInAccountLabel()).toBe("");
     expect(app.accountQuota()).toBe(null);
   } finally {

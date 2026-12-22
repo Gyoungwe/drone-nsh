@@ -105,13 +105,19 @@ export function isModelsJsonError(raw: string): boolean {
  */
 export function redactAuthSecrets(text: string): string {
   return text
-    .replace(/\b(Bearer)\s+[A-Za-z0-9._~+/=-]{6,}/gi, "$1 [REDACTED]")
+    .replace(/\b(Bearer)\s+\S+/gi, "$1 [REDACTED]")
     .replace(
-      /([?&"]?(?:access_token|refresh_token|id_token|client_secret|api_key|apikey|authorization|code|token|secret|password)["']?\s*[:=]\s*["']?)([^&\s"',;}{]+)/gi,
-      "$1[REDACTED]",
+      /([?&"']?(?:access_token|refresh_token|id_token|client_secret|api_key|apikey|authorization|code|token|secret|password)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s"'&,;}{]+)/gi,
+      (match, prefix: string) => {
+        const value = match.slice(prefix.length);
+        if (value.startsWith("\"") && value.endsWith("\"")) return `${prefix}"[REDACTED]"`;
+        if (value.startsWith("'") && value.endsWith("'")) return `${prefix}'[REDACTED]'`;
+        return `${prefix}[REDACTED]`;
+      },
     )
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, "[REDACTED]")
-    .replace(/\b(?:ya29\.[A-Za-z0-9._-]{8,}|AIza[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{16,}|4\/0[A-Za-z0-9._-]{10,})\b/g, "[REDACTED]");
+    .replace(/\bya29\.[^\s"'&;]+/gi, "[REDACTED]")
+    .replace(/\b(?:AIza[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{16,}|4\/0[A-Za-z0-9._-]{10,})\b/g, "[REDACTED]");
 }
 
 export function formatAuthErrorMessage(
