@@ -1,10 +1,12 @@
 import { describe, expect, open, test } from "nsh/test";
 import { resolveInvokeTimeoutMs } from "../../client/rust-pipe-helpers";
 import {
+  buildHotUpdateBanner,
   compareSemver,
   formatUpdateError,
   isOfficialColdReleaseWithoutHotManifest,
   isShellUpgradeRequired,
+  shouldAutoRestartAfterHotUpdate,
   validateOfficialReleaseUrl,
 } from "./update-helpers";
 
@@ -191,6 +193,9 @@ describe("Item #559 core upgrade UI flows (Scenarios A/B/C/D)", () => {
     expect(text).toContain("bundle.nshc locked by active session");
     expect(app.shows("id:updates-apply-hot-btn")).toBe(false);
     await app.waitFor("id:updates-restart-btn");
+    await new Promise((r) => setTimeout(r, 950));
+    expect(app.texts().join("\n")).toContain("restarts:0");
+    expect(app.texts().join("\n")).toContain("立即重启生效");
   });
 
   test("Scenario B: old shell 0.42.0 hides hot update and promotes Homebrew upgrade CTA", async () => {
@@ -299,7 +304,7 @@ describe("Item #559 core upgrade UI flows (Scenarios A/B/C/D)", () => {
     await brewApp.press("id:i559-finish-brew-btn");
     await brewApp.waitFor("id:updates-brew-output");
 
-    // 5. restartApp returning ok=false shows warning banner
+    // 5. restartApp returning ok=false after auto-restart shows warning banner and keeps clickable manual button
     const restartApp = await open(HARNESS, {
       width: 1120,
       height: 900,
@@ -310,9 +315,13 @@ describe("Item #559 core upgrade UI flows (Scenarios A/B/C/D)", () => {
     await restartApp.press("id:updates-check-btn");
     await restartApp.waitFor("id:updates-apply-hot-btn");
     await restartApp.press("id:updates-apply-hot-btn");
-    await restartApp.waitFor("id:updates-restart-btn");
-    await restartApp.press("id:updates-restart-btn");
     await restartApp.waitUntil(() => restartApp.texts().join("\n").includes("当前环境不支持自动重启"));
+    expect(restartApp.texts().join("\n")).toContain("restarts:1");
+    expect(restartApp.texts().join("\n")).toContain("DRONE_APP_EXEC_PATH missing");
+    expect(restartApp.texts().join("\n")).toContain("立即重启生效");
+    // Manual retry remains clickable after auto-restart failure
+    await restartApp.press("id:updates-restart-btn");
+    await restartApp.waitUntil(() => restartApp.texts().join("\n").includes("restarts:2"));
   });
 
   test("Review regression: unverified shellUpgradeRequired never misleads, semver gate hides hot button, disconnect ignores stale check", async () => {
@@ -439,5 +448,73 @@ describe("Item #559 core upgrade UI flows (Scenarios A/B/C/D)", () => {
     await reloadApp.waitFor("id:updates-check-details");
     await reloadApp.press("id:i559-reload-client-btn");
     await reloadApp.waitUntil(() => !reloadApp.shows("id:updates-check-details"));
+  });
+
+  test("Item #567: shouldAutoRestartAfterHotUpdate gates, bilingual auto-restart banner, throw fallback, and unmount cleanup", async () => {
+    const baseStatus = {
+      currentVersion: "0.42.1",
+      shellVersion: "0.42.1",
+      installMethod: "homebrew-cask" as const,
+      homebrewAvailable: true,
+      activeSlot: "slot-b",
+      previousSlot: "slot-a",
+      highWaterSeq: 42,
+      restartRecommended: true,
+      lastCheckedAt: null,
+      lastAppliedAt: null,
+      lastResult: null,
+    };
+    const baseApply = {
+      ok: true,
+      previousVersion: "0.42.0",
+      activeVersion: "0.42.1",
+      activeSlot: "slot-b",
+      highWaterSeq: 42,
+      restartRecommended: true,
+      steps: [],
+      status: baseStatus,
+    };
+
+    expect(shouldAutoRestartAfterHotUpdate(baseApply)).toBe(true);
+    expect(shouldAutoRestartAfterHotUpdate({ ...baseApply, ok: false })).toBe(false);
+    expect(shouldAutoRestartAfterHotUpdate({ ...baseApply, status: { ...baseStatus, restartRecommended: false } })).toBe(false);
+    expect(shouldAutoRestartAfterHotUpdate({ ...baseApply, uiSkippedReason: "locked" })).toBe(false);
+    expect(buildHotUpdateBanner(baseApply, true, true).title).toContain("热更新已就绪（v0.42.1），正在自动重启生效…");
+    expect(buildHotUpdateBanner(baseApply, false, true).title).toContain("Hot update ready (v0.42.1), restarting automatically…");
+
+    // 1. restartApp throwing after auto-restart displays error reason and keeps clickable manual restart button
+    const throwApp = await open(HARNESS, {
+      width: 1120,
+      height: 900,
+      platform: "macos",
+      host: { params: { scenario: "restart-throw" } },
+    });
+    await throwApp.waitFor("id:updates-check-btn");
+    await throwApp.press("id:updates-check-btn");
+    await throwApp.waitFor("id:updates-apply-hot-btn");
+    await throwApp.press("id:updates-apply-hot-btn");
+    await throwApp.waitUntil(() => throwApp.texts().join("\n").includes("spawn EACCES"));
+    expect(throwApp.texts().join("\n")).toContain("restarts:1");
+    expect(throwApp.texts().join("\n")).toContain("立即重启生效");
+    await throwApp.press("id:updates-restart-btn");
+    await throwApp.waitUntil(() => throwApp.texts().join("\n").includes("restarts:2"));
+
+    // 2. Unmounting during the 800ms auto-restart delay clears timer and never invokes restartApp()
+    const unmountApp = await open(HARNESS, {
+      width: 1120,
+      height: 900,
+      platform: "macos",
+      host: { params: { scenario: "unmount-during-auto-restart" } },
+    });
+    await unmountApp.waitFor("id:updates-check-btn");
+    await unmountApp.press("id:updates-check-btn");
+    await unmountApp.waitFor("id:updates-apply-hot-btn");
+    await unmountApp.press("id:updates-apply-hot-btn");
+    await unmountApp.waitFor("id:updates-banner");
+    expect(unmountApp.texts().join("\n")).toContain("正在自动重启生效…");
+    await unmountApp.press("id:i559-toggle-mount-btn");
+    await unmountApp.waitUntil(() => !unmountApp.shows("id:settings-updates-card"));
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(unmountApp.texts().join("\n")).toContain("restarts:0");
   });
 });

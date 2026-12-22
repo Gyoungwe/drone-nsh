@@ -25,6 +25,8 @@ export type I559Scenario =
   | "unverified-shell-flag"
   | "brew-slow"
   | "restart-fail"
+  | "restart-throw"
+  | "unmount-during-auto-restart"
   | "race-disconnect";
 
 export default function I559UpdatesHarness() {
@@ -63,6 +65,8 @@ export default function I559UpdatesHarness() {
   let resolveSlowCheck: (() => void) | null = null;
   const checkCount = signal(0);
   const hotApplyCount = signal(0);
+  const restartCount = signal(0);
+  const mounted = signal(true);
   const connectionState = signal<"connected" | "disconnected">("connected");
   const reloadToken = signal(0);
   const clientHolder = () => {
@@ -301,6 +305,10 @@ export default function I559UpdatesHarness() {
       return baseUpdates.upgradeHomebrew();
     },
     async restartApp() {
+      restartCount.update((n) => n + 1);
+      if (scenario === "restart-throw") {
+        throw new Error("spawn EACCES");
+      }
       if (scenario === "restart-fail") {
         return {
           ok: false,
@@ -367,12 +375,29 @@ export default function I559UpdatesHarness() {
           Reload Client
         </V2Button>
       </If>
-      <ExtensionsSettingsScreen
-        testID="screen-settings"
-        client={scenario === "reload-clears-check" ? { ...clientHolder() } : wrappedClient}
-        connectionState={connectionState()}
-        activeTab="about"
-      />
+      <If when={scenario === "ui-skipped" || scenario === "restart-fail" || scenario === "restart-throw" || scenario === "unmount-during-auto-restart"}>
+        <View style={{ flexDirection: "row", gap: 6 }}>
+          <Text testID="i559-restart-count">{`restarts:${restartCount()}`}</Text>
+          <If when={scenario === "unmount-during-auto-restart"}>
+            <V2Button
+              testID="i559-toggle-mount-btn"
+              variant="secondary"
+              size="xs"
+              onPress={() => mounted.set(!mounted())}
+            >
+              Toggle Mount
+            </V2Button>
+          </If>
+        </View>
+      </If>
+      <If when={mounted()}>
+        <ExtensionsSettingsScreen
+          testID="screen-settings"
+          client={scenario === "reload-clears-check" ? { ...clientHolder() } : wrappedClient}
+          connectionState={connectionState()}
+          activeTab="about"
+        />
+      </If>
     </View>
   );
 }

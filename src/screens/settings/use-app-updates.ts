@@ -12,11 +12,14 @@ import { language } from "../../i18n";
 import {
   buildHomebrewBanner,
   buildHotUpdateBanner,
+  buildRestartResultBanner,
   clearAppliedCheckResult,
   formatUpdateError,
+  HOT_UPDATE_AUTO_RESTART_DELAY_MS,
   isOfficialColdReleaseWithoutHotManifest,
   isShellUpgradeRequired,
   OFFICIAL_RELEASE_PREFIX,
+  shouldAutoRestartAfterHotUpdate,
   validateOfficialReleaseUrl,
   type UpdateBannerCopy,
 } from "./update-helpers";
@@ -43,6 +46,13 @@ export function useAppUpdatesController(props: {
   let generation = 0;
   let statusSeq = 0;
   let initialized = false;
+  let autoRestartTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearAutoRestartTimer = () => {
+    if (autoRestartTimer !== null) {
+      clearTimeout(autoRestartTimer);
+      autoRestartTimer = null;
+    }
+  };
 
   const loadStatus = (client: DroneClient, seq: number) => {
     if (!client.updates) return;
@@ -80,6 +90,7 @@ export function useAppUpdatesController(props: {
     queueMicrotask(() => {
       if (seq !== generation) return;
       if (shouldReset) {
+        clearAutoRestartTimer();
         loading.set(false);
         statusLoadFailed.set(false);
         action.set(null);
@@ -94,6 +105,7 @@ export function useAppUpdatesController(props: {
       loadStatus(client, seq);
     });
     return () => {
+      clearAutoRestartTimer();
       generation++;
       statusSeq++;
     };
@@ -197,25 +209,16 @@ export function useAppUpdatesController(props: {
     }
   };
 
-  const handleRestartApp = async () => {
-    if (!props.connected || !props.client.updates || action() !== null) return;
+  const handleRestartApp = async (skipBusyGuard = false) => {
+    if (!props.connected || !props.client.updates || (!skipBusyGuard && action() !== null)) return;
+    clearAutoRestartTimer();
     const seq = generation;
     action.set("restart");
-    banner.set(null);
+    if (!skipBusyGuard) banner.set(null);
     try {
       const res = await props.client.updates.restartApp();
       if (seq !== generation) return;
-      banner.set(
-        res.ok
-          ? { tone: "ok", title: isZh() ? "正在重启 Drone…" : "Restarting Drone...", detail: res.message || undefined }
-          : {
-              tone: "warn",
-              title:
-                res.message ||
-                (isZh() ? "当前环境不支持自动重启，请手动重启应用生效。" : "Automatic restart is unavailable; please restart Drone manually."),
-              detail: res.reason,
-            },
-      );
+      banner.set(buildRestartResultBanner(res, isZh()));
     } catch (err) {
       if (seq === generation) {
         banner.set({
@@ -230,6 +233,7 @@ export function useAppUpdatesController(props: {
 
   const handleApplyHotUpdate = async () => {
     if (!props.connected || !props.client.updates || action() !== null || !canHotUpdate() || !checkResult()?.verified) return;
+    clearAutoRestartTimer();
     const seq = generation;
     statusSeq++;
     action.set("hot");
@@ -251,7 +255,19 @@ export function useAppUpdatesController(props: {
         );
         if (res.ok) checkResult.update((prev) => clearAppliedCheckResult(prev, res.activeVersion));
       }
-      banner.set(buildHotUpdateBanner(res, isZh()));
+      const autoRestart = shouldAutoRestartAfterHotUpdate(res);
+      banner.set(buildHotUpdateBanner(res, isZh(), autoRestart));
+      if (autoRestart) {
+        action.set("restart");
+        autoRestartTimer = setTimeout(() => {
+          autoRestartTimer = null;
+          if (seq !== generation || !props.connected || !props.client.updates) {
+            if (seq === generation && action() === "restart") action.set(null);
+            return;
+          }
+          void handleRestartApp(true);
+        }, HOT_UPDATE_AUTO_RESTART_DELAY_MS);
+      }
     } catch (err) {
       if (seq === generation) {
         banner.set({
@@ -260,7 +276,7 @@ export function useAppUpdatesController(props: {
         });
       }
     } finally {
-      if (seq === generation) action.set(null);
+      if (seq === generation && action() === "hot") action.set(null);
     }
   };
 

@@ -75,13 +75,14 @@ describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
     expect(afterCheck).toContain("v0.40.1");
     expect(afterCheck).toContain("签名已验证");
 
-    // 2. Apply signed hot update -> version switches to v0.40.1 & banner (slot stays in detail log)
+    // 2. Apply signed hot update -> switches to v0.40.1, shows auto-restart banner, then calls restartApp()
     await app.press("id:updates-apply-hot-btn");
     await app.waitFor("id:updates-hot-steps");
     await app.waitFor("id:updates-banner");
     const afterHot = app.texts().join("\n");
-    expect(afterHot).toContain("热更新已切换至 v0.40.1");
+    expect(afterHot).toContain("热更新已就绪（v0.40.1），正在自动重启生效…");
     expect(afterHot).toContain("slot: slot-b");
+    await app.waitUntil(() => app.texts().join("\n").includes("正在重启 Drone…"));
 
     // 3. Upgrade via Homebrew -> shows command output and success banner
     await app.press("id:updates-upgrade-brew-btn");
@@ -113,7 +114,7 @@ describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
     expect(afterSwitch).toContain("a8f3c19");
     expect(afterSwitch).toContain("含 UI + 后端");
 
-    // 2. Apply rolling hot update -> shows active seq/sha/UI tags and prominent Restart button
+    // 2. Apply rolling hot update -> shows active seq/sha/UI tags, auto-restart banner & disabled restarting button
     await app.press("id:updates-apply-hot-btn");
     await app.waitFor("id:updates-restart-btn");
     await app.waitFor("id:updates-active-seq");
@@ -122,10 +123,17 @@ describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
     const afterApply = app.texts().join("\n");
     expect(afterApply).toContain("热更 #42");
     expect(afterApply).toContain("a8f3c19");
-    expect(afterApply).toContain("立即重启生效");
+    expect(afterApply).toContain("热更新已就绪（v0.40.0），正在自动重启生效…");
+    expect(afterApply).toContain("正在重启…");
+    let duplicatePressErr = "";
+    try {
+      await app.press("id:updates-restart-btn");
+    } catch (err) {
+      duplicatePressErr = String(err);
+    }
+    expect(duplicatePressErr).toContain("disabled");
 
-    // 3. Press Restart Now -> calls updates.restartApp() and shows restarting banner
-    await app.press("id:updates-restart-btn");
+    // 3. After short delay, updates.restartApp() is triggered automatically without manual click
     await app.waitUntil(() => app.texts().join("\n").includes("正在重启 Drone…"));
     expect(app.texts().join("\n")).toContain("正在重启 Drone…");
   });

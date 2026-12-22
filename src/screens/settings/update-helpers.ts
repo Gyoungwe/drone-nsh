@@ -1,4 +1,9 @@
-import type { HomebrewUpgradeResult, HotUpdateApplyResult, UpdateCheckResult } from "../../client";
+import type {
+  AppRestartResult,
+  HomebrewUpgradeResult,
+  HotUpdateApplyResult,
+  UpdateCheckResult,
+} from "../../client";
 import { extractErrorMessage } from "./helpers";
 import { formatUpdateVersion } from "./UpdateChannelToggle";
 
@@ -221,7 +226,21 @@ export function clearAppliedCheckResult(
   };
 }
 
-export function buildHotUpdateBanner(res: HotUpdateApplyResult, isZh: boolean): UpdateBannerCopy {
+export const HOT_UPDATE_AUTO_RESTART_DELAY_MS = 800;
+
+export function shouldAutoRestartAfterHotUpdate(res: HotUpdateApplyResult): boolean {
+  return Boolean(
+    res.ok &&
+      res.status?.restartRecommended &&
+      !res.uiSkippedReason?.trim(),
+  );
+}
+
+export function buildHotUpdateBanner(
+  res: HotUpdateApplyResult,
+  isZh: boolean,
+  autoRestarting = false,
+): UpdateBannerCopy {
   if (!res.ok) {
     return {
       tone: "err",
@@ -234,17 +253,50 @@ export function buildHotUpdateBanner(res: HotUpdateApplyResult, isZh: boolean): 
       title: isZh
         ? "后端已更新，界面包因占用暂跳过，请重启后复查"
         : "Backend updated; UI bundle was skipped while in use. Restart to retry.",
-      detail: res.uiSkippedReason.trim(),
+      detail: isZh
+        ? `${res.uiSkippedReason.trim()} · 请点击「立即重启生效」启用新核心。`
+        : `${res.uiSkippedReason.trim()} · Click Restart Now to activate the updated backend.`,
+    };
+  }
+  const ver = formatUpdateVersion(res.activeVersion);
+  if (autoRestarting) {
+    return {
+      tone: "ok",
+      title: isZh
+        ? `热更新已就绪（${ver}），正在自动重启生效…`
+        : `Hot update ready (${ver}), restarting automatically…`,
+      detail: isZh
+        ? "新版本资源已验证并写入磁盘，应用即将自动重启。"
+        : "The verified bundle is saved on disk. Drone will restart automatically.",
     };
   }
   return {
     tone: "ok",
     title: isZh
-      ? `热更新已切换至 ${formatUpdateVersion(res.activeVersion)}`
-      : `Hot update switched to ${formatUpdateVersion(res.activeVersion)}`,
+      ? `热更新已切换至 ${ver}`
+      : `Hot update switched to ${ver}`,
     detail: res.restartRecommended
       ? isZh ? "重启应用后将完整启用新版本资源。" : "Restart the app to complete loading the updated bundle."
       : undefined,
+  };
+}
+
+export function buildRestartResultBanner(res: AppRestartResult, isZh: boolean): UpdateBannerCopy {
+  if (res.ok) {
+    return {
+      tone: "ok",
+      title: isZh ? "正在重启 Drone…" : "Restarting Drone...",
+      detail: res.message || undefined,
+    };
+  }
+  return {
+    tone: "warn",
+    title:
+      res.message ||
+      (isZh
+        ? "当前环境不支持自动重启，请点击「立即重启生效」重试或手动重启应用。"
+        : "Automatic restart is unavailable; click Restart Now to retry or restart Drone manually."),
+    detail: res.reason,
   };
 }
 

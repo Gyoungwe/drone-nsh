@@ -25,5 +25,12 @@
     "webview": { "hosts": [] },
     "clipboard": true,
     "openUrl": { "schemes": ["https", "http"] }
+  },
+  "updater": {
+    "publicKey": "mMHkVHy5A6rERVIACYkm0zOKajltnMR1vsfA937FX90=",
+    "packages": {
+      "roots": ["mMHkVHy5A6rERVIACYkm0zOKajltnMR1vsfA937FX90="],
+      "source": "runtime"
+    }
   }
 }
