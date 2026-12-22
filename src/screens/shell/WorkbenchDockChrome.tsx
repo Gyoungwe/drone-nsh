@@ -42,6 +42,7 @@ export interface WorkbenchDockChromeProps {
   readonly route: ShellRoute;
   readonly inspectorRoute?: ShellRoute;
   readonly activeSessionId?: string | null;
+  readonly stageSessionId?: string | null;
   readonly workspacePath?: string;
   readonly activeSessionCwd?: string;
   readonly isRunning: boolean;
@@ -255,7 +256,7 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
       naturalStageTitle={t(ROUTE_TITLES[props.route])}
       titleOverride={props.resolvePanelTitle?.(tab.panel)}
       menuActions={dockMenuActions()}
-      activeSessionId={props.activeSessionId}
+      activeSessionId={props.stageSessionId ?? props.activeSessionId}
       onMeasureWidth={(w) => tabBarMetrics.recordTabWidth(tab.panel, w)}
     />
   );

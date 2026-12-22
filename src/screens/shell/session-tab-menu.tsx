@@ -121,12 +121,12 @@ export function buildMergedDockTabMenuGroups(
 
   const splitGroup: ContextMenuItemSpec[] = session
     ? [
-        { id: "split-right", label: isZh ? "向右分屏" : "Split Right", disabled: locked, onSelect: () => splitSession(session, "right") },
-        { id: "split-down", label: isZh ? "向下分屏" : "Split Down", disabled: locked, onSelect: () => splitSession(session, "bottom") },
+        { id: "split-right", label: isZh ? "向右分屏" : "Split Right", disabled: locked, onSelect: () => { if (!locked) splitSession(session, "right"); } },
+        { id: "split-down", label: isZh ? "向下分屏" : "Split Down", disabled: locked, onSelect: () => { if (!locked) splitSession(session, "bottom"); } },
       ]
     : [
-        { id: "split-right", label: isZh ? "向右分屏" : "Split Right", disabled: locked, onSelect: () => actions.onSplitPanel(anchorPanel, "horizontal") },
-        { id: "split-down", label: isZh ? "向下分屏" : "Split Down", disabled: locked, onSelect: () => actions.onSplitPanel(anchorPanel, "vertical") },
+        { id: "split-right", label: isZh ? "向右分屏" : "Split Right", disabled: locked, onSelect: () => { if (!locked) actions.onSplitPanel(anchorPanel, "horizontal"); } },
+        { id: "split-down", label: isZh ? "向下分屏" : "Split Down", disabled: locked, onSelect: () => { if (!locked) actions.onSplitPanel(anchorPanel, "vertical"); } },
       ];
 
   const panelsGroup: ContextMenuItemSpec[] = FREE_WORKBENCH_PANELS.map((p) => ({
@@ -150,7 +150,12 @@ export function buildMergedDockTabMenuGroups(
 
   const tabWindowGroup: ContextMenuItemSpec[] = [];
   if (session) {
-    tabWindowGroup.push({ id: `open-window-${session.id}`, label: isZh ? "独立窗口打开" : "Open in New Window", onSelect: () => openInNewWindow(session) });
+    tabWindowGroup.push({
+      id: `open-window-${session.id}`,
+      label: isZh ? "独立窗口打开" : "Open in New Window",
+      disabled: locked,
+      onSelect: () => { if (!locked) openInNewWindow(session); },
+    });
   } else if (panelId !== "stage" && actions.onTearOutPanel && !locked) {
     tabWindowGroup.push({ id: "tear-out", label: isZh ? "独立窗口打开" : "Open in New Window", onSelect: () => actions.onTearOutPanel?.(panelId) });
   }

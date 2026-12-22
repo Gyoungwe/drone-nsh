@@ -45,14 +45,18 @@ function collectTopRowPanels(node: DockNode | null | undefined, out: Set<string>
   collectTopRowPanels(node.children[0], out);
 }
 
-/** Determine which center tab groups occupy the top-left, top-right, and top-row positions. */
+/** Determine which tab groups occupy the top-left, top-right, and top-row positions (respecting open edge docks). */
 export function findCornerTabGroups(layout: DockAreaLayout): DockCornerGroups {
   const topLeftPanels = new Set<string>();
   const topRightPanels = new Set<string>();
   const topRowPanels = new Set<string>();
-  collectLeftMostPanels(layout.center, topLeftPanels);
-  collectRightMostPanels(layout.center, topRightPanels);
+  const leftEdge = layout.left?.open ? layout.left.layout : null;
+  const rightEdge = layout.right?.open ? layout.right.layout : null;
+  collectLeftMostPanels(leftEdge ?? layout.center, topLeftPanels);
+  collectRightMostPanels(rightEdge ?? layout.center, topRightPanels);
+  if (leftEdge) collectTopRowPanels(leftEdge, topRowPanels);
   collectTopRowPanels(layout.center, topRowPanels);
+  if (rightEdge) collectTopRowPanels(rightEdge, topRowPanels);
   return { topLeftPanels, topRightPanels, topRowPanels };
 }
 
@@ -66,7 +70,14 @@ function safeTrafficLightLeftInset(): number {
   }
 }
 
-/** Compute symmetric left/right spacer widths so a Dock tab group sits strictly centered in its card. */
+function finiteNonNegative(value: number | undefined, fallback = 0): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+/**
+ * Compute symmetric left/right spacer widths so a Dock tab group sits strictly centered in its card
+ * while preserving `[◧]` / `[◨]` action button minimum widths even when tabs overflow into scroll.
+ */
 export function computeCenteredTabSlotWidths(input: {
   readonly paneWidth: number;
   readonly tabsWidth: number;
@@ -74,18 +85,23 @@ export function computeCenteredTabSlotWidths(input: {
   readonly minLeft: number;
   readonly minRight: number;
 }): { readonly leftWidth: number; readonly rightWidth: number } {
-  const pad = input.paddingX ?? 8;
-  const inner = Math.max(0, input.paneWidth - pad * 2);
-  if (inner <= 0) return { leftWidth: input.minLeft, rightWidth: input.minRight };
-  const free = Math.max(0, inner - Math.max(0, input.tabsWidth));
-  const half = free / 2;
-  const leftWidth = Math.max(input.minLeft, half);
-  const rightWidth = Math.max(input.minRight, half);
-  if (leftWidth + rightWidth > free) {
-    const clampedLeft = Math.min(input.minLeft, free);
-    const clampedRight = Math.min(input.minRight, Math.max(0, free - clampedLeft));
-    return { leftWidth: Math.floor(clampedLeft), rightWidth: Math.floor(clampedRight) };
+  const pad = finiteNonNegative(input.paddingX, input.paddingX === 0 ? 0 : 8);
+  const paneWidth = finiteNonNegative(input.paneWidth, 0);
+  const tabsWidth = finiteNonNegative(input.tabsWidth, 0);
+  const minLeft = finiteNonNegative(input.minLeft, 0);
+  const minRight = finiteNonNegative(input.minRight, 0);
+  const inner = Math.max(0, paneWidth - pad * 2);
+  if (inner <= 0) return { leftWidth: Math.floor(minLeft), rightWidth: Math.floor(minRight) };
+  if (minLeft + minRight > inner) {
+    const totalMin = minLeft + minRight;
+    const clampedLeft = Math.floor((inner * minLeft) / totalMin);
+    const clampedRight = Math.max(0, Math.floor(inner - clampedLeft));
+    return { leftWidth: clampedLeft, rightWidth: clampedRight };
   }
+  const free = Math.max(0, inner - tabsWidth);
+  const half = free / 2;
+  const leftWidth = Math.max(minLeft, Math.min(half, free - minRight));
+  const rightWidth = Math.max(minRight, free - leftWidth);
   return { leftWidth: Math.floor(leftWidth), rightWidth: Math.floor(rightWidth) };
 }
 
@@ -166,7 +182,7 @@ export function DockTabBarLeadingSlot(props: DockTabBarSlotProps) {
   if (isTerminalPanelKey(props.panel)) {
     const w = () => {
       const paneW = props.metrics.paneWidthOf(props.panel, props.groupPanels);
-      return paneW > 0 ? Math.max(120, paneW - 16) : undefined;
+      return paneW > 0 ? Math.max(0, paneW - 16) : undefined;
     };
     return (
       <View

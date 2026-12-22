@@ -103,12 +103,12 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       previewArtifact: Boolean(props.previewArtifact),
     });
   const desktopInspectorOpen = () =>
-    (isShelfRoute(props.route) && !props.hasCustomInspector) || !inspectorHere()
+    (isShelfRoute(effectiveRoute()) && !props.hasCustomInspector) || !inspectorHere()
       ? false
       : props.inspectorOpen !== undefined
         ? props.inspectorOpen
         : internalInspectorOpen() || Boolean(props.previewArtifact);
-  const hideInspectorToggle = () => props.route === "literature" || (isShelfRoute(props.route) && !props.hasCustomInspector);
+  const hideInspectorToggle = () => effectiveRoute() === "literature" || (isShelfRoute(effectiveRoute()) && !props.hasCustomInspector);
 
   const toggleSidebar = () => {
     if (isCompact()) return mobileSessionsOpen.set(!mobileSessionsOpen());
@@ -184,17 +184,20 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
     isLocked: () => dock.dockLocked(),
     sessions: () => props.sessions,
     activeSessionId: () => props.activeSessionId,
+    route: () => props.route,
     closeDockPanel: dock.closeDockPanel,
     onTearOutPanel: props.onTearOutPanel,
     onFocusSession: props.onFocusDockSession,
+    onClearFocusedSession: props.onClearFocusedSession,
   });
 
   const activeSession = () => props.sessions.find((s) => s.id === props.activeSessionId && !s.archived) ?? null;
+  const focusedOrActiveSession = () => focusedDockState().session ?? activeSession();
   const headerTitle = () =>
     props.route === "conversation" ? sessionTitle(activeSession()?.title ?? t("nav.conversation")) : t(ROUTE_TITLES[props.route]);
   const inspectorMode = (): InspectorMode =>
     props.hasCustomInspector ? "custom" : effectiveRoute() === "knowledge" ? "knowledge" : effectiveRoute() === "projects" ? "projects" : "conversation";
-  const isRunning = () => Boolean(activeSession()?.running);
+  const isRunning = () => Boolean(focusedOrActiveSession()?.running);
 
   const handleSelectSession = (sessionId: string) => {
     restoreStage();
@@ -210,13 +213,20 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
   };
   const handleRouteChange = (next: ShellRoute) => {
     restoreStage();
+    if (next !== "conversation") props.onClearFocusedSession?.();
     if (!isCompact() && collectLayoutPanelKeys(workbenchWindowRegistry.mainLayout()).includes("stage")) {
       workbenchWindowRegistry.setMainLayout(focusPanelKey(workbenchWindowRegistry.mainLayout(), "stage"));
     }
     props.onRouteChange(next);
     if (isCompact()) mobileSessionsOpen.set(false);
   };
-  bindSessionTabPruning(workbenchWindowRegistry, () => props.sessions, () => props.route, isCompact);
+  bindSessionTabPruning(
+    workbenchWindowRegistry,
+    () => props.sessions,
+    () => props.route,
+    isCompact,
+    (prunedId) => { if (props.focusedSessionId === prunedId) props.onClearFocusedSession?.(); },
+  );
 
   const renderSidebar = (inSheet: boolean) => (
     <SidebarPane
@@ -228,7 +238,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       onSelectSession={handleSelectSession} onArchiveSession={props.onArchiveSession}
       onRenameSession={props.onRenameSession} onDeleteSession={props.onDeleteSession}
       onMoveSessionToProject={props.onMoveSessionToProject} onRenameProject={props.onRenameProject}
-      onOpenProjectSpace={(target) => { if (props.onOpenProjectSpace) props.onOpenProjectSpace(target); else props.onRouteChange("projects"); if (isCompact()) mobileSessionsOpen.set(false); }}
+      onOpenProjectSpace={(target) => { restoreStage(); props.onClearFocusedSession?.(); if (props.onOpenProjectSpace) props.onOpenProjectSpace(target); else props.onRouteChange("projects"); if (isCompact()) mobileSessionsOpen.set(false); }}
       onNewProject={props.onNewProject} onOpenCommandPalette={props.onOpenCommandPalette}
       onOpenSettings={() => handleRouteChange("settings")}
       inSheet={inSheet} fillWidth={!inSheet} onCollapseSidebar={inSheet ? undefined : toggleSidebar}
@@ -245,7 +255,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       linkedNotes={props.linkedNotes} matchedMemories={props.matchedMemories} linkedPapers={props.linkedPapers} onSelectLink={props.onSelectLink}
       computeHosts={props.computeHosts} computeJobs={props.computeJobs} sessions={props.sessions} onOpenGlobalCompute={props.onOpenGlobalCompute ?? (() => handleRouteChange("squadron"))} onSendJobToAssistant={props.onSendJobToAssistant} onRefreshCompute={props.onRefreshCompute}
       isRunning={isRunning()}
-      workspacePath={props.route === "conversation" ? workspaceLabel(props.workspacePath || activeSession()?.cwd || "") : (props.workspacePath ?? activeSession()?.cwd)}
+      workspacePath={effectiveRoute() === "conversation" ? workspaceLabel(props.workspacePath || focusedOrActiveSession()?.cwd || "") : (props.workspacePath ?? focusedOrActiveSession()?.cwd)}
       showLegacyMemory={props.showLegacyMemory} memoryItems={props.memoryItems} onSaveMemory={props.onSaveMemory}
       noteContext={props.noteContext} knowledgeDiffText={props.knowledgeDiffText}
       memoryProposals={props.memoryProposals} onResolveMemoryProposal={props.onResolveMemoryProposal}
@@ -306,8 +316,9 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
                 route={props.route}
                 inspectorRoute={effectiveRoute()}
                 activeSessionId={props.focusedSessionId ?? props.activeSessionId}
+                stageSessionId={props.activeSessionId}
                 workspacePath={props.workspacePath}
-                activeSessionCwd={activeSession()?.cwd}
+                activeSessionCwd={focusedOrActiveSession()?.cwd}
                 isRunning={isRunning()}
                 isZh={isZh()}
                 previewArtifact={props.previewArtifact}

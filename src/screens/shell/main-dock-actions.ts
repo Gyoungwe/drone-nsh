@@ -1,13 +1,15 @@
-import { batch, effect } from "nsh";
+import { batch, effect, untracked } from "nsh";
 import type { DockAreaLayout } from "nsh/base";
-import type { SessionSummary } from "../../client/types";
+import type { ProjectSpace, SessionSummary } from "../../client/types";
 import { sessionTitle } from "../conversation/layout";
 import { dropTerminalTabAtEdge, mergeTerminalTabIntoPane, parseTerminalDragId } from "../terminal/terminal-panes";
 import type { DockPanelId } from "./DockLayoutManager";
 import { hasPanelRenderer, isExtraPanelKey } from "./panel-registry";
 import type { SessionSplitDragPayload, SplitEdgeZone } from "./session-split-drag";
-import { dismissStage, isStageDismissed, preserveHiddenStage } from "./stage-dismiss";
+import { filterSessionSummariesForProject } from "./session-tab-menu";
+import { dismissStage, isStageDismissed, preserveHiddenStage, restoreStage } from "./stage-dismiss";
 import {
+  collectActiveLayoutPanelKeys,
   collectLayoutPanelKeys,
   focusPanelKey,
   hasSessionPanelKeys,
@@ -19,10 +21,14 @@ import {
 import type { WorkbenchWindowRegistry } from "./workbench-window-registry";
 import { createMainDockOutsideDropHandler } from "./WorkbenchDockChrome";
 
-/** The session a newly displayed pane tab shows: `session:<id>` → id, `stage` → the active session. */
-export function sessionIdForActivatedPanel(panel: string, activeSessionId: string | null | undefined): string | null {
+/** The session a newly displayed pane tab shows: `session:<id>` → id, `stage` → active session only on conversation route. */
+export function sessionIdForActivatedPanel(
+  panel: string,
+  activeSessionId: string | null | undefined,
+  route = "conversation",
+): string | null {
   if (panel.startsWith("session:")) return panel.slice("session:".length) || null;
-  if (panel === "stage") return activeSessionId ?? null;
+  if (panel === "stage") return route === "conversation" ? (activeSessionId ?? null) : null;
   return null;
 }
 
@@ -103,7 +109,7 @@ export function routeSessionSelection(opts: {
   if (opts.compact) opts.onCloseMobileSheet?.();
 }
 
-/** Resolve the effective route/session for the `[◨]` inspector toggle across Dock session tabs. */
+/** Resolve the effective route/session for `[◨]` & inspector across actively displayed Dock session tabs. */
 export function resolveFocusedDockSession(input: {
   readonly layout: ReturnType<WorkbenchWindowRegistry["mainLayout"]>;
   readonly route: string;
@@ -111,37 +117,91 @@ export function resolveFocusedDockSession(input: {
   readonly activeSessionId?: string | null;
   readonly focusedSessionId?: string | null;
 }): { readonly effectiveRoute: string; readonly session: SessionSummary | null } {
-  const hasTab =
-    hasSessionPanelKeys(input.layout) &&
-    Boolean(input.focusedSessionId && collectLayoutPanelKeys(input.layout).includes(`session:${input.focusedSessionId}`));
-  const targetId = input.focusedSessionId || input.activeSessionId;
-  const session = targetId ? input.sessions.find((s) => s.id === targetId && !s.archived) ?? null : null;
-  return { effectiveRoute: hasTab ? "conversation" : input.route, session };
+  const activeKeys = hasSessionPanelKeys(input.layout) ? collectActiveLayoutPanelKeys(input.layout) : [];
+  const focusedKey = input.focusedSessionId ? `session:${input.focusedSessionId}` : "";
+  const hasActiveSessionTab = Boolean(focusedKey && activeKeys.includes(focusedKey));
+  const focusedSession = hasActiveSessionTab
+    ? input.sessions.find((s) => s.id === input.focusedSessionId && !s.archived) ?? null
+    : null;
+  if (focusedSession) {
+    return { effectiveRoute: "conversation", session: focusedSession };
+  }
+  const stageSession =
+    input.route === "conversation" && input.activeSessionId
+      ? input.sessions.find((s) => s.id === input.activeSessionId && !s.archived) ?? null
+      : null;
+  return { effectiveRoute: input.route, session: stageSession };
 }
 
-/** Close zombie `session:<id>` tabs when archived/deleted and focus `stage` on non-conversation route changes. */
+/**
+ * Item #562 project isolation for main Dock session tabs:
+ * When switching/opening a project (or clearing cwd to empty), close all main-window `session:<id>`
+ * tabs outside the target project scope (fail-closed on empty cwd) and restore + focus `stage`.
+ */
+export function pruneCrossProjectSessionTabs(
+  registry: WorkbenchWindowRegistry,
+  targetCwd: string | undefined,
+  sessions: readonly SessionSummary[],
+  projects: readonly ProjectSpace[] = [],
+): number {
+  const allowed = new Set(filterSessionSummariesForProject(sessions, targetCwd, projects).map((s) => s.id));
+  let closed = 0;
+  batch(() => {
+    for (const key of collectLayoutPanelKeys(registry.mainLayout())) {
+      if (!key.startsWith("session:")) continue;
+      const sid = key.slice("session:".length);
+      if (!sid.startsWith("optimistic-") && !allowed.has(sid)) {
+        registry.closePanel(key);
+        closed += 1;
+      }
+    }
+    restoreStage();
+    const layout = registry.mainLayout();
+    if (collectLayoutPanelKeys(layout).includes("stage")) {
+      registry.setMainLayout(focusPanelKey(layout, "stage"));
+    }
+  });
+  return closed;
+}
+
+/** Close zombie `session:<id>` tabs across all windows when archived/deleted and focus `stage` on route changes. */
 export function bindSessionTabPruning(
   registry: WorkbenchWindowRegistry,
   sessions: () => readonly SessionSummary[],
   route: () => string,
   isCompact: () => boolean,
+  onPrunedSession?: (sessionId: string) => void,
 ): void {
+  let hadSessions = false;
   effect(() => {
     const list = sessions();
-    if (list.length === 0) return;
+    if (list.length > 0) hadSessions = true;
+    else if (!hadSessions) return;
     const alive = new Set(list.filter((s) => !s.archived).map((s) => s.id));
-    for (const key of collectLayoutPanelKeys(registry.mainLayout())) {
-      if (!key.startsWith("session:")) continue;
-      const sid = key.slice("session:".length);
-      if (!sid.startsWith("optimistic-") && !alive.has(sid)) registry.closePanel(key);
-    }
+    untracked(() => {
+      const toClose: string[] = [];
+      for (const key of registry.panelOwnerMap().keys()) {
+        if (!key.startsWith("session:")) continue;
+        const sid = key.slice("session:".length);
+        if (!sid.startsWith("optimistic-") && !alive.has(sid)) toClose.push(key);
+      }
+      if (toClose.length === 0) return;
+      batch(() => {
+        for (const key of toClose) {
+          registry.closePanel(key);
+          onPrunedSession?.(key.slice("session:".length));
+        }
+      });
+    });
   });
   let lastRoute: string | null = null;
   effect(() => {
     const next = route();
     if (lastRoute !== null && next !== lastRoute && next !== "conversation" && !isCompact()) {
-      const layout = registry.mainLayout();
-      if (collectLayoutPanelKeys(layout).includes("stage")) registry.setMainLayout(focusPanelKey(layout, "stage"));
+      untracked(() => {
+        const layout = registry.mainLayout();
+        if (collectLayoutPanelKeys(layout).includes("stage")) registry.setMainLayout(focusPanelKey(layout, "stage"));
+      });
     }
     lastRoute = next;
   });
@@ -194,10 +254,13 @@ export interface MainDockActionsOptions {
   readonly isLocked: () => boolean;
   readonly sessions: () => readonly { readonly id: string; readonly title: string }[];
   readonly activeSessionId: () => string | null | undefined;
+  readonly route?: () => string;
   readonly closeDockPanel: (panel: DockPanelId) => void;
   readonly onTearOutPanel?: (panel: DockPanelId, screenPoint: { x: number; y: number } | null) => void;
   /** Focus a session shown in a pane: the inspector and project folder follow it. */
   readonly onFocusSession?: (sessionId: string) => void;
+  /** Clear focused session when a non-session tab activates or the last session tab closes. */
+  readonly onClearFocusedSession?: () => void;
 }
 
 /** Main-window DockArea actions (titles, tear-out, close, registry panels, session split/merge, focus). */
@@ -227,6 +290,17 @@ export function createMainDockActions(opts: MainDockActionsOptions) {
       if (panelKey === "stage") return void (!opts.isLocked() && dismissStage(registry.mainLayout()));
       registry.closePanel(panelKey);
       if (!isExtraPanelKey(panelKey)) opts.closeDockPanel(panelKey as DockPanelId);
+      if (panelKey.startsWith("session:")) {
+        const activeKeys = collectActiveLayoutPanelKeys(registry.mainLayout());
+        const nextSessionKey = activeKeys.find((k) => k.startsWith("session:"));
+        if (nextSessionKey) {
+          opts.onFocusSession?.(nextSessionKey.slice("session:".length));
+        } else if (activeKeys.includes("stage") && (opts.route?.() ?? "conversation") === "conversation" && opts.activeSessionId()) {
+          opts.onFocusSession?.(opts.activeSessionId()!);
+        } else {
+          opts.onClearFocusedSession?.();
+        }
+      }
     },
     /** Open a first-class registry panel (`swarm`, `settings`…) as a live split, or focus it where it lives. */
     openRegistryPanel: (panelKey: string) => {
@@ -243,8 +317,9 @@ export function createMainDockActions(opts: MainDockActionsOptions) {
       if (mergeSessionIntoMainPane(registry, payload.sessionId, payload.title, anchor)) opts.onFocusSession?.(payload.sessionId);
     },
     panelActivated: (panel: string) => {
-      const sid = sessionIdForActivatedPanel(panel, opts.activeSessionId());
+      const sid = sessionIdForActivatedPanel(panel, opts.activeSessionId(), opts.route?.() ?? "conversation");
       if (sid) opts.onFocusSession?.(sid);
+      else opts.onClearFocusedSession?.();
     },
   };
 }

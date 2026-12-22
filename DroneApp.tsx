@@ -1,7 +1,7 @@
 import { computed, signal, effect, keymap, View, windowSize } from "nsh";
 import { ArtifactPreviewSlot, createDroneApp, registerDesktopChrome } from "./src/app";
 import { registerDesktopIntegration } from "./src/app/desktop-integration";
-import { focusStageRoute, openSessionInDockOrRoute, registerDroneDockPanels } from "./src/app/DockPanelRegistry";
+import { focusStageRoute, isFocusedDockConversation, openSessionInDockOrRoute, registerDroneDockPanels } from "./src/app/DockPanelRegistry";
 import { CustomInspectorSlotHost, DroneAppMainStage, DroneAppStatusBanners } from "./src/app/DroneAppMainStage";
 import {
   closeAllTearOffWindows,
@@ -182,7 +182,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     onToggleCommandPalette: () => app.toggleCommandPalette(),
     onToggleSidebar: () => app.sidebarOpen.update((v) => !v),
     onToggleInspector: () => {
-      if (app.route() === "settings" && !app.customInspector()) return;
+      if (app.route() === "settings" && !app.customInspector() && !isFocusedDockConversation(app)) return;
       setInspectorOpen(!app.inspectorOpen());
     },
     onToggleTerminal: () => { runWorkbenchCommand("terminal"); },
@@ -238,8 +238,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           onNewSession={() => { void app.createNewSession(); }}
           onNewSessionInProject={(cwd) => { void app.createNewSessionInProject(cwd); }}
           onSelectSession={(id) => { app.focusSession(id); windowRouting.revealSession(id); }}
-          onSelectSessionTab={(id) => { app.focusSession(id); app.openSession(id, { keepRoute: app.route() !== "conversation" }); }}
-          onFocusDockSession={app.focusSession}
+          onSelectSessionTab={(id) => { app.openSession(id, { keepRoute: app.route() !== "conversation" }); app.focusSession(id); }}
+          onFocusDockSession={app.focusSession} onClearFocusedSession={() => app.focusSession(null)}
           onArchiveSession={(id) => { void app.archiveSession(id); }}
           onRenameSession={(id, title) => { void app.renameSession(id, title); }}
           onDeleteSession={(id) => { void app.deleteSession(id); }}
@@ -267,8 +267,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           onCloseArtifactPreview={app.closeArtifactPreview} hasCustomInspector={hasCustomInspector()}
           customInspectorSlot={hasCustomInspector() ? <CustomInspectorSlotHost app={app} /> : undefined}
           sidebarOpen={app.sidebarOpen()} onSidebarOpenChange={(open) => app.sidebarOpen.set(open)}
-          inspectorOpen={app.inspectorOpen() && (app.route() !== "settings" || Boolean(app.customInspector())) &&
-            (app.route() !== "knowledge" || pendingProposalsCount() > 0 || knowledgeRailForced() || Boolean(app.proposalError()))}
+          inspectorOpen={app.inspectorOpen() && (isFocusedDockConversation(app) || ((app.route() !== "settings" || Boolean(app.customInspector())) &&
+            (app.route() !== "knowledge" || pendingProposalsCount() > 0 || knowledgeRailForced() || Boolean(app.proposalError()))))}
           onInspectorOpenChange={setInspectorOpen} terminalOpen={terminalOpen()}
           onTerminalOpenChange={(open) => terminalOpen.set(open)}
           onDockPanelsChange={syncDockPanels} onDockPanelWidthsChange={(widths) => dockPanelWidths.set(widths)}

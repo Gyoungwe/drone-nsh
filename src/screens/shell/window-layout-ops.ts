@@ -47,6 +47,27 @@ export function collectLayoutPanelKeys(layout: DockAreaLayout | null | undefined
   return keys;
 }
 
+function collectActiveNodePanelKeys(node: DockNode | null | undefined): string[] {
+  if (!node) return [];
+  if (node.type === "tabs") {
+    if (node.panels.length === 0) return [];
+    const idx = Math.min(Math.max(0, node.activeIndex ?? 0), node.panels.length - 1);
+    const active = node.panels[idx];
+    return active ? [active] : [];
+  }
+  return node.children.flatMap((c) => collectActiveNodePanelKeys(c));
+}
+
+/** Active (currently displayed) panel keys across center and open edge docks. */
+export function collectActiveLayoutPanelKeys(layout: DockAreaLayout | null | undefined): string[] {
+  if (!layout) return [];
+  const keys = collectActiveNodePanelKeys(layout.center);
+  for (const edge of EDGES) {
+    if (layout[edge]?.open) keys.push(...collectActiveNodePanelKeys(layout[edge]?.layout));
+  }
+  return keys;
+}
+
 export function layoutHasPanelKey(layout: DockAreaLayout | null | undefined, key: string): boolean {
   return collectLayoutPanelKeys(layout).includes(key);
 }

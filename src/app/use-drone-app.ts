@@ -196,12 +196,15 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   const focusedSessionId = signal<string | null>(null);
+  let onProjectSwitchHook: ((nextCwd: string) => void) | undefined;
   const sync = createAppClientSync(state);
   const knowledgeInspector = createAppKnowledgeInspector(state, sync);
   const sessionActions = createAppSessionActions(state, sync, {
     closeArtifactPreview: knowledgeInspector.closeArtifactPreview,
     invalidateArtifactPreview: knowledgeInspector.invalidateArtifactPreview,
     onDetachSession: () => focusedSessionId.set(null),
+    onProjectSwitch: (nextCwd) => onProjectSwitchHook?.(nextCwd),
+    onSessionRemoved: (id) => { if (focusedSessionId() === id) focusedSessionId.set(null); },
   });
   const statusBar = createAppStatusBar(state, sync, {
     setRoute: sessionActions.setRoute,
@@ -265,9 +268,23 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     });
   });
   /** Focus a session shown side by side (dock panel, own window): inspector + project follow it. */
-  const focusSession = (sessionId: string) => {
-    focusedSessionId.set(sessionId);
+  const focusSession = (sessionId: string | null) => {
+    if (!sessionId) { focusedSessionId.set(null); return; }
+    const found = sessions().find((s) => s.id === sessionId);
+    const switching = route() !== "conversation" && activeSessionId() !== sessionId;
+    batch(() => {
+      focusedSessionId.set(sessionId);
+      if (switching) {
+        lastActiveSessionId = sessionId;
+        activeSessionId.set(sessionId);
+        stageSummary.set(undefined);
+        todos.set([]);
+        contextUsage.set(sync.createEmptyContextUsage(models(), found?.model || selectedModelId()));
+        if (found) activeBot.set(found.botId);
+      }
+    });
     syncWorkspaceToSession(sessionId);
+    if (switching) void sync.refreshSessionContext(sessionId, client());
   };
 
   void sync.mountClient(true);
@@ -336,6 +353,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     openConversation: sessionActions.openConversation,
     openSession: sessionActions.openSession,
     focusSession,
+    setProjectSwitchHook: (fn: ((nextCwd: string) => void) | undefined) => { onProjectSwitchHook = fn; },
     openSquadron: sessionActions.openSquadron,
     openSettings: sessionActions.openSettings,
     createNewSession: sessionActions.createNewSession,
@@ -367,29 +385,15 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     openFilePreview: knowledgeInspector.openFilePreview,
     listWorkspaceSubdir: sessionActions.listWorkspaceSubdir,
     openAttachmentPreview: knowledgeInspector.openAttachmentPreview,
-    closeArtifactPreview: knowledgeInspector.closeArtifactPreview,
-    openBotDocEditor: knowledgeInspector.openBotDocEditor,
-    saveBotDoc: knowledgeInspector.saveBotDoc,
-    chatWithBot: sessionActions.chatWithBot,
-    openJobLogInspector: knowledgeInspector.openJobLogInspector,
-    inspectJobById,
-    openSkillPreview: knowledgeInspector.openSkillPreview,
+    closeArtifactPreview: knowledgeInspector.closeArtifactPreview, openBotDocEditor: knowledgeInspector.openBotDocEditor, saveBotDoc: knowledgeInspector.saveBotDoc,
+    chatWithBot: sessionActions.chatWithBot, openJobLogInspector: knowledgeInspector.openJobLogInspector, inspectJobById, openSkillPreview: knowledgeInspector.openSkillPreview,
     openGovernanceInspector: (onChanged?: () => void) => {
       if (botDocClosingBlocked()) return;
-      batch(() => {
-        previewArtifact.set(null);
-        customInspector.set({ kind: "governance", onChanged });
-        inspectorOpen.set(true);
-      });
+      batch(() => { previewArtifact.set(null); customInspector.set({ kind: "governance", onChanged }); inspectorOpen.set(true); });
     },
     closeCustomInspector: knowledgeInspector.closeCustomInspector,
-    openCommandPalette: () => commandOpen.set(true),
-    closeCommandPalette: () => commandOpen.set(false),
-    toggleCommandPalette: () => commandOpen.update((v) => !v),
-    reconnect: sync.reconnect,
-    applyLanguage: statusBar.applyLanguage,
-    toggleLanguage: statusBar.toggleLanguage,
-    dispose: sync.dispose,
+    openCommandPalette: () => commandOpen.set(true), closeCommandPalette: () => commandOpen.set(false), toggleCommandPalette: () => commandOpen.update((v) => !v),
+    reconnect: sync.reconnect, applyLanguage: statusBar.applyLanguage, toggleLanguage: statusBar.toggleLanguage, dispose: sync.dispose,
   };
 }
 

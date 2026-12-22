@@ -23,6 +23,8 @@ export function createAppSessionActions(
     readonly closeArtifactPreview: () => void;
     readonly invalidateArtifactPreview: () => void;
     readonly onDetachSession?: () => void;
+    readonly onProjectSwitch?: (nextCwd: string) => void;
+    readonly onSessionRemoved?: (sessionId: string) => void;
   },
 ) {
   const firstTurns = new Map<string, ResearchComposerSubmitPayload>();
@@ -163,6 +165,7 @@ export function createAppSessionActions(
       }
       if (!cwd.trim()) { state.workspaceFiles.set([]); if (state.previewArtifact()) deps.closeArtifactPreview(); }
     });
+    if (changed || options?.detachEvenIfSameCwd || !cwd.trim()) deps.onProjectSwitch?.(cwd);
     void sync.refreshWorkspaceFiles(cwd, cur);
     void sync.refreshSessionsList(cur);
   };
@@ -241,6 +244,7 @@ export function createAppSessionActions(
       selectProjectCwd(nextCwd, { detachEvenIfSameCwd: true });
     } else {
       batch(clearActiveSessionState);
+      deps.onProjectSwitch?.("");
     }
     setRoute("projects");
   };
@@ -261,6 +265,8 @@ export function createAppSessionActions(
       if (state.activeSessionId() === sessionId) {
         clearActiveSessionState();
         if (state.route() === "conversation") applyRouteAndInspectorDefault("home");
+      } else {
+        deps.onSessionRemoved?.(sessionId);
       }
     });
   };
@@ -299,6 +305,8 @@ export function createAppSessionActions(
       if (state.activeSessionId() === sessionId) {
         clearActiveSessionState();
         if (state.route() === "conversation") applyRouteAndInspectorDefault("home");
+      } else {
+        deps.onSessionRemoved?.(sessionId);
       }
     });
     void sync.refreshSessionsList(cur);
