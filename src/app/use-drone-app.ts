@@ -287,6 +287,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     updateAssistance,
     fastBrainLatencyMs,
     accountQuota,
+    setAccountQuota: sync.setAccountQuota,
     loggedInAccountLabel,
     submittingHome,
     sidebarOpen,

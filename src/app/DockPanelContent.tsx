@@ -191,7 +191,8 @@ export function DockRegistryPanelContent(props: {
           onFastBrainChange={app.updateAssistance}
           onDefaultModelChange={app.selectModel}
           onModelsChanged={app.handleModelsChanged}
-          onQuotaChange={(q) => app.accountQuota.set(q)}
+          onQuotaChange={(q) => app.setAccountQuota(q)}
+          onAccountLabelChange={(label) => app.loggedInAccountLabel.set(label)}
           onPreviewSkill={app.openSkillPreview}
           onOpenGovernance={app.openGovernanceInspector}
           activeProjectCwd={app.activeCwd()}

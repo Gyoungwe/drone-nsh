@@ -4,23 +4,11 @@ import {
   type ContextUsageSnapshot,
   type DroneClient,
   type DroneEvent,
-  type ModelInfo,
   type SessionTodoItem,
 } from "../client";
-import {
-  connectedModels,
-  DEFAULT_CONTEXT_WINDOW,
-  resolveModelContextWindow,
-  withContextWindow,
-} from "../client/model-options";
 import { taskLabel } from "../i18n/feedback";
-import {
-  classifyFailure,
-  extractLoggedInAccountLabel,
-  mapSessionTodos,
-  pickEnabledModelId,
-  type DroneAppState,
-} from "./app-helpers";
+import { classifyFailure, mapSessionTodos, type DroneAppState } from "./app-helpers";
+import { createAuthAndModelSync } from "./auth-sync";
 import { hydrateAppClient } from "./hydrate-app-client";
 import { isOptimisticSessionId } from "./optimistic-session";
 import {
@@ -39,12 +27,12 @@ export function createAppClientSync(state: DroneAppState) {
   let retryTimer: number | undefined;
   let retryDelay = 2000;
   let pendingClient: DroneClient | undefined;
-  let modelsRefreshSeq = 0;
   let lastContextRefreshSessionId: string | null = null;
   let lastContextRefreshAt = 0;
   let contextRefreshInFlightSessionId: string | null = null;
   let streamDeltaContextRefreshedFor: string | null = null;
   const runningTracker = createSessionRunningTracker();
+  const authSync = createAuthAndModelSync(state, () => disposed);
 
   const markSessionRunning = (sessionId: string, running: boolean, messageId?: string) => {
     const prev = state.sessions(),
@@ -62,7 +50,6 @@ export function createAppClientSync(state: DroneAppState) {
     const wasReady = state.connectionState() === "connected";
     state.connectionState.set("disconnected");
     state.trustRequests.set([]);
-    // Keep one stable message during retries. Never pass native errors to the UI.
     if (!state.backendIssue()) state.backendIssue.set(classifyFailure(reason, wasReady));
     if (retryTimer !== undefined) return;
     retryTimer = setTimeout(() => {
@@ -94,34 +81,11 @@ export function createAppClientSync(state: DroneAppState) {
       () => state.activeCwd() === cwd,
     );
 
-  const resolveCurrentContextWindow = (
-    modelList: readonly ModelInfo[] = state.models(),
-    modelRefOrId: string = state.selectedModelId(),
-  ): number => resolveModelContextWindow(modelList, modelRefOrId) ?? DEFAULT_CONTEXT_WINDOW;
-
-  const createEmptyContextUsage = (
-    modelList: readonly ModelInfo[] = state.models(),
-    modelRefOrId: string = state.selectedModelId(),
-  ): ContextUsageSnapshot => ({
-    usedTokens: 0,
-    maxTokens: resolveCurrentContextWindow(modelList, modelRefOrId),
-    ratio: 0,
-  });
-
-  const normalizeAppContextUsage = (
-    usage: ContextUsageSnapshot,
-    modelList: readonly ModelInfo[] = state.models(),
-    modelRefOrId: string = state.selectedModelId(),
-  ): ContextUsageSnapshot => {
-    if (Number.isFinite(usage.maxTokens) && usage.maxTokens > 0) return usage;
-    return withContextWindow(usage, resolveCurrentContextWindow(modelList, modelRefOrId));
-  };
-
   const refreshSessionContext = (sessionId: string, activeClient: DroneClient) =>
     refreshIfCurrent(
       activeClient,
       () => activeClient.sessions.contextUsage(sessionId),
-      (usage) => state.contextUsage.set(normalizeAppContextUsage(usage)),
+      (usage) => state.contextUsage.set(authSync.normalizeAppContextUsage(usage)),
       () => state.activeSessionId() === sessionId,
     );
 
@@ -152,7 +116,7 @@ export function createAppClientSync(state: DroneAppState) {
 
   const syncContextUsage = (sessionId: string, usage: ContextUsageSnapshot) => {
     if (state.activeSessionId() === sessionId) {
-      state.contextUsage.set(normalizeAppContextUsage(usage));
+      state.contextUsage.set(authSync.normalizeAppContextUsage(usage));
     }
   };
 
@@ -197,39 +161,6 @@ export function createAppClientSync(state: DroneAppState) {
       (list) => state.knowledgeProposals.set(list),
     );
 
-  const refreshModels = async (activeClient: DroneClient) => {
-    const reqSeq = ++modelsRefreshSeq;
-    try {
-      const [rawModels, providers, settingsSnap] = await Promise.all([
-        activeClient.settings.listModels().catch(() => null),
-        activeClient.settings.listProviders().catch(() => null),
-        activeClient.settings.get().catch(() => null),
-      ]);
-      if (state.client() !== activeClient || reqSeq !== modelsRefreshSeq || !rawModels || !providers) {
-        return;
-      }
-      const modelList = connectedModels(rawModels, providers);
-      const oauthAccount = extractLoggedInAccountLabel(providers);
-      batch(() => {
-        state.models.set(modelList);
-        state.loggedInAccountLabel.set(oauthAccount);
-        const preferred = state.selectedModelId() || settingsSnap?.defaultModel || "";
-        const nextModelId = pickEnabledModelId(modelList, preferred);
-        state.selectedModelId.set(nextModelId);
-        const configuredWindow = resolveModelContextWindow(modelList, nextModelId);
-        if (
-          configuredWindow !== undefined &&
-          state.contextUsage().usedTokens === 0 &&
-          !state.contextUsage().breakdown
-        ) {
-          state.contextUsage.set(withContextWindow(state.contextUsage(), configuredWindow));
-        }
-      });
-    } catch {
-      // Keep the last snapshot on transient read errors.
-    }
-  };
-
   const handleClientEvent = (activeClient: DroneClient, event: DroneEvent) => {
     if (state.client() !== activeClient) return;
 
@@ -260,16 +191,12 @@ export function createAppClientSync(state: DroneAppState) {
         }
         break;
       }
-
       case "stream_delta": {
         if (event.sessionId === state.activeSessionId() && Array.isArray(event.todos)) {
           state.todos.set(mapSessionTodos(event.todos));
         }
         const nextRunning = streamDeltaRunningUpdate(event);
         if (event.done) {
-          // Capture token before recording done=false so a sessions.list() response
-          // snapped in the backend's post-agent_end / pre-agent_settled window cannot
-          // overwrite this session back to running=true.
           const token = runningTracker.beginRefresh();
           if (nextRunning !== null) markSessionRunning(event.sessionId, nextRunning, event.messageId);
           if (streamDeltaContextRefreshedFor === event.sessionId) {
@@ -294,7 +221,6 @@ export function createAppClientSync(state: DroneAppState) {
         }
         break;
       }
-
       case "job_updated": {
         const updated = event.job;
         state.jobs.update((list) => {
@@ -305,7 +231,9 @@ export function createAppClientSync(state: DroneAppState) {
         });
         break;
       }
-
+      case "auth_changed":
+        authSync.handleAuthChanged(activeClient);
+        break;
       default:
         break;
     }
@@ -322,7 +250,6 @@ export function createAppClientSync(state: DroneAppState) {
       unsubscribeEvents();
       unsubscribeEvents = null;
     }
-
     if (!isInitialBoot) {
       try {
         prev.disconnect();
@@ -364,8 +291,10 @@ export function createAppClientSync(state: DroneAppState) {
         nextClient,
         isCurrent: () => seq === connectSeq && state.connectionState() === "connected",
         initialRevision: state.getAssistanceRevision(),
-        initialModelsSeq: ++modelsRefreshSeq,
-        getModelsRefreshSeq: () => modelsRefreshSeq,
+        initialModelsSeq: authSync.nextModelsSeq(),
+        getModelsRefreshSeq: authSync.getModelsRefreshSeq,
+        initialQuotaSeq: authSync.nextQuotaSeq(),
+        getQuotaRefreshSeq: authSync.getQuotaRefreshSeq,
         commitSessionsList: (list) => {
           const merged = runningTracker.commitRefresh(hydrateSessionsToken, list);
           return merged ? preserveOptimistic(merged) : null;
@@ -376,7 +305,6 @@ export function createAppClientSync(state: DroneAppState) {
     } catch (err) {
       if (seq !== connectSeq) return;
       pendingClient = undefined;
-      // A rejected data request does not mean the workspace is offline.
       if (state.connectionState() !== "connected") {
         reportFailure(err instanceof Error ? err.message : "");
       }
@@ -408,23 +336,23 @@ export function createAppClientSync(state: DroneAppState) {
   return {
     refreshIfCurrent,
     refreshWorkspaceFiles,
-    createEmptyContextUsage,
+    createEmptyContextUsage: authSync.createEmptyContextUsage,
     refreshSessionContext,
     syncContextUsage,
     syncSessionTodos,
     refreshActiveContext,
     refreshSessionsList,
     refreshKnowledgeProposals,
-    refreshModels,
+    refreshModels: authSync.refreshModels,
+    refreshQuota: authSync.refreshQuota,
+    setAccountQuota: authSync.setAccountQuota,
     mountClient,
     reconnect,
     dispose,
     resetStreamContextFlag: () => {
       streamDeltaContextRefreshedFor = null;
     },
-    bumpModelsRefreshSeq: () => {
-      modelsRefreshSeq += 1;
-    },
+    bumpModelsRefreshSeq: authSync.bumpModelsRefreshSeq,
   };
 }
 

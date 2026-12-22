@@ -2586,13 +2586,18 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
             models[mIdx] = { ...models[mIdx]!, enabled: true };
           }
         }
+        emit({ type: "auth_changed", provider: id, action: "login" });
         return { ...updated, ok: true, accountHint };
       },
       async logoutProvider(id) {
         const i = providers.findIndex(p => p.provider === id);
         if (i < 0) throw new Error("Unknown provider");
         providers[i] = { ...providers[i]!, connected: false, accountHint: undefined };
+        emit({ type: "auth_changed", provider: id, action: "logout" });
         return providers.map(p => ({ ...p }));
+      },
+      async accountQuota(_force) {
+        return { ...INITIAL_ACCOUNT_QUOTA };
       },
       async configureModel(ref, patch) {
         const i = models.findIndex(m => m.provider + "/" + m.id === ref);
@@ -3460,7 +3465,7 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return [];
       },
 
-      async quota() {
+      async quota(_force) {
         return { ...INITIAL_ACCOUNT_QUOTA };
       },
     },

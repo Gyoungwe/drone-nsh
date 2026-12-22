@@ -736,6 +736,11 @@ export type DroneEvent =
 	| { type: "access_mode"; mode: MobileAccessMode }
 	| { type: "local_laya_progress"; status: LocalLayaStatusView }
 	| { type: "subagent_handoff"; sessionId: string; handoff: SubagentHandoffSnapshot }
+	| {
+			readonly type: "auth_changed";
+			readonly provider?: string;
+			readonly action: "login" | "logout" | "sync";
+	  }
 	| ResearchPlanUpdatedEvent
 	| UpdateProgressEvent;
 

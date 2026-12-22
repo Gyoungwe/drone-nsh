@@ -11,14 +11,15 @@ import type {
   SkillCatalogEntry,
 } from "../../client";
 import { connectedModels } from "../../client/model-options";
+import { extractLoggedInAccountLabel } from "../../app/app-helpers";
 import { settingsTabToUsageKey, trackUsageEvent } from "../../lib/usage-telemetry";
 import { InlineBanner, InsetScrollArea } from "../../primitives";
 import { palette } from "../../theme";
 import { isCompactWidth, PAGE } from "../../theme/page";
 import { AboutSection } from "./AboutSection";
 import { AppearanceSection } from "./AppearanceSection";
+import { formatAuthErrorMessage, hasConnectedOAuthProvider } from "./auth-helpers";
 import {
-  extractErrorMessage,
   normalizeSettingsTab,
   validateWebdavUrl,
   type SettingsDomainId,
@@ -45,6 +46,8 @@ export interface ExtensionsSettingsScreenProps {
   onModelsChanged?: (models: ModelInfo[]) => void;
   /** Fired after a quota refresh so the status bar shows the same numbers. */
   onQuotaChange?: (quota: AccountQuotaSnapshot | null) => void;
+  /** Fired immediately after login/logout so the status bar account label updates without delay. */
+  onAccountLabelChange?: (label: string) => void;
   onPreviewSkill?: (skill: SkillCatalogEntry) => void;
   onOpenGovernance?: (onChanged: () => void) => void;
   onOpenMobilePreview?: () => void;
@@ -92,11 +95,12 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
 
   const reportLoadFailure = (err: unknown) => {
     lastFetchedAt = 0;
-    loadError.set(extractErrorMessage(err, "部分设置数据读取失败，请检查后台连接。", "Some settings failed to load."));
+    loadError.set(formatAuthErrorMessage(err, "部分设置数据读取失败，请检查后台连接。", "Some settings failed to load."));
   };
 
   let lastFetchedAt = 0, lastFetchedKey = "";
   let lastFetchedClient: DroneClient | null = null;
+  let quotaSeq = 0;
   effect(() => {
     if (props.connectionState !== "connected") { lastFetchedAt = 0; return; }
     if (props.active === false) return;
@@ -129,14 +133,15 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
     // Subscription quota is optional (unavailable on pure API-key setups such as DeepSeek).
     // Never surface quota unavailability as a top-level red error banner.
     if (client.statusBar?.quota) {
+      const reqSeq = ++quotaSeq;
       void client.statusBar.quota().then(
         (q) => {
-          if (cancelled) return;
+          if (cancelled || reqSeq !== quotaSeq) return;
           quota.set(q);
           quotaUpdatedAt.set(Date.now());
         },
         () => {
-          if (!cancelled) quota.set(null);
+          if (!cancelled && reqSeq === quotaSeq) quota.set(null);
         },
       );
     }
@@ -166,13 +171,32 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
   });
 
   /** Re-reads subscription quota from the host; throws so the caller can show an inline failure. */
-  const refreshQuota = async (): Promise<void> => {
+  const refreshQuota = async (force = false): Promise<void> => {
     const read = props.client.statusBar?.quota;
     if (!read) throw new Error("quota unavailable");
-    const next = await read.call(props.client.statusBar);
+    const reqSeq = ++quotaSeq;
+    const next = await read.call(props.client.statusBar, force ? true : undefined);
+    if (reqSeq !== quotaSeq) return;
     quota.set(next);
     quotaUpdatedAt.set(Date.now());
     props.onQuotaChange?.(next);
+  };
+
+  const handleAuthChanged = (nextProviders: ProviderAuthInfo[], _action: "login" | "logout") => {
+    props.onAccountLabelChange?.(extractLoggedInAccountLabel(nextProviders));
+    if (!hasConnectedOAuthProvider(nextProviders)) {
+      quotaSeq += 1;
+      quota.set(null);
+      quotaUpdatedAt.set(null);
+      props.onQuotaChange?.(null);
+      void props.client.statusBar?.quota?.(true)?.catch?.(() => {});
+      return;
+    }
+    void refreshQuota(true).catch(() => {
+      quota.set(null);
+      quotaUpdatedAt.set(null);
+      props.onQuotaChange?.(null);
+    });
   };
 
   const handleModelsChanged = (next: ModelInfo[]) => {
@@ -226,7 +250,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
           client={props.client}
           quota={quota()}
           quotaUpdatedAt={quotaUpdatedAt()}
-          onRefreshQuota={refreshQuota}
+          onRefreshQuota={() => refreshQuota(true)}
           providers={providers()}
           models={models()}
           defaultModel={defaultModel()}
@@ -234,6 +258,7 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
           searchQuery={searchQuery()}
           onProvidersChange={handleProvidersChanged}
           onModelsChange={handleModelsChanged}
+          onAuthChanged={handleAuthChanged}
           onDefaultModelChange={(ref) => {
             defaultModel.set(ref);
             props.onDefaultModelChange?.(ref);
