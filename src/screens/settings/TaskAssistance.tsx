@@ -38,6 +38,7 @@ export function TaskAssistance(props: {
   const layaError = signal<string | null>(null);
   const retry = signal(0);
   let generation = 0;
+  let initialized = false;
 
   const accept = (result: FastBrainStatus, seq = generation) => {
     const next: FastBrainStatus = { ...result };
@@ -58,36 +59,44 @@ export function TaskAssistance(props: {
   effect(() => {
     retry();
     const client = props.client;
+    const connected = props.connected;
     const seq = ++generation;
-    status.set(null);
-    busy.set(false);
-    error.set(null);
-    layaError.set(null);
-    layaUpdateCheck.set(null);
-    layaNotice.set(null);
-    testResult.set(null);
-    if (!props.connected) return;
-    void client.settings
-      .getFastBrain()
-      .then((result) => {
-        if (seq !== generation) return;
-        accept(result);
-        if (!result.localLaya && client.settings.getLocalLayaStatus) {
-          void client.settings
-            .getLocalLayaStatus()
-            .then((laya) => {
-              if (seq === generation) localLaya.set(normalizeLocalLayaStatus(laya));
-            })
-            .catch((err) => {
-              if (seq === generation) {
-                layaError.set(extractErrorMessage(err, "读取本地模型状态失败", "Failed to read local model status"));
-              }
-            });
-        }
-      })
-      .catch(() => {
-        if (seq === generation) error.set("read");
-      });
+    const shouldReset = initialized;
+    initialized = true;
+    queueMicrotask(() => {
+      if (seq !== generation) return;
+      if (shouldReset) {
+        status.set(null);
+        busy.set(false);
+        error.set(null);
+        layaError.set(null);
+        layaUpdateCheck.set(null);
+        layaNotice.set(null);
+        testResult.set(null);
+      }
+      if (!connected) return;
+      void client.settings
+        .getFastBrain()
+        .then((result) => {
+          if (seq !== generation) return;
+          accept(result, seq);
+          if (!result.localLaya && client.settings.getLocalLayaStatus) {
+            void client.settings
+              .getLocalLayaStatus()
+              .then((laya) => {
+                if (seq === generation) localLaya.set(normalizeLocalLayaStatus(laya));
+              })
+              .catch((err) => {
+                if (seq === generation) {
+                  layaError.set(extractErrorMessage(err, "读取本地模型状态失败", "Failed to read local model status"));
+                }
+              });
+          }
+        })
+        .catch(() => {
+          if (seq === generation) error.set("read");
+        });
+    });
     return () => {
       generation++;
     };

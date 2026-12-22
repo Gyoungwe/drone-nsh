@@ -106,7 +106,9 @@ export function ExtensionsSettingsScreen(props: ExtensionsSettingsScreenProps) {
     if (lastFetchedClient === client && lastFetchedKey === key && lastFetchedAt > 0 && now - lastFetchedAt < 30_000) return;
     lastFetchedClient = client; lastFetchedKey = key; lastFetchedAt = now;
     let cancelled = false;
-    loadError.set(null);
+    queueMicrotask(() => {
+      if (!cancelled) loadError.set(null);
+    });
 
     const safe = <T,>(p: Promise<T> | undefined, onValue: (v: T) => void) => {
       if (!p) return;
