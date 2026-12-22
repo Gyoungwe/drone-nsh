@@ -199,14 +199,15 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   let onProjectSwitchHook: ((nextCwd: string, options?: { readonly focusStage?: boolean }) => void) | undefined;
+  let focusSessionRef: (sessionId: string | null) => void = (id) => focusedSessionId.set(id);
   const sync = createAppClientSync(state);
   const knowledgeInspector = createAppKnowledgeInspector(state, sync);
   const sessionActions = createAppSessionActions(state, sync, {
     closeArtifactPreview: knowledgeInspector.closeArtifactPreview,
     invalidateArtifactPreview: knowledgeInspector.invalidateArtifactPreview,
-    onDetachSession: () => focusedSessionId.set(null),
+    onDetachSession: () => focusSessionRef(null),
     onProjectSwitch: (nextCwd, options) => onProjectSwitchHook?.(nextCwd, options),
-    onSessionRemoved: (id) => { if (focusedSessionId() === id) focusedSessionId.set(null); },
+    onSessionRemoved: (id) => { if (focusedSessionId() === id) focusSessionRef(null); },
   });
   const statusBar = createAppStatusBar(state, sync, {
     setRoute: sessionActions.setRoute,
@@ -279,6 +280,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     syncWorkspaceToSession,
     setLastActiveSessionId: (id) => { lastActiveSessionId = id; },
   });
+  focusSessionRef = focusSession;
 
   void sync.mountClient(true);
 

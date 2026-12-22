@@ -71,17 +71,30 @@ export interface FocusSessionDeps {
 /** Create the unified `focusSession(id | null)` controller used across `stage`, Dock session tabs, and secondary windows. */
 export function createFocusSessionHandler(deps: FocusSessionDeps): (sessionId: string | null) => void {
   return (sessionId: string | null) => {
+    const prevTarget = inspectorTargetSessionId(deps.focusedSessionId(), deps.activeSessionId());
     if (!sessionId) {
+      const nextTarget = inspectorTargetSessionId(null, deps.activeSessionId());
+      const targetChanged = prevTarget !== nextTarget;
+      const nextFound = nextTarget ? deps.sessions().find((s) => s.id === nextTarget) : undefined;
       batch(() => {
         deps.focusedSessionId.set(null);
         if (shouldCloseAttachmentPreviewOnFocusChange(deps.previewArtifact(), null)) {
           deps.closeArtifactPreview();
         }
+        if (targetChanged) {
+          deps.stageSummary.set(undefined);
+          deps.todos.set([]);
+          deps.contextUsage.set(deps.createEmptyContextUsage(deps.models(), nextFound?.model || deps.selectedModelId()));
+          if (nextFound) deps.activeBot.set(nextFound.botId);
+        }
       });
+      if (targetChanged && nextTarget) {
+        deps.syncWorkspaceToSession(nextTarget);
+        void deps.refreshSessionContext(nextTarget, deps.client());
+      }
       return;
     }
     const found = deps.sessions().find((s) => s.id === sessionId);
-    const prevTarget = inspectorTargetSessionId(deps.focusedSessionId(), deps.activeSessionId());
     const targetChanged = prevTarget !== sessionId;
     const syncActive = deps.route() !== "conversation" && deps.activeSessionId() !== sessionId;
     batch(() => {

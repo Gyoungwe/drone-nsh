@@ -515,3 +515,85 @@ test("I568 security #3: switching same-project session or returning to stage clo
     app.dispose();
   }
 });
+
+test("I568 r2 security #1: conversation route focusSession(null) -> focusSession(B) clears A state and refreshes B", async () => {
+  const mock = createMockFixtureDriver();
+  const contextCalls: string[] = [];
+  mock.sessions.contextUsage = (sessionId: string) => {
+    contextCalls.push(sessionId);
+    if (sessionId === "r2-b") return Promise.resolve({ usedTokens: 4321, maxTokens: 100000, ratio: 0.043 });
+    return Promise.resolve({ usedTokens: 1234, maxTokens: 100000, ratio: 0.012 });
+  };
+  const app = createDroneApp({ kind: "custom", client: mock });
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    const sessA: SessionSummary = { id: "r2-a", title: "R2 A", cwd: PROJ_A, botId: "bee", updatedAt: 3000, messageCount: 2, running: false };
+    const sessB: SessionSummary = { id: "r2-b", title: "R2 B", cwd: PROJ_A, botId: "beetle", updatedAt: 4000, messageCount: 5, running: false };
+    app.sessions.update((list) => [sessA, sessB, ...list]);
+    app.openSession(sessB.id);
+    app.focusSession(sessA.id);
+    await new Promise((r) => setTimeout(r, 20));
+    app.stageSummary.set("A stage");
+    app.todos.set([{ id: "todo-a", label: "A todo", done: false }]);
+    expect(app.contextUsage().usedTokens).toBe(1234);
+
+    // Clear focus (e.g. activating terminal tab) -> must immediately clear A data and refresh stage session B
+    contextCalls.length = 0;
+    app.focusSession(null);
+    expect(app.focusedSessionId()).toBeNull();
+    expect(app.activeSessionId()).toBe(sessB.id);
+    expect(app.stageSummary()).toBeUndefined();
+    expect(app.todos()).toEqual([]);
+    expect(contextCalls).toEqual([sessB.id]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(app.contextUsage().usedTokens).toBe(4321);
+
+    // Focusing B explicitly afterwards stays clean on B
+    app.focusSession(sessB.id);
+    expect(app.focusedSessionId()).toBe(sessB.id);
+    expect(app.contextUsage().usedTokens).toBe(4321);
+  } finally {
+    app.dispose();
+  }
+});
+
+test("I568 r2 security #2: archiving or deleting focused session A while stage shows B clears A att: preview and refreshes B", async () => {
+  for (const mode of ["archive", "delete"] as const) {
+    const mock = createMockFixtureDriver();
+    const contextCalls: string[] = [];
+    mock.sessions.contextUsage = (sessionId: string) => {
+      contextCalls.push(sessionId);
+      if (sessionId === `r2-${mode}-b`) return Promise.resolve({ usedTokens: 6789, maxTokens: 100000, ratio: 0.068 });
+      return Promise.resolve({ usedTokens: 1111, maxTokens: 100000, ratio: 0.011 });
+    };
+    const app = createDroneApp({ kind: "custom", client: mock });
+    try {
+      await new Promise((r) => setTimeout(r, 30));
+      const sessA: SessionSummary = { id: `r2-${mode}-a`, title: "A", cwd: PROJ_A, botId: "bee", updatedAt: 3000, messageCount: 2, running: false };
+      const sessB: SessionSummary = { id: `r2-${mode}-b`, title: "B", cwd: PROJ_A, botId: "beetle", updatedAt: 4000, messageCount: 5, running: false };
+      app.sessions.update((list) => [sessA, sessB, ...list]);
+      app.openSession(sessB.id);
+      app.focusSession(sessA.id);
+      await new Promise((r) => setTimeout(r, 20));
+      app.stageSummary.set("A stage");
+      app.todos.set([{ id: "todo-a", label: "A todo", done: false }]);
+      app.openAttachmentPreview({ id: `${mode}-att`, name: "README.md", path: `${PROJ_A}/README.md`, kind: "file" }, sessA.id);
+      expect(app.previewArtifact()?.id).toBe(`att:${mode}-att`);
+
+      contextCalls.length = 0;
+      if (mode === "archive") await app.archiveSession(sessA.id);
+      else await app.deleteSession(sessA.id);
+
+      expect(app.focusedSessionId()).toBeNull();
+      expect(app.activeSessionId()).toBe(sessB.id);
+      expect(app.previewArtifact()).toBeNull();
+      expect(app.stageSummary()).toBeUndefined();
+      expect(app.todos()).toEqual([]);
+      expect(contextCalls).toEqual([sessB.id]);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(app.contextUsage().usedTokens).toBe(6789);
+    } finally {
+      app.dispose();
+    }
+  }
+});
