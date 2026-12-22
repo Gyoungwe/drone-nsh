@@ -1,54 +1,104 @@
-import type { UpdateCheckResult } from "../../client";
+import type { HomebrewUpgradeResult, HotUpdateApplyResult, UpdateCheckResult } from "../../client";
 import { extractErrorMessage } from "./helpers";
 import { formatUpdateVersion } from "./UpdateChannelToggle";
 
 export const OFFICIAL_RELEASE_PREFIX = "https://github.com/Gyoungwe/Drone/releases/";
 
+export interface UpdateBannerCopy {
+  readonly tone: "ok" | "warn" | "err" | "info";
+  readonly title: string;
+  readonly detail?: string;
+}
+
 interface ParsedSemver {
   readonly major: number;
   readonly minor: number;
   readonly patch: number;
+  readonly prerelease: readonly string[];
 }
 
-function parseCoreSemver(raw: string | null | undefined): ParsedSemver | null {
+function parseSemver(raw: string | null | undefined): ParsedSemver | null {
   if (!raw) return null;
-  const cleaned = raw.trim().replace(/^v/i, "").split(/[+-]/)[0] ?? "";
-  const parts = cleaned.split(".");
+  const trimmed = raw.trim().replace(/^v/i, "");
+  const plusIdx = trimmed.indexOf("+");
+  const withoutBuild = plusIdx >= 0 ? trimmed.slice(0, plusIdx) : trimmed;
+  if (plusIdx >= 0 && !trimmed.slice(plusIdx + 1)) return null;
+  const dashIdx = withoutBuild.indexOf("-");
+  const core = dashIdx >= 0 ? withoutBuild.slice(0, dashIdx) : withoutBuild;
+  const preRaw = dashIdx >= 0 ? withoutBuild.slice(dashIdx + 1) : null;
+  const parts = core.split(".");
   if (parts.length !== 3) return null;
   const nums = parts.map((p) => (/^\d+$/.test(p) ? Number.parseInt(p, 10) : Number.NaN));
   if (nums.some((n) => !Number.isFinite(n))) return null;
-  return { major: nums[0]!, minor: nums[1]!, patch: nums[2]! };
+  let prerelease: string[] = [];
+  if (preRaw !== null) {
+    if (!preRaw) return null;
+    prerelease = preRaw.split(".");
+    if (prerelease.some((id) => !id || !/^[0-9A-Za-z-]+$/.test(id))) return null;
+  }
+  return { major: nums[0]!, minor: nums[1]!, patch: nums[2]!, prerelease };
 }
 
 export function compareSemver(a: string | null | undefined, b: string | null | undefined): number | null {
-  const pa = parseCoreSemver(a);
-  const pb = parseCoreSemver(b);
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
   if (!pa || !pb) return null;
   if (pa.major !== pb.major) return pa.major - pb.major;
   if (pa.minor !== pb.minor) return pa.minor - pb.minor;
-  return pa.patch - pb.patch;
+  if (pa.patch !== pb.patch) return pa.patch - pb.patch;
+  if (pa.prerelease.length === 0 && pb.prerelease.length === 0) return 0;
+  if (pa.prerelease.length === 0) return 1;
+  if (pb.prerelease.length === 0) return -1;
+  const len = Math.max(pa.prerelease.length, pb.prerelease.length);
+  for (let i = 0; i < len; i++) {
+    const ia = pa.prerelease[i];
+    const ib = pb.prerelease[i];
+    if (ia === undefined) return -1;
+    if (ib === undefined) return 1;
+    const na = /^\d+$/.test(ia);
+    const nb = /^\d+$/.test(ib);
+    if (na && nb) {
+      const diff = Number.parseInt(ia, 10) - Number.parseInt(ib, 10);
+      if (diff !== 0) return diff;
+    } else if (na !== nb) {
+      return na ? -1 : 1;
+    } else if (ia !== ib) {
+      return ia < ib ? -1 : 1;
+    }
+  }
+  return 0;
 }
+
+const SAFE_RELEASE_PATH_SEGMENT_RE = /^[A-Za-z0-9._+-]+$/;
 
 /**
  * Strictly allows only official Drone GitHub release HTTPS URLs.
- * Rejects redirects, credentials, non-HTTPS schemes, traversal, and other hosts/repos.
+ * Rejects redirects, query/hash params, credentials, non-HTTPS schemes,
+ * control chars, backslashes, percent-encoding, traversal, and other hosts/repos.
  */
 export function validateOfficialReleaseUrl(raw: string | null | undefined): string | null {
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  if (!trimmed || /\s/u.test(trimmed) || /[\u0000-\u001f\u007f]/u.test(trimmed)) return null;
-  if (trimmed.includes("\\") || trimmed.includes("..")) return null;
+  if (typeof raw !== "string" || !raw) return null;
+  if (/[\u0000-\u001f\u007f-\u009f\s]/u.test(raw) || !/^[\x21-\x7e]+$/.test(raw)) return null;
+  if (/[\\@?#%]/.test(raw) || raw.includes("..") || raw.includes("/./") || raw.endsWith("/.")) return null;
   let parsed: URL;
   try {
-    parsed = new URL(trimmed);
+    parsed = new URL(raw);
   } catch {
     return null;
   }
   if (parsed.protocol !== "https:") return null;
   if (parsed.username || parsed.password || parsed.port) return null;
+  if (parsed.search || parsed.hash) return null;
   if (parsed.hostname.toLowerCase() !== "github.com") return null;
-  if (/%2e|%2f|%5c/i.test(parsed.pathname)) return null;
   if (!parsed.pathname.startsWith("/Gyoungwe/Drone/releases/")) return null;
+  const rest = parsed.pathname.slice("/Gyoungwe/Drone/releases/".length);
+  if (rest) {
+    if (rest.includes("//")) return null;
+    const segments = rest.split("/");
+    if (segments.some((seg) => !seg || seg === "." || seg === ".." || !SAFE_RELEASE_PATH_SEGMENT_RE.test(seg))) {
+      return null;
+    }
+  }
   if (!parsed.href.startsWith(OFFICIAL_RELEASE_PREFIX)) return null;
   return parsed.href;
 }
@@ -61,12 +111,11 @@ export function isShellUpgradeRequired(
   result: UpdateCheckResult | null,
   shellVersion?: string | null,
 ): boolean {
-  if (!result) return false;
+  if (!result || result.verified === false) return false;
   if (result.shellUpgradeRequired === true) return true;
-  if (!result.minShellVersion || result.hotUpdateAvailable || result.verified === false) return false;
+  if (!result.minShellVersion) return false;
   const cmp = compareSemver(shellVersion, result.minShellVersion);
-  if (cmp !== null && cmp < 0) return true;
-  return result.updateAvailable;
+  return cmp !== null && cmp < 0;
 }
 
 /** Clear bilingual guidance when the current client shell is too old for hot updates. */
@@ -130,4 +179,64 @@ export function formatUpdateError(
       : "Update signature or integrity verification failed; the operation was cancelled for safety.";
   }
   return extractErrorMessage(cleaned, fallbackZh, fallbackEn);
+}
+
+/** Clears stale update/hot-update flags after an upgrade succeeds. */
+export function clearAppliedCheckResult(
+  raw: UpdateCheckResult | null,
+  activeVersion: string,
+): UpdateCheckResult | null {
+  if (!raw) return null;
+  return {
+    ...raw,
+    currentVersion: activeVersion,
+    updateAvailable: false,
+    hotUpdateAvailable: false,
+    shellUpgradeRequired: false,
+    reason: undefined,
+  };
+}
+
+export function buildHotUpdateBanner(res: HotUpdateApplyResult, isZh: boolean): UpdateBannerCopy {
+  if (!res.ok) {
+    return {
+      tone: "err",
+      title: formatUpdateError(res.reason, "签名热更新未能完成", "Signed hot update did not complete", isZh),
+    };
+  }
+  if (res.uiSkippedReason?.trim()) {
+    return {
+      tone: "warn",
+      title: isZh
+        ? "后端已更新，界面包因占用暂跳过，请重启后复查"
+        : "Backend updated; UI bundle was skipped while in use. Restart to retry.",
+      detail: res.uiSkippedReason.trim(),
+    };
+  }
+  return {
+    tone: "ok",
+    title: isZh
+      ? `热更新已切换至 ${formatUpdateVersion(res.activeVersion)}`
+      : `Hot update switched to ${formatUpdateVersion(res.activeVersion)}`,
+    detail: res.restartRecommended
+      ? isZh ? "重启应用后将完整启用新版本资源。" : "Restart the app to complete loading the updated bundle."
+      : undefined,
+  };
+}
+
+export function buildHomebrewBanner(res: HomebrewUpgradeResult, isZh: boolean): UpdateBannerCopy {
+  if (res.ok) {
+    return {
+      tone: "ok",
+      title: isZh
+        ? `Homebrew 升级完成（${formatUpdateVersion(res.status?.currentVersion)}）`
+        : `Homebrew upgrade complete (${formatUpdateVersion(res.status?.currentVersion)})`,
+    };
+  }
+  return {
+    tone: "err",
+    title: res.reason
+      ? formatUpdateError(res.reason, "Homebrew 升级失败", "Homebrew upgrade failed", isZh)
+      : isZh ? `Homebrew 升级失败（退出码 ${res.exitCode}）` : `Homebrew upgrade failed (exit ${res.exitCode})`,
+  };
 }

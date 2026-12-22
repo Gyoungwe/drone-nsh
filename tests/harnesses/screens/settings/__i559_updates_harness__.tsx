@@ -1,4 +1,4 @@
-import { host, mount, View } from "nsh";
+import { host, mount, signal, Text, View } from "nsh";
 import { type InstallMethod, type UpdateCheckResult } from "../../../../src/client";
 import { setLanguage, type Language } from "../../../../src/i18n";
 import { V2Button } from "../../../../src/primitives";
@@ -12,12 +12,15 @@ export type I559Scenario =
   | "old-shell-brew"
   | "old-shell-dmg"
   | "old-shell-win"
+  | "old-shell-semver-override"
   | "unsafe-url"
   | "check-reason-no-update"
   | "status-fail-recover"
   | "unverified"
+  | "unverified-shell-flag"
   | "brew-slow"
-  | "restart-fail";
+  | "restart-fail"
+  | "race-disconnect";
 
 export default function I559UpdatesHarness() {
   const params = (host.params ?? {}) as {
@@ -40,13 +43,17 @@ export default function I559UpdatesHarness() {
     params.installMethod ??
     (scenario === "old-shell-win"
       ? "windows-portable"
-      : scenario === "old-shell-dmg" || scenario === "unsafe-url"
+      : scenario === "old-shell-dmg" || scenario === "old-shell-semver-override" || scenario === "unsafe-url" || scenario === "unverified-shell-flag"
         ? "dmg-portable"
         : "homebrew-cask");
   const homebrewAvailable = installMethod === "homebrew-cask";
 
   let statusCalls = 0;
   let resolveSlowBrew: (() => void) | null = null;
+  let resolveSlowCheck: (() => void) | null = null;
+  const checkCount = signal(0);
+  const hotApplyCount = signal(0);
+  const connectionState = signal<"connected" | "disconnected">("connected");
 
   const updatesApi: NonNullable<typeof client.updates> = {
     ...baseUpdates,
@@ -57,7 +64,11 @@ export default function I559UpdatesHarness() {
       }
       const base = await baseUpdates.status();
       const shellVersion =
-        scenario === "old-shell-brew" || scenario === "old-shell-dmg" || scenario === "old-shell-win" || scenario === "unsafe-url"
+        scenario === "old-shell-brew" ||
+        scenario === "old-shell-dmg" ||
+        scenario === "old-shell-win" ||
+        scenario === "old-shell-semver-override" ||
+        scenario === "unsafe-url"
           ? "0.42.0"
           : "0.42.1";
       const lastResult: UpdateCheckResult | null =
@@ -82,6 +93,24 @@ export default function I559UpdatesHarness() {
               releaseUrl: "https://github.com/Gyoungwe/Drone/releases/tag/hot-latest",
               downloadUrl: null,
             }
+          : scenario === "old-shell-semver-override"
+            ? {
+                currentVersion: "0.42.0",
+                latestVersion: "0.42.1",
+                updateAvailable: true,
+                hotUpdateAvailable: true,
+                homebrewUpgradeAvailable: false,
+                installMethod,
+                releaseNotes: "v0.42.1 requires newer client",
+                assetBytes: 18_200_000,
+                verified: true,
+                checkedAt: "2026-12-22T00:05:00.000Z",
+                channel: "rolling",
+                minShellVersion: "0.42.1",
+                shellUpgradeRequired: false,
+                releaseUrl: "https://github.com/Gyoungwe/Drone/releases/tag/v0.42.1",
+                downloadUrl: "https://github.com/Gyoungwe/Drone/releases/download/v0.42.1/Drone-0.42.1-macOS-arm64.dmg",
+              }
           : scenario === "old-shell-brew" || scenario === "old-shell-dmg" || scenario === "old-shell-win" || scenario === "unsafe-url"
             ? {
                 currentVersion: "0.42.0",
@@ -122,7 +151,25 @@ export default function I559UpdatesHarness() {
       };
     },
     async check() {
+      checkCount.update((n) => n + 1);
       const checkedAt = "2026-12-22T00:06:00.000Z";
+      if (scenario === "race-disconnect") {
+        await new Promise<void>((r) => {
+          resolveSlowCheck = r;
+        });
+        return {
+          currentVersion: "0.42.1",
+          latestVersion: "0.42.9",
+          updateAvailable: true,
+          hotUpdateAvailable: true,
+          homebrewUpgradeAvailable: false,
+          installMethod,
+          releaseNotes: "STALE_CHECK_SHOULD_NOT_APPEAR",
+          assetBytes: 12_000_000,
+          verified: true,
+          checkedAt,
+        };
+      }
       if (scenario === "check-reason-no-update") {
         return {
           currentVersion: "0.42.1",
@@ -138,7 +185,7 @@ export default function I559UpdatesHarness() {
           checkedAt,
         };
       }
-      if (scenario === "unverified") {
+      if (scenario === "unverified" || scenario === "unverified-shell-flag") {
         return {
           currentVersion: "0.42.1",
           latestVersion: "0.42.2",
@@ -149,6 +196,8 @@ export default function I559UpdatesHarness() {
           releaseNotes: "Unsigned preview",
           assetBytes: 12_000_000,
           verified: false,
+          minShellVersion: scenario === "unverified-shell-flag" ? "0.42.2" : undefined,
+          shellUpgradeRequired: scenario === "unverified-shell-flag",
           checkedAt,
         };
       }
@@ -159,6 +208,7 @@ export default function I559UpdatesHarness() {
       return baseUpdates.check();
     },
     async applyHotUpdate() {
+      hotApplyCount.update((n) => n + 1);
       const res = await baseUpdates.applyHotUpdate();
       if (scenario === "ui-skipped") {
         return {
@@ -214,10 +264,37 @@ export default function I559UpdatesHarness() {
           Finish Brew
         </V2Button>
       </If>
+      <If when={scenario === "race-disconnect" || scenario === "unverified-shell-flag"}>
+        <View style={{ flexDirection: "row", gap: 6 }}>
+          <Text testID="i559-check-count">{`checks:${checkCount()}`}</Text>
+          <Text testID="i559-hot-count">{`hots:${hotApplyCount()}`}</Text>
+          <If when={scenario === "race-disconnect"}>
+            <V2Button
+              testID="i559-toggle-conn-btn"
+              variant="secondary"
+              size="xs"
+              onPress={() => connectionState.set(connectionState() === "connected" ? "disconnected" : "connected")}
+            >
+              Toggle Conn
+            </V2Button>
+            <V2Button
+              testID="i559-finish-check-btn"
+              variant="secondary"
+              size="xs"
+              onPress={() => {
+                resolveSlowCheck?.();
+                resolveSlowCheck = null;
+              }}
+            >
+              Finish Check
+            </V2Button>
+          </If>
+        </View>
+      </If>
       <ExtensionsSettingsScreen
         testID="screen-settings"
         client={wrappedClient}
-        connectionState="connected"
+        connectionState={connectionState()}
         activeTab="about"
       />
     </View>

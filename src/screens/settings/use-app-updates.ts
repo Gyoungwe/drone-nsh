@@ -10,19 +10,19 @@ import type {
 } from "../../client";
 import { language } from "../../i18n";
 import {
+  buildHomebrewBanner,
+  buildHotUpdateBanner,
+  clearAppliedCheckResult,
   formatUpdateError,
   isShellUpgradeRequired,
   OFFICIAL_RELEASE_PREFIX,
   validateOfficialReleaseUrl,
+  type UpdateBannerCopy,
 } from "./update-helpers";
 import { formatUpdateVersion } from "./UpdateChannelToggle";
 
 export type UpdateActionKind = "check" | "hot" | "brew" | "channel" | "restart" | null;
-export type UpdateBannerState = {
-  tone: "ok" | "warn" | "err" | "info";
-  title: string;
-  detail?: string;
-};
+export type UpdateBannerState = UpdateBannerCopy;
 
 /** Stateful controller for AppUpdatesCard (keeps view component concise and < 400 lines). */
 export function useAppUpdatesController(props: {
@@ -40,21 +40,23 @@ export function useAppUpdatesController(props: {
   const action = signal<UpdateActionKind>(null);
   const banner = signal<UpdateBannerState | null>(null);
   let generation = 0;
+  let statusSeq = 0;
   let initialized = false;
 
   const loadStatus = (client: DroneClient, seq: number) => {
     if (!client.updates) return;
+    const reqSeq = ++statusSeq;
     loading.set(true);
     statusLoadFailed.set(false);
     void client.updates
       .status()
       .then((snap) => {
-        if (seq !== generation) return;
+        if (seq !== generation || reqSeq !== statusSeq) return;
         status.set(snap);
         if (snap.lastResult) checkResult.set(snap.lastResult);
       })
       .catch((err) => {
-        if (seq === generation) {
+        if (seq === generation && reqSeq === statusSeq) {
           statusLoadFailed.set(true);
           banner.set({
             tone: "err",
@@ -63,7 +65,7 @@ export function useAppUpdatesController(props: {
         }
       })
       .finally(() => {
-        if (seq === generation) loading.set(false);
+        if (seq === generation && reqSeq === statusSeq) loading.set(false);
       });
   };
 
@@ -71,6 +73,7 @@ export function useAppUpdatesController(props: {
     const client = props.client;
     const connected = props.connected;
     const seq = ++generation;
+    statusSeq++;
     const shouldReset = initialized;
     initialized = true;
     queueMicrotask(() => {
@@ -86,11 +89,12 @@ export function useAppUpdatesController(props: {
         brewResult.set(null);
         banner.set(null);
       }
-      if (!connected || !client.updates) return;
+      if (!connected || !client.updates || action() !== null) return;
       loadStatus(client, seq);
     });
     return () => {
       generation++;
+      statusSeq++;
     };
   });
 
@@ -103,14 +107,15 @@ export function useAppUpdatesController(props: {
   });
 
   const reloadStatus = () => {
-    if (!props.connected || !props.client.updates || loading()) return;
+    if (!props.connected || !props.client.updates || loading() || action() !== null) return;
     banner.set(null);
     loadStatus(props.client, generation);
   };
 
   const handleCheck = async (skipBusyGuard = false) => {
-    if (!props.client.updates || (!skipBusyGuard && action() !== null)) return;
+    if (!props.connected || !props.client.updates || (!skipBusyGuard && (action() !== null || loading()))) return;
     const seq = generation;
+    statusSeq++;
     action.set("check");
     banner.set(null);
     progress.set(null);
@@ -167,14 +172,16 @@ export function useAppUpdatesController(props: {
   };
 
   const handleSetChannel = async (next: UpdateChannel) => {
-    if (!props.client.updates || action() !== null) return;
+    if (!props.connected || !props.client.updates || action() !== null || loading()) return;
     const seq = generation;
+    statusSeq++;
     action.set("channel");
     banner.set(null);
     try {
       const snap = await props.client.updates.setUpdateChannel(next);
       if (seq !== generation) return;
       status.set(snap);
+      statusLoadFailed.set(false);
       checkResult.set(null);
       await handleCheck(true);
     } catch (err) {
@@ -183,13 +190,14 @@ export function useAppUpdatesController(props: {
           tone: "err",
           title: formatUpdateError(err, "切换更新通道失败", "Failed to switch update channel", isZh()),
         });
-        action.set(null);
       }
+    } finally {
+      if (seq === generation && action() === "channel") action.set(null);
     }
   };
 
   const handleRestartApp = async () => {
-    if (!props.client.updates || action() !== null) return;
+    if (!props.connected || !props.client.updates || action() !== null) return;
     const seq = generation;
     action.set("restart");
     banner.set(null);
@@ -220,8 +228,9 @@ export function useAppUpdatesController(props: {
   };
 
   const handleApplyHotUpdate = async () => {
-    if (!props.client.updates || action() !== null) return;
+    if (!props.connected || !props.client.updates || action() !== null || !canHotUpdate() || !checkResult()?.verified) return;
     const seq = generation;
+    statusSeq++;
     action.set("hot");
     banner.set(null);
     progress.set(null);
@@ -232,48 +241,16 @@ export function useAppUpdatesController(props: {
       hotResult.set(res);
       if (res.status) {
         status.set(res.status);
-        const rawLast = res.status.lastResult;
-        checkResult.set(
-          res.ok && rawLast
-            ? { ...rawLast, currentVersion: res.activeVersion, updateAvailable: false, hotUpdateAvailable: false }
-            : rawLast,
-        );
+        checkResult.set(res.ok ? clearAppliedCheckResult(res.status.lastResult, res.activeVersion) : res.status.lastResult);
       } else {
         status.update((prev) =>
           prev
             ? { ...prev, currentVersion: res.activeVersion, activeSlot: res.activeSlot, highWaterSeq: res.highWaterSeq, restartRecommended: res.restartRecommended }
             : prev,
         );
-        if (res.ok) {
-          checkResult.update((prev) =>
-            prev ? { ...prev, currentVersion: res.activeVersion, updateAvailable: false, hotUpdateAvailable: false } : prev,
-          );
-        }
+        if (res.ok) checkResult.update((prev) => clearAppliedCheckResult(prev, res.activeVersion));
       }
-      if (!res.ok) {
-        banner.set({
-          tone: "err",
-          title: formatUpdateError(res.reason, "签名热更新未能完成", "Signed hot update did not complete", isZh()),
-        });
-      } else if (res.uiSkippedReason?.trim()) {
-        banner.set({
-          tone: "warn",
-          title: isZh()
-            ? "后端已更新，界面包因占用暂跳过，请重启后复查"
-            : "Backend updated; UI bundle was skipped while in use. Restart to retry.",
-          detail: res.uiSkippedReason.trim(),
-        });
-      } else {
-        banner.set({
-          tone: "ok",
-          title: isZh()
-            ? `热更新已切换至 ${formatUpdateVersion(res.activeVersion)}`
-            : `Hot update switched to ${formatUpdateVersion(res.activeVersion)}`,
-          detail: res.restartRecommended
-            ? isZh() ? "重启应用后将完整启用新版本资源。" : "Restart the app to complete loading the updated bundle."
-            : undefined,
-        });
-      }
+      banner.set(buildHotUpdateBanner(res, isZh()));
     } catch (err) {
       if (seq === generation) {
         banner.set({
@@ -287,8 +264,9 @@ export function useAppUpdatesController(props: {
   };
 
   const handleUpgradeHomebrew = async () => {
-    if (!props.client.updates || action() !== null) return;
+    if (!props.connected || !props.client.updates || action() !== null) return;
     const seq = generation;
+    statusSeq++;
     action.set("brew");
     banner.set(null);
     progress.set(null);
@@ -299,23 +277,9 @@ export function useAppUpdatesController(props: {
       brewResult.set(res);
       if (res.status) {
         status.set(res.status);
-        checkResult.set(res.status.lastResult);
+        checkResult.set(res.ok ? clearAppliedCheckResult(res.status.lastResult, res.status.currentVersion) : res.status.lastResult);
       }
-      banner.set(
-        res.ok
-          ? {
-              tone: "ok",
-              title: isZh()
-                ? `Homebrew 升级完成（${formatUpdateVersion(res.status?.currentVersion)}）`
-                : `Homebrew upgrade complete (${formatUpdateVersion(res.status?.currentVersion)})`,
-            }
-          : {
-              tone: "err",
-              title: res.reason
-                ? formatUpdateError(res.reason, "Homebrew 升级失败", "Homebrew upgrade failed", isZh())
-                : isZh() ? `Homebrew 升级失败（退出码 ${res.exitCode}）` : `Homebrew upgrade failed (exit ${res.exitCode})`,
-            },
-      );
+      banner.set(buildHomebrewBanner(res, isZh()));
     } catch (err) {
       if (seq === generation) {
         banner.set({
@@ -329,7 +293,7 @@ export function useAppUpdatesController(props: {
   };
 
   const openOfficialUrl = (raw: string | null | undefined, labelZh: string, labelEn: string) => {
-    const candidate = raw?.trim() ? raw.trim() : OFFICIAL_RELEASE_PREFIX;
+    const candidate = raw == null || raw === "" ? OFFICIAL_RELEASE_PREFIX : raw;
     const safe = validateOfficialReleaseUrl(candidate);
     if (!safe) {
       banner.set({
@@ -341,13 +305,26 @@ export function useAppUpdatesController(props: {
       });
       return;
     }
-    void Promise.resolve(openUrl(safe)).catch((err) => {
-      banner.set({
-        tone: "err",
-        title: formatUpdateError(err, `无法打开${labelZh}页面`, `Could not open ${labelEn} page`, isZh()),
-        detail: safe,
+    const seq = generation;
+    void Promise.resolve()
+      .then(() => openUrl(safe))
+      .then((res) => {
+        if (seq === generation && res && res.opened === false) {
+          banner.set({
+            tone: "warn",
+            title: isZh() ? `未能自动打开${labelZh}页面，请手动访问官方链接` : `Could not open ${labelEn} automatically; visit the official link`,
+            detail: safe,
+          });
+        }
+      })
+      .catch((err) => {
+        if (seq !== generation) return;
+        banner.set({
+          tone: "err",
+          title: formatUpdateError(err, `无法打开${labelZh}页面`, `Could not open ${labelEn} page`, isZh()),
+          detail: safe,
+        });
       });
-    });
   };
 
   const busy = () => action() !== null;

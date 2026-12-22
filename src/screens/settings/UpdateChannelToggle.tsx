@@ -145,7 +145,7 @@ export function UpdateCheckDetailsBox(props: UpdateCheckDetailsBoxProps) {
             {props.isZh ? "· 含 UI + 后端" : "· UI + Backend"}
           </Text>
         </If>
-        <If when={Boolean(props.result.minShellVersion && !props.result.hotUpdateAvailable && props.result.verified)}>
+        <If when={Boolean(props.result.minShellVersion && props.result.verified && (props.result.shellUpgradeRequired || !props.result.hotUpdateAvailable))}>
           <Text testID="updates-min-shell" style={metaText()}>
             {props.isZh
               ? `· 最低客户端 ${formatUpdateVersion(props.result.minShellVersion)}`

@@ -62,7 +62,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
     >
       <If when={!props.client.updates}>
         <Text style={{ fontSize: 12, color: palette().inkMuted }}>
-          {isZh() ? "当前宿主未启用更新通道。" : "Update channel is unavailable on this host."}
+          {isZh() ? "当前环境未启用更新功能。" : "Updates are unavailable in this environment."}
         </Text>
       </If>
 
@@ -96,7 +96,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
 
         <UpdateChannelToggle
           channel={c.status()?.channel ?? "stable"}
-          disabled={c.busy() || c.loading()}
+          disabled={!props.connected || c.busy() || c.loading()}
           isZh={isZh()}
           onChange={(next) => void c.handleSetChannel(next)}
         />
@@ -117,7 +117,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
             variant="secondary"
             size="sm"
             busy={c.action() === "check"}
-            disabled={c.busy() || c.loading()}
+            disabled={!props.connected || c.busy() || c.loading()}
             onPress={() => void c.handleCheck()}
           >
             {isZh() ? "检查更新" : "Check for Updates"}
@@ -128,7 +128,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
               variant="primary"
               size="sm"
               busy={c.action() === "hot"}
-              disabled={c.busy() || !c.checkResult()?.verified}
+              disabled={!props.connected || c.busy() || !c.checkResult()?.verified}
               onPress={() => void c.handleApplyHotUpdate()}
             >
               {isZh() ? "一键签名热更新" : "Apply Signed Hot Update"}
@@ -140,7 +140,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
               variant="primary"
               size="sm"
               busy={c.action() === "restart"}
-              disabled={c.busy()}
+              disabled={!props.connected || c.busy()}
               onPress={() => void c.handleRestartApp()}
             >
               {isZh() ? "立即重启生效" : "Restart Now to Apply"}
@@ -152,7 +152,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
               variant={c.coldUpgradeAvailable() ? "primary" : "secondary"}
               size="sm"
               busy={c.action() === "brew"}
-              disabled={c.busy()}
+              disabled={!props.connected || c.busy()}
               onPress={() => void c.handleUpgradeHomebrew()}
             >
               {isZh() ? "Homebrew 一键升级" : "Upgrade via Homebrew"}
@@ -186,7 +186,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
               variant="secondary"
               size="sm"
               busy={c.loading()}
-              disabled={c.busy() || c.loading()}
+              disabled={!props.connected || c.busy() || c.loading()}
               onPress={c.reloadStatus}
             >
               {isZh() ? "重试读取" : "Retry"}
