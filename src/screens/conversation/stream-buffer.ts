@@ -9,12 +9,15 @@
  *   (triggered before tool/error/cancel events) flush buffered text immediately without loss.
  */
 
+import type { DeliveredArtifact } from "../../client/protocol.generated";
+
 export interface StreamDeltaInput {
   readonly sessionId: string;
   readonly messageId: string;
   readonly delta: string;
   readonly done?: boolean;
   readonly todos?: readonly unknown[];
+  readonly deliverables?: readonly DeliveredArtifact[];
 }
 
 export interface FlushedStreamBatch {
@@ -24,6 +27,7 @@ export interface FlushedStreamBatch {
   readonly done: boolean;
   readonly chunkCount: number;
   readonly flushedAt: number;
+  readonly deliverables?: readonly DeliveredArtifact[];
 }
 
 export interface StreamBatcherMetrics {
@@ -51,6 +55,7 @@ interface PendingEntry {
   readonly sessionId: string;
   readonly messageId: string;
   readonly chunks: string[];
+  deliverables?: DeliveredArtifact[];
   size: number;
   chunkCount: number;
   done: boolean;
@@ -103,8 +108,9 @@ export class StreamDeltaBatcher {
     this.receivedChunks += 1;
     const key = makeKey(input.sessionId, input.messageId);
     const hasText = input.delta.length > 0;
+    const hasDeliverables = Boolean(input.deliverables?.length);
     const isLeadingText = this.adaptive && hasText && key !== this.activeTextKey;
-    const hasBarrier = Boolean(input.todos) || (this.pending.size > 0 && !this.pending.has(key));
+    const hasBarrier = Boolean(input.todos) || hasDeliverables || (this.pending.size > 0 && !this.pending.has(key));
 
     if (hasBarrier) {
       this.flushNow();
@@ -139,6 +145,11 @@ export class StreamDeltaBatcher {
       entry.size += input.delta.length;
       entry.chunks.push(input.delta);
     }
+    if (hasDeliverables && input.deliverables) {
+      entry.deliverables = entry.deliverables
+        ? [...entry.deliverables, ...input.deliverables]
+        : [...input.deliverables];
+    }
     if (input.done) {
       entry.done = true;
     }
@@ -146,6 +157,7 @@ export class StreamDeltaBatcher {
     if (
       isLeadingText ||
       Boolean(input.todos) ||
+      hasDeliverables ||
       entry.size >= this.maxBatchBytes ||
       entry.done ||
       this.flushIntervalMs === 0
@@ -246,6 +258,7 @@ export class StreamDeltaBatcher {
       done: entry.done,
       chunkCount,
       flushedAt: this.now(),
+      ...(entry.deliverables?.length ? { deliverables: entry.deliverables } : {}),
     });
   }
 }

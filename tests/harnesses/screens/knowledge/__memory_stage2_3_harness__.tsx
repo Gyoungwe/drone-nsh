@@ -310,8 +310,9 @@ function MemoryStage23Harness() {
           <RightInspectorPane
             mode="conversation"
             activeTab="links"
+            sessionId="turn-session-1"
             workspaceFiles={[]}
-            memoryProposals={proposals()}
+            memoryProposals={proposals().map((p) => ({ ...p, sourceSessionId: "turn-session-1" }))}
             memoryItems={memoryStore}
             projects={PROJECTS}
             activeProjectCwd="/research/virome-pipeline"

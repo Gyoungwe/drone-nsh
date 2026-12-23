@@ -174,9 +174,12 @@ export function createAppClientSync(state: DroneAppState) {
   const refreshMemoryProposals = (activeClient: DroneClient) => {
     if (!activeClient.memory) return Promise.resolve();
     const seq = ++memoryProposalsSeq;
+    const sid = state.route() === "knowledge" ? undefined : (inspectorSessionId()?.trim() || undefined);
+    const cwd = state.activeCwd().trim() || undefined;
+    const filter = sid || cwd ? { ...(sid ? { sessionId: sid } : {}), ...(cwd ? { projectCwd: cwd } : {}) } : undefined;
     return refreshIfCurrent(
       activeClient,
-      () => activeClient.memory!.listProposals(),
+      () => activeClient.memory!.listProposals(filter),
       (list) => state.memoryProposals.set(list),
       () => seq === memoryProposalsSeq,
     );

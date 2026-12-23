@@ -10,7 +10,7 @@ import type { ParsedPanelKey } from "../screens/shell/panel-registry";
 import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
 import { EmbeddedTerminalPanel } from "../screens/terminal/EmbeddedTerminalPanel";
 import { surfaceProps } from "../theme";
-import { ArtifactPreviewSlot } from "./ArtifactPreviewSlot";
+import { renderWiredArtifactPreviewSlot } from "./i576-inspector-wiring";
 import type { DockPanelRendererDeps } from "./DockPanelRegistry";
 
 function pathTail(path: string): string {
@@ -20,7 +20,7 @@ function pathTail(path: string): string {
 
 /** Full-bleed artifact preview (`artifact:<path>`): editor, table + plot, Markdown, PDF, image, SVG. */
 function DockArtifactPanel(props: { readonly deps: DockPanelRendererDeps; readonly path: string }) {
-  const { app } = props.deps;
+  const { app, linkage } = props.deps;
   const matches = () => {
     const current = app.previewArtifact();
     return current !== null && (current.path === props.path || current.path.endsWith(`/${props.path}`));
@@ -34,7 +34,7 @@ function DockArtifactPanel(props: { readonly deps: DockPanelRendererDeps; readon
   return (
     <View testID={`dock-artifact-${props.path}`} style={{ flex: 1, minHeight: 0 }}>
       <If when={matches()}>
-        {() => <ArtifactPreviewSlot artifact={app.previewArtifact()!} onClose={app.closeArtifactPreview} />}
+        {() => renderWiredArtifactPreviewSlot({ app, linkage })}
       </If>
     </View>
   );

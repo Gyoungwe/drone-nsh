@@ -30,6 +30,8 @@ export interface ArtifactPreviewSlotProps {
   readonly onClose: () => void;
   readonly onSaveFile?: (path: string, content: string) => Promise<void> | void;
   readonly onCiteSelection?: (markdown: string) => void;
+  readonly onSubmitComments?: (items: readonly ArtifactComment[]) => void;
+  readonly onStageComments?: (items: readonly ArtifactComment[]) => void;
   readonly client?: DroneClient;
   readonly projectCwd?: string;
   readonly sessionId?: string | null;
@@ -314,7 +316,10 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
             onSaveComment={async (input) => { await commentsStore.saveComment(input); }}
             onResolveComment={async (id, resolved) => { await commentsStore.resolveComment(id, resolved); }}
             onDeleteComment={async (id) => { await commentsStore.deleteComment(id); }}
-            onStageComment={(c) => stageCommentRefs([toArtifactCommentRef(c)], effectiveSessionId())}
+            onStageComment={(c) => {
+              if (props.onStageComments) props.onStageComments([c]);
+              else stageCommentRefs([toArtifactCommentRef(c)], effectiveSessionId());
+            }}
             onSave={props.onSaveFile && props.artifact.path ? (next) => props.onSaveFile?.(props.artifact.path, next) : undefined}
           />
         </View>
@@ -375,11 +380,14 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
         onResolveComment={async (id, resolved) => { await commentsStore.resolveComment(id, resolved); }}
         onJumpToComment={handleJumpToComment}
         onSubmitDrafts={(drafts) => {
-          const refs = drafts.map(toArtifactCommentRef);
           commentsStore.markSubmitted(drafts.map((d) => d.id));
-          requestDirectCommentSubmit(refs, { sessionId: effectiveSessionId() });
+          if (props.onSubmitComments) props.onSubmitComments(drafts);
+          else requestDirectCommentSubmit(drafts.map(toArtifactCommentRef), { sessionId: effectiveSessionId() });
         }}
-        onStageComments={(items) => stageCommentRefs(items.map(toArtifactCommentRef), effectiveSessionId())}
+        onStageComments={(items) => {
+          if (props.onStageComments) props.onStageComments(items);
+          else stageCommentRefs(items.map(toArtifactCommentRef), effectiveSessionId());
+        }}
       />
     </View>
   );

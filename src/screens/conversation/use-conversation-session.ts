@@ -300,9 +300,12 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
           const idx = persisted.findIndex((m) => m.id === flushed.messageId);
           if (idx >= 0) {
             const prev = persisted[idx]!;
-            persisted[idx] = { ...prev, content: prev.content + flushed.delta };
-          } else if (flushed.delta) {
-            persisted.push({ id: flushed.messageId, role: "assistant", botId: sessionMeta()?.botId ?? "bee", content: flushed.delta, createdAt: flushed.flushedAt });
+            const mergedDeliv = flushed.deliverables?.length
+              ? [...(prev.deliverables ?? []), ...flushed.deliverables]
+              : prev.deliverables;
+            persisted[idx] = { ...prev, content: prev.content + flushed.delta, ...(mergedDeliv ? { deliverables: mergedDeliv } : {}) };
+          } else if (flushed.delta || flushed.deliverables?.length) {
+            persisted.push({ id: flushed.messageId, role: "assistant", botId: sessionMeta()?.botId ?? "bee", content: flushed.delta, ...(flushed.deliverables?.length ? { deliverables: [...flushed.deliverables] } : {}), createdAt: flushed.flushedAt });
           }
         }
         if (persisted.length > 0) lru.set(sid, { meta: sessionMeta(), messages: persisted, context: contextUsage(), updatedAt: Date.now() });

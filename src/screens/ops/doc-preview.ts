@@ -189,6 +189,10 @@ function extractLinkDestination(inner: string): string {
     if (ch === "(") depth += 1;
     else if (ch === ")" && depth > 0) depth -= 1;
     else if (depth === 0 && (ch === " " || ch === "\t" || ch === "\n" || ch === "\r")) {
+      const rest = trimmed.slice(i).trim();
+      if (rest && !rest.startsWith('"') && !rest.startsWith("'") && !rest.startsWith("(")) {
+        return "";
+      }
       return trimmed.slice(0, i);
     }
   }

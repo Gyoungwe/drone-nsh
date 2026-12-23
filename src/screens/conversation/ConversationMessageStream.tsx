@@ -1,4 +1,5 @@
-import { computed, List, type ViewStyle, View } from "nsh";
+import { computed, effect, List, type ViewStyle, View } from "nsh";
+import { publishSessionRecentArtifacts } from "../../app/i576-inspector-wiring";
 import { ActionChip, EmptyState } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import type { ConversationState } from "./conversation-state";
@@ -41,6 +42,9 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
   const turnDeliverablesById = computed(() =>
     computeTurnDeliverablesByMessageId(visibleMessages(), sessionMeta()?.cwd),
   );
+  effect(() => {
+    publishSessionRecentArtifacts(props.sessionId, visibleMessages(), sessionMeta()?.cwd);
+  });
   return (
     <View style={{ position: "relative", flex: 1, minHeight: 0 }}>
       <List

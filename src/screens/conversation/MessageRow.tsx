@@ -1,5 +1,6 @@
 import { Clipboard, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { requestJumpToComment } from "../../app/artifact-comments-store";
 import type { ChatMessage, DroneClient, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
 import { MetaTag } from "../../primitives";
@@ -8,6 +9,7 @@ import { assistantTheme, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../.
 import { BotAvatar } from "../home/BotSelect";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { parseUserMessageAttachments } from "./attachment-format";
+import { MessageCommentRefsStrip } from "./CommentRefChip";
 import {
   DeliveryArtifactCard,
   type DeliveryArtifactItem,
@@ -214,6 +216,16 @@ export function MessageRow(props: MessageRowProps) {
                   )}
                 </Each>
               </View>
+            </If>
+            <If when={(m().commentRefs?.length ?? 0) > 0}>
+              <MessageCommentRefsStrip
+                testID={`msg-comment-refs-${m().id}`}
+                refs={m().commentRefs}
+                onJumpToComment={(ref) => {
+                  requestJumpToComment(ref);
+                  openPath(ref.relativePath, ref.relativePath.split(/[\\/]/).pop() ?? ref.relativePath);
+                }}
+              />
             </If>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>

@@ -138,6 +138,7 @@ export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClien
       undefined;
     const resolvedOptions: ResolveProposalOptions = {
       projectCwd: action === "accept_project" ? candidateCwd : undefined,
+      ...(expectedSid ? { expectedSessionId: expectedSid } : {}),
       editedTitle: options?.editedTitle,
       editedContent: options?.editedContent,
       suggestedType: options?.suggestedType ?? target.suggestedType,

@@ -1,5 +1,6 @@
 import { computed, signal, effect, keymap, View, windowSize } from "nsh";
-import { ArtifactPreviewSlot, createDroneApp, registerDesktopChrome } from "./src/app";
+import { createDroneApp, registerDesktopChrome } from "./src/app";
+import { renderWiredArtifactPreviewSlot, sessionRecentArtifactsFor } from "./src/app/i576-inspector-wiring";
 import { registerDesktopIntegration } from "./src/app/desktop-integration";
 import { focusStageRoute, isFocusedDockConversation, openSessionInDockOrRoute, registerDroneDockPanels } from "./src/app/DockPanelRegistry";
 import { inspectorTargetSessionId, runCompactContextForInspector } from "./src/app/session-focus-helpers";
@@ -246,6 +247,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           onRenameProject={(projectId, name) => { void app.renameProject(projectId, name); }}
           onOpenProjectSpace={app.openProjectSpace} onNewProject={() => app.setRoute("projects")}
           workspaceFiles={app.workspaceFiles()} workspacePath={app.displayCwd(app.activeCwd())}
+          recentArtifacts={sessionRecentArtifactsFor(inspectorTargetSessionId(app.focusedSessionId(), app.activeSessionId()), app.client(), app.activeCwd())}
           onSelectFile={app.openFilePreview} onListSubdir={app.listWorkspaceSubdir}
           onSidebarWidthChange={(w) => sidebarWidth.set(w)} onInspectorWidthChange={(w) => inspectorWidth.set(w)}
           contextUsage={app.contextUsage()} stageSummary={app.stageSummary()} todos={app.todos()}
@@ -257,12 +259,13 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           computeHosts={app.hosts()} computeJobs={app.jobs()} onOpenGlobalCompute={() => app.openSquadron("compute")}
           onSendJobToAssistant={linkage.handleSendJobToAssistant} showLegacyMemory={false}
           noteContext={knowledgeInspector()} knowledgeDiffText={app.knowledgeDiffText()}
-          memoryProposals={app.memoryProposals()} onResolveMemoryProposal={app.resolveMemoryProposal}
+          memoryProposals={app.memoryProposals()} onResolveMemoryProposal={app.memoryInspector.resolveMemoryProposal}
+          sessionAcceptedIds={app.memoryInspector.activeSessionAcceptedIds()} recentAcceptedMemories={app.memoryInspector.recentAcceptedMemories()} recentAcceptedScope={app.memoryInspector.recentAcceptedScope()} onRecentAcceptedScopeChange={app.memoryInspector.setRecentAcceptedScope}
           knowledgeProposals={app.knowledgeProposals()} onPreviewKnowledgeProposal={app.previewKnowledgeProposal}
           onResolveKnowledgeProposal={app.resolveKnowledgeProposal} proposalError={app.proposalError()}
           onClearProposalError={app.clearProposalError} projects={app.projects()}
           activeProjectCwd={app.activeCwd()} previewArtifact={app.previewArtifact()}
-          artifactPreviewSlot={app.previewArtifact() ? <ArtifactPreviewSlot artifact={app.previewArtifact()!} onClose={app.closeArtifactPreview} /> : undefined}
+          artifactPreviewSlot={renderWiredArtifactPreviewSlot({ app, linkage })}
           onCloseArtifactPreview={app.closeArtifactPreview} hasCustomInspector={hasCustomInspector()}
           customInspectorSlot={hasCustomInspector() ? <CustomInspectorSlotHost app={app} /> : undefined}
           sidebarOpen={app.sidebarOpen()} onSidebarOpenChange={(open) => app.sidebarOpen.set(open)}
