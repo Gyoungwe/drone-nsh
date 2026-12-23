@@ -22,7 +22,8 @@ import { DEFAULT_CONTEXT_WINDOW } from "../client/model-options";
 import type { CommandPaletteActions, ScreenId } from "../screens/command";
 import type { OpsTabId, SquadronTabId } from "../screens/ops";
 import type { SettingsTabId } from "../screens/settings";
-import type { InspectorTodoItem, ShellRoute } from "../screens/shell";
+import type { InspectorTabId, InspectorTodoItem, ShellRoute } from "../screens/shell";
+import type { DockNewSessionBridge } from "../screens/shell/reveal-new-stage";
 import type { InsectId } from "../theme";
 import {
   defaultInspectorOpenForRoute,
@@ -37,6 +38,7 @@ import { createAppSessionActions } from "./use-app-sessions";
 import { createAppStatusBar } from "./use-app-statusbar";
 import { isJobInProject, isSameProjectScope, normalizeScopePath } from "./job-project-scope";
 import { createFocusSessionHandler } from "./session-focus-helpers";
+import { openInspectorTab } from "./inspector-routing";
 import { createProjectScopedCwd, createWorkspaceFocus, normalizeWorkspaceCwd, resolveSessionProjectCwd } from "./session-workspace-focus";
 
 export {
@@ -130,6 +132,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
   const sidebarOpen = signal(true);
   const inspectorOpen = signal(defaultInspectorOpenForRoute("home"));
+  const inspectorTab = signal<InspectorTabId>("overview");
   const previewArtifact = signal<ArtifactPreviewState | null>(null);
   const customInspector = signal<CustomInspectorState | null>(null);
 
@@ -181,7 +184,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     accountQuota,
     loggedInAccountLabel,
     sidebarOpen,
-    inspectorOpen,
+    inspectorOpen, inspectorTab,
     previewArtifact,
     customInspector,
     squadronTab,
@@ -199,6 +202,8 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   };
 
   let onProjectSwitchHook: ((nextCwd: string, options?: { readonly focusStage?: boolean }) => void) | undefined;
+  let newSessionRevealHook: DockNewSessionBridge | undefined;
+  let lastActiveSessionId: string | null = null;
   let focusSessionRef: (sessionId: string | null) => void = (id) => focusedSessionId.set(id);
   const sync = createAppClientSync(state);
   const knowledgeInspector = createAppKnowledgeInspector(state, sync);
@@ -208,6 +213,9 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     onDetachSession: () => focusSessionRef(null),
     onProjectSwitch: (nextCwd, options) => onProjectSwitchHook?.(nextCwd, options),
     onSessionRemoved: (id) => { if (focusedSessionId() === id) focusSessionRef(null); },
+    onRevealNewSession: (id) => newSessionRevealHook?.revealStage(id),
+    isStageActiveForPending: () => (newSessionRevealHook ? newSessionRevealHook.isStageActive() : true),
+    onSilentReplaceSessionId: (pid, nextId) => { if (activeSessionId() === pid) { lastActiveSessionId = nextId; activeSessionId.set(nextId); } },
   });
   const statusBar = createAppStatusBar(state, sync, {
     setRoute: sessionActions.setRoute,
@@ -260,7 +268,6 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
       })
       .catch(() => {});
   };
-  let lastActiveSessionId: string | null = null;
   effect(() => {
     const id = activeSessionId();
     untracked(() => {
@@ -326,21 +333,18 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     loggedInAccountLabel,
     setLoggedInAccountLabel: sync.setLoggedInAccountLabel,
     submittingHome,
-    sidebarOpen,
-    inspectorOpen,
-    previewArtifact,
-    customInspector,
-    squadronTab,
-    settingsTab,
-    memoryRevision,
-    knowledgeRevision,
-    knowledgeFocusPath,
-    squadronRevision,
-    commandOpen,
+    sidebarOpen, inspectorOpen, inspectorTab,
+    previewArtifact, customInspector,
+    squadronTab, settingsTab,
+    memoryRevision, knowledgeRevision, knowledgeFocusPath, squadronRevision, commandOpen,
     statusBarItems: statusBar.statusBarItems,
     commandActions,
 
     // Actions
+    openInspectorTab: (tab: InspectorTabId) => openInspectorTab({
+      inspectorOpen, inspectorTab, customInspector,
+      closeArtifactPreview: knowledgeInspector.closeArtifactPreview, botDocClosingBlocked,
+    }, tab),
     syncContextUsage: sync.syncContextUsage,
     syncSessionTodos: sync.syncSessionTodos,
     refreshActiveContext: sync.refreshActiveContext,
@@ -349,14 +353,11 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     openSession: sessionActions.openSession,
     focusSession,
     setProjectSwitchHook: (fn: ((nextCwd: string, options?: { readonly focusStage?: boolean }) => void) | undefined) => { onProjectSwitchHook = fn; },
-    openSquadron: sessionActions.openSquadron,
-    openSettings: sessionActions.openSettings,
-    createNewSession: sessionActions.createNewSession,
-    optimisticEntry: sessionActions.optimisticEntry,
-    retryOptimisticSession: sessionActions.retryOptimisticSession,
-    dismissOptimisticSession: sessionActions.dismissOptimisticSession,
-    createNewSessionInProject: sessionActions.createNewSessionInProject,
-    createSessionInProject: sessionActions.createSessionInProject,
+    setNewSessionRevealHook: (bridge: DockNewSessionBridge | undefined) => { newSessionRevealHook = bridge; },
+    openSquadron: sessionActions.openSquadron, openSettings: sessionActions.openSettings,
+    createNewSession: sessionActions.createNewSession, optimisticEntry: sessionActions.optimisticEntry,
+    retryOptimisticSession: sessionActions.retryOptimisticSession, dismissOptimisticSession: sessionActions.dismissOptimisticSession,
+    createNewSessionInProject: sessionActions.createNewSessionInProject, createSessionInProject: sessionActions.createSessionInProject,
     renameProject: sessionActions.renameProject,
     openProjectSpace: sessionActions.openProjectSpace,
     selectProjectCwd: sessionActions.selectProjectCwd,

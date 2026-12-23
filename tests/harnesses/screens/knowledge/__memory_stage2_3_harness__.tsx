@@ -1,6 +1,7 @@
 import { host, mount, signal, Text, View } from "nsh";
 import { createMockFixtureDriver } from "../../../mocks";
 import { InspectorProposalsPanel } from "../../../../src/screens/shell/InspectorProposalsPanel";
+import { RightInspectorPane } from "../../../../src/screens/shell/RightInspectorPane";
 import { SharedMemoryPane } from "../../../../src/screens/knowledge/SharedMemoryPane";
 import { TurnProposals } from "../../../../src/screens/conversation/TurnProposals";
 import type {
@@ -262,49 +263,61 @@ function MemoryStage23Harness() {
   };
 
   if (turnProposalMode && client.memory) {
-    client.memory.listProposals = async () => [
-      {
-        ...INITIAL_PROPOSALS[0],
-        sourcePath: "turn-session-1",
-      },
-    ];
-    client.memory.resolveProposal = async (id, action, opts) => {
-      const projectCwd = typeof opts === "string" ? opts : opts?.projectCwd;
-      const suggestedType = typeof opts === "object" ? opts?.suggestedType : undefined;
-      const host = typeof opts === "object" ? opts?.host : undefined;
-      lastResolveLog.set(`turnResolve:${id}:${action}:${projectCwd ?? "NONE"}:${suggestedType ?? ""}:${host ?? ""}`);
-      return {
-        id: "mem-turn-saved",
-        scope: action === "accept_project" ? "project" : "global",
-        title: INITIAL_PROPOSALS[0].title,
-        content: INITIAL_PROPOSALS[0].summary,
-        projectCwd,
-        updatedAt: Date.now(),
-      };
+    const listProposalCalls = signal(0);
+    client.memory.listProposals = async () => {
+      listProposalCalls.update((n) => n + 1);
+      return [
+        {
+          ...INITIAL_PROPOSALS[0],
+          sourcePath: "turn-session-1",
+        },
+      ];
     };
-    client.memory.list = async (scope, projectCwd) => [
-      {
-        id: "mem-turn-saved",
-        scope: scope ?? "project",
-        title: INITIAL_PROPOSALS[0].title,
-        content: INITIAL_PROPOSALS[0].summary,
-        projectCwd,
-        updatedAt: Date.now(),
-      },
-    ];
+    const handleRightResolve = (
+      id: string,
+      action: "accept_project" | "accept_global" | "dismiss",
+      options?: ResolveProposalOptions,
+    ) => {
+      lastResolveLog.set(
+        `turnResolve:${id}:${action}:${options?.projectCwd ?? "NONE"}:${options?.suggestedType ?? ""}:${options?.host ?? ""}`,
+      );
+      proposals.update((list) =>
+        list.map((p) => (p.id === id ? { ...p, status: action === "dismiss" ? "dismissed" : "accepted" } : p)),
+      );
+    };
     return (
-      <View testID="turn-proposal-harness" style={{ flex: 1, padding: 16, gap: 8, backgroundColor: palette().canvas }}>
-        <TurnProposals
-          client={client}
-          session="turn-session-1"
-          cwd="/research/virome-pipeline"
-          running={false}
-        />
-        <If when={Boolean(lastResolveLog())}>
-          <Text testID="harness-turn-resolve-log" style={{ fontSize: 11, color: palette().inkSubtle }}>
-            {lastResolveLog()}
+      <View
+        testID="turn-proposal-harness"
+        style={{ flex: 1, flexDirection: "row", padding: 12, gap: 12, backgroundColor: palette().canvas }}
+      >
+        <View testID="turn-stream-slot" style={{ flex: 1, minWidth: 0, gap: 8 }}>
+          <TurnProposals
+            client={client}
+            session="turn-session-1"
+            cwd="/research/virome-pipeline"
+            running={false}
+          />
+          <Text testID="turn-list-proposals-calls" style={{ fontSize: 11, color: palette().inkSubtle }}>
+            {`listProposals:${listProposalCalls()}`}
           </Text>
-        </If>
+          <If when={Boolean(lastResolveLog())}>
+            <Text testID="harness-turn-resolve-log" style={{ fontSize: 11, color: palette().inkSubtle }}>
+              {lastResolveLog()}
+            </Text>
+          </If>
+        </View>
+        <View style={{ width: 340, flexShrink: 0 }}>
+          <RightInspectorPane
+            mode="conversation"
+            activeTab="links"
+            workspaceFiles={[]}
+            memoryProposals={proposals()}
+            memoryItems={memoryStore}
+            projects={PROJECTS}
+            activeProjectCwd="/research/virome-pipeline"
+            onResolveMemoryProposal={handleRightResolve}
+          />
+        </View>
       </View>
     );
   }

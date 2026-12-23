@@ -9,6 +9,7 @@ export {
   RightInspectorPane,
   type ArtifactPreviewInfo,
   type InspectorMode,
+  type InspectorTabId,
   type InspectorTodoItem,
   type RightInspectorPaneProps,
 } from "./RightInspectorPane";

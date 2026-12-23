@@ -4,7 +4,7 @@ import { countInspectorLinks, linkTargetToPreview } from "./InspectorLinksTab";
 
 const HARNESS = "../../../tests/harnesses/screens/shell/__wave2_inspector_harness__.tsx";
 
-describe("RightInspectorPane Wave 2-C 4-tab workbench (总览 / 关联 / 文件 / 算力)", () => {
+describe("RightInspectorPane 5-tab workbench (总览 / 蜂群 / 关联 / 文件 / 算力)", () => {
   test("pure helpers count links, map link preview, and build structured job troubleshoot payload", () => {
     expect(
       countInspectorLinks({
@@ -50,7 +50,7 @@ describe("RightInspectorPane Wave 2-C 4-tab workbench (总览 / 关联 / 文件 
     expect(payload.prompt).toContain("Cluster-A");
   });
 
-  test("switches across 4 tabs, previews linked items in-pane, handles ArtifactPreviewSlot overlay, and sends compute job to assistant", async () => {
+  test("switches across 5 tabs, previews linked items in-pane, handles ArtifactPreviewSlot overlay, and sends compute job to assistant", async () => {
     const app = await open(HARNESS, {
       width: 1080,
       height: 780,
@@ -76,9 +76,16 @@ describe("RightInspectorPane Wave 2-C 4-tab workbench (总览 / 关联 / 文件 
     await app.press("id:inspector-artifact-close");
     expect(app.shows("id:inspector-artifact-preview")).toBe(false);
 
-    // 2. Switch to Links tab (关联): shows notes, memories, papers, pending proposals
+    // 2. Switch to Swarm tab (蜂群): shows compact status header + split expand CTA
+    await app.press("id:inspector-tab-swarm");
+    await app.waitFor("id:inspector-swarm-tab");
+    expect(app.shows("id:inspector-swarm-header")).toBe(true);
+    expect(app.shows("id:inspector-swarm-expand-split")).toBe(true);
+
+    // 3. Switch to Links tab (关联): shows pinned memory proposals, notes, memories, papers, wiki proposals
     await app.press("id:inspector-tab-links");
     await app.waitFor("id:inspector-links-tab");
+    expect(app.shows("id:inspector-memory-proposals-section")).toBe(true);
     expect(app.shows("id:inspector-links-notes")).toBe(true);
     expect(app.shows("id:inspector-links-memories")).toBe(true);
     expect(app.shows("id:inspector-links-papers")).toBe(true);
