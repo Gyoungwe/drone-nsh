@@ -4,6 +4,7 @@ import { language } from "../../i18n";
 import { InlineBanner, InsetScrollArea, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { ConnectorCatalogModal } from "./ConnectorCatalogModal";
+import { canMutateMcpServer } from "./mcp-edit-helpers";
 import { createMcpShelfActions, type McpConnectorItem } from "./mcp-shelf-actions";
 import { McpBuiltinBanner } from "./McpBuiltinBanner";
 import { resolveServerEndpointSubtitle, resolveServerTransport } from "./McpServerCard";
@@ -53,7 +54,7 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
   });
 
   const openModal = (server: ScopedIntegrationEntry | null) => {
-    if (server?.scope === "project") return;
+    if (server && !canMutateMcpServer(server, props.activeProjectCwd, props.mcpStatus?.projectTrusted)) return;
     editingServer.set(server);
     modalOpen.set(true);
   };
@@ -92,17 +93,22 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
 
   const serverDotTone = (s: ScopedIntegrationEntry) => {
     const res = a.testResultsById()[s.id];
-    if (res?.tone === "error") return "warn" as const;
+    if (res?.tone === "error") return "err" as const;
     if (!s.enabled) return "off" as const;
-    return "ok" as const;
+    if (res?.tone === "ok") return "ok" as const;
+    if (res?.tone === "warn") return "warn" as const;
+    return "off" as const;
   };
 
   const serverRowMeta = (s: ScopedIntegrationEntry) => {
     const res = a.testResultsById()[s.id];
     const lat = a.lastLatencyMsById()[s.id];
-    if (res?.tone === "error") return { text: zh() ? "异常" : "Error", tone: "warn" as const };
-    if (lat !== undefined && res?.tone === "ok") return { text: `${lat}ms`, tone: "ok" as const };
+    if (res?.tone === "error") return { text: zh() ? "异常" : "Error", tone: "err" as const };
+    if (lat !== undefined && res?.tone === "ok") {
+      return { text: s.scope === "project" ? `${zh() ? "项目" : "Project"} · ${lat}ms` : `${lat}ms`, tone: "ok" as const };
+    }
     if (s.scope === "project") return { text: zh() ? "项目" : "Project", tone: "accent" as const };
+    if (s.overriddenByProject) return { text: zh() ? "项目覆写" : "Override", tone: "warn" as const };
     if (!s.enabled) return { text: zh() ? "停用" : "Off", tone: "default" as const };
     return { text: resolveServerTransport(s), tone: "default" as const };
   };
@@ -110,7 +116,7 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
   return (
     <View testID="settings-tab-mcp" style={{ flex: 1, minHeight: 0, minWidth: 0, flexDirection: props.narrow ? "column" : "row" }}>
       <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-        <InsetScrollArea style={{ flex: 1, minWidth: 0 }} contentStyle={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 18, gap: 6 }}>
+        <InsetScrollArea style={{ flex: 1, minWidth: 0 }} contentStyle={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: 18, gap: 4 }}>
           <McpBuiltinBanner
             status={props.mcpStatus}
             restoring={a.restoringMcp()}
@@ -232,6 +238,8 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
         client={props.client}
         server={selectedServer()}
         narrow={props.narrow}
+        activeProjectCwd={props.activeProjectCwd}
+        projectTrusted={props.mcpStatus?.projectTrusted}
         actions={a}
         onEdit={(srv) => openModal(srv)}
       />
@@ -240,18 +248,10 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
         client={props.client}
         open={modalOpen()}
         editing={editingServer()}
+        activeProjectCwd={props.activeProjectCwd}
+        projectTrusted={props.mcpStatus?.projectTrusted}
         onClose={() => modalOpen.set(false)}
-        onSaved={(entry, created) =>
-          props.onIntegrationsChange(
-            created
-              ? [...props.integrations, entry]
-              : props.integrations.map((row) =>
-                  row.scope !== "project" && (row.id === entry.id || row.name === entry.name)
-                    ? { ...row, ...entry }
-                    : row,
-                ),
-          )
-        }
+        onSaved={(entry, created, reload) => a.recordServerSaved(entry, created, reload)}
       />
       <ConnectorCatalogModal
         open={catalogOpen()}

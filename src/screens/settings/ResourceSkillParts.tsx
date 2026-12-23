@@ -1,8 +1,9 @@
 import { Scroll, Text, View } from "nsh";
 import { TextView } from "nsh/base";
 import type { SkillCatalogEntry } from "../../client";
-import { EditorialModal, MetaTag, V2Button } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { language } from "../../i18n";
+import { EditorialModal, InlineBanner, MetaTag, V2Button } from "../../primitives";
+import { EDITORIAL_MONO_FONT, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { openSafePreviewLink } from "../ops/doc-preview";
 import { sanitizeSkillMarkdown } from "./helpers";
 import type { SkillShelfActions } from "./skill-shelf-actions";
@@ -81,5 +82,106 @@ export function SkillRemoveConfirmModal(props: { readonly actions: SkillShelfAct
         </View>
       }
     />
+  );
+}
+
+/** Dry-run preview & confirmation modal before uninstalling an entire Skill repository. */
+export function SkillRepoRemoveConfirmModal(props: { readonly actions: SkillShelfActions }) {
+  const zh = () => language() === "zh";
+  const a = props.actions;
+  const pending = () => a.pendingRemoveRepo();
+  const preview = () => pending()?.preview ?? null;
+  const canConfirm = () =>
+    Boolean(pending()) && !pending()!.loading && !a.removingRepo() && Boolean(preview()) && (preview()?.removedCount ?? 0) > 0;
+
+  return (
+    <EditorialModal
+      testID="settings-skill-repo-remove-confirm-modal"
+      open={pending() !== null}
+      title={zh() ? `卸载仓库「${pending()?.repo ?? ""}」` : `Uninstall repository "${pending()?.repo ?? ""}"`}
+      subtitle={
+        zh()
+          ? "将从当前作用域移除该仓库下全部可卸载技能；内置与受保护技能会自动跳过。"
+          : "Removes all uninstallable skills from this repository; built-in and protected skills are skipped."
+      }
+      tone="danger"
+      size="sm"
+      onClose={() => {
+        if (!a.removingRepo()) a.pendingRemoveRepo.set(null);
+      }}
+      footer={
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <V2Button
+            testID="settings-skill-repo-remove-cancel-btn"
+            variant="secondary"
+            size="sm"
+            disabled={a.removingRepo()}
+            onPress={() => a.pendingRemoveRepo.set(null)}
+          >
+            {settingsT("cancelButton")}
+          </V2Button>
+          <V2Button
+            testID="settings-skill-repo-remove-confirm-btn"
+            variant="destructive"
+            size="sm"
+            busy={a.removingRepo()}
+            disabled={!canConfirm()}
+            onPress={() => void a.removeSkillRepo()}
+          >
+            {zh()
+              ? `确认卸载 (${preview()?.removedCount ?? 0})`
+              : `Uninstall (${preview()?.removedCount ?? 0})`}
+          </V2Button>
+        </View>
+      }
+    >
+      <View style={{ gap: 8 }}>
+        <If when={Boolean(pending()?.loading)}>
+          <Text testID="settings-skill-repo-remove-loading" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
+            {zh() ? "正在预览待卸载技能清单…" : "Previewing skills to uninstall…"}
+          </Text>
+        </If>
+        <If when={Boolean(pending()?.error)}>
+          <InlineBanner testID="settings-skill-repo-remove-error" tone="err" title={pending()!.error!} />
+        </If>
+        <If when={!pending()?.loading && preview() !== null}>
+          <View style={{ gap: 6 }}>
+            <Text testID="settings-skill-repo-remove-count" style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
+              {zh()
+                ? `即将卸载 ${preview()!.removedCount} 项技能：`
+                : `${preview()!.removedCount} skill(s) will be uninstalled:`}
+            </Text>
+            <If when={preview()!.removedSkillIds.length > 0}>
+              <Scroll
+                testID="settings-skill-repo-remove-preview-list"
+                style={{ maxHeight: 160, borderRadius: RADIUS.control, backgroundColor: palette().surfaceSubtle, padding: 8 }}
+              >
+                <View style={{ gap: 4 }}>
+                  <Each of={preview()!.removedSkillIds} key={(id) => id}>
+                    {(id) => (
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: EDITORIAL_MONO_FONT, color: palette().ink }}>
+                        {`• ${id()}`}
+                      </Text>
+                    )}
+                  </Each>
+                </View>
+              </Scroll>
+            </If>
+            <If when={(preview()!.skipped?.length ?? 0) > 0}>
+              <View
+                testID="settings-skill-repo-remove-skipped"
+                style={{ paddingHorizontal: 8, paddingVertical: 6, borderRadius: RADIUS.control, backgroundColor: palette().warnSurface }}
+              >
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().warn }}>
+                  {zh()
+                    ? `已跳过 ${preview()!.skipped!.length} 项受保护技能：${preview()!.skipped!.join("、")}`
+                    : `Skipped ${preview()!.skipped!.length} protected skill(s): ${preview()!.skipped!.join(", ")}`}
+                </Text>
+              </View>
+            </If>
+          </View>
+        </If>
+      </View>
+    </EditorialModal>
   );
 }

@@ -2,6 +2,7 @@ import { signal } from "nsh";
 import type {
   DroneClient,
   InstallSkillResult,
+  RemoveSkillRepoResult,
   SkillCatalogEntry,
   SkillRepoUpdateCheckItem,
 } from "../../client";
@@ -10,6 +11,46 @@ import { extractErrorMessage, normalizeSkillRepo } from "./helpers";
 import { settingsT } from "./strings";
 
 export type ShelfNotice = { readonly tone: "ok" | "warn" | "err"; readonly text: string };
+
+export interface PendingSkillRepoRemoval {
+  readonly repo: string;
+  readonly scope?: "global" | "project";
+  readonly projectCwd?: string;
+  readonly loading: boolean;
+  readonly preview: RemoveSkillRepoResult | null;
+  readonly error: string | null;
+}
+
+const SAFE_SKILL_REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+function isProtectedSkillSource(source?: string): boolean {
+  if (!source) return false;
+  const s = source.trim().toLowerCase();
+  return s === "builtin" || s === "bundled" || s === "extension" || s.startsWith("npm:") || s.startsWith("builtin:");
+}
+
+/** True for any non-builtin/bundled user, project, or externally installed skill when the host supports removal. */
+export function isSkillRemovable(sk: SkillCatalogEntry, hasRemoveApi: boolean): boolean {
+  if (!hasRemoveApi) return false;
+  if (isProtectedSkillSource(sk.source)) return false;
+  if (sk.removable === false) return false;
+  return true;
+}
+
+/** True when a repo group is a valid owner/repo slug containing at least one removable skill. */
+export function isRemovableSkillRepo(
+  repo: string,
+  items: readonly SkillCatalogEntry[],
+  hasRemoveRepoApi: boolean,
+  hasRemoveSkillApi: boolean,
+): boolean {
+  if (!hasRemoveRepoApi) return false;
+  const raw = repo.trim().toLowerCase();
+  if (!raw || raw === "local" || raw === "builtin" || raw.startsWith("/") || raw.startsWith("~/")) return false;
+  const normalized = normalizeSkillRepo(repo);
+  if (!SAFE_SKILL_REPO_RE.test(normalized)) return false;
+  return items.some((sk) => isSkillRemovable(sk, hasRemoveSkillApi));
+}
 
 export interface SkillShelfActionDeps {
   readonly client: () => DroneClient;
@@ -32,6 +73,8 @@ export function createSkillShelfActions(deps: SkillShelfActionDeps) {
   const inlinePreviewSkill = signal<SkillCatalogEntry | null>(null);
   const pendingRemoveSkill = signal<SkillCatalogEntry | null>(null);
   const removingSkill = signal(false);
+  const pendingRemoveRepo = signal<PendingSkillRepoRemoval | null>(null);
+  const removingRepo = signal(false);
 
   const settings = () => deps.client().settings;
   const zhEn = (zh: string, en: string) => (isZh() ? zh : en);
@@ -174,8 +217,10 @@ export function createSkillShelfActions(deps: SkillShelfActionDeps) {
     if (!target || !remove) return;
     removingSkill.set(true);
     notice.set(null);
+    const projectCwd = deps.cwd?.() || undefined;
+    const scope = target.source === "project" ? ("project" as const) : ("global" as const);
     try {
-      await settings().removeSkill!({ id: target.id });
+      await remove({ id: target.id, scope, ...(projectCwd ? { projectCwd } : {}) });
       await refreshSkills(() => deps.skills().filter((s) => s.id !== target.id));
       if (inlinePreviewSkill()?.id === target.id) inlinePreviewSkill.set(null);
       pendingRemoveSkill.set(null);
@@ -188,6 +233,75 @@ export function createSkillShelfActions(deps: SkillShelfActionDeps) {
     }
   };
 
+  const previewRemoveSkillRepo = async (repo: string, items?: readonly SkillCatalogEntry[]) => {
+    const removeRepo = settings().removeSkillRepo;
+    if (!removeRepo || removingRepo()) return;
+    const repoId = normalizeSkillRepo(repo);
+    const projectCwd = deps.cwd?.() || undefined;
+    const repoItems = items ?? deps.skills().filter((s) => normalizeSkillRepo(s.repo) === repoId);
+    const removableItems = repoItems.filter((s) => isSkillRemovable(s, Boolean(settings().removeSkill)));
+    const hasProject = removableItems.some((s) => s.source === "project");
+    const hasGlobal = removableItems.some((s) => s.source !== "project");
+    const scope = hasProject && !hasGlobal ? ("project" as const) : !hasProject && hasGlobal ? ("global" as const) : undefined;
+    pendingRemoveRepo.set({ repo: repoId, scope, projectCwd, loading: true, preview: null, error: null });
+    notice.set(null);
+    try {
+      const preview = await removeRepo({
+        repoId,
+        ...(scope ? { scope } : {}),
+        ...(projectCwd ? { projectCwd } : {}),
+        dryRun: true,
+      });
+      if (pendingRemoveRepo()?.repo === repoId) {
+        pendingRemoveRepo.set({ repo: repoId, scope, projectCwd, loading: false, preview, error: null });
+      }
+    } catch (err) {
+      const msg = extractErrorMessage(err, `预览卸载仓库 ${repoId} 失败`, `Failed to preview uninstall for ${repoId}`);
+      if (pendingRemoveRepo()?.repo === repoId) {
+        pendingRemoveRepo.set({ repo: repoId, scope, projectCwd, loading: false, preview: null, error: msg });
+      }
+    }
+  };
+
+  const removeSkillRepo = async () => {
+    const pending = pendingRemoveRepo();
+    const removeRepo = settings().removeSkillRepo;
+    if (!pending || pending.loading || !removeRepo || removingRepo()) return;
+    removingRepo.set(true);
+    notice.set(null);
+    try {
+      const res = await removeRepo({
+        repoId: pending.repo,
+        ...(pending.scope ? { scope: pending.scope } : {}),
+        ...(pending.projectCwd ? { projectCwd: pending.projectCwd } : {}),
+        dryRun: false,
+      });
+      const removedIds = new Set(res.removedSkillIds);
+      await refreshSkills(() => deps.skills().filter((s) => !removedIds.has(s.id)));
+      const curPreview = inlinePreviewSkill();
+      if (curPreview && removedIds.has(curPreview.id)) inlinePreviewSkill.set(null);
+      pendingRemoveRepo.set(null);
+      const skippedCount = res.skipped?.length ?? 0;
+      notice.set({
+        tone: "ok",
+        text: zhEn(
+          skippedCount > 0
+            ? `已卸载仓库 ${pending.repo} 下的 ${res.removedCount} 项技能（跳过 ${skippedCount} 项受保护技能）。`
+            : `已卸载仓库 ${pending.repo} 下的 ${res.removedCount} 项技能。`,
+          skippedCount > 0
+            ? `Uninstalled ${res.removedCount} skill(s) from ${pending.repo} (${skippedCount} protected skipped).`
+            : `Uninstalled ${res.removedCount} skill(s) from ${pending.repo}.`,
+        ),
+      });
+    } catch (err) {
+      const msg = extractErrorMessage(err, `卸载仓库 ${pending.repo} 失败`, `Failed to uninstall repository ${pending.repo}`);
+      pendingRemoveRepo.set({ ...pending, error: msg });
+      notice.set({ tone: "err", text: msg });
+    } finally {
+      removingRepo.set(false);
+    }
+  };
+
   return {
     notice,
     updatingSkillId,
@@ -196,6 +310,8 @@ export function createSkillShelfActions(deps: SkillShelfActionDeps) {
     inlinePreviewSkill,
     pendingRemoveSkill,
     removingSkill,
+    pendingRemoveRepo,
+    removingRepo,
     repoUpdateInfo,
     mergeTranslatedSkills,
     updateSkill,
@@ -203,6 +319,8 @@ export function createSkillShelfActions(deps: SkillShelfActionDeps) {
     updateRepo,
     skillInstalled,
     confirmRemoveSkill,
+    previewRemoveSkillRepo,
+    removeSkillRepo,
   };
 }
 

@@ -2,129 +2,48 @@ import type { DroneCommentsClient, MemoryProposalListFilter, RecentAcceptedMemor
 export type * from "./types-client-comments";
 import type { InsectId } from "../theme";
 import type {
-  AskRequest,
-  BotSquadronMember,
-  ContextUsageSnapshot,
-  DriverKind,
-  FileDiffPreview,
-  InstitutionLoginStatus,
-  KnowledgeDocument,
-  KnowledgeNode,
-  KnowledgeTidyReport,
-  KnowledgeVaultInfo,
-  LiteratureRecord,
-  MobileAccessMode,
-  PermissionDecision,
-  ProjectGoal,
-  ProjectSpace,
-  SessionDetail,
-  SessionSummary,
-  SlashCommandInfo,
-  SubagentHandoffSnapshot,
-  WorkspaceEntry,
+  AskRequest, BotSquadronMember, ContextUsageSnapshot, DriverKind, FileDiffPreview,
+  InstitutionLoginStatus, KnowledgeDocument, KnowledgeNode, KnowledgeTidyReport, KnowledgeVaultInfo,
+  LiteratureRecord, MobileAccessMode, PermissionDecision, ProjectGoal, ProjectSpace,
+  SessionDetail, SessionSummary, SlashCommandInfo, SubagentHandoffSnapshot, WorkspaceEntry,
 } from "./session-types";
 import type {
-  MemoryGroomApplyInput,
-  MemoryGroomApplyResult,
-  MemoryGroomPreviewInput,
-  MemoryGroomPreviewResult,
-  MemoryItem,
-  MemoryProposal,
-  ResolveProposalOptions,
+  AcpDetectedMeta, AccountQuotaSnapshot, AppRestartResult, AuthorizeConnectorInput, AuthorizeConnectorResult,
+  ComputeHost, DiscoveredExtensionEntry, DroneSettingsSnapshot, FastBrainCorpusClearResult,
+  FastBrainCorpusExportMode, FastBrainCorpusExportResult, FastBrainPatchInput, HomebrewUpgradeResult,
+  HotUpdateApplyResult, InstallCatalogConnectorInput, InstallSkillInput, KnowledgeProposal,
+  KnowledgeProposalPreview, KnowledgeProposalResolution, LiteratureAnnotation, LiteratureAskOptions,
+  LiteratureOutlineItem, LiteratureSearchHit, LiteratureUpdatePatch, McpConfigScope, McpExposure,
+  McpIntegrationScopeMeta, McpReloadFailure, McpReloadReceipt, McpSecretFieldSummary, McpServerInput,
+  McpServerMutationResult, McpServerRefreshWithReloadResult, McpServerView, McpStatusSnapshot,
+  MemoryGroomApplyInput, MemoryGroomApplyResult, MemoryGroomPreviewInput, MemoryGroomPreviewResult,
+  MemoryItem, MemoryProposal, MobileLinkStatus, RecordUsageEventResult, RemoveMcpServerInput,
+  RemoveMcpServerResult, RemoveSkillInput, RemoveSkillRepoInput, RemoveSkillRepoResult, RemoveSkillResult,
+  RemoveSkillScopedInput, ResolveKnowledgeProposalOptions, ResolveProposalOptions, SessionLoadedResources,
+  SkillCatalogBrowseParams, SkillCatalogBrowseResult, UpdateChannel, UpdateCheckResult, UpdateStatusSnapshot,
+  UsageStatsQuery, UsageStatsReport, WorkspaceSearchFileEntry,
 } from "./protocol.generated";
+export type {
+  AuthorizeConnectorInput, AuthorizeConnectorResult, McpConfigScope, McpExposure, McpReloadFailure,
+  McpReloadReceipt, McpSecretFieldSummary, McpServerInput, McpServerMutationResult,
+  McpServerRefreshWithReloadResult, McpServerView, RemoveMcpServerInput, RemoveMcpServerResult,
+  RemoveSkillRepoInput, RemoveSkillRepoResult, RemoveSkillScopedInput,
+};
 import type {
-  AddMcpServerInput,
-  LocalLayaStatusView,
-  LocalLayaUpdateCheckResult,
-  McpServerRefreshResult,
-  McpToolInfo,
-  OpsClearFinishedJobsResult,
-  OpsDeleteJobResult,
-  SkillRepoUpdateCheckResult,
-  SkillRepoUpdateResult,
-  SkillTranslateInput,
-  UpdateMcpServerPatch,
+  AddMcpServerInput, LocalLayaStatusView, LocalLayaUpdateCheckResult, McpToolInfo,
+  OpsClearFinishedJobsResult, OpsDeleteJobResult, SkillRepoUpdateCheckResult, SkillRepoUpdateResult,
+  SkillTranslateInput, UpdateMcpServerPatch,
 } from "./types-v0403";
+import type { CleanupIdleCapabilityInput, CleanupIdleCapabilityResult } from "./types-wave-c3";
 import type {
-  AcpDetectedMeta,
-  DiscoveredExtensionEntry,
-  McpIntegrationScopeMeta,
-  McpStatusSnapshot,
-  SessionLoadedResources,
-} from "./protocol.generated";
-import type {
-  CleanupIdleCapabilityInput,
-  CleanupIdleCapabilityResult,
-} from "./types-wave-c3";
-import type {
-  AccountQuotaSnapshot,
-  AppRestartResult,
-  ComputeHost,
-  DroneSettingsSnapshot,
-  FastBrainCorpusClearResult,
-  FastBrainCorpusExportMode,
-  FastBrainCorpusExportResult,
-  FastBrainPatchInput,
-  HomebrewUpgradeResult,
-  HotUpdateApplyResult,
-  InstallCatalogConnectorInput,
-  InstallSkillInput,
-  KnowledgeProposal,
-  KnowledgeProposalPreview,
-  KnowledgeProposalResolution,
-  LiteratureAnnotation,
-  LiteratureAskOptions,
-  LiteratureOutlineItem,
-  LiteratureSearchHit,
-  LiteratureUpdatePatch,
-  MobileLinkStatus,
-  RecordUsageEventResult,
-  RemoveSkillInput,
-  RemoveSkillResult,
-  ResolveKnowledgeProposalOptions,
-  SkillCatalogBrowseParams,
-  SkillCatalogBrowseResult,
-  UpdateChannel,
-  UpdateCheckResult,
-  UpdateStatusSnapshot,
-  UsageStatsQuery,
-  UsageStatsReport,
-  WorkspaceSearchFileEntry,
-} from "./protocol.generated";
-import type {
-  AuthorizeProviderResult,
-  BuiltinExtensionInfo,
-  ComputeJob,
-  ConnectorCatalogBrowseParams,
-  ConnectorCatalogBrowseResult,
-  DirectInput,
-  DirectReview,
-  DroneEvent,
-  FastBrainStatus,
-  InstallCatalogConnectorResult,
-  InstallSkillResult,
-  IntegrationToggleEntry,
-  KnowledgeRelationItem,
-  LiteratureAskResult,
-  LiteratureSaveExcerptPayload,
-  LiteratureSaveExcerptResult,
-  LiteratureTranslateResult,
-  LocalExtensionEntry,
-  LogoutProviderResult,
-  ModelInfo,
-  PickedAttachment,
-  ProviderAuthInfo,
-  RecordUsageEventInput,
-  ResetUsageStatsInput,
-  SaveLiteratureAnnotationInput,
-  ScheduleEntry,
-  SkillCatalogEntry,
-  SkillTranslateResult,
-  StatusBarItem,
-  WebdavCredentialsInput,
-  WebdavCredentialsResult,
-  WebdavSyncResult,
-  WebdavTestResult,
+  AuthorizeProviderResult, BuiltinExtensionInfo, ComputeJob, ConnectorCatalogBrowseParams,
+  ConnectorCatalogBrowseResult, DirectInput, DirectReview, DroneEvent, FastBrainStatus,
+  InstallCatalogConnectorResult, InstallSkillResult, IntegrationToggleEntry, KnowledgeRelationItem,
+  LiteratureAskResult, LiteratureSaveExcerptPayload, LiteratureSaveExcerptResult, LiteratureTranslateResult,
+  LocalExtensionEntry, LogoutProviderResult, ModelInfo, PickedAttachment, ProviderAuthInfo,
+  RecordUsageEventInput, ResetUsageStatsInput, SaveLiteratureAnnotationInput, ScheduleEntry,
+  SkillCatalogEntry, SkillTranslateResult, StatusBarItem, WebdavCredentialsInput,
+  WebdavCredentialsResult, WebdavSyncResult, WebdavTestResult,
 } from "./types";
 
 /** `settings.listExtensions(cwd?)`; `discovered` is absent on hosts older than the Pi resource-truth round. */
@@ -134,10 +53,27 @@ export interface ExtensionListSnapshot {
   readonly discovered?: DiscoveredExtensionEntry[];
 }
 
-/** Scope metadata a project-aware host adds to MCP / ACP integration rows (absent on older hosts). */
-export type IntegrationScopeMeta = Partial<McpIntegrationScopeMeta> & Partial<AcpDetectedMeta>;
+/** Scope + secret-summary metadata a project-aware host adds to MCP / ACP integration rows. */
+export type IntegrationScopeMeta = Partial<McpIntegrationScopeMeta> &
+  Partial<AcpDetectedMeta> &
+  Pick<McpServerView, "headers" | "envKeys" | "cwd" | "timeout" | "description">;
 
 export type ScopedIntegrationEntry = IntegrationToggleEntry & IntegrationScopeMeta;
+export interface McpServerScopedExtras {
+  readonly headers?: Readonly<Record<string, string | null>>;
+  readonly cwd?: string | null;
+  readonly stdioCwd?: string | null;
+  readonly timeout?: number | null;
+  readonly description?: string | null;
+  readonly exposure?: McpExposure;
+  readonly enabled?: boolean;
+  readonly scope?: McpConfigScope;
+  readonly projectCwd?: string;
+}
+
+export type AddMcpServerScopedInput = AddMcpServerInput & McpServerScopedExtras;
+export type UpdateMcpServerScopedPatch = UpdateMcpServerPatch & McpServerScopedExtras;
+export type ScopedMcpMutationResult = ScopedIntegrationEntry & { readonly reload?: McpReloadReceipt };
 
 export interface SessionsListFilter {
   readonly cwd?: string;
@@ -330,14 +266,14 @@ export interface DroneClient {
     listExtensions?(cwd?: string): Promise<ExtensionListSnapshot>;
     setExtensionEnabled?(id: string, enabled: boolean, cwd?: string): Promise<void>;
     pickExtensionFolder?(): Promise<string | null>;
-    addMcpServer?(input?: AddMcpServerInput): Promise<IntegrationToggleEntry>;
-    updateMcpServer?(name: string, patch: UpdateMcpServerPatch): Promise<IntegrationToggleEntry>;
-    removeMcpServer?(id: string): Promise<void>;
-    listMcpServers?(): Promise<IntegrationToggleEntry[]>;
+    addMcpServer?(input?: AddMcpServerScopedInput, cwd?: string): Promise<ScopedMcpMutationResult>;
+    updateMcpServer?(name: string, patch: UpdateMcpServerScopedPatch, cwd?: string): Promise<ScopedMcpMutationResult>;
+    removeMcpServer?(idOrInput: string | RemoveMcpServerInput, cwd?: string): Promise<RemoveMcpServerResult | void>;
+    listMcpServers?(cwd?: string | { readonly cwd?: string; readonly projectCwd?: string }): Promise<ScopedIntegrationEntry[]>;
     listMcpTools?(id: string, cwd?: string): Promise<McpToolInfo[]>;
-    refreshMcpServer?(name: string): Promise<McpServerRefreshResult>;
+    refreshMcpServer?(name: string, cwd?: string): Promise<McpServerRefreshWithReloadResult>;
     listConnectors?(): Promise<{ id: string; name: string; connected: boolean }[]>;
-    authorizeConnector?(id: string): Promise<void>;
+    authorizeConnector?(idOrInput: string | AuthorizeConnectorInput, cwd?: string): Promise<AuthorizeConnectorResult | void>;
     browseConnectorCatalog?(params?: ConnectorCatalogBrowseParams): Promise<ConnectorCatalogBrowseResult>;
     installCatalogConnector?(params: InstallCatalogConnectorInput): Promise<InstallCatalogConnectorResult>;
     listModels(): Promise<ModelInfo[]>;
@@ -351,7 +287,8 @@ export interface DroneClient {
     translateSkills?(input?: SkillTranslateInput): Promise<SkillTranslateResult>;
     browseSkillCatalog?(params?: SkillCatalogBrowseParams): Promise<SkillCatalogBrowseResult>;
     installSkill?(params: InstallSkillInput): Promise<InstallSkillResult>;
-    removeSkill?(params: RemoveSkillInput): Promise<RemoveSkillResult>;
+    removeSkill?(params: RemoveSkillInput | RemoveSkillScopedInput): Promise<RemoveSkillResult>;
+    removeSkillRepo?(params: RemoveSkillRepoInput): Promise<RemoveSkillRepoResult>;
     listIntegrations(cwd?: string): Promise<ScopedIntegrationEntry[]>;
     toggleIntegration(id: string, enabled: boolean, cwd?: string): Promise<ScopedIntegrationEntry>;
     getMcpStatus?(cwd?: string): Promise<McpStatusSnapshot>;
