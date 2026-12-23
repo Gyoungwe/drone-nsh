@@ -3,6 +3,9 @@ import { Toggle } from "nsh/base";
 import { motionTransition } from "../../motion";
 import { Switch } from "../../primitives";
 import { accentSoft, focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { SHELF_LIST_PADDING, ShelfListHeader } from "./ShelfListHeader";
+
+export { SHELF_LIST_PADDING, ShelfListHeader };
 
 /** Height of every compact Master-Detail index row (aligned with `TreeConnector` pitch). */
 export const RESOURCE_ROW_HEIGHT = 36;
@@ -183,48 +186,20 @@ export function ResourceIndexRow(props: ResourceIndexRowProps) {
 
 /** Quiet single-line section divider label inside the left index pane (never a heavy card header). */
 export function ResourceSectionLabel(props: {
+  readonly testID?: string;
   readonly label: string;
   readonly count?: number;
   readonly trailing?: import("nsh").JSX.Element;
   readonly topGap?: boolean;
 }) {
   return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: 8,
-        paddingHorizontal: 10,
-        paddingTop: props.topGap ? 14 : 4,
-        paddingBottom: 4,
-      }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
-        <Text
-          style={{
-            fontSize: TYPOGRAPHY.fontSize.dense,
-            fontWeight: "600",
-            letterSpacing: 0.4,
-            color: palette().inkSubtle,
-          }}
-        >
-          {props.label}
-        </Text>
-        <If when={props.count !== undefined}>
-          <Text
-            style={{
-              fontSize: TYPOGRAPHY.fontSize.dense,
-              fontVariant: [...TYPOGRAPHY.tabularNums],
-              color: palette().inkSubtle,
-            }}
-          >
-            {String(props.count)}
-          </Text>
-        </If>
-      </View>
-      {props.trailing}
-    </View>
+    <ShelfListHeader
+      testID={props.testID}
+      label={props.label}
+      count={props.count}
+      trailing={props.trailing}
+      topGap={props.topGap}
+    />
   );
 }
 

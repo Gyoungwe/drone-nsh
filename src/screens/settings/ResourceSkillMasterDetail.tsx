@@ -4,13 +4,14 @@ import type { DroneClient, SkillCatalogEntry } from "../../client";
 import { language } from "../../i18n";
 import { trackUsageEvent } from "../../lib/usage-telemetry";
 import { motionTransition } from "../../motion";
-import { InlineBanner, InsetScrollArea, TreeConnector, UiIcon, V2Button } from "../../primitives";
+import { ContextMenu, InlineBanner, InsetScrollArea, TreeConnector, UiIcon, V2Button, type ContextMenuItemSpec } from "../../primitives";
 import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { normalizeSkillRepo } from "./helpers";
 import { RESOURCE_ROW_HEIGHT, ResourceEmptyList, ResourceIndexRow } from "./ResourceIndexRow";
+import { SHELF_LIST_PADDING, ShelfListHeader } from "./ShelfListHeader";
 import { ResourceSkillInspector, skillOriginLabel } from "./ResourceSkillInspector";
-import { SkillRemoveConfirmModal } from "./ResourceSkillParts";
-import { createSkillShelfActions } from "./skill-shelf-actions";
+import { SkillRemoveConfirmModal, SkillRepoRemoveConfirmModal } from "./ResourceSkillParts";
+import { createSkillShelfActions, isRemovableSkillRepo, isSkillRemovable } from "./skill-shelf-actions";
 import { SkillCatalogModal } from "./SkillCatalogModal";
 import { skillOrigin } from "./SkillRepoUpdateBar";
 import { SkillTranslateControl } from "./SkillTranslateControl";
@@ -57,10 +58,22 @@ export function ResourceSkillMasterDetail(props: ResourceSkillMasterDetailProps)
   });
 
   const isRemovable = (sk: SkillCatalogEntry): boolean =>
-    Boolean(props.client.settings.removeSkill) &&
-    sk.source !== "builtin" &&
-    sk.removable !== false &&
-    (sk.removable === true || sk.source === "user" || sk.source === "project");
+    isSkillRemovable(sk, Boolean(props.client.settings.removeSkill));
+  const canRemoveRepo = (repo: string, items: readonly SkillCatalogEntry[]): boolean =>
+    isRemovableSkillRepo(repo, items, Boolean(props.client.settings.removeSkillRepo), Boolean(props.client.settings.removeSkill));
+  const buildSkillRowMenu = (sk: SkillCatalogEntry): readonly (readonly ContextMenuItemSpec[])[] => {
+    const primary: ContextMenuItemSpec[] = [];
+    if (props.onPreviewSkill) {
+      primary.push({ id: "preview", label: zh() ? "完整预览" : "Full preview", onSelect: () => props.onPreviewSkill?.(sk) });
+    }
+    if (sk.updatable) {
+      primary.push({ id: "update", label: settingsT("updateButton"), onSelect: () => void a.updateSkill(sk) });
+    }
+    const danger: ContextMenuItemSpec[] = isRemovable(sk)
+      ? [{ id: "remove", label: zh() ? "卸载技能…" : "Uninstall skill…", danger: true, onSelect: () => a.pendingRemoveSkill.set(sk) }]
+      : [];
+    return [primary, danger].filter((g) => g.length > 0);
+  };
 
   const query = () => props.searchQuery.trim().toLowerCase();
   const filtered = (): SkillCatalogEntry[] => {
@@ -115,48 +128,50 @@ export function ResourceSkillMasterDetail(props: ResourceSkillMasterDetailProps)
   return (
     <View testID="settings-tab-skills" style={{ flex: 1, minHeight: 0, minWidth: 0, flexDirection: props.narrow ? "column" : "row" }}>
       <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-        <InsetScrollArea style={{ flex: 1, minWidth: 0 }} contentStyle={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: 18, gap: 4 }}>
+        <InsetScrollArea style={{ flex: 1, minWidth: 0 }} contentStyle={{ ...SHELF_LIST_PADDING }}>
           <If when={a.notice() !== null}>
             <View style={{ paddingBottom: 6 }}>
               <InlineBanner testID="settings-skills-notice" tone={a.notice()!.tone} title={a.notice()!.text} />
             </View>
           </If>
 
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 6, paddingHorizontal: 6, paddingBottom: 4 }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkSubtle }}>
-              {zh() ? `${groups().length} 个来源 · ${filtered().length} 项技能` : `${groups().length} sources · ${filtered().length} skills`}
-            </Text>
-            <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4 }}>
-              <If when={Boolean(props.onOpenUsageStats)}>
-                <V2Button testID="settings-open-usage-heatmap" variant="ghost" size="xs" onPress={() => props.onOpenUsageStats?.()}>
-                  {settingsT("skillViewHeatmapLink")}
-                </V2Button>
-              </If>
-              <SkillTranslateControl
-                client={props.client}
-                skills={props.skills}
-                onMergeUpdatedSkills={a.mergeTranslatedSkills}
-                onNotice={(notice) => a.notice.set(notice)}
-              />
-              <If when={Boolean(props.client.settings.checkSkillRepoUpdates)}>
-                <V2Button
-                  testID="settings-skills-check-updates-btn"
-                  variant="ghost"
-                  size="xs"
-                  busy={a.checkingRepoUpdates()}
-                  disabled={a.checkingRepoUpdates()}
-                  onPress={() => void a.checkRepoUpdates()}
-                >
-                  {a.checkingRepoUpdates() ? (zh() ? "检查中…" : "Checking…") : (zh() ? "检查更新" : "Check updates")}
-                </V2Button>
-              </If>
-              <If when={groups().length > 1 && !query()}>
-                <V2Button testID="resources-skill-expand-all" variant="ghost" size="xs" onPress={toggleAll}>
-                  {allExpanded() ? (zh() ? "全部收起" : "Collapse all") : (zh() ? "展开全部" : "Expand all")}
-                </V2Button>
-              </If>
-            </View>
-          </View>
+          <ShelfListHeader
+            testID="resources-skill-header"
+            label={zh() ? `${groups().length} 个来源 · ${filtered().length} 项技能` : `${groups().length} sources · ${filtered().length} skills`}
+            wrap={true}
+            trailing={
+              <>
+                <If when={Boolean(props.onOpenUsageStats)}>
+                  <V2Button testID="settings-open-usage-heatmap" variant="ghost" size="xs" onPress={() => props.onOpenUsageStats?.()}>
+                    {settingsT("skillViewHeatmapLink")}
+                  </V2Button>
+                </If>
+                <SkillTranslateControl
+                  client={props.client}
+                  skills={props.skills}
+                  onMergeUpdatedSkills={a.mergeTranslatedSkills}
+                  onNotice={(notice) => a.notice.set(notice)}
+                />
+                <If when={Boolean(props.client.settings.checkSkillRepoUpdates)}>
+                  <V2Button
+                    testID="settings-skills-check-updates-btn"
+                    variant="ghost"
+                    size="xs"
+                    busy={a.checkingRepoUpdates()}
+                    disabled={a.checkingRepoUpdates()}
+                    onPress={() => void a.checkRepoUpdates()}
+                  >
+                    {a.checkingRepoUpdates() ? (zh() ? "检查中…" : "Checking…") : (zh() ? "检查更新" : "Check updates")}
+                  </V2Button>
+                </If>
+                <If when={groups().length > 1 && !query()}>
+                  <V2Button testID="resources-skill-expand-all" variant="ghost" size="xs" onPress={toggleAll}>
+                    {allExpanded() ? (zh() ? "全部收起" : "Collapse all") : (zh() ? "展开全部" : "Expand all")}
+                  </V2Button>
+                </If>
+              </>
+            }
+          />
 
           <If when={filtered().length === 0}>
             <ResourceEmptyList text={settingsT("skillsEmpty")} />
@@ -167,43 +182,58 @@ export function ResourceSkillMasterDetail(props: ResourceSkillMasterDetailProps)
               {(group) => {
                 const open = () => isRepoOpen(group().repo);
                 const hasRepoUpdate = () => Boolean(a.repoUpdateInfo(group().repo)?.updateAvailable);
+                const repoRemovable = () => canRemoveRepo(group().repo, group().items);
                 const activeTreeIdx = () => group().items.findIndex((s) => s.id === selectedId());
                 const hoverTreeIdx = () => group().items.findIndex((s) => s.id === hoveredId());
                 return (
                   <View style={{ marginTop: 2 }}>
-                    <Toggle
-                      testID={`settings-repo-toggle-${group().repo}`}
-                      pressed={open()}
-                      onChange={() => toggleRepo(group().repo)}
-                      focusVisibleStyle={focusRingStyle({ offset: -1 })}
-                      hoverStyle={{ backgroundColor: palette().paperTint }}
-                      style={{
-                        height: 34,
-                        paddingHorizontal: 8,
-                        borderRadius: RADIUS.control,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
-                        backgroundColor: open() ? palette().paperTint : "transparent",
-                        ...motionTransition("colors", "micro"),
-                      }}
-                    >
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 0 }}>
-                        <View style={{ transform: [{ rotate: open() ? "90deg" : "0deg" }], ...motionTransition("transform", "micro") }}>
-                          <UiIcon name="chevron-right" size={13} color={palette().inkSubtle} />
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                      <Toggle
+                        testID={`settings-repo-toggle-${group().repo}`}
+                        pressed={open()}
+                        onChange={() => toggleRepo(group().repo)}
+                        focusVisibleStyle={focusRingStyle({ offset: -1 })}
+                        hoverStyle={{ backgroundColor: palette().paperTint }}
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          height: 34,
+                          paddingHorizontal: 8,
+                          borderRadius: RADIUS.control,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
+                          backgroundColor: open() ? palette().paperTint : "transparent",
+                          ...motionTransition("colors", "micro"),
+                        }}
+                      >
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 0 }}>
+                          <View style={{ transform: [{ rotate: open() ? "90deg" : "0deg" }], ...motionTransition("transform", "micro") }}>
+                            <UiIcon name="chevron-right" size={13} color={palette().inkSubtle} />
+                          </View>
+                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 1 }}>
+                            {group().repo}
+                          </Text>
+                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkSubtle, flexShrink: 0 }}>
+                            {zh() ? `${group().items.length} 项` : String(group().items.length)}
+                          </Text>
                         </View>
-                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis", flexShrink: 1 }}>
-                          {group().repo}
-                        </Text>
-                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkSubtle, flexShrink: 0 }}>
-                          {zh() ? `${group().items.length} 项` : String(group().items.length)}
-                        </Text>
-                      </View>
-                      <If when={hasRepoUpdate()}>
-                        <View style={{ width: 6, height: 6, borderRadius: RADIUS.pill, backgroundColor: palette().warn, flexShrink: 0 }} />
+                        <If when={hasRepoUpdate()}>
+                          <View style={{ width: 6, height: 6, borderRadius: RADIUS.pill, backgroundColor: palette().warn, flexShrink: 0 }} />
+                        </If>
+                      </Toggle>
+                      <If when={repoRemovable()}>
+                        <V2Button
+                          testID={`settings-repo-remove-${group().repo}`}
+                          variant="ghost"
+                          size="xs"
+                          onPress={() => void a.previewRemoveSkillRepo(group().repo, group().items)}
+                        >
+                          {zh() ? "卸载仓库" : "Uninstall repo"}
+                        </V2Button>
                       </If>
-                    </Toggle>
+                    </View>
 
                     <If when={open()}>
                       <View style={{ marginLeft: 8, marginTop: 2, position: "relative" }}>
@@ -217,23 +247,47 @@ export function ResourceSkillMasterDetail(props: ResourceSkillMasterDetailProps)
                         <View style={{ paddingLeft: 30 }}>
                           <Each of={group().items} key={(sk) => sk.id}>
                             {(sk) => {
-                              const origin = () => skillOrigin(sk(), isRemovable(sk()));
+                              const removable = () => isRemovable(sk());
+                              const origin = () => skillOrigin(sk(), removable());
                               const brief = () => (zh() ? sk().summaryZh : sk().summaryEn) || sk().summaryEn || sk().summaryZh;
+                              const rowNode = () => (
+                                <View
+                                  style={{ flexDirection: "row", alignItems: "center", height: RESOURCE_ROW_HEIGHT }}
+                                  onMouseEnter={() => hoveredId.set(sk().id)}
+                                  onMouseLeave={() => { if (hoveredId() === sk().id) hoveredId.set(null); }}
+                                >
+                                  <View style={{ flex: 1, minWidth: 0 }}>
+                                    <ResourceIndexRow
+                                      testID={`resources-skill-row-${sk().id}`}
+                                      selectTestID={`settings-skill-select-${sk().id}`}
+                                      name={sk().name}
+                                      brief={brief()}
+                                      dotTone={sk().updatable ? "warn" : "ok"}
+                                      selected={selectedId() === sk().id}
+                                      meta={skillOriginLabel(origin(), sk().source, zh())}
+                                      metaTone={sk().source === "project" ? "accent" : "default"}
+                                      onSelect={() => selectSkill(sk())}
+                                    />
+                                  </View>
+                                  <If when={removable() && (hoveredId() === sk().id || selectedId() === sk().id)}>
+                                    <V2Button
+                                      testID={`resources-skill-row-remove-${sk().id}`}
+                                      variant="ghost"
+                                      size="xs"
+                                      iconOnly={true}
+                                      accessibilityLabel={zh() ? `卸载 ${sk().name}` : `Uninstall ${sk().name}`}
+                                      onPress={() => a.pendingRemoveSkill.set(sk())}
+                                    >
+                                      <UiIcon name="trash-2" size={12} color={palette().destructive} />
+                                    </V2Button>
+                                  </If>
+                                </View>
+                              );
                               return (
-                                <ResourceIndexRow
-                                  testID={`resources-skill-row-${sk().id}`}
-                                  selectTestID={`settings-skill-select-${sk().id}`}
-                                  name={sk().name}
-                                  brief={brief()}
-                                  dotTone={sk().updatable ? "warn" : "ok"}
-                                  selected={selectedId() === sk().id}
-                                  meta={skillOriginLabel(origin(), sk().source, zh())}
-                                  metaTone={sk().source === "project" ? "accent" : "default"}
-                                  onSelect={() => selectSkill(sk())}
-                                  onHoverChange={(h) => {
-                                    if (h) hoveredId.set(sk().id);
-                                    else if (hoveredId() === sk().id) hoveredId.set(null);
-                                  }}
+                                <ContextMenu
+                                  testID={`resources-skill-row-menu-${sk().id}`}
+                                  groups={buildSkillRowMenu(sk())}
+                                  trigger={rowNode()}
                                 />
                               );
                             }}
@@ -254,6 +308,19 @@ export function ResourceSkillMasterDetail(props: ResourceSkillMasterDetailProps)
         skill={selectedSkill()}
         narrow={props.narrow}
         removable={selectedSkill() ? isRemovable(selectedSkill()!) : false}
+        canRemoveRepo={
+          selectedSkill()
+            ? canRemoveRepo(
+                normalizeSkillRepo(selectedSkill()!.repo),
+                props.skills.filter((s) => normalizeSkillRepo(s.repo) === normalizeSkillRepo(selectedSkill()!.repo)),
+              )
+            : false
+        }
+        repoSkills={
+          selectedSkill()
+            ? props.skills.filter((s) => normalizeSkillRepo(s.repo) === normalizeSkillRepo(selectedSkill()!.repo))
+            : undefined
+        }
         repoUpdate={selectedSkill() ? a.repoUpdateInfo(normalizeSkillRepo(selectedSkill()!.repo)) : undefined}
         actions={a}
         onPreviewSkill={props.onPreviewSkill}
@@ -272,6 +339,7 @@ export function ResourceSkillMasterDetail(props: ResourceSkillMasterDetailProps)
         }
       />
       <SkillRemoveConfirmModal actions={a} />
+      <SkillRepoRemoveConfirmModal actions={a} />
     </View>
   );
 }

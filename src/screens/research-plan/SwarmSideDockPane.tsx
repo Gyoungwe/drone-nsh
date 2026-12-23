@@ -10,6 +10,7 @@ import { createResearchPlanSync } from "./use-research-plan-sync";
 export interface SwarmSideDockPaneProps {
   readonly client: DroneClient;
   readonly projectDir?: string;
+  readonly sessionId?: string;
   readonly stageWidth?: number;
   readonly defaultTab?: ResearchPlanTab;
   readonly onExpandFullScreen?: () => void;
@@ -37,6 +38,7 @@ export function SwarmSideDockPane(props: SwarmSideDockPaneProps) {
   const sync = createResearchPlanSync({
     getClient: () => props.client,
     getProjectDir: () => props.projectDir,
+    getSessionId: () => props.sessionId,
   });
   const summary = () => {
     const plan = sync.activePlan();
@@ -145,6 +147,8 @@ export function SwarmSideDockPane(props: SwarmSideDockPaneProps) {
         testID="swarm-dock-plan-panel"
         client={props.client}
         projectDir={props.projectDir}
+        sessionId={props.sessionId}
+        projectScopeMode="current-only"
         compact={true}
         defaultTab={props.defaultTab ?? "overview"}
         onLaunchSwarm={props.onLaunchSwarm}

@@ -1,18 +1,35 @@
 import { signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import type { ScheduleEntry } from "../../client";
+import type { CalendarEventItem, CalendarItem, ReminderItem } from "../../client/protocol.generated";
 import { language } from "../../i18n";
 import { V2Button } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { palette, TYPOGRAPHY } from "../../theme";
+import { ScheduleMonthGrid } from "./ScheduleMonthGrid";
+import { ScheduleWeekGrid } from "./ScheduleWeekGrid";
 
-export type CalendarUnit = "month" | "week";
-const dayAt = (day: Date, offset: number) =>
+export type CalendarUnit = "week" | "month";
+
+export const dayAt = (day: Date, offset: number): Date =>
   new Date(day.getFullYear(), day.getMonth(), day.getDate() + offset);
-const stamp = (d: Date) => d.getMonth() + 1 + "/" + d.getDate();
 
-export function calendarRows(cursor: Date, unit: CalendarUnit) {
+const stamp = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}`;
+
+export function formatHourMinute(ts: number): string {
+  const d = new Date(ts);
+  if (!Number.isFinite(d.getTime())) return "09:00";
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+export function parseHourFromHHMM(hhmm: string): number {
+  const m = /^(\d{1,2}):\d\d$/.exec(hhmm.trim());
+  if (!m) return 9;
+  const h = Number(m[1]);
+  return Number.isFinite(h) ? h : 9;
+}
+
+export function calendarRows(cursor: Date, unit: CalendarUnit): Date[][] {
   const first = unit === "week" ? cursor : new Date(cursor.getFullYear(), cursor.getMonth(), 1);
-  const monday = dayAt(first, -(first.getDay() + 6) % 7);
+  const monday = dayAt(first, -((first.getDay() + 6) % 7));
   const rows: Date[][] = [];
   for (let w = 0; w < 6; w++) {
     const days = Array.from({ length: 7 }, (_, i) => dayAt(monday, 7 * w + i));
@@ -22,7 +39,19 @@ export function calendarRows(cursor: Date, unit: CalendarUnit) {
   return rows;
 }
 
-export function eventTime(entry: ScheduleEntry, date: Date) {
+export function calendarEventMatchesDay(item: CalendarEventItem, date: Date): boolean {
+  const dayStart = dayAt(date, 0).getTime();
+  const dayEnd = dayAt(date, 1).getTime();
+  return item.startAt < dayEnd && Math.max(item.endAt, item.startAt + 1) > dayStart;
+}
+
+export function reminderMatchesDay(item: ReminderItem, date: Date): boolean {
+  const dayStart = dayAt(date, 0).getTime();
+  const dayEnd = dayAt(date, 1).getTime();
+  return item.dueAt >= dayStart && item.dueAt < dayEnd;
+}
+
+export function eventTime(entry: ScheduleEntry, date: Date): string {
   if (!entry.enabled) return "";
   const trimmed = entry.rhythm.trim();
   const daily = /^(?:每天|每日|daily)\s+(\d{1,2}:\d\d)$/i.exec(trimmed);
@@ -50,136 +79,142 @@ export function eventTime(entry: ScheduleEntry, date: Date) {
   }
   const hourly = /^(?:每小时|hourly|每隔?\s*\d+\s*小时|every\s+\d+\s*hours?)(?:\s+(\d{1,2}:\d\d))?$/i.exec(trimmed);
   if (hourly) {
-    return hourly[1] ?? "00:00";
+    return hourly[1] ?? "09:00";
   }
   const due = new Date(entry.nextRunAt);
-  if (Number.isFinite(due.getTime()) && +dayAt(due, 0) === +date) {
+  if (Number.isFinite(due.getTime()) && +dayAt(due, 0) === +dayAt(date, 0)) {
     return [due.getHours(), due.getMinutes()].map((t) => String(t).padStart(2, "0")).join(":");
   }
   return "";
 }
 
-export function ScheduleCalendar(props: {
+export interface ScheduleCalendarProps {
   unit: CalendarUnit;
   schedules: readonly ScheduleEntry[];
+  calendarItems?: readonly CalendarItem[];
   selected: string;
+  now?: Date;
   onOpen: (id: string) => void;
-}) {
-  const cursor = signal(new Date());
+  onOpenSchedule?: (entry: ScheduleEntry) => void;
+  onOpenCalendarItem?: (item: CalendarItem) => void;
+  onSelectSlot?: (dateKey: string, hour: number) => void;
+}
+
+export function ScheduleCalendar(props: ScheduleCalendarProps) {
+  const initialNow = () => props.now ?? new Date();
+  const cursor = signal(initialNow());
   const zh = () => language() === "zh";
   const rows = () => calendarRows(cursor(), props.unit);
+
   const move = (step: number) => {
     const day = cursor();
     cursor.set(
-      props.unit === "week" ? dayAt(day, step * 7) : new Date(day.getFullYear(), day.getMonth() + step, 1),
+      props.unit === "week"
+        ? dayAt(day, step * 7)
+        : new Date(day.getFullYear(), day.getMonth() + step, 1),
     );
     props.onOpen("");
   };
+
+  const titleLabel = () => {
+    const c = cursor();
+    if (props.unit === "week") {
+      const week = rows()[0]!;
+      const ym = zh()
+        ? `${c.getFullYear()}年${c.getMonth() + 1}月`
+        : `${c.getFullYear()} / ${c.getMonth() + 1}`;
+      return `${ym} · ${stamp(week[0]!)} – ${stamp(week[6]!)}`;
+    }
+    return zh()
+      ? `${c.getFullYear()}年${c.getMonth() + 1}月`
+      : `${c.getFullYear()} / ${c.getMonth() + 1}`;
+  };
+
+  const handleOpenSchedule = (entry: ScheduleEntry) => {
+    props.onOpen(entry.id);
+    props.onOpenSchedule?.(entry);
+  };
+
+  const handleOpenCalendarItem = (item: CalendarItem) => {
+    props.onOpenCalendarItem?.(item);
+  };
+
+  const handleSelectSlot = (dateKey: string, hour: number) => {
+    props.onSelectSlot?.(dateKey, hour);
+  };
+
   return (
-    <View style={{ gap: 8 }} testID={"calendar-" + props.unit}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <V2Button size="sm" variant="secondary" onPress={() => move(-1)}>
-          ‹
-        </V2Button>
-        <Text style={{ fontSize: 15, fontWeight: "600", color: palette().ink }}>
-          {props.unit === "week"
-            ? stamp(rows()[0]![0]!) + " – " + stamp(rows()[0]![6]!)
-            : cursor().getFullYear() + " / " + (cursor().getMonth() + 1)}
+    <View style={{ gap: 8 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          flexWrap: "wrap",
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <V2Button testID="calendar-prev" size="xs" variant="secondary" onPress={() => move(-1)}>
+            ‹
+          </V2Button>
+          <Text
+            testID="calendar-title"
+            style={{
+              fontSize: 15,
+              fontWeight: "600",
+              color: palette().ink,
+              fontVariant: [...TYPOGRAPHY.tabularNums],
+            }}
+          >
+            {titleLabel()}
+          </Text>
+          <V2Button testID="calendar-next" size="xs" variant="secondary" onPress={() => move(1)}>
+            ›
+          </V2Button>
+          <V2Button
+            testID="calendar-today"
+            size="xs"
+            variant="ghost"
+            onPress={() => {
+              cursor.set(initialNow());
+              props.onOpen("");
+            }}
+          >
+            {zh() ? "今天" : "Today"}
+          </V2Button>
+        </View>
+        <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+          {zh() ? "点击日期或时段快速新建" : "Click any day or slot to create"}
         </Text>
-        <V2Button size="sm" variant="secondary" onPress={() => move(1)}>
-          ›
-        </V2Button>
-        <V2Button
-          size="sm"
-          variant="ghost"
-          onPress={() => {
-            cursor.set(new Date());
-            props.onOpen("");
-          }}
-        >
-          {zh() ? "今天" : "Today"}
-        </V2Button>
       </View>
-      <View style={{ flexDirection: "row", gap: 5 }}>
-        <Each
-          of={
-            zh()
-              ? ["一", "二", "三", "四", "五", "六", "日"]
-              : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-          }
-          key={(d) => d}
-        >
-          {(d) => (
-            <Text style={{ flex: 1, fontSize: 12, color: palette().inkMuted, textAlign: "center" }}>{d()}</Text>
-          )}
-        </Each>
-      </View>
-      <Each of={rows()} key={(week) => String(+week[0]!)}>
-        {(week) => (
-          <View style={{ flexDirection: "row", gap: 5 }}>
-            <Each of={week()} key={(d) => String(+d)}>
-              {(day) => (
-                <View
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    gap: 5,
-                    padding: 7,
-                    borderRadius: RADIUS.control,
-                    borderWidth: 1,
-                    borderColor: +day() === +dayAt(new Date(), 0) ? palette().ink : palette().border,
-                    backgroundColor: palette().surface,
-                    minHeight: props.unit === "month" ? 74 : 230,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      color: day().getMonth() === cursor().getMonth() ? palette().ink : palette().inkSubtle,
-                    }}
-                  >
-                    {day().getDate()}
-                  </Text>
-                  <Each
-                    of={props.schedules
-                      .filter((s) => eventTime(s, day()))
-                      .sort((a, b) => eventTime(a, day()).localeCompare(eventTime(b, day())))}
-                    key={(s) => s.id}
-                  >
-                    {(entry) => (
-                      <Button
-                        testID={"calendar-event-" + entry().id + "-" + day().getDate()}
-                        onPress={() => props.onOpen(entry().id)}
-                        accessibilityLabel={entry().title}
-                        style={{
-                          padding: 5,
-                          borderRadius: RADIUS.tag,
-                          backgroundColor:
-                            props.selected === entry().id ? palette().surfaceHover : palette().surfaceSubtle,
-                        }}
-                      >
-                        <Text style={{ fontSize: 11, fontWeight: "600", color: palette().ink }}>
-                          {eventTime(entry(), day())}
-                        </Text>
-                        <Text
-                          style={{
-                            fontSize: 11,
-                            color: palette().inkMuted,
-                            numberOfLines: props.unit === "month" ? 1 : 4,
-                            textOverflow: "ellipsis",
-                          }}
-                        >
-                          {entry().title}
-                        </Text>
-                      </Button>
-                    )}
-                  </Each>
-                </View>
-              )}
-            </Each>
-          </View>
-        )}
-      </Each>
+
+      <If when={props.unit === "week"}>
+        <ScheduleWeekGrid
+          days={rows()[0]!}
+          schedules={props.schedules}
+          calendarItems={props.calendarItems ?? []}
+          selectedScheduleId={props.selected}
+          now={initialNow()}
+          onOpenSchedule={handleOpenSchedule}
+          onOpenCalendarItem={handleOpenCalendarItem}
+          onSelectSlot={handleSelectSlot}
+        />
+      </If>
+
+      <If when={props.unit === "month"}>
+        <ScheduleMonthGrid
+          rows={rows()}
+          cursorMonth={cursor().getMonth()}
+          schedules={props.schedules}
+          calendarItems={props.calendarItems ?? []}
+          selectedScheduleId={props.selected}
+          now={initialNow()}
+          onOpenSchedule={handleOpenSchedule}
+          onOpenCalendarItem={handleOpenCalendarItem}
+          onSelectSlot={handleSelectSlot}
+        />
+      </If>
     </View>
   );
 }

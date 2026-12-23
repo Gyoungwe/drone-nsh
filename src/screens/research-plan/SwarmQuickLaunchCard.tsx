@@ -7,6 +7,7 @@ import { buildSwarmPrompt, SWARM_TEMPLATES, type SwarmTemplateSpec } from "./swa
 
 export interface SwarmQuickLaunchCardProps {
   readonly onLaunchSwarm?: (prompt: string) => void;
+  readonly emptyProjectLabel?: string;
   readonly compact?: boolean;
   readonly testID?: string;
 }
@@ -64,6 +65,11 @@ export function SwarmQuickLaunchCard(props: SwarmQuickLaunchCardProps) {
             {isZh() ? "启动多 Bot 科研 Swarm 协作" : "Launch Multi-Bot Research Swarm"}
           </Text>
         </View>
+        <If when={Boolean(props.emptyProjectLabel)}>
+          <Text testID="swarm-empty-project-label" style={{ fontSize: 12, fontWeight: "600", color: p().inkMuted }}>
+            {props.emptyProjectLabel ?? ""}
+          </Text>
+        </If>
         <Text style={{ fontSize: 12, color: p().inkMuted, lineHeight: 18 }}>
           {isZh()
             ? "使用 /swarm <研究目标> 自动为本次任务动态组建专属一次性协作角色，在实时看板同步派工、进度与交接全过程，并在关键参数冻结时发起人工确认与独立盲审。"

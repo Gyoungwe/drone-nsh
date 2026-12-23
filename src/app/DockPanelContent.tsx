@@ -12,6 +12,8 @@ import { EmbeddedTerminalPanel } from "../screens/terminal/EmbeddedTerminalPanel
 import { surfaceProps } from "../theme";
 import { renderWiredArtifactPreviewSlot } from "./i576-inspector-wiring";
 import type { DockPanelRendererDeps } from "./DockPanelRegistry";
+import { isSameProjectScope } from "./job-project-scope";
+import { resolveSessionProjectCwd } from "./session-workspace-focus";
 
 function pathTail(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean);
@@ -129,16 +131,31 @@ export function DockRegistryPanelContent(props: {
       );
     case "artifact":
       return frame(<DockArtifactPanel deps={deps} path={props.parsed.arg ?? ""} />);
-    case "terminal":
+    case "terminal": {
+      const termSessionId = () => app.focusedSessionId() ?? app.activeSessionId();
+      const termCwd = () => {
+        const sid = termSessionId();
+        const session = sid ? app.sessions().find((s) => s.id === sid) ?? null : null;
+        return resolveSessionProjectCwd(session, app.projects(), app.activeCwd());
+      };
+      const termProjectLabel = () => {
+        const cwd = termCwd();
+        const proj = cwd ? app.projects().find((p) => !p.archived && p.cwd && isSameProjectScope(p.cwd, cwd)) : null;
+        if (proj?.name?.trim()) return proj.name.trim();
+        return cwd ? pathTail(cwd) : "~";
+      };
       return frame(
         <EmbeddedTerminalPanel
           panelKey={props.panelKey}
-          activeCwd={app.activeCwd() || "~"}
+          activeSessionId={termSessionId()}
+          activeCwd={termCwd()}
+          projectLabel={termProjectLabel()}
           computeHosts={app.hosts()}
           inlineStrip={(props.windowId ?? "main") !== "main"}
           onAllTabsClosed={() => workbenchWindowRegistry.closePanel(props.panelKey)}
         />,
       );
+    }
     case "projects":
       return frame(
         <ProjectsScreen

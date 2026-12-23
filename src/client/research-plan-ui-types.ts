@@ -54,6 +54,10 @@ export type ResearchTicketSnapshot = Omit<P.ResearchTicketSnapshot, "pendingPara
 
 export type ResearchPlanSnapshot = Omit<P.ResearchPlanSnapshot, "tickets"> & {
   readonly tickets: readonly ResearchTicketSnapshot[];
+  /** Enriched project label returned by host `readPlanMeta` (falls back to basename of `projectDir`). */
+  readonly projectName?: string;
+  /** Enriched originating session ID (`root_session_id` / `session_id`) returned by host `readPlanMeta`. */
+  readonly sessionId?: string;
   /** UI only: ordering of snapshots; falls back to `updatedAt`. */
   readonly revision?: number;
 };
@@ -73,5 +77,8 @@ export interface ResearchPlansGetResult {
 
 export interface ResearchPlanRpcApi {
   listResearchPlans(params?: P.ResearchPlansListInput): Promise<ResearchPlanSnapshot[]>;
-  getResearchPlan(planId: string): Promise<ResearchPlanSnapshot | null>;
+  getResearchPlan(planId: string, expectedProjectDir?: string): Promise<ResearchPlanSnapshot | null>;
+  listGroupedResearchPlans?(
+    params?: P.ResearchPlansListInput,
+  ): Promise<import("./research-plan-grouped").ResearchPlanProjectGroup[] | null>;
 }

@@ -104,7 +104,9 @@ export function parseTerminalDragId(id: string): { readonly paneKey: string; rea
 /** Lift a dragged tab out of its pane (the PTY keeps running) or `null` when it is gone. */
 function liftTab(dragId: string, controllers: TerminalControllerRegistry): TransferableTerminalTab | null {
   const parsed = parseTerminalDragId(dragId);
-  return parsed ? controllers.get(parsed.paneKey)?.extractTab(parsed.tabId) ?? null : null;
+  if (!parsed) return null;
+  const ctrl = controllers.get(parsed.paneKey) ?? controllers.get(controllers.resolveActiveKey(parsed.paneKey));
+  return ctrl?.extractTab(parsed.tabId) ?? null;
 }
 
 /** A terminal tab dropped on a window edge: it moves (live) into a new pane on that side. */
@@ -126,8 +128,10 @@ export function mergeTerminalTabIntoPane(dragId: string, anchor: string, deps: T
   const registry = deps.registry ?? workbenchWindowRegistry;
   const controllers = deps.controllers ?? terminalControllerRegistry;
   const parsed = parseTerminalDragId(dragId);
-  if (!parsed || parsed.paneKey === anchor) return false;
-  const target = isTerminalPanelKey(anchor) ? controllers.get(anchor) : null;
+  if (!parsed || parsed.paneKey === anchor || parsed.paneKey === controllers.resolveActiveKey(anchor)) return false;
+  const target = isTerminalPanelKey(anchor)
+    ? controllers.get(controllers.resolveActiveKey(anchor)) ?? controllers.get(anchor)
+    : null;
   const moved = liftTab(dragId, controllers);
   if (!moved) return false;
   if (target) {

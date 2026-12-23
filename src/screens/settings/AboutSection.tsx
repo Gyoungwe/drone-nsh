@@ -1,7 +1,9 @@
 import { View } from "nsh";
 import type { DroneClient, FastBrainStatus } from "../../client";
+import { language } from "../../i18n";
 import { AppUpdatesCard } from "./AppUpdatesCard";
 import { SETTINGS_CARD } from "./SettingsSectionCard";
+import { ShelfListHeader } from "./ShelfListHeader";
 import { iaT } from "./strings-ia";
 import { TaskAssistance } from "./TaskAssistance";
 
@@ -19,6 +21,13 @@ export interface AboutSectionProps {
 export function AboutSection(props: AboutSectionProps) {
   return (
     <View testID="settings-tab-about" style={{ gap: SETTINGS_CARD.stackGap }}>
+      <ShelfListHeader
+        variant="page"
+        testID="about-page-header"
+        titleTestID="about-page-title"
+        title={iaT("navAbout")}
+        subtitle={language() === "zh" ? "版本更新、发布通道与本地决策模型。" : "App updates, release channels, and local decision model."}
+      />
       <AppUpdatesCard client={props.client} connected={props.connected} />
       <TaskAssistance
         client={props.client}

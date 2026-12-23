@@ -291,14 +291,18 @@ describe("S3-28b LiteratureScreen comprehensive redesign", () => {
     await app.press("id:lit-apply-suggested-btn");
     await app.waitUntil(() => !app.shows("id:lit-apply-suggested-btn"));
 
-    // Edit metadata inline
+    // Edit metadata inline (inside ⋯ overflow menu since I582-F1 single-row action bar)
+    await app.press("id:lit-detail-more-trigger");
+    await app.waitFor("id:lit-edit-meta-btn");
     await app.press("id:lit-edit-meta-btn");
     await app.waitFor("id:lit-detail-edit-form");
     await app.type("id:lit-edit-category-input", "单细胞基准评测");
     await app.press("id:lit-edit-save-btn");
     await app.waitUntil(() => !app.shows("id:lit-detail-edit-form"));
 
-    // Copy single BibTeX
+    // Copy single BibTeX (inside ⋯ overflow menu)
+    await app.press("id:lit-detail-more-trigger");
+    await app.waitFor("id:lit-copy-bibtex-btn");
     await app.press("id:lit-copy-bibtex-btn");
     await app.waitFor("id:lit-detail-feedback");
     expect(app.texts().join("\n")).toContain("已复制 BibTeX");
@@ -311,7 +315,9 @@ describe("S3-28b LiteratureScreen comprehensive redesign", () => {
     await app.waitFor("id:lit-batch-feedback");
     expect(app.texts().join("\n")).toContain("已复制 BibTeX");
 
-    // Inline delete confirmation
+    // Inline delete confirmation (inside ⋯ overflow menu)
+    await app.press("id:lit-detail-more-trigger");
+    await app.waitFor("id:lit-delete-btn");
     await app.press("id:lit-delete-btn");
     await app.waitFor("id:lit-delete-confirm-bar");
     await app.press("id:lit-delete-confirm-btn");

@@ -1,6 +1,7 @@
 import { effect, Scroll, signal, Text, View } from "nsh";
 import type {
   DroneClient,
+  ResearchPlanSnapshot,
   ResearchSwarmMemberSnapshot,
   ResearchTicketSnapshot,
   SubagentHandoffSnapshot,
@@ -10,9 +11,11 @@ import { language } from "../../i18n";
 import {
   EmptyState,
   InlineBanner,
+  Select,
   StatusChip,
   UnderlineTabs,
   V2Button,
+  type SelectOption,
   type StatusTone,
   type UnderlineTabItem,
 } from "../../primitives";
@@ -21,13 +24,16 @@ import { SubagentChildView } from "../conversation/SubagentChildView";
 import { ResearchDependencyGraph } from "./ResearchDependencyGraph";
 import { ResearchPlanOverviewSection } from "./ResearchPlanOverviewSection";
 import { SwarmBoardFeed } from "./SwarmBoardFeed";
+import { SwarmDirectoryTree } from "./SwarmDirectoryTree";
 import { SwarmMembersView } from "./SwarmMembersView";
 import { SwarmQuickLaunchCard } from "./SwarmQuickLaunchCard";
+import { buildFallbackHandoff, isBlindDraftIsolated, truncateText } from "./research-plan-helpers";
 import {
-  buildFallbackHandoff,
-  isBlindDraftIsolated,
-  truncateText,
-} from "./research-plan-helpers";
+  formatRelativeTime,
+  normalizeScopePath,
+  projectDisplayLabel,
+  sortPlansByPriorityAndTime,
+} from "./swarm-project-scope";
 import {
   buildMemberHandoff,
   isMemberBlindIsolated,
@@ -35,6 +41,8 @@ import {
   swarmStateLabel,
   type SwarmOverallState,
 } from "./swarm-strings";
+import { createResearchPlanSync } from "./use-research-plan-sync";
+import { createSwarmDirectoryController } from "./use-swarm-directory";
 
 function swarmChipTone(state?: SwarmOverallState): StatusTone {
   if (state === "completed") return "ok";
@@ -43,16 +51,19 @@ function swarmChipTone(state?: SwarmOverallState): StatusTone {
   if (state === "settled") return "idle";
   return "working";
 }
-import { createResearchPlanSync } from "./use-research-plan-sync";
 
 export type ResearchPlanTab = "overview" | "board" | "members" | "graph";
 export type ResearchPlanViewMode = ResearchPlanTab;
+export type ProjectScopeMode = "tree" | "current-only";
 
 export interface ResearchPlanPanelProps {
   readonly client: DroneClient;
   readonly projectDir?: string;
+  readonly sessionId?: string;
   readonly initialPlanId?: string;
   readonly compact?: boolean;
+  readonly projectScopeMode?: ProjectScopeMode;
+  readonly stageWidth?: number;
   readonly defaultTab?: ResearchPlanTab;
   readonly onOpenChildSession?: (childSessionId: string, ticket: ResearchTicketSnapshot) => void;
   readonly onLaunchSwarm?: (prompt: string) => void;
@@ -60,11 +71,11 @@ export interface ResearchPlanPanelProps {
 }
 
 /**
- * Streamlined, zero-jargon 4-page task collaboration panel:
- * 1. Overview (总览): Task goal, live running steps with progress ring & member capsule, collapsible completed bar
- * 2. Board (看板): Structured member work receipts
- * 3. Members (成员): Clean live status rows for each collaborating member
- * 4. Swarm Status (蜂群状态): Clean stage flow topology & step spotlight
+ * Isolated 4-page Swarm collaboration panel with optional two-layer project tree:
+ * - `tree` mode (default when not compact): collapsible "Project -> Swarm Run" sidebar
+ *   defaulting strictly to the active project (never falls back to unrelated projects).
+ * - `current-only` mode (compact dock / inspector / session entry): strictly scoped to
+ *   the active project (preferring `sessionId` when present).
  */
 export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
   const isZh = () => language() === "zh";
@@ -73,18 +84,45 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
   const activeChildHandoff = signal<SubagentHandoffSnapshot | null>(null);
   const memberChildSource = signal<{ readonly planId: string; readonly memberId: string } | null>(null);
 
+  const scopeMode = (): ProjectScopeMode => props.projectScopeMode ?? (props.compact ? "current-only" : "tree");
+  const isTreeMode = () => scopeMode() === "tree";
+  const isNarrow = () => props.stageWidth !== undefined && props.stageWidth < 780;
+
+  const clearChildView = () => {
+    activeChildHandoff.set(null);
+    memberChildSource.set(null);
+  };
+
+  let resetDirPreview: (() => void) | undefined;
   const sync = createResearchPlanSync({
     getClient: () => props.client,
     getProjectDir: () => props.projectDir,
+    getSessionId: () => props.sessionId,
     getInitialPlanId: () => props.initialPlanId,
     onReset: () => {
-      activeChildHandoff.set(null);
-      memberChildSource.set(null);
+      clearChildView();
+      resetDirPreview?.();
     },
   });
 
+  const directory = createSwarmDirectoryController({
+    getClient: () => props.client,
+    getProjectDir: () => props.projectDir,
+    getIsTreeMode: isTreeMode,
+    getIsZh: isZh,
+    getLivePlans: sync.plans,
+    onSelectActivePlan: (planId) => sync.selectedPlanId.set(planId),
+    onClearChildView: clearChildView,
+  });
+  resetDirPreview = directory.resetPreview;
+
+  const displayedPlan = (): ResearchPlanSnapshot | null =>
+    directory.preview() !== null ? directory.preview()!.plan : sync.activePlan();
+  const displayedError = () => directory.preview()?.error ?? sync.loadError();
+  const displayedLoading = () => (directory.preview() ? directory.preview()!.loading : sync.loading());
+
   const reconciled = () => {
-    const plan = sync.activePlan();
+    const plan = displayedPlan();
     return plan ? reconcilePlanDisplayStatus(plan) : null;
   };
   const activeSummary = () => {
@@ -106,7 +144,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
   };
 
   const inspectMemberSession = (member: ResearchSwarmMemberSnapshot) => {
-    const planId = sync.activePlan()?.planId;
+    const planId = displayedPlan()?.planId;
     if (!planId || !member.childSessionId || isMemberBlindIsolated(member, allTickets())) return;
     memberChildSource.set({ planId, memberId: member.memberId });
     activeChildHandoff.set(buildMemberHandoff(member));
@@ -116,17 +154,18 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
     const source = memberChildSource();
     const handoff = activeChildHandoff();
     if (!source || !handoff) return;
-    const plan = sync.activePlan();
+    const plan = displayedPlan();
     const member = plan?.planId === source.planId ? plan.members?.find((m) => m.memberId === source.memberId) : undefined;
-    const stillVisible =
-      member !== undefined &&
-      member.childSessionId === handoff.childSessionId &&
-      !isMemberBlindIsolated(member, plan?.tickets ?? []);
-    if (!stillVisible) {
-      activeChildHandoff.set(null);
-      memberChildSource.set(null);
-    }
+    const stillVisible = member !== undefined && member.childSessionId === handoff.childSessionId && !isMemberBlindIsolated(member, plan?.tickets ?? []);
+    if (!stillVisible) clearChildView();
   });
+
+  const currentOnlySelectOptions = (): SelectOption[] =>
+    sortPlansByPriorityAndTime(sync.plans()).map((item) => ({
+      value: item.planId,
+      label: truncateText(item.title, 40),
+      detail: formatRelativeTime(item.updatedAt, isZh()),
+    }));
 
   const tabItems = (): readonly UnderlineTabItem<ResearchPlanTab>[] => [
     { id: "overview", label: isZh() ? "总览" : "Overview", testID: "rp-tab-overview" },
@@ -135,148 +174,135 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
     { id: "graph", label: isZh() ? "蜂群状态" : "Swarm", testID: "rp-tab-graph" },
   ];
 
+  const activeProjectHint = () => {
+    if (!normalizeScopePath(props.projectDir)) {
+      return isZh() ? "未选择当前项目：新建任务前请选择项目，或从左侧目录浏览历史运行。" : "No active project selected. Select a project to start a Swarm.";
+    }
+    const name = projectDisplayLabel(props.projectDir, undefined, isZh());
+    return isZh() ? `当前项目「${name}」尚无 Swarm 运行` : `No Swarm runs yet in "${name}"`;
+  };
+
   return (
     <View testID={props.testID ?? "research-plan-panel"} style={{ flex: 1, minHeight: 0, gap: props.compact ? 8 : 12 }}>
       <If when={activeChildHandoff() !== null}>
         {() => (
           <SubagentChildView
             testID="research-plan-child-view"
-            parentSessionId={sync.activePlan()?.planId ?? "research-plan"}
+            parentSessionId={displayedPlan()?.planId ?? "research-plan"}
             client={props.client}
             handoff={activeChildHandoff()!}
-            onBack={() => {
-              activeChildHandoff.set(null);
-              memberChildSource.set(null);
-            }}
+            onBack={clearChildView}
           />
         )}
       </If>
 
       <If when={activeChildHandoff() === null}>
-        <View style={{ flex: 1, minHeight: 0, gap: props.compact ? 8 : 12 }}>
-          <If when={Boolean(sync.loadError())}>
-            <InlineBanner testID="research-plan-error" tone="err">{sync.loadError() ?? ""}</InlineBanner>
-          </If>
-
-          <If when={sync.plans().length > 1}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <Each of={sync.plans()} key={(item) => item.planId}>
-                {(item) => (
-                  <V2Button
-                    testID={`research-plan-select-${item().planId}`}
-                    variant={sync.activePlan()?.planId === item().planId ? "primary" : "secondary"}
-                    size="xs"
-                    onPress={() => sync.selectedPlanId.set(item().planId)}
-                  >
-                    {truncateText(item().title, props.compact ? 26 : 44)}
-                  </V2Button>
-                )}
-              </Each>
-            </View>
-          </If>
-
-          <If
-            when={sync.activePlan() !== null}
-            else={
-              <View testID="research-plan-empty" style={{ flex: 1, minHeight: 0, gap: 10 }}>
-                <If
-                  when={sync.loading()}
-                  else={<SwarmQuickLaunchCard testID="research-plan-empty-launcher" compact={props.compact} onLaunchSwarm={props.onLaunchSwarm} />}
-                >
-                  <EmptyState
-                    title={isZh() ? "正在同步任务进度…" : "Loading task board…"}
-                    hint={isZh() ? "正在读取当前项目的步骤状态、工作回执与成员进展。" : "Syncing steps, work receipts, and member statuses."}
-                  />
-                </If>
-              </View>
-            }
-          >
+        <View style={{ flex: 1, minHeight: 0, flexDirection: isTreeMode() && !isNarrow() ? "row" : "column", gap: isTreeMode() && !isNarrow() ? 12 : (props.compact ? 8 : 10) }}>
+          <If when={isTreeMode()}>
             {() => (
-              <View style={{ flex: 1, minHeight: 0, gap: props.compact ? 10 : 14 }}>
-                <View testID="research-plan-summary" style={{ gap: 6, paddingHorizontal: props.compact ? 2 : 4 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                    <Text
-                      style={{
-                        ...(props.compact ? { fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "700" } : editorialTitleStyle("lg")),
-                        color: p().ink,
-                        flex: 1,
-                        minWidth: 0,
-                        numberOfLines: 1,
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {truncateText(sync.activePlan()?.title, props.compact ? 48 : 88)}
-                    </Text>
-
-                    <If
-                      when={activeSummary()?.state === "running"}
-                      else={
-                        <StatusChip testID="research-plan-status-chip" tone={swarmChipTone(activeSummary()?.state)}>
-                          {activeSummary() ? swarmStateLabel(activeSummary()!.state, isZh()) : ""}
-                        </StatusChip>
-                      }
-                    >
-                      <View testID="research-plan-live-badge" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                        <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: p().ok }} />
-                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: p().inkMuted }}>
-                          {isZh() ? "进行中" : "Live"}
-                        </Text>
-                      </View>
-                    </If>
-                  </View>
-
-                  <UnderlineTabs<ResearchPlanTab>
-                    testID="research-plan-view-toggle"
-                    ariaLabel={isZh() ? "任务面板分页" : "Task panel tabs"}
-                    value={activeTab()}
-                    onChange={(next) => activeTab.set(next)}
-                    tabs={tabItems()}
-                  />
-                </View>
-
-                <If when={activeTab() === "overview"}>
-                  <ResearchPlanOverviewSection
-                    plan={reconciled()!.plan}
-                    tickets={allTickets()}
-                    members={planMembers()}
-                    compact={props.compact}
-                    onOpenChildSession={openChildSession}
-                  />
-                </If>
-
-                <If when={activeTab() === "board"}>
-                  <SwarmBoardFeed
-                    posts={boardPosts()}
-                    members={planMembers()}
-                    tickets={allTickets()}
-                    redactedCount={sync.activePlan()?.redactedBoardPostCount}
-                    compact={props.compact}
-                  />
-                </If>
-
-                <If when={activeTab() === "members"}>
-                  <SwarmMembersView
-                    members={planMembers()}
-                    tickets={allTickets()}
-                    boardPosts={boardPosts()}
-                    compact={props.compact}
-                    onInspectMemberSession={inspectMemberSession}
-                  />
-                </If>
-
-                <If when={activeTab() === "graph"}>
-                  <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 12, paddingBottom: 16 }}>
-                    <ResearchDependencyGraph
-                      tickets={allTickets()}
-                      members={planMembers()}
-                      boardPosts={boardPosts()}
-                      onOpenChildSession={openChildSession}
-                    />
-                  </Scroll>
-                </If>
-              </View>
+              <SwarmDirectoryTree
+                groups={directory.groups()}
+                activeProjectDir={props.projectDir}
+                selectedPlanId={directory.preview()?.planId ?? sync.activePlan()?.planId ?? null}
+                selectedProjectDir={directory.preview() ? directory.preview()!.projectDir : sync.activePlan()?.projectDir}
+                expandedGroupKeys={directory.expandedGroupKeys()}
+                collapsed={directory.collapsed()}
+                narrow={isNarrow()}
+                previewActive={directory.preview() !== null}
+                loading={directory.groupsLoading()}
+                onExpandedChange={(keys) => directory.expandedGroupKeys.set(keys)}
+                onSelectRun={(run, group) => void directory.selectRun(run, group)}
+                onToggleCollapsed={() => directory.collapsed.update((v) => !v)}
+                onRefresh={() => {
+                  void sync.refresh();
+                  void directory.refreshGroups();
+                }}
+                onBackToCurrentProject={directory.backToCurrentProject}
+              />
             )}
           </If>
+
+          <View style={{ flex: 1, minWidth: 0, minHeight: 0, gap: props.compact ? 8 : 12 }}>
+            <If when={directory.preview() !== null}>
+              <InlineBanner
+                testID="swarm-preview-project-banner"
+                tone="info"
+                actions={
+                  <V2Button testID="swarm-preview-back-btn" variant="secondary" size="xs" onPress={directory.backToCurrentProject}>
+                    {isZh() ? "切回当前项目" : "Back to Current"}
+                  </V2Button>
+                }
+              >
+                {isZh() ? `当前切换预览项目：${directory.preview()!.projectName}` : `Previewing project: ${directory.preview()!.projectName}`}
+              </InlineBanner>
+            </If>
+
+            <If when={Boolean(displayedError())}>
+              <InlineBanner testID="research-plan-error" tone="err">{displayedError() ?? ""}</InlineBanner>
+            </If>
+
+            <If when={!isTreeMode() && sync.plans().length > 1}>
+              <Select
+                testID="research-plan-current-select"
+                size="sm"
+                value={sync.activePlan()?.planId ?? null}
+                options={currentOnlySelectOptions()}
+                onChange={(val) => sync.selectedPlanId.set(val)}
+                label={isZh() ? "切换当前项目 Swarm 运行" : "Switch current project Swarm run"}
+              />
+            </If>
+
+            <If
+              when={displayedPlan() !== null}
+              else={
+                <View testID="research-plan-empty" style={{ flex: 1, minHeight: 0, gap: 10 }}>
+                  <If
+                    when={displayedLoading()}
+                    else={
+                      <SwarmQuickLaunchCard
+                        testID="research-plan-empty-launcher"
+                        compact={props.compact}
+                        emptyProjectLabel={directory.preview() ? undefined : activeProjectHint()}
+                        onLaunchSwarm={props.onLaunchSwarm}
+                      />
+                    }
+                  >
+                    <EmptyState
+                      title={isZh() ? "正在同步任务进度…" : "Loading task board…"}
+                      hint={isZh() ? "正在读取当前项目的步骤状态、工作回执与成员进展。" : "Syncing steps, work receipts, and member statuses."}
+                    />
+                  </If>
+                </View>
+              }
+            >
+              {() => (
+                <View style={{ flex: 1, minHeight: 0, gap: props.compact ? 10 : 14 }}>
+                  <View testID="research-plan-summary" style={{ gap: 6, paddingHorizontal: props.compact ? 2 : 4 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                      <Text style={{ ...(props.compact ? { fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "700" } : editorialTitleStyle("lg")), color: p().ink, flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                        {truncateText(displayedPlan()?.title, props.compact ? 48 : 88)}
+                      </Text>
+                      <If
+                        when={activeSummary()?.state === "running"}
+                        else={<StatusChip testID="research-plan-status-chip" tone={swarmChipTone(activeSummary()?.state)}>{activeSummary() ? swarmStateLabel(activeSummary()!.state, isZh()) : ""}</StatusChip>}
+                      >
+                        <View testID="research-plan-live-badge" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                          <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: p().ok }} />
+                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: p().inkMuted }}>{isZh() ? "进行中" : "Live"}</Text>
+                        </View>
+                      </If>
+                    </View>
+                    <UnderlineTabs<ResearchPlanTab> testID="research-plan-view-toggle" ariaLabel={isZh() ? "任务面板分页" : "Task panel tabs"} value={activeTab()} onChange={(next) => activeTab.set(next)} tabs={tabItems()} />
+                  </View>
+
+                  <If when={activeTab() === "overview"}><ResearchPlanOverviewSection plan={reconciled()!.plan} tickets={allTickets()} members={planMembers()} compact={props.compact} onOpenChildSession={openChildSession} /></If>
+                  <If when={activeTab() === "board"}><SwarmBoardFeed posts={boardPosts()} members={planMembers()} tickets={allTickets()} redactedCount={displayedPlan()?.redactedBoardPostCount} compact={props.compact} /></If>
+                  <If when={activeTab() === "members"}><SwarmMembersView members={planMembers()} tickets={allTickets()} boardPosts={boardPosts()} compact={props.compact} onInspectMemberSession={inspectMemberSession} /></If>
+                  <If when={activeTab() === "graph"}><Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 12, paddingBottom: 16 }}><ResearchDependencyGraph tickets={allTickets()} members={planMembers()} boardPosts={boardPosts()} onOpenChildSession={openChildSession} /></Scroll></If>
+                </View>
+              )}
+            </If>
+          </View>
         </View>
       </If>
     </View>

@@ -2,7 +2,7 @@ import { Clipboard, effect, signal } from "nsh";
 import type { DroneClient, LiteratureAnnotation, LiteratureRecord } from "../../client";
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
-import { formatAnnotationsMarkdown } from "./annotations";
+import { formatAnnotationsMarkdown, loadPaperAnnotations } from "./annotations";
 import { formatBibTeX, hasValidPaperYear } from "./bibtex";
 import { isLocalPdf } from "./LazyArtifactWebView";
 import { type PaperQaTurn } from "./LiteratureReaderView";
@@ -10,6 +10,39 @@ import { lt } from "./strings";
 import { cleanLiteratureAbstract, cleanLiteratureTitle } from "./text-clean";
 
 export type AbstractViewMode = "zh" | "en" | "bilingual";
+export type DetailBodyTab = "abstract" | "annotations" | "notes";
+
+export interface LinkedPaperNote {
+  readonly path: string;
+  readonly title: string;
+}
+
+/**
+ * Format author list with smart collapse for > 4 authors:
+ * `Author 1, Author 2, Author 3 … Last Author` (expandable on click).
+ */
+export function formatCollapsedAuthors(
+  raw: string | null | undefined,
+  expanded: boolean,
+): { readonly text: string; readonly collapsible: boolean; readonly totalCount: number } {
+  const cleaned = (raw ?? "").trim();
+  if (!cleaned) return { text: "", collapsible: false, totalCount: 0 };
+  const parts = cleaned
+    .split(/\s*(?:;|,|，|、|\band\b)\s*/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (parts.length <= 4) {
+    return { text: cleaned, collapsible: false, totalCount: parts.length };
+  }
+  if (expanded) {
+    return { text: parts.join(", "), collapsible: true, totalCount: parts.length };
+  }
+  return {
+    text: `${parts.slice(0, 3).join(", ")} … ${parts[parts.length - 1]}`,
+    collapsible: true,
+    totalCount: parts.length,
+  };
+}
 
 export interface AskDronePaperContext {
   readonly mode: "current" | "new";
@@ -81,8 +114,10 @@ export interface LiteratureDetailPaneProps {
   inlineAskOpen?: boolean;
   qaHistory?: readonly PaperQaTurn[];
   annotations?: readonly LiteratureAnnotation[];
+  focusMode?: boolean;
+  onToggleFocusMode?: () => void;
   onAbstractModeChange: (mode: AbstractViewMode) => void;
-  onOpenPreview: (paper: LiteratureRecord) => void;
+  onOpenPreview: (paper: LiteratureRecord, page?: number) => void;
   onOpenInlineAsk?: (paper: LiteratureRecord) => void;
   onAppendQaTurn?: (paperId: string, turn: PaperQaTurn) => void;
   onAskDroneAboutPaper?: (paper: LiteratureRecord, context?: AskDronePaperContext) => void;
@@ -110,24 +145,33 @@ export function createDetailState(props: LiteratureDetailPaneProps) {
   const vaultBanner = signal<{ tone: "ok" | "warn"; text: string; path?: string } | null>(null);
   const feedbackMsg = signal<string | null>(null);
   const actionErr = signal<string | null>(null);
+  const authorsExpanded = signal<boolean>(false);
+  const detailTab = signal<DetailBodyTab>("abstract");
+  const loadedAnnotations = signal<readonly LiteratureAnnotation[]>([]);
+  const linkedNotes = signal<readonly LinkedPaperNote[]>([]);
 
   let prevDetailPaperId: string | null = null;
+  let annSeq = 0;
   effect(() => {
     const nextId = props.paper?.id ?? null;
     if (nextId === prevDetailPaperId) return;
     prevDetailPaperId = nextId;
-    editing.set(false);
-    confirmDelete.set(false);
-    savingMeta.set(false);
-    deleting.set(false);
-    reverifying.set(false);
-    generatingSummary.set(false);
-    savingVault.set(false);
-    vaultBanner.set(null);
-    feedbackMsg.set(null);
-    actionErr.set(null);
+    editing.set(false); confirmDelete.set(false); savingMeta.set(false);
+    deleting.set(false); reverifying.set(false); generatingSummary.set(false);
+    savingVault.set(false); vaultBanner.set(null); feedbackMsg.set(null);
+    actionErr.set(null); authorsExpanded.set(false); detailTab.set("abstract");
+    loadedAnnotations.set([]); linkedNotes.set([]);
+    if (nextId && props.annotations === undefined && props.client) {
+      const seq = ++annSeq;
+      void loadPaperAnnotations(props.client, nextId).then((items) => {
+        if (seq === annSeq && props.paper?.id === nextId) loadedAnnotations.set(items);
+      });
+    }
   });
 
+  const effectiveAnnotations = (): readonly LiteratureAnnotation[] =>
+    props.annotations ?? loadedAnnotations();
+  const formattedAuthors = () => formatCollapsedAuthors(props.paper?.authors, authorsExpanded());
   const cleanTitle = () => cleanLiteratureTitle(props.paper?.title);
   const cleanAbstractZh = () => cleanLiteratureAbstract(props.paper?.abstractZh);
   const cleanAbstractEn = () => cleanLiteratureAbstract(props.paper?.abstractEn);
@@ -135,7 +179,7 @@ export function createDetailState(props: LiteratureDetailPaneProps) {
   const hasEn = () => Boolean(cleanAbstractEn());
   const showZh = () => hasZh() && (!hasEn() || props.abstractMode !== "en");
   const showEn = () => hasEn() && (!hasZh() || props.abstractMode !== "zh");
-  const stackAbstracts = () => (props.paneWidth ?? 520) < 460 || props.abstractMode !== "bilingual";
+  const stackAbstracts = () => (props.paneWidth ?? 520) < 620 || props.abstractMode !== "bilingual";
 
   const verificationDescription = (paper: LiteratureRecord): string => {
     if (paper.verification === "verified") return lt("lit.verifyVerified");
@@ -262,11 +306,14 @@ export function createDetailState(props: LiteratureDetailPaneProps) {
       try {
         const res = await client.literature.saveExcerptToVault!(
           paperId,
-          buildLiteratureNotePayload(paper, props.annotations),
+          buildLiteratureNotePayload(paper, effectiveAnnotations()),
         );
         if (props.paper?.id !== paperId) return;
         const msg = lt("lit.savedToVaultBanner", { path: res.path });
         vaultBanner.set({ tone: "ok", text: msg, path: res.path });
+        if (!linkedNotes().some((n) => n.path === res.path)) {
+          linkedNotes.set([{ path: res.path, title: res.title || cleanTitle() }, ...linkedNotes()]);
+        }
         props.onNotify?.({ tone: "ok", message: msg, notePath: res.path });
       } catch (err) {
         if (props.paper?.id !== paperId) return;
@@ -288,7 +335,7 @@ export function createDetailState(props: LiteratureDetailPaneProps) {
   const handleAskSession = (mode: "current" | "new") => {
     const paper = props.paper;
     if (!paper) return;
-    props.onAskDroneAboutPaper?.(paper, buildAskDronePaperContext(paper, mode, props.annotations));
+    props.onAskDroneAboutPaper?.(paper, buildAskDronePaperContext(paper, mode, effectiveAnnotations()));
   };
 
   const handleCopyBibtex = () => {
@@ -309,6 +356,7 @@ export function createDetailState(props: LiteratureDetailPaneProps) {
     zh, editing, draftTitle, draftCategory, draftDoi,
     draftYear, savingMeta, confirmDelete, deleting, reverifying,
     generatingSummary, savingVault, vaultBanner, feedbackMsg, actionErr,
+    authorsExpanded, formattedAuthors, detailTab, effectiveAnnotations, linkedNotes,
     cleanTitle, cleanAbstractZh, cleanAbstractEn, hasZh, hasEn,
     showZh, showEn, stackAbstracts, verificationDescription, localPdf,
     browserUrl, startEdit, saveEdit, handleDelete, handleReverify,

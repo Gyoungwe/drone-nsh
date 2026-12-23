@@ -9,10 +9,28 @@ export {
 } from "./ResearchPlanCards";
 export {
   ResearchPlanPanel,
+  type ProjectScopeMode,
   type ResearchPlanPanelProps,
   type ResearchPlanTab,
   type ResearchPlanViewMode,
 } from "./ResearchPlanPanel";
+export {
+  SwarmDirectoryTree,
+  type SwarmDirectoryTreeProps,
+} from "./SwarmDirectoryTree";
+export {
+  formatRelativeTime,
+  formatRunProgress,
+  isUnassignedProject,
+  matchesProjectDir,
+  normalizeScopePath,
+  pickPreferredPlanForScope,
+  projectDisplayLabel,
+  projectGroupKey,
+  sortPlansByPriorityAndTime,
+  sortProjectGroups,
+  UNASSIGNED_GROUP_KEY,
+} from "./swarm-project-scope";
 export {
   SwarmBoardFeed,
   type SwarmBoardFeedProps,

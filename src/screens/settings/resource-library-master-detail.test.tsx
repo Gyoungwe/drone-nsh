@@ -56,18 +56,18 @@ test("#557 Layout A: 36px compact rows sync left selection to right inspector ac
   await app.waitUntil(() => app.shows("id:resources-mcp-inspector >> BioHPC Slurm Bridge MCP"));
 });
 
-test("#557 Layout A: MCP project-scope security boundary & cwd switch clears cached tools", async () => {
+test("#557 Layout A / I582-F5: trusted project-scope MCP allows scoped edit/remove/exposure & cwd switch clears cached tools", async () => {
   const app = await open(HARNESS_R13, { width: 1280, height: 900, platform: "macos", host: { params: { shelf: "mcp", backend: "new" } } });
   await app.waitFor("id:settings-mcp-select-int-mcp-proj");
   await app.press("id:settings-mcp-select-int-mcp-proj");
-  await app.waitFor("id:resources-mcp-project-note-int-mcp-proj");
-  expect(app.shows("id:settings-mcp-edit-int-mcp-proj")).toBe(false);
-  expect(app.shows("id:settings-mcp-remove-int-mcp-proj")).toBe(false);
-  expect(app.shows("id:settings-mcp-exposure-seg-int-mcp-proj")).toBe(false);
+  await app.waitFor("id:settings-mcp-edit-int-mcp-proj");
+  expect(app.shows("id:settings-mcp-remove-int-mcp-proj")).toBe(true);
+  expect(app.shows("id:settings-mcp-exposure-seg-int-mcp-proj")).toBe(true);
 
-  // Load tools and ping under proj-a
+  // Load tools (including description) and ping under proj-a
   await app.press("id:settings-mcp-tools-int-mcp-proj");
   await app.waitFor("id:settings-mcp-tools-list-int-mcp-proj");
+  expect(app.shows("id:settings-mcp-tool-desc-int-mcp-proj-proj_ping")).toBe(true);
   await app.press("id:settings-mcp-refresh-int-mcp-proj");
   await app.waitFor("id:settings-mcp-ping-status-int-mcp-proj");
 

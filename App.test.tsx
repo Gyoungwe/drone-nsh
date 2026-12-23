@@ -131,7 +131,7 @@ test("E2E 2: 6-item sidebar, StatusBar quick jumps (Projects default-open inspec
 
   // Language switch via StatusBar and back to Chinese
   await app.press("id:statusbar-lang");
-  await app.waitUntil(() => app.texts().join("\n").includes("New Research"));
+  await app.waitUntil(() => app.texts().join("\n").includes("New research"));
   await app.press("id:statusbar-lang");
   await app.waitUntil(() => app.texts().join("\n").includes("新建研究"));
 });

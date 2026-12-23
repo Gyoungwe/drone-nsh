@@ -12,6 +12,7 @@ import {
 } from "./rust-pipe-helpers";
 import { createHarnessConfigRpcApi } from "./harness-config-client";
 import { createResearchPlanRpcApi } from "./research-plan-client";
+import { createCalendarRpcApi } from "./calendar-client";
 import { createCommentsRpcApi, createMemoryRpcApi } from "./rust-pipe-comments";
 import { trimArgs as t } from "./resource-truth-utils";
 import type { DroneClient, DroneEvent, PipeTransport, RustPipeDriverConfig } from "./types";
@@ -312,14 +313,14 @@ export class RustPipeDriver implements DroneClient {
     listExtensions: (...args) => this.invoke("settings.listExtensions", t(args)),
     setExtensionEnabled: (...args) => this.invoke("settings.setExtensionEnabled", t(args)),
     pickExtensionFolder: () => this.invoke("settings.pickExtensionFolder", []),
-    addMcpServer: (...args) => this.invoke("settings.addMcpServer", args),
-    updateMcpServer: (...args) => this.invoke("settings.updateMcpServer", args),
-    removeMcpServer: (...args) => this.invoke("settings.removeMcpServer", args),
-    listMcpServers: () => this.invoke("settings.listMcpServers", []),
+    addMcpServer: (...args) => this.invoke("settings.addMcpServer", t(args)),
+    updateMcpServer: (...args) => this.invoke("settings.updateMcpServer", t(args)),
+    removeMcpServer: (...args) => this.invoke("settings.removeMcpServer", t(args)),
+    listMcpServers: (...args) => this.invoke("settings.listMcpServers", t(args)),
     listMcpTools: (...args) => this.invoke("settings.listMcpTools", t(args)),
-    refreshMcpServer: (name) => this.invoke("settings.refreshMcpServer", [name]),
+    refreshMcpServer: (...args) => this.invoke("settings.refreshMcpServer", t(args)),
     listConnectors: (...args) => this.invoke("settings.listConnectors", args),
-    authorizeConnector: (...args) => this.invoke("settings.authorizeConnector", args),
+    authorizeConnector: (...args) => this.invoke("settings.authorizeConnector", t(args)),
     browseConnectorCatalog: (params) =>
       this.invoke("settings.browseConnectorCatalog", params !== undefined ? [params] : []),
     installCatalogConnector: (params) => this.invoke("settings.installCatalogConnector", [params]),
@@ -337,6 +338,7 @@ export class RustPipeDriver implements DroneClient {
     cleanupIdleCapability: (input) => this.invoke("settings.cleanupIdleCapability", [input]),
     installSkill: (params) => this.invoke("settings.installSkill", [params]),
     removeSkill: (params) => this.invoke("settings.removeSkill", [params]),
+    removeSkillRepo: (params) => this.invoke("settings.removeSkillRepo", [params]),
     listIntegrations: (...args) => this.invoke("settings.listIntegrations", t(args)),
     toggleIntegration: (...args) => this.invoke("settings.toggleIntegration", t(args)),
     getMcpStatus: (...args) => this.invoke("settings.getMcpStatus", t(args)),
@@ -382,4 +384,7 @@ export class RustPipeDriver implements DroneClient {
   readonly harnessConfig = createHarnessConfigRpcApi((method, args) => this.invoke(method, args));
 
   readonly researchPlans = createResearchPlanRpcApi((method, args) => this.invoke(method, args));
+
+  // Item #582-F4: Calendar & reminders RPC passthrough (ops.*CalendarItem)
+  readonly calendar = createCalendarRpcApi((method, args) => this.invoke(method, args));
 }

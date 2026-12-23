@@ -143,7 +143,8 @@ export function resolveAdaptiveRailLayout(
     return { isWide: false, clampedRailWidth: safeStage };
   }
   const maxRail = Math.max(READER_MIN_RAIL_WIDTH, Math.min(520, safeStage - READER_MIN_PDF_WIDTH - 20));
-  const clampedRailWidth = Math.max(READER_MIN_RAIL_WIDTH, Math.min(maxRail, requestedRailWidth));
+  const safeReq = Number.isFinite(requestedRailWidth) ? requestedRailWidth : 390;
+  const clampedRailWidth = Math.max(READER_MIN_RAIL_WIDTH, Math.min(maxRail, Math.round(safeReq)));
   return { isWide: true, clampedRailWidth };
 }
 

@@ -33,6 +33,8 @@ export interface ResourceSkillInspectorProps {
   readonly skill: SkillCatalogEntry | null;
   readonly narrow: boolean;
   readonly removable: boolean;
+  readonly canRemoveRepo?: boolean;
+  readonly repoSkills?: readonly SkillCatalogEntry[];
   readonly repoUpdate?: SkillRepoUpdateCheckItem;
   readonly actions: SkillShelfActions;
   readonly onPreviewSkill?: (skill: SkillCatalogEntry) => void;
@@ -141,6 +143,16 @@ export function ResourceSkillInspector(props: ResourceSkillInspectorProps) {
                 <If when={removable()}>
                   <V2Button testID={`settings-skill-remove-${sk().id}`} variant="destructive" size="xs" onPress={() => a.pendingRemoveSkill.set(sk())}>
                     {settingsT("skillUninstallBtn")}
+                  </V2Button>
+                </If>
+                <If when={Boolean(props.canRemoveRepo)}>
+                  <V2Button
+                    testID={`settings-inspector-repo-remove-${repo()}`}
+                    variant="destructive"
+                    size="xs"
+                    onPress={() => void a.previewRemoveSkillRepo(repo(), props.repoSkills)}
+                  >
+                    {zh() ? "卸载仓库" : "Uninstall repo"}
                   </V2Button>
                 </If>
                 <If when={!removable() && origin() === "shared"}>

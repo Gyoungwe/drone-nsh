@@ -6,7 +6,8 @@ import { palette, TYPOGRAPHY } from "../../theme";
 import { extractErrorMessage } from "./helpers";
 import { isReadOnlyAcp } from "./ResourceAcpShelf";
 import { displayExtensionPath } from "./ResourceDiscoveredExtensions";
-import { ResourceEmptyList, ResourceIndexRow, ResourceSectionLabel } from "./ResourceIndexRow";
+import { ResourceEmptyList, ResourceIndexRow } from "./ResourceIndexRow";
+import { SHELF_LIST_PADDING, ShelfListHeader } from "./ShelfListHeader";
 import {
   InspectorActionsFooter,
   InspectorEmptyState,
@@ -80,14 +81,18 @@ export function ResourceAcpMasterDetail(props: ResourceAcpMasterDetailProps) {
   return (
     <View testID="settings-section-acp" style={{ flex: 1, minHeight: 0, minWidth: 0, flexDirection: props.narrow ? "column" : "row" }}>
       <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-        <InsetScrollArea style={{ flex: 1, minWidth: 0 }} contentStyle={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: 18, gap: 4 }}>
+        <InsetScrollArea style={{ flex: 1, minWidth: 0 }} contentStyle={{ ...SHELF_LIST_PADDING }}>
           <If when={notice() !== null}>
             <View style={{ paddingBottom: 6 }}>
               <InlineBanner testID="settings-acp-notice" tone={notice()!.tone} title={notice()!.text} />
             </View>
           </If>
 
-          <ResourceSectionLabel label={zh() ? "本机自动发现 ACP 代理" : "DETECTED ACP AGENTS"} count={agents().length} />
+          <ShelfListHeader
+            testID="resources-acp-header"
+            label={zh() ? "本机自动发现 ACP 代理" : "DETECTED ACP AGENTS"}
+            count={agents().length}
+          />
 
           <If when={agents().length === 0}>
             <ResourceEmptyList text={settingsT("acpEmpty")} />

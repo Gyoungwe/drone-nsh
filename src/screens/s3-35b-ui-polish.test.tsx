@@ -95,8 +95,9 @@ describe("S3-35b E2E UI polish regressions", () => {
     // True failure remains marked as 已失败
     expect(app.shows("id:ops-bot-run-status-run-failed-1 >> 已失败")).toBe(true);
 
-    // Switch to Schedules tab -> lastOutcome and expanded history both show 已跳过
+    // Switch to Schedules tab -> switch to List view (Week calendar is default since I582-F4)
     await app.press("日程");
+    await app.press("列表");
     await app.waitFor("id:ops-schedule-row-sched-skipped-1");
     expect(app.shows("id:ops-schedule-outcome-sched-skipped-1 >> 已跳过")).toBe(true);
     expect(app.shows("id:ops-schedule-row-sched-skipped-1 >> 失败")).toBe(false);

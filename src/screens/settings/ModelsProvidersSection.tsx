@@ -2,7 +2,8 @@ import { signal, Storage, Text, View } from "nsh";
 import type { AccountQuotaSnapshot, DroneClient, ModelInfo, ProviderAuthInfo } from "../../client";
 import { canonicalProviderId, connectedModels, modelOptions, providerTitle } from "../../client/model-options";
 import { EditorialModal, InlineBanner, V2Button } from "../../primitives";
-import { palette } from "../../theme";
+import { palette, TYPOGRAPHY } from "../../theme";
+import { language } from "../../i18n";
 import { ModelDefaultsCard } from "./ModelDefaultsCard";
 import { OAuthWaitingModal } from "./OAuthWaitingModal";
 import { createProviderActions } from "./provider-actions";
@@ -10,6 +11,7 @@ import { HiddenProvidersDrawer } from "./ProviderCardParts";
 import { orphanQuotaEntries, ProviderQuotaStrip, quotaEntries, quotaForProvider } from "./ProviderQuotaStrip";
 import { ProviderSectionCard } from "./ProviderSectionCard";
 import { SETTINGS_CARD, SettingsSectionCard, settingsInsetStyle } from "./SettingsSectionCard";
+import { ShelfListHeader } from "./ShelfListHeader";
 import { settingsT } from "./strings";
 import { iaT } from "./strings-ia";
 
@@ -203,6 +205,13 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
 
   return (
     <View testID="settings-tab-models" style={{ gap: SETTINGS_CARD.stackGap }}>
+      <ShelfListHeader
+        variant="page"
+        testID="models-page-header"
+        titleTestID="models-page-title"
+        title={iaT("navModels")}
+        subtitle={language() === "zh" ? "管理默认模型、供应商登录态与订阅额度。" : "Manage default models, provider sign-ins, and subscription quotas."}
+      />
       <ModelDefaultsCard
         options={enabledModelOpts()}
         defaultValue={resolveEnabledModelValue(props.defaultModel)}
@@ -221,7 +230,7 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
 
       <View testID="settings-tab-providers" style={{ gap: SETTINGS_CARD.stackGap }}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-          <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>{iaT("providersTitle")}</Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, lineHeight: 18, fontWeight: "600", color: palette().ink }}>{iaT("providersTitle")}</Text>
           <If when={filteredProviders().length > 0}>
             <V2Button testID="providers-toggle-all-collapse" variant="ghost" size="xs" onPress={handleToggleAllCollapse}>
               {allVisibleCollapsed() ? settingsT("providerExpandAll") : settingsT("providerCollapseAll")}
