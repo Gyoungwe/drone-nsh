@@ -1,0 +1,299 @@
+import { expect, test } from "nsh/test";
+import {
+  buildDefaultCommentSubmitPrompt,
+  buildTextViewSearchMatches,
+  clearStagedCommentRefs,
+  clearStagedCommentRefsForSessionSwitch,
+  createArtifactCommentsStore,
+  formatAggregatedCommentPillLabel,
+  formatAnchorLabel,
+  pendingDirectCommentSubmit,
+  removeStagedCommentRef,
+  requestDirectCommentSubmit,
+  resolveRelativeArtifactPath,
+  stageCommentRefs,
+  stagedCommentRefs,
+  toArtifactCommentRef,
+} from "../../app/artifact-comments-store";
+import { createWave2Linkage } from "../../app/wave2-linkage";
+import type { ArtifactComment, ArtifactCommentRef, DroneClient, SessionSendConfig } from "../../client";
+import { createCommentsRpcApi, createMemoryRpcApi } from "../../client/rust-pipe-comments";
+import { createQueueActions } from "./conversation-queue-actions";
+import { createConversationState } from "./conversation-state";
+import { createTurnActions } from "./conversation-turn-actions";
+
+function makeComment(overrides: Partial<ArtifactComment> = {}): ArtifactComment {
+  return {
+    id: overrides.id ?? "c-1",
+    projectCwd: overrides.projectCwd ?? "/proj/demo",
+    relativePath: overrides.relativePath ?? "reports/03_课题设计.md",
+    sessionId: overrides.sessionId ?? "sess-1",
+    anchor: overrides.anchor ?? {
+      kind: "quote",
+      exact: "primary endpoint",
+      startOffset: 10,
+      endOffset: 26,
+      prefix: "study ",
+      suffix: " analysis",
+    },
+    body: overrides.body ?? "请补充主终点统计检验功效说明",
+    status: overrides.status ?? "draft",
+    reanchored: overrides.reanchored,
+    createdAt: overrides.createdAt ?? 1_700_000_000_000,
+    updatedAt: overrides.updatedAt ?? 1_700_000_000_000,
+  };
+}
+
+function createFakeClient(sentCalls: Array<{ sessionId: string; text: string; attachments?: readonly string[]; config?: SessionSendConfig }>) {
+  const commentsDb = new Map<string, ArtifactComment>();
+  const client = {
+    driverKind: "mock" as const,
+    connect: async () => {},
+    disconnect: () => {},
+    events: { subscribe: () => () => {} },
+    sessions: {
+      list: async () => [],
+      get: async () => ({
+        summary: { id: "sess-1", title: "Demo", cwd: "/proj/demo", botId: "bee" as const, updatedAt: Date.now() },
+        messages: [],
+        todos: [],
+      }),
+      create: async () => ({ id: "sess-1", title: "Demo", cwd: "/proj/demo", botId: "bee" as const, updatedAt: Date.now() }),
+      send: async (sessionId: string, text: string, attachments?: readonly string[], config?: SessionSendConfig) => {
+        sentCalls.push({ sessionId, text, attachments, config });
+        return { messageId: `msg-${sentCalls.length}` };
+      },
+      abort: async () => {},
+      respondAsk: async () => {},
+      archive: async () => {},
+      contextUsage: async () => ({ usedTokens: 100, maxTokens: 128_000, ratio: 0.001 }),
+      sendToChild: async () => ({ messageId: "child-1" }),
+      getChild: async () => null,
+    },
+    workspace: {
+      listFiles: async () => [],
+      readFile: async () => "",
+      writeFile: async () => {},
+      diff: async () => ({ path: "", before: "", after: "" }),
+    },
+    comments: {
+      list: async () => [...commentsDb.values()],
+      save: async (input: {
+        id?: string;
+        projectCwd: string;
+        relativePath: string;
+        sessionId?: string;
+        anchor: ArtifactComment["anchor"];
+        body: string;
+        status?: ArtifactComment["status"];
+      }) => {
+        const saved = makeComment({
+          id: input.id ?? `cmt-${commentsDb.size + 1}`,
+          projectCwd: input.projectCwd,
+          relativePath: input.relativePath,
+          sessionId: input.sessionId,
+          anchor: input.anchor,
+          body: input.body,
+          status: input.status ?? "draft",
+        });
+        commentsDb.set(saved.id, saved);
+        return saved;
+      },
+      delete: async ({ id }: { id: string }) => {
+        const existed = commentsDb.delete(id);
+        return { deleted: existed, id };
+      },
+      resolve: async ({ id, resolved }: { id: string; resolved?: boolean }) => {
+        const cur = commentsDb.get(id) ?? makeComment({ id });
+        const next: ArtifactComment = { ...cur, status: resolved === false ? "draft" : "resolved" };
+        commentsDb.set(id, next);
+        return next;
+      },
+      reanchor: async () => ({
+        comments: [...commentsDb.values()],
+        reanchoredCount: 0,
+        outdatedCount: 0,
+      }),
+    },
+  } as unknown as DroneClient;
+  return { client, commentsDb };
+}
+
+test("RPC 转发层正确映射 comments.* 与带参 memory.listProposals / listRecentAccepted", async () => {
+  const calls: Array<{ method: string; args: unknown[] }> = [];
+  const invoke = async <T,>(method: string, args: unknown[]): Promise<T> => {
+    calls.push({ method, args });
+    return [] as unknown as T;
+  };
+  const commentsApi = createCommentsRpcApi(invoke);
+  const memoryApi = createMemoryRpcApi(invoke);
+
+  await commentsApi.list({ projectCwd: "/p", relativePath: "a.md", reanchor: true });
+  await commentsApi.save({ projectCwd: "/p", relativePath: "a.md", anchor: { kind: "lines", startLine: 3 }, body: "fix" });
+  await commentsApi.resolve({ projectCwd: "/p", relativePath: "a.md", id: "c1", resolved: true });
+  await commentsApi.delete({ projectCwd: "/p", relativePath: "a.md", id: "c1" });
+  await commentsApi.reanchor({ projectCwd: "/p", relativePath: "a.md" });
+  await memoryApi.listProposals({ sessionId: "s1", projectCwd: "/p" });
+  await memoryApi.listRecentAccepted?.({ projectCwd: "/p", scope: "project", limit: 5 });
+
+  expect(calls.map((c) => c.method)).toEqual([
+    "comments.list",
+    "comments.save",
+    "comments.resolve",
+    "comments.delete",
+    "comments.reanchor",
+    "memory.listProposals",
+    "memory.listRecentAccepted",
+  ]);
+  expect(calls[5]!.args).toEqual([{ sessionId: "s1", projectCwd: "/p" }]);
+  expect(calls[6]!.args).toEqual([{ projectCwd: "/p", scope: "project", limit: 5 }]);
+});
+
+test("Markdown searchMatches 精确解析偏移与上下文引文并跳过已过期批注", () => {
+  const plain = "Intro study primary endpoint analysis and secondary primary endpoint tail.";
+  const exactOffset = makeComment({
+    id: "c-offset",
+    anchor: { kind: "quote", exact: "primary endpoint", startOffset: 12, endOffset: 28 },
+  });
+  const contextual = makeComment({
+    id: "c-ctx",
+    anchor: { kind: "quote", exact: "primary endpoint", prefix: "secondary ", suffix: " tail" },
+  });
+  const outdated = makeComment({
+    id: "c-old",
+    status: "outdated",
+    anchor: { kind: "quote", exact: "Intro" },
+  });
+
+  const res = buildTextViewSearchMatches(plain, [exactOffset, contextual, outdated]);
+  expect(res.matches.length).toBe(2);
+  expect(res.matches[0]).toEqual({ start: 12, end: 28 });
+  expect(plain.slice(res.matches[1]!.start, res.matches[1]!.end)).toBe("primary endpoint");
+  expect(res.matches[1]!.start).toBeGreaterThan(40);
+  expect(res.matchIndexById.has("c-old")).toBe(false);
+});
+
+test("锚点标签、相对路径归一化与零冗余单枚聚合胶囊文案", () => {
+  expect(resolveRelativeArtifactPath("/proj/demo", "/proj/demo/reports/03_课题设计.md")).toBe("reports/03_课题设计.md");
+  expect(formatAnchorLabel({ kind: "lines", startLine: 12, endLine: 18 }, true)).toBe("L12–L18");
+  expect(formatAnchorLabel({ kind: "page", page: 3 }, true)).toBe("第 3 页");
+  expect(formatAnchorLabel({ kind: "image" }, true)).toBe("整图");
+  expect(formatAnchorLabel({ kind: "table_row", startLine: 2, endLine: 5 }, true)).toBe("第 2–5 行");
+
+  const r1 = toArtifactCommentRef(makeComment({ id: "c1", relativePath: "reports/03_课题设计.md" }));
+  const r2 = toArtifactCommentRef(makeComment({ id: "c2", relativePath: "reports/03_课题设计.md" }));
+  const r3 = toArtifactCommentRef(makeComment({ id: "c3", relativePath: "scripts/plot.R" }));
+
+  expect(formatAggregatedCommentPillLabel([], true)).toBe("");
+  expect(formatAggregatedCommentPillLabel([r1, r2], true)).toBe("💬 03_课题设计.md · 2 条批注");
+  expect(formatAggregatedCommentPillLabel([r1, r2, r3], true)).toBe("💬 2 个文件 · 3 条批注");
+});
+
+test("ArtifactCommentsStore 完整管理 CRUD、reanchored 与 outdated 折叠状态", async () => {
+  clearStagedCommentRefs();
+  const sent: Array<{ sessionId: string; text: string; attachments?: readonly string[]; config?: SessionSendConfig }> = [];
+  const { client, commentsDb } = createFakeClient(sent);
+  commentsDb.set("c-re", makeComment({ id: "c-re", reanchored: true, status: "draft" }));
+  commentsDb.set("c-out", makeComment({ id: "c-out", status: "outdated", anchor: { kind: "lines", startLine: 9, exact: "old code" } }));
+
+  const store = createArtifactCommentsStore({
+    client: () => client,
+    projectCwd: () => "/proj/demo",
+    relativePath: () => "reports/03_课题设计.md",
+    sessionId: () => "sess-1",
+  });
+
+  await store.load(true);
+  expect(store.activeComments().length).toBe(1);
+  expect(store.activeComments()[0]!.reanchored).toBe(true);
+  expect(store.outdatedComments().length).toBe(1);
+  expect(store.outdatedComments()[0]!.anchor.startLine).toBe(9);
+
+  const created = await store.saveComment({ anchor: { kind: "lines", startLine: 5, endLine: 5 }, body: "优化变量命名" });
+  expect(created).not.toBeNull();
+  expect(store.draftComments().length).toBe(2);
+
+  await store.resolveComment(created!.id, true);
+  expect(store.comments().find((c) => c.id === created!.id)?.status).toBe("resolved");
+
+  await store.deleteComment(created!.id);
+  expect(store.comments().some((c) => c.id === created!.id)).toBe(false);
+});
+
+test("引用到输入框零污染草稿、切会话安全清理、空文本带 commentRefs 自动发送并清空胶囊", async () => {
+  clearStagedCommentRefs();
+  const sent: Array<{ sessionId: string; text: string; attachments?: readonly string[]; config?: SessionSendConfig }> = [];
+  const { client } = createFakeClient(sent);
+
+  const props = { client, sessionId: "sess-1", workspacePath: "/proj/demo" };
+  const state = createConversationState(props);
+  const turn = createTurnActions(props, state);
+  const actions = createQueueActions(props, state, turn);
+
+  const ref1 = toArtifactCommentRef(makeComment({ id: "c-stage-1", body: "修正表头单位" }));
+  const ref2 = toArtifactCommentRef(makeComment({ id: "c-stage-2", body: "补充样本量 n=24" }));
+  stageCommentRefs([ref1, ref2], "sess-1");
+
+  // 零污染草稿：draft 仍为空，但 stagedCommentRefs 有 2 条
+  expect(state.draft()).toBe("");
+  expect(stagedCommentRefs().length).toBe(2);
+
+  // 单条剔除
+  removeStagedCommentRef("c-stage-2");
+  expect(stagedCommentRefs().map((r) => r.id)).toEqual(["c-stage-1"]);
+
+  // 空文本直接发送：自动补默认引导语，静默透传 config.commentRefs，发出后胶囊瞬间清空
+  actions.handleSendOrQueue();
+  await new Promise((r) => setTimeout(r, 15));
+
+  expect(stagedCommentRefs().length).toBe(0);
+  expect(sent.length).toBe(1);
+  expect(sent[0]!.text).toBe(buildDefaultCommentSubmitPrompt([ref1]));
+  expect(sent[0]!.config?.commentRefs?.map((r) => r.id)).toEqual(["c-stage-1"]);
+  expect(state.messages()[0]!.commentRefs?.map((r) => r.id)).toEqual(["c-stage-1"]);
+
+  // 切会话安全清理
+  stageCommentRefs([ref2], "sess-1");
+  expect(stagedCommentRefs().length).toBe(1);
+  clearStagedCommentRefsForSessionSwitch("sess-2");
+  expect(stagedCommentRefs().length).toBe(0);
+});
+
+test("右栏主路径直接提交批注 0px 触碰输入框，且 wave2-linkage 不灌入 draft", async () => {
+  clearStagedCommentRefs();
+  const sent: Array<{ sessionId: string; text: string; attachments?: readonly string[]; config?: SessionSendConfig }> = [];
+  const { client } = createFakeClient(sent);
+  const props = { client, sessionId: "sess-direct", workspacePath: "/proj/demo" };
+  const state = createConversationState(props);
+  const turn = createTurnActions(props, state);
+  createQueueActions(props, state, turn);
+
+  state.draft.set("我手写的未发送草稿");
+  const comment = makeComment({ id: "c-direct-1", body: "把图表配色改为色盲友好" });
+  const linkage = createWave2Linkage({
+    client: () => client,
+    activeSessionId: () => "sess-direct",
+    route: () => "conversation",
+    setRoute: () => {},
+    setKnowledgeFocusPath: () => {},
+    setInspectorOpen: () => {},
+    openFilePreview: () => {},
+    createNewSession: async () => {},
+  });
+
+  // 1) wave2-linkage 引用到输入框不污染 pendingQuote.text
+  linkage.stageCommentsToComposer([comment]);
+  expect(linkage.pendingQuote()).toBeNull();
+  expect(stagedCommentRefs().map((r) => r.id)).toEqual(["c-direct-1"]);
+  clearStagedCommentRefs();
+
+  // 2) 主路径直接提交批注，不触碰用户正在写的 draft
+  requestDirectCommentSubmit([toArtifactCommentRef(comment)], { sessionId: "sess-direct" });
+  await new Promise((r) => setTimeout(r, 15));
+
+  expect(pendingDirectCommentSubmit()?.commentRefs.length).toBe(1);
+  expect(sent.length).toBe(1);
+  expect(sent[0]!.sessionId).toBe("sess-direct");
+  expect(sent[0]!.config?.commentRefs?.map((r) => r.id)).toEqual(["c-direct-1"]);
+  expect(state.draft()).toBe("我手写的未发送草稿");
+});

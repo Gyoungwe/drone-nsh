@@ -1,17 +1,118 @@
 import { batch, effect, type ScrollEvent } from "nsh";
+import {
+  buildDefaultCommentSubmitPrompt,
+  clearStagedCommentRefs,
+  pendingDirectCommentSubmit,
+} from "../../app/artifact-comments-store";
 import { isOptimisticSessionId } from "../../app/optimistic-session";
 import { formatMentionsForPrompt } from "../../app/use-global-asset-index";
-import type { ChatMessage } from "../../client";
+import type { ArtifactCommentRef, ChatMessage } from "../../client";
 import { actionError } from "../../i18n/feedback";
+import type { AttachmentChipItem } from "./ConversationComposer";
 import type { ConversationState } from "./conversation-state";
 import type { TurnActions } from "./conversation-turn-actions";
 import type { ConversationScreenProps } from "./conversation-screen-types";
 import { MAX_PENDING_QUEUE } from "./PendingQueueBar";
+import { ct } from "./strings";
 
 /** User actions on a conversation: send or queue, stop, steer / recall the queue, copy, resend, scroll, stress load. */
 export function createQueueActions(props: ConversationScreenProps, state: ConversationState, turn: TurnActions) {
-  const { messages, contextUsage, running, streamingMessageId, activeStage, draft, mentions, pendingQueue, queueLimitNotice, errorMessage, attachments, awayFromBottom, failedPrompt, copiedMessageId, stressBadge, visibleMessages, rt, resolveFallbackContextWindow, normalizeUsage, notifyMetrics } = state;
+  const { sessionMeta, messages, contextUsage, running, streamingMessageId, activeStage, draft, mentions, stagedCommentRefs, thinking, modelChoice, pendingQueue, queueLimitNotice, errorMessage, files, attachments, awayFromBottom, failedPrompt, copiedMessageId, stressBadge, visibleMessages, rt, resolveFallbackContextWindow, normalizeUsage, notifyMetrics } = state;
   const { dispatchPrompt } = turn;
+
+  const dispatchWithCommentRefs = async (
+    rawText: string,
+    attached: readonly AttachmentChipItem[],
+    commentRefs: readonly ArtifactCommentRef[],
+  ) => {
+    const targetSessionId = props.sessionId;
+    const targetClient = props.client;
+    if (isOptimisticSessionId(targetSessionId)) return;
+    const baseText = rawText.trim() || buildDefaultCommentSubmitPrompt(commentRefs);
+    const attachmentSuffix =
+      attached.length > 0 ? `\n\n[Attachments: ${attached.map((a) => a.path).join(", ")}]` : "";
+    const fullText = `${baseText}${attachmentSuffix}`;
+    const activeModelRef = modelChoice() ?? props.selectedModelId;
+    const myTurnGen = ++rt.turnGen;
+    const localUserMsgId = `local-u-${Date.now()}-${rt.queueSeq++}`;
+
+    rt.suppressAutoDequeue = false;
+    rt.streamTerminated = false;
+    rt.terminatedMessageId = null;
+    rt.stageStartedAt = Date.now();
+    rt.pendingConnectStage = true;
+    rt.lastSentPrompt = { text: baseText, attachments: attached };
+
+    batch(() => {
+      errorMessage.set(null);
+      files.recovery.set(false);
+      failedPrompt.set(null);
+      running.set(true);
+      activeStage.set({ phase: "running", label: ct("conv.stageConnectingModel") });
+      messages.set(
+        rt.index.append(messages(), {
+          id: localUserMsgId,
+          role: "user",
+          content: fullText,
+          commentRefs,
+          createdAt: Date.now(),
+        }),
+      );
+    });
+
+    try {
+      const paths = attached.map((a) => a.path);
+      if (paths.length && targetClient.workspace.validateAttachments) {
+        await targetClient.workspace.validateAttachments(paths);
+        if (rt.turnGen !== myTurnGen || props.sessionId !== targetSessionId) return;
+      }
+      const { messageId } = await targetClient.sessions.send(targetSessionId, fullText, paths, {
+        thinkingLevel: thinking(),
+        modelRef: activeModelRef,
+        commentRefs,
+      });
+      if (props.sessionId === targetSessionId && props.client === targetClient) {
+        void targetClient.sessions.contextUsage(targetSessionId).then((u) => {
+          if (props.sessionId === targetSessionId && props.client === targetClient) {
+            const normalized = normalizeUsage(u, activeModelRef);
+            contextUsage.set(normalized);
+            props.onContextUsageChange?.(normalized);
+          }
+        }).catch(() => {});
+      }
+      if (props.sessionId !== targetSessionId || props.client !== targetClient || rt.turnGen !== myTurnGen || rt.streamTerminated) return;
+      const current = messages();
+      const exists = rt.index.read(current).positions.has(messageId);
+      batch(() => {
+        if (!exists) {
+          messages.set(rt.index.append(current, { id: messageId, role: "assistant", botId: sessionMeta()?.botId ?? "bee", content: "", tokens: 0, createdAt: Date.now() }));
+        }
+        streamingMessageId.set(messageId);
+      });
+    } catch (err) {
+      if (props.sessionId !== targetSessionId || props.client !== targetClient || rt.turnGen !== myTurnGen) return;
+      rt.pendingConnectStage = false;
+      batch(() => {
+        messages.set(messages().filter((m) => m.id !== localUserMsgId));
+        running.set(false);
+        streamingMessageId.set(null);
+        activeStage.set(null);
+        errorMessage.set(actionError(err, "消息未发送，请重试。", "Message not sent. Try again."));
+        failedPrompt.set({ text: baseText, attachments: attached });
+      });
+    }
+  };
+
+  effect(() => {
+    const req = pendingDirectCommentSubmit();
+    if (!req || req.seq <= rt.lastDirectCommentSeq) return;
+    if (req.sessionId && req.sessionId !== props.sessionId) return;
+    rt.lastDirectCommentSeq = req.seq;
+    if (req.commentRefs.length === 0) return;
+    queueMicrotask(() => {
+      void dispatchWithCommentRefs(req.prompt, [], req.commentRefs);
+    });
+  });
 
   const handleListScroll = (e: ScrollEvent) => {
     const offsetY = e.offset?.y ?? 0;
@@ -48,8 +149,10 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
     const rawText = draft().trim();
     const currentMentions = mentions();
     const currentAttachments = attachments();
-    if (!rawText && currentAttachments.length === 0 && currentMentions.length === 0) return;
-    const text = formatMentionsForPrompt(currentMentions, rawText);
+    const currentCommentRefs = stagedCommentRefs();
+    if (!rawText && currentAttachments.length === 0 && currentMentions.length === 0 && currentCommentRefs.length === 0) return;
+    const effectiveRawText = rawText || (currentCommentRefs.length > 0 ? buildDefaultCommentSubmitPrompt(currentCommentRefs) : "");
+    const text = formatMentionsForPrompt(currentMentions, effectiveRawText);
 
     if (running()) {
       const queue = pendingQueue();
@@ -62,6 +165,7 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
         draft.set("");
         mentions.set([]);
         attachments.set([]);
+        clearStagedCommentRefs();
         queueLimitNotice.set(false);
       });
       return;
@@ -71,9 +175,14 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
       draft.set("");
       mentions.set([]);
       attachments.set([]);
+      clearStagedCommentRefs();
       queueLimitNotice.set(false);
     });
-    void dispatchPrompt(text, currentAttachments);
+    if (currentCommentRefs.length > 0) {
+      void dispatchWithCommentRefs(text, currentAttachments, currentCommentRefs);
+    } else {
+      void dispatchPrompt(text, currentAttachments);
+    }
   };
 
   const handleAbort = async () => {

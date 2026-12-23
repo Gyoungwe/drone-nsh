@@ -1,11 +1,19 @@
 import { Image, Scroll, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
+import {
+  clearStagedCommentRefs,
+  removeStagedCommentRef,
+  requestJumpToComment,
+  stagedCommentRefs,
+  stagedCommentSessionId,
+} from "../../app/artifact-comments-store";
 import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
 import { BotSelect } from "../home/BotSelect";
 import { fieldStyle, InlineBanner, Select, V2Button } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import { abbreviateFileName } from "./attachment-format";
+import { CommentRefChip } from "./CommentRefChip";
 import { ComposerModelSelect } from "./ComposerModelSelect";
 import { isImageAttachment } from "./files";
 import { MentionChipsStrip, MentionPickerPopover } from "./MentionPickerPopover";
@@ -27,6 +35,15 @@ export function ConversationComposer(props: ConversationComposerProps) {
     enqueueLabel, handleDraftInput, handleAttachmentPress, activeProjects,
     showProjectPicker, projectOptions, effectiveProjectValue,
   } = createComposerState(props);
+  const activeCommentRefs = () => {
+    if (home() || child()) return [];
+    const scopedSid = stagedCommentSessionId();
+    if (scopedSid && props.sessionId && scopedSid !== props.sessionId) return [];
+    return stagedCommentRefs();
+  };
+  const effectiveCanSubmit = () =>
+    canSubmit() || (!props.blocked && !isComposing() && activeCommentRefs().length > 0);
+  const showChipsRow = () => (props.mentions?.length ?? 0) > 0 || activeCommentRefs().length > 0;
   return (
     <View style={{ gap: 6 }} {...drop.viewProps}>
       <If when={showVisionWarning()}>
@@ -90,7 +107,16 @@ export function ConversationComposer(props: ConversationComposerProps) {
             <Each of={commands()} key={item => item.name}>
               {item => {
                 const isSelected = () => commands()[clampedSlashIndex()]?.name === item().name;
-                return (
+                const activeCommentRefs = () => {
+    if (home() || child()) return [];
+    const scopedSid = stagedCommentSessionId();
+    if (scopedSid && props.sessionId && scopedSid !== props.sessionId) return [];
+    return stagedCommentRefs();
+  };
+  const effectiveCanSubmit = () =>
+    canSubmit() || (!props.blocked && !isComposing() && activeCommentRefs().length > 0);
+  const showChipsRow = () => (props.mentions?.length ?? 0) > 0 || activeCommentRefs().length > 0;
+  return (
                 <Button
                   testID={"slash-" + item().name}
                   onPress={() => item().run()}
@@ -167,11 +193,21 @@ export function ConversationComposer(props: ConversationComposerProps) {
           </View>
         </View>
       </If>
-      <MentionChipsStrip
-        mentions={props.mentions ?? []}
-        onPreview={props.onPreviewMention}
-        onRemove={props.onRemoveMention}
-      />
+      <If when={showChipsRow()}>
+        <View testID="composer-chips-row" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+          <MentionChipsStrip
+            mentions={props.mentions ?? []}
+            onPreview={props.onPreviewMention}
+            onRemove={props.onRemoveMention}
+          />
+          <CommentRefChip
+            refs={activeCommentRefs()}
+            onRemove={removeStagedCommentRef}
+            onClearAll={clearStagedCommentRefs}
+            onJumpToComment={requestJumpToComment}
+          />
+        </View>
+      </If>
       <MentionPickerPopover
         open={mentionOpen()}
         active={props.active}
@@ -200,7 +236,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
         onChange={(e) => handleDraftInput(e.value)}
         onCompositionChange={(e) => isComposing.set(e.composing)}
         onSubmit={() => {
-          if (!isComposing() && !mentionOpen() && canSubmit()) props.onSend();
+          if (!isComposing() && !mentionOpen() && effectiveCanSubmit()) props.onSend();
         }}
         style={{
           ...fieldStyle({ multiline: true }),
@@ -295,7 +331,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
                 {ct("conv.stop")}
               </V2Button>
             </If>
-            <V2Button variant={isQueueFull() ? "secondary" : "primary"} size="sm" height={30} testID={home() ? "composer-submit-btn" : child() ? "subagent-send-btn" : "composer-send-btn"} disabled={!canSubmit()} onPress={props.onSend}>
+            <V2Button variant={isQueueFull() ? "secondary" : "primary"} size="sm" height={30} testID={home() ? "composer-submit-btn" : child() ? "subagent-send-btn" : "composer-send-btn"} disabled={!effectiveCanSubmit()} onPress={props.onSend}>
               {home() ? homeStr("composer.submit") : child() ? ct("conv.subagentSend") : props.running ? enqueueLabel() : ct("conv.send")}
             </V2Button>
           </View>
