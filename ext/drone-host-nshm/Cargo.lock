@@ -854,8 +854,9 @@ dependencies = [
 
 [[package]]
 name = "nsh-core"
-version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b98c4d93718f23d64b8c4a3908b897fb934ea8ed2e8dc61f51c6f325888b0e0a"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -883,8 +884,9 @@ dependencies = [
 
 [[package]]
 name = "nsh-macros"
-version = "0.10.0"
-source = "git+https://github.com/longbridge/nsh?rev=31e5a008422cfc6b5238ff54287503d510b83e9f#31e5a008422cfc6b5238ff54287503d510b83e9f"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "99bdc0b86122c4fdbed6ccf294fe56adbd49051c89b998c1e1c34ce6ad6dacef"
 dependencies = [
  "imagesize",
  "proc-macro2",
