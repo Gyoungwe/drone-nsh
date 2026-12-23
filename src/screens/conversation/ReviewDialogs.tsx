@@ -3,6 +3,7 @@ import type { AskRequest, DroneClient, DroneEvent, PermissionRequest, SessionDet
 import { language } from "../../i18n";
 import { EditorialModal, V2Button } from "../../primitives";
 import { palette } from "../../theme";
+import { isWideApprovalRequest } from "./approval-display";
 import { createAnswerDraft, InlineAskCard } from "./InlineAskCard";
 import { PermissionApprovalCard } from "./PermissionApprovalCard";
 
@@ -127,7 +128,7 @@ export function ReviewDialogs(props: { reviews: ReturnType<typeof createReviews>
             badgeText={position()}
             badgeTestID="review-position"
             tone={ask ? "default" : "danger"}
-            size={ask ? "lg" : "md"}
+            size={ask || isWideApprovalRequest(item) ? "lg" : "md"}
             closeOnBackdropClick={false}
             closeOnEscape={!reviews.busy()}
             animation="none"
