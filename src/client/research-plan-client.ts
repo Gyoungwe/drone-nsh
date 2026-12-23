@@ -18,6 +18,13 @@ import type {
   ResearchTicketStatus,
 } from "./research-plan-ui-types";
 import {
+  cleanGroupedListInput,
+  extractRawPlanFromResult,
+  invokeResearchPlansListGrouped,
+  type ResearchPlanProjectGroup,
+  type ResearchPlansListGroupedInput,
+} from "./research-plan-grouped";
+import {
   normalizeRedactedBoardPostCount,
   normalizeSwarmBoardPosts,
   normalizeSwarmMembers,
@@ -29,7 +36,13 @@ import type { DroneClient } from "./types";
 export interface DroneClientWithResearchPlans extends DroneClient {
   readonly researchPlans?: Partial<ResearchPlanRpcApi> & {
     list?(params?: ResearchPlansListInput): Promise<ResearchPlanSnapshot[] | ResearchPlansListResult>;
-    get?(input: string | { planId: string }): Promise<ResearchPlanSnapshot | ResearchPlansGetResult | null>;
+    get?(
+      input: string | { planId: string; expectedProjectDir?: string },
+      expectedProjectDir?: string,
+    ): Promise<ResearchPlanSnapshot | ResearchPlansGetResult | null>;
+    listGrouped?(
+      params?: ResearchPlansListGroupedInput,
+    ): Promise<ResearchPlanProjectGroup[] | { readonly groups: readonly ResearchPlanProjectGroup[] } | null>;
   };
   listResearchPlans?(params?: ResearchPlansListInput): Promise<ResearchPlanSnapshot[] | ResearchPlansListResult>;
   getResearchPlan?(planId: string): Promise<ResearchPlanSnapshot | ResearchPlansGetResult | null>;
@@ -172,19 +185,13 @@ export function normalizeResearchTicket(raw: unknown): ResearchTicketSnapshot | 
   const blindVisibility = rec.blindVisibility === "isolated" ? "isolated" : "revealed";
   const isolatedDraft = isBlindDraftIsolated({ blindVisibility, status });
 
-  const artifactDigests: ResearchArtifactDigestView[] =
-    !isolatedDraft && Array.isArray(rec.artifactDigests)
-      ? rec.artifactDigests.flatMap((entry) => {
-          const item = asRec(entry);
-          const path = asStr(item?.path);
-          const sha256 = asStr(item?.sha256);
-          if (!path || !sha256) return [];
-          return [{
-            path,
-            sha256,
-          }];
-        })
-      : [];
+  const artifactDigests: ResearchArtifactDigestView[] = !isolatedDraft && Array.isArray(rec.artifactDigests)
+    ? rec.artifactDigests.flatMap((entry) => {
+        const item = asRec(entry);
+        const path = asStr(item?.path), sha256 = asStr(item?.sha256);
+        return path && sha256 ? [{ path, sha256 }] : [];
+      })
+    : [];
   const taintSources =
     !isolatedDraft && Array.isArray(rec.taintSources)
       ? rec.taintSources.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
@@ -239,7 +246,9 @@ export function normalizeResearchPlanSnapshot(raw: unknown): ResearchPlanSnapsho
     return ticket ? [ticket] : [];
   });
   const storageBackend: ResearchPlanStorageBackend = rec.storageBackend === "jsonl" ? "jsonl" : "sqlite";
-  const projectDir = asStr(rec.projectDir);
+  const projectDir = asStr(rec.projectDir ?? rec.project_dir);
+  const projectName = asStr(rec.projectName ?? rec.project_name);
+  const sessionId = asStr(rec.sessionId ?? rec.rootSessionId ?? rec.root_session_id ?? rec.session_id);
   const revision = typeof rec.revision === "number" && Number.isFinite(rec.revision) ? rec.revision : undefined;
   const isolatedTicketIds = new Set(tickets.filter(isBlindDraftIsolated).map((t) => t.id));
   const members = normalizeSwarmMembers(rec.members, isolatedTicketIds);
@@ -255,6 +264,8 @@ export function normalizeResearchPlanSnapshot(raw: unknown): ResearchPlanSnapsho
     planId,
     title: asStr(rec.title) ?? planId,
     ...(projectDir ? { projectDir } : {}),
+    ...(projectName ? { projectName } : {}),
+    ...(sessionId ? { sessionId } : {}),
     status: normalizePlanStatus(rec.status),
     storageBackend,
     rootBudgetUsed: Math.max(0, asNum(rec.rootBudgetUsed, 0)),
@@ -278,19 +289,7 @@ function unwrapPlanList(res: unknown): ResearchPlanSnapshot[] {
 }
 
 function unwrapSinglePlan(res: unknown): ResearchPlanSnapshot | null {
-  if (!res) return null;
-  const rec = asRec(res);
-  if (!rec) return null;
-  if ("plan" in rec) return normalizeResearchPlanSnapshot(rec.plan);
-  return normalizeResearchPlanSnapshot(rec);
-}
-
-function cleanListInput(params?: ResearchPlansListInput): ResearchPlansListInput | undefined {
-  if (!params) return undefined;
-  const projectDir = asStr(params.projectDir);
-  const status = asStr(params.status);
-  if (!projectDir && !status) return undefined;
-  return { ...(projectDir ? { projectDir } : {}), ...(status ? { status } : {}) };
+  return normalizeResearchPlanSnapshot(extractRawPlanFromResult(res));
 }
 
 export function isResearchPlanMethodNotFound(err: unknown): boolean {
@@ -299,13 +298,7 @@ export function isResearchPlanMethodNotFound(err: unknown): boolean {
   }
   const rec = err as { code?: unknown; message?: unknown };
   const code = typeof rec.code === "string" || typeof rec.code === "number" ? String(rec.code) : "";
-  if (
-    code === "UNSUPPORTED_METHOD" ||
-    code === "METHOD_NOT_FOUND" ||
-    code === "UNKNOWN_METHOD" ||
-    code === "NOT_IMPLEMENTED" ||
-    code === "-32601"
-  ) {
+  if (code === "UNSUPPORTED_METHOD" || code === "METHOD_NOT_FOUND" || code === "UNKNOWN_METHOD" || code === "NOT_IMPLEMENTED" || code === "-32601") {
     return true;
   }
   const message = typeof rec.message === "string" ? rec.message : "";
@@ -318,7 +311,7 @@ export function createResearchPlanRpcApi(
   return {
     async listResearchPlans(params?: ResearchPlansListInput): Promise<ResearchPlanSnapshot[]> {
       try {
-        const cleaned = cleanListInput(params);
+        const cleaned = cleanGroupedListInput(params);
         const res = await invoke<unknown>("researchPlans.list", cleaned ? [cleaned] : []);
         return unwrapPlanList(res);
       } catch (err) {
@@ -326,11 +319,20 @@ export function createResearchPlanRpcApi(
         throw err;
       }
     },
-    async getResearchPlan(planId: string): Promise<ResearchPlanSnapshot | null> {
+    async listGroupedResearchPlans(
+      params?: ResearchPlansListGroupedInput,
+    ): Promise<ResearchPlanProjectGroup[] | null> {
+      return invokeResearchPlansListGrouped(invoke, params);
+    },
+    async getResearchPlan(planId: string, expectedProjectDir?: string): Promise<ResearchPlanSnapshot | null> {
       const id = asStr(planId);
       if (!id) return null;
+      const exp = asStr(expectedProjectDir);
       try {
-        const res = await invoke<unknown>("researchPlans.get", [{ planId: id }]);
+        const res = await invoke<unknown>(
+          "researchPlans.get",
+          [{ planId: id, ...(exp ? { expectedProjectDir: exp } : {}) }],
+        );
         return unwrapSinglePlan(res);
       } catch (err) {
         if (isResearchPlanMethodNotFound(err)) return null;
@@ -348,7 +350,7 @@ export async function listResearchPlans(
   const fn = extended.researchPlans?.listResearchPlans ?? extended.researchPlans?.list ?? extended.listResearchPlans;
   if (!fn) return [];
   try {
-    const cleaned = cleanListInput(params);
+    const cleaned = cleanGroupedListInput(params);
     const result = await fn.call(extended.researchPlans ?? extended, cleaned);
     return unwrapPlanList(result);
   } catch (err) {
@@ -377,13 +379,11 @@ export function parseResearchPlanUpdatedEvent(event: unknown): ResearchPlanUpdat
   if (!rec || (rec.type !== "researchPlan.updated" && rec.type !== "research_plan_updated")) return null;
   const plan = normalizeResearchPlanSnapshot(rec.plan);
   if (!plan) return null;
-  const planId = asStr(rec.planId) ?? plan.planId;
   const eventRev = typeof rec.revision === "number" && Number.isFinite(rec.revision) ? rec.revision : undefined;
-  const normalizedPlan =
-    eventRev !== undefined && plan.revision === undefined ? { ...plan, revision: eventRev } : plan;
+  const normalizedPlan = eventRev !== undefined && plan.revision === undefined ? { ...plan, revision: eventRev } : plan;
   return {
     type: "researchPlan.updated",
-    planId,
+    planId: asStr(rec.planId) ?? plan.planId,
     plan: normalizedPlan,
     ...(eventRev !== undefined ? { revision: eventRev } : {}),
   };
