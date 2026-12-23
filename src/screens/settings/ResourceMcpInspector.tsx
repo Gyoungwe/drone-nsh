@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
-import type { DroneClient, McpExposure, ScopedIntegrationEntry } from "../../client";
+import type { DroneClient, ScopedIntegrationEntry } from "../../client";
 import { language } from "../../i18n";
-import { EditorialModal, MetaTag, Segmented, V2Button } from "../../primitives";
+import { EditorialModal, MetaTag, V2Button } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { canMutateMcpServer } from "./mcp-edit-helpers";
 import type { McpShelfActions } from "./mcp-shelf-actions";
@@ -202,19 +202,23 @@ export function ResourceMcpInspector(props: ResourceMcpInspectorProps) {
                       : toolsExpanded() ? (zh() ? "收起工具" : "Hide tools") : (zh() ? "查看工具" : "Load tools")}
                   </V2Button>
                   <If when={canEditExp()}>
-                    <Segmented<McpExposure>
+                    <View
                       testID={`settings-mcp-exposure-seg-${s().id}`}
-                      size="sm"
-                      label={zh() ? "默认暴露模式" : "Default exposure"}
-                      value={defaultExp()}
-                      options={[
-                        { value: "deferred", label: "deferred" },
-                        { value: "codemode", label: "codemode" },
-                        { value: "hidden", label: "hidden" },
-                        { value: "direct", label: "direct" },
-                      ]}
-                      onChange={(next) => void a.changeExposure(s(), next)}
-                    />
+                      style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, width: "100%" }}
+                    >
+                      <Each of={["deferred", "codemode", "hidden", "direct"] as const} key={(m) => m}>
+                        {(mode) => (
+                          <V2Button
+                            variant={defaultExp() === mode() ? "secondary" : "ghost"}
+                            size="xs"
+                            accessibilityLabel={`${zh() ? "默认暴露模式" : "Default exposure"}: ${mode()}`}
+                            onPress={() => void a.changeExposure(s(), mode())}
+                          >
+                            {mode()}
+                          </V2Button>
+                        )}
+                      </Each>
+                    </View>
                   </If>
                 </View>
 

@@ -1,39 +1,29 @@
 import type {
+  ResearchPlanProjectGroup as ProtocolResearchPlanProjectGroup,
+  ResearchPlansListGroupedInput as ProtocolResearchPlansListGroupedInput,
+  ResearchPlansListGroupedResult as ProtocolResearchPlansListGroupedResult,
+  ResearchPlanSummaryItem as ProtocolResearchPlanSummaryItem,
+} from "./protocol.generated";
+import type {
   ResearchPlanSnapshot,
   ResearchPlanStatus,
   ResearchPlanStorageBackend,
 } from "./research-plan-ui-types";
 import type { DroneClient } from "./types";
 
-export interface ResearchPlanSummaryItem {
-  readonly planId: string;
-  readonly title: string;
-  readonly projectDir?: string;
-  readonly projectName?: string;
-  readonly sessionId?: string;
-  readonly status: ResearchPlanStatus;
-  readonly storageBackend: ResearchPlanStorageBackend;
-  readonly ticketCount: number;
+export interface ResearchPlanSummaryItem extends ProtocolResearchPlanSummaryItem {
   readonly doneTicketCount?: number;
-  readonly memberCount: number;
-  readonly createdAt: string;
-  readonly updatedAt: string;
 }
 
-export interface ResearchPlanProjectGroup {
-  readonly projectDir: string;
-  readonly projectName: string;
-  readonly updatedAt: string;
-  readonly planCount: number;
+export interface ResearchPlanProjectGroup extends Omit<ProtocolResearchPlanProjectGroup, "plans"> {
   readonly plans: readonly ResearchPlanSummaryItem[];
 }
 
-export interface ResearchPlansListGroupedInput {
-  readonly projectDir?: string;
+export interface ResearchPlansListGroupedInput extends ProtocolResearchPlansListGroupedInput {
   readonly status?: string;
 }
 
-export interface ResearchPlansListGroupedResult {
+export interface ResearchPlansListGroupedResult extends Omit<ProtocolResearchPlansListGroupedResult, "groups"> {
   readonly groups: readonly ResearchPlanProjectGroup[];
 }
 

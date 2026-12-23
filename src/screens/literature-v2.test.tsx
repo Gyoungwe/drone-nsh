@@ -68,7 +68,7 @@ describe("LiteratureScreen v2 (NSH-8d)", () => {
       app.texts().includes("Imported Record (10.1038/s41586-026-00999-1)"),
     );
     expect(app.shows("id:lit-import-modal")).toBe(false);
-    expect(app.texts().join("\n")).toContain("DOI: 10.1038/s41586-026-00999-1");
+    expect(app.texts().join("\n")).toContain("DOI 10.1038/s41586-026-00999-1");
   });
 
   test("hides institution login capsule and modal from the LiteratureScreen topbar", async () => {

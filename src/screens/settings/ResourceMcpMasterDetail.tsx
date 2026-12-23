@@ -9,7 +9,8 @@ import { createMcpShelfActions, type McpConnectorItem } from "./mcp-shelf-action
 import { McpBuiltinBanner } from "./McpBuiltinBanner";
 import { resolveServerEndpointSubtitle, resolveServerTransport } from "./McpServerCard";
 import { McpServerEditModal } from "./McpServerEditModal";
-import { ResourceEmptyList, ResourceIndexRow, ResourceSectionLabel } from "./ResourceIndexRow";
+import { ResourceEmptyList, ResourceIndexRow } from "./ResourceIndexRow";
+import { SHELF_LIST_PADDING, ShelfListHeader } from "./ShelfListHeader";
 import { ResourceMcpInspector } from "./ResourceMcpInspector";
 import { settingsT } from "./strings";
 
@@ -116,7 +117,7 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
   return (
     <View testID="settings-tab-mcp" style={{ flex: 1, minHeight: 0, minWidth: 0, flexDirection: props.narrow ? "column" : "row" }}>
       <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-        <InsetScrollArea style={{ flex: 1, minWidth: 0 }} contentStyle={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: 18, gap: 4 }}>
+        <InsetScrollArea style={{ flex: 1, minWidth: 0 }} contentStyle={{ ...SHELF_LIST_PADDING }}>
           <McpBuiltinBanner
             status={props.mcpStatus}
             restoring={a.restoringMcp()}
@@ -156,7 +157,7 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
             </View>
           </If>
 
-          <ResourceSectionLabel label={zh() ? "MCP 服务器" : "MCP SERVERS"} count={servers().length} />
+          <ShelfListHeader testID="resources-mcp-header" label={zh() ? "MCP 服务器" : "MCP SERVERS"} count={servers().length} />
 
           <If when={servers().length === 0}>
             <ResourceEmptyList text={settingsT("integrationsEmpty")} />
@@ -188,7 +189,8 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
           </View>
 
           <View testID="settings-tab-connections" style={{ paddingTop: 4, gap: 2 }}>
-            <ResourceSectionLabel
+            <ShelfListHeader
+              testID="resources-mcp-connectors-header"
               label={zh() ? "连接器" : "CONNECTORS"}
               count={connectors().length}
               topGap={true}

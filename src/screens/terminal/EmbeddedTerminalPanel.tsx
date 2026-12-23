@@ -189,12 +189,11 @@ export function EmbeddedTerminalPanel(props: EmbeddedTerminalPanelProps) {
       style={{
         flexDirection: "row",
         alignItems: "center",
-        flex: 1,
         minWidth: 0,
         gap: 6,
         ...(embedded
-          ? { height: "100%", paddingRight: 8 }
-          : { paddingRight: 8, height: 32, borderBottomWidth: 1, borderBottomColor: palette().border, backgroundColor: palette().surface }),
+          ? { flex: 1, height: "100%", paddingRight: 8 }
+          : { paddingRight: 8, height: 32, flexShrink: 0, borderBottomWidth: 1, borderBottomColor: palette().border, backgroundColor: palette().surface }),
       }}
     >
       <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center" }}>

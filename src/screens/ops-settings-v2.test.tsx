@@ -208,6 +208,8 @@ test("ExtensionsSettingsScreen: 5-domain configuration center covers models/quot
   await app.press("id:settings-mcp-tools-int-mcp-pubmed");
   await app.waitFor("int-mcp-pubmed.search");
   await app.press("id:settings-mcp-remove-int-mcp-pubmed");
+  await app.waitFor("id:settings-mcp-remove-confirm-modal");
+  await app.press("id:settings-mcp-remove-confirm-btn");
   await app.waitUntil(() => !app.shows("id:settings-integration-switch-int-mcp-pubmed"));
   await app.press("id:settings-integration-switch-int-mcp-slurm");
   await app.waitFor("id:settings-tab-connections");

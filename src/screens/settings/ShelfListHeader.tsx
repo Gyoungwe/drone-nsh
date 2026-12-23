@@ -42,6 +42,7 @@ export interface ShelfListHeaderProps {
   readonly count?: number;
   readonly trailing?: JSX.Element;
   readonly topGap?: boolean;
+  readonly wrap?: boolean;
   /** `"shelf"` = 30px dense index-list header (default); `"page"` = 40px editorial page header. */
   readonly variant?: "shelf" | "page";
 }
@@ -98,6 +99,7 @@ export function ShelfListHeader(props: ShelfListHeaderProps) {
       testID={props.testID}
       style={{
         flexDirection: "row",
+        flexWrap: props.wrap ? "wrap" : "nowrap",
         alignItems: "center",
         justifyContent: "space-between",
         gap: SHELF_LIST_HEADER_METRICS.gap,
@@ -136,7 +138,7 @@ export function ShelfListHeader(props: ShelfListHeaderProps) {
         </If>
       </View>
       <If when={props.trailing !== undefined}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
+        <View style={{ flexDirection: "row", flexWrap: props.wrap ? "wrap" : "nowrap", alignItems: "center", gap: 4, flexShrink: props.wrap ? 1 : 0 }}>
           {props.trailing}
         </View>
       </If>
