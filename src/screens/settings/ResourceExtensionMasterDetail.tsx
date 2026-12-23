@@ -13,7 +13,8 @@ import {
   isUserDiscoveredExtension,
 } from "./ResourceDiscoveredExtensions";
 import { ResourceExtensionInspector, type SelectedExtensionItem } from "./ResourceExtensionInspector";
-import { ResourceEmptyList, ResourceIndexRow, ResourceSectionLabel } from "./ResourceIndexRow";
+import { ResourceEmptyList, ResourceIndexRow } from "./ResourceIndexRow";
+import { SHELF_LIST_PADDING, ShelfListHeader } from "./ShelfListHeader";
 import { settingsT } from "./strings";
 
 export interface ResourceExtensionMasterDetailProps {
@@ -117,7 +118,7 @@ export function ResourceExtensionMasterDetail(props: ResourceExtensionMasterDeta
   return (
     <View testID="settings-tab-extensions" style={{ flex: 1, minHeight: 0, minWidth: 0, flexDirection: props.narrow ? "column" : "row" }}>
       <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-        <InsetScrollArea style={{ flex: 1, minWidth: 0 }} contentStyle={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: 18, gap: 4 }}>
+        <InsetScrollArea style={{ flex: 1, minWidth: 0 }} contentStyle={{ ...SHELF_LIST_PADDING }}>
           <If when={a.notice() !== null}>
             <View style={{ paddingBottom: 6 }}>
               <InlineBanner testID="settings-extensions-notice" tone={a.notice()!.tone} title={a.notice()!.text} />
@@ -129,7 +130,8 @@ export function ResourceExtensionMasterDetail(props: ResourceExtensionMasterDeta
           </If>
 
           <If when={officials().length > 0}>
-            <ResourceSectionLabel
+            <ShelfListHeader
+              testID="resources-extensions-official-header"
               label={zh() ? "随包官方扩展" : "OFFICIAL PACKS"}
               count={officials().length}
               trailing={
@@ -168,7 +170,7 @@ export function ResourceExtensionMasterDetail(props: ResourceExtensionMasterDeta
           </If>
 
           <If when={userDiscovered().length > 0}>
-            <ResourceSectionLabel label={zh() ? "Pi 用户与项目扩展" : "PI USER & PROJECT"} count={userDiscovered().length} topGap={true} />
+            <ShelfListHeader label={zh() ? "Pi 用户与项目扩展" : "PI USER & PROJECT"} count={userDiscovered().length} topGap={true} />
             <View testID="resources-extensions-pi-group" style={{ gap: 2 }}>
               <Each of={userDiscovered()} key={(e) => e.id}>
                 {(entry) => {
@@ -197,7 +199,7 @@ export function ResourceExtensionMasterDetail(props: ResourceExtensionMasterDeta
           </If>
 
           <If when={piBuiltins().length > 0}>
-            <ResourceSectionLabel label={zh() ? "Pi 内置扩展" : "PI BUILT-IN"} count={piBuiltins().length} topGap={true} />
+            <ShelfListHeader label={zh() ? "Pi 内置扩展" : "PI BUILT-IN"} count={piBuiltins().length} topGap={true} />
             <View style={{ gap: 2 }}>
               <Each of={piBuiltins()} key={(e) => e.id}>
                 {(entry) => {
@@ -221,7 +223,7 @@ export function ResourceExtensionMasterDetail(props: ResourceExtensionMasterDeta
           </If>
 
           <If when={locals().length > 0}>
-            <ResourceSectionLabel label={zh() ? "本地扩展目录" : "LOCAL FOLDERS"} count={locals().length} topGap={true} />
+            <ShelfListHeader label={zh() ? "本地扩展目录" : "LOCAL FOLDERS"} count={locals().length} topGap={true} />
             <View style={{ gap: 2 }}>
               <Each of={locals()} key={(e) => e.id}>
                 {(ext) => (

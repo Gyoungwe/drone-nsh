@@ -6,6 +6,7 @@ import { droneToast } from "../../primitives/ToastHost";
 import { palette } from "../../theme";
 import { extractErrorMessage } from "./helpers";
 import { SETTINGS_CARD, SettingsSectionCard, settingsDividerStyle } from "./SettingsSectionCard";
+import { ShelfListHeader } from "./ShelfListHeader";
 import { settingsT } from "./strings";
 import { iaT } from "./strings-ia";
 import { SystemPrefsCard } from "./SystemPrefsCard";
@@ -73,6 +74,13 @@ export function AppearanceSection(props: AppearanceSectionProps) {
 
   return (
     <View testID="settings-tab-appearance" style={{ gap: SETTINGS_CARD.stackGap }}>
+      <ShelfListHeader
+        variant="page"
+        testID="appearance-page-header"
+        titleTestID="appearance-page-title"
+        title={iaT("appearanceTitle")}
+        subtitle={iaT("appearanceSubtitle")}
+      />
       <SystemPrefsCard onLanguageChange={handleLanguage} />
 
       <SettingsSectionCard testID="settings-section-session" title={iaT("sessionTitle")}>

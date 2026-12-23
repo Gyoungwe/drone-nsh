@@ -17,6 +17,12 @@ export interface EmbeddedTerminalTab {
   readonly fallbackNotice?: string | null;
   /** SSH host the tab connects to (a split pane reconnects to the same one). */
   readonly host?: ComputeHost;
+  /** Optional owning main session id when opened from a session-scoped terminal pane. */
+  readonly ownerSessionId?: string | null;
+}
+
+export interface OpenLocalTabMeta {
+  readonly ownerSessionId?: string | null;
 }
 
 /** A live tab lifted out of one controller with its PTY and replay buffer, to be adopted by another. */
@@ -34,7 +40,7 @@ export interface TerminalTabController {
   readonly tabs: () => EmbeddedTerminalTab[];
   readonly activeTabId: () => string | null;
   readonly activeTab: () => EmbeddedTerminalTab | null;
-  openLocalTab(cwd?: string): EmbeddedTerminalTab;
+  openLocalTab(cwd?: string, meta?: OpenLocalTabMeta): EmbeddedTerminalTab;
   openSshTab(host: ComputeHost): EmbeddedTerminalTab;
   selectTab(id: string): void;
   closeTab(id: string): void;
@@ -130,7 +136,7 @@ export function createTerminalTabController(deps: TerminalSpawnDeps = {}): Termi
     );
   };
 
-  const openLocalTab = (cwd = ""): EmbeddedTerminalTab => {
+  const openLocalTab = (cwd = "", meta?: OpenLocalTabMeta): EmbeddedTerminalTab => {
     const id = `term-local-${++globalSeq}`;
     let effectiveCwd = cwd;
     let session: TerminalSession | null = null;
@@ -155,7 +161,16 @@ export function createTerminalTabController(deps: TerminalSpawnDeps = {}): Termi
       }
     }
     const tail = effectiveCwd ? effectiveCwd.split(/[\\/]/).filter(Boolean).pop() || effectiveCwd : "shell";
-    const tab: EmbeddedTerminalTab = { id, title: tail, kind: "local", cwd: effectiveCwd, session, error, fallbackNotice };
+    const tab: EmbeddedTerminalTab = {
+      id,
+      title: tail,
+      kind: "local",
+      cwd: effectiveCwd,
+      session,
+      error,
+      fallbackNotice,
+      ...(meta?.ownerSessionId !== undefined ? { ownerSessionId: meta.ownerSessionId } : {}),
+    };
     tabs.update((prev) => [...prev, tab]);
     activeTabId.set(id);
     return tab;

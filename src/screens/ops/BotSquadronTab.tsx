@@ -486,7 +486,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                         <View style={{ gap: 2, flex: 1, minWidth: 0 }}>
                           <Text
                             style={{
-                              fontSize: 15,
+                              fontSize: 16, lineHeight: 22,
                               fontWeight: "600",
                               color: palette().ink,
                               numberOfLines: 1,
