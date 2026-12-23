@@ -15,9 +15,11 @@ test("ResourceMasterDetailShell syncs selection, shows notice/EmptyState, and ad
   await app.press("id:harness-drop-b");
   await app.waitUntil(() => app.shows("id:md-inspector >> Gamma"));
 
-  // Notice banner renders inside the shell
+  // Notice banner renders inside the shell and clears cleanly back to null
   await app.press("id:harness-notice");
   await app.waitUntil(() => app.shows("id:md-notice >> Saved"));
+  await app.press("id:harness-clear-notice");
+  await app.waitUntil(() => !app.shows("id:md-notice"));
 
   // Empty list renders unified EmptyState and clears selection
   await app.press("id:harness-clear");
@@ -32,4 +34,7 @@ test("ResourceMasterDetailShell syncs selection, shows notice/EmptyState, and ad
     const inspector = app.layout("id:md-inspector");
     return Boolean(header && inspector && inspector.y >= header.y + header.height);
   });
+
+  // Header JSX slot mounts exactly once and never unmounts/remounts across item, notice, or narrow updates
+  expect(app.shows("mounts=1 unmounts=0")).toBe(true);
 });

@@ -29,6 +29,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { lexSource } from "./audit-motion.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -38,14 +39,16 @@ const MAX_NEW_FILE_LINES = 400;
 const MAX_RAW_BUTTONS = 107;
 const MAX_HARDCODED_FONT_SIZES = 557;
 
-const UPDATE_MODE = process.argv.includes("--update");
-
 const BORDER_RADIUS_LITERAL_RE =
   /\bborder(?:TopLeft|TopRight|BottomLeft|BottomRight)?Radius\s*:\s*(\d+(?:\.\d+)?)\b/g;
 const FONT_SIZE_LITERAL_RE = /\bfontSize\s*:\s*(\d+(?:\.\d+)?)\b/g;
 
 function toPosix(p) {
   return p.split(path.sep).join("/");
+}
+
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function walkFiles(dir, out = []) {
@@ -74,69 +77,156 @@ function sortRecord(record) {
   return Object.fromEntries(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)));
 }
 
-const allSrcFiles = walkFiles(SRC_DIR).sort();
-const violations = [];
-const currentOverLimit = {};
-const currentHalfPixelFontSizes = {};
-const currentSub11FontSizes = {};
-let rawButtonCount = 0;
-let hardcodedFontSizeCount = 0;
-
-for (const absPath of allSrcFiles) {
-  const rel = toPosix(path.relative(ROOT, absPath));
-  const base = path.basename(rel);
-
-  // Guard 2a: No harnesses or mocks inside src/
-  if (/^__.*\.tsx?$/.test(base) || /^mock-.*\.tsx?$/.test(base)) {
-    violations.push(`[cleanliness] Forbidden mock/harness file in src/: ${rel}`);
-    continue;
+/**
+ * Collect identifiers in `codeOnly` that alias or wrap `fieldStyle` (e.g.
+ * `import { fieldStyle as fs }`, `const control = () => fieldStyle(...)`, `function myField() { return fieldStyle(...); }`).
+ */
+function collectFieldStyleSymbols(noComments, codeOnly) {
+  const symbols = new Set(["fieldStyle"]);
+  for (const m of noComments.matchAll(/\bfieldStyle\s+as\s+([A-Za-z_$][\w$]*)\b/g)) {
+    symbols.add(m[1]);
   }
+  const hasFieldStyleSym = (snippet) => {
+    const re = new RegExp(`\\b(?:${[...symbols].map(escapeRegExp).join("|")})\\b`);
+    return re.test(snippet);
+  };
+  // Scan top-level/local `const|let|var <id> = ...` and `function <id>(...) { ... }` bindings.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const m of codeOnly.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=/g)) {
+      const name = m[1];
+      if (symbols.has(name)) continue;
+      let i = m.index + m[0].length;
+      let brace = 0;
+      let paren = 0;
+      let bracket = 0;
+      while (i < codeOnly.length) {
+        const c = codeOnly[i];
+        if (c === "{") brace++;
+        else if (c === "}") {
+          if (brace > 0) brace--;
+          else break;
+        } else if (c === "(") paren++;
+        else if (c === ")") {
+          if (paren > 0) paren--;
+        } else if (c === "[") bracket++;
+        else if (c === "]") {
+          if (bracket > 0) bracket--;
+        } else if (c === ";" && brace === 0 && paren === 0 && bracket === 0) {
+          break;
+        }
+        i++;
+      }
+      if (hasFieldStyleSym(codeOnly.slice(m.index + m[0].length, i))) {
+        symbols.add(name);
+        changed = true;
+      }
+    }
+    for (const m of codeOnly.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g)) {
+      const name = m[1];
+      if (symbols.has(name)) continue;
+      const bodyStart = codeOnly.indexOf("{", m.index + m[0].length);
+      if (bodyStart < 0) continue;
+      let i = bodyStart + 1;
+      let depth = 1;
+      while (i < codeOnly.length && depth > 0) {
+        if (codeOnly[i] === "{") depth++;
+        else if (codeOnly[i] === "}") depth--;
+        i++;
+      }
+      if (hasFieldStyleSym(codeOnly.slice(bodyStart, i))) {
+        symbols.add(name);
+        changed = true;
+      }
+    }
+  }
+  return symbols;
+}
 
-  if (isTestFile(rel)) continue;
+/** Extract every `<Input ...>` JSX opening tag from comment/string-masked `codeOnly`. */
+function extractInputOpeningTags(codeOnly) {
+  const tags = [];
+  let idx = 0;
+  while ((idx = codeOnly.indexOf("<Input", idx)) !== -1) {
+    const after = codeOnly[idx + 6] ?? "";
+    if (!/[\s/>]/.test(after)) {
+      idx += 6;
+      continue;
+    }
+    let i = idx + 6;
+    let braceDepth = 0;
+    while (i < codeOnly.length) {
+      const c = codeOnly[i];
+      if (c === "{") braceDepth++;
+      else if (c === "}") {
+        if (braceDepth > 0) braceDepth--;
+      } else if (braceDepth === 0 && c === ">") {
+        i++;
+        break;
+      }
+      i++;
+    }
+    tags.push(codeOnly.slice(idx, i));
+    idx = i;
+  }
+  return tags;
+}
 
-  const content = fs.readFileSync(absPath, "utf8");
+export function analyzeSourceFile(rel, content) {
+  const violations = [];
+  const { noComments, codeOnly } = lexSource(content);
 
   // Guard 2b: Production src/ must never import from tests/
-  if (/(?:from|import\s*\()\s*["'](?:\.\.\/)+tests\//.test(content)) {
+  if (/(?:from|import\s*\()\s*["'](?:\.\.\/)+tests\//.test(noComments)) {
     violations.push(`[cleanliness] Production file imports from tests/: ${rel}`);
   }
 
   // Guard 1: Line-count ratchet (exclude generated protocol file)
-  if (rel !== "src/client/protocol.generated.ts") {
-    const lines = countLines(content);
-    if (lines > MAX_NEW_FILE_LINES) {
-      currentOverLimit[rel] = lines;
-    }
-  }
+  const lines = rel !== "src/client/protocol.generated.ts" ? countLines(content) : 0;
 
-  // Guard 3a: Non-primitive raw <Button count & <Input fieldStyle guard
+  // Guard 3a: Non-primitive raw <Button count & per-<Input> fieldStyle guard
+  let rawButtonCount = 0;
   if (!rel.startsWith("src/primitives/")) {
-    rawButtonCount += (content.match(/<Button\b/g) ?? []).length;
-    if (/<Input\b/.test(content) && !/\bfieldStyle\b/.test(content)) {
-      violations.push(`[ui-guard] Raw <Input without fieldStyle in ${rel}`);
+    rawButtonCount = (codeOnly.match(/<Button\b/g) ?? []).length;
+    const inputTags = extractInputOpeningTags(codeOnly);
+    if (inputTags.length > 0) {
+      const fieldStyleSymbols = collectFieldStyleSymbols(noComments, codeOnly);
+      const fieldStyleRe = new RegExp(
+        `\\b(?:${[...fieldStyleSymbols].map(escapeRegExp).join("|")})\\b`,
+      );
+      for (const tag of inputTags) {
+        if (!fieldStyleRe.test(tag)) {
+          violations.push(`[ui-guard] Raw <Input without fieldStyle in ${rel}`);
+          break;
+        }
+      }
     }
   }
 
   // Guard 3b: UI design-system zero-regression checks
-  if (rel !== "src/theme/overlay.ts" && /\bboxShadow\b/.test(content)) {
+  if (rel !== "src/theme/overlay.ts" && /\bboxShadow\b/.test(codeOnly)) {
     violations.push(`[ui-guard] Forbidden boxShadow usage in ${rel}`);
   }
-  if (rel.startsWith("src/screens/") && /<Dialog\b/.test(content)) {
+  if (rel.startsWith("src/screens/") && /<Dialog\b/.test(codeOnly)) {
     violations.push(`[ui-guard] Forbidden raw <Dialog in screens/: ${rel}`);
   }
   if (
-    /<WebView\b/.test(content) &&
+    /<WebView\b/.test(codeOnly) &&
     rel !== "src/screens/literature/LazyArtifactWebView.tsx"
   ) {
     violations.push(`[ui-guard] Forbidden <WebView outside LazyArtifactWebView: ${rel}`);
   }
-  if (rel.startsWith("src/screens/") && /<Collapsible\b/.test(content)) {
+  if (rel.startsWith("src/screens/") && /<Collapsible\b/.test(codeOnly)) {
     violations.push(`[ui-guard] Forbidden raw <Collapsible in screens/: ${rel}`);
   }
 
   // Guard 3c: Non-token borderRadius & fontSize ratchets outside src/theme/
+  let hardcodedFontSizeCount = 0;
+  let halfCount = 0;
+  let sub11Count = 0;
   if (!rel.startsWith("src/theme/")) {
-    for (const match of content.matchAll(BORDER_RADIUS_LITERAL_RE)) {
+    for (const match of codeOnly.matchAll(BORDER_RADIUS_LITERAL_RE)) {
       const literal = match[1];
       if (literal !== "0" && literal !== "999" && literal !== "9999") {
         violations.push(
@@ -145,9 +235,7 @@ for (const absPath of allSrcFiles) {
       }
     }
 
-    let halfCount = 0;
-    let sub11Count = 0;
-    for (const match of content.matchAll(FONT_SIZE_LITERAL_RE)) {
+    for (const match of codeOnly.matchAll(FONT_SIZE_LITERAL_RE)) {
       const literal = match[1];
       hardcodedFontSizeCount++;
       if (literal.includes(".")) {
@@ -157,99 +245,142 @@ for (const absPath of allSrcFiles) {
         sub11Count++;
       }
     }
-    if (halfCount > 0) {
-      currentHalfPixelFontSizes[rel] = halfCount;
-    }
-    if (sub11Count > 0) {
-      currentSub11FontSizes[rel] = sub11Count;
-    }
   }
+
+  return { violations, lines, rawButtonCount, hardcodedFontSizeCount, halfCount, sub11Count };
 }
 
-if (UPDATE_MODE) {
-  const sortedFiles = sortRecord(currentOverLimit);
-  const payload = {
-    maxNewFileLines: MAX_NEW_FILE_LINES,
-    files: sortedFiles,
-    halfPixelFontSizeFiles: sortRecord(currentHalfPixelFontSizes),
-    sub11FontSizeFiles: sortRecord(currentSub11FontSizes),
-  };
-  fs.writeFileSync(BASELINE_PATH, JSON.stringify(payload, null, 2) + "\n", "utf8");
+function runCli() {
+  const UPDATE_MODE = process.argv.includes("--update");
+  const allSrcFiles = walkFiles(SRC_DIR).sort();
+  const violations = [];
+  const currentOverLimit = {};
+  const currentHalfPixelFontSizes = {};
+  const currentSub11FontSizes = {};
+  let rawButtonCount = 0;
+  let hardcodedFontSizeCount = 0;
+
+  for (const absPath of allSrcFiles) {
+    const rel = toPosix(path.relative(ROOT, absPath));
+    const base = path.basename(rel);
+
+    // Guard 2a: No harnesses or mocks inside src/
+    if (/^__.*\.tsx?$/.test(base) || /^mock-.*\.tsx?$/.test(base)) {
+      violations.push(`[cleanliness] Forbidden mock/harness file in src/: ${rel}`);
+      continue;
+    }
+
+    if (isTestFile(rel)) continue;
+
+    const content = fs.readFileSync(absPath, "utf8");
+    const res = analyzeSourceFile(rel, content);
+    violations.push(...res.violations);
+    rawButtonCount += res.rawButtonCount;
+    hardcodedFontSizeCount += res.hardcodedFontSizeCount;
+
+    if (res.lines > MAX_NEW_FILE_LINES) {
+      currentOverLimit[rel] = res.lines;
+    }
+    if (res.halfCount > 0) {
+      currentHalfPixelFontSizes[rel] = res.halfCount;
+    }
+    if (res.sub11Count > 0) {
+      currentSub11FontSizes[rel] = res.sub11Count;
+    }
+  }
+
+  if (UPDATE_MODE) {
+    const sortedFiles = sortRecord(currentOverLimit);
+    const payload = {
+      maxNewFileLines: MAX_NEW_FILE_LINES,
+      files: sortedFiles,
+      halfPixelFontSizeFiles: sortRecord(currentHalfPixelFontSizes),
+      sub11FontSizeFiles: sortRecord(currentSub11FontSizes),
+    };
+    fs.writeFileSync(BASELINE_PATH, JSON.stringify(payload, null, 2) + "\n", "utf8");
+    console.log(
+      `Updated ${toPosix(path.relative(ROOT, BASELINE_PATH))} (${Object.keys(sortedFiles).length} files > ${MAX_NEW_FILE_LINES}L, ${Object.keys(currentHalfPixelFontSizes).length} half-px fontSize files, ${Object.keys(currentSub11FontSizes).length} <11px fontSize files).`,
+    );
+    process.exit(0);
+  }
+
+  if (!fs.existsSync(BASELINE_PATH)) {
+    console.error(`Missing baseline file: ${toPosix(path.relative(ROOT, BASELINE_PATH))}`);
+    process.exit(1);
+  }
+
+  const baseline = JSON.parse(fs.readFileSync(BASELINE_PATH, "utf8"));
+  const allowedFiles = baseline.files ?? {};
+  const allowedHalfPixelFiles = baseline.halfPixelFontSizeFiles ?? {};
+  const allowedSub11Files = baseline.sub11FontSizeFiles ?? {};
+
+  for (const [rel, lines] of Object.entries(currentOverLimit)) {
+    const limit = allowedFiles[rel];
+    if (limit === undefined) {
+      violations.push(
+        `[line-ratchet] ${rel} has ${lines} lines (limit ${MAX_NEW_FILE_LINES} for new/unlisted files)`,
+      );
+    } else if (lines > limit) {
+      violations.push(
+        `[line-ratchet] ${rel} grew from ${limit} -> ${lines} lines (ratchet prohibits growth)`,
+      );
+    }
+  }
+
+  for (const [rel, count] of Object.entries(currentHalfPixelFontSizes)) {
+    const limit = allowedHalfPixelFiles[rel];
+    if (limit === undefined) {
+      violations.push(
+        `[font-ratchet] Forbidden half-pixel fontSize (${count}) in ${rel}; use TYPOGRAPHY.fontSize.*`,
+      );
+    } else if (count > limit) {
+      violations.push(
+        `[font-ratchet] Half-pixel fontSize in ${rel} grew from ${limit} -> ${count} (ratchet prohibits growth)`,
+      );
+    }
+  }
+
+  for (const [rel, count] of Object.entries(currentSub11FontSizes)) {
+    const limit = allowedSub11Files[rel];
+    if (limit === undefined) {
+      violations.push(
+        `[font-ratchet] Forbidden <11px fontSize (${count}) in ${rel}; use TYPOGRAPHY.fontSize.dense (11px) or larger`,
+      );
+    } else if (count > limit) {
+      violations.push(
+        `[font-ratchet] <11px fontSize in ${rel} grew from ${limit} -> ${count} (ratchet prohibits growth)`,
+      );
+    }
+  }
+
+  if (rawButtonCount > MAX_RAW_BUTTONS) {
+    violations.push(
+      `[ui-guard] Non-primitive raw <Button count grew from ${MAX_RAW_BUTTONS} -> ${rawButtonCount}`,
+    );
+  }
+
+  if (hardcodedFontSizeCount > MAX_HARDCODED_FONT_SIZES) {
+    violations.push(
+      `[font-ratchet] Hardcoded numeric fontSize count grew from ${MAX_HARDCODED_FONT_SIZES} -> ${hardcodedFontSizeCount}`,
+    );
+  }
+
+  if (violations.length > 0) {
+    console.error(`Structure check failed with ${violations.length} violation(s):`);
+    for (const v of violations) {
+      console.error(`  - ${v}`);
+    }
+    process.exit(1);
+  }
+
   console.log(
-    `Updated ${toPosix(path.relative(ROOT, BASELINE_PATH))} (${Object.keys(sortedFiles).length} files > ${MAX_NEW_FILE_LINES}L, ${Object.keys(currentHalfPixelFontSizes).length} half-px fontSize files, ${Object.keys(currentSub11FontSizes).length} <11px fontSize files).`,
-  );
-  process.exit(0);
-}
-
-if (!fs.existsSync(BASELINE_PATH)) {
-  console.error(`Missing baseline file: ${toPosix(path.relative(ROOT, BASELINE_PATH))}`);
-  process.exit(1);
-}
-
-const baseline = JSON.parse(fs.readFileSync(BASELINE_PATH, "utf8"));
-const allowedFiles = baseline.files ?? {};
-const allowedHalfPixelFiles = baseline.halfPixelFontSizeFiles ?? {};
-const allowedSub11Files = baseline.sub11FontSizeFiles ?? {};
-
-for (const [rel, lines] of Object.entries(currentOverLimit)) {
-  const limit = allowedFiles[rel];
-  if (limit === undefined) {
-    violations.push(
-      `[line-ratchet] ${rel} has ${lines} lines (limit ${MAX_NEW_FILE_LINES} for new/unlisted files)`,
-    );
-  } else if (lines > limit) {
-    violations.push(
-      `[line-ratchet] ${rel} grew from ${limit} -> ${lines} lines (ratchet prohibits growth)`,
-    );
-  }
-}
-
-for (const [rel, count] of Object.entries(currentHalfPixelFontSizes)) {
-  const limit = allowedHalfPixelFiles[rel];
-  if (limit === undefined) {
-    violations.push(
-      `[font-ratchet] Forbidden half-pixel fontSize (${count}) in ${rel}; use TYPOGRAPHY.fontSize.*`,
-    );
-  } else if (count > limit) {
-    violations.push(
-      `[font-ratchet] Half-pixel fontSize in ${rel} grew from ${limit} -> ${count} (ratchet prohibits growth)`,
-    );
-  }
-}
-
-for (const [rel, count] of Object.entries(currentSub11FontSizes)) {
-  const limit = allowedSub11Files[rel];
-  if (limit === undefined) {
-    violations.push(
-      `[font-ratchet] Forbidden <11px fontSize (${count}) in ${rel}; use TYPOGRAPHY.fontSize.dense (11px) or larger`,
-    );
-  } else if (count > limit) {
-    violations.push(
-      `[font-ratchet] <11px fontSize in ${rel} grew from ${limit} -> ${count} (ratchet prohibits growth)`,
-    );
-  }
-}
-
-if (rawButtonCount > MAX_RAW_BUTTONS) {
-  violations.push(
-    `[ui-guard] Non-primitive raw <Button count grew from ${MAX_RAW_BUTTONS} -> ${rawButtonCount}`,
+    `Structure check passed: ${allSrcFiles.filter((f) => !isTestFile(toPosix(path.relative(ROOT, f)))).length} production files verified, 0 violations (raw <Button: ${rawButtonCount}/${MAX_RAW_BUTTONS}, hardcoded fontSize: ${hardcodedFontSizeCount}/${MAX_HARDCODED_FONT_SIZES}).`,
   );
 }
 
-if (hardcodedFontSizeCount > MAX_HARDCODED_FONT_SIZES) {
-  violations.push(
-    `[font-ratchet] Hardcoded numeric fontSize count grew from ${MAX_HARDCODED_FONT_SIZES} -> ${hardcodedFontSizeCount}`,
-  );
-}
+const isMain =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
-if (violations.length > 0) {
-  console.error(`Structure check failed with ${violations.length} violation(s):`);
-  for (const v of violations) {
-    console.error(`  - ${v}`);
-  }
-  process.exit(1);
+if (isMain) {
+  runCli();
 }
-
-console.log(
-  `Structure check passed: ${allSrcFiles.filter((f) => !isTestFile(toPosix(path.relative(ROOT, f)))).length} production files verified, 0 violations (raw <Button: ${rawButtonCount}/${MAX_RAW_BUTTONS}, hardcoded fontSize: ${hardcodedFontSizeCount}/${MAX_HARDCODED_FONT_SIZES}).`,
-);

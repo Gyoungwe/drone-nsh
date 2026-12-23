@@ -36,6 +36,7 @@ describe("src/lib/format shared helpers", () => {
     expect(formatElapsedDuration(0)).toBe("0s");
     expect(formatElapsedDuration(-100)).toBe("0s");
     expect(formatElapsedDuration(Number.NaN)).toBe("0s");
+    expect(formatElapsedDuration(Number.POSITIVE_INFINITY)).toBe("0s");
     expect(formatElapsedDuration(4200)).toBe("4.2s");
     expect(formatElapsedDuration(45_000)).toBe("45s");
     expect(formatElapsedDuration(120_000)).toBe("2m");
@@ -49,6 +50,8 @@ describe("src/lib/format shared helpers", () => {
     expect(pathBasename("/a/b/")).toBe("b");
     expect(pathBasename("C:\\foo\\bar\\baz.md")).toBe("baz.md");
     expect(pathBasename("C:\\foo\\bar\\")).toBe("bar");
+    expect(pathBasename("C:\\foo/bar\\数据.tsv")).toBe("数据.tsv");
+    expect(pathBasename("C:\\")).toBe("C:");
     expect(pathBasename("plain.txt")).toBe("plain.txt");
     expect(pathBasename("/")).toBe("/");
     expect(pathBasename("///")).toBe("///");

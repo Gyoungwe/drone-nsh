@@ -194,31 +194,55 @@ export function readingMarkdown(raw: string, root = "", current = "") {
     );
 }
 
-/** Flattens every note node in a knowledge tree into a single ordered array. */
+/** Flattens every note node in a knowledge tree into a single ordered array (iterative & cycle-safe). */
 export function flattenNotes(nodes: readonly KnowledgeNode[]): KnowledgeNode[] {
   const out: KnowledgeNode[] = [];
-  const visit = (group: readonly KnowledgeNode[]) => {
-    for (const node of group) {
-      if (node.kind === "note") out.push(node);
-      if (node.children?.length) visit(node.children);
+  const visited = new WeakSet<KnowledgeNode>();
+  const stack: KnowledgeNode[] = [];
+  for (let i = nodes.length - 1; i >= 0; i -= 1) {
+    const node = nodes[i];
+    if (node) stack.push(node);
+  }
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (visited.has(node)) continue;
+    visited.add(node);
+    if (node.kind === "note") out.push(node);
+    const children = node.children;
+    if (children?.length) {
+      for (let i = children.length - 1; i >= 0; i -= 1) {
+        const child = children[i];
+        if (child) stack.push(child);
+      }
     }
-  };
-  visit(nodes);
+  }
   return out;
 }
 
-/** Flattens a knowledge tree into `{ node, folderLabel }` entries joined with `" / "`. */
+/** Flattens a knowledge tree into `{ node, folderLabel }` entries joined with `" / "` (iterative & cycle-safe). */
 export function flattenNotesWithFolder(
   nodes: readonly KnowledgeNode[],
   folderPrefix = "",
 ): Array<{ node: KnowledgeNode; folderLabel: string }> {
   const out: Array<{ node: KnowledgeNode; folderLabel: string }> = [];
-  for (const node of nodes) {
+  const visited = new WeakSet<KnowledgeNode>();
+  const stack: Array<{ node: KnowledgeNode; prefix: string }> = [];
+  for (let i = nodes.length - 1; i >= 0; i -= 1) {
+    const node = nodes[i];
+    if (node) stack.push({ node, prefix: folderPrefix });
+  }
+  while (stack.length > 0) {
+    const { node, prefix } = stack.pop()!;
+    if (visited.has(node)) continue;
+    visited.add(node);
     if (node.kind === "note") {
-      out.push({ node, folderLabel: folderPrefix });
+      out.push({ node, folderLabel: prefix });
     } else if (node.children?.length) {
-      const nextPrefix = folderPrefix ? `${folderPrefix} / ${node.title}` : node.title;
-      out.push(...flattenNotesWithFolder(node.children, nextPrefix));
+      const nextPrefix = prefix ? `${prefix} / ${node.title}` : node.title;
+      for (let i = node.children.length - 1; i >= 0; i -= 1) {
+        const child = node.children[i];
+        if (child) stack.push({ node: child, prefix: nextPrefix });
+      }
     }
   }
   return out;

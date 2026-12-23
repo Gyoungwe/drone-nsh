@@ -1,31 +1,36 @@
-import { effect, signal, View, type JSX } from "nsh";
+import { computed, signal, View, type JSX, type Signal } from "nsh";
 import { EmptyState, InlineBanner, InsetScrollArea } from "../../primitives";
 import { SHELF_LIST_PADDING } from "./ShelfListHeader";
 import type { ShelfNotice } from "./skill-shelf-actions";
 
 export interface SyncedSelection<T> {
-  readonly selectedKey: ReturnType<typeof signal<string | null>>;
+  readonly selectedKey: Signal<string | null>;
   readonly selected: () => T | null;
 }
 
 /**
  * Keeps a Master-Detail selection key aligned with the current filtered item list:
  * preserves the selected item while still present, otherwise selects the first item (or `null`).
+ * Derived via `computed` (zero `effect` signal writes) so selection is synchronous on first render.
  */
 export function useSyncedSelection<T>(
   items: () => readonly T[],
   getKey: (item: T) => string,
 ): SyncedSelection<T> {
-  const selectedKey = signal<string | null>(null);
-  effect(() => {
+  const preferredKey = signal<string | null>(null);
+  const resolvedKey = computed<string | null>(() => {
     const list = items();
-    const cur = selectedKey();
-    if (cur && list.some((item) => getKey(item) === cur)) return;
-    selectedKey.set(list[0] ? getKey(list[0]) : null);
+    const cur = preferredKey();
+    if (cur !== null && list.some((item) => getKey(item) === cur)) return cur;
+    return list.length > 0 ? getKey(list[0]!) : null;
   });
+  const selectedKey = Object.assign(() => resolvedKey(), {
+    set: (value: string | null) => preferredKey.set(value),
+    update: (fn: (value: string | null) => string | null) => preferredKey.set(fn(resolvedKey())),
+  }) as Signal<string | null>;
   const selected = (): T | null => {
-    const cur = selectedKey();
-    return cur ? (items().find((item) => getKey(item) === cur) ?? null) : null;
+    const cur = resolvedKey();
+    return cur !== null ? (items().find((item) => getKey(item) === cur) ?? null) : null;
   };
   return { selectedKey, selected };
 }
@@ -65,14 +70,16 @@ export function ResourceMasterDetailShell(props: ResourceMasterDetailShellProps)
       <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
         <InsetScrollArea style={{ flex: 1, minWidth: 0 }} contentStyle={{ ...SHELF_LIST_PADDING }}>
           {props.beforeNotice}
-          <If when={props.notice != null}>
-            <View style={{ paddingBottom: 6 }}>
-              <InlineBanner
-                testID={props.noticeTestID}
-                tone={props.notice!.tone}
-                title={props.notice!.text}
-              />
-            </View>
+          <If when={props.notice}>
+            {(n) => (
+              <View style={{ paddingBottom: 6 }}>
+                <InlineBanner
+                  testID={props.noticeTestID}
+                  tone={n().tone}
+                  title={n().text}
+                />
+              </View>
+            )}
           </If>
           {props.afterNotice}
           {props.header}

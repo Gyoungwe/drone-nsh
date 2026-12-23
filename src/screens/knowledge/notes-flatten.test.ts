@@ -51,4 +51,35 @@ describe("knowledge notes tree flattening", () => {
       { path: "Bio/SingleCell/scVI.md", folderLabel: "Bio / SingleCell" },
     ]);
   });
+
+  test("handles deeply nested trees without stack overflow and guards cyclic references", () => {
+    let cur: KnowledgeNode = { id: "leaf", kind: "note", title: "Leaf", path: "deep/Leaf.md" };
+    for (let i = 4999; i >= 0; i -= 1) {
+      cur = { id: `f-${i}`, kind: "folder", title: `L${i}`, path: `L${i}`, children: [cur] };
+    }
+    const flatDeep = flattenNotes([cur]);
+    expect(flatDeep.length).toBe(1);
+    expect(flatDeep[0]?.path).toBe("deep/Leaf.md");
+
+    const flatDeepFolder = flattenNotesWithFolder([cur]);
+    expect(flatDeepFolder.length).toBe(1);
+    expect(flatDeepFolder[0]?.node.path).toBe("deep/Leaf.md");
+    expect(flatDeepFolder[0]?.folderLabel.startsWith("L0 / L1 / ")).toBe(true);
+    expect(flatDeepFolder[0]?.folderLabel.endsWith(" / L4999")).toBe(true);
+
+    // Cyclic folder reference must terminate cleanly
+    const cyclicChildren: KnowledgeNode[] = [];
+    const cyclicFolder: KnowledgeNode = {
+      id: "cycle",
+      kind: "folder",
+      title: "Cycle",
+      path: "Cycle",
+      children: cyclicChildren,
+    };
+    const innerNote: KnowledgeNode = { id: "n-in", kind: "note", title: "Inside", path: "Cycle/Inside.md" };
+    cyclicChildren.push(innerNote, cyclicFolder);
+
+    expect(flattenNotes([cyclicFolder]).map((n) => n.path)).toEqual(["Cycle/Inside.md"]);
+    expect(flattenNotesWithFolder([cyclicFolder]).map((e) => e.node.path)).toEqual(["Cycle/Inside.md"]);
+  });
 });
