@@ -1,7 +1,7 @@
 import { effect, signal, Text, View } from "nsh";
 import type { DroneClient, McpStatusSnapshot, ScopedIntegrationEntry } from "../../client";
 import { language } from "../../i18n";
-import { InlineBanner, InsetScrollArea, V2Button } from "../../primitives";
+import { V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { ConnectorCatalogModal } from "./ConnectorCatalogModal";
 import { canMutateMcpServer } from "./mcp-edit-helpers";
@@ -9,8 +9,9 @@ import { createMcpShelfActions, type McpConnectorItem } from "./mcp-shelf-action
 import { McpBuiltinBanner } from "./McpBuiltinBanner";
 import { resolveServerEndpointSubtitle, resolveServerTransport } from "./McpServerCard";
 import { McpServerEditModal } from "./McpServerEditModal";
-import { ResourceEmptyList, ResourceIndexRow } from "./ResourceIndexRow";
-import { SHELF_LIST_PADDING, ShelfListHeader } from "./ShelfListHeader";
+import { ResourceIndexRow } from "./ResourceIndexRow";
+import { ResourceMasterDetailShell, useSyncedSelection } from "./ResourceMasterDetailShell";
+import { ShelfListHeader } from "./ShelfListHeader";
 import { ResourceMcpInspector } from "./ResourceMcpInspector";
 import { settingsT } from "./strings";
 
@@ -38,7 +39,6 @@ export interface ResourceMcpMasterDetailProps {
  */
 export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
   const zh = () => language() === "zh";
-  const selectedServerId = signal<string | null>(null);
   const catalogOpen = signal(Boolean(props.initialCatalogOpen));
   const modalOpen = signal(false);
   const editingServer = signal<ScopedIntegrationEntry | null>(null);
@@ -82,15 +82,7 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
     });
   };
 
-  effect(() => {
-    const list = servers();
-    const cur = selectedServerId();
-    if (cur && list.some((s) => s.id === cur)) return;
-    selectedServerId.set(list[0]?.id ?? null);
-  });
-
-  const selectedServer = (): ScopedIntegrationEntry | null =>
-    servers().find((s) => s.id === selectedServerId()) ?? null;
+  const { selectedKey: selectedServerId, selected: selectedServer } = useSyncedSelection(servers, (s) => s.id);
 
   const serverDotTone = (s: ScopedIntegrationEntry) => {
     const res = a.testResultsById()[s.id];
@@ -115,53 +107,84 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
   };
 
   return (
-    <View testID="settings-tab-mcp" style={{ flex: 1, minHeight: 0, minWidth: 0, flexDirection: props.narrow ? "column" : "row" }}>
-      <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-        <InsetScrollArea style={{ flex: 1, minWidth: 0 }} contentStyle={{ ...SHELF_LIST_PADDING }}>
-          <McpBuiltinBanner
-            status={props.mcpStatus}
-            restoring={a.restoringMcp()}
-            canRestore={Boolean(props.client.settings.enableBuiltinMcp)}
-            onRestore={() => void a.restoreBuiltinMcp()}
-          />
-          <If when={a.notice() !== null}>
-            <InlineBanner testID="settings-integrations-notice" tone={a.notice()!.tone} title={a.notice()!.text} />
-          </If>
-
-          <If when={a.pendingOauthPrompt() !== null}>
-            <View
-              testID="settings-connector-oauth-prompt"
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                flexWrap: "wrap",
-                gap: 8,
-                paddingHorizontal: 12,
-                paddingVertical: 8,
-                borderRadius: RADIUS.overlay,
-                backgroundColor: palette().infoSurface,
-              }}
-            >
-              <Text style={{ flex: 1, minWidth: 160, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().ink }}>
-                {settingsT("connectorOauthPromptTitle", { name: a.pendingOauthPrompt()!.name })}
-              </Text>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <V2Button testID="settings-connector-oauth-quick-btn" variant="primary" size="xs" disabled={a.authorizingPrompt()} onPress={() => void a.quickAuthorizeOauth()}>
-                  {a.authorizingPrompt() ? settingsT("connectorOauthAuthorizingBtn") : settingsT("connectorOauthQuickBtn")}
-                </V2Button>
-                <V2Button testID="settings-connector-oauth-dismiss-btn" variant="ghost" size="xs" disabled={a.authorizingPrompt()} onPress={() => a.pendingOauthPrompt.set(null)}>
-                  {settingsT("cancelButton")}
-                </V2Button>
-              </View>
+    <ResourceMasterDetailShell
+      testID="settings-tab-mcp"
+      narrow={props.narrow}
+      beforeNotice={
+        <McpBuiltinBanner
+          status={props.mcpStatus}
+          restoring={a.restoringMcp()}
+          canRestore={Boolean(props.client.settings.enableBuiltinMcp)}
+          onRestore={() => void a.restoreBuiltinMcp()}
+        />
+      }
+      notice={a.notice()}
+      noticeTestID="settings-integrations-notice"
+      afterNotice={
+        <If when={a.pendingOauthPrompt() !== null}>
+          <View
+            testID="settings-connector-oauth-prompt"
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 8,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderRadius: RADIUS.overlay,
+              backgroundColor: palette().infoSurface,
+            }}
+          >
+            <Text style={{ flex: 1, minWidth: 160, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().ink }}>
+              {settingsT("connectorOauthPromptTitle", { name: a.pendingOauthPrompt()!.name })}
+            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <V2Button testID="settings-connector-oauth-quick-btn" variant="primary" size="xs" disabled={a.authorizingPrompt()} onPress={() => void a.quickAuthorizeOauth()}>
+                {a.authorizingPrompt() ? settingsT("connectorOauthAuthorizingBtn") : settingsT("connectorOauthQuickBtn")}
+              </V2Button>
+              <V2Button testID="settings-connector-oauth-dismiss-btn" variant="ghost" size="xs" disabled={a.authorizingPrompt()} onPress={() => a.pendingOauthPrompt.set(null)}>
+                {settingsT("cancelButton")}
+              </V2Button>
             </View>
-          </If>
-
-          <ShelfListHeader testID="resources-mcp-header" label={zh() ? "MCP 服务器" : "MCP SERVERS"} count={servers().length} />
-
-          <If when={servers().length === 0}>
-            <ResourceEmptyList text={settingsT("integrationsEmpty")} />
-          </If>
+          </View>
+        </If>
+      }
+      header={{ testID: "resources-mcp-header", label: zh() ? "MCP 服务器" : "MCP SERVERS", count: servers().length }}
+      isEmpty={servers().length === 0}
+      emptyText={settingsT("integrationsEmpty")}
+      inspector={
+        <ResourceMcpInspector
+          client={props.client}
+          server={selectedServer()}
+          narrow={props.narrow}
+          activeProjectCwd={props.activeProjectCwd}
+          projectTrusted={props.mcpStatus?.projectTrusted}
+          actions={a}
+          onEdit={(srv) => openModal(srv)}
+        />
+      }
+      modals={
+        <>
+          <McpServerEditModal
+            client={props.client}
+            open={modalOpen()}
+            editing={editingServer()}
+            activeProjectCwd={props.activeProjectCwd}
+            projectTrusted={props.mcpStatus?.projectTrusted}
+            onClose={() => modalOpen.set(false)}
+            onSaved={(entry, created, reload) => a.recordServerSaved(entry, created, reload)}
+          />
+          <ConnectorCatalogModal
+            open={catalogOpen()}
+            client={props.client}
+            initialConfirmId={props.initialCatalogConfirmId}
+            onClose={() => catalogOpen.set(false)}
+            onInstalled={(item, result) => a.catalogInstalled(item, result)}
+          />
+        </>
+      }
+    >
 
           <View style={{ gap: 2 }}>
             <Each of={servers()} key={(s) => s.id}>
@@ -233,35 +256,6 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
               )}
             </Each>
           </View>
-        </InsetScrollArea>
-      </View>
-
-      <ResourceMcpInspector
-        client={props.client}
-        server={selectedServer()}
-        narrow={props.narrow}
-        activeProjectCwd={props.activeProjectCwd}
-        projectTrusted={props.mcpStatus?.projectTrusted}
-        actions={a}
-        onEdit={(srv) => openModal(srv)}
-      />
-
-      <McpServerEditModal
-        client={props.client}
-        open={modalOpen()}
-        editing={editingServer()}
-        activeProjectCwd={props.activeProjectCwd}
-        projectTrusted={props.mcpStatus?.projectTrusted}
-        onClose={() => modalOpen.set(false)}
-        onSaved={(entry, created, reload) => a.recordServerSaved(entry, created, reload)}
-      />
-      <ConnectorCatalogModal
-        open={catalogOpen()}
-        client={props.client}
-        initialConfirmId={props.initialCatalogConfirmId}
-        onClose={() => catalogOpen.set(false)}
-        onInstalled={(item, result) => a.catalogInstalled(item, result)}
-      />
-    </View>
+    </ResourceMasterDetailShell>
   );
 }

@@ -1,4 +1,5 @@
 import { effect, signal } from "nsh";
+import { flattenNotes } from "../screens/knowledge/notes";
 import { filterJobsForProject, isSameProjectScope, normalizeScopePath } from "./job-project-scope";
 import type { ComputeJob, DroneClient, KnowledgeDocument, KnowledgeNode, LiteratureRecord, ProjectSpace, SessionSummary, WorkspaceEntry } from "../client";
 
@@ -85,14 +86,6 @@ function extractSummary(content: string | undefined): string | undefined {
   if (!content) return undefined;
   const line = content.split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith("#") && !l.startsWith("---"));
   return line ? (line.length > 110 ? `${line.slice(0, 107)}…` : line) : undefined;
-}
-
-function flattenNotes(nodes: readonly KnowledgeNode[], out: KnowledgeNode[] = []): KnowledgeNode[] {
-  for (const n of nodes) {
-    if (n.kind === "note") out.push(n);
-    if (n.children?.length) flattenNotes(n.children, out);
-  }
-  return out;
 }
 
 const matchesText = (haystack: string, needle: string) => !needle || haystack.toLowerCase().includes(needle.toLowerCase());

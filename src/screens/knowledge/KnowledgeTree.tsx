@@ -6,7 +6,7 @@ import { Button, Input, Tree, type TreeEntry, type TreeItem } from "nsh/base";
 import type { KnowledgeDocument, KnowledgeNode } from "../../client";
 import { Switch, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { extractSearchSnippet } from "./notes";
+import { extractSearchSnippet, flattenNotesWithFolder } from "./notes";
 import { kt } from "./strings";
 
 export interface KnowledgeTreeProps {
@@ -59,21 +59,7 @@ export function findFirstNotePath(nodes: readonly KnowledgeNode[]): string | nul
   return null;
 }
 
-export function flattenNotes(
-  nodes: readonly KnowledgeNode[],
-  folderPrefix = "",
-): Array<{ node: KnowledgeNode; folderLabel: string }> {
-  const out: Array<{ node: KnowledgeNode; folderLabel: string }> = [];
-  for (const n of nodes) {
-    if (n.kind === "note") {
-      out.push({ node: n, folderLabel: folderPrefix });
-    } else if (n.children?.length) {
-      const nextPrefix = folderPrefix ? `${folderPrefix} / ${n.title}` : n.title;
-      out.push(...flattenNotes(n.children, nextPrefix));
-    }
-  }
-  return out;
-}
+export { flattenNotesWithFolder as flattenNotes };
 
 function indexNodesById(
   nodes: readonly KnowledgeNode[],

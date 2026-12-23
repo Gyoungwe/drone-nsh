@@ -1,3 +1,4 @@
+import { normalizeScopePath as normalizeScopePathBase, pathBasename } from "../lib/format";
 import type {
   ResearchPlanProjectGroup as ProtocolResearchPlanProjectGroup,
   ResearchPlansListGroupedInput as ProtocolResearchPlansListGroupedInput,
@@ -94,56 +95,11 @@ function normalizeStatus(raw: unknown): ResearchPlanStatus {
   return "active";
 }
 
-function pathBasename(dirPath: string): string {
-  const cleaned = dirPath.replace(/\\/g, "/").replace(/\/+$/, "");
-  const idx = cleaned.lastIndexOf("/");
-  return idx >= 0 ? cleaned.slice(idx + 1) || cleaned : cleaned;
-}
-
 /**
- * Normalizes a filesystem path strictly for cross-project scope equality:
- * - trims whitespace, normalizes separators, collapses redundant `.` / `//` / `..`
- * - folds macOS `/private/var`, `/private/tmp`, `/private/etc` aliases
- * - strips trailing slash (except root `/` or drive root `C:/`)
- * - lowercases Windows drive / UNC paths
- * Returns `""` when empty or blank so callers always fail closed.
+ * Normalizes a filesystem path strictly for cross-project scope equality (folds macOS `/private/*` aliases).
  */
 export function normalizeScopePath(rawPath?: string, caseInsensitive?: boolean): string {
-  const trimmed = typeof rawPath === "string" ? rawPath.trim() : "";
-  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return "";
-  if (trimmed === "~" || trimmed.startsWith("~/") || trimmed.startsWith("~\\")) return "";
-  const isWinDrive = /^[a-zA-Z]:[\\/]/.test(trimmed);
-  const isWinUnc = /^\\\\[^\\/]+[\\/][^\\/]+/.test(trimmed);
-  if ((trimmed.startsWith("\\") && !isWinUnc) || (!isWinDrive && !isWinUnc && !trimmed.startsWith("/"))) return "";
-  const slashed = trimmed.replace(/\\/g, "/");
-  let prefix = "";
-  let rest = "";
-  if (isWinUnc) {
-    const m = /^(\/\/[^/]+\/[^/]+)(\/.*)?$/.exec(slashed);
-    if (!m) return "";
-    prefix = m[1]!.toLowerCase();
-    rest = m[2] ?? "";
-  } else if (isWinDrive) {
-    prefix = slashed.slice(0, 2).toLowerCase() + "/";
-    rest = slashed.slice(3);
-  } else {
-    prefix = "/";
-    rest = slashed.slice(1);
-  }
-  const parts: string[] = [];
-  for (const seg of rest.split("/")) {
-    if (!seg || seg === ".") continue;
-    if (seg === "..") {
-      if (parts.length === 0) return "";
-      parts.pop();
-      continue;
-    }
-    parts.push(seg);
-  }
-  let out = prefix === "/" || prefix.endsWith("/") ? prefix + parts.join("/") : parts.length ? `${prefix}/${parts.join("/")}` : prefix;
-  if (/^\/private\/(?:var|tmp|etc)(?:\/|$)/.test(out)) out = out.slice("/private".length);
-  if (isWinDrive || isWinUnc || caseInsensitive) out = out.toLowerCase();
-  return out;
+  return normalizeScopePathBase(rawPath, { foldMacPrivate: true, caseInsensitive });
 }
 
 /** Fail-closed project scope equality: empty `planProjectDir` or `activeProjectDir` always returns `false`. */
@@ -170,7 +126,7 @@ export function normalizeResearchPlanSummary(raw: unknown): ResearchPlanSummaryI
   if (!rec || !planId) return null;
   const projectDir = asStr(rec.projectDir ?? rec.project_dir);
   const projectName =
-    asStr(rec.projectName ?? rec.project_name) ?? (projectDir ? pathBasename(projectDir) : undefined);
+    asStr(rec.projectName ?? rec.project_name) ?? (projectDir ? pathBasename(projectDir, { fallback: "empty" }) : undefined);
   const sessionId = asStr(rec.sessionId ?? rec.rootSessionId ?? rec.root_session_id ?? rec.session_id);
   const storageBackend: ResearchPlanStorageBackend = rec.storageBackend === "jsonl" ? "jsonl" : "sqlite";
   const ticketCount = Math.max(0, Math.floor(asNum(rec.ticketCount ?? rec.ticket_count, 0)));

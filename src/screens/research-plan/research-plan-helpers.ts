@@ -1,4 +1,5 @@
 import { isBlindDraftIsolated } from "../../client/research-plan-client";
+import { pathBasename } from "../../lib/format";
 import type {
   ResearchParamCardView,
   ResearchParamExcerptPointer,
@@ -92,9 +93,7 @@ export function shortSha(sha256?: string): string {
 }
 
 export function basenamePath(filePath: string): string {
-  const normalized = filePath.replace(/\\/g, "/");
-  const idx = normalized.lastIndexOf("/");
-  return idx >= 0 ? normalized.slice(idx + 1) || normalized : normalized;
+  return pathBasename(filePath.replace(/\\/g, "/"), { stripTrailing: false });
 }
 
 export function formatParamValue(value: ResearchParamValue | undefined, maxChars = 48): string {

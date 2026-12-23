@@ -10,15 +10,11 @@ import type { ParsedPanelKey } from "../screens/shell/panel-registry";
 import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
 import { EmbeddedTerminalPanel } from "../screens/terminal/EmbeddedTerminalPanel";
 import { surfaceProps } from "../theme";
+import { pathBasename as pathTail } from "../lib/format";
 import { renderWiredArtifactPreviewSlot } from "./i576-inspector-wiring";
 import type { DockPanelRendererDeps } from "./DockPanelRegistry";
 import { isSameProjectScope } from "./job-project-scope";
 import { resolveSessionProjectCwd } from "./session-workspace-focus";
-
-function pathTail(path: string): string {
-  const parts = path.split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] ?? path;
-}
 
 /** Full-bleed artifact preview (`artifact:<path>`): editor, table + plot, Markdown, PDF, image, SVG. */
 function DockArtifactPanel(props: { readonly deps: DockPanelRendererDeps; readonly path: string }) {

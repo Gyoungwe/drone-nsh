@@ -1,6 +1,7 @@
 import { Scroll, Text, View, type ViewRef } from "nsh";
 import { Input } from "nsh/base";
 import { language } from "../../i18n";
+import { pathBasename } from "../../lib/format";
 import {
   ActionChip,
   EditorialModal,
@@ -33,10 +34,7 @@ export interface LiteratureImportModalProps {
   onSubmit: () => void;
 }
 
-function fileBasename(filePath: string): string {
-  const parts = filePath.split(/[\\/]/);
-  return parts[parts.length - 1] || filePath;
-}
+const fileBasename = (filePath: string) => pathBasename(filePath, { stripTrailing: false });
 
 /**
  * Multi-file PDF / DOI / Title Import Modal with explicit file list and zero-swallow error reporting.

@@ -4,7 +4,7 @@ import { partitionJobsByProject } from "../../app/job-project-scope";
 import type { ComputeHost, ComputeJob, DroneClient, ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
-import { StatusChip, UiIcon, V2Button } from "../../primitives";
+import { EmptyState, StatusChip, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { jobStateDisplay, sortComputeJobs } from "./compute-sort";
 import { type ComputeJobFilter } from "./ComputeJobRowActions";
@@ -218,8 +218,8 @@ export function ComputeJobsSection(props: ComputeJobsSectionProps) {
       </View>
 
       <If when={sortedJobs().length === 0}>
-        <View style={{ borderRadius: RADIUS.panel, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface, padding: 16 }}>
-          <Text style={{ fontSize: 12, color: palette().inkSubtle }}>{opsT("computeEmptyJobs")}</Text>
+        <View style={{ borderRadius: RADIUS.panel, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface }}>
+          <EmptyState density="compact" title={opsT("computeEmptyJobs")} />
         </View>
       </If>
 

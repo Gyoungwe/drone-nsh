@@ -1,8 +1,8 @@
-import { effect, signal, View } from "nsh";
+import { effect, View } from "nsh";
 import { Input } from "nsh/base";
 import type { BuiltinExtensionInfo, DiscoveredExtensionEntry, DroneClient, LocalExtensionEntry } from "../../client";
 import { language } from "../../i18n";
-import { fieldStyle, InlineBanner, inputFocusStyle, InsetScrollArea, V2Button } from "../../primitives";
+import { fieldStyle, inputFocusStyle, V2Button } from "../../primitives";
 import { createExtensionShelfActions } from "./extension-shelf-actions";
 import { extensionName } from "./helpers";
 import {
@@ -13,8 +13,9 @@ import {
   isUserDiscoveredExtension,
 } from "./ResourceDiscoveredExtensions";
 import { ResourceExtensionInspector, type SelectedExtensionItem } from "./ResourceExtensionInspector";
-import { ResourceEmptyList, ResourceIndexRow } from "./ResourceIndexRow";
-import { SHELF_LIST_PADDING, ShelfListHeader } from "./ShelfListHeader";
+import { ResourceIndexRow } from "./ResourceIndexRow";
+import { ResourceMasterDetailShell, useSyncedSelection } from "./ResourceMasterDetailShell";
+import { ShelfListHeader } from "./ShelfListHeader";
 import { settingsT } from "./strings";
 
 export interface ResourceExtensionMasterDetailProps {
@@ -44,7 +45,6 @@ const isDiscoveredActive = (e: DiscoveredExtensionEntry) =>
  */
 export function ResourceExtensionMasterDetail(props: ResourceExtensionMasterDetailProps) {
   const zh = () => language() === "zh";
-  const selectedKey = signal<string | null>(null);
   let lastNonce = props.pickNonce;
 
   const a = createExtensionShelfActions({
@@ -100,14 +100,7 @@ export function ResourceExtensionMasterDetail(props: ResourceExtensionMasterDeta
     ...locals().map((item) => ({ kind: "local" as const, key: `local:${item.id}`, item })),
   ];
 
-  effect(() => {
-    const list = allItems();
-    const cur = selectedKey();
-    if (cur && list.some((x) => x.key === cur)) return;
-    selectedKey.set(list[0]?.key ?? null);
-  });
-
-  const selected = (): SelectedExtensionItem | null => allItems().find((x) => x.key === selectedKey()) ?? null;
+  const { selectedKey, selected } = useSyncedSelection(allItems, (x) => x.key);
 
   const discoveredDot = (e: DiscoveredExtensionEntry) => {
     if (e.missing || !e.enabledNative) return "warn" as const;
@@ -116,18 +109,15 @@ export function ResourceExtensionMasterDetail(props: ResourceExtensionMasterDeta
   };
 
   return (
-    <View testID="settings-tab-extensions" style={{ flex: 1, minHeight: 0, minWidth: 0, flexDirection: props.narrow ? "column" : "row" }}>
-      <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-        <InsetScrollArea style={{ flex: 1, minWidth: 0 }} contentStyle={{ ...SHELF_LIST_PADDING }}>
-          <If when={a.notice() !== null}>
-            <View style={{ paddingBottom: 6 }}>
-              <InlineBanner testID="settings-extensions-notice" tone={a.notice()!.tone} title={a.notice()!.text} />
-            </View>
-          </If>
-
-          <If when={allItems().length === 0}>
-            <ResourceEmptyList text={zh() ? "没有匹配的扩展" : "No matching extensions"} />
-          </If>
+    <ResourceMasterDetailShell
+      testID="settings-tab-extensions"
+      narrow={props.narrow}
+      notice={a.notice()}
+      noticeTestID="settings-extensions-notice"
+      isEmpty={allItems().length === 0}
+      emptyText={zh() ? "没有匹配的扩展" : "No matching extensions"}
+      inspector={<ResourceExtensionInspector selected={selected()} narrow={props.narrow} actions={a} />}
+    >
 
           <If when={officials().length > 0}>
             <ShelfListHeader
@@ -266,10 +256,6 @@ export function ResourceExtensionMasterDetail(props: ResourceExtensionMasterDeta
               {settingsT("localExtensionAdd")}
             </V2Button>
           </View>
-        </InsetScrollArea>
-      </View>
-
-      <ResourceExtensionInspector selected={selected()} narrow={props.narrow} actions={a} />
-    </View>
+    </ResourceMasterDetailShell>
   );
 }

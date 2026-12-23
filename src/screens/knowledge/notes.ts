@@ -194,6 +194,36 @@ export function readingMarkdown(raw: string, root = "", current = "") {
     );
 }
 
+/** Flattens every note node in a knowledge tree into a single ordered array. */
+export function flattenNotes(nodes: readonly KnowledgeNode[]): KnowledgeNode[] {
+  const out: KnowledgeNode[] = [];
+  const visit = (group: readonly KnowledgeNode[]) => {
+    for (const node of group) {
+      if (node.kind === "note") out.push(node);
+      if (node.children?.length) visit(node.children);
+    }
+  };
+  visit(nodes);
+  return out;
+}
+
+/** Flattens a knowledge tree into `{ node, folderLabel }` entries joined with `" / "`. */
+export function flattenNotesWithFolder(
+  nodes: readonly KnowledgeNode[],
+  folderPrefix = "",
+): Array<{ node: KnowledgeNode; folderLabel: string }> {
+  const out: Array<{ node: KnowledgeNode; folderLabel: string }> = [];
+  for (const node of nodes) {
+    if (node.kind === "note") {
+      out.push({ node, folderLabel: folderPrefix });
+    } else if (node.children?.length) {
+      const nextPrefix = folderPrefix ? `${folderPrefix} / ${node.title}` : node.title;
+      out.push(...flattenNotesWithFolder(node.children, nextPrefix));
+    }
+  }
+  return out;
+}
+
 export function linkedNote(url: string, nodes: readonly KnowledgeNode[], current: string) {
   if (!url.startsWith("#wiki-")) return;
   let target: string;
@@ -202,14 +232,7 @@ export function linkedNote(url: string, nodes: readonly KnowledgeNode[], current
   } catch {
     return;
   }
-  const notes: KnowledgeNode[] = [];
-  function visit(group: readonly KnowledgeNode[]) {
-    for (const node of group) {
-      if (node.kind === "note") notes.push(node);
-      if (node.children) visit(node.children);
-    }
-  }
-  visit(nodes);
+  const notes = flattenNotes(nodes);
   const relative = current.slice(0, current.lastIndexOf("/") + 1).toLowerCase() + target;
   const path = (n: KnowledgeNode) => n.path.replace(/\.md$/i, "").toLowerCase();
   return (
@@ -229,14 +252,7 @@ export interface NoteContext {
 }
 
 export function relations(doc: KnowledgeDocument, tree: KnowledgeNode[], candidates: KnowledgeDocument[], showHidden = false) {
-  const notes: KnowledgeNode[] = [];
-  function visit(nodes: readonly KnowledgeNode[]) {
-    for (const n of nodes) {
-      if (n.kind === "note") notes.push(n);
-      else visit(n.children ?? []);
-    }
-  }
-  visit(tree);
+  const notes = flattenNotes(tree);
   const links = (d: KnowledgeDocument) => new Set(
     Array.from(readingMarkdown(d.content).matchAll(/\]\((#wiki-[^)]+)\)/g), m => linkedNote(m[1]!, tree, d.path)),
   );

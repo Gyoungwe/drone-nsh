@@ -6,12 +6,12 @@ import { DRONE_PLOT_MOTION } from "../../motion";
 import { Segmented, V2Button } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { UsageMetric } from "./UsageMetric";
+import { cacheHitPct, formatElapsedDuration } from "./usage-format";
 import {
   buildHeatmapGrid,
   CNY_PER_USD,
   formatCompactTokens,
   formatCurrency,
-  formatDurationCompact,
   formatHeatmapDateLabel,
   getHeatLevel,
   type CurrencyCode,
@@ -52,11 +52,6 @@ const EMPTY_TOKENS: UsageTokenTotals = {
 
 function safeInt(v: unknown): number {
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
-}
-
-function cacheHitPct(total: number, cached: number): number {
-  if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(cached) || cached <= 0) return 0;
-  return Math.min(100, Math.round((cached / total) * 100));
 }
 
 function compactDimValue(pt: UsageDailyPoint, dim: CompactHeatmapDim): number {
@@ -128,13 +123,13 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
         label: zh ? "工具调用" : "Tool Calls",
         numericValue: toolCalls,
         value: toolCalls.toLocaleString("en-US"),
-        sub: zh ? `工具执行 ${formatDurationCompact(toolsSum?.execDurationMs ?? 0)}` : `Exec ${formatDurationCompact(toolsSum?.execDurationMs ?? 0)}`,
+        sub: zh ? `工具执行 ${formatElapsedDuration(toolsSum?.execDurationMs ?? 0)}` : `Exec ${formatElapsedDuration(toolsSum?.execDurationMs ?? 0)}`,
       },
       {
         testID: "usage-kpi-active",
         label: zh ? "活跃时长" : "Active Time",
         numericValue: timing?.activeDurationMs ?? 0,
-        value: formatDurationCompact(timing?.activeDurationMs ?? 0),
+        value: formatElapsedDuration(timing?.activeDurationMs ?? 0),
         sub: zh ? `模型调用 ${modelReqs.toLocaleString("en-US")} 次` : `Model calls ${modelReqs.toLocaleString("en-US")}`,
       },
     ];

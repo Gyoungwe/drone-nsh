@@ -4,6 +4,7 @@ import {
   subscribeSessionRunStartedAt,
 } from "../../app/session-running-state";
 import { language } from "../../i18n";
+import { pad2 } from "../../lib/format";
 import { palette, TYPOGRAPHY } from "../../theme";
 
 export interface RunningElapsedProps {
@@ -27,10 +28,6 @@ const DEFAULT_CLOCK_DRIVER: RunningClockDriver = {
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   clearTimeout: (id) => clearTimeout(id),
 };
-
-function pad2(n: number): string {
-  return n < 10 ? `0${n}` : String(n);
-}
 
 /**
  * Formats an active turn duration for compact monospace sidebar display:

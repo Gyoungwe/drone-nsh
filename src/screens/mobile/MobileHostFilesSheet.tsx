@@ -9,6 +9,7 @@ import { EditorialSheet, MetaTag, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { pathTail } from "../../text";
 import { filterVisibleEntries } from "../shell/hidden-files";
+import { MobileHostFileRow } from "./MobileHostFileRow";
 
 export interface MobileHostFilesSheetProps {
   readonly open: boolean;
@@ -18,13 +19,6 @@ export interface MobileHostFilesSheetProps {
   readonly rootLabel?: string;
   readonly contained?: boolean;
   readonly testID?: string;
-}
-
-function formatSize(bytes?: number): string {
-  if (bytes === undefined || !Number.isFinite(bytes)) return "";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /**
@@ -319,73 +313,7 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
                 </If>
 
                 <Each of={visibleEntries()} key={(entry) => entry.path}>
-                  {(entry) => {
-                    const isDir = () => entry().kind === "dir";
-                    const fmt = () => detectArtifactFormat(entry().name);
-                    return (
-                      <Button
-                        testID={
-                          isDir()
-                            ? `mobile-host-file-dir-${entry().name}`
-                            : `mobile-host-file-item-${entry().name}`
-                        }
-                        onPress={() => handleOpenEntry(entry())}
-                        style={{
-                          minHeight: 48,
-                          flexDirection: "row",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          paddingHorizontal: 14,
-                          paddingVertical: 10,
-                          borderRadius: RADIUS.control,
-                          borderWidth: 1,
-                          borderColor: palette().border,
-                          backgroundColor: palette().canvas,
-                          gap: 8,
-                        }}
-                      >
-                        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
-                          <Text style={{ fontSize: 13, color: palette().inkMuted }}>
-                            {isDir() ? "▤" : "▫"}
-                          </Text>
-                          <Text
-                            style={{
-                              flex: 1,
-                              minWidth: 0,
-                              fontSize: TYPOGRAPHY.fontSize.sm,
-                              fontWeight: isDir() ? "600" : "400",
-                              color: palette().ink,
-                              numberOfLines: 1,
-                              textOverflow: "ellipsis",
-                            }}
-                          >
-                            {entry().name}
-                          </Text>
-                        </View>
-                        <If when={isDir()}>
-                          <View style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center" }}>
-                            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkSubtle }}>›</Text>
-                          </View>
-                        </If>
-                        <If when={!isDir()}>
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                            <If when={entry().size !== undefined}>
-                              <Text
-                                style={{
-                                  fontSize: TYPOGRAPHY.fontSize.xs,
-                                  color: palette().inkSubtle,
-                                  fontVariant: [...TYPOGRAPHY.tabularNums],
-                                }}
-                              >
-                                {formatSize(entry().size)}
-                              </Text>
-                            </If>
-                            <MetaTag>{isZh() ? fmt().labelZh : fmt().labelEn}</MetaTag>
-                          </View>
-                        </If>
-                      </Button>
-                    );
-                  }}
+                  {(entry) => <MobileHostFileRow entry={entry()} onPress={handleOpenEntry} />}
                 </Each>
 
                 <If when={!loading() && error() === null && hiddenCount() > 0}>

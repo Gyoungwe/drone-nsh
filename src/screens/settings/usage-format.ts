@@ -1,4 +1,16 @@
 import type { UsageCategory } from "../../client";
+import { formatElapsedDuration, pad2 } from "../../lib/format";
+
+export { formatElapsedDuration };
+
+export function safePos(v: unknown): number {
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
+}
+
+export function cacheHitPct(total: number, cached: number): number {
+  if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(cached) || cached <= 0) return 0;
+  return Math.min(100, Math.round((cached / total) * 100));
+}
 
 const UI_KEY_LABELS: Readonly<Record<string, readonly [zh: string, en: string]>> = {
   "screen:chat": ["对话工作台", "Chat Workbench"],
@@ -36,9 +48,5 @@ export function formatShortTimestamp(iso: string | null | undefined): string {
   const parsed = Date.parse(iso);
   if (!Number.isFinite(parsed)) return "";
   const d = new Date(parsed);
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  const hh = String(d.getHours()).padStart(2, "0");
-  const min = String(d.getMinutes()).padStart(2, "0");
-  return `${mm}-${dd} ${hh}:${min}`;
+  return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
