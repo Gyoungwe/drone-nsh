@@ -223,7 +223,7 @@ export function createEditorialMarkdownStyles(
     table: {
       marginVertical: 8,
       borderRadius: RADIUS.overlay,
-      overflow: "hidden",
+      minWidth: 0,
     },
     tableGrid: {
       borderWidth: 1,
@@ -304,5 +304,13 @@ export function createEditorialMarkdownStyles(
       color: p.info,
       fontVariant: ["tabular-nums"],
     },
+  };
+}
+
+export function tableFade(p: SemanticPalette, side: "left" | "right") {
+  const direction = side === "left" ? 90 : 270;
+  return {
+    backgroundImage: `linear-gradient(${direction}deg, ${p.ink} 0%, transparent 100%)`,
+    opacity: p.scheme === "light" ? 0.1 : 0.18,
   };
 }
