@@ -403,6 +403,8 @@ describe("S3-30b Squadron, Schedules & Compute Paper Light redesign", () => {
     await app.waitFor("id:squadron-screen-tabs");
     await app.press("日程");
     await app.waitFor("id:ops-schedules-tab");
+    await app.waitFor("id:calendar-week");
+    await app.press("id:schedule-view-list");
 
     // No raw ISO string leaked on screen
     const joined = app.texts().join("\n");
@@ -414,10 +416,10 @@ describe("S3-30b Squadron, Schedules & Compute Paper Light redesign", () => {
     await app.waitFor("id:ops-schedule-history-sch-1");
     expect(app.texts().join("\n")).toContain("命中 6 篇新文献");
 
-    // Open create form, test validation error, then pick preset + task instructions
+    // Open create modal, test validation error, then pick preset + task instructions
     await app.press("id:ops-schedule-new-btn");
-    await app.waitFor("id:ops-schedule-create-form");
-    await app.type("id:ops-schedule-title-input", "一三五宏病毒组监控");
+    await app.waitFor("id:schedule-editor-modal");
+    await app.type("id:schedule-editor-title", "一三五宏病毒组监控");
     await app.type("id:ops-schedule-task-input", "巡检 CheckV 队列并汇总完整度 > 90% 的新 contig。");
     await app.clear("id:ops-schedule-rhythm-input");
     await app.type("id:ops-schedule-rhythm-input", "随便填个错误格式");
@@ -425,7 +427,7 @@ describe("S3-30b Squadron, Schedules & Compute Paper Light redesign", () => {
 
     await app.press("id:ops-schedule-preset-mwf");
     await app.waitUntil(() => !app.shows("id:ops-schedule-rhythm-err"));
-    await app.press("id:ops-schedule-create-submit");
+    await app.press("id:schedule-editor-save");
     await app.waitUntil(() => app.texts().join("\n").includes("一三五宏病毒组监控"));
     expect(app.texts().join("\n")).toContain("巡检 CheckV 队列");
 
