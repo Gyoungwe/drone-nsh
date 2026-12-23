@@ -141,12 +141,12 @@ function CodeReviewBox(props: {
           >
             <Text
               testID={props.testPrefix + "-text"}
-              selectable={true}
               style={{
                 fontFamily: EDITORIAL_MONO_FONT,
                 fontSize: 12,
                 lineHeight: 19,
                 color: p().ink,
+                userSelect: "text",
               }}
             >
               {props.code}
@@ -274,7 +274,6 @@ export function PermissionApprovalCard(props: PermissionApprovalCardProps) {
                     {item().label}
                   </Text>
                   <Text
-                    selectable={true}
                     style={{
                       flex: 1,
                       minWidth: 0,
@@ -282,6 +281,7 @@ export function PermissionApprovalCard(props: PermissionApprovalCardProps) {
                       lineHeight: 18,
                       fontFamily: item().mono ? EDITORIAL_MONO_FONT : undefined,
                       color: item().warn ? palette().warn : palette().ink,
+                      userSelect: "text",
                     }}
                   >
                     {item().value}

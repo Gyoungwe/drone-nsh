@@ -30,8 +30,8 @@ import { phase, recentSteps, receiptLabel, traceSummary, upsertTrace } from "./t
 test("只处理当前会话的提案，采纳后回读项目或全局记忆", async () => {
   for (const scope of ["项目", "全局"]) {
     const app = await open("../../../tests/harnesses/screens/conversation/__proposal_harness__.tsx");
-    await app.waitFor("记到" + scope);
-    await app.press("记到" + scope);
+    await app.waitFor("采纳到" + scope);
+    await app.press("采纳到" + scope);
     await app.waitFor("已写入" + scope + "记忆");
     expect(app.shows("忽略")).toBe(false);
   }

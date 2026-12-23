@@ -59,7 +59,7 @@ const SHELL_PREFIX_RE = /^(?:bash|sh|shell):(?: ?|\r?\n)/i;
 const BOT_PREFIX_RE = /^\[([^\[\]\r\n]{1,48})\]\s+/;
 const PATH_LIKE_RE = /^(?:~\/|\/|[A-Za-z]:\\|\.\.?\/)\S+$/;
 const SHELL_SYNTAX_RE =
-  /(?:;\s|\s&&\s|\s\|\|\s|\s\|\s|\$\(|`|>\/dev\/null|\b(?:if|for|while|command\s+-v|printf|awk|sed|grep|rm|mv|cp|chmod|chown|sudo|curl|wget|ssh|scp|rsync|sbatch|qsub|conda|mamba|python3?|bash|sh)\b)/;
+  /(?:;\s|\s&&\s|\s\|\|\s|\s\|\s|\$\(|`|>\/dev\/null|(?:^|[\s;&|(])(?:if|for|while|command\s+-v|printf|awk|sed|grep|rm|mv|cp|chmod|chown|sudo|curl|wget|ssh|scp|rsync|sbatch|qsub|conda|mamba|python3?|bash|sh)(?=\s|$))/;
 
 function asNonEmptyString(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
