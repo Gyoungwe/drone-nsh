@@ -32,7 +32,10 @@ export function createElapsedTicker(
   let anchorMs = Date.now();
 
   effect(() => {
-    if (!active()) return;
+    if (!active()) {
+      anchorKey = "";
+      return;
+    }
     const key = resetKey();
     if (key !== anchorKey) {
       anchorKey = key;
@@ -45,7 +48,10 @@ export function createElapsedTicker(
   });
 
   return () => {
-    if (!active()) return 0;
+    if (!active()) {
+      anchorKey = "";
+      return 0;
+    }
     const key = resetKey();
     if (key !== anchorKey) {
       anchorKey = key;

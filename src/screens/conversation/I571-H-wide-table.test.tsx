@@ -261,3 +261,36 @@ test("editorial markdown table styles do not clip scroll hints and fade supports
     expect(tableFade(palette, "right").backgroundImage).toContain("linear-gradient(270deg");
   }
 });
+
+test("security & CommonMark regressions: double-quoted TSV formulas, invisible prefixes, negative %, and inline triple-backtick spans", () => {
+  // Double-quoted formula payloads and unbalanced leading quotes must be neutralized
+  expect(safeCell('"=SUM(A1:A2)"')).toBe('\'"=SUM(A1:A2)"');
+  expect(safeCell('"+1+1"')).toBe('\'"+1+1"');
+  expect(safeCell('"-1+cmd|\' /C calc\'!A0"')).toBe('\'"-1+cmd|\' /C calc\'!A0"');
+  expect(safeCell(' "=1+1"')).toBe('\' "=1+1"');
+  expect(safeCell('"Note')).toBe('\'"Note');
+
+  // Invisible Unicode format prefixes must be neutralized
+  expect(safeCell("\u2060=1+1")).toBe("'\u2060=1+1");
+  expect(safeCell("\u200c=CMD()")).toBe("'\u200c=CMD()");
+
+  // Negative percentage stays numeric while invalid double-decimal is neutralized
+  expect(safeCell("-50%")).toBe("-50%");
+  expect(isNumericCell("-.5")).toBe(true);
+  expect(isNumericCell("-.5.5")).toBe(false);
+  expect(safeCell("-.5.5")).toBe("'-.5.5");
+
+  // Single-line inline triple-backtick code span must NOT swallow subsequent tables
+  const mdWithInlineTicks = [
+    "```inline_code```",
+    "",
+    "| Col1 | Col2 |",
+    "| --- | --- |",
+    "| A | B |",
+  ].join("\n");
+  const blocks = splitTables(mdWithInlineTicks);
+  const tables = blocks.filter((b): b is TableSource => b.kind === "table");
+  expect(tables.length).toBe(1);
+  expect(tables[0]!.head).toEqual(["Col1", "Col2"]);
+  expect(blocks.map((b) => b.rawMarkdown).join("")).toBe(mdWithInlineTicks);
+});

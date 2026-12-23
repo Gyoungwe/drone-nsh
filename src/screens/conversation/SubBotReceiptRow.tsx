@@ -1,11 +1,13 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { matchesProjectScope, normalizeScopePath } from "../../app/job-project-scope";
 import type { SubBotReceiptArtifact, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
 import { ActionChip, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { formatClock, formatDurationCompact } from "../../text";
 import { assistantInsect, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { BotAvatar } from "../home/BotSelect";
+import { safePreviewLinkUrl } from "../ops/doc-preview";
 import { handoffStatusTone } from "./handoff";
 import { MarkdownBody } from "./MarkdownBody";
 import {
@@ -47,10 +49,27 @@ function statusDotColor(handoff: SubagentHandoffSnapshot): string {
   return palette().ok;
 }
 
-function resolveArtifactPath(rawPath: string, cwd?: string): string {
-  if (!rawPath) return rawPath;
-  if (rawPath.startsWith("/") || !cwd) return rawPath;
-  return `${cwd.replace(/\/+$/, "")}/${rawPath.replace(/^\/+/, "")}`;
+const ARTIFACT_CTRL_RE = /[\u0000-\u001f\u007f]/;
+const ARTIFACT_URI_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+const ARTIFACT_WIN_DRIVE_RE = /^[A-Za-z]:[\\/]/;
+
+/** Validate and resolve a receipt artifact path strictly within `cwd` (fail-closed on schemes, `..` traversal, or out-of-workspace paths). */
+export function resolveSafeReceiptArtifactPath(rawPath: string, cwd?: string): string | null {
+  if (typeof rawPath !== "string") return null;
+  const trimmed = rawPath.trim();
+  if (!trimmed || ARTIFACT_CTRL_RE.test(trimmed)) return null;
+  if (ARTIFACT_URI_SCHEME_RE.test(trimmed) && !ARTIFACT_WIN_DRIVE_RE.test(trimmed)) return null;
+  const normalizedCwd = normalizeScopePath(cwd);
+  const isRooted = trimmed.startsWith("/") || ARTIFACT_WIN_DRIVE_RE.test(trimmed) || trimmed.startsWith("\\\\");
+  if (normalizedCwd) {
+    const candidate = isRooted ? trimmed : `${normalizedCwd.replace(/\/+$/, "")}/${trimmed.replace(/^\/+/, "")}`;
+    const resolved = normalizeScopePath(candidate);
+    return resolved && matchesProjectScope(resolved, normalizedCwd) ? resolved : null;
+  }
+  if (isRooted || trimmed.startsWith("~")) return null;
+  const segments = trimmed.replace(/\\/g, "/").split("/");
+  if (segments.some((s) => s === "..")) return null;
+  return segments.filter((s) => s && s !== ".").join("/") || null;
 }
 
 function artifactBaseName(rawPath: string): string {
@@ -271,7 +290,10 @@ export function SubBotReceiptRow(props: SubBotReceiptRowProps) {
               <MarkdownBody
                 markdown={bodyMarkdown()}
                 selectable={true}
-                onLinkPress={(e) => props.onOpenLink?.(e.url)}
+                onLinkPress={(e) => {
+                  const safeUrl = safePreviewLinkUrl(e.url);
+                  if (safeUrl) props.onOpenLink?.(safeUrl);
+                }}
               />
             </View>
           </If>
@@ -282,20 +304,33 @@ export function SubBotReceiptRow(props: SubBotReceiptRowProps) {
               testID={`subbot-receipt-artifacts-${props.messageId}`}
               style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}
             >
-              <Each of={artifacts()} key={(art) => art.path}>
-                {(art, idx) => (
-                  <ActionChip
-                    testID={`subbot-receipt-artifact-${props.messageId}-${idx()}`}
-                    label={art().summary ? `${artifactBaseName(art().path)} · ${art().summary}` : art().path}
-                    onPress={() => {
-                      const resolved = resolveArtifactPath(art().path, props.cwd);
-                      props.onOpenAttachment?.({
-                        path: resolved,
-                        name: artifactBaseName(art().path),
-                      });
-                    }}
-                  />
-                )}
+              <Each of={artifacts()} key={(art) => `${art.path}::${art.summary ?? ""}`}>
+                {(art, idx) => {
+                  const safePath = () => resolveSafeReceiptArtifactPath(art().path, props.cwd);
+                  return (
+                    <If
+                      when={Boolean(safePath())}
+                      else={
+                        <MetaTag testID={`subbot-receipt-artifact-blocked-${props.messageId}-${idx()}`} tone="warn">
+                          {artifactBaseName(art().path)}
+                        </MetaTag>
+                      }
+                    >
+                      <ActionChip
+                        testID={`subbot-receipt-artifact-${props.messageId}-${idx()}`}
+                        label={art().summary ? `${artifactBaseName(art().path)} · ${art().summary}` : art().path}
+                        onPress={() => {
+                          const resolved = safePath();
+                          if (!resolved) return;
+                          props.onOpenAttachment?.({
+                            path: resolved,
+                            name: artifactBaseName(art().path),
+                          });
+                        }}
+                      />
+                    </If>
+                  );
+                }}
               </Each>
             </View>
           </If>

@@ -184,6 +184,28 @@ function isLastBoardPostDecision(posts: readonly ResearchSwarmBoardPostSnapshot[
  * `ready`/`pending`.
  */
 export function reconcilePlanDisplayStatus(plan: ResearchPlanSnapshot): ReconciledPlanDisplay {
+  if (plan.status === "completed" || plan.status === "failed") {
+    const hasStaleTicket = plan.tickets.some((t) => t.status === "running");
+    const hasStaleMember = Boolean(plan.members?.some((m) => m.status === "working"));
+    if (!hasStaleTicket && !hasStaleMember) {
+      return { displayStatus: plan.status, plan };
+    }
+    const ticketTarget = plan.status === "completed" ? ("done" as const) : ("failed" as const);
+    const memberTarget = plan.status === "completed" ? ("done" as const) : ("stopped" as const);
+    return {
+      displayStatus: plan.status,
+      plan: {
+        ...plan,
+        tickets: hasStaleTicket
+          ? plan.tickets.map((t) => (t.status === "running" ? { ...t, status: ticketTarget } : t))
+          : plan.tickets,
+        members:
+          hasStaleMember && plan.members
+            ? plan.members.map((m) => (m.status === "working" ? { ...m, status: memberTarget } : m))
+            : plan.members,
+      },
+    };
+  }
   if (plan.status !== "active") {
     return { displayStatus: plan.status, plan };
   }

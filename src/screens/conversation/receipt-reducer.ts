@@ -98,6 +98,7 @@ function shouldReplaceReceipt(existing: SubBotReceipt, incoming: SubBotReceipt):
   if (existing.isUnreported && !incoming.isUnreported) return true;
   if (!existing.isUnreported && incoming.isUnreported) return false;
   if (existing.outcome === "blocked" && incoming.outcome !== "blocked") return true;
+  if (existing.outcome !== "blocked" && incoming.outcome === "blocked") return false;
   return true;
 }
 
@@ -116,7 +117,7 @@ export function shouldAcceptHandoffUpdate(
     return shouldReplaceReceipt(existing.receipt, incoming.receipt);
   }
   if (!existing.receipt && incoming.receipt) return true;
-  if (existing.receipt && !incoming.receipt && isTerminalHandoffStatus(existing.status)) {
+  if (existing.receipt && !incoming.receipt && (isTerminalHandoffStatus(existing.status) || existing.status === "blocked")) {
     return false;
   }
   if (isTerminalHandoffStatus(existing.status) && !isTerminalHandoffStatus(incoming.status)) {
@@ -169,9 +170,14 @@ function findMatchingHandoffIndex(
   const incomingHandoffId = incoming.receipt?.handoffId;
 
   if (incomingKey) {
-    const exact = rows.findIndex(
-      (row) => row.id === incomingKey || row.subagentHandoff?.receipt?.receiptKey === incomingKey,
-    );
+    const exact = rows.findIndex((row) => {
+      const matchesKey = row.id === incomingKey || row.subagentHandoff?.receipt?.receiptKey === incomingKey;
+      if (!matchesKey) return false;
+      if (!incomingHandoffId && row.subagentHandoff?.childSessionId && incoming.childSessionId) {
+        return row.subagentHandoff.childSessionId === incoming.childSessionId;
+      }
+      return true;
+    });
     if (exact >= 0) return exact;
   }
   if (incomingRunId) {
@@ -181,6 +187,7 @@ function findMatchingHandoffIndex(
       if (!h) return false;
       const rowRunId = h.receipt?.runId || h.runId;
       if (rowRunId !== incomingRunId || h.childSessionId !== incoming.childSessionId) return false;
+      if (h.receipt?.isUnreported && incoming.receipt && !incoming.receipt.isUnreported) return true;
       const rowHandoffId = h.receipt?.handoffId;
       return !rowHandoffId || !incomingHandoffId || rowHandoffId === incomingHandoffId;
     });

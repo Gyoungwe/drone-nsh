@@ -1,4 +1,4 @@
-import { signal, Text, View, type JSX } from "nsh";
+import { effect, signal, Text, View, type JSX } from "nsh";
 import { partitionJobsByProject } from "../../app/job-project-scope";
 import type { ComputeHost, ComputeJob, ContextUsageSnapshot, KnowledgeProposal, KnowledgeProposalPreview, MemoryItem, MemoryProposal, ProjectSpace, ResolveKnowledgeProposalOptions, ResolveProposalOptions, SessionSummary, WorkspaceEntry } from "../../client/types";
 import { language } from "../../i18n";
@@ -75,7 +75,7 @@ export interface RightInspectorPaneProps {
   noteContext?: import("../knowledge/notes").NoteContext | null;
   knowledgeDiffText?: string | null;
   memoryProposals?: readonly MemoryProposal[];
-  onResolveMemoryProposal?: (id: string, action: "accept_project" | "accept_global" | "dismiss", options?: ResolveProposalOptions) => void;
+  onResolveMemoryProposal?: (id: string, action: "accept_project" | "accept_global" | "dismiss", options?: ResolveProposalOptions) => Promise<boolean> | void;
   knowledgeProposals?: readonly KnowledgeProposal[];
   defaultPreviewProposalId?: string;
   onPreviewKnowledgeProposal?: (id: string, projectCwd?: string) => Promise<KnowledgeProposalPreview>;
@@ -104,6 +104,11 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
   const zh = () => language() === "zh";
   const internalTab = signal<InspectorTabId>(props.defaultTab ?? "overview");
   const localLinkPreview = signal<{ info: ArtifactPreviewInfo; body: string } | null>(null);
+  let lastPreviewScope = `${props.mode ?? ""}|${props.activeProjectCwd ?? ""}|${props.sessionId ?? ""}`;
+  effect(() => {
+    const scope = `${props.mode ?? ""}|${props.activeProjectCwd ?? ""}|${props.sessionId ?? ""}`;
+    if (scope !== lastPreviewScope) { lastPreviewScope = scope; localLinkPreview.set(null); }
+  });
 
   const currentTab = (): InspectorTabId => props.activeTab ?? internalTab();
   const selectTab = (tab: InspectorTabId) => {
@@ -133,6 +138,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
       linkedPapers: props.linkedPapers,
       knowledgeProposals: props.knowledgeProposals,
       memoryProposals: props.memoryProposals,
+      activeProjectCwd: props.activeProjectCwd,
     });
   const effectiveProjectCwd = () => props.activeProjectCwd?.trim() || props.workspacePath?.trim() || "";
   const scopedCompute = () => {

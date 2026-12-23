@@ -55,7 +55,7 @@ export interface InspectorLinksTabProps {
     id: string,
     action: "accept_project" | "accept_global" | "dismiss",
     options?: ResolveProposalOptions,
-  ) => void;
+  ) => Promise<boolean> | void;
   readonly onPreviewKnowledgeProposal?: (
     id: string,
     projectCwd?: string,
@@ -76,10 +76,10 @@ export interface InspectorLinksTabProps {
 
 export function countInspectorLinks(opts: Pick<
   InspectorLinksTabProps,
-  "linkedNotes" | "matchedMemories" | "linkedPapers" | "knowledgeProposals" | "memoryProposals"
+  "linkedNotes" | "matchedMemories" | "linkedPapers" | "knowledgeProposals" | "memoryProposals" | "activeProjectCwd"
 >): number {
   const pendingKnowledge = (opts.knowledgeProposals ?? []).filter((p) => !p.status || p.status === "pending").length;
-  const pendingMemory = (opts.memoryProposals ?? []).filter((p) => !p.status || p.status === "pending").length;
+  const pendingMemory = filterPendingMemoryProposals(opts.memoryProposals).length;
   return (
     (opts.linkedNotes?.length ?? 0) +
     (opts.matchedMemories?.length ?? 0) +
@@ -193,7 +193,8 @@ export function InspectorLinksTab(props: InspectorLinksTabProps) {
   const papers = () => props.linkedPapers ?? [];
   const pendingKnowledge = () => (props.knowledgeProposals ?? []).filter((p) => !p.status || p.status === "pending");
   const pendingMemory = () => filterPendingMemoryProposals(props.memoryProposals);
-  const recentAccepted = () => selectRecentAcceptedMemories(props.memoryItems, props.memoryProposals, 5);
+  const recentAccepted = () =>
+    selectRecentAcceptedMemories(props.memoryItems, props.memoryProposals, 5, props.activeProjectCwd);
   const totalLinks = () =>
     notes().length +
     memories().length +

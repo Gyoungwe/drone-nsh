@@ -13,6 +13,7 @@ import { actionError } from "../i18n/feedback";
 import type { InsectId } from "../theme";
 import { defaultInspectorOpenForRoute, sameMemoryKey, type DroneAppState } from "./app-helpers";
 import { createArtifactPreviewActions } from "./artifact-preview-loader";
+import { normalizeScopePath } from "./job-project-scope";
 import type { AppClientSync } from "./use-app-client-sync";
 
 export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClientSync) {
@@ -64,85 +65,104 @@ export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClien
     }
   };
 
-  const resolveMemoryProposal = (
+  const resolveMemoryProposal = async (
     id: string,
     action: "accept_project" | "accept_global" | "dismiss",
     options?: ResolveProposalOptions,
-  ) => {
+  ): Promise<boolean> => {
     const target = state.memoryProposals().find((p) => p.id === id);
-    if (!target || target.status !== "pending" || resolvingProposalIds.has(id)) return;
+    if (!target || (target.status && target.status !== "pending") || resolvingProposalIds.has(id)) {
+      return false;
+    }
 
-    const targetCwd =
-      target.sourceProjectCwd?.trim() ||
-      options?.projectCwd?.trim() ||
-      state.activeCwd().trim() ||
+    const rawSourceCwd = target.sourceProjectCwd?.trim();
+    const normalizedSourceCwd = rawSourceCwd ? normalizeScopePath(rawSourceCwd) : "";
+    if (action === "accept_project" && rawSourceCwd && !normalizedSourceCwd) {
+      state.proposalError.set(
+        language() === "zh"
+          ? "来源项目路径无效，已阻止写入。"
+          : "Invalid source project path; write blocked.",
+      );
+      return false;
+    }
+    const candidateCwd =
+      normalizedSourceCwd ||
+      normalizeScopePath(options?.projectCwd) ||
+      normalizeScopePath(state.activeCwd()) ||
       undefined;
     const resolvedOptions: ResolveProposalOptions = {
-      projectCwd: action === "accept_project" ? targetCwd : undefined,
+      projectCwd: action === "accept_project" ? candidateCwd : undefined,
       editedTitle: options?.editedTitle,
       editedContent: options?.editedContent,
       suggestedType: options?.suggestedType ?? target.suggestedType,
       host: options?.host ?? target.host,
-      idempotencyKey: options?.idempotencyKey,
+      idempotencyKey: options?.idempotencyKey ?? `mem-prop:${id}:${action}`,
     };
 
+    const nextScope: "project" | "global" = action === "accept_project" ? "project" : "global";
+    const patchResolved = (list: typeof state.memoryProposals extends () => infer T ? T : never) =>
+      list.map((p) =>
+        p.id === id
+          ? {
+              ...p,
+              status: action === "dismiss" ? ("dismissed" as const) : ("accepted" as const),
+              ...(action !== "dismiss"
+                ? {
+                    title: resolvedOptions.editedTitle ?? p.title,
+                    summary: resolvedOptions.editedContent ?? p.summary,
+                    suggestedScope: nextScope,
+                    suggestedLayer: nextScope,
+                  }
+                : {}),
+            }
+          : p,
+      );
+
     state.proposalError.set(null);
+    sync.bumpMemoryProposalsSeq();
     const cur = state.client();
     if (cur.memory) {
       resolvingProposalIds.add(id);
-      void cur.memory
-        .resolveProposal(id, action, resolvedOptions)
-        .then((created) => {
-          if (state.client() !== cur) return;
-          batch(() => {
-            state.memoryProposals.update((list) =>
-              list.map((p) =>
-                p.id === id
-                  ? { ...p, status: action === "dismiss" ? "dismissed" : "accepted" }
-                  : p,
-              ),
-            );
-            if (created) {
-              state.memoryItems.update((list) => [
-                created,
-                ...list.filter((m) => !sameMemoryKey(m, created)),
-              ]);
-            }
-            if (action !== "dismiss") {
-              state.memoryRevision.update((n) => n + 1);
-            }
-          });
-        })
-        .catch((err) => {
-          if (state.client() !== cur) return;
-          state.proposalError.set(
-            actionError(
-              err,
-              "无法处理该记忆提案，请检查目标项目目录和写入权限后重试。",
-              "Could not resolve memory proposal. Check the target project path and permissions.",
-            ),
-          );
-        })
-        .finally(() => {
-          resolvingProposalIds.delete(id);
+      try {
+        const created = await cur.memory.resolveProposal(id, action, resolvedOptions);
+        if (state.client() !== cur) return false;
+        sync.bumpMemoryProposalsSeq();
+        batch(() => {
+          state.memoryProposals.update(patchResolved);
+          if (created) {
+            state.memoryItems.update((list) => [
+              created,
+              ...list.filter((m) => !sameMemoryKey(m, created)),
+            ]);
+          }
+          if (action !== "dismiss") {
+            state.memoryRevision.update((n) => n + 1);
+          }
         });
-    } else {
-      batch(() => {
-        state.memoryProposals.update((list) =>
-          list.map((p) =>
-            p.id === id
-              ? { ...p, status: action === "dismiss" ? "dismissed" : "accepted" }
-              : p,
+        return true;
+      } catch (err) {
+        if (state.client() !== cur) return false;
+        state.proposalError.set(
+          actionError(
+            err,
+            "无法处理该记忆提案，请检查目标项目目录和写入权限后重试。",
+            "Could not resolve memory proposal. Check the target project path and permissions.",
           ),
         );
+        return false;
+      } finally {
+        resolvingProposalIds.delete(id);
+      }
+    } else {
+      batch(() => {
+        state.memoryProposals.update(patchResolved);
         if (action !== "dismiss") {
-          const scope = action === "accept_project" ? "project" : "global";
           const created: MemoryItem = {
             id: `mem-prop-${id}`,
-            scope,
+            scope: nextScope,
             title: resolvedOptions.editedTitle ?? target.title,
             content: resolvedOptions.editedContent ?? target.summary,
-            projectCwd: scope === "project" ? resolvedOptions.projectCwd : undefined,
+            projectCwd: nextScope === "project" ? resolvedOptions.projectCwd : undefined,
             updatedAt: Date.now(),
           };
           state.memoryItems.update((list) => [
@@ -152,6 +172,7 @@ export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClien
           state.memoryRevision.update((n) => n + 1);
         }
       });
+      return true;
     }
   };
 
@@ -170,7 +191,7 @@ export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClien
     options?: ResolveKnowledgeProposalOptions,
   ): Promise<boolean> => {
     const target = state.knowledgeProposals().find((p) => p.id === id);
-    if (!target || target.status !== "pending" || resolvingKnowledgeProposalIds.has(id)) {
+    if (!target || (target.status && target.status !== "pending") || resolvingKnowledgeProposalIds.has(id)) {
       return false;
     }
 

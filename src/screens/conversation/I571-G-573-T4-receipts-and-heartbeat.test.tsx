@@ -10,8 +10,9 @@ import {
   upsertSubBotReceipt,
 } from "./receipt-reducer";
 import { badges, domainDisplayName } from "./RouteBadges";
-import { formatHeartbeatDuration, formatRunningHeartbeat } from "./stage-heartbeat";
-import { upsertHandoff, upsertTrace } from "./turn";
+import { createElapsedTicker, formatHeartbeatDuration, formatRunningHeartbeat } from "./stage-heartbeat";
+import { resolveSafeReceiptArtifactPath } from "./SubBotReceiptRow";
+import { childEvent, receiptLabel, upsertHandoff, upsertTrace } from "./turn";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -347,4 +348,90 @@ test("I573-T4 UI: early tool_stage race binds streamingMessageId, live heartbeat
   expect(app.shows("id:composer-stop-btn")).toBe(false);
   expect(app.texts().join("\n")).toContain("重试 3 次后连接超时");
   expect(app.shows("id:conv-retry-btn")).toBe(true);
+});
+
+test("I571-G security & correctness regressions: safe artifact paths, unreported->formal dedup, terminal/blocked guards, and heartbeat reset", async () => {
+  // 1. Artifact path validation fails closed on traversal, URI schemes, and out-of-workspace absolute paths
+  expect(resolveSafeReceiptArtifactPath("reports/verify.md", "/research/proj")).toBe("/research/proj/reports/verify.md");
+  expect(resolveSafeReceiptArtifactPath("/research/proj/out/a.tsv", "/research/proj")).toBe("/research/proj/out/a.tsv");
+  expect(resolveSafeReceiptArtifactPath("../../.ssh/id_rsa", "/research/proj")).toBeNull();
+  expect(resolveSafeReceiptArtifactPath("/Applications/Calculator.app", "/research/proj")).toBeNull();
+  expect(resolveSafeReceiptArtifactPath("/etc/passwd", "/research/proj")).toBeNull();
+  expect(resolveSafeReceiptArtifactPath("file:///etc/passwd", "/research/proj")).toBeNull();
+  expect(resolveSafeReceiptArtifactPath("javascript:alert(1)", "/research/proj")).toBeNull();
+  expect(resolveSafeReceiptArtifactPath("../../secret.txt")).toBeNull();
+  expect(resolveSafeReceiptArtifactPath("/etc/passwd")).toBeNull();
+  expect(resolveSafeReceiptArtifactPath("reports/ok.md")).toBe("reports/ok.md");
+
+  // 2. Unreported -> formal receipt upgrade with different handoffId must update in-place without duplicates
+  const unreported = makeHandoff({
+    runId: "run-u",
+    childSessionId: "c-u",
+    status: "completed",
+    receipt: makeReceipt({
+      receiptKey: "sess-1:run-u:unreported",
+      runId: "run-u",
+      handoffId: "unreported",
+      childSessionId: "c-u",
+      isUnreported: true,
+      revision: 1,
+    }),
+  });
+  const formal = makeHandoff({
+    runId: "run-u",
+    childSessionId: "c-u",
+    status: "completed",
+    receipt: makeReceipt({
+      receiptKey: "sess-1:run-u:h-formal",
+      runId: "run-u",
+      handoffId: "h-formal",
+      childSessionId: "c-u",
+      isUnreported: false,
+      revision: 2,
+      summary: "正式回执已升级",
+    }),
+  });
+  let rows = upsertSubBotReceipt([], { sessionId: "sess-1", handoff: unreported, messageId: "p1" });
+  rows = upsertSubBotReceipt(rows, { sessionId: "sess-1", handoff: formal, messageId: "p1" });
+  expect(rows.length).toBe(1);
+  expect(rows[0]!.id).toBe("sess-1:run-u:h-formal");
+
+  // 3. Same-revision blocked receipt must NOT overwrite succeeded terminal receipt
+  const sameRevBlocked = makeHandoff({
+    runId: "run-u",
+    childSessionId: "c-u",
+    status: "blocked",
+    receipt: makeReceipt({
+      receiptKey: "sess-1:run-u:h-formal",
+      runId: "run-u",
+      handoffId: "h-formal",
+      childSessionId: "c-u",
+      outcome: "blocked",
+      revision: 2,
+    }),
+  });
+  const afterSameRevBlocked = upsertSubBotReceipt(rows, { sessionId: "sess-1", handoff: sameRevBlocked, messageId: "p1" });
+  expect(afterSameRevBlocked[0]!.subagentHandoff?.receipt?.outcome).toBe("succeeded");
+
+  // 4. Late straggler child stream event must NOT flip completed formal receipt back to running
+  const afterLate = childEvent(formal, {
+    type: "stream_delta",
+    sessionId: "c-u",
+    messageId: "cm-late",
+    delta: "late chunk",
+    done: false,
+  });
+  expect(afterLate.status).toBe("completed");
+  expect(receiptLabel(makeHandoff({ status: "completed", receipt: makeReceipt({ outcome: "cancelled" }) }))).toContain("任务未完成");
+
+  // 5. createElapsedTicker resets anchor when active flips true -> false -> true (1-click retry)
+  let active = true;
+  const elapsed = createElapsedTicker(() => active, () => "connecting", 20);
+  expect(elapsed()).toBe(0);
+  await wait(1050);
+  expect(elapsed()).toBeGreaterThanOrEqual(1);
+  active = false;
+  expect(elapsed()).toBe(0);
+  active = true;
+  expect(elapsed()).toBe(0);
 });

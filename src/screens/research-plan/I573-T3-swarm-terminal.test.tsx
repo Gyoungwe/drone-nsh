@@ -259,3 +259,26 @@ test("summarizeSwarmPlan strictly separates running/claimed/working from ready/p
   expect(summarizeSwarmPlan(decomposing, true).state).toBe("running");
   expect(isActiveSwarmPlan(decomposing)).toBe(true);
 });
+
+test("reconcilePlanDisplayStatus clears stale running tickets and working members on terminal completed/failed plans", () => {
+  const failedWithStaleRunning = makeIhQ3Q4LegacyPlan({
+    status: "failed",
+    tickets: [makeTicket({ id: "T1", status: "running", assigneeBotId: "bot1" })],
+    members: [makeMember({ memberId: "bot1", status: "working", currentTicketId: "T1" })],
+  });
+  const recFailed = reconcilePlanDisplayStatus(failedWithStaleRunning);
+  expect(recFailed.displayStatus).toBe("failed");
+  expect(recFailed.plan.tickets[0]?.status).toBe("failed");
+  expect(recFailed.plan.members?.[0]?.status).toBe("stopped");
+  expect(summarizeSwarmPlan(failedWithStaleRunning, true).state).toBe("blocked");
+
+  const completedWithStaleRunning = makeIhQ3Q4LegacyPlan({
+    status: "completed",
+    tickets: [makeTicket({ id: "T1", status: "running", assigneeBotId: "bot1" })],
+    members: [makeMember({ memberId: "bot1", status: "working", currentTicketId: "T1" })],
+  });
+  const recDone = reconcilePlanDisplayStatus(completedWithStaleRunning);
+  expect(recDone.displayStatus).toBe("completed");
+  expect(recDone.plan.tickets[0]?.status).toBe("done");
+  expect(recDone.plan.members?.[0]?.status).toBe("done");
+});

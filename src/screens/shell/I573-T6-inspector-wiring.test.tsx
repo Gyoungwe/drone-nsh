@@ -1,6 +1,7 @@
 import { signal } from "nsh";
 import { describe, expect, open, test } from "nsh/test";
 import { createAppClientSync } from "../../app/use-app-client-sync";
+import { createAppKnowledgeInspector } from "../../app/use-app-knowledge-inspector";
 import { expandSwarmSplit, openInspectorTab } from "../../app/inspector-routing";
 import type { ArtifactPreviewState, CustomInspectorState, DroneAppState } from "../../app/app-helpers";
 import type {
@@ -284,5 +285,76 @@ describe("Item #573-T6 Inspector Wiring, Memory Proposals Sync & Stream Declutte
     await app.waitUntil(() =>
       app.texts("id:harness-state-diag").join("").includes("route=squadron|squadronTab=research-plan"),
     );
+  });
+
+  test("regression: stale listProposals() race cannot resurrect a resolved proposal, sends idempotencyKey, and accepts status=undefined proposals", async () => {
+    const mock = createMockFixtureDriver();
+    let releaseStaleList!: (list: MemoryProposal[]) => void;
+    const staleListPromise = new Promise<MemoryProposal[]>((resolve) => {
+      releaseStaleList = resolve;
+    });
+    const sentKeys: Array<string | undefined> = [];
+    const sentCwds: Array<string | undefined> = [];
+
+    if (mock.memory) {
+      let listCall = 0;
+      mock.memory.listProposals = async () => {
+        listCall += 1;
+        if (listCall === 2) return staleListPromise;
+        return [];
+      };
+      mock.memory.resolveProposal = async (id, action, options) => {
+        const opts = typeof options === "string" ? { projectCwd: options } : options;
+        sentKeys.push(opts?.idempotencyKey);
+        sentCwds.push(opts?.projectCwd);
+        return {
+          id: `mem-${id}`,
+          scope: action === "accept_global" ? "global" : "project",
+          title: opts?.editedTitle ?? "Edited",
+          content: opts?.editedContent ?? "Body",
+          projectCwd: opts?.projectCwd,
+          updatedAt: Date.now(),
+        };
+      };
+    }
+
+    const state = createTestAppState(mock);
+    const sync = createAppClientSync(state);
+    const ki = createAppKnowledgeInspector(state, sync);
+    try {
+      await sync.mountClient(true);
+      await new Promise((r) => setTimeout(r, 15));
+
+      // Proposal with omitted status (undefined) & trailing slash sourceProjectCwd
+      const pendingProp = {
+        id: "prop-race-1",
+        sourcePath: "sess-1",
+        sourceProjectCwd: "/research/lung/",
+        title: "Old Title",
+        summary: "Summary",
+        suggestedScope: "project",
+      } as unknown as MemoryProposal;
+      state.memoryProposals.set([pendingProp]);
+
+      // Start an in-flight listProposals() that will return stale pending snapshot later
+      const staleRefresh = sync.refreshMemoryProposals(mock);
+
+      // Resolve while stale listProposals() is still in flight
+      const ok = await ki.resolveMemoryProposal("prop-race-1", "accept_project", {
+        editedTitle: "New Title",
+      });
+      expect(ok).toBe(true);
+      expect(sentKeys[0]).toBe("mem-prop:prop-race-1:accept_project");
+      expect(sentCwds[0]).toBe("/research/lung");
+      expect(state.memoryProposals()[0]?.status).toBe("accepted");
+      expect(state.memoryProposals()[0]?.title).toBe("New Title");
+
+      // Now stale listProposals() resolves with prop-race-1 still pending -> MUST be discarded
+      releaseStaleList([{ ...pendingProp, status: "pending" }]);
+      await staleRefresh;
+      expect(state.memoryProposals()[0]?.status).toBe("accepted");
+    } finally {
+      sync.dispose();
+    }
   });
 });

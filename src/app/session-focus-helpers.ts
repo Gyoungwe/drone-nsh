@@ -4,6 +4,7 @@ import type { ShellRoute } from "../screens/shell";
 import type { InspectorTodoItem } from "../screens/shell";
 import type { InsectId } from "../theme";
 import type { ArtifactPreviewState } from "./app-helpers";
+import { isOptimisticSessionId } from "./optimistic-session";
 
 /** Only session-scoped chat attachment previews (`att:`) close when focus leaves their owning session; project `file:` previews stay independent. */
 export function shouldCloseAttachmentPreviewOnFocusChange(
@@ -37,7 +38,7 @@ export function runCompactContextForInspector(opts: {
   readonly onFailed?: () => void;
 }): Promise<boolean> {
   const sid = inspectorTargetSessionId(opts.focusedSessionId, opts.activeSessionId);
-  if (!sid || opts.isCompacting() || sid.startsWith("opt-")) return Promise.resolve(false);
+  if (!sid || opts.isCompacting() || isOptimisticSessionId(sid)) return Promise.resolve(false);
   if (opts.sessions.find((s) => s.id === sid)?.running) return Promise.resolve(false);
   opts.setCompacting(true);
   return opts.client.sessions

@@ -144,8 +144,8 @@ export function isFocusedDockConversation(app: DroneAppController): boolean {
 /** Open a session as a Dock `session:<id>` tab on desktop, or fall back to standard route open on phone. */
 export function openSessionInDockOrRoute(app: DroneAppController, sessionId: string, phone: boolean): void {
   const found = app.sessions().find((s) => s.id === sessionId);
-  if (!phone && hasPanelRenderer()) {
-    app.openSession(sessionId, { keepRoute: app.route() !== "conversation" });
+  if (!phone && hasPanelRenderer() && !sessionId.startsWith("optimistic-")) {
+    if (!app.openSession(sessionId, { keepRoute: app.route() !== "conversation" })) return;
     openSessionTabInMain(workbenchWindowRegistry, sessionId, found?.title ?? "");
     app.focusSession(sessionId);
     return;

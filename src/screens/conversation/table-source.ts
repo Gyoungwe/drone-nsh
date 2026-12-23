@@ -106,8 +106,9 @@ export function splitTables(markdown: string, streaming = false): MarkdownBlock[
       continue;
     }
 
-    const fenceRun = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-    if (fenceRun) {
+    const fenceMatch = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fenceMatch && (fenceMatch[1]![0] === "~" || !fenceMatch[2]!.includes("`"))) {
+      const fenceRun = fenceMatch[1]!;
       fence = new RegExp(`^ {0,3}${fenceRun[0]}{${fenceRun.length},}\\s*$`);
       continue;
     }

@@ -84,12 +84,14 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
     rt.streamTerminated = true;
     rt.terminatedMessageId = streamingMessageId();
     rt.pendingConnectStage = false;
+    rt.lastSentPrompt = null;
     rt.turnGen += 1;
     rt.activeBatcher?.flushNow();
     batch(() => {
       running.set(false);
       streamingMessageId.set(null);
       activeStage.set(null);
+      failedPrompt.set(null);
     });
     try {
       await targetClient.sessions.abort(targetSessionId);

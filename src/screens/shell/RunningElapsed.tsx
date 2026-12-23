@@ -76,17 +76,27 @@ function clearScheduledTick(): void {
   }
 }
 
+function notifyListeners(nowMs: number): void {
+  for (const listener of Array.from(listeners)) {
+    try {
+      listener(nowMs);
+    } catch {
+      // Isolate individual subscriber failures so the shared clock stays alive.
+    }
+  }
+}
+
 function scheduleNextTick(): void {
   if (timer !== null || paused || listeners.size === 0) return;
   const delay = nextSecondDelayMs(activeDriver.now());
   timer = activeDriver.setTimeout(() => {
     timer = null;
     if (paused || listeners.size === 0) return;
-    const nowMs = activeDriver.now();
-    for (const listener of listeners) {
-      listener(nowMs);
+    try {
+      notifyListeners(activeDriver.now());
+    } finally {
+      scheduleNextTick();
     }
-    scheduleNextTick();
   }, delay);
 }
 
@@ -122,11 +132,11 @@ export function setRunningClockPaused(nextPaused: boolean): void {
     return;
   }
   if (listeners.size === 0) return;
-  const nowMs = activeDriver.now();
-  for (const listener of listeners) {
-    listener(nowMs);
+  try {
+    notifyListeners(activeDriver.now());
+  } finally {
+    scheduleNextTick();
   }
-  scheduleNextTick();
 }
 
 /**
@@ -136,7 +146,7 @@ export function setRunningClockPaused(nextPaused: boolean): void {
 export function subscribeRunningClock(listener: ClockListener): () => void {
   bindVisibilityOnce();
   listeners.add(listener);
-  if (listeners.size === 1) {
+  if (timer === null && !paused) {
     scheduleNextTick();
   }
   return () => {
@@ -181,7 +191,11 @@ export function RunningElapsed(props: RunningElapsedProps) {
 
   effect(() => {
     const sid = props.sessionId;
-    if (!sid || (typeof props.startedAt === "number" && Number.isFinite(props.startedAt) && props.startedAt > 0)) {
+    if (!sid) {
+      trackedStart.set(undefined);
+      return;
+    }
+    if (typeof props.startedAt === "number" && Number.isFinite(props.startedAt) && props.startedAt > 0) {
       return;
     }
     trackedStart.set(getSessionRunStartedAt(sid));

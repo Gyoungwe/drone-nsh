@@ -370,3 +370,42 @@ test("O(1) index stays accurate and referentially stable across 1,000 sessions",
   expect(setSessionRunning(initial, "s-999", false)).toBe(initial);
   expect(setSessionRunning(initial, "s-999", true)[999]?.running).toBe(true);
 });
+
+test("regression: throwing clock subscriber cannot kill shared clock, and stale terminated run cannot poison a newer run", () => {
+  resetRunningClockForTests();
+  const fake = createFakeClock(1_765_500_000_000);
+  setRunningClockDriverForTests(fake.driver);
+  try {
+    let healthyTicks = 0;
+    const unsubBad = subscribeRunningClock(() => {
+      throw new Error("boom");
+    });
+    const unsubGood = subscribeRunningClock(() => {
+      healthyTicks += 1;
+    });
+    fake.advanceBy(1000);
+    expect(healthyTicks).toBe(1);
+    expect(isRunningClockActive()).toBe(true);
+    fake.advanceBy(1000);
+    expect(healthyTicks).toBe(2);
+    unsubBad();
+    unsubGood();
+    expect(isRunningClockActive()).toBe(false);
+  } finally {
+    resetRunningClockForTests();
+  }
+
+  let now = 1000;
+  const tracker = createSessionRunningTracker({ now: () => now });
+  let list: SessionSummary[] = [makeSession("s1", false)];
+  list = tracker.record(list, "s1", true, "m1", { activeRunId: "run-1", runStartedAt: 1000 });
+  const staleToken = tracker.beginRefresh();
+  list = tracker.record(list, "s1", false, "m1", { activeRunId: "run-1" });
+  now = 5000;
+  list = tracker.record(list, "s1", true, "m2");
+  tracker.commitRefresh(staleToken, [makeSession("s1", true, { activeRunId: "run-1", runStartedAt: 1000 })]);
+  expect(tracker.getRunStartedAt("s1")).toBe(5000);
+  expect(tracker.getActiveRunId("s1")).toBeUndefined();
+  list = tracker.record(list, "s1", false, "m2", { activeRunId: "run-2" });
+  expect(list[0]?.running).toBe(false);
+});

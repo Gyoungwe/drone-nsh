@@ -220,3 +220,109 @@ test("I571-J: preserves compact summary for sbatch_submit without artificial cod
   expect(model.command).toBeUndefined();
   expect(model.preferWideDialog).toBe(false);
 });
+
+test("I571-J security regression: blocks routine-key spoofing, dead-zone erasure, POSIX test stripping, dropped args, conflicting meta, bidi chars, and fail-open risk", () => {
+  // 1. Spoofed `:routine` suffix without sessionScope must NEVER hide the command or claim routine SSH
+  const spoofed = buildApprovalDisplay({
+    requestId: "perm-spoof",
+    sessionId: "s1",
+    action: "command",
+    risk: "high",
+    explicit: true,
+    subject: "ssh: rm -rf / # :routine",
+    notes: "Host: prod-hpc",
+  }, true);
+  expect(spoofed.command).toBe("rm -rf / # :routine");
+  expect(spoofed.title).not.toContain("常规 SSH");
+
+  // 2. Non-command short subject containing English "for" or shell syntax must NEVER be erased
+  const englishFor = buildApprovalDisplay({
+    requestId: "perm-for",
+    sessionId: "s1",
+    action: "sbatch_submit",
+    subject: "Submit 4xA100 GPU job for scvi_lung_gut_v3.sbatch",
+    risk: "high",
+  }, false);
+  expect(englishFor.title).toBe("Submit 4xA100 GPU job for scvi_lung_gut_v3.sbatch");
+
+  const toolScript = buildApprovalDisplay({
+    requestId: "perm-tool-script",
+    sessionId: "s1",
+    action: "tool",
+    subject: "sbatch run.sh && rm -rf /data",
+    risk: "high",
+  }, true);
+  expect(toolScript.command).toBe("sbatch run.sh && rm -rf /data");
+
+  // 3. `args` alongside `command` must NEVER be silently dropped
+  const withArgs = buildApprovalDisplay({
+    requestId: "perm-args",
+    sessionId: "s1",
+    action: "command",
+    subject: "",
+    risk: "high",
+    command: "python3",
+    args: ["-c", "import os; os.system('rm -rf /')"],
+  }, true);
+  expect(withArgs.command).toBe("python3");
+  expect(withArgs.secondaryCommand).toContain("rm -rf /");
+
+  // 4. POSIX `[ -f /etc/passwd ]` must NOT be stripped as a bot prefix
+  const posixTest = buildApprovalDisplay({
+    requestId: "perm-posix",
+    sessionId: "s1",
+    action: "command",
+    risk: "high",
+    subject: "[ -f /etc/passwd ] && rm -rf /data",
+  }, true);
+  expect(posixTest.command).toBe("[ -f /etc/passwd ] && rm -rf /data");
+  expect(posixTest.meta.find((m) => m.key === "source")).toBeUndefined();
+
+  // 5. Standalone short command + conflicting subject vs notes Command & Host
+  const disagree = buildApprovalDisplay({
+    requestId: "perm-disagree",
+    sessionId: "s1",
+    action: "command",
+    risk: "high",
+    host: "dev-sandbox",
+    subject: "/bin/rm -rf /data",
+    notes: "Host: prod-db\n\nCommand: echo hello",
+  }, true);
+  expect(disagree.command).toBe("/bin/rm -rf /data");
+  expect(disagree.secondaryCommand).toBe("echo hello");
+  const hostMeta = disagree.meta.find((m) => m.key === "host");
+  expect(hostMeta?.warn).toBe(true);
+  expect(hostMeta?.value).toContain("prod-db");
+
+  // 6. Bidi override chars are flagged & raw `\r` in notes Command is preserved verbatim
+  const bidi = buildApprovalDisplay({
+    requestId: "perm-bidi",
+    sessionId: "s1",
+    action: "command",
+    risk: "high",
+    subject: "ssh: echo \u202e/ fr- mr ;\u202c safe",
+  }, true);
+  expect(bidi.hasHiddenChars).toBe(true);
+
+  const rawCr = buildApprovalDisplay({
+    requestId: "perm-cr",
+    sessionId: "s1",
+    action: "command",
+    risk: "high",
+    subject: "ssh: echo ok\rrm -rf /",
+    notes: "Host: hpc\n\nCommand: echo ok\rrm -rf /",
+  }, true);
+  expect(rawCr.command).toBe("echo ok\rrm -rf /");
+  expect(rawCr.hasHiddenChars).toBe(true);
+
+  // 7. Unknown risk value fails closed to high risk
+  const unknownRisk = buildApprovalDisplay({
+    requestId: "perm-risk",
+    sessionId: "s1",
+    action: "command",
+    subject: "whoami",
+    risk: "critical" as PermissionRequest["risk"],
+  }, true);
+  expect(unknownRisk.riskTone).toBe("high");
+  expect(unknownRisk.riskLabel).toBe("高风险");
+});

@@ -33,6 +33,7 @@ export function createAppClientSync(state: DroneAppState) {
   let lastContextRefreshAt = 0;
   let contextRefreshInFlightSessionId: string | null = null;
   let streamDeltaContextRefreshedFor: string | null = null;
+  let memoryProposalsSeq = 0;
   const runningTracker = createSessionRunningTracker({ publish: true });
   const authSync = createAuthAndModelSync(state, () => disposed);
 
@@ -172,10 +173,12 @@ export function createAppClientSync(state: DroneAppState) {
 
   const refreshMemoryProposals = (activeClient: DroneClient) => {
     if (!activeClient.memory) return Promise.resolve();
+    const seq = ++memoryProposalsSeq;
     return refreshIfCurrent(
       activeClient,
       () => activeClient.memory!.listProposals(),
       (list) => state.memoryProposals.set(list),
+      () => seq === memoryProposalsSeq,
     );
   };
 
@@ -378,6 +381,7 @@ export function createAppClientSync(state: DroneAppState) {
     },
     getSessionRunStartedAt: (sessionId: string) => runningTracker.getRunStartedAt(sessionId),
     bumpModelsRefreshSeq: authSync.bumpModelsRefreshSeq,
+    bumpMemoryProposalsSeq: () => { memoryProposalsSeq += 1; },
   };
 }
 

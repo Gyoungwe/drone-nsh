@@ -1,5 +1,6 @@
 import { Text, View } from "nsh";
 import type { DroneClient, ResearchPlanSnapshot } from "../../client";
+import { reconcilePlanDisplayStatus } from "../../client/research-swarm-normalize";
 import { language } from "../../i18n";
 import { InsetScrollArea, StatusChip, UiIcon, V2Button, type StatusTone } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
@@ -46,36 +47,22 @@ export function summarizeInspectorSwarmBadge(
     };
   }
 
-  const summary = summarizeSwarmPlan(activePlan, isZh);
-  const members = activePlan.members ?? [];
+  const reconciled = reconcilePlanDisplayStatus(activePlan);
+  const viewPlan = reconciled.plan;
+  const summary = summarizeSwarmPlan(viewPlan, isZh);
+  const members = viewPlan.members ?? [];
   const workingMembers = members.filter((m) => m.status === "working").length;
-  const activeTickets = activePlan.tickets.filter(
+  const activeTickets = viewPlan.tickets.filter(
     (t) =>
       t.status === "running" ||
       t.status === "claimed" ||
-      t.status === "blocked" ||
       isPlanAwaitingConfirmation(t),
   ).length;
-  const allMembersTerminal =
-    members.length > 0 &&
-    members.every((m) => m.status === "done" || m.status === "stopped" || m.status === "failed");
-  const allMembersDone = members.length > 0 && members.every((m) => m.status === "done");
 
-  if (activePlan.status === "active" && allMembersTerminal && activeTickets === 0) {
-    return {
-      hasPlan: true,
-      activePlan,
-      isLive: false,
-      badgeCount: undefined,
-      tone: allMembersDone ? "ok" : "warn",
-      statusText: allMembersDone
-        ? isZh ? "已完成" : "Completed"
-        : isZh ? "已停止" : "Stopped",
-      progressText: summary.total > 0 ? `${summary.done}/${summary.total}` : "",
-    };
-  }
-
-  const live = isActiveSwarmPlan(activePlan) && summary.state !== "completed";
+  const live =
+    isActiveSwarmPlan(viewPlan) &&
+    (summary.state === "running" || summary.state === "awaiting_confirmation") &&
+    (workingMembers > 0 || activeTickets > 0 || summary.inProgress > 0 || summary.awaitingConfirmation > 0);
   const remaining = Math.max(0, summary.total - summary.done - summary.invalidated);
   const badgeCount = live
     ? workingMembers > 0
@@ -92,14 +79,16 @@ export function summarizeInspectorSwarmBadge(
         ? "warn"
         : summary.state === "completed"
           ? "ok"
-          : live
-            ? "working"
-            : "idle";
+          : summary.state === "settled"
+            ? "idle"
+            : live
+              ? "working"
+              : "idle";
 
   const progressText =
-    workingMembers > 0 && summary.total > 0
+    live && workingMembers > 0 && summary.total > 0
       ? `${workingMembers} ${isZh ? "运行" : "active"} · ${summary.done}/${summary.total}`
-      : workingMembers > 0
+      : live && workingMembers > 0
         ? `${workingMembers} ${isZh ? "成员运行中" : "active"}`
         : summary.total > 0
           ? `${summary.done}/${summary.total}`
@@ -107,7 +96,7 @@ export function summarizeInspectorSwarmBadge(
 
   return {
     hasPlan: true,
-    activePlan,
+    activePlan: viewPlan,
     isLive: live,
     badgeCount,
     tone,

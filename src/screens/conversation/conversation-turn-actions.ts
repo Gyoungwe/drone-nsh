@@ -223,13 +223,17 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
         const code = (err as { code?: string })?.code;
         files.recovery.set(code === "WORKSPACE_UNAVAILABLE");
         if (code === "ATTACHMENT_UNREADABLE") {
+          rt.lastSentPrompt = null;
           draft.set(text);
           attachments.set(attached);
           files.blocked.set(true);
         } else if (code === "VISION_UNSUPPORTED") {
+          rt.lastSentPrompt = null;
           draft.set(text);
           attachments.set(attached);
-        } else if (code !== "SESSION_READ_ONLY") failedPrompt.set({ text, attachments: attached });
+        } else if (code === "SESSION_READ_ONLY") {
+          rt.lastSentPrompt = null;
+        } else failedPrompt.set({ text, attachments: attached });
       });
     }
   };

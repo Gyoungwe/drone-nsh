@@ -1,4 +1,5 @@
 import { signal, Text, View } from "nsh";
+import { isSameProjectScope, normalizeScopePath } from "../../app/job-project-scope";
 import type {
   MemoryItem,
   MemoryProposal,
@@ -34,15 +35,24 @@ export function selectRecentAcceptedMemories(
   memoryItems: readonly MemoryItem[] | undefined,
   memoryProposals: readonly MemoryProposal[] | undefined,
   limit = 5,
+  activeProjectCwd?: string,
 ): readonly RecentAcceptedMemory[] {
-  const sortedItems = [...(memoryItems ?? [])].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  const activeNorm = normalizeScopePath(activeProjectCwd);
+  const scopedItems = (memoryItems ?? []).filter((item) => {
+    if (item.scope === "global" || !activeNorm) return true;
+    const itemNorm = normalizeScopePath(item.projectCwd);
+    return !itemNorm || itemNorm === activeNorm;
+  });
+  const sortedItems = [...scopedItems].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   const out: RecentAcceptedMemory[] = [];
   const seenKeys = new Set<string>();
+  const seenIds = new Set<string>();
 
   for (const item of sortedItems) {
     const key = `${item.scope}:${item.title.trim().toLowerCase()}`;
     if (seenKeys.has(key)) continue;
     seenKeys.add(key);
+    seenIds.add(item.id);
     out.push({
       id: item.id,
       scope: item.scope,
@@ -55,6 +65,7 @@ export function selectRecentAcceptedMemories(
 
   for (const prop of memoryProposals ?? []) {
     if (prop.status !== "accepted") continue;
+    if (seenIds.has(`mem-prop-${prop.id}`)) continue;
     const scope = prop.suggestedLayer ?? prop.suggestedScope;
     const normTitle = prop.title.trim().toLowerCase();
     const key = `${scope}:${normTitle}`;
@@ -80,7 +91,7 @@ export interface InspectorMemoryProposalsSectionProps {
     id: string,
     action: "accept_project" | "accept_global" | "dismiss",
     options?: ResolveProposalOptions,
-  ) => void;
+  ) => Promise<boolean> | void;
   readonly proposalError?: string | null;
   readonly onClearProposalError?: () => void;
   readonly projects?: readonly ProjectSpace[];
@@ -102,10 +113,11 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
   const proposalTitleDrafts = signal<Record<string, string>>({});
   const proposalBodyDrafts = signal<Record<string, string>>({});
   const proposalTargetCwds = signal<Record<string, string>>({});
+  const resolvingIds = signal<ReadonlySet<string>>(new Set());
 
   const pending = () => filterPendingMemoryProposals(props.memoryProposals);
   const recentAccepted = () =>
-    selectRecentAcceptedMemories(props.memoryItems, props.memoryProposals, 5);
+    selectRecentAcceptedMemories(props.memoryItems, props.memoryProposals, 5, props.activeProjectCwd);
   const activeProjects = () => (props.projects ?? []).filter((p) => !p.archived);
   const hasContent = () =>
     pending().length > 0 || recentAccepted().length > 0 || Boolean(props.proposalError);
@@ -125,24 +137,28 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
   };
 
   const lockedSourceCwdFor = (proposal: MemoryProposal): string | undefined => {
-    const src = proposal.sourceProjectCwd?.trim();
-    return src ? src : undefined;
+    const norm = normalizeScopePath(proposal.sourceProjectCwd);
+    return norm || undefined;
   };
 
   const targetProjectForProposal = (proposal: MemoryProposal): ProjectSpace | null => {
     const list = activeProjects();
     if (!list.length) return null;
     const lockedCwd = lockedSourceCwdFor(proposal);
-    if (lockedCwd) return list.find((p) => p.cwd.trim() === lockedCwd) ?? null;
+    if (lockedCwd) return list.find((p) => isSameProjectScope(p.cwd, lockedCwd)) ?? null;
     const chosenCwd =
       proposalTargetCwds()[proposal.id]?.trim() || props.activeProjectCwd?.trim() || "";
-    return list.find((p) => p.cwd === chosenCwd) ?? list[0] ?? null;
+    if (chosenCwd) {
+      return list.find((p) => isSameProjectScope(p.cwd, chosenCwd)) ?? null;
+    }
+    return list[0] ?? null;
   };
 
   const resolveProposal = (
     proposal: MemoryProposal,
     action: "accept_project" | "accept_global" | "dismiss",
   ) => {
+    if (!props.onResolveMemoryProposal || resolvingIds().has(proposal.id)) return;
     const editedTitle = proposalTitleDrafts()[proposal.id];
     const editedContent = proposalBodyDrafts()[proposal.id];
     const hasEdits =
@@ -150,26 +166,38 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
       (editedContent !== undefined && editedContent.trim() !== proposal.summary);
     const lockedCwd = lockedSourceCwdFor(proposal);
     const selectedProject = targetProjectForProposal(proposal);
+    const validWorkspacePath = normalizeScopePath(props.workspacePath) || undefined;
     const resolvedProjectCwd =
       lockedCwd ??
-      (proposalTargetCwds()[proposal.id]?.trim() ||
-        selectedProject?.cwd?.trim() ||
-        props.activeProjectCwd?.trim() ||
-        props.workspacePath?.trim() ||
+      (normalizeScopePath(proposalTargetCwds()[proposal.id]) ||
+        normalizeScopePath(selectedProject?.cwd) ||
+        normalizeScopePath(props.activeProjectCwd) ||
+        validWorkspacePath ||
         undefined);
+    const idempotencyKey = `mem-prop:${proposal.id}:${action}`;
     const hasExtraMeta = Boolean(proposal.suggestedType || proposal.host);
 
-    if (hasEdits || hasExtraMeta || (action === "accept_project" && resolvedProjectCwd)) {
-      props.onResolveMemoryProposal?.(proposal.id, action, {
-        projectCwd: action === "accept_project" ? resolvedProjectCwd : undefined,
-        editedTitle: hasEdits ? (editedTitle?.trim() || proposal.title) : undefined,
-        editedContent: hasEdits ? (editedContent?.trim() || proposal.summary) : undefined,
-        suggestedType: proposal.suggestedType,
-        host: proposal.host,
-      });
-    } else {
-      props.onResolveMemoryProposal?.(proposal.id, action);
-    }
+    const nextBusy = new Set(resolvingIds());
+    nextBusy.add(proposal.id);
+    resolvingIds.set(nextBusy);
+
+    const call =
+      hasEdits || hasExtraMeta || (action === "accept_project" && resolvedProjectCwd)
+        ? props.onResolveMemoryProposal(proposal.id, action, {
+            projectCwd: action === "accept_project" ? resolvedProjectCwd : undefined,
+            editedTitle: hasEdits ? (editedTitle?.trim() || proposal.title) : undefined,
+            editedContent: hasEdits ? (editedContent?.trim() || proposal.summary) : undefined,
+            suggestedType: proposal.suggestedType,
+            host: proposal.host,
+            idempotencyKey,
+          })
+        : props.onResolveMemoryProposal(proposal.id, action, { idempotencyKey });
+
+    void Promise.resolve(call).finally(() => {
+      const updated = new Set(resolvingIds());
+      updated.delete(proposal.id);
+      resolvingIds.set(updated);
+    });
     if (editingProposalId() === proposal.id) {
       editingProposalId.set(null);
     }
@@ -182,7 +210,7 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
           <InlineBanner
             testID="inspector-links-proposal-error"
             tone="err"
-            title={zh() ? "记忆提案处理失败" : "Memory Proposal Failed"}
+            title={zh() ? "提案处理失败" : "Proposal Action Failed"}
             actions={
               props.onClearProposalError ? (
                 <V2Button
@@ -217,7 +245,7 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
                   <ProposalCard
                     variant="inspector"
                     proposal={prop()}
-                    busy={!props.onResolveMemoryProposal}
+                    busy={!props.onResolveMemoryProposal || resolvingIds().has(prop().id)}
                     expanded={!collapsedMap()[prop().id]}
                     onToggleExpand={(open) =>
                       collapsedMap.set({ ...collapsedMap(), [prop().id]: !open })

@@ -5,7 +5,7 @@ import type {
   ProcessTraceStep,
   SubagentHandoffSnapshot,
 } from "../../client";
-import { upsertSubBotReceipt } from "./receipt-reducer";
+import { isTerminalHandoffStatus, upsertSubBotReceipt } from "./receipt-reducer";
 
 export function phase(steps: readonly ProcessTraceStep[]) {
   if (steps.some((s) => s.status === "error")) return "error";
@@ -111,9 +111,11 @@ export function childEvent(h: SubagentHandoffSnapshot, event: DroneEvent): Subag
             { id: event.messageId, content: event.delta, role: "assistant", createdAt: Date.now() },
           ];
   }
+  const lockedTerminal = Boolean(h.receipt && !h.receipt.isUnreported && isTerminalHandoffStatus(h.status));
   const done = event.type === "stream_delta" && event.done;
-  const liveStep =
-    event.type === "tool_stage"
+  const liveStep = lockedTerminal
+    ? h.currentStep
+    : event.type === "tool_stage"
       ? event.steps?.find((s) => s.status === "running")?.label ??
         (event.phase === "running" && event.stage ? event.stage : h.currentStep)
       : done
@@ -123,7 +125,13 @@ export function childEvent(h: SubagentHandoffSnapshot, event: DroneEvent): Subag
     ...h,
     currentStep: liveStep,
     childMessages,
-    status: event.type === "tool_stage" && event.phase === "error" ? "failed" : done ? "completed" : "running",
+    status: lockedTerminal
+      ? h.status
+      : event.type === "tool_stage" && event.phase === "error"
+        ? "failed"
+        : done
+          ? "completed"
+          : "running",
     stepCount: childMessages.reduce((n, m) => n + (m.processSteps?.length || 1), 0),
   };
 }
@@ -173,9 +181,13 @@ export function receiptLabel(child: SubagentHandoffSnapshot | null) {
   const verdicts: Record<string, string> = {
     pass: "通过", revise: "有保留", fail: "不通过", issue: "有保留",
   };
+  const completedOk =
+    child.status === "completed" &&
+    child.receipt?.outcome !== "cancelled" &&
+    child.receipt?.outcome !== "failed";
   return [
-    child.status === "completed" ? "已完成" : "任务未完成",
-    child.status === "completed" && child.verdict && verdicts[child.verdict] ? "结论：" + verdicts[child.verdict] : "",
+    completedOk ? "已完成" : "任务未完成",
+    completedOk && child.verdict && verdicts[child.verdict] ? "结论：" + verdicts[child.verdict] : "",
     child.artifactCount ? "产物 " + child.artifactCount + " 份" : "",
     child.checkCount ? "检查 " + child.checkCount + " 项" : "",
     child.failedChecks ? child.failedChecks + " 项未通过" : "",

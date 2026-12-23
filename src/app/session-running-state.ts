@@ -74,7 +74,14 @@ const runClockListeners = new Map<string, Set<() => void>>();
 
 function notifyRunClock(sessionId: string): void {
   const set = runClockListeners.get(sessionId);
-  if (set) for (const listener of set) listener();
+  if (!set) return;
+  for (const listener of Array.from(set)) {
+    try {
+      listener();
+    } catch {
+      // Isolate run-clock subscriber failures so session state updates never abort.
+    }
+  }
 }
 
 function publishRunClockValue(sessionId: string, startedAt: number | undefined): void {
@@ -299,7 +306,8 @@ export function createSessionRunningTracker(options?: SessionRunningTrackerOptio
           if (entry.running && !pendingCreate && session.running) {
             const remoteStartedAt = readRunStartedAt(session);
             const remoteRunId = readActiveRunId(session);
-            const sameRun = !entry.activeRunId || !remoteRunId || entry.activeRunId === remoteRunId;
+            const staleTerminatedRun = Boolean(remoteRunId && terminatedRunIds.get(sid)?.has(remoteRunId));
+            const sameRun = !staleTerminatedRun && (!entry.activeRunId || !remoteRunId || entry.activeRunId === remoteRunId);
             if (remoteStartedAt !== undefined && sameRun) {
               entry.startedAt = remoteStartedAt;
               entry.authoritative = true;

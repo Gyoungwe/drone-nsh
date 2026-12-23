@@ -154,20 +154,10 @@ export function createOptimisticSessionStore() {
     entries.set(next);
   };
 
-  const get = (sessionId: string | null | undefined): OptimisticSessionEntry | null => {
-    if (!sessionId) return null;
-    return entries().get(sessionId) ?? null;
-  };
+  const get = (sessionId: string | null | undefined): OptimisticSessionEntry | null =>
+    sessionId ? (entries().get(sessionId) ?? null) : null;
 
-  return {
-    entries,
-    begin,
-    resolve,
-    fail,
-    retry,
-    dismiss,
-    get,
-  };
+  return { entries, begin, resolve, fail, retry, dismiss, get };
 }
 
 export type OptimisticSessionStore = ReturnType<typeof createOptimisticSessionStore>;
@@ -185,6 +175,7 @@ export interface OptimisticSessionDispatchContext {
   readonly sendInitialPrompt: (sessionId: string, prompt: string) => void;
   readonly onResolved: (pendingCreateId: string, created: SessionSummary, options?: OptimisticCreateOptions) => void;
   readonly onFailed: (pendingCreateId: string, message: string) => void;
+  readonly onStaleClientCleanup?: (pendingCreateId: string) => void;
   readonly fallbackError: string;
 }
 
@@ -206,6 +197,8 @@ export async function executeOptimisticSessionCreate(
     });
     if (!ctx.isCurrentClient()) {
       unregisterOptimisticDismiss(pendingCreateId);
+      ctx.store.dismiss(pendingCreateId);
+      ctx.onStaleClientCleanup?.(pendingCreateId);
       return created;
     }
     const resolvedEntry = ctx.store.resolve(pendingCreateId);
@@ -316,6 +309,9 @@ export function bindOptimisticSessionActions(
       onFailed: (pid) => {
         state.sessions.update((list) => list.map((s) => (s.id === pid ? { ...s, running: false } : s)));
       },
+      onStaleClientCleanup: (pid) => {
+        state.sessions.update((list) => list.filter((s) => s.id !== pid));
+      },
     });
   };
 
@@ -330,6 +326,7 @@ export function bindOptimisticSessionActions(
         if (focused && focused !== pid) {
           if (deps.onSilentReplaceSessionId) deps.onSilentReplaceSessionId(pid, null);
           else state.activeSessionId.set(null);
+          if (state.route() === "conversation") state.route.set("home");
           return;
         }
         if (deps.onClearActiveSession) deps.onClearActiveSession();

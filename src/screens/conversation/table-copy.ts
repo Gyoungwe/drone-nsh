@@ -15,8 +15,9 @@ export function readableCell(cell: string): string {
     .replace(/\\\|/g, "|");
 }
 
-const NUMERIC_LITERAL_RE = /^-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?(?:e[+-]?\d+)?%?$/i;
-const NEGATIVE_NUMBER_RE = /^-(?:\d{1,3}(?:,\d{3})+|\d+|\.\d+)(?:\.\d*)?(?:e[+-]?\d+)?\s*$/i;
+const NUMERIC_LITERAL_RE = /^-?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?%?$/i;
+const NEGATIVE_NUMBER_RE = /^-(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?%?\s*$/i;
+const LEADING_IGNORABLE_RE = /^[\s\u0000-\u001f\u007f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+/;
 
 /** Whether a raw cell looks like a standalone numeric value (for tabular right-alignment). */
 export function isNumericCell(cell: string): boolean {
@@ -26,14 +27,14 @@ export function isNumericCell(cell: string): boolean {
 
 /**
  * Format a cell for Excel/Sheets TSV paste.
- * Flattens tabs/newlines, keeps empty cells and negative numbers (e.g. `-1.5`, `-1e-4`),
- * and prefixes formula-like strings (`=`, `+`, `@`, non-numeric `-`) with `'`.
+ * Flattens tabs/newlines, keeps empty cells and negative numbers (e.g. `-1.5`, `-1e-4`, `-50%`),
+ * and prefixes formula-like or quote-delimited strings (`=`, `+`, `@`, non-numeric `-`, `"`) with `'`.
  */
 export function safeCell(cell: string): string {
   const text = readableCell(cell).replace(/[\t\r\n]+/g, " ");
-  const value = text.replace(/^[\s\u0000-\u001f\u200b]+/, "");
+  const value = text.replace(LEADING_IGNORABLE_RE, "");
   if (NEGATIVE_NUMBER_RE.test(value)) return text;
-  return /^[=+@\-]/.test(value) ? `'${text}` : text;
+  return /^[=+@\-"]/.test(value) ? `'${text}` : text;
 }
 
 /**

@@ -186,7 +186,10 @@ export function PermissionApprovalCard(props: PermissionApprovalCardProps) {
   };
 
   const decide = (decision: PermissionDecision) => props.onDecision(props.request.requestId, decision);
-  const outerMaxHeight = () => Math.max(120, Math.floor(windowSize().height * 0.60 - 64));
+  const outerMaxHeight = () => {
+    const h = windowSize().height;
+    return Math.max(84, Math.min(Math.floor(h * 0.56), Math.floor(h * 0.84) - 252));
+  };
 
   return (
     <View testID={"perm-card-" + props.request.requestId} style={{ gap: 12, minWidth: 0 }}>
@@ -228,6 +231,16 @@ export function PermissionApprovalCard(props: PermissionApprovalCardProps) {
         <Text style={{ fontSize: 13, color: palette().inkMuted }}>{model().actionLabel}</Text>
         <If when={Boolean(model().scopeBadge)}>
           <MetaTag framed tone="default">{model().scopeBadge ?? ""}</MetaTag>
+        </If>
+        <If when={Boolean(model().secondaryCommand)}>
+          <MetaTag testID="approval-secondary-alert" framed tone="warn">
+            {isZh() ? "含补充待审内容" : "Extra payload"}
+          </MetaTag>
+        </If>
+        <If when={Boolean(model().hasHiddenChars)}>
+          <MetaTag testID="approval-hidden-chars-alert" framed tone="warn">
+            {isZh() ? "含控制/双向字符" : "Hidden chars"}
+          </MetaTag>
         </If>
       </View>
 
@@ -367,7 +380,7 @@ export function PermissionApprovalCard(props: PermissionApprovalCardProps) {
         >
           {ct("conv.permOnce")}
         </V2Button>
-        <If when={!props.request.explicit}>
+        <If when={!props.request.explicit && !model().hostUnresolved}>
           <V2Button
             variant="secondary"
             size="sm"

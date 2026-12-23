@@ -4,7 +4,7 @@ import { isOptimisticSessionId } from "../../app/optimistic-session";
 import { createDroneApp } from "../../app/use-drone-app";
 import type { SessionSummary } from "../../client/types";
 import { createMockFixtureDriver } from "../../../tests/mocks/mock-driver";
-import { openSessionTabInMain, resolveFocusedDockSession } from "./main-dock-actions";
+import { openSessionTabInMain, pruneCrossProjectSessionTabs, resolveFocusedDockSession, routeSessionSelection } from "./main-dock-actions";
 import {
   clearNewSessionComposerFocus,
   consumeNewSessionComposerFocus,
@@ -468,4 +468,52 @@ test("E2E: clicking sidebar New Research and pressing Cmd+N immediately reveal s
   await app.keyboard.press("z");
   await app.waitUntil(() => (app.value("id:conversation-input") ?? "").includes("z"));
   expect(app.value("id:conversation-input")).toContain("z");
+});
+
+test("regression: cross-project pruning closes foreign optimistic tabs, leavingBlocked blocks Dock tab opening, and dismissing optimistic while focused elsewhere resets stage route to home", async () => {
+  const registry = createWorkbenchWindowRegistry();
+  registry.setMainLayout({
+    center: {
+      type: "split",
+      axis: "horizontal",
+      children: [{ type: "tabs", panels: ["stage", "session:optimistic-foreign"], activeIndex: 1 }],
+    },
+  });
+  const sessions: SessionSummary[] = [
+    { id: "optimistic-foreign", title: "A", cwd: PROJ_A, botId: "bee", updatedAt: 1, messageCount: 0, running: true },
+    { id: "sess-b", title: "B", cwd: PROJ_B, botId: "bee", updatedAt: 2, messageCount: 1, running: false },
+  ];
+  const closed = pruneCrossProjectSessionTabs(registry, PROJ_B, sessions);
+  expect(closed).toBe(1);
+  expect(collectLayoutPanelKeys(registry.mainLayout())).not.toContain("session:optimistic-foreign");
+
+  // Dismissing optimistic session while another Dock session is focused must not strand stage on blank conversation route
+  const mock = createMockFixtureDriver();
+  mock.sessions.create = async () => { throw new Error("network down"); };
+  const { app, cleanup } = mountAppWithDock(mock);
+  try {
+    // routeSessionSelection must NOT open a Dock tab when onSelectSessionTab returns false (leavingBlocked)
+    let fallbackCalled = false;
+    routeSessionSelection({
+      registry,
+      sessionId: "sess-b",
+      sessions,
+      compact: false,
+      onSelectSession: () => { fallbackCalled = true; },
+      onSelectSessionTab: () => false,
+    });
+    expect(fallbackCalled).toBe(false);
+    expect(collectLayoutPanelKeys(registry.mainLayout())).not.toContain("session:sess-b");
+
+    await app.createNewSession({ cwd: PROJ_A, title: "fail-on-stage" });
+    const failedPid = app.activeSessionId()!;
+    expect(isOptimisticSessionId(failedPid)).toBe(true);
+    app.focusSession("sess-other");
+    app.dismissOptimisticSession(failedPid);
+    expect(app.activeSessionId()).toBeNull();
+    expect(app.route()).toBe("home");
+    expect(app.focusedSessionId()).toBe("sess-other");
+  } finally {
+    cleanup();
+  }
 });

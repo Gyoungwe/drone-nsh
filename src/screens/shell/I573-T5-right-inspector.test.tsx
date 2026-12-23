@@ -264,4 +264,60 @@ describe("Item #573-T5 Right Inspector 5-Tab Integration", () => {
     await app.waitFor("id:inspector-swarm-tab");
     expect(app.shows("id:inspector-swarm-expand-split")).toBe(true);
   });
+
+  test("regression: summarizeInspectorSwarmBadge never shows fake live dot on settled/blocked plans or false Completed on failed/blind-gate plans, and proposals stay project-scoped", () => {
+    const waitingOnly = makePlan({
+      status: "active",
+      members: [{ ...makePlan().members![0]!, status: "waiting" }],
+      tickets: [
+        { ...makePlan().tickets[0]!, status: "ready" },
+        { ...makePlan().tickets[1]!, status: "pending" },
+      ],
+    });
+    const waitBadge = summarizeInspectorSwarmBadge([waitingOnly], true);
+    expect(waitBadge.isLive).toBe(false);
+    expect(waitBadge.badgeCount).toBeUndefined();
+    expect(waitBadge.tone).toBe("idle");
+
+    const blockedPlan = makePlan({
+      status: "blocked",
+      members: [{ ...makePlan().members![0]!, status: "failed" }],
+      tickets: [{ ...makePlan().tickets[0]!, status: "blocked" }],
+    });
+    const blockedBadge = summarizeInspectorSwarmBadge([blockedPlan], true);
+    expect(blockedBadge.isLive).toBe(false);
+    expect(blockedBadge.tone).toBe("err");
+
+    const failedTicketAllDone = makePlan({
+      status: "active",
+      members: [{ ...makePlan().members![0]!, status: "done" }],
+      tickets: [{ ...makePlan().tickets[0]!, status: "failed" }],
+    });
+    const failedBadge = summarizeInspectorSwarmBadge([failedTicketAllDone], true);
+    expect(failedBadge.isLive).toBe(false);
+    expect(failedBadge.tone).toBe("err");
+    expect(failedBadge.statusText).toBe("阻塞");
+
+    const blindGatePlan = makePlan({
+      status: "active",
+      members: [{ ...makePlan().members![0]!, status: "done" }],
+      tickets: [
+        { ...makePlan().tickets[0]!, status: "done" },
+        { ...makePlan().tickets[1]!, kind: "blind_review", status: "ready", blindVisibility: "isolated" },
+      ],
+    });
+    const blindBadge = summarizeInspectorSwarmBadge([blindGatePlan], true);
+    expect(blindBadge.isLive).toBe(false);
+    expect(blindBadge.tone).toBe("idle");
+    expect(blindBadge.statusText).toBe("待收口");
+
+    // Project-scoped recent accepted memories filter project items by normalized cwd while keeping global items
+    const items: readonly MemoryItem[] = [
+      { id: "mA", scope: "project", projectCwd: "/research/proj-a/", title: "Proj A Mem", content: "A", updatedAt: 10 },
+      { id: "mB", scope: "project", projectCwd: "/research/proj-b", title: "Proj B Mem", content: "B", updatedAt: 20 },
+      { id: "mG", scope: "global", title: "Global Mem", content: "G", updatedAt: 30 },
+    ];
+    expect(selectRecentAcceptedMemories(items, [], 5, "/research/proj-a").map((m) => m.id)).toEqual(["mG", "mA"]);
+    expect(selectRecentAcceptedMemories(items, [], 5, "/research/proj-b/").map((m) => m.id)).toEqual(["mG", "mB"]);
+  });
 });

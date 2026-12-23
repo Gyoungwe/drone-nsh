@@ -54,8 +54,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   const isPhoneViewport = () => windowSize().width <= MOBILE_VIEWPORT_MAX_WIDTH;
 
   const pendingProposalsCount = () =>
-    app.memoryProposals().filter((p) => p.status === "pending").length +
-    app.knowledgeProposals().filter((p) => p.status === "pending").length;
+    app.memoryProposals().filter((p) => !p.status || p.status === "pending").length +
+    app.knowledgeProposals().filter((p) => !p.status || p.status === "pending").length;
 
   const stageWidth = () => {
     const w = windowSize().width;
@@ -237,7 +237,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           onNewSession={() => { void app.createNewSession(); }}
           onNewSessionInProject={(cwd) => { void app.createNewSessionInProject(cwd); }}
           onSelectSession={(id) => { app.focusSession(id); windowRouting.revealSession(id); }}
-          onSelectSessionTab={(id) => { app.openSession(id, { keepRoute: app.route() !== "conversation" }); app.focusSession(id); }}
+          onSelectSessionTab={(id) => { const ok = app.openSession(id, { keepRoute: app.route() !== "conversation" }); if (ok) app.focusSession(id); return ok; }}
           onFocusDockSession={app.focusSession} onClearFocusedSession={() => app.focusSession(null)}
           onArchiveSession={(id) => { void app.archiveSession(id); }}
           onRenameSession={(id, title) => { void app.renameSession(id, title); }}
@@ -252,7 +252,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           onMentionFile={linkage.handleMentionFile} client={app.client()}
           onCompactContext={inspectorTargetSessionId(app.focusedSessionId(), app.activeSessionId()) ? handleCompactContext : undefined}
           compactingContext={compactingContext()} linkedNotes={linkage.linkedNotes()}
-          matchedMemories={app.memoryItems()} linkedPapers={linkage.linkedPapers()}
+          matchedMemories={app.memoryItems()} memoryItems={app.memoryItems()} linkedPapers={linkage.linkedPapers()}
           onSelectLink={windowRouting.revealInspectorLink}
           computeHosts={app.hosts()} computeJobs={app.jobs()} onOpenGlobalCompute={() => app.openSquadron("compute")}
           onSendJobToAssistant={linkage.handleSendJobToAssistant} showLegacyMemory={false}
@@ -364,7 +364,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         onClose={() => quickCaptureOpen.set(false)}
         onSavedToKnowledge={(notePath) => { app.knowledgeRevision.update((n) => n + 1); app.knowledgeFocusPath.set(notePath); }}
         onAskInBackground={async (prompt) => {
-          await app.createNewSession({ title: prompt.length > 42 ? `${prompt.slice(0, 42)}…` : prompt, initialPrompt: prompt });
+          await app.createNewSession({ title: prompt.length > 42 ? `${prompt.slice(0, 42)}…` : prompt, initialPrompt: prompt, background: true });
         }}
         onFocusMainWindow={() => app.setRoute("conversation")}
       />

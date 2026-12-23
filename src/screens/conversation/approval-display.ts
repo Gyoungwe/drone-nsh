@@ -26,6 +26,8 @@ export interface ApprovalDisplayModel {
   readonly secondaryCommandLabel?: string;
   readonly isCollapsible: boolean;
   readonly preferWideDialog: boolean;
+  readonly hasHiddenChars?: boolean;
+  readonly hostUnresolved?: boolean;
 }
 
 /**
@@ -53,23 +55,23 @@ const SHORT_TITLE_MAX_LEN = 88;
 const LONG_SINGLE_LINE_CHARS = 120;
 
 const UNRESOLVED_HOST_RE = /^unresolved target\b/i;
-const SSH_ROUTINE_KEY_RE = /^ssh:(.+):routine$/i;
+const SSH_ROUTINE_KEY_RE = /^ssh:([^\s#;&|`$()<>'"]+):routine$/i;
 const SSH_PREFIX_RE = /^ssh:(?: ?|\r?\n)/i;
 const SHELL_PREFIX_RE = /^(?:bash|sh|shell):(?: ?|\r?\n)/i;
-const BOT_PREFIX_RE = /^\[([^\[\]\r\n]{1,48})\]\s+/;
+const BOT_PREFIX_RE = /^\[([^\s[\]\r\n](?:[^[\]\r\n]{0,46}[^\s[\]\r\n])?)\]\s+/;
 const PATH_LIKE_RE = /^(?:~\/|\/|[A-Za-z]:\\|\.\.?\/)\S+$/;
 const SHELL_SYNTAX_RE =
-  /(?:;\s|\s&&\s|\s\|\|\s|\s\|\s|\$\(|`|>\/dev\/null|(?:^|[\s;&|(])(?:if|for|while|command\s+-v|printf|awk|sed|grep|rm|mv|cp|chmod|chown|sudo|curl|wget|ssh|scp|rsync|sbatch|qsub|conda|mamba|python3?|bash|sh)(?=\s|$))/;
+  /(?:;|&&|\|\||\s\|\s|\$\(|`|>\/dev\/null|[<>]{1,2}\s*\S|(?:^|[\s;&|(])(?:if\s+[^;]+;\s*then|for\s+\w+\s+in\s|while\s+\S|command\s+-v|printf|awk|sed|grep|rm|mv|cp|chmod|chown|sudo|curl|wget|ssh|scp|rsync|sbatch|qsub|conda|mamba|python3?|bash|sh|dd|mkfs\S*|kill(?:all)?|pkill|nc|socat|eval|exec|node|perl|ruby)(?=\s|$)|(?:^|[\s;&|(])(?:\.\.?\/|\/(?:usr\/)?(?:s?bin)\/)\S)/;
+const HIDDEN_CONTROL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]|\r(?!\n)/;
 
 function asNonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  return value.trim() ? value : undefined;
+  return typeof value === "string" && value.trim() ? value : undefined;
 }
 
 function asTrimmed(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
-  return trimmed ? trimmed : undefined;
+  return trimmed || undefined;
 }
 
 function readMetaString(meta: Readonly<Record<string, unknown>> | undefined, ...keys: string[]): string | undefined {
@@ -82,8 +84,7 @@ function readMetaString(meta: Readonly<Record<string, unknown>> | undefined, ...
 }
 
 function countLines(text: string): number {
-  if (!text) return 0;
-  return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").length;
+  return text ? text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").length : 0;
 }
 
 function formatArgsBlock(args: unknown): string | undefined {
@@ -113,42 +114,33 @@ interface ParsedNotes {
  */
 function parseStructuredNotes(notes: string | undefined): ParsedNotes {
   if (!notes || !notes.trim()) return {};
-  const normalized = notes.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  const lines = normalized.split("\n");
   const result: ParsedNotes = {};
   const reasonLines: string[] = [];
+  let offset = 0;
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? "";
-    const cmdMatch = /^Command:( ?)(.*)$/i.exec(line);
+  while (offset <= notes.length) {
+    const lf = notes.indexOf("\n", offset);
+    const cr = notes.indexOf("\r", offset);
+    const isCr = cr !== -1 && (lf === -1 || cr < lf);
+    const end = isCr ? cr : lf !== -1 ? lf : notes.length;
+    const nextOffset = isCr ? (notes[cr + 1] === "\n" ? cr + 2 : cr + 1) : lf !== -1 ? lf + 1 : notes.length + 1;
+    const line = notes.slice(offset, end);
+    const cmdMatch = /^Command:( ?)/i.exec(line);
     if (cmdMatch) {
-      const firstLine = cmdMatch[2] ?? "";
-      const rest = lines.slice(i + 1);
-      const raw = rest.length > 0 ? (firstLine ? `${firstLine}\n${rest.join("\n")}` : rest.join("\n")) : firstLine;
+      const raw = notes.slice(offset + cmdMatch[0].length);
       if (raw.length > 0) result.command = raw;
       break;
     }
-    const hostMatch = /^Host:\s*(.+)$/i.exec(line);
-    if (hostMatch && !result.host) {
-      result.host = hostMatch[1]?.trim();
-      continue;
-    }
-    const cwdMatch = /^(?:Cwd|Working\s*Dir|Directory):\s*(.+)$/i.exec(line);
-    if (cwdMatch && !result.cwd) {
-      result.cwd = cwdMatch[1]?.trim();
-      continue;
-    }
-    const pathMatch = /^Path:\s*(.+)$/i.exec(line);
-    if (pathMatch && !result.path) {
-      result.path = pathMatch[1]?.trim();
-      continue;
-    }
-    const toolMatch = /^Tool:\s*(.+)$/i.exec(line);
-    if (toolMatch && !result.tool) {
-      result.tool = toolMatch[1]?.trim();
-      continue;
-    }
-    reasonLines.push(line);
+    const mHost = !result.host && /^Host:\s*(.+)$/i.exec(line);
+    const mCwd = !mHost && !result.cwd && /^(?:Cwd|Working\s*Dir|Directory):\s*(.+)$/i.exec(line);
+    const mPath = !mHost && !mCwd && !result.path && /^Path:\s*(.+)$/i.exec(line);
+    const mTool = !mHost && !mCwd && !mPath && !result.tool && /^Tool:\s*(.+)$/i.exec(line);
+    if (mHost) result.host = mHost[1]?.trim();
+    else if (mCwd) result.cwd = mCwd[1]?.trim();
+    else if (mPath) result.path = mPath[1]?.trim();
+    else if (mTool) result.tool = mTool[1]?.trim();
+    else reasonLines.push(line);
+    offset = nextOffset;
   }
 
   const reason = reasonLines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
@@ -186,10 +178,15 @@ function actionLabelFor(kind: ApprovalKind, isZh: boolean): string {
   }
 }
 
-function riskLabelFor(risk: PermissionRequest["risk"], isZh: boolean): string {
-  if (risk === "high") return isZh ? "高风险" : "High risk";
+function normalizeRisk(risk: PermissionRequest["risk"]): "high" | "medium" | "low" {
+  if (risk === "low" || risk === "medium") return risk;
+  return "high";
+}
+
+function riskLabelFor(risk: "high" | "medium" | "low", isZh: boolean): string {
+  if (risk === "low") return isZh ? "低风险" : "Low risk";
   if (risk === "medium") return isZh ? "中风险" : "Medium risk";
-  return isZh ? "低风险" : "Low risk";
+  return isZh ? "高风险" : "High risk";
 }
 
 function formatCodeLabel(kind: ApprovalKind, hasArgs: boolean, lineCount: number, charCount: number, isZh: boolean): string {
@@ -221,21 +218,30 @@ export function buildApprovalDisplay(request: ApprovalRequestInput, isZh = true)
   const metaRecord = request.metadata;
 
   const botName = asTrimmed(request.source?.botName) ?? readMetaString(metaRecord, "botName", "source") ?? prefixBot;
-  const routineMatch = SSH_ROUTINE_KEY_RE.exec(subjectNoBot.trim());
+  const routineMatch =
+    request.sessionScope === "ssh-host-routine" ? SSH_ROUTINE_KEY_RE.exec(subjectNoBot.trim()) : null;
   const rawHost =
     asTrimmed(request.host) ??
     readMetaString(metaRecord, "host", "sshHost", "target") ??
     parsed.host ??
     (routineMatch?.[1]?.trim() || undefined);
-  const hostUnresolved = Boolean(rawHost && UNRESOLVED_HOST_RE.test(rawHost));
-  const displayHost = hostUnresolved
-    ? (isZh ? "未解析主机（仅本次允许）" : "Unresolved target (one-time only)")
-    : rawHost;
+  const hostConflict = Boolean(parsed.host && rawHost && parsed.host !== rawHost);
+  const hostUnresolved = Boolean(
+    (rawHost && UNRESOLVED_HOST_RE.test(rawHost)) || (parsed.host && UNRESOLVED_HOST_RE.test(parsed.host)),
+  );
+  const displayHost = hostConflict
+    ? `${rawHost} (${isZh ? "备注" : "notes"}: ${parsed.host})`
+    : hostUnresolved
+      ? (isZh ? "未解析主机（仅本次允许）" : "Unresolved target (one-time only)")
+      : rawHost;
   const cleanHostForTitle = rawHost && !hostUnresolved ? rawHost : undefined;
 
   const cwd = asTrimmed(request.cwd) ?? readMetaString(metaRecord, "cwd", "workingDirectory", "workdir") ?? parsed.cwd;
+  const cwdConflict = Boolean(parsed.cwd && cwd && parsed.cwd !== cwd);
   const filePath = asTrimmed(request.path) ?? readMetaString(metaRecord, "path", "filePath") ?? parsed.path;
+  const pathConflict = Boolean(parsed.path && filePath && parsed.path !== filePath);
   const tool = asTrimmed(request.toolName) ?? asTrimmed(request.tool) ?? readMetaString(metaRecord, "tool", "toolName") ?? parsed.tool;
+  const toolConflict = Boolean(parsed.tool && tool && parsed.tool !== tool);
 
   const hasSshPrefix = SSH_PREFIX_RE.test(subjectNoBot);
   const hasShellPrefix = SHELL_PREFIX_RE.test(subjectNoBot);
@@ -262,41 +268,8 @@ export function buildApprovalDisplay(request: ApprovalRequestInput, isZh = true)
   const notesCommand = asNonEmptyString(parsed.command);
   const subjectIsCommand =
     !routineMatch &&
-    (hasSshPrefix || hasShellPrefix || ((kind === "ssh" || kind === "command") && looksLikeScript(strippedSubject)));
-
-  const argsBlock = formatArgsBlock(request.args);
-  let command: string | undefined;
-  let secondaryCommand: string | undefined;
-  let hasArgsBlock = false;
-
-  const candidates = [explicitCommand, subjectIsCommand ? strippedSubject : undefined, notesCommand].filter(
-    (item): item is string => Boolean(item && item.length > 0),
-  );
-  if (candidates.length > 0) {
-    command = candidates[0];
-    const secondaryParts: string[] = [];
-    for (const candidate of candidates.slice(1)) {
-      if (candidate.trim() === command!.trim()) {
-        if (candidate.length > command!.length) command = candidate;
-      } else if (!secondaryParts.some((part) => part.trim() === candidate.trim())) {
-        // Security redline: never drop any differing executable payload.
-        secondaryParts.push(candidate);
-      }
-    }
-    if (secondaryParts.length > 0) secondaryCommand = secondaryParts.join("\n\n");
-  } else if (kind === "path" && !isSingleLineShort(strippedSubject) && strippedSubject.trim()) {
-    command = strippedSubject;
-  } else if (kind === "other" || kind === "tool" || kind === "bot-definition" || kind === "sbatch_submit" || kind === "project_trust") {
-    if (looksLikeScript(strippedSubject) && strippedSubject.trim().length > SHORT_TITLE_MAX_LEN) {
-      command = strippedSubject;
-    } else if (argsBlock) {
-      command = argsBlock;
-      hasArgsBlock = true;
-    }
-  } else if (argsBlock) {
-    command = argsBlock;
-    hasArgsBlock = true;
-  }
+    Boolean(strippedSubject.trim()) &&
+    (hasSshPrefix || hasShellPrefix || kind === "ssh" || kind === "command");
 
   let resolvedPath = filePath;
   if (kind === "path" && !resolvedPath && isSingleLineShort(strippedSubject) && PATH_LIKE_RE.test(strippedSubject.trim())) {
@@ -309,6 +282,43 @@ export function buildApprovalDisplay(request: ApprovalRequestInput, isZh = true)
     (!routineMatch && !subjectIsCommand && !looksLikeScript(strippedSubject) && isSingleLineShort(strippedSubject.trim()) && !(kind === "path" && resolvedPath === strippedSubject.trim())
       ? strippedSubject.trim()
       : undefined);
+
+  const argsBlock = formatArgsBlock(request.args);
+  let command: string | undefined;
+  let secondaryCommand: string | undefined;
+  let hasArgsBlock = false;
+  const secondaryParts: string[] = [];
+  const pushSecondary = (part: string) => {
+    if (command && part.trim() === command.trim()) {
+      if (part.length > command.length) command = part;
+      return;
+    }
+    if (!secondaryParts.some((item) => item.trim() === part.trim())) secondaryParts.push(part);
+  };
+
+  const candidates = [explicitCommand, subjectIsCommand ? strippedSubject : undefined, notesCommand].filter(
+    (item): item is string => Boolean(item && item.length > 0),
+  );
+  if (candidates.length > 0) {
+    command = candidates[0];
+    for (const candidate of candidates.slice(1)) pushSecondary(candidate);
+  } else if (
+    !routineMatch &&
+    strippedSubject.trim() &&
+    strippedSubject.trim() !== shortSummary &&
+    !(kind === "path" && resolvedPath === strippedSubject.trim())
+  ) {
+    command = strippedSubject;
+  }
+  if (argsBlock) {
+    if (!command) {
+      command = argsBlock;
+      hasArgsBlock = true;
+    } else {
+      pushSecondary(argsBlock);
+    }
+  }
+  if (secondaryParts.length > 0) secondaryCommand = secondaryParts.join("\n\n");
 
   let title: string;
   if (kind === "ssh" && (request.sessionScope === "ssh-host-routine" || routineMatch)) {
@@ -332,10 +342,10 @@ export function buildApprovalDisplay(request: ApprovalRequestInput, isZh = true)
   }
 
   const meta: ApprovalMetaItem[] = [];
-  if (displayHost) meta.push({ key: "host", label: isZh ? "目标主机" : "Host", value: displayHost, mono: !hostUnresolved, warn: hostUnresolved });
-  if (cwd) meta.push({ key: "cwd", label: isZh ? "工作目录" : "Directory", value: cwd, mono: true });
-  if (resolvedPath) meta.push({ key: "path", label: isZh ? "文件路径" : "Path", value: resolvedPath, mono: true });
-  if (tool) meta.push({ key: "tool", label: isZh ? "工具" : "Tool", value: tool, mono: true });
+  if (displayHost) meta.push({ key: "host", label: isZh ? "目标主机" : "Host", value: displayHost, mono: !hostUnresolved && !hostConflict, warn: hostUnresolved || hostConflict });
+  if (cwd) meta.push({ key: "cwd", label: isZh ? "工作目录" : "Directory", value: cwdConflict ? `${cwd} (${isZh ? "备注" : "notes"}: ${parsed.cwd})` : cwd, mono: true, warn: cwdConflict });
+  if (resolvedPath) meta.push({ key: "path", label: isZh ? "文件路径" : "Path", value: pathConflict ? `${resolvedPath} (${isZh ? "备注" : "notes"}: ${parsed.path})` : resolvedPath, mono: true, warn: pathConflict });
+  if (tool) meta.push({ key: "tool", label: isZh ? "工具" : "Tool", value: toolConflict ? `${tool} (${isZh ? "备注" : "notes"}: ${parsed.tool})` : tool, mono: true, warn: toolConflict });
   if (botName) meta.push({ key: "source", label: isZh ? "来源" : "Source", value: botName });
 
   const reasonParts = [asTrimmed(request.reason), asTrimmed(request.detail), parsed.reason].filter(
@@ -350,6 +360,11 @@ export function buildApprovalDisplay(request: ApprovalRequestInput, isZh = true)
   const secondaryCommandLabel = secondaryCommand
     ? (isZh ? `补充待审内容 · ${countLines(secondaryCommand)} 行` : `Additional command · ${countLines(secondaryCommand)} lines`)
     : undefined;
+  const riskTone = normalizeRisk(request.risk);
+  const hasHiddenChars = Boolean(
+    (command && HIDDEN_CONTROL_RE.test(command)) ||
+    (secondaryCommand && HIDDEN_CONTROL_RE.test(secondaryCommand)),
+  );
 
   const scopeBadge = request.sessionScope === "ssh-host-routine"
     ? (isZh ? "本会话主机范围" : "Host routine scope")
@@ -359,8 +374,8 @@ export function buildApprovalDisplay(request: ApprovalRequestInput, isZh = true)
     kind,
     title,
     actionLabel: actionLabelFor(kind, isZh),
-    riskLabel: riskLabelFor(request.risk, isZh),
-    riskTone: request.risk,
+    riskLabel: riskLabelFor(riskTone, isZh),
+    riskTone,
     scopeBadge,
     meta,
     reason,
@@ -371,5 +386,7 @@ export function buildApprovalDisplay(request: ApprovalRequestInput, isZh = true)
     secondaryCommandLabel,
     isCollapsible: commandLines > COLLAPSE_LINE_THRESHOLD,
     preferWideDialog: Boolean(command) && (kind === "ssh" || kind === "command" || commandLines >= 4 || (command?.length ?? 0) > SHORT_TITLE_MAX_LEN),
+    hasHiddenChars,
+    hostUnresolved,
   };
 }

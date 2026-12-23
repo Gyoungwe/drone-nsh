@@ -217,11 +217,15 @@ export function DockTabItem(props: {
   const effectivePanels = () => (props.groupPanels.length > 0 ? props.groupPanels : [props.tab.panel]);
   const variant = () => resolveDockTabVariant(effectivePanels());
   const groupFocused = () => isDockGroupFocused(effectivePanels(), props.groupFocused);
+  let closedByClick = false;
   return (
     <View
       onLayout={(e) => props.onMeasureWidth?.(e.bounds.size.width)}
-      onFocusIn={() => setFocusedDockPanelKey(props.tab.panel)}
-      onMouseUp={(e) => { if (e.button !== "right") setFocusedDockPanelKey(props.tab.panel); }}
+      onFocusIn={() => { if (!closedByClick) setFocusedDockPanelKey(props.tab.panel); }}
+      onMouseUp={(e) => {
+        if (closedByClick) { closedByClick = false; return; }
+        if (e.button !== "right") setFocusedDockPanelKey(props.tab.panel);
+      }}
       style={{ flexDirection: "row", alignItems: "center" }}
     >
       <ContextMenu
@@ -240,7 +244,11 @@ export function DockTabItem(props: {
             selected={props.tab.active}
             closable={closable()}
             closeLabel={props.menuActions.isZh ? "关闭面板" : "Close panel"}
-            onClose={() => props.menuActions.onClosePanel(props.tab.panel)}
+            onClose={() => {
+              closedByClick = true;
+              clearFocusedDockPanelKey(props.tab.panel);
+              props.menuActions.onClosePanel(props.tab.panel);
+            }}
             dividerBefore={dividerBeforeTab(props.groupPanels, index(), props.route)}
           />
         }

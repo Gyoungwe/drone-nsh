@@ -47,9 +47,10 @@ export interface PaneTabCapsuleProps {
  */
 export function PaneTabCapsule(props: PaneTabCapsuleProps) {
   const hovered = signal(false);
+  const closeFocused = signal(false);
   const variant = (): PaneTabVariant => props.variant ?? "capsule";
   const isDock = () => variant() !== "capsule";
-  const showClose = () => props.closable && hovered();
+  const showClose = () => props.closable && (hovered() || closeFocused());
 
   const dockSpec = () => {
     const v = variant();
@@ -152,6 +153,8 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
             testID={props.closeTestID}
             accessibilityLabel={props.closeLabel}
             onPress={() => props.onClose?.()}
+            onFocusIn={() => closeFocused.set(true)}
+            onFocusOut={() => closeFocused.set(false)}
             focusVisibleStyle={focusRingStyle({ offset: 1 })}
             style={{
               width: DOCK_TAB_CLOSE_SLOT_WIDTH,

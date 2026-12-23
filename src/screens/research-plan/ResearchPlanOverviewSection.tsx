@@ -48,15 +48,20 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
   const narrow = () => props.compact === true || measuredNarrow() === true;
   const stepPitch = () => (narrow() ? 82 : 66);
 
-  const reconciled = () => reconcilePlanDisplayStatus({ ...props.plan, tickets: props.tickets });
+  const reconciled = () => reconcilePlanDisplayStatus({ ...props.plan, tickets: props.tickets, members: props.members });
   const viewTickets = () => reconciled().plan.tickets;
+  const viewMembers = () => reconciled().plan.members ?? props.members;
   const isSettled = () => reconciled().displayStatus === "settled";
+  const isTerminalOrBlocked = () => {
+    const s = reconciled().displayStatus;
+    return s === "failed" || s === "blocked" || s === "completed";
+  };
   const posts = () => props.plan.boardPosts ?? [];
   const openTickets = () => viewTickets().filter(isOpenStep);
   const isAlert = (ticket: ResearchTicketSnapshot): boolean => {
     if (ticket.status === "blocked" || ticket.status === "failed") return true;
     const owner = normalizeMemberId(ticket.assigneeBotId);
-    return Boolean(owner) && props.members.some((m) => normalizeMemberId(m.memberId) === owner && m.status === "failed");
+    return Boolean(owner) && viewMembers().some((m) => normalizeMemberId(m.memberId) === owner && m.status === "failed");
   };
 
   const activeStepIndex = () => {
@@ -67,7 +72,7 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
   };
   const doneCount = () => viewTickets().filter((t) => isDone(t.status)).length;
   const inReviewCount = () => openTickets().filter(isInReviewStep).length;
-  const workingMembersCount = () => props.members.filter((m) => m.status === "working").length;
+  const workingMembersCount = () => viewMembers().filter((m) => m.status === "working").length;
 
   const pinnedParamCards = () =>
     viewTickets().filter((t) => !isBlindDraftIsolated(t) && Boolean(t.pendingParamCard) && !isDone(t.status));
@@ -98,8 +103,14 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
         ? `共 ${total} 项步骤 · ${done} 项已完成 · 成员已结束，待收口`
         : `${done} of ${total} steps completed · members ended, awaiting closure`;
     }
-    if (isZh()) return `共 ${total} 项步骤 · ${done} 项已完成${active > 0 ? ` · ${active} 项正在推进` : ""}`;
-    return `${done} of ${total} steps completed${active > 0 ? ` · ${active} active` : ""}`;
+    const openSuffix =
+      active > 0
+        ? isTerminalOrBlocked()
+          ? isZh() ? ` · ${active} 项待处理` : ` · ${active} open`
+          : isZh() ? ` · ${active} 项正在推进` : ` · ${active} active`
+        : "";
+    if (isZh()) return `共 ${total} 项步骤 · ${done} 项已完成${openSuffix}`;
+    return `${done} of ${total} steps completed${openSuffix}`;
   };
 
   const subtitleFor = (ticket: ResearchTicketSnapshot): string => {
@@ -108,7 +119,7 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
       if (!isRunningStep(ticket) || isAlert(ticket)) return status;
       return isZh() ? "独立核验进行中，全部完成后自动公开结果。" : "Independent verification in progress; revealed upon completion.";
     }
-    const detail = stepSubtitle(ticket, posts(), props.members);
+    const detail = stepSubtitle(ticket, posts(), viewMembers());
     return detail ? truncateText(`${status} · ${detail}`, 180) : status;
   };
 

@@ -91,18 +91,19 @@ export function routeSessionSelection(opts: {
   readonly sessions: readonly SessionSummary[];
   readonly compact: boolean;
   readonly onSelectSession: (sessionId: string) => void;
-  readonly onSelectSessionTab?: (sessionId: string) => void;
+  readonly onSelectSessionTab?: (sessionId: string) => boolean | void;
   readonly onCloseMobileSheet?: () => void;
 }): void {
-  if (!opts.compact && hasPanelRenderer()) {
+  if (!opts.compact && hasPanelRenderer() && !opts.sessionId.startsWith("optimistic-")) {
     const owner = opts.registry.ownerOf(`session:${opts.sessionId}`);
     if (owner && owner !== "main") {
       opts.onSelectSession(opts.sessionId);
       return;
     }
     const found = opts.sessions.find((s) => s.id === opts.sessionId);
-    if (opts.onSelectSessionTab) opts.onSelectSessionTab(opts.sessionId);
-    else opts.onSelectSession(opts.sessionId);
+    if (opts.onSelectSessionTab) {
+      if (opts.onSelectSessionTab(opts.sessionId) === false) return;
+    } else opts.onSelectSession(opts.sessionId);
     openSessionTabInMain(opts.registry, opts.sessionId, sessionTitle(found?.title ?? ""));
     return;
   }
@@ -153,7 +154,7 @@ export function pruneCrossProjectSessionTabs(
     for (const key of collectLayoutPanelKeys(registry.mainLayout())) {
       if (!key.startsWith("session:")) continue;
       const sid = key.slice("session:".length);
-      if (!sid.startsWith("optimistic-") && !allowed.has(sid)) {
+      if (!allowed.has(sid)) {
         registry.closePanel(key);
         closed += 1;
       }
@@ -187,7 +188,7 @@ export function bindSessionTabPruning(
       for (const key of registry.panelOwnerMap().keys()) {
         if (!key.startsWith("session:")) continue;
         const sid = key.slice("session:".length);
-        if (!sid.startsWith("optimistic-") && !alive.has(sid)) toClose.push(key);
+        if (!alive.has(sid)) toClose.push(key);
       }
       if (toClose.length === 0) return;
       batch(() => {

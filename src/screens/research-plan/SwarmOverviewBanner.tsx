@@ -22,6 +22,7 @@ function overallTone(state: SwarmOverallState): StatusTone {
   if (state === "completed") return "ok";
   if (state === "blocked") return "err";
   if (state === "awaiting_confirmation") return "warn";
+  if (state === "settled") return "idle";
   return "working";
 }
 

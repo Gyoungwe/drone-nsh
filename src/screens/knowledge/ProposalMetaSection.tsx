@@ -1,5 +1,6 @@
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { isSameProjectScope } from "../../app/job-project-scope";
 import type { MemoryProposal, ProjectSpace } from "../../client/types";
 import { language } from "../../i18n";
 import { MetaTag } from "../../primitives";
@@ -30,7 +31,7 @@ export function resolveProjectName(
 ): string | null {
   const trimmed = cwd?.trim();
   if (!trimmed) return null;
-  const match = projects.find((p) => p.cwd.trim() === trimmed);
+  const match = projects.find((p) => isSameProjectScope(p.cwd, trimmed) || p.cwd.trim() === trimmed);
   return match?.name ?? basenameFromPath(trimmed);
 }
 
