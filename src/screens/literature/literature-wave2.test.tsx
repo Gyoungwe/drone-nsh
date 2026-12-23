@@ -52,10 +52,14 @@ describe("LiteratureScreen Wave 2-C island bridging & 0-idle WebView redline", (
     await app.press("id:lit-row-lit-001");
     await app.waitFor("id:lit-open-preview-btn");
 
-    // 1. Dual Ask Drone session buttons pass mode, PDF path, DOI
+    // 1. Dual Ask Drone session buttons inside ⋯ overflow menu pass mode, PDF path, DOI
+    await app.press("id:lit-detail-more-trigger");
+    await app.waitFor("id:lit-ask-current-session-btn");
     await app.press("id:lit-ask-current-session-btn");
     await app.waitUntil(() => app.texts().some((t) => t.startsWith("ask:current|lit-001|")));
 
+    await app.press("id:lit-detail-more-trigger");
+    await app.waitFor("id:lit-ask-new-session-btn");
     await app.press("id:lit-ask-new-session-btn");
     await app.waitUntil(() => app.texts().some((t) => t.startsWith("ask:new|lit-001|")));
 

@@ -17,12 +17,16 @@ import { cleanLiteratureTitle } from "./text-clean";
 
 export type YearSortDirection = "desc" | "asc";
 
+export const LIT_TITLE_MIN_WIDTH = 180;
+
 export interface LiteratureTableProps {
   records: readonly LiteratureRecord[];
   selectedId: string | null;
   yearSort: YearSortDirection;
   /** Compact mode for narrow/medium stage widths (merges authors+journal under title, zero clipping). */
   compact?: boolean;
+  /** Available table width in px for clamping non-title columns so title never clips. */
+  tableWidth?: number;
   /** Show checkboxes for batch operations. */
   selectionMode?: boolean;
   checkedIds?: ReadonlySet<string>;
@@ -35,6 +39,74 @@ export interface LiteratureTableProps {
   onClearFilters?: () => void;
   onOnlineImport?: (query: string) => void;
   testID?: string;
+}
+
+/**
+ * Build strictly clamped DataTable columns for the literature list:
+ * - Every column sets `movable: false` + explicit `minWidth` & `maxWidth`.
+ * - Title always keeps `minWidth >= 180px`, and non-title `maxWidth` sum is bounded
+ *   against `tableWidth - 180` so dragging any column can never push Title off-screen.
+ */
+export function buildLiteratureTableColumns(opts: {
+  readonly compact?: boolean;
+  readonly selectionMode?: boolean;
+  readonly tableWidth?: number;
+}): DataTableColumn[] {
+  const selectWidth = opts.selectionMode ? 34 : 0;
+  const checkCol: DataTableColumn[] = opts.selectionMode
+    ? [{ key: "select", title: "", width: 34, minWidth: 34, maxWidth: 34, resizable: false, movable: false }]
+    : [];
+
+  const nonTitleRaw: DataTableColumn[] = opts.compact
+    ? [
+        { key: "year", title: lt("lit.colYear"), width: 72, minWidth: 64, maxWidth: 92, align: "end", sortable: true, resizable: true, movable: false },
+        { key: "verification", title: lt("lit.colStatus"), width: 78, minWidth: 70, maxWidth: 108, sortable: true, resizable: true, movable: false },
+      ]
+    : [
+        { key: "authors", title: lt("lit.colAuthors"), width: 110, minWidth: 80, maxWidth: 168, grow: 1, sortable: true, resizable: true, movable: false },
+        { key: "journal", title: lt("lit.colJournal"), width: 112, minWidth: 80, maxWidth: 176, grow: 1, sortable: true, resizable: true, movable: false },
+        { key: "year", title: lt("lit.colYear"), width: 66, minWidth: 60, maxWidth: 88, align: "end", sortable: true, resizable: true, movable: false },
+        { key: "verification", title: lt("lit.colStatus"), width: 80, minWidth: 72, maxWidth: 104, sortable: true, resizable: true, movable: false },
+      ];
+
+  const minSum = nonTitleRaw.reduce((acc, c) => acc + (c.minWidth ?? 60), 0);
+  const maxSum = nonTitleRaw.reduce((acc, c) => acc + (c.maxWidth ?? c.width ?? 100), 0);
+  const budget =
+    typeof opts.tableWidth === "number" && Number.isFinite(opts.tableWidth) && opts.tableWidth > 0
+      ? Math.max(minSum, Math.floor(opts.tableWidth - LIT_TITLE_MIN_WIDTH - selectWidth))
+      : maxSum;
+
+  const nonTitle =
+    maxSum > budget && maxSum > minSum
+      ? nonTitleRaw.map((c) => {
+          const minW = c.minWidth ?? 60;
+          const maxW = c.maxWidth ?? minW;
+          const ratio = (budget - minSum) / (maxSum - minSum);
+          const clampedMax = Math.max(minW, Math.floor(minW + (maxW - minW) * ratio));
+          return { ...c, maxWidth: clampedMax, width: Math.min(c.width ?? minW, clampedMax) };
+        })
+      : nonTitleRaw;
+
+  const titleMax =
+    typeof opts.tableWidth === "number" && Number.isFinite(opts.tableWidth) && opts.tableWidth > 0
+      ? Math.max(LIT_TITLE_MIN_WIDTH, Math.floor(opts.tableWidth - selectWidth - minSum))
+      : opts.compact
+        ? 460
+        : 520;
+
+  const titleCol: DataTableColumn = {
+    key: "title",
+    title: lt("lit.colTitle"),
+    width: Math.min(opts.compact ? 220 : 230, titleMax),
+    minWidth: LIT_TITLE_MIN_WIDTH,
+    maxWidth: titleMax,
+    grow: opts.compact ? 3 : 2.6,
+    sortable: true,
+    resizable: true,
+    movable: false,
+  };
+
+  return [...checkCol, titleCol, ...nonTitle];
 }
 
 export function verificationTone(status: LiteratureRecord["verification"]): StatusTone {
@@ -104,29 +176,12 @@ export function LiteratureTable(props: LiteratureTableProps) {
     return s && s.key !== "year" ? sortLiteratureRecords(props.records, s) : [...props.records];
   });
 
-  const columns = (): DataTableColumn[] => {
-    const checkCol: DataTableColumn[] = props.selectionMode
-      ? [{ key: "select", title: "", width: 34, minWidth: 34, resizable: false }]
-      : [];
-
-    if (props.compact) {
-      return [
-        ...checkCol,
-        { key: "title", title: lt("lit.colTitle"), width: 220, minWidth: 150, grow: 3, sortable: true, resizable: true },
-        { key: "year", title: lt("lit.colYear"), width: 74, minWidth: 70, align: "end", sortable: true, resizable: true },
-        { key: "verification", title: lt("lit.colStatus"), width: 78, minWidth: 74, sortable: true, resizable: true },
-      ];
-    }
-
-    return [
-      ...checkCol,
-      { key: "title", title: lt("lit.colTitle"), width: 210, minWidth: 150, grow: 2.4, sortable: true, resizable: true },
-      { key: "authors", title: lt("lit.colAuthors"), width: 110, minWidth: 80, grow: 1, sortable: true, resizable: true },
-      { key: "journal", title: lt("lit.colJournal"), width: 112, minWidth: 80, grow: 1, sortable: true, resizable: true },
-      { key: "year", title: lt("lit.colYear"), width: 66, minWidth: 62, align: "end", sortable: true, resizable: true },
-      { key: "verification", title: lt("lit.colStatus"), width: 80, minWidth: 74, sortable: true, resizable: true },
-    ];
-  };
+  const columns = (): DataTableColumn[] =>
+    buildLiteratureTableColumns({
+      compact: props.compact,
+      selectionMode: props.selectionMode,
+      tableWidth: props.tableWidth,
+    });
 
   const selectedRowIndex = (): number | null => {
     if (!props.selectedId) return null;
@@ -166,6 +221,7 @@ export function LiteratureTable(props: LiteratureTableProps) {
         headerHeight={34}
         stripe={false}
         resizableColumns={true}
+        movableColumns={false}
         rowSelectable={true}
         columnSelectable={false}
         classes={{ headerCell: "px-2" }}
@@ -216,14 +272,7 @@ export function LiteratureTable(props: LiteratureTableProps) {
           if (cell.key === "select") {
             const checked = Boolean(props.checkedIds?.has(rec.id));
             return (
-              <View
-                style={{
-                  flex: 1,
-                  justifyContent: "center",
-                  alignItems: "center",
-                  backgroundColor: rowBg,
-                }}
-              >
+              <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: rowBg }}>
                 <Checkbox
                   testID={`lit-check-${rec.id}`}
                   size="sm"
@@ -237,16 +286,7 @@ export function LiteratureTable(props: LiteratureTableProps) {
 
           if (cell.key === "verification") {
             return (
-              <View
-                testID={`lit-status-${rec.id}`}
-                {...dragProps}
-                style={{
-                  flex: 1,
-                  justifyContent: "center",
-                  paddingHorizontal: 6,
-                  backgroundColor: rowBg,
-                }}
-              >
+              <View testID={`lit-status-${rec.id}`} {...dragProps} style={{ flex: 1, justifyContent: "center", paddingHorizontal: 6, backgroundColor: rowBg }}>
                 <StatusChip tone={verificationTone(rec.verification)}>
                   {verificationLabel(rec.verification)}
                 </StatusChip>
@@ -256,25 +296,8 @@ export function LiteratureTable(props: LiteratureTableProps) {
 
           if (cell.key === "year") {
             return (
-              <View
-                testID={`lit-year-${rec.id}`}
-                {...dragProps}
-                style={{
-                  flex: 1,
-                  justifyContent: "center",
-                  alignItems: "flex-end",
-                  paddingHorizontal: 6,
-                  backgroundColor: rowBg,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: TYPOGRAPHY.fontSize.sm,
-                    fontWeight: isSelected ? "700" : "600",
-                    fontVariant: [...TYPOGRAPHY.tabularNums],
-                    color: palette().ink,
-                  }}
-                >
+              <View testID={`lit-year-${rec.id}`} {...dragProps} style={{ flex: 1, justifyContent: "center", alignItems: "flex-end", paddingHorizontal: 6, backgroundColor: rowBg }}>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: isSelected ? "700" : "600", fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().ink }}>
                   {formatPaperYear(rec.year)}
                 </Text>
               </View>
@@ -283,46 +306,14 @@ export function LiteratureTable(props: LiteratureTableProps) {
 
           if (cell.key === "title") {
             return (
-              <View
-                testID={`lit-row-${rec.id}`}
-                {...dragProps}
-                style={{
-                  flex: 1,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  backgroundColor: rowBg,
-                }}
-              >
-                {/* Left warm-accent hairline mark on selected row */}
-                <View
-                  style={{
-                    width: 2,
-                    height: "100%",
-                    backgroundColor: isSelected ? palette().accent : "transparent",
-                  }}
-                />
+              <View testID={`lit-row-${rec.id}`} {...dragProps} style={{ flex: 1, flexDirection: "row", alignItems: "center", backgroundColor: rowBg }}>
+                <View style={{ width: 2, height: "100%", backgroundColor: isSelected ? palette().accent : "transparent" }} />
                 <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: 8, gap: 2, minWidth: 0 }}>
-                  <Text
-                    style={{
-                      fontSize: TYPOGRAPHY.fontSize.sm,
-                      fontWeight: isSelected ? "600" : "500",
-                      color: palette().ink,
-                      numberOfLines: 1,
-                      textOverflow: "ellipsis",
-                    }}
-                  >
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: isSelected ? "600" : "500", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                     {cleanLiteratureTitle(rec.title)}
                   </Text>
                   <If when={Boolean(props.compact)}>
-                    <Text
-                      testID={`lit-compact-sub-${rec.id}`}
-                      style={{
-                        fontSize: TYPOGRAPHY.fontSize.xs,
-                        color: palette().inkMuted,
-                        numberOfLines: 1,
-                        textOverflow: "ellipsis",
-                      }}
-                    >
+                    <Text testID={`lit-compact-sub-${rec.id}`} style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, numberOfLines: 1, textOverflow: "ellipsis" }}>
                       {`${rec.authors} · ${rec.journal}`}
                     </Text>
                   </If>
@@ -332,23 +323,8 @@ export function LiteratureTable(props: LiteratureTableProps) {
           }
 
           return (
-            <View
-              {...dragProps}
-              style={{
-                flex: 1,
-                justifyContent: "center",
-                paddingHorizontal: 8,
-                backgroundColor: rowBg,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: TYPOGRAPHY.fontSize.xs,
-                  color: cell.key === "doi" ? palette().inkSubtle : palette().inkMuted,
-                  numberOfLines: 1,
-                  textOverflow: "ellipsis",
-                }}
-              >
+            <View {...dragProps} style={{ flex: 1, justifyContent: "center", paddingHorizontal: 8, backgroundColor: rowBg }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: cell.key === "doi" ? palette().inkSubtle : palette().inkMuted, numberOfLines: 1, textOverflow: "ellipsis" }}>
                 {cell.text}
               </Text>
             </View>

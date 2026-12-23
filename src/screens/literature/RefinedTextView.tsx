@@ -1,11 +1,19 @@
 import { Image, Scroll, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import type { LiteratureAnnotation, LiteratureRecord } from "../../client";
 import { language } from "../../i18n";
 import { MetaTag, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { EDITORIAL_MONO_FONT } from "../../theme/editorial-markdown";
+import {
+  EDITORIAL_MONO_FONT,
+  editorialSansFont,
+  editorialSerifFont,
+} from "../../theme/editorial-markdown";
 import { ANNOTATION_COLOR_STYLE } from "./annotations";
+import {
+  ReaderTypographyPopover,
+  readerTypographyPrefs,
+  resolveReaderTypographyMetrics,
+} from "./ReaderTypographyPopover";
 import {
   buildStructuredRefinedBlocks,
   type PageFigureInput,
@@ -32,18 +40,10 @@ export interface RefinedTextViewProps {
   testID?: string;
 }
 
-const FONT_SCALE: Record<
-  RefinedFontSize,
-  { body: number; line: number; h1: number; h2: number; h3: number; code: number }
-> = {
-  sm: { body: 13, line: 22, h1: 18, h2: 15, h3: 14, code: 12 },
-  md: { body: 15, line: 26, h1: 21, h2: 17, h3: 15, code: 13 },
-  lg: { body: 17, line: 30, h1: 24, h2: 19, h3: 17, code: 14 },
-};
-
 /**
  * Paper Light reflowable academic reading view ("精排文本").
- * Renders structured headings, paragraphs, warm monospace code blocks, lists, captions,
+ * Centered golden reading measure (680/720px), aligned editorial serif prose,
+ * minimalist `Aa` typography popover, continuous paper flow (zero per-paragraph boxes),
  * and inline figure cards with zoom & original-layout jump controls.
  */
 export function RefinedTextView(props: RefinedTextViewProps) {
@@ -60,7 +60,7 @@ export function RefinedTextView(props: RefinedTextViewProps) {
       page: props.page,
     });
 
-  const scale = () => FONT_SCALE[props.fontSize] ?? FONT_SCALE.md;
+  const metrics = () => resolveReaderTypographyMetrics(readerTypographyPrefs());
   const pageAnnotations = () => props.annotations.filter((a) => a.page === props.page);
 
   const matchingAnnotations = (blockText: string): LiteratureAnnotation[] => {
@@ -79,12 +79,12 @@ export function RefinedTextView(props: RefinedTextViewProps) {
         minHeight: 0,
         borderRadius: RADIUS.panel,
         borderWidth: 1,
-        borderColor: palette().borderStrong,
+        borderColor: palette().border,
         backgroundColor: palette().surface,
         overflow: "hidden",
       }}
     >
-      {/* Subtle Paper Light Reading Header */}
+      {/* Subtle Paper Light Reading Header + Aa Typography Popover */}
       <View
         style={{
           flexDirection: "row",
@@ -102,34 +102,48 @@ export function RefinedTextView(props: RefinedTextViewProps) {
           style={{
             flex: 1,
             minWidth: 0,
+            fontFamily: editorialSansFont(),
             fontSize: TYPOGRAPHY.fontSize.xs,
             color: palette().inkMuted,
           }}
         >
           {lt("lit.refinedHint")}
         </Text>
-        <MetaTag>
-          {lt("lit.readerPageBadge", { page: props.page, total: Math.max(1, props.totalPages) })}
-        </MetaTag>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Text
+            style={{
+              fontFamily: editorialSansFont(),
+              fontSize: TYPOGRAPHY.fontSize.xs,
+              color: palette().inkSubtle,
+              fontVariant: [...TYPOGRAPHY.tabularNums],
+            }}
+          >
+            {lt("lit.readerPageBadge", { page: props.page, total: Math.max(1, props.totalPages) })}
+          </Text>
+          <ReaderTypographyPopover testID="lit-refined-typography-popover" />
+        </View>
       </View>
 
       <Scroll
         style={{ flex: 1, minWidth: 0 }}
         contentStyle={{
           paddingHorizontal: 28,
-          paddingVertical: 22,
-          gap: 14,
+          paddingVertical: 24,
           alignItems: "center",
         }}
       >
-        <View style={{ width: "100%", maxWidth: 720, gap: 12 }}>
+        <View
+          testID="lit-refined-reading-column"
+          style={{ width: "100%", maxWidth: metrics().maxWidth, gap: metrics().paragraphGap }}
+        >
           <If when={blocks().length === 0}>
             <Text
               testID="lit-refined-empty"
               style={{
-                fontSize: TYPOGRAPHY.fontSize.sm,
+                fontFamily: editorialSerifFont(),
+                fontSize: metrics().bodySize,
                 color: palette().inkSubtle,
-                lineHeight: 22,
+                lineHeight: metrics().bodyLineHeight,
               }}
             >
               {lt("lit.refinedEmpty")}
@@ -149,6 +163,8 @@ export function RefinedTextView(props: RefinedTextViewProps) {
                   ? ANNOTATION_COLOR_STYLE[primaryAnn()!.color] ?? ANNOTATION_COLOR_STYLE.yellow
                   : null;
               const isFigureExpanded = () => expandedFigureId() === block().id;
+              const hasLeftRule = () =>
+                Boolean(colorStyle()) || isSelected() || kind() === "code" || kind() === "caption";
 
               return (
                 <View style={{ width: "100%", minWidth: 0 }}>
@@ -161,38 +177,22 @@ export function RefinedTextView(props: RefinedTextViewProps) {
                         minWidth: 0,
                         borderRadius: RADIUS.overlay,
                         borderWidth: 1,
-                        borderColor: palette().borderStrong,
+                        borderColor: palette().border,
                         backgroundColor: palette().canvas,
                         padding: 12,
                         gap: 10,
                       }}
                     >
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          flexWrap: "wrap",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 8,
-                        }}
-                      >
+                      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                         <MetaTag tone="accent">{block().label ?? `Figure · p.${props.page}`}</MetaTag>
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                           <V2Button
                             testID={`lit-refined-figure-zoom-${idx()}`}
                             variant="ghost"
                             size="xs"
-                            onPress={() =>
-                              expandedFigureId.set(isFigureExpanded() ? null : block().id)
-                            }
+                            onPress={() => expandedFigureId.set(isFigureExpanded() ? null : block().id)}
                           >
-                            {isFigureExpanded()
-                              ? zh()
-                                ? "收起原图"
-                                : "Collapse"
-                              : zh()
-                                ? "放大查看"
-                                : "Zoom"}
+                            {isFigureExpanded() ? (zh() ? "收起原图" : "Collapse") : (zh() ? "放大查看" : "Zoom")}
                           </V2Button>
                           <If when={Boolean(props.onSwitchToOriginal)}>
                             <V2Button
@@ -223,8 +223,9 @@ export function RefinedTextView(props: RefinedTextViewProps) {
                           style={{
                             width: "100%",
                             minWidth: 0,
+                            fontFamily: editorialSansFont(),
                             fontSize: TYPOGRAPHY.fontSize.xs,
-                            lineHeight: 18,
+                            lineHeight: metrics().metaLineHeight,
                             color: palette().inkMuted,
                           }}
                         >
@@ -234,32 +235,21 @@ export function RefinedTextView(props: RefinedTextViewProps) {
                     </View>
                   </If>
 
-                  {/* Structured Text Block (heading / subheading / paragraph / code / list / caption) */}
+                  {/* Continuous Paper-Flow Text Block (zero outer border boxes on prose) */}
                   <If when={kind() !== "figure"}>
-                    <Button
+                    <View
+                      role="button"
                       testID={`lit-refined-para-${idx()}`}
                       onPress={() => props.onSelectText(block().text)}
                       style={{
                         width: "100%",
                         minWidth: 0,
-                        alignItems: "stretch",
-                        paddingHorizontal: kind() === "code" ? 14 : 12,
-                        paddingVertical:
-                          kind() === "code"
-                            ? 10
-                            : kind() === "paragraph" || kind() === "list"
-                              ? 9
-                              : 6,
-                        borderRadius: RADIUS.control,
-                        borderWidth: 1,
-                        borderColor: isSelected()
-                          ? palette().info
-                          : colorStyle()
-                            ? colorStyle()!.border
-                            : kind() === "code"
-                              ? palette().border
-                              : "transparent",
-                        borderLeftWidth: colorStyle() || kind() === "code" || kind() === "caption" ? 3 : 1,
+                        paddingLeft: hasLeftRule() ? 12 : 0,
+                        paddingRight: kind() === "code" ? 12 : 0,
+                        paddingVertical: kind() === "code" ? 10 : hasLeftRule() ? 4 : 0,
+                        marginTop: kind() === "heading" || kind() === "subheading" ? 10 : 0,
+                        borderRadius: kind() === "code" ? RADIUS.control : RADIUS.none,
+                        borderLeftWidth: hasLeftRule() ? 3 : 0,
                         borderLeftColor: colorStyle()
                           ? colorStyle()!.border
                           : isSelected()
@@ -275,9 +265,7 @@ export function RefinedTextView(props: RefinedTextViewProps) {
                             ? colorStyle()!.softBg
                             : kind() === "code"
                               ? palette().surfaceSubtle
-                              : kind() === "caption"
-                                ? palette().canvas
-                                : "transparent",
+                              : "transparent",
                         gap: 6,
                       }}
                     >
@@ -286,18 +274,10 @@ export function RefinedTextView(props: RefinedTextViewProps) {
                           <Each of={block().items ?? []} key={(_it, i) => `${block().id}-li-${i}`}>
                             {(item) => (
                               <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, width: "100%", minWidth: 0 }}>
-                                <Text style={{ fontSize: scale().body, lineHeight: scale().line, color: palette().info, fontWeight: "600" }}>
+                                <Text style={{ fontFamily: editorialSerifFont(), fontSize: metrics().bodySize, lineHeight: metrics().bodyLineHeight, color: palette().inkSubtle, fontWeight: "600" }}>
                                   •
                                 </Text>
-                                <Text
-                                  style={{
-                                    flex: 1,
-                                    minWidth: 0,
-                                    fontSize: scale().body,
-                                    lineHeight: scale().line,
-                                    color: palette().ink,
-                                  }}
-                                >
+                                <Text style={{ flex: 1, minWidth: 0, fontFamily: editorialSerifFont(), fontSize: metrics().bodySize, lineHeight: metrics().bodyLineHeight, color: palette().ink }}>
                                   {item()}
                                 </Text>
                               </View>
@@ -312,42 +292,46 @@ export function RefinedTextView(props: RefinedTextViewProps) {
                           style={{
                             width: "100%",
                             minWidth: 0,
-                            fontFamily: kind() === "code" ? EDITORIAL_MONO_FONT : undefined,
+                            fontFamily:
+                              kind() === "code"
+                                ? EDITORIAL_MONO_FONT
+                                : kind() === "caption"
+                                  ? editorialSansFont()
+                                  : editorialSerifFont(),
                             fontSize:
                               kind() === "heading"
                                 ? block().level === 3
-                                  ? scale().h3
+                                  ? metrics().sectionSize
                                   : block().level === 2
-                                    ? scale().h2
-                                    : scale().h1
+                                    ? metrics().sectionSize + 2
+                                    : metrics().titleSize
                                 : kind() === "subheading"
-                                  ? scale().h2
+                                  ? metrics().sectionSize
                                   : kind() === "code"
-                                    ? scale().code
+                                    ? metrics().codeSize
                                     : kind() === "caption"
-                                      ? Math.max(12, scale().body - 2)
-                                      : scale().body,
+                                      ? metrics().metaSize
+                                      : metrics().bodySize,
                             lineHeight:
                               kind() === "heading"
-                                ? (block().level === 2 ? scale().h2 : scale().h1) + 8
+                                ? block().level === 1
+                                  ? metrics().titleLineHeight
+                                  : metrics().sectionLineHeight + 2
                                 : kind() === "subheading"
-                                  ? scale().h2 + 8
+                                  ? metrics().sectionLineHeight
                                   : kind() === "code"
-                                    ? scale().code + 8
+                                    ? metrics().codeLineHeight
                                     : kind() === "caption"
-                                      ? scale().line - 4
-                                      : scale().line,
+                                      ? metrics().metaLineHeight
+                                      : metrics().bodyLineHeight,
                             fontWeight:
-                              kind() === "heading"
-                                ? "700"
-                                : kind() === "subheading"
-                                  ? "600"
-                                  : kind() === "caption"
-                                    ? "500"
-                                    : "400",
+                              kind() === "heading" || kind() === "subheading"
+                                ? "600"
+                                : kind() === "caption"
+                                  ? "500"
+                                  : "400",
                             color: kind() === "caption" ? palette().inkMuted : palette().ink,
-                            textDecorationLine:
-                              primaryAnn()?.kind === "underline" ? "underline" : undefined,
+                            textDecorationLine: primaryAnn()?.kind === "underline" ? "underline" : undefined,
                           }}
                         >
                           {block().text}
@@ -358,20 +342,20 @@ export function RefinedTextView(props: RefinedTextViewProps) {
                         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 2 }}>
                           <Each of={matches()} key={(a) => a.id}>
                             {(ann) => (
-                              <MetaTag tone="accent">
+                              <Text style={{ fontFamily: editorialSansFont(), fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
                                 {ann().note?.trim()
-                                  ? `¶ ${ann().note!.trim().slice(0, 40)}`
+                                  ? `¶ ${ann().note!.trim().slice(0, 48)}`
                                   : ann().kind === "underline"
                                     ? lt("lit.annKindUnderline")
                                     : ann().kind === "bookmark"
                                       ? lt("lit.annKindBookmark")
                                       : lt("lit.annKindHighlight")}
-                              </MetaTag>
+                              </Text>
                             )}
                           </Each>
                         </View>
                       </If>
-                    </Button>
+                    </View>
                   </If>
                 </View>
               );

@@ -1,5 +1,6 @@
-import { View } from "nsh";
+import { PanResponder, signal, View } from "nsh";
 import { InlineBanner } from "../../primitives";
+import { palette, RADIUS } from "../../theme";
 import { PAGE, pageStyle } from "../../theme/page";
 import { isLocalPdf } from "./LazyArtifactWebView";
 import { LiteratureBookshelf } from "./LiteratureBookshelf";
@@ -29,6 +30,34 @@ export {
   type VerificationFilter,
 };
 
+export const LIT_SPLIT_MIN_LIST = 360;
+export const LIT_SPLIT_MAX_LIST_RATIO = 0.68;
+export const LIT_SPLIT_MIN_DETAIL = 340;
+export const LIT_SPLIT_HANDLE_WIDTH = 14;
+
+/**
+ * Clamp the left list pane & right detail pane widths in wide split mode:
+ * - Left list: >= 360px and <= 68% of stageWidth (and leaves >= 340px for detail)
+ * - Right detail: >= 340px
+ */
+export function clampLiteratureSplitWidths(
+  stageWidth: number,
+  requestedListWidth?: number,
+): { readonly listWidth: number; readonly detailWidth: number } {
+  const safeStage = Number.isFinite(stageWidth) && stageWidth > 0 ? stageWidth : 1200;
+  const usable = Math.max(LIT_SPLIT_MIN_LIST + LIT_SPLIT_MIN_DETAIL, safeStage - LIT_SPLIT_HANDLE_WIDTH);
+  const ratioMax = Math.floor(safeStage * LIT_SPLIT_MAX_LIST_RATIO);
+  const maxList = Math.max(LIT_SPLIT_MIN_LIST, Math.min(ratioMax, usable - LIT_SPLIT_MIN_DETAIL));
+  const fallback = Math.round(usable * 0.54);
+  const desired =
+    typeof requestedListWidth === "number" && Number.isFinite(requestedListWidth)
+      ? requestedListWidth
+      : fallback;
+  const listWidth = Math.max(LIT_SPLIT_MIN_LIST, Math.min(maxList, Math.round(desired)));
+  const detailWidth = Math.max(LIT_SPLIT_MIN_DETAIL, usable - listWidth);
+  return { listWidth, detailWidth };
+}
+
 /**
  * Drone NSH Literature wing (Quire warm-paper editorial):
  * Warm serif header + 1px hairline border, single primary CTA (T13),
@@ -36,6 +65,25 @@ export {
  */
 export function LiteratureScreen(props: LiteratureScreenProps) {
   const s = createLiteratureState(props);
+  const requestedListWidth = signal<number | undefined>(undefined);
+  const focusMode = signal<boolean>(false);
+  let dragStartListWidth = 0;
+
+  const split = () => clampLiteratureSplitWidths(s.effectiveStageWidth(), requestedListWidth());
+  const splitPan = PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderGrant: () => {
+      dragStartListWidth = split().listWidth;
+    },
+    onPanResponderMove: (_, gesture) => {
+      const clamped = clampLiteratureSplitWidths(
+        s.effectiveStageWidth(),
+        dragStartListWidth + gesture.dx,
+      );
+      requestedListWidth.set(clamped.listWidth);
+    },
+  });
 
   return (
     <View testID={props.testID ?? "literature-screen"} style={pageStyle()}>
@@ -127,34 +175,75 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
           </If>
 
           <If when={s.viewMode() === "table"}>
-            <View style={{ flex: 1, flexDirection: s.isWide() ? "row" : "column", gap: 14, minHeight: 0 }}>
-              <View style={{ flex: s.isWide() ? 1.24 : 1, minWidth: 0 }}>
-                <LiteratureTable
-                  records={s.visibleRecords()}
-                  selectedId={s.selectedId()}
-                  yearSort={s.yearSortDirection()}
-                  compact={s.tableCompact()}
-                  selectionMode={s.batchMode() || s.checkedIds().size > 0}
-                  checkedIds={s.checkedIds()}
-                  hasActiveFilter={s.hasActiveFilter()}
-                  searchQuery={s.searchQuery()}
-                  onSelect={(rec) => void s.inspectRecord(rec.id)}
-                  onDoubleSelect={(rec) => s.handleOpenPreview(rec)}
-                  onToggleCheck={s.toggleCheck}
-                  onYearSortChange={(dir) => { s.sortMode.set(dir === "asc" ? "year-asc" : "year-desc"); s.syncSelection(s.visibleRecords()); }}
-                  onClearFilters={s.clearAllFilters}
-                  onOnlineImport={(q) => s.openImportModal(q)}
-                />
-              </View>
-              <View style={{ flex: 1, minWidth: 0 }}>
+            <View style={{ flex: 1, flexDirection: s.isWide() ? "row" : "column", gap: s.isWide() ? 0 : 14, minHeight: 0 }}>
+              <If when={!focusMode() || !s.isWide()}>
+                <View
+                  testID="lit-split-list-pane"
+                  style={
+                    s.isWide()
+                      ? { width: split().listWidth, minWidth: LIT_SPLIT_MIN_LIST, minHeight: 0 }
+                      : { flex: 1, minWidth: 0 }
+                  }
+                >
+                  <LiteratureTable
+                    records={s.visibleRecords()}
+                    selectedId={s.selectedId()}
+                    yearSort={s.yearSortDirection()}
+                    compact={s.isWide() ? split().listWidth < 540 : s.tableCompact()}
+                    tableWidth={s.isWide() ? split().listWidth : s.effectiveStageWidth()}
+                    selectionMode={s.batchMode() || s.checkedIds().size > 0}
+                    checkedIds={s.checkedIds()}
+                    hasActiveFilter={s.hasActiveFilter()}
+                    searchQuery={s.searchQuery()}
+                    onSelect={(rec) => void s.inspectRecord(rec.id)}
+                    onDoubleSelect={(rec) => s.handleOpenPreview(rec)}
+                    onToggleCheck={s.toggleCheck}
+                    onYearSortChange={(dir) => { s.sortMode.set(dir === "asc" ? "year-asc" : "year-desc"); s.syncSelection(s.visibleRecords()); }}
+                    onClearFilters={s.clearAllFilters}
+                    onOnlineImport={(q) => s.openImportModal(q)}
+                  />
+                </View>
+              </If>
+
+              <If when={s.isWide() && !focusMode()}>
+                <View
+                  testID="lit-split-resizer"
+                  {...splitPan.panHandlers}
+                  style={{
+                    width: LIT_SPLIT_HANDLE_WIDTH,
+                    justifyContent: "center",
+                    alignItems: "center",
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 2,
+                      height: 36,
+                      borderRadius: RADIUS.pill,
+                      backgroundColor: palette().borderStrong,
+                    }}
+                  />
+                </View>
+              </If>
+
+              <View
+                testID="lit-split-detail-pane"
+                style={
+                  s.isWide()
+                    ? { flex: 1, minWidth: LIT_SPLIT_MIN_DETAIL, minHeight: 0 }
+                    : { flex: 1, minWidth: 0 }
+                }
+              >
                 <LiteratureDetailPane
                   paper={s.inspectedPaper()}
                   client={props.client}
                   loading={s.loadingDetail()}
-                  paneWidth={s.detailPaneWidth()}
+                  paneWidth={focusMode() ? s.effectiveStageWidth() : s.isWide() ? split().detailWidth : s.detailPaneWidth()}
                   abstractMode={s.abstractMode()}
                   inlineAskOpen={s.inlineAskOpen()}
                   qaHistory={s.activeQaHistory()}
+                  focusMode={focusMode()}
+                  onToggleFocusMode={() => focusMode.set(!focusMode())}
                   onAbstractModeChange={(mode) => s.abstractMode.set(mode)}
                   onOpenPreview={(paper) => s.handleOpenPreview(paper)}
                   onOpenInlineAsk={() => s.inlineAskOpen.set(true)}
