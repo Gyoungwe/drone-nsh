@@ -11,12 +11,10 @@ import {
   groupSessionsByProject,
   hideProjectGroup,
   loadSidebarProjectPrefs,
-  nextProjectSortMode,
   normalizeProjectCwd,
   restoreAllHiddenProjects,
   saveSidebarProjectPrefs,
   setProjectAlias,
-  toggleCollapsedGroup,
   type SidebarProjectGroup,
   type SidebarProjectPrefs,
 } from "./sidebar-projects";
@@ -352,10 +350,10 @@ export function SidebarPane(props: SidebarPaneProps) {
           hiddenCount={groupedResult().hiddenCount}
           prefs={prefs()}
           showAllGroups={showAllGroups()}
-          onCycleSort={() => updatePrefs((cur) => ({ ...cur, sort: nextProjectSortMode(cur.sort) }))}
+          query={searchQuery()}
+          updatePrefs={updatePrefs}
           onReorderProjects={(keys) => updatePrefs((cur) => ({ ...cur, sort: "manual", manualOrder: [...keys] }))}
           onNewProject={() => (props.onNewProject ? props.onNewProject() : props.onRouteChange("projects"))}
-          onToggleGroup={(key) => updatePrefs((cur) => toggleCollapsedGroup(cur, key))}
           onToggleShowAll={(key) => showAllGroups.set({ ...showAllGroups(), [key]: !showAllGroups()[key] })}
           onRestoreHiddenProjects={() => updatePrefs((cur) => restoreAllHiddenProjects(cur))}
           onNewSessionInProject={(cwd) => (props.onNewSessionInProject ? props.onNewSessionInProject(cwd) : props.onNewSession())}

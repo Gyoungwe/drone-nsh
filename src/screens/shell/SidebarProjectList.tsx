@@ -12,10 +12,10 @@ import {
   isProjectGroupExpanded,
   projectDropIndex,
   reorderProjectKeys,
-  type ProjectSortMode,
   type SidebarProjectGroup,
   type SidebarProjectPrefs,
 } from "./sidebar-projects";
+import { ProjectActionsMenu, setGroupsCollapsed } from "./ProjectActionsMenu";
 import { SidebarProjectHeader } from "./SidebarRowActions";
 import { SidebarSessionRow } from "./SidebarSessionRow";
 import { shellStr } from "./strings";
@@ -29,9 +29,9 @@ export interface SidebarProjectListProps {
   readonly hiddenCount: number;
   readonly prefs: SidebarProjectPrefs;
   readonly showAllGroups: Readonly<Record<string, boolean>>;
-  readonly onCycleSort: () => void;
+  readonly query: string;
+  readonly updatePrefs: (change: (prefs: SidebarProjectPrefs) => SidebarProjectPrefs) => void;
   readonly onNewProject: () => void;
-  readonly onToggleGroup: (groupKey: string) => void;
   readonly onToggleShowAll: (groupKey: string) => void;
   readonly onRestoreHiddenProjects: () => void;
   readonly onNewSessionInProject: (cwd: string) => void;
@@ -44,13 +44,6 @@ export interface SidebarProjectListProps {
   readonly onRequestDeleteSession?: (session: SessionSummary) => void;
   /** Persist a manual project order (group keys, top to bottom) after a row was dragged. */
   readonly onReorderProjects?: (orderedKeys: readonly string[]) => void;
-}
-
-function sortLabel(sort: ProjectSortMode): string {
-  if (sort === "name") return shellStr("sidebar.project.sortName");
-  if (sort === "count") return shellStr("sidebar.project.sortCount");
-  if (sort === "manual") return shellStr("sidebar.project.sortManual");
-  return shellStr("sidebar.project.sortRecent");
 }
 
 export function revealProjectDirectory(cwd: string): void {
@@ -104,6 +97,16 @@ export function buildSidebarProjectMenuGroups(
 
 /** Running sessions + collapsible project-grouped sessions list extracted from `SidebarPane`. */
 export function SidebarProjectList(props: SidebarProjectListProps) {
+  // Explicit choices override auto-expansion only for this search and active session.
+  const scope = () => JSON.stringify([props.query, props.activeSessionId]);
+  const explicit = signal({ scope: scope(), keys: new Set<string>() });
+  const overrides = () => explicit().scope === scope() ? explicit().keys : new Set<string>();
+  const changeGroups = (groups: readonly SidebarProjectGroup[], collapsed: boolean) => {
+    const keys = groups.map((group) => group.key);
+    explicit.set({ scope: scope(), keys: new Set([...overrides(), ...keys]) });
+    props.updatePrefs((cur) => setGroupsCollapsed(cur, keys, collapsed));
+  };
+
   // Manual drag reordering: row frames in the list's coordinates, the dragged key and the pointer.
   const rowFrames = signal<Readonly<Record<string, { y: number; height: number }>>>({});
   const dragKey = signal<string | null>(null);
@@ -201,15 +204,13 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
 
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-            <V2Button
-              testID="sidebar-project-sort"
-              variant="ghost"
-              size="xs"
-              accessibilityLabel={shellStr("sidebar.project.sortLabel") + " · " + sortLabel(props.prefs.sort)}
-              onPress={props.onCycleSort}
-            >
-              <Text style={{ letterSpacing: 2, color: palette().inkMuted }}>···</Text>
-            </V2Button>
+            <ProjectActionsMenu
+              sort={props.prefs.sort}
+              setSort={(sort) => props.updatePrefs((cur) => ({ ...cur, sort }))}
+              onNewProject={props.onNewProject}
+              disabled={!props.groups.length}
+              onCollapse={(collapsed) => changeGroups(props.groups, collapsed)}
+            />
             <V2Button
               testID="sidebar-new-project"
               variant="ghost"
@@ -227,6 +228,7 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
           {(group, groupIdx) => {
             const hoverId = signal<string | null>(null);
             const isExpanded = () =>
+              overrides().has(group().key) ? !props.prefs.collapsedCwds.includes(group().key) :
               isProjectGroupExpanded(group(), props.prefs, {
                 activeSessionId: props.activeSessionId,
                 hasQuery: props.hasQuery,
@@ -245,7 +247,7 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
                 daily={group().daily}
                 expanded={isExpanded()}
                 containsActive={containsActive()}
-                onToggle={() => props.onToggleGroup(group().key)}
+                onToggle={() => changeGroups([group()], isExpanded())}
                 onNewSession={() => props.onNewSessionInProject(group().cwd)}
               />
             );
