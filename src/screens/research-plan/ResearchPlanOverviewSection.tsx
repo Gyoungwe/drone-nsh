@@ -5,6 +5,7 @@ import type {
   ResearchSwarmMemberSnapshot,
   ResearchTicketSnapshot,
 } from "../../client";
+import { reconcilePlanDisplayStatus } from "../../client/research-swarm-normalize";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
 import { CardFrame, StatusChip, TreeConnector } from "../../primitives";
@@ -47,8 +48,11 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
   const narrow = () => props.compact === true || measuredNarrow() === true;
   const stepPitch = () => (narrow() ? 82 : 66);
 
+  const reconciled = () => reconcilePlanDisplayStatus({ ...props.plan, tickets: props.tickets });
+  const viewTickets = () => reconciled().plan.tickets;
+  const isSettled = () => reconciled().displayStatus === "settled";
   const posts = () => props.plan.boardPosts ?? [];
-  const openTickets = () => props.tickets.filter(isOpenStep);
+  const openTickets = () => viewTickets().filter(isOpenStep);
   const isAlert = (ticket: ResearchTicketSnapshot): boolean => {
     if (ticket.status === "blocked" || ticket.status === "failed") return true;
     const owner = normalizeMemberId(ticket.assigneeBotId);
@@ -61,14 +65,14 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
     if (runningIdx < 0) return list.findIndex((t) => t.status === "claimed" && !isAlert(t));
     return runningIdx;
   };
-  const doneCount = () => props.tickets.filter((t) => isDone(t.status)).length;
+  const doneCount = () => viewTickets().filter((t) => isDone(t.status)).length;
   const inReviewCount = () => openTickets().filter(isInReviewStep).length;
   const workingMembersCount = () => props.members.filter((m) => m.status === "working").length;
 
   const pinnedParamCards = () =>
-    props.tickets.filter((t) => !isBlindDraftIsolated(t) && Boolean(t.pendingParamCard) && !isDone(t.status));
+    viewTickets().filter((t) => !isBlindDraftIsolated(t) && Boolean(t.pendingParamCard) && !isDone(t.status));
   const pinnedBlockers = () =>
-    props.tickets.filter((t) => !isBlindDraftIsolated(t) && (t.kind === "blocker" || t.status === "blocked"));
+    viewTickets().filter((t) => !isBlindDraftIsolated(t) && (t.kind === "blocker" || t.status === "blocked"));
 
   const statusLabelFor = (ticket: ResearchTicketSnapshot): string =>
     ticketStatusLabel(ticket.status, isZh()) ?? (isZh() ? "排队中" : "Queued");
@@ -78,12 +82,24 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
     headerActivity() === "running"
       ? (isZh() ? "存在运行中的步骤" : "Steps running")
       : (isZh() ? "当前无实时运行中的步骤" : "No steps actively running");
+  const listHeaderTitle = () => {
+    if (headerActivity() === "running") return isZh() ? "进行中" : "In progress";
+    if (isSettled()) return isZh() ? "待收口" : "Pending closure";
+    if (openTickets().length > 0) return isZh() ? "待处理" : "Open";
+    return isZh() ? "已完成" : "Completed";
+  };
 
   const goalSubtitle = () => {
-    const total = props.tickets.length;
+    const total = viewTickets().length;
     const active = openTickets().length;
-    if (isZh()) return `共 ${total} 项步骤 · ${doneCount()} 项已完成${active > 0 ? ` · ${active} 项正在推进` : ""}`;
-    return `${doneCount()} of ${total} steps completed${active > 0 ? ` · ${active} active` : ""}`;
+    const done = doneCount();
+    if (isSettled()) {
+      return isZh()
+        ? `共 ${total} 项步骤 · ${done} 项已完成 · 成员已结束，待收口`
+        : `${done} of ${total} steps completed · members ended, awaiting closure`;
+    }
+    if (isZh()) return `共 ${total} 项步骤 · ${done} 项已完成${active > 0 ? ` · ${active} 项正在推进` : ""}`;
+    return `${done} of ${total} steps completed${active > 0 ? ` · ${active} active` : ""}`;
   };
 
   const subtitleFor = (ticket: ResearchTicketSnapshot): string => {
@@ -132,7 +148,7 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
       <CardFrame testID="research-plan-ticket-list" density="compact">
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <StepActivity activity={headerActivity()} accessibilityLabel={headerStatusLabel()} />
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "700", color: p().ink }}>{isZh() ? "进行中" : "In progress"}</Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "700", color: p().ink }}>{listHeaderTitle()}</Text>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
             {String(openTickets().length)}
           </Text>
@@ -265,7 +281,7 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
       </CardFrame>
 
       <ResearchPlanCompletedSection
-        tickets={props.tickets.map((t) => isDone(t.status) && t.status !== "done" ? { ...t, status: "done" as const } : t)}
+        tickets={viewTickets().map((t) => isDone(t.status) && t.status !== "done" ? { ...t, status: "done" as const } : t)}
         inReviewCount={inReviewCount()}
         workingMembersCount={workingMembersCount()}
       />

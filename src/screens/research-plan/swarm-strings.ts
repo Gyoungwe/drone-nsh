@@ -6,10 +6,11 @@ import type {
   ResearchTicketSnapshot,
   SubagentHandoffSnapshot,
 } from "../../client";
+import { reconcilePlanDisplayStatus } from "../../client/research-swarm-normalize";
 import { assistantInsect, assistantName, palette, type InsectId } from "../../theme";
 import { isAttentionTicket, isBlindDraftIsolated } from "./research-plan-helpers";
 
-export type SwarmOverallState = "running" | "awaiting_confirmation" | "blocked" | "completed";
+export type SwarmOverallState = "running" | "settled" | "awaiting_confirmation" | "blocked" | "completed";
 
 export type SwarmMemberStatus = "running" | "attention" | "done" | "idle";
 
@@ -98,13 +99,7 @@ function isTicketBlocked(ticket: ResearchTicketSnapshot): boolean {
 }
 
 function isTicketInProgress(ticket: ResearchTicketSnapshot): boolean {
-  return (
-    ticket.status === "running" ||
-    ticket.status === "claimed" ||
-    ticket.status === "ready" ||
-    ticket.status === "pending" ||
-    ticket.status === "parked"
-  );
+  return ticket.status === "running" || ticket.status === "claimed";
 }
 
 function resolveMemberStatus(tickets: readonly ResearchTicketSnapshot[]): SwarmMemberStatus {
@@ -245,6 +240,7 @@ export function buildMemberHandoff(member: ResearchSwarmMemberSnapshot): Subagen
 }
 
 export function summarizeSwarmPlan(plan: ResearchPlanSnapshot, isZh: boolean): SwarmProgressSummary {
+  const { displayStatus, plan: viewPlan } = reconcilePlanDisplayStatus(plan);
   let done = 0;
   let inProgress = 0;
   let awaitingConfirmation = 0;
@@ -253,7 +249,7 @@ export function summarizeSwarmPlan(plan: ResearchPlanSnapshot, isZh: boolean): S
 
   const groupedByBot = new Map<InsectId, ResearchTicketSnapshot[]>();
 
-  for (const ticket of plan.tickets) {
+  for (const ticket of viewPlan.tickets) {
     if (ticket.status === "done") {
       done += 1;
     } else if (ticket.status === "invalidated") {
@@ -273,24 +269,29 @@ export function summarizeSwarmPlan(plan: ResearchPlanSnapshot, isZh: boolean): S
     else groupedByBot.set(botId, [ticket]);
   }
 
+  const hasWorkingMember = viewPlan.members?.some((m) => m.status === "working") ?? false;
   let state: SwarmOverallState = "running";
-  if (plan.status === "completed") {
+  if (displayStatus === "completed") {
     state = "completed";
-  } else if (plan.status === "blocked" || plan.status === "failed" || blocked > 0) {
+  } else if (displayStatus === "blocked" || displayStatus === "failed" || blocked > 0) {
     state = "blocked";
   } else if (
     awaitingConfirmation > 0 ||
-    plan.tickets.some((t) => isAttentionTicket(t) && t.status !== "done" && t.status !== "invalidated")
+    viewPlan.tickets.some((t) => isAttentionTicket(t) && t.status !== "done" && t.status !== "invalidated")
   ) {
     state = "awaiting_confirmation";
-  } else if (plan.tickets.length > 0 && done === plan.tickets.length) {
+  } else if (displayStatus === "settled") {
+    state = "settled";
+  } else if (viewPlan.tickets.length > 0 && done === viewPlan.tickets.length) {
     state = "completed";
+  } else if (inProgress === 0 && !hasWorkingMember && (viewPlan.tickets.length > 0 || (viewPlan.members?.length ?? 0) > 0)) {
+    state = "settled";
   }
 
   const members: SwarmMemberPill[] = [];
-  if (plan.members && plan.members.length > 0) {
-    for (const m of plan.members) {
-      const assigned = plan.tickets.filter(
+  if (viewPlan.members && viewPlan.members.length > 0) {
+    for (const m of viewPlan.members) {
+      const assigned = viewPlan.tickets.filter(
         (t) => t.id === m.currentTicketId || t.assigneeBotId === m.memberId,
       );
       members.push({
@@ -318,12 +319,12 @@ export function summarizeSwarmPlan(plan: ResearchPlanSnapshot, isZh: boolean): S
     }
   }
 
-  const ephemeralCount = plan.members ? plan.members.filter((m) => m.ephemeral).length : 0;
-  const boardPostCount = plan.boardPosts?.length ?? 0;
+  const ephemeralCount = viewPlan.members ? viewPlan.members.filter((m) => m.ephemeral).length : 0;
+  const boardPostCount = viewPlan.boardPosts?.length ?? 0;
 
   return {
     state,
-    total: plan.tickets.length,
+    total: viewPlan.tickets.length,
     done,
     inProgress,
     awaitingConfirmation,
@@ -336,9 +337,10 @@ export function summarizeSwarmPlan(plan: ResearchPlanSnapshot, isZh: boolean): S
 }
 
 export function isActiveSwarmPlan(plan: ResearchPlanSnapshot): boolean {
-  if (plan.status === "completed" || plan.status === "failed") return false;
-  if (plan.status === "active" || plan.status === "blocked") return true;
-  return plan.tickets.some(
+  const { displayStatus, plan: viewPlan } = reconcilePlanDisplayStatus(plan);
+  if (displayStatus === "completed" || displayStatus === "failed" || displayStatus === "settled") return false;
+  if (displayStatus === "active" || displayStatus === "blocked") return true;
+  return viewPlan.tickets.some(
     (t) =>
       t.status === "running" ||
       t.status === "claimed" ||
@@ -350,16 +352,18 @@ export function isActiveSwarmPlan(plan: ResearchPlanSnapshot): boolean {
 export function swarmStateLabel(state: SwarmOverallState, isZh: boolean): string {
   if (isZh) {
     switch (state) {
-      case "running": return "运行中";
+      case "running": return "进行中";
+      case "settled": return "待收口";
       case "awaiting_confirmation": return "等待参数确认";
-      case "blocked": return "需处理";
+      case "blocked": return "阻塞";
       case "completed": return "已完成";
     }
   }
   switch (state) {
     case "running": return "Running";
+    case "settled": return "Settled";
     case "awaiting_confirmation": return "Awaiting Confirmation";
-    case "blocked": return "Attention";
+    case "blocked": return "Blocked";
     case "completed": return "Completed";
   }
 }

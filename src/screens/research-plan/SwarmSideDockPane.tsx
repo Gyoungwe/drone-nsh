@@ -1,9 +1,11 @@
 import { Text, View } from "nsh";
 import type { DroneClient } from "../../client";
 import { language } from "../../i18n";
-import { UiIcon, V2Button } from "../../primitives";
+import { StatusChip, UiIcon, V2Button, type StatusTone } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import { ResearchPlanPanel, type ResearchPlanTab } from "./ResearchPlanPanel";
+import { summarizeSwarmPlan, swarmStateLabel, type SwarmOverallState } from "./swarm-strings";
+import { createResearchPlanSync } from "./use-research-plan-sync";
 
 export interface SwarmSideDockPaneProps {
   readonly client: DroneClient;
@@ -20,10 +22,26 @@ export interface SwarmSideDockPaneProps {
  * Coplanar right-side task panel dock rendered beside ConversationScreen
  * without unmounting or interrupting the active conversation stream.
  */
+function dockBadgeTone(state: SwarmOverallState): StatusTone {
+  if (state === "completed") return "ok";
+  if (state === "blocked") return "err";
+  if (state === "awaiting_confirmation") return "warn";
+  if (state === "settled") return "idle";
+  return "working";
+}
+
 export function SwarmSideDockPane(props: SwarmSideDockPaneProps) {
   const isZh = () => language() === "zh";
   const p = () => palette();
   const paneWidth = () => ((props.stageWidth ?? 1200) >= 1240 ? 480 : 450);
+  const sync = createResearchPlanSync({
+    getClient: () => props.client,
+    getProjectDir: () => props.projectDir,
+  });
+  const summary = () => {
+    const plan = sync.activePlan();
+    return plan ? summarizeSwarmPlan(plan, isZh()) : null;
+  };
 
   return (
     <View
@@ -59,30 +77,41 @@ export function SwarmSideDockPane(props: SwarmSideDockPaneProps) {
           <Text style={{ fontSize: 13, fontWeight: "600", color: p().ink }}>
             {isZh() ? "任务协作面板" : "Task Board"}
           </Text>
-          <View
-            testID="swarm-dock-live-badge"
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 4,
-              paddingHorizontal: 7,
-              paddingVertical: 2,
-              borderRadius: RADIUS.pill,
-              backgroundColor: p().okSurface,
-            }}
-          >
-            <View
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: RADIUS.pill,
-                backgroundColor: p().ok,
-              }}
-            />
-            <Text style={{ fontSize: 10, fontWeight: "600", color: p().ok }}>
-              {isZh() ? "运行中" : "Live"}
-            </Text>
-          </View>
+          <If when={summary() !== null}>
+            <If
+              when={summary()?.state === "running"}
+              else={
+                <StatusChip testID="swarm-dock-status-badge" tone={dockBadgeTone(summary()!.state)}>
+                  {swarmStateLabel(summary()!.state, isZh())}
+                </StatusChip>
+              }
+            >
+              <View
+                testID="swarm-dock-live-badge"
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 4,
+                  paddingHorizontal: 7,
+                  paddingVertical: 2,
+                  borderRadius: RADIUS.pill,
+                  backgroundColor: p().okSurface,
+                }}
+              >
+                <View
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: RADIUS.pill,
+                    backgroundColor: p().ok,
+                  }}
+                />
+                <Text style={{ fontSize: 10, fontWeight: "600", color: p().ok }}>
+                  {isZh() ? "进行中" : "Live"}
+                </Text>
+              </View>
+            </If>
+          </If>
         </View>
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
