@@ -170,6 +170,15 @@ export function createAppClientSync(state: DroneAppState) {
       (list) => state.knowledgeProposals.set(list),
     );
 
+  const refreshMemoryProposals = (activeClient: DroneClient) => {
+    if (!activeClient.memory) return Promise.resolve();
+    return refreshIfCurrent(
+      activeClient,
+      () => activeClient.memory!.listProposals(),
+      (list) => state.memoryProposals.set(list),
+    );
+  };
+
   const handleClientEvent = (activeClient: DroneClient, event: DroneEvent) => {
     if (state.client() !== activeClient) return;
 
@@ -214,6 +223,7 @@ export function createAppClientSync(state: DroneAppState) {
           }
           void refreshSessionsListWithToken(activeClient, token);
           void refreshKnowledgeProposals(activeClient);
+          void refreshMemoryProposals(activeClient);
           if (event.sessionId === inspectorSessionId()) {
             void refreshSessionContext(event.sessionId, activeClient);
             void refreshWorkspaceFiles(state.activeCwd(), activeClient);
@@ -355,6 +365,7 @@ export function createAppClientSync(state: DroneAppState) {
     refreshActiveContext,
     refreshSessionsList,
     refreshKnowledgeProposals,
+    refreshMemoryProposals,
     refreshModels: authSync.refreshModels,
     refreshQuota: authSync.refreshQuota,
     setAccountQuota: authSync.setAccountQuota,

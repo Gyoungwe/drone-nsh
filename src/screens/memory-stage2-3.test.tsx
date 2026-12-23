@@ -213,17 +213,23 @@ describe("Item #506 Stage 2-3 Memory Proposals & Grooming UI", () => {
     expect(doubleClick.shows("id:groom-item-groom-supersede-2")).toBe(true);
   });
 
-  test("TurnProposals prefers proposal.sourceProjectCwd over active session cwd", async () => {
+  test("TurnProposals no longer interrupts stream with inline proposals while right inspector Links tab locks proposal.sourceProjectCwd", async () => {
     const app = await open(HARNESS, {
-      width: 900,
-      height: 500,
+      width: 1080,
+      height: 680,
       platform: "macos",
       host: { params: { turnProposalMode: true } },
     });
 
     await app.waitFor("id:turn-proposal-harness");
-    await app.waitFor("记到项目");
-    await app.press("记到项目");
+    // Conversation stream TurnProposals does not poll or render inline ProposalCard
+    expect(app.texts("id:turn-list-proposals-calls").join("")).toBe("listProposals:0");
+    expect(app.texts("id:turn-stream-slot").join("\n")).not.toContain("记到项目");
+
+    // Proposals now live in RightInspectorPane's Links tab and still strictly lock sourceProjectCwd
+    await app.waitFor("id:inspector-memory-proposals-section");
+    await app.waitFor("id:proposal-accept-project-prop-locked-ask");
+    await app.press("id:proposal-accept-project-prop-locked-ask");
     await app.waitFor("id:harness-turn-resolve-log");
     expect(app.texts().join("\n")).toContain(
       "turnResolve:prop-locked-ask:accept_project:/research/lung-gut-atlas:project:",

@@ -22,7 +22,7 @@ import { DEFAULT_CONTEXT_WINDOW } from "../client/model-options";
 import type { CommandPaletteActions, ScreenId } from "../screens/command";
 import type { OpsTabId, SquadronTabId } from "../screens/ops";
 import type { SettingsTabId } from "../screens/settings";
-import type { InspectorTodoItem, ShellRoute } from "../screens/shell";
+import type { InspectorTabId, InspectorTodoItem, ShellRoute } from "../screens/shell";
 import type { DockNewSessionBridge } from "../screens/shell/reveal-new-stage";
 import type { InsectId } from "../theme";
 import {
@@ -38,6 +38,7 @@ import { createAppSessionActions } from "./use-app-sessions";
 import { createAppStatusBar } from "./use-app-statusbar";
 import { isJobInProject, isSameProjectScope, normalizeScopePath } from "./job-project-scope";
 import { createFocusSessionHandler } from "./session-focus-helpers";
+import { openInspectorTab } from "./inspector-routing";
 import { createProjectScopedCwd, createWorkspaceFocus, normalizeWorkspaceCwd, resolveSessionProjectCwd } from "./session-workspace-focus";
 
 export {
@@ -131,6 +132,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
 
   const sidebarOpen = signal(true);
   const inspectorOpen = signal(defaultInspectorOpenForRoute("home"));
+  const inspectorTab = signal<InspectorTabId>("overview");
   const previewArtifact = signal<ArtifactPreviewState | null>(null);
   const customInspector = signal<CustomInspectorState | null>(null);
 
@@ -182,7 +184,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     accountQuota,
     loggedInAccountLabel,
     sidebarOpen,
-    inspectorOpen,
+    inspectorOpen, inspectorTab,
     previewArtifact,
     customInspector,
     squadronTab,
@@ -331,21 +333,18 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     loggedInAccountLabel,
     setLoggedInAccountLabel: sync.setLoggedInAccountLabel,
     submittingHome,
-    sidebarOpen,
-    inspectorOpen,
-    previewArtifact,
-    customInspector,
-    squadronTab,
-    settingsTab,
-    memoryRevision,
-    knowledgeRevision,
-    knowledgeFocusPath,
-    squadronRevision,
-    commandOpen,
+    sidebarOpen, inspectorOpen, inspectorTab,
+    previewArtifact, customInspector,
+    squadronTab, settingsTab,
+    memoryRevision, knowledgeRevision, knowledgeFocusPath, squadronRevision, commandOpen,
     statusBarItems: statusBar.statusBarItems,
     commandActions,
 
     // Actions
+    openInspectorTab: (tab: InspectorTabId) => openInspectorTab({
+      inspectorOpen, inspectorTab, customInspector,
+      closeArtifactPreview: knowledgeInspector.closeArtifactPreview, botDocClosingBlocked,
+    }, tab),
     syncContextUsage: sync.syncContextUsage,
     syncSessionTodos: sync.syncSessionTodos,
     refreshActiveContext: sync.refreshActiveContext,

@@ -14,6 +14,10 @@ export type ViewportMode = "auto" | "desktop" | "compact";
 
 type InspectorBindings = Pick<
   RightInspectorPaneProps,
+  | "activeTab"
+  | "onTabChange"
+  | "onExpandSwarmSplit"
+  | "onLaunchSwarm"
   | "todos"
   | "subagents"
   | "onMentionFile"

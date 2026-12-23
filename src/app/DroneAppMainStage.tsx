@@ -12,8 +12,8 @@ import type { NoteContext } from "../screens/knowledge/notes";
 import { LiteratureScreen } from "../screens/literature";
 import { SquadronScheduleScreen } from "../screens/ops";
 import { ProjectsScreen } from "../screens/projects";
-import { buildSwarmPrompt, SwarmSideDockPane } from "../screens/research-plan";
 import { ExtensionsSettingsScreen, ResourceLibraryScreen, resourceLibraryTab, resourceTabForSettingsTab } from "../screens/settings";
+import { createAppSwarmActions, type PendingHomeDraft } from "./inspector-routing";
 
 export type DroneAppController = ReturnType<typeof createDroneApp>;
 export type Wave2LinkageController = ReturnType<typeof createWave2Linkage>;
@@ -125,52 +125,16 @@ export interface DroneAppMainStageProps {
   readonly onRevealKnowledge: () => void;
   readonly onRevealLiterature: () => void;
   readonly onOpenNoteInKnowledge: (notePath: string) => void;
+  readonly pendingHomeDraft?: PendingHomeDraft | null;
+  readonly onLaunchSwarm?: (prompt: string) => void;
 }
 
 /** Main stage keep-alive screen router extracted from `DroneApp.tsx` to satisfy Item #509 400-line ceiling. */
 export function DroneAppMainStage(props: DroneAppMainStageProps) {
   const { app, linkage } = props;
-  const pendingHomeDraft = signal<{ readonly text: string; readonly seq: number } | null>(null);
-  const swarmDockOpen = signal(false);
-
-  const handleLaunchSwarm = (prompt: string) => {
-    if (app.botDocClosingBlocked()) return;
-    const normalized = buildSwarmPrompt(prompt);
-    const goalPart = normalized.replace(/^\/swarm(?:\s+|$)/i, "").trim();
-    if (goalPart.length > 0) {
-      if (app.submittingHome()) return;
-      void app.submitFromHome({
-        text: normalized,
-        botId: app.activeBot(),
-        modelId: app.selectedModelId(),
-        thinkingLevel: "medium",
-        attachments: [],
-        projectId: app.activeProject()?.id ?? null,
-        projectCwd: app.activeCwd() || undefined,
-      }).catch(() => {
-        pendingHomeDraft.set({ text: normalized, seq: (pendingHomeDraft()?.seq ?? 0) + 1 });
-        app.setRoute("home");
-      });
-      return;
-    }
-    pendingHomeDraft.set({ text: "/swarm ", seq: (pendingHomeDraft()?.seq ?? 0) + 1 });
-    app.setRoute("home");
-  };
-
-  const handleOpenResearchPlan = () => {
-    if (app.botDocClosingBlocked()) return;
-    swarmDockOpen.set(false);
-    app.squadronTab.set("research-plan");
-    app.setRoute("squadron");
-  };
-
-  const handleToggleSwarmDock = () => {
-    if (props.stageWidth < 820) {
-      handleOpenResearchPlan();
-      return;
-    }
-    swarmDockOpen.update((open) => !open);
-  };
+  const fallbackSwarm = props.onLaunchSwarm ? null : createAppSwarmActions({ app, isNarrow: () => props.stageWidth < 820 });
+  const handleLaunchSwarm = (prompt: string) => (props.onLaunchSwarm ?? fallbackSwarm!.launchSwarm)(prompt);
+  const currentHomeDraft = () => (props.onLaunchSwarm ? (props.pendingHomeDraft ?? null) : fallbackSwarm!.pendingHomeDraft());
 
   // Old settings entry points for skills / ACP·MCP (usage "open extensions", deep links) land on 资源库.
   effect(() => {
@@ -206,7 +170,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           onOpenKnowledge={props.onRevealKnowledge}
           onOpenLiterature={props.onRevealLiterature}
           submitting={app.submittingHome()}
-          draftPrefill={pendingHomeDraft()}
+          draftPrefill={currentHomeDraft()}
         />
       </KeepAliveSlot>
 
@@ -237,9 +201,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
               active={app.route() === "conversation"}
               client={app.client()}
               projectDir={app.activeCwd()}
-              dockOpen={swarmDockOpen() && props.stageWidth >= 820}
-              onToggleSideDock={handleToggleSwarmDock}
-              onOpenResearchPlan={handleOpenResearchPlan}
+              onOpenResearchPlan={() => app.openInspectorTab("swarm")}
             />
             <ConversationScreen
               takeFirstTurn={app.takeFirstTurn}
@@ -273,16 +235,6 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
               }}
             />
           </View>
-          <If when={swarmDockOpen() && props.stageWidth >= 820}>
-            <SwarmSideDockPane
-              client={app.client()}
-              projectDir={app.activeCwd()}
-              stageWidth={props.stageWidth}
-              onExpandFullScreen={handleOpenResearchPlan}
-              onClose={() => swarmDockOpen.set(false)}
-              onLaunchSwarm={handleLaunchSwarm}
-            />
-          </If>
         </View>
       </KeepAliveSlot>
 

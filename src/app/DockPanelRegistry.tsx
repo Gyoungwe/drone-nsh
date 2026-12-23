@@ -1,7 +1,7 @@
 import { View, type JSX } from "nsh";
 import { ActiveSwarmPill, ConversationScreen } from "../screens/conversation";
 import { openSessionTabInMain, pruneCrossProjectSessionTabs, resolveFocusedDockSession } from "../screens/shell/main-dock-actions";
-import { hasPanelRenderer, parsePanelKey, panelKeyFor, registerPanelRenderer, type PanelRenderer } from "../screens/shell/panel-registry";
+import { hasPanelRenderer, parsePanelKey, registerPanelRenderer, type PanelRenderer } from "../screens/shell/panel-registry";
 import { ensureStageInMainLayout, isStageActiveInRegistry, revealStageForNewSession } from "../screens/shell/reveal-new-stage";
 import type { ShellRoute } from "../screens/shell/SidebarPane";
 import { restoreStage } from "../screens/shell/stage-dismiss";
@@ -60,9 +60,10 @@ export function DockSessionPanel(props: {
         active={true}
         client={app.client()}
         projectDir={cwd()}
-        onOpenResearchPlan={() => workbenchWindowRegistry.focusOrRevealPanel(panelKeyFor("swarm"), {
-          openInMain: (key) => workbenchWindowRegistry.movePanelToWindow(key, "main", "right"),
-        })}
+        onOpenResearchPlan={() => {
+          if (!focused()) app.focusSession(props.sessionId);
+          app.openInspectorTab("swarm");
+        }}
       />
       <ConversationScreen
         testID={`dock-conversation-${props.sessionId}`}

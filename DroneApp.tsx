@@ -3,6 +3,7 @@ import { ArtifactPreviewSlot, createDroneApp, registerDesktopChrome } from "./sr
 import { registerDesktopIntegration } from "./src/app/desktop-integration";
 import { focusStageRoute, isFocusedDockConversation, openSessionInDockOrRoute, registerDroneDockPanels } from "./src/app/DockPanelRegistry";
 import { inspectorTargetSessionId, runCompactContextForInspector } from "./src/app/session-focus-helpers";
+import { createAppSwarmActions } from "./src/app/inspector-routing";
 import { CustomInspectorSlotHost, DroneAppMainStage, DroneAppStatusBanners } from "./src/app/DroneAppMainStage";
 import {
   closeAllTearOffWindows,
@@ -26,7 +27,7 @@ import { runWorkbenchCommand, WORKBENCH_SHORTCUTS as KEYS } from "./src/screens/
 import { EmbeddedTerminalPanel } from "./src/screens/terminal/EmbeddedTerminalPanel";
 import { terminalControllerRegistry } from "./src/screens/terminal/terminal-controller-registry";
 import { applyDroneTheme, palette, stepDroneFontSize } from "./src/theme";
-import { isCompactWidth, PAGE } from "./src/theme/page";
+import { isCompactWidth, isNarrowShellWidth, PAGE } from "./src/theme/page";
 
 applyDroneTheme(); installInsetScrollbarTheme();
 
@@ -135,8 +136,9 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
       droneToast.push({ title, description: body, tone: "info", durationMs: 3600 }),
   });
 
+  const swarmActions = createAppSwarmActions({ app, isNarrow: () => isNarrowShellWidth(windowSize().width) });
   effect(() => app.client().events.subscribe((ev) => desktopIntegration.onBackendEvent(ev)));
-  const unregisterDockPanels = registerDroneDockPanels({ app, linkage, stageWidth, literatureRevision, pendingProposalsCount, onRevealSession: (id) => { app.focusSession(id); windowRouting.revealSession(id); }, onOpenNoteInKnowledge: (p) => { windowRouting.revealNote(p); }, onBumpLiteratureRevision: () => literatureRevision.update((n) => n + 1) });
+  const unregisterDockPanels = registerDroneDockPanels({ app, linkage, stageWidth, literatureRevision, pendingProposalsCount, onRevealSession: (id) => { app.focusSession(id); windowRouting.revealSession(id); }, onOpenNoteInKnowledge: (p) => { windowRouting.revealNote(p); }, onBumpLiteratureRevision: () => literatureRevision.update((n) => n + 1), onLaunchSwarm: swarmActions.launchSwarm });
 
   effect(() => {
     const unsubLitTearOff = registerLiteratureTearOffListener((paperId) => {
@@ -193,12 +195,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
 
   const notifyFontScale = (delta: -1 | 1 | 0) => {
     const next = stepDroneFontSize(delta);
-    droneToast.push({
-      id: "global-font-scale",
-      title: language() === "zh" ? `全局字号：${next}px` : `Global font size: ${next}px`,
-      tone: "info",
-      durationMs: 1800,
-    });
+    droneToast.push({ id: "global-font-scale", title: language() === "zh" ? `全局字号：${next}px` : `Global font size: ${next}px`, tone: "info", durationMs: 1800 });
   };
 
   keymap.bind({
@@ -269,6 +266,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           onCloseArtifactPreview={app.closeArtifactPreview} hasCustomInspector={hasCustomInspector()}
           customInspectorSlot={hasCustomInspector() ? <CustomInspectorSlotHost app={app} /> : undefined}
           sidebarOpen={app.sidebarOpen()} onSidebarOpenChange={(open) => app.sidebarOpen.set(open)}
+          activeTab={app.inspectorTab()} onTabChange={(tab) => app.inspectorTab.set(tab)}
+          onExpandSwarmSplit={swarmActions.expandSwarmSplit} onLaunchSwarm={swarmActions.launchSwarm}
           inspectorOpen={app.inspectorOpen() && (isFocusedDockConversation(app) || ((app.route() !== "settings" || Boolean(app.customInspector())) &&
             (app.route() !== "knowledge" || pendingProposalsCount() > 0 || knowledgeRailForced() || Boolean(app.proposalError()))))}
           onInspectorOpenChange={setInspectorOpen} terminalOpen={terminalOpen()}
@@ -327,6 +326,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
             onRevealKnowledge={() => { windowRouting.revealNote(app.knowledgeFocusPath() ?? undefined); }}
             onRevealLiterature={() => { windowRouting.revealPaper(); }}
             onOpenNoteInKnowledge={(p) => { windowRouting.revealNote(p); }}
+            pendingHomeDraft={swarmActions.pendingHomeDraft()} onLaunchSwarm={swarmActions.launchSwarm}
           />
         </WorkbenchShell>
 
@@ -370,9 +370,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
       />
 
       <TearOffWindowsHost
-        client={app.client()}
-        activeCwd={app.activeCwd()}
-        computeHosts={app.hosts()}
+        client={app.client()} activeCwd={app.activeCwd()} computeHosts={app.hosts()}
         onAnnotationsChanged={() => literatureRevision.update((n) => n + 1)}
         onNoteSaved={() => app.knowledgeRevision.update((n) => n + 1)}
         onSendTerminalOutputToChat={linkage.handleTerminalTroubleshoot}

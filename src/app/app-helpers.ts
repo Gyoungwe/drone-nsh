@@ -24,7 +24,7 @@ import type {
 import { modelRef } from "../client/model-options";
 import type { SquadronTabId } from "../screens/ops";
 import type { SettingsTabId } from "../screens/settings";
-import type { ArtifactPreviewInfo, InspectorTodoItem, ShellRoute } from "../screens/shell";
+import type { ArtifactPreviewInfo, InspectorTabId, InspectorTodoItem, ShellRoute } from "../screens/shell";
 import type { InsectId } from "../theme";
 
 export type BackendIssue = "missing" | "timeout" | "stopped" | "startup";
@@ -231,6 +231,7 @@ export interface DroneAppState {
   readonly loggedInAccountLabel: Signal<string>;
   readonly sidebarOpen: Signal<boolean>;
   readonly inspectorOpen: Signal<boolean>;
+  readonly inspectorTab: Signal<InspectorTabId>;
   readonly previewArtifact: Signal<ArtifactPreviewState | null>;
   readonly customInspector: Signal<CustomInspectorState | null>;
   readonly squadronTab: Signal<SquadronTabId>;
