@@ -5,6 +5,7 @@ import type {
   ResearchTicketSnapshot,
   SubagentHandoffSnapshot,
 } from "../../client";
+import { reconcilePlanDisplayStatus } from "../../client/research-swarm-normalize";
 import { language } from "../../i18n";
 import {
   EmptyState,
@@ -12,6 +13,7 @@ import {
   StatusChip,
   UnderlineTabs,
   V2Button,
+  type StatusTone,
   type UnderlineTabItem,
 } from "../../primitives";
 import { editorialTitleStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
@@ -24,10 +26,23 @@ import { SwarmQuickLaunchCard } from "./SwarmQuickLaunchCard";
 import {
   buildFallbackHandoff,
   isBlindDraftIsolated,
-  planStatusTone,
   truncateText,
 } from "./research-plan-helpers";
-import { buildMemberHandoff, isMemberBlindIsolated } from "./swarm-strings";
+import {
+  buildMemberHandoff,
+  isMemberBlindIsolated,
+  summarizeSwarmPlan,
+  swarmStateLabel,
+  type SwarmOverallState,
+} from "./swarm-strings";
+
+function swarmChipTone(state?: SwarmOverallState): StatusTone {
+  if (state === "completed") return "ok";
+  if (state === "blocked") return "err";
+  if (state === "awaiting_confirmation") return "warn";
+  if (state === "settled") return "idle";
+  return "working";
+}
 import { createResearchPlanSync } from "./use-research-plan-sync";
 
 export type ResearchPlanTab = "overview" | "board" | "members" | "graph";
@@ -68,9 +83,17 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
     },
   });
 
-  const allTickets = () => sync.activePlan()?.tickets ?? [];
-  const planMembers = () => sync.activePlan()?.members ?? [];
-  const boardPosts = () => sync.activePlan()?.boardPosts ?? [];
+  const reconciled = () => {
+    const plan = sync.activePlan();
+    return plan ? reconcilePlanDisplayStatus(plan) : null;
+  };
+  const activeSummary = () => {
+    const rec = reconciled();
+    return rec ? summarizeSwarmPlan(rec.plan, isZh()) : null;
+  };
+  const allTickets = () => reconciled()?.plan.tickets ?? [];
+  const planMembers = () => reconciled()?.plan.members ?? [];
+  const boardPosts = () => reconciled()?.plan.boardPosts ?? [];
 
   const openChildSession = (ticket: ResearchTicketSnapshot) => {
     if (isBlindDraftIsolated(ticket) || !ticket.childSessionId) return;
@@ -186,19 +209,17 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
                     </Text>
 
                     <If
-                      when={sync.activePlan()?.status === "active"}
+                      when={activeSummary()?.state === "running"}
                       else={
-                        <StatusChip tone={planStatusTone(sync.activePlan()?.status)}>
-                          {sync.activePlan()?.status === "completed"
-                            ? (isZh() ? "已完成" : "Completed")
-                            : (isZh() ? "需关注" : "Attention")}
+                        <StatusChip testID="research-plan-status-chip" tone={swarmChipTone(activeSummary()?.state)}>
+                          {activeSummary() ? swarmStateLabel(activeSummary()!.state, isZh()) : ""}
                         </StatusChip>
                       }
                     >
                       <View testID="research-plan-live-badge" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                         <View style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: p().ok }} />
                         <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: p().inkMuted }}>
-                          {isZh() ? "运行中" : "Live"}
+                          {isZh() ? "进行中" : "Live"}
                         </Text>
                       </View>
                     </If>
@@ -215,7 +236,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
 
                 <If when={activeTab() === "overview"}>
                   <ResearchPlanOverviewSection
-                    plan={sync.activePlan()!}
+                    plan={reconciled()!.plan}
                     tickets={allTickets()}
                     members={planMembers()}
                     compact={props.compact}

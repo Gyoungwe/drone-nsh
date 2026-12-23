@@ -21,7 +21,9 @@ import {
   normalizeRedactedBoardPostCount,
   normalizeSwarmBoardPosts,
   normalizeSwarmMembers,
+  reconcilePlanDisplayStatus,
 } from "./research-swarm-normalize";
+export { reconcilePlanDisplayStatus, type ReconciledPlanDisplay, type ReconciledPlanStatus } from "./research-swarm-normalize";
 import type { DroneClient } from "./types";
 
 export interface DroneClientWithResearchPlans extends DroneClient {
@@ -249,7 +251,7 @@ export function normalizeResearchPlanSnapshot(raw: unknown): ResearchPlanSnapsho
   const hostRedacted = normalizeRedactedBoardPostCount(rec.redactedBoardPostCount);
   const redactedBoardPostCount =
     hostRedacted === undefined && clientRedacted === 0 ? undefined : (hostRedacted ?? 0) + clientRedacted;
-  return {
+  return reconcilePlanDisplayStatus({
     planId,
     title: asStr(rec.title) ?? planId,
     ...(projectDir ? { projectDir } : {}),
@@ -264,7 +266,7 @@ export function normalizeResearchPlanSnapshot(raw: unknown): ResearchPlanSnapsho
     createdAt: asStr(rec.createdAt) ?? new Date(0).toISOString(),
     updatedAt: asStr(rec.updatedAt) ?? new Date(0).toISOString(),
     ...(revision !== undefined ? { revision } : {}),
-  };
+  }).plan;
 }
 
 function unwrapPlanList(res: unknown): ResearchPlanSnapshot[] {

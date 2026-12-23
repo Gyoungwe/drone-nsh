@@ -244,7 +244,9 @@ test("ResearchPlanPanel full UI: host protocol, blind redaction, DAG graph, Suba
   await app.waitFor("id:research-plan-summary");
   await app.waitFor("id:swarm-overview-banner");
   const initialText = app.texts().join("\n");
-  expect(app.shows("id:research-plan-live-badge")).toBe(true);
+  expect(app.shows("id:research-plan-live-badge")).toBe(false);
+  expect(app.shows("id:research-plan-status-chip")).toBe(true);
+  expect(initialText).toContain("阻塞");
   for (const jargon of ["SQLite", "JSONL", "tainted", "流水线", "运行时", "管道"]) {
     expect(initialText).not.toContain(jargon);
   }
