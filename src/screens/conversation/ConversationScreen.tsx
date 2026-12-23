@@ -2,6 +2,7 @@ import { type ViewStyle, View } from "nsh";
 import { isOptimisticSessionId } from "../../app/optimistic-session";
 import { language } from "../../i18n";
 import { InlineBanner, MetaTag, V2Button } from "../../primitives";
+import { hasOptimisticDismiss, triggerOptimisticDismiss } from "../shell/reveal-new-stage";
 import { palette } from "../../theme";
 import { ConversationComposer } from "./ConversationComposer";
 import { ConversationMessageStream } from "./ConversationMessageStream";
@@ -110,10 +111,19 @@ export function ConversationScreen(props: ConversationScreenProps) {
               title={props.optimisticEntry?.status === "error"
                 ? (props.optimisticEntry.errorMessage ?? (language() === "zh" ? "初始化研究会话失败" : "Failed to initialize session"))
                 : (language() === "zh" ? "正在初始化研究会话…" : "Initializing research session…")}
-              actions={props.optimisticEntry?.status === "error" && props.onRetryOptimistic ? (
-                <V2Button testID="conv-optimistic-retry-btn" variant="secondary" size="xs" onPress={() => props.onRetryOptimistic?.(props.sessionId)}>
-                  {ct("conv.retry")}
-                </V2Button>
+              actions={props.optimisticEntry?.status === "error" && (props.onRetryOptimistic || hasOptimisticDismiss(props.sessionId)) ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <If when={Boolean(props.onRetryOptimistic)}>
+                    <V2Button testID="conv-optimistic-retry-btn" variant="secondary" size="xs" onPress={() => props.onRetryOptimistic?.(props.sessionId)}>
+                      {ct("conv.retry")}
+                    </V2Button>
+                  </If>
+                  <If when={hasOptimisticDismiss(props.sessionId)}>
+                    <V2Button testID="conv-optimistic-dismiss-btn" variant="ghost" size="xs" onPress={() => triggerOptimisticDismiss(props.sessionId)}>
+                      {language() === "zh" ? "关闭" : "Dismiss"}
+                    </V2Button>
+                  </If>
+                </View>
               ) : undefined}
             />
           </If>
@@ -140,7 +150,7 @@ export function ConversationScreen(props: ConversationScreenProps) {
           />
 
           {/* Native 4-Piece Composer (Bot + Enabled Model + Attach + Stop/Send) */}
-          <ConversationComposer active={props.active} client={props.client} project={props.project} workspaceFiles={props.workspaceFiles}
+          <ConversationComposer active={props.active} sessionId={props.sessionId} client={props.client} project={props.project} workspaceFiles={props.workspaceFiles}
             mentions={mentions()}
             onAddMention={(ref) => { if (!mentions().some((m) => m.id === ref.id)) mentions.set([...mentions(), ref]); }}
             onRemoveMention={(id) => mentions.set(mentions().filter((m) => m.id !== id))}

@@ -2,9 +2,9 @@ import { View, type JSX } from "nsh";
 import { ActiveSwarmPill, ConversationScreen } from "../screens/conversation";
 import { openSessionTabInMain, pruneCrossProjectSessionTabs, resolveFocusedDockSession } from "../screens/shell/main-dock-actions";
 import { hasPanelRenderer, parsePanelKey, panelKeyFor, registerPanelRenderer, type PanelRenderer } from "../screens/shell/panel-registry";
+import { ensureStageInMainLayout, isStageActiveInRegistry, revealStageForNewSession } from "../screens/shell/reveal-new-stage";
 import type { ShellRoute } from "../screens/shell/SidebarPane";
 import { restoreStage } from "../screens/shell/stage-dismiss";
-import { focusPanelKey } from "../screens/shell/window-layout-ops";
 import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
 import { surfaceProps } from "../theme";
 import { DockRegistryPanelContent } from "./DockPanelContent";
@@ -114,7 +114,14 @@ export function registerDroneDockPanels(deps: DockPanelRendererDeps): () => void
   deps.app.setProjectSwitchHook((nextCwd, options) => {
     pruneCrossProjectSessionTabs(workbenchWindowRegistry, nextCwd, deps.app.sessions(), deps.app.projects(), options);
   });
+  deps.app.setNewSessionRevealHook({
+    revealStage: (sessionId) => {
+      revealStageForNewSession({ registry: workbenchWindowRegistry, sessionId });
+    },
+    isStageActive: () => isStageActiveInRegistry(workbenchWindowRegistry),
+  });
   return () => {
+    deps.app.setNewSessionRevealHook(undefined);
     deps.app.setProjectSwitchHook(undefined);
     unregister();
   };
@@ -150,7 +157,7 @@ export function focusStageRoute(app: DroneAppController, next: ShellRoute, phone
   if (!phone && next !== "conversation") {
     restoreStage();
     app.focusSession(null);
-    workbenchWindowRegistry.setMainLayout(focusPanelKey(workbenchWindowRegistry.mainLayout(), "stage"));
+    workbenchWindowRegistry.setMainLayout(ensureStageInMainLayout(workbenchWindowRegistry.mainLayout()));
   }
   app.setRoute(next);
 }

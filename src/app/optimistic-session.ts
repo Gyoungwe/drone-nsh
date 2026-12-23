@@ -2,6 +2,13 @@ import { batch, signal } from "nsh";
 import type { ChatMessage, SessionSummary } from "../client/types";
 import { language } from "../i18n";
 import type { ResearchComposerSubmitPayload } from "../screens/home";
+import {
+  clearNewSessionComposerFocus,
+  registerOptimisticDismiss,
+  remapNewSessionComposerFocus,
+  requestNewSessionComposerFocus,
+  unregisterOptimisticDismiss,
+} from "../screens/shell/reveal-new-stage";
 import type { InsectId } from "../theme";
 import type { DroneAppState } from "./app-helpers";
 import type { AppClientSync } from "./use-app-client-sync";
@@ -14,6 +21,8 @@ export interface OptimisticCreateOptions {
   readonly home?: ResearchComposerSubmitPayload;
   readonly botId?: InsectId;
   readonly cwd?: string;
+  /** When true (background task / remote creation), never steal desktop stage, route, or composer focus. */
+  readonly background?: boolean;
 }
 
 export interface OptimisticSessionEntry {
@@ -55,8 +64,9 @@ export function buildOptimisticMessages(entry: OptimisticSessionEntry): readonly
  * - `fail()`: keeps the entry in `"error"` state with user draft/prompt intact for 1-click retry.
  * - `dismiss()`: removes a cancelled/discarded pending entry.
  */
+let globalOptimisticSeq = 0;
+
 export function createOptimisticSessionStore() {
-  let seq = 0;
   const entries = signal<ReadonlyMap<string, OptimisticSessionEntry>>(new Map());
 
   const begin = (input: {
@@ -68,9 +78,9 @@ export function createOptimisticSessionStore() {
     readonly promptText?: string;
     readonly retryOptions: OptimisticCreateOptions;
   }): { pendingCreateId: string; summary: SessionSummary; entry: OptimisticSessionEntry } => {
-    seq += 1;
+    globalOptimisticSeq += 1;
     const now = Date.now();
-    const pendingCreateId = `${OPTIMISTIC_SESSION_PREFIX}${now}-${seq}`;
+    const pendingCreateId = `${OPTIMISTIC_SESSION_PREFIX}${now}-${globalOptimisticSeq}`;
     const entry: OptimisticSessionEntry = {
       pendingCreateId,
       status: "initializing",
@@ -194,7 +204,10 @@ export async function executeOptimisticSessionCreate(
       modelRef: options?.home?.modelId || undefined,
       thinkingLevel: options?.home?.thinkingLevel,
     });
-    if (!ctx.isCurrentClient()) return created;
+    if (!ctx.isCurrentClient()) {
+      unregisterOptimisticDismiss(pendingCreateId);
+      return created;
+    }
     const resolvedEntry = ctx.store.resolve(pendingCreateId);
     if (!resolvedEntry) return created;
     ctx.onResolved(pendingCreateId, created, options);
@@ -221,10 +234,35 @@ export function bindOptimisticSessionActions(
     readonly onSetFirstTurn: (sessionId: string, prompt: ResearchComposerSubmitPayload) => void;
     readonly onClearActiveSession?: () => void;
     readonly onBeforeProjectChange?: (targetCwd: string) => void;
+    readonly onCloseStaleAttachmentPreview?: (nextSessionId: string) => void;
+    readonly onRevealNewSession?: (pendingCreateId: string) => void;
+    readonly isStageActiveForPending?: () => boolean;
+    readonly onSilentReplaceSessionId?: (pendingCreateId: string, createdId: string | null) => void;
     readonly onFallbackHome: () => void;
   },
 ) {
   const store = createOptimisticSessionStore();
+
+  const isActivelyViewingPending = (pid: string): boolean => {
+    if (state.activeSessionId() !== pid) return false;
+    if (state.route() !== "conversation") return false;
+    const focused = state.focusedSessionId?.() ?? null;
+    if (focused && focused !== pid) return false;
+    return deps.isStageActiveForPending ? deps.isStageActiveForPending() : true;
+  };
+
+  const replaceOptimisticInList = (
+    list: readonly SessionSummary[],
+    pid: string,
+    replacement: SessionSummary,
+  ): SessionSummary[] => {
+    const idx = list.findIndex((s) => s.id === pid);
+    const filtered = list.filter((s) => s.id !== pid && s.id !== replacement.id);
+    if (idx >= 0 && idx <= filtered.length) {
+      return [...filtered.slice(0, idx), replacement, ...filtered.slice(idx)];
+    }
+    return [replacement, ...filtered];
+  };
 
   const runCreate = (pendingCreateId: string, options?: OptimisticCreateOptions) => {
     const cur = state.client();
@@ -237,8 +275,16 @@ export function bindOptimisticSessionActions(
       sendInitialPrompt: (sid, text) => { void cur.sessions.send(sid, text).catch(() => {}); },
       fallbackError: language() === "zh" ? "创建会话失败，请重试。" : "Failed to initialize session. Please retry.",
       onResolved: (pid, created, opts) => {
-        const viewing = state.activeSessionId() === pid;
-        if (viewing) sync.resetStreamContextFlag();
+        unregisterOptimisticDismiss(pid);
+        const background = opts?.background === true;
+        const stillSelected = state.activeSessionId() === pid;
+        const viewing = !background && isActivelyViewingPending(pid);
+        if (viewing) {
+          sync.resetStreamContextFlag();
+          remapNewSessionComposerFocus(pid, created.id);
+        } else {
+          clearNewSessionComposerFocus(pid);
+        }
         let dispatchBgHomeText = "";
         if (opts?.home) {
           if (viewing || opts.home.attachments.length > 0) {
@@ -248,15 +294,15 @@ export function bindOptimisticSessionActions(
           }
         }
         batch(() => {
-          if (!cwd) state.defaultCwd.set(created.cwd);
+          if (!cwd && !background) state.defaultCwd.set(created.cwd);
           const nextSummary = dispatchBgHomeText ? { ...created, running: true } : created;
-          state.sessions.update((list) => [nextSummary, ...list.filter((s) => s.id !== pid && s.id !== created.id)]);
+          state.sessions.update((list) => replaceOptimisticInList(list, pid, nextSummary));
           if (viewing) {
             state.activeBot.set(bot);
             state.activeCwd.set(cwd);
             state.activeSessionId.set(created.id);
-            state.route.set("conversation");
-            state.inspectorOpen.set(true);
+          } else if (!background && stillSelected) {
+            deps.onSilentReplaceSessionId?.(pid, created.id);
           }
         });
         if (dispatchBgHomeText) {
@@ -273,8 +319,29 @@ export function bindOptimisticSessionActions(
     });
   };
 
+  const dismissOptimisticSession = (pid: string) => {
+    unregisterOptimisticDismiss(pid);
+    clearNewSessionComposerFocus(pid);
+    store.dismiss(pid);
+    batch(() => {
+      state.sessions.update((list) => list.filter((s) => s.id !== pid));
+      if (state.activeSessionId() === pid) {
+        const focused = state.focusedSessionId?.() ?? null;
+        if (focused && focused !== pid) {
+          if (deps.onSilentReplaceSessionId) deps.onSilentReplaceSessionId(pid, null);
+          else state.activeSessionId.set(null);
+          return;
+        }
+        if (deps.onClearActiveSession) deps.onClearActiveSession();
+        else state.activeSessionId.set(null);
+        if (state.route() === "conversation") deps.onFallbackHome();
+      }
+    });
+  };
+
   const createNewSession = async (options?: OptimisticCreateOptions) => {
-    if (state.leavingBlocked()) return;
+    const background = options?.background === true;
+    if (!background && state.leavingBlocked()) return;
     const bot = options?.botId ?? state.activeBot();
     const cwd = options?.cwd ?? state.activeCwd();
     const promptText = options?.home?.text?.trim() || options?.initialPrompt?.trim() || "";
@@ -287,9 +354,16 @@ export function bindOptimisticSessionActions(
       promptText,
       retryOptions: { ...options, botId: bot, cwd },
     });
+    registerOptimisticDismiss(pendingCreateId, () => dismissOptimisticSession(pendingCreateId));
+    if (background) {
+      state.sessions.update((list) => [summary, ...list]);
+      return runCreate(pendingCreateId, { ...options, botId: bot, cwd, background: true });
+    }
     sync.resetStreamContextFlag();
     batch(() => {
       deps.onBeforeProjectChange?.(cwd);
+      deps.onCloseStaleAttachmentPreview?.(pendingCreateId);
+      state.focusedSessionId?.set(null);
       state.activeBot.set(bot);
       state.activeCwd.set(cwd);
       state.sessions.update((list) => [summary, ...list]);
@@ -299,6 +373,8 @@ export function bindOptimisticSessionActions(
       state.contextUsage.set(sync.createEmptyContextUsage(state.models(), options?.home?.modelId || state.selectedModelId()));
       state.route.set("conversation");
       state.inspectorOpen.set(true);
+      if (deps.onRevealNewSession) deps.onRevealNewSession(pendingCreateId);
+      else requestNewSessionComposerFocus(pendingCreateId);
     });
     return runCreate(pendingCreateId, { ...options, botId: bot, cwd });
   };
@@ -308,18 +384,6 @@ export function bindOptimisticSessionActions(
     if (!entry) return;
     state.sessions.update((list) => list.map((s) => (s.id === pid ? { ...s, running: true } : s)));
     void runCreate(pid, entry.retryOptions);
-  };
-
-  const dismissOptimisticSession = (pid: string) => {
-    store.dismiss(pid);
-    batch(() => {
-      state.sessions.update((list) => list.filter((s) => s.id !== pid));
-      if (state.activeSessionId() === pid) {
-        if (deps.onClearActiveSession) deps.onClearActiveSession();
-        else state.activeSessionId.set(null);
-        if (state.route() === "conversation") deps.onFallbackHome();
-      }
-    });
   };
 
   return {

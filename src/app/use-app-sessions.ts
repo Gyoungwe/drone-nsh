@@ -26,6 +26,9 @@ export function createAppSessionActions(
     readonly onDetachSession?: () => void;
     readonly onProjectSwitch?: (nextCwd: string, options?: { readonly focusStage?: boolean }) => void;
     readonly onSessionRemoved?: (sessionId: string) => void;
+    readonly onRevealNewSession?: (pendingCreateId: string) => void;
+    readonly isStageActiveForPending?: () => boolean;
+    readonly onSilentReplaceSessionId?: (pendingCreateId: string, createdId: string | null) => void;
   },
 ) {
   const firstTurns = new Map<string, ResearchComposerSubmitPayload>();
@@ -56,13 +59,8 @@ export function createAppSessionActions(
       state.route.set(next);
       state.inspectorOpen.set(defaultInspectorOpenForRoute(next));
       state.customInspector.set(null);
-      if (next === "home") {
-        state.todos.set([]);
-      }
-      if (next !== "conversation" && next !== "projects") {
-        deps.invalidateArtifactPreview();
-        state.previewArtifact.set(null);
-      }
+      if (next === "home") state.todos.set([]);
+      if (next !== "conversation" && next !== "projects") { deps.invalidateArtifactPreview(); state.previewArtifact.set(null); }
     });
     if (next !== prev) {
       const uiKey = routeToUsageKey(next);
@@ -113,7 +111,9 @@ export function createAppSessionActions(
     bindOptimisticSessionActions(state, sync, {
       onSetFirstTurn: (sessionId, prompt) => { firstTurns.set(sessionId, prompt); },
       onClearActiveSession: clearActiveSessionState,
-      onBeforeProjectChange: cleanupCrossProjectInspector,
+      onBeforeProjectChange: (cwd) => { const changed = !isSameProjectScope(cwd, state.activeCwd()); cleanupCrossProjectInspector(cwd); if (changed) deps.onProjectSwitch?.(cwd, { focusStage: false }); },
+      onCloseStaleAttachmentPreview: (sid) => { if (shouldCloseAttachmentPreviewOnFocusChange(state.previewArtifact(), sid)) deps.closeArtifactPreview(); },
+      onRevealNewSession: deps.onRevealNewSession, isStageActiveForPending: deps.isStageActiveForPending, onSilentReplaceSessionId: deps.onSilentReplaceSessionId,
       onFallbackHome: () => applyRouteAndInspectorDefault("home"),
     });
 
