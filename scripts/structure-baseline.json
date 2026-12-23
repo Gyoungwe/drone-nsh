@@ -1,7 +1,6 @@
 {
   "maxNewFileLines": 400,
   "files": {
-    "src/app/artifact-preview-format.ts": 439,
     "src/app/ArtifactDataTablePreview.tsx": 433,
     "src/app/InspectorCustomSlots.tsx": 639,
     "src/lib/literature-drag.ts": 432,
@@ -10,8 +9,6 @@
     "src/screens/literature/LiteratureReaderView.tsx": 424,
     "src/screens/literature/strings.ts": 402,
     "src/screens/mobile/MobileChatView.tsx": 605,
-    "src/screens/mobile/MobileHostFilesSheet.tsx": 423,
-    "src/screens/mobile/MobileKnowledgeView.tsx": 627,
     "src/screens/projects/ProjectsScreen.tsx": 609,
     "src/screens/settings/ConnectorCatalogModal.tsx": 713,
     "src/screens/settings/strings.ts": 732
@@ -23,7 +20,6 @@
     "src/screens/ops/BotSquadronTab.tsx": 2,
     "src/screens/settings/ConnectorCatalogModal.tsx": 5,
     "src/screens/settings/McpServerCard.tsx": 1,
-    "src/screens/settings/ResourceMcpShelf.tsx": 1,
     "src/screens/shell/InspectorComputeTab.tsx": 1
   },
   "sub11FontSizeFiles": {
@@ -45,8 +41,6 @@
     "src/screens/mobile/MobileLiteratureCard.tsx": 1,
     "src/screens/projects/ProjectListPane.tsx": 2,
     "src/screens/projects/ProjectSwitcherBar.tsx": 1,
-    "src/screens/research-plan/SwarmOverviewBanner.tsx": 2,
-    "src/screens/research-plan/SwarmSideDockPane.tsx": 1,
     "src/screens/settings/ConnectorCatalogModal.tsx": 1,
     "src/screens/settings/HarnessEditorModules.tsx": 1,
     "src/screens/settings/McpServerCard.tsx": 1,

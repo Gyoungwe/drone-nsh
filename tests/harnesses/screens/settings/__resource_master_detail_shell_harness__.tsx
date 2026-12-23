@@ -1,6 +1,7 @@
 import { mount, signal, Text, View } from "nsh";
 import { V2Button } from "../../../../src/primitives";
 import { ResourceMasterDetailShell, useSyncedSelection } from "../../../../src/screens/settings/ResourceMasterDetailShell";
+import { ShelfListHeader } from "../../../../src/screens/settings/ShelfListHeader";
 import { applyDroneTheme, palette } from "../../../../src/theme";
 
 interface DemoItem {
@@ -34,7 +35,7 @@ export default function ResourceMasterDetailShellHarness() {
         narrow={narrow()}
         notice={notice()}
         noticeTestID="md-notice"
-        header={{ testID: "md-header", label: "DEMO ITEMS", count: items().length }}
+        header={<ShelfListHeader testID="md-header" label="DEMO ITEMS" count={items().length} />}
         isEmpty={items().length === 0}
         emptyText="No demo items"
         emptyTestID="md-empty"

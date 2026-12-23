@@ -1,6 +1,6 @@
 import { effect, signal, View, type JSX } from "nsh";
 import { EmptyState, InlineBanner, InsetScrollArea } from "../../primitives";
-import { SHELF_LIST_PADDING, ShelfListHeader } from "./ShelfListHeader";
+import { SHELF_LIST_PADDING } from "./ShelfListHeader";
 import type { ShelfNotice } from "./skill-shelf-actions";
 
 export interface SyncedSelection<T> {
@@ -30,14 +30,6 @@ export function useSyncedSelection<T>(
   return { selectedKey, selected };
 }
 
-export interface ResourceMasterDetailHeaderSpec {
-  readonly testID?: string;
-  readonly label: string;
-  readonly count?: number;
-  readonly wrap?: boolean;
-  readonly trailing?: JSX.Element;
-}
-
 export interface ResourceMasterDetailShellProps {
   readonly testID: string;
   readonly narrow: boolean;
@@ -45,7 +37,7 @@ export interface ResourceMasterDetailShellProps {
   readonly notice?: ShelfNotice | null;
   readonly noticeTestID?: string;
   readonly afterNotice?: JSX.Element;
-  readonly header?: ResourceMasterDetailHeaderSpec;
+  readonly header?: JSX.Element;
   readonly isEmpty: boolean;
   readonly emptyText: string;
   readonly emptyTestID?: string;
@@ -83,15 +75,7 @@ export function ResourceMasterDetailShell(props: ResourceMasterDetailShellProps)
             </View>
           </If>
           {props.afterNotice}
-          <If when={props.header !== undefined}>
-            <ShelfListHeader
-              testID={props.header!.testID}
-              label={props.header!.label}
-              count={props.header!.count}
-              wrap={props.header!.wrap}
-              trailing={props.header!.trailing}
-            />
-          </If>
+          {props.header}
           <If when={props.isEmpty}>
             <EmptyState testID={props.emptyTestID} density="compact" title={props.emptyText} />
           </If>

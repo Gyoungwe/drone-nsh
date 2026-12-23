@@ -9,6 +9,7 @@ import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { normalizeSkillRepo } from "./helpers";
 import { RESOURCE_ROW_HEIGHT, ResourceIndexRow } from "./ResourceIndexRow";
 import { ResourceMasterDetailShell, useSyncedSelection } from "./ResourceMasterDetailShell";
+import { ShelfListHeader } from "./ShelfListHeader";
 import { ResourceSkillInspector, skillOriginLabel } from "./ResourceSkillInspector";
 import { SkillRemoveConfirmModal, SkillRepoRemoveConfirmModal } from "./ResourceSkillParts";
 import { createSkillShelfActions, isRemovableSkillRepo, isSkillRemovable } from "./skill-shelf-actions";
@@ -123,43 +124,45 @@ export function ResourceSkillMasterDetail(props: ResourceSkillMasterDetailProps)
       narrow={props.narrow}
       notice={a.notice()}
       noticeTestID="settings-skills-notice"
-      header={{
-        testID: "resources-skill-header",
-        label: zh() ? `${groups().length} 个来源 · ${filtered().length} 项技能` : `${groups().length} sources · ${filtered().length} skills`,
-        wrap: true,
-        trailing: (
-          <>
-            <If when={Boolean(props.onOpenUsageStats)}>
-              <V2Button testID="settings-open-usage-heatmap" variant="ghost" size="xs" onPress={() => props.onOpenUsageStats?.()}>
-                {settingsT("skillViewHeatmapLink")}
-              </V2Button>
-            </If>
-            <SkillTranslateControl
-              client={props.client}
-              skills={props.skills}
-              onMergeUpdatedSkills={a.mergeTranslatedSkills}
-              onNotice={(notice) => a.notice.set(notice)}
-            />
-            <If when={Boolean(props.client.settings.checkSkillRepoUpdates)}>
-              <V2Button
-                testID="settings-skills-check-updates-btn"
-                variant="ghost"
-                size="xs"
-                busy={a.checkingRepoUpdates()}
-                disabled={a.checkingRepoUpdates()}
-                onPress={() => void a.checkRepoUpdates()}
-              >
-                {a.checkingRepoUpdates() ? (zh() ? "检查中…" : "Checking…") : (zh() ? "检查更新" : "Check updates")}
-              </V2Button>
-            </If>
-            <If when={groups().length > 1 && !query()}>
-              <V2Button testID="resources-skill-expand-all" variant="ghost" size="xs" onPress={toggleAll}>
-                {allExpanded() ? (zh() ? "全部收起" : "Collapse all") : (zh() ? "展开全部" : "Expand all")}
-              </V2Button>
-            </If>
-          </>
-        ),
-      }}
+      header={
+        <ShelfListHeader
+          testID="resources-skill-header"
+          label={zh() ? `${groups().length} 个来源 · ${filtered().length} 项技能` : `${groups().length} sources · ${filtered().length} skills`}
+          wrap={true}
+          trailing={
+            <>
+              <If when={Boolean(props.onOpenUsageStats)}>
+                <V2Button testID="settings-open-usage-heatmap" variant="ghost" size="xs" onPress={() => props.onOpenUsageStats?.()}>
+                  {settingsT("skillViewHeatmapLink")}
+                </V2Button>
+              </If>
+              <SkillTranslateControl
+                client={props.client}
+                skills={props.skills}
+                onMergeUpdatedSkills={a.mergeTranslatedSkills}
+                onNotice={(notice) => a.notice.set(notice)}
+              />
+              <If when={Boolean(props.client.settings.checkSkillRepoUpdates)}>
+                <V2Button
+                  testID="settings-skills-check-updates-btn"
+                  variant="ghost"
+                  size="xs"
+                  busy={a.checkingRepoUpdates()}
+                  disabled={a.checkingRepoUpdates()}
+                  onPress={() => void a.checkRepoUpdates()}
+                >
+                  {a.checkingRepoUpdates() ? (zh() ? "检查中…" : "Checking…") : (zh() ? "检查更新" : "Check updates")}
+                </V2Button>
+              </If>
+              <If when={groups().length > 1 && !query()}>
+                <V2Button testID="resources-skill-expand-all" variant="ghost" size="xs" onPress={toggleAll}>
+                  {allExpanded() ? (zh() ? "全部收起" : "Collapse all") : (zh() ? "展开全部" : "Expand all")}
+                </V2Button>
+              </If>
+            </>
+          }
+        />
+      }
       isEmpty={filtered().length === 0}
       emptyText={settingsT("skillsEmpty")}
       inspector={

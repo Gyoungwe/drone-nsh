@@ -6,6 +6,7 @@ import { extractErrorMessage, isReadOnlyAcp } from "./helpers";
 import { displayExtensionPath } from "./ResourceDiscoveredExtensions";
 import { ResourceIndexRow } from "./ResourceIndexRow";
 import { ResourceMasterDetailShell, useSyncedSelection } from "./ResourceMasterDetailShell";
+import { ShelfListHeader } from "./ShelfListHeader";
 import {
   InspectorActionsFooter,
   InspectorEmptyState,
@@ -74,11 +75,13 @@ export function ResourceAcpMasterDetail(props: ResourceAcpMasterDetailProps) {
       narrow={props.narrow}
       notice={notice()}
       noticeTestID="settings-acp-notice"
-      header={{
-        testID: "resources-acp-header",
-        label: zh() ? "本机自动发现 ACP 代理" : "DETECTED ACP AGENTS",
-        count: agents().length,
-      }}
+      header={
+        <ShelfListHeader
+          testID="resources-acp-header"
+          label={zh() ? "本机自动发现 ACP 代理" : "DETECTED ACP AGENTS"}
+          count={agents().length}
+        />
+      }
       isEmpty={agents().length === 0}
       emptyText={settingsT("acpEmpty")}
       inspector={

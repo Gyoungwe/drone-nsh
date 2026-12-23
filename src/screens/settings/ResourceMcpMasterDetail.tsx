@@ -150,7 +150,7 @@ export function ResourceMcpMasterDetail(props: ResourceMcpMasterDetailProps) {
           </View>
         </If>
       }
-      header={{ testID: "resources-mcp-header", label: zh() ? "MCP 服务器" : "MCP SERVERS", count: servers().length }}
+      header={<ShelfListHeader testID="resources-mcp-header" label={zh() ? "MCP 服务器" : "MCP SERVERS"} count={servers().length} />}
       isEmpty={servers().length === 0}
       emptyText={settingsT("integrationsEmpty")}
       inspector={

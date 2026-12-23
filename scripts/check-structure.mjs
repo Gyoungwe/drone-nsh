@@ -19,7 +19,7 @@
  *    - Non-primitive raw `<Button` count <= MAX_RAW_BUTTONS (107)
  *    - Half-pixel `fontSize` literals outside `src/theme/`: 0 in new/unlisted files, ratchet-only in baseline
  *    - Sub-11px (`< 11`) `fontSize` literals outside `src/theme/`: 0 in new/unlisted files, ratchet-only in baseline
- *    - Total hardcoded numeric `fontSize` literals outside `src/theme/` <= MAX_HARDCODED_FONT_SIZES (588)
+ *    - Total hardcoded numeric `fontSize` literals outside `src/theme/` <= MAX_HARDCODED_FONT_SIZES (557)
  *
  * Usage:
  *   node scripts/check-structure.mjs            # verify against baseline
@@ -36,7 +36,7 @@ const SRC_DIR = path.join(ROOT, "src");
 const BASELINE_PATH = path.join(__dirname, "structure-baseline.json");
 const MAX_NEW_FILE_LINES = 400;
 const MAX_RAW_BUTTONS = 107;
-const MAX_HARDCODED_FONT_SIZES = 588;
+const MAX_HARDCODED_FONT_SIZES = 557;
 
 const UPDATE_MODE = process.argv.includes("--update");
 
