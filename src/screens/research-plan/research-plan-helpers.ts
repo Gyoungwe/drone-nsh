@@ -356,8 +356,6 @@ export function reconcilePlanRefresh(
   return merged;
 }
 
-export function matchesProjectDir(planProjectDir?: string, activeProjectDir?: string): boolean {
-  const active = activeProjectDir?.trim().replace(/[\\/]+$/, "");
-  const planDir = planProjectDir?.trim().replace(/[\\/]+$/, "");
-  return !active || !planDir || active === planDir;
-}
+import { matchesProjectDir } from "./swarm-project-scope";
+
+export { matchesProjectDir };

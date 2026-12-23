@@ -1,16 +1,23 @@
 import { batch, effect, signal, untracked } from "nsh";
 import {
-  getResearchPlan,
   listResearchPlans,
+  normalizeResearchPlanSnapshot,
   parseResearchPlanUpdatedEvent,
   type DroneClient,
   type ResearchPlanSnapshot,
 } from "../../client";
-import { matchesProjectDir, mergePlanUpdate, reconcilePlanRefresh } from "./research-plan-helpers";
+import { getScopedResearchPlan } from "../../client/research-plan-grouped";
+import { mergePlanUpdate, reconcilePlanRefresh } from "./research-plan-helpers";
+import {
+  matchesProjectDir,
+  normalizeScopePath,
+  pickPreferredPlanForScope,
+} from "./swarm-project-scope";
 
 export interface ResearchPlanSyncOptions {
   readonly getClient: () => DroneClient;
   readonly getProjectDir: () => string | undefined;
+  readonly getSessionId?: () => string | undefined;
   readonly getInitialPlanId?: () => string | undefined;
   readonly getActive?: () => boolean;
   readonly onReset?: () => void;
@@ -19,7 +26,7 @@ export interface ResearchPlanSyncOptions {
 type PlanStore = ReturnType<typeof createPlanStore>;
 const stores = new WeakMap<DroneClient, Map<string, PlanStore>>();
 
-function createPlanStore(client: DroneClient, projectDir: string) {
+function createPlanStore(client: DroneClient, rawProjectDir: string, normalizedDir: string) {
   const plans = signal<ResearchPlanSnapshot[]>([]);
   const loading = signal(false);
   const loadError = signal<string | null>(null);
@@ -34,25 +41,41 @@ function createPlanStore(client: DroneClient, projectDir: string) {
     clearTimeout(retry);
     const request = ++epoch;
     liveIds = new Set();
+
+    // Strict fail-closed: with no active projectDir, never query all projects.
+    if (!normalizedDir) {
+      plans.set([]);
+      loading.set(false);
+      loadError.set(null);
+      return;
+    }
+
     loading.set(true);
     loadError.set(null);
     try {
-      const listed = await listResearchPlans(client, projectDir ? { projectDir } : undefined);
+      const listed = await listResearchPlans(client, { projectDir: rawProjectDir });
       if (request !== epoch) return;
-      const scoped = listed.filter(item => matchesProjectDir(item.projectDir, projectDir));
+      const scoped = listed.filter((item) => matchesProjectDir(item.projectDir, rawProjectDir));
       let focusError: unknown;
       for (const focus of focused) {
         const planId = focus();
-        if (!planId || scoped.some(item => item.planId === planId)) continue;
+        if (!planId || scoped.some((item) => item.planId === planId)) continue;
         // One consumer's focused plan failing must not starve the shared list.
-        const single = await getResearchPlan(client, planId).catch((error: unknown) => {
+        const single = await getScopedResearchPlan(
+          client,
+          planId,
+          rawProjectDir,
+          normalizeResearchPlanSnapshot,
+        ).catch((error: unknown) => {
           focusError ??= error;
           return null;
         });
         if (request !== epoch) return;
-        if (single) scoped.unshift(single);
+        if (single && matchesProjectDir(single.projectDir, rawProjectDir)) {
+          scoped.unshift(single);
+        }
       }
-      plans.update(previous => reconcilePlanRefresh(previous, scoped, liveIds));
+      plans.update((previous) => reconcilePlanRefresh(previous, scoped, liveIds));
       if (focusError !== undefined) throw focusError;
       retryDelay = 2000;
     } catch (error) {
@@ -66,15 +89,15 @@ function createPlanStore(client: DroneClient, projectDir: string) {
     }
   };
 
-  const unsubscribe = client.events.subscribe(event => {
+  const unsubscribe = client.events.subscribe((event) => {
     if (!focused.size) return;
     const parsed = parseResearchPlanUpdatedEvent(event);
     if (parsed) {
       const incoming = parsed.plan;
-      if (!matchesProjectDir(incoming.projectDir, projectDir)
-        && !Array.from(focused).some(focus => focus() === incoming.planId)) return;
+      // Strict fail-closed: reject cross-project pushes even for focused IDs.
+      if (!normalizedDir || !matchesProjectDir(incoming.projectDir, rawProjectDir)) return;
       if (loading()) liveIds.add(incoming.planId);
-      plans.update(previous => mergePlanUpdate(previous, incoming));
+      plans.update((previous) => mergePlanUpdate(previous, incoming));
     } else if (event.type === "connection_state") {
       if (event.state === "disconnected" || event.state === "connecting") {
         reconnect = true;
@@ -105,55 +128,72 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
       return;
     }
     const client = opts.getClient();
-    const dir = opts.getProjectDir()?.trim() ?? "";
+    const rawDir = opts.getProjectDir()?.trim() ?? "";
+    const normDir = normalizeScopePath(rawDir);
     const initial = opts.getInitialPlanId?.() ?? null;
     const projects = stores.get(client) ?? new Map<string, PlanStore>();
     stores.set(client, projects);
-    const shared = projects.get(dir) ?? createPlanStore(client, dir);
-    projects.set(dir, shared);
-    const focus = () => opts.getInitialPlanId ? untracked(selectedPlanId) : null;
+    const shared = projects.get(normDir) ?? createPlanStore(client, rawDir, normDir);
+    projects.set(normDir, shared);
+    const focus = () => (opts.getInitialPlanId ? untracked(selectedPlanId) : null);
     shared.focused.add(focus);
     batch(() => {
       selectedPlanId.set(initial);
       store.set(shared);
       opts.onReset?.();
     });
-    if (shared.focused.size === 1 || (initial && !untracked(shared.loading)
-      && !untracked(shared.plans).some(plan => plan.planId === initial))) {
+    if (
+      shared.focused.size === 1 ||
+      (initial &&
+        normDir &&
+        !untracked(shared.loading) &&
+        !untracked(shared.plans).some((plan) => plan.planId === initial))
+    ) {
       void shared.refresh();
     }
     return () => {
       shared.focused.delete(focus);
       if (!shared.focused.size) {
         shared.dispose();
-        projects.delete(dir);
+        projects.delete(normDir);
       }
     };
   });
 
   const plans = () => {
+    const activeDir = opts.getProjectDir();
+    if (!normalizeScopePath(activeDir)) return [];
     const all = store()?.plans() ?? [];
-    const initial = opts.getInitialPlanId?.();
-    return all.filter(plan => plan.planId === initial || matchesProjectDir(plan.projectDir, opts.getProjectDir()));
+    return all.filter((plan) => matchesProjectDir(plan.projectDir, activeDir));
   };
+
   effect(() => {
     const shared = store();
-    if (!opts.getInitialPlanId || !shared || shared.loading() || shared.loadError()) return;
+    if (!shared || shared.loading() || shared.loadError()) return;
     const available = plans();
     const selected = untracked(selectedPlanId);
-    if (!available.some(plan => plan.planId === selected)) {
-      selectedPlanId.set(available[0]?.planId ?? null);
+    if (selected && available.some((plan) => plan.planId === selected)) return;
+    const preferred = pickPreferredPlanForScope(available, {
+      selectedPlanId: selected,
+      initialPlanId: opts.getInitialPlanId?.(),
+      activeSessionId: opts.getSessionId?.(),
+    });
+    if ((preferred?.planId ?? null) !== selected) {
+      selectedPlanId.set(preferred?.planId ?? null);
     }
   });
 
-  const activePlan = () => {
-    const all = plans();
-    const selected = selectedPlanId();
-    return all.find(plan => plan.planId === selected) ?? all[0] ?? null;
-  };
+  const activePlan = () =>
+    pickPreferredPlanForScope(plans(), {
+      selectedPlanId: selectedPlanId(),
+      initialPlanId: opts.getInitialPlanId?.(),
+      activeSessionId: opts.getSessionId?.(),
+    });
 
   return {
-    plans, selectedPlanId, activePlan,
+    plans,
+    selectedPlanId,
+    activePlan,
     loading: () => store()?.loading() ?? false,
     loadError: () => store()?.loadError() ?? null,
     refresh: () => store()?.refresh(),
