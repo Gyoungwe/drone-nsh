@@ -44,7 +44,7 @@ test("#544 r13: switching project re-reads extensions, MCP, MCP status and skill
   }
 });
 
-test("#544 r13 / #557: -builtin:mcp banner restores MCP; project servers hide edit/remove/exposure and test via cwd listMcpTools", async () => {
+test("#544 r13 / #557 / I582-F5: -builtin:mcp banner restores MCP; trusted project servers support edit/remove confirm/exposure & cwd tools", async () => {
   const app = await open(HARNESS, { width: 1280, height: 900, platform: "macos", host: { params: { shelf: "mcp", backend: "new" } } });
   await app.waitFor("id:resources-mcp-builtin-banner");
   // Default selected global server shows 项目覆写 + Edit/Remove
@@ -52,26 +52,31 @@ test("#544 r13 / #557: -builtin:mcp banner restores MCP; project servers hide ed
   expect(app.shows("id:settings-mcp-remove-int-mcp-pubmed")).toBe(true);
   expect(app.texts().join("\n")).toContain("项目覆写");
 
-  // Select pure project-scope MCP row -> hides Edit, Remove and global exposure editor; keeps Switch + Test + Tools
+  // Select trusted project-scope MCP row -> exposes Edit, Remove (with confirmation modal), Exposure, Switch + Test + Tools
   await app.press("id:settings-mcp-select-int-mcp-proj");
-  await app.waitFor("id:resources-mcp-project-note-int-mcp-proj");
-  expect(app.shows("id:settings-mcp-edit-int-mcp-proj")).toBe(false);
-  expect(app.shows("id:settings-mcp-remove-int-mcp-proj")).toBe(false);
+  await app.waitFor("id:settings-mcp-edit-int-mcp-proj");
+  expect(app.shows("id:settings-mcp-remove-int-mcp-proj")).toBe(true);
   expect(app.shows("id:settings-integration-switch-int-mcp-proj")).toBe(true);
   expect(app.shows("id:settings-mcp-refresh-int-mcp-proj")).toBe(true);
-  expect(app.shows("id:settings-mcp-exposure-seg-int-mcp-proj")).toBe(false);
+  expect(app.shows("id:settings-mcp-exposure-seg-int-mcp-proj")).toBe(true);
 
-  // Expanding a project MCP row shows its tools via cwd-scoped listMcpTools, without global exposure editor.
+  // Clicking Remove opens McpRemoveConfirmModal instead of deleting immediately; Cancel closes it safely.
+  await app.press("id:settings-mcp-remove-int-mcp-proj");
+  await app.waitFor("id:settings-mcp-remove-confirm-modal");
+  await app.press("id:settings-mcp-remove-cancel-btn");
+  await app.waitUntil(() => !app.shows("id:settings-mcp-remove-confirm-modal"));
+  expect(app.shows("id:settings-mcp-select-int-mcp-proj")).toBe(true);
+
+  // Expanding a project MCP row shows its tools + description via cwd-scoped listMcpTools.
   await app.press("id:settings-mcp-tools-int-mcp-proj");
   await app.waitFor("id:settings-mcp-tools-list-int-mcp-proj");
   expect(calls(app)).toContain("listMcpTools:int-mcp-proj:/Users/alice/proj-a");
-  expect(app.shows("id:settings-mcp-exposure-seg-int-mcp-proj")).toBe(false);
+  expect(app.shows("id:settings-mcp-tool-desc-int-mcp-proj-proj_ping")).toBe(true);
 
-  // Testing connection on a project MCP row uses cwd-scoped listMcpTools and renders an inline ok strip in inspector.
+  // Testing connection on a project MCP row renders an inline ok strip in inspector.
   await app.press("id:settings-mcp-refresh-int-mcp-proj");
   await app.waitFor("id:settings-mcp-ping-status-int-mcp-proj");
   expect(app.texts().some((t) => t.includes("连接正常 · 发现 1 个工具"))).toBe(true);
-  expect(calls(app)).not.toContain("updateMcpServer:proj-tools");
 
   await app.press("id:resources-mcp-builtin-restore");
   await app.waitUntil(() => !app.shows("id:resources-mcp-builtin-banner"));

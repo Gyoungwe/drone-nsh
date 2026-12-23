@@ -689,19 +689,12 @@ export interface McpServerRefreshResult {
 	readonly latencyMs: number;
 }
 
-export interface OpsDeleteJobInput {
-	readonly id: string;
-}
-
-export interface OpsDeleteJobResult {
-	readonly deleted: boolean;
-	readonly id: string;
-}
-
-export interface OpsClearFinishedJobsResult {
+export type OpsDeleteJobInput = { readonly id: string };
+export type OpsDeleteJobResult = { readonly deleted: boolean; readonly id: string };
+export type OpsClearFinishedJobsResult = {
 	readonly deletedCount: number;
 	readonly deletedIds: readonly string[];
-}
+};
 
 export type FastBrainDecisionPointKey =
 	| "catalogClassify"
@@ -836,6 +829,7 @@ export type DroneEvent =
 			readonly action: "login" | "logout" | "sync";
 	  }
 	| ResearchPlanUpdatedEvent
+	| ScheduleUpdatedEvent
 	| UpdateProgressEvent;
 
 export interface NshRpcV0403Methods {
@@ -854,6 +848,105 @@ export interface NshRpcV0403Methods {
 
 export type HostCallInvoker = (method: string, args: unknown[], timeoutMs?: number) => Promise<unknown>;
 export type RpcHandler = (...args: unknown[]) => Promise<unknown> | unknown;
+
+// --- types-mcp.ts ---
+export type McpExposure = "deferred" | "codemode" | "hidden" | "direct";
+export type McpConfigScope = "global" | "project";
+
+export interface McpSecretFieldSummary {
+	readonly key: string;
+	readonly isSet: boolean;
+}
+
+export interface McpReloadFailure {
+	readonly sessionId: string;
+	readonly error: string;
+}
+
+export interface McpReloadReceipt {
+	readonly reloaded: number;
+	readonly deferred: number;
+	readonly failed: readonly McpReloadFailure[];
+}
+
+export interface McpServerConfig {
+	readonly enabled?: boolean;
+	readonly exposure?: McpExposure;
+	readonly url?: string;
+	readonly headers?: Readonly<Record<string, string>>;
+	readonly command?: string;
+	readonly args?: readonly string[];
+	readonly env?: Readonly<Record<string, string>>;
+	readonly cwd?: string;
+	readonly timeout?: number;
+	readonly description?: string;
+}
+
+export interface McpServerInput {
+	readonly name?: string;
+	readonly transport?: "https" | "streamable-http" | "stdio";
+	readonly url?: string;
+	readonly command?: string;
+	readonly args?: readonly string[];
+	readonly env?: Readonly<Record<string, string | null>>;
+	readonly headers?: Readonly<Record<string, string | null>>;
+	readonly cwd?: string | null;
+	readonly stdioCwd?: string | null;
+	readonly timeout?: number | null;
+	readonly description?: string | null;
+	readonly exposure?: McpExposure;
+	readonly enabled?: boolean;
+	readonly scope?: McpConfigScope;
+	readonly projectCwd?: string;
+}
+
+export interface McpServerView extends IntegrationToggleEntry {
+	readonly scope?: McpConfigScope;
+	readonly overriddenByProject?: boolean;
+	readonly configPath?: string;
+	readonly headers?: readonly McpSecretFieldSummary[];
+	readonly envKeys?: readonly McpSecretFieldSummary[];
+	readonly cwd?: string;
+	readonly timeout?: number;
+	readonly description?: string;
+	readonly builtinMcpEnabled?: boolean;
+}
+
+export interface McpServerMutationResult extends McpServerView {
+	readonly reload: McpReloadReceipt;
+}
+
+export interface RemoveMcpServerInput {
+	readonly id?: string;
+	readonly name?: string;
+	readonly scope?: McpConfigScope;
+	readonly cwd?: string;
+	readonly projectCwd?: string;
+}
+
+export interface RemoveMcpServerResult {
+	readonly ok: true;
+	readonly id: string;
+	readonly scope: McpConfigScope;
+	readonly clearedOAuth: boolean;
+	readonly reload: McpReloadReceipt;
+}
+
+export interface AuthorizeConnectorInput {
+	readonly id?: string;
+	readonly name?: string;
+	readonly cwd?: string;
+	readonly projectCwd?: string;
+}
+
+export interface AuthorizeConnectorResult {
+	readonly ok: true;
+	readonly reload: McpReloadReceipt;
+}
+
+export interface McpServerRefreshWithReloadResult extends McpServerRefreshResult {
+	readonly reload?: McpReloadReceipt;
+}
 
 // --- types-connectors.ts ---
 export type ConnectorCatalogSourceId =
@@ -905,6 +998,8 @@ export interface ConnectorCatalogBrowseParams {
 	readonly source?: string;
 	readonly query?: string;
 	readonly refresh?: boolean;
+	readonly cwd?: string;
+	readonly projectCwd?: string;
 }
 
 export interface ConnectorCatalogBrowseResult {
@@ -925,6 +1020,9 @@ export interface InstallCatalogConnectorInput {
 	readonly args?: readonly string[];
 	readonly env?: Record<string, string>;
 	readonly exposure?: ConnectorCatalogExposure;
+	readonly scope?: McpConfigScope;
+	readonly cwd?: string;
+	readonly projectCwd?: string;
 }
 
 export interface InstallCatalogConnectorResult {
@@ -932,6 +1030,7 @@ export interface InstallCatalogConnectorResult {
 	readonly serverName: string;
 	readonly exposure: ConnectorCatalogExposure;
 	readonly entry: IntegrationToggleEntry;
+	readonly reload?: McpReloadReceipt;
 }
 
 // --- types-knowledge.ts ---
@@ -1779,6 +1878,156 @@ export interface ResearchPlansGetInput {
 
 export interface ResearchPlansGetResult {
 	readonly plan: ResearchPlanSnapshot | null;
+}
+
+// --- types-calendar.ts ---
+export type CalendarItemKind = "event" | "reminder";
+export type CalendarItemPriority = "low" | "medium" | "high";
+export type CalendarItemSource = "user" | "bot";
+
+export interface CalendarEventItem {
+	readonly id: string;
+	readonly kind: "event";
+	readonly title: string;
+	readonly startAt: number;
+	readonly endAt: number;
+	readonly allDay?: boolean;
+	readonly color?: string;
+	readonly notes?: string;
+	readonly projectDir?: string;
+	readonly source: CalendarItemSource;
+	readonly createdAt: number;
+	readonly updatedAt: number;
+}
+
+export interface ReminderItem {
+	readonly id: string;
+	readonly kind: "reminder";
+	readonly title: string;
+	readonly dueAt: number;
+	readonly completed: boolean;
+	readonly priority?: CalendarItemPriority;
+	readonly notes?: string;
+	readonly projectDir?: string;
+	readonly source: CalendarItemSource;
+	readonly createdAt: number;
+	readonly updatedAt: number;
+}
+
+export type CalendarItem = CalendarEventItem | ReminderItem;
+
+export interface CalendarItemsFilter {
+	readonly from?: number;
+	readonly to?: number;
+	readonly projectDir?: string;
+	readonly includeCompleted?: boolean;
+}
+
+export interface CreateCalendarEventInput {
+	readonly kind: "event";
+	readonly title: string;
+	readonly startAt: number;
+	readonly endAt: number;
+	readonly allDay?: boolean;
+	readonly color?: string;
+	readonly notes?: string;
+	readonly projectDir?: string;
+	readonly source?: CalendarItemSource;
+}
+
+export interface CreateReminderInput {
+	readonly kind: "reminder";
+	readonly title: string;
+	readonly dueAt: number;
+	readonly completed?: boolean;
+	readonly priority?: CalendarItemPriority;
+	readonly notes?: string;
+	readonly projectDir?: string;
+	readonly source?: CalendarItemSource;
+}
+
+export type CreateCalendarItemInput = CreateCalendarEventInput | CreateReminderInput;
+
+export interface UpdateCalendarItemPatch {
+	readonly title?: string;
+	readonly startAt?: number;
+	readonly endAt?: number;
+	readonly allDay?: boolean;
+	readonly color?: string | null;
+	readonly dueAt?: number;
+	readonly completed?: boolean;
+	readonly priority?: CalendarItemPriority | null;
+	readonly notes?: string | null;
+	readonly projectDir?: string | null;
+}
+
+export interface CalendarDeleteResult {
+	readonly deleted: boolean;
+	readonly id: string;
+}
+
+export interface ScheduleUpdatedEvent {
+	readonly type: "schedule_updated";
+	readonly reason: "calendar" | "routine";
+	readonly itemId?: string;
+	readonly updatedAt: number;
+}
+
+export interface ScopedResearchPlanSnapshot extends ResearchPlanSnapshot {
+	readonly projectName?: string;
+	readonly sessionId?: string;
+}
+
+export interface ResearchPlanSummaryItem {
+	readonly planId: string;
+	readonly title: string;
+	readonly projectDir?: string;
+	readonly projectName?: string;
+	readonly sessionId?: string;
+	readonly status: ResearchPlanStatus;
+	readonly storageBackend: ResearchPlanStorageBackend;
+	readonly ticketCount: number;
+	readonly memberCount: number;
+	readonly createdAt: string;
+	readonly updatedAt: string;
+}
+
+export interface ResearchPlanProjectGroup {
+	readonly projectDir: string;
+	readonly projectName: string;
+	readonly updatedAt: string;
+	readonly planCount: number;
+	readonly plans: readonly ResearchPlanSummaryItem[];
+}
+
+export interface ResearchPlansListGroupedInput {
+	readonly projectDir?: string;
+}
+
+export interface ResearchPlansListGroupedResult {
+	readonly groups: readonly ResearchPlanProjectGroup[];
+}
+
+export interface RemoveSkillScopedInput {
+	readonly id: string;
+	readonly scope?: "global" | "project";
+	readonly projectCwd?: string;
+}
+
+export interface RemoveSkillRepoInput {
+	readonly repoId: string;
+	readonly sourceUrl?: string;
+	readonly scope?: "global" | "project";
+	readonly projectCwd?: string;
+	readonly dryRun?: boolean;
+}
+
+export interface RemoveSkillRepoResult {
+	readonly ok: true;
+	readonly repoId: string;
+	readonly removedSkillIds: readonly string[];
+	readonly removedCount: number;
+	readonly skipped?: readonly string[];
 }
 
 // --- types-harness-config.ts ---
