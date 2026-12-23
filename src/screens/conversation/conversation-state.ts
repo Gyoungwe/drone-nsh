@@ -4,7 +4,7 @@ import type { MentionReference } from "../../app/use-global-asset-index";
 import type { ChatMessage, ContextUsageSnapshot, SessionSummary, SlashCommandInfo, SubagentHandoffSnapshot } from "../../client";
 import { DEFAULT_CONTEXT_WINDOW, resolveModelContextWindow, withContextWindow } from "../../client/model-options";
 import type { AttachmentChipItem } from "./ConversationComposer";
-import { type ConversationScreenProps, filterVisibleMessages, selectActiveChildren } from "./conversation-screen-types";
+import { type ConversationScreenProps, isActiveHandoff } from "./conversation-screen-types";
 import { useFiles } from "./files";
 import type { PendingQueueItem } from "./PendingQueueBar";
 import { createReviews } from "./ReviewDialogs";
@@ -39,16 +39,28 @@ export function createConversationState(props: ConversationScreenProps) {
   const pendingQueue = signal<readonly PendingQueueItem[]>([]);
   const queueLimitNotice = signal(false);
   const errorMessage = signal<string | null>(null);
-  const files=useFiles(props,value=>errorMessage.set(value));
-  const {attachments}=files;
+  const files = useFiles(props, (value) => errorMessage.set(value));
+  const { attachments } = files;
   const awayFromBottom = signal(false);
   const failedPrompt = signal<{ text: string; attachments: readonly AttachmentChipItem[] } | null>(
     null,
   );
   const copiedMessageId = signal<string | null>(null);
   const stressBadge = signal<{ count: number; renderMs: number } | null>(null);
-  const activeChildren = () => selectActiveChildren(messages());
-  const visibleMessages = () => filterVisibleMessages(messages());
+  const index = createMessageIndex();
+  const activeChildren = () => index.read(messages()).children;
+  const visibleMessages = () => index.read(messages()).visible;
+  let activeBatcher: StreamDeltaBatcher | null = null;
+  // Register ahead of the session reducer so non-text events never overtake buffered text.
+  effect(() => {
+    const sid = props.sessionId;
+    return props.client.events.subscribe((event) => {
+      if (event.type === "stream_delta" && event.sessionId === sid) return;
+      if (event.type === "connection_state" || !("sessionId" in event) || event.sessionId === sid) {
+        activeBatcher?.flushNow();
+      }
+    });
+  });
   const activeSubagent = signal<SubagentHandoffSnapshot | null>(null);
   const batchMetrics = signal<StreamBatcherMetrics>({
     receivedChunks: 0,
@@ -63,7 +75,14 @@ export function createConversationState(props: ConversationScreenProps) {
     scrollY: 0,
     maxScrollY: 0,
     restoreY: null as number | null,
-    activeBatcher: null as StreamDeltaBatcher | null,
+    index,
+    get activeBatcher() {
+      return activeBatcher;
+    },
+    set activeBatcher(value: StreamDeltaBatcher | null) {
+      activeBatcher = value;
+      if (props.flushIntervalMs === undefined) value?.useFrames();
+    },
     stageStartedAt: null as number | null,
     pendingConnectStage: false,
     suppressAutoDequeue: false,
@@ -106,13 +125,26 @@ export function createConversationState(props: ConversationScreenProps) {
       draft.set(draft().trim() ? `${draft()}\n\n${q.text}` : q.text);
     }
   });
-  effect(()=>{
-    const rows=messages();
-    let start=rows.length;
-    while(start>0 && rows[start-1]?.role!=="user") start--;
-    const steps = rows.slice(start).flatMap(row => row.processSteps ?? [])
-      .filter(step => step.kind === "memory" || step.kind === "knowledge");
-    turnMemory.set({session:props.sessionId,client:props.client,cwd:sessionMeta()?.cwd,steps});
+
+  let lastTurnMemoryKey = "";
+  effect(() => {
+    const rows = messages();
+    let start = rows.length;
+    while (start > 0 && rows[start - 1]?.role !== "user") start--;
+    const steps: NonNullable<ChatMessage["processSteps"]>[number][] = [];
+    for (let i = start; i < rows.length; i++) {
+      const rowSteps = rows[i]?.processSteps;
+      if (!rowSteps) continue;
+      for (let j = 0; j < rowSteps.length; j++) {
+        const step = rowSteps[j]!;
+        if (step.kind === "memory" || step.kind === "knowledge") steps.push(step);
+      }
+    }
+    const cwd = sessionMeta()?.cwd ?? "";
+    const sig = `${props.sessionId}\0${cwd}\0${steps.length}\0${steps.map((s) => `${s.kind}:${s.status}:${s.label}`).join("|")}`;
+    if (sig === lastTurnMemoryKey) return;
+    lastTurnMemoryKey = sig;
+    turnMemory.set({ session: props.sessionId, client: props.client, cwd: cwd || undefined, steps });
   });
 
   effect(() => {
@@ -175,3 +207,138 @@ export function createConversationState(props: ConversationScreenProps) {
 }
 
 export type ConversationState = ReturnType<typeof createConversationState>;
+
+export function isVisibleMessage(row: ChatMessage): boolean {
+  return !(
+    row.role === "assistant" &&
+    isActiveHandoff(row.subagentHandoff) &&
+    !row.content.trim() &&
+    !(row.processSteps && row.processSteps.length > 0) &&
+    !row.stage
+  );
+}
+
+// Persistent O(1) single-slot immutable snapshot overlay on a stable backing array.
+// Earlier snapshots retain their own `row` closure while avoiding O(M) copies per delta.
+function overlay(rows: readonly ChatMessage[], at: number, row: ChatMessage): readonly ChatMessage[] {
+  const key = String(at);
+  return new Proxy(rows, {
+    get: (base, name) => (name === key ? row : Reflect.get(base, name)),
+    getOwnPropertyDescriptor(base, name) {
+      const descriptor = Reflect.getOwnPropertyDescriptor(base, name);
+      return name === key && descriptor ? { ...descriptor, value: row } : descriptor;
+    },
+  });
+}
+
+export interface MessageIndexView {
+  readonly positions: ReadonlyMap<string, number>;
+  visible: readonly ChatMessage[];
+  children: SubagentHandoffSnapshot[];
+  structureVersion: number;
+}
+
+export function createMessageIndex() {
+  let version: readonly ChatMessage[] | undefined;
+  let base: readonly ChatMessage[] = [];
+  let visibleBase: readonly ChatMessage[] = [];
+  let target = -1;
+  let structureVersion = 0;
+  const positions = new Map<string, number>();
+  const visibleSlotByIndex = new Map<number, number>();
+  const view: MessageIndexView = {
+    positions,
+    visible: visibleBase,
+    children: [],
+    structureVersion: 0,
+  };
+
+  function read(rows: readonly ChatMessage[]): MessageIndexView {
+    if (rows !== version) {
+      version = rows;
+      target = -1;
+      structureVersion += 1;
+      view.structureVersion = structureVersion;
+      positions.clear();
+      visibleSlotByIndex.clear();
+      const nextVisible: ChatMessage[] = [];
+      const nextChildren: SubagentHandoffSnapshot[] = [];
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i]!;
+        if (!positions.has(row.id)) positions.set(row.id, i);
+        if (isVisibleMessage(row)) {
+          visibleSlotByIndex.set(i, nextVisible.length);
+          nextVisible.push(row);
+        }
+        if (isActiveHandoff(row.subagentHandoff)) {
+          nextChildren.push(row.subagentHandoff);
+        }
+      }
+      base = rows;
+      visibleBase = view.visible = nextVisible;
+      view.children = nextChildren;
+    }
+    return view;
+  }
+
+  function replace(rows: readonly ChatMessage[], at: number, row: ChatMessage): readonly ChatMessage[] {
+    read(rows);
+    if (at < 0 || at >= rows.length) return rows;
+    const prev = base[at]!;
+    const slot = visibleSlotByIndex.get(at);
+    const nowVisible = isVisibleMessage(row);
+    const structuralChange =
+      prev.id !== row.id ||
+      prev.subagentHandoff !== row.subagentHandoff ||
+      (slot !== undefined) !== nowVisible;
+    if (structuralChange || (target !== at && (target !== -1 || Object.isFrozen(base)))) {
+      const copy = rows.slice();
+      copy[at] = row;
+      read(copy);
+      return copy;
+    }
+    target = at;
+    const next = overlay(base, at, row);
+    version = next;
+    if (slot !== undefined) view.visible = overlay(visibleBase, slot, row);
+    return next;
+  }
+
+  function append(rows: readonly ChatMessage[], row: ChatMessage): readonly ChatMessage[] {
+    read(rows);
+    const copy = rows.slice();
+    const at = copy.length;
+    copy.push(row);
+    base = copy;
+    version = copy;
+    target = -1;
+    structureVersion += 1;
+    view.structureVersion = structureVersion;
+    if (!positions.has(row.id)) positions.set(row.id, at);
+    if (isVisibleMessage(row)) {
+      const nextVisible = visibleBase.slice();
+      visibleSlotByIndex.set(at, nextVisible.length);
+      nextVisible.push(row);
+      visibleBase = view.visible = nextVisible;
+    }
+    if (isActiveHandoff(row.subagentHandoff)) {
+      view.children = [...view.children, row.subagentHandoff];
+    }
+    return copy;
+  }
+
+  function finalize(
+    rows: readonly ChatMessage[],
+    keep: (row: ChatMessage) => boolean,
+  ): ChatMessage[] {
+    const out: ChatMessage[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i]!;
+      if (keep(row)) out.push(row);
+    }
+    read(out);
+    return out;
+  }
+
+  return { read, replace, append, finalize };
+}

@@ -4,8 +4,7 @@ import {
   type HostToClientFrame,
 } from "./protocol.generated";
 import {
-  MAX_LINE_BYTES,
-  exceedsBytes,
+  batchListener,
   renderPdfPages,
   resolveInvokeTimeoutMs,
   sendFrame as send,
@@ -80,18 +79,12 @@ export class RustPipeDriver implements DroneClient {
   private openPipe() {
     const pipe = (this.#config.pipeFactory ?? spawnHost)();
     this.#pipe = pipe;
-    pipe.listen(line => {
-      if (this.#pipe !== pipe) return;
-      try {
-        // Custom transports must respect the same byte limit as HostPipe.
-        if (exceedsBytes(line, MAX_LINE_BYTES)) {
-          throw new Error("Pipe response exceeds 8 MiB");
-        }
-        this.receive(JSON.parse(line));
-      } catch (error) {
-        if (this.#pipe === pipe) this.stop(error);
-      }
-    }, (error, code) => {
+    pipe.listen(batchListener(
+      () => this.#pipe === pipe,
+      frame => this.receive(frame),
+      error => this.stop(error),
+      () => this.lastSeq,
+    ), (error, code) => {
       if (this.#pipe === pipe) this.stop(error || "Pipe closed", code);
     });
     if (this.#pipe === pipe) send(pipe, {

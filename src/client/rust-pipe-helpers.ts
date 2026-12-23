@@ -2,17 +2,24 @@ import { HostPipe, PdfNative } from "drone-host-nshm";
 import {
   MAX_FRAME_BYTES,
   type ClientToHostFrame,
+  type HostToClientFrame,
 } from "./protocol.generated";
 import type { PipeTransport } from "./types";
 
 export const MAX_LINE_BYTES = MAX_FRAME_BYTES;
 export const MAX_STDIN_BYTES = 1024 * 1024;
+export const MAX_PIPE_COALESCE_BATCH = 32;
 const encoder = new TextEncoder();
 
 export interface NativeHostPipe {
   nextBatch(): Promise<string[]>;
   write(line: string): void;
   dispose(): void;
+}
+
+export interface BatchCapableLineHandler {
+  (line: string): void;
+  onBatch?: (lines: readonly string[]) => void;
 }
 
 export function createHostPipeTransport(child: NativeHostPipe): PipeTransport {
@@ -23,11 +30,16 @@ export function createHostPipeTransport(child: NativeHostPipe): PipeTransport {
     listen(onLine, onExit) {
       if (listening || closed) return;
       listening = true;
+      const onBatch = (onLine as BatchCapableLineHandler).onBatch;
       void (async () => {
         try {
           while (!closed) {
             const batch = await child.nextBatch();
             if (closed) return;
+            if (typeof onBatch === "function") {
+              onBatch(batch);
+              continue;
+            }
             for (const line of batch) {
               if (closed) return;
               if (line) onLine(line);
@@ -117,4 +129,123 @@ export function resolveInvokeTimeoutMs(method: string, configured?: number): num
     return 125000;
   }
   return 30000;
+}
+
+type PlainTextDeltaFrame = HostToClientFrame & {
+  type: "event";
+  seq: number;
+  event: {
+    type: "stream_delta";
+    sessionId: string;
+    messageId: string;
+    delta: string;
+    done?: false;
+  };
+};
+
+export function isPlainTextDeltaFrame(frame: HostToClientFrame): frame is PlainTextDeltaFrame {
+  if (!frame || frame.type !== "event" || !Number.isSafeInteger(frame.seq)) return false;
+  const e = frame.event as Record<string, unknown> | undefined;
+  if (!e || e.type !== "stream_delta") return false;
+  if (typeof e.sessionId !== "string" || typeof e.messageId !== "string") return false;
+  if (typeof e.delta !== "string" || e.delta.length === 0) return false;
+  if (e.done !== undefined && e.done !== false) return false;
+  for (const key in e) {
+    if (
+      key !== "type" &&
+      key !== "sessionId" &&
+      key !== "messageId" &&
+      key !== "delta" &&
+      key !== "done"
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function parsePipeLine(line: string): HostToClientFrame {
+  if (exceedsBytes(line, MAX_LINE_BYTES)) throw new Error("Pipe response exceeds 8 MiB");
+  return JSON.parse(line);
+}
+
+/**
+ * Parse a synchronous native read batch (up to 32 NDJSON lines per coalesced run) and merge
+ * adjacent plain-text `stream_delta` frames sharing `(sessionId, messageId)` with strictly
+ * increasing `seq > lastSeq`, while preserving exact boundaries for all non-text frames.
+ */
+export function batchListener(
+  current: () => boolean,
+  receive: (frame: HostToClientFrame) => void,
+  stop: (error: unknown) => void,
+  getLastSeq: () => number = () => 0,
+): BatchCapableLineHandler {
+  const one = (line: string) => {
+    if (!current()) return;
+    try {
+      receive(parsePipeLine(line));
+    } catch (error) {
+      if (current()) stop(error);
+    }
+  };
+
+  function onBatch(lines: readonly string[]) {
+    let pending: PlainTextDeltaFrame | undefined;
+    let pendingParts: string[] = [];
+    let pendingSeq = 0;
+
+    function flush() {
+      const frame = pending;
+      if (!frame) return;
+      const parts = pendingParts;
+      const seq = pendingSeq;
+      pending = undefined;
+      pendingParts = [];
+      pendingSeq = 0;
+      if (!current()) return;
+      if (parts.length > 1) {
+        frame.seq = seq;
+        frame.event.delta = parts.join("");
+      }
+      receive(frame);
+    }
+
+    try {
+      for (let i = 0; i < lines.length && current(); i++) {
+        const line = lines[i];
+        if (!line) continue;
+        const frame = parsePipeLine(line);
+        if (isPlainTextDeltaFrame(frame) && frame.seq > getLastSeq()) {
+          if (
+            pending &&
+            pendingParts.length < MAX_PIPE_COALESCE_BATCH &&
+            frame.seq > pendingSeq &&
+            pending.event.sessionId === frame.event.sessionId &&
+            pending.event.messageId === frame.event.messageId
+          ) {
+            pendingParts.push(frame.event.delta);
+            pendingSeq = frame.seq;
+            continue;
+          }
+          flush();
+          if (!current()) return;
+          pending = frame;
+          pendingParts = [frame.event.delta];
+          pendingSeq = frame.seq;
+        } else {
+          flush();
+          if (current()) receive(frame);
+        }
+      }
+      flush();
+    } catch (error) {
+      try {
+        flush();
+      } finally {
+        if (current()) stop(error);
+      }
+    }
+  }
+
+  return Object.assign(one, { onBatch });
 }
