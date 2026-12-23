@@ -24,6 +24,7 @@ export interface SubBotReceiptRowProps {
   readonly expanded: boolean;
   readonly onToggle: () => void;
   readonly cwd?: string;
+  readonly projectRoot?: string;
   readonly onOpenSubagent?: (handoff: SubagentHandoffSnapshot) => void;
   readonly onOpenLink?: (url: string) => void;
   readonly onOpenAttachment?: (attachment: { path: string; name: string }) => void;
@@ -49,31 +50,37 @@ function statusDotColor(handoff: SubagentHandoffSnapshot): string {
   return palette().ok;
 }
 
-const ARTIFACT_CTRL_RE = /[\u0000-\u001f\u007f]/;
+const ARTIFACT_CTRL_RE = /[\u0000-\u001f\u007f\p{Cf}]/u;
 const ARTIFACT_URI_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 const ARTIFACT_WIN_DRIVE_RE = /^[A-Za-z]:[\\/]/;
 
-/** Validate and resolve a receipt artifact path strictly within `cwd` (fail-closed on schemes, `..` traversal, or out-of-workspace paths). */
-export function resolveSafeReceiptArtifactPath(rawPath: string, cwd?: string): string | null {
+/** Validate and resolve a receipt artifact path strictly within `cwd` (or enclosing `projectRoot`). */
+export function resolveSafeReceiptArtifactPath(rawPath: string, cwd?: string, projectRoot?: string): string | null {
   if (typeof rawPath !== "string") return null;
   const trimmed = rawPath.trim();
   if (!trimmed || ARTIFACT_CTRL_RE.test(trimmed)) return null;
   if (ARTIFACT_URI_SCHEME_RE.test(trimmed) && !ARTIFACT_WIN_DRIVE_RE.test(trimmed)) return null;
-  const normalizedCwd = normalizeScopePath(cwd);
+  const normCwd = normalizeScopePath(cwd);
+  const normRoot = normalizeScopePath(projectRoot);
+  const allowedRoot = normRoot && (!normCwd || matchesProjectScope(normCwd, normRoot)) ? normRoot : "";
   const isRooted = trimmed.startsWith("/") || ARTIFACT_WIN_DRIVE_RE.test(trimmed) || trimmed.startsWith("\\\\");
-  if (normalizedCwd) {
-    const candidate = isRooted ? trimmed : `${normalizedCwd.replace(/\/+$/, "")}/${trimmed.replace(/^\/+/, "")}`;
+  const cleanRel = isRooted ? trimmed : trimmed.replace(/^(?:\.[\\/])+/, "");
+  if (normCwd || allowedRoot) {
+    const base = normCwd || allowedRoot;
+    const candidate = isRooted ? cleanRel : `${base.replace(/\/+$/, "")}/${cleanRel.replace(/^\/+/, "")}`;
     const resolved = normalizeScopePath(candidate);
-    return resolved && matchesProjectScope(resolved, normalizedCwd) ? resolved : null;
+    if (!resolved) return null;
+    if (normCwd && matchesProjectScope(resolved, normCwd)) return resolved;
+    return allowedRoot && matchesProjectScope(resolved, allowedRoot) ? resolved : null;
   }
-  if (isRooted || trimmed.startsWith("~")) return null;
-  const segments = trimmed.replace(/\\/g, "/").split("/");
+  if (isRooted || cleanRel.startsWith("~")) return null;
+  const segments = cleanRel.replace(/\\/g, "/").split("/");
   if (segments.some((s) => s === "..")) return null;
   return segments.filter((s) => s && s !== ".").join("/") || null;
 }
 
 function artifactBaseName(rawPath: string): string {
-  const parts = rawPath.split("/").filter(Boolean);
+  const parts = rawPath.replace(/\\/g, "/").split("/").filter(Boolean);
   return parts[parts.length - 1] ?? rawPath;
 }
 
@@ -306,7 +313,7 @@ export function SubBotReceiptRow(props: SubBotReceiptRowProps) {
             >
               <Each of={artifacts()} key={(art) => `${art.path}::${art.summary ?? ""}`}>
                 {(art, idx) => {
-                  const safePath = () => resolveSafeReceiptArtifactPath(art().path, props.cwd);
+                  const safePath = () => resolveSafeReceiptArtifactPath(art().path, props.cwd, props.projectRoot);
                   return (
                     <If
                       when={Boolean(safePath())}
