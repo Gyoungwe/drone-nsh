@@ -5,6 +5,8 @@ import {
   getCnDayInfo,
   registerHolidayOverrides,
 } from "./cn-holidays";
+import { calendarRows } from "./ScheduleCalendar";
+import { parseStrictLocalDateTime } from "./ScheduleEditorModal";
 
 describe("I582-F4 Apple Calendar, Chinese statutory holidays & realtime sync", () => {
   test("cn-holidays accurately resolves 2026 statutory holidays, adjusted workdays, solar terms & holiday-cn overrides", () => {
@@ -119,5 +121,47 @@ describe("I582-F4 Apple Calendar, Chinese statutory holidays & realtime sync", (
     await app.host.send("push_bot_routine", { title: "Bot 实时同步文献巡航" });
     await app.press("id:schedule-view-list");
     await app.waitUntil(() => app.texts().join("\n").includes("Bot 实时同步文献巡航"));
+
+    // Race-condition protection: slow earlier calendar fetch resolving AFTER a newer schedule_updated MUST NOT overwrite newer state
+    await app.press("id:schedule-view-week");
+    await app.host.send("push_race_calendar_updates", {});
+    await app.waitUntil(() => app.texts().join("\n").includes("最新权威提醒状态"));
+    await new Promise((r) => setTimeout(r, 180));
+    const afterSlow = app.texts().join("\n");
+    expect(afterSlow).toContain("最新权威提醒状态");
+    expect(afterSlow).not.toContain("旧请求晚到数据");
+  });
+
+  test("cn-holidays prototype-pollution guard, invalid/leap date validation, and cross-year week boundary", () => {
+    clearHolidayOverrides();
+    const malicious = JSON.parse(
+      '{"__proto__":{"polluted":true},"days":[{"date":"__proto__","name":"evil","isOffDay":true},{"date":"constructor","name":"evil","isOffDay":true},{"date":"prototype","name":"evil","isOffDay":true},{"date":"2026-02-29","name":"invalid-non-leap","isOffDay":true},{"date":"2028-02-29","name":"闰日实验日","isOffDay":true}]}',
+    );
+    registerHolidayOverrides(malicious);
+    registerHolidayOverrides(null as unknown as []);
+    registerHolidayOverrides({ days: 123 as unknown as [] });
+
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(getCnDayInfo("__proto__").date).toBe("");
+    expect(getCnDayInfo("constructor").date).toBe("");
+    expect(getCnDayInfo("prototype").date).toBe("");
+    expect(getCnDayInfo("2026-02-29").date).toBe("");
+    expect(getCnDayInfo(new Date(Number.NaN)).date).toBe("");
+    expect(getCnDayInfo("2028-02-29")).toMatchObject({ date: "2028-02-29", badge: "rest", holidayName: "闰日实验日" });
+    clearHolidayOverrides();
+
+    // Strict local date-time parser accepts valid leap day & 23:59, rejects non-leap Feb 29 & out-of-range times
+    expect(parseStrictLocalDateTime("2028-02-29", "23:59", 9, true)).not.toBeNull();
+    expect(parseStrictLocalDateTime("2026-02-29", "09:00", 9, true)).toBeNull();
+    expect(parseStrictLocalDateTime("2026-13-01", "09:00", 9, true)).toBeNull();
+    expect(parseStrictLocalDateTime("2026-12-23", "25:00", 9, true)).toBeNull();
+    expect(parseStrictLocalDateTime("2026-12-23", "09:60", 9, true)).toBeNull();
+
+    // Cross-year week (Thu 2026-12-31 spans Mon 2026-12-28 .. Sun 2027-01-03) and leap Feb 2028
+    const crossYearWeek = calendarRows(new Date(2026, 11, 31), "week")[0]!;
+    expect(formatLocalDateKey(crossYearWeek[0]!)).toBe("2026-12-28");
+    expect(formatLocalDateKey(crossYearWeek[6]!)).toBe("2027-01-03");
+    const leapFeb = calendarRows(new Date(2028, 1, 15), "month").flat().map(formatLocalDateKey);
+    expect(leapFeb).toContain("2028-02-29");
   });
 });

@@ -22,11 +22,15 @@ export function createSecretRow(key = "", value = "", isExisting = false): Secre
   return { id: `kv-${nextRowId++}`, key, value, isExisting };
 }
 
+export type ParsedShellArgsResult =
+  | { readonly ok: true; readonly args: string[] }
+  | { readonly ok: false; readonly reason: "unclosed_quote" | "trailing_escape" };
+
 /**
- * Splits a shell-style argument string while preserving single/double-quoted tokens
- * and backslash-escaped spaces/quotes (e.g. `--path "/Users/a b/file"` -> `["--path", "/Users/a b/file"]`).
+ * Strictly splits a shell-style argument string, reporting unclosed quotes and
+ * dangling trailing escapes instead of silently mangling arguments.
  */
-export function parseShellArgs(raw: string): string[] {
+export function parseShellArgsStrict(raw: string): ParsedShellArgsResult {
   const out: string[] = [];
   let cur = "";
   let inToken = false;
@@ -39,7 +43,8 @@ export function parseShellArgs(raw: string): string[] {
       continue;
     }
     if (quote === '"') {
-      if (ch === "\\" && i + 1 < raw.length) {
+      if (ch === "\\") {
+        if (i + 1 >= raw.length) return { ok: false, reason: "unclosed_quote" };
         const next = raw[i + 1]!;
         if (next === '"' || next === "\\" || next === "$" || next === "`") {
           cur += next;
@@ -51,7 +56,8 @@ export function parseShellArgs(raw: string): string[] {
       else cur += ch;
       continue;
     }
-    if (ch === "\\" && i + 1 < raw.length) {
+    if (ch === "\\") {
+      if (i + 1 >= raw.length) return { ok: false, reason: "trailing_escape" };
       cur += raw[i + 1]!;
       inToken = true;
       i += 1;
@@ -73,8 +79,18 @@ export function parseShellArgs(raw: string): string[] {
     cur += ch;
     inToken = true;
   }
+  if (quote !== null) return { ok: false, reason: "unclosed_quote" };
   if (inToken) out.push(cur);
-  return out;
+  return { ok: true, args: out };
+}
+
+/**
+ * Splits a shell-style argument string while preserving single/double-quoted tokens
+ * and backslash-escaped spaces/quotes (e.g. `--path "/Users/a b/file"` -> `["--path", "/Users/a b/file"]`).
+ */
+export function parseShellArgs(raw: string): string[] {
+  const res = parseShellArgsStrict(raw);
+  return res.ok ? res.args : [];
 }
 
 /** Formats an argument list back into a shell-safe string (quoting args with whitespace/quotes). */
@@ -89,7 +105,7 @@ export function formatShellArgs(args?: readonly string[]): string {
     .join(" ");
 }
 
-/** Seeds masked KV rows from sanitized `McpSecretFieldSummary[]` or legacy plaintext map. */
+/** Seeds masked KV rows from sanitized `McpSecretFieldSummary[]` or legacy keys (never echoing plaintext values). */
 export function seedSecretRows(
   existing?: readonly McpSecretFieldSummary[],
   plainMap?: Readonly<Record<string, string>>,
@@ -98,44 +114,62 @@ export function seedSecretRows(
     return existing.map((item) => createSecretRow(item.key, "", item.isSet !== false));
   }
   if (plainMap) {
-    return Object.entries(plainMap).map(([k, v]) => createSecretRow(k, v, false));
+    return Object.keys(plainMap).map((k) => createSecretRow(k, "", true));
   }
   return [];
 }
+
+const PROTOTYPE_SECRET_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 /**
  * Builds a patch map for `headers` / `env`:
  * - Non-empty values are sent as updates/additions.
  * - Existing keys left blank are OMITTED so the backend preserves the stored secret.
  * - Previously existing keys removed from the list are sent as `null` to delete them.
+ * - Prototype-pollution keys (`__proto__`, `constructor`, `prototype`) are ignored.
  */
 export function buildSecretPatch(
   rows: readonly SecretKvRow[],
   initialKeys: readonly string[],
 ): Record<string, string | null> | undefined {
-  const out: Record<string, string | null> = {};
+  const out = Object.create(null) as Record<string, string | null>;
   const presentKeys = new Set<string>();
   for (const row of rows) {
     const key = row.key.trim();
-    if (!key) continue;
+    if (!key || PROTOTYPE_SECRET_KEYS.has(key)) continue;
     presentKeys.add(key);
     if (row.value !== "") {
       out[key] = row.value;
     } else if (!row.isExisting) {
-      // Newly added row with empty value is ignored rather than writing an empty secret.
       continue;
     }
   }
   for (const oldKey of initialKeys) {
+    if (PROTOTYPE_SECRET_KEYS.has(oldKey)) continue;
     if (!presentKeys.has(oldKey)) out[oldKey] = null;
   }
-  return Object.keys(out).length > 0 ? out : undefined;
+  const keys = Object.keys(out);
+  if (keys.length === 0) return undefined;
+  const plain: Record<string, string | null> = {};
+  for (const k of keys) plain[k] = out[k]!;
+  return plain;
 }
 
 export function isLoopbackHostname(rawHostname: string): boolean {
-  const host = rawHostname.trim().toLowerCase().replace(/\.+$/, "");
+  const host = rawHostname.trim().toLowerCase();
   const bare = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
   return bare === "127.0.0.1" || bare === "localhost" || bare === "::1";
+}
+
+function rawAuthorityHost(trimmedUrl: string): string {
+  const match = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i.exec(trimmedUrl);
+  const authority = match?.[1] ?? "";
+  if (authority.startsWith("[")) {
+    const end = authority.indexOf("]");
+    return end >= 0 ? authority.slice(0, end + 1) : "";
+  }
+  const colon = authority.indexOf(":");
+  return colon >= 0 ? authority.slice(0, colon) : authority;
 }
 
 export function detectUiTransport(item: ScopedIntegrationEntry | null): McpUiTransport {
@@ -153,7 +187,7 @@ export function validateMcpEndpointUrl(
   isZh: boolean,
 ): string | null {
   const trimmed = rawUrl.trim();
-  if (!trimmed) {
+  if (!trimmed || /[\u0000-\u001f\u007f]/.test(rawUrl)) {
     return uiTransport === "https"
       ? (isZh ? "HTTPS 模式必须填写有效地址。" : "HTTPS transport requires a URL.")
       : (isZh ? "本地 HTTP 模式必须填写有效地址。" : "Local HTTP transport requires a URL.");
@@ -173,7 +207,7 @@ export function validateMcpEndpointUrl(
     }
     return null;
   }
-  if (parsed.protocol !== "http:" || !isLoopbackHostname(parsed.hostname)) {
+  if (parsed.protocol !== "http:" || !isLoopbackHostname(parsed.hostname) || !isLoopbackHostname(rawAuthorityHost(trimmed))) {
     return isZh
       ? "本地 HTTP 仅允许 localhost、127.0.0.1 或 [::1]。"
       : "Local HTTP only allows localhost, 127.0.0.1, or [::1].";
@@ -311,6 +345,19 @@ export function buildMcpServerDraftPayload(draft: McpEditDraft, isZh: boolean): 
     parsedTimeout = null;
   }
   const isStdio = draft.transport === "stdio";
+  let parsedArgs: string[] | undefined;
+  if (isStdio) {
+    const split = parseShellArgsStrict(draft.args);
+    if (!split.ok) {
+      return {
+        ok: false,
+        error: split.reason === "unclosed_quote"
+          ? (isZh ? "命令参数存在未闭合的引号，请补齐引号后再保存。" : "Unclosed quote in command arguments.")
+          : (isZh ? "命令参数末尾存在未完成的反斜杠转义，请检查后重试。" : "Trailing backslash escape in command arguments."),
+      };
+    }
+    parsedArgs = split.args;
+  }
   const headersPatch = isStdio ? undefined : buildSecretPatch(draft.headerRows, draft.initialHeaderKeys);
   const envPatch = isStdio ? buildSecretPatch(draft.envRows, draft.initialEnvKeys) : undefined;
   const projectCwd = draft.scope === "project" ? draft.activeProjectCwd : undefined;
@@ -324,7 +371,7 @@ export function buildMcpServerDraftPayload(draft: McpEditDraft, isZh: boolean): 
     ...(isStdio
       ? {
           command: c,
-          args: parseShellArgs(draft.args),
+          args: parsedArgs ?? [],
           ...(cwdVal ? { stdioCwd: cwdVal } : draft.editing?.cwd ? { stdioCwd: null } : {}),
           ...(envPatch ? { env: envPatch as Readonly<Record<string, string>> } : {}),
         }

@@ -45,9 +45,9 @@ export function DetailActionMenu(props: DetailActionMenuProps) {
     <View
       testID={props.testID ?? "lit-detail-action-bar"}
       style={{
-        height: 36,
         minHeight: 36,
         flexDirection: "row",
+        flexWrap: "wrap",
         alignItems: "center",
         gap: 6,
       }}

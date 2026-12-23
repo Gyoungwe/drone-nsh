@@ -156,14 +156,28 @@ export function McpServerEditModal(props: McpServerEditModalProps) {
     if (next === prev) return;
     transport.set(next);
     error.set(null);
+    const item = props.editing;
+    const origIsStdio = item ? detectUiTransport(item) === "stdio" : false;
     if (next === "stdio") {
       url.set("");
       headerRows.set([]);
+      initialHeaderKeys.set([]);
+      if (item && origIsStdio && envRows().length === 0) {
+        const eRows = seedSecretRows(item.envKeys, item.env);
+        envRows.set(eRows);
+        initialEnvKeys.set(eRows.filter((r) => r.isExisting).map((r) => r.key));
+      }
     } else if (prev === "stdio") {
       command.set("");
       args.set("");
       stdioCwd.set("");
       envRows.set([]);
+      initialEnvKeys.set([]);
+      if (item && !origIsStdio && headerRows().length === 0) {
+        const hRows = seedSecretRows(item.headers);
+        headerRows.set(hRows);
+        initialHeaderKeys.set(hRows.filter((r) => r.isExisting).map((r) => r.key));
+      }
     }
   };
 

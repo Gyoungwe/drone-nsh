@@ -41,11 +41,14 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
   const allDayEventsFor = (day: Date) => events().filter((ev) => ev.allDay && calendarEventMatchesDay(ev, day));
   const remindersForDay = (day: Date) => reminders().filter((r) => reminderMatchesDay(r, day));
 
-  const timedEventsForHour = (day: Date, hour: number) =>
-    events().filter((ev) => {
-      if (ev.allDay || !calendarEventMatchesDay(ev, day)) return false;
-      return Math.max(7, Math.min(23, new Date(ev.startAt).getHours())) === hour;
+  const timedEventsForHour = (day: Date, hour: number) => {
+    const dayStart = dayAt(day, 0).getTime();
+    return events().filter((ev) => {
+      if (ev.allDay || !Number.isFinite(ev.startAt) || !calendarEventMatchesDay(ev, day)) return false;
+      const effectiveHour = ev.startAt < dayStart ? 7 : new Date(ev.startAt).getHours();
+      return Math.max(7, Math.min(23, effectiveHour)) === hour;
     });
+  };
 
   const schedulesForHour = (day: Date, hour: number) =>
     props.schedules.filter((s) => {

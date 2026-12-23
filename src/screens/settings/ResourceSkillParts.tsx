@@ -91,8 +91,9 @@ export function SkillRepoRemoveConfirmModal(props: { readonly actions: SkillShel
   const a = props.actions;
   const pending = () => a.pendingRemoveRepo();
   const preview = () => pending()?.preview ?? null;
+  const previewCount = () => Math.max(preview()?.removedSkillIds.length ?? 0, preview()?.removedCount ?? 0);
   const canConfirm = () =>
-    Boolean(pending()) && !pending()!.loading && !a.removingRepo() && Boolean(preview()) && (preview()?.removedCount ?? 0) > 0;
+    Boolean(pending()) && !pending()!.loading && !a.removingRepo() && Boolean(preview()) && previewCount() > 0;
 
   return (
     <EditorialModal
@@ -129,8 +130,8 @@ export function SkillRepoRemoveConfirmModal(props: { readonly actions: SkillShel
             onPress={() => void a.removeSkillRepo()}
           >
             {zh()
-              ? `确认卸载 (${preview()?.removedCount ?? 0})`
-              : `Uninstall (${preview()?.removedCount ?? 0})`}
+              ? `确认卸载 (${previewCount()})`
+              : `Uninstall (${previewCount()})`}
           </V2Button>
         </View>
       }
@@ -148,8 +149,8 @@ export function SkillRepoRemoveConfirmModal(props: { readonly actions: SkillShel
           <View style={{ gap: 6 }}>
             <Text testID="settings-skill-repo-remove-count" style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
               {zh()
-                ? `即将卸载 ${preview()!.removedCount} 项技能：`
-                : `${preview()!.removedCount} skill(s) will be uninstalled:`}
+                ? `即将卸载 ${previewCount()} 项技能：`
+                : `${previewCount()} skill(s) will be uninstalled:`}
             </Text>
             <If when={preview()!.removedSkillIds.length > 0}>
               <Scroll

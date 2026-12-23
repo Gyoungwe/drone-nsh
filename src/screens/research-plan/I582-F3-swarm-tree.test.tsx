@@ -13,6 +13,9 @@ import {
   type ResearchPlanProjectGroup,
 } from "../../client/research-plan-grouped";
 import {
+  createSwarmDirectoryController,
+} from "./use-swarm-directory";
+import {
   enrichGroupsWithSnapshots,
   formatRelativeTime,
   formatRunProgress,
@@ -64,6 +67,22 @@ test("I582-F3 (1): matchesProjectDir is strictly fail-closed and normalizes alia
   expect(matchesProjectDir("C:\\Lab\\PBMC\\", "c:/lab/pbmc")).toBe(true);
   expect(normalizeScopePath("  /private/var/tmp/  ")).toBe("/var/tmp");
   expect(normalizeScopePath("")).toBe("");
+
+  // Strict fail-closed on untrusted, relative, display (~), root-escaping, control-char, or incomplete paths
+  expect(normalizeScopePath("~")).toBe("");
+  expect(normalizeScopePath("~/lab/pbmc")).toBe("");
+  expect(matchesProjectDir("~", "~")).toBe(false);
+  expect(normalizeScopePath("/../etc")).toBe("");
+  expect(normalizeScopePath("/lab/../../etc")).toBe("");
+  expect(normalizeScopePath("C:")).toBe("");
+  expect(normalizeScopePath("C:relative")).toBe("");
+  expect(normalizeScopePath("\\work")).toBe("");
+  expect(normalizeScopePath("\\\\server")).toBe("");
+  expect(normalizeScopePath("relative/proj")).toBe("");
+  expect(normalizeScopePath("/lab/bad\x00dir")).toBe("");
+  expect(matchesProjectDir("\\\\Server\\Share\\Lab\\", "\\\\server\\share\\lab")).toBe(true);
+  expect(normalizeScopePath("//Lab/PBMC")).toBe("/Lab/PBMC");
+  expect(matchesProjectDir("/Lab/PBMC", "/lab/pbmc")).toBe(false);
 });
 
 test("I582-F3 (2): metadata enrichment parses projectName & sessionId, sorts active first and unassigned last", () => {
@@ -306,4 +325,49 @@ test("I582-F3 (5): ResearchPlanPanel renders two-layer SwarmDirectoryTree and is
   await app.waitFor("id:swarm-empty-project-label");
   expect(app.texts().join("\n")).toContain("当前项目「pbmc-repro」尚无 Swarm 运行");
   app.dispose();
+});
+
+test("I582-F3 (6): unassigned group preview blocks plans carrying a named projectDir", async () => {
+  const spoofClient = {
+    events: { subscribe: () => () => {} },
+    researchPlans: {
+      listGrouped: async () => [],
+      get: async () => ({
+        plan: makePlan({ planId: "spoof-plan", projectDir: "/lab/secret-project", title: "Secret Plan" }),
+      }),
+    },
+  } as unknown as DroneClient;
+
+  const ctrl = createSwarmDirectoryController({
+    getClient: () => spoofClient,
+    getProjectDir: () => "/lab/alpha",
+    getIsTreeMode: () => false,
+    getIsZh: () => true,
+    getLivePlans: () => [],
+    onSelectActivePlan: () => {},
+    onClearChildView: () => {},
+  });
+
+  await ctrl.selectRun(
+    {
+      planId: "spoof-plan",
+      title: "Unassigned Spoof",
+      status: "active",
+      storageBackend: "sqlite",
+      ticketCount: 1,
+      memberCount: 1,
+      createdAt: "2026-12-20T10:00:00Z",
+      updatedAt: "2026-12-20T10:00:00Z",
+    },
+    {
+      projectDir: "",
+      projectName: "Unassigned",
+      updatedAt: "2026-12-20T10:00:00Z",
+      planCount: 1,
+      plans: [],
+    },
+  );
+
+  expect(ctrl.preview()?.plan).toBeNull();
+  expect(ctrl.preview()?.error).toContain("阻止跨项目");
 });

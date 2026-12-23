@@ -20,13 +20,15 @@ export function mergeJob(rows: ComputeJob[], job: ComputeJob) {
 
 type Rows<Item> = Signal<Item[]>;
 
-export function createOpsActions(props: { client: DroneClient; epoch?: () => number }, { bots, schedules, calendarItems, jobs, hosts, epoch }: {
+export function createOpsActions(props: { client: DroneClient; epoch?: () => number }, { bots, schedules, calendarItems, jobs, hosts, epoch, onCalendarMutated, onRoutineMutated }: {
   bots: Rows<BotSquadronMember>;
   schedules: Rows<ScheduleEntry>;
   calendarItems?: Rows<CalendarItem>;
   jobs: Rows<ComputeJob>;
   hosts: Rows<ComputeHost>;
   epoch?: () => number;
+  onCalendarMutated?: () => void;
+  onRoutineMutated?: () => void;
 }) {
   const readEpoch = () => (epoch ?? props.epoch)?.();
   const begin = () => {
@@ -64,6 +66,7 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
     try {
       const updated = await client.ops.updateSchedule(id, { enabled });
       if (isCurrent()) {
+        onRoutineMutated?.();
         schedules.update((rows) => rows.map((entry) => (entry.id === id ? updated : entry)));
       }
     } catch (error) {
@@ -84,7 +87,7 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
   }) => {
     const { client, isCurrent } = begin();
     const created = await client.ops.createSchedule(input);
-    if (isCurrent()) schedules.update((rows) => [...rows, created]);
+    if (isCurrent()) { onRoutineMutated?.(); schedules.update((rows) => [...rows, created]); }
     return created;
   };
 
@@ -94,7 +97,7 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
   ) => {
     const { client, isCurrent } = begin();
     const updated = await client.ops.updateSchedule(scheduleId, patch);
-    if (isCurrent()) schedules.update((rows) => rows.map((entry) => (entry.id === scheduleId ? updated : entry)));
+    if (isCurrent()) { onRoutineMutated?.(); schedules.update((rows) => rows.map((entry) => (entry.id === scheduleId ? updated : entry))); }
     return updated;
   };
 
@@ -104,20 +107,21 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
   const handleTriggerScheduleNow = async (scheduleId: string) => {
     const { client, isCurrent } = begin();
     const updated = await client.ops.triggerScheduleNow(scheduleId);
-    if (isCurrent()) schedules.update((rows) => rows.map((entry) => (entry.id === updated.id ? updated : entry)));
+    if (isCurrent()) { onRoutineMutated?.(); schedules.update((rows) => rows.map((entry) => (entry.id === updated.id ? updated : entry))); }
     return updated;
   };
 
   const handleDeleteSchedule = async (scheduleId: string) => {
     const { client, isCurrent } = begin();
     await client.ops.deleteSchedule(scheduleId);
-    if (isCurrent()) schedules.update((rows) => rows.filter((entry) => entry.id !== scheduleId));
+    if (isCurrent()) { onRoutineMutated?.(); schedules.update((rows) => rows.filter((entry) => entry.id !== scheduleId)); }
   };
 
   const handleCreateCalendarItem = async (input: CreateCalendarItemInput) => {
     const { client, isCurrent } = begin();
     const created = await rpcCreateCalendarItem(client, input);
     if (isCurrent() && calendarItems) {
+      onCalendarMutated?.();
       calendarItems.update((rows) => [...rows.filter((r) => r.id !== created.id), created]);
     }
     return created;
@@ -127,6 +131,7 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
     const { client, isCurrent } = begin();
     const updated = await rpcUpdateCalendarItem(client, id, patch);
     if (isCurrent() && calendarItems) {
+      onCalendarMutated?.();
       calendarItems.update((rows) => rows.map((r) => (r.id === id ? updated : r)));
     }
     return updated;
@@ -136,6 +141,7 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
     const { client, isCurrent } = begin();
     await rpcDeleteCalendarItem(client, id);
     if (isCurrent() && calendarItems) {
+      onCalendarMutated?.();
       calendarItems.update((rows) => rows.filter((r) => r.id !== id));
     }
   };

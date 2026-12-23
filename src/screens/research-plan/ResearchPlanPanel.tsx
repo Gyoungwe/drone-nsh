@@ -116,7 +116,8 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
   });
   resetDirPreview = directory.resetPreview;
 
-  const displayedPlan = (): ResearchPlanSnapshot | null => directory.preview()?.plan ?? sync.activePlan();
+  const displayedPlan = (): ResearchPlanSnapshot | null =>
+    directory.preview() !== null ? directory.preview()!.plan : sync.activePlan();
   const displayedError = () => directory.preview()?.error ?? sync.loadError();
   const displayedLoading = () => (directory.preview() ? directory.preview()!.loading : sync.loading());
 

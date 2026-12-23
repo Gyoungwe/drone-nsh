@@ -24,7 +24,7 @@ export function buildScopedTerminalKey(panelKey: string, scope: TerminalScopeTar
   if (sid) return `${panelKey}::session:${sid}`;
   const rawCwd = scope.projectCwd?.trim() ?? "";
   if (rawCwd && rawCwd !== "~") {
-    const norm = normalizeScopePath(rawCwd) || rawCwd.replace(/[\\/]+$/, "");
+    const norm = normalizeScopePath(rawCwd);
     if (norm) return `${panelKey}::cwd:${norm}`;
   }
   return panelKey;

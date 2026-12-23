@@ -12,6 +12,10 @@ import type { PdfScrollMode, PdfViewMode, PdfZoomPreset } from "./LiteratureRead
 import { createReaderActions } from "./reader-actions";
 import { computeContinuousWindow, stitchContinuousPdfHtml, type ContinuousPdfPage } from "./reader-continuous-pdf";
 import { fetchContinuousWindowPages, repairPdfSelectionSpacing, resolveAdaptiveRailLayout } from "./reader-pdf-perf";
+import {
+  readerTypographyPrefs,
+  updateReaderTypographyPrefs,
+} from "./ReaderTypographyPopover";
 import type { RefinedFontSize } from "./RefinedTextView";
 import { lt } from "./strings";
 import { cleanLiteratureTitle } from "./text-clean";
@@ -32,7 +36,10 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
   const zoom = signal<PdfZoomPreset>("fit");
   const scrollMode = signal<PdfScrollMode>("single");
   const viewMode = signal<PdfViewMode>("original");
-  const refinedFontSize = signal<RefinedFontSize>("md");
+  const refinedFontSize = Object.assign(
+    () => readerTypographyPrefs().fontSize,
+    { set: (sz: RefinedFontSize) => { updateReaderTypographyPrefs({ fontSize: sz }); } },
+  );
   const continuousFetched = signal<{ pages: ContinuousPdfPage[]; activeHtml: string; activePage: number; totalPages: number } | null>(null);
   const continuousWindow = signal<{ start: number; end: number; total: number } | null>(null);
   const continuousExpand = signal<{ extraBefore: number; extraAfter: number }>({
@@ -117,6 +124,7 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
     onMoveShouldSetPanResponder: () => true,
     onPanResponderGrant: () => { dragStartWidth = clampedRailWidth(); },
     onPanResponderMove: (_, gesture) => {
+      if (!Number.isFinite(gesture.dx)) return;
       const next = resolveAdaptiveRailLayout(effectiveWidth(), dragStartWidth - gesture.dx);
       railWidth.set(next.clampedRailWidth);
     },

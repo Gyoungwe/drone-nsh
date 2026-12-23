@@ -109,45 +109,40 @@ function pathBasename(dirPath: string): string {
  * Returns `""` when empty or blank so callers always fail closed.
  */
 export function normalizeScopePath(rawPath?: string, caseInsensitive?: boolean): string {
-  const trimmed = rawPath?.trim() ?? "";
-  if (!trimmed) return "";
-  const isWin = /^[a-zA-Z]:[\\/]/.test(trimmed) || /^\\\\/.test(trimmed);
-  let p = trimmed.replace(/\\/g, "/");
+  const trimmed = typeof rawPath === "string" ? rawPath.trim() : "";
+  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return "";
+  if (trimmed === "~" || trimmed.startsWith("~/") || trimmed.startsWith("~\\")) return "";
+  const isWinDrive = /^[a-zA-Z]:[\\/]/.test(trimmed);
+  const isWinUnc = /^\\\\[^\\/]+[\\/][^\\/]+/.test(trimmed);
+  if ((trimmed.startsWith("\\") && !isWinUnc) || (!isWinDrive && !isWinUnc && !trimmed.startsWith("/"))) return "";
+  const slashed = trimmed.replace(/\\/g, "/");
   let prefix = "";
-  if (/^[a-zA-Z]:\//.test(p)) {
-    prefix = p.slice(0, 2).toLowerCase() + "/";
-    p = p.slice(3);
-  } else if (p.startsWith("//")) {
-    prefix = "//";
-    p = p.slice(2);
-  } else if (p.startsWith("/")) {
+  let rest = "";
+  if (isWinUnc) {
+    const m = /^(\/\/[^/]+\/[^/]+)(\/.*)?$/.exec(slashed);
+    if (!m) return "";
+    prefix = m[1]!.toLowerCase();
+    rest = m[2] ?? "";
+  } else if (isWinDrive) {
+    prefix = slashed.slice(0, 2).toLowerCase() + "/";
+    rest = slashed.slice(3);
+  } else {
     prefix = "/";
-    p = p.slice(1);
+    rest = slashed.slice(1);
   }
   const parts: string[] = [];
-  for (const seg of p.split("/")) {
+  for (const seg of rest.split("/")) {
     if (!seg || seg === ".") continue;
     if (seg === "..") {
-      if (parts.length > 0 && parts[parts.length - 1] !== "..") {
-        parts.pop();
-      } else if (!prefix) {
-        parts.push("..");
-      }
+      if (parts.length === 0) return "";
+      parts.pop();
       continue;
     }
     parts.push(seg);
   }
-  let out = prefix + parts.join("/");
-  if (out.startsWith("/private/var/") || out === "/private/var") {
-    out = out.slice("/private".length);
-  } else if (out.startsWith("/private/tmp/") || out === "/private/tmp") {
-    out = out.slice("/private".length);
-  } else if (out.startsWith("/private/etc/") || out === "/private/etc") {
-    out = out.slice("/private".length);
-  }
-  if (isWin || caseInsensitive) {
-    out = out.toLowerCase();
-  }
+  let out = prefix === "/" || prefix.endsWith("/") ? prefix + parts.join("/") : parts.length ? `${prefix}/${parts.join("/")}` : prefix;
+  if (/^\/private\/(?:var|tmp|etc)(?:\/|$)/.test(out)) out = out.slice("/private".length);
+  if (isWinDrive || isWinUnc || caseInsensitive) out = out.toLowerCase();
   return out;
 }
 

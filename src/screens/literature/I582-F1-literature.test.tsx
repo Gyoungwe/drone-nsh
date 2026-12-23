@@ -8,6 +8,11 @@ import {
 } from "./LiteratureScreen";
 import { buildLiteratureTableColumns, LIT_TITLE_MIN_WIDTH } from "./LiteratureTable";
 import {
+  READER_MIN_PDF_WIDTH,
+  READER_MIN_RAIL_WIDTH,
+  resolveAdaptiveRailLayout,
+} from "./reader-pdf-perf";
+import {
   DEFAULT_READER_TYPOGRAPHY,
   parseReaderTypographyPrefs,
   readerTypographyPrefs,
@@ -168,5 +173,40 @@ describe("I582-F1 Literature anti-drag clamping & world-class editorial typograp
     await app.waitFor("id:lit-detail-notes-list");
     await app.press("id:lit-body-tab-abstract");
     await app.waitFor("id:lit-abstract-container");
+  });
+
+  test("6. Extreme window widths & NaN/negative/Infinite drag inputs never produce NaN or negative layout widths", () => {
+    for (const badReq of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -999, 0, 9999]) {
+      for (const stageWidth of [Number.NaN, -100, 0, 640, 860, 1280, 2400]) {
+        const rail = resolveAdaptiveRailLayout(stageWidth, badReq);
+        expect(Number.isFinite(rail.clampedRailWidth)).toBe(true);
+        expect(rail.clampedRailWidth).toBeGreaterThan(0);
+        if (rail.isWide) {
+          expect(rail.clampedRailWidth).toBeGreaterThanOrEqual(READER_MIN_RAIL_WIDTH);
+          const safeStage = Number.isFinite(stageWidth) && stageWidth > 0 ? stageWidth : 1280;
+          expect(safeStage - rail.clampedRailWidth).toBeGreaterThanOrEqual(READER_MIN_PDF_WIDTH);
+        }
+
+        const split = clampLiteratureSplitWidths(stageWidth, badReq);
+        expect(Number.isFinite(split.listWidth)).toBe(true);
+        expect(Number.isFinite(split.detailWidth)).toBe(true);
+        expect(split.listWidth).toBeGreaterThanOrEqual(LIT_SPLIT_MIN_LIST);
+        expect(split.detailWidth).toBeGreaterThanOrEqual(LIT_SPLIT_MIN_DETAIL);
+      }
+    }
+
+    for (const badTableW of [Number.NaN, Number.POSITIVE_INFINITY, -200, 0, 120]) {
+      const cols = buildLiteratureTableColumns({ compact: true, selectionMode: true, tableWidth: badTableW });
+      const title = cols.find((c) => c.key === "title")!;
+      expect(Number.isFinite(title.width)).toBe(true);
+      expect(title.minWidth).toBeGreaterThanOrEqual(LIT_TITLE_MIN_WIDTH);
+      expect(title.maxWidth!).toBeGreaterThanOrEqual(title.minWidth!);
+      for (const c of cols) {
+        expect(Number.isFinite(c.width)).toBe(true);
+        expect(Number.isFinite(c.minWidth)).toBe(true);
+        expect(Number.isFinite(c.maxWidth)).toBe(true);
+        expect(c.width!).toBeGreaterThan(0);
+      }
+    }
   });
 });

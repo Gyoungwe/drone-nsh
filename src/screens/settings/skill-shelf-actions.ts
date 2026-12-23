@@ -49,6 +49,10 @@ export function isRemovableSkillRepo(
   if (!raw || raw === "local" || raw === "builtin" || raw.startsWith("/") || raw.startsWith("~/")) return false;
   const normalized = normalizeSkillRepo(repo);
   if (!SAFE_SKILL_REPO_RE.test(normalized)) return false;
+  const [owner = "", name = ""] = normalized.split("/");
+  if (owner === "." || owner === ".." || name === "." || name === ".." || owner.includes("..") || name.includes("..")) {
+    return false;
+  }
   return items.some((sk) => isSkillRemovable(sk, hasRemoveSkillApi));
 }
 
@@ -215,6 +219,10 @@ export function createSkillShelfActions(deps: SkillShelfActionDeps) {
     const target = pendingRemoveSkill();
     const remove = settings().removeSkill;
     if (!target || !remove) return;
+    if (!isSkillRemovable(target, true)) {
+      pendingRemoveSkill.set(null);
+      return;
+    }
     removingSkill.set(true);
     notice.set(null);
     const projectCwd = deps.cwd?.() || undefined;
@@ -233,10 +241,13 @@ export function createSkillShelfActions(deps: SkillShelfActionDeps) {
     }
   };
 
+  let previewRepoSeq = 0;
+
   const previewRemoveSkillRepo = async (repo: string, items?: readonly SkillCatalogEntry[]) => {
     const removeRepo = settings().removeSkillRepo;
     if (!removeRepo || removingRepo()) return;
     const repoId = normalizeSkillRepo(repo);
+    const seq = ++previewRepoSeq;
     const projectCwd = deps.cwd?.() || undefined;
     const repoItems = items ?? deps.skills().filter((s) => normalizeSkillRepo(s.repo) === repoId);
     const removableItems = repoItems.filter((s) => isSkillRemovable(s, Boolean(settings().removeSkill)));
@@ -252,12 +263,12 @@ export function createSkillShelfActions(deps: SkillShelfActionDeps) {
         ...(projectCwd ? { projectCwd } : {}),
         dryRun: true,
       });
-      if (pendingRemoveRepo()?.repo === repoId) {
+      if (seq === previewRepoSeq && pendingRemoveRepo()?.repo === repoId) {
         pendingRemoveRepo.set({ repo: repoId, scope, projectCwd, loading: false, preview, error: null });
       }
     } catch (err) {
       const msg = extractErrorMessage(err, `预览卸载仓库 ${repoId} 失败`, `Failed to preview uninstall for ${repoId}`);
-      if (pendingRemoveRepo()?.repo === repoId) {
+      if (seq === previewRepoSeq && pendingRemoveRepo()?.repo === repoId) {
         pendingRemoveRepo.set({ repo: repoId, scope, projectCwd, loading: false, preview: null, error: msg });
       }
     }

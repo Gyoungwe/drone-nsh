@@ -19,6 +19,7 @@ import {
   formatShellArgs,
   normalizeMcpExposureDefault,
   parseShellArgs,
+  parseShellArgsStrict,
   sanitizeMcpError,
   seedSecretRows,
   validateMcpEndpointUrl,
@@ -63,6 +64,9 @@ test("I582-F5: isSkillRemovable & isRemovableSkillRepo allow external/user/proje
   expect(isRemovableSkillRepo("acme/bio-skills", [userSkill, builtinSkill], true, true)).toBe(true);
   expect(isRemovableSkillRepo("acme/bio-skills", [builtinSkill], true, true)).toBe(false);
   expect(isRemovableSkillRepo("local", [userSkill], true, true)).toBe(false);
+  expect(isRemovableSkillRepo("../evil", [userSkill], true, true)).toBe(false);
+  expect(isRemovableSkillRepo("acme/..", [userSkill], true, true)).toBe(false);
+  expect(isRemovableSkillRepo("acme/foo..bar", [userSkill], true, true)).toBe(false);
   expect(isRemovableSkillRepo("acme/bio-skills", [userSkill], false, true)).toBe(false);
 });
 
@@ -91,7 +95,7 @@ test("I582-F5: skill single remove passes scope/projectCwd & repo remove runs dr
             ok: true as const,
             repoId: params.repoId,
             removedSkillIds: ["ext-sk"],
-            removedCount: 1,
+            removedCount: 0,
             skipped: ["builtin-core"],
           };
         }
@@ -115,13 +119,19 @@ test("I582-F5: skill single remove passes scope/projectCwd & repo remove runs dr
     cwd: () => "/Users/alice/proj-a",
   });
 
+  // 0. Defense-in-depth: confirmRemoveSkill refuses builtin/bundled skills even if set directly
+  actions.pendingRemoveSkill.set(makeSkill({ id: "core-builtin", source: "builtin" }));
+  await actions.confirmRemoveSkill();
+  expect(removeSkillCalls).toEqual([]);
+  expect(actions.pendingRemoveSkill()).toBe(null);
+
   // 1. Single project skill removal passes explicit scope + projectCwd
   actions.pendingRemoveSkill.set(skills()[0]!);
   await actions.confirmRemoveSkill();
   expect(removeSkillCalls).toEqual([{ id: "proj-sk", scope: "project", projectCwd: "/Users/alice/proj-a" }]);
   expect(skills().map((s) => s.id)).toEqual(["ext-sk", "keep-sk"]);
 
-  // 2. Repo removal runs dryRun preview first
+  // 2. Repo removal runs dryRun preview first (real backend returns removedCount: 0 + removedSkillIds)
   await actions.previewRemoveSkillRepo("acme/lab", [skills()[0]!]);
   expect(removeRepoCalls[0]).toMatchObject({
     repoId: "acme/lab",
@@ -129,7 +139,8 @@ test("I582-F5: skill single remove passes scope/projectCwd & repo remove runs dr
     projectCwd: "/Users/alice/proj-a",
     dryRun: true,
   });
-  expect(actions.pendingRemoveRepo()?.preview?.removedCount).toBe(1);
+  expect(actions.pendingRemoveRepo()?.preview?.removedCount).toBe(0);
+  expect(actions.pendingRemoveRepo()?.preview?.removedSkillIds).toEqual(["ext-sk"]);
   expect(actions.pendingRemoveRepo()?.preview?.skipped).toEqual(["builtin-core"]);
 
   // 3. Confirm executes dryRun: false, updates list and surfaces skipped hint in notice
@@ -141,14 +152,32 @@ test("I582-F5: skill single remove passes scope/projectCwd & repo remove runs dr
   expect(actions.notice()?.text).toContain("跳过 1 项");
 });
 
-test("I582-F5: shell-split args parser preserves quoted & escaped spaces and round-trips", () => {
+test("I582-F5: shell-split args parser preserves quoted & escaped spaces, round-trips, and rejects unclosed quotes / trailing escape", () => {
   const parsed = parseShellArgs(`--config "/Users/alice/my dir/cfg.json" --tag 'hello world' path\\ with\\ spaces`);
   expect(parsed).toEqual(["--config", "/Users/alice/my dir/cfg.json", "--tag", "hello world", "path with spaces"]);
   const formatted = formatShellArgs(parsed);
   expect(parseShellArgs(formatted)).toEqual(parsed);
+
+  // Escaped quote & backslash inside double quotes
+  expect(parseShellArgsStrict(`--msg "hello \\"world\\" \\\\ ok"`)).toEqual({
+    ok: true,
+    args: ["--msg", 'hello "world" \\ ok'],
+  });
+  // Unclosed quotes & trailing backslash MUST fail validation
+  expect(parseShellArgsStrict(`--path "/Users/alice/unclosed`)).toEqual({ ok: false, reason: "unclosed_quote" });
+  expect(parseShellArgsStrict(`--tag 'unclosed`)).toEqual({ ok: false, reason: "unclosed_quote" });
+  expect(parseShellArgsStrict(`--dir /tmp/dangling\\`)).toEqual({ ok: false, reason: "trailing_escape" });
 });
 
-test("I582-F5: masked secret KV patch preserves untouched keys, updates edited keys, and nulls deleted keys", () => {
+test("I582-F5: masked secret KV patch never echoes legacy plaintext, blocks prototype keys, preserves untouched keys, and nulls deleted keys", () => {
+  // Legacy plainMap MUST NOT echo plaintext secrets into form input values
+  const fromLegacy = seedSecretRows(undefined, { API_KEY: "super-secret-do-not-echo" });
+  expect(fromLegacy.length).toBe(1);
+  expect(fromLegacy[0]!.key).toBe("API_KEY");
+  expect(fromLegacy[0]!.value).toBe("");
+  expect(fromLegacy[0]!.isExisting).toBe(true);
+  expect(buildSecretPatch(fromLegacy, ["API_KEY"])).toBeUndefined();
+
   const seeded = seedSecretRows([
     { key: "Authorization", isSet: true },
     { key: "X-Remove-Me", isSet: true },
@@ -160,6 +189,9 @@ test("I582-F5: masked secret KV patch preserves untouched keys, updates edited k
     { ...seeded[2]!, value: "new-secret-val" }, // updated existing
     createSecretRow("X-Added", "added-val", false), // newly added
     createSecretRow("X-Empty-New", "", false), // newly added blank -> ignored
+    createSecretRow("__proto__", "pollute", false), // prototype key -> ignored
+    createSecretRow("constructor", "pollute", false),
+    createSecretRow("prototype", "pollute", false),
   ];
   // seeded[1] ("X-Remove-Me") removed -> must become null
   const patch = buildSecretPatch(edited, initialKeys);
@@ -169,6 +201,8 @@ test("I582-F5: masked secret KV patch preserves untouched keys, updates edited k
     "X-Remove-Me": null,
   });
   expect("Authorization" in (patch ?? {})).toBe(false);
+  expect(Object.prototype.hasOwnProperty.call(patch ?? {}, "__proto__")).toBe(false);
+  expect(Object.prototype.hasOwnProperty.call(patch ?? {}, "constructor")).toBe(false);
 });
 
 test("I582-F5: MCP URL validation, transport-clean payload builder, reload receipt & secret redaction", () => {
@@ -178,7 +212,32 @@ test("I582-F5: MCP URL validation, transport-clean payload builder, reload recei
   expect(validateMcpEndpointUrl("http://localhost:3000/mcp", "http", true)).toBe(null);
   expect(validateMcpEndpointUrl("http://[::1]:3000/mcp", "http", true)).toBe(null);
   expect(validateMcpEndpointUrl("http://192.168.1.5:8080/mcp", "http", true)).not.toBe(null);
+  expect(validateMcpEndpointUrl("http://127.1:8080/mcp", "http", true)).not.toBe(null);
+  expect(validateMcpEndpointUrl("http://0x7f000001:8080/mcp", "http", true)).not.toBe(null);
+  expect(validateMcpEndpointUrl("http://localhost.:8080/mcp", "http", true)).not.toBe(null);
+  expect(validateMcpEndpointUrl("http://127.0.0.1:8080/mcp\r\n", "http", true)).not.toBe(null);
   expect(validateMcpEndpointUrl("https://user:pass@mcp.example.com/mcp", "https", true)).not.toBe(null);
+
+  // Unclosed quote in stdio args MUST fail draft validation
+  const badArgsBuilt = buildMcpServerDraftPayload({
+    editing: null,
+    scope: "global",
+    canProjectScope: false,
+    name: "bad-args",
+    transport: "stdio",
+    url: "",
+    command: "python3",
+    args: `server.py --dir "/unclosed`,
+    stdioCwd: "",
+    headerRows: [],
+    envRows: [],
+    initialHeaderKeys: [],
+    initialEnvKeys: [],
+    exposure: "deferred",
+    timeout: "",
+    description: "",
+  }, true);
+  expect(badArgsBuilt.ok).toBe(false);
 
   expect(normalizeMcpExposureDefault(undefined)).toBe("deferred");
 

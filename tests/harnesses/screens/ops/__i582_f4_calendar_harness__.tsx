@@ -53,6 +53,9 @@ export function I582F4CalendarHarness() {
     for (const fn of [...listeners]) fn(event);
   };
 
+  let nextListDelayMs = 0;
+  let delayedSnapshot: CalendarItem[] | null = null;
+
   const client: DroneClientWithCalendar = {
     ...baseClient,
     events: {
@@ -67,7 +70,17 @@ export function I582F4CalendarHarness() {
     },
     ops: {
       ...baseClient.ops,
-      listCalendarItems: async () => [...calendarStore],
+      listCalendarItems: async () => {
+        if (nextListDelayMs > 0) {
+          const delay = nextListDelayMs;
+          const snap = delayedSnapshot ?? [...calendarStore];
+          nextListDelayMs = 0;
+          delayedSnapshot = null;
+          await new Promise((r) => setTimeout(r, delay));
+          return snap;
+        }
+        return [...calendarStore];
+      },
       createCalendarItem: async (input: CreateCalendarItemInput) => {
         seq += 1;
         const ts = Date.now();
@@ -166,6 +179,40 @@ export function I582F4CalendarHarness() {
           };
     calendarStore = [...calendarStore, item];
     emitEvent({ type: "schedule_updated", reason: "calendar", itemId: id, updatedAt: ts });
+  });
+
+  host.on("push_race_calendar_updates", () => {
+    const ts = Date.now();
+    // First schedule_updated triggers a slow listCalendarItems returning a stale snapshot.
+    const staleItem: CalendarItem = {
+      id: "race-stale-item",
+      kind: "reminder",
+      title: "旧请求晚到数据",
+      dueAt: todayDue,
+      completed: false,
+      priority: "low",
+      source: "bot",
+      createdAt: ts,
+      updatedAt: ts,
+    };
+    delayedSnapshot = [...calendarStore, staleItem];
+    nextListDelayMs = 120;
+    emitEvent({ type: "schedule_updated", reason: "calendar", itemId: "race-stale-item", updatedAt: ts });
+
+    // Second schedule_updated immediately resolves with the newer authoritative state (without staleItem).
+    const freshItem: CalendarItem = {
+      id: "race-fresh-item",
+      kind: "reminder",
+      title: "最新权威提醒状态",
+      dueAt: todayDue,
+      completed: false,
+      priority: "high",
+      source: "bot",
+      createdAt: ts + 1,
+      updatedAt: ts + 1,
+    };
+    calendarStore = [...calendarStore, freshItem];
+    emitEvent({ type: "schedule_updated", reason: "calendar", itemId: "race-fresh-item", updatedAt: ts + 1 });
   });
 
   host.on("push_bot_routine", async (payload: unknown) => {

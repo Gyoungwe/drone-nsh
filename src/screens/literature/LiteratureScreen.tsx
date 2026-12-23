@@ -77,6 +77,7 @@ export function LiteratureScreen(props: LiteratureScreenProps) {
       dragStartListWidth = split().listWidth;
     },
     onPanResponderMove: (_, gesture) => {
+      if (!Number.isFinite(gesture.dx)) return;
       const clamped = clampLiteratureSplitWidths(
         s.effectiveStageWidth(),
         dragStartListWidth + gesture.dx,

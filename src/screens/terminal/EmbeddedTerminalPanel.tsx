@@ -181,7 +181,14 @@ export function EmbeddedTerminalPanel(props: EmbeddedTerminalPanelProps) {
     });
   };
 
-  const scopeBadgeText = () => formatScopeBadge(props.projectLabel, effectiveCwd());
+  const scopeBadgeText = () => {
+    if (!followScope) {
+      const active = currentCtrl().activeTab();
+      if (active?.kind === "ssh" && active.hostLabel) return active.hostLabel;
+      if (active?.cwd) return formatScopeBadge(null, active.cwd);
+    }
+    return formatScopeBadge(props.projectLabel, effectiveCwd());
+  };
 
   const strip = (embedded: boolean) => (
     <View
@@ -203,7 +210,14 @@ export function EmbeddedTerminalPanel(props: EmbeddedTerminalPanelProps) {
           isZh={isZh()}
           embedded={true}
           computeHosts={props.computeHosts}
-          onNewLocal={() => currentCtrl().openLocalTab(effectiveCwd(), { ownerSessionId: props.activeSessionId ?? null })}
+          onNewLocal={() => {
+            const active = currentCtrl().activeTab();
+            const targetCwd = followScope ? effectiveCwd() : (active?.cwd ?? effectiveCwd());
+            const targetSid = followScope
+              ? (props.activeSessionId ?? null)
+              : (active?.ownerSessionId ?? props.activeSessionId ?? null);
+            currentCtrl().openLocalTab(targetCwd, { ownerSessionId: targetSid });
+          }}
           onSplit={splitTab}
         />
       </View>
@@ -250,7 +264,7 @@ export function EmbeddedTerminalPanel(props: EmbeddedTerminalPanelProps) {
               <View style={{ flex: 1, minHeight: 0, flexDirection: "column", display: currentCtrl().activeTabId() === tab().id ? "flex" : "none" }}>
                 <If when={Boolean(tab().error && !tab().session)}>
                   <View style={{ padding: 12, gap: 4 }}>
-                    <Text style={{ fontSize: scaledFontSize(12), fontWeight: "600", color: tt().foreground }}>{`${tab().title} (${effectiveCwd() || "~"})`}</Text>
+                    <Text style={{ fontSize: scaledFontSize(12), fontWeight: "600", color: tt().foreground }}>{`${tab().title} (${tab().cwd || (followScope ? effectiveCwd() : "") || "~"})`}</Text>
                     <Text style={{ fontSize: scaledFontSize(12), color: palette().inkMuted }}>{tab().error ?? ""}</Text>
                   </View>
                 </If>

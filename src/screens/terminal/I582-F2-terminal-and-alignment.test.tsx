@@ -56,6 +56,10 @@ test("I582-F2: buildScopedTerminalKey prefers sessionId, then normalized project
   expect(buildScopedTerminalKey("terminal", { sessionId: null, projectCwd: "/proj/c/" })).toBe("terminal::cwd:/proj/c");
   expect(buildScopedTerminalKey("terminal", { sessionId: "", projectCwd: "/proj//d/../e" })).toBe("terminal::cwd:/proj/e");
   expect(buildScopedTerminalKey("terminal", { sessionId: null, projectCwd: "~" })).toBe("terminal");
+  expect(buildScopedTerminalKey("terminal", { sessionId: null, projectCwd: "~/secret-proj" })).toBe("terminal");
+  expect(buildScopedTerminalKey("terminal", { sessionId: null, projectCwd: "/../escape" })).toBe("terminal");
+  expect(buildScopedTerminalKey("terminal", { sessionId: null, projectCwd: "relative/path" })).toBe("terminal");
+  expect(buildScopedTerminalKey("terminal", { sessionId: null, projectCwd: "/proj/bad\x00dir" })).toBe("terminal");
   expect(buildScopedTerminalKey("terminal", {})).toBe("terminal");
 });
 

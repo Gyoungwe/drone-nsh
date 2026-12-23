@@ -151,7 +151,10 @@ export function createSwarmDirectoryController(opts: SwarmDirectoryControllerOpt
         });
         return;
       }
-      if (expectedDir && !matchesProjectDir(loaded.projectDir, expectedDir)) {
+      if (
+        (expectedDir && !matchesProjectDir(loaded.projectDir, expectedDir)) ||
+        (!expectedDir && !isUnassignedProject(loaded.projectDir))
+      ) {
         preview.set({
           projectDir: group.projectDir,
           projectName,

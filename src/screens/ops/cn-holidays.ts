@@ -32,13 +32,28 @@ export interface CnDayInfo {
 
 const overrides = new Map<string, HolidayOverrideEntry>();
 const infoCache = new Map<string, CnDayInfo>();
+const MAX_INFO_CACHE = 2048;
+const PROTOTYPE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
+function isValidDateKey(dateKey: string): boolean {
+  if (!dateKey || PROTOTYPE_KEYS.has(dateKey)) return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!m) return false;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return false;
+  const check = new Date(y, mo - 1, d);
+  return check.getFullYear() === y && check.getMonth() === mo - 1 && check.getDate() === d;
+}
+
 /** Formats a local `Date` as `YYYY-MM-DD`. */
 export function formatLocalDateKey(date: Date): string {
+  if (!(date instanceof Date) || !Number.isFinite(date.getTime())) return "";
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 
@@ -49,17 +64,24 @@ export function formatLocalDateKey(date: Date): string {
 export function registerHolidayOverrides(
   input: readonly HolidayOverrideEntry[] | HolidayCnJsonPayload,
 ): void {
-  const list = Array.isArray(input) ? input : ((input as HolidayCnJsonPayload).days ?? []);
-  for (const item of list) {
-    if (!item || typeof item.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(item.date)) {
-      continue;
-    }
-    overrides.set(item.date, {
-      date: item.date,
-      name: String(item.name ?? "").trim(),
-      isOffDay: Boolean(item.isOffDay),
+  if (!input || typeof input !== "object") return;
+  const rawList: unknown = Array.isArray(input)
+    ? input
+    : Object.prototype.hasOwnProperty.call(input, "days")
+      ? (input as HolidayCnJsonPayload).days
+      : undefined;
+  if (!Array.isArray(rawList)) return;
+  for (const item of rawList) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    if (!Object.prototype.hasOwnProperty.call(item, "date")) continue;
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.date !== "string" || !isValidDateKey(rec.date)) continue;
+    overrides.set(rec.date, {
+      date: rec.date,
+      name: typeof rec.name === "string" ? rec.name.trim() : "",
+      isOffDay: Boolean(rec.isOffDay),
     });
-    infoCache.delete(item.date);
+    infoCache.delete(rec.date);
   }
 }
 
@@ -79,6 +101,17 @@ function normalizeDateKey(input: string | Date): string {
  */
 export function getCnDayInfo(input: string | Date): CnDayInfo {
   const dateKey = normalizeDateKey(input);
+  if (!isValidDateKey(dateKey)) {
+    return {
+      date: "",
+      badge: null,
+      holidayName: null,
+      holidayNameEn: null,
+      solarTerm: null,
+      lunarLabel: "",
+      secondaryLabel: "",
+    };
+  }
   const cached = infoCache.get(dateKey);
   if (cached) return cached;
 
@@ -135,6 +168,10 @@ export function getCnDayInfo(input: string | Date): CnDayInfo {
     lunarLabel,
     secondaryLabel,
   };
+  if (infoCache.size >= MAX_INFO_CACHE) {
+    const oldest = infoCache.keys().next().value;
+    if (oldest !== undefined) infoCache.delete(oldest);
+  }
   infoCache.set(dateKey, result);
   return result;
 }

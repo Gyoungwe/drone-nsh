@@ -41,15 +41,27 @@ const BOT_IDS: readonly InsectId[] = ["bee", "dragonfly", "beetle", "mantis", "a
 const PRIORITIES: readonly CalendarItemPriority[] = ["low", "medium", "high"];
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
-function parseDateTimeMs(dateKey: string, hhmm: string, fallbackHour = 9): number {
+export function parseStrictLocalDateTime(
+  dateKey: string,
+  hhmm: string,
+  fallbackHour = 9,
+  requireValidTime = false,
+): number | null {
   const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey.trim());
+  if (!dm) return null;
+  const y = Number(dm[1]);
+  const m = Number(dm[2]) - 1;
+  const d = Number(dm[3]);
+  const check = new Date(y, m, d);
+  if (check.getFullYear() !== y || check.getMonth() !== m || check.getDate() !== d) return null;
   const tm = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
-  const now = new Date();
-  const y = dm ? Number(dm[1]) : now.getFullYear();
-  const m = dm ? Number(dm[2]) - 1 : now.getMonth();
-  const d = dm ? Number(dm[3]) : now.getDate();
-  const hh = tm ? Math.min(23, Math.max(0, Number(tm[1]))) : fallbackHour;
-  const mm = tm ? Math.min(59, Math.max(0, Number(tm[2]))) : 0;
+  if (!tm) {
+    if (requireValidTime) return null;
+    return new Date(y, m, d, fallbackHour, 0, 0, 0).getTime();
+  }
+  const hh = Number(tm[1]);
+  const mm = Number(tm[2]);
+  if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
   return new Date(y, m, d, hh, mm, 0, 0).getTime();
 }
 
@@ -104,14 +116,15 @@ export function ScheduleEditorModal(props: ScheduleEditorModalProps) {
       startTime.set(extractTimeFromRhythm(s.rhythm, "08:30"));
       return;
     }
-    const baseHour = Math.max(0, Math.min(22, t.hour ?? 9));
+    const baseHour = Math.max(0, Math.min(23, Math.floor(t.hour ?? 9)));
     const startStr = `${pad2(baseHour)}:00`;
+    const endStr = baseHour >= 23 ? "23:59" : `${pad2(baseHour + 1)}:00`;
     title.set("");
     notes.set("");
     task.set("");
     dateKey.set(t.dateKey ?? formatLocalDateKey(new Date()));
     startTime.set(startStr);
-    endTime.set(`${pad2(Math.min(23, baseHour + 1))}:00`);
+    endTime.set(endStr);
     allDay.set(false);
     priority.set("medium");
     completed.set(false);
@@ -132,8 +145,15 @@ export function ScheduleEditorModal(props: ScheduleEditorModalProps) {
     const cleanNotes = notes().trim();
     const run = async () => {
       if (mode() === "event") {
-        const startAt = allDay() ? parseDateTimeMs(dateKey(), "00:00", 0) : parseDateTimeMs(dateKey(), startTime(), 9);
-        const rawEnd = allDay() ? parseDateTimeMs(dateKey(), "23:59", 23) : parseDateTimeMs(dateKey(), endTime(), 10);
+        const startAt = allDay()
+          ? parseStrictLocalDateTime(dateKey(), "00:00", 0, false)
+          : parseStrictLocalDateTime(dateKey(), startTime(), 9, true);
+        const rawEnd = allDay()
+          ? parseStrictLocalDateTime(dateKey(), "23:59", 23, false)
+          : parseStrictLocalDateTime(dateKey(), endTime(), 10, true);
+        if (startAt === null || rawEnd === null) {
+          throw new Error(zh() ? "日期或时间格式无效（例如 2026-02-29 不存在），请检查后重试。" : "Invalid date or time (e.g. non-existent calendar date).");
+        }
         const endAt = rawEnd > startAt ? rawEnd : startAt + 3_600_000;
         if (t.calendarItem) {
           await props.onUpdateCalendarItem(t.calendarItem.id, { title: cleanTitle, startAt, endAt, allDay: allDay(), notes: cleanNotes || null });
@@ -141,7 +161,10 @@ export function ScheduleEditorModal(props: ScheduleEditorModalProps) {
           await props.onCreateCalendarItem({ kind: "event", title: cleanTitle, startAt, endAt, allDay: allDay(), ...(cleanNotes ? { notes: cleanNotes } : {}), source: "user" });
         }
       } else if (mode() === "reminder") {
-        const dueAt = parseDateTimeMs(dateKey(), startTime(), 9);
+        const dueAt = parseStrictLocalDateTime(dateKey(), startTime(), 9, true);
+        if (dueAt === null) {
+          throw new Error(zh() ? "提醒日期或时间格式无效，请使用有效的 YYYY-MM-DD 与 HH:MM。" : "Invalid reminder date or time. Use valid YYYY-MM-DD and HH:MM.");
+        }
         if (t.calendarItem) {
           await props.onUpdateCalendarItem(t.calendarItem.id, { title: cleanTitle, dueAt, priority: priority(), completed: completed(), notes: cleanNotes || null });
         } else {

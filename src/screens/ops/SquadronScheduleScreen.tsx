@@ -64,6 +64,27 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
   const botsLoadError = signal<string | null>(null);
   const permissionRevision = signal(0);
   let opsEpoch = 0;
+  let calendarSeq = 0;
+  let routineSeq = 0;
+
+  const refreshCalendarLatest = (client: DroneClient, isStale?: () => boolean) => {
+    const seq = ++calendarSeq;
+    void listCalendarItems(client, { includeCompleted: true })
+      .then((items) => {
+        if (seq === calendarSeq && client === props.client && !isStale?.()) calendarItems.set(items);
+      })
+      .catch(() => {});
+  };
+
+  const refreshRoutinesLatest = (client: DroneClient, isStale?: () => boolean) => {
+    const seq = ++routineSeq;
+    void client.ops
+      .listSchedules()
+      .then((next) => {
+        if (seq === routineSeq && client === props.client && !isStale?.()) schedules.set(next);
+      })
+      .catch(() => {});
+  };
 
   const currentTab = () => props.activeTab ?? internalTab();
   const setTab = (next: SquadronTabId) => {
@@ -81,22 +102,10 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     let cancelled = false;
     opsLoadError.set(null);
 
-    const refreshCalendar = () => {
-      void listCalendarItems(client, { includeCompleted: true })
-        .then((items) => {
-          if (!cancelled) calendarItems.set(items);
-        })
-        .catch(() => {});
-    };
-
-    const refreshRoutines = () => {
-      void client.ops
-        .listSchedules()
-        .then((next) => {
-          if (!cancelled) schedules.set(next);
-        })
-        .catch(() => {});
-    };
+    const refreshCalendar = () => refreshCalendarLatest(client, () => cancelled);
+    const refreshRoutines = () => refreshRoutinesLatest(client, () => cancelled);
+    const initCalSeq = ++calendarSeq;
+    const initRoutineSeq = ++routineSeq;
 
     void Promise.allSettled([
       client.ops.listSchedules(),
@@ -106,9 +115,10 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     ]).then(([schedRes, calRes, hostRes, jobRes]) => {
       if (cancelled) return;
       const errors: unknown[] = [];
-      if (schedRes.status === "fulfilled") schedules.set(schedRes.value);
-      else errors.push(schedRes.reason);
-      if (calRes.status === "fulfilled") calendarItems.set(calRes.value);
+      if (schedRes.status === "fulfilled") {
+        if (initRoutineSeq === routineSeq) schedules.set(schedRes.value);
+      } else errors.push(schedRes.reason);
+      if (calRes.status === "fulfilled" && initCalSeq === calendarSeq) calendarItems.set(calRes.value);
       if (hostRes.status === "fulfilled") hosts.set(hostRes.value);
       else errors.push(hostRes.reason);
       if (jobRes.status === "fulfilled") jobs.set(jobRes.value);
@@ -210,20 +220,20 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     if (!sawInactive || currentTab() !== "schedules") return;
     sawInactive = false;
     const client = props.client;
-    void listCalendarItems(client, { includeCompleted: true })
-      .then((items) => {
-        if (client === props.client) calendarItems.set(items);
-      })
-      .catch(() => {});
-    void client.ops
-      .listSchedules()
-      .then((next) => {
-        if (client === props.client) schedules.set(next);
-      })
-      .catch(() => {});
+    refreshCalendarLatest(client);
+    refreshRoutinesLatest(client);
   });
 
-  const actions = createOpsActions(props, { bots, schedules, calendarItems, jobs, hosts, epoch: () => opsEpoch });
+  const actions = createOpsActions(props, {
+    bots,
+    schedules,
+    calendarItems,
+    jobs,
+    hosts,
+    epoch: () => opsEpoch,
+    onCalendarMutated: () => { calendarSeq += 1; },
+    onRoutineMutated: () => { routineSeq += 1; },
+  });
 
   return (
     <View
