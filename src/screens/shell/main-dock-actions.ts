@@ -7,6 +7,7 @@ import type { DockPanelId } from "./DockLayoutManager";
 import { hasPanelRenderer, isExtraPanelKey } from "./panel-registry";
 import type { SessionSplitDragPayload, SplitEdgeZone } from "./session-split-drag";
 import { filterSessionSummariesForProject } from "./session-tab-menu";
+import { ensureStageInMainLayout } from "./reveal-new-stage";
 import { dismissStage, isStageDismissed, preserveHiddenStage, restoreStage } from "./stage-dismiss";
 import {
   collectActiveLayoutPanelKeys,
@@ -160,9 +161,8 @@ export function pruneCrossProjectSessionTabs(
     if (focusStage) {
       restoreStage();
       const layout = registry.mainLayout();
-      if (collectLayoutPanelKeys(layout).includes("stage")) {
-        registry.setMainLayout(focusPanelKey(layout, "stage"));
-      }
+      const next = ensureStageInMainLayout(layout);
+      if (next !== layout) registry.setMainLayout(next);
     }
   });
   return closed;
