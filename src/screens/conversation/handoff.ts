@@ -1,6 +1,12 @@
 import type { SubagentHandoffSnapshot } from "../../client";
 import type { StatusTone } from "../../primitives";
+import { assistantTheme, type InsectId } from "../../theme";
 import { ct } from "./strings";
+
+/** Resolves an assistant theme entry from an optional insect ID with an explicit fallback. */
+export function resolveInsect(botId?: InsectId, fallback: InsectId = "dragonfly") {
+  return assistantTheme(botId ?? fallback);
+}
 
 export function handoffStatusTone(status: SubagentHandoffSnapshot["status"], verdict?: string): StatusTone {
   switch (status) {

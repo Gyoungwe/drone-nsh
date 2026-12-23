@@ -5,7 +5,8 @@ import { language } from "../../i18n";
 import { DRONE_PLOT_MOTION } from "../../motion";
 import { MetaTag } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
-import { formatCompactTokens, formatDurationCompact } from "./UsageHeatmapCard";
+import { formatElapsedDuration, safePos } from "./usage-format";
+import { formatCompactTokens } from "./UsageHeatmapCard";
 import { UsageMetric } from "./UsageMetric";
 
 export interface UsageBentoDonutsProps {
@@ -22,10 +23,6 @@ export interface DonutSlice {
   readonly displayValue: string;
   readonly pct: number;
   readonly estimated?: boolean;
-}
-
-function safePos(v: unknown): number {
-  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
 }
 
 function toPct(value: number, total: number): number {
@@ -113,7 +110,7 @@ export function buildTimingBreakdownSlices(report: UsageStatsReport | null, zh: 
       slices: raw.map((r) => ({
         ...r,
         pct: toPct(r.value, sum || activeMs),
-        displayValue: formatDurationCompact(r.value),
+        displayValue: formatElapsedDuration(r.value),
       })),
     };
   }
@@ -131,7 +128,7 @@ export function buildTimingBreakdownSlices(report: UsageStatsReport | null, zh: 
     slices: raw.map((r) => ({
       ...r,
       pct: toPct(r.value, sum || activeMs),
-      displayValue: formatDurationCompact(r.value),
+      displayValue: formatElapsedDuration(r.value),
     })),
   };
 }
@@ -329,7 +326,7 @@ export function UsageBentoDonuts(props: UsageBentoDonutsProps) {
           ) : null
         }
         centerValue={timingData().activeMs}
-        centerPrimary={formatDurationCompact(timingData().activeMs)}
+        centerPrimary={formatElapsedDuration(timingData().activeMs)}
         centerSecondary={isZh() ? "活跃时长" : "Active"}
         pending={props.pending}
         slices={timingData().slices}

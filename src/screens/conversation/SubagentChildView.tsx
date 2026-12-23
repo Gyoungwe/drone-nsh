@@ -1,5 +1,5 @@
 import { formatClock, formatDurationCompact } from "../../text";
-import { handoffStatusLabel, handoffStatusTone } from "./handoff";
+import { handoffStatusLabel, handoffStatusTone, resolveInsect } from "./handoff";
 import { BotAvatar } from "../home/BotSelect";
 import {childEvent} from "./turn";
 import { actionError } from "../../i18n/feedback";
@@ -14,7 +14,6 @@ import type {
 import { language } from "../../i18n";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
 import {
-  assistantTheme,
   createEditorialMarkdownStyles,
   type InsectId,
   palette,
@@ -30,10 +29,6 @@ export interface SubagentChildViewProps {
   readonly onBack: () => void;
   readonly onOpenLink?: (url: string) => void;
   readonly testID?: string;
-}
-
-function resolveInsect(botId?: InsectId) {
-  return assistantTheme(botId ?? "dragonfly");
 }
 
 /**

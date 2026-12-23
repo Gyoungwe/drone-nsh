@@ -186,7 +186,7 @@ export function SubBotReceiptRow(props: SubBotReceiptRowProps) {
           <Text
             testID={`subbot-receipt-name-${props.messageId}`}
             style={{
-              fontSize: 13,
+              fontSize: TYPOGRAPHY.fontSize.sm,
               fontWeight: "600",
               color: palette().ink,
               flexShrink: 0,
@@ -199,7 +199,7 @@ export function SubBotReceiptRow(props: SubBotReceiptRowProps) {
             style={{
               flex: 1,
               minWidth: 0,
-              fontSize: 13,
+              fontSize: TYPOGRAPHY.fontSize.sm,
               color: palette().inkMuted,
               numberOfLines: 1,
               textOverflow: "ellipsis",
@@ -213,14 +213,14 @@ export function SubBotReceiptRow(props: SubBotReceiptRowProps) {
           <If when={Boolean(metaSummary()) && !props.expanded}>
             <Text
               testID={`receipt-${props.messageId}`}
-              style={{ fontSize: 11, color: palette().inkSubtle, numberOfLines: 1 }}
+              style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, numberOfLines: 1 }}
             >
               {metaSummary()}
             </Text>
           </If>
           <Text
             testID={`subbot-receipt-chevron-${props.messageId}`}
-            style={{ fontSize: 15, color: palette().inkSubtle }}
+            style={{ fontSize: TYPOGRAPHY.fontSize.lg, color: palette().inkSubtle }}
           >
             {props.expanded ? "⌄" : "›"}
           </Text>
@@ -275,7 +275,7 @@ export function SubBotReceiptRow(props: SubBotReceiptRowProps) {
               <Text
                 testID={`subbot-receipt-clock-${props.messageId}`}
                 style={{
-                  fontSize: 11,
+                  fontSize: TYPOGRAPHY.fontSize.dense,
                   color: palette().inkSubtle,
                   fontVariant: [...TYPOGRAPHY.tabularNums],
                 }}
@@ -286,7 +286,7 @@ export function SubBotReceiptRow(props: SubBotReceiptRowProps) {
           </View>
 
           <If when={Boolean(contextLine())}>
-            <Text style={{ fontSize: 12, fontWeight: "500", color: palette().inkMuted }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().inkMuted }}>
               {contextLine()}
             </Text>
           </If>
@@ -365,7 +365,7 @@ export function SubBotReceiptRow(props: SubBotReceiptRowProps) {
             <If when={Boolean(h().stepCount || formatDurationCompact(h().durationMs))}>
               <Text
                 style={{
-                  fontSize: 11,
+                  fontSize: TYPOGRAPHY.fontSize.dense,
                   fontFamily: "monospace",
                   color: palette().inkSubtle,
                   fontVariant: [...TYPOGRAPHY.tabularNums],

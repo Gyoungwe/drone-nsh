@@ -40,14 +40,6 @@ export {
   type SwarmMembersViewProps,
 } from "./SwarmMembersView";
 export {
-  SwarmSideDockPane,
-  type SwarmSideDockPaneProps,
-} from "./SwarmSideDockPane";
-export {
-  SwarmOverviewBanner,
-  type SwarmOverviewBannerProps,
-} from "./SwarmOverviewBanner";
-export {
   SwarmQuickLaunchCard,
   type SwarmQuickLaunchCardProps,
 } from "./SwarmQuickLaunchCard";

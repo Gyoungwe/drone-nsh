@@ -4,13 +4,14 @@ import { partitionJobsByProject } from "../../app/job-project-scope";
 import type { ComputeHost, ComputeJob, DroneClient, ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
-import { StatusChip, UiIcon, V2Button } from "../../primitives";
+import { EmptyState, StatusChip, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { jobStateDisplay, sortComputeJobs } from "./compute-sort";
-import { type ComputeJobFilter } from "./ComputeJobRowActions";
 import { DirectTask } from "./DirectTask";
 import { opsT } from "./strings";
 import { TaskCard } from "./TaskCard";
+
+export type ComputeJobFilter = "all" | "active" | "finished";
 
 type JobScopeFilter = "project" | "unscoped" | "all";
 
@@ -154,7 +155,7 @@ export function ComputeJobsSection(props: ComputeJobsSectionProps) {
         }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <Text style={{ fontSize: 12, lineHeight: 18, fontWeight: "600", color: palette().ink }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, fontWeight: "600", color: palette().ink }}>
             {opsT("computeJobsHeading")}
           </Text>
           <View testID="ops-jobs-scope-bar" style={{ flexDirection: "row", gap: 4 }}>
@@ -199,7 +200,7 @@ export function ComputeJobsSection(props: ComputeJobsSectionProps) {
             >
               <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
                 <UiIcon name="trash-2" size={12} color={palette().inkMuted} />
-                <Text style={{ fontSize: 12, color: palette().ink }}>{zh() ? "清空已结束" : "Clear finished"}</Text>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink }}>{zh() ? "清空已结束" : "Clear finished"}</Text>
               </View>
             </V2Button>
           </If>
@@ -218,8 +219,8 @@ export function ComputeJobsSection(props: ComputeJobsSectionProps) {
       </View>
 
       <If when={sortedJobs().length === 0}>
-        <View style={{ borderRadius: RADIUS.panel, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface, padding: 16 }}>
-          <Text style={{ fontSize: 12, color: palette().inkSubtle }}>{opsT("computeEmptyJobs")}</Text>
+        <View style={{ borderRadius: RADIUS.panel, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface }}>
+          <EmptyState density="compact" title={opsT("computeEmptyJobs")} />
         </View>
       </If>
 
@@ -240,16 +241,16 @@ export function ComputeJobsSection(props: ComputeJobsSectionProps) {
             style={{ height: Math.min(360, 36 + sortedJobs().length * 52) }}
             renderCell={(cell: DataTableCell) => {
               const job = sortedJobs()[cell.row];
-              if (!job) return <Text style={{ fontSize: 12, color: palette().inkMuted }}>{cell.text}</Text>;
+              if (!job) return <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{cell.text}</Text>;
               const isActive = job.state === "running" || job.state === "queued";
               const isOpen = () => Boolean(openJobIds()[job.id]);
               const friendlyHost = job.hostId === "local" ? (zh() ? "本机" : "Local") : (hostNameMap()[job.hostId] || job.hostId);
               if (cell.key === "title") {
                 return (
                   <View testID={`ops-job-row-${job.id}`} style={{ flex: 1, justifyContent: "center", paddingHorizontal: 10, gap: 2 }}>
-                    <Text style={{ fontSize: 12.5, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>{job.name}</Text>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>{job.name}</Text>
                     <If when={Boolean(job.command)}>
-                      <Text style={{ fontSize: 10.5, fontFamily: "monospace", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>{job.command ?? ""}</Text>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>{job.command ?? ""}</Text>
                     </If>
                   </View>
                 );
@@ -257,7 +258,7 @@ export function ComputeJobsSection(props: ComputeJobsSectionProps) {
               if (cell.key === "host") {
                 return (
                   <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: 8 }}>
-                    <Text style={{ fontSize: 11.5, color: palette().inkMuted, numberOfLines: 1, textOverflow: "ellipsis" }}>{friendlyHost}</Text>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, numberOfLines: 1, textOverflow: "ellipsis" }}>{friendlyHost}</Text>
                   </View>
                 );
               }
@@ -272,7 +273,7 @@ export function ComputeJobsSection(props: ComputeJobsSectionProps) {
               if (cell.key === "elapsed") {
                 return (
                   <View style={{ flex: 1, justifyContent: "center", alignItems: "flex-end", paddingHorizontal: 8 }}>
-                    <Text style={{ fontSize: 11.5, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{job.elapsed}</Text>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{job.elapsed}</Text>
                   </View>
                 );
               }

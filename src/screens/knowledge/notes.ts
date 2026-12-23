@@ -194,6 +194,60 @@ export function readingMarkdown(raw: string, root = "", current = "") {
     );
 }
 
+/** Flattens every note node in a knowledge tree into a single ordered array (iterative & cycle-safe). */
+export function flattenNotes(nodes: readonly KnowledgeNode[]): KnowledgeNode[] {
+  const out: KnowledgeNode[] = [];
+  const visited = new WeakSet<KnowledgeNode>();
+  const stack: KnowledgeNode[] = [];
+  for (let i = nodes.length - 1; i >= 0; i -= 1) {
+    const node = nodes[i];
+    if (node) stack.push(node);
+  }
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (visited.has(node)) continue;
+    visited.add(node);
+    if (node.kind === "note") out.push(node);
+    const children = node.children;
+    if (children?.length) {
+      for (let i = children.length - 1; i >= 0; i -= 1) {
+        const child = children[i];
+        if (child) stack.push(child);
+      }
+    }
+  }
+  return out;
+}
+
+/** Flattens a knowledge tree into `{ node, folderLabel }` entries joined with `" / "` (iterative & cycle-safe). */
+export function flattenNotesWithFolder(
+  nodes: readonly KnowledgeNode[],
+  folderPrefix = "",
+): Array<{ node: KnowledgeNode; folderLabel: string }> {
+  const out: Array<{ node: KnowledgeNode; folderLabel: string }> = [];
+  const visited = new WeakSet<KnowledgeNode>();
+  const stack: Array<{ node: KnowledgeNode; prefix: string }> = [];
+  for (let i = nodes.length - 1; i >= 0; i -= 1) {
+    const node = nodes[i];
+    if (node) stack.push({ node, prefix: folderPrefix });
+  }
+  while (stack.length > 0) {
+    const { node, prefix } = stack.pop()!;
+    if (visited.has(node)) continue;
+    visited.add(node);
+    if (node.kind === "note") {
+      out.push({ node, folderLabel: prefix });
+    } else if (node.children?.length) {
+      const nextPrefix = prefix ? `${prefix} / ${node.title}` : node.title;
+      for (let i = node.children.length - 1; i >= 0; i -= 1) {
+        const child = node.children[i];
+        if (child) stack.push({ node: child, prefix: nextPrefix });
+      }
+    }
+  }
+  return out;
+}
+
 export function linkedNote(url: string, nodes: readonly KnowledgeNode[], current: string) {
   if (!url.startsWith("#wiki-")) return;
   let target: string;
@@ -202,14 +256,7 @@ export function linkedNote(url: string, nodes: readonly KnowledgeNode[], current
   } catch {
     return;
   }
-  const notes: KnowledgeNode[] = [];
-  function visit(group: readonly KnowledgeNode[]) {
-    for (const node of group) {
-      if (node.kind === "note") notes.push(node);
-      if (node.children) visit(node.children);
-    }
-  }
-  visit(nodes);
+  const notes = flattenNotes(nodes);
   const relative = current.slice(0, current.lastIndexOf("/") + 1).toLowerCase() + target;
   const path = (n: KnowledgeNode) => n.path.replace(/\.md$/i, "").toLowerCase();
   return (
@@ -229,14 +276,7 @@ export interface NoteContext {
 }
 
 export function relations(doc: KnowledgeDocument, tree: KnowledgeNode[], candidates: KnowledgeDocument[], showHidden = false) {
-  const notes: KnowledgeNode[] = [];
-  function visit(nodes: readonly KnowledgeNode[]) {
-    for (const n of nodes) {
-      if (n.kind === "note") notes.push(n);
-      else visit(n.children ?? []);
-    }
-  }
-  visit(tree);
+  const notes = flattenNotes(tree);
   const links = (d: KnowledgeDocument) => new Set(
     Array.from(readingMarkdown(d.content).matchAll(/\]\((#wiki-[^)]+)\)/g), m => linkedNote(m[1]!, tree, d.path)),
   );

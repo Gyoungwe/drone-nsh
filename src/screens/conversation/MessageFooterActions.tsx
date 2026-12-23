@@ -59,7 +59,7 @@ export function MessageFooterActions(props: MessageFooterActionsProps) {
         <Text
           testID={`msg-meta-stats-${props.message.id}`}
           style={{
-            fontSize: 11,
+            fontSize: TYPOGRAPHY.fontSize.dense,
             fontFamily: "monospace",
             color: palette().inkSubtle,
             fontVariant: [...TYPOGRAPHY.tabularNums],

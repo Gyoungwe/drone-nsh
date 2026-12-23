@@ -1,4 +1,5 @@
 import { signal, type JSX } from "nsh";
+import { pathBasename as pathTail } from "../../lib/format";
 import type { UiIconName } from "../../primitives";
 
 /**
@@ -102,11 +103,6 @@ export function panelKeyFor(kind: FirstClassPanelKind, arg?: string): string {
 
 export function panelSpecOf(kind: FirstClassPanelKind): FirstClassPanelSpec {
   return FIRST_CLASS_PANELS.find((p) => p.kind === kind) ?? FIRST_CLASS_PANELS[0]!;
-}
-
-function pathTail(path: string): string {
-  const parts = path.split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] ?? path;
 }
 
 /** Natural localized label for a registry panel key (`undefined` when the key is not a registry panel). */

@@ -29,10 +29,10 @@ describe("Item #480: Translation & Summary model + Skills batch translation", ()
     // Per-row usage chips were removed (#544 round 3); frequency lives in the usage heatmap.
     expect(texts).not.toContain("7 次");
 
-    // Click a translated skill to verify preview shows zh summary banner + original detailMarkdown
+    // Click a translated skill to verify inspector shows zh summary banner + original detailMarkdown
     await app.press("id:settings-skill-select-sk-1");
-    await app.waitFor("id:settings-skill-preview");
-    await app.waitFor("id:skill-preview-zh-summary-banner");
+    await app.waitFor("id:resources-skill-inspector");
+    await app.waitFor("id:resources-skill-inspector-summary");
     const previewTexts = app.texts().join("\n");
     expect(previewTexts).toContain("中文简介摘要");
     expect(previewTexts).toContain("使用 DESeq2 进行转录组差异表达分析。");

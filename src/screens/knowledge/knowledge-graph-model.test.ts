@@ -1,5 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
 import type { KnowledgeDocument, KnowledgeNode, LiteratureRecord } from "../../client";
+import { droneThemePreset, setDroneThemePreset } from "../../theme/presets";
 import { LIGHT_GLASS_PALETTE, WARM_ALABASTER_PALETTE } from "../../theme/tokens";
 import {
   buildKnowledgeGraphModel,
@@ -321,5 +322,29 @@ describe("knowledge-graph-model (Karpathy Wiki + Obsidian clusters)", () => {
     await app.press("id:knowledge-graph-open-btn");
     await app.waitFor("id:knowledge-vault-tab-body");
     await app.waitFor("id:knowledge-doc-title");
+  });
+
+  test("defaults to active theme palette().graph dynamically when graphTokens option is omitted", () => {
+    const prevPreset = droneThemePreset();
+    const docs: KnowledgeDocument[] = [
+      { path: "notes/a.md", title: "Hub A", content: "[[b]]", updatedAt: 1, tags: [] },
+      { path: "notes/b.md", title: "Node B", content: "[[a]]", updatedAt: 2, tags: [] },
+      { path: "notes/c.md", title: "Node C", content: "[[a]]", updatedAt: 3, tags: [] },
+    ];
+    try {
+      setDroneThemePreset("warm-alabaster", { persist: false });
+      const warmCluster = buildKnowledgeGraphModel([], docs, [], { colorMode: "cluster" });
+      const warmHealth = buildKnowledgeGraphModel([], docs, [], { colorMode: "health" });
+      expect(warmCluster.clusters[0]?.color).toBe(WARM_ALABASTER_PALETTE.graph.clusterPalette[0]);
+      expect(warmHealth.data.nodes.find((n) => n.id === "notes/a.md")?.color).toBe(WARM_ALABASTER_PALETTE.graph.health.hub);
+
+      setDroneThemePreset("light-glass", { persist: false });
+      const glassCluster = buildKnowledgeGraphModel([], docs, [], { colorMode: "cluster" });
+      const glassHealth = buildKnowledgeGraphModel([], docs, [], { colorMode: "health" });
+      expect(glassCluster.clusters[0]?.color).toBe(LIGHT_GLASS_PALETTE.graph.clusterPalette[0]);
+      expect(glassHealth.data.nodes.find((n) => n.id === "notes/a.md")?.color).toBe(LIGHT_GLASS_PALETTE.graph.health.hub);
+    } finally {
+      setDroneThemePreset(prevPreset, { persist: false });
+    }
   });
 });

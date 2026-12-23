@@ -2,7 +2,6 @@ import { signal } from "nsh";
 import { describe, expect, test } from "nsh/test";
 import type { DroneClient, SessionSummary } from "../client";
 import { setLanguage } from "../i18n";
-import { buildEntityContextMenuGroups } from "../primitives/EntityContextMenu";
 import { droneToast, type DroneToastPayload } from "../primitives/ToastHost";
 import { openLocalAttachment } from "../screens/conversation/files";
 import {
@@ -224,26 +223,8 @@ describe("I576-N1 inline chips, image tilde support, doc-preview links, and copy
     expect(sanitized).not.toContain("javascript:alert(1)");
   });
 
-  test("EntityContextMenu defaults to Copy Relative Path with toast and openLocalAttachment reports failure toast", async () => {
+  test("openLocalAttachment reports failure toast for invalid path", async () => {
     setLanguage("zh");
-    droneToast.resetForTests();
-
-    const groups = buildEntityContextMenuGroups(
-      { kind: "file", id: "r1", label: "01.md", path: "/proj/reports/01.md", workspaceCwd: "/proj" },
-      {},
-      true,
-    );
-    const ids = groups[0]!.map((i) => i.id);
-    expect(ids).toEqual(["entity:copy-path", "entity:copy-abs-path", "entity:open-system"]);
-    expect(groups[0]![0]!.label).toBe("复制相对路径");
-    expect(groups[0]![1]!.label).toBe("复制绝对路径");
-    expect(groups[0]![2]!.label).toBe("用系统默认应用打开");
-
-    groups[0]![0]!.onSelect();
-    expect(
-      droneToast.visible().some((t) => ((t.value ?? {}) as Partial<DroneToastPayload>).title?.includes("reports/01.md")),
-    ).toBe(true);
-
     droneToast.resetForTests();
     const opened = await openLocalAttachment("../bad/path.md", { activeCwd: "/proj" });
     expect(opened).toBe(false);

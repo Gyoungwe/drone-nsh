@@ -1,14 +1,15 @@
-import { effect, signal, Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { Toggle } from "nsh/base";
 import type { DroneClient, SkillCatalogEntry } from "../../client";
 import { language } from "../../i18n";
 import { trackUsageEvent } from "../../lib/usage-telemetry";
 import { motionTransition } from "../../motion";
-import { ContextMenu, InlineBanner, InsetScrollArea, TreeConnector, UiIcon, V2Button, type ContextMenuItemSpec } from "../../primitives";
+import { ContextMenu, TreeConnector, UiIcon, V2Button, type ContextMenuItemSpec } from "../../primitives";
 import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { normalizeSkillRepo } from "./helpers";
-import { RESOURCE_ROW_HEIGHT, ResourceEmptyList, ResourceIndexRow } from "./ResourceIndexRow";
-import { SHELF_LIST_PADDING, ShelfListHeader } from "./ShelfListHeader";
+import { RESOURCE_ROW_HEIGHT, ResourceIndexRow } from "./ResourceIndexRow";
+import { ResourceMasterDetailShell, useSyncedSelection } from "./ResourceMasterDetailShell";
+import { ShelfListHeader } from "./ShelfListHeader";
 import { ResourceSkillInspector, skillOriginLabel } from "./ResourceSkillInspector";
 import { SkillRemoveConfirmModal, SkillRepoRemoveConfirmModal } from "./ResourceSkillParts";
 import { createSkillShelfActions, isRemovableSkillRepo, isSkillRemovable } from "./skill-shelf-actions";
@@ -46,7 +47,6 @@ interface SkillRepoGroup {
 export function ResourceSkillMasterDetail(props: ResourceSkillMasterDetailProps) {
   const zh = () => language() === "zh";
   const expandedRepos = signal<string[]>(props.initialExpandedRepos ? [...props.initialExpandedRepos] : []);
-  const selectedId = signal<string | null>(null);
   const hoveredId = signal<string | null>(null);
 
   const a = createSkillShelfActions({
@@ -105,14 +105,7 @@ export function ResourceSkillMasterDetail(props: ResourceSkillMasterDetailProps)
     expandedRepos.update((list) => (list.includes(repo) ? list.filter((r) => r !== repo) : [...list, repo]));
   const toggleAll = () => expandedRepos.set(allExpanded() ? [] : groups().map((g) => g.repo));
 
-  effect(() => {
-    const list = filtered();
-    const cur = selectedId();
-    if (cur && list.some((s) => s.id === cur)) return;
-    selectedId.set(list[0]?.id ?? null);
-  });
-
-  const selectedSkill = (): SkillCatalogEntry | null => filtered().find((s) => s.id === selectedId()) ?? null;
+  const { selectedKey: selectedId, selected: selectedSkill } = useSyncedSelection(filtered, (s) => s.id);
   const selectSkill = (sk: SkillCatalogEntry) => {
     selectedId.set(sk.id);
     if (trackUsageEvent(props.client, "skills", sk.name)) {
@@ -126,56 +119,95 @@ export function ResourceSkillMasterDetail(props: ResourceSkillMasterDetailProps)
   };
 
   return (
-    <View testID="settings-tab-skills" style={{ flex: 1, minHeight: 0, minWidth: 0, flexDirection: props.narrow ? "column" : "row" }}>
-      <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-        <InsetScrollArea style={{ flex: 1, minWidth: 0 }} contentStyle={{ ...SHELF_LIST_PADDING }}>
-          <If when={a.notice() !== null}>
-            <View style={{ paddingBottom: 6 }}>
-              <InlineBanner testID="settings-skills-notice" tone={a.notice()!.tone} title={a.notice()!.text} />
-            </View>
-          </If>
-
-          <ShelfListHeader
-            testID="resources-skill-header"
-            label={zh() ? `${groups().length} 个来源 · ${filtered().length} 项技能` : `${groups().length} sources · ${filtered().length} skills`}
-            wrap={true}
-            trailing={
-              <>
-                <If when={Boolean(props.onOpenUsageStats)}>
-                  <V2Button testID="settings-open-usage-heatmap" variant="ghost" size="xs" onPress={() => props.onOpenUsageStats?.()}>
-                    {settingsT("skillViewHeatmapLink")}
-                  </V2Button>
-                </If>
-                <SkillTranslateControl
-                  client={props.client}
-                  skills={props.skills}
-                  onMergeUpdatedSkills={a.mergeTranslatedSkills}
-                  onNotice={(notice) => a.notice.set(notice)}
-                />
-                <If when={Boolean(props.client.settings.checkSkillRepoUpdates)}>
-                  <V2Button
-                    testID="settings-skills-check-updates-btn"
-                    variant="ghost"
-                    size="xs"
-                    busy={a.checkingRepoUpdates()}
-                    disabled={a.checkingRepoUpdates()}
-                    onPress={() => void a.checkRepoUpdates()}
-                  >
-                    {a.checkingRepoUpdates() ? (zh() ? "检查中…" : "Checking…") : (zh() ? "检查更新" : "Check updates")}
-                  </V2Button>
-                </If>
-                <If when={groups().length > 1 && !query()}>
-                  <V2Button testID="resources-skill-expand-all" variant="ghost" size="xs" onPress={toggleAll}>
-                    {allExpanded() ? (zh() ? "全部收起" : "Collapse all") : (zh() ? "展开全部" : "Expand all")}
-                  </V2Button>
-                </If>
-              </>
+    <ResourceMasterDetailShell
+      testID="settings-tab-skills"
+      narrow={props.narrow}
+      notice={a.notice()}
+      noticeTestID="settings-skills-notice"
+      header={
+        <ShelfListHeader
+          testID="resources-skill-header"
+          label={zh() ? `${groups().length} 个来源 · ${filtered().length} 项技能` : `${groups().length} sources · ${filtered().length} skills`}
+          wrap={true}
+          trailing={
+            <>
+              <If when={Boolean(props.onOpenUsageStats)}>
+                <V2Button testID="settings-open-usage-heatmap" variant="ghost" size="xs" onPress={() => props.onOpenUsageStats?.()}>
+                  {settingsT("skillViewHeatmapLink")}
+                </V2Button>
+              </If>
+              <SkillTranslateControl
+                client={props.client}
+                skills={props.skills}
+                onMergeUpdatedSkills={a.mergeTranslatedSkills}
+                onNotice={(notice) => a.notice.set(notice)}
+              />
+              <If when={Boolean(props.client.settings.checkSkillRepoUpdates)}>
+                <V2Button
+                  testID="settings-skills-check-updates-btn"
+                  variant="ghost"
+                  size="xs"
+                  busy={a.checkingRepoUpdates()}
+                  disabled={a.checkingRepoUpdates()}
+                  onPress={() => void a.checkRepoUpdates()}
+                >
+                  {a.checkingRepoUpdates() ? (zh() ? "检查中…" : "Checking…") : (zh() ? "检查更新" : "Check updates")}
+                </V2Button>
+              </If>
+              <If when={groups().length > 1 && !query()}>
+                <V2Button testID="resources-skill-expand-all" variant="ghost" size="xs" onPress={toggleAll}>
+                  {allExpanded() ? (zh() ? "全部收起" : "Collapse all") : (zh() ? "展开全部" : "Expand all")}
+                </V2Button>
+              </If>
+            </>
+          }
+        />
+      }
+      isEmpty={filtered().length === 0}
+      emptyText={settingsT("skillsEmpty")}
+      inspector={
+        <ResourceSkillInspector
+          client={props.client}
+          skill={selectedSkill()}
+          narrow={props.narrow}
+          removable={selectedSkill() ? isRemovable(selectedSkill()!) : false}
+          canRemoveRepo={
+            selectedSkill()
+              ? canRemoveRepo(
+                  normalizeSkillRepo(selectedSkill()!.repo),
+                  props.skills.filter((s) => normalizeSkillRepo(s.repo) === normalizeSkillRepo(selectedSkill()!.repo)),
+                )
+              : false
+          }
+          repoSkills={
+            selectedSkill()
+              ? props.skills.filter((s) => normalizeSkillRepo(s.repo) === normalizeSkillRepo(selectedSkill()!.repo))
+              : undefined
+          }
+          repoUpdate={selectedSkill() ? a.repoUpdateInfo(normalizeSkillRepo(selectedSkill()!.repo)) : undefined}
+          actions={a}
+          onPreviewSkill={props.onPreviewSkill}
+        />
+      }
+      modals={
+        <>
+          <SkillCatalogModal
+            open={props.catalogOpen}
+            client={props.client}
+            activeProjectCwd={props.activeProjectCwd}
+            initialPreviewSpec={props.initialCatalogPreviewSpec}
+            onClose={() => props.onCatalogOpenChange(false)}
+            onInstalled={(result) =>
+              a.skillInstalled(result).then(() => {
+                if (result.installedSkill?.id) selectedId.set(result.installedSkill.id);
+              })
             }
           />
-
-          <If when={filtered().length === 0}>
-            <ResourceEmptyList text={settingsT("skillsEmpty")} />
-          </If>
+          <SkillRemoveConfirmModal actions={a} />
+          <SkillRepoRemoveConfirmModal actions={a} />
+        </>
+      }
+    >
 
           <View testID="resources-skill-groups" style={{ gap: 2 }}>
             <Each of={groups()} key={(g) => g.repo}>
@@ -300,46 +332,6 @@ export function ResourceSkillMasterDetail(props: ResourceSkillMasterDetailProps)
               }}
             </Each>
           </View>
-        </InsetScrollArea>
-      </View>
-
-      <ResourceSkillInspector
-        client={props.client}
-        skill={selectedSkill()}
-        narrow={props.narrow}
-        removable={selectedSkill() ? isRemovable(selectedSkill()!) : false}
-        canRemoveRepo={
-          selectedSkill()
-            ? canRemoveRepo(
-                normalizeSkillRepo(selectedSkill()!.repo),
-                props.skills.filter((s) => normalizeSkillRepo(s.repo) === normalizeSkillRepo(selectedSkill()!.repo)),
-              )
-            : false
-        }
-        repoSkills={
-          selectedSkill()
-            ? props.skills.filter((s) => normalizeSkillRepo(s.repo) === normalizeSkillRepo(selectedSkill()!.repo))
-            : undefined
-        }
-        repoUpdate={selectedSkill() ? a.repoUpdateInfo(normalizeSkillRepo(selectedSkill()!.repo)) : undefined}
-        actions={a}
-        onPreviewSkill={props.onPreviewSkill}
-      />
-
-      <SkillCatalogModal
-        open={props.catalogOpen}
-        client={props.client}
-        activeProjectCwd={props.activeProjectCwd}
-        initialPreviewSpec={props.initialCatalogPreviewSpec}
-        onClose={() => props.onCatalogOpenChange(false)}
-        onInstalled={(result) =>
-          a.skillInstalled(result).then(() => {
-            if (result.installedSkill?.id) selectedId.set(result.installedSkill.id);
-          })
-        }
-      />
-      <SkillRemoveConfirmModal actions={a} />
-      <SkillRepoRemoveConfirmModal actions={a} />
-    </View>
+    </ResourceMasterDetailShell>
   );
 }

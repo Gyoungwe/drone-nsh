@@ -12,7 +12,7 @@ import {
   menuPopupStyle,
   menuSeparatorStyle,
 } from "../../primitives/menu-style";
-import { focusRingStyle, palette, RADIUS } from "../../theme";
+import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import type { ProjectSortMode, SidebarProjectPrefs } from "./sidebar-projects";
 import { shellStr } from "./strings";
 
@@ -195,7 +195,7 @@ export function ProjectActionsMenu(props: ProjectActionsMenuProps) {
                 <If when={item() === "recent"}>
                   <Text
                     style={{
-                      fontSize: 11,
+                      fontSize: TYPOGRAPHY.fontSize.dense,
                       fontWeight: "600",
                       color: palette().inkSubtle,
                       paddingHorizontal: 10,

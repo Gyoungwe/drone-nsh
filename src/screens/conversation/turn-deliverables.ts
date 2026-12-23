@@ -5,6 +5,7 @@ import type {
   WorkspaceEntry,
 } from "../../client";
 import type { DeliverableKind, DeliveredArtifact } from "../../client/protocol.generated";
+import { pathBasename } from "../../lib/format";
 import { isPureReceiptRow } from "./receipt-reducer";
 
 export type DeliveryArtifactKind = "report" | "script" | "image" | "data";
@@ -90,13 +91,8 @@ export function toLegacyArtifactKind(kind: DeliverableKind, ext?: string): Deliv
         : "data";
 }
 
-function pathBaseName(rawPath: string): string {
-  const parts = rawPath.replace(/\\/g, "/").split("/").filter(Boolean);
-  return parts[parts.length - 1] ?? rawPath;
-}
-
 function fileExt(path: string): string {
-  const base = pathBaseName(path);
+  const base = pathBasename(path);
   const dot = base.lastIndexOf(".");
   return dot <= 0 || dot === base.length - 1 ? "" : base.slice(dot + 1);
 }
@@ -164,7 +160,7 @@ function buildItem(
   meta?: { title?: string; ext?: string; kind?: string; primary?: boolean; description?: string; bytes?: number; exists?: boolean; relativePath?: string },
 ): DeliveryArtifactItem {
   const resolvedPath = resolveArtifactPath(rawPath, cwd);
-  const name = pathBaseName(rawPath);
+  const name = pathBasename(rawPath);
   const ext = (meta?.ext?.replace(/^\./, "") || fileExt(rawPath)).toUpperCase();
   const dKind = normalizeDeliverableKind(meta?.kind, ext);
   const relativePath = meta?.relativePath?.trim() || deriveRelativePath(resolvedPath, cwd);

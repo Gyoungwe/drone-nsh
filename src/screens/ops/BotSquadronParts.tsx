@@ -55,7 +55,7 @@ export function AssistantModel(props: {
 
   return (
     <View style={{ gap: 6 }}>
-      <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>{opsT("botModel")}</Text>
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>{opsT("botModel")}</Text>
       <View style={{ maxWidth: 440 }}>
         <Select
           testID="bot-model-select"
@@ -69,7 +69,7 @@ export function AssistantModel(props: {
         />
       </View>
       <If when={!supported() || failed() || fallback() || options().length === 1}>
-        <Text testID="bot-model-note" style={{ fontSize: 12, color: palette().inkMuted }}>
+        <Text testID="bot-model-note" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
           {!supported()
             ? opsT("botModelUnsupported")
             : failed()
@@ -111,12 +111,12 @@ export function BotDocLinkButton(props: {
         backgroundColor: props.active ? palette().surfaceSubtle : palette().canvas,
       }}
     >
-      <Text style={{ fontSize: 12, color: palette().inkSubtle }}>
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
         {props.kind === "soul" ? "≡" : "◇"}
       </Text>
       <Text
         style={{
-          fontSize: 12,
+          fontSize: TYPOGRAPHY.fontSize.xs,
           fontWeight: "600",
           fontFamily: "monospace",
           color: palette().info,
@@ -125,11 +125,11 @@ export function BotDocLinkButton(props: {
       >
         {file()}
       </Text>
-      <Text style={{ fontSize: 11, color: palette().inkMuted }}>{sub()}</Text>
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}>{sub()}</Text>
       <Text
         testID={props.kind === "soul" ? "ops-bot-doc-soul-stats" : "ops-bot-doc-memory-stats"}
         style={{
-          fontSize: 11,
+          fontSize: TYPOGRAPHY.fontSize.dense,
           color: palette().inkSubtle,
           fontVariant: [...TYPOGRAPHY.tabularNums],
         }}
@@ -184,7 +184,7 @@ export function BotInlineDocEditor(props: BotInlineDocEditorProps) {
       >
         <Text
           style={{
-            fontSize: 12,
+            fontSize: TYPOGRAPHY.fontSize.xs,
             fontWeight: "600",
             fontFamily: "monospace",
             color: palette().ink,
@@ -269,7 +269,7 @@ export function BotInlineDocEditor(props: BotInlineDocEditorProps) {
             padding: 10,
             borderColor: palette().border,
             fontFamily: "monospace",
-            fontSize: 12,
+            fontSize: TYPOGRAPHY.fontSize.xs,
           }}
         />
       </If>
@@ -296,7 +296,7 @@ export function BotInlineDocEditor(props: BotInlineDocEditorProps) {
             onLinkPress={(e) => openSafePreviewLink(e.url)}
             selectable={true}
             options={{ math: true, alerts: true, links: true }}
-            styles={{ paragraph: { color: palette().ink, fontSize: 12, lineHeight: 18 } }}
+            styles={{ paragraph: { color: palette().ink, fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18 } }}
           />
         </Scroll>
       </If>
@@ -312,7 +312,7 @@ export function BotInlineDocEditor(props: BotInlineDocEditorProps) {
         <Text
           testID="ops-bot-doc-live-stats"
           style={{
-            fontSize: 11,
+            fontSize: TYPOGRAPHY.fontSize.dense,
             color: palette().inkSubtle,
             fontVariant: [...TYPOGRAPHY.tabularNums],
           }}

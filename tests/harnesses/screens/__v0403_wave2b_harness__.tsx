@@ -8,8 +8,8 @@ import type {
 import { setLanguage } from "../../../src/i18n";
 import { SessionTasks } from "../../../src/screens/conversation/SessionTasks";
 import { SquadronScheduleScreen } from "../../../src/screens/ops/SquadronScheduleScreen";
-import { AcpMcpSection } from "../../../src/screens/settings/AcpMcpSection";
-import { SkillsExtensionsSection } from "../../../src/screens/settings/SkillsExtensionsSection";
+import { ResourceMcpMasterDetail } from "../../../src/screens/settings/ResourceMcpMasterDetail";
+import { ResourceSkillMasterDetail } from "../../../src/screens/settings/ResourceSkillMasterDetail";
 import { TaskAssistance } from "../../../src/screens/settings/TaskAssistance";
 import { applyDroneTheme, palette } from "../../../src/theme";
 import { createMockFixtureDriver } from "../../mocks/mock-driver";
@@ -92,15 +92,15 @@ if (params.mode === "ops-jobs") {
 
   mount(() => (
     <View style={{ flex: 1, padding: 16, backgroundColor: palette().canvas }}>
-      <SkillsExtensionsSection
+      <ResourceSkillMasterDetail
         client={patchedClient}
         skills={skills()}
-        builtinExtensions={[]}
-        localExtensions={[]}
         searchQuery=""
+        onlyActive={false}
+        narrow={false}
+        catalogOpen={false}
+        onCatalogOpenChange={() => {}}
         onSkillsChange={(next) => skills.set(next)}
-        onBuiltinExtensionsChange={() => {}}
-        onLocalExtensionsChange={() => {}}
       />
     </View>
   ));
@@ -150,11 +150,14 @@ if (params.mode === "ops-jobs") {
 
   mount(() => (
     <View style={{ flex: 1, padding: 16, backgroundColor: palette().canvas }}>
-      <AcpMcpSection
+      <ResourceMcpMasterDetail
         client={patchedClient}
         integrations={integrations()}
         connectors={[]}
         searchQuery=""
+        onlyActive={false}
+        narrow={false}
+        addModalNonce={0}
         onIntegrationsChange={(next) => integrations.set(next)}
         onConnectorsChange={() => {}}
       />

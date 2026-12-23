@@ -5,7 +5,7 @@ import type { ChatMessage, DroneClient, SubagentHandoffSnapshot } from "../../cl
 import { language } from "../../i18n";
 import { MetaTag } from "../../primitives";
 import { formatClock } from "../../text";
-import { assistantTheme, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { BotAvatar } from "../home/BotSelect";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { parseUserMessageAttachments } from "./attachment-format";
@@ -17,6 +17,7 @@ import {
   extractDeliveryArtifacts,
 } from "./DeliveryArtifactCard";
 import { isImageAttachment, openLocalAttachment } from "./files";
+import { resolveInsect } from "./handoff";
 import type { InlineEntityRef } from "./InlineEntityChips";
 import { MessageAction } from "./MessageAction";
 import { MessageFooterActions } from "./MessageFooterActions";
@@ -51,10 +52,6 @@ export interface MessageRowProps {
   readonly onOpenSubagent?: (handoff: SubagentHandoffSnapshot) => void;
   readonly onOpenLink?: (url: string) => void;
   readonly onOpenAttachment?: (attachment: { path: string; name: string }) => void;
-}
-
-function resolveInsect(botId?: InsectId) {
-  return assistantTheme(botId ?? "bee");
 }
 
 /**
@@ -125,7 +122,7 @@ export function MessageRow(props: MessageRowProps) {
   };
 
   const authorName = () => {
-    const insect = resolveInsect(m().botId ?? props.defaultBot);
+    const insect = resolveInsect(m().botId ?? props.defaultBot, "bee");
     return language() === "en" ? insect.labelEn : insect.labelZh;
   };
 

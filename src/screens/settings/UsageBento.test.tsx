@@ -1,7 +1,8 @@
 import { describe, expect, open, test } from "nsh/test";
 import { RustPipeDriver, type PipeTransport, type UsageStatsReport } from "../../client";
 import { buildTimingBreakdownSlices, buildTokenBreakdownSlices } from "./UsageBentoDonuts";
-import { formatCurrency, formatDurationCompact } from "./UsageHeatmapCard";
+import { formatElapsedDuration } from "./usage-format";
+import { formatCurrency } from "./UsageHeatmapCard";
 
 function makeBaseReport(overrides: Partial<UsageStatsReport> = {}): UsageStatsReport {
   return {
@@ -30,17 +31,17 @@ function makeBaseReport(overrides: Partial<UsageStatsReport> = {}): UsageStatsRe
 }
 
 describe("Wave 3 Usage Bento Dashboard", () => {
-  test("formatCurrency converts USD/CNY and formatDurationCompact formats ms cleanly", () => {
+  test("formatCurrency converts USD/CNY and formatElapsedDuration formats ms cleanly", () => {
     expect(formatCurrency(10, "USD")).toBe("$10.00");
     expect(formatCurrency(10, "CNY")).toBe("¥72.50");
     expect(formatCurrency(Number.NaN, "CNY")).toBe("¥0.00");
     expect(formatCurrency(200, "CNY")).toBe("¥1,450");
 
-    expect(formatDurationCompact(0)).toBe("0s");
-    expect(formatDurationCompact(4200)).toBe("4.2s");
-    expect(formatDurationCompact(45_000)).toBe("45s");
-    expect(formatDurationCompact(125_000)).toBe("2m 5s");
-    expect(formatDurationCompact(4_500_000)).toBe("1h 15m");
+    expect(formatElapsedDuration(0)).toBe("0s");
+    expect(formatElapsedDuration(4200)).toBe("4.2s");
+    expect(formatElapsedDuration(45_000)).toBe("45s");
+    expect(formatElapsedDuration(125_000)).toBe("2m 5s");
+    expect(formatElapsedDuration(4_500_000)).toBe("1h 15m");
   });
 
   test("Token breakdown donut: 5 estimated segments with ≈ vs honest 2-segment fallback on legacy host", () => {

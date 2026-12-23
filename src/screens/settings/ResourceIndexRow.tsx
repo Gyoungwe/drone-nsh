@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { Toggle } from "nsh/base";
 import { motionTransition } from "../../motion";
-import { Switch } from "../../primitives";
+import { EmptyState, Switch } from "../../primitives";
 import { accentSoft, focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { SHELF_LIST_PADDING, ShelfListHeader } from "./ShelfListHeader";
 
@@ -93,7 +93,7 @@ export function ResourceIndexRow(props: ResourceIndexRowProps) {
             top: 8,
             bottom: 8,
             width: 2.5,
-            borderRadius: 2,
+            borderRadius: RADIUS.swatch,
             backgroundColor: palette().accent,
           }}
         />
@@ -205,11 +205,5 @@ export function ResourceSectionLabel(props: {
 
 /** Quiet centered empty state inside the left index list. */
 export function ResourceEmptyList(props: { readonly testID?: string; readonly text: string }) {
-  return (
-    <View style={{ paddingVertical: 36, paddingHorizontal: 14, alignItems: "center" }}>
-      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, textAlign: "center" }}>
-        {props.text}
-      </Text>
-    </View>
-  );
+  return <EmptyState testID={props.testID} density="compact" title={props.text} />;
 }

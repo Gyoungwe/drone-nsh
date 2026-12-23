@@ -7,6 +7,7 @@ import { MetaTag, truncateGraphemes, UiIcon, V2Button } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
 import { droneToast } from "../../primitives/ToastHost";
 import { palette, RADIUS, scaledFontSize, surfaceProps } from "../../theme";
+import { overlayShadow } from "../../theme/overlay";
 
 export interface QuickCaptureWindowProps {
   readonly open: boolean;
@@ -145,6 +146,7 @@ export function QuickCaptureWindow(props: QuickCaptureWindowProps) {
       testID={props.testID ?? "quick-capture-window"}
       style={{
         ...surfaceProps("floating"),
+        ...overlayShadow(),
         flex: 1,
         borderRadius: RADIUS.panel,
         borderWidth: 1,

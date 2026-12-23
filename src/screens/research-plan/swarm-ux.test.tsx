@@ -167,26 +167,11 @@ test("withSwarmSlashCommand pins /swarm first, normalizes backend name/prefix, a
   expect(applyDraftPrefill("旧草稿", "/swarm 新目标")).toBe("旧草稿\n/swarm 新目标");
 });
 
-test("Swarm UX components: OverviewBanner, QuickLaunchCard, ActiveSwarmPill, and /swarm slash menu", async () => {
+test("Swarm UX components: QuickLaunchCard, ActiveSwarmPill, and /swarm slash menu", async () => {
   const app = await open(HARNESS);
   await app.waitFor("id:swarm-ux-harness");
 
-    // 1. SwarmOverviewBanner renders title, status, counts, deduplicated members & launch button, without leaking isolated blind draft details
-    const initialTexts = app.texts().join("\n");
-    expect(initialTexts).toContain("PBMC scRNA-seq");
-    expect(initialTexts).toContain("等待参数确认");
-    expect(initialTexts).toContain("已完成 2");
-    expect(initialTexts).toContain("待确认 1");
-    expect(initialTexts).not.toContain("SECRET_BLIND_DRAFT_DO_NOT_LEAK");
-    expect(initialTexts).not.toContain("SECRET_BLIND_BLOCKER_DO_NOT_LEAK");
-    expect(app.shows("id:swarm-member-dragonfly")).toBe(true);
-    expect(app.shows("id:swarm-member-beetle")).toBe(true);
-    expect(app.shows("id:swarm-member-mantis")).toBe(true);
-
-    await app.press("id:swarm-overview-launch-btn");
-    expect(app.texts()).toContain("banner-clicks:1");
-
-    // 2. SwarmQuickLaunchCard: goal input launch + 1-click template chip launch (template click preserves custom goal)
+    // 1. SwarmQuickLaunchCard: goal input launch + 1-click template chip launch (template click preserves custom goal)
     await app.type("id:swarm-launch-goal-input", "验证单细胞线粒体过滤阈值");
     await app.press("id:swarm-template-literature-review");
     const afterTemplate = app.texts().join("\n");
@@ -251,11 +236,10 @@ test("Swarm UX components: OverviewBanner, QuickLaunchCard, ActiveSwarmPill, and
     expect(app.texts()).toContain("composer-submits:2");
     expect(app.texts()).toContain("composer-last:/swarm 保留草稿目标");
 
-    // 6. Bilingual toggle consistency (zh -> en)
+    // 5. Bilingual toggle consistency (zh -> en)
     await app.press("id:harness-toggle-lang");
-    await app.waitUntil(() => app.texts().join("\n").includes("Awaiting Confirmation"));
+    await app.waitUntil(() => app.texts().join("\n").includes("Launch Multi-Bot Research Swarm"));
     const enTexts = app.texts().join("\n");
-    expect(enTexts).toContain("Swarm Goal");
     expect(enTexts).toContain("Launch Multi-Bot Research Swarm");
     expect(enTexts).toContain("Systematic Literature Review & Evidence Synthesis");
 });

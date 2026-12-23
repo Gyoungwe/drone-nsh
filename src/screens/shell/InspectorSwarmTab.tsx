@@ -206,7 +206,7 @@ export function InspectorSwarmTab(props: InspectorSwarmTabProps) {
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
             <UiIcon name="external-link" size={12} color={p().inkMuted} strokeWidth={1.7} />
-            <Text style={{ fontSize: 11, fontWeight: "500", color: p().inkMuted }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "500", color: p().inkMuted }}>
               {shellStr("inspector.swarmExpandSplit")}
             </Text>
           </View>

@@ -1,5 +1,6 @@
 import { effect, signal, Text, View } from "nsh";
 import { language } from "../../i18n";
+import { pad2 } from "../../lib/format";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { homeStr, type HomeStringKey } from "./strings";
 
@@ -21,10 +22,6 @@ function resolveDayPeriod(hour: number): DayPeriod {
   if (hour >= 12 && hour < 18) return "afternoon";
   if (hour >= 18 && hour < 22) return "evening";
   return "night";
-}
-
-function pad2(n: number): string {
-  return n < 10 ? `0${n}` : String(n);
 }
 
 const WEEKDAYS_ZH = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"] as const;

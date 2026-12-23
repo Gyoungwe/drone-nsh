@@ -3,6 +3,7 @@ import { Button } from "nsh/base";
 import type { AccountQuotaProviderItem, AccountQuotaSnapshot } from "../../client";
 import { canonicalProviderId, providerTitle } from "../../client/model-options";
 import { UiIcon } from "../../primitives";
+import { formatClock } from "../../text";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { clampPct } from "./helpers";
 import { settingsInsetStyle } from "./SettingsSectionCard";
@@ -41,12 +42,6 @@ export function orphanQuotaEntries(
 ): AccountQuotaProviderItem[] {
   const known = new Set(providerIds.map(canonicalProviderId));
   return entries.filter((e) => !e.provider || !known.has(canonicalProviderId(e.provider)));
-}
-
-function formatClock(ts: number): string {
-  const d = new Date(ts);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function QuotaMeter(props: { testID: string; label: string; pct: number; tone: "ink" | "ok" }) {

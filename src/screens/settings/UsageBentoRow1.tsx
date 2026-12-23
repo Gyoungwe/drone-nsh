@@ -6,12 +6,12 @@ import { DRONE_PLOT_MOTION } from "../../motion";
 import { Segmented, V2Button } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { UsageMetric } from "./UsageMetric";
+import { cacheHitPct, formatElapsedDuration } from "./usage-format";
 import {
   buildHeatmapGrid,
   CNY_PER_USD,
   formatCompactTokens,
   formatCurrency,
-  formatDurationCompact,
   formatHeatmapDateLabel,
   getHeatLevel,
   type CurrencyCode,
@@ -52,11 +52,6 @@ const EMPTY_TOKENS: UsageTokenTotals = {
 
 function safeInt(v: unknown): number {
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
-}
-
-function cacheHitPct(total: number, cached: number): number {
-  if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(cached) || cached <= 0) return 0;
-  return Math.min(100, Math.round((cached / total) * 100));
 }
 
 function compactDimValue(pt: UsageDailyPoint, dim: CompactHeatmapDim): number {
@@ -128,13 +123,13 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
         label: zh ? "工具调用" : "Tool Calls",
         numericValue: toolCalls,
         value: toolCalls.toLocaleString("en-US"),
-        sub: zh ? `工具执行 ${formatDurationCompact(toolsSum?.execDurationMs ?? 0)}` : `Exec ${formatDurationCompact(toolsSum?.execDurationMs ?? 0)}`,
+        sub: zh ? `工具执行 ${formatElapsedDuration(toolsSum?.execDurationMs ?? 0)}` : `Exec ${formatElapsedDuration(toolsSum?.execDurationMs ?? 0)}`,
       },
       {
         testID: "usage-kpi-active",
         label: zh ? "活跃时长" : "Active Time",
         numericValue: timing?.activeDurationMs ?? 0,
-        value: formatDurationCompact(timing?.activeDurationMs ?? 0),
+        value: formatElapsedDuration(timing?.activeDurationMs ?? 0),
         sub: zh ? `模型调用 ${modelReqs.toLocaleString("en-US")} 次` : `Model calls ${modelReqs.toLocaleString("en-US")}`,
       },
     ];
@@ -217,11 +212,11 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: palette().chartSeries[0] }} />
+            <View style={{ width: 8, height: 8, borderRadius: RADIUS.swatch, backgroundColor: palette().chartSeries[0] }} />
             <Text style={{ fontSize: 10, color: palette().inkMuted }}>Token</Text>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: palette().chartSeries[1] }} />
+            <View style={{ width: 8, height: 8, borderRadius: RADIUS.swatch, backgroundColor: palette().chartSeries[1] }} />
             <Text style={{ fontSize: 10, color: palette().inkMuted }}>{isZh() ? "费用" : "Cost"}</Text>
           </View>
         </View>
@@ -305,14 +300,14 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
         ) : undefined}
         style={{ height: 156, width: "100%" }}
       >
-        <Cell<CompactCellRow> x="week" y="day" color="level" cornerRadii={2} hoverCellStyle={{ borderWidth: 1.5, borderColor: palette().ink, borderRadius: 2 }} />
+        <Cell<CompactCellRow> x="week" y="day" color="level" cornerRadii={2} hoverCellStyle={{ borderWidth: 1.5, borderColor: palette().ink, borderRadius: RADIUS.swatch }} />
       </Plot>
 
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
           <Text style={{ fontSize: 10, color: palette().inkSubtle }}>{isZh() ? "少" : "Less"}</Text>
           <Each of={palette().heatmapScale} key={(_, i) => `c-leg-${i}`}>
-            {(c) => <View style={{ width: 9, height: 9, borderRadius: 2, backgroundColor: c() }} />}
+            {(c) => <View style={{ width: 9, height: 9, borderRadius: RADIUS.swatch, backgroundColor: c() }} />}
           </Each>
           <Text style={{ fontSize: 10, color: palette().inkSubtle }}>{isZh() ? "多" : "More"}</Text>
         </View>
