@@ -1,10 +1,11 @@
 import { popupStart, popupEnd } from "../motion/popup";
-import { Clipboard, Text, View, type JSX } from "nsh";
+import { Text, View, type JSX } from "nsh";
 import { ContextMenu as BaseContextMenu, MenuItem, MenuSeparator } from "nsh/base";
+import { copyArtifactPathWithToast } from "../app/artifact-path-resolver";
 import { language } from "../i18n";
+import { openLocalAttachment } from "../screens/conversation/files";
 import { scaledFontSize } from "../theme";
 import { menuItemHoverStyle, menuItemStyle, menuLabelStyle, menuPopupStyle, menuSeparatorStyle } from "./menu-style";
-import { droneToast } from "./ToastHost";
 
 export type EntityKind = "file" | "note" | "paper" | "script" | "job" | "session";
 
@@ -13,6 +14,7 @@ export interface EntityContextTarget {
   readonly id: string;
   readonly label: string;
   readonly path?: string;
+  readonly workspaceCwd?: string;
 }
 
 export interface EntityContextExtraItem {
@@ -34,8 +36,14 @@ export interface EntityContextActions {
   readonly onSaveToKnowledge?: (target: EntityContextTarget) => void;
   /** Send logs, script, or diagnostics to the Analysis Assistant for troubleshooting. */
   readonly onSendToAnalysisBot?: (target: EntityContextTarget) => void;
-  /** Custom copy-path handler (defaults to Clipboard + toast when `target.path` exists). */
+  /** Custom copy-path handler (defaults to copying workspace-relative path + toast when `target.path` exists). */
   readonly onCopyPath?: (target: EntityContextTarget) => void;
+  /** Optional custom handler for copying the absolute path. */
+  readonly onCopyAbsolutePath?: (target: EntityContextTarget) => void;
+  /** Optional custom handler for opening the entity in the OS default application. */
+  readonly onOpenInSystemApp?: (target: EntityContextTarget) => void;
+  /** Active workspace root used to compute workspace-relative display paths. */
+  readonly workspaceCwd?: string;
   /** Additional module-specific context actions appended as a trailing group. */
   readonly extraItems?: readonly EntityContextExtraItem[];
 }
@@ -93,27 +101,48 @@ export function buildEntityContextMenuGroups(
   }
 
   const utility: EntityContextMenuItem[] = [];
+  const cwd = target.workspaceCwd ?? actions.workspaceCwd;
   if (actions.onCopyPath || target.path) {
     utility.push({
       id: "entity:copy-path",
-      label: zh ? "复制路径" : "Copy Path",
+      label: zh ? "复制相对路径" : "Copy Relative Path",
       onSelect: () => {
         if (actions.onCopyPath) {
           actions.onCopyPath(target);
           return;
         }
         if (target.path) {
-          try {
-            void Clipboard.writeText(target.path);
-          } catch {
-            // Ignore clipboard unavailability in headless tests
-          }
-          droneToast.push({
-            title: zh ? "已复制路径" : "Path Copied",
-            description: target.path,
-            tone: "success",
-            durationMs: 2400,
-          });
+          copyArtifactPathWithToast(target.path, "relative", cwd, zh);
+        }
+      },
+    });
+  }
+  if (actions.onCopyAbsolutePath || (!actions.onCopyPath && Boolean(target.path))) {
+    utility.push({
+      id: "entity:copy-abs-path",
+      label: zh ? "复制绝对路径" : "Copy Absolute Path",
+      onSelect: () => {
+        if (actions.onCopyAbsolutePath) {
+          actions.onCopyAbsolutePath(target);
+          return;
+        }
+        if (target.path) {
+          copyArtifactPathWithToast(target.path, "absolute", cwd, zh);
+        }
+      },
+    });
+  }
+  if (actions.onOpenInSystemApp || (!actions.onCopyPath && Boolean(target.path))) {
+    utility.push({
+      id: "entity:open-system",
+      label: zh ? "用系统默认应用打开" : "Open in System App",
+      onSelect: () => {
+        if (actions.onOpenInSystemApp) {
+          actions.onOpenInSystemApp(target);
+          return;
+        }
+        if (target.path) {
+          void openLocalAttachment(target.path, { activeCwd: cwd });
         }
       },
     });

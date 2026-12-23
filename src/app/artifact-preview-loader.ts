@@ -1,8 +1,10 @@
 import type { WorkspaceEntry } from "../client";
+import { language } from "../i18n";
 import { actionError } from "../i18n/feedback";
 import type { AttachmentChipItem } from "../screens/conversation";
 import { resolveWorkspaceFilePath } from "../screens/projects/project-helpers";
 import { fileExtensionKind, type DroneAppState } from "./app-helpers";
+import { basenameOfPath, resolveReadableArtifactPath } from "./artifact-path-resolver";
 import { detectArtifactFormat } from "./artifact-preview-format";
 
 export interface ArtifactOpenRequest {
@@ -12,6 +14,25 @@ export interface ArtifactOpenRequest {
   readonly kind?: string;
   readonly subtitle?: string;
   readonly sessionId?: string | null;
+}
+
+const FRAME_LIMIT_ERROR_RE =
+  /1\s*mib|1048576|frame.*(?:limit|too\s+large|exceed|size)|too\s+large|payload.*large|message\s+too\s+long|max.*(?:frame|size)/i;
+
+const ROOT_FALLBACK_ERROR_RE =
+  /not\s+found|enoent|no\s+such\s+file|outside|out\s+of\s+bounds|permission|invalid\s+path|does\s+not\s+exist|越界|不存在/i;
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err ?? "");
+}
+
+function formatPreviewReadError(err: unknown): string {
+  if (FRAME_LIMIT_ERROR_RE.test(errorText(err))) {
+    return language() === "zh"
+      ? "文件体积较大，超出内嵌预览上限，可点击右上角用系统默认应用打开。"
+      : "This file is too large for inline preview. Use the top-right button to open it in your system app.";
+  }
+  return actionError(err, "无法预览文件，请检查文件是否可用。", "Check that the file is available for preview.");
 }
 
 /**
@@ -29,20 +50,47 @@ export function createArtifactPreviewActions(state: DroneAppState) {
   const openArtifactPath = async (info: ArtifactOpenRequest) => {
     const seq = ++artifactPreviewSeq;
     const cur = state.client();
-    const fmt = detectArtifactFormat(info.path || info.title);
-    const displayKind = info.kind ?? fileExtensionKind(info.title || info.path);
     const ownerSessionId = info.sessionId;
+    const sessionCwd = ownerSessionId
+      ? state.sessions().find((s) => s.id === ownerSessionId)?.cwd
+      : undefined;
+    const resolved = resolveReadableArtifactPath(info.path, {
+      sessionCwd,
+      activeCwd: state.activeCwd(),
+    });
+    const primaryPath = resolved.ok ? resolved.path : info.path;
+    const title = info.title || basenameOfPath(primaryPath);
+    const fmt = detectArtifactFormat(primaryPath || title);
+    const displayKind = info.kind ?? fileExtensionKind(title || primaryPath);
+    const subtitle = info.subtitle ?? primaryPath;
     state.inspectorOpen.set(true);
+
+    if (!resolved.ok) {
+      state.previewArtifact.set({
+        id: info.id,
+        title,
+        kind: displayKind,
+        subtitle,
+        path: info.path,
+        sessionId: ownerSessionId,
+        loading: false,
+        error:
+          language() === "zh"
+            ? "文件路径无效或不受支持，无法预览。"
+            : "File path is invalid or unsupported for preview.",
+      });
+      return;
+    }
 
     if (fmt.skipTextRead) {
       state.previewArtifact.set({
         id: info.id,
-        title: info.title,
+        title,
         kind: displayKind,
-        subtitle: info.subtitle ?? info.path,
-        path: info.path,
+        subtitle,
+        path: primaryPath,
         sessionId: ownerSessionId,
-        webviewUrl: fmt.kind === "pdf" ? info.path : null,
+        webviewUrl: fmt.kind === "pdf" ? primaryPath : null,
         webviewKind: fmt.kind === "pdf" ? "pdf" : undefined,
         loading: false,
         error: null,
@@ -53,49 +101,60 @@ export function createArtifactPreviewActions(state: DroneAppState) {
     const isHtml = fmt.kind === "html";
     state.previewArtifact.set({
       id: info.id,
-      title: info.title,
+      title,
       kind: displayKind,
-      subtitle: info.subtitle ?? info.path,
-      path: info.path,
+      subtitle,
+      path: primaryPath,
       sessionId: ownerSessionId,
-      webviewUrl: isHtml ? info.path : null,
+      webviewUrl: isHtml ? primaryPath : null,
       webviewKind: isHtml ? "html" : undefined,
       loading: true,
       error: null,
     });
 
-    try {
-      const content = await cur.workspace.readFile(info.path);
-      if (seq === artifactPreviewSeq && state.client() === cur && state.previewArtifact()?.id === info.id) {
-        state.previewArtifact.set({
-          id: info.id,
-          title: info.title,
-          kind: displayKind,
-          subtitle: info.subtitle ?? info.path,
-          path: info.path,
-          sessionId: ownerSessionId,
-          webviewUrl: isHtml ? info.path : null,
-          webviewKind: isHtml ? "html" : undefined,
-          content,
-          loading: false,
-          error: null,
-        });
+    const candidates = resolved.candidates.length > 0 ? resolved.candidates : [primaryPath];
+    let lastError: unknown = null;
+
+    for (let i = 0; i < candidates.length; i += 1) {
+      const candidatePath = candidates[i]!;
+      try {
+        const content = await cur.workspace.readFile(candidatePath);
+        if (seq === artifactPreviewSeq && state.client() === cur && state.previewArtifact()?.id === info.id) {
+          state.previewArtifact.set({
+            id: info.id,
+            title,
+            kind: displayKind,
+            subtitle: info.subtitle ?? candidatePath,
+            path: candidatePath,
+            sessionId: ownerSessionId,
+            webviewUrl: isHtml ? candidatePath : null,
+            webviewKind: isHtml ? "html" : undefined,
+            content,
+            loading: false,
+            error: null,
+          });
+        }
+        return;
+      } catch (err) {
+        lastError = err;
+        const canRetryNext = i + 1 < candidates.length && ROOT_FALLBACK_ERROR_RE.test(errorText(err));
+        if (!canRetryNext) break;
       }
-    } catch (err) {
-      if (seq === artifactPreviewSeq && state.client() === cur && state.previewArtifact()?.id === info.id) {
-        state.previewArtifact.set({
-          id: info.id,
-          title: info.title,
-          kind: displayKind,
-          subtitle: info.subtitle ?? info.path,
-          path: info.path,
-          sessionId: ownerSessionId,
-          webviewUrl: isHtml ? info.path : null,
-          webviewKind: isHtml ? "html" : undefined,
-          loading: false,
-          error: actionError(err, "无法预览文件，请检查文件是否可用。", "Check that the file is available for preview."),
-        });
-      }
+    }
+
+    if (seq === artifactPreviewSeq && state.client() === cur && state.previewArtifact()?.id === info.id) {
+      state.previewArtifact.set({
+        id: info.id,
+        title,
+        kind: displayKind,
+        subtitle,
+        path: primaryPath,
+        sessionId: ownerSessionId,
+        webviewUrl: isHtml ? primaryPath : null,
+        webviewKind: isHtml ? "html" : undefined,
+        loading: false,
+        error: formatPreviewReadError(lastError),
+      });
     }
   };
 
@@ -114,7 +173,7 @@ export function createArtifactPreviewActions(state: DroneAppState) {
     const owner = sessionId !== undefined ? sessionId : (state.focusedSessionId?.() ?? state.activeSessionId() ?? null);
     void openArtifactPath({
       id: `att:${attachment.id}`,
-      title: attachment.name,
+      title: attachment.name || basenameOfPath(attachment.path),
       path: attachment.path,
       kind: attachment.kind.toUpperCase(),
       subtitle: attachment.path,

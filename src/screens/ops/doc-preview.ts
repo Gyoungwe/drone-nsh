@@ -2,27 +2,17 @@ import { openUrl } from "nsh";
 
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/u;
 const EXPLICIT_HTTP_SCHEME_RE = /^https?:\/\//i;
+const URI_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 const ASCII_PUNCT_RE = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/;
 
 const NAMED_HTML_ENTITIES: Record<string, string> = {
-  colon: ":",
-  tab: "\t",
-  newline: "\n",
-  sol: "/",
-  bsol: "\\",
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: "\u00a0",
+  colon: ":", tab: "\t", newline: "\n", sol: "/", bsol: "\\",
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0",
 };
 
 /**
- * Validates link URLs clicked or rendered inside Markdown preview.
- * Only permits explicit `http://` / `https://` URLs with a non-empty host
- * and rejects control characters, protocol-relative URLs (`//...`),
- * `javascript:`, `file:`, `data:`, `vbscript:`, etc.
+ * Validates external link URLs clicked or rendered inside Markdown preview.
+ * Permits only explicit `http://` / `https://` URLs with a non-empty host.
  */
 export function safePreviewLinkUrl(rawUrl: string): string | null {
   if (typeof rawUrl !== "string" || CONTROL_CHAR_RE.test(rawUrl)) return null;
@@ -30,18 +20,37 @@ export function safePreviewLinkUrl(rawUrl: string): string | null {
   if (!trimmed || /\s/u.test(trimmed) || !EXPLICIT_HTTP_SCHEME_RE.test(trimmed)) return null;
   try {
     const parsed = new URL(trimmed);
-    if (
-      (parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
-      !parsed.hostname ||
-      parsed.username ||
-      parsed.password
-    ) {
+    if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || !parsed.hostname || parsed.username || parsed.password) {
       return null;
     }
     return parsed.toString();
   } catch {
     return null;
   }
+}
+
+/**
+ * Validates a safe workspace-relative document/artifact link destination (e.g. `./reports/01.md`,
+ * `figures/图1.png`, `README.md`), strictly blocking URI schemes, absolute paths, and `..` traversal.
+ */
+export function safeWorkspaceRelativeLinkUrl(rawUrl: string): string | null {
+  if (typeof rawUrl !== "string" || CONTROL_CHAR_RE.test(rawUrl)) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith("/") || trimmed.startsWith("\\") || trimmed.startsWith("#")) return null;
+  if (URI_SCHEME_RE.test(trimmed) || /^[A-Za-z]:/.test(trimmed) || /[<>"\r\n]/.test(trimmed)) return null;
+  const withoutFragment = trimmed.split(/[?#]/, 1)[0] ?? "";
+  if (!withoutFragment) return null;
+  let decoded = withoutFragment;
+  if (/%[0-9A-Fa-f]{2}/.test(decoded)) {
+    try {
+      decoded = decodeURIComponent(decoded);
+    } catch {
+      return null;
+    }
+  }
+  if (!decoded || CONTROL_CHAR_RE.test(decoded) || URI_SCHEME_RE.test(decoded)) return null;
+  if (decoded.startsWith("/") || decoded.startsWith("\\") || decoded.split(/[\\/]/).includes("..")) return null;
+  return trimmed;
 }
 
 export function isSafePreviewUrl(rawUrl: string): boolean {
@@ -60,17 +69,13 @@ function decodeMarkdownUrl(raw: string): string {
     (match, hex?: string, dec?: string, named?: string) => {
       if (hex !== undefined) {
         const cp = Number.parseInt(hex, 16);
-        if (!Number.isFinite(cp) || cp <= 0 || cp > 0x10ffff) return "\ufffd";
-        return String.fromCodePoint(cp);
+        return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "\ufffd";
       }
       if (dec !== undefined) {
         const cp = Number.parseInt(dec, 10);
-        if (!Number.isFinite(cp) || cp <= 0 || cp > 0x10ffff) return "\ufffd";
-        return String.fromCodePoint(cp);
+        return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "\ufffd";
       }
-      if (named !== undefined) {
-        return NAMED_HTML_ENTITIES[named.toLowerCase()] ?? match;
-      }
+      if (named !== undefined) return NAMED_HTML_ENTITIES[named.toLowerCase()] ?? match;
       return match;
     },
   );
@@ -78,11 +83,11 @@ function decodeMarkdownUrl(raw: string): string {
 
 function isSafeMarkdownLinkDestination(rawDest: string): boolean {
   let dest = rawDest.trim();
-  if (dest.startsWith("<") && dest.endsWith(">")) {
-    dest = dest.slice(1, -1).trim();
-  }
+  if (dest.startsWith("<") && dest.endsWith(">")) dest = dest.slice(1, -1).trim();
   if (!dest) return false;
-  return isSafePreviewUrl(dest) && isSafePreviewUrl(decodeMarkdownUrl(dest));
+  const decoded = decodeMarkdownUrl(dest);
+  if (isSafePreviewUrl(dest) && isSafePreviewUrl(decoded)) return true;
+  return safeWorkspaceRelativeLinkUrl(dest) !== null && safeWorkspaceRelativeLinkUrl(decoded) !== null;
 }
 
 function findClosingInlineCode(text: string, from: number, tickLen: number): number {
@@ -100,10 +105,6 @@ function findClosingInlineCode(text: string, from: number, tickLen: number): num
   return -1;
 }
 
-/**
- * Finds the matching `]` for a `[` at `openIdx`, respecting backslash escapes,
- * inline code spans, and nested `[...]`.
- */
 function findMatchingBracket(text: string, openIdx: number): number {
   let depth = 0;
   let i = openIdx;
@@ -120,9 +121,8 @@ function findMatchingBracket(text: string, openIdx: number): number {
       i = close >= 0 ? close + run : i + run;
       continue;
     }
-    if (ch === "[") {
-      depth += 1;
-    } else if (ch === "]") {
+    if (ch === "[") depth += 1;
+    else if (ch === "]") {
       depth -= 1;
       if (depth === 0) return i;
     }
@@ -131,10 +131,6 @@ function findMatchingBracket(text: string, openIdx: number): number {
   return -1;
 }
 
-/**
- * Finds the matching `)` for a `(` at `openIdx`, respecting backslash escapes,
- * `<...>` destinations, quoted titles, and balanced nested `(...)`.
- */
 function findMatchingParen(text: string, openIdx: number): number {
   let depth = 0;
   let quote: '"' | "'" | null = null;
@@ -152,18 +148,14 @@ function findMatchingParen(text: string, openIdx: number): number {
       continue;
     }
     if (inAngle) {
-      if (ch === ">") inAngle = false;
-      else if (ch === "\n") inAngle = false;
+      if (ch === ">" || ch === "\n") inAngle = false;
       i += 1;
       continue;
     }
-    if (ch === "<" && depth === 1) {
-      inAngle = true;
-    } else if ((ch === '"' || ch === "'") && depth === 1) {
-      quote = ch;
-    } else if (ch === "(") {
-      depth += 1;
-    } else if (ch === ")") {
+    if (ch === "<" && depth === 1) inAngle = true;
+    else if ((ch === '"' || ch === "'") && depth === 1) quote = ch;
+    else if (ch === "(") depth += 1;
+    else if (ch === ")") {
       depth -= 1;
       if (depth === 0) return i;
     }
@@ -182,14 +174,11 @@ function extractLinkDestination(inner: string): string {
         i += 2;
         continue;
       }
-      if (trimmed[i] === ">") {
-        return trimmed.slice(0, i + 1);
-      }
+      if (trimmed[i] === ">") return trimmed.slice(0, i + 1);
       i += 1;
     }
     return trimmed;
   }
-  // Destination ends at first unescaped ASCII whitespace outside nested parens
   let depth = 0;
   for (let i = 0; i < trimmed.length; i += 1) {
     const ch = trimmed[i]!;
@@ -227,8 +216,7 @@ function sanitizeReferenceDefinitions(paragraph: string): string {
     const label = match[2]!;
     const rest = match[3]!.trim();
     if (rest) {
-      const dest = extractLinkDestination(rest);
-      if (!isSafeMarkdownLinkDestination(dest)) {
+      if (!isSafeMarkdownLinkDestination(extractLinkDestination(rest))) {
         parts[idx] = `${prefix}[blocked ref: ${cleanImageAltLabel(label)}]`;
       }
       continue;
@@ -236,12 +224,9 @@ function sanitizeReferenceDefinitions(paragraph: string): string {
     const nextLine = parts[idx + 2];
     if (nextLine !== undefined) {
       const nextStripped = nextLine.replace(/^[ ]{0,3}(?:>[ ]?)*/, "").trim();
-      if (nextStripped) {
-        const dest = extractLinkDestination(nextStripped);
-        if (!isSafeMarkdownLinkDestination(dest)) {
-          parts[idx] = `${prefix}[blocked ref: ${cleanImageAltLabel(label)}]`;
-          parts[idx + 2] = "";
-        }
+      if (nextStripped && !isSafeMarkdownLinkDestination(extractLinkDestination(nextStripped))) {
+        parts[idx] = `${prefix}[blocked ref: ${cleanImageAltLabel(label)}]`;
+        parts[idx + 2] = "";
       }
     }
   }
@@ -254,29 +239,21 @@ function sanitizeInlineProse(text: string): string {
   while (i < text.length) {
     const ch = text[i]!;
 
-    // 1. CommonMark backslash escape
     if (ch === "\\" && i + 1 < text.length && ASCII_PUNCT_RE.test(text[i + 1]!)) {
       out += ch + text[i + 1]!;
       i += 2;
       continue;
     }
 
-    // 2. Inline code spans (exact-length backtick run; unclosed runs stay literal)
     if (ch === "`") {
       let run = 0;
       while (i + run < text.length && text[i + run] === "`") run += 1;
       const close = findClosingInlineCode(text, i + run, run);
-      if (close >= 0) {
-        out += text.slice(i, close + run);
-        i = close + run;
-      } else {
-        out += text.slice(i, i + run);
-        i += run;
-      }
+      out += close >= 0 ? text.slice(i, close + run) : text.slice(i, i + run);
+      i = close >= 0 ? close + run : i + run;
       continue;
     }
 
-    // 3. Markdown images: inline ![alt](url), reference ![alt][id] / ![alt][], shortcut ![alt]
     if (ch === "!" && text[i + 1] === "[") {
       const closeBracket = findMatchingBracket(text, i + 1);
       if (closeBracket < 0) {
@@ -284,41 +261,30 @@ function sanitizeInlineProse(text: string): string {
         i += 2;
         continue;
       }
-      const rawAlt = text.slice(i + 2, closeBracket);
-      const label = cleanImageAltLabel(rawAlt);
-      const placeholder = label ? `[image: ${label}]` : "[image]";
+      const label = cleanImageAltLabel(text.slice(i + 2, closeBracket));
       let next = closeBracket + 1;
       if (text[next] === "(") {
         const closeParen = findMatchingParen(text, next);
-        if (closeParen >= 0) {
-          next = closeParen + 1;
-        }
+        if (closeParen >= 0) next = closeParen + 1;
       } else if (text[next] === "[") {
         const closeRef = findMatchingBracket(text, next);
-        if (closeRef >= 0) {
-          next = closeRef + 1;
-        }
+        if (closeRef >= 0) next = closeRef + 1;
       }
-      out += placeholder;
+      out += label ? `[image: ${label}]` : "[image]";
       i = next;
       continue;
     }
 
-    // 4. Markdown inline links: [text](dest)
     if (ch === "[") {
       const closeBracket = findMatchingBracket(text, i);
       if (closeBracket >= 0 && text[closeBracket + 1] === "(") {
         const closeParen = findMatchingParen(text, closeBracket + 1);
         if (closeParen >= 0) {
-          const rawLabel = text.slice(i + 1, closeBracket);
+          const sanitizedLabel = sanitizeInlineProse(text.slice(i + 1, closeBracket));
           const rawInner = text.slice(closeBracket + 2, closeParen);
-          const sanitizedLabel = sanitizeInlineProse(rawLabel);
-          const dest = extractLinkDestination(rawInner);
-          if (isSafeMarkdownLinkDestination(dest)) {
-            out += `[${sanitizedLabel}](${rawInner})`;
-          } else {
-            out += sanitizedLabel.trim() || "[blocked link]";
-          }
+          out += isSafeMarkdownLinkDestination(extractLinkDestination(rawInner))
+            ? `[${sanitizedLabel}](${rawInner})`
+            : sanitizedLabel.trim() || "[blocked link]";
           i = closeParen + 1;
           continue;
         }
@@ -328,7 +294,6 @@ function sanitizeInlineProse(text: string): string {
       continue;
     }
 
-    // 5. Safe http(s) autolinks vs raw HTML tags / comments / unsafe autolinks
     if (ch === "<") {
       const autoMatch = /^<(https?:\/\/[^\s<>]+)>/i.exec(text.slice(i));
       if (autoMatch && isSafePreviewUrl(autoMatch[1]!)) {
@@ -354,22 +319,17 @@ function sanitizeInlineProse(text: string): string {
 }
 
 function sanitizeProseChunk(chunk: string): string {
-  // Split into paragraphs on blank lines so unclosed inline backticks cannot
-  // suppress sanitization across paragraph boundaries.
   const paragraphs = chunk.split(/(\r?\n[ \t]*\r?\n)/);
   for (let i = 0; i < paragraphs.length; i += 2) {
     const para = paragraphs[i]!;
-    if (!para) continue;
-    paragraphs[i] = sanitizeInlineProse(sanitizeReferenceDefinitions(para));
+    if (para) paragraphs[i] = sanitizeInlineProse(sanitizeReferenceDefinitions(para));
   }
   return paragraphs.join("");
 }
 
 /**
- * Neutralizes markdown image auto-fetches (inline, reference-style, nested brackets/parens),
- * dangerous link protocols (including HTML-entity/whitespace obfuscated schemes),
- * and all raw HTML tags outside CommonMark fenced/inline code spans before passing
- * user-edited `SOUL.md` / `MEMORY.md` drafts to native `<TextView markdown={...} />`.
+ * Neutralizes markdown image auto-fetches, dangerous link protocols, and raw HTML tags outside
+ * code spans while preserving safe `http(s)://` links and safe workspace-relative document links.
  */
 export function sanitizeBotDocPreviewMarkdown(raw: string): string {
   if (!raw) return "";
@@ -388,7 +348,6 @@ export function sanitizeBotDocPreviewMarkdown(raw: string): string {
   for (let idx = 0; idx < tokens.length; idx += 2) {
     const line = tokens[idx]!;
     const eol = tokens[idx + 1] ?? "";
-
     if (fenceChar === null) {
       const backtickOpen = /^[ ]{0,3}(`{3,})([^`]*)$/.exec(line);
       if (backtickOpen) {
@@ -410,9 +369,7 @@ export function sanitizeBotDocPreviewMarkdown(raw: string): string {
     } else {
       output.push(line + eol);
       const closeMatch =
-        fenceChar === "`"
-          ? /^[ ]{0,3}(`+)[ \t]*$/.exec(line)
-          : /^[ ]{0,3}(~+)[ \t]*$/.exec(line);
+        fenceChar === "`" ? /^[ ]{0,3}(`+)[ \t]*$/.exec(line) : /^[ ]{0,3}(~+)[ \t]*$/.exec(line);
       if (closeMatch && closeMatch[1]!.length >= fenceLen) {
         fenceChar = null;
         fenceLen = 0;

@@ -1,7 +1,10 @@
 import { SystemOs } from "drone-host-nshm";
 import { signal } from "nsh";
+import { resolveReadableArtifactPath, type ArtifactPathRoots } from "../../app/artifact-path-resolver";
 import type { DroneClient, PickedAttachment } from "../../client";
+import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
+import { droneToast } from "../../primitives/ToastHost";
 import { decodeFileUri, fileBasename } from "./attachment-format";
 import type { AttachmentChipItem } from "./ConversationComposer";
 
@@ -33,15 +36,54 @@ function parseNativePickedPaths(raw: string): string[] {
   }
 }
 
+function notifySystemOpenFailure(reason: string): void {
+  const zh = language() === "zh";
+  droneToast.push({
+    title: zh ? "无法用系统应用打开" : "Unable to open in system app",
+    description: reason,
+    tone: "error",
+    durationMs: 3600,
+  });
+}
+
 /** Opens a local attachment in the OS default application via native `SystemOs.openLocalPath`. */
-export async function openLocalAttachment(path: string): Promise<boolean> {
-  const decoded = decodeFileUri(path);
-  if (!decoded || typeof SystemOs?.openLocalPath !== "function") return false;
-  try {
-    return await SystemOs.openLocalPath(decoded);
-  } catch {
+export async function openLocalAttachment(
+  path: string,
+  roots?: ArtifactPathRoots,
+): Promise<boolean> {
+  const zh = language() === "zh";
+  const resolved = resolveReadableArtifactPath(path, roots);
+  if (!resolved.ok || !resolved.path) {
+    notifySystemOpenFailure(
+      zh ? "文件路径无效或不受支持，请检查路径后重试。" : "File path is invalid or unsupported.",
+    );
     return false;
   }
+  if (typeof SystemOs?.openLocalPath !== "function") {
+    notifySystemOpenFailure(
+      zh ? "当前运行环境不支持调用系统默认应用打开文件。" : "System opener is unavailable in this environment.",
+    );
+    return false;
+  }
+
+  const candidates = resolved.candidates.length > 0 ? resolved.candidates : [resolved.path];
+  let lastError: string | null = null;
+  for (const candidate of candidates) {
+    try {
+      const opened = await SystemOs.openLocalPath(candidate);
+      if (opened) return true;
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err ?? "");
+    }
+  }
+
+  notifySystemOpenFailure(
+    lastError?.trim() ||
+      (zh
+        ? "文件不存在或路径不可访问。"
+        : "File not found or path is inaccessible."),
+  );
+  return false;
 }
 
 export function useFiles(
