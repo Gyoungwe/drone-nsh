@@ -1,11 +1,10 @@
 import { Image, Scroll, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import {
-  clearStagedCommentRefs,
+  clearStagedCommentRefsForSession,
+  getStagedCommentRefsForSession,
   removeStagedCommentRef,
   requestJumpToComment,
-  stagedCommentRefs,
-  stagedCommentSessionId,
 } from "../../app/artifact-comments-store";
 import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
@@ -35,12 +34,8 @@ export function ConversationComposer(props: ConversationComposerProps) {
     enqueueLabel, handleDraftInput, handleAttachmentPress, activeProjects,
     showProjectPicker, projectOptions, effectiveProjectValue,
   } = createComposerState(props);
-  const activeCommentRefs = () => {
-    if (home() || child()) return [];
-    const scopedSid = stagedCommentSessionId();
-    if (scopedSid && props.sessionId && scopedSid !== props.sessionId) return [];
-    return stagedCommentRefs();
-  };
+  const activeCommentRefs = () =>
+    home() || child() ? [] : getStagedCommentRefsForSession(props.sessionId);
   const effectiveCanSubmit = () =>
     canSubmit() || (!props.blocked && !isComposing() && activeCommentRefs().length > 0);
   const showChipsRow = () => (props.mentions?.length ?? 0) > 0 || activeCommentRefs().length > 0;
@@ -193,8 +188,8 @@ export function ConversationComposer(props: ConversationComposerProps) {
           />
           <CommentRefChip
             refs={activeCommentRefs()}
-            onRemove={removeStagedCommentRef}
-            onClearAll={clearStagedCommentRefs}
+            onRemove={(id) => removeStagedCommentRef(id, props.sessionId)}
+            onClearAll={() => clearStagedCommentRefsForSession(props.sessionId)}
             onJumpToComment={requestJumpToComment}
           />
         </View>

@@ -1,16 +1,22 @@
 import { expect, test } from "nsh/test";
 import {
+  activeCommentsRuntime,
   buildDefaultCommentSubmitPrompt,
   buildTextViewSearchMatches,
   clearStagedCommentRefs,
+  clearStagedCommentRefsForSession,
   clearStagedCommentRefsForSessionSwitch,
   createArtifactCommentsStore,
   formatAggregatedCommentPillLabel,
   formatAnchorLabel,
+  getStagedCommentRefsForSession,
+  isArtifactReadyForCommentJump,
+  matchesArtifactCommentJumpPath,
   pendingDirectCommentSubmit,
   removeStagedCommentRef,
   requestDirectCommentSubmit,
   resolveRelativeArtifactPath,
+  setActiveCommentsRuntime,
   stageCommentRefs,
   stagedCommentRefs,
   toArtifactCommentRef,
@@ -21,6 +27,7 @@ import { createCommentsRpcApi, createMemoryRpcApi } from "../../client/rust-pipe
 import { createQueueActions } from "./conversation-queue-actions";
 import { createConversationState } from "./conversation-state";
 import { createTurnActions } from "./conversation-turn-actions";
+import { useConversationSession } from "./use-conversation-session";
 
 function makeComment(overrides: Partial<ArtifactComment> = {}): ArtifactComment {
   return {
@@ -381,4 +388,115 @@ test("多会话 Dock 隔离、运行中排队保留 commentRefs、以及切文�
   resolveSlowReanchorA({ comments: [makeComment({ id: "c-a-reanchor", relativePath: "reports/file-A.md" })], reanchoredCount: 1, outdatedCount: 0 });
   await Promise.all([pListA, pSaveA, pReanchorA]);
   expect(store.comments().map((c) => c.id)).toEqual(["c-b"]);
+});
+
+test("Carbon recheck 3.1/3.2/3.3: Dock 兄弟分屏/晚归 meta 零丢批注、隐藏实例不抢消费、运行中直提走队列、写读竞态与跳转守卫", async () => {
+  clearStagedCommentRefs();
+  setActiveCommentsRuntime({ client: null, sessionId: null, projectCwd: "" });
+  const sent: Array<{ sessionId: string; text: string; attachments?: readonly string[]; config?: SessionSendConfig }> = [];
+  let resolveMetaB!: (detail: any) => void;
+  const { client } = createFakeClient(sent);
+  const asyncMetaClient = {
+    ...client,
+    sessions: {
+      ...client.sessions,
+      get: (sid: string) =>
+        sid === "sess-dock-B"
+          ? new Promise((res) => { resolveMetaB = res; })
+          : client.sessions.get(sid),
+    },
+  } as unknown as DroneClient;
+
+  // 3.1A & 3.1B: Mount focused pane A, stage refA, mount unfocused sibling B with pending sessions.get, then resolve B's meta
+  const propsA = { client: asyncMetaClient, sessionId: "sess-dock-A", workspacePath: "/proj/A", active: true, focused: true };
+  const stateA = createConversationState(propsA);
+  const turnA = createTurnActions(propsA, stateA);
+  useConversationSession(propsA, stateA, turnA);
+  const refA = toArtifactCommentRef(makeComment({ id: "c-keep-a", sessionId: "sess-dock-A", body: "保留A批注" }));
+  const refB = toArtifactCommentRef(makeComment({ id: "c-keep-b", sessionId: "sess-dock-B", body: "保留B批注" }));
+  stageCommentRefs([refA], "sess-dock-A");
+  expect(activeCommentsRuntime().sessionId).toBe("sess-dock-A");
+
+  const propsB = { client: asyncMetaClient, sessionId: "sess-dock-B", workspacePath: "/proj/B", active: true, focused: false };
+  const stateB = createConversationState(propsB);
+  const turnB = createTurnActions(propsB, stateB);
+  useConversationSession(propsB, stateB, turnB);
+  expect(getStagedCommentRefsForSession("sess-dock-A").map((r) => r.id)).toEqual(["c-keep-a"]);
+  expect(activeCommentsRuntime().sessionId).toBe("sess-dock-A");
+
+  resolveMetaB({ meta: { id: "sess-dock-B", title: "B", cwd: "/proj/B", botId: "bee", running: false, updatedAt: Date.now() }, messages: [], todos: [], context: { usedTokens: 0, maxTokens: 128_000, ratio: 0 } });
+  await new Promise((r) => setTimeout(r, 15));
+  expect(getStagedCommentRefsForSession("sess-dock-A").map((r) => r.id)).toEqual(["c-keep-a"]);
+  expect(activeCommentsRuntime().sessionId).toBe("sess-dock-A");
+
+  // 3.1C: Independent per-session staging + empty sessionId fail-closed
+  stageCommentRefs([refB], "sess-dock-B");
+  expect(getStagedCommentRefsForSession("sess-dock-A").map((r) => r.id)).toEqual(["c-keep-a"]);
+  expect(getStagedCommentRefsForSession("sess-dock-B").map((r) => r.id)).toEqual(["c-keep-b"]);
+  expect(getStagedCommentRefsForSession("")).toEqual([]);
+  clearStagedCommentRefsForSession("");
+  expect(getStagedCommentRefsForSession("sess-dock-A").map((r) => r.id)).toEqual(["c-keep-a"]);
+  expect(getStagedCommentRefsForSession("sess-dock-B").map((r) => r.id)).toEqual(["c-keep-b"]);
+  clearStagedCommentRefs();
+
+  // 3.2A: Hidden KeepAliveSlot (active: false) or shadowed instance (focused: false) MUST NOT steal direct submit from visible DockSessionPanel
+  const hiddenProps = { client, sessionId: "sess-dual", workspacePath: "/proj/demo", active: false };
+  const hiddenState = createConversationState(hiddenProps);
+  createQueueActions(hiddenProps, hiddenState, createTurnActions(hiddenProps, hiddenState));
+
+  const visibleProps = { client, sessionId: "sess-dual", workspacePath: "/proj/demo", active: true, focused: true };
+  const visibleState = createConversationState(visibleProps);
+  createQueueActions(visibleProps, visibleState, createTurnActions(visibleProps, visibleState));
+
+  const refDual = toArtifactCommentRef(makeComment({ id: "c-dual-1", sessionId: "sess-dual", body: "可见分屏消费" }));
+  requestDirectCommentSubmit([refDual], { sessionId: "sess-dual" });
+  await new Promise((r) => setTimeout(r, 15));
+  expect(hiddenState.messages().length).toBe(0);
+  expect(visibleState.messages()[0]?.commentRefs?.map((r) => r.id)).toEqual(["c-dual-1"]);
+  expect(sent.length).toBe(1);
+
+  // 3.2B: Running session queues direct comment submit instead of concurrent dispatchPrompt
+  visibleState.running.set(true);
+  const refQueued = toArtifactCommentRef(makeComment({ id: "c-dual-q", sessionId: "sess-dual", body: "运行中排队" }));
+  requestDirectCommentSubmit([refQueued], { sessionId: "sess-dual" });
+  await new Promise((r) => setTimeout(r, 15));
+  expect(sent.length).toBe(1);
+  expect(visibleState.pendingQueue().length).toBe(1);
+  expect(visibleState.pendingQueue()[0]!.commentRefs?.map((r) => r.id)).toEqual(["c-dual-q"]);
+
+  // 3.3A: Same-file write/read race — slow load(true) must NOT resurrect deleted comment or clobber saved comment
+  let resolveSlowSameList!: (items: ArtifactComment[]) => void;
+  const raceStoreClient = {
+    ...client,
+    comments: {
+      list: () => new Promise<ArtifactComment[]>((res) => { resolveSlowSameList = res; }),
+      save: async (input: any) => makeComment({ id: "c-new", relativePath: "reports/a.md", body: input.body }),
+      delete: async () => ({ deleted: true, id: "c-del" }),
+      resolve: async ({ id, resolved }: any) => makeComment({ id, status: resolved ? "resolved" : "draft" }),
+      reanchor: async () => ({ comments: [], reanchoredCount: 0, outdatedCount: 0 }),
+    },
+  } as unknown as DroneClient;
+  const sameStore = createArtifactCommentsStore({
+    client: () => raceStoreClient,
+    projectCwd: () => "/proj/demo",
+    relativePath: () => "reports/a.md",
+    sessionId: () => "sess-dual",
+  });
+  const pendingLoad = sameStore.load(true);
+  await sameStore.saveComment({ anchor: { kind: "lines", startLine: 2 }, body: "新保存" });
+  await sameStore.deleteComment("c-del");
+  resolveSlowSameList([
+    makeComment({ id: "c-del", relativePath: "reports/a.md", body: "不应复活" }),
+    makeComment({ id: "c-stale", relativePath: "reports/a.md", body: "过期列表" }),
+  ]);
+  await pendingLoad;
+  expect(sameStore.comments().map((c) => c.id)).toEqual(["c-new"]);
+
+  // 3.3B: Loading guard & strict `/` segment boundary matching for comment jump
+  expect(isArtifactReadyForCommentJump({ loading: true, error: null })).toBe(false);
+  expect(isArtifactReadyForCommentJump({ loading: false, error: "ENOENT" })).toBe(false);
+  expect(isArtifactReadyForCommentJump({ loading: false, error: null })).toBe(true);
+  expect(matchesArtifactCommentJumpPath("/proj/foo_a.md", "foo_a.md", "a.md")).toBe(false);
+  expect(matchesArtifactCommentJumpPath("/proj/reports/a.md", "reports/a.md", "a.md")).toBe(true);
+  expect(matchesArtifactCommentJumpPath("/proj/reports/a.md", "reports/a.md", "reports/a.md")).toBe(true);
 });

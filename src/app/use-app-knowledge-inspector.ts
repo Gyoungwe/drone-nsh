@@ -190,8 +190,10 @@ export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClien
         return true;
       } catch (err) {
         if (state.client() !== cur) return false;
-        const curSid = (state.focusedSessionId?.() ?? state.activeSessionId())?.trim() ?? "";
-        if (expectedSid && curSid !== expectedSid) return false;
+        const curRoute = state.route();
+        const curFocused = state.focusedSessionId?.()?.trim() ?? "";
+        const curSid = curRoute === "conversation" ? (curFocused || state.activeSessionId()?.trim() || "") : curFocused;
+        if (expectedSid && (curRoute === "knowledge" || curSid !== expectedSid)) return false;
         state.proposalError.set(
           actionError(
             err,

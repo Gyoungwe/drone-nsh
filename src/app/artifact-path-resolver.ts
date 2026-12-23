@@ -4,7 +4,8 @@ import { droneToast } from "../primitives/ToastHost";
 import { matchesProjectScope } from "./job-project-scope";
 
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f\p{Cf}]/u;
-const POSIX_ABS_RE = /^\/(?!\/)/;
+const POSIX_ABS_RE = /^\/(?![\\/])/;
+const DOUBLE_SLASH_PREFIX_RE = /^[\\/]{2}/;
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:[\\/]/;
 const TILDE_PATH_RE = /^~(?:[\\/]|$)/;
 const EXPLICIT_HTTP_RE = /^https?:\/\//i;
@@ -71,13 +72,17 @@ export function basenameOfPath(filePath: string): string {
   return parts[parts.length - 1] || filePath;
 }
 
+function hasUncPrefix(value: string): boolean {
+  return DOUBLE_SLASH_PREFIX_RE.test(value);
+}
+
 /**
  * Validates that a local path is absolute (POSIX `/...`, Windows `C:\...` / `C:/...`)
  * or home-relative (`~/...`), rejecting remote UNC shares, control/bidi chars, and `..` traversal.
  */
 export function isAbsoluteOrTildeLocalPath(path: string): boolean {
   if (typeof path !== "string" || !path || CONTROL_CHAR_RE.test(path)) return false;
-  if (path.startsWith("\\\\") || path.startsWith("//") || hasTraversalSegment(path)) return false;
+  if (hasUncPrefix(path) || hasTraversalSegment(path)) return false;
   return (
     POSIX_ABS_RE.test(path) ||
     WINDOWS_DRIVE_RE.test(path) ||
@@ -92,8 +97,7 @@ function hasUnsafeDoubleEncodedPayload(decoded: string): boolean {
     return (
       CONTROL_CHAR_RE.test(twice) ||
       hasTraversalSegment(twice) ||
-      twice.startsWith("//") ||
-      twice.startsWith("\\\\") ||
+      hasUncPrefix(twice) ||
       /^file:/i.test(twice.trim())
     );
   } catch {
@@ -128,9 +132,7 @@ export function unwrapLocalFileUri(
     if (!body || CONTROL_CHAR_RE.test(body)) return { ok: false, reason: "control-char" };
     if (/^\/[A-Za-z]:[\\/]/.test(body)) body = body.slice(1);
     if (
-      body.startsWith("//") ||
-      body.startsWith("\\\\") ||
-      body.startsWith("/\\") ||
+      hasUncPrefix(body) ||
       hasTraversalSegment(body) ||
       hasUnsafeDoubleEncodedPayload(body) ||
       !isAbsoluteOrTildeLocalPath(body)
@@ -141,7 +143,7 @@ export function unwrapLocalFileUri(
   }
 
   // Unescape Finder-style shell-escaped spaces/punctuation without corrupting Windows paths.
-  if (raw.includes("\\") && !WINDOWS_DRIVE_RE.test(raw) && !raw.startsWith("\\\\")) {
+  if (raw.includes("\\") && !WINDOWS_DRIVE_RE.test(raw) && !hasUncPrefix(raw)) {
     raw = raw.replace(/\\([ ()[\]{}&'#$@!,;])/g, "$1");
   }
   if (CONTROL_CHAR_RE.test(raw)) return { ok: false, reason: "control-char" };
@@ -173,7 +175,7 @@ export function resolveReadableArtifactPath(
   if (URI_SCHEME_RE.test(decoded) && !WINDOWS_DRIVE_RE.test(decoded)) {
     return { ok: false, path: "", candidates: [], wasAbsolute: false, reason: "unsupported-scheme" };
   }
-  if (decoded.startsWith("//") || decoded.startsWith("\\\\") || hasTraversalSegment(decoded)) {
+  if (hasUncPrefix(decoded) || hasTraversalSegment(decoded)) {
     return { ok: false, path: "", candidates: [], wasAbsolute: false, reason: "path-traversal" };
   }
 
@@ -219,7 +221,7 @@ export function toWorkspaceRelativeDisplayPath(
   if (!cleanPath) return { path: "", isRelative: false };
 
   if (!isAbsoluteOrTildeLocalPath(cleanPath)) {
-    if (hasTraversalSegment(cleanPath) || cleanPath.startsWith("\\\\") || cleanPath.startsWith("//")) {
+    if (hasTraversalSegment(cleanPath) || hasUncPrefix(cleanPath)) {
       return { path: cleanPath, isRelative: false };
     }
     const rel = cleanPath.replace(/\\/g, "/").replace(/^(?:\.\/)+/, "").replace(/^\/+/, "");
@@ -249,7 +251,7 @@ export function classifyMarkdownLinkTarget(rawUrl: string): MarkdownLinkTarget {
     return { kind: "blocked", reason: "control-char" };
   }
   const trimmed = rawUrl.trim();
-  if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("//") || trimmed.startsWith("\\\\")) {
+  if (!trimmed || trimmed.startsWith("#") || hasUncPrefix(trimmed)) {
     return { kind: "blocked", reason: "unsupported-target" };
   }
   if (EXPLICIT_HTTP_RE.test(trimmed)) {
@@ -286,8 +288,7 @@ export function classifyMarkdownLinkTarget(rawUrl: string): MarkdownLinkTarget {
     !decoded ||
     decoded !== decoded.trim() ||
     CONTROL_CHAR_RE.test(decoded) ||
-    decoded.startsWith("//") ||
-    decoded.startsWith("\\\\") ||
+    hasUncPrefix(decoded) ||
     /^file:/i.test(decoded) ||
     (URI_SCHEME_RE.test(decoded) && !WINDOWS_DRIVE_RE.test(decoded)) ||
     hasTraversalSegment(decoded) ||

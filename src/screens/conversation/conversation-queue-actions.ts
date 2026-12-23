@@ -26,6 +26,7 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
     const req = pendingDirectCommentSubmit();
     if (!req || req.seq <= rt.lastDirectCommentSeq) return;
     if (!req.sessionId || req.sessionId !== props.sessionId) return;
+    if (props.active === false || props.focused === false) return;
     if (!markDirectCommentSubmitConsumed(req.seq)) {
       rt.lastDirectCommentSeq = req.seq;
       return;
@@ -35,6 +36,27 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
     const targetSid = props.sessionId;
     queueMicrotask(() => {
       if (props.sessionId !== targetSid) return;
+      if (running()) {
+        const queue = pendingQueue();
+        if (queue.length >= MAX_PENDING_QUEUE) {
+          queueLimitNotice.set(true);
+          return;
+        }
+        batch(() => {
+          pendingQueue.set([
+            ...queue,
+            {
+              id: `q-${Date.now()}-${rt.queueSeq++}`,
+              text: req.prompt,
+              createdAt: Date.now(),
+              attachments: [],
+              commentRefs: [...req.commentRefs],
+            },
+          ]);
+          queueLimitNotice.set(false);
+        });
+        return;
+      }
       void dispatchPrompt(req.prompt, [], req.commentRefs);
     });
   });

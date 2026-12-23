@@ -120,6 +120,7 @@ export function createMemoryInspectorSync(deps: MemoryInspectorSyncDeps) {
 
     if (conn !== "connected") {
       recentSeq += 1;
+      sync.bumpMemoryProposalsSeq();
       return;
     }
     untracked(() => {

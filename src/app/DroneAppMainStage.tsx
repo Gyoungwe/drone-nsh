@@ -15,7 +15,17 @@ import { LiteratureScreen } from "../screens/literature";
 import { SquadronScheduleScreen } from "../screens/ops";
 import { ProjectsScreen } from "../screens/projects";
 import { ExtensionsSettingsScreen, ResourceLibraryScreen, resourceLibraryTab, resourceTabForSettingsTab } from "../screens/settings";
+import { hasPanelRenderer } from "../screens/shell/panel-registry";
+import { collectActiveLayoutPanelKeys } from "../screens/shell/window-layout-ops";
+import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
 import { createAppSwarmActions, type PendingHomeDraft } from "./inspector-routing";
+
+function isSessionActiveInDock(sid: string | null): boolean {
+  if (!sid || !hasPanelRenderer()) return false;
+  const key = `session:${sid}`;
+  if (collectActiveLayoutPanelKeys(workbenchWindowRegistry.mainLayout()).includes(key)) return true;
+  return workbenchWindowRegistry.secondaryWindows().some((w) => collectActiveLayoutPanelKeys(w.layout).includes(key));
+}
 
 export type DroneAppController = ReturnType<typeof createDroneApp>;
 export type Wave2LinkageController = ReturnType<typeof createWave2Linkage>;
@@ -209,6 +219,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
               takeFirstTurn={app.takeFirstTurn}
               testID="screen-conversation"
               active={app.route() === "conversation"}
+              focused={app.route() === "conversation" && !isSessionActiveInDock(app.activeSessionId()) && (!app.focusedSessionId() || app.focusedSessionId() === app.activeSessionId())}
               client={app.client()}
               sessionId={app.activeSessionId() ?? ""}
               project={app.activeProject()?.name}

@@ -269,4 +269,98 @@ describe("I576 batch thin wirings", () => {
     expect(tail.map((x) => x.path)).toEqual(["reports/final.md"]);
     expect(tail[0]!.primary).toBe(true);
   });
+
+  test("blocks late session proposal errors leaking to knowledge route and stale refreshMemoryProposals during disconnect", async () => {
+    let rejectPropA!: (err: Error) => void;
+    const listResolvers: Array<(rows: MemoryProposal[]) => void> = [];
+    const fakeClient = {
+      ...createMockFixtureDriver(),
+      memory: {
+        list: async () => [],
+        upsert: async (x: any) => ({ ...x, id: "m1", updatedAt: 1 }),
+        remove: async () => {},
+        listProposals: () => new Promise<MemoryProposal[]>((res) => { listResolvers.push(res); }),
+        listRecentAccepted: async () => [],
+        resolveProposal: () => new Promise((_, rej) => { rejectPropA = rej; }),
+      },
+    } as unknown as DroneClient;
+
+    const state: any = {
+      defaultConfig: { kind: "custom", client: fakeClient },
+      client: signal(fakeClient),
+      connectionState: signal("connected"),
+      backendIssue: signal(null),
+      trustRequests: signal([]),
+      route: signal("conversation"),
+      sessions: signal([]),
+      projects: signal([]),
+      hosts: signal([]),
+      jobs: signal([]),
+      activeSessionId: signal<string | null>("sess-A"),
+      focusedSessionId: signal<string | null>("sess-A"),
+      activeCwd: signal("/proj-A"),
+      memoryRevision: signal(0),
+      memoryProposals: signal<MemoryProposal[]>([
+        { id: "mp-k", title: "T", summary: "S", suggestedScope: "project", sourcePath: "sess-A", sourceSessionId: "sess-A", sourceProjectCwd: "/proj-A", status: "pending" },
+      ]),
+      memoryItems: signal([]),
+      knowledgeProposals: signal([]),
+      proposalError: signal<string | null>(null),
+      previewArtifact: signal(null),
+      customInspector: signal(null),
+      inspectorOpen: signal(true),
+      botDocClosingBlocked: () => false,
+      getAssistanceRevision: () => 0,
+    };
+    const { createAppClientSync } = await import("./use-app-client-sync");
+    const { createAppKnowledgeInspector } = await import("./use-app-knowledge-inspector");
+    const sync = createAppClientSync(state);
+    const inspector = createAppKnowledgeInspector(state, sync);
+    createMemoryInspectorSync({
+      state,
+      sync,
+      getSessionAcceptedIds: inspector.getSessionAcceptedIds,
+      resolveMemoryProposal: inspector.resolveMemoryProposal,
+    });
+    try {
+      // 2.1: Switch to knowledge route (focusedSessionId=null, activeSessionId still "sess-A") before reject -> must NOT leak error
+      const pending = inspector.resolveMemoryProposal("mp-k", "accept_project", { expectedSessionId: "sess-A" });
+      state.route.set("knowledge");
+      state.focusedSessionId.set(null);
+      rejectPropA(new Error("permission denied"));
+      expect(await pending).toBe(false);
+      expect(state.proposalError()).toBeNull();
+
+      // 2.2: Start refreshMemoryProposals in sess-A/proj-A, disconnect, switch to sess-B/proj-B, reconnect -> stale A response discarded
+      state.route.set("conversation");
+      state.activeSessionId.set("sess-A");
+      state.focusedSessionId.set("sess-A");
+      state.memoryProposals.set([]);
+      const slowRefresh = sync.refreshMemoryProposals(fakeClient);
+      const resolveSlowPropsA = listResolvers[listResolvers.length - 1]!;
+      state.connectionState.set("disconnected");
+      state.activeSessionId.set("sess-B");
+      state.focusedSessionId.set("sess-B");
+      state.activeCwd.set("/proj-B");
+      state.connectionState.set("connected");
+      resolveSlowPropsA([
+        { id: "mp-stale-A", title: "Stale A", summary: "S", suggestedScope: "project", sourcePath: "sess-A", sourceSessionId: "sess-A", sourceProjectCwd: "/proj-A", status: "pending" },
+      ]);
+      await slowRefresh;
+      expect(state.memoryProposals()).toEqual([]);
+
+      // Also verify direct disconnected check even without seq bump
+      const slowRefresh2 = sync.refreshMemoryProposals(fakeClient);
+      const resolveSlowProps2 = listResolvers[listResolvers.length - 1]!;
+      state.connectionState.set("disconnected");
+      resolveSlowProps2([
+        { id: "mp-stale-disconn", title: "Stale", summary: "S", suggestedScope: "project", sourcePath: "sess-B", sourceSessionId: "sess-B", sourceProjectCwd: "/proj-B", status: "pending" },
+      ]);
+      await slowRefresh2;
+      expect(state.memoryProposals()).toEqual([]);
+      for (const res of listResolvers) res([]);
+    } finally {
+      sync.dispose();
+    }
+  });
 });

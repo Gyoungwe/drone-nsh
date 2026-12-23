@@ -323,5 +323,24 @@ describe("I576-N1 inline chips, image tilde support, doc-preview links, and copy
     // 5) InlineEntityChips rejects schemes and bidi chars
     expect(inlineEntityFromCustomNode({ name: "workspace_path", text: "javascript:foo.md", attributes: { "1": "javascript:foo.md" } })).toBeNull();
     expect(inlineEntityFromCustomNode({ name: "workspace_path", text: "reports/\u202eevil.md", attributes: { "1": "reports/\u202eevil.md" } })).toBeNull();
+
+    // 6) Mixed-slash Windows UNC bypasses (/\host\share, \/host/share, percent-encoded variants)
+    for (const unc of [
+      "/\\evil.com\\share\\a.txt",
+      "\\/evil.com/share/a.txt",
+      "/%5cevil.com/share/a.txt",
+      "%2f%5cevil.com%5cshare/a.txt",
+      "%5c/evil.com/share/a.txt",
+      "%252f%255cevil.com%255cshare/a.txt",
+    ]) {
+      expect(dispatchConversationLink(unc, { ...dummyOpts, sessionCwd: "C:\\work\\proj", activeCwd: "C:\\work\\proj" })).toBe("blocked");
+    }
+    expect(isAbsoluteOrTildeLocalPath("/\\evil.com\\share\\a.txt")).toBe(false);
+    expect(isAbsoluteOrTildeLocalPath("\\/evil.com/share/a.txt")).toBe(false);
+    expect(resolveReadableArtifactPath("/\\evil.com\\share\\a.txt").ok).toBe(false);
+    expect(resolveReadableArtifactPath("\\/evil.com/share/a.txt").ok).toBe(false);
+    expect(extractInlineEntities("`/\\evil.com/share/a.md` `\\/evil.com/share/b.md`")).toEqual([]);
+    expect(inlineEntityFromCustomNode({ name: "workspace_path", text: "/\\evil.com/share/a.md", attributes: { "1": "/\\evil.com/share/a.md" } })).toBeNull();
+    expect(inlineEntityFromCustomNode({ name: "workspace_path", text: "\\/evil.com/share/b.md", attributes: { "1": "\\/evil.com/share/b.md" } })).toBeNull();
   });
 });

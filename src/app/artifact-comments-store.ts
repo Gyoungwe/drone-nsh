@@ -31,9 +31,32 @@ export const activeCommentsRuntime = signal<ActiveCommentsRuntime>({
   projectCwd: "",
 });
 
-/** Staged comment refs queued into the composer's single compact pill (never dumped into draft). */
-export const stagedCommentRefs = signal<readonly ArtifactCommentRef[]>([]);
-export const stagedCommentSessionId = signal<string | null>(null);
+import {
+  clearStagedCommentRefs,
+  clearStagedCommentRefsForSession,
+  clearStagedCommentRefsForSessionSwitch,
+  getStagedCommentRefsForSession,
+  isArtifactReadyForCommentJump,
+  matchesArtifactCommentJumpPath,
+  removeStagedCommentRef,
+  stageCommentRefsInMap,
+  stagedCommentRefs,
+  stagedCommentRefsBySession,
+  stagedCommentSessionId,
+} from "./artifact-comments-staging";
+
+export {
+  clearStagedCommentRefs,
+  clearStagedCommentRefsForSession,
+  clearStagedCommentRefsForSessionSwitch,
+  getStagedCommentRefsForSession,
+  isArtifactReadyForCommentJump,
+  matchesArtifactCommentJumpPath,
+  removeStagedCommentRef,
+  stagedCommentRefs,
+  stagedCommentRefsBySession,
+  stagedCommentSessionId,
+};
 
 /** Direct submit signal ("提交批注 (N)" in right rail -> 0px composer touch). */
 export const pendingDirectCommentSubmit = signal<DirectCommentSubmitRequest | null>(null);
@@ -129,43 +152,12 @@ export function formatAggregatedCommentPillLabel(
     : `💬 ${files.size} files · ${refs.length} comments`;
 }
 
-/** Stage one or more comment refs into the composer's single aggregated pill without touching draft text. */
+/** Stage one or more comment refs into the target session's pill without touching draft or sibling panes. */
 export function stageCommentRefs(
   refs: readonly ArtifactCommentRef[],
   sessionId?: string | null,
 ): void {
-  if (refs.length === 0) return;
-  const targetSid = sessionId ?? activeCommentsRuntime().sessionId;
-  const prevSid = stagedCommentSessionId();
-  const base = prevSid && targetSid && prevSid !== targetSid ? [] : stagedCommentRefs();
-  const byId = new Map<string, ArtifactCommentRef>();
-  for (const item of base) byId.set(item.id, item);
-  for (const item of refs) byId.set(item.id, item);
-  stagedCommentSessionId.set(targetSid ?? null);
-  stagedCommentRefs.set([...byId.values()]);
-}
-
-export function removeStagedCommentRef(id: string): void {
-  const next = stagedCommentRefs().filter((r) => r.id !== id);
-  stagedCommentRefs.set(next);
-  if (next.length === 0) stagedCommentSessionId.set(null);
-}
-
-export function clearStagedCommentRefs(): void {
-  stagedCommentRefs.set([]);
-  stagedCommentSessionId.set(null);
-}
-
-export function getStagedCommentRefsForSession(sessionId?: string | null): readonly ArtifactCommentRef[] {
-  const scopedSid = stagedCommentSessionId();
-  if (scopedSid && sessionId && scopedSid !== sessionId) return [];
-  return stagedCommentRefs();
-}
-
-export function clearStagedCommentRefsForSession(sessionId?: string | null): void {
-  const scopedSid = untracked(() => stagedCommentSessionId());
-  if (scopedSid && sessionId && scopedSid !== sessionId) return;
-  clearStagedCommentRefs();
+  stageCommentRefsInMap(refs, sessionId, activeCommentsRuntime().sessionId);
 }
 
 export function markDirectCommentSubmitConsumed(seq: number): boolean {
@@ -176,14 +168,6 @@ export function markDirectCommentSubmitConsumed(seq: number): boolean {
     if (oldest !== undefined) consumedDirectSubmitSeqs.delete(oldest);
   }
   return true;
-}
-
-export function clearStagedCommentRefsForSessionSwitch(nextSessionId: string): void {
-  const shouldClear = untracked(() => {
-    const stagedSid = stagedCommentSessionId();
-    return Boolean(stagedSid && stagedSid !== nextSessionId && stagedCommentRefs().length > 0);
-  });
-  if (shouldClear) clearStagedCommentRefs();
 }
 
 /** Trigger Antigravity-style direct submission of comments to active session (0px composer touch). */
@@ -274,6 +258,7 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
   const loading = signal(false);
   const error = signal<string | null>(null);
   let loadGen = 0;
+  let writeGen = 0;
   let loadedScopeKey = "";
   const scopeKeyOf = (cwd: string, rel: string) => `${cwd}\0${rel}`;
   const isSameScope = (client: DroneClient | null, cwd: string, rel: string) =>
@@ -288,6 +273,7 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
     const cwd = opts.projectCwd();
     const client = opts.client();
     const gen = ++loadGen;
+    const wGen = writeGen;
     const key = scopeKeyOf(cwd, rel);
     if (key !== loadedScopeKey) {
       loadedScopeKey = key;
@@ -299,9 +285,9 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
     error.set(null);
     try {
       const list = await client.comments.list({ projectCwd: cwd, relativePath: rel, reanchor });
-      if (gen === loadGen && isSameScope(client, cwd, rel)) comments.set(list);
+      if (gen === loadGen && wGen === writeGen && isSameScope(client, cwd, rel)) comments.set(list);
     } catch (err) {
-      if (gen === loadGen && isSameScope(client, cwd, rel) && !isMethodMissingError(err)) {
+      if (gen === loadGen && wGen === writeGen && isSameScope(client, cwd, rel) && !isMethodMissingError(err)) {
         error.set(err instanceof Error ? err.message : String(err));
       }
     } finally {
@@ -322,6 +308,7 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
     const sid = opts.sessionId() ?? undefined;
     const client = opts.client();
     const now = Date.now();
+    writeGen += 1;
     const saved: ArtifactComment = client?.comments && cwd
       ? await client.comments.save({ id: input.id, projectCwd: cwd, relativePath: rel, sessionId: sid, anchor: input.anchor, body, status: input.status ?? "draft" })
       : { id: input.id ?? `cmt-${now}-${Math.random().toString(36).slice(2, 7)}`, projectCwd: cwd || ".", relativePath: rel, sessionId: sid, anchor: input.anchor, body, status: input.status ?? "draft", createdAt: now, updatedAt: now };
@@ -336,8 +323,9 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
     const rel = opts.relativePath();
     const cwd = opts.projectCwd();
     const client = opts.client();
+    writeGen += 1;
     comments.set(comments().filter((c) => c.id !== id));
-    removeStagedCommentRef(id);
+    removeStagedCommentRef(id, opts.sessionId());
     if (client?.comments && cwd && rel) {
       await client.comments.delete({ projectCwd: cwd, relativePath: rel, id }).catch(() => {});
     }
@@ -348,6 +336,7 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
     const cwd = opts.projectCwd();
     const client = opts.client();
     const nextStatus = resolved ? "resolved" : "draft";
+    writeGen += 1;
     comments.set(
       comments().map((c) => (c.id === id ? { ...c, status: nextStatus, updatedAt: Date.now() } : c)),
     );
@@ -367,8 +356,9 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
     const client = opts.client();
     if (!client?.comments || !cwd || !rel) return;
     const gen = ++loadGen;
+    const wGen = writeGen;
     const res = await client.comments.reanchor({ projectCwd: cwd, relativePath: rel }).catch(() => null);
-    if (res && gen === loadGen && isSameScope(client, cwd, rel)) comments.set(res.comments);
+    if (res && gen === loadGen && wGen === writeGen && isSameScope(client, cwd, rel)) comments.set(res.comments);
   };
 
   const markSubmitted = (ids: readonly string[]) => {

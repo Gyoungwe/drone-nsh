@@ -11,6 +11,8 @@ import {
   activeCommentsRuntime,
   buildTextViewSearchMatches,
   createArtifactCommentsStore,
+  isArtifactReadyForCommentJump,
+  matchesArtifactCommentJumpPath,
   pendingCommentJump,
   requestDirectCommentSubmit,
   resolveRelativeArtifactPath,
@@ -121,24 +123,20 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const handleJumpToComment = (comment: ArtifactComment) => {
     activeCommentId.set(comment.id);
     if (fmt().kind === "markdown") {
-      const info = markdownMatches();
-      const idx = info.matchIndexById.get(comment.id);
+      const info = markdownMatches(), idx = info.matchIndexById.get(comment.id);
       if (idx !== undefined && info.matches[idx]) {
+        const range = info.matches[idx]!, p = props.artifact.path;
         activeMatchIndex.set(idx);
-        textViewRef?.revealRange(info.matches[idx]!);
+        if (textViewRef) textViewRef.revealRange(range); else queueMicrotask(() => { if (props.artifact.path === p) textViewRef?.revealRange(range); });
       }
-    } else if (comment.anchor.startLine != null) {
-      activeCodeLine.set(comment.anchor.startLine);
-    } else if (fmt().kind === "pdf" && comment.anchor.page != null) {
-      pdfPage.set(comment.anchor.page);
-    }
+    } else if (comment.anchor.startLine != null) activeCodeLine.set(comment.anchor.startLine);
+    else if (fmt().kind === "pdf" && comment.anchor.page != null) pdfPage.set(comment.anchor.page);
   };
 
   effect(() => {
     const target = pendingCommentJump();
-    if (!target || target.seq <= lastJumpSeq) return;
-    const rel = relativePath();
-    if (target.relativePath !== rel && !props.artifact.path.endsWith(target.relativePath)) return;
+    if (!target || target.seq <= lastJumpSeq || !isArtifactReadyForCommentJump(props.artifact)) return;
+    if (!matchesArtifactCommentJumpPath(props.artifact.path, relativePath(), target.relativePath)) return;
     const hit = commentsStore.comments().find((c) => c.id === target.commentId);
     if (hit) { lastJumpSeq = target.seq; handleJumpToComment(hit); return; }
     if (!commentsStore.loading()) {

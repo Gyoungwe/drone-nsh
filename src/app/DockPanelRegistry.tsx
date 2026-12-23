@@ -70,6 +70,7 @@ export function DockSessionPanel(props: {
       <ConversationScreen
         testID={`dock-conversation-${props.sessionId}`}
         active={true}
+        focused={focused()}
         client={app.client()}
         sessionId={props.sessionId}
         project={projectName()}
@@ -77,6 +78,7 @@ export function DockSessionPanel(props: {
         computeHost={app.hosts().find((h) => h.online)?.label}
         optimisticEntry={app.optimisticEntry(props.sessionId)}
         onRetryOptimistic={app.retryOptimisticSession}
+        pendingQuote={focused() ? props.linkage.pendingQuote() : null}
         workspaceFiles={focused() ? app.workspaceFiles() : []}
         selectedBot={session()?.botId ?? app.activeBot()}
         onSelectBot={(botId) => app.activeBot.set(botId)}

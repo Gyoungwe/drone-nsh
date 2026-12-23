@@ -111,7 +111,7 @@ export function beautifyDeliverableTitle(name: string, explicitTitle?: string): 
   return stem.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim() || source || name;
 }
 
-const isRootedPath = (p: string) => p.startsWith("/") || WIN_DRIVE_RE.test(p) || p.startsWith("\\\\");
+const isRootedPath = (p: string) => /^\/(?![\\/])/.test(p) || WIN_DRIVE_RE.test(p);
 
 function resolveArtifactPath(rawPath: string, cwd?: string): string {
   if (isRootedPath(rawPath) || rawPath.startsWith("~/") || !cwd) return rawPath;
@@ -152,7 +152,7 @@ function isTempPath(rawPath: string, isRelative: boolean): boolean {
 
 function isSafeCandidatePath(raw: string): boolean {
   if (!raw || raw.length > 512 || UNSAFE_PATH_RE.test(raw) || GLOB_CHAR_RE.test(raw)) return false;
-  if (raw.startsWith("//") || raw.startsWith("\\\\")) return false;
+  if (/^[\\/]{2}/.test(raw)) return false;
   if (raw.includes("://") || (URI_SCHEME_RE.test(raw) && !WIN_DRIVE_RE.test(raw))) return false;
   return !raw.replace(/\\/g, "/").split("/").includes("..");
 }

@@ -283,6 +283,25 @@ test("I576-N3: beautify title, subtitle formatting, and SubBotReceiptRow safe Ch
   expect(resolveSafeReceiptArtifactPath("reports/\u202eevil.md", "/research/proj")).toBeNull();
   expect(resolveSafeReceiptArtifactPath("reports/a\nb.md", "/research/proj")).toBeNull();
   expect(resolveSafeReceiptArtifactPath("file:///etc/passwd", "/research/proj")).toBeNull();
+
+  // Reject mixed-slash Windows UNC paths in turn deliverables and fallback extraction
+  const uncTurns = computeTurnDeliverablesByMessageId(
+    [
+      msg({ id: "u-unc", role: "user", content: "go" }),
+      msg({
+        id: "a-unc",
+        role: "assistant",
+        content: "参见 `/\\evil.com\\share\\leak.md` 与 `\\/evil.com/share/leak2.md`",
+        deliverables: [
+          makeArtifact({ path: "/\\evil.com\\share\\d1.md" }),
+          makeArtifact({ path: "\\/evil.com/share/d2.md" }),
+        ],
+      }),
+    ],
+    "/research/proj",
+  );
+  expect(uncTurns.get("a-unc")).toBeUndefined();
+  expect(extractFallbackDeliverables("参见 `/\\evil.com\\share\\leak.md` 与 `\\/evil.com/share/leak2.md`", "/research/proj")).toEqual([]);
 });
 
 test("I576-N3 UI: sub-bot receipt artifact aggregates onto visible turn tail as clickable Claude/Antigravity card", async () => {

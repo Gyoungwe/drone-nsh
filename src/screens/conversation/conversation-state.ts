@@ -1,6 +1,6 @@
-import { effect, type ListRef, signal } from "nsh";
+import { effect, type ListRef, signal, untracked } from "nsh";
 import {
-  clearStagedCommentRefsForSessionSwitch,
+  activeCommentsRuntime,
   setActiveCommentsRuntime,
   stagedCommentRefs,
 } from "../../app/artifact-comments-store";
@@ -121,13 +121,18 @@ export function createConversationState(props: ConversationScreenProps) {
     return withContextWindow(usage, resolveFallbackContextWindow(modelRefOrId, meta));
   };
 
+  let lastRuntimeSid = "";
   effect(() => {
     const sid = props.sessionId;
-    clearStagedCommentRefsForSessionSwitch(sid);
-    setActiveCommentsRuntime({
-      client: props.client,
-      sessionId: sid,
-      projectCwd: sessionMeta()?.cwd || props.workspacePath || "",
+    const cwd = sessionMeta()?.cwd || props.workspacePath || "";
+    const switched = lastRuntimeSid !== "" && sid !== lastRuntimeSid;
+    lastRuntimeSid = sid;
+    if (!sid || props.active === false || props.focused === false) return;
+    untracked(() => {
+      const cur = activeCommentsRuntime();
+      if (props.focused === true || !cur.sessionId || cur.sessionId === sid || switched) {
+        setActiveCommentsRuntime({ client: props.client, sessionId: sid, projectCwd: cwd });
+      }
     });
   });
 
