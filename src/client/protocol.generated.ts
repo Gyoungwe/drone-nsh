@@ -163,6 +163,31 @@ export interface SubagentHandoffSnapshot {
 	readonly childMessages: readonly ChatMessage[];
 }
 
+export type DeliverableKind =
+	| "document"
+	| "report"
+	| "figure"
+	| "table"
+	| "data"
+	| "script"
+	| "notebook"
+	| "other";
+
+export interface DeliveredArtifact {
+	readonly path: string;
+	readonly relativePath?: string;
+	readonly title: string;
+	readonly description?: string;
+	readonly bytes?: number;
+	readonly ext?: string;
+	readonly kind?: DeliverableKind;
+	readonly primary?: boolean;
+	readonly source: "deliver_files" | "subbot_receipt";
+	readonly exists: boolean;
+	readonly review?: { readonly independent: boolean };
+	readonly toolCallId?: string;
+}
+
 export interface ChatMessage {
 	id: string;
 	role: "user" | "assistant" | "system";
@@ -174,6 +199,8 @@ export interface ChatMessage {
 	costUsd?: number;
 	processSteps?: readonly ProcessTraceStep[];
 	subagentHandoff?: SubagentHandoffSnapshot;
+	readonly deliverables?: readonly DeliveredArtifact[];
+	readonly commentRefs?: readonly ArtifactCommentRef[];
 	stage?: {
 		phase: "running" | "done" | "error";
 		label: string;
@@ -777,6 +804,7 @@ export type DroneEvent =
 			delta: string;
 			done?: boolean;
 			todos?: TodoItem[];
+			readonly deliverables?: readonly DeliveredArtifact[];
 	  }
 	| {
 			type: "tool_stage";
@@ -1888,6 +1916,7 @@ export interface MemoryProposal {
 	sourceSessionId?: string;
 	sourceSessionTitle?: string;
 	sourceProjectCwd?: string;
+	readonly legacyUnscoped?: boolean;
 	title: string;
 	summary: string;
 	basis?: MemoryProposalBasis;
@@ -1899,8 +1928,34 @@ export interface MemoryProposal {
 	status: "pending" | "accepted" | "dismissed";
 }
 
+export interface MemoryProposalListFilter {
+	readonly sessionId?: string;
+	readonly projectCwd?: string;
+	readonly includeLegacy?: boolean;
+}
+
+export interface RecentAcceptedMemoryFilter {
+	readonly sessionId?: string;
+	readonly projectCwd?: string;
+	readonly scope?: "session" | "project";
+	readonly limit?: number;
+}
+
+export interface RecentAcceptedMemory {
+	readonly id: string;
+	readonly title: string;
+	readonly layer: "project" | "global";
+	readonly file?: string;
+	readonly projectCwd?: string;
+	readonly sessionId?: string;
+	readonly source: "proposal" | "memory_save";
+	readonly acceptedAt: number;
+	readonly revisionId?: string;
+}
+
 export interface ResolveProposalOptions {
 	readonly projectCwd?: string;
+	readonly expectedSessionId?: string;
 	readonly editedTitle?: string;
 	readonly editedContent?: string;
 	readonly suggestedType?: MemoryProposalType;
@@ -1957,6 +2012,96 @@ export interface MemoryGroomApplyResult {
 	readonly action: MemoryGroomAction;
 	readonly affectedIds: readonly string[];
 	readonly revisionIds: readonly number[];
+}
+
+// --- types-comments.ts ---
+export type ArtifactCommentAnchorKind = "lines" | "quote" | "block" | "table_row" | "page" | "image";
+
+export type ArtifactCommentStatus = "draft" | "submitted" | "resolved" | "outdated";
+
+export interface ArtifactCommentAnchor {
+	readonly kind: ArtifactCommentAnchorKind;
+	readonly startLine?: number;
+	readonly endLine?: number;
+	readonly startOffset?: number;
+	readonly endOffset?: number;
+	readonly page?: number;
+	readonly heading?: string;
+	readonly exact?: string;
+	readonly prefix?: string;
+	readonly suffix?: string;
+	readonly fileSha256?: string;
+}
+
+export interface ArtifactComment {
+	readonly id: string;
+	readonly projectCwd: string;
+	readonly relativePath: string;
+	readonly sessionId?: string;
+	readonly anchor: ArtifactCommentAnchor;
+	readonly body: string;
+	readonly status: ArtifactCommentStatus;
+	readonly reanchored?: boolean;
+	readonly submittedMessageId?: string;
+	readonly createdAt: number;
+	readonly updatedAt: number;
+}
+
+export interface ArtifactCommentRef {
+	readonly id: string;
+	readonly relativePath: string;
+	readonly anchor: ArtifactCommentAnchor;
+	readonly body: string;
+	readonly reanchored?: boolean;
+	readonly outdated?: boolean;
+}
+
+export interface ArtifactCommentListInput {
+	readonly projectCwd: string;
+	readonly relativePath?: string;
+	readonly sessionId?: string;
+	readonly status?: ArtifactCommentStatus | readonly ArtifactCommentStatus[];
+	readonly reanchor?: boolean;
+}
+
+export interface ArtifactCommentSaveInput {
+	readonly id?: string;
+	readonly projectCwd: string;
+	readonly relativePath: string;
+	readonly sessionId?: string;
+	readonly anchor: ArtifactCommentAnchor;
+	readonly body: string;
+	readonly status?: ArtifactCommentStatus;
+}
+
+export interface ArtifactCommentDeleteInput {
+	readonly projectCwd: string;
+	readonly relativePath: string;
+	readonly id: string;
+}
+
+export interface ArtifactCommentDeleteResult {
+	readonly deleted: boolean;
+	readonly id: string;
+}
+
+export interface ArtifactCommentResolveInput {
+	readonly projectCwd: string;
+	readonly relativePath: string;
+	readonly id: string;
+	readonly resolved?: boolean;
+}
+
+export interface ArtifactCommentReanchorInput {
+	readonly projectCwd: string;
+	readonly relativePath: string;
+}
+
+export interface ArtifactCommentReanchorResult {
+	readonly comments: readonly ArtifactComment[];
+	readonly fileSha256?: string;
+	readonly reanchoredCount: number;
+	readonly outdatedCount: number;
 }
 
 // --- types-resource-truth.ts ---

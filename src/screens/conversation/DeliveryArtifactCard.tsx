@@ -1,214 +1,283 @@
-import { Text, View } from "nsh";
+import { Clipboard, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import type { ChatMessage } from "../../client";
+import type { DeliverableKind } from "../../client/protocol.generated";
 import { language } from "../../i18n";
+import { ContextMenu, UiIcon, type ContextMenuItemSpec } from "../../primitives";
 import { palette, RADIUS, surfaceProps, type SemanticChipTone } from "../../theme";
+import { openLocalAttachment } from "./files";
+import {
+  beautifyDeliverableTitle,
+  DEFAULT_VISIBLE_DELIVERABLES,
+  extractDeliveryArtifacts,
+  type DeliveryArtifactItem,
+  type DeliveryArtifactKind,
+  type DeliveryOpenMode,
+} from "./turn-deliverables";
 
-export type DeliveryArtifactKind = "report" | "script" | "image" | "data";
-export type DeliveryOpenMode = "preview" | "source";
+export {
+  beautifyDeliverableTitle,
+  DEFAULT_VISIBLE_DELIVERABLES,
+  extractDeliveryArtifacts,
+  type DeliveryArtifactItem,
+  type DeliveryArtifactKind,
+  type DeliveryOpenMode,
+};
 
-export interface DeliveryArtifactItem {
-  readonly id: string;
-  readonly name: string;
-  readonly path: string;
-  readonly resolvedPath: string;
-  readonly ext: string;
-  readonly kind: DeliveryArtifactKind;
+function lucideUri(paths: readonly string[], color: string): string {
+  const body = paths.map((d) => `<path d='${d}'/>`).join("");
+  const svg =
+    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' ` +
+    `stroke='${color}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>` +
+    `${body}</svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-const DELIVERABLE_PATH_RE =
-  /(?<![A-Za-z0-9_:/.-])((?:\.{0,2}\/)?(?:[A-Za-z0-9_\-]+\/)+[A-Za-z0-9_.\-]+\.(md|html|pdf|R|r|py|sh|nf|png|svg|jpg|jpeg|tsv|csv|json))(?![A-Za-z0-9_.\-])/g;
+const IMAGE_ICON_PATHS = [
+  "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z",
+  "M9 9a2 2 0 1 0 0 .01",
+  "m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21",
+] as const;
 
-function classifyArtifactKind(ext: string): DeliveryArtifactKind {
-  const lower = ext.toLowerCase();
-  if (lower === "md" || lower === "html" || lower === "pdf") return "report";
-  if (lower === "r" || lower === "py" || lower === "sh" || lower === "nf") return "script";
-  if (lower === "png" || lower === "svg" || lower === "jpg" || lower === "jpeg") return "image";
+const TABLE_ICON_PATHS = [
+  "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5Z",
+  "M3 9h18",
+  "M3 15h18",
+  "M9 3v18",
+] as const;
+
+const CODE_ICON_PATHS = [
+  "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
+  "M14 2v4a2 2 0 0 0 2 2h4",
+  "m10 13-2 2 2 2",
+  "m14 17 2-2-2-2",
+] as const;
+
+const DATA_ICON_PATHS = [
+  "M12 3c4.97 0 9 1.34 9 3s-4.03 3-9 3-9-1.34-9-3 4.03-3 9-3Z",
+  "M3 6v12c0 1.66 4.03 3 9 3s9-1.34 9-3V6",
+  "M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3",
+] as const;
+
+function resolveCanonicalKind(item: DeliveryArtifactItem): DeliverableKind {
+  if (item.deliverableKind) return item.deliverableKind;
+  if (item.kind === "report") return "document";
+  if (item.kind === "image") return "figure";
+  if (item.kind === "script") return "script";
   return "data";
 }
 
-function resolveArtifactPath(rawPath: string, cwd?: string): string {
-  if (rawPath.startsWith("/") || !cwd) return rawPath;
-  const cleanRel = rawPath.replace(/^\.\//, "");
-  return `${cwd.replace(/\/$/, "")}/${cleanRel}`;
-}
-
-/** Extract unique deliverable artifacts (reports, scripts, plots, data tables) from an assistant message. */
-export function extractDeliveryArtifacts(
-  message: Pick<ChatMessage, "role" | "content">,
-  cwd?: string,
-  maxItems = 4,
-): DeliveryArtifactItem[] {
-  if (message.role !== "assistant" || !message.content) return [];
-  // Strip fenced code blocks so code examples aren't misread as delivered files
-  const cleaned = message.content.replace(/```[\s\S]*?```/g, " ");
-  const seen = new Set<string>();
-  const items: DeliveryArtifactItem[] = [];
-
-  for (const m of cleaned.matchAll(DELIVERABLE_PATH_RE)) {
-    const rawPath = m[1]?.trim();
-    const ext = m[2]?.trim();
-    if (!rawPath || !ext || rawPath.startsWith("http")) continue;
-    const key = rawPath.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const name = rawPath.split("/").pop() || rawPath;
-    items.push({
-      id: `artifact:${rawPath}`,
-      name,
-      path: rawPath,
-      resolvedPath: resolveArtifactPath(rawPath, cwd),
-      ext: ext.toUpperCase(),
-      kind: classifyArtifactKind(ext),
-    });
-    if (items.length >= maxItems) break;
-  }
-
-  return items;
-}
-
-function artifactTone(kind: DeliveryArtifactKind): SemanticChipTone {
+function artifactTone(kind: DeliverableKind): SemanticChipTone {
   const p = palette();
-  if (kind === "report") return p.chips.note;
-  if (kind === "script") return p.chips.script;
-  if (kind === "image") return p.chips.paper;
+  if (kind === "document" || kind === "report") return p.chips.note;
+  if (kind === "figure") return p.chips.paper;
+  if (kind === "script" || kind === "notebook") return p.chips.script;
   return { bg: p.surfaceSubtle, fg: p.inkMuted };
 }
 
-function artifactKindLabel(kind: DeliveryArtifactKind, zh: boolean): string {
-  const labels: Record<DeliveryArtifactKind, [string, string]> = {
-    report: ["报告", "Report"],
-    script: ["脚本", "Script"],
-    image: ["图表", "Figure"],
-    data: ["数据表", "Data"],
-  };
-  return zh ? labels[kind][0] : labels[kind][1];
+function artifactIconUri(kind: DeliverableKind, color: string): string | undefined {
+  if (kind === "figure") return lucideUri(IMAGE_ICON_PATHS, color);
+  if (kind === "table") return lucideUri(TABLE_ICON_PATHS, color);
+  if (kind === "script" || kind === "notebook") return lucideUri(CODE_ICON_PATHS, color);
+  if (kind === "data") return lucideUri(DATA_ICON_PATHS, color);
+  return undefined;
+}
+
+const KIND_LABELS: Record<DeliverableKind, readonly [string, string]> = {
+  document: ["文档", "Document"],
+  report: ["报告", "Report"],
+  figure: ["图表", "Figure"],
+  table: ["表格", "Table"],
+  notebook: ["笔记本", "Notebook"],
+  data: ["数据", "Data"],
+  script: ["脚本", "Script"],
+  other: ["文件", "File"],
+};
+
+export function formatDeliverableSubtitle(item: DeliveryArtifactItem, zh: boolean): string {
+  const kind = resolveCanonicalKind(item);
+  const label = zh ? KIND_LABELS[kind][0] : KIND_LABELS[kind][1];
+  const parts = [label];
+  if (item.ext) parts.push(item.ext.toUpperCase());
+  if (item.primary === true) parts.push(zh ? "主交付" : "Primary");
+  if (item.exists === false) parts.push(zh ? "未找到" : "Missing");
+  return parts.join(" · ");
 }
 
 export interface DeliveryArtifactCardProps {
   readonly artifacts: readonly DeliveryArtifactItem[];
   readonly messageId: string;
+  /** Maximum cards displayed before collapsing into an expand row (default 3). */
+  readonly maxVisible?: number;
+  /** Set false to always show all cards without the overflow toggle. */
+  readonly collapsible?: boolean;
   readonly onOpenArtifact?: (artifact: DeliveryArtifactItem, mode: DeliveryOpenMode) => void;
 }
 
-/** ClawsGO-style horizontal serif deliverable card strip for opening reports/scripts/figures in the right rail. */
+/**
+ * Claude Desktop / Antigravity-inspired minimal rounded deliverable document card list.
+ * Single-click opens the artifact preview; right-click copies relative path or opens externally.
+ */
 export function DeliveryArtifactCard(props: DeliveryArtifactCardProps) {
+  const expandedMap = signal<Record<string, boolean>>({});
   const zh = () => language() === "zh";
+  const maxVisible = () => props.maxVisible ?? DEFAULT_VISIBLE_DELIVERABLES;
+  const isExpanded = () => Boolean(expandedMap()[props.messageId]);
+  const hasOverflow = () => props.collapsible !== false && props.artifacts.length > maxVisible();
+  const visibleArtifacts = () =>
+    hasOverflow() && !isExpanded() ? props.artifacts.slice(0, maxVisible()) : props.artifacts;
+  const hiddenCount = () => Math.max(0, props.artifacts.length - maxVisible());
+
+  const toggleExpanded = () => {
+    const key = props.messageId;
+    expandedMap.set({ ...expandedMap(), [key]: !expandedMap()[key] });
+  };
+
+  const buildMenuGroups = (item: DeliveryArtifactItem): readonly (readonly ContextMenuItemSpec[])[] => {
+    const relPath = item.relativePath || item.path;
+    return [
+      [
+        {
+          id: "open-preview",
+          label: zh() ? "打开预览" : "Open preview",
+          onSelect: () => props.onOpenArtifact?.(item, "preview"),
+        },
+      ],
+      [
+        {
+          id: "copy-relative-path",
+          label: zh() ? "复制相对路径" : "Copy relative path",
+          onSelect: () => {
+            void Clipboard.writeText(relPath).catch(() => {});
+          },
+        },
+        {
+          id: "open-external",
+          label: zh() ? "用系统默认应用打开" : "Open with default app",
+          onSelect: () => {
+            void openLocalAttachment(item.resolvedPath);
+          },
+        },
+      ],
+    ];
+  };
 
   return (
     <If when={props.artifacts.length > 0}>
       <View
         testID={`delivery-artifacts-${props.messageId}`}
-        style={{ gap: 6, paddingTop: 2 }}
+        style={{ gap: 6, paddingTop: 4 }}
       >
-        <Each of={props.artifacts} key={(item) => item.id}>
+        <Each of={visibleArtifacts()} key={(item) => item.id}>
           {(item) => {
-            const tone = () => artifactTone(item().kind);
-            const hasSourceToggle = () => item().kind !== "image" && item().ext !== "PDF";
+            const cKind = () => resolveCanonicalKind(item());
+            const tone = () => artifactTone(cKind());
+            const title = () => beautifyDeliverableTitle(item().name, item().title);
+            const subtitle = () => formatDeliverableSubtitle(item(), zh());
+            const customIcon = () => artifactIconUri(cKind(), tone().fg);
             return (
-              <View
-                testID={`delivery-card-${item().id}`}
-                style={{
-                  ...surfaceProps("card"),
-                  borderRadius: RADIUS.overlay,
-                  borderWidth: 1,
-                  borderColor: palette().border,
-                  paddingHorizontal: 12,
-                  paddingVertical: 9,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 10,
-                }}
-              >
-                <Button
-                  testID={`delivery-card-open-${item().id}`}
-                  onPress={() => props.onOpenArtifact?.(item(), "preview")}
-                  style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 }}
-                >
-                  <View
-                    style={{
-                      paddingHorizontal: 7,
-                      paddingVertical: 3,
-                      borderRadius: RADIUS.tag,
-                      backgroundColor: tone().bg,
-                      flexShrink: 0,
-                    }}
-                  >
-                    <Text style={{ fontSize: 10, fontWeight: "600", color: tone().fg }}>
-                      {artifactKindLabel(item().kind, zh())}
-                    </Text>
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                    <Text
-                      style={{
-                        fontSize: 14,
-                        fontWeight: "600",
-                        fontFamily: "Georgia",
-                        color: palette().ink,
-                        numberOfLines: 1,
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {item().name}
-                    </Text>
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        color: palette().inkSubtle,
-                        numberOfLines: 1,
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {item().path}
-                    </Text>
-                  </View>
-                </Button>
-
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+              <ContextMenu
+                testID={`delivery-card-menu-${item().id}`}
+                groups={buildMenuGroups(item())}
+                trigger={
                   <Button
-                    testID={`delivery-card-preview-${item().id}`}
+                    testID={`delivery-card-${item().id}`}
+                    accessibilityLabel={`${title()} ${subtitle()}`}
                     onPress={() => props.onOpenArtifact?.(item(), "preview")}
                     style={{
-                      height: 24,
-                      paddingHorizontal: 8,
-                      borderRadius: RADIUS.control,
+                      ...surfaceProps("card"),
+                      width: "100%",
+                      borderRadius: 12,
                       borderWidth: 1,
                       borderColor: palette().border,
-                      backgroundColor: palette().surfaceSubtle,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      flexDirection: "row",
                       alignItems: "center",
-                      justifyContent: "center",
+                      gap: 11,
+                    }}
+                    hoverStyle={{
+                      backgroundColor: palette().surfaceSubtle,
+                      borderColor: palette().borderStrong,
+                    }}
+                    activeStyle={{
+                      backgroundColor: palette().surfaceHover,
                     }}
                   >
-                    <Text style={{ fontSize: 11, fontWeight: "500", color: palette().primary }}>
-                      {zh() ? "预览" : "Preview"}
-                    </Text>
-                  </Button>
-                  <If when={hasSourceToggle()}>
-                    <Button
-                      testID={`delivery-card-source-${item().id}`}
-                      onPress={() => props.onOpenArtifact?.(item(), "source")}
+                    <View
                       style={{
-                        height: 24,
-                        paddingHorizontal: 8,
+                        width: 32,
+                        height: 32,
                         borderRadius: RADIUS.control,
-                        borderWidth: 1,
-                        borderColor: palette().border,
-                        backgroundColor: "transparent",
+                        backgroundColor: tone().bg,
                         alignItems: "center",
                         justifyContent: "center",
+                        flexShrink: 0,
                       }}
                     >
-                      <Text style={{ fontSize: 11, color: palette().inkMuted }}>
-                        {zh() ? "源码" : "Source"}
+                      <UiIcon
+                        testID={`delivery-card-icon-${item().id}`}
+                        name="file-text"
+                        iconUri={customIcon()}
+                        size={16}
+                        color={tone().fg}
+                        strokeWidth={1.6}
+                      />
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                      <Text
+                        testID={`delivery-card-title-${item().id}`}
+                        style={{
+                          fontSize: 13.5,
+                          fontWeight: "600",
+                          color: palette().ink,
+                          numberOfLines: 1,
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {title()}
                       </Text>
-                    </Button>
-                  </If>
-                </View>
-              </View>
+                      <Text
+                        testID={`delivery-card-subtitle-${item().id}`}
+                        style={{
+                          fontSize: 11.5,
+                          color: palette().inkSubtle,
+                          numberOfLines: 1,
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {subtitle()}
+                      </Text>
+                    </View>
+                  </Button>
+                }
+              />
             );
           }}
         </Each>
+
+        <If when={hasOverflow()}>
+          <Button
+            testID={`delivery-artifacts-toggle-${props.messageId}`}
+            onPress={toggleExpanded}
+            style={{
+              alignSelf: "flex-start",
+              paddingHorizontal: 6,
+              paddingVertical: 3,
+              borderRadius: RADIUS.tag,
+            }}
+            hoverStyle={{ backgroundColor: palette().surfaceSubtle }}
+          >
+            <Text style={{ fontSize: 11.5, color: palette().inkMuted }}>
+              {isExpanded()
+                ? zh()
+                  ? "收起 ▴"
+                  : "Collapse ▴"
+                : zh()
+                  ? `展开其余 ${hiddenCount()} 个交付文件 ▾`
+                  : `Show ${hiddenCount()} more deliverables ▾`}
+            </Text>
+          </Button>
+        </If>
       </View>
     </If>
   );
