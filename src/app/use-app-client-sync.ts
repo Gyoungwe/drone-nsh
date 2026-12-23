@@ -329,6 +329,7 @@ export function createAppClientSync(state: DroneAppState) {
         },
         refreshWorkspaceFiles,
         refreshSessionContext,
+        refreshMemoryProposals,
       });
     } catch (err) {
       if (seq !== connectSeq) return;

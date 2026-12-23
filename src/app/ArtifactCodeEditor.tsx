@@ -150,6 +150,8 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
       saving.set(false);
       saveError.set(null);
       savedFlash.set(false);
+      openCommentLine.set(null);
+      inlineCommentBody.set("");
       return;
     }
     // Same file updated externally (e.g. parent echoing saved content): preserve unsaved mid-save edits.
@@ -198,10 +200,12 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
     });
   });
 
+  const maxLine0 = () => Math.max(0, draft().split("\n").length - 1);
+
   effect(() => {
     const line1 = props.activeCommentLine;
     if (typeof line1 === "number" && line1 > 0) {
-      openCommentLine.set(line1 - 1);
+      openCommentLine.set(Math.min(maxLine0(), line1 - 1));
     }
   });
 
@@ -209,9 +213,10 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
 
   const commentsByLine0 = (): Map<number, ArtifactComment[]> => {
     const map = new Map<number, ArtifactComment[]>();
+    const limit = maxLine0();
     for (const c of activeComments()) {
       const line1 = c.anchor.startLine ?? 1;
-      const line0 = Math.max(0, line1 - 1);
+      const line0 = Math.min(limit, Math.max(0, line1 - 1));
       const list = map.get(line0) ?? [];
       list.push(c);
       map.set(line0, list);

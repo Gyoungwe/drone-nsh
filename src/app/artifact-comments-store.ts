@@ -1,11 +1,6 @@
 import { signal, untracked } from "nsh";
 import type { TextViewRange } from "nsh/base";
-import type {
-  ArtifactComment,
-  ArtifactCommentAnchor,
-  ArtifactCommentRef,
-  DroneClient,
-} from "../client";
+import type { ArtifactComment, ArtifactCommentAnchor, ArtifactCommentRef, DroneClient } from "../client";
 import { language } from "../i18n";
 import { isMethodMissingError } from "../client/resource-truth-utils";
 
@@ -48,6 +43,7 @@ export const pendingCommentJump = signal<CommentJumpTarget | null>(null);
 
 let directSubmitSeq = 0;
 let jumpSeq = 0;
+const consumedDirectSubmitSeqs = new Set<number>();
 
 export function setActiveCommentsRuntime(next: Partial<ActiveCommentsRuntime>): void {
   const prev = untracked(() => activeCommentsRuntime());
@@ -63,8 +59,11 @@ export function setActiveCommentsRuntime(next: Partial<ActiveCommentsRuntime>): 
 export function resolveRelativeArtifactPath(projectCwd: string, fullOrRelPath: string): string {
   const clean = fullOrRelPath.replaceAll("\\", "/").trim();
   const base = projectCwd.replaceAll("\\", "/").replace(/\/+$/, "");
-  if (base && clean.startsWith(`${base}/`)) {
-    return clean.slice(base.length + 1);
+  if (base) {
+    const isWin = /^[A-Za-z]:\//.test(base) && /^[A-Za-z]:\//.test(clean);
+    const cmpClean = isWin ? clean.toLowerCase() : clean;
+    const cmpBase = isWin ? base.toLowerCase() : base;
+    if (cmpClean.startsWith(`${cmpBase}/`)) return clean.slice(base.length + 1);
   }
   return clean.replace(/^\/+/, "") || clean;
 }
@@ -87,12 +86,8 @@ export function toArtifactCommentRef(comment: ArtifactComment): ArtifactCommentR
 }
 
 export function formatAnchorLabel(anchor: ArtifactCommentAnchor, zh = language() === "zh"): string {
-  if (anchor.kind === "page" && anchor.page != null) {
-    return zh ? `第 ${anchor.page} 页` : `Page ${anchor.page}`;
-  }
-  if (anchor.kind === "image") {
-    return zh ? "整图" : "Image";
-  }
+  if (anchor.kind === "page" && anchor.page != null) return zh ? `第 ${anchor.page} 页` : `Page ${anchor.page}`;
+  if (anchor.kind === "image") return zh ? "整图" : "Image";
   if (anchor.kind === "table_row") {
     if (anchor.startLine != null) {
       const end = anchor.endLine != null && anchor.endLine !== anchor.startLine ? `–${anchor.endLine}` : "";
@@ -111,13 +106,8 @@ export function formatAnchorLabel(anchor: ArtifactCommentAnchor, zh = language()
   return zh ? "全文" : "Document";
 }
 
-export function buildDefaultCommentSubmitPrompt(
-  refs: readonly ArtifactCommentRef[],
-  zh = language() === "zh",
-): string {
-  if (refs.length <= 1) {
-    return zh ? "请按以下产物批注修改对应位置" : "Please update the corresponding section based on this artifact comment.";
-  }
+export function buildDefaultCommentSubmitPrompt(refs: readonly ArtifactCommentRef[], zh = language() === "zh"): string {
+  if (refs.length <= 1) return zh ? "请按以下产物批注修改对应位置" : "Please update the corresponding section based on this artifact comment.";
   return zh ? "请按以下产物批注修改对应位置" : "Please update the corresponding sections based on the attached artifact comments.";
 }
 
@@ -164,6 +154,28 @@ export function removeStagedCommentRef(id: string): void {
 export function clearStagedCommentRefs(): void {
   stagedCommentRefs.set([]);
   stagedCommentSessionId.set(null);
+}
+
+export function getStagedCommentRefsForSession(sessionId?: string | null): readonly ArtifactCommentRef[] {
+  const scopedSid = stagedCommentSessionId();
+  if (scopedSid && sessionId && scopedSid !== sessionId) return [];
+  return stagedCommentRefs();
+}
+
+export function clearStagedCommentRefsForSession(sessionId?: string | null): void {
+  const scopedSid = untracked(() => stagedCommentSessionId());
+  if (scopedSid && sessionId && scopedSid !== sessionId) return;
+  clearStagedCommentRefs();
+}
+
+export function markDirectCommentSubmitConsumed(seq: number): boolean {
+  if (consumedDirectSubmitSeqs.has(seq)) return false;
+  consumedDirectSubmitSeqs.add(seq);
+  if (consumedDirectSubmitSeqs.size > 64) {
+    const oldest = consumedDirectSubmitSeqs.values().next().value;
+    if (oldest !== undefined) consumedDirectSubmitSeqs.delete(oldest);
+  }
+  return true;
 }
 
 export function clearStagedCommentRefsForSessionSwitch(nextSessionId: string): void {
@@ -213,14 +225,14 @@ export function buildTextViewSearchMatches(
     let range: TextViewRange | null = null;
 
     if (
-      typeof startOffset === "number" &&
-      typeof endOffset === "number" &&
-      startOffset >= 0 &&
-      endOffset > startOffset &&
-      endOffset <= plainText.length
+      Number.isInteger(startOffset) &&
+      Number.isInteger(endOffset) &&
+      startOffset! >= 0 &&
+      endOffset! > startOffset! &&
+      endOffset! <= plainText.length
     ) {
       if (!exact || plainText.slice(startOffset, endOffset) === exact) {
-        range = { start: startOffset, end: endOffset };
+        range = { start: startOffset!, end: endOffset! };
       }
     }
 
@@ -262,6 +274,10 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
   const loading = signal(false);
   const error = signal<string | null>(null);
   let loadGen = 0;
+  let loadedScopeKey = "";
+  const scopeKeyOf = (cwd: string, rel: string) => `${cwd}\0${rel}`;
+  const isSameScope = (client: DroneClient | null, cwd: string, rel: string) =>
+    opts.client() === client && opts.projectCwd() === cwd && opts.relativePath() === rel;
 
   const activeComments = () => comments().filter((c) => c.status !== "outdated");
   const draftComments = () => comments().filter((c) => c.status === "draft");
@@ -272,15 +288,20 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
     const cwd = opts.projectCwd();
     const client = opts.client();
     const gen = ++loadGen;
-    if (!rel) { comments.set([]); return; }
-    if (!client?.comments || !cwd) return;
+    const key = scopeKeyOf(cwd, rel);
+    if (key !== loadedScopeKey) {
+      loadedScopeKey = key;
+      comments.set([]);
+      error.set(null);
+    }
+    if (!rel || !client?.comments || !cwd) { loading.set(false); return; }
     loading.set(true);
     error.set(null);
     try {
       const list = await client.comments.list({ projectCwd: cwd, relativePath: rel, reanchor });
-      if (gen === loadGen) comments.set(list);
+      if (gen === loadGen && isSameScope(client, cwd, rel)) comments.set(list);
     } catch (err) {
-      if (gen === loadGen && !isMethodMissingError(err)) {
+      if (gen === loadGen && isSameScope(client, cwd, rel) && !isMethodMissingError(err)) {
         error.set(err instanceof Error ? err.message : String(err));
       }
     } finally {
@@ -304,6 +325,7 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
     const saved: ArtifactComment = client?.comments && cwd
       ? await client.comments.save({ id: input.id, projectCwd: cwd, relativePath: rel, sessionId: sid, anchor: input.anchor, body, status: input.status ?? "draft" })
       : { id: input.id ?? `cmt-${now}-${Math.random().toString(36).slice(2, 7)}`, projectCwd: cwd || ".", relativePath: rel, sessionId: sid, anchor: input.anchor, body, status: input.status ?? "draft", createdAt: now, updatedAt: now };
+    if (!isSameScope(client, cwd, rel)) return saved;
     const prev = comments();
     const idx = prev.findIndex((c) => c.id === saved.id);
     comments.set(idx >= 0 ? prev.map((c, i) => (i === idx ? saved : c)) : [...prev, saved]);
@@ -333,7 +355,7 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
       const updated = await client.comments
         .resolve({ projectCwd: cwd, relativePath: rel, id, resolved })
         .catch(() => null);
-      if (updated) {
+      if (updated && isSameScope(client, cwd, rel)) {
         comments.set(comments().map((c) => (c.id === id ? updated : c)));
       }
     }
@@ -344,8 +366,9 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
     const cwd = opts.projectCwd();
     const client = opts.client();
     if (!client?.comments || !cwd || !rel) return;
+    const gen = ++loadGen;
     const res = await client.comments.reanchor({ projectCwd: cwd, relativePath: rel }).catch(() => null);
-    if (res) comments.set(res.comments);
+    if (res && gen === loadGen && isSameScope(client, cwd, rel)) comments.set(res.comments);
   };
 
   const markSubmitted = (ids: readonly string[]) => {
@@ -356,18 +379,5 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
     );
   };
 
-  return {
-    comments,
-    loading,
-    error,
-    activeComments,
-    draftComments,
-    outdatedComments,
-    load,
-    saveComment,
-    deleteComment,
-    resolveComment,
-    reanchorComments,
-    markSubmitted,
-  };
+  return { comments, loading, error, activeComments, draftComments, outdatedComments, load, saveComment, deleteComment, resolveComment, reanchorComments, markSubmitted };
 }

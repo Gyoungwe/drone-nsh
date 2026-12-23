@@ -57,6 +57,7 @@ export function createMemoryInspectorSync(deps: MemoryInspectorSyncDeps) {
     projectCwd: string,
     scope: RecentAcceptedScope,
   ): Promise<void> => {
+    const seq = ++recentSeq;
     const listFn = activeClient.memory?.listRecentAccepted;
     if (!listFn) {
       recentAcceptedMemories.set([]);
@@ -72,7 +73,6 @@ export function createMemoryInspectorSync(deps: MemoryInspectorSyncDeps) {
       recentAcceptedMemories.set([]);
       return Promise.resolve();
     }
-    const seq = ++recentSeq;
     return listFn({
       sessionId: scope === "session" ? sid : undefined,
       projectCwd: cwd,
@@ -80,7 +80,16 @@ export function createMemoryInspectorSync(deps: MemoryInspectorSyncDeps) {
       limit: 6,
     })
       .then((list) => {
-        if (seq !== recentSeq || state.client() !== activeClient) return;
+        if (
+          seq !== recentSeq ||
+          state.client() !== activeClient ||
+          state.route() === "knowledge" ||
+          (targetSessionId()?.trim() || undefined) !== sid ||
+          (state.activeCwd().trim() || undefined) !== cwd ||
+          recentAcceptedScope() !== scope
+        ) {
+          return;
+        }
         recentAcceptedMemories.set(mapServerRecentAccepted(list));
       })
       .catch(() => {
@@ -101,6 +110,7 @@ export function createMemoryInspectorSync(deps: MemoryInspectorSyncDeps) {
     let effectiveScope = recentAcceptedScope();
     if (resetKey !== lastScopeResetKey) {
       lastScopeResetKey = resetKey;
+      recentSeq += 1;
       if (effectiveScope !== "session") {
         recentAcceptedScope.set("session");
         effectiveScope = "session";
@@ -108,11 +118,16 @@ export function createMemoryInspectorSync(deps: MemoryInspectorSyncDeps) {
       recentAcceptedMemories.set([]);
     }
 
-    if (conn !== "connected") return;
+    if (conn !== "connected") {
+      recentSeq += 1;
+      return;
+    }
     untracked(() => {
       void sync.refreshMemoryProposals(activeClient);
       if (route !== "knowledge") {
         void refreshRecentAccepted(activeClient, sid, cwd, effectiveScope);
+      } else {
+        recentSeq += 1;
       }
     });
   });

@@ -210,21 +210,27 @@ export function createWave2Linkage(deps: Wave2LinkageDeps) {
     deps.setInspectorOpen(true);
   };
 
-  const stageCommentsToComposer = (items: readonly (ArtifactComment | ArtifactCommentRef)[]) => {
+  const stageCommentsToComposer = (
+    items: readonly (ArtifactComment | ArtifactCommentRef)[],
+    sessionId?: string | null,
+  ) => {
     if (items.length === 0) return;
+    const targetSid = sessionId ?? deps.activeSessionId();
     const refs = items.map((item) => ("status" in item ? toArtifactCommentRef(item) : item));
-    stageCommentRefs(refs, deps.activeSessionId());
-    if (deps.activeSessionId()) deps.setRoute("conversation");
+    stageCommentRefs(refs, targetSid);
+    if (targetSid && targetSid === deps.activeSessionId()) deps.setRoute("conversation");
   };
 
   const submitCommentsToActiveSession = (
     items: readonly (ArtifactComment | ArtifactCommentRef)[],
     prompt?: string,
+    sessionId?: string | null,
   ) => {
     if (items.length === 0) return;
+    const targetSid = sessionId ?? deps.activeSessionId();
     const refs = items.map((item) => ("status" in item ? toArtifactCommentRef(item) : item));
-    requestDirectCommentSubmit(refs, { sessionId: deps.activeSessionId(), prompt });
-    if (deps.activeSessionId()) deps.setRoute("conversation");
+    requestDirectCommentSubmit(refs, { sessionId: targetSid, prompt });
+    if (targetSid && targetSid === deps.activeSessionId()) deps.setRoute("conversation");
   };
 
   return {

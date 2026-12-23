@@ -107,16 +107,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
             <Each of={commands()} key={item => item.name}>
               {item => {
                 const isSelected = () => commands()[clampedSlashIndex()]?.name === item().name;
-                const activeCommentRefs = () => {
-    if (home() || child()) return [];
-    const scopedSid = stagedCommentSessionId();
-    if (scopedSid && props.sessionId && scopedSid !== props.sessionId) return [];
-    return stagedCommentRefs();
-  };
-  const effectiveCanSubmit = () =>
-    canSubmit() || (!props.blocked && !isComposing() && activeCommentRefs().length > 0);
-  const showChipsRow = () => (props.mentions?.length ?? 0) > 0 || activeCommentRefs().length > 0;
-  return (
+                return (
                 <Button
                   testID={"slash-" + item().name}
                   onPress={() => item().run()}

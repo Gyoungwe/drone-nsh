@@ -1,6 +1,7 @@
 import { openUrl } from "nsh";
 
-const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/u;
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f\p{Cf}]/u;
+const UNSAFE_RELATIVE_CHAR_RE = /[\u0000-\u001f\u007f-\u009f\u00a0\ufffd\p{Cf}]/u;
 const EXPLICIT_HTTP_SCHEME_RE = /^https?:\/\//i;
 const URI_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 const ASCII_PUNCT_RE = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/;
@@ -34,22 +35,26 @@ export function safePreviewLinkUrl(rawUrl: string): string | null {
  * `figures/图1.png`, `README.md`), strictly blocking URI schemes, absolute paths, and `..` traversal.
  */
 export function safeWorkspaceRelativeLinkUrl(rawUrl: string): string | null {
-  if (typeof rawUrl !== "string" || CONTROL_CHAR_RE.test(rawUrl)) return null;
+  if (typeof rawUrl !== "string" || UNSAFE_RELATIVE_CHAR_RE.test(rawUrl)) return null;
   const trimmed = rawUrl.trim();
-  if (!trimmed || trimmed.startsWith("/") || trimmed.startsWith("\\") || trimmed.startsWith("#")) return null;
+  if (!trimmed || trimmed.startsWith("/") || trimmed.startsWith("\\") || trimmed.startsWith("#") || /^~(?:[\\/]|$)/.test(trimmed)) return null;
   if (URI_SCHEME_RE.test(trimmed) || /^[A-Za-z]:/.test(trimmed) || /[<>"\r\n]/.test(trimmed)) return null;
   const withoutFragment = trimmed.split(/[?#]/, 1)[0] ?? "";
   if (!withoutFragment) return null;
   let decoded = withoutFragment;
   if (/%[0-9A-Fa-f]{2}/.test(decoded)) {
-    try {
-      decoded = decodeURIComponent(decoded);
-    } catch {
-      return null;
-    }
+    try { decoded = decodeURIComponent(decoded); } catch { return null; }
   }
-  if (!decoded || CONTROL_CHAR_RE.test(decoded) || URI_SCHEME_RE.test(decoded)) return null;
-  if (decoded.startsWith("/") || decoded.startsWith("\\") || decoded.split(/[\\/]/).includes("..")) return null;
+  const checkDecoded = (val: string): boolean => {
+    if (!val || val !== val.trim() || UNSAFE_RELATIVE_CHAR_RE.test(val) || URI_SCHEME_RE.test(val)) return false;
+    if (val.startsWith("/") || val.startsWith("\\") || /^~(?:[\\/]|$)/.test(val)) return false;
+    if ((val.split(/[\\/]/, 1)[0] ?? "").includes(":")) return false;
+    return !val.split(/[\\/]/).includes("..");
+  };
+  if (!checkDecoded(decoded)) return null;
+  if (/%[0-9A-Fa-f]{2}/.test(decoded)) {
+    try { if (!checkDecoded(decodeURIComponent(decoded))) return null; } catch { return null; }
+  }
   return trimmed;
 }
 

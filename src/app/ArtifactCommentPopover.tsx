@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ArtifactComment, ArtifactCommentAnchor } from "../client";
 import { language } from "../i18n";
@@ -93,6 +93,16 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
   const outdatedList = () => props.comments.filter((c) => c.status === "outdated");
   const hasComposer = () => props.pendingAnchor !== null || props.editingComment != null;
   const composerAnchor = (): ArtifactCommentAnchor | null => props.pendingAnchor ?? props.editingComment?.anchor ?? null;
+  let lastComposerKey = "";
+  effect(() => {
+    const edit = props.editingComment;
+    const anchor = props.pendingAnchor;
+    const key = edit ? `edit:${edit.id}` : anchor ? `new:${anchor.kind}:${anchor.startLine ?? ""}:${anchor.startOffset ?? ""}:${anchor.page ?? ""}:${anchor.exact ?? ""}` : "";
+    if (key !== lastComposerKey) {
+      lastComposerKey = key;
+      bodyDraft.set(edit?.body ?? "");
+    }
+  });
 
   const handleSave = async () => {
     const anchor = composerAnchor();

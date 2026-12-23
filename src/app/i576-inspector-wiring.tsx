@@ -107,8 +107,8 @@ export function renderWiredArtifactPreviewSlot(opts: {
           toastDescription: artifact.title,
         })
       }
-      onSubmitComments={(items) => linkage.submitCommentsToActiveSession(items)}
-      onStageComments={(items) => linkage.stageCommentsToComposer(items)}
+      onSubmitComments={(items) => linkage.submitCommentsToActiveSession(items, undefined, sessionId)}
+      onStageComments={(items) => linkage.stageCommentsToComposer(items, sessionId)}
     />
   );
 }

@@ -139,9 +139,13 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
     if (!target || target.seq <= lastJumpSeq) return;
     const rel = relativePath();
     if (target.relativePath !== rel && !props.artifact.path.endsWith(target.relativePath)) return;
-    lastJumpSeq = target.seq;
     const hit = commentsStore.comments().find((c) => c.id === target.commentId);
-    if (hit) handleJumpToComment(hit);
+    if (hit) { lastJumpSeq = target.seq; handleJumpToComment(hit); return; }
+    if (!commentsStore.loading()) {
+      lastJumpSeq = target.seq;
+      if (target.anchor.startLine != null) activeCodeLine.set(target.anchor.startLine);
+      else if (fmt().kind === "pdf" && target.anchor.page != null) pdfPage.set(target.anchor.page);
+    }
   });
 
   const badgeText = (): string => {
@@ -169,16 +173,19 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   };
 
   const handleOpenExternal = () => {
-    if (props.artifact.path) void openLocalAttachment(props.artifact.path);
+    if (props.artifact.path) void openLocalAttachment(props.artifact.path, { activeCwd: effectiveCwd() });
   };
 
   const openSelectionComment = (sel: MarkdownSelectionDraft) => {
     const exact = sel.text.trim();
     if (!exact) return;
     const plain = markdownPlainText();
-    const prefix = sel.start !== undefined && sel.start > 0 ? plain.slice(Math.max(0, sel.start - 24), sel.start) : undefined;
-    const suffix = sel.end !== undefined ? plain.slice(sel.end, sel.end + 24) : undefined;
-    pendingAnchor.set({ kind: "quote", exact, startOffset: sel.start, endOffset: sel.end, prefix, suffix });
+    const lead = sel.text.indexOf(exact);
+    const startOffset = sel.start !== undefined && lead >= 0 ? sel.start + lead : sel.start;
+    const endOffset = startOffset !== undefined ? startOffset + exact.length : sel.end;
+    const prefix = startOffset !== undefined && startOffset > 0 ? plain.slice(Math.max(0, startOffset - 24), startOffset) : undefined;
+    const suffix = endOffset !== undefined ? plain.slice(endOffset, endOffset + 24) : undefined;
+    pendingAnchor.set({ kind: "quote", exact, startOffset, endOffset, prefix, suffix });
     mdSelection.set(null);
   };
 
@@ -320,7 +327,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
               if (props.onStageComments) props.onStageComments([c]);
               else stageCommentRefs([toArtifactCommentRef(c)], effectiveSessionId());
             }}
-            onSave={props.onSaveFile && props.artifact.path ? (next) => props.onSaveFile?.(props.artifact.path, next) : undefined}
+            onSave={props.onSaveFile && props.artifact.path ? async (next) => { await props.onSaveFile?.(props.artifact.path, next); await commentsStore.reanchorComments(); } : undefined}
           />
         </View>
       </If>
@@ -331,10 +338,8 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
 
       <If when={isContentReady() && fmt().kind === "pdf"}>
         <ArtifactPdfPreview
-          path={props.artifact.path}
-          title={props.artifact.title}
-          maxHeight={previewMaxHeight()}
-          onOpenExternal={handleOpenExternal}
+          path={props.artifact.path} title={props.artifact.title} maxHeight={previewMaxHeight()}
+          targetPage={pdfPage()} onOpenExternal={handleOpenExternal}
           onPageStateChange={(page, count) => { pdfPage.set(page); pdfPageCount.set(count); }}
         />
       </If>

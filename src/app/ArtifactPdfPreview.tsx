@@ -37,6 +37,7 @@ export interface ArtifactPdfPreviewProps {
   readonly path: string;
   readonly title: string;
   readonly maxHeight: number;
+  readonly targetPage?: number;
   readonly onOpenExternal: () => void;
   readonly onPageStateChange?: (page: number, pageCount: number) => void;
 }
@@ -57,6 +58,14 @@ export function ArtifactPdfPreview(props: ArtifactPdfPreviewProps) {
     pdfPageSrc.set(null);
     pdfError.set(null);
     props.onPageStateChange?.(1, 0);
+  });
+
+  effect(() => {
+    const req = props.targetPage;
+    if (typeof req !== "number" || !Number.isInteger(req) || req < 1) return;
+    const count = pdfPageCount();
+    const clamped = count > 0 ? Math.min(req, count) : req;
+    if (pdfPage() !== clamped) pdfPage.set(clamped);
   });
 
   effect(() => {

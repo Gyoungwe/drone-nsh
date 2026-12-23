@@ -252,4 +252,76 @@ describe("I576-N1 inline chips, image tilde support, doc-preview links, and copy
     ).toBe(true);
     droneToast.resetForTests();
   });
+
+  test("security counterexamples: blocks encoded/bidi/UNC/double-encoded bypasses, preserves Windows folders, and blocks cross-project fallback", () => {
+    // 1) doc-preview: encoded space, bidi/zero-width, null-entity, tilde, double-encoded traversal
+    for (const bad of [
+      "%20javascript%3aalert(1)",
+      "%20file:///etc/passwd",
+      "%20../secret.md",
+      "~/.ssh/id_rsa",
+      "reports/%252e%252e/secret.md",
+      "\u200bjavascript:alert(1)",
+      "\u202ejavascript:alert(1)",
+    ]) {
+      expect(safeWorkspaceRelativeLinkUrl(bad)).toBeNull();
+    }
+    for (const payload of [
+      "[x](java&#0;script:alert(1))",
+      "[x](\u200bjavascript:alert(1))",
+      "[x](\u202ejavascript:alert(1))",
+      "[x](java&nbsp;script:alert(1))",
+      "[x](%20javascript%3aalert(1))",
+    ]) {
+      const cleaned = sanitizeBotDocPreviewMarkdown(payload);
+      expect(cleaned).not.toContain("](");
+    }
+
+    // 2) artifact-path-resolver: multi-slash file://, UNC, percent-encoded schemes, bidi
+    for (const bad of [
+      "file:////evil.com/share/a.txt",
+      "file:///%5c%5cevil.com%5cshare/a.txt",
+      "file:///proj/%252e%252e/secret.txt",
+      "\\\\evil.com\\share\\a.txt",
+      "reports/\u202eevil.md",
+    ]) {
+      expect(resolveReadableArtifactPath(bad, { activeCwd: "/proj" }).ok).toBe(false);
+    }
+    expect(isAbsoluteOrTildeLocalPath("\\\\evil.com\\share\\a.txt")).toBe(false);
+
+    const dummyOpts = {
+      sessionId: "s1",
+      sessionCwd: "/proj",
+      activeCwd: "/proj",
+      openExternalUrl: () => {},
+      openLocalArtifact: () => {},
+    };
+    for (const badLink of [
+      "%66%69%6c%65%3a%2f%2f%2fetc%2fpasswd",
+      "%6a%61%76%61%73%63%72%69%70%74%3aalert(1)",
+      "%20../secret.txt",
+      "\\\\evil.com\\share\\a.txt",
+      "%5c%5cevil.com%5cshare\\a.txt",
+      "\u200bjavascript:alert(1)",
+    ]) {
+      expect(dispatchConversationLink(badLink, dummyOpts)).toBe("blocked");
+    }
+
+    // 3) Windows path containing parentheses/punctuation is not corrupted by POSIX shell unescaping
+    const winParen = resolveReadableArtifactPath("C:\\Users\\alice\\(draft)\\report.md");
+    expect(winParen.ok).toBe(true);
+    expect(winParen.path).toBe("C:\\Users\\alice\\(draft)\\report.md");
+
+    // 4) Disjoint projects never fall back from sessionCwd to activeCwd
+    const disjoint = resolveReadableArtifactPath("README.md", {
+      sessionCwd: "/work/project-A",
+      activeCwd: "/work/project-B",
+    });
+    expect(disjoint.ok).toBe(true);
+    expect(disjoint.candidates).toEqual(["/work/project-A/README.md"]);
+
+    // 5) InlineEntityChips rejects schemes and bidi chars
+    expect(inlineEntityFromCustomNode({ name: "workspace_path", text: "javascript:foo.md", attributes: { "1": "javascript:foo.md" } })).toBeNull();
+    expect(inlineEntityFromCustomNode({ name: "workspace_path", text: "reports/\u202eevil.md", attributes: { "1": "reports/\u202eevil.md" } })).toBeNull();
+  });
 });

@@ -152,8 +152,9 @@ function isTempPath(rawPath: string, isRelative: boolean): boolean {
 
 function isSafeCandidatePath(raw: string): boolean {
   if (!raw || raw.length > 512 || UNSAFE_PATH_RE.test(raw) || GLOB_CHAR_RE.test(raw)) return false;
+  if (raw.startsWith("//") || raw.startsWith("\\\\")) return false;
   if (raw.includes("://") || (URI_SCHEME_RE.test(raw) && !WIN_DRIVE_RE.test(raw))) return false;
-  return isRootedPath(raw) || !raw.replace(/\\/g, "/").split("/").includes("..");
+  return !raw.replace(/\\/g, "/").split("/").includes("..");
 }
 
 function buildItem(
@@ -257,7 +258,21 @@ function dedupeAndSort(items: readonly DeliveryArtifactItem[], cwd?: string): De
     const key = canonicalDedupeKey(item.resolvedPath || item.path, cwd);
     const prev = byKey.get(key);
     const rank = SOURCE_RANK.get(item.source ?? "content_fallback") ?? 2;
-    if (prev && rank >= (SOURCE_RANK.get(prev.item.source ?? "content_fallback") ?? 2)) continue;
+    const prevRank = prev ? (SOURCE_RANK.get(prev.item.source ?? "content_fallback") ?? 2) : 99;
+    if (prev && rank > prevRank) continue;
+    if (prev && rank === prevRank) {
+      byKey.set(key, {
+        item: {
+          ...prev.item,
+          primary: prev.item.primary === true || item.primary === true ? true : prev.item.primary,
+          description: prev.item.description ?? item.description,
+          bytes: prev.item.bytes ?? item.bytes,
+          exists: prev.item.exists ?? item.exists,
+        },
+        order: prev.order,
+      });
+      continue;
+    }
     byKey.set(key, { item, order: i });
   }
   return [...byKey.values()]

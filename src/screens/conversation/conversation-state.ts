@@ -6,7 +6,7 @@ import {
 } from "../../app/artifact-comments-store";
 import { isOptimisticSessionId } from "../../app/optimistic-session";
 import type { MentionReference } from "../../app/use-global-asset-index";
-import type { ChatMessage, ContextUsageSnapshot, SessionSummary, SlashCommandInfo, SubagentHandoffSnapshot } from "../../client";
+import type { ArtifactCommentRef, ChatMessage, ContextUsageSnapshot, SessionSummary, SlashCommandInfo, SubagentHandoffSnapshot } from "../../client";
 import { DEFAULT_CONTEXT_WINDOW, resolveModelContextWindow, withContextWindow } from "../../client/model-options";
 import type { AttachmentChipItem } from "./ConversationComposer";
 import { type ConversationScreenProps, isActiveHandoff } from "./conversation-screen-types";
@@ -47,7 +47,7 @@ export function createConversationState(props: ConversationScreenProps) {
   const files = useFiles(props, (value) => errorMessage.set(value));
   const { attachments } = files;
   const awayFromBottom = signal(false);
-  const failedPrompt = signal<{ text: string; attachments: readonly AttachmentChipItem[] } | null>(
+  const failedPrompt = signal<{ text: string; attachments: readonly AttachmentChipItem[]; commentRefs?: readonly ArtifactCommentRef[] } | null>(
     null,
   );
   const copiedMessageId = signal<string | null>(null);
@@ -91,7 +91,7 @@ export function createConversationState(props: ConversationScreenProps) {
     },
     stageStartedAt: null as number | null,
     pendingConnectStage: false,
-    lastSentPrompt: null as { text: string; attachments: readonly AttachmentChipItem[] } | null,
+    lastSentPrompt: null as { text: string; attachments: readonly AttachmentChipItem[]; commentRefs?: readonly ArtifactCommentRef[] } | null,
     suppressAutoDequeue: false,
     streamTerminated: false,
     terminatedMessageId: null as string | null,

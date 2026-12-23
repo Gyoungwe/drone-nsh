@@ -11,7 +11,9 @@ import {
   resetSessionRecentArtifacts,
   sessionRecentArtifactsFor,
 } from "./i576-inspector-wiring";
-import { mapServerRecentAccepted } from "./memory-inspector-sync";
+import { createMemoryInspectorSync, mapServerRecentAccepted } from "./memory-inspector-sync";
+import { mergeSessionMessages } from "./session-message-lru";
+import { computeTurnDeliverablesByMessageId } from "../screens/conversation/turn-deliverables";
 
 describe("I576 batch thin wirings", () => {
   test("forwards stream_delta.deliverables through StreamDeltaBatcher onto assistant message tail", () => {
@@ -164,5 +166,107 @@ describe("I576 batch thin wirings", () => {
     expect(calls.length).toBe(1);
     expect((calls[0]!.opts as { expectedSessionId?: string }).expectedSessionId).toBe("sess-A");
     expect(inspector.getSessionAcceptedIds("sess-A")).toContain("m-created");
+  });
+
+  test("guards memory-inspector-sync against late listRecentAccepted overwrite and cross-session error leaks", async () => {
+    let resolveSlowA!: (rows: RecentAcceptedMemory[]) => void;
+    let rejectProposalA!: (err: Error) => void;
+    const fakeClient = {
+      ...createMockFixtureDriver(),
+      memory: {
+        list: async () => [],
+        upsert: async (x: any) => ({ ...x, id: "m1", updatedAt: 1 }),
+        remove: async () => {},
+        listProposals: async () => [],
+        listRecentAccepted: () => new Promise<RecentAcceptedMemory[]>((res) => { resolveSlowA = res; }),
+        resolveProposal: () => new Promise((_, rej) => { rejectProposalA = rej; }),
+      },
+    } as unknown as DroneClient;
+
+    const state: any = {
+      client: signal(fakeClient),
+      connectionState: signal("connected"),
+      activeSessionId: signal<string | null>("sess-A"),
+      focusedSessionId: signal<string | null>("sess-A"),
+      activeCwd: signal("/proj/lung"),
+      route: signal("conversation"),
+      memoryRevision: signal(0),
+      memoryProposals: signal<MemoryProposal[]>([
+        { id: "mp-late", title: "T", summary: "S", suggestedScope: "project", sourcePath: "sess-A", sourceSessionId: "sess-A", sourceProjectCwd: "/proj/lung", status: "pending" },
+      ]),
+      memoryItems: signal([]),
+      knowledgeProposals: signal([]),
+      proposalError: signal<string | null>(null),
+      previewArtifact: signal(null),
+      customInspector: signal(null),
+      inspectorOpen: signal(true),
+      botDocClosingBlocked: () => false,
+    };
+    const sync: any = { refreshMemoryProposals: () => Promise.resolve(), bumpMemoryProposalsSeq: () => {} };
+    const { createAppKnowledgeInspector } = await import("./use-app-knowledge-inspector");
+    const inspector = createAppKnowledgeInspector(state, sync);
+    const memSync = createMemoryInspectorSync({
+      state,
+      sync,
+      getSessionAcceptedIds: inspector.getSessionAcceptedIds,
+      resolveMemoryProposal: inspector.resolveMemoryProposal,
+    });
+
+    // Switch away to no-session while sess-A's listRecentAccepted is still in flight
+    state.focusedSessionId.set(null);
+    state.activeSessionId.set(null);
+    resolveSlowA([{ id: "rec-stale", title: "Stale A", layer: "project", projectCwd: "/proj/lung", sessionId: "sess-A", source: "proposal", acceptedAt: 1 }]);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(memSync.recentAcceptedMemories()).toEqual([]);
+
+    // Start proposal resolve in sess-A, switch to sess-B, then reject -> must not leak error into sess-B
+    state.focusedSessionId.set("sess-A");
+    state.activeSessionId.set("sess-A");
+    const pendingResolve = inspector.resolveMemoryProposal("mp-late", "accept_project", { expectedSessionId: "sess-A" });
+    state.focusedSessionId.set("sess-B");
+    state.activeSessionId.set("sess-B");
+    rejectProposalA(new Error("permission denied"));
+    expect(await pendingResolve).toBe(false);
+    expect(state.proposalError()).toBeNull();
+  });
+
+  test("preserves live streaming deliverables in mergeSessionMessages and hardens turn-deliverables path safety & primary promotion", () => {
+    const liveArt: DeliveredArtifact = { path: "reports/live.md", title: "Live", kind: "report", source: "deliver_files", exists: true, primary: true };
+    const merged = mergeSessionMessages(
+      [{ id: "a1", role: "assistant", content: "streaming...", createdAt: 1, deliverables: [liveArt] }],
+      [{ id: "a1", role: "assistant", content: "stream", createdAt: 1 }],
+      "a1",
+    );
+    expect(merged[0]!.deliverables?.map((d) => d.path)).toEqual(["reports/live.md"]);
+
+    const byId = computeTurnDeliverablesByMessageId(
+      [
+        { id: "u1", role: "user", content: "go", createdAt: 1 },
+        {
+          id: "a1",
+          role: "assistant",
+          content: "step 1",
+          createdAt: 2,
+          deliverables: [
+            { path: "/proj/../../../etc/passwd.txt", title: "bad", source: "deliver_files", exists: true },
+            { path: "\\\\evil.com\\share\\leak.md", title: "unc", source: "deliver_files", exists: true },
+            { path: "reports/final.md", title: "final.md", kind: "document", source: "deliver_files", exists: true },
+          ],
+        },
+        {
+          id: "a2",
+          role: "assistant",
+          content: "done",
+          createdAt: 3,
+          deliverables: [
+            { path: "reports/final.md", title: "final.md", kind: "document", source: "deliver_files", exists: true, primary: true },
+          ],
+        },
+      ],
+      "/proj",
+    );
+    const tail = byId.get("a2")!;
+    expect(tail.map((x) => x.path)).toEqual(["reports/final.md"]);
+    expect(tail[0]!.primary).toBe(true);
   });
 });

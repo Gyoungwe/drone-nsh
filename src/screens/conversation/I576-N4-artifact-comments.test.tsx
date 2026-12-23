@@ -296,4 +296,89 @@ test("右栏主路径直接提交批注 0px 触碰输入框，且 wave2-linkage 
   expect(sent[0]!.sessionId).toBe("sess-direct");
   expect(sent[0]!.config?.commentRefs?.map((r) => r.id)).toEqual(["c-direct-1"]);
   expect(state.draft()).toBe("我手写的未发送草稿");
+
+  // Remounting another queue controller for sess-direct must NOT replay the already-consumed direct submit
+  const state2 = createConversationState(props);
+  createQueueActions(props, state2, createTurnActions(props, state2));
+  await new Promise((r) => setTimeout(r, 15));
+  expect(sent.length).toBe(1);
+});
+
+test("多会话 Dock 隔离、运行中排队保留 commentRefs、以及切文件并发 RPC 防覆写", async () => {
+  clearStagedCommentRefs();
+  expect(resolveRelativeArtifactPath("C:\\proj\\Demo", "c:/proj/demo/reports/a.md")).toBe("reports/a.md");
+
+  const sent: Array<{ sessionId: string; text: string; attachments?: readonly string[]; config?: SessionSendConfig }> = [];
+  const { client } = createFakeClient(sent);
+
+  const propsA = { client, sessionId: "sess-dock-A", workspacePath: "/proj/demo" };
+  const propsB = { client, sessionId: "sess-dock-B", workspacePath: "/proj/demo" };
+  const stateA = createConversationState(propsA);
+  const actionsA = createQueueActions(propsA, stateA, createTurnActions(propsA, stateA));
+  const stateB = createConversationState(propsB);
+  const actionsB = createQueueActions(propsB, stateB, createTurnActions(propsB, stateB));
+
+  const refA = toArtifactCommentRef(makeComment({ id: "c-dock-a", sessionId: "sess-dock-A", body: "A会话专属批注" }));
+  stageCommentRefs([refA], "sess-dock-A");
+
+  // Sending in sess-B must NOT steal or clear sess-A's staged comments
+  stateB.draft.set("B会话普通消息");
+  actionsB.handleSendOrQueue();
+  await new Promise((r) => setTimeout(r, 15));
+  expect(sent.length).toBe(1);
+  expect(sent[0]!.sessionId).toBe("sess-dock-B");
+  expect(sent[0]!.config?.commentRefs).toBeUndefined();
+  expect(stagedCommentRefs().map((r) => r.id)).toEqual(["c-dock-a"]);
+
+  // Queuing while running in sess-A preserves commentRefs and restores them on recall
+  stateA.running.set(true);
+  actionsA.handleSendOrQueue();
+  expect(stagedCommentRefs().length).toBe(0);
+  expect(stateA.pendingQueue().length).toBe(1);
+  expect(stateA.pendingQueue()[0]!.commentRefs?.map((r) => r.id)).toEqual(["c-dock-a"]);
+  actionsA.handleRecall(stateA.pendingQueue()[0]!.id);
+  expect(stagedCommentRefs().map((r) => r.id)).toEqual(["c-dock-a"]);
+  clearStagedCommentRefs();
+
+  // Concurrent comments.list / save / reanchor from File A resolving after switching to File B must not pollute File B
+  let resolveSlowListA!: (items: ArtifactComment[]) => void;
+  let resolveSlowSaveA!: (item: ArtifactComment) => void;
+  let resolveSlowReanchorA!: (res: { comments: ArtifactComment[]; reanchoredCount: number; outdatedCount: number }) => void;
+  let currentRel = "reports/file-A.md";
+  const racingClient = {
+    ...client,
+    comments: {
+      list: ({ relativePath }: { relativePath: string }) =>
+        relativePath === "reports/file-A.md"
+          ? new Promise<ArtifactComment[]>((res) => { resolveSlowListA = res; })
+          : Promise.resolve([makeComment({ id: "c-b", relativePath: "reports/file-B.md", body: "B文件批注" })]),
+      save: () => new Promise<ArtifactComment>((res) => { resolveSlowSaveA = res; }),
+      delete: async () => ({ deleted: true, id: "" }),
+      resolve: async () => makeComment({ id: "c-b" }),
+      reanchor: () => new Promise((res) => { resolveSlowReanchorA = res; }),
+    },
+  } as unknown as DroneClient;
+
+  const store = createArtifactCommentsStore({
+    client: () => racingClient,
+    projectCwd: () => "/proj/demo",
+    relativePath: () => currentRel,
+    sessionId: () => "sess-dock-A",
+  });
+
+  const pListA = store.load(true);
+  const pSaveA = store.saveComment({ anchor: { kind: "lines", startLine: 1 }, body: "A保存" });
+  const pReanchorA = store.reanchorComments();
+
+  // Switch to File B and load File B's comments
+  currentRel = "reports/file-B.md";
+  await store.load(true);
+  expect(store.comments().map((c) => c.id)).toEqual(["c-b"]);
+
+  // Late File A responses arrive -> must NOT overwrite or append into File B
+  resolveSlowListA([makeComment({ id: "c-a-list", relativePath: "reports/file-A.md" })]);
+  resolveSlowSaveA(makeComment({ id: "c-a-save", relativePath: "reports/file-A.md" }));
+  resolveSlowReanchorA({ comments: [makeComment({ id: "c-a-reanchor", relativePath: "reports/file-A.md" })], reanchoredCount: 1, outdatedCount: 0 });
+  await Promise.all([pListA, pSaveA, pReanchorA]);
+  expect(store.comments().map((c) => c.id)).toEqual(["c-b"]);
 });

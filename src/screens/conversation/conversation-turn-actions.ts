@@ -1,5 +1,6 @@
 import { batch } from "nsh";
-import { applyHistoryTokenDelta, type ChatMessage } from "../../client";
+import { buildDefaultCommentSubmitPrompt } from "../../app/artifact-comments-store";
+import { applyHistoryTokenDelta, type ArtifactCommentRef, type ChatMessage } from "../../client";
 import type { DeliveredArtifact } from "../../client/protocol.generated";
 import { actionError } from "../../i18n/feedback";
 import type { AttachmentChipItem } from "./ConversationComposer";
@@ -111,7 +112,7 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
       pendingQueue.set(rest);
       queueLimitNotice.set(false);
     });
-    void dispatchPrompt(head.text, head.attachments ?? []);
+    void dispatchPrompt(head.text, head.attachments ?? [], head.commentRefs);
   };
 
   const isAntigravityModel = (ref?: string): boolean => {
@@ -126,16 +127,20 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
   const dispatchPrompt = async (
     rawText: string,
     attached: readonly AttachmentChipItem[],
+    commentRefs?: readonly ArtifactCommentRef[],
   ) => {
     const text = rawText.trim();
-    if (!text && attached.length === 0) return;
+    const refs = commentRefs?.length ? commentRefs : undefined;
+    if (!text && attached.length === 0 && !refs) return;
 
     const targetSessionId = props.sessionId;
     const targetClient = props.client;
     const myTurnGen = ++rt.turnGen;
 
     const hasImage = attached.some((a) => isImageAttachment(a));
-    const baseText = text || (hasImage ? ct("conv.imageOnlyPrompt") : ct("conv.attachmentOnlyPrompt"));
+    const baseText =
+      text ||
+      (refs ? buildDefaultCommentSubmitPrompt(refs) : hasImage ? ct("conv.imageOnlyPrompt") : ct("conv.attachmentOnlyPrompt"));
     const attachmentSuffix =
       attached.length > 0
         ? `\n\n[Attachments: ${attached.map((a) => a.path).join(", ")}]`
@@ -148,7 +153,7 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
     rt.terminatedMessageId = null;
     rt.stageStartedAt = Date.now();
     rt.pendingConnectStage = true;
-    rt.lastSentPrompt = { text, attachments: attached };
+    rt.lastSentPrompt = { text: baseText, attachments: attached, commentRefs: refs };
     const connectLabel = isAntigravityModel(activeModelRef)
       ? ct("conv.stageStartingAntigravity")
       : ct("conv.stageConnectingModel");
@@ -165,6 +170,7 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
           id: localUserMsgId,
           role: "user",
           content: fullText,
+          ...(refs ? { commentRefs: refs } : {}),
           createdAt: Date.now(),
         }),
       );
@@ -182,7 +188,7 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
         targetSessionId,
         fullText,
         paths,
-        { thinkingLevel: thinking(), modelRef: activeModelRef },
+        { thinkingLevel: thinking(), modelRef: activeModelRef, ...(refs ? { commentRefs: refs } : {}) },
       );
       if (props.sessionId === targetSessionId && props.client === targetClient) {
         void targetClient.sessions
@@ -259,7 +265,7 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
           attachments.set(attached);
         } else if (code === "SESSION_READ_ONLY") {
           rt.lastSentPrompt = null;
-        } else failedPrompt.set({ text, attachments: attached });
+        } else failedPrompt.set({ text: baseText, attachments: attached, commentRefs: refs });
       });
     }
   };

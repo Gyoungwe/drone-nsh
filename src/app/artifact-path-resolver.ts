@@ -1,11 +1,11 @@
 import { Clipboard } from "nsh";
 import { language } from "../i18n";
 import { droneToast } from "../primitives/ToastHost";
+import { matchesProjectScope } from "./job-project-scope";
 
-const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/u;
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f\p{Cf}]/u;
 const POSIX_ABS_RE = /^\/(?!\/)/;
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:[\\/]/;
-const WINDOWS_UNC_RE = /^\\\\[^\\]+\\[^\\]+/;
 const TILDE_PATH_RE = /^~(?:[\\/]|$)/;
 const EXPLICIT_HTTP_RE = /^https?:\/\//i;
 const URI_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
@@ -72,23 +72,38 @@ export function basenameOfPath(filePath: string): string {
 }
 
 /**
- * Validates that a local path is absolute (POSIX `/...`, Windows `C:\...` / `C:/...`, UNC `\\host\share`)
- * or home-relative (`~/...`), with no control characters or `..` traversal segments.
+ * Validates that a local path is absolute (POSIX `/...`, Windows `C:\...` / `C:/...`)
+ * or home-relative (`~/...`), rejecting remote UNC shares, control/bidi chars, and `..` traversal.
  */
 export function isAbsoluteOrTildeLocalPath(path: string): boolean {
   if (typeof path !== "string" || !path || CONTROL_CHAR_RE.test(path)) return false;
-  if (hasTraversalSegment(path)) return false;
+  if (path.startsWith("\\\\") || path.startsWith("//") || hasTraversalSegment(path)) return false;
   return (
     POSIX_ABS_RE.test(path) ||
     WINDOWS_DRIVE_RE.test(path) ||
-    WINDOWS_UNC_RE.test(path) ||
     TILDE_PATH_RE.test(path)
   );
 }
 
+function hasUnsafeDoubleEncodedPayload(decoded: string): boolean {
+  if (!/%[0-9A-Fa-f]{2}/.test(decoded)) return false;
+  try {
+    const twice = decodeURIComponent(decoded);
+    return (
+      CONTROL_CHAR_RE.test(twice) ||
+      hasTraversalSegment(twice) ||
+      twice.startsWith("//") ||
+      twice.startsWith("\\\\") ||
+      /^file:/i.test(twice.trim())
+    );
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Safely unwraps local `file:///` or `file://localhost/` URIs (UTF-8 percent-decoding,
- * rejecting remote hosts, malformed encodings, control characters/NUL, and `..` traversal).
+ * rejecting remote hosts, UNC/multi-slash paths, malformed encodings, control/bidi chars, and `..` traversal).
  */
 export function unwrapLocalFileUri(
   rawInput: string,
@@ -99,7 +114,7 @@ export function unwrapLocalFileUri(
   if (!raw) return { ok: false, reason: "empty" };
 
   if (/^file:/i.test(raw)) {
-    if (!/^file:\/\/(?:localhost)?\//i.test(raw)) {
+    if (!/^file:\/\/(?:localhost)?\/(?![\\/])/i.test(raw)) {
       return { ok: false, reason: "unsafe-file-uri" };
     }
     let body = raw.replace(/^file:\/\/localhost/i, "").replace(/^file:\/\//i, "");
@@ -112,12 +127,21 @@ export function unwrapLocalFileUri(
     }
     if (!body || CONTROL_CHAR_RE.test(body)) return { ok: false, reason: "control-char" };
     if (/^\/[A-Za-z]:[\\/]/.test(body)) body = body.slice(1);
-    if (hasTraversalSegment(body)) return { ok: false, reason: "path-traversal" };
+    if (
+      body.startsWith("//") ||
+      body.startsWith("\\\\") ||
+      body.startsWith("/\\") ||
+      hasTraversalSegment(body) ||
+      hasUnsafeDoubleEncodedPayload(body) ||
+      !isAbsoluteOrTildeLocalPath(body)
+    ) {
+      return { ok: false, reason: "path-traversal" };
+    }
     return { ok: true, path: body, wasFileUri: true };
   }
 
-  // Unescape Finder-style shell-escaped spaces/punctuation without touching Windows backslashes.
-  if (raw.includes("\\")) {
+  // Unescape Finder-style shell-escaped spaces/punctuation without corrupting Windows paths.
+  if (raw.includes("\\") && !WINDOWS_DRIVE_RE.test(raw) && !raw.startsWith("\\\\")) {
     raw = raw.replace(/\\([ ()[\]{}&'#$@!,;])/g, "$1");
   }
   if (CONTROL_CHAR_RE.test(raw)) return { ok: false, reason: "control-char" };
@@ -127,9 +151,9 @@ export function unwrapLocalFileUri(
 /**
  * Unified local artifact path resolver:
  * - Decodes safe local `file:///` & `file://localhost/` URIs
- * - Preserves POSIX `/...`, Windows `C:\...`/`C:/...`, UNC, and `~/...` without double-prepending cwd
- * - Resolves relative paths (including `./`, Unicode/CJK, spaces, root single files) against
- *   `sessionCwd` first and `activeCwd` as fallback candidate when they differ.
+ * - Preserves POSIX `/...`, Windows `C:\...`/`C:/...`, and `~/...` without double-prepending cwd
+ * - Resolves relative paths against `sessionCwd` first and falls back to `activeCwd` only when
+ *   `sessionCwd` is absent or belongs to the same enclosing/nested workspace tree (blocking cross-project reads).
  */
 export function resolveReadableArtifactPath(
   rawPath: string,
@@ -149,7 +173,7 @@ export function resolveReadableArtifactPath(
   if (URI_SCHEME_RE.test(decoded) && !WINDOWS_DRIVE_RE.test(decoded)) {
     return { ok: false, path: "", candidates: [], wasAbsolute: false, reason: "unsupported-scheme" };
   }
-  if (decoded.startsWith("//") || hasTraversalSegment(decoded)) {
+  if (decoded.startsWith("//") || decoded.startsWith("\\\\") || hasTraversalSegment(decoded)) {
     return { ok: false, path: "", candidates: [], wasAbsolute: false, reason: "path-traversal" };
   }
 
@@ -158,15 +182,20 @@ export function resolveReadableArtifactPath(
     return { ok: false, path: "", candidates: [], wasAbsolute: false, reason: "empty" };
   }
 
+  const sessionNorm = normalizeRootCwd(roots.sessionCwd);
+  const activeNorm = normalizeRootCwd(roots.activeCwd);
   const orderedRoots: string[] = [];
-  const seenRoots = new Set<string>();
-  for (const r of [roots.sessionCwd, roots.activeCwd]) {
-    const norm = normalizeRootCwd(r);
-    if (!norm) continue;
-    const key = norm.replace(/\\/g, "/");
-    if (seenRoots.has(key)) continue;
-    seenRoots.add(key);
-    orderedRoots.push(norm);
+  if (sessionNorm) {
+    orderedRoots.push(sessionNorm);
+    if (
+      activeNorm &&
+      activeNorm.replace(/\\/g, "/") !== sessionNorm.replace(/\\/g, "/") &&
+      (matchesProjectScope(sessionNorm, activeNorm) || matchesProjectScope(activeNorm, sessionNorm))
+    ) {
+      orderedRoots.push(activeNorm);
+    }
+  } else if (activeNorm) {
+    orderedRoots.push(activeNorm);
   }
 
   if (orderedRoots.length === 0) {
@@ -190,6 +219,9 @@ export function toWorkspaceRelativeDisplayPath(
   if (!cleanPath) return { path: "", isRelative: false };
 
   if (!isAbsoluteOrTildeLocalPath(cleanPath)) {
+    if (hasTraversalSegment(cleanPath) || cleanPath.startsWith("\\\\") || cleanPath.startsWith("//")) {
+      return { path: cleanPath, isRelative: false };
+    }
     const rel = cleanPath.replace(/\\/g, "/").replace(/^(?:\.\/)+/, "").replace(/^\/+/, "");
     return { path: rel, isRelative: true };
   }
@@ -217,7 +249,7 @@ export function classifyMarkdownLinkTarget(rawUrl: string): MarkdownLinkTarget {
     return { kind: "blocked", reason: "control-char" };
   }
   const trimmed = rawUrl.trim();
-  if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("//")) {
+  if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("//") || trimmed.startsWith("\\\\")) {
     return { kind: "blocked", reason: "unsupported-target" };
   }
   if (EXPLICIT_HTTP_RE.test(trimmed)) {
@@ -250,7 +282,17 @@ export function classifyMarkdownLinkTarget(rawUrl: string): MarkdownLinkTarget {
       return { kind: "blocked", reason: "malformed-percent-encoding" };
     }
   }
-  if (!decoded || CONTROL_CHAR_RE.test(decoded) || hasTraversalSegment(decoded)) {
+  if (
+    !decoded ||
+    decoded !== decoded.trim() ||
+    CONTROL_CHAR_RE.test(decoded) ||
+    decoded.startsWith("//") ||
+    decoded.startsWith("\\\\") ||
+    /^file:/i.test(decoded) ||
+    (URI_SCHEME_RE.test(decoded) && !WINDOWS_DRIVE_RE.test(decoded)) ||
+    hasTraversalSegment(decoded) ||
+    hasUnsafeDoubleEncodedPayload(decoded)
+  ) {
     return { kind: "blocked", reason: "invalid-local-path" };
   }
   return { kind: "local", path: decoded };

@@ -57,8 +57,9 @@ const PATH_RE = new RegExp(
 
 function isValidWorkspacePathCandidate(candidate: string): boolean {
   const trimmed = candidate.trim();
-  if (!trimmed || /[*?{}]/.test(trimmed) || trimmed.includes("://")) return false;
-  if (trimmed.startsWith("http") && trimmed.includes(":")) return false;
+  if (!trimmed || /[\u0000-\u001f\u007f-\u009f\p{Cf}]/u.test(trimmed) || /[*?{}]/.test(trimmed) || trimmed.includes("://")) return false;
+  if (trimmed.startsWith("//") || trimmed.startsWith("\\\\")) return false;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && !/^[A-Za-z]:[\\/]/.test(trimmed)) return false;
   if (trimmed.split(/[\\/]/).includes("..")) return false;
   return true;
 }

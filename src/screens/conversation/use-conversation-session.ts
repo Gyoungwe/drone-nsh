@@ -301,7 +301,7 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
           if (idx >= 0) {
             const prev = persisted[idx]!;
             const mergedDeliv = flushed.deliverables?.length
-              ? [...(prev.deliverables ?? []), ...flushed.deliverables]
+              ? [...new Map([...(prev.deliverables ?? []), ...flushed.deliverables].map((d) => [d.path, d])).values()]
               : prev.deliverables;
             persisted[idx] = { ...prev, content: prev.content + flushed.delta, ...(mergedDeliv ? { deliverables: mergedDeliv } : {}) };
           } else if (flushed.delta || flushed.deliverables?.length) {
