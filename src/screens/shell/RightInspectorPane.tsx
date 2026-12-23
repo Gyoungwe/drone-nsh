@@ -8,6 +8,7 @@ import { PAGE } from "../../theme/page";
 import { InspectorComputeTab, type ComputeJobTroubleshootPayload } from "./InspectorComputeTab";
 import { countInspectorLinks, InspectorLinksTab, linkTargetToPreview, type InspectorLinkedNote, type InspectorLinkedPaper, type InspectorLinkTarget } from "./InspectorLinksTab";
 import { InspectorLoadedContextCard } from "./InspectorLoadedContextCard";
+import type { RecentAcceptedMemoryItem, RecentAcceptedScope } from "./memory-proposal-scope";
 import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
 import { createInspectorSwarmTracker, InspectorSwarmTab } from "./InspectorSwarmTab";
 import { InspectorContextCard, InspectorLegacyMemoryCard, InspectorTaskCard } from "./InspectorTaskAndContext";
@@ -75,6 +76,9 @@ export interface RightInspectorPaneProps {
   noteContext?: import("../knowledge/notes").NoteContext | null;
   knowledgeDiffText?: string | null;
   memoryProposals?: readonly MemoryProposal[];
+  sessionAcceptedIds?: ReadonlySet<string> | readonly string[] | null;
+  recentAcceptedMemories?: readonly RecentAcceptedMemoryItem[] | null;
+  recentAcceptedScope?: RecentAcceptedScope; onRecentAcceptedScopeChange?: (scope: RecentAcceptedScope) => void;
   onResolveMemoryProposal?: (id: string, action: "accept_project" | "accept_global" | "dismiss", options?: ResolveProposalOptions) => Promise<boolean> | void;
   knowledgeProposals?: readonly KnowledgeProposal[];
   defaultPreviewProposalId?: string;
@@ -133,12 +137,9 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
 
   const linkCount = () =>
     countInspectorLinks({
-      linkedNotes: props.linkedNotes,
-      matchedMemories: props.matchedMemories,
-      linkedPapers: props.linkedPapers,
-      knowledgeProposals: props.knowledgeProposals,
-      memoryProposals: props.memoryProposals,
-      activeProjectCwd: props.activeProjectCwd,
+      sessionId: props.sessionId, linkedNotes: props.linkedNotes, matchedMemories: props.matchedMemories,
+      linkedPapers: props.linkedPapers, knowledgeProposals: props.knowledgeProposals,
+      memoryProposals: props.memoryProposals, activeProjectCwd: props.activeProjectCwd,
     });
   const effectiveProjectCwd = () => props.activeProjectCwd?.trim() || props.workspacePath?.trim() || "";
   const scopedCompute = () => {
@@ -336,6 +337,9 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
 
               <If when={currentTab() === "links"}>
                 <InspectorLinksTab
+                  sessionId={props.sessionId} sessionAcceptedIds={props.sessionAcceptedIds}
+                  recentAcceptedMemories={props.recentAcceptedMemories} recentAcceptedScope={props.recentAcceptedScope}
+                  onRecentAcceptedScopeChange={props.onRecentAcceptedScopeChange}
                   linkedNotes={props.linkedNotes} matchedMemories={props.matchedMemories} linkedPapers={props.linkedPapers}
                   knowledgeProposals={props.knowledgeProposals} memoryProposals={props.memoryProposals} memoryItems={props.memoryItems}
                   onResolveMemoryProposal={props.onResolveMemoryProposal} onPreviewKnowledgeProposal={props.onPreviewKnowledgeProposal}

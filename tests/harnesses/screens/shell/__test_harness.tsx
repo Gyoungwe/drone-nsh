@@ -9,6 +9,7 @@ import type {
   WorkspaceEntry,
 } from "../../../../src/client/types";
 import { applyDroneTheme, palette, type InsectId } from "../../../../src/theme";
+import { V2Button } from "../../../../src/primitives";
 import { HomeScreen, type ResearchComposerSubmitPayload } from "../../../../src/screens/home";
 import {
   RightInspectorPane,
@@ -200,7 +201,9 @@ const INITIAL_PROPOSALS: readonly MemoryProposal[] = [
   {
     id: "prop-1",
     sourcePath: "protocols/scvi-integration.md",
+    sourceSessionId: "sess-lung",
     sourceSessionTitle: "肺肠轴单细胞多组学图谱整合",
+    sourceProjectCwd: "/research/lung-gut-atlas",
     title: "scVI 潜空间基准参数",
     summary: "n_latent=30, gene_likelihood='nb' 保持稀有亚群召回率 > 92%。",
     suggestedScope: "project",
@@ -233,7 +236,119 @@ export default function HomeShellTestHarness() {
     contextMaxTokens?: number;
     richSidebarProjects?: boolean;
     withHiddenFiles?: boolean;
+    memoryIsolationDemo?: boolean;
   };
+
+  if (params.memoryIsolationDemo) {
+    type DemoSlot = "a" | "b" | "noproj";
+    const activeSlot = signal<DemoSlot>("a");
+    const proposalError = signal<string | null>("会话 A 上次处理失败提示");
+    const memoryProposals = signal<readonly (MemoryProposal & { readonly legacyUnscoped?: boolean })[]>([
+      {
+        id: "prop-a-pending",
+        sourcePath: "sessions/a",
+        sourceSessionId: "sess-a",
+        sourceProjectCwd: "/research/proj-a",
+        title: "会话A待审提案",
+        summary: "仅会话A可见的阈值建议",
+        suggestedScope: "project",
+        status: "pending",
+      },
+      {
+        id: "prop-b-pending",
+        sourcePath: "sessions/b",
+        sourceSessionId: "sess-b",
+        sourceProjectCwd: "/research/proj-b",
+        title: "会话B机密提案",
+        summary: "绝不可串入会话A",
+        suggestedScope: "project",
+        status: "pending",
+      },
+      {
+        id: "prop-legacy-unscoped",
+        sourcePath: "legacy/old",
+        title: "旧无归属提案",
+        summary: "缺失 sourceSessionId 的历史提案",
+        suggestedScope: "global",
+        status: "pending",
+        legacyUnscoped: true,
+      },
+      {
+        id: "prop-a-accepted",
+        sourcePath: "sessions/a",
+        sourceSessionId: "sess-a",
+        sourceProjectCwd: "/research/proj-a",
+        title: "会话A已采纳提案",
+        summary: "本会话刚刚采纳",
+        suggestedScope: "project",
+        status: "accepted",
+      },
+      {
+        id: "prop-a2-accepted",
+        sourcePath: "sessions/a2",
+        sourceSessionId: "sess-a2",
+        sourceProjectCwd: "/research/proj-a",
+        title: "同项目其他会话采纳",
+        summary: "切到本项目后可见",
+        suggestedScope: "project",
+        status: "accepted",
+      },
+      {
+        id: "prop-b-accepted",
+        sourcePath: "sessions/b2",
+        sourceSessionId: "sess-b2",
+        sourceProjectCwd: "/research/proj-b",
+        title: "项目B已采纳提案",
+        summary: "绝不可出现在项目A",
+        suggestedScope: "project",
+        status: "accepted",
+      },
+    ]);
+    const memoryItems = [
+      { id: "mem-a-global-accepted", scope: "global" as const, title: "会话A采纳的全局记忆", content: "显式登记在会话A", updatedAt: 900 },
+      { id: "mem-hist-global", scope: "global" as const, title: "无关历史全局记忆", content: "绝不可泄漏到会话或项目近期采纳", updatedAt: 999 },
+      { id: "mem-proj-b", scope: "project" as const, projectCwd: "/research/proj-b", title: "项目B本地记忆", content: "仅项目B", updatedAt: 800 },
+    ];
+    const acceptedBySession: Record<string, readonly string[]> = {
+      "sess-a": ["mem-a-global-accepted"],
+      "sess-b": [],
+      "sess-noproj": [],
+    };
+    const slotSessionId = () => (activeSlot() === "a" ? "sess-a" : activeSlot() === "b" ? "sess-b" : "sess-noproj");
+    const slotProjectCwd = () => (activeSlot() === "a" ? "/research/proj-a" : activeSlot() === "b" ? "/research/proj-b" : "");
+    return (
+      <View style={{ flex: 1, flexDirection: "row", backgroundColor: palette().canvas }}>
+        <View style={{ flex: 1, padding: 12, gap: 6 }}>
+          <V2Button testID="iso-switch-a" size="xs" variant="secondary" onPress={() => activeSlot.set("a")}>切会话A</V2Button>
+          <V2Button testID="iso-switch-b" size="xs" variant="secondary" onPress={() => activeSlot.set("b")}>切会话B</V2Button>
+          <V2Button testID="iso-switch-noproj" size="xs" variant="secondary" onPress={() => activeSlot.set("noproj")}>切无项目会话</V2Button>
+          <V2Button testID="iso-set-err" size="xs" variant="secondary" onPress={() => proposalError.set("会话错误")}>触发错误</V2Button>
+        </View>
+        <RightInspectorPane
+          mode="conversation"
+          defaultTab="links"
+          sessionId={slotSessionId()}
+          activeProjectCwd={slotProjectCwd()}
+          workspacePath={slotProjectCwd()}
+          workspaceFiles={[]}
+          memoryProposals={memoryProposals()}
+          memoryItems={memoryItems}
+          sessionAcceptedIds={acceptedBySession[slotSessionId()]}
+          proposalError={proposalError()}
+          onClearProposalError={() => proposalError.set(null)}
+          onResolveMemoryProposal={(id, action, options) => {
+            memoryProposals.set(
+              memoryProposals().map((p) =>
+                p.id === id
+                  ? { ...p, title: options?.editedTitle ?? p.title, summary: options?.editedContent ?? p.summary, status: action === "dismiss" ? "dismissed" : "accepted" }
+                  : p,
+              ),
+            );
+          }}
+        />
+      </View>
+    );
+  }
 
   if (params.standaloneInspectorMode) {
     const mode = params.standaloneInspectorMode;
@@ -272,8 +387,10 @@ export default function HomeShellTestHarness() {
         </View>
         <RightInspectorPane
           mode={mode}
+          sessionId="sess-lung"
           workspaceFiles={params.withHiddenFiles ? INITIAL_FILES_WITH_HIDDEN : INITIAL_FILES}
           workspacePath="/research/lung-gut-atlas"
+          activeProjectCwd="/research/lung-gut-atlas"
           onListSubdir={
             params.withHiddenFiles
               ? async (subPath) => [...(SUBDIR_FILES_WITH_HIDDEN[subPath] ?? [])]

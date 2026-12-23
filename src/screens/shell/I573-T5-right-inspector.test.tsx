@@ -2,8 +2,8 @@ import { describe, expect, open, test } from "nsh/test";
 import type { MemoryItem, MemoryProposal, ResearchPlanSnapshot } from "../../client";
 import { setLanguage } from "../../i18n";
 import {
-  filterPendingMemoryProposals,
-  selectRecentAcceptedMemories,
+  filterPendingMemoryProposalsForSession,
+  selectScopedRecentAcceptedMemories,
 } from "./InspectorMemoryProposalsSection";
 import { summarizeInspectorSwarmBadge } from "./InspectorSwarmTab";
 import { shellStr } from "./strings";
@@ -123,22 +123,32 @@ describe("Item #573-T5 Right Inspector 5-Tab Integration", () => {
     expect(completed.statusText).toBe("Completed");
   });
 
-  test("memory proposal selectors filter pending items and echo recently accepted proposals", () => {
+  test("memory proposal selectors strictly scope pending items by session and recent accepted items by session/project", () => {
     const proposals: readonly MemoryProposal[] = [
-      { id: "p1", sourcePath: "s1", title: "线粒体过滤阈值", summary: "max_mt_pct=12%", suggestedScope: "project", status: "pending" },
-      { id: "p2", sourcePath: "s2", title: "双基准默认开启", summary: "同时跑 Harmony 与 scVI", suggestedScope: "global", status: "accepted" },
-      { id: "p3", sourcePath: "s3", title: "已忽略建议", summary: "不需要", suggestedScope: "project", status: "dismissed" },
+      { id: "p1", sourcePath: "s1", sourceSessionId: "sess-a", sourceProjectCwd: "/research/proj-a", title: "线粒体过滤阈值", summary: "max_mt_pct=12%", suggestedScope: "project", status: "pending" },
+      { id: "p2", sourcePath: "s2", sourceSessionId: "sess-a", sourceProjectCwd: "/research/proj-a", title: "双基准默认开启", summary: "同时跑 Harmony 与 scVI", suggestedScope: "global", status: "accepted" },
+      { id: "p3", sourcePath: "s3", sourceSessionId: "sess-a", sourceProjectCwd: "/research/proj-a", title: "已忽略建议", summary: "不需要", suggestedScope: "project", status: "dismissed" },
+      { id: "p4", sourcePath: "s4", sourceSessionId: "sess-b", sourceProjectCwd: "/research/proj-b", title: "其他会话提案", summary: "应屏蔽", suggestedScope: "project", status: "pending" },
     ];
     const items: readonly MemoryItem[] = [
-      { id: "m1", scope: "project", title: "批次校正规范", content: "batch 列纳入协变量", updatedAt: 200 },
+      { id: "m1", scope: "project", projectCwd: "/research/proj-a", title: "批次校正规范", content: "batch 列纳入协变量", updatedAt: 200 },
       { id: "m2", scope: "global", title: "绘图字体规范", content: "Nature 图使用 Arial 6pt", updatedAt: 500 },
     ];
 
-    expect(filterPendingMemoryProposals(proposals).map((p) => p.id)).toEqual(["p1"]);
-    const recent = selectRecentAcceptedMemories(items, proposals, 5);
-    expect(recent.map((r) => r.title)).toEqual(["绘图字体规范", "批次校正规范", "双基准默认开启"]);
-    expect(recent[0]!.scope).toBe("global");
-    expect(recent[2]!.scope).toBe("global");
+    expect(filterPendingMemoryProposalsForSession(proposals, { sessionId: "sess-a" }).map((p) => p.id)).toEqual(["p1"]);
+    expect(filterPendingMemoryProposalsForSession(proposals, { sessionId: null })).toEqual([]);
+    const recentSession = selectScopedRecentAcceptedMemories({
+      sessionId: "sess-a",
+      activeProjectCwd: "/research/proj-a",
+      scope: "session",
+      memoryItems: items,
+      memoryProposals: proposals,
+      sessionAcceptedIds: ["m2"],
+      limit: 5,
+    });
+    expect(recentSession.map((r) => r.title)).toEqual(["绘图字体规范", "双基准默认开启"]);
+    expect(recentSession[0]!.scope).toBe("global");
+    expect(recentSession[1]!.scope).toBe("global");
   });
 
   test("shellStr provides concise 2-character Chinese and English labels for all 5 tabs", () => {
@@ -311,13 +321,29 @@ describe("Item #573-T5 Right Inspector 5-Tab Integration", () => {
     expect(blindBadge.tone).toBe("idle");
     expect(blindBadge.statusText).toBe("待收口");
 
-    // Project-scoped recent accepted memories filter project items by normalized cwd while keeping global items
+    // Project-scoped recent accepted memories strictly exclude other projects and unrelated global history
     const items: readonly MemoryItem[] = [
       { id: "mA", scope: "project", projectCwd: "/research/proj-a/", title: "Proj A Mem", content: "A", updatedAt: 10 },
       { id: "mB", scope: "project", projectCwd: "/research/proj-b", title: "Proj B Mem", content: "B", updatedAt: 20 },
       { id: "mG", scope: "global", title: "Global Mem", content: "G", updatedAt: 30 },
     ];
-    expect(selectRecentAcceptedMemories(items, [], 5, "/research/proj-a").map((m) => m.id)).toEqual(["mG", "mA"]);
-    expect(selectRecentAcceptedMemories(items, [], 5, "/research/proj-b/").map((m) => m.id)).toEqual(["mG", "mB"]);
+    expect(
+      selectScopedRecentAcceptedMemories({
+        sessionId: "sess-a",
+        activeProjectCwd: "/research/proj-a",
+        scope: "project",
+        memoryItems: items,
+        limit: 5,
+      }).map((m) => m.id),
+    ).toEqual(["mA"]);
+    expect(
+      selectScopedRecentAcceptedMemories({
+        sessionId: "sess-b",
+        activeProjectCwd: "/research/proj-b/",
+        scope: "project",
+        memoryItems: items,
+        limit: 5,
+      }).map((m) => m.id),
+    ).toEqual(["mB"]);
   });
 });

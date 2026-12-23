@@ -106,6 +106,8 @@ const SAMPLE_MEMORY_PROPOSALS: readonly MemoryProposal[] = [
   {
     id: "mp-1",
     sourcePath: "sessions/lung-01",
+    sourceSessionId: "sess-lung",
+    sourceProjectCwd: "/research/lung",
     title: "默认使用 Harmony + scVI 双基准",
     summary: "每次单细胞整合对比 iLISI/cLISI",
     suggestedScope: "project",
@@ -140,6 +142,8 @@ function Wave2InspectorHarness() {
       <RightInspectorPane
         mode="conversation"
         defaultTab={params.defaultTab ?? "overview"}
+        sessionId="sess-lung"
+        activeProjectCwd="/research/lung"
         workspaceFiles={SAMPLE_FILES}
         workspacePath="/research/lung"
         onSelectFile={(entry) =>
