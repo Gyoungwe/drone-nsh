@@ -3,6 +3,7 @@ import type { HarnessScope, HarnessSealStatus } from "../../client";
 import { InlineBanner, Segmented, V2Button } from "../../primitives";
 import { palette } from "../../theme";
 import { harnessT } from "./harness-strings";
+import { ShelfListHeader } from "./ShelfListHeader";
 import { iaT } from "./strings-ia";
 
 export interface HarnessScopeHeaderProps {
@@ -25,24 +26,26 @@ export interface HarnessScopeHeaderProps {
 export function HarnessScopeHeader(props: HarnessScopeHeaderProps) {
   return (
     <View style={{ gap: 10 }}>
-      <View
-        testID="harness-scope-bar"
-        style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 }}
-      >
-        <View testID="harness-page-header" style={{ flex: 1, minWidth: 260, gap: 2 }}>
-          <Text style={{ fontSize: 16, fontWeight: "600", color: palette().ink }}>{iaT("customizeTitle")}</Text>
-          <Text style={{ fontSize: 12, color: palette().inkMuted }}>{iaT("customizeSubtitle")}</Text>
-        </View>
-        <Segmented<HarnessScope>
-          testID="harness-scope-segmented"
-          label={harnessT("scopeAria")}
-          size="sm"
-          value={props.scope}
-          options={[
-            { value: "global", label: harnessT("scopeGlobal"), disabled: props.saving, testID: "harness-scope-global" },
-            { value: "project", label: harnessT("scopeProject"), disabled: props.saving, testID: "harness-scope-project" },
-          ]}
-          onChange={props.onSelectScope}
+      <View testID="harness-scope-bar">
+        <ShelfListHeader
+          variant="page"
+          testID="harness-page-header"
+          titleTestID="harness-page-title"
+          title={iaT("customizeTitle")}
+          subtitle={iaT("customizeSubtitle")}
+          trailing={
+            <Segmented<HarnessScope>
+              testID="harness-scope-segmented"
+              label={harnessT("scopeAria")}
+              size="sm"
+              value={props.scope}
+              options={[
+                { value: "global", label: harnessT("scopeGlobal"), disabled: props.saving, testID: "harness-scope-global" },
+                { value: "project", label: harnessT("scopeProject"), disabled: props.saving, testID: "harness-scope-project" },
+              ]}
+              onChange={props.onSelectScope}
+            />
+          }
         />
       </View>
 

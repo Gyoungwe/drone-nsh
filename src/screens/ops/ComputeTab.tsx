@@ -340,7 +340,7 @@ export function ComputeTab(props: ComputeTabProps) {
           }}
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Text style={{ fontSize: 12.5, fontWeight: "600", color: palette().ink }}>
+            <Text style={{ fontSize: 12, lineHeight: 18, fontWeight: "600", color: palette().ink }}>
               {opsT("computeHostsHeading")}
             </Text>
             <Text
@@ -473,7 +473,7 @@ export function ComputeTab(props: ComputeTabProps) {
       <View testID="ops-compute-jobs-card" style={{ gap: 10 }}>
         <View style={{ ...rowStyle, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: palette().border }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <Text style={{ fontSize: 12.5, fontWeight: "600", color: palette().ink }}>{opsT("computeJobsHeading")}</Text>
+            <Text style={{ fontSize: 12, lineHeight: 18, fontWeight: "600", color: palette().ink }}>{opsT("computeJobsHeading")}</Text>
             <View testID="ops-jobs-scope-bar" style={{ flexDirection: "row", gap: 4 }}>
               <Each of={(["project", "unscoped", "all"] as const)} key={(s) => s}>
                 {(s) => (

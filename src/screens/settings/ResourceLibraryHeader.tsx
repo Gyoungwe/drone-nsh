@@ -12,6 +12,7 @@ import {
   TYPOGRAPHY,
 } from "../../theme";
 import type { ResourceLibraryTab } from "./ResourceLibraryScreen";
+import { PAGE_HEADER_METRICS } from "./ShelfListHeader";
 
 export interface ResourceShelfTabSpec {
   readonly id: ResourceLibraryTab;
@@ -89,9 +90,9 @@ export function ResourceLibraryHeader(props: ResourceLibraryHeaderProps) {
     <View
       testID="resources-header"
       style={{
-        minHeight: 48,
-        paddingHorizontal: props.narrow ? 14 : 18,
-        paddingVertical: 8,
+        minHeight: PAGE_HEADER_METRICS.resourceBarMinHeight,
+        paddingHorizontal: props.narrow ? PAGE_HEADER_METRICS.resourceBarPadXNarrow : PAGE_HEADER_METRICS.resourceBarPadXWide,
+        paddingVertical: PAGE_HEADER_METRICS.resourceBarPadY,
         borderBottomWidth: 1,
         borderBottomColor: palette().border,
         flexDirection: "row",
@@ -105,8 +106,10 @@ export function ResourceLibraryHeader(props: ResourceLibraryHeaderProps) {
     >
       <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 14, rowGap: 6, minWidth: 0 }}>
         <Text
+          testID="resources-header-title"
           style={{
             ...editorialTitleStyle("lg"),
+            lineHeight: PAGE_HEADER_METRICS.titleLineHeight,
             color: palette().ink,
           }}
         >
