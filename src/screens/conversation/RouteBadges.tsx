@@ -1,9 +1,44 @@
-import { Text, View } from "nsh";
+import { colorScheme, Text, View } from "nsh";
 import type { ProcessTraceStep } from "../../client";
-import { assistantName, assistantTheme, palette, RADIUS, type InsectId } from "../../theme";
 import { language } from "../../i18n";
+import { LabelTooltip } from "../../primitives";
+import { assistantInsect, assistantName, assistantTheme, avatarBackgrounds, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 
 const MAX_VISIBLE_BADGES = 5;
+export const COMPACT_BADGE_MAX_WIDTH = 164;
+
+export interface BadgeTone {
+  readonly fill: string;
+  readonly border: string;
+  readonly stroke: string;
+}
+
+export function isDarkScheme(): boolean {
+  try {
+    return (palette().scheme as string) === "dark" || colorScheme() === "dark";
+  } catch {
+    return false;
+  }
+}
+
+export function badgeTone(id: string, dark = isDarkScheme()): BadgeTone {
+  const insect = assistantInsect(id);
+  const pair = assistantTheme(insect);
+  const p = palette();
+  if (dark) {
+    const hasDarkPalette = (p.scheme as string) === "dark";
+    return {
+      fill: hasDarkPalette ? p.surfaceSubtle : p.ink,
+      border: hasDarkPalette ? p.borderStrong : p.inkMuted,
+      stroke: pair.fill,
+    };
+  }
+  return {
+    fill: avatarBackgrounds[insect],
+    border: p.border,
+    stroke: pair.stroke,
+  };
+}
 
 const domains = new Map<string, [InsectId, string, string]>([
   ["literature-web", ["dragonfly", "文献", "Literature"]],
@@ -36,8 +71,16 @@ const categories = new Map<string, [string, string]>([
   ["extension-tool", ["工具", "Tool"]],
 ]);
 
-export function badges(steps: readonly ProcessTraceStep[], zh = language() === "zh") {
+export interface RouteBadge {
+  readonly label: string;
+  readonly id: InsectId;
+  readonly priority: 0 | 1 | 2;
+  readonly colors: BadgeTone;
+}
+
+export function badges(steps: readonly ProcessTraceStep[], zh = language() === "zh"): RouteBadge[] {
   const items = new Map<string, InsectId>();
+  const priorities = new Map<string, 0 | 1 | 2>();
   let hasToolSearchCapability = false;
   const searchToolLabel = zh ? "查找工具" : "Tool search";
   for (const step of steps) {
@@ -61,10 +104,9 @@ export function badges(steps: readonly ProcessTraceStep[], zh = language() === "
       const catPair = categories.get(call.kind)!;
       const catLabel = zh ? catPair[0] : catPair[1];
       const sep = zh ? "：" : ": ";
-      items.set(
-        `${prefix}${sep}${name} ${catLabel} ×${call.count}`,
-        step.status === "error" ? "mantis" : call.kind === "skill" ? "ant" : "beetle",
-      );
+      const label = `${prefix}${sep}${name} ${catLabel} ×${call.count}`;
+      items.set(label, step.status === "error" ? "mantis" : call.kind === "skill" ? "ant" : "beetle");
+      priorities.set(label, call.kind === "skill" ? 1 : 2);
       continue;
     }
     for (const domain of step.domains ?? []) {
@@ -72,6 +114,7 @@ export function badges(steps: readonly ProcessTraceStep[], zh = language() === "
       if (match) {
         const domainBadge = zh ? `能力域 · ${match[1]}` : `Domain · ${match[2]}`;
         items.set(domainBadge, match[0]);
+        priorities.set(domainBadge, 0);
       }
     }
     if (step.kind === "memory") items.set(zh ? "◇ 记忆" : "◇ Memory", "ant");
@@ -82,19 +125,136 @@ export function badges(steps: readonly ProcessTraceStep[], zh = language() === "
     if (step.label === "查找工具") items.set(searchToolLabel, "bee");
   }
   if (hasToolSearchCapability) items.delete(searchToolLabel);
-  return Array.from(items, ([label, id]) => ({ label, colors: assistantTheme(id) }));
+  const dark = isDarkScheme();
+  return Array.from(items, ([label, id]) => ({
+    label,
+    id,
+    priority: priorities.get(label) ?? 2,
+    colors: badgeTone(id, dark),
+  }));
+}
+
+/** Stable priority sort for compact headers: domains first, key skills next, then other badges. */
+export function prioritizeBadges(items: readonly RouteBadge[]): readonly RouteBadge[] {
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => a.item.priority - b.item.priority || a.index - b.index)
+    .map((entry) => entry.item);
+}
+
+/** Format `主助手 → <child>` only when a real child-bot handoff occurred. */
+export function routeName(bot?: string, child?: string, zh = language() === "zh"): string {
+  if (!child) return "";
+  return [bot, child]
+    .filter(Boolean)
+    .map((name) => assistantName(name ?? "", zh))
+    .join(" → ");
+}
+
+export function BadgePill(props: {
+  readonly item: RouteBadge;
+  readonly compact?: boolean;
+  readonly maxWidth?: number;
+  readonly testID?: string;
+}) {
+  const tone = () => badgeTone(props.item.id);
+  return (
+    <View
+      testID={props.testID}
+      tooltip={<LabelTooltip label={props.item.label} />}
+      accessibilityLabel={props.item.label}
+      style={{
+        backgroundColor: tone().fill,
+        borderWidth: 1,
+        borderColor: tone().border,
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        borderRadius: RADIUS.tag,
+        maxWidth: props.maxWidth ?? (props.compact ? COMPACT_BADGE_MAX_WIDTH : "100%"),
+        minWidth: 0,
+        flexShrink: props.compact ? 0 : 1,
+        overflow: "hidden",
+      }}
+    >
+      <Text
+        style={{
+          fontSize: TYPOGRAPHY.fontSize.dense,
+          fontWeight: "600",
+          color: tone().stroke,
+          ...(props.compact ? { numberOfLines: 1, textOverflow: "ellipsis" as const } : {}),
+        }}
+      >
+        {props.item.label}
+      </Text>
+    </View>
+  );
+}
+
+export function CountPill(props: {
+  readonly count: number;
+  readonly tooltipLabel?: string;
+  readonly testID?: string;
+}) {
+  const label = () => `+${props.count}`;
+  const colors = () => {
+    const p = palette();
+    if (isDarkScheme() && (p.scheme as string) !== "dark") {
+      return { bg: p.ink, border: p.inkMuted, ink: p.surface };
+    }
+    return { bg: p.surfaceSubtle, border: p.borderStrong, ink: p.inkMuted };
+  };
+  return (
+    <View
+      testID={props.testID}
+      tooltip={props.tooltipLabel ? <LabelTooltip label={props.tooltipLabel} /> : undefined}
+      accessibilityLabel={props.tooltipLabel ?? label()}
+      style={{
+        backgroundColor: colors().bg,
+        borderWidth: 1,
+        borderColor: colors().border,
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        borderRadius: RADIUS.pill,
+        flexShrink: 0,
+      }}
+    >
+      <Text
+        style={{
+          fontSize: TYPOGRAPHY.fontSize.dense,
+          fontWeight: "600",
+          fontVariant: [...TYPOGRAPHY.tabularNums],
+          color: colors().ink,
+          numberOfLines: 1,
+        }}
+      >
+        {label()}
+      </Text>
+    </View>
+  );
+}
+
+export function BadgeStrip(props: { readonly items: readonly RouteBadge[]; readonly testID?: string }) {
+  return (
+    <View
+      testID={props.testID ?? "process-all-badges"}
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: 5,
+        minWidth: 0,
+        maxWidth: "100%",
+        paddingBottom: 2,
+      }}
+    >
+      <Each of={props.items} key={(item) => item.label}>
+        {(item, index) => <BadgePill item={item()} testID={`process-full-badge-${index()}`} />}
+      </Each>
+    </View>
+  );
 }
 
 export function RouteBadges(props: { steps: readonly ProcessTraceStep[]; bot?: string; child?: string }) {
-  // Only render assistant handoff route when a real child-bot handoff occurred;
-  // avoids repeating "主助手" directly underneath the message avatar header.
-  const route = () => {
-    if (!props.child) return "";
-    return [props.bot, props.child]
-      .filter(Boolean)
-      .map((name) => assistantName(name ?? "", language() === "zh"))
-      .join(" → ");
-  };
+  const route = () => routeName(props.bot, props.child);
   const allBadges = () => badges(props.steps);
   const visibleBadges = () => allBadges().slice(0, MAX_VISIBLE_BADGES);
   const overflowCount = () => Math.max(0, allBadges().length - MAX_VISIBLE_BADGES);
@@ -112,31 +272,24 @@ export function RouteBadges(props: { steps: readonly ProcessTraceStep[]; bot?: s
       }}
     >
       <If when={!!route()}>
-        <Text style={{ fontSize: 12, fontWeight: "600", color: assistantTheme(props.bot ?? "bee").stroke }}>{route()}</Text>
-      </If>
-      <Each of={visibleBadges()} key={item => item.label}>
-        {item => (
-          <View style={{ backgroundColor: item().colors.fill, paddingHorizontal: 6, paddingVertical: 3, borderRadius: RADIUS.tag }}>
-            <Text style={{ fontSize: 11, fontWeight: "600", color: item().colors.stroke }}>{item().label}</Text>
-          </View>
-        )}
-      </Each>
-      <If when={overflowCount() > 0}>
-        <View
-          testID="turn-route-overflow"
+        <Text
           style={{
-            backgroundColor: palette().surfaceSubtle,
-            borderWidth: 1,
-            borderColor: palette().border,
-            paddingHorizontal: 6,
-            paddingVertical: 2,
-            borderRadius: RADIUS.tag,
+            fontSize: TYPOGRAPHY.fontSize.xs,
+            fontWeight: "600",
+            color: badgeTone(props.bot ?? "bee").stroke,
+            numberOfLines: 1,
+            textOverflow: "ellipsis",
+            maxWidth: "100%",
           }}
         >
-          <Text style={{ fontSize: 11, fontWeight: "500", color: palette().inkMuted }}>
-            {"+" + overflowCount()}
-          </Text>
-        </View>
+          {route()}
+        </Text>
+      </If>
+      <Each of={visibleBadges()} key={(item) => item.label}>
+        {(item) => <BadgePill item={item()} compact={true} />}
+      </Each>
+      <If when={overflowCount() > 0}>
+        <CountPill testID="turn-route-overflow" count={overflowCount()} />
       </If>
     </View>
   );

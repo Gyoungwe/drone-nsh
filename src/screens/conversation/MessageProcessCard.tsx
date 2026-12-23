@@ -1,11 +1,12 @@
-import { Text, View } from "nsh";
+import { computed, Text, View } from "nsh";
 import type { DroneClient, ProcessTraceStep } from "../../client";
 import { language } from "../../i18n";
-import { HorizonStreamBar, IconSwap } from "../../motion";
-import { Fold, MetaTag, StatusChip, UiIcon } from "../../primitives";
+import { HorizonStreamBar } from "../../motion";
+import { Fold, MetaTag } from "../../primitives";
 import { formatDurationCompact } from "../../text";
-import { type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { domainDisplayName, RouteBadges } from "./RouteBadges";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { createProcessHeaderLayout, headerBadges, ProcessHeader } from "./ProcessHeader";
+import { BadgeStrip, domainDisplayName, routeName } from "./RouteBadges";
 import { sourceLabel, Sources } from "./Sources";
 import { ct } from "./strings";
 import { phase, traceSummary } from "./turn";
@@ -157,8 +158,8 @@ function buildProcessSummary(steps: readonly ProcessTraceStep[], composing = fal
 export interface MessageProcessCardProps {
   readonly messageId: string;
   readonly steps: readonly ProcessTraceStep[];
-  readonly bot?: InsectId;
-  readonly childBot?: InsectId;
+  readonly bot?: string;
+  readonly childBot?: string;
   readonly session?: string;
   readonly client?: DroneClient;
   readonly cwd?: string;
@@ -170,6 +171,17 @@ export interface MessageProcessCardProps {
 }
 
 export function MessageProcessCard(props: MessageProcessCardProps) {
+  const headerLayout = createProcessHeaderLayout();
+  const items = computed(() => headerBadges(props.steps));
+  const resolvedHeader = computed(() => headerLayout.resolve(props.bot, props.childBot, items()));
+  const showFullBadges = computed(
+    () => resolvedHeader().hiddenCount > 0 || resolvedHeader().hasTruncatedVisible,
+  );
+  const summary = computed(() => buildProcessSummary(props.steps, props.composing));
+  const triggerLabel = computed(() => {
+    const route = routeName(props.bot, props.childBot, language() === "zh");
+    return [route, summary()].filter(Boolean).join(" · ");
+  });
   return (
     <View
       testID={`msg-process-bar-${props.messageId}`}
@@ -192,45 +204,27 @@ export function MessageProcessCard(props: MessageProcessCardProps) {
         borderless={true}
         hideCaret={true}
         testID={`msg-process-fold-${props.messageId}`}
-        leading={
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <IconSwap
-              testID={`msg-process-caret-${props.messageId}`}
-              swapKey={props.open ? "open" : "closed"}
-              size={14}
-            >
-              <UiIcon
-                name={props.open ? "chevron-down" : "chevron-right"}
-                size={13}
-                color={palette().inkSubtle}
-                strokeWidth={1.8}
-              />
-            </IconSwap>
-            <RouteBadges steps={props.steps} bot={props.bot} child={props.childBot} />
-          </View>
+        triggerLabel={triggerLabel()}
+        header={
+          <ProcessHeader
+            messageId={props.messageId}
+            bot={props.bot}
+            child={props.childBot}
+            open={props.open}
+            running={props.isRunning}
+            error={props.hasError}
+            summary={summary()}
+            items={items()}
+            layout={headerLayout}
+          />
         }
-        summary={buildProcessSummary(props.steps, props.composing)}
         open={props.open}
         onToggle={props.onToggle}
-        trailing={
-          <StatusChip
-            tone={
-              props.isRunning
-                ? "working"
-                : props.hasError
-                  ? "err"
-                  : "ok"
-            }
-          >
-            {props.isRunning
-              ? ct("conv.procRunning")
-              : props.hasError
-                ? ct("conv.procError")
-                : ct("conv.procDone")}
-          </StatusChip>
-        }
       >
         <View testID={`msg-process-steps-${props.messageId}`} style={{ gap: 6, paddingBottom: 4 }}>
+          <If when={showFullBadges() && items().length > 0}>
+            <BadgeStrip items={items()} testID={`process-all-badges-${props.messageId}`} />
+          </If>
           <Each of={props.steps} key={(step, idx) => step.id ?? `${step.kind}-${idx}`}>
             {(step) => (
               <View
