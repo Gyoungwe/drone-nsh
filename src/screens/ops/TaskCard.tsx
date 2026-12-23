@@ -4,6 +4,7 @@ import { language } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
 import { Fold, InlineBanner, MetaTag, StatusChip, type StatusTone, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { sharedClock, useJobOutput, useSharedClockNow } from "./shared-clock";
 import { opsT } from "./strings";
 
 type Props = {
@@ -21,6 +22,8 @@ type Props = {
   /** Hairline top border when rendered inside a flat list (idx > 0). */
   divided?: boolean;
   open?: boolean;
+  /** Pause shared 1Hz clock & live log polling when hidden / offscreen (defaults to true). */
+  visible?: boolean;
   onToggle?: (open: boolean) => void;
 };
 
@@ -67,60 +70,6 @@ function progressLabel(job: ComputeJob): string | null {
   return ratio === undefined ? null : `${Math.round(ratio * 100)}%`;
 }
 
-function useOutput(props: Props, expanded: () => boolean) {
-  const text = signal("");
-  const cursor = signal<string | undefined>(undefined);
-  const busy = signal(false);
-  const error = signal(false);
-  let revision = 0;
-
-  const load = async (id: string, live: boolean, offset?: string) => {
-    const request = ++revision;
-    busy.set(true);
-    error.set(false);
-    try {
-      const ops = props.ops;
-      const logOpts = props.projectDir ? { projectDir: props.projectDir } : undefined;
-      const page = !live && ops.getJobPage
-        ? await ops.getJobPage(id, offset, logOpts)
-        : { text: await ops.getJobLog(id, logOpts), cursor: undefined };
-      if (request !== revision) return;
-      if (offset) {
-        text.set(id.startsWith("direct-") ? `${page.text}${text()}` : `${text()}${page.text}`);
-      } else {
-        text.set(page.text);
-      }
-      cursor.set(page.cursor);
-    } catch {
-      if (request === revision) error.set(true);
-    } finally {
-      if (request === revision) busy.set(false);
-    }
-  };
-
-  effect(() => {
-    if (!expanded()) return;
-    const id = props.job.id;
-    const live = active(props.job);
-    void props.projectDir;
-    text.set(""); cursor.set(undefined);
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const follow = async () => {
-      await load(id, live);
-      if (!stopped && live) timer = setTimeout(follow, 1500);
-    };
-    void follow();
-    return () => {
-      stopped = true;
-      revision++;
-      if (timer !== undefined) clearTimeout(timer);
-    };
-  });
-
-  return { text, cursor, busy, error, load };
-}
-
 function useCopyFlash() {
   const copied = signal(false);
   let disposed = false;
@@ -145,8 +94,8 @@ function useCopyFlash() {
   return { copied, copy };
 }
 
-function TaskDetails(props: Props & { expanded: boolean }) {
-  const page = useOutput(props, () => props.expanded);
+function TaskDetails(props: Props & { expanded: boolean; visible: boolean }) {
+  const page = useJobOutput(props, () => props.expanded, () => props.visible);
   const cmdCopy = useCopyFlash();
   const outCopy = useCopyFlash();
   const cancelling = signal(false);
@@ -178,7 +127,7 @@ function TaskDetails(props: Props & { expanded: boolean }) {
   const displayOutput = () => {
     const raw = page.text();
     if (!raw) return zh() ? "(暂无输出)" : "(No output yet)";
-    return active(props.job) ? raw.split("\n").slice(-40).join("\n").slice(-4096) : raw;
+    return active(props.job) ? (page.tail() || raw) : raw;
   };
 
   return (
@@ -280,17 +229,13 @@ function TaskDetails(props: Props & { expanded: boolean }) {
 export function TaskCard(props: Props) {
   const internalOpen = signal(false);
   const expanded = () => (props.open !== undefined ? props.open : internalOpen());
+  const cardVisible = () => props.visible !== false && sharedClock.isVisible();
   const toggle = () => {
     const next = !expanded();
     if (props.open === undefined) internalOpen.set(next);
     props.onToggle?.(next);
   };
-  const now = signal(Date.now());
-  effect(() => {
-    if (!active(props.job)) return;
-    const timer = setInterval(() => now.set(Date.now()), 1000);
-    return () => clearInterval(timer);
-  });
+  const now = useSharedClockNow(() => active(props.job) && cardVisible());
 
   const title = () => (props.job.command || props.job.name).split("\n")[0] ?? props.job.name;
   const pct = () => progressLabel(props.job);
@@ -388,8 +333,14 @@ export function TaskCard(props: Props) {
         }
       >
         <TaskDetails
-          job={props.job} ops={props.ops} projectDir={props.projectDir}
-          cancel={props.cancel} result={props.result} hostLabel={props.hostLabel} expanded={expanded()}
+          job={props.job}
+          ops={props.ops}
+          projectDir={props.projectDir}
+          cancel={props.cancel}
+          result={props.result}
+          hostLabel={props.hostLabel}
+          expanded={expanded()}
+          visible={cardVisible()}
         />
       </Fold>
     </View>

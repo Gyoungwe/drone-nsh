@@ -1,4 +1,4 @@
-import { Scroll, Text, View } from "nsh";
+import { computed, List, Text, View } from "nsh";
 import type {
   ResearchSwarmBoardPostKind,
   ResearchSwarmBoardPostSnapshot,
@@ -20,6 +20,33 @@ export interface SwarmBoardFeedProps {
   readonly redactedCount?: number;
   readonly compact?: boolean;
   readonly testID?: string;
+}
+
+export function sortBoardPostsDesc(
+  posts: readonly ResearchSwarmBoardPostSnapshot[],
+): readonly ResearchSwarmBoardPostSnapshot[] {
+  if (posts.length <= 1) return posts;
+  let descending = true;
+  for (let i = 1; i < posts.length; i++) {
+    if (posts[i - 1]!.seq < posts[i]!.seq) {
+      descending = false;
+      break;
+    }
+  }
+  return descending ? posts : [...posts].sort((a, b) => b.seq - a.seq);
+}
+
+export function buildTicketTitleIndex(
+  tickets?: readonly ResearchTicketSnapshot[],
+): ReadonlyMap<string, string> {
+  const map = new Map<string, string>();
+  if (!tickets) return map;
+  for (let i = 0; i < tickets.length; i++) {
+    const ticket = tickets[i]!;
+    const title = ticket.title.trim();
+    if (title) map.set(ticket.id, truncateText(title, 40));
+  }
+  return map;
 }
 
 function receiptStatusLabel(kind: ResearchSwarmBoardPostKind, isZh: boolean): string {
@@ -54,21 +81,16 @@ function receiptToneColors(kind: ResearchSwarmBoardPostKind): { bg: string; fg: 
 }
 
 /**
- * Streamlined Page 2 Work-Receipt Board:
- * Clean chronological/latest-first receipt rows showing member insect capsule,
- * linked step, receipt status pill, `#seq · HH:MM`, summary text, and delivered file chips.
+ * Streamlined Page 2 Work-Receipt Board (windowed native `<List>`):
+ * Clean latest-first receipt rows showing member insect capsule, linked step,
+ * receipt status pill, `#seq · HH:MM`, summary text, and delivered file chips.
  */
 export function SwarmBoardFeed(props: SwarmBoardFeedProps) {
   const isZh = () => language() === "zh";
   const p = () => palette();
-
-  const stepLabel = (ticketId: string): string => {
-    const title = props.tickets?.find((t) => t.id === ticketId)?.title.trim();
-    return title ? truncateText(title, 40) : ticketId;
-  };
-
-  const orderedPosts = (): ResearchSwarmBoardPostSnapshot[] =>
-    [...props.posts].sort((a, b) => b.seq - a.seq);
+  const ticketTitleById = computed(() => buildTicketTitleIndex(props.tickets));
+  const orderedPosts = computed(() => sortBoardPostsDesc(props.posts));
+  const stepLabel = (ticketId: string): string => ticketTitleById().get(ticketId) ?? ticketId;
 
   return (
     <View testID={props.testID ?? "swarm-board-feed"} style={{ flex: 1, minHeight: 0, gap: 10 }}>
@@ -85,7 +107,7 @@ export function SwarmBoardFeed(props: SwarmBoardFeedProps) {
       </If>
 
       <If
-        when={orderedPosts().length > 0}
+        when={props.posts.length > 0}
         else={
           <EmptyState
             testID="swarm-board-empty"
@@ -98,88 +120,95 @@ export function SwarmBoardFeed(props: SwarmBoardFeedProps) {
           />
         }
       >
-        <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ paddingBottom: 16 }}>
-          <View
-            style={{
-              ...surfaceProps("card"),
-              borderWidth: 1,
-              borderRadius: RADIUS.panel,
-              overflow: "hidden",
-            }}
+        <View
+          style={{
+            ...surfaceProps("card"),
+            flex: 1,
+            minHeight: 0,
+            borderWidth: 1,
+            borderRadius: RADIUS.panel,
+            overflow: "hidden",
+          }}
+        >
+          <List
+            testID="swarm-board-list"
+            each={orderedPosts()}
+            keyExtractor={(post) => String(post.seq)}
+            estimatedItemSize={118}
+            style={{ flex: 1, minHeight: 0 }}
+            contentStyle={{ paddingBottom: 16 }}
           >
-            <Each of={orderedPosts()} key={(post) => String(post.seq)}>
-              {(post) => {
-                const tone = () => receiptToneColors(post().kind);
+            {(post) => {
+              const tone = () => receiptToneColors(post().kind);
 
-                return (
-                  <View
-                    testID={`swarm-board-post-${post().seq}`}
-                    style={{
-                      paddingHorizontal: props.compact ? 12 : 16,
-                      paddingVertical: props.compact ? 11 : 14,
-                      borderBottomWidth: 1,
-                      borderBottomColor: p().border,
-                      gap: 7,
-                    }}
-                  >
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1, minWidth: 0, flexWrap: "wrap" }}>
-                        <MemberCapsule memberId={post().authorId} />
+              return (
+                <View
+                  testID={`swarm-board-post-${post().seq}`}
+                  style={{
+                    paddingHorizontal: props.compact ? 12 : 16,
+                    paddingVertical: props.compact ? 11 : 14,
+                    borderBottomWidth: 1,
+                    borderBottomColor: p().border,
+                    gap: 7,
+                  }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1, minWidth: 0, flexWrap: "wrap" }}>
+                      <MemberCapsule memberId={post().authorId} />
 
-                        <If when={Boolean(post().authorName && post().authorName !== post().authorId)}>
-                          <Text style={{ fontSize: 12, color: p().inkMuted }}>{post().authorName ?? ""}</Text>
-                        </If>
+                      <If when={Boolean(post().authorName && post().authorName !== post().authorId)}>
+                        <Text style={{ fontSize: 12, color: p().inkMuted }}>{post().authorName ?? ""}</Text>
+                      </If>
 
-                        <If when={post().targetIds.length > 0}>
-                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle }}>
-                            {`→ ${post().targetIds.map((t) => t.replace(/^@/, "")).join(", ")}`}
-                          </Text>
-                        </If>
-                      </View>
-
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                        <View
-                          style={{
-                            paddingHorizontal: 8,
-                            paddingVertical: 2,
-                            borderRadius: RADIUS.pill,
-                            backgroundColor: tone().bg,
-                          }}
-                        >
-                          <Text style={{ fontSize: 11, fontWeight: "600", color: tone().fg }}>
-                            {receiptStatusLabel(post().kind, isZh())}
-                          </Text>
-                        </View>
-                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                          {`#${post().seq} · ${formatPostTime(post().createdAt)}`}
+                      <If when={post().targetIds.length > 0}>
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle }}>
+                          {`→ ${post().targetIds.map((t) => t.replace(/^@/, "")).join(", ")}`}
                         </Text>
-                      </View>
+                      </If>
                     </View>
 
-                    <Text style={{ fontSize: 13, color: p().ink, lineHeight: 20 }}>
-                      {post().text}
-                    </Text>
-
-                    <If when={Boolean(post().ticketId) || (post().artifacts?.length ?? 0) > 0}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                        <If when={Boolean(post().ticketId)}>
-                          <MetaTag>{stepLabel(post().ticketId ?? "")}</MetaTag>
-                        </If>
-                        <Each of={post().artifacts ?? []} key={(a) => `${a.path}:${a.sha256}`}>
-                          {(art) => (
-                            <MetaTag>
-                              {`${basenamePath(art().path)}${shortSha(art().sha256) ? ` · ${shortSha(art().sha256)}` : ""}`}
-                            </MetaTag>
-                          )}
-                        </Each>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <View
+                        style={{
+                          paddingHorizontal: 8,
+                          paddingVertical: 2,
+                          borderRadius: RADIUS.pill,
+                          backgroundColor: tone().bg,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: "600", color: tone().fg }}>
+                          {receiptStatusLabel(post().kind, isZh())}
+                        </Text>
                       </View>
-                    </If>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                        {`#${post().seq} · ${formatPostTime(post().createdAt)}`}
+                      </Text>
+                    </View>
                   </View>
-                );
-              }}
-            </Each>
-          </View>
-        </Scroll>
+
+                  <Text style={{ fontSize: 13, color: p().ink, lineHeight: 20 }}>
+                    {post().text}
+                  </Text>
+
+                  <If when={Boolean(post().ticketId) || (post().artifacts?.length ?? 0) > 0}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <If when={Boolean(post().ticketId)}>
+                        <MetaTag>{stepLabel(post().ticketId ?? "")}</MetaTag>
+                      </If>
+                      <Each of={post().artifacts ?? []} key={(a) => `${a.path}:${a.sha256}`}>
+                        {(art) => (
+                          <MetaTag>
+                            {`${basenamePath(art().path)}${shortSha(art().sha256) ? ` · ${shortSha(art().sha256)}` : ""}`}
+                          </MetaTag>
+                        )}
+                      </Each>
+                    </View>
+                  </If>
+                </View>
+              );
+            }}
+          </List>
+        </View>
       </If>
     </View>
   );

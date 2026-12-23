@@ -1,9 +1,12 @@
 /**
- * 50ms batched stream-delta coalescing engine.
+ * Adaptive frame-paced stream-delta coalescing engine.
  *
- * Prevents QuickJS GC jitter and redundant UI-tree updates by merging high-frequency
- * token chunks for the same `(sessionId, messageId)` inside a configurable flush window
- * (default 50ms), flushing immediately on `done: true` or explicit `flushNow()`.
+ * - Leading-edge immediate flush (0ms TTFT): the first non-empty text chunk of a message
+ *   flushes immediately in adaptive frame mode, eliminating the legacy 50ms first-token wait.
+ * - Adaptive 16–33ms coalescing window (or byte threshold): high-frequency bursts widen
+ *   smoothly from 16ms to 33ms to prevent QuickJS GC jitter, snapping back to 16ms on calm streams.
+ * - Strict ordering barrier: `done`, `todos`, message switches, or explicit `flushNow()`
+ *   (triggered before tool/error/cancel events) flush buffered text immediately without loss.
  */
 
 export interface StreamDeltaInput {
@@ -11,6 +14,7 @@ export interface StreamDeltaInput {
   readonly messageId: string;
   readonly delta: string;
   readonly done?: boolean;
+  readonly todos?: readonly unknown[];
 }
 
 export interface FlushedStreamBatch {
@@ -31,8 +35,12 @@ export interface StreamBatcherMetrics {
 }
 
 export interface StreamDeltaBatcherOptions {
-  /** Coalescing window in milliseconds (default 50ms). */
+  /** Explicit fixed-window interval in ms. Omit (or set `adaptive: true`) for leading-edge 16–33ms frame pacing. */
   readonly flushIntervalMs?: number;
+  /** Enable leading-edge immediate first chunk + adaptive 16–33ms frame coalescing. */
+  readonly adaptive?: boolean;
+  /** Maximum buffered characters before forcing an immediate flush (default 8192). */
+  readonly maxBatchBytes?: number;
   /** Callback invoked once per coalesced batch. */
   readonly onFlush: (batch: FlushedStreamBatch) => void;
   /** Optional clock override for deterministic tests. */
@@ -43,10 +51,16 @@ interface PendingEntry {
   readonly sessionId: string;
   readonly messageId: string;
   readonly chunks: string[];
+  size: number;
   chunkCount: number;
   done: boolean;
   timer: ReturnType<typeof setTimeout> | null;
 }
+
+const DEFAULT_MIN_FRAME_MS = 16;
+const DEFAULT_MAX_FRAME_MS = 33;
+const DEFAULT_MAX_BATCH_BYTES = 8192;
+const HIGH_FREQ_CHUNK_THRESHOLD = 5;
 
 function makeKey(sessionId: string, messageId: string): string {
   return `${sessionId}\u0000${messageId}`;
@@ -54,9 +68,14 @@ function makeKey(sessionId: string, messageId: string): string {
 
 export class StreamDeltaBatcher {
   private readonly flushIntervalMs: number;
+  private readonly maxBatchBytes: number;
   private readonly onFlush: (batch: FlushedStreamBatch) => void;
   private readonly now: () => number;
   private readonly pending = new Map<string, PendingEntry>();
+
+  private adaptive: boolean;
+  private activeTextKey?: string;
+  private windowMs = DEFAULT_MIN_FRAME_MS;
 
   private disposed = false;
   private receivedChunks = 0;
@@ -65,24 +84,49 @@ export class StreamDeltaBatcher {
   private maxBatchSize = 0;
 
   constructor(options: StreamDeltaBatcherOptions) {
+    this.adaptive = options.adaptive ?? options.flushIntervalMs === undefined;
     this.flushIntervalMs = Math.max(0, options.flushIntervalMs ?? 50);
+    this.maxBatchBytes = Math.max(256, options.maxBatchBytes ?? DEFAULT_MAX_BATCH_BYTES);
     this.onFlush = options.onFlush;
     this.now = options.now ?? (() => Date.now());
   }
 
-  /** Buffer an incoming `stream_delta` chunk. Flushes immediately when `done` is true. */
+  /** Switch a default-constructed session batcher into leading-edge 16–33ms frame pacing. */
+  useFrames(): void {
+    this.adaptive = true;
+  }
+
+  /** Buffer an incoming `stream_delta` chunk. Flushes immediately on leading text, `done`, `todos`, or byte cap. */
   push(input: StreamDeltaInput): void {
     if (this.disposed) return;
 
     this.receivedChunks += 1;
     const key = makeKey(input.sessionId, input.messageId);
-    let entry = this.pending.get(key);
+    const hasText = input.delta.length > 0;
+    const isLeadingText = this.adaptive && hasText && key !== this.activeTextKey;
+    const hasBarrier = Boolean(input.todos) || (this.pending.size > 0 && !this.pending.has(key));
 
+    if (hasBarrier) {
+      this.flushNow();
+    } else if (isLeadingText && this.pending.size > 0) {
+      for (const existingKey of [...this.pending.keys()]) {
+        if (existingKey !== key) this.flushKey(existingKey);
+      }
+    }
+
+    if (input.done) {
+      this.activeTextKey = undefined;
+    } else if (hasText) {
+      this.activeTextKey = key;
+    }
+
+    let entry = this.pending.get(key);
     if (!entry) {
       entry = {
         sessionId: input.sessionId,
         messageId: input.messageId,
         chunks: [],
+        size: 0,
         chunkCount: 0,
         done: false,
         timer: null,
@@ -91,22 +135,32 @@ export class StreamDeltaBatcher {
     }
 
     entry.chunkCount += 1;
-    if (input.delta.length > 0) {
+    if (hasText) {
+      entry.size += input.delta.length;
       entry.chunks.push(input.delta);
     }
     if (input.done) {
       entry.done = true;
     }
 
-    if (entry.done || this.flushIntervalMs === 0) {
+    if (
+      isLeadingText ||
+      Boolean(input.todos) ||
+      entry.size >= this.maxBatchBytes ||
+      entry.done ||
+      this.flushIntervalMs === 0
+    ) {
       this.flushKey(key);
       return;
     }
 
     if (entry.timer === null) {
+      const delayMs = this.adaptive
+        ? Math.min(this.windowMs, Math.max(DEFAULT_MIN_FRAME_MS, this.flushIntervalMs))
+        : this.flushIntervalMs;
       entry.timer = setTimeout(() => {
         this.flushKey(key);
-      }, this.flushIntervalMs);
+      }, delayMs);
     }
   }
 
@@ -172,6 +226,12 @@ export class StreamDeltaBatcher {
 
     const chunkCount = entry.chunkCount;
     const mergedDelta = entry.chunks.length === 1 ? entry.chunks[0]! : entry.chunks.join("");
+
+    if (entry.done) {
+      this.windowMs = DEFAULT_MIN_FRAME_MS;
+    } else if (this.adaptive) {
+      this.windowMs = chunkCount >= HIGH_FREQ_CHUNK_THRESHOLD ? DEFAULT_MAX_FRAME_MS : DEFAULT_MIN_FRAME_MS;
+    }
 
     this.flushedBatches += 1;
     this.flushedChunks += chunkCount;
