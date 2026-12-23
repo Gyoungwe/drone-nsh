@@ -140,13 +140,14 @@ test("a session tab's right-click menu carries the sidebar session actions plus 
   const app = await open("../../../__app_harness__.tsx", { width: 1440, height: 900, platform: "macos" });
   await app.waitFor("id:screen-home");
   await app.press("id:sidebar-session-open-sess-lung-gut-01");
-  await app.waitFor("id:topbar-session-tab-sess-lung-gut-01");
+  await app.waitFor("id:dock-tab-session:sess-lung-gut-01");
   for (let i = 0; i < 3 && app.shows("id:review-later"); i++) await app.press("id:review-later");
   await app.waitUntil(() => !app.shows("id:review-backdrop"));
-  await app.rightClick("id:topbar-session-tab-sess-lung-gut-01");
-  for (const label of ["向右分屏", "向下分屏", "打开终端", "重命名会话", "删除会话"]) {
+  await app.rightClick("id:dock-tab-session:sess-lung-gut-01");
+  for (const label of ["向右分屏", "向下分屏", "终端", "独立窗口打开", "重命名会话", "删除会话"]) {
     await app.waitFor(label);
   }
+  expect(app.count("text:独立窗口打开")).toBe(1);
   await app.press("重命名会话");
   await app.waitFor("id:sidebar-rename-session-modal");
 });

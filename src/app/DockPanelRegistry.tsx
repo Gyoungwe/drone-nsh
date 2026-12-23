@@ -1,6 +1,10 @@
 import { View, type JSX } from "nsh";
 import { ActiveSwarmPill, ConversationScreen } from "../screens/conversation";
-import { parsePanelKey, panelKeyFor, registerPanelRenderer, type PanelRenderer } from "../screens/shell/panel-registry";
+import { openSessionTabInMain, pruneCrossProjectSessionTabs, resolveFocusedDockSession } from "../screens/shell/main-dock-actions";
+import { hasPanelRenderer, parsePanelKey, panelKeyFor, registerPanelRenderer, type PanelRenderer } from "../screens/shell/panel-registry";
+import type { ShellRoute } from "../screens/shell/SidebarPane";
+import { restoreStage } from "../screens/shell/stage-dismiss";
+import { focusPanelKey } from "../screens/shell/window-layout-ops";
 import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
 import { surfaceProps } from "../theme";
 import { DockRegistryPanelContent } from "./DockPanelContent";
@@ -77,7 +81,7 @@ export function DockSessionPanel(props: {
         selectedModelId={app.selectedModelId()}
         onSelectModel={app.selectModel}
         onForkMessage={forkFromHere}
-        onOpenAttachment={app.openAttachmentPreview}
+        onOpenAttachment={(att) => app.openAttachmentPreview(att, props.sessionId)}
         onContextUsageChange={(usage) => app.syncContextUsage(props.sessionId, usage)}
         onTodosChange={(items) => app.syncSessionTodos(props.sessionId, items)}
       />
@@ -106,5 +110,47 @@ export function createDockPanelRenderer(deps: DockPanelRendererDeps): PanelRende
 
 /** Register Drone's live renderers for all first-class panels; returns the unregister function. */
 export function registerDroneDockPanels(deps: DockPanelRendererDeps): () => void {
-  return registerPanelRenderer(createDockPanelRenderer(deps));
+  const unregister = registerPanelRenderer(createDockPanelRenderer(deps));
+  deps.app.setProjectSwitchHook((nextCwd, options) => {
+    pruneCrossProjectSessionTabs(workbenchWindowRegistry, nextCwd, deps.app.sessions(), deps.app.projects(), options);
+  });
+  return () => {
+    deps.app.setProjectSwitchHook(undefined);
+    unregister();
+  };
+}
+
+/** True when a main-window `session:<id>` Dock tab is actively displayed and focused. */
+export function isFocusedDockConversation(app: DroneAppController): boolean {
+  return (
+    resolveFocusedDockSession({
+      layout: workbenchWindowRegistry.mainLayout(),
+      route: app.route(),
+      sessions: app.sessions(),
+      activeSessionId: app.activeSessionId(),
+      focusedSessionId: app.focusedSessionId(),
+    }).effectiveRoute === "conversation"
+  );
+}
+
+/** Open a session as a Dock `session:<id>` tab on desktop, or fall back to standard route open on phone. */
+export function openSessionInDockOrRoute(app: DroneAppController, sessionId: string, phone: boolean): void {
+  const found = app.sessions().find((s) => s.id === sessionId);
+  if (!phone && hasPanelRenderer()) {
+    app.openSession(sessionId, { keepRoute: app.route() !== "conversation" });
+    openSessionTabInMain(workbenchWindowRegistry, sessionId, found?.title ?? "");
+    app.focusSession(sessionId);
+    return;
+  }
+  app.openSession(sessionId);
+}
+
+/** Focus `stage` before navigating to a non-conversation route so Dock tabs reveal the target screen. */
+export function focusStageRoute(app: DroneAppController, next: ShellRoute, phone: boolean): void {
+  if (!phone && next !== "conversation") {
+    restoreStage();
+    app.focusSession(null);
+    workbenchWindowRegistry.setMainLayout(focusPanelKey(workbenchWindowRegistry.mainLayout(), "stage"));
+  }
+  app.setRoute(next);
 }

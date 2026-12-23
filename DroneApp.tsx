@@ -1,7 +1,8 @@
 import { computed, signal, effect, keymap, View, windowSize } from "nsh";
 import { ArtifactPreviewSlot, createDroneApp, registerDesktopChrome } from "./src/app";
 import { registerDesktopIntegration } from "./src/app/desktop-integration";
-import { registerDroneDockPanels } from "./src/app/DockPanelRegistry";
+import { focusStageRoute, isFocusedDockConversation, openSessionInDockOrRoute, registerDroneDockPanels } from "./src/app/DockPanelRegistry";
+import { inspectorTargetSessionId, runCompactContextForInspector } from "./src/app/session-focus-helpers";
 import { CustomInspectorSlotHost, DroneAppMainStage, DroneAppStatusBanners } from "./src/app/DroneAppMainStage";
 import {
   closeAllTearOffWindows,
@@ -103,13 +104,10 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   });
 
   const windowRouting = useDroneWindowRouting({
-    openSessionInMain: app.openSession,
-    openNoteInMain: (relPath) => {
-      if (relPath) app.knowledgeFocusPath.set(relPath);
-      app.setRoute("knowledge");
-    },
+    openSessionInMain: (id) => openSessionInDockOrRoute(app, id, isPhoneViewport()),
+    openNoteInMain: (relPath) => { if (relPath) app.knowledgeFocusPath.set(relPath); focusStageRoute(app, "knowledge", isPhoneViewport()); },
     onFocusNoteInMainDock: (relPath) => { if (relPath) app.knowledgeFocusPath.set(relPath); },
-    openPaperInMain: () => app.setRoute("literature"),
+    openPaperInMain: () => focusStageRoute(app, "literature", isPhoneViewport()),
     openTerminalInMain: () => terminalOpen.set(true),
     onSelectInspectorLinkFallback: linkage.handleSelectInspectorLink,
     onRefreshLiterature: () => literatureRevision.update((n) => n + 1),
@@ -159,25 +157,26 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
   });
 
   const handleCompactContext = () => {
-    const sid = app.activeSessionId();
-    if (!sid || compactingContext() || sid.startsWith("opt-")) return;
-    if (app.sessions().find((s) => s.id === sid)?.running) return;
-    compactingContext.set(true);
-    const activeClient = app.client();
-    void activeClient.sessions
-      .send(sid, "/compact", [], { modelRef: app.selectedModelId() })
-      .then(() => activeClient.sessions.contextUsage(sid).then((u) => app.syncContextUsage(sid, u)).catch(() => {}))
-      .then(() => droneToast.push({
+    void runCompactContextForInspector({
+      focusedSessionId: app.focusedSessionId(),
+      activeSessionId: app.activeSessionId(),
+      sessions: app.sessions(),
+      isCompacting: compactingContext,
+      setCompacting: (v) => compactingContext.set(v),
+      client: app.client(),
+      modelRef: app.selectedModelId(),
+      syncContextUsage: app.syncContextUsage,
+      onStarted: () => droneToast.push({
         title: language() === "zh" ? "已发起上下文压缩" : "Context compaction started",
         tone: "info",
         durationMs: 2200,
-      }))
-      .catch(() => droneToast.push({
+      }),
+      onFailed: () => droneToast.push({
         title: language() === "zh" ? "上下文压缩失败，请稍后重试" : "Failed to compact context",
         tone: "warn",
         durationMs: 2600,
-      }))
-      .finally(() => compactingContext.set(false));
+      }),
+    });
   };
 
   registerDesktopChrome({
@@ -185,7 +184,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     onToggleCommandPalette: () => app.toggleCommandPalette(),
     onToggleSidebar: () => app.sidebarOpen.update((v) => !v),
     onToggleInspector: () => {
-      if (app.route() === "settings" && !app.customInspector()) return;
+      if (app.route() === "settings" && !app.customInspector() && !isFocusedDockConversation(app)) return;
       setInspectorOpen(!app.inspectorOpen());
     },
     onToggleTerminal: () => { runWorkbenchCommand("terminal"); },
@@ -240,7 +239,9 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           activeSessionId={app.activeSessionId()} focusedSessionId={app.focusedSessionId()} activeProjectName={app.activeProject()?.name}
           onNewSession={() => { void app.createNewSession(); }}
           onNewSessionInProject={(cwd) => { void app.createNewSessionInProject(cwd); }}
-          onSelectSession={(id) => { app.focusSession(id); windowRouting.revealSession(id); }} onFocusDockSession={app.focusSession}
+          onSelectSession={(id) => { app.focusSession(id); windowRouting.revealSession(id); }}
+          onSelectSessionTab={(id) => { app.openSession(id, { keepRoute: app.route() !== "conversation" }); app.focusSession(id); }}
+          onFocusDockSession={app.focusSession} onClearFocusedSession={() => app.focusSession(null)}
           onArchiveSession={(id) => { void app.archiveSession(id); }}
           onRenameSession={(id, title) => { void app.renameSession(id, title); }}
           onDeleteSession={(id) => { void app.deleteSession(id); }}
@@ -252,7 +253,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           onSidebarWidthChange={(w) => sidebarWidth.set(w)} onInspectorWidthChange={(w) => inspectorWidth.set(w)}
           contextUsage={app.contextUsage()} stageSummary={app.stageSummary()} todos={app.todos()}
           onMentionFile={linkage.handleMentionFile} client={app.client()}
-          onCompactContext={app.activeSessionId() ? handleCompactContext : undefined}
+          onCompactContext={inspectorTargetSessionId(app.focusedSessionId(), app.activeSessionId()) ? handleCompactContext : undefined}
           compactingContext={compactingContext()} linkedNotes={linkage.linkedNotes()}
           matchedMemories={app.memoryItems()} linkedPapers={linkage.linkedPapers()}
           onSelectLink={windowRouting.revealInspectorLink}
@@ -268,8 +269,8 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           onCloseArtifactPreview={app.closeArtifactPreview} hasCustomInspector={hasCustomInspector()}
           customInspectorSlot={hasCustomInspector() ? <CustomInspectorSlotHost app={app} /> : undefined}
           sidebarOpen={app.sidebarOpen()} onSidebarOpenChange={(open) => app.sidebarOpen.set(open)}
-          inspectorOpen={app.inspectorOpen() && (app.route() !== "settings" || Boolean(app.customInspector())) &&
-            (app.route() !== "knowledge" || pendingProposalsCount() > 0 || knowledgeRailForced() || Boolean(app.proposalError()))}
+          inspectorOpen={app.inspectorOpen() && (isFocusedDockConversation(app) || ((app.route() !== "settings" || Boolean(app.customInspector())) &&
+            (app.route() !== "knowledge" || pendingProposalsCount() > 0 || knowledgeRailForced() || Boolean(app.proposalError()))))}
           onInspectorOpenChange={setInspectorOpen} terminalOpen={terminalOpen()}
           onTerminalOpenChange={(open) => terminalOpen.set(open)}
           onDockPanelsChange={syncDockPanels} onDockPanelWidthsChange={(widths) => dockPanelWidths.set(widths)}

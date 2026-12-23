@@ -25,16 +25,24 @@ import {
   type DockContextMenuActions,
 } from "./WorkbenchDockParts";
 import {
-  centerDockFrameStyle,
-  centerDockGroupStyle,
-  centerSplitHairlineStyle,
+  createDockTabBarMetrics,
+  DockTabBarLeadingSlot,
+  DockTabBarTrailingSlot,
+  findCornerTabGroups,
+} from "./dock-tab-bar-chrome";
+import {
+  dockGroupCardStyle,
+  dockHandleStyle,
   dockTabBarStyle,
+  resizeHandleGripStyle,
 } from "./workbench-dock-styles";
 import { resolveRailTestID, ROUTE_TITLES } from "./workbench-shell-types";
 
 export interface WorkbenchDockChromeProps {
   readonly route: ShellRoute;
+  readonly inspectorRoute?: ShellRoute;
   readonly activeSessionId?: string | null;
+  readonly stageSessionId?: string | null;
   readonly workspacePath?: string;
   readonly activeSessionCwd?: string;
   readonly isRunning: boolean;
@@ -44,6 +52,11 @@ export interface WorkbenchDockChromeProps {
   readonly dockLayout: DockAreaLayout;
   readonly dockLocked: boolean;
   readonly hideDockTabBar: boolean;
+  readonly sidebarOpen?: boolean;
+  readonly onToggleSidebar?: () => void;
+  readonly showInspectorToggle?: boolean;
+  readonly inspectorOpen?: boolean;
+  readonly onToggleInspector?: () => void;
   readonly openMenuPanels: ReadonlySet<DockPanelId>;
   readonly visibleDockPanels: ReadonlySet<DockPanelId>;
   readonly isTerminalOpen: boolean;
@@ -73,23 +86,10 @@ export interface WorkbenchDockChromeProps {
   readonly children: JSX.Element;
 }
 
-/** Height (pt) of the main window's top band (title bar + session strip) that takes merge-back drops. */
-export const TOP_BAR_MERGE_BAND = 56;
-
-/** A registry panel (`session:<id>`…) dropped over the main window's own top session strip. */
-export function isTopBarMergeBackDrop(event: DockPanelOutsideDropEvent, registry: WorkbenchWindowRegistry): boolean {
-  const point = event.screenPoint;
-  const bounds = registry.windowBoundsMap().get("main");
-  if (!point || !bounds || !isExtraPanelKey(event.panel)) return false;
-  const insideX = point.x >= bounds.x && point.x <= bounds.x + bounds.width;
-  return insideX && point.y >= bounds.y && point.y - bounds.y <= TOP_BAR_MERGE_BAND;
-}
-
 /**
  * Guarded main-window `onPanelDropOutside` handler:
  * - Always clears `isDockDragging()` so WebView shields never stick.
  * - Rejects drops when `dockLocked` is true or when `panel === "stage"` (main stage cannot be torn out).
- * - A registry panel dropped back on the top session strip merges back (its split pane closes).
  * - Routes all other panels (`literature`, `knowledge`, `terminal`, `inspector`, `session:<id>`)
  *   to `registry.dropPanelOutside("main", panel, screenPoint)`.
  */
@@ -103,13 +103,6 @@ export function createMainDockOutsideDropHandler(options: {
     if (options.isLocked() || event.panel === "stage") {
       return { kind: "rejected" };
     }
-    if (isTopBarMergeBackDrop(event, options.registry)) {
-      // Dragged back onto the top session strip: the split pane folds away, the session stays a top tab.
-      options.registry.closePanel(event.panel);
-      const outcome: DropOutcome = { kind: "docked", targetWindowId: "main", quadrant: "center" };
-      options.onHandled?.(event.panel, outcome);
-      return outcome;
-    }
     const outcome = options.registry.dropPanelOutside("main", event.panel, event.screenPoint);
     options.onHandled?.(event.panel, outcome);
     return outcome;
@@ -122,6 +115,7 @@ export function createMainDockOutsideDropHandler(options: {
  * zero-blur `DockDragPreview`, `onPanelDropOutside`, and single-window session edge drop zones.
  */
 export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
+  const tabBarMetrics = createDockTabBarMetrics();
   const dockMenuActions = (): DockContextMenuActions => ({
     openPanels: props.openMenuPanels,
     locked: props.dockLocked,
@@ -141,7 +135,7 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
     const pid = panelId as DockPanelId;
     if (pid === "stage") {
       return (
-        <DockPanelFrame panelId="stage" closable={false} menuActions={dockMenuActions()}>
+        <DockPanelFrame panelId="stage" closable={false} menuActions={dockMenuActions()} onMeasureWidth={(w) => tabBarMetrics.recordPaneWidth("stage", w)}>
           <View
             testID="workbench-stage"
             style={{ flex: 1, flexDirection: "column", minWidth: 0, minHeight: 0, overflow: "hidden" }}
@@ -156,14 +150,15 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
     }
 
     if (pid === "inspector") {
+      const iRoute = props.inspectorRoute ?? props.route;
       return (
-        <DockPanelFrame panelId="inspector" closable={true} menuActions={dockMenuActions()}>
+        <DockPanelFrame panelId="inspector" closable={true} menuActions={dockMenuActions()} onMeasureWidth={(w) => tabBarMetrics.recordPaneWidth("inspector", w)}>
           <View
-            testID={resolveRailTestID(props.route)}
+            testID={resolveRailTestID(iRoute)}
             style={{ flex: 1, minHeight: 0, overflow: "hidden" }}
           >
             {props.renderInspector(true)}
-            <If when={props.route === "conversation" && !props.previewArtifact && !props.hasCustomInspector}>
+            <If when={iRoute === "conversation" && !props.previewArtifact && !props.hasCustomInspector}>
               <MemorySources session={props.activeSessionId} />
             </If>
           </View>
@@ -173,7 +168,7 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
 
     if (pid === "terminal") {
       return (
-        <DockPanelFrame panelId="terminal" closable={true} menuActions={dockMenuActions()}>
+        <DockPanelFrame panelId="terminal" closable={true} menuActions={dockMenuActions()} onMeasureWidth={(w) => tabBarMetrics.recordPaneWidth("terminal", w)}>
           <View style={{ flex: 1, minHeight: 0 }}>
             <If when={props.isTerminalOpen}>
               {(() =>
@@ -193,7 +188,7 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
     if (isExtraPanelKey(panelId)) {
       // First-class registry panel (live session, swarm board, settings…): always the real component.
       return (
-        <DockPanelFrame panelId={panelId} closable={true} menuActions={dockMenuActions()}>
+        <DockPanelFrame panelId={panelId} closable={true} menuActions={dockMenuActions()} onMeasureWidth={(w) => tabBarMetrics.recordPaneWidth(panelId, w)}>
           <View testID={`dock-panel-${panelId}`} style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}>
             {renderRegisteredPanel(panelId, { windowId: "main" }) ?? <View style={{ flex: 1 }} />}
           </View>
@@ -210,7 +205,7 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
     );
 
     return (
-      <DockPanelFrame panelId={targetPanel} closable={true} menuActions={dockMenuActions()}>
+      <DockPanelFrame panelId={targetPanel} closable={true} menuActions={dockMenuActions()} onMeasureWidth={(w) => tabBarMetrics.recordPaneWidth(targetPanel, w)}>
         <View testID={`dock-panel-${panelId}`} style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
           <If when={dockActive()} else={fallback()}>
             {(() => (targetPanel === "literature" ? props.literatureDockSlot : props.knowledgeDockSlot) ?? fallback())()}
@@ -220,11 +215,35 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
     );
   };
 
-  // Terminal panes draw their own single-row strip in the tab bar (prefix); the dock tab itself stays empty.
+  const corners = () => findCornerTabGroups(props.dockLayout);
+
   const renderTabBarPrefix = (tab: DockTab) => (
-    <If when={isTerminalPanelKey(tab.panel) && Boolean(terminalStripFor(tab.panel))} else={<View />}>
-      {(() => terminalStripFor(tab.panel)?.() ?? <View />)()}
-    </If>
+    <DockTabBarLeadingSlot
+      panel={tab.panel}
+      groupPanels={groupPanelsOf(props.dockLayout, tab.panel)}
+      corners={corners()}
+      metrics={tabBarMetrics}
+      sidebarOpen={props.sidebarOpen ?? true}
+      onToggleSidebar={props.onToggleSidebar}
+      showInspectorToggle={Boolean(props.showInspectorToggle)}
+      inspectorOpen={Boolean(props.inspectorOpen)}
+      onToggleInspector={props.onToggleInspector}
+      terminalStrip={terminalStripFor(tab.panel)}
+    />
+  );
+
+  const renderTabBarToolbar = (tab: DockTab) => (
+    <DockTabBarTrailingSlot
+      panel={tab.panel}
+      groupPanels={groupPanelsOf(props.dockLayout, tab.panel)}
+      corners={corners()}
+      metrics={tabBarMetrics}
+      sidebarOpen={props.sidebarOpen ?? true}
+      onToggleSidebar={props.onToggleSidebar}
+      showInspectorToggle={Boolean(props.showInspectorToggle)}
+      inspectorOpen={Boolean(props.inspectorOpen)}
+      onToggleInspector={props.onToggleInspector}
+    />
   );
 
   const renderDockTab = (tab: DockTab) => isTerminalPanelKey(tab.panel) ? (
@@ -237,7 +256,8 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
       naturalStageTitle={t(ROUTE_TITLES[props.route])}
       titleOverride={props.resolvePanelTitle?.(tab.panel)}
       menuActions={dockMenuActions()}
-      activeSessionId={props.activeSessionId}
+      activeSessionId={props.stageSessionId ?? props.activeSessionId}
+      onMeasureWidth={(w) => tabBarMetrics.recordTabWidth(tab.panel, w)}
     />
   );
 
@@ -278,13 +298,14 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
         renderPanel={(p) => renderDockPanel(p.id)}
         renderTab={renderDockTab}
         renderTabBarPrefix={renderTabBarPrefix}
+        renderToolbar={renderTabBarToolbar}
         renderDragPreview={renderDragPreview}
-        renderHandle={(ctx) => <View style={centerSplitHairlineStyle(ctx.axis)} />}
+        renderHandle={(ctx) => <View style={resizeHandleGripStyle(ctx.axis, ctx.state)} />}
         renderDropIndicator={(indicator) => renderDockDropPreview(indicator, props.isZh)}
-        groupStyle={centerDockGroupStyle()}
-        dockStyle={centerDockFrameStyle()}
+        groupStyle={dockGroupCardStyle()}
+        dockStyle={dockGroupCardStyle()}
         tabBarStyle={dockTabBarStyle(props.hideDockTabBar)}
-        handleStyle={{ backgroundColor: "transparent", width: 5, height: 5 }}
+        handleStyle={dockHandleStyle()}
         style={{ flex: 1, width: "100%", height: "100%" }}
       />
       <If when={Boolean(props.onDropSessionSplit)}>

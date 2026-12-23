@@ -2,12 +2,12 @@ import { expect, open, test } from "nsh/test";
 
 const HARNESS = "../../tests/harnesses/app/__i562_regressions__.tsx";
 
-test("empty activeCwd fails closed in ActiveSessionTabs & ComputeTab, and global scope resets on project switch", async () => {
+test("empty activeCwd fails closed in Dock session scope & ComputeTab, and global scope resets on project switch", async () => {
   const app = await open(HARNESS, { width: 1200, height: 900, platform: "macos" });
 
-  // Initially activeCwd is "" -> ActiveSessionTabs returns [] and ComputeTab defaults to empty (no j-a / j-b)
-  expect(app.shows("id:topbar-session-tab-s-a")).toBe(false);
-  expect(app.shows("id:topbar-session-tab-s-b")).toBe(false);
+  // Initially activeCwd is "" -> scoped Dock session list returns [] and ComputeTab defaults to empty (no j-a / j-b)
+  expect(app.shows("id:dock-scoped-session-s-a")).toBe(false);
+  expect(app.shows("id:dock-scoped-session-s-b")).toBe(false);
   expect(app.shows("id:ops-job-row-j-a")).toBe(false);
   expect(app.shows("id:ops-job-row-j-b")).toBe(false);
 
@@ -16,17 +16,17 @@ test("empty activeCwd fails closed in ActiveSessionTabs & ComputeTab, and global
   await app.waitFor("id:ops-job-row-j-a");
   expect(app.shows("id:ops-job-row-j-b")).toBe(true);
 
-  // Switching to Project A revokes manual global choice -> shows only Project A job & tab
+  // Switching to Project A revokes manual global choice -> shows only Project A job & session
   await app.press("id:set-cwd-a");
-  await app.waitFor("id:topbar-session-tab-s-a");
-  expect(app.shows("id:topbar-session-tab-s-b")).toBe(false);
+  await app.waitFor("id:dock-scoped-session-s-a");
+  expect(app.shows("id:dock-scoped-session-s-b")).toBe(false);
   expect(app.shows("id:ops-job-row-j-a")).toBe(true);
   expect(app.shows("id:ops-job-row-j-b")).toBe(false);
 
   // Switching back to empty cwd fails closed again (never falls back to "all")
   await app.press("id:set-cwd-empty");
   await app.waitUntil(() => !app.shows("id:ops-job-row-j-a"));
-  expect(app.shows("id:topbar-session-tab-s-a")).toBe(false);
+  expect(app.shows("id:dock-scoped-session-s-a")).toBe(false);
   expect(app.shows("id:ops-job-row-j-b")).toBe(false);
 });
 

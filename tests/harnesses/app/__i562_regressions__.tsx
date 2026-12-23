@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import type { ComputeHost, ComputeJob, DirectInput, DroneClient, ProjectSpace, SessionSummary } from "../../../src/client";
 import { ResearchComposer } from "../../../src/screens/home/ResearchComposer";
 import { ComputeTab } from "../../../src/screens/ops/ComputeTab";
-import { ActiveSessionTabs } from "../../../src/screens/shell/ActiveSessionTabs";
+import { filterSessionSummariesForProject } from "../../../src/screens/shell/session-tab-menu";
 import { applyDroneTheme } from "../../../src/theme";
 
 applyDroneTheme();
@@ -97,13 +97,11 @@ function Harness() {
       <Text testID="diag-prompt">{submittedPrompt()}</Text>
       <Text testID="diag-logs">{JSON.stringify(logCalls())}</Text>
 
-      <ActiveSessionTabs
-        sessions={SESSIONS}
-        activeRoute="projects"
-        activeCwd={activeCwd()}
-        projects={PROJECTS}
-        onSelectSession={() => {}}
-      />
+      <View testID="scoped-session-tabs" style={{ flexDirection: "row", gap: 4 }}>
+        <Each of={filterSessionSummariesForProject(SESSIONS, activeCwd(), PROJECTS)} key={(s) => s.id}>
+          {(s) => <Text testID={`dock-scoped-session-${s().id}`}>{s().title}</Text>}
+        </Each>
+      </View>
 
       <ComputeTab
         hosts={HOSTS}

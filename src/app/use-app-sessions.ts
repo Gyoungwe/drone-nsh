@@ -13,6 +13,7 @@ import type { InsectId } from "../theme";
 import { isJobInProject, isSameProjectScope } from "./job-project-scope";
 import { defaultInspectorOpenForRoute, type DroneAppState } from "./app-helpers";
 import { bindOptimisticSessionActions, isOptimisticSessionId } from "./optimistic-session";
+import { shouldCloseAttachmentPreviewOnFocusChange } from "./session-focus-helpers";
 import { resolveSessionProjectCwd } from "./session-workspace-focus";
 import type { AppClientSync } from "./use-app-client-sync";
 
@@ -23,6 +24,8 @@ export function createAppSessionActions(
     readonly closeArtifactPreview: () => void;
     readonly invalidateArtifactPreview: () => void;
     readonly onDetachSession?: () => void;
+    readonly onProjectSwitch?: (nextCwd: string, options?: { readonly focusStage?: boolean }) => void;
+    readonly onSessionRemoved?: (sessionId: string) => void;
   },
 ) {
   const firstTurns = new Map<string, ResearchComposerSubmitPayload>();
@@ -75,15 +78,20 @@ export function createAppSessionActions(
     }
   };
 
-  const openSession = (sessionId: string) => {
+  const openSession = (sessionId: string, options?: { readonly keepRoute?: boolean }) => {
     if (state.leavingBlocked()) return;
     sync.resetStreamContextFlag();
     const prev = state.route();
     const found = state.sessions().find((s) => s.id === sessionId);
     const targetCwd = found ? resolveSessionProjectCwd(found, state.projects(), state.activeCwd()) : state.activeCwd();
     const switchingSession = state.activeSessionId() !== sessionId;
+    const projectChanged = !isSameProjectScope(targetCwd, state.activeCwd());
     batch(() => {
       cleanupCrossProjectInspector(targetCwd);
+      if (switchingSession && shouldCloseAttachmentPreviewOnFocusChange(state.previewArtifact(), sessionId)) {
+        deps.closeArtifactPreview();
+      }
+      if (projectChanged) deps.onProjectSwitch?.(targetCwd, { focusStage: false });
       state.activeSessionId.set(sessionId);
       state.stageSummary.set(undefined);
       if (switchingSession) {
@@ -91,7 +99,8 @@ export function createAppSessionActions(
         state.contextUsage.set(sync.createEmptyContextUsage(state.models(), found?.model || state.selectedModelId()));
       }
       if (found) { state.activeBot.set(found.botId); if (targetCwd) state.activeCwd.set(targetCwd); }
-      state.route.set("conversation"); state.inspectorOpen.set(true);
+      if (!options?.keepRoute) state.route.set("conversation");
+      state.inspectorOpen.set(true);
     });
     const cur = state.client();
     if (prev !== "conversation") trackUsageEvent(cur, "ui", "screen:chat");
@@ -162,6 +171,7 @@ export function createAppSessionActions(
       }
       if (!cwd.trim()) { state.workspaceFiles.set([]); if (state.previewArtifact()) deps.closeArtifactPreview(); }
     });
+    if (changed || options?.detachEvenIfSameCwd || !cwd.trim()) deps.onProjectSwitch?.(cwd);
     void sync.refreshWorkspaceFiles(cwd, cur);
     void sync.refreshSessionsList(cur);
   };
@@ -240,6 +250,7 @@ export function createAppSessionActions(
       selectProjectCwd(nextCwd, { detachEvenIfSameCwd: true });
     } else {
       batch(clearActiveSessionState);
+      deps.onProjectSwitch?.("");
     }
     setRoute("projects");
   };
@@ -260,6 +271,8 @@ export function createAppSessionActions(
       if (state.activeSessionId() === sessionId) {
         clearActiveSessionState();
         if (state.route() === "conversation") applyRouteAndInspectorDefault("home");
+      } else {
+        deps.onSessionRemoved?.(sessionId);
       }
     });
   };
@@ -298,6 +311,8 @@ export function createAppSessionActions(
       if (state.activeSessionId() === sessionId) {
         clearActiveSessionState();
         if (state.route() === "conversation") applyRouteAndInspectorDefault("home");
+      } else {
+        deps.onSessionRemoved?.(sessionId);
       }
     });
     void sync.refreshSessionsList(cur);

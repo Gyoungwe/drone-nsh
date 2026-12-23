@@ -72,7 +72,6 @@ const MOVING_OVERLAY_FILES = new Set([
   "src/screens/knowledge/KnowledgeGraphOverlays.tsx",
   "src/screens/knowledge/GraphFocusCard.tsx",
   "src/screens/settings/UsageBentoRow1.tsx",
-  "src/screens/shell/ActiveSessionTabs.tsx",
 ]);
 
 const GLASS_SURFACE_ROLES = new Set(["floating", "pill", "chrome"]);

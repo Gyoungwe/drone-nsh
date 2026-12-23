@@ -2,7 +2,7 @@ import { effect, signal, Text, View, type JSX } from "nsh";
 import { type DockAreaLayout, type DockTab } from "nsh/base";
 import { motionTransition } from "../../motion";
 import { ContextMenu, UiIcon, V2Button, type ContextMenuItemSpec } from "../../primitives";
-import { palette, RADIUS, scaledFontSize, terminalTheme } from "../../theme";
+import { palette, scaledFontSize, terminalTheme } from "../../theme";
 import { resolveDockPanelDisplay } from "./DockDragPreview";
 import { DOCK_PANEL_LABELS, FREE_WORKBENCH_PANELS, type DockPanelId } from "./DockLayoutManager";
 import { FIRST_CLASS_PANELS } from "./panel-registry";
@@ -10,7 +10,7 @@ import { MergeDropPreview, SplitDropPreview } from "./SplitDropPreview";
 import { computeCenterPaneRects, type PaneRect } from "./pane-rects";
 import { dividerBeforeTab, functionTabIcon } from "./pane-tab-groups";
 import { PaneTabCapsule } from "./PaneTabCapsule";
-import { sessionForPanel, sessionManagementGroups } from "./session-tab-menu";
+import { sessionForPanel, buildMergedDockTabMenuGroups } from "./session-tab-menu";
 import {
   activeSessionMergeTarget,
   activeSessionSplitDrag,
@@ -185,18 +185,14 @@ export function DockTabItem(props: {
   readonly menuActions: DockContextMenuActions;
   /** The active session (the `stage` tab shows it during a conversation). */
   readonly activeSessionId?: string | null;
+  readonly onMeasureWidth?: (width: number) => void;
 }) {
   const menuGroups = () => {
     const session = sessionForPanel(props.tab.panel, props.route, props.activeSessionId);
-    const others = props.groupPanels.filter((p) => p !== props.tab.panel && p !== "stage");
-    const tabGroup: ContextMenuItemSpec[] = others.length > 0 && !props.menuActions.locked
-      ? [{ id: `close-others-${props.tab.panel}`, label: props.menuActions.isZh ? "关闭其他标签" : "Close Other Tabs", onSelect: () => others.forEach((p) => props.menuActions.onClosePanel(p)) }]
-      : [];
-    return [
-      ...(session ? sessionManagementGroups(session) : []),
-      ...(tabGroup.length > 0 ? [tabGroup] : []),
-      ...buildDockContextMenuGroups(props.tab.panel, props.menuActions),
-    ];
+    return buildMergedDockTabMenuGroups(props.tab.panel, props.menuActions, {
+      session,
+      groupPanels: props.groupPanels,
+    });
   };
   const display = () =>
     resolveDockPanelDisplay(props.tab.panel, {
@@ -210,50 +206,42 @@ export function DockTabItem(props: {
     return i >= 0 ? i : props.tab.index;
   };
   return (
-    <ContextMenu
-      testID={`dock-tab-menu-${props.tab.panel}`}
-      groups={menuGroups()}
-      trigger={
-        <PaneTabCapsule
-          testID={`dock-tab-${props.tab.panel}`}
-          closeTestID={`dock-tab-close-${props.tab.panel}`}
-          label={display().title}
-          icon={functionTabIcon(props.tab.panel, props.route, display().icon)}
-          selected={props.tab.active}
-          closable={closable()}
-          closeLabel={props.menuActions.isZh ? "关闭面板" : "Close panel"}
-          onClose={() => props.menuActions.onClosePanel(props.tab.panel)}
-          dividerBefore={dividerBeforeTab(props.groupPanels, index(), props.route)}
-        />
-      }
-    />
+    <View onLayout={(e) => props.onMeasureWidth?.(e.bounds.size.width)} style={{ flexDirection: "row", alignItems: "center" }}>
+      <ContextMenu
+        testID={`dock-tab-menu-${props.tab.panel}`}
+        groups={menuGroups()}
+        trigger={
+          <PaneTabCapsule
+            testID={`dock-tab-${props.tab.panel}`}
+            closeTestID={`dock-tab-close-${props.tab.panel}`}
+            label={display().title}
+            icon={functionTabIcon(props.tab.panel, props.route, display().icon)}
+            selected={props.tab.active}
+            closable={closable()}
+            closeLabel={props.menuActions.isZh ? "关闭面板" : "Close panel"}
+            onClose={() => props.menuActions.onClosePanel(props.tab.panel)}
+            dividerBefore={dividerBeforeTab(props.groupPanels, index(), props.route)}
+          />
+        }
+      />
+    </View>
   );
 }
 
-/**
- * Clean panel container: wraps content without headers or floating chrome. Closing lives in the tab
- * itself (`DockTabItem`); only the always-tabless `stage` keeps an invisible right-click menu corner.
- */
+/** Clean panel container: wraps content without headers or floating chrome (Item #568). */
 export function DockPanelFrame(props: {
   readonly panelId: string;
   readonly closable: boolean;
   readonly menuActions: DockContextMenuActions;
+  readonly onMeasureWidth?: (width: number) => void;
   readonly children: JSX.Element;
 }) {
   return (
-    <View style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "hidden" }}>
+    <View
+      onLayout={(e) => props.onMeasureWidth?.(e.bounds.size.width)}
+      style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "hidden" }}
+    >
       {props.children}
-      <If when={props.panelId === "stage"}>
-        <View style={{ position: "absolute", top: 6, right: 6, zIndex: 20 }}>
-          <ContextMenu
-            testID={`dock-panel-menu-${props.panelId}`}
-            groups={buildDockContextMenuGroups(props.panelId, props.menuActions)}
-            trigger={
-              <View testID={`dock-corner-menu-zone-${props.panelId}`} style={{ width: 22, height: 22, borderRadius: RADIUS.tag }} />
-            }
-          />
-        </View>
-      </If>
     </View>
   );
 }

@@ -3,7 +3,7 @@ import type { DockAreaLayout, DockNode } from "nsh/base";
 import type { WorkspaceEntry } from "../../client/types";
 import { createProjectScopedCwd, createWorkspaceFocus } from "../../app/session-workspace-focus";
 import { signal } from "nsh";
-import { inspectorToggleVisible } from "./CenterTitleStrip";
+import { inspectorToggleVisible } from "./sidebar-toggle-button";
 import { createMainDockActions, mergeSessionIntoMainPane, sessionIdForActivatedPanel } from "./main-dock-actions";
 import { computeCenterPaneRects } from "./pane-rects";
 import { dividerBeforeTab, functionTabIcon, orderFunctionTabsFirst } from "./pane-tab-groups";

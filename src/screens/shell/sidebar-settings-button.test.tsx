@@ -13,7 +13,7 @@ const centerX = (r: { x: number; width: number }) => r.x + r.width / 2;
 function expectRowAlignment(app: Awaited<ReturnType<typeof open>>) {
   const btn = app.layout("id:sidebar-system-settings")!;
   const box = app.layout("id:sidebar-settings-icon-box")!;
-  const gear = app.layout("id:ui-icon-settings")!;
+  const gear = app.layout("id:sidebar-settings-gear-icon")!;
   const label = app.layout("id:sidebar-settings-label")!;
   const chev = app.layout("id:ui-icon-chevrons-up-down")!;
 
@@ -90,7 +90,7 @@ test("expanded row and collapsed rail settings button stay single-line, aligned,
 
   const railBtn = app.layout("id:sidebar-system-settings")!;
   const railBox = app.layout("id:sidebar-settings-icon-box")!;
-  const railGear = app.layout("id:ui-icon-settings")!;
+  const railGear = app.layout("id:sidebar-settings-gear-icon")!;
   expect(railBtn.width).toBe(RAIL_BUTTON_SIZE);
   expect(railBtn.height).toBe(RAIL_BUTTON_SIZE);
   expect(Math.abs(centerX(railBox) - centerX(railBtn))).toBeLessThanOrEqual(0.5);
@@ -151,7 +151,7 @@ test("English copy, Soft Light Glass theme, and 16px font scale preserve single-
   await app.waitFor("text:Settings (⌘,)");
   const railBtn = app.layout("id:sidebar-system-settings")!;
   const railBox = app.layout("id:sidebar-settings-icon-box")!;
-  const railGear = app.layout("id:ui-icon-settings")!;
+  const railGear = app.layout("id:sidebar-settings-gear-icon")!;
   expect(railBtn.width).toBe(RAIL_BUTTON_SIZE);
   expect(railBtn.height).toBe(RAIL_BUTTON_SIZE);
   expect(Math.abs(centerX(railBox) - centerX(railBtn))).toBeLessThanOrEqual(0.5);

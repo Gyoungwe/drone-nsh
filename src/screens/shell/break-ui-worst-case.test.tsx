@@ -20,7 +20,7 @@ test("break-ui desktop: worst-case conversation opens with extreme titles and st
   const app = await open(DESKTOP_HARNESS, { width: 1280, height: 820, platform: "macos", host: { params: { mode: "worst" } } });
   await app.waitFor("id:screen-home");
   await app.press("id:sidebar-session-open-sess-worst-1");
-  await app.waitFor("id:screen-conversation");
+  await app.waitFor("id:dock-conversation-sess-worst-1");
   await app.waitFor("id:conversation-input");
   const input = app.layout("id:conversation-input");
   expect(input).toBeDefined();

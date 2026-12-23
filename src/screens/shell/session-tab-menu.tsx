@@ -1,20 +1,21 @@
 import { effect, signal } from "nsh";
+import { filterSessionsForProject } from "../../app/job-project-scope";
 import type { ProjectSpace, SessionSummary } from "../../client/types";
 import { language } from "../../i18n";
 import type { ContextMenuItemSpec } from "../../primitives";
 import { sessionTitle } from "../conversation/layout";
+import { DOCK_PANEL_LABELS, FREE_WORKBENCH_PANELS, type DockPanelId } from "./DockLayoutManager";
+import { FIRST_CLASS_PANELS } from "./panel-registry";
 import { DEFAULT_SIDEBAR_PROJECT_PREFS, groupSessionsByProject, normalizeProjectCwd } from "./sidebar-projects";
 import { SidebarModals } from "./SidebarModals";
 import { buildSidebarSessionMenuGroups } from "./SidebarSessionRow";
 import { shellStr } from "./strings";
-import { formatShortcut, runWorkbenchCommand, WORKBENCH_SHORTCUTS } from "./workbench-commands";
 import { workbenchWindowRegistry } from "./workbench-window-registry";
 
 /**
- * One session right-click menu everywhere (Item #544 round 6): sidebar rows, the top session strip and
- * pane tabs all offer the sidebar's session management (open, new window, rename, move, archive,
- * delete) plus the workbench actions (split right / down, terminal, dismiss / close others). Rename,
- * move and delete open the very same modals, hosted once by the shell.
+ * One session right-click menu everywhere (Item #544 round 6 / Item #568):
+ * sidebar rows and Dock session tabs share the same management modals (rename, move, archive,
+ * delete) hosted once by the shell, with zero duplicate "Open in New Window" entries.
  */
 export interface SessionMenuDeps {
   readonly sessions: readonly SessionSummary[];
@@ -50,43 +51,136 @@ function splitSession(session: SessionSummary, edge: "right" | "bottom"): void {
   workbenchWindowRegistry.movePanelToWindow(`session:${session.id}`, "main", edge, { sessionId: session.id, title: sessionTitle(session.title) });
 }
 
+/** Item #562 project isolation helper for Dock session tabs: empty activeCwd fails closed. */
+export function filterSessionSummariesForProject(
+  sessions: readonly SessionSummary[],
+  activeCwd: string | undefined,
+  projects: readonly ProjectSpace[] = [],
+): readonly SessionSummary[] {
+  return activeCwd?.trim() ? filterSessionsForProject(sessions, activeCwd, projects) : [];
+}
+
 /** The sidebar's session groups (open, new window, rename / move / archive / delete). */
-export function sessionManagementGroups(session: SessionSummary): readonly (readonly ContextMenuItemSpec[])[] {
+export function sessionManagementGroups(
+  session: SessionSummary,
+  options?: { readonly omitOpen?: boolean; readonly omitOpenInNewWindow?: boolean },
+): readonly (readonly ContextMenuItemSpec[])[] {
   const deps = menuDeps();
-  return buildSidebarSessionMenuGroups({
+  const groups = buildSidebarSessionMenuGroups({
     session,
     selected: false,
     showCwdSubtitle: false,
     onSelect: (id) => deps?.onSelectSession(id),
     onArchive: (id) => deps?.onArchiveSession(id),
-    onOpenInNewWindow: openInNewWindow,
+    onOpenInNewWindow: options?.omitOpenInNewWindow ? undefined : openInNewWindow,
     onRequestRename: deps?.onRenameSession ? (s) => requestSessionAction("rename", s) : undefined,
     onRequestMove: deps?.onMoveSessionToProject ? (s) => requestSessionAction("move", s) : undefined,
     onRequestDelete: deps?.onDeleteSession ? (s) => requestSessionAction("delete", s) : undefined,
   });
+  if (!options?.omitOpen) return groups;
+  const openId = `open-${session.id}`;
+  return groups.map((g) => g.filter((item) => item.id !== openId)).filter((g) => g.length > 0);
 }
 
-/** Full menu of a session tab: workbench actions first, then everything the sidebar row offers. */
-export function buildSessionTabMenuGroups(
-  session: SessionSummary,
-  opts: { readonly onDismiss?: () => void; readonly onCloseOthers?: () => void } = {},
+export interface DockTabMenuActions {
+  readonly openPanels: ReadonlySet<DockPanelId>;
+  readonly openRegistryKeys?: ReadonlySet<string>;
+  readonly locked: boolean;
+  readonly isZh: boolean;
+  readonly onSplitPanel: (anchorPanel: DockPanelId, axis: "horizontal" | "vertical") => void;
+  readonly onTogglePanel: (panel: DockPanelId) => void;
+  readonly onTearOutPanel?: (panel: string) => void;
+  readonly onClosePanel: (panel: string) => void;
+  readonly onToggleLocked: () => void;
+  readonly onResetLayout: () => void;
+  readonly onOpenRegistryPanel?: (panelKey: string) => void;
+  readonly stageClosable?: boolean;
+}
+
+/**
+ * Unified right-click menu builder for Dock tabs (Item #568):
+ * - For session tabs (`session:<id>` or `stage` on `conversation`):
+ *   1. Split right / down splits THIS session into its own pane.
+ *   2. Standard panel checkboxes (`literature`, `knowledge`, `terminal ⌘\``, `inspector ⌘⇧B`).
+ *   3. Registry quick-open checkboxes.
+ *   4. Tab & window actions: single unique `Open in New Window`, `Close Other Tabs`, `Close Panel`.
+ *   5. Layout controls: `Lock/Unlock`, `Reset Default Layout`.
+ *   6. Session management (`Rename`, `Move to project…`, `Archive`) | separator | `Delete`.
+ * - For non-session tabs: groups 1–5 only (split opens a companion panel).
+ */
+export function buildMergedDockTabMenuGroups(
+  panelId: string,
+  actions: DockTabMenuActions,
+  options: { readonly session?: SessionSummary | null; readonly groupPanels?: readonly string[] } = {},
 ): readonly (readonly ContextMenuItemSpec[])[] {
-  const zh = language() === "zh";
-  const terminalOpen = menuDeps()?.terminalOpen ?? false;
-  const workbench: ContextMenuItemSpec[] = [
-    { id: `split-right-${session.id}`, label: zh ? "向右分屏" : "Split Right", onSelect: () => splitSession(session, "right") },
-    { id: `split-down-${session.id}`, label: zh ? "向下分屏" : "Split Down", onSelect: () => splitSession(session, "bottom") },
-    {
-      id: `terminal-${session.id}`,
-      label: terminalOpen ? (zh ? "收起终端" : "Hide Terminal") : (zh ? "打开终端" : "Open Terminal"),
-      hint: formatShortcut(WORKBENCH_SHORTCUTS.terminal),
-      onSelect: () => { runWorkbenchCommand("terminal"); },
-    },
+  const { isZh, locked, openPanels } = actions;
+  const session = options.session ?? null;
+  const openRegistryKeys = actions.openRegistryKeys ?? new Set<string>();
+  const anchorPanel: DockPanelId =
+    panelId in DOCK_PANEL_LABELS ? (panelId as DockPanelId) : "stage";
+
+  const splitGroup: ContextMenuItemSpec[] = session
+    ? [
+        { id: "split-right", label: isZh ? "向右分屏" : "Split Right", disabled: locked, onSelect: () => { if (!locked) splitSession(session, "right"); } },
+        { id: "split-down", label: isZh ? "向下分屏" : "Split Down", disabled: locked, onSelect: () => { if (!locked) splitSession(session, "bottom"); } },
+      ]
+    : [
+        { id: "split-right", label: isZh ? "向右分屏" : "Split Right", disabled: locked, onSelect: () => { if (!locked) actions.onSplitPanel(anchorPanel, "horizontal"); } },
+        { id: "split-down", label: isZh ? "向下分屏" : "Split Down", disabled: locked, onSelect: () => { if (!locked) actions.onSplitPanel(anchorPanel, "vertical"); } },
+      ];
+
+  const panelsGroup: ContextMenuItemSpec[] = FREE_WORKBENCH_PANELS.map((p) => ({
+    id: `panel-${p.id}`,
+    label: isZh ? p.labelZh : p.labelEn,
+    hint: p.shortcut,
+    checked: openPanels.has(p.id),
+    disabled: locked && p.id !== "inspector",
+    onSelect: () => actions.onTogglePanel(p.id),
+  }));
+
+  const registryGroup: ContextMenuItemSpec[] = actions.onOpenRegistryPanel
+    ? FIRST_CLASS_PANELS.filter((p) => p.quickOpen).map((p) => ({
+        id: `open-panel-${p.kind}`,
+        label: isZh ? `分屏打开 · ${p.labelZh}` : `Open as Panel · ${p.labelEn}`,
+        checked: openRegistryKeys.has(p.kind),
+        disabled: locked,
+        onSelect: () => actions.onOpenRegistryPanel?.(p.kind),
+      }))
+    : [];
+
+  const tabWindowGroup: ContextMenuItemSpec[] = [];
+  if (session) {
+    tabWindowGroup.push({
+      id: `open-window-${session.id}`,
+      label: isZh ? "独立窗口打开" : "Open in New Window",
+      disabled: locked,
+      onSelect: () => { if (!locked) openInNewWindow(session); },
+    });
+  } else if (panelId !== "stage" && actions.onTearOutPanel && !locked) {
+    tabWindowGroup.push({ id: "tear-out", label: isZh ? "独立窗口打开" : "Open in New Window", onSelect: () => actions.onTearOutPanel?.(panelId) });
+  }
+  const others = (options.groupPanels ?? []).filter((p) => p !== panelId && p !== "stage");
+  if (others.length > 0 && !locked) {
+    tabWindowGroup.push({ id: `close-others-${panelId}`, label: isZh ? "关闭其他标签" : "Close Other Tabs", onSelect: () => others.forEach((p) => actions.onClosePanel(p)) });
+  }
+  if ((panelId !== "stage" || actions.stageClosable) && !locked) {
+    tabWindowGroup.push({ id: "close-panel", label: isZh ? "关闭当前面板" : "Close Panel", danger: true, onSelect: () => actions.onClosePanel(panelId) });
+  }
+
+  const layoutGroup: ContextMenuItemSpec[] = [
+    { id: "toggle-lock", label: locked ? (isZh ? "解锁拖拽布局" : "Unlock Drag Layout") : (isZh ? "锁定拖拽布局" : "Lock Drag Layout"), onSelect: actions.onToggleLocked },
+    { id: "reset-layout", label: isZh ? "重置默认布局" : "Reset Default Layout", onSelect: actions.onResetLayout },
   ];
-  const tabs: ContextMenuItemSpec[] = [];
-  if (opts.onDismiss) tabs.push({ id: `dismiss-tab-${session.id}`, label: zh ? "隐藏此标签" : "Dismiss Tab", onSelect: opts.onDismiss });
-  if (opts.onCloseOthers) tabs.push({ id: `close-others-${session.id}`, label: zh ? "关闭其他标签" : "Close Other Tabs", onSelect: opts.onCloseOthers });
-  return tabs.length > 0 ? [workbench, tabs, ...sessionManagementGroups(session)] : [workbench, ...sessionManagementGroups(session)];
+
+  const baseGroups: (readonly ContextMenuItemSpec[])[] = [
+    splitGroup,
+    panelsGroup,
+    ...(registryGroup.length > 0 ? [registryGroup] : []),
+    ...(tabWindowGroup.length > 0 ? [tabWindowGroup] : []),
+    layoutGroup,
+  ];
+  if (!session) return baseGroups;
+  return [...baseGroups, ...sessionManagementGroups(session, { omitOpen: true, omitOpenInNewWindow: true })];
 }
 
 /** Session of a pane tab: `session:<id>`, or `stage` while it shows the active conversation. */
