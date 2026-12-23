@@ -8,30 +8,36 @@ import { isImageAttachment } from "./files";
 import type { FlushedStreamBatch } from "./stream-buffer";
 import { ct } from "./strings";
 
-/** Turn dispatch: send a prompt, fold 50ms stream batches into messages, drain the follow-up queue. */
+/** Turn dispatch: send a prompt, fold frame stream batches into messages, drain the follow-up queue. */
 export function createTurnActions(props: ConversationScreenProps, state: ConversationState) {
   const { sessionMeta, messages, contextUsage, running, streamingMessageId, activeStage, draft, thinking, modelChoice, pendingQueue, queueLimitNotice, errorMessage, files, attachments, failedPrompt, rt, normalizeUsage, notifyMetrics } = state;
+
+  const keepPersistedRow = (m: ChatMessage): boolean =>
+    m.role !== "assistant" ||
+    Boolean(m.content.trim() || m.subagentHandoff || m.processSteps?.length);
 
   const applyFlushedBatch = (flushed: FlushedStreamBatch) => {
     if (flushed.sessionId !== props.sessionId) return;
 
     batch(() => {
       const current = messages();
-      const idx = current.findIndex((item) => item.id === flushed.messageId);
+      const idx = rt.index.read(current).positions.get(flushed.messageId) ?? -1;
       const addedTokens = Math.max(1, Math.ceil(flushed.delta.length / 4));
+      let nextRows: readonly ChatMessage[] = current;
 
       if (idx >= 0) {
         const prev = current[idx]!;
         const updated: ChatMessage = {
           ...prev,
           content: prev.content + flushed.delta,
-          processSteps:flushed.done?prev.processSteps?.map(s=>s.status==="running"?{...s,status:"done"}:s):prev.processSteps,
+          processSteps: flushed.done
+            ? prev.processSteps?.map((s) => (s.status === "running" ? { ...s, status: "done" } : s))
+            : prev.processSteps,
           tokens: (prev.tokens ?? 0) + addedTokens,
         };
-        const next = current.slice();
-        next[idx] = updated;
-        messages.set(next);
-      } else {
+        nextRows = rt.index.replace(current, idx, updated);
+        messages.set(nextRows);
+      } else if (flushed.delta) {
         const created: ChatMessage = {
           id: flushed.messageId,
           role: "assistant",
@@ -40,17 +46,21 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
           tokens: addedTokens,
           createdAt: flushed.flushedAt,
         };
-        if(flushed.delta) messages.set([...current, created]);
+        nextRows = rt.index.append(current, created);
+        messages.set(nextRows);
       }
 
       // Keep usedTokens === sum(breakdown) and ratio === usedTokens / maxTokens while streaming
       contextUsage.set(applyHistoryTokenDelta(contextUsage(), addedTokens));
 
       if (flushed.done || rt.streamTerminated) {
+        if (flushed.done && !rt.streamTerminated) {
+          rt.lastSentPrompt = null;
+        }
         if (rt.streamTerminated && rt.terminatedMessageId === null && flushed.messageId) {
           rt.terminatedMessageId = flushed.messageId;
         }
-        messages.update(rows=>rows.filter(m=>m.role!=="assistant"||Boolean(m.content.trim()||m.subagentHandoff||m.processSteps?.length)));
+        messages.set(rt.index.finalize(nextRows, keepPersistedRow));
         streamingMessageId.set(null);
         running.set(false);
       } else {
@@ -112,6 +122,7 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
     rt.terminatedMessageId = null;
     rt.stageStartedAt = Date.now();
     rt.pendingConnectStage = true;
+    rt.lastSentPrompt = { text, attachments: attached };
     const connectLabel = isAntigravityModel(activeModelRef)
       ? ct("conv.stageStartingAntigravity")
       : ct("conv.stageConnectingModel");
@@ -123,15 +134,14 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
       failedPrompt.set(null);
       running.set(true);
       activeStage.set({ phase: "running", label: connectLabel });
-      messages.set([
-        ...messages(),
-        {
+      messages.set(
+        rt.index.append(messages(), {
           id: localUserMsgId,
           role: "user",
           content: fullText,
           createdAt: Date.now(),
-        },
-      ]);
+        }),
+      );
     });
 
     try {
@@ -177,23 +187,23 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
         }
         return;
       }
-      const exists = messages().some((m) => m.id === messageId);
-      if (!exists) {
-        batch(() => {
-          messages.set([
-            ...messages(),
-            {
+      const current = messages();
+      const exists = rt.index.read(current).positions.has(messageId);
+      batch(() => {
+        if (!exists) {
+          messages.set(
+            rt.index.append(current, {
               id: messageId,
               role: "assistant",
               botId: sessionMeta()?.botId ?? "bee",
               content: "",
               tokens: 0,
               createdAt: Date.now(),
-            },
-          ]);
-          streamingMessageId.set(messageId);
-        });
-      }
+            }),
+          );
+        }
+        streamingMessageId.set(messageId);
+      });
     } catch (err) {
       if (
         props.sessionId !== targetSessionId ||
@@ -210,16 +220,16 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
         streamingMessageId.set(null);
         activeStage.set(null);
         errorMessage.set(detail);
-        const code=(err as {code?:string})?.code;
-        files.recovery.set(code==="WORKSPACE_UNAVAILABLE");
-        if(code==="ATTACHMENT_UNREADABLE"){
+        const code = (err as { code?: string })?.code;
+        files.recovery.set(code === "WORKSPACE_UNAVAILABLE");
+        if (code === "ATTACHMENT_UNREADABLE") {
           draft.set(text);
           attachments.set(attached);
           files.blocked.set(true);
-        }else if(code==="VISION_UNSUPPORTED"){
+        } else if (code === "VISION_UNSUPPORTED") {
           draft.set(text);
           attachments.set(attached);
-        }else if(code!=="SESSION_READ_ONLY") failedPrompt.set({ text, attachments: attached });
+        } else if (code !== "SESSION_READ_ONLY") failedPrompt.set({ text, attachments: attached });
       });
     }
   };

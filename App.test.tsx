@@ -45,9 +45,11 @@ test("E2E 1: HomeScreen -> ConversationScreen (clean header, merged process bar,
   const convText = app.texts().join("\n");
   expect(convText).toContain("内容构成明细");
 
-  // Coplanar subagent handoff card -> enter child view & return without modal
+  // Coplanar subagent receipt row -> expand inline -> enter child view & return without modal
   await app.waitFor("id:msg-subagent-card-msg-a1");
   await app.press("id:msg-subagent-card-msg-a1");
+  await app.waitFor("id:subbot-receipt-open-child-msg-a1");
+  await app.press("id:subbot-receipt-open-child-msg-a1");
   await app.waitFor("id:subagent-child-view");
   await app.press("id:subagent-back-btn");
   await app.waitFor("id:conversation-message-list");

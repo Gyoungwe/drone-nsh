@@ -1,7 +1,8 @@
 import { Text, View } from "nsh";
 import { HorizonStreamBar, RevealCard, RollingNumber } from "../../motion";
 import { Fold, InlineBanner, MetaTag, StatusChip } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { createElapsedTicker, formatHeartbeatDuration } from "./stage-heartbeat";
 import { ct } from "./strings";
 
 export interface StageSnapshot {
@@ -40,6 +41,10 @@ export function StageProgressCard(props: StageProgressCardProps) {
       ? Math.round(Math.max(0, Math.min(1, props.stage.progress)) * 100)
       : undefined;
   const elapsedLabel = () => formatElapsed(props.stage.elapsedMs);
+  const liveSec = createElapsedTicker(
+    () => phase() === "running",
+    () => props.stage.label,
+  );
 
   return (
     <View testID={props.testID} style={{ width: "100%" }}>
@@ -77,15 +82,30 @@ export function StageProgressCard(props: StageProgressCardProps) {
                 {props.stage.label}
               </Text>
             </View>
-            <If when={pct() !== undefined}>
-              <RollingNumber
-                value={pct() ?? 0}
-                suffix="%"
-                fontSize={11}
-                grouped={false}
-                color={palette().inkMuted}
-              />
-            </If>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
+              <If when={liveSec() >= 1}>
+                <Text
+                  testID="stage-elapsed-heartbeat"
+                  style={{
+                    fontSize: 11,
+                    fontFamily: "monospace",
+                    color: palette().inkSubtle,
+                    fontVariant: [...TYPOGRAPHY.tabularNums],
+                  }}
+                >
+                  {formatHeartbeatDuration(liveSec())}
+                </Text>
+              </If>
+              <If when={pct() !== undefined}>
+                <RollingNumber
+                  value={pct() ?? 0}
+                  suffix="%"
+                  fontSize={11}
+                  grouped={false}
+                  color={palette().inkMuted}
+                />
+              </If>
+            </View>
           </View>
           <HorizonStreamBar
             active={true}

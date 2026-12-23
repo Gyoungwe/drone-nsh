@@ -146,13 +146,15 @@ test("Subagent handoff card opens coplanar SubagentChildView, supports sendToChi
   await app.press("id:review-later");
   await wait(40);
 
-  // Minimal 1-line subagent receipt row rendered under assistant response
+  // Minimal 1-line subagent receipt row rendered under assistant response (summary prioritized over title)
   expect(app.shows("id:msg-subagent-card-msg-a1")).toBe(true);
-  expect(app.texts().join("\n")).toContain("核验 scVI 稀有亚群保真与肺肠轴引文");
+  expect(app.texts().join("\n")).toContain("已核验 Xu 2021");
   expect(app.texts().join("\n")).toContain("›");
 
-  // Click card -> coplanar SubagentChildView replaces parent message list (zero overlay)
+  // Click row -> expands inline; click "打开子会话" -> coplanar SubagentChildView replaces parent message list
   await app.press("id:msg-subagent-card-msg-a1");
+  await app.waitFor("id:subbot-receipt-open-child-msg-a1");
+  await app.press("id:subbot-receipt-open-child-msg-a1");
   await wait(40);
   expect(app.shows("id:subagent-child-view")).toBe(true);
   expect(app.shows("id:conversation-message-list")).toBe(false);
@@ -429,6 +431,8 @@ test("assistant picker and inline child session use the original portraits", asy
   expect(app.shows("id:avatar-mantis")).toBe(true);
   await app.press("审核助手");
   await app.press("id:msg-subagent-card-msg-a1");
+  await app.waitFor("id:subbot-receipt-open-child-msg-a1");
+  await app.press("id:subbot-receipt-open-child-msg-a1");
   expect(app.shows("id:avatar-dragonfly")).toBe(true);
 });
 
@@ -455,7 +459,7 @@ test("running sub-bot lives only in bottom running pill and appears as 1-line re
   expect(app.shows("id:active-child-child-live-01")).toBe(false);
   await app.waitFor("id:msg-subagent-card-msg-live-bot");
   const finishedText = app.texts().join("\n");
-  expect(finishedText).toContain("核验肺肠轴多组学基准与引文一致性");
+  expect(finishedText).toContain("已核验全部引文");
   expect(finishedText).toContain("已完成");
 });
 

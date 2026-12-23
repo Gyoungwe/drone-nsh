@@ -5,7 +5,7 @@ import {childEvent} from "./turn";
 import { actionError } from "../../i18n/feedback";
 import { batch, effect, Scroll, signal, Text, View } from "nsh";
 import { ConversationComposer } from "./ConversationComposer";
-import { TextView } from "nsh/base";
+import { MarkdownBody } from "./MarkdownBody";
 import type {
   ChatMessage,
   DroneClient,
@@ -304,7 +304,7 @@ export function SubagentChildView(props: SubagentChildViewProps) {
                   <Each of={msg().processSteps??[]} key={(s,i)=>s.id??String(i)}>
                     {s=><Text style={{fontSize:12,color:palette().inkMuted}}>{s().label} {s().detail??""}</Text>}
                   </Each>
-                  <TextView
+                  <MarkdownBody
                     markdown={msg().content}
                     selectable={true}
                     options={{ math: true, alerts: true, links: true }}
