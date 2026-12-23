@@ -13,6 +13,8 @@ import { hydrateAppClient } from "./hydrate-app-client";
 import { isOptimisticSessionId } from "./optimistic-session";
 import {
   createSessionRunningTracker,
+  readRunningEventMeta,
+  type RunningEventMeta,
   type SessionsRefreshToken,
   streamDeltaRunningUpdate,
   toolStageIndicatesRunning,
@@ -31,12 +33,18 @@ export function createAppClientSync(state: DroneAppState) {
   let lastContextRefreshAt = 0;
   let contextRefreshInFlightSessionId: string | null = null;
   let streamDeltaContextRefreshedFor: string | null = null;
-  const runningTracker = createSessionRunningTracker();
+  let memoryProposalsSeq = 0;
+  const runningTracker = createSessionRunningTracker({ publish: true });
   const authSync = createAuthAndModelSync(state, () => disposed);
 
-  const markSessionRunning = (sessionId: string, running: boolean, messageId?: string) => {
+  const markSessionRunning = (
+    sessionId: string,
+    running: boolean,
+    messageId?: string,
+    meta?: RunningEventMeta,
+  ) => {
     const prev = state.sessions(),
-      next = runningTracker.record(prev, sessionId, running, messageId);
+      next = runningTracker.record(prev, sessionId, running, messageId, meta);
     if (next !== prev) state.sessions.set(next);
   };
 
@@ -163,6 +171,17 @@ export function createAppClientSync(state: DroneAppState) {
       (list) => state.knowledgeProposals.set(list),
     );
 
+  const refreshMemoryProposals = (activeClient: DroneClient) => {
+    if (!activeClient.memory) return Promise.resolve();
+    const seq = ++memoryProposalsSeq;
+    return refreshIfCurrent(
+      activeClient,
+      () => activeClient.memory!.listProposals(),
+      (list) => state.memoryProposals.set(list),
+      () => seq === memoryProposalsSeq,
+    );
+  };
+
   const handleClientEvent = (activeClient: DroneClient, event: DroneEvent) => {
     if (state.client() !== activeClient) return;
 
@@ -189,7 +208,7 @@ export function createAppClientSync(state: DroneAppState) {
           }
         }
         if (toolStageIndicatesRunning(event)) {
-          markSessionRunning(event.sessionId, true, event.messageId);
+          markSessionRunning(event.sessionId, true, event.messageId, readRunningEventMeta(event));
         }
         break;
       }
@@ -198,20 +217,22 @@ export function createAppClientSync(state: DroneAppState) {
           state.todos.set(mapSessionTodos(event.todos));
         }
         const nextRunning = streamDeltaRunningUpdate(event);
+        const runMeta = readRunningEventMeta(event);
         if (event.done) {
           const token = runningTracker.beginRefresh();
-          if (nextRunning !== null) markSessionRunning(event.sessionId, nextRunning, event.messageId);
+          if (nextRunning !== null) markSessionRunning(event.sessionId, nextRunning, event.messageId, runMeta);
           if (streamDeltaContextRefreshedFor === event.sessionId) {
             streamDeltaContextRefreshedFor = null;
           }
           void refreshSessionsListWithToken(activeClient, token);
           void refreshKnowledgeProposals(activeClient);
+          void refreshMemoryProposals(activeClient);
           if (event.sessionId === inspectorSessionId()) {
             void refreshSessionContext(event.sessionId, activeClient);
             void refreshWorkspaceFiles(state.activeCwd(), activeClient);
           }
         } else {
-          if (nextRunning !== null) markSessionRunning(event.sessionId, nextRunning, event.messageId);
+          if (nextRunning !== null) markSessionRunning(event.sessionId, nextRunning, event.messageId, runMeta);
           if (
             event.sessionId === inspectorSessionId() &&
             streamDeltaContextRefreshedFor !== event.sessionId &&
@@ -347,6 +368,7 @@ export function createAppClientSync(state: DroneAppState) {
     refreshActiveContext,
     refreshSessionsList,
     refreshKnowledgeProposals,
+    refreshMemoryProposals,
     refreshModels: authSync.refreshModels,
     refreshQuota: authSync.refreshQuota,
     setAccountQuota: authSync.setAccountQuota,
@@ -357,7 +379,9 @@ export function createAppClientSync(state: DroneAppState) {
     resetStreamContextFlag: () => {
       streamDeltaContextRefreshedFor = null;
     },
+    getSessionRunStartedAt: (sessionId: string) => runningTracker.getRunStartedAt(sessionId),
     bumpModelsRefreshSeq: authSync.bumpModelsRefreshSeq,
+    bumpMemoryProposalsSeq: () => { memoryProposalsSeq += 1; },
   };
 }
 

@@ -5,6 +5,7 @@ import type {
   ResearchSwarmMemberSnapshot,
   ResearchTicketSnapshot,
 } from "../../client";
+import { reconcilePlanDisplayStatus } from "../../client/research-swarm-normalize";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
 import { CardFrame, StatusChip, TreeConnector } from "../../primitives";
@@ -12,7 +13,8 @@ import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { MemberCapsule } from "./MemberCapsule";
 import { BlockerDecisionCard, ParameterCardView } from "./ResearchPlanCards";
 import { ResearchPlanCompletedSection } from "./ResearchPlanCompletedSection";
-import { isBlindDraftIsolated, truncateText } from "./research-plan-helpers";
+import { isBlindDraftIsolated, ticketStatusLabel, truncateText } from "./research-plan-helpers";
+import { groupActivity, isDone, isRunningStep, StepActivity, stepActivity } from "./StepActivity";
 import { goalHeadline, normalizeMemberId, stepSubtitle } from "./research-plan-receipts";
 
 /** Below this measured width (pt) a running step stacks its title above its chips. */
@@ -26,37 +28,16 @@ export interface ResearchPlanOverviewSectionProps {
   readonly onOpenChildSession: (ticket: ResearchTicketSnapshot) => void;
 }
 
-/** Unfinished steps: everything except done and superseded ones. */
-export function isRunningStep(ticket: ResearchTicketSnapshot): boolean {
-  return ticket.status !== "done" && ticket.status !== "invalidated";
+function isOpenStep(ticket: ResearchTicketSnapshot): boolean {
+  return !isDone(ticket.status) && ticket.status !== "invalidated";
 }
+
+// Legacy list-membership API kept for research-plan-receipts.test.ts.
+// Animation strictly uses `isRunningStep` from ./StepActivity.
+export { isOpenStep as isRunningStep };
 
 export function isInReviewStep(ticket: ResearchTicketSnapshot): boolean {
   return ticket.kind === "blind_review" || ticket.reworkRound > 0 || ticket.kind === "question";
-}
-
-/**
- * Open 270° arc for a step in motion (one quarter left clear), filled red ring when it needs a
- * human; the completed section below uses a closed ring with a check.
- */
-function StepArc(props: { readonly alert: boolean }) {
-  const p = () => palette();
-  return (
-    <View
-      testID={props.alert ? "step-arc-alert" : "step-arc-running"}
-      style={{
-        width: 16,
-        height: 16,
-        marginTop: 2,
-        borderRadius: RADIUS.pill,
-        borderWidth: 2,
-        borderColor: props.alert ? p().destructive : p().primary,
-        borderTopColor: props.alert ? p().destructive : "transparent",
-        backgroundColor: props.alert ? p().destructiveSurface : "transparent",
-        flexShrink: 0,
-      }}
-    />
-  );
 }
 
 export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionProps) {
@@ -67,40 +48,79 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
   const narrow = () => props.compact === true || measuredNarrow() === true;
   const stepPitch = () => (narrow() ? 82 : 66);
 
-  const posts = () => props.plan.boardPosts ?? [];
-  const runningTickets = () => props.tickets.filter(isRunningStep);
-  const activeStepIndex = () => {
-    const list = runningTickets();
-    const runningIdx = list.findIndex((t) => t.status === "running" || t.status === "claimed");
-    return runningIdx >= 0 ? runningIdx : (list.length > 0 ? 0 : -1);
+  const reconciled = () => reconcilePlanDisplayStatus({ ...props.plan, tickets: props.tickets, members: props.members });
+  const viewTickets = () => reconciled().plan.tickets;
+  const viewMembers = () => reconciled().plan.members ?? props.members;
+  const isSettled = () => reconciled().displayStatus === "settled";
+  const isTerminalOrBlocked = () => {
+    const s = reconciled().displayStatus;
+    return s === "failed" || s === "blocked" || s === "completed";
   };
-  const doneCount = () => props.tickets.filter((t) => t.status === "done").length;
-  const inReviewCount = () => runningTickets().filter(isInReviewStep).length;
-  const workingMembersCount = () => props.members.filter((m) => m.status === "working").length;
-
-  const pinnedParamCards = () =>
-    props.tickets.filter((t) => !isBlindDraftIsolated(t) && Boolean(t.pendingParamCard) && t.status !== "done");
-  const pinnedBlockers = () =>
-    props.tickets.filter((t) => !isBlindDraftIsolated(t) && (t.kind === "blocker" || t.status === "blocked"));
-
+  const posts = () => props.plan.boardPosts ?? [];
+  const openTickets = () => viewTickets().filter(isOpenStep);
   const isAlert = (ticket: ResearchTicketSnapshot): boolean => {
     if (ticket.status === "blocked" || ticket.status === "failed") return true;
     const owner = normalizeMemberId(ticket.assigneeBotId);
-    return Boolean(owner) && props.members.some((m) => normalizeMemberId(m.memberId) === owner && m.status === "failed");
+    return Boolean(owner) && viewMembers().some((m) => normalizeMemberId(m.memberId) === owner && m.status === "failed");
+  };
+
+  const activeStepIndex = () => {
+    const list = openTickets();
+    const runningIdx = list.findIndex((t) => isRunningStep(t) && !isAlert(t));
+    if (runningIdx < 0) return list.findIndex((t) => t.status === "claimed" && !isAlert(t));
+    return runningIdx;
+  };
+  const doneCount = () => viewTickets().filter((t) => isDone(t.status)).length;
+  const inReviewCount = () => openTickets().filter(isInReviewStep).length;
+  const workingMembersCount = () => viewMembers().filter((m) => m.status === "working").length;
+
+  const pinnedParamCards = () =>
+    viewTickets().filter((t) => !isBlindDraftIsolated(t) && Boolean(t.pendingParamCard) && !isDone(t.status));
+  const pinnedBlockers = () =>
+    viewTickets().filter((t) => !isBlindDraftIsolated(t) && (t.kind === "blocker" || t.status === "blocked"));
+
+  const statusLabelFor = (ticket: ResearchTicketSnapshot): string =>
+    ticketStatusLabel(ticket.status, isZh()) ?? (isZh() ? "排队中" : "Queued");
+
+  const headerActivity = () => groupActivity(openTickets(), isAlert);
+  const headerStatusLabel = () =>
+    headerActivity() === "running"
+      ? (isZh() ? "存在运行中的步骤" : "Steps running")
+      : (isZh() ? "当前无实时运行中的步骤" : "No steps actively running");
+  const listHeaderTitle = () => {
+    if (headerActivity() === "running") return isZh() ? "进行中" : "In progress";
+    if (isSettled()) return isZh() ? "待收口" : "Pending closure";
+    if (openTickets().length > 0) return isZh() ? "待处理" : "Open";
+    return isZh() ? "已完成" : "Completed";
   };
 
   const goalSubtitle = () => {
-    const total = props.tickets.length;
-    const active = runningTickets().length;
-    if (isZh()) return `共 ${total} 项步骤 · ${doneCount()} 项已完成${active > 0 ? ` · ${active} 项正在推进` : ""}`;
-    return `${doneCount()} of ${total} steps completed${active > 0 ? ` · ${active} active` : ""}`;
+    const total = viewTickets().length;
+    const active = openTickets().length;
+    const done = doneCount();
+    if (isSettled()) {
+      return isZh()
+        ? `共 ${total} 项步骤 · ${done} 项已完成 · 成员已结束，待收口`
+        : `${done} of ${total} steps completed · members ended, awaiting closure`;
+    }
+    const openSuffix =
+      active > 0
+        ? isTerminalOrBlocked()
+          ? isZh() ? ` · ${active} 项待处理` : ` · ${active} open`
+          : isZh() ? ` · ${active} 项正在推进` : ` · ${active} active`
+        : "";
+    if (isZh()) return `共 ${total} 项步骤 · ${done} 项已完成${openSuffix}`;
+    return `${done} of ${total} steps completed${openSuffix}`;
   };
 
   const subtitleFor = (ticket: ResearchTicketSnapshot): string => {
+    const status = statusLabelFor(ticket);
     if (isBlindDraftIsolated(ticket)) {
+      if (!isRunningStep(ticket) || isAlert(ticket)) return status;
       return isZh() ? "独立核验进行中，全部完成后自动公开结果。" : "Independent verification in progress; revealed upon completion.";
     }
-    return truncateText(stepSubtitle(ticket, posts(), props.members) ?? (isZh() ? "正在执行当前步骤…" : "Working on this step…"), 180);
+    const detail = stepSubtitle(ticket, posts(), viewMembers());
+    return detail ? truncateText(`${status} · ${detail}`, 180) : status;
   };
 
   return (
@@ -138,15 +158,15 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
 
       <CardFrame testID="research-plan-ticket-list" density="compact">
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <StepArc alert={false} />
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "700", color: p().ink }}>{isZh() ? "进行中" : "In progress"}</Text>
+          <StepActivity activity={headerActivity()} accessibilityLabel={headerStatusLabel()} />
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "700", color: p().ink }}>{listHeaderTitle()}</Text>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-            {String(runningTickets().length)}
+            {String(openTickets().length)}
           </Text>
         </View>
 
         <If
-          when={runningTickets().length > 0}
+          when={openTickets().length > 0}
           else={
             <View style={{ paddingVertical: 14, alignItems: "center" }}>
               <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle }}>
@@ -158,13 +178,13 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
           <View style={{ position: "relative" }}>
             <TreeConnector
               testID="swarm-step-branches"
-              depths={runningTickets().map(() => 0)}
+              depths={openTickets().map(() => 0)}
               active={activeStepIndex()}
               hover={hoveredStepIdx()}
               pitch={stepPitch()}
             />
             <View style={{ paddingLeft: 26 }}>
-              <Each of={runningTickets()} key={(t) => t.id}>
+              <Each of={openTickets()} key={(t) => t.id}>
                 {(ticket, idx) => {
                   const isolated = () => isBlindDraftIsolated(ticket());
                   const canOpen = () => !isolated() && Boolean(ticket().childSessionId);
@@ -173,7 +193,10 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
 
                   const rowBody = () => (
                     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10, flex: 1, minWidth: 0 }}>
-                      <StepArc alert={alert()} />
+                      <StepActivity
+                        activity={stepActivity(ticket().status, alert())}
+                        accessibilityLabel={statusLabelFor(ticket())}
+                      />
                       <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
                         <View
                           testID={`research-ticket-head-${ticket().id}`}
@@ -269,7 +292,7 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
       </CardFrame>
 
       <ResearchPlanCompletedSection
-        tickets={props.tickets}
+        tickets={viewTickets().map((t) => isDone(t.status) && t.status !== "done" ? { ...t, status: "done" as const } : t)}
         inReviewCount={inReviewCount()}
         workingMembersCount={workingMembersCount()}
       />

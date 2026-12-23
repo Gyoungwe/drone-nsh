@@ -12,6 +12,7 @@ import {
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { filterVisibleEntries } from "./hidden-files";
+import { shellStr } from "./strings";
 
 export interface FlattenedTreeRow {
   readonly key: string;
@@ -29,6 +30,11 @@ export interface FlattenedTreeResult {
 export interface InspectorFileTreeController {
   readonly showHiddenFiles: () => boolean;
   readonly visibleCount: (entries: readonly WorkspaceEntry[]) => number;
+  readonly hiddenCount: (entries: readonly WorkspaceEntry[], expandable?: boolean) => number;
+  readonly renderHiddenToggle: (
+    entries: readonly WorkspaceEntry[],
+    expandable?: boolean,
+  ) => import("nsh").JSX.Element;
   readonly renderRows: (
     entries: readonly WorkspaceEntry[],
     emptyText: string,
@@ -171,6 +177,50 @@ export function createInspectorFileTree(opts: {
     return [primary, secondary];
   };
 
+  const hiddenCount = (entries: readonly WorkspaceEntry[], expandable = true): number =>
+    flattenTree(entries, expandable).hiddenCount;
+
+  const renderHiddenToggle = (
+    entries: readonly WorkspaceEntry[],
+    expandable = true,
+  ) => {
+    const count = () => hiddenCount(entries, expandable);
+    return (
+      <If when={expandable && count() > 0}>
+        <View
+          testID="inspector-hidden-files-inline"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+            flexShrink: 0,
+          }}
+        >
+          <Text style={{ fontSize: 11, color: palette().inkSubtle, numberOfLines: 1 }}>
+            {shellStr("inspector.hiddenFilesShort")}
+          </Text>
+          <Text
+            testID="inspector-hidden-files-count"
+            style={{
+              fontSize: 11,
+              fontWeight: "500",
+              color: palette().inkSubtle,
+              fontVariant: [...TYPOGRAPHY.tabularNums],
+            }}
+          >
+            {`(${count()})`}
+          </Text>
+          <Switch
+            testID="inspector-toggle-hidden-files"
+            accessibilityLabel={shellStr("inspector.showHiddenFiles")}
+            checked={showHiddenFiles()}
+            onCheckedChange={(checked) => showHiddenFiles.set(checked)}
+          />
+        </View>
+      </If>
+    );
+  };
+
   const renderRows = (
     entries: readonly WorkspaceEntry[],
     emptyText: string,
@@ -178,9 +228,7 @@ export function createInspectorFileTree(opts: {
     expandable = false,
   ) => {
     const hoverPath = signal("");
-    const treeState = () => flattenTree(entries, expandable);
-    const rows = () => treeState().rows;
-    const hiddenCount = () => treeState().hiddenCount;
+    const rows = () => flattenTree(entries, expandable).rows;
     return (
       <View style={{ position: "relative" }}>
         <TreeConnector testID={`${idPrefix}-branches`} depths={rows().map(r => r.depth)}
@@ -322,65 +370,6 @@ export function createInspectorFileTree(opts: {
             />
           )}
         </Each>
-        <If when={expandable && hiddenCount() > 0}>
-          <View
-            testID="inspector-hidden-files-row"
-            style={{
-              marginTop: 6,
-              paddingTop: 8,
-              borderTopWidth: 1,
-              borderTopColor: palette().border,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
-            }}
-          >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
-              <Text
-                style={{
-                  fontSize: 12,
-                  color: palette().inkMuted,
-                  numberOfLines: 1,
-                  textOverflow: "ellipsis",
-                }}
-              >
-                {zh() ? "显示隐藏文件" : "Show hidden files"}
-              </Text>
-              <View
-                testID="inspector-hidden-files-count"
-                style={{
-                  minWidth: 18,
-                  height: 18,
-                  paddingHorizontal: 5,
-                  borderRadius: RADIUS.pill,
-                  backgroundColor: palette().surfaceSubtle,
-                  borderWidth: 1,
-                  borderColor: palette().border,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 10,
-                    fontWeight: "600",
-                    color: palette().inkSubtle,
-                    fontVariant: [...TYPOGRAPHY.tabularNums],
-                  }}
-                >
-                  {String(hiddenCount())}
-                </Text>
-              </View>
-            </View>
-            <Switch
-              testID="inspector-toggle-hidden-files"
-              accessibilityLabel={zh() ? "显示隐藏文件" : "Show hidden files"}
-              checked={showHiddenFiles()}
-              onCheckedChange={(checked) => showHiddenFiles.set(checked)}
-            />
-          </View>
-        </If>
       </View>
     );
   };
@@ -388,6 +377,8 @@ export function createInspectorFileTree(opts: {
   return {
     showHiddenFiles,
     visibleCount: (entries) => filterVisibleEntries(entries, showHiddenFiles()).visible.length,
+    hiddenCount,
+    renderHiddenToggle,
     renderRows,
   };
 }

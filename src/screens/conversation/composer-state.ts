@@ -12,6 +12,7 @@ import { isImageAttachment, openLocalAttachment } from "./files";
 import { MentionPickerPopover } from "./MentionPickerPopover";
 import { MAX_PENDING_QUEUE } from "./PendingQueueBar";
 import { ct } from "./strings";
+import { consumeNewSessionComposerFocus, newSessionComposerFocusRequest } from "../shell/reveal-new-stage";
 
 
 export interface AttachmentChipItem {
@@ -23,6 +24,8 @@ export interface AttachmentChipItem {
 
 export interface ConversationComposerProps {
   readonly mode?: "home" | "child";
+  /** Session ID owning this composer (isolates auto-focus to the target stage session). */
+  readonly sessionId?: string;
   /** Whether the hosting keep-alive screen is currently visible (gates global slash keymap). */
   readonly active?: boolean;
   readonly client?: DroneClient;
@@ -113,6 +116,23 @@ export function createComposerState(props: ConversationComposerProps) {
   });
   const home = () => props.mode === "home";
   const child = () => props.mode === "child";
+  const tryFocusPendingComposer = () => {
+    if (!inputRef || props.active === false || home() || child()) return;
+    if (!consumeNewSessionComposerFocus(props.sessionId)) return;
+    const targetSid = props.sessionId;
+    inputRef.focus();
+    queueMicrotask(() => {
+      if (props.active !== false && !home() && !child() && props.sessionId === targetSid) {
+        inputRef?.focus();
+      }
+    });
+  };
+  effect(() => {
+    void newSessionComposerFocusRequest();
+    void props.active;
+    void props.sessionId;
+    tryFocusPendingComposer();
+  });
   const focused = signal(false);
   const mentionDismissed = signal(false);
   const mentionKind = signal<MentionAssetKind | null>(null);
@@ -326,7 +346,7 @@ export function createComposerState(props: ConversationComposerProps) {
   };
 
   return {
-    setInputRef: (ref: InputRef | null) => { inputRef = ref; },
+    setInputRef: (ref: InputRef | null) => { inputRef = ref; if (ref) tryFocusPendingComposer(); },
     slashSourceBadge, DEFAULT_PROJECT_VALUE,
     isComposing, drop, home, child,
     focused, mentionDismissed, mentionKind, activeMention,

@@ -1,15 +1,22 @@
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { isPendingCreateSessionId, readRunStartedAt } from "../../app/session-running-state";
 import type { SessionSummary } from "../../client/types";
 import { language } from "../../i18n";
 import { TREE_PITCH, ContextMenu, UiIcon, V2Button, type ContextMenuItemSpec } from "../../primitives";
 import { pathTail } from "../../text";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { RunningElapsed } from "./RunningElapsed";
 import { sessionDragSourceProps } from "./session-split-drag";
 import { shellStr } from "./strings";
 
+const IDLE_TRAILING_WIDTH = 30;
+const RUNNING_TRAILING_WIDTH = 68;
+
 export interface SidebarSessionRowProps {
   readonly session: SessionSummary;
+  /** Optional authoritative run start timestamp (epoch ms); falls back to session/tracker state. */
+  readonly runStartedAt?: number;
   readonly onHover?: (id: string | null) => void;
   readonly selected: boolean;
   readonly showCwdSubtitle: boolean;
@@ -83,6 +90,9 @@ export function sessionAge(timestamp: number, now = Date.now()) {
 export function SidebarSessionRow(props: SidebarSessionRowProps) {
   const hovered = signal(false);
   const showQuickAction = () => hovered();
+  const isPendingCreate = () => isPendingCreateSessionId(props.session.id);
+  const isActiveRun = () => Boolean(props.session.running) && !isPendingCreate();
+  const resolvedRunStartedAt = () => props.runStartedAt ?? readRunStartedAt(props.session);
   const dragProps = sessionDragSourceProps(() => ({
     sessionId: props.session.id,
     title: props.session.title,
@@ -161,11 +171,38 @@ export function SidebarSessionRow(props: SidebarSessionRowProps) {
         </View>
       </Button>
 
-      <View style={{ width: 30, alignItems: "flex-end", justifyContent: "center" }}>
-        <If when={!showQuickAction()}>
+      <View
+        style={{
+          width: props.session.running ? RUNNING_TRAILING_WIDTH : IDLE_TRAILING_WIDTH,
+          flexShrink: 0,
+          alignItems: "flex-end",
+          justifyContent: "center",
+        }}
+      >
+        <If when={isActiveRun()}>
+          <View style={{ opacity: showQuickAction() ? 0 : 1, pointerEvents: showQuickAction() ? "none" : "auto" }}>
+            <RunningElapsed
+              sessionId={props.session.id}
+              startedAt={resolvedRunStartedAt()}
+            />
+          </View>
+        </If>
+        <If when={isPendingCreate() && !showQuickAction()}>
+          <Text
+            testID={`sidebar-session-creating-${props.session.id}`}
+            style={{
+              color: palette().inkSubtle,
+              fontSize: TYPOGRAPHY.fontSize.dense,
+              numberOfLines: 1,
+            }}
+          >
+            {language() === "zh" ? "创建中" : "Creating"}
+          </Text>
+        </If>
+        <If when={!props.session.running && !showQuickAction()}>
           <Text style={{ color: palette().inkSubtle, fontSize: TYPOGRAPHY.fontSize.dense, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{sessionAge(props.session.updatedAt)}</Text>
         </If>
-        <View style={{ position: "absolute", right: 0, opacity: showQuickAction() ? 1 : 0 }}>
+        <View style={{ position: "absolute", right: 0, opacity: showQuickAction() ? 1 : 0, pointerEvents: showQuickAction() ? "auto" : "none" }}>
         <V2Button
           testID={`sidebar-session-archive-${props.session.id}`}
           variant="ghost"

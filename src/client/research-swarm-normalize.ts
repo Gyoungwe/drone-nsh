@@ -4,7 +4,9 @@ import type {
   ResearchSwarmBoardPostSnapshot,
   ResearchSwarmMemberSnapshot,
   ResearchSwarmMemberStatus,
+  ResearchTicketStatus,
 } from "./protocol.generated";
+import type { ResearchPlanSnapshot, ResearchPlanStatus } from "./research-plan-ui-types";
 
 type Rec = Record<string, unknown>;
 const asRec = (v: unknown): Rec | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : null);
@@ -149,4 +151,111 @@ export function normalizeSwarmBoardPosts(
 export function normalizeRedactedBoardPostCount(raw: unknown): number | undefined {
   if (typeof raw !== "number" || !Number.isFinite(raw)) return undefined;
   return Math.max(0, Math.floor(raw));
+}
+
+export type ReconciledPlanStatus = ResearchPlanStatus | "settled";
+
+export interface ReconciledPlanDisplay {
+  readonly displayStatus: ReconciledPlanStatus;
+  readonly plan: ResearchPlanSnapshot;
+}
+
+const TERMINAL_MEMBER_STATUS = new Set<ResearchSwarmMemberStatus>(["done", "stopped", "failed"]);
+const ACTIVE_OR_BLOCKED_TICKET_STATUS = new Set<ResearchTicketStatus>([
+  "running",
+  "claimed",
+  "parked",
+  "blocked",
+]);
+
+function isLastBoardPostDecision(posts: readonly ResearchSwarmBoardPostSnapshot[] | undefined): boolean {
+  if (!posts || posts.length === 0) return false;
+  let last = posts[0]!;
+  for (let i = 1; i < posts.length; i += 1) {
+    const candidate = posts[i]!;
+    if (candidate.seq >= last.seq) last = candidate;
+  }
+  return last.kind === "decision";
+}
+
+/**
+ * Defensive display-state reconciliation for legacy snapshots where every swarm member has
+ * reached a terminal status while the host plan row stayed `active` and bound tasks remained
+ * `ready`/`pending`.
+ */
+export function reconcilePlanDisplayStatus(plan: ResearchPlanSnapshot): ReconciledPlanDisplay {
+  if (plan.status === "completed" || plan.status === "failed") {
+    const hasStaleTicket = plan.tickets.some((t) => t.status === "running");
+    const hasStaleMember = Boolean(plan.members?.some((m) => m.status === "working"));
+    if (!hasStaleTicket && !hasStaleMember) {
+      return { displayStatus: plan.status, plan };
+    }
+    const ticketTarget = plan.status === "completed" ? ("done" as const) : ("failed" as const);
+    const memberTarget = plan.status === "completed" ? ("done" as const) : ("stopped" as const);
+    return {
+      displayStatus: plan.status,
+      plan: {
+        ...plan,
+        tickets: hasStaleTicket
+          ? plan.tickets.map((t) => (t.status === "running" ? { ...t, status: ticketTarget } : t))
+          : plan.tickets,
+        members:
+          hasStaleMember && plan.members
+            ? plan.members.map((m) => (m.status === "working" ? { ...m, status: memberTarget } : m))
+            : plan.members,
+      },
+    };
+  }
+  if (plan.status !== "active") {
+    return { displayStatus: plan.status, plan };
+  }
+  const members = plan.members ?? [];
+  if (members.length === 0 || !members.every((m) => TERMINAL_MEMBER_STATUS.has(m.status))) {
+    return { displayStatus: plan.status, plan };
+  }
+  if (plan.tickets.some((t) => ACTIVE_OR_BLOCKED_TICKET_STATUS.has(t.status))) {
+    return { displayStatus: plan.status, plan };
+  }
+
+  const allMembersDone = members.every((m) => m.status === "done");
+  const doneMemberTicketIds = new Set<string>();
+  for (const m of members) {
+    if (m.status === "done" && m.currentTicketId) doneMemberTicketIds.add(m.currentTicketId);
+  }
+
+  const openTickets = plan.tickets.filter((t) => t.status !== "done" && t.status !== "invalidated");
+  const openTasks = openTickets.filter((t) => t.kind === "task");
+  const hasFailedTicket = openTickets.some((t) => t.status === "failed");
+  const hasOpenGate = openTickets.some(
+    (t) => t.kind !== "task" || Boolean(t.pendingParamCard) || t.blindVisibility === "isolated",
+  );
+  const allOpenTasksMatched = openTasks.every((t) => doneMemberTicketIds.has(t.id));
+  const lastPostIsDecision = isLastBoardPostDecision(plan.boardPosts);
+
+  if (
+    allMembersDone &&
+    !hasFailedTicket &&
+    !hasOpenGate &&
+    ((plan.tickets.length > 0 && allOpenTasksMatched) || lastPostIsDecision)
+  ) {
+    const tickets = plan.tickets.map((t) =>
+      t.kind === "task" &&
+      (t.status === "ready" || t.status === "pending") &&
+      t.blindVisibility !== "isolated" &&
+      !t.pendingParamCard &&
+      doneMemberTicketIds.has(t.id)
+        ? { ...t, status: "done" as const }
+        : t,
+    );
+    return {
+      displayStatus: "completed",
+      plan: {
+        ...plan,
+        status: "completed",
+        tickets,
+      },
+    };
+  }
+
+  return { displayStatus: "settled", plan };
 }

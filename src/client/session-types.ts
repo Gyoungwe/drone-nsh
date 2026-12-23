@@ -76,6 +76,8 @@ export type {
   PermissionDecision,
   SlashCommandInfo,
   ProcessTraceStep,
+  SubBotReceipt,
+  SubBotReceiptArtifact,
   ContextBreakdownItem,
   ContextBreakdownSegment,
   ContextUsageSnapshot,

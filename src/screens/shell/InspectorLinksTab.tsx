@@ -1,9 +1,23 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
-import type { KnowledgeProposal, MemoryItem, MemoryProposal } from "../../client/types";
+import type {
+  KnowledgeProposal,
+  KnowledgeProposalPreview,
+  MemoryItem,
+  MemoryProposal,
+  ProjectSpace,
+  ResolveKnowledgeProposalOptions,
+  ResolveProposalOptions,
+} from "../../client/types";
 import { language } from "../../i18n";
 import { CardFrame, MetaTag, StatusChip } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import {
+  filterPendingMemoryProposals,
+  InspectorMemoryProposalsSection,
+  selectRecentAcceptedMemories,
+} from "./InspectorMemoryProposalsSection";
+import { KnowledgeProposalCard } from "./KnowledgeProposalCard";
 
 export interface InspectorLinkedNote {
   readonly id: string;
@@ -36,16 +50,36 @@ export interface InspectorLinksTabProps {
   readonly linkedPapers?: readonly InspectorLinkedPaper[];
   readonly knowledgeProposals?: readonly KnowledgeProposal[];
   readonly memoryProposals?: readonly MemoryProposal[];
+  readonly memoryItems?: readonly MemoryItem[];
+  readonly onResolveMemoryProposal?: (
+    id: string,
+    action: "accept_project" | "accept_global" | "dismiss",
+    options?: ResolveProposalOptions,
+  ) => Promise<boolean> | void;
+  readonly onPreviewKnowledgeProposal?: (
+    id: string,
+    projectCwd?: string,
+  ) => Promise<KnowledgeProposalPreview>;
+  readonly onResolveKnowledgeProposal?: (
+    id: string,
+    decision: "accept" | "reject",
+    options?: ResolveKnowledgeProposalOptions,
+  ) => Promise<boolean> | void;
+  readonly proposalError?: string | null;
+  readonly onClearProposalError?: () => void;
+  readonly projects?: readonly ProjectSpace[];
+  readonly activeProjectCwd?: string;
+  readonly workspacePath?: string;
   readonly onSelectLink?: (target: InspectorLinkTarget) => void;
   readonly testID?: string;
 }
 
 export function countInspectorLinks(opts: Pick<
   InspectorLinksTabProps,
-  "linkedNotes" | "matchedMemories" | "linkedPapers" | "knowledgeProposals" | "memoryProposals"
+  "linkedNotes" | "matchedMemories" | "linkedPapers" | "knowledgeProposals" | "memoryProposals" | "activeProjectCwd"
 >): number {
   const pendingKnowledge = (opts.knowledgeProposals ?? []).filter((p) => !p.status || p.status === "pending").length;
-  const pendingMemory = (opts.memoryProposals ?? []).filter((p) => !p.status || p.status === "pending").length;
+  const pendingMemory = filterPendingMemoryProposals(opts.memoryProposals).length;
   return (
     (opts.linkedNotes?.length ?? 0) +
     (opts.matchedMemories?.length ?? 0) +
@@ -158,12 +192,31 @@ export function InspectorLinksTab(props: InspectorLinksTabProps) {
   const memories = () => props.matchedMemories ?? [];
   const papers = () => props.linkedPapers ?? [];
   const pendingKnowledge = () => (props.knowledgeProposals ?? []).filter((p) => !p.status || p.status === "pending");
-  const pendingMemory = () => (props.memoryProposals ?? []).filter((p) => !p.status || p.status === "pending");
-  const pendingTotal = () => pendingKnowledge().length + pendingMemory().length;
-  const totalLinks = () => notes().length + memories().length + papers().length + pendingTotal();
+  const pendingMemory = () => filterPendingMemoryProposals(props.memoryProposals);
+  const recentAccepted = () =>
+    selectRecentAcceptedMemories(props.memoryItems, props.memoryProposals, 5, props.activeProjectCwd);
+  const totalLinks = () =>
+    notes().length +
+    memories().length +
+    papers().length +
+    pendingKnowledge().length +
+    pendingMemory().length +
+    recentAccepted().length +
+    (props.proposalError ? 1 : 0);
 
   return (
     <View testID={props.testID ?? "inspector-links-tab"} style={{ gap: 10 }}>
+      <InspectorMemoryProposalsSection
+        memoryProposals={props.memoryProposals}
+        memoryItems={props.memoryItems}
+        onResolveMemoryProposal={props.onResolveMemoryProposal}
+        proposalError={props.proposalError}
+        onClearProposalError={props.onClearProposalError}
+        projects={props.projects}
+        activeProjectCwd={props.activeProjectCwd}
+        workspacePath={props.workspacePath}
+      />
+
       <If when={totalLinks() === 0}>
         <CardFrame density="compact" testID="inspector-links-empty" title={zh() ? "当前会话关联" : "Linked Context"}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, color: palette().inkSubtle }}>
@@ -241,47 +294,43 @@ export function InspectorLinksTab(props: InspectorLinksTabProps) {
         </CardFrame>
       </If>
 
-      <If when={pendingTotal() > 0}>
-        <CardFrame density="compact" testID="inspector-links-proposals" title={zh() ? "待审知识 / 记忆提案" : "Pending Proposals"} trailing={<StatusChip tone="warn">{String(pendingTotal())}</StatusChip>}>
+      <If when={pendingKnowledge().length > 0}>
+        <CardFrame
+          density="compact"
+          testID="inspector-links-proposals"
+          title={zh() ? "待审知识提案" : "Pending Wiki Proposals"}
+          trailing={<StatusChip tone="warn">{String(pendingKnowledge().length)}</StatusChip>}
+        >
           <View style={{ gap: 6 }}>
             <Each of={pendingKnowledge()} key={(kp) => kp.id}>
               {(kp) => (
-                <LinkRowButton
-                  testID={`inspector-link-kprop-${kp().id}`}
-                  title={kp().title || kp().targetPath}
-                  subtitle={kp().summary || kp().targetPath}
-                  badge={zh() ? "知识提案" : "Wiki"}
-                  badgeTone="note"
-                  onPress={() =>
-                    props.onSelectLink?.({
-                      kind: "knowledge-proposal",
-                      id: kp().id,
-                      title: kp().title || kp().targetPath,
-                      targetPath: kp().targetPath,
-                      summary: kp().summary,
-                    })
+                <If
+                  when={Boolean(props.onResolveKnowledgeProposal)}
+                  else={
+                    <LinkRowButton
+                      testID={`inspector-link-kprop-${kp().id}`}
+                      title={kp().title || kp().targetPath}
+                      subtitle={kp().summary || kp().targetPath}
+                      badge={zh() ? "知识提案" : "Wiki"}
+                      badgeTone="note"
+                      onPress={() =>
+                        props.onSelectLink?.({
+                          kind: "knowledge-proposal",
+                          id: kp().id,
+                          title: kp().title || kp().targetPath,
+                          targetPath: kp().targetPath,
+                          summary: kp().summary,
+                        })
+                      }
+                    />
                   }
-                />
-              )}
-            </Each>
-            <Each of={pendingMemory()} key={(mp) => mp.id}>
-              {(mp) => (
-                <LinkRowButton
-                  testID={`inspector-link-mprop-${mp().id}`}
-                  title={mp().title}
-                  subtitle={mp().summary}
-                  badge={zh() ? "记忆提案" : "Memory"}
-                  badgeTone="neutral"
-                  onPress={() =>
-                    props.onSelectLink?.({
-                      kind: "memory-proposal",
-                      id: mp().id,
-                      title: mp().title,
-                      summary: mp().summary,
-                      sourcePath: mp().sourcePath,
-                    })
-                  }
-                />
+                >
+                  <KnowledgeProposalCard
+                    proposal={kp()}
+                    onPreview={props.onPreviewKnowledgeProposal}
+                    onResolve={props.onResolveKnowledgeProposal}
+                  />
+                </If>
               )}
             </Each>
           </View>

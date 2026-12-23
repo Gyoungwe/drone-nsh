@@ -106,7 +106,8 @@ test("sidebar session search filtering and archiving", async () => {
   await app.clear("id:sidebar-session-search");
   expect(app.shows("id:sidebar-session-sess-lung")).toBe(true);
 
-  // Archive session removes it from visible list
+  // Archive session removes it from visible list (hover row first to reveal quick-action button)
+  await app.hover("id:sidebar-session-sess-virome");
   await app.press("id:sidebar-session-archive-sess-virome");
   expect(app.shows("id:sidebar-session-sess-virome")).toBe(false);
   expect(app.shows("id:sidebar-session-sess-lung")).toBe(true);
@@ -736,11 +737,12 @@ test("RightInspectorPane hides dotfiles by default, expands directory via large 
   expect(app.shows("id:inspector-file-.git")).toBe(false);
   expect(app.shows("id:inspector-file-.DS_Store")).toBe(false);
   expect(app.shows("id:inspector-file-node_modules")).toBe(false);
-  expect(app.shows("id:inspector-hidden-files-row")).toBe(true);
+  expect(app.shows("id:inspector-hidden-files-row")).toBe(false);
+  expect(app.shows("id:inspector-hidden-files-inline")).toBe(true);
   expect(app.shows("id:inspector-toggle-hidden-files")).toBe(true);
   expect(app.shows("id:inspector-hidden-files-count")).toBe(true);
-  expect(app.texts()).toContain("显示隐藏文件");
-  expect(app.texts()).toContain("3");
+  expect(app.texts()).toContain("隐藏");
+  expect(app.texts("id:inspector-hidden-files-count").join("")).toBe("(3)");
 
   // Enlarged folder hit target (>= 34pt) expands subdir on full-row press and filters subdir dotfiles too
   const dirLayout = app.layout("id:inspector-file-scripts");
@@ -751,7 +753,7 @@ test("RightInspectorPane hides dotfiles by default, expands directory via large 
   await app.waitFor("id:inspector-file-run_scvi.py");
   expect(app.shows("id:inspector-file-.env")).toBe(false);
   expect(app.shows("id:inspector-file-__pycache__")).toBe(false);
-  expect(app.texts()).toContain("5");
+  expect(app.texts("id:inspector-hidden-files-count").join("")).toBe("(5)");
 
   // Toggle hidden files Switch ON reveals root & subdir dotfiles/internal dirs
   await app.press("id:inspector-toggle-hidden-files");
@@ -760,11 +762,11 @@ test("RightInspectorPane hides dotfiles by default, expands directory via large 
   expect(app.shows("id:inspector-file-node_modules")).toBe(true);
   expect(app.shows("id:inspector-file-.env")).toBe(true);
   expect(app.shows("id:inspector-file-__pycache__")).toBe(true);
-  expect(app.texts()).toContain("显示隐藏文件");
+  expect(app.texts()).toContain("隐藏");
 
   // Toggle hidden files Switch OFF hides them again
   await app.press("id:inspector-toggle-hidden-files");
   expect(app.shows("id:inspector-file-.git")).toBe(false);
   expect(app.shows("id:inspector-file-.env")).toBe(false);
-  expect(app.texts()).toContain("5");
+  expect(app.texts("id:inspector-hidden-files-count").join("")).toBe("(5)");
 });

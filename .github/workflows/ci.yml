@@ -51,7 +51,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: Gyoungwe/Drone
-          ref: f572a68fa4ab7051fb260589d542b88d9307953f
+          ref: f560a415b0ab644de98e851b21b44f153dba82f3
           path: .drone-contract
           sparse-checkout: |
             scripts/sync-nsh-protocol.mjs

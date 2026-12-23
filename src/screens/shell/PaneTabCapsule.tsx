@@ -1,15 +1,29 @@
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { motionTransition } from "../../motion";
-import { UiIcon, type UiIconName } from "../../primitives";
+import { LabelTooltip, UiIcon, type UiIconName } from "../../primitives";
 import { capsuleTone, focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import {
+  DOCK_TAB_CLOSE_SLOT_WIDTH,
+  resolveDockTabVisual,
+  splitDefaultProjectPrefix,
+  type PaneTabVariant,
+} from "./dock-tab-appearance";
 
 export interface PaneTabCapsuleProps {
   readonly label: string;
   readonly selected: boolean;
+  /** Visual variant: `"capsule"` preserves shared terminal tabs; Dock tabs opt into Scheme A. */
+  readonly variant?: PaneTabVariant;
+  /** Whether the hosting split group holds focus (used by Dock variants only). */
+  readonly groupFocused?: boolean;
+  /** Use soft theme-accent fill when active in focused multi-tab mode (function pages). */
+  readonly accent?: boolean;
+  /** Full hover tooltip text (defaults to `label` on Dock variants). */
+  readonly tooltipText?: string;
   /** Small leading icon (function-page tabs: settings, literature, knowledge…). */
   readonly icon?: UiIconName;
-  /** Show a `×` inside the capsule while the pointer is over it. */
+  /** Show a `×` inside the tab while the pointer is over it. */
   readonly closable: boolean;
   readonly onClose?: () => void;
   /** Select on press (terminal tabs); dock tabs leave presses to the DockArea. */
@@ -18,42 +32,88 @@ export interface PaneTabCapsuleProps {
   readonly testID?: string;
   readonly closeTestID?: string;
   readonly labelTestID?: string;
-  /** 1px vertical divider before the capsule (function-page group | session group). */
+  /** 1px vertical divider before the tab (function-page group | session group). */
   readonly dividerBefore?: boolean;
   readonly maxLabelWidth?: number;
 }
 
 /**
- * Shared pane tab capsule (dock pane tabs and terminal tabs): rounded capsule wrapping label and `×`;
- * the same three tones as the top session tabs (`capsuleTone`: warm sand at rest, a step deeper on
- * hover, the accent's soft tint with a 1px accent frame when selected), and the `×` only appears
- * while the pointer is over the capsule.
+ * Shared pane tab item:
+ * - Default `"capsule"` keeps the original 3-state bordered capsule intact for terminal tabs.
+ * - Dock variants (`"dock-single"` / `"dock-multi"`) implement Item #571-D Scheme A:
+ *   borderless centered single title with muted auto-generated project prefix & symmetric close slot,
+ *   and soft warm multi-tab pills with keyboard-only focus rings.
  * Its width never jumps: the `×` slot is reserved and only fades in.
  */
 export function PaneTabCapsule(props: PaneTabCapsuleProps) {
   const hovered = signal(false);
-  const showClose = () => props.closable && hovered();
+  const closeFocused = signal(false);
+  const variant = (): PaneTabVariant => props.variant ?? "capsule";
+  const isDock = () => variant() !== "capsule";
+  const showClose = () => props.closable && (hovered() || closeFocused());
+
+  const dockSpec = () => {
+    const v = variant();
+    if (v === "capsule") return null;
+    return resolveDockTabVisual({
+      variant: v,
+      selected: props.selected,
+      hovered: hovered(),
+      groupFocused: props.groupFocused ?? true,
+      accent: Boolean(props.accent),
+      closable: props.closable,
+      hasIcon: Boolean(props.icon),
+    });
+  };
+
+  const titleParts = () =>
+    variant() === "dock-single"
+      ? splitDefaultProjectPrefix(props.label)
+      : { full: props.label, mutedPrefix: null, body: props.label };
+
+  const tooltipLabel = () => {
+    if (props.tooltipText) return props.tooltipText;
+    return isDock() ? props.label : undefined;
+  };
+
   const label = (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 5, minWidth: 0, flexShrink: 1 }}>
       <If when={Boolean(props.icon)}>
-        <UiIcon name={props.icon ?? "layers"} size={12} color={props.selected ? palette().ink : palette().inkSubtle} strokeWidth={1.6} />
+        <UiIcon
+          name={props.icon ?? "layers"}
+          size={dockSpec()?.iconSize ?? 12}
+          color={dockSpec()?.iconColor ?? (props.selected ? palette().ink : palette().inkSubtle)}
+          strokeWidth={dockSpec() ? 1.7 : 1.6}
+        />
       </If>
       <Text
         testID={props.labelTestID}
         style={{
-          fontSize: TYPOGRAPHY.fontSize.dense,
-          fontWeight: props.selected ? "600" : "400",
-          color: capsuleTone(props.selected, hovered()).ink,
+          fontSize: dockSpec()?.fontSize ?? TYPOGRAPHY.fontSize.dense,
+          fontWeight: dockSpec()?.fontWeight ?? (props.selected ? "600" : "400"),
+          color: dockSpec()?.inkColor ?? capsuleTone(props.selected, hovered()).ink,
           numberOfLines: 1,
           textOverflow: "ellipsis",
-          maxWidth: props.maxLabelWidth ?? 180,
+          maxWidth: props.maxLabelWidth ?? dockSpec()?.maxLabelWidth ?? 180,
           ...motionTransition("colors", "micro"),
         }}
       >
-        {props.label}
+        <If when={titleParts().mutedPrefix !== null} else={titleParts().body}>
+          <Text
+            testID={props.testID ? `${props.testID}-prefix` : undefined}
+            style={{
+              color: dockSpec()?.mutedPrefixColor ?? palette().inkMuted,
+              fontWeight: dockSpec()?.prefixFontWeight ?? "400",
+            }}
+          >
+            {titleParts().mutedPrefix ?? ""}
+          </Text>
+          {titleParts().body}
+        </If>
       </Text>
     </View>
   );
+
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
       <If when={Boolean(props.dividerBefore)}>
@@ -61,23 +121,28 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
       </If>
       <View
         testID={props.testID}
+        tooltip={tooltipLabel() ? <LabelTooltip label={tooltipLabel() ?? ""} /> : undefined}
+        focusVisibleStyle={isDock() ? focusRingStyle({ offset: 1 }) : undefined}
         onMouseEnter={() => hovered.set(true)}
         onMouseLeave={() => hovered.set(false)}
         style={{
           flexDirection: "row",
           alignItems: "center",
           gap: 4,
-          height: 24,
-          paddingLeft: 10,
-          paddingRight: props.closable ? 4 : 10,
-          paddingVertical: 4,
-          borderRadius: RADIUS.control,
-          borderWidth: 1,
-          borderColor: capsuleTone(props.selected, hovered()).border,
-          backgroundColor: capsuleTone(props.selected, hovered()).background,
+          height: dockSpec()?.height ?? 24,
+          paddingLeft: dockSpec()?.paddingLeft ?? 10,
+          paddingRight: dockSpec()?.paddingRight ?? (props.closable ? 4 : 10),
+          paddingVertical: dockSpec() ? 0 : 4,
+          borderRadius: dockSpec()?.borderRadius ?? RADIUS.control,
+          borderWidth: dockSpec()?.borderWidth ?? 1,
+          borderColor: dockSpec()?.borderColor ?? capsuleTone(props.selected, hovered()).border,
+          backgroundColor: dockSpec()?.backgroundColor ?? capsuleTone(props.selected, hovered()).background,
           ...motionTransition("colors", "micro"),
         }}
       >
+        <If when={Boolean(dockSpec()?.symmetricLeadingSpacer)}>
+          <View testID={props.testID ? `${props.testID}-leading-spacer` : undefined} style={{ width: DOCK_TAB_CLOSE_SLOT_WIDTH, height: 1, flexShrink: 0 }} />
+        </If>
         <If when={Boolean(props.onPress)} else={label}>
           <Button onPress={() => props.onPress?.()} focusVisibleStyle={focusRingStyle({ offset: 1 })} style={{ flexShrink: 1, minWidth: 0, borderRadius: RADIUS.tag, backgroundColor: "transparent" }}>
             {label}
@@ -88,10 +153,12 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
             testID={props.closeTestID}
             accessibilityLabel={props.closeLabel}
             onPress={() => props.onClose?.()}
+            onFocusIn={() => closeFocused.set(true)}
+            onFocusOut={() => closeFocused.set(false)}
             focusVisibleStyle={focusRingStyle({ offset: 1 })}
             style={{
-              width: 16,
-              height: 16,
+              width: DOCK_TAB_CLOSE_SLOT_WIDTH,
+              height: DOCK_TAB_CLOSE_SLOT_WIDTH,
               borderRadius: RADIUS.tag,
               alignItems: "center",
               justifyContent: "center",
@@ -99,9 +166,9 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
               opacity: showClose() ? 1 : 0,
               ...motionTransition("opacity", "micro"),
             }}
-            hoverStyle={{ backgroundColor: palette().surfaceHover }}
+            hoverStyle={{ backgroundColor: isDock() ? palette().paperTint : palette().surfaceHover }}
           >
-            <UiIcon name="x" size={11} color={palette().inkSubtle} strokeWidth={1.8} />
+            <UiIcon name="x" size={11} color={dockSpec()?.closeInkColor ?? palette().inkSubtle} strokeWidth={1.8} />
           </Button>
         </If>
       </View>

@@ -100,7 +100,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       route: effectiveRoute(),
       activeSession: focusedDockState().session,
       hasCustomInspector: props.hasCustomInspector,
-      previewArtifact: Boolean(props.previewArtifact),
+      previewArtifact: Boolean(props.previewArtifact) || (effectiveRoute() === "conversation" && props.activeTab === "swarm"),
     });
   const desktopInspectorOpen = () =>
     (isShelfRoute(effectiveRoute()) && !props.hasCustomInspector) || !inspectorHere()
@@ -247,10 +247,9 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
 
   const renderInspector = (inSheet: boolean) => (
     <RightInspectorPane
-      mode={inspectorMode()} workspaceFiles={props.workspaceFiles ?? []}
-      onSelectFile={props.onSelectFile} onListSubdir={props.onListSubdir}
-      recentArtifacts={props.recentArtifacts} contextUsage={props.contextUsage}
-      stageSummary={props.stageSummary} todos={props.todos} subagents={props.subagents}
+      mode={inspectorMode()} activeTab={props.activeTab} onTabChange={props.onTabChange} onExpandSwarmSplit={props.onExpandSwarmSplit} onLaunchSwarm={props.onLaunchSwarm}
+      workspaceFiles={props.workspaceFiles ?? []} onSelectFile={props.onSelectFile} onListSubdir={props.onListSubdir}
+      recentArtifacts={props.recentArtifacts} contextUsage={props.contextUsage} stageSummary={props.stageSummary} todos={props.todos} subagents={props.subagents}
       onMentionFile={props.onMentionFile} onCopyFilePath={props.onCopyFilePath} onCompactContext={props.onCompactContext} compactingContext={props.compactingContext}
       linkedNotes={props.linkedNotes} matchedMemories={props.matchedMemories} linkedPapers={props.linkedPapers} onSelectLink={props.onSelectLink}
       computeHosts={props.computeHosts} computeJobs={props.computeJobs} sessions={props.sessions} onOpenGlobalCompute={props.onOpenGlobalCompute ?? (() => handleRouteChange("squadron"))} onSendJobToAssistant={props.onSendJobToAssistant} onRefreshCompute={props.onRefreshCompute}

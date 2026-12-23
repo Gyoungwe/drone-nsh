@@ -26,6 +26,9 @@ export function createAppSessionActions(
     readonly onDetachSession?: () => void;
     readonly onProjectSwitch?: (nextCwd: string, options?: { readonly focusStage?: boolean }) => void;
     readonly onSessionRemoved?: (sessionId: string) => void;
+    readonly onRevealNewSession?: (pendingCreateId: string) => void;
+    readonly isStageActiveForPending?: () => boolean;
+    readonly onSilentReplaceSessionId?: (pendingCreateId: string, createdId: string | null) => void;
   },
 ) {
   const firstTurns = new Map<string, ResearchComposerSubmitPayload>();
@@ -54,15 +57,11 @@ export function createAppSessionActions(
     const prev = state.route();
     batch(() => {
       state.route.set(next);
+      if (next !== "conversation") state.focusedSessionId?.set(null);
       state.inspectorOpen.set(defaultInspectorOpenForRoute(next));
       state.customInspector.set(null);
-      if (next === "home") {
-        state.todos.set([]);
-      }
-      if (next !== "conversation" && next !== "projects") {
-        deps.invalidateArtifactPreview();
-        state.previewArtifact.set(null);
-      }
+      if (next === "home") state.todos.set([]);
+      if (next !== "conversation" && next !== "projects") { deps.invalidateArtifactPreview(); state.previewArtifact.set(null); }
     });
     if (next !== prev) {
       const uiKey = routeToUsageKey(next);
@@ -78,8 +77,8 @@ export function createAppSessionActions(
     }
   };
 
-  const openSession = (sessionId: string, options?: { readonly keepRoute?: boolean }) => {
-    if (state.leavingBlocked()) return;
+  const openSession = (sessionId: string, options?: { readonly keepRoute?: boolean }): boolean => {
+    if (state.leavingBlocked()) return false;
     sync.resetStreamContextFlag();
     const prev = state.route();
     const found = state.sessions().find((s) => s.id === sessionId);
@@ -107,13 +106,16 @@ export function createAppSessionActions(
     // Perf P3: ConversationScreen calls `sessions.get(sessionId)` which already returns
     // `context` & `todos`; avoid firing a duplicate concurrent `contextUsage` RPC here.
     if (targetCwd) void sync.refreshWorkspaceFiles(targetCwd, cur);
+    return true;
   };
 
   const { createNewSession, optimisticEntry, retryOptimisticSession, dismissOptimisticSession } =
     bindOptimisticSessionActions(state, sync, {
       onSetFirstTurn: (sessionId, prompt) => { firstTurns.set(sessionId, prompt); },
       onClearActiveSession: clearActiveSessionState,
-      onBeforeProjectChange: cleanupCrossProjectInspector,
+      onBeforeProjectChange: (cwd) => { const changed = !isSameProjectScope(cwd, state.activeCwd()); cleanupCrossProjectInspector(cwd); if (changed) deps.onProjectSwitch?.(cwd, { focusStage: false }); },
+      onCloseStaleAttachmentPreview: (sid) => { if (shouldCloseAttachmentPreviewOnFocusChange(state.previewArtifact(), sid)) deps.closeArtifactPreview(); },
+      onRevealNewSession: deps.onRevealNewSession, isStageActiveForPending: deps.isStageActiveForPending, onSilentReplaceSessionId: deps.onSilentReplaceSessionId,
       onFallbackHome: () => applyRouteAndInspectorDefault("home"),
     });
 
@@ -245,13 +247,7 @@ export function createAppSessionActions(
     const target = state.projects().find(
       (p) => !p.archived && (p.id === projectIdOrCwd || p.cwd === projectIdOrCwd),
     );
-    const nextCwd = target?.cwd ?? projectIdOrCwd;
-    if (nextCwd) {
-      selectProjectCwd(nextCwd, { detachEvenIfSameCwd: true });
-    } else {
-      batch(clearActiveSessionState);
-      deps.onProjectSwitch?.("");
-    }
+    selectProjectCwd(target?.cwd ?? projectIdOrCwd, { detachEvenIfSameCwd: true });
     setRoute("projects");
   };
 
@@ -336,6 +332,7 @@ export function createAppSessionActions(
         state.activeSessionId.set(nextSessionId);
         state.activeCwd.set(nextCwd);
       }
+      deps.onProjectSwitch?.(stillActive ? nextCwd : state.activeCwd(), { focusStage: false });
     });
     void sync.refreshSessionsList(cur);
     void sync.refreshIfCurrent(cur, () => cur.ops.listProjects(), (list) => state.projects.set(list));

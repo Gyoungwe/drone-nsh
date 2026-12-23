@@ -14,6 +14,10 @@ export type ViewportMode = "auto" | "desktop" | "compact";
 
 type InspectorBindings = Pick<
   RightInspectorPaneProps,
+  | "activeTab"
+  | "onTabChange"
+  | "onExpandSwarmSplit"
+  | "onLaunchSwarm"
   | "todos"
   | "subagents"
   | "onMentionFile"
@@ -70,7 +74,7 @@ export interface WorkbenchShellProps extends InspectorBindings {
   /** Select a session from the sidebar. */
   onSelectSession: (sessionId: string) => void;
   /** Open/sync a session selected into a desktop Dock `session:<id>` tab (keeps `stage` route intact). */
-  onSelectSessionTab?: (sessionId: string) => void;
+  onSelectSessionTab?: (sessionId: string) => boolean | void;
   /** Focus a session shown in a pane (tab switch in a shared pane, merge, pane click): inspector follows. */
   onFocusDockSession?: (sessionId: string) => void;
   /** Clear focused session when a non-session tab activates or the last session tab closes. */

@@ -8,7 +8,8 @@ import type { TurnActions } from "./conversation-turn-actions";
 import type { ConversationScreenProps } from "./conversation-screen-types";
 import { resetSource, turnMemory } from "./Sources";
 import type { StageSnapshot } from "./StageProgressCard";
-import { StreamDeltaBatcher } from "./stream-buffer";
+import { StreamDeltaBatcher, type FlushedStreamBatch } from "./stream-buffer";
+import { ct } from "./strings";
 import { hydrateChild, updateChildren, upsertHandoff, upsertTrace } from "./turn";
 
 /** Session lifecycle effects: load + subscribe per session, optimistic placeholder rows, slash commands. */
@@ -29,6 +30,7 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
     rt.terminatedMessageId = null;
     rt.stageStartedAt = null;
     rt.pendingConnectStage = false;
+    rt.lastSentPrompt = null;
 
     const lru = getSessionMessageLru(activeClient);
     const cachedSession = !isOptimisticSessionId(sid) ? lru.get(sid) : undefined;
@@ -63,9 +65,14 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
 
     if (isOptimisticSessionId(sid)) return;
 
+    const cleanupBatches: FlushedStreamBatch[] = [];
     const batcher = new StreamDeltaBatcher({
       flushIntervalMs: props.flushIntervalMs ?? 50,
-      onFlush: applyFlushedBatch,
+      onFlush: (flushed) => {
+        if (flushed.sessionId !== sid) return;
+        if (props.sessionId === sid) applyFlushedBatch(flushed);
+        else cleanupBatches.push(flushed);
+      },
     });
     rt.activeBatcher = batcher;
 
@@ -73,6 +80,7 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
       if (row.subagentHandoff) void hydrateChild(activeClient,row.subagentHandoff,
         apply=>{if(!cancelled) messages.update(apply);});
     };
+    const loadTurnGen = rt.turnGen;
     let receivedStreamTodos = false;
     void activeClient.sessions
       .get(sid)
@@ -81,16 +89,19 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
         const normalizedContext = normalizeUsage(detail.context, undefined, detail.meta);
         const mergedMessages = mergeSessionMessages(messages(), detail.messages, streamingMessageId());
         lru.set(sid, { meta: detail.meta, messages: mergedMessages, context: normalizedContext, todos: detail.todos, updatedAt: Date.now() });
+        const hasLocalTurn = rt.turnGen !== loadTurnGen;
         batch(() => {
           sessionMeta.set(detail.meta);
           messages.set(mergedMessages);
           for (const message of mergedMessages) hydrate(message);
           contextUsage.set(normalizedContext);
-          running.set(detail.meta.running);
+          if (!hasLocalTurn) {
+            running.set(detail.meta.running);
+            activeStage.set(null);
+            errorMessage.set(null);
+            failedPrompt.set(null);
+          }
           reviews.restore(detail);
-          activeStage.set(null);
-          errorMessage.set(null);
-          failedPrompt.set(null);
         });
         props.onContextUsageChange?.(normalizedContext);
         if (!receivedStreamTodos) {
@@ -148,14 +159,20 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
           if (event.sessionId !== sid) return;
           const updated = upsertHandoff(messages(), event);
           messages.set(updated);
-          if (activeSubagent()?.childSessionId === event.handoff.childSessionId) {
-            const latest = updated.find(
-              (m) => m.subagentHandoff?.childSessionId === event.handoff.childSessionId,
+          const openChild = activeSubagent();
+          if (openChild && openChild.childSessionId === event.handoff.childSessionId) {
+            const targetKey = event.handoff.receipt?.receiptKey;
+            const latest = updated.find((m) =>
+              targetKey
+                ? m.subagentHandoff?.receipt?.receiptKey === targetKey
+                : m.subagentHandoff?.childSessionId === event.handoff.childSessionId,
             )?.subagentHandoff;
             if (latest) activeSubagent.set(latest);
           }
-          for (const message of updated) {
-            if (message.subagentHandoff?.childSessionId === event.handoff.childSessionId) hydrate(message);
+          if (!event.handoff.receipt) {
+            for (const message of updated) {
+              if (message.subagentHandoff?.childSessionId === event.handoff.childSessionId) hydrate(message);
+            }
           }
           break;
         }
@@ -178,6 +195,11 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
               event.steps.some((s) => s.status === "running") &&
               !running() &&
               event.messageId !== rt.terminatedMessageId;
+            const shouldBindStream =
+              !event.handoff &&
+              running() &&
+              !streamingMessageId() &&
+              event.messageId !== rt.terminatedMessageId;
             if (shouldWake) {
               rt.streamTerminated = false;
               rt.terminatedMessageId = null;
@@ -187,10 +209,15 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
                 running.set(true);
                 streamingMessageId.set(event.messageId!);
               });
+            } else if (shouldBindStream) {
+              batch(() => {
+                messages.set(updated);
+                streamingMessageId.set(event.messageId!);
+              });
             } else {
               messages.set(updated);
             }
-            if (event.handoff) {
+            if (event.handoff && !event.handoff.receipt) {
               for (const message of updated) {
                 if (message.subagentHandoff?.childSessionId === event.handoff.childSessionId) hydrate(message);
               }
@@ -215,6 +242,10 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
               activeStage.set(nextStage);
               running.set(false);
               streamingMessageId.set(null);
+              if (rt.lastSentPrompt) {
+                errorMessage.set(nextStage.label || ct("conv.stageError"));
+                failedPrompt.set(rt.lastSentPrompt);
+              }
             });
           } else {
             batch(() => {
@@ -222,7 +253,33 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
               if (event.phase === "running") {
                 rt.streamTerminated = false;
                 rt.terminatedMessageId = null;
+                rt.stageStartedAt = Date.now();
                 running.set(true);
+              }
+            });
+          }
+          break;
+        }
+
+        case "connection_state": {
+          reviews.receive(event, sid, activeClient);
+          if (event.state === "disconnected" && running()) {
+            rt.streamTerminated = true;
+            rt.terminatedMessageId = streamingMessageId();
+            rt.pendingConnectStage = false;
+            rt.suppressAutoDequeue = true;
+            batcher.flushNow();
+            const detail = event.detail?.trim();
+            const disconnectMsg = detail
+              ? `${ct("conv.disconnectedError")} (${detail})`
+              : ct("conv.disconnectedError");
+            batch(() => {
+              running.set(false);
+              streamingMessageId.set(null);
+              activeStage.set({ phase: "error", label: disconnectMsg });
+              errorMessage.set(disconnectMsg);
+              if (rt.lastSentPrompt) {
+                failedPrompt.set(rt.lastSentPrompt);
               }
             });
           }
@@ -238,7 +295,16 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
     return () => {
       batcher.flushNow();
       if (!isOptimisticSessionId(sid)) {
-        const persisted = messages().filter((m) => !m.id.startsWith("local-u-"));
+        const persisted = messages().filter((m) => !m.id.startsWith("local-u-")).slice();
+        for (const flushed of cleanupBatches) {
+          const idx = persisted.findIndex((m) => m.id === flushed.messageId);
+          if (idx >= 0) {
+            const prev = persisted[idx]!;
+            persisted[idx] = { ...prev, content: prev.content + flushed.delta };
+          } else if (flushed.delta) {
+            persisted.push({ id: flushed.messageId, role: "assistant", botId: sessionMeta()?.botId ?? "bee", content: flushed.delta, createdAt: flushed.flushedAt });
+          }
+        }
         if (persisted.length > 0) lru.set(sid, { meta: sessionMeta(), messages: persisted, context: contextUsage(), updatedAt: Date.now() });
         else lru.invalidate(sid);
       }
