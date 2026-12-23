@@ -1,5 +1,5 @@
 import { Text, View } from "nsh";
-import type { DiscoveredExtensionEntry } from "../../client";
+import type { BuiltinExtensionInfo, DiscoveredExtensionEntry, LocalExtensionEntry } from "../../client";
 import { language } from "../../i18n";
 import { MetaTag, StatusChip, Switch, V2Button } from "../../primitives";
 import { palette } from "../../theme";
@@ -14,6 +14,25 @@ export function isUserDiscoveredExtension(entry: DiscoveredExtensionEntry): bool
 
 export function isPiBuiltinExtension(entry: DiscoveredExtensionEntry): boolean {
   return entry.sourceKind === "pi-builtin";
+}
+
+const isHarnessExtension = (name: string) => name.toLowerCase().includes("drone-harness");
+
+/**
+ * Number of extensions the 拓展 shelf lists: official packs minus the hidden harness, plus either
+ * the Pi-native inventory (user / project / package / local + Pi built-ins) or, on older hosts,
+ * the local folders.
+ */
+export function countShelfExtensions(
+  builtins: readonly BuiltinExtensionInfo[],
+  locals: readonly LocalExtensionEntry[],
+  discovered?: readonly DiscoveredExtensionEntry[] | null,
+): number {
+  const official = builtins.filter((e) => !isHarnessExtension(e.name)).length;
+  if (discovered && discovered.length > 0) {
+    return official + discovered.filter((e) => isUserDiscoveredExtension(e) || isPiBuiltinExtension(e)).length;
+  }
+  return official + locals.length;
 }
 
 /** Shortens a home-directory path to `~/…` for display. */

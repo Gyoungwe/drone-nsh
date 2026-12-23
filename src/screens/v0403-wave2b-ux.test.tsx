@@ -37,7 +37,7 @@ test("Wave2B #2: ComputeTab allows single delete and clear-finished on ended job
   await app.waitUntil(() => !app.shows("id:ops-job-row-job-4821"));
 });
 
-test("Wave2B #4: SkillsExtensionsSection supports global checkSkillRepoUpdates and per-repo updateSkillRepo", async () => {
+test("Wave2B #4: ResourceSkillMasterDetail supports global checkSkillRepoUpdates and per-repo updateSkillRepo", async () => {
   const app = await open("../../tests/harnesses/screens/__v0403_wave2b_harness__.tsx", {
     width: 1120,
     height: 800,
@@ -46,17 +46,18 @@ test("Wave2B #4: SkillsExtensionsSection supports global checkSkillRepoUpdates a
   });
 
   await app.waitFor("id:settings-skills-check-updates-btn");
-  await app.waitFor("id:settings-repo-update-Gyoungwe/drone-plugins");
 
   // Global check updates
   await app.press("id:settings-skills-check-updates-btn");
   await app.waitFor("id:settings-skills-notice");
   const afterCheck = app.texts().join("\n");
   expect(afterCheck).toContain("检测到 1 个技能仓库有可用更新");
-  expect(afterCheck).toContain("有更新");
 
-  // Per-repo batch update (open the folded group to see the bumped version)
+  // Open the folded repo group, select a skill to open its inspector, and run per-repo batch update
   await app.press("id:settings-repo-toggle-Gyoungwe/drone-plugins");
+  await app.waitFor("id:settings-skill-select-sk-nature-fig");
+  await app.press("id:settings-skill-select-sk-nature-fig");
+  await app.waitFor("id:settings-repo-update-Gyoungwe/drone-plugins");
   await app.press("id:settings-repo-update-Gyoungwe/drone-plugins");
   await app.waitUntil(() => app.texts().join("\n").includes("已更新 1 项技能"));
   const afterUpdate = app.texts().join("\n");
@@ -64,7 +65,7 @@ test("Wave2B #4: SkillsExtensionsSection supports global checkSkillRepoUpdates a
   expect(afterUpdate).toContain("v1.2.1");
 });
 
-test("Wave2B #5: AcpMcpSection shows server default exposure once, fixes HTTPS/HTTP conflict, renders descriptions, and supports refresh/ping", async () => {
+test("Wave2B #5: ResourceMcpMasterDetail shows server default exposure once, fixes HTTPS/HTTP conflict, renders descriptions, and supports refresh/ping", async () => {
   const app = await open("../../tests/harnesses/screens/__v0403_wave2b_harness__.tsx", {
     width: 1120,
     height: 800,
@@ -74,7 +75,7 @@ test("Wave2B #5: AcpMcpSection shows server default exposure once, fixes HTTPS/H
 
   await app.waitFor("id:settings-integration-row-mcp-biomcp");
 
-  // No HTTPS vs "HTTP · codemode" conflict; real URL is shown in subtitle
+  // No HTTPS vs "HTTP · codemode" conflict; real URL is shown in inspector
   const initialTexts = app.texts().join("\n");
   expect(initialTexts).toContain("HTTPS");
   expect(initialTexts).toContain("https://biomcp.lab.edu/mcp");
@@ -86,19 +87,18 @@ test("Wave2B #5: AcpMcpSection shows server default exposure once, fixes HTTPS/H
   const afterPing = app.texts().join("\n");
   expect(afterPing).toContain("37 ms");
   expect(afterPing).toContain("发现 5 个工具");
-  expect(afterPing).toContain("展开工具 (5)");
 
   // Expand tools -> shows count (5), descriptions, and ONLY exception badge (not 5x repeated codemode pills)
   await app.press("id:settings-mcp-tools-mcp-biomcp");
   await app.waitFor("id:settings-mcp-tools-list-mcp-biomcp");
-  const expandedTexts = app.texts();
-  expect(expandedTexts.join("\n")).toContain("收起工具 (5)");
-  expect(expandedTexts.join("\n")).toContain("检索 PubMed 论文并提取 DOI 与摘要。");
-  // Default codemode tools MUST NOT render exception badges
-  expect(app.shows("id:settings-mcp-tool-exception-biomcp.search_pubmed")).toBe(false);
-  expect(app.shows("id:settings-mcp-tool-exception-biomcp.get_gene")).toBe(false);
-  // Hidden exception tool MUST render its exception badge
-  expect(app.shows("id:settings-mcp-tool-exception-biomcp.admin_write")).toBe(true);
+  const expandedTexts = app.texts().join("\n");
+  expect(expandedTexts).toContain("收起工具");
+  expect(expandedTexts).toContain("暴露工具 (5)");
+  expect(expandedTexts).toContain("检索 PubMed 论文并提取 DOI 与摘要。");
+  // Default codemode tools render only their name without exception label; hidden exception renders its badge
+  expect(expandedTexts).not.toContain("biomcp.search_pubmed ·");
+  expect(expandedTexts).not.toContain("biomcp.get_gene ·");
+  expect(expandedTexts).toContain("biomcp.admin_write · 已隐藏 (hidden)");
 });
 
 test("Wave2B #8: TaskAssistance installed state shows source/version/SHA and supports dual-channel model updates", async () => {

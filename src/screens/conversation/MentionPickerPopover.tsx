@@ -10,7 +10,7 @@ import {
 } from "../../app/use-global-asset-index";
 import { language } from "../../i18n";
 import { V2Button } from "../../primitives";
-import { palette, RADIUS, surfaceProps, type SemanticChipTone } from "../../theme";
+import { palette, RADIUS, type SemanticChipTone } from "../../theme";
 
 const KIND_CYCLE: readonly (MentionAssetKind | null)[] = [null, ...MENTION_ASSET_KINDS];
 

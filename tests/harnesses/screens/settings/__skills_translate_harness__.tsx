@@ -1,8 +1,8 @@
-import { host, mount, Scroll, signal, Text, View } from "nsh";
+import { host, mount, signal, Text, View } from "nsh";
 import type { SkillCatalogEntry } from "../../../../src/client";
 import { setLanguage, type Language } from "../../../../src/i18n";
 import { ExtensionsSettingsScreen } from "../../../../src/screens/settings/ExtensionsSettingsScreen";
-import { SkillsExtensionsSection } from "../../../../src/screens/settings/SkillsExtensionsSection";
+import { ResourceSkillMasterDetail } from "../../../../src/screens/settings/ResourceSkillMasterDetail";
 import { applyDroneTheme, palette } from "../../../../src/theme";
 import { createMockFixtureDriver } from "../../../mocks";
 
@@ -161,24 +161,22 @@ export default function SkillsTranslateHarness() {
   };
 
   return (
-    <Scroll style={{ flex: 1, backgroundColor: palette().canvas }}>
-      <View style={{ padding: 16, gap: 8 }}>
-        <Text testID="harness-translate-calls" style={{ fontSize: 10, color: palette().inkSubtle }}>
-          {`calls:${callCount()}`}
-        </Text>
-        <SkillsExtensionsSection
-          client={client}
-          skills={skills()}
-          builtinExtensions={[]}
-          localExtensions={[]}
-          searchQuery=""
-          initialExpandedRepos={["K-Dense-AI/scientific-agent-skills"]}
-          onSkillsChange={(next) => skills.set(next)}
-          onBuiltinExtensionsChange={() => {}}
-          onLocalExtensionsChange={() => {}}
-        />
-      </View>
-    </Scroll>
+    <View style={{ flex: 1, backgroundColor: palette().canvas, padding: 16, gap: 8 }}>
+      <Text testID="harness-translate-calls" style={{ fontSize: 10, color: palette().inkSubtle }}>
+        {`calls:${callCount()}`}
+      </Text>
+      <ResourceSkillMasterDetail
+        client={client}
+        skills={skills()}
+        searchQuery=""
+        onlyActive={false}
+        narrow={false}
+        catalogOpen={false}
+        onCatalogOpenChange={() => {}}
+        initialExpandedRepos={["K-Dense-AI/scientific-agent-skills"]}
+        onSkillsChange={(next) => skills.set(next)}
+      />
+    </View>
   );
 }
 

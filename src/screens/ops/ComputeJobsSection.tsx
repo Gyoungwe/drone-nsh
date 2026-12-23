@@ -7,10 +7,11 @@ import { actionError } from "../../i18n/feedback";
 import { StatusChip, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { jobStateDisplay, sortComputeJobs } from "./compute-sort";
-import { type ComputeJobFilter } from "./ComputeJobRowActions";
 import { DirectTask } from "./DirectTask";
 import { opsT } from "./strings";
 import { TaskCard } from "./TaskCard";
+
+export type ComputeJobFilter = "all" | "active" | "finished";
 
 type JobScopeFilter = "project" | "unscoped" | "all";
 

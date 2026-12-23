@@ -14,7 +14,6 @@ import { ActiveSwarmPill } from "../../../../src/screens/conversation/ActiveSwar
 import { ResearchPlanPanel } from "../../../../src/screens/research-plan/ResearchPlanPanel";
 import { SwarmBoardFeed } from "../../../../src/screens/research-plan/SwarmBoardFeed";
 import { SwarmMembersView } from "../../../../src/screens/research-plan/SwarmMembersView";
-import { SwarmSideDockPane } from "../../../../src/screens/research-plan/SwarmSideDockPane";
 import { applyDroneTheme, droneThemePreset, palette, setDroneThemePreset } from "../../../../src/theme";
 
 applyDroneTheme();
@@ -180,7 +179,6 @@ function makeSwarmPlan(overrides?: Partial<ResearchPlanSnapshot>): ResearchPlanS
 function SwarmBoardMembersHarness() {
   const mode = signal<"board" | "members" | "panel" | "dock">("board");
   const inspectedMember = signal("");
-  const dockOpen = signal(false);
   const expandClicks = signal(0);
   const listeners = new Set<(event: DroneEvent | ResearchPlanUpdatedEvent) => void>();
   const listCalls = signal(0);
@@ -307,22 +305,11 @@ function SwarmBoardMembersHarness() {
               active={true}
               client={client}
               projectDir="/lab/genome"
-              dockOpen={dockOpen()}
-              onToggleSideDock={() => dockOpen.update((v) => !v)}
               onOpenResearchPlan={() => expandClicks.update((n) => n + 1)}
             />
             <Text testID="dock-conversation-alive">Conversation stays mounted</Text>
             <Text>{`sync:${listCalls()}:${listenerCount()}`}</Text>
           </View>
-          <If when={dockOpen()}>
-            <SwarmSideDockPane
-              client={client}
-              projectDir="/lab/genome"
-              stageWidth={1200}
-              onExpandFullScreen={() => expandClicks.update((n) => n + 1)}
-              onClose={() => dockOpen.set(false)}
-            />
-          </If>
         </View>
       </If>
     </View>
