@@ -1,5 +1,12 @@
 import { signal } from "nsh";
-import type { DroneClient, LiteratureRecord, WorkspaceEntry } from "../client";
+import type { ArtifactComment, ArtifactCommentRef, DroneClient, LiteratureRecord, WorkspaceEntry } from "../client";
+import {
+  clearStagedCommentRefs,
+  requestDirectCommentSubmit,
+  stageCommentRefs,
+  stagedCommentRefs,
+  toArtifactCommentRef,
+} from "./artifact-comments-store";
 import { language } from "../i18n";
 import { truncateGraphemes } from "../primitives/graphemes";
 import { droneToast } from "../primitives/ToastHost";
@@ -203,11 +210,32 @@ export function createWave2Linkage(deps: Wave2LinkageDeps) {
     deps.setInspectorOpen(true);
   };
 
+  const stageCommentsToComposer = (items: readonly (ArtifactComment | ArtifactCommentRef)[]) => {
+    if (items.length === 0) return;
+    const refs = items.map((item) => ("status" in item ? toArtifactCommentRef(item) : item));
+    stageCommentRefs(refs, deps.activeSessionId());
+    if (deps.activeSessionId()) deps.setRoute("conversation");
+  };
+
+  const submitCommentsToActiveSession = (
+    items: readonly (ArtifactComment | ArtifactCommentRef)[],
+    prompt?: string,
+  ) => {
+    if (items.length === 0) return;
+    const refs = items.map((item) => ("status" in item ? toArtifactCommentRef(item) : item));
+    requestDirectCommentSubmit(refs, { sessionId: deps.activeSessionId(), prompt });
+    if (deps.activeSessionId()) deps.setRoute("conversation");
+  };
+
   return {
     pendingQuote,
+    stagedCommentRefs,
     linkedNotes,
     linkedPapers,
     quoteToChat,
+    stageCommentsToComposer,
+    submitCommentsToActiveSession,
+    clearStagedCommentRefs,
     handleAskDroneAboutPaper,
     handleOpenKnowledgeNote,
     handleLiteratureNotify,

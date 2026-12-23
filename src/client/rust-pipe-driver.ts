@@ -12,6 +12,7 @@ import {
 } from "./rust-pipe-helpers";
 import { createHarnessConfigRpcApi } from "./harness-config-client";
 import { createResearchPlanRpcApi } from "./research-plan-client";
+import { createCommentsRpcApi, createMemoryRpcApi } from "./rust-pipe-comments";
 import { trimArgs as t } from "./resource-truth-utils";
 import type { DroneClient, DroneEvent, PipeTransport, RustPipeDriverConfig } from "./types";
 
@@ -354,16 +355,8 @@ export class RustPipeDriver implements DroneClient {
     resetUsageStats: (input) => this.invoke("settings.resetUsageStats", input !== undefined ? [input] : []),
   };
 
-  readonly memory: NonNullable<DroneClient["memory"]> = {
-    list: (...args) => this.invoke("memory.list", args),
-    upsert: (...args) => this.invoke("memory.upsert", args),
-    remove: (...args) => this.invoke("memory.remove", args),
-    listProposals: (...args) => this.invoke("memory.listProposals", args),
-    resolveProposal: (...args) => this.invoke("memory.resolveProposal", args),
-    groomPreview: (input) =>
-      this.invoke("memory.groomPreview", input !== undefined ? [input] : []),
-    groomApply: (input) => this.invoke("memory.groomApply", [input]),
-  };
+  readonly memory = createMemoryRpcApi((method, args) => this.invoke(method, args));
+  readonly comments = createCommentsRpcApi((method, args) => this.invoke(method, args));
 
   readonly extensions: NonNullable<DroneClient["extensions"]> = {
     listBuiltin: (...args) => this.invoke("extensions.listBuiltin", args),

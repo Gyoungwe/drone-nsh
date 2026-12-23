@@ -1,4 +1,9 @@
 import { effect, type ListRef, signal } from "nsh";
+import {
+  clearStagedCommentRefsForSessionSwitch,
+  setActiveCommentsRuntime,
+  stagedCommentRefs,
+} from "../../app/artifact-comments-store";
 import { isOptimisticSessionId } from "../../app/optimistic-session";
 import type { MentionReference } from "../../app/use-global-asset-index";
 import type { ChatMessage, ContextUsageSnapshot, SessionSummary, SlashCommandInfo, SubagentHandoffSnapshot } from "../../client";
@@ -71,6 +76,7 @@ export function createConversationState(props: ConversationScreenProps) {
   });
   const rt = {
     lastQuoteSeq: 0,
+    lastDirectCommentSeq: 0,
     listRef: null as ListRef | null,
     scrollY: 0,
     maxScrollY: 0,
@@ -114,6 +120,16 @@ export function createConversationState(props: ConversationScreenProps) {
     if (Number.isFinite(usage.maxTokens) && usage.maxTokens > 0) return usage;
     return withContextWindow(usage, resolveFallbackContextWindow(modelRefOrId, meta));
   };
+
+  effect(() => {
+    const sid = props.sessionId;
+    clearStagedCommentRefsForSessionSwitch(sid);
+    setActiveCommentsRuntime({
+      client: props.client,
+      sessionId: sid,
+      projectCwd: sessionMeta()?.cwd || props.workspacePath || "",
+    });
+  });
 
   effect(() => {
     const q = props.pendingQuote;
@@ -204,7 +220,7 @@ export function createConversationState(props: ConversationScreenProps) {
     });
   };
 
-  return { sessionMeta, messages, initialMaxTokens, contextUsage, running, streamingMessageId, activeStage, reviews, draft, mentions, slashCommands, thinking, modelChoice, pendingQueue, queueLimitNotice, errorMessage, files, attachments, awayFromBottom, failedPrompt, copiedMessageId, stressBadge, activeChildren, visibleMessages, activeSubagent, batchMetrics, rt, resolveActiveModelRef, resolveFallbackContextWindow, normalizeUsage, handleModelChange, notifyMetrics };
+  return { sessionMeta, messages, initialMaxTokens, contextUsage, running, streamingMessageId, activeStage, reviews, draft, mentions, stagedCommentRefs, slashCommands, thinking, modelChoice, pendingQueue, queueLimitNotice, errorMessage, files, attachments, awayFromBottom, failedPrompt, copiedMessageId, stressBadge, activeChildren, visibleMessages, activeSubagent, batchMetrics, rt, resolveActiveModelRef, resolveFallbackContextWindow, normalizeUsage, handleModelChange, notifyMetrics };
 }
 
 export type ConversationState = ReturnType<typeof createConversationState>;
