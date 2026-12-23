@@ -1,34 +1,17 @@
 import { effect, keymap, PanResponder, signal, windowSize } from "nsh";
 import type {
-  LiteratureAnnotation,
-  LiteratureAnnotationColor,
-  LiteratureOutlineItem,
-  LiteratureSearchHit,
-  LiteratureTranslationTerm,
-  ModelInfo,
-  ProviderAuthInfo,
+  LiteratureAnnotation, LiteratureAnnotationColor, LiteratureOutlineItem,
+  LiteratureSearchHit, LiteratureTranslationTerm, ModelInfo, ProviderAuthInfo,
 } from "../../client";
 import { connectedModels, modelOptions as buildModelOptions } from "../../client/model-options";
 import { actionError } from "../../i18n/feedback";
 import { loadPaperAnnotations } from "./annotations";
 import { hasValidPaperYear, normalizeTerms } from "./bibtex";
-import type {
-  LiteratureReaderViewProps,
-  ReaderRightTab,
-  TranslationDirection,
-} from "./LiteratureReaderView";
+import type { LiteratureReaderViewProps, ReaderRightTab, TranslationDirection } from "./LiteratureReaderView";
 import type { PdfScrollMode, PdfViewMode, PdfZoomPreset } from "./LiteratureReaderToolbar";
 import { createReaderActions } from "./reader-actions";
-import {
-  computeContinuousWindow,
-  stitchContinuousPdfHtml,
-  type ContinuousPdfPage,
-} from "./reader-continuous-pdf";
-import {
-  fetchContinuousWindowPages,
-  repairPdfSelectionSpacing,
-  resolveAdaptiveRailLayout,
-} from "./reader-pdf-perf";
+import { computeContinuousWindow, stitchContinuousPdfHtml, type ContinuousPdfPage } from "./reader-continuous-pdf";
+import { fetchContinuousWindowPages, repairPdfSelectionSpacing, resolveAdaptiveRailLayout } from "./reader-pdf-perf";
 import type { RefinedFontSize } from "./RefinedTextView";
 import { lt } from "./strings";
 import { cleanLiteratureTitle } from "./text-clean";
@@ -123,33 +106,19 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
   const totalPages = () => props.pdfPage?.pages ?? props.paper.pageCount ?? 1;
 
   const actions = createReaderActions({
-    getClient: () => props.client,
-    getPaper: () => props.paper,
-    getPdfPageNumber: () => props.pdfPage?.number,
-    onPage: (page) => props.onPage?.(page),
-    currentPage,
-    totalPages,
-    selectionText,
-    annotations,
-    activeAnnColor,
-    noteComposerOpen,
-    noteDraft,
-    continuousExpand,
-    savingVault,
-    vaultBanner,
-    searchQuery,
-    searching,
-    searchHits,
-    activeHitIndex,
+    getClient: () => props.client, getPaper: () => props.paper, getPdfPageNumber: () => props.pdfPage?.number,
+    onPage: (page) => props.onPage?.(page), currentPage, totalPages, selectionText, annotations,
+    activeAnnColor, noteComposerOpen, noteDraft, continuousExpand, savingVault, vaultBanner,
+    searchQuery, searching, searchHits, activeHitIndex,
   });
 
   const pan = PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
-    onPanResponderGrant: () => { dragStartWidth = railWidth(); },
+    onPanResponderGrant: () => { dragStartWidth = clampedRailWidth(); },
     onPanResponderMove: (_, gesture) => {
-      const maxW = Math.max(340, Math.min(560, Math.floor((props.stageWidth ?? windowSize().width) * 0.52)));
-      railWidth.set(Math.max(280, Math.min(maxW, dragStartWidth - gesture.dx)));
+      const next = resolveAdaptiveRailLayout(effectiveWidth(), dragStartWidth - gesture.dx);
+      railWidth.set(next.clampedRailWidth);
     },
   });
 
@@ -305,18 +274,13 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
 
   const handleTranslate = (overrideText?: string) => {
     const raw = (overrideText ?? selectionText()).trim();
-    if (!raw) {
-      translateError.set(lt("lit.translateEmptyError"));
-      return;
-    }
+    if (!raw) { translateError.set(lt("lit.translateEmptyError")); return; }
     if (overrideText !== undefined) selectionText.set(overrideText);
     const seq = ++translateSeq;
     const lang = targetLang();
     const paperId = props.paper.id;
     const activeClient = props.client;
-    translating.set(true);
-    translateError.set(null);
-    copyFeedback.set(null);
+    translating.set(true); translateError.set(null); copyFeedback.set(null);
 
     void (async () => {
       try {
@@ -327,18 +291,10 @@ export function useLiteratureReader(props: LiteratureReaderViewProps) {
         translatedTerms.set(normalizeTerms(res.terms));
       } catch (err) {
         if (seq === translateSeq && props.paper.id === paperId && props.client === activeClient) {
-          translateError.set(
-            actionError(
-              err,
-              "翻译未完成，请重新选择文本后再试。",
-              "Select the text again and retry translation.",
-            ),
-          );
+          translateError.set(actionError(err, "翻译未完成，请重新选择文本后再试。", "Select the text again and retry translation."));
         }
       } finally {
-        if (seq === translateSeq && props.paper.id === paperId && props.client === activeClient) {
-          translating.set(false);
-        }
+        if (seq === translateSeq && props.paper.id === paperId && props.client === activeClient) translating.set(false);
       }
     })();
   };
