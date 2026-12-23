@@ -59,35 +59,34 @@ test("SquadronScheduleScreen: Schedules tab creates, triggers now, edits rhythm,
 
   await app.press("日程");
   await app.waitFor("id:ops-schedules-tab");
+  await app.waitFor("id:calendar-week");
   expect(app.texts().join("\n")).toContain("每日 pubmed 肺肠轴新文献巡航");
 
-  await app.press("id:schedule-view-week");
-  await app.waitFor("id:calendar-week");
   await app.press("id:calendar-event-sch-1-" + new Date().getDate());
   await app.waitFor("id:ops-schedule-trigger-sch-1");
   await app.press("id:schedule-view-month");
   await app.waitFor("id:calendar-month");
   await app.press("id:schedule-view-list");
-  // 1. Create a new schedule
+  // 1. Create a new schedule via unified modal
   await app.press("id:ops-schedule-new-btn");
-  await app.waitFor("id:ops-schedule-create-form");
+  await app.waitFor("id:schedule-editor-modal");
   await app.press("id:ops-schedule-bot-mantis");
-  await app.type("id:ops-schedule-title-input", "每周统计红线自动复核");
+  await app.type("id:schedule-editor-title", "每周统计红线自动复核");
   await app.clear("id:ops-schedule-rhythm-input");
   await app.type("id:ops-schedule-rhythm-input", "每周一 09:00");
-  await app.press("id:ops-schedule-create-submit");
+  await app.press("id:schedule-editor-save");
   await app.waitUntil(() => app.texts().join("\n").includes("每周统计红线自动复核"));
 
   // 2. Trigger sch-1 immediately
   await app.press("id:ops-schedule-trigger-sch-1");
   await app.waitUntil(() => app.texts().join("\n").includes("刚刚已触发"));
 
-  // 3. Edit sch-1 rhythm inline
+  // 3. Edit sch-1 rhythm via unified modal
   await app.press("id:ops-schedule-edit-btn-sch-1");
-  await app.waitFor("id:ops-schedule-edit-input-sch-1");
-  await app.clear("id:ops-schedule-edit-input-sch-1");
-  await app.type("id:ops-schedule-edit-input-sch-1", "每天 07:45");
-  await app.press("id:ops-schedule-edit-save-sch-1");
+  await app.waitFor("id:schedule-editor-modal");
+  await app.clear("id:ops-schedule-rhythm-input");
+  await app.type("id:ops-schedule-rhythm-input", "每天 07:45");
+  await app.press("id:schedule-editor-save");
   await app.waitUntil(() => app.texts().join("\n").includes("每天 07:45"));
 
   // 4. Delete sch-2 (with inline two-step confirmation)

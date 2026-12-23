@@ -1,5 +1,15 @@
 import type { Signal } from "nsh";
 import type { BotSquadronMember, ComputeHost, ComputeJob, DroneClient, ScheduleEntry } from "../../client";
+import type {
+  CalendarItem,
+  CreateCalendarItemInput,
+  UpdateCalendarItemPatch,
+} from "../../client/protocol.generated";
+import {
+  createCalendarItem as rpcCreateCalendarItem,
+  deleteCalendarItem as rpcDeleteCalendarItem,
+  updateCalendarItem as rpcUpdateCalendarItem,
+} from "../../client/calendar-client";
 import type { InsectId } from "../../theme";
 
 export function mergeJob(rows: ComputeJob[], job: ComputeJob) {
@@ -10,9 +20,10 @@ export function mergeJob(rows: ComputeJob[], job: ComputeJob) {
 
 type Rows<Item> = Signal<Item[]>;
 
-export function createOpsActions(props: { client: DroneClient; epoch?: () => number }, { bots, schedules, jobs, hosts, epoch }: {
+export function createOpsActions(props: { client: DroneClient; epoch?: () => number }, { bots, schedules, calendarItems, jobs, hosts, epoch }: {
   bots: Rows<BotSquadronMember>;
   schedules: Rows<ScheduleEntry>;
+  calendarItems?: Rows<CalendarItem>;
   jobs: Rows<ComputeJob>;
   hosts: Rows<ComputeHost>;
   epoch?: () => number;
@@ -103,6 +114,32 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
     if (isCurrent()) schedules.update((rows) => rows.filter((entry) => entry.id !== scheduleId));
   };
 
+  const handleCreateCalendarItem = async (input: CreateCalendarItemInput) => {
+    const { client, isCurrent } = begin();
+    const created = await rpcCreateCalendarItem(client, input);
+    if (isCurrent() && calendarItems) {
+      calendarItems.update((rows) => [...rows.filter((r) => r.id !== created.id), created]);
+    }
+    return created;
+  };
+
+  const handleUpdateCalendarItem = async (id: string, patch: UpdateCalendarItemPatch) => {
+    const { client, isCurrent } = begin();
+    const updated = await rpcUpdateCalendarItem(client, id, patch);
+    if (isCurrent() && calendarItems) {
+      calendarItems.update((rows) => rows.map((r) => (r.id === id ? updated : r)));
+    }
+    return updated;
+  };
+
+  const handleDeleteCalendarItem = async (id: string) => {
+    const { client, isCurrent } = begin();
+    await rpcDeleteCalendarItem(client, id);
+    if (isCurrent() && calendarItems) {
+      calendarItems.update((rows) => rows.filter((r) => r.id !== id));
+    }
+  };
+
   const handleAddHost = async (input: {
     label: string;
     address: string;
@@ -181,6 +218,9 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
     handleUpdateScheduleRhythm,
     handleTriggerScheduleNow,
     handleDeleteSchedule,
+    handleCreateCalendarItem,
+    handleUpdateCalendarItem,
+    handleDeleteCalendarItem,
     handleAddHost,
     handleUpdateHost,
     handleDeleteHost,

@@ -12,6 +12,7 @@ import {
 } from "./rust-pipe-helpers";
 import { createHarnessConfigRpcApi } from "./harness-config-client";
 import { createResearchPlanRpcApi } from "./research-plan-client";
+import { createCalendarRpcApi } from "./calendar-client";
 import { createCommentsRpcApi, createMemoryRpcApi } from "./rust-pipe-comments";
 import { trimArgs as t } from "./resource-truth-utils";
 import type { DroneClient, DroneEvent, PipeTransport, RustPipeDriverConfig } from "./types";
@@ -382,4 +383,7 @@ export class RustPipeDriver implements DroneClient {
   readonly harnessConfig = createHarnessConfigRpcApi((method, args) => this.invoke(method, args));
 
   readonly researchPlans = createResearchPlanRpcApi((method, args) => this.invoke(method, args));
+
+  // Item #582-F4: Calendar & reminders RPC passthrough (ops.*CalendarItem)
+  readonly calendar = createCalendarRpcApi((method, args) => this.invoke(method, args));
 }
