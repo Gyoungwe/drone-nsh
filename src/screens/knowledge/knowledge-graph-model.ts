@@ -1,7 +1,7 @@
 import type { GraphDataInput, GraphEdge, GraphNode } from "nsh-graph";
 import type { KnowledgeDocument, KnowledgeNode, LiteratureRecord } from "../../client";
 import { palette, type GraphThemeTokens } from "../../theme";
-import { extractSearchSnippet, stripDuplicateH1 } from "./notes";
+import { extractSearchSnippet, flattenNotes, stripDuplicateH1 } from "./notes";
 import {
   bump,
   CITEKEY_RE,
@@ -14,7 +14,6 @@ import {
   EDGE_WIDTH,
   extractNoteTags,
   filterLocalNeighbourhood,
-  flattenNotes,
   HEALTH_ORDER,
   healthRoleLabel,
   MAX_WEAK_GROUP_SIZE,
@@ -25,20 +24,12 @@ import {
   scanMatches,
   topCategory,
   WIKILINK_RE,
+  type KnowledgeGraphEdgeKind,
+  type WikiHealthKind,
 } from "./knowledge-graph-helpers";
 
-export {
-  classifyWikiHealth,
-  computeNodeRadius,
-  detectTopicClusters,
-  filterLocalNeighbourhood,
-  healthRoleLabel,
-};
-
-export type KnowledgeGraphEdgeKind = "wikilink" | "citation" | "tag" | "directory";
 export type KnowledgeGraphColorMode = "cluster" | "category" | "health";
 export type KnowledgeGraphScope = "global" | "local-1" | "local-2";
-export type WikiHealthKind = "hub" | "healthy" | "uncited" | "orphan";
 export interface KnowledgeGraphEdgePayload { readonly kind: KnowledgeGraphEdgeKind; readonly label?: string; }
 export interface KnowledgeGraphLegendItem { readonly id: string; readonly label: string; readonly color: string; readonly count: number; }
 export interface KnowledgeGraphClusterSummary { readonly id: string; readonly name: string; readonly rank: number; readonly size: number; readonly hubId: string; readonly color: string; }
@@ -298,3 +289,13 @@ export function buildKnowledgeGraph(
 ): KnowledgeGraphBuildResult {
   return buildKnowledgeGraphModel(treeNodes, docs, literature, { searchQuery });
 }
+
+export {
+  classifyWikiHealth,
+  computeNodeRadius,
+  detectTopicClusters,
+  filterLocalNeighbourhood,
+  healthRoleLabel,
+  type KnowledgeGraphEdgeKind,
+  type WikiHealthKind,
+};

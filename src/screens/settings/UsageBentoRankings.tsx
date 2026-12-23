@@ -10,6 +10,7 @@ import { language } from "../../i18n";
 import { CountBadge, MetaTag, ProviderLogo } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { settingsT } from "./strings";
+import { cacheHitPct, safePos } from "./usage-format";
 import { CNY_PER_USD, formatCompactTokens, formatCurrency, type CurrencyCode } from "./UsageHeatmapCard";
 import { UsageMetric } from "./UsageMetric";
 
@@ -31,18 +32,9 @@ interface RankRowItem {
   readonly onPress?: () => void;
 }
 
-function safePos(v: unknown): number {
-  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
-}
-
 function barPct(val: number, max: number): number {
   if (!Number.isFinite(val) || !Number.isFinite(max) || val <= 0 || max <= 0) return 4;
   return Math.min(100, Math.max(4, Math.round((val / max) * 100)));
-}
-
-function cacheHitPct(total: number, cached: number): number {
-  if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(cached) || cached <= 0) return 0;
-  return Math.min(100, Math.round((cached / total) * 100));
 }
 
 function mergeFallbackCounters(a: readonly UsageCounterItem[], b: readonly UsageCounterItem[]): readonly UsageCounterItem[] {

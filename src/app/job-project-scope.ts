@@ -1,4 +1,5 @@
 import type { ComputeJob, ProjectSpace, SessionSummary } from "../client/types";
+import { normalizeScopePath as normalizeScopePathBase } from "../lib/format";
 
 export type JobProjectScope = "current" | "other" | "unscoped";
 
@@ -8,71 +9,12 @@ export interface PartitionedJobs {
   readonly unscoped: ComputeJob[];
 }
 
-const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
-const WIN_DRIVE_PREFIX_RE = /^[A-Za-z]:[\\/]/;
-const WIN_UNC_PREFIX_RE = /^\\\\[^\\/]+[\\/][^\\/]+/;
-
 /**
- * Normalize a rooted local project or workspace path into a deterministic comparison key:
- * - Rejects empty strings, any control characters (`\x00-\x1f`, `\x7f`), display paths (`~`, `~/...`),
- *   bare/relative drives (`C:`, `C:foo`), incomplete UNC (`\work`, `\\work`), and root-escaping `..` (`/../work`).
- * - Windows drive / UNC paths: unifies separators to `/`, resolves `.`/`..`, strips trailing `/`, lowercases.
- * - POSIX paths (`/`): collapses duplicate `/`, resolves `.`/`..` (rejecting escapes above `/`), preserves case.
+ * Normalize a rooted local project or workspace path into a deterministic comparison key
+ * (preserves POSIX case without folding `/private/*`; folds Windows drive & UNC paths).
  */
 export function normalizeScopePath(raw: string | null | undefined): string {
-  if (typeof raw !== "string") return "";
-  const trimmed = raw.trim();
-  if (!trimmed || CONTROL_CHAR_RE.test(trimmed)) return "";
-  if (trimmed === "~" || trimmed.startsWith("~/") || trimmed.startsWith("~\\")) return "";
-
-  const isWinDrive = WIN_DRIVE_PREFIX_RE.test(trimmed);
-  const isWinUnc = WIN_UNC_PREFIX_RE.test(trimmed);
-  if (trimmed.startsWith("\\") && !isWinUnc) return "";
-
-  let root = "";
-  let rest = "";
-  let foldCase = false;
-
-  if (isWinUnc) {
-    const slashed = trimmed.replace(/\\/g, "/");
-    const m = /^(\/\/[^/]+\/[^/]+)(\/.*)?$/.exec(slashed);
-    if (!m) return "";
-    root = m[1]!.toLowerCase();
-    rest = m[2] ?? "";
-    foldCase = true;
-  } else if (isWinDrive) {
-    const slashed = trimmed.replace(/\\/g, "/");
-    const m = /^([A-Za-z]:)(\/.*)?$/.exec(slashed);
-    if (!m) return "";
-    root = `${m[1]!.toLowerCase()}/`;
-    rest = m[2] ?? "";
-    foldCase = true;
-  } else if (trimmed.startsWith("/")) {
-    // Reject malformed POSIX-ambiguous leading double slash like `//work` with no share or let POSIX collapse?
-    // On POSIX, `//` is treated as `/`; keep strict POSIX semantics and preserve case.
-    root = "/";
-    rest = trimmed.slice(1);
-    foldCase = false;
-  } else {
-    return "";
-  }
-
-  const stack: string[] = [];
-  for (const seg of rest.split("/")) {
-    if (!seg || seg === ".") continue;
-    if (seg === "..") {
-      if (stack.length === 0) return "";
-      stack.pop();
-      continue;
-    }
-    stack.push(seg);
-  }
-
-  if (stack.length === 0) return root;
-  const joined = foldCase ? stack.join("/").toLowerCase() : stack.join("/");
-  if (root === "/") return `/${joined}`;
-  if (root.endsWith("/")) return `${root}${joined}`;
-  return `${root}/${joined}`;
+  return normalizeScopePathBase(raw, { foldMacPrivate: false });
 }
 
 /** Exact identity comparison for two resolved project directory keys (fail-closed on invalid paths). */

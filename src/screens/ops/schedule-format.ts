@@ -1,4 +1,5 @@
 import { language } from "../../i18n";
+import { pad2 } from "../../lib/format";
 
 export interface SchedulePreset {
   readonly key: "daily" | "weekdays" | "mwf" | "friday" | "hourly" | "monthly";
@@ -18,10 +19,6 @@ export const SCHEDULE_PRESETS: readonly SchedulePreset[] = [
 
 const WEEKDAY_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
 const WEEKDAY_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
-}
 
 function startOfDay(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();

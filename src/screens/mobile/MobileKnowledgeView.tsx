@@ -1,5 +1,5 @@
 import { effect, Scroll, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import type {
   DroneClient,
   KnowledgeDocument,
@@ -8,10 +8,14 @@ import type {
   MemoryProposal,
 } from "../../client";
 import { language } from "../../i18n";
-import { CardFrame, EmptyState, fieldStyle, MetaTag, Segmented, V2Button } from "../../primitives";
+import { fieldStyle, MetaTag, Segmented, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { ProposalCard } from "../knowledge/ProposalCard";
-import { isHiddenEntryName } from "../shell/hidden-files";
+import {
+  filterKnowledgeTree,
+  flattenMobileNotes as flattenNotes,
+  flattenVisibleTree,
+} from "./mobile-knowledge-tree";
+import { MobileNotesList, MobileProposalsList } from "./MobileKnowledgeLists";
 
 export interface MobileKnowledgeViewProps {
   readonly client: DroneClient;
@@ -29,98 +33,6 @@ export interface MobileKnowledgeViewProps {
 }
 
 type KnowledgeSegment = "notes" | "proposals";
-
-interface FlatNoteItem {
-  readonly id: string;
-  readonly path: string;
-  readonly title: string;
-  readonly folder: string;
-  readonly tags: readonly string[];
-}
-
-interface FilteredKnowledgeTree {
-  readonly nodes: KnowledgeNode[];
-  readonly hiddenCount: number;
-}
-
-interface MobileKnowledgeRow {
-  readonly key: string;
-  readonly node: KnowledgeNode;
-  readonly depth: number;
-  readonly expanded: boolean;
-  readonly childCount: number;
-}
-
-function isHiddenKnowledgeNode(node: KnowledgeNode): boolean {
-  return isHiddenEntryName(node.path) || isHiddenEntryName(node.title);
-}
-
-function filterKnowledgeTree(
-  nodes: readonly KnowledgeNode[],
-  showHidden: boolean,
-): FilteredKnowledgeTree {
-  let hiddenCount = 0;
-  const out: KnowledgeNode[] = [];
-  for (const node of nodes) {
-    if (isHiddenKnowledgeNode(node)) {
-      hiddenCount += 1;
-      if (!showHidden) continue;
-    }
-    if (node.kind === "folder") {
-      const childRes = filterKnowledgeTree(node.children ?? [], showHidden);
-      hiddenCount += childRes.hiddenCount;
-      out.push({ ...node, children: childRes.nodes });
-    } else {
-      out.push(node);
-    }
-  }
-  return { nodes: out, hiddenCount };
-}
-
-function flattenVisibleTree(
-  nodes: readonly KnowledgeNode[],
-  expandedMap: Record<string, boolean>,
-): MobileKnowledgeRow[] {
-  const rows: MobileKnowledgeRow[] = [];
-  const walk = (list: readonly KnowledgeNode[], depth: number) => {
-    for (const node of list) {
-      const isFolder = node.kind === "folder";
-      const children = node.children ?? [];
-      const expanded = isFolder && Boolean(expandedMap[node.path]);
-      rows.push({
-        key: node.path || node.id,
-        node,
-        depth,
-        expanded,
-        childCount: children.length,
-      });
-      if (expanded && children.length > 0) {
-        walk(children, depth + 1);
-      }
-    }
-  };
-  walk(nodes, 0);
-  return rows;
-}
-
-function flattenNotes(nodes: readonly KnowledgeNode[], folder = ""): FlatNoteItem[] {
-  const out: FlatNoteItem[] = [];
-  for (const node of nodes) {
-    if (node.kind === "folder") {
-      const nextFolder = folder ? `${folder} / ${node.title}` : node.title;
-      if (node.children) out.push(...flattenNotes(node.children, nextFolder));
-    } else {
-      out.push({
-        id: node.id,
-        path: node.path,
-        title: node.title,
-        folder,
-        tags: node.tags ?? [],
-      });
-    }
-  }
-  return out;
-}
 
 /**
  * Streamlined Knowledge & Memory hub for iPhone 16 Pro (393×852).
@@ -376,249 +288,29 @@ export function MobileKnowledgeView(props: MobileKnowledgeViewProps) {
 
           {/* Notes List */}
           <If when={segment() === "notes"}>
-            <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: 14, gap: 8 }}>
-              <If when={loadingNotes() || loadingDoc()}>
-                <View style={{ paddingVertical: 20, alignItems: "center" }}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkSubtle }}>
-                    {isZh() ? "正在加载知识库…" : "Loading notes…"}
-                  </Text>
-                </View>
-              </If>
-
-              <If
-                when={
-                  !loadingNotes() &&
-                  (hasSearchQuery() ? filteredNotes().length === 0 : treeRows().length === 0)
-                }
-              >
-                <View style={{ paddingVertical: 32, alignItems: "center" }}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkSubtle }}>
-                    {isZh() ? "未找到匹配的笔记" : "No matching notes"}
-                  </Text>
-                </View>
-              </If>
-
-              {/* Tree View (default when search is empty; folders collapsed by default) */}
-              <If when={!hasSearchQuery()}>
-                <Each of={treeRows()} key={(row) => row.key}>
-                  {(row) => {
-                    const isFolder = () => row().node.kind === "folder";
-                    return (
-                      <Button
-                        testID={
-                          isFolder()
-                            ? `mobile-knowledge-folder-${row().node.id}`
-                            : `mobile-note-item-${row().node.id}`
-                        }
-                        onPress={() => {
-                          const node = row().node;
-                          if (node.kind === "folder") {
-                            toggleFolder(node.path);
-                          } else {
-                            openNotePath(node.path);
-                          }
-                        }}
-                        style={{
-                          minHeight: 48,
-                          flexDirection: "row",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          backgroundColor: isFolder() ? palette().surfaceSubtle : palette().surface,
-                          borderRadius: RADIUS.panel,
-                          borderWidth: 1,
-                          borderColor: palette().border,
-                          paddingLeft: 12 + row().depth * 16,
-                          paddingRight: 14,
-                          paddingVertical: 10,
-                          gap: 8,
-                        }}
-                      >
-                        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
-                          <View
-                            style={{
-                              width: 24,
-                              height: 24,
-                              alignItems: "center",
-                              justifyContent: "center",
-                            }}
-                          >
-                            <Text
-                              style={{
-                                fontSize: isFolder() ? 13 : TYPOGRAPHY.fontSize.xs,
-                                fontWeight: isFolder() ? "600" : "400",
-                                color: isFolder() ? palette().inkMuted : palette().inkSubtle,
-                              }}
-                            >
-                              {isFolder() ? (row().expanded ? "▾" : "▸") : "·"}
-                            </Text>
-                          </View>
-                          <Text
-                            style={{
-                              flex: 1,
-                              minWidth: 0,
-                              fontSize: TYPOGRAPHY.fontSize.md,
-                              fontWeight: "600",
-                              color: palette().ink,
-                              numberOfLines: 1,
-                              textOverflow: "ellipsis",
-                            }}
-                          >
-                            {row().node.title}
-                          </Text>
-                        </View>
-                        <If when={isFolder()}>
-                          <MetaTag>{`${row().childCount}`}</MetaTag>
-                        </If>
-                        <If when={!isFolder()}>
-                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkSubtle }}>›</Text>
-                        </If>
-                      </Button>
-                    );
-                  }}
-                </Each>
-              </If>
-
-              {/* Flat Search Results (when search query is active) */}
-              <If when={hasSearchQuery()}>
-                <Each of={filteredNotes()} key={(n) => n.path}>
-                  {(n) => (
-                    <Button
-                      testID={`mobile-note-item-${n().id}`}
-                      onPress={() => openNotePath(n().path)}
-                      style={{
-                        minHeight: 48,
-                        backgroundColor: palette().surface,
-                        borderRadius: RADIUS.panel,
-                        borderWidth: 1,
-                        borderColor: palette().border,
-                        paddingHorizontal: 14,
-                        paddingVertical: 12,
-                        gap: 4,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: TYPOGRAPHY.fontSize.md,
-                          fontWeight: "600",
-                          color: palette().ink,
-                          numberOfLines: 1,
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {n().title}
-                      </Text>
-                      <If when={Boolean(n().folder)}>
-                        <Text
-                          style={{
-                            fontSize: TYPOGRAPHY.fontSize.xs,
-                            color: palette().inkSubtle,
-                            numberOfLines: 1,
-                            textOverflow: "ellipsis",
-                          }}
-                        >
-                          {n().folder}
-                        </Text>
-                      </If>
-                    </Button>
-                  )}
-                </Each>
-              </If>
-
-              {/* Bottom toggle for hidden dotfiles / internal directories */}
-              <If when={!loadingNotes() && hiddenCount() > 0}>
-                <Button
-                  testID="mobile-knowledge-toggle-hidden"
-                  onPress={() => showHidden.set(!showHidden())}
-                  style={{
-                    minHeight: 44,
-                    marginTop: 4,
-                    paddingHorizontal: 14,
-                    paddingVertical: 8,
-                    borderRadius: RADIUS.control,
-                    backgroundColor: palette().surfaceSubtle,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-                    {showHidden()
-                      ? isZh()
-                        ? "隐藏 . 开头文件"
-                        : "Hide dotfiles"
-                      : isZh()
-                        ? `显示隐藏文件 (${hiddenCount()})`
-                        : `Show hidden files (${hiddenCount()})`}
-                  </Text>
-                </Button>
-              </If>
-            </Scroll>
+            <MobileNotesList
+              loadingNotes={loadingNotes()}
+              loadingDoc={loadingDoc()}
+              hasSearchQuery={hasSearchQuery()}
+              treeRows={treeRows()}
+              filteredNotes={filteredNotes()}
+              hiddenCount={hiddenCount()}
+              showHidden={showHidden()}
+              onToggleFolder={toggleFolder}
+              onOpenNote={openNotePath}
+              onToggleHidden={() => showHidden.set(!showHidden())}
+            />
           </If>
 
           {/* Pending Proposals List */}
           <If when={segment() === "proposals"}>
-            <Scroll
-              testID="mobile-proposals-list"
-              style={{ flex: 1, minHeight: 0 }}
-              contentStyle={{ padding: 14, gap: 12 }}
-            >
-              <If when={filteredMemProposals().length === 0 && filteredKnowProposals().length === 0}>
-                <EmptyState
-                  testID="mobile-proposals-empty"
-                  title={isZh() ? "暂无待审提案" : "No pending proposals"}
-                />
-              </If>
-
-              <Each of={filteredMemProposals()} key={(p) => p.id}>
-                {(p) => (
-                  <ProposalCard
-                    variant="mobile"
-                    proposal={p()}
-                    busy={resolvingId() === p().id}
-                    onResolve={(action) => void resolveMem(p().id, action)}
-                  />
-                )}
-              </Each>
-
-              <Each of={filteredKnowProposals()} key={(p) => p.id}>
-                {(p) => (
-                  <CardFrame testID={`mobile-kproposal-card-${p().id}`}>
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                      <Text style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink }}>
-                        {p().title}
-                      </Text>
-                      <MetaTag>{p().kind === "create" ? (isZh() ? "新建笔记" : "Create") : (isZh() ? "更新笔记" : "Update")}</MetaTag>
-                    </View>
-                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkMuted, lineHeight: 20 }}>
-                      {p().summary}
-                    </Text>
-                    <View style={{ flexDirection: "row", gap: 8, paddingTop: 2 }}>
-                      <View style={{ flex: 1 }}>
-                        <V2Button
-                          testID={`mobile-kproposal-accept-${p().id}`}
-                          variant="primary"
-                          size="touch"
-                          disabled={resolvingId() === p().id}
-                          onPress={() => void resolveKnow(p().id, "accept")}
-                        >
-                          {isZh() ? "采纳到项目" : "Apply"}
-                        </V2Button>
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <V2Button
-                          testID={`mobile-kproposal-reject-${p().id}`}
-                          variant="ghost"
-                          size="touch"
-                          disabled={resolvingId() === p().id}
-                          onPress={() => void resolveKnow(p().id, "reject")}
-                        >
-                          {isZh() ? "忽略" : "Ignore"}
-                        </V2Button>
-                      </View>
-                    </View>
-                  </CardFrame>
-                )}
-              </Each>
-            </Scroll>
+            <MobileProposalsList
+              memoryProposals={filteredMemProposals()}
+              knowledgeProposals={filteredKnowProposals()}
+              resolvingId={resolvingId()}
+              onResolveMem={(id, action) => void resolveMem(id, action)}
+              onResolveKnow={(id, decision) => void resolveKnow(id, decision)}
+            />
           </If>
         </View>
       </If>

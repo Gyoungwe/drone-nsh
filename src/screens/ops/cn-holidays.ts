@@ -1,3 +1,4 @@
+import { pad2 } from "../../lib/format";
 import { getDayDetail, getLunarDate, getSolarTerms } from "./vendor/chinese-days/index.js";
 
 /**
@@ -34,10 +35,6 @@ const overrides = new Map<string, HolidayOverrideEntry>();
 const infoCache = new Map<string, CnDayInfo>();
 const MAX_INFO_CACHE = 2048;
 const PROTOTYPE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
-}
 
 function isValidDateKey(dateKey: string): boolean {
   if (!dateKey || PROTOTYPE_KEYS.has(dateKey)) return false;

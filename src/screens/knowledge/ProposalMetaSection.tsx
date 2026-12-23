@@ -1,6 +1,7 @@
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { isSameProjectScope } from "../../app/job-project-scope";
+import { pathBasename } from "../../lib/format";
 import type { MemoryProposal, ProjectSpace } from "../../client/types";
 import { language } from "../../i18n";
 import { MetaTag } from "../../primitives";
@@ -20,9 +21,7 @@ export function formatProposalBasis(basis: string | undefined, zh: boolean): str
 }
 
 export function basenameFromPath(cwd: string): string {
-  const normalized = cwd.replace(/\/+$/, "");
-  const idx = normalized.lastIndexOf("/");
-  return idx >= 0 ? normalized.slice(idx + 1) || normalized : normalized;
+  return pathBasename(cwd, { fallback: "empty" });
 }
 
 export function resolveProjectName(

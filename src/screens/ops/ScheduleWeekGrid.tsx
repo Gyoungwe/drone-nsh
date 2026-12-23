@@ -2,6 +2,7 @@ import { Text, View } from "nsh";
 import type { ScheduleEntry } from "../../client";
 import type { CalendarEventItem, CalendarItem, ReminderItem } from "../../client/protocol.generated";
 import { language } from "../../i18n";
+import { pad2 } from "../../lib/format";
 import { assistantTheme, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { formatLocalDateKey, getCnDayInfo } from "./cn-holidays";
 import {
@@ -27,7 +28,6 @@ export interface ScheduleWeekGridProps {
 const WEEK_HOURS: readonly number[] = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23];
 const WEEKDAYS_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
 const WEEKDAYS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-const pad2 = (n: number) => String(n).padStart(2, "0");
 
 /** Apple Calendar-inspired 7-day week timeline grid with statutory holidays & now indicator. */
 export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {

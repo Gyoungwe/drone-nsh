@@ -1,5 +1,5 @@
-import type { KnowledgeNode } from "../../client";
-import type { KnowledgeGraphEdgeKind, WikiHealthKind } from "./knowledge-graph-model";
+export type KnowledgeGraphEdgeKind = "wikilink" | "citation" | "tag" | "directory";
+export type WikiHealthKind = "hub" | "healthy" | "uncited" | "orphan";
 
 export const WIKILINK_RE = /\[\[([^[\]|#]+)(?:#[^[\]|]+)?(?:\|[^[\]]+)?\]\]/g;
 export const MD_LINK_RE = /(?<!!)\[[^\]]+\]\(([^)#\s]+\.md)(?:#[^)]+)?\)/gi;
@@ -72,11 +72,6 @@ export function topCategory(path: string): string {
   if (slash <= 0) return "Notes";
   const head = clean.slice(0, slash);
   return /^(?:scripts?|library)$/i.test(head) ? "Scripts" : /^(?:literature|papers?)$/i.test(head) ? "Literature" : head;
-}
-
-export function flattenNotes(nodes: readonly KnowledgeNode[], out: KnowledgeNode[] = []): KnowledgeNode[] {
-  for (const n of nodes) { if (n.kind === "note") out.push(n); if (n.children?.length) flattenNotes(n.children, out); }
-  return out;
 }
 
 export function extractNoteTags(tags: readonly string[], content?: string): string[] {

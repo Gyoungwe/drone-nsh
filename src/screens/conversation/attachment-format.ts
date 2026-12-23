@@ -4,6 +4,7 @@
  * and user-bubble attachment parsing).
  */
 
+import { pathBasename } from "../../lib/format";
 import { splitGraphemes } from "../../primitives/graphemes";
 
 const COMMON_FILE_EXTENSIONS =
@@ -31,11 +32,7 @@ const UNQUOTED_LOCAL_PATH_RE = new RegExp(
 const ATTACHMENTS_BLOCK_RE = /\n*\[Attachments:\s*([^\]]+)\]\s*$/;
 
 /** Returns the final path segment (basename) for Unix or Windows paths. */
-export function fileBasename(filePath: string): string {
-  const normalized = filePath.replace(/[\\/]+$/, "");
-  const parts = normalized.split(/[\\/]/);
-  return parts[parts.length - 1] || filePath;
-}
+export const fileBasename = pathBasename;
 
 /**
  * Decodes a `file://` URI or shell-escaped local path into a clean absolute filesystem path.

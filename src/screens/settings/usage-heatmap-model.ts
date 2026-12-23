@@ -1,5 +1,6 @@
 import type { UsageDailyPoint } from "../../client";
 import { HEATMAP_SCALE } from "../../theme";
+import { safePos as safeNonNeg } from "./usage-format";
 
 export type HeatmapDimension =
   | "tokens"
@@ -95,22 +96,6 @@ export function formatCurrency(costUsd: number, currency: CurrencyCode = "USD"):
   const sym = currency === "CNY" ? "¥" : "$";
   if (val >= 1000) return `${sym}${Math.round(val).toLocaleString("en-US")}`;
   return `${sym}${val.toFixed(2)}`;
-}
-
-export function formatDurationCompact(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return "0s";
-  const totalSec = Math.round(ms / 1000);
-  if (totalSec < 60) return ms < 10_000 ? `${(ms / 1000).toFixed(1)}s` : `${totalSec}s`;
-  const totalMin = Math.floor(totalSec / 60);
-  const remSec = totalSec % 60;
-  if (totalMin < 60) return remSec > 0 ? `${totalMin}m ${remSec}s` : `${totalMin}m`;
-  const hours = Math.floor(totalMin / 60);
-  const remMin = totalMin % 60;
-  return remMin > 0 ? `${hours}h ${remMin}m` : `${hours}h`;
-}
-
-function safeNonNeg(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
 
 export function getDimensionValue(point: UsageDailyPoint, dim: HeatmapDimension): number {

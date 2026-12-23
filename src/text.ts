@@ -1,8 +1,8 @@
+import { pad2, pathBasename } from "./lib/format";
+
 export function formatClock(ts: number): string {
   const d = new Date(ts);
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return `${hh}:${mm}`;
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
 export function formatDurationCompact(ms?: number): string | null {
@@ -17,5 +17,5 @@ export function textStats(text: string, trailingPolicy: "keep" | "drop-one") {
 }
 
 export function pathTail(cwd: string) {
-  return cwd.split("/").filter(Boolean).at(-1) ?? cwd;
+  return pathBasename(cwd);
 }

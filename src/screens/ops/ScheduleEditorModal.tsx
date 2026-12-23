@@ -8,6 +8,7 @@ import type {
   UpdateCalendarItemPatch,
 } from "../../client/protocol.generated";
 import { language } from "../../i18n";
+import { pad2 } from "../../lib/format";
 import { EditorialModal, fieldStyle, FilterPillGroup, Segmented, Switch, V2Button } from "../../primitives";
 import { assistantTheme, palette, type InsectId, TYPOGRAPHY } from "../../theme";
 import { formatLocalDateKey } from "./cn-holidays";
@@ -39,7 +40,6 @@ export interface ScheduleEditorModalProps {
 
 const BOT_IDS: readonly InsectId[] = ["bee", "dragonfly", "beetle", "mantis", "ant"];
 const PRIORITIES: readonly CalendarItemPriority[] = ["low", "medium", "high"];
-const pad2 = (n: number) => String(n).padStart(2, "0");
 
 export function parseStrictLocalDateTime(
   dateKey: string,

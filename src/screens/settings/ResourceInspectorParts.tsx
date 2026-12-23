@@ -1,5 +1,5 @@
 import { Text, View, type JSX } from "nsh";
-import { InsetScrollArea, Switch } from "../../primitives";
+import { EmptyState, InsetScrollArea, Switch } from "../../primitives";
 import {
   EDITORIAL_MONO_FONT,
   editorialTitleStyle,
@@ -235,10 +235,8 @@ export function InspectorActionsFooter(props: { readonly children: JSX.Element }
 /** Empty placeholder when no item is selected. */
 export function InspectorEmptyState(props: { readonly text: string }) {
   return (
-    <View style={{ flex: 1, paddingVertical: 48, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" }}>
-      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, textAlign: "center" }}>
-        {props.text}
-      </Text>
+    <View style={{ flex: 1, justifyContent: "center" }}>
+      <EmptyState density="compact" title={props.text} />
     </View>
   );
 }

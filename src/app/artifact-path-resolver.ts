@@ -1,5 +1,6 @@
 import { Clipboard } from "nsh";
 import { language } from "../i18n";
+import { pathBasename } from "../lib/format";
 import { droneToast } from "../primitives/ToastHost";
 import { matchesProjectScope } from "./job-project-scope";
 
@@ -67,9 +68,7 @@ function joinRootAndRelative(root: string, rel: string): string {
 }
 
 export function basenameOfPath(filePath: string): string {
-  const cleaned = filePath.replace(/[\\/]+$/, "");
-  const parts = cleaned.split(/[\\/]/);
-  return parts[parts.length - 1] || filePath;
+  return pathBasename(filePath);
 }
 
 function hasUncPrefix(value: string): boolean {
