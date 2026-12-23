@@ -143,7 +143,9 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
               disabled={!props.connected || c.busy()}
               onPress={() => void c.handleRestartApp()}
             >
-              {isZh() ? "立即重启生效" : "Restart Now to Apply"}
+              {c.action() === "restart"
+                ? isZh() ? "正在重启…" : "Restarting…"
+                : isZh() ? "立即重启生效" : "Restart Now to Apply"}
             </V2Button>
           </If>
           <If when={c.showBrewBtn()}>
