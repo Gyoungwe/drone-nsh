@@ -59,6 +59,8 @@ export interface ConversationScreenProps {
   readonly onTodosChange?: (todos: readonly SessionTodoItem[]) => void;
   /** Whether this keep-alive screen is currently active. */
   readonly active?: boolean;
+  /** Whether this pane currently owns user focus in multi-pane Dock splits (defaults to true when omitted). */
+  readonly focused?: boolean;
   /** Current workspace path & compute host for single-line ComposerContextBar. */
   readonly workspacePath?: string;
   readonly computeHost?: string;

@@ -1,5 +1,6 @@
-import { signal, Text, View } from "nsh";
-import { isSameProjectScope, normalizeScopePath } from "../../app/job-project-scope";
+import { effect, signal, Text, View } from "nsh";
+import { Toggle, ToggleGroup } from "nsh/base";
+import { normalizeScopePath } from "../../app/job-project-scope";
 import type {
   MemoryItem,
   MemoryProposal,
@@ -7,86 +8,38 @@ import type {
   ResolveProposalOptions,
 } from "../../client/types";
 import { language } from "../../i18n";
+import { motionTransition } from "../../motion";
 import { CardFrame, InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
-import { palette, TYPOGRAPHY } from "../../theme";
+import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { ProposalCard } from "../knowledge/ProposalCard";
 import { resolveProjectName } from "../knowledge/ProposalMetaSection";
+import {
+  filterPendingMemoryProposalsForSession,
+  isPendingMemoryProposalForSession,
+  isSameNormalizedProjectPath,
+  selectScopedRecentAcceptedMemories,
+  type RecentAcceptedMemory,
+  type RecentAcceptedMemoryItem,
+  type RecentAcceptedScope,
+} from "./memory-proposal-scope";
 import { shellStr } from "./strings";
 
-export interface RecentAcceptedMemory {
-  readonly id: string;
-  readonly scope: "project" | "global";
-  readonly title: string;
-  readonly content: string;
-  readonly updatedAt: number;
-}
-
-export function filterPendingMemoryProposals(
-  memoryProposals: readonly MemoryProposal[] | undefined,
-): readonly MemoryProposal[] {
-  return (memoryProposals ?? []).filter((p) => !p.status || p.status === "pending");
-}
-
-/**
- * Merges persisted `memoryItems` (newest first) with recently accepted proposals so
- * accepting a memory proposal in the Links tab always produces immediate visible feedback.
- */
-export function selectRecentAcceptedMemories(
-  memoryItems: readonly MemoryItem[] | undefined,
-  memoryProposals: readonly MemoryProposal[] | undefined,
-  limit = 5,
-  activeProjectCwd?: string,
-): readonly RecentAcceptedMemory[] {
-  const activeNorm = normalizeScopePath(activeProjectCwd);
-  const scopedItems = (memoryItems ?? []).filter((item) => {
-    if (item.scope === "global" || !activeNorm) return true;
-    const itemNorm = normalizeScopePath(item.projectCwd);
-    return !itemNorm || itemNorm === activeNorm;
-  });
-  const sortedItems = [...scopedItems].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-  const out: RecentAcceptedMemory[] = [];
-  const seenKeys = new Set<string>();
-  const seenIds = new Set<string>();
-
-  for (const item of sortedItems) {
-    const key = `${item.scope}:${item.title.trim().toLowerCase()}`;
-    if (seenKeys.has(key)) continue;
-    seenKeys.add(key);
-    seenIds.add(item.id);
-    out.push({
-      id: item.id,
-      scope: item.scope,
-      title: item.title,
-      content: item.content,
-      updatedAt: item.updatedAt ?? 0,
-    });
-    if (out.length >= limit) return out;
-  }
-
-  for (const prop of memoryProposals ?? []) {
-    if (prop.status !== "accepted") continue;
-    if (seenIds.has(`mem-prop-${prop.id}`)) continue;
-    const scope = prop.suggestedLayer ?? prop.suggestedScope;
-    const normTitle = prop.title.trim().toLowerCase();
-    const key = `${scope}:${normTitle}`;
-    if (seenKeys.has(key) || out.some((m) => m.title.trim().toLowerCase() === normTitle)) continue;
-    seenKeys.add(key);
-    out.push({
-      id: `accepted-${prop.id}`,
-      scope,
-      title: prop.title,
-      content: prop.summary,
-      updatedAt: Date.now(),
-    });
-    if (out.length >= limit) break;
-  }
-
-  return out;
-}
+export {
+  filterPendingMemoryProposalsForSession,
+  selectScopedRecentAcceptedMemories,
+  type RecentAcceptedMemory,
+  type RecentAcceptedMemoryItem,
+  type RecentAcceptedScope,
+};
 
 export interface InspectorMemoryProposalsSectionProps {
+  readonly sessionId?: string | null;
   readonly memoryProposals?: readonly MemoryProposal[];
   readonly memoryItems?: readonly MemoryItem[];
+  readonly sessionAcceptedIds?: ReadonlySet<string> | readonly string[] | null;
+  readonly recentAcceptedMemories?: readonly RecentAcceptedMemoryItem[] | null;
+  readonly recentAcceptedScope?: RecentAcceptedScope;
+  readonly onRecentAcceptedScopeChange?: (scope: RecentAcceptedScope) => void;
   readonly onResolveMemoryProposal?: (
     id: string,
     action: "accept_project" | "accept_global" | "dismiss",
@@ -102,9 +55,8 @@ export interface InspectorMemoryProposalsSectionProps {
 
 /**
  * Pinned top section of the Right Inspector "关联 / Links" tab:
- * 1. Pending Memory Proposals with count badge, inline edit, source-project lock,
- *    and 1-click accept-to-project / accept-to-global / dismiss via `ProposalCard`.
- * 2. Recent Accepted Memories immediately below for instant confirmation feedback.
+ * 1. Pending Memory Proposals strictly isolated to `props.sessionId` (fail-closed).
+ * 2. Recent Accepted Memories defaulting to `本会话`, with a restrained pill toggle to `本项目`.
  */
 export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsSectionProps) {
   const zh = () => language() === "zh";
@@ -114,13 +66,56 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
   const proposalBodyDrafts = signal<Record<string, string>>({});
   const proposalTargetCwds = signal<Record<string, string>>({});
   const resolvingIds = signal<ReadonlySet<string>>(new Set());
+  const localRecentState = signal<{ key: string; scope: RecentAcceptedScope }>({ key: "", scope: "session" });
+  const scopeKey = () => `${props.sessionId?.trim() ?? ""}|${normalizeScopePath(props.activeProjectCwd)}`;
+  let lastScopeKey = scopeKey();
+  effect(() => {
+    const nextKey = scopeKey();
+    if (nextKey !== lastScopeKey) {
+      lastScopeKey = nextKey;
+      editingProposalId.set(null);
+      collapsedMap.set({});
+      proposalTitleDrafts.set({});
+      proposalBodyDrafts.set({});
+      proposalTargetCwds.set({});
+      if (props.recentAcceptedScope && props.recentAcceptedScope !== "session") {
+        props.onRecentAcceptedScopeChange?.("session");
+      }
+      if (props.proposalError) props.onClearProposalError?.();
+    }
+  });
 
-  const pending = () => filterPendingMemoryProposals(props.memoryProposals);
-  const recentAccepted = () =>
-    selectRecentAcceptedMemories(props.memoryItems, props.memoryProposals, 5, props.activeProjectCwd);
+  const hasProjectScope = () => Boolean(normalizeScopePath(props.activeProjectCwd));
+  const recentScope = (): RecentAcceptedScope => {
+    const st = localRecentState();
+    const localVal = st.key === scopeKey() ? st.scope : "session";
+    const chosen = props.recentAcceptedScope ?? localVal;
+    return chosen === "project" && !hasProjectScope() ? "session" : chosen;
+  };
+  const setRecentScope = (next: RecentAcceptedScope) => {
+    if (next === "project" && !hasProjectScope()) return;
+    localRecentState.set({ key: scopeKey(), scope: next });
+    props.onRecentAcceptedScopeChange?.(next);
+  };
+
+  const pending = () =>
+    filterPendingMemoryProposalsForSession(props.memoryProposals, { sessionId: props.sessionId });
+  const selectForScope = (scope: RecentAcceptedScope) =>
+    selectScopedRecentAcceptedMemories({
+      sessionId: props.sessionId, activeProjectCwd: props.activeProjectCwd, scope,
+      memoryProposals: props.memoryProposals, memoryItems: props.memoryItems,
+      sessionAcceptedIds: props.sessionAcceptedIds, serverRecentAccepted: props.recentAcceptedMemories, limit: 6,
+    });
+  const sessionRecent = () => selectForScope("session");
+  const projectRecent = () => selectForScope("project");
+  const recentAccepted = () => (recentScope() === "project" ? projectRecent() : sessionRecent());
   const activeProjects = () => (props.projects ?? []).filter((p) => !p.archived);
+  const showRecentSection = () =>
+    recentAccepted().length > 0 ||
+    projectRecent().length > 0 ||
+    recentScope() === "project";
   const hasContent = () =>
-    pending().length > 0 || recentAccepted().length > 0 || Boolean(props.proposalError);
+    pending().length > 0 || showRecentSection() || Boolean(props.proposalError);
 
   const toggleEditProposal = (proposal: MemoryProposal) => {
     if (editingProposalId() === proposal.id) {
@@ -136,20 +131,18 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
     editingProposalId.set(proposal.id);
   };
 
-  const lockedSourceCwdFor = (proposal: MemoryProposal): string | undefined => {
-    const norm = normalizeScopePath(proposal.sourceProjectCwd);
-    return norm || undefined;
-  };
+  const lockedSourceCwdFor = (proposal: MemoryProposal): string | undefined =>
+    normalizeScopePath(proposal.sourceProjectCwd) || undefined;
 
   const targetProjectForProposal = (proposal: MemoryProposal): ProjectSpace | null => {
     const list = activeProjects();
     if (!list.length) return null;
     const lockedCwd = lockedSourceCwdFor(proposal);
-    if (lockedCwd) return list.find((p) => isSameProjectScope(p.cwd, lockedCwd)) ?? null;
+    if (lockedCwd) return list.find((p) => isSameNormalizedProjectPath(p.cwd, lockedCwd)) ?? null;
     const chosenCwd =
       proposalTargetCwds()[proposal.id]?.trim() || props.activeProjectCwd?.trim() || "";
     if (chosenCwd) {
-      return list.find((p) => isSameProjectScope(p.cwd, chosenCwd)) ?? null;
+      return list.find((p) => isSameNormalizedProjectPath(p.cwd, chosenCwd)) ?? null;
     }
     return list[0] ?? null;
   };
@@ -159,6 +152,7 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
     action: "accept_project" | "accept_global" | "dismiss",
   ) => {
     if (!props.onResolveMemoryProposal || resolvingIds().has(proposal.id)) return;
+    if (!isPendingMemoryProposalForSession(proposal, props.sessionId)) return;
     const editedTitle = proposalTitleDrafts()[proposal.id];
     const editedContent = proposalBodyDrafts()[proposal.id];
     const hasEdits =
@@ -166,13 +160,12 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
       (editedContent !== undefined && editedContent.trim() !== proposal.summary);
     const lockedCwd = lockedSourceCwdFor(proposal);
     const selectedProject = targetProjectForProposal(proposal);
-    const validWorkspacePath = normalizeScopePath(props.workspacePath) || undefined;
     const resolvedProjectCwd =
       lockedCwd ??
       (normalizeScopePath(proposalTargetCwds()[proposal.id]) ||
         normalizeScopePath(selectedProject?.cwd) ||
         normalizeScopePath(props.activeProjectCwd) ||
-        validWorkspacePath ||
+        normalizeScopePath(props.workspacePath) ||
         undefined);
     const idempotencyKey = `mem-prop:${proposal.id}:${action}`;
     const hasExtraMeta = Boolean(proposal.suggestedType || proposal.host);
@@ -187,9 +180,7 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
             projectCwd: action === "accept_project" ? resolvedProjectCwd : undefined,
             editedTitle: hasEdits ? (editedTitle?.trim() || proposal.title) : undefined,
             editedContent: hasEdits ? (editedContent?.trim() || proposal.summary) : undefined,
-            suggestedType: proposal.suggestedType,
-            host: proposal.host,
-            idempotencyKey,
+            suggestedType: proposal.suggestedType, host: proposal.host, idempotencyKey,
           })
         : props.onResolveMemoryProposal(proposal.id, action, { idempotencyKey });
 
@@ -198,10 +189,16 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
       updated.delete(proposal.id);
       resolvingIds.set(updated);
     });
-    if (editingProposalId() === proposal.id) {
-      editingProposalId.set(null);
-    }
+    if (editingProposalId() === proposal.id) editingProposalId.set(null);
   };
+
+  const scopePillStyle = (active: boolean) => ({
+    height: 20, paddingHorizontal: 7, borderRadius: RADIUS.pill, borderWidth: 1,
+    borderColor: active ? palette().borderStrong : "transparent",
+    backgroundColor: active ? palette().popover : "transparent",
+    alignItems: "center" as const, justifyContent: "center" as const,
+    ...motionTransition("colors", "micro"),
+  });
 
   return (
     <If when={hasContent()}>
@@ -277,65 +274,120 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
           </CardFrame>
         </If>
 
-        <If when={recentAccepted().length > 0}>
-          <CardFrame
-            density="compact"
-            testID="inspector-recent-accepted-memories"
-            title={shellStr("inspector.recentAcceptedMemoriesTitle")}
-            trailing={<MetaTag>{String(recentAccepted().length)}</MetaTag>}
-          >
-            <View style={{ gap: 0 }}>
-              <Each of={recentAccepted()} key={(m) => m.id}>
-                {(mem) => (
-                  <View
-                    testID={`inspector-recent-memory-${mem().id}`}
-                    style={{
-                      paddingVertical: 7,
-                      borderBottomWidth: 1,
-                      borderBottomColor: palette().border,
-                      gap: 3,
-                    }}
+        <If when={showRecentSection()}>
+          <CardFrame density="compact" testID="inspector-recent-accepted-memories">
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <Text
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  fontSize: TYPOGRAPHY.fontSize.xs,
+                  fontWeight: "600",
+                  color: palette().ink,
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {shellStr("inspector.recentAcceptedMemoriesTitle")}
+              </Text>
+              <ToggleGroup
+                axis="horizontal" testID="inspector-recent-scope-toggle"
+                accessibilityLabel={zh() ? "近期采纳记忆范围" : "Recent accepted memory scope"}
+                style={{
+                  flexDirection: "row", alignItems: "center", flexShrink: 0,
+                  backgroundColor: palette().surfaceSubtle, borderRadius: RADIUS.pill,
+                  borderWidth: 1, borderColor: palette().border, padding: 2, gap: 2,
+                }}
+              >
+                <Toggle
+                  testID="inspector-recent-scope-session" pressed={recentScope() === "session"}
+                  onChange={() => setRecentScope("session")} focusVisibleStyle={focusRingStyle({ offset: 1 })}
+                  style={scopePillStyle(recentScope() === "session")}
+                >
+                  <Text style={{ fontSize: 10, fontWeight: recentScope() === "session" ? "600" : "500", color: recentScope() === "session" ? palette().ink : palette().inkMuted }}>
+                    {zh() ? "本会话" : "Session"}
+                  </Text>
+                </Toggle>
+                <If when={hasProjectScope()}>
+                  <Toggle
+                    testID="inspector-recent-scope-project" pressed={recentScope() === "project"}
+                    onChange={() => setRecentScope("project")} focusVisibleStyle={focusRingStyle({ offset: 1 })}
+                    style={scopePillStyle(recentScope() === "project")}
                   >
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                      <Text
-                        style={{
-                          flex: 1,
-                          minWidth: 0,
-                          fontSize: TYPOGRAPHY.fontSize.xs,
-                          fontWeight: "600",
-                          color: palette().ink,
-                          numberOfLines: 1,
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {mem().title}
-                      </Text>
-                      <MetaTag
-                        testID={`inspector-recent-memory-scope-${mem().id}`}
-                        tone={mem().scope === "global" ? "accent" : "default"}
-                      >
-                        {mem().scope === "global"
-                          ? shellStr("inspector.memoryScopeGlobal")
-                          : shellStr("inspector.memoryScopeProject")}
-                      </MetaTag>
-                    </View>
-                    <If when={Boolean(mem().content)}>
-                      <Text
-                        style={{
-                          fontSize: 11,
-                          lineHeight: 16,
-                          color: palette().inkMuted,
-                          numberOfLines: 2,
-                          textOverflow: "ellipsis",
-                        }}
-                      >
-                        {mem().content}
-                      </Text>
-                    </If>
-                  </View>
-                )}
-              </Each>
+                    <Text style={{ fontSize: 10, fontWeight: recentScope() === "project" ? "600" : "500", color: recentScope() === "project" ? palette().ink : palette().inkMuted }}>
+                      {zh() ? "本项目" : "Project"}
+                    </Text>
+                  </Toggle>
+                </If>
+              </ToggleGroup>
             </View>
+
+            <If
+              when={recentAccepted().length > 0}
+              else={
+                <Text
+                  testID="inspector-recent-accepted-empty"
+                  style={{ fontSize: 11, lineHeight: 16, color: palette().inkSubtle, paddingVertical: 4 }}
+                >
+                  {recentScope() === "project"
+                    ? (zh() ? "本项目暂无近期采纳记忆" : "No recently accepted memories in this project.")
+                    : (zh() ? "本会话暂无已采纳记忆" : "No accepted memories in this session yet.")}
+                </Text>
+              }
+            >
+              <View style={{ gap: 0 }}>
+                <Each of={recentAccepted()} key={(m) => m.id}>
+                  {(mem) => (
+                    <View
+                      testID={`inspector-recent-memory-${mem().id}`}
+                      style={{
+                        paddingVertical: 7,
+                        borderBottomWidth: 1,
+                        borderBottomColor: palette().border,
+                        gap: 3,
+                      }}
+                    >
+                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                        <Text
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            fontSize: TYPOGRAPHY.fontSize.xs,
+                            fontWeight: "600",
+                            color: palette().ink,
+                            numberOfLines: 1,
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {mem().title}
+                        </Text>
+                        <MetaTag
+                          testID={`inspector-recent-memory-scope-${mem().id}`}
+                          tone={mem().scope === "global" ? "accent" : "default"}
+                        >
+                          {mem().scope === "global"
+                            ? shellStr("inspector.memoryScopeGlobal")
+                            : shellStr("inspector.memoryScopeProject")}
+                        </MetaTag>
+                      </View>
+                      <If when={Boolean(mem().content)}>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            lineHeight: 16,
+                            color: palette().inkMuted,
+                            numberOfLines: 2,
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {mem().content}
+                        </Text>
+                      </If>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </If>
           </CardFrame>
         </If>
       </View>

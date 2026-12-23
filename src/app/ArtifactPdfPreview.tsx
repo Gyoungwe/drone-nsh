@@ -3,7 +3,8 @@ import { effect, Image, Scroll, signal, Text, View } from "nsh";
 import { language } from "../i18n";
 import { V2Button } from "../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
-import { isAbsoluteLocalPath, resolveLocalImageSrc } from "./ArtifactImagePreview";
+import { isAbsoluteOrTildeLocalPath } from "./artifact-path-resolver";
+import { resolveLocalImageSrc } from "./ArtifactImagePreview";
 
 function stableHash(input: string): string {
   let h = 2166136261;
@@ -17,7 +18,7 @@ function stableHash(input: string): string {
 function resolveSafePdfPreviewPath(filePath: string, page: number): string | null {
   const proc = (globalThis as { process?: { dataDir?: string | null; env?: Record<string, string | undefined> } }).process;
   const rawBase = (proc?.dataDir || proc?.env?.TMPDIR || proc?.env?.TEMP || proc?.env?.TMP || "").trim();
-  if (!rawBase || !isAbsoluteLocalPath(rawBase)) return null;
+  if (!rawBase || !isAbsoluteOrTildeLocalPath(rawBase)) return null;
   const sep = rawBase.includes("\\") ? "\\" : "/";
   const base = rawBase.replace(/[\\/]+$/, "");
   return `${base}${sep}drone-pdf-preview${sep}p-${stableHash(filePath)}-pg${page}.png`;
@@ -36,6 +37,7 @@ export interface ArtifactPdfPreviewProps {
   readonly path: string;
   readonly title: string;
   readonly maxHeight: number;
+  readonly targetPage?: number;
   readonly onOpenExternal: () => void;
   readonly onPageStateChange?: (page: number, pageCount: number) => void;
 }
@@ -45,6 +47,7 @@ export function ArtifactPdfPreview(props: ArtifactPdfPreviewProps) {
   const pdfPage = signal(1);
   const pdfPageCount = signal(0);
   const pdfPageSrc = signal<string | null>(null);
+  const pdfError = signal<string | null>(null);
   const pdfAspectRatio = signal(1.38);
   let renderSeq = 0;
 
@@ -53,14 +56,29 @@ export function ArtifactPdfPreview(props: ArtifactPdfPreviewProps) {
     pdfPage.set(1);
     pdfPageCount.set(0);
     pdfPageSrc.set(null);
+    pdfError.set(null);
     props.onPageStateChange?.(1, 0);
+  });
+
+  effect(() => {
+    const req = props.targetPage;
+    if (typeof req !== "number" || !Number.isInteger(req) || req < 1) return;
+    const count = pdfPageCount();
+    const clamped = count > 0 ? Math.min(req, count) : req;
+    if (pdfPage() !== clamped) pdfPage.set(clamped);
   });
 
   effect(() => {
     const filePath = props.path;
     const page = pdfPage();
     const seq = ++renderSeq;
-    if (!filePath || !isAbsoluteLocalPath(filePath) || typeof PdfNative?.renderPageToPng !== "function") {
+    pdfError.set(null);
+    if (!filePath || !isAbsoluteOrTildeLocalPath(filePath)) {
+      pdfPageSrc.set(null);
+      pdfError.set(isZh() ? "PDF 文件路径无效或未解析为本地路径。" : "PDF path is invalid or unresolved.");
+      return;
+    }
+    if (typeof PdfNative?.renderPageToPng !== "function") {
       pdfPageSrc.set(null);
       return;
     }
@@ -68,6 +86,7 @@ export function ArtifactPdfPreview(props: ArtifactPdfPreviewProps) {
     const outPng = resolveSafePdfPreviewPath(filePath, page);
     if (!outPng) {
       pdfPageSrc.set(null);
+      pdfError.set(isZh() ? "无法创建 PDF 渲染缓存目录。" : "Unable to resolve PDF preview cache directory.");
       return;
     }
     try {
@@ -82,13 +101,27 @@ export function ArtifactPdfPreview(props: ArtifactPdfPreviewProps) {
         }
         void resolveLocalImageSrc(parsed.path).then((res) => {
           if (seq !== renderSeq) return;
+          if (res.error || !res.src) {
+            pdfPageSrc.set(null);
+            pdfError.set(res.error ?? (isZh() ? "PDF 页面图像解码失败。" : "Failed to decode rendered PDF page."));
+            return;
+          }
           pdfPageSrc.set(res.src);
         });
       } else {
         pdfPageSrc.set(null);
+        pdfError.set(
+          parsed.error?.trim() ||
+            (isZh() ? "PDF 内嵌渲染失败，请尝试用系统预览打开。" : "Inline PDF rendering failed. Open in system viewer."),
+        );
       }
-    } catch {
+    } catch (err) {
       pdfPageSrc.set(null);
+      const msg = err instanceof Error ? err.message : String(err ?? "");
+      pdfError.set(
+        msg.trim() ||
+          (isZh() ? "PDF 内嵌渲染出现异常，请尝试用系统预览打开。" : "Unexpected error rendering PDF inline."),
+      );
     }
   });
 
@@ -174,6 +207,14 @@ export function ArtifactPdfPreview(props: ArtifactPdfPreviewProps) {
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
             {props.title}
           </Text>
+          <If when={Boolean(pdfError())}>
+            <Text
+              testID="artifact-preview-pdf-error"
+              style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().destructive, lineHeight: 18 }}
+            >
+              {pdfError() ?? ""}
+            </Text>
+          </If>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, lineHeight: 18 }}>
             {isZh()
               ? "PDF 文档可直接点击下方按钮使用系统预览或默认阅读器打开完整阅读。"

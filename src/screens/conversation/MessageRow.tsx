@@ -1,5 +1,6 @@
 import { Clipboard, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { requestJumpToComment } from "../../app/artifact-comments-store";
 import type { ChatMessage, DroneClient, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
 import { MetaTag } from "../../primitives";
@@ -8,6 +9,7 @@ import { assistantTheme, type InsectId, palette, RADIUS, TYPOGRAPHY } from "../.
 import { BotAvatar } from "../home/BotSelect";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { parseUserMessageAttachments } from "./attachment-format";
+import { MessageCommentRefsStrip } from "./CommentRefChip";
 import {
   DeliveryArtifactCard,
   type DeliveryArtifactItem,
@@ -36,6 +38,10 @@ export interface MessageRowProps {
   readonly streamingMessageId?: () => string | null;
   /** Recently copied message id for brief confirmation feedback. */
   readonly copiedMessageId?: () => string | null;
+  /** Aggregated turn-level deliverables projected onto the turn tail message (stream mode). */
+  readonly turnDeliverables?: readonly DeliveryArtifactItem[];
+  /** True when this message is the selected tail of its user turn. */
+  readonly isTurnTail?: boolean;
   readonly onCopy?: (message: ChatMessage) => void;
   readonly onResend?: (message: ChatMessage) => void;
   /** Fork a new branch from this assistant message. */
@@ -85,7 +91,13 @@ export function MessageRow(props: MessageRowProps) {
     return h;
   };
   const pureReceipt = () => isPureReceiptRow(m()) && completedHandoff() !== null && !isStreaming();
-  const deliverables = () => (isAssistant() && !pureReceipt() ? extractDeliveryArtifacts(m(), props.cwd) : []);
+  const deliverables = (): readonly DeliveryArtifactItem[] => {
+    if (!isAssistant()) return [];
+    if (props.turnDeliverables !== undefined) {
+      return props.isTurnTail ? props.turnDeliverables : [];
+    }
+    return pureReceipt() ? [] : extractDeliveryArtifacts(m(), props.cwd);
+  };
 
   const isProcessOpen = () => {
     const manual = processManualMap()[m().id];
@@ -205,6 +217,16 @@ export function MessageRow(props: MessageRowProps) {
                 </Each>
               </View>
             </If>
+            <If when={(m().commentRefs?.length ?? 0) > 0}>
+              <MessageCommentRefsStrip
+                testID={`msg-comment-refs-${m().id}`}
+                refs={m().commentRefs}
+                onJumpToComment={(ref) => {
+                  requestJumpToComment(ref);
+                  openPath(ref.relativePath, ref.relativePath.split(/[\\/]/).pop() ?? ref.relativePath);
+                }}
+              />
+            </If>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
             <MessageAction action="copy" messageId={m().id} copied={isCopied()} onPress={handleCopy} />
@@ -217,16 +239,23 @@ export function MessageRow(props: MessageRowProps) {
 
       {/* Pure sub-bot receipt row: ultra-minimal borderless strip, no empty TextView or assistant footer */}
       <If when={isAssistant() && pureReceipt()}>
-        <SubBotReceiptRow
-          messageId={m().id}
-          handoff={completedHandoff()!}
-          expanded={isReceiptExpanded()}
-          onToggle={handleToggleReceipt}
-          cwd={props.cwd}
-          onOpenSubagent={props.onOpenSubagent}
-          onOpenLink={props.onOpenLink}
-          onOpenAttachment={(att) => openPath(att.path, att.name)}
-        />
+        <View style={{ width: "100%", gap: 6 }}>
+          <SubBotReceiptRow
+            messageId={m().id}
+            handoff={completedHandoff()!}
+            expanded={isReceiptExpanded()}
+            onToggle={handleToggleReceipt}
+            cwd={props.cwd}
+            onOpenSubagent={props.onOpenSubagent}
+            onOpenLink={props.onOpenLink}
+            onOpenAttachment={(att) => openPath(att.path, att.name)}
+          />
+          <DeliveryArtifactCard
+            messageId={m().id}
+            artifacts={deliverables()}
+            onOpenArtifact={handleOpenDeliverable}
+          />
+        </View>
       </If>
 
       {/* Standard assistant message row */}

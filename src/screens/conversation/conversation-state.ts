@@ -1,7 +1,12 @@
-import { effect, type ListRef, signal } from "nsh";
+import { effect, type ListRef, signal, untracked } from "nsh";
+import {
+  activeCommentsRuntime,
+  setActiveCommentsRuntime,
+  stagedCommentRefs,
+} from "../../app/artifact-comments-store";
 import { isOptimisticSessionId } from "../../app/optimistic-session";
 import type { MentionReference } from "../../app/use-global-asset-index";
-import type { ChatMessage, ContextUsageSnapshot, SessionSummary, SlashCommandInfo, SubagentHandoffSnapshot } from "../../client";
+import type { ArtifactCommentRef, ChatMessage, ContextUsageSnapshot, SessionSummary, SlashCommandInfo, SubagentHandoffSnapshot } from "../../client";
 import { DEFAULT_CONTEXT_WINDOW, resolveModelContextWindow, withContextWindow } from "../../client/model-options";
 import type { AttachmentChipItem } from "./ConversationComposer";
 import { type ConversationScreenProps, isActiveHandoff } from "./conversation-screen-types";
@@ -42,7 +47,7 @@ export function createConversationState(props: ConversationScreenProps) {
   const files = useFiles(props, (value) => errorMessage.set(value));
   const { attachments } = files;
   const awayFromBottom = signal(false);
-  const failedPrompt = signal<{ text: string; attachments: readonly AttachmentChipItem[] } | null>(
+  const failedPrompt = signal<{ text: string; attachments: readonly AttachmentChipItem[]; commentRefs?: readonly ArtifactCommentRef[] } | null>(
     null,
   );
   const copiedMessageId = signal<string | null>(null);
@@ -71,6 +76,7 @@ export function createConversationState(props: ConversationScreenProps) {
   });
   const rt = {
     lastQuoteSeq: 0,
+    lastDirectCommentSeq: 0,
     listRef: null as ListRef | null,
     scrollY: 0,
     maxScrollY: 0,
@@ -85,7 +91,7 @@ export function createConversationState(props: ConversationScreenProps) {
     },
     stageStartedAt: null as number | null,
     pendingConnectStage: false,
-    lastSentPrompt: null as { text: string; attachments: readonly AttachmentChipItem[] } | null,
+    lastSentPrompt: null as { text: string; attachments: readonly AttachmentChipItem[]; commentRefs?: readonly ArtifactCommentRef[] } | null,
     suppressAutoDequeue: false,
     streamTerminated: false,
     terminatedMessageId: null as string | null,
@@ -114,6 +120,21 @@ export function createConversationState(props: ConversationScreenProps) {
     if (Number.isFinite(usage.maxTokens) && usage.maxTokens > 0) return usage;
     return withContextWindow(usage, resolveFallbackContextWindow(modelRefOrId, meta));
   };
+
+  let lastRuntimeSid = "";
+  effect(() => {
+    const sid = props.sessionId;
+    const cwd = sessionMeta()?.cwd || props.workspacePath || "";
+    const switched = lastRuntimeSid !== "" && sid !== lastRuntimeSid;
+    lastRuntimeSid = sid;
+    if (!sid || props.active === false || props.focused === false) return;
+    untracked(() => {
+      const cur = activeCommentsRuntime();
+      if (props.focused === true || !cur.sessionId || cur.sessionId === sid || switched) {
+        setActiveCommentsRuntime({ client: props.client, sessionId: sid, projectCwd: cwd });
+      }
+    });
+  });
 
   effect(() => {
     const q = props.pendingQuote;
@@ -204,7 +225,7 @@ export function createConversationState(props: ConversationScreenProps) {
     });
   };
 
-  return { sessionMeta, messages, initialMaxTokens, contextUsage, running, streamingMessageId, activeStage, reviews, draft, mentions, slashCommands, thinking, modelChoice, pendingQueue, queueLimitNotice, errorMessage, files, attachments, awayFromBottom, failedPrompt, copiedMessageId, stressBadge, activeChildren, visibleMessages, activeSubagent, batchMetrics, rt, resolveActiveModelRef, resolveFallbackContextWindow, normalizeUsage, handleModelChange, notifyMetrics };
+  return { sessionMeta, messages, initialMaxTokens, contextUsage, running, streamingMessageId, activeStage, reviews, draft, mentions, stagedCommentRefs, slashCommands, thinking, modelChoice, pendingQueue, queueLimitNotice, errorMessage, files, attachments, awayFromBottom, failedPrompt, copiedMessageId, stressBadge, activeChildren, visibleMessages, activeSubagent, batchMetrics, rt, resolveActiveModelRef, resolveFallbackContextWindow, normalizeUsage, handleModelChange, notifyMetrics };
 }
 
 export type ConversationState = ReturnType<typeof createConversationState>;

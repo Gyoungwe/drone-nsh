@@ -1,11 +1,13 @@
-import { effect, signal, View } from "nsh";
+import { effect, openUrl, signal, View } from "nsh";
 import { language } from "../i18n";
 import { InlineBanner, V2Button } from "../primitives";
 import { palette } from "../theme";
+import { dispatchConversationLink } from "./artifact-path-resolver";
 import { KeepAliveSlot } from "./index";
 import type { createDroneApp } from "./use-drone-app";
 import type { createWave2Linkage } from "./wave2-linkage";
 import { ActiveSwarmPill, ConversationScreen } from "../screens/conversation";
+import { classifyAttachmentKind } from "../screens/conversation/files";
 import { HomeScreen } from "../screens/home";
 import { KnowledgeScreen } from "../screens/knowledge";
 import type { NoteContext } from "../screens/knowledge/notes";
@@ -13,7 +15,17 @@ import { LiteratureScreen } from "../screens/literature";
 import { SquadronScheduleScreen } from "../screens/ops";
 import { ProjectsScreen } from "../screens/projects";
 import { ExtensionsSettingsScreen, ResourceLibraryScreen, resourceLibraryTab, resourceTabForSettingsTab } from "../screens/settings";
+import { hasPanelRenderer } from "../screens/shell/panel-registry";
+import { collectActiveLayoutPanelKeys } from "../screens/shell/window-layout-ops";
+import { workbenchWindowRegistry } from "../screens/shell/workbench-window-registry";
 import { createAppSwarmActions, type PendingHomeDraft } from "./inspector-routing";
+
+function isSessionActiveInDock(sid: string | null): boolean {
+  if (!sid || !hasPanelRenderer()) return false;
+  const key = `session:${sid}`;
+  if (collectActiveLayoutPanelKeys(workbenchWindowRegistry.mainLayout()).includes(key)) return true;
+  return workbenchWindowRegistry.secondaryWindows().some((w) => collectActiveLayoutPanelKeys(w.layout).includes(key));
+}
 
 export type DroneAppController = ReturnType<typeof createDroneApp>;
 export type Wave2LinkageController = ReturnType<typeof createWave2Linkage>;
@@ -207,6 +219,7 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
               takeFirstTurn={app.takeFirstTurn}
               testID="screen-conversation"
               active={app.route() === "conversation"}
+              focused={app.route() === "conversation" && !isSessionActiveInDock(app.activeSessionId()) && (!app.focusedSessionId() || app.focusedSessionId() === app.activeSessionId())}
               client={app.client()}
               sessionId={app.activeSessionId() ?? ""}
               project={app.activeProject()?.name}
@@ -224,6 +237,18 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
               selectedModelId={app.selectedModelId()}
               onSelectModel={app.selectModel}
               onForkMessage={app.forkFromMessage}
+              onOpenLink={(url) => {
+                const sid = app.activeSessionId();
+                const sessionCwd = sid ? app.sessions().find((s) => s.id === sid)?.cwd : undefined;
+                dispatchConversationLink(url, {
+                  sessionId: sid,
+                  sessionCwd,
+                  activeCwd: app.activeCwd(),
+                  openExternalUrl: (u) => void openUrl(u),
+                  openLocalArtifact: (path, name, owner) =>
+                    app.openAttachmentPreview({ id: path, name, path, kind: classifyAttachmentKind(name || path) }, owner),
+                });
+              }}
               onOpenAttachment={(att) => app.openAttachmentPreview(att, app.activeSessionId())}
               onContextUsageChange={(usage) => {
                 const sid = app.activeSessionId();

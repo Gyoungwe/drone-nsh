@@ -1,5 +1,7 @@
 import { batch } from "nsh";
-import { applyHistoryTokenDelta, type ChatMessage } from "../../client";
+import { buildDefaultCommentSubmitPrompt } from "../../app/artifact-comments-store";
+import { applyHistoryTokenDelta, type ArtifactCommentRef, type ChatMessage } from "../../client";
+import type { DeliveredArtifact } from "../../client/protocol.generated";
 import { actionError } from "../../i18n/feedback";
 import type { AttachmentChipItem } from "./ConversationComposer";
 import type { ConversationState } from "./conversation-state";
@@ -12,9 +14,21 @@ import { ct } from "./strings";
 export function createTurnActions(props: ConversationScreenProps, state: ConversationState) {
   const { sessionMeta, messages, contextUsage, running, streamingMessageId, activeStage, draft, thinking, modelChoice, pendingQueue, queueLimitNotice, errorMessage, files, attachments, failedPrompt, rt, normalizeUsage, notifyMetrics } = state;
 
+  const mergeDeliverables = (
+    prev?: readonly DeliveredArtifact[],
+    incoming?: readonly DeliveredArtifact[],
+  ): readonly DeliveredArtifact[] | undefined => {
+    if (!incoming?.length) return prev;
+    if (!prev?.length) return [...incoming];
+    const byPath = new Map<string, DeliveredArtifact>();
+    for (const item of prev) byPath.set(item.path, item);
+    for (const item of incoming) byPath.set(item.path, item);
+    return [...byPath.values()];
+  };
+
   const keepPersistedRow = (m: ChatMessage): boolean =>
     m.role !== "assistant" ||
-    Boolean(m.content.trim() || m.subagentHandoff || m.processSteps?.length);
+    Boolean(m.content.trim() || m.subagentHandoff || m.processSteps?.length || m.deliverables?.length);
 
   const applyFlushedBatch = (flushed: FlushedStreamBatch) => {
     if (flushed.sessionId !== props.sessionId) return;
@@ -27,9 +41,11 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
 
       if (idx >= 0) {
         const prev = current[idx]!;
+        const deliverables = mergeDeliverables(prev.deliverables, flushed.deliverables);
         const updated: ChatMessage = {
           ...prev,
           content: prev.content + flushed.delta,
+          ...(deliverables ? { deliverables } : {}),
           processSteps: flushed.done
             ? prev.processSteps?.map((s) => (s.status === "running" ? { ...s, status: "done" } : s))
             : prev.processSteps,
@@ -37,17 +53,28 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
         };
         nextRows = rt.index.replace(current, idx, updated);
         messages.set(nextRows);
-      } else if (flushed.delta) {
-        const created: ChatMessage = {
-          id: flushed.messageId,
-          role: "assistant",
-          botId: sessionMeta()?.botId ?? "bee",
-          content: flushed.delta,
-          tokens: addedTokens,
-          createdAt: flushed.flushedAt,
-        };
-        nextRows = rt.index.append(current, created);
-        messages.set(nextRows);
+      } else if (flushed.delta || flushed.deliverables?.length) {
+        const lastIdx = !flushed.delta && !flushed.messageId
+          ? current.reduce((acc, row, i) => (row.role === "assistant" ? i : acc), -1)
+          : -1;
+        if (lastIdx >= 0) {
+          const prev = current[lastIdx]!;
+          const deliverables = mergeDeliverables(prev.deliverables, flushed.deliverables);
+          nextRows = rt.index.replace(current, lastIdx, { ...prev, ...(deliverables ? { deliverables } : {}) });
+          messages.set(nextRows);
+        } else {
+          const created: ChatMessage = {
+            id: flushed.messageId || `a-deliv-${flushed.flushedAt}`,
+            role: "assistant",
+            botId: sessionMeta()?.botId ?? "bee",
+            content: flushed.delta,
+            ...(flushed.deliverables?.length ? { deliverables: [...flushed.deliverables] } : {}),
+            tokens: flushed.delta ? addedTokens : 0,
+            createdAt: flushed.flushedAt,
+          };
+          nextRows = rt.index.append(current, created);
+          messages.set(nextRows);
+        }
       }
 
       // Keep usedTokens === sum(breakdown) and ratio === usedTokens / maxTokens while streaming
@@ -85,7 +112,7 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
       pendingQueue.set(rest);
       queueLimitNotice.set(false);
     });
-    void dispatchPrompt(head.text, head.attachments ?? []);
+    void dispatchPrompt(head.text, head.attachments ?? [], head.commentRefs);
   };
 
   const isAntigravityModel = (ref?: string): boolean => {
@@ -100,16 +127,20 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
   const dispatchPrompt = async (
     rawText: string,
     attached: readonly AttachmentChipItem[],
+    commentRefs?: readonly ArtifactCommentRef[],
   ) => {
     const text = rawText.trim();
-    if (!text && attached.length === 0) return;
+    const refs = commentRefs?.length ? commentRefs : undefined;
+    if (!text && attached.length === 0 && !refs) return;
 
     const targetSessionId = props.sessionId;
     const targetClient = props.client;
     const myTurnGen = ++rt.turnGen;
 
     const hasImage = attached.some((a) => isImageAttachment(a));
-    const baseText = text || (hasImage ? ct("conv.imageOnlyPrompt") : ct("conv.attachmentOnlyPrompt"));
+    const baseText =
+      text ||
+      (refs ? buildDefaultCommentSubmitPrompt(refs) : hasImage ? ct("conv.imageOnlyPrompt") : ct("conv.attachmentOnlyPrompt"));
     const attachmentSuffix =
       attached.length > 0
         ? `\n\n[Attachments: ${attached.map((a) => a.path).join(", ")}]`
@@ -122,7 +153,7 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
     rt.terminatedMessageId = null;
     rt.stageStartedAt = Date.now();
     rt.pendingConnectStage = true;
-    rt.lastSentPrompt = { text, attachments: attached };
+    rt.lastSentPrompt = { text: baseText, attachments: attached, commentRefs: refs };
     const connectLabel = isAntigravityModel(activeModelRef)
       ? ct("conv.stageStartingAntigravity")
       : ct("conv.stageConnectingModel");
@@ -139,6 +170,7 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
           id: localUserMsgId,
           role: "user",
           content: fullText,
+          ...(refs ? { commentRefs: refs } : {}),
           createdAt: Date.now(),
         }),
       );
@@ -156,7 +188,7 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
         targetSessionId,
         fullText,
         paths,
-        { thinkingLevel: thinking(), modelRef: activeModelRef },
+        { thinkingLevel: thinking(), modelRef: activeModelRef, ...(refs ? { commentRefs: refs } : {}) },
       );
       if (props.sessionId === targetSessionId && props.client === targetClient) {
         void targetClient.sessions
@@ -233,7 +265,7 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
           attachments.set(attached);
         } else if (code === "SESSION_READ_ONLY") {
           rt.lastSentPrompt = null;
-        } else failedPrompt.set({ text, attachments: attached });
+        } else failedPrompt.set({ text: baseText, attachments: attached, commentRefs: refs });
       });
     }
   };

@@ -1,3 +1,5 @@
+import type { DroneCommentsClient, MemoryProposalListFilter, RecentAcceptedMemory, RecentAcceptedMemoryFilter, SessionSendConfig } from "./types-client-comments";
+export type * from "./types-client-comments";
 import type { InsectId } from "../theme";
 import type {
   AskRequest,
@@ -172,7 +174,7 @@ export interface DroneClient {
     get(sessionId: string): Promise<SessionDetail>;
     create(input: { cwd: string; title?: string; botId?: InsectId; modelRef?: string; thinkingLevel?: string }): Promise<SessionSummary>;
     reselectWorkspace?(sessionId: string): Promise<boolean>;
-    send(sessionId: string, text: string, attachments?: readonly string[], config?: { thinkingLevel?: string; modelRef?: string; [key: string]: unknown }): Promise<{ messageId: string }>;
+    send(sessionId: string, text: string, attachments?: readonly string[], config?: SessionSendConfig): Promise<{ messageId: string }>;
     abort(sessionId: string): Promise<void>;
     respondAsk(requestId: string, answers: Record<string, string | string[]>): Promise<void>;
     archive(sessionId: string): Promise<void>;
@@ -275,7 +277,8 @@ export interface DroneClient {
     list(scope?: "project" | "global", projectCwd?: string): Promise<MemoryItem[]>;
     upsert(item: Omit<MemoryItem, "id" | "updatedAt"> & { id?: string }): Promise<MemoryItem>;
     remove(id: string, projectCwd?: string): Promise<void>;
-    listProposals(): Promise<MemoryProposal[]>;
+    listProposals(filter?: MemoryProposalListFilter): Promise<MemoryProposal[]>;
+    listRecentAccepted?(filter?: RecentAcceptedMemoryFilter): Promise<RecentAcceptedMemory[]>;
     resolveProposal(id: string, action: "accept_project" | "accept_global" | "dismiss", projectCwdOrOptions?: string | ResolveProposalOptions): Promise<MemoryItem | null>;
     groomPreview?(input?: MemoryGroomPreviewInput): Promise<MemoryGroomPreviewResult>;
     groomApply?(input: MemoryGroomApplyInput): Promise<MemoryGroomApplyResult>;
@@ -367,6 +370,8 @@ export interface DroneClient {
     resetUsageStats?(input?: ResetUsageStatsInput): Promise<UsageStatsReport>;
     cleanupIdleCapability?(input: CleanupIdleCapabilityInput): Promise<CleanupIdleCapabilityResult>;
   };
+
+  readonly comments?: DroneCommentsClient;
 
   readonly events: {
     subscribe(onEvent: (event: DroneEvent) => void): () => void;

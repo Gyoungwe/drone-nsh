@@ -1,6 +1,7 @@
 import { Text, View } from "nsh";
 import { ActionChip, CountBadge, InlineBanner, V2Button } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
+import type { ArtifactCommentRef } from "../../client";
 import type { AttachmentChipItem } from "./ConversationComposer";
 import { ct } from "./strings";
 
@@ -11,6 +12,7 @@ export interface PendingQueueItem {
   readonly text: string;
   readonly createdAt: number;
   readonly attachments?: readonly AttachmentChipItem[];
+  readonly commentRefs?: readonly ArtifactCommentRef[];
 }
 
 export interface PendingQueueBarProps {

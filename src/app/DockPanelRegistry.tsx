@@ -1,5 +1,7 @@
-import { View, type JSX } from "nsh";
+import { openUrl, View, type JSX } from "nsh";
 import { ActiveSwarmPill, ConversationScreen } from "../screens/conversation";
+import { classifyAttachmentKind } from "../screens/conversation/files";
+import { dispatchConversationLink } from "./artifact-path-resolver";
 import { openSessionTabInMain, pruneCrossProjectSessionTabs, resolveFocusedDockSession } from "../screens/shell/main-dock-actions";
 import { hasPanelRenderer, parsePanelKey, registerPanelRenderer, type PanelRenderer } from "../screens/shell/panel-registry";
 import { ensureStageInMainLayout, isStageActiveInRegistry, revealStageForNewSession } from "../screens/shell/reveal-new-stage";
@@ -68,6 +70,7 @@ export function DockSessionPanel(props: {
       <ConversationScreen
         testID={`dock-conversation-${props.sessionId}`}
         active={true}
+        focused={focused()}
         client={app.client()}
         sessionId={props.sessionId}
         project={projectName()}
@@ -75,6 +78,7 @@ export function DockSessionPanel(props: {
         computeHost={app.hosts().find((h) => h.online)?.label}
         optimisticEntry={app.optimisticEntry(props.sessionId)}
         onRetryOptimistic={app.retryOptimisticSession}
+        pendingQuote={focused() ? props.linkage.pendingQuote() : null}
         workspaceFiles={focused() ? app.workspaceFiles() : []}
         selectedBot={session()?.botId ?? app.activeBot()}
         onSelectBot={(botId) => app.activeBot.set(botId)}
@@ -82,6 +86,16 @@ export function DockSessionPanel(props: {
         selectedModelId={app.selectedModelId()}
         onSelectModel={app.selectModel}
         onForkMessage={forkFromHere}
+        onOpenLink={(url) =>
+          dispatchConversationLink(url, {
+            sessionId: props.sessionId,
+            sessionCwd: session()?.cwd,
+            activeCwd: cwd(),
+            openExternalUrl: (u) => void openUrl(u),
+            openLocalArtifact: (path, name, owner) =>
+              app.openAttachmentPreview({ id: path, name, path, kind: classifyAttachmentKind(name || path) }, owner),
+          })
+        }
         onOpenAttachment={(att) => app.openAttachmentPreview(att, props.sessionId)}
         onContextUsageChange={(usage) => app.syncContextUsage(props.sessionId, usage)}
         onTodosChange={(items) => app.syncSessionTodos(props.sessionId, items)}

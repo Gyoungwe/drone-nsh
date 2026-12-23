@@ -2,10 +2,11 @@ import { popupStart, popupEnd, popupTransition } from "../../motion/popup";
 import { popupPaper } from "../../theme/overlay";
 import { signal, Text, View } from "nsh";
 import { Button, HoverCard, type MarkdownExtension, type TextViewCustomNode } from "nsh/base";
+import { resolveReadableArtifactPath } from "../../app/artifact-path-resolver";
 import type { DroneClient } from "../../client";
 import { isLibraryScriptPath } from "../../app/use-global-asset-index";
 import { language } from "../../i18n";
-import { palette, RADIUS, surfaceProps, type SemanticChipTone } from "../../theme";
+import { palette, RADIUS, type SemanticChipTone } from "../../theme";
 
 export type InlineEntityKind = "note" | "paper" | "script" | "file";
 
@@ -25,6 +26,11 @@ interface HoverDetail {
   readonly path?: string;
 }
 
+const WORKSPACE_PATH_EXTS =
+  "md|markdown|R|r|py|sh|nf|tsv|csv|xlsx?|pdf|png|svg|jpg|jpeg|webp|gif|json|jsonl|yaml|yml|html|htm|txt|tex|bib|ipynb|rmd|qmd";
+const PATH_SEG_CHARS = "[^\\s\"'<>()\\[\\]{}*?`:,;\\\\/，。、；：（）【】《》“”‘’]";
+const UNQUOTED_WORKSPACE_PATH = `(?:~\\/|\\.\\/)?(?:${PATH_SEG_CHARS}+\\/)*${PATH_SEG_CHARS}+\\.(?:${WORKSPACE_PATH_EXTS})`;
+
 /** Rust-regex compatible `TextView` inline extensions for `[[Note]]`, `[Author, Year]`, and workspace paths. */
 export const INLINE_ENTITY_EXTENSIONS: MarkdownExtension[] = [
   { name: "wiki_note", pattern: "\\[\\[([^\\]\\n]{1,80})\\]\\]" },
@@ -34,13 +40,29 @@ export const INLINE_ENTITY_EXTENSIONS: MarkdownExtension[] = [
   },
   {
     name: "workspace_path",
-    pattern: "((?:[A-Za-z0-9_\\-]+/)+[A-Za-z0-9_.\\-]+\\.(?:md|R|r|py|sh|nf|tsv|csv|pdf|png|svg|jpg|jpeg|json|html|txt))",
+    pattern: `(${UNQUOTED_WORKSPACE_PATH})`,
   },
 ];
 
 const WIKI_RE = /\[\[([^\]\n]{1,80})\]\]/g;
 const CITE_RE = /\[([A-Z][A-Za-z\-']+(?:\s+et\s+al\.)?(?:\s*&\s*[A-Z][A-Za-z\-']+)?,\s*(?:19|20)\d{2}[a-z]?)\](?!\()/g;
-const PATH_RE = /(?<![A-Za-z0-9_:/.-])((?:[A-Za-z0-9_\-]+\/)+[A-Za-z0-9_.\-]+\.(?:md|R|r|py|sh|nf|tsv|csv|pdf|png|svg|jpg|jpeg|json|html|txt))(?![A-Za-z0-9_.\-])/g;
+const BACKTICK_PATH_RE = new RegExp(
+  "`((?:~\\/|\\.?\\/)?[^\\n\\r`*?{}<>|\"]+\\.(?:" + WORKSPACE_PATH_EXTS + "))`",
+  "g",
+);
+const PATH_RE = new RegExp(
+  `(?<![A-Za-z0-9_:/.-])(${UNQUOTED_WORKSPACE_PATH})(?![A-Za-z0-9_.\\-])`,
+  "g",
+);
+
+function isValidWorkspacePathCandidate(candidate: string): boolean {
+  const trimmed = candidate.trim();
+  if (!trimmed || /[\u0000-\u001f\u007f-\u009f\p{Cf}]/u.test(trimmed) || /[*?{}]/.test(trimmed) || trimmed.includes("://")) return false;
+  if (/^[\\/]{2}/.test(trimmed)) return false;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && !/^[A-Za-z]:[\\/]/.test(trimmed)) return false;
+  if (trimmed.split(/[\\/]/).includes("..")) return false;
+  return true;
+}
 
 function stripFencedCode(md: string): string {
   return md.replace(/```[\s\S]*?```/g, " ");
@@ -86,11 +108,22 @@ export function extractInlineEntities(markdown: string): InlineEntityRef[] {
     push({ id: `paper:${cite}`, kind: "paper", label: cite, target: cite, raw: m[0] });
   }
 
-  for (const m of cleaned.matchAll(PATH_RE)) {
+  const withoutWiki = cleaned.replace(WIKI_RE, " ");
+  const withoutBacktickPaths = withoutWiki.replace(BACKTICK_PATH_RE, (_full, inner: string) => {
+    const candidate = inner.trim();
+    if (isValidWorkspacePathCandidate(candidate)) {
+      const kind = classifyPathKind(candidate);
+      const label = candidate.split(/[\\/]/).pop() || candidate;
+      push({ id: `${kind}:${candidate}`, kind, label, target: candidate, raw: candidate });
+    }
+    return " ";
+  });
+
+  for (const m of withoutBacktickPaths.matchAll(PATH_RE)) {
     const relPath = m[1]?.trim();
-    if (!relPath || relPath.startsWith("http")) continue;
+    if (!relPath || !isValidWorkspacePathCandidate(relPath)) continue;
     const kind = classifyPathKind(relPath);
-    const label = relPath.split("/").pop() || relPath;
+    const label = relPath.split(/[\\/]/).pop() || relPath;
     push({ id: `${kind}:${relPath}`, kind, label, target: relPath, raw: relPath });
   }
 
@@ -109,8 +142,9 @@ export function inlineEntityFromCustomNode(node: TextViewCustomNode): InlineEnti
     return { id: `paper:${g1}`, kind: "paper", label: g1, target: g1, raw: node.text ?? `[${g1}]` };
   }
   if (node.name === "workspace_path") {
+    if (!isValidWorkspacePathCandidate(g1)) return null;
     const kind = classifyPathKind(g1);
-    return { id: `${kind}:${g1}`, kind, label: g1.split("/").pop() || g1, target: g1, raw: g1 };
+    return { id: `${kind}:${g1}`, kind, label: g1.split(/[\\/]/).pop() || g1, target: g1, raw: g1 };
   }
   return null;
 }
@@ -168,11 +202,17 @@ async function resolveHoverDetail(entity: InlineEntityRef, client?: DroneClient,
       }
     } catch {}
   }
-  const resolvedPath =
-    entity.kind === "file" || entity.kind === "script"
-      ? (cwd && !entity.target.startsWith("/") ? `${cwd.replace(/\/$/, "")}/${entity.target}` : entity.target)
-      : entity.target;
+  const resolvedPath = resolveImmediateEntityPath(entity, cwd);
   return { title: entity.label, subtitle: resolvedPath, summary: zh ? "点击在右侧分栏展开预览对照" : "Click to preview in right rail", path: resolvedPath };
+}
+
+/** Synchronously resolves a clickable path for an entity even before hover detail finishes loading. */
+export function resolveImmediateEntityPath(entity: InlineEntityRef, cwd?: string): string {
+  if (entity.kind === "file" || entity.kind === "script") {
+    const resolved = resolveReadableArtifactPath(entity.target, { sessionCwd: cwd });
+    return resolved.ok && resolved.path ? resolved.path : entity.target;
+  }
+  return entity.target;
 }
 
 export interface InlineEntityChipProps {
@@ -200,6 +240,11 @@ export function InlineEntityChip(props: InlineEntityChipProps) {
   const tone = () => entityChipTone(props.entity.kind);
   const meta = () => entityKindMeta(props.entity.kind, zh());
 
+  const handleOpenPress = () => {
+    const targetPath = detail()?.path || resolveImmediateEntityPath(props.entity, props.cwd);
+    props.onOpenEntity?.(props.entity, targetPath);
+  };
+
   return (
     <HoverCard
       openDelay={220}
@@ -223,7 +268,7 @@ export function InlineEntityChip(props: InlineEntityChipProps) {
       trigger={
         <Button
           testID={`inline-entity-chip-${props.entity.id}`}
-          onPress={() => props.onOpenEntity?.(props.entity, detail()?.path)}
+          onPress={handleOpenPress}
           style={{
             paddingHorizontal: 6,
             paddingVertical: 1,
@@ -266,7 +311,7 @@ export function InlineEntityChip(props: InlineEntityChipProps) {
         </If>
         <Button
           testID={`inline-entity-open-${props.entity.id}`}
-          onPress={() => props.onOpenEntity?.(props.entity, detail()?.path)}
+          onPress={handleOpenPress}
           style={{
             marginTop: 2,
             alignSelf: "flex-start",

@@ -105,10 +105,15 @@ export function mergeSessionMessages(
           ? localMsg.processSteps
           : remoteMsg.processSteps;
       const tokens = Math.max(localMsg.tokens ?? 0, remoteMsg.tokens ?? 0) || undefined;
+      const deliverables =
+        localMsg.deliverables?.length || remoteMsg.deliverables?.length
+          ? [...new Map([...(remoteMsg.deliverables ?? []), ...(localMsg.deliverables ?? [])].map((d) => [d.path, d])).values()]
+          : undefined;
       return {
         ...remoteMsg,
         content,
         processSteps,
+        ...(deliverables ? { deliverables } : {}),
         tokens,
       };
     }

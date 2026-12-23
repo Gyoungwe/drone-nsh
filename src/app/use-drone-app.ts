@@ -34,6 +34,7 @@ import {
 } from "./app-helpers";
 import { createAppClientSync } from "./use-app-client-sync";
 import { createAppKnowledgeInspector } from "./use-app-knowledge-inspector";
+import { createMemoryInspectorSync } from "./memory-inspector-sync";
 import { createAppSessionActions } from "./use-app-sessions";
 import { createAppStatusBar } from "./use-app-statusbar";
 import { isJobInProject, isSameProjectScope, normalizeScopePath } from "./job-project-scope";
@@ -207,6 +208,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
   let focusSessionRef: (sessionId: string | null) => void = (id) => focusedSessionId.set(id);
   const sync = createAppClientSync(state);
   const knowledgeInspector = createAppKnowledgeInspector(state, sync);
+  const memoryInspector = createMemoryInspectorSync({ state, sync, getSessionAcceptedIds: knowledgeInspector.getSessionAcceptedIds, resolveMemoryProposal: knowledgeInspector.resolveMemoryProposal });
   const sessionActions = createAppSessionActions(state, sync, {
     closeArtifactPreview: knowledgeInspector.closeArtifactPreview,
     invalidateArtifactPreview: knowledgeInspector.invalidateArtifactPreview,
@@ -376,6 +378,7 @@ export function createDroneApp(initialConfig?: DroneClientConfig) {
     askDroneAboutPaper: sessionActions.askDroneAboutPaper,
     saveMemoryItem: knowledgeInspector.saveMemoryItem,
     resolveMemoryProposal: knowledgeInspector.resolveMemoryProposal,
+    memoryInspector,
     previewKnowledgeProposal: knowledgeInspector.previewKnowledgeProposal,
     resolveKnowledgeProposal: knowledgeInspector.resolveKnowledgeProposal,
     openFilePreview: knowledgeInspector.openFilePreview,

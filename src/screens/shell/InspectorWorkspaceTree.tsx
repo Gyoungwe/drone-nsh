@@ -1,5 +1,6 @@
-import { Clipboard, effect, signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { copyArtifactPathWithToast } from "../../app/artifact-path-resolver";
 import type { WorkspaceEntry } from "../../client/types";
 import { language } from "../../i18n";
 import { formatBytes } from "../../lib/format";
@@ -11,6 +12,7 @@ import {
   type ContextMenuItemSpec,
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { openLocalAttachment } from "../conversation/files";
 import { filterVisibleEntries } from "./hidden-files";
 import { shellStr } from "./strings";
 
@@ -150,28 +152,34 @@ export function createInspectorFileTree(opts: {
     }
     primary.push({
       id: "preview",
-      label:
-        entry.kind === "dir" && expandable
-          ? zh()
-            ? "展开 / 收起目录"
-            : "Toggle folder"
-          : zh()
-            ? "在右栏预览"
-            : "Preview in right pane",
+      label: entry.kind === "dir" && expandable
+        ? (zh() ? "展开 / 收起目录" : "Toggle folder")
+        : (zh() ? "在右栏预览" : "Preview in right pane"),
       disabled: entry.kind !== "dir" && !opts.onSelectFile,
       onSelect: () => {
         if (entry.kind === "dir" && expandable) toggleDir(entry);
         else opts.onSelectFile?.(entry);
       },
     });
+    const cwd = opts.getWorkspacePath();
     const secondary: ContextMenuItemSpec[] = [
       {
-        id: "copy-path",
-        label: zh() ? "复制路径" : "Copy path",
+        id: "copy-relative-path",
+        label: zh() ? "复制相对路径" : "Copy Relative Path",
         onSelect: () => {
           if (opts.onCopyPath) opts.onCopyPath(entry);
-          else void Clipboard.writeText(entry.path).catch(() => {});
+          else copyArtifactPathWithToast(entry.path, "relative", cwd, zh());
         },
+      },
+      {
+        id: "copy-absolute-path",
+        label: zh() ? "复制绝对路径" : "Copy Absolute Path",
+        onSelect: () => { copyArtifactPathWithToast(entry.path, "absolute", cwd, zh()); },
+      },
+      {
+        id: "open-system",
+        label: zh() ? "用系统默认应用打开" : "Open in System App",
+        onSelect: () => { void openLocalAttachment(entry.path, { activeCwd: cwd }); },
       },
     ];
     return [primary, secondary];
@@ -290,50 +298,18 @@ export function createInspectorFileTree(opts: {
                         collapsedIconTestID={`${idPrefix}-toggle-icon-${row().entry.name}-collapsed`}
                       />
                       <If when={row().expanded}>
-                        <UiIcon
-                          name="folder-open"
-                          size={15}
-                          strokeWidth={1.75}
-                          color={palette().ink}
-                          testID={`${idPrefix}-icon-${row().entry.name}-open`}
-                        />
+                        <UiIcon name="folder-open" size={15} strokeWidth={1.75} color={palette().ink} testID={`${idPrefix}-icon-${row().entry.name}-open`} />
                       </If>
                       <If when={!row().expanded}>
-                        <UiIcon
-                          name="folder"
-                          size={15}
-                          strokeWidth={1.65}
-                          color={palette().inkMuted}
-                          testID={`${idPrefix}-icon-${row().entry.name}-closed`}
-                        />
+                        <UiIcon name="folder" size={15} strokeWidth={1.65} color={palette().inkMuted} testID={`${idPrefix}-icon-${row().entry.name}-closed`} />
                       </If>
                     </If>
                     <If when={row().entry.kind === "dir" && !expandable}>
-                      <UiIcon
-                        name="folder"
-                        size={14}
-                        strokeWidth={1.65}
-                        color={palette().inkMuted}
-                        testID={`${idPrefix}-icon-${row().entry.name}-folder`}
-                      />
+                      <UiIcon name="folder" size={14} strokeWidth={1.65} color={palette().inkMuted} testID={`${idPrefix}-icon-${row().entry.name}-folder`} />
                     </If>
                     <If when={row().entry.kind !== "dir"}>
-                      <View
-                        style={{
-                          width: expandable ? 22 : 16,
-                          height: 22,
-                          alignItems: "center",
-                          justifyContent: "center",
-                          flexShrink: 0,
-                        }}
-                      >
-                        <UiIcon
-                          name="file-text"
-                          size={14}
-                          strokeWidth={1.55}
-                          color={palette().inkSubtle}
-                          testID={`${idPrefix}-icon-${row().entry.name}-file`}
-                        />
+                      <View style={{ width: expandable ? 22 : 16, height: 22, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                        <UiIcon name="file-text" size={14} strokeWidth={1.55} color={palette().inkSubtle} testID={`${idPrefix}-icon-${row().entry.name}-file`} />
                       </View>
                     </If>
                     <Text

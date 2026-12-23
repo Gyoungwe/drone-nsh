@@ -16,7 +16,11 @@ mount(() => {
     void memory.listProposals().then((items) => {
       proposals.set(
         items
-          .map((item, index) => ({ ...item, sourcePath: index === 0 ? "active" : "other" }))
+          .map((item, index) => ({
+            ...item,
+            sourcePath: index === 0 ? "active" : "other",
+            sourceSessionId: index === 0 ? "active" : "other",
+          }))
           .filter((item) => item.status === "pending" && item.sourcePath === "active"),
       );
     });
@@ -50,6 +54,7 @@ mount(() => {
         <TurnProposals client={client} session="active" cwd={cwd} running={false} />
       </View>
       <InspectorMemoryProposalsSection
+        sessionId="active"
         memoryProposals={proposals()}
         memoryItems={memoryItems()}
         activeProjectCwd={cwd}

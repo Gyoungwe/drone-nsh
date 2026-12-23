@@ -1,4 +1,12 @@
 import { batch, effect, type ScrollEvent } from "nsh";
+import {
+  buildDefaultCommentSubmitPrompt,
+  clearStagedCommentRefsForSession,
+  getStagedCommentRefsForSession,
+  markDirectCommentSubmitConsumed,
+  pendingDirectCommentSubmit,
+  stageCommentRefs,
+} from "../../app/artifact-comments-store";
 import { isOptimisticSessionId } from "../../app/optimistic-session";
 import { formatMentionsForPrompt } from "../../app/use-global-asset-index";
 import type { ChatMessage } from "../../client";
@@ -7,11 +15,51 @@ import type { ConversationState } from "./conversation-state";
 import type { TurnActions } from "./conversation-turn-actions";
 import type { ConversationScreenProps } from "./conversation-screen-types";
 import { MAX_PENDING_QUEUE } from "./PendingQueueBar";
+import { ct } from "./strings";
 
 /** User actions on a conversation: send or queue, stop, steer / recall the queue, copy, resend, scroll, stress load. */
 export function createQueueActions(props: ConversationScreenProps, state: ConversationState, turn: TurnActions) {
   const { messages, contextUsage, running, streamingMessageId, activeStage, draft, mentions, pendingQueue, queueLimitNotice, errorMessage, attachments, awayFromBottom, failedPrompt, copiedMessageId, stressBadge, visibleMessages, rt, resolveFallbackContextWindow, normalizeUsage, notifyMetrics } = state;
   const { dispatchPrompt } = turn;
+
+  effect(() => {
+    const req = pendingDirectCommentSubmit();
+    if (!req || req.seq <= rt.lastDirectCommentSeq) return;
+    if (!req.sessionId || req.sessionId !== props.sessionId) return;
+    if (props.active === false || props.focused === false) return;
+    if (!markDirectCommentSubmitConsumed(req.seq)) {
+      rt.lastDirectCommentSeq = req.seq;
+      return;
+    }
+    rt.lastDirectCommentSeq = req.seq;
+    if (req.commentRefs.length === 0 || isOptimisticSessionId(props.sessionId)) return;
+    const targetSid = props.sessionId;
+    queueMicrotask(() => {
+      if (props.sessionId !== targetSid) return;
+      if (running()) {
+        const queue = pendingQueue();
+        if (queue.length >= MAX_PENDING_QUEUE) {
+          queueLimitNotice.set(true);
+          return;
+        }
+        batch(() => {
+          pendingQueue.set([
+            ...queue,
+            {
+              id: `q-${Date.now()}-${rt.queueSeq++}`,
+              text: req.prompt,
+              createdAt: Date.now(),
+              attachments: [],
+              commentRefs: [...req.commentRefs],
+            },
+          ]);
+          queueLimitNotice.set(false);
+        });
+        return;
+      }
+      void dispatchPrompt(req.prompt, [], req.commentRefs);
+    });
+  });
 
   const handleListScroll = (e: ScrollEvent) => {
     const offsetY = e.offset?.y ?? 0;
@@ -48,8 +96,11 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
     const rawText = draft().trim();
     const currentMentions = mentions();
     const currentAttachments = attachments();
-    if (!rawText && currentAttachments.length === 0 && currentMentions.length === 0) return;
-    const text = formatMentionsForPrompt(currentMentions, rawText);
+    const currentCommentRefs = getStagedCommentRefsForSession(props.sessionId);
+    if (!rawText && currentAttachments.length === 0 && currentMentions.length === 0 && currentCommentRefs.length === 0) return;
+    const effectiveRawText = rawText || (currentCommentRefs.length > 0 ? buildDefaultCommentSubmitPrompt(currentCommentRefs) : "");
+    const text = formatMentionsForPrompt(currentMentions, effectiveRawText);
+    const refs = currentCommentRefs.length > 0 ? [...currentCommentRefs] : undefined;
 
     if (running()) {
       const queue = pendingQueue();
@@ -58,10 +109,11 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
         return;
       }
       batch(() => {
-        pendingQueue.set([...queue, { id: `q-${Date.now()}-${rt.queueSeq++}`, text, createdAt: Date.now(), attachments: currentAttachments }]);
+        pendingQueue.set([...queue, { id: `q-${Date.now()}-${rt.queueSeq++}`, text, createdAt: Date.now(), attachments: currentAttachments, ...(refs ? { commentRefs: refs } : {}) }]);
         draft.set("");
         mentions.set([]);
         attachments.set([]);
+        clearStagedCommentRefsForSession(props.sessionId);
         queueLimitNotice.set(false);
       });
       return;
@@ -71,9 +123,10 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
       draft.set("");
       mentions.set([]);
       attachments.set([]);
+      clearStagedCommentRefsForSession(props.sessionId);
       queueLimitNotice.set(false);
     });
-    void dispatchPrompt(text, currentAttachments);
+    void dispatchPrompt(text, currentAttachments, refs);
   };
 
   const handleAbort = async () => {
@@ -147,7 +200,7 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
     }
 
     if (props.sessionId !== targetSessionId || props.client !== targetClient) return;
-    await dispatchPrompt(target.text, target.attachments ?? []);
+    await dispatchPrompt(target.text, target.attachments ?? [], target.commentRefs);
   };
 
   const handleRecall = (id: string) => {
@@ -158,6 +211,9 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
       draft.set(target.text);
       if (target.attachments && target.attachments.length > 0) {
         attachments.set(target.attachments);
+      }
+      if (target.commentRefs && target.commentRefs.length > 0) {
+        stageCommentRefs(target.commentRefs, props.sessionId);
       }
       queueLimitNotice.set(false);
     });
@@ -173,7 +229,7 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
   const handleRetry = () => {
     const failed = failedPrompt();
     if (!failed) return;
-    void dispatchPrompt(failed.text, failed.attachments);
+    void dispatchPrompt(failed.text, failed.attachments, failed.commentRefs);
   };
 
   const handleCopyMessage = (msg: ChatMessage) => {

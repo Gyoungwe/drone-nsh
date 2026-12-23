@@ -1,4 +1,5 @@
-import { List, type ViewStyle, View } from "nsh";
+import { computed, effect, List, type ViewStyle, View } from "nsh";
+import { publishSessionRecentArtifacts } from "../../app/i576-inspector-wiring";
 import { ActionChip, EmptyState } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import type { ConversationState } from "./conversation-state";
@@ -9,6 +10,7 @@ import { MAX_READING_WIDTH } from "./layout";
 import { MessageRow } from "./MessageRow";
 import { StageProgressCard } from "./StageProgressCard";
 import { ct } from "./strings";
+import { computeTurnDeliverablesByMessageId } from "./turn-deliverables";
 
 /** Breathing room between a message bubble and the pane edge, where the list's scrollbar rides. */
 export const STREAM_ROW_GUTTER = 20;
@@ -37,6 +39,12 @@ export interface ConversationMessageStreamProps {
 export function ConversationMessageStream(p: ConversationMessageStreamProps) {
   const { props, state, actions } = p;
   const { rt, sessionMeta, streamingMessageId, copiedMessageId, activeSubagent, activeStage, awayFromBottom, running, visibleMessages } = state;
+  const turnDeliverablesById = computed(() =>
+    computeTurnDeliverablesByMessageId(visibleMessages(), sessionMeta()?.cwd),
+  );
+  effect(() => {
+    publishSessionRecentArtifacts(props.sessionId, visibleMessages(), sessionMeta()?.cwd);
+  });
   return (
     <View style={{ position: "relative", flex: 1, minHeight: 0 }}>
       <List
@@ -86,6 +94,8 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
               defaultBot={sessionMeta()?.botId ?? props.selectedBot}
               streamingMessageId={streamingMessageId}
               copiedMessageId={copiedMessageId}
+              turnDeliverables={turnDeliverablesById().get(item().id) ?? []}
+              isTurnTail={turnDeliverablesById().has(item().id)}
               onCopy={actions.handleCopyMessage}
               onResend={actions.handleResendMessage}
               onForkMessage={props.onForkMessage}

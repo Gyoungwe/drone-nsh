@@ -1,4 +1,4 @@
-import { batch } from "nsh";
+import { batch, signal } from "nsh";
 import type {
   BotSquadronMember,
   ComputeJob,
@@ -16,11 +16,44 @@ import { createArtifactPreviewActions } from "./artifact-preview-loader";
 import { normalizeScopePath } from "./job-project-scope";
 import type { AppClientSync } from "./use-app-client-sync";
 
+export interface ResolveMemoryProposalActionOptions extends ResolveProposalOptions {
+  /** Guard against cross-session approval races when invoked from a session-scoped surface. */
+  readonly expectedSessionId?: string;
+}
+
 export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClientSync) {
   const previewActions = createArtifactPreviewActions(state);
   let botDocRequestSeq = 0;
   const resolvingProposalIds = new Set<string>();
   const resolvingKnowledgeProposalIds = new Set<string>();
+  const sessionAcceptedBySessionId = signal<Record<string, readonly string[]>>({});
+
+  const recordSessionAccepted = (
+    sessionId: string | null | undefined,
+    ids: readonly (string | null | undefined)[],
+  ) => {
+    const sid = sessionId?.trim() ?? "";
+    if (!sid) return;
+    const additions = ids.map((x) => x?.trim() ?? "").filter(Boolean);
+    if (!additions.length) return;
+    sessionAcceptedBySessionId.update((prev) => {
+      const existing = prev[sid] ?? [];
+      const merged = new Set(existing);
+      let changed = false;
+      for (const itemId of additions) {
+        if (!merged.has(itemId)) {
+          merged.add(itemId);
+          changed = true;
+        }
+      }
+      return changed ? { ...prev, [sid]: [...merged] } : prev;
+    });
+  };
+
+  const getSessionAcceptedIds = (sessionId: string | null | undefined): readonly string[] => {
+    const sid = sessionId?.trim() ?? "";
+    return sid ? (sessionAcceptedBySessionId()[sid] ?? []) : [];
+  };
 
   const saveMemoryItem = (input: {
     id?: string;
@@ -68,12 +101,25 @@ export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClien
   const resolveMemoryProposal = async (
     id: string,
     action: "accept_project" | "accept_global" | "dismiss",
-    options?: ResolveProposalOptions,
+    options?: ResolveMemoryProposalActionOptions,
   ): Promise<boolean> => {
     const target = state.memoryProposals().find((p) => p.id === id);
     if (!target || (target.status && target.status !== "pending") || resolvingProposalIds.has(id)) {
       return false;
     }
+
+    const expectedSid = options?.expectedSessionId?.trim() ?? "";
+    const targetSid = target.sourceSessionId?.trim() ?? "";
+    const isLegacy = Boolean((target as { readonly legacyUnscoped?: boolean }).legacyUnscoped);
+    if (expectedSid && (isLegacy || targetSid !== expectedSid)) {
+      state.proposalError.set(
+        language() === "zh"
+          ? "该记忆提案不属于当前会话，已阻止跨会话操作。"
+          : "This memory proposal belongs to another session; cross-session action blocked.",
+      );
+      return false;
+    }
+    const bucketSessionId = targetSid || expectedSid || "";
 
     const rawSourceCwd = target.sourceProjectCwd?.trim();
     const normalizedSourceCwd = rawSourceCwd ? normalizeScopePath(rawSourceCwd) : "";
@@ -92,6 +138,7 @@ export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClien
       undefined;
     const resolvedOptions: ResolveProposalOptions = {
       projectCwd: action === "accept_project" ? candidateCwd : undefined,
+      ...(expectedSid ? { expectedSessionId: expectedSid } : {}),
       editedTitle: options?.editedTitle,
       editedContent: options?.editedContent,
       suggestedType: options?.suggestedType ?? target.suggestedType,
@@ -136,12 +183,17 @@ export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClien
             ]);
           }
           if (action !== "dismiss") {
+            recordSessionAccepted(bucketSessionId, [created?.id, `mem-prop-${id}`]);
             state.memoryRevision.update((n) => n + 1);
           }
         });
         return true;
       } catch (err) {
         if (state.client() !== cur) return false;
+        const curRoute = state.route();
+        const curFocused = state.focusedSessionId?.()?.trim() ?? "";
+        const curSid = curRoute === "conversation" ? (curFocused || state.activeSessionId()?.trim() || "") : curFocused;
+        if (expectedSid && (curRoute === "knowledge" || curSid !== expectedSid)) return false;
         state.proposalError.set(
           actionError(
             err,
@@ -169,6 +221,7 @@ export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClien
             created,
             ...list.filter((m) => !sameMemoryKey(m, created)),
           ]);
+          recordSessionAccepted(bucketSessionId, [created.id, `mem-prop-${id}`]);
           state.memoryRevision.update((n) => n + 1);
         }
       });
@@ -315,6 +368,8 @@ export function createAppKnowledgeInspector(state: DroneAppState, sync: AppClien
   return {
     saveMemoryItem,
     resolveMemoryProposal,
+    sessionAcceptedBySessionId,
+    getSessionAcceptedIds,
     previewKnowledgeProposal,
     resolveKnowledgeProposal,
     openFilePreview: previewActions.openFilePreview,

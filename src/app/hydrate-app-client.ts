@@ -41,6 +41,7 @@ export function hydrateAppClient(opts: {
   readonly commitSessionsList?: (list: SessionSummary[]) => SessionSummary[] | null;
   readonly refreshWorkspaceFiles: (cwd: string, activeClient: DroneClient) => Promise<void>;
   readonly refreshSessionContext: (sessionId: string, activeClient: DroneClient) => Promise<void>;
+  readonly refreshMemoryProposals?: (activeClient: DroneClient) => Promise<void>;
 }) {
   const { state, nextClient, isCurrent, initialRevision, initialModelsSeq } = opts;
 
@@ -195,12 +196,16 @@ export function hydrateAppClient(opts: {
       .then((memList) => {
         if (isCurrent()) state.memoryItems.set(memList);
       });
-    void nextClient.memory
-      .listProposals()
-      .catch(() => [] as MemoryProposal[])
-      .then((propList) => {
-        if (isCurrent()) state.memoryProposals.set(propList);
-      });
+    if (opts.refreshMemoryProposals) {
+      void opts.refreshMemoryProposals(nextClient);
+    } else {
+      void nextClient.memory
+        .listProposals()
+        .catch(() => [] as MemoryProposal[])
+        .then((propList) => {
+          if (isCurrent()) state.memoryProposals.set(propList);
+        });
+    }
   }
 
   void nextClient.knowledge

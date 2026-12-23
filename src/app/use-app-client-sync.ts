@@ -57,6 +57,7 @@ export function createAppClientSync(state: DroneAppState) {
     if (disposed) return;
     const wasReady = state.connectionState() === "connected";
     state.connectionState.set("disconnected");
+    memoryProposalsSeq += 1;
     state.trustRequests.set([]);
     if (!state.backendIssue()) state.backendIssue.set(classifyFailure(reason, wasReady));
     if (retryTimer !== undefined) return;
@@ -174,12 +175,15 @@ export function createAppClientSync(state: DroneAppState) {
   const refreshMemoryProposals = (activeClient: DroneClient) => {
     if (!activeClient.memory) return Promise.resolve();
     const seq = ++memoryProposalsSeq;
-    return refreshIfCurrent(
-      activeClient,
-      () => activeClient.memory!.listProposals(),
-      (list) => state.memoryProposals.set(list),
-      () => seq === memoryProposalsSeq,
-    );
+    const route = state.route();
+    const sid = route === "knowledge" ? undefined : (inspectorSessionId()?.trim() || undefined);
+    const cwd = state.activeCwd().trim() || undefined;
+    const filter = sid || cwd ? { ...(sid ? { sessionId: sid } : {}), ...(cwd ? { projectCwd: cwd } : {}) } : undefined;
+    const isCtxMatch = () => {
+      const r = state.route();
+      return seq === memoryProposalsSeq && state.connectionState() === "connected" && r === route && (r === "knowledge" ? undefined : (inspectorSessionId()?.trim() || undefined)) === sid && (state.activeCwd().trim() || undefined) === cwd;
+    };
+    return refreshIfCurrent(activeClient, () => activeClient.memory!.listProposals(filter), (list) => state.memoryProposals.set(list), isCtxMatch);
   };
 
   const handleClientEvent = (activeClient: DroneClient, event: DroneEvent) => {
@@ -326,6 +330,7 @@ export function createAppClientSync(state: DroneAppState) {
         },
         refreshWorkspaceFiles,
         refreshSessionContext,
+        refreshMemoryProposals,
       });
     } catch (err) {
       if (seq !== connectSeq) return;

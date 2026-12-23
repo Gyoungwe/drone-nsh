@@ -2,8 +2,8 @@ import { SystemOs } from "drone-host-nshm";
 import { effect, Image, signal, Text, View } from "nsh";
 import { language } from "../i18n";
 import { MetaTag, V2Button } from "../primitives";
-import { decodeFileUri } from "../screens/conversation/attachment-format";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { isAbsoluteOrTildeLocalPath, unwrapLocalFileUri } from "./artifact-path-resolver";
 
 const SAFE_RASTER_DATA_IMAGE_RE =
   /^data:image\/(?:png|jpeg|jpg|webp|gif|bmp|x-icon);base64,[A-Za-z0-9+/=]+$/i;
@@ -11,11 +11,7 @@ const SAFE_NATIVE_DATA_IMAGE_RE =
   /^data:image\/(?:png|jpeg|jpg|webp|gif|bmp|x-icon|svg\+xml);base64,[A-Za-z0-9+/=]+$/i;
 
 export function isAbsoluteLocalPath(path: string): boolean {
-  return (
-    /^(?:\/(?!\/)|[A-Za-z]:[\\/])/.test(path) &&
-    !/[\u0000-\u001f\u007f]/.test(path) &&
-    !path.split(/[\\/]/).includes("..")
-  );
+  return isAbsoluteOrTildeLocalPath(path);
 }
 
 export function toFileImageSrc(path: string): string {
@@ -49,10 +45,11 @@ export async function resolveLocalImageSrc(
     }
     return { src: null, error: "Unsupported image data URI" };
   }
-  const decoded = decodeFileUri(trimmed);
-  if (!decoded || !isAbsoluteLocalPath(decoded)) {
+  const unwrapped = unwrapLocalFileUri(trimmed);
+  if (!unwrapped.ok || !isAbsoluteLocalPath(unwrapped.path)) {
     return { src: null, error: "Invalid image path" };
   }
+  const decoded = unwrapped.path;
   if (typeof reader?.readImageDataUrl === "function") {
     try {
       const dataUrl = await reader.readImageDataUrl(decoded);

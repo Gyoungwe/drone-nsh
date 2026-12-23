@@ -258,6 +258,7 @@ export function WorkbenchShell(props: WorkbenchShellProps) {
       showLegacyMemory={props.showLegacyMemory} memoryItems={props.memoryItems} onSaveMemory={props.onSaveMemory}
       noteContext={props.noteContext} knowledgeDiffText={props.knowledgeDiffText}
       memoryProposals={props.memoryProposals} onResolveMemoryProposal={props.onResolveMemoryProposal}
+      sessionAcceptedIds={props.sessionAcceptedIds} recentAcceptedMemories={props.recentAcceptedMemories} recentAcceptedScope={props.recentAcceptedScope} onRecentAcceptedScopeChange={props.onRecentAcceptedScopeChange}
       knowledgeProposals={props.knowledgeProposals} defaultPreviewProposalId={props.defaultPreviewProposalId}
       onPreviewKnowledgeProposal={props.onPreviewKnowledgeProposal} onResolveKnowledgeProposal={props.onResolveKnowledgeProposal}
       proposalError={props.proposalError} onClearProposalError={props.onClearProposalError}
