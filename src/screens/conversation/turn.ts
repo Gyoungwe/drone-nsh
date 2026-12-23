@@ -5,6 +5,7 @@ import type {
   ProcessTraceStep,
   SubagentHandoffSnapshot,
 } from "../../client";
+import { upsertSubBotReceipt } from "./receipt-reducer";
 
 export function phase(steps: readonly ProcessTraceStep[]) {
   if (steps.some((s) => s.status === "error")) return "error";
@@ -48,8 +49,15 @@ export function recentSteps(h: SubagentHandoffSnapshot | null) {
 
 type Stage = Extract<DroneEvent, { type: "tool_stage" }>;
 export function upsertTrace(rows: readonly ChatMessage[], event: Stage): readonly ChatMessage[] {
-  const existing = event.handoff && rows.find(m => m.subagentHandoff?.childSessionId === event.handoff?.childSessionId);
-  const id = existing?.id ?? event.messageId;
+  const hasSteps = Boolean(event.steps && event.steps.length > 0);
+  if (event.handoff && !hasSteps) {
+    return upsertSubBotReceipt(rows, {
+      sessionId: event.sessionId,
+      handoff: event.handoff,
+      messageId: event.messageId,
+    });
+  }
+  const id = event.messageId;
   if (!id) return rows;
   const next = rows.slice();
   const index = next.findIndex((m) => m.id === id);
@@ -65,87 +73,27 @@ export function upsertTrace(rows: readonly ChatMessage[], event: Stage): readonl
       steps.push(step);
     }
   }
-  const child = event.handoff;
-  const previous = old.subagentHandoff;
-  const same = previous && child && previous.childSessionId === child.childSessionId;
-  if (same && child.revision !== undefined && previous.revision !== undefined && child.revision < previous.revision) return rows;
-  const handoff =
-    child && same
-      ? {
-          ...previous,
-          ...child,
-          roleName: child.roleName || previous.roleName,
-          task: child.task || previous.task,
-          currentStep:
-            child.status !== "running"
-              ? undefined
-              : child.currentStep !== undefined
-                ? child.currentStep
-                : previous.currentStep,
-          startedAt: child.startedAt ?? previous.startedAt,
-          summary: child.summary || previous.summary,
-          revision: child.revision ?? previous.revision,
-          childMessages: previous.childMessages,
-          stepCount: child.stepCount || previous.stepCount,
-        }
-      : child;
-  if (child && previous && !same)
-    next.push({ ...old, id: id + "-" + previous.childSessionId, content: "", processSteps: [] });
   next[index < 0 ? next.length : index] = {
     ...old,
     processSteps: steps,
-    subagentHandoff: handoff ?? previous,
   };
+  if (event.handoff) {
+    return upsertSubBotReceipt(next, {
+      sessionId: event.sessionId,
+      handoff: event.handoff,
+      messageId: event.messageId,
+    });
+  }
   return next;
 }
 
 type HandoffEvent = Extract<DroneEvent, { type: "subagent_handoff" }>;
 export function upsertHandoff(rows: readonly ChatMessage[], event: HandoffEvent): readonly ChatMessage[] {
-  const child = event.handoff;
-  if (!child?.childSessionId) return rows;
-  const existingIdx = rows.findIndex(
-    (m) =>
-      m.subagentHandoff?.childSessionId === child.childSessionId ||
-      (event.messageId !== undefined && m.id === event.messageId),
-  );
-  const next = rows.slice();
-  if (existingIdx >= 0) {
-    const old = next[existingIdx]!;
-    const previous = old.subagentHandoff;
-    const same = previous && previous.childSessionId === child.childSessionId;
-    if (same && child.revision !== undefined && previous.revision !== undefined && child.revision < previous.revision) {
-      return rows;
-    }
-    const merged: SubagentHandoffSnapshot = same
-      ? {
-          ...previous,
-          ...child,
-          roleName: child.roleName || previous.roleName,
-          task: child.task || previous.task,
-          currentStep:
-            child.status !== "running"
-              ? undefined
-              : child.currentStep !== undefined
-                ? child.currentStep
-                : previous.currentStep,
-          startedAt: child.startedAt ?? previous.startedAt,
-          summary: child.summary || previous.summary,
-          revision: child.revision ?? previous.revision,
-          childMessages: child.childMessages?.length ? child.childMessages : previous.childMessages,
-          stepCount: child.stepCount || previous.stepCount,
-        }
-      : child;
-    next[existingIdx] = { ...old, subagentHandoff: merged };
-    return next;
-  }
-  next.push({
-    id: event.messageId ?? `subagent-${child.childSessionId}`,
-    role: "assistant",
-    content: "",
-    createdAt: child.startedAt ?? Date.now(),
-    subagentHandoff: child,
+  return upsertSubBotReceipt(rows, {
+    sessionId: event.sessionId,
+    handoff: event.handoff,
+    messageId: event.messageId,
   });
-  return next;
 }
 
 export function childEvent(h: SubagentHandoffSnapshot, event: DroneEvent): SubagentHandoffSnapshot {

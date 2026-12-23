@@ -85,6 +85,7 @@ export function createConversationState(props: ConversationScreenProps) {
     },
     stageStartedAt: null as number | null,
     pendingConnectStage: false,
+    lastSentPrompt: null as { text: string; attachments: readonly AttachmentChipItem[] } | null,
     suppressAutoDequeue: false,
     streamTerminated: false,
     terminatedMessageId: null as string | null,

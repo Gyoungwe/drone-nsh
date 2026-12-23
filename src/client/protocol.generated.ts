@@ -94,6 +94,8 @@ export interface SessionSummary {
 	updatedAt: number;
 	messageCount: number;
 	running: boolean;
+	runStartedAt?: number;
+	activeRunId?: string;
 	archived?: boolean;
 }
 
@@ -110,7 +112,37 @@ export interface ProcessTraceStep {
 	readonly status: "running" | "done" | "error";
 }
 
+export interface SubBotReceiptArtifact {
+	readonly path: string;
+	readonly kind?: string;
+	readonly summary?: string;
+}
+
+export interface SubBotReceipt {
+	readonly receiptKey: string;
+	readonly parentSessionId: string;
+	readonly runId: string;
+	readonly handoffId?: string;
+	readonly dispatchId?: string;
+	readonly parentMessageId?: string;
+	readonly childSessionId: string;
+	readonly botId: string;
+	readonly botDisplayName: string;
+	readonly revision: number;
+	readonly createdAt: number;
+	readonly outcome: "succeeded" | "failed" | "blocked" | "cancelled";
+	readonly verdict?: string;
+	readonly subject?: string;
+	readonly summary: string;
+	readonly body?: string;
+	readonly artifacts: readonly SubBotReceiptArtifact[];
+	readonly isUnreported: boolean;
+	readonly verification: "signed" | "unverified";
+}
+
 export interface SubagentHandoffSnapshot {
+	receipt?: SubBotReceipt;
+	runId?: string;
 	task?: string;
 	roleName?: string;
 	currentStep?: string;
@@ -738,6 +770,8 @@ export type DroneEvent =
 	| { type: "context_evaporated"; sessionId: string; count: number }
 	| {
 			type: "stream_delta";
+			runStartedAt?: number;
+			activeRunId?: string;
 			sessionId: string;
 			messageId: string;
 			delta: string;
@@ -746,6 +780,8 @@ export type DroneEvent =
 	  }
 	| {
 			type: "tool_stage";
+			runStartedAt?: number;
+			activeRunId?: string;
 			sessionId: string;
 			stage: string;
 			phase: "running" | "done" | "error";
@@ -759,7 +795,13 @@ export type DroneEvent =
 	| { type: "connection_state"; state: ConnectionState; detail?: string }
 	| { type: "access_mode"; mode: MobileAccessMode }
 	| { type: "local_laya_progress"; status: LocalLayaStatusView }
-	| { type: "subagent_handoff"; sessionId: string; handoff: SubagentHandoffSnapshot }
+	| {
+			type: "subagent_handoff";
+			runStartedAt?: number;
+			activeRunId?: string;
+			sessionId: string;
+			handoff: SubagentHandoffSnapshot;
+	  }
 	| {
 			readonly type: "auth_changed";
 			readonly provider?: string;

@@ -54,6 +54,9 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
       contextUsage.set(applyHistoryTokenDelta(contextUsage(), addedTokens));
 
       if (flushed.done || rt.streamTerminated) {
+        if (flushed.done && !rt.streamTerminated) {
+          rt.lastSentPrompt = null;
+        }
         if (rt.streamTerminated && rt.terminatedMessageId === null && flushed.messageId) {
           rt.terminatedMessageId = flushed.messageId;
         }
@@ -119,6 +122,7 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
     rt.terminatedMessageId = null;
     rt.stageStartedAt = Date.now();
     rt.pendingConnectStage = true;
+    rt.lastSentPrompt = { text, attachments: attached };
     const connectLabel = isAntigravityModel(activeModelRef)
       ? ct("conv.stageStartingAntigravity")
       : ct("conv.stageConnectingModel");
@@ -185,8 +189,8 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
       }
       const current = messages();
       const exists = rt.index.read(current).positions.has(messageId);
-      if (!exists) {
-        batch(() => {
+      batch(() => {
+        if (!exists) {
           messages.set(
             rt.index.append(current, {
               id: messageId,
@@ -197,9 +201,9 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
               createdAt: Date.now(),
             }),
           );
-          streamingMessageId.set(messageId);
-        });
-      }
+        }
+        streamingMessageId.set(messageId);
+      });
     } catch (err) {
       if (
         props.sessionId !== targetSessionId ||

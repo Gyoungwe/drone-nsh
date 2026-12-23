@@ -8,6 +8,11 @@ import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { createProcessHeaderLayout, headerBadges, ProcessHeader } from "./ProcessHeader";
 import { BadgeStrip, domainDisplayName, routeName } from "./RouteBadges";
 import { sourceLabel, Sources } from "./Sources";
+import {
+  activeProcessStageKey,
+  createElapsedTicker,
+  formatRunningHeartbeat,
+} from "./stage-heartbeat";
 import { ct } from "./strings";
 import { phase, traceSummary } from "./turn";
 
@@ -177,7 +182,16 @@ export function MessageProcessCard(props: MessageProcessCardProps) {
   const showFullBadges = computed(
     () => resolvedHeader().hiddenCount > 0 || resolvedHeader().hasTruncatedVisible,
   );
-  const summary = computed(() => buildProcessSummary(props.steps, props.composing));
+  const heartbeatActive = () => props.isRunning || props.composing;
+  const elapsedSec = createElapsedTicker(
+    heartbeatActive,
+    () => activeProcessStageKey(props.steps, props.composing),
+  );
+  const summary = computed(() =>
+    heartbeatActive()
+      ? formatRunningHeartbeat(props.steps, props.composing, elapsedSec(), language() === "zh")
+      : buildProcessSummary(props.steps, props.composing),
+  );
   const triggerLabel = computed(() => {
     const route = routeName(props.bot, props.childBot, language() === "zh");
     return [route, summary()].filter(Boolean).join(" · ");

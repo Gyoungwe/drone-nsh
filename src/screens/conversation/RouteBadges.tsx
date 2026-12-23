@@ -56,6 +56,11 @@ const domains = new Map<string, [InsectId, string, string]>([
   ["drug-discovery", ["mantis", "药物研发", "Drug Discovery"]],
   ["clinical-epidemiology", ["dragonfly", "临床流病", "Clinical Epi"]],
   ["lab-protocols", ["ant", "实验方案", "Lab Protocols"]],
+  ["lab-engineering", ["ant", "实验平台与工程", "Lab Engineering"]],
+  ["chem-protein-drug", ["mantis", "蛋白、化学与药物", "Chem, Protein & Drug"]],
+  ["imaging-medical", ["dragonfly", "影像与医学", "Imaging & Medical"]],
+  ["physics-geo-materials", ["beetle", "物理、地理与材料", "Physics, Geo & Materials"]],
+  ["external-apps", ["ant", "外部应用与 MCP", "External Apps & MCP"]],
 ]);
 
 export function domainDisplayName(domainId: string, zh = language() === "zh"): string | null {
