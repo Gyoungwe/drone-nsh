@@ -304,7 +304,7 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
                   onChange={() => setRecentScope("session")} focusVisibleStyle={focusRingStyle({ offset: 1 })}
                   style={scopePillStyle(recentScope() === "session")}
                 >
-                  <Text style={{ fontSize: 10, fontWeight: recentScope() === "session" ? "600" : "500", color: recentScope() === "session" ? palette().ink : palette().inkMuted }}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: recentScope() === "session" ? "600" : "500", color: recentScope() === "session" ? palette().ink : palette().inkMuted }}>
                     {zh() ? "本会话" : "Session"}
                   </Text>
                 </Toggle>
@@ -314,7 +314,7 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
                     onChange={() => setRecentScope("project")} focusVisibleStyle={focusRingStyle({ offset: 1 })}
                     style={scopePillStyle(recentScope() === "project")}
                   >
-                    <Text style={{ fontSize: 10, fontWeight: recentScope() === "project" ? "600" : "500", color: recentScope() === "project" ? palette().ink : palette().inkMuted }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: recentScope() === "project" ? "600" : "500", color: recentScope() === "project" ? palette().ink : palette().inkMuted }}>
                       {zh() ? "本项目" : "Project"}
                     </Text>
                   </Toggle>
@@ -327,7 +327,7 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
               else={
                 <Text
                   testID="inspector-recent-accepted-empty"
-                  style={{ fontSize: 11, lineHeight: 16, color: palette().inkSubtle, paddingVertical: 4 }}
+                  style={{ fontSize: TYPOGRAPHY.fontSize.dense, lineHeight: 16, color: palette().inkSubtle, paddingVertical: 4 }}
                 >
                   {recentScope() === "project"
                     ? (zh() ? "本项目暂无近期采纳记忆" : "No recently accepted memories in this project.")
@@ -373,7 +373,7 @@ export function InspectorMemoryProposalsSection(props: InspectorMemoryProposalsS
                       <If when={Boolean(mem().content)}>
                         <Text
                           style={{
-                            fontSize: 11,
+                            fontSize: TYPOGRAPHY.fontSize.dense,
                             lineHeight: 16,
                             color: palette().inkMuted,
                             numberOfLines: 2,

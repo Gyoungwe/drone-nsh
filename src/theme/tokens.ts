@@ -17,6 +17,8 @@ export const RADIUS = {
   pill: 999,
   /** Read-only metadata & wiki-link tags (`MetaTag`). */
   tag: 6,
+  /** Micro swatches, heatmap cells & thin selection indicator bars. */
+  swatch: 2,
   /** Zero-box indicators & underline tabs. */
   none: 0,
 } as const;

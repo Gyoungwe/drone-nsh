@@ -114,7 +114,7 @@ export function ScheduleRemindersPane(props: ScheduleRemindersPaneProps) {
       {/* Header */}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
             {zh() ? "提醒事项" : "Reminders"}
           </Text>
           <MetaTag>{String(openCount())}</MetaTag>
@@ -169,7 +169,7 @@ export function ScheduleRemindersPane(props: ScheduleRemindersPaneProps) {
       <If when={filtered().length === 0}>
         <Text
           testID="reminders-empty"
-          style={{ fontSize: 12, color: palette().inkSubtle, paddingVertical: 8 }}
+          style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, paddingVertical: 8 }}
         >
           {filter() === "completed"
             ? zh()
@@ -215,7 +215,7 @@ export function ScheduleRemindersPane(props: ScheduleRemindersPaneProps) {
                 }}
               >
                 <If when={item().completed}>
-                  <Text style={{ fontSize: 10, fontWeight: "700", color: palette().ok }}>✓</Text>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "700", color: palette().ok }}>✓</Text>
                 </If>
               </View>
 
@@ -227,7 +227,7 @@ export function ScheduleRemindersPane(props: ScheduleRemindersPaneProps) {
               >
                 <Text
                   style={{
-                    fontSize: 12,
+                    fontSize: TYPOGRAPHY.fontSize.xs,
                     fontWeight: "600",
                     color: item().completed ? palette().inkSubtle : palette().ink,
                     numberOfLines: 2,
@@ -239,7 +239,7 @@ export function ScheduleRemindersPane(props: ScheduleRemindersPaneProps) {
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <Text
                     style={{
-                      fontSize: 11,
+                      fontSize: TYPOGRAPHY.fontSize.dense,
                       color: palette().inkSubtle,
                       fontVariant: [...TYPOGRAPHY.tabularNums],
                     }}

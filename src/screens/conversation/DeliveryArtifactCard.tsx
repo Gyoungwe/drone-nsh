@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import type { DeliverableKind } from "../../client/protocol.generated";
 import { language } from "../../i18n";
 import { ContextMenu, UiIcon, type ContextMenuItemSpec } from "../../primitives";
-import { palette, RADIUS, surfaceProps, type SemanticChipTone } from "../../theme";
+import { palette, RADIUS, surfaceProps, TYPOGRAPHY, type SemanticChipTone } from "../../theme";
 import { openLocalAttachment } from "./files";
 import {
   beautifyDeliverableTitle,
@@ -186,7 +186,7 @@ export function DeliveryArtifactCard(props: DeliveryArtifactCardProps) {
                     style={{
                       ...surfaceProps("card"),
                       width: "100%",
-                      borderRadius: 12,
+                      borderRadius: RADIUS.avatar,
                       borderWidth: 1,
                       borderColor: palette().border,
                       paddingHorizontal: 12,
@@ -227,7 +227,7 @@ export function DeliveryArtifactCard(props: DeliveryArtifactCardProps) {
                       <Text
                         testID={`delivery-card-title-${item().id}`}
                         style={{
-                          fontSize: 13.5,
+                          fontSize: TYPOGRAPHY.fontSize.sm,
                           fontWeight: "600",
                           color: palette().ink,
                           numberOfLines: 1,
@@ -239,7 +239,7 @@ export function DeliveryArtifactCard(props: DeliveryArtifactCardProps) {
                       <Text
                         testID={`delivery-card-subtitle-${item().id}`}
                         style={{
-                          fontSize: 11.5,
+                          fontSize: TYPOGRAPHY.fontSize.xs,
                           color: palette().inkSubtle,
                           numberOfLines: 1,
                           textOverflow: "ellipsis",
@@ -267,7 +267,7 @@ export function DeliveryArtifactCard(props: DeliveryArtifactCardProps) {
             }}
             hoverStyle={{ backgroundColor: palette().surfaceSubtle }}
           >
-            <Text style={{ fontSize: 11.5, color: palette().inkMuted }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
               {isExpanded()
                 ? zh()
                   ? "收起 ▴"

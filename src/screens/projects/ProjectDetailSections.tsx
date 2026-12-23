@@ -244,7 +244,7 @@ export function ProjectDetailSections(props: ProjectDetailSectionsProps) {
                     flexShrink: 0,
                   }}
                 >
-                  <Text style={{ fontSize: 11, color: palette().primaryForeground }}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().primaryForeground }}>
                     {goal().done ? "✓" : ""}
                   </Text>
                 </Button>

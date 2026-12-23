@@ -140,7 +140,7 @@ export function WideTable(props: WideTableProps) {
           pointerEvents: enabled() ? "auto" : "none",
         }}
       >
-        <Text style={{ color: palette().inkMuted, fontSize: 16, lineHeight: 16 }}>
+        <Text style={{ color: palette().inkMuted, fontSize: TYPOGRAPHY.fontSize.lg, lineHeight: 16 }}>
           {isLeft ? "‹" : "›"}
         </Text>
       </View>
@@ -208,7 +208,7 @@ export function WideTable(props: WideTableProps) {
             },
             codeBlockCode: {
               fontFamily: EDITORIAL_MONO_FONT,
-              fontSize: 12,
+              fontSize: TYPOGRAPHY.fontSize.xs,
               lineHeight: 19,
               color: palette().ink,
               fontVariant: [...TYPOGRAPHY.tabularNums],
@@ -282,7 +282,7 @@ export function WideTable(props: WideTableProps) {
                             renderCustom={props.body.renderCustom}
                             styles={{
                               paragraph: {
-                                fontSize: 13,
+                                fontSize: TYPOGRAPHY.fontSize.sm,
                                 lineHeight: 20,
                                 color: palette().ink,
                                 fontWeight: r() > 0 ? "400" : "600",
@@ -332,7 +332,7 @@ export function WideTable(props: WideTableProps) {
               testID="table-track"
               accessibilityLabel={label("横向滚动条", "Horizontal scrollbar")}
               style={{ flex: 1, height: 22, justifyContent: "center" }}
-              focusVisibleStyle={{ backgroundColor: palette().surfaceHover, borderRadius: 4 }}
+              focusVisibleStyle={{ backgroundColor: palette().surfaceHover, borderRadius: RADIUS.tag }}
               onLayout={(e) => track.set(e.bounds.size.width)}
               onPressDown={(e) => {
                 const dx = e.position.x - state().start;
@@ -347,7 +347,7 @@ export function WideTable(props: WideTableProps) {
               <View
                 style={{
                   height: 5,
-                  borderRadius: 3,
+                  borderRadius: RADIUS.swatch,
                   backgroundColor: palette().border,
                   pointerEvents: "none",
                 }}
@@ -356,7 +356,7 @@ export function WideTable(props: WideTableProps) {
                   testID="table-thumb"
                   style={{
                     height: 5,
-                    borderRadius: 3,
+                    borderRadius: RADIUS.swatch,
                     width: state().thumb,
                     marginLeft: state().start,
                     backgroundColor: palette().inkSubtle,

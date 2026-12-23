@@ -67,7 +67,7 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
       {/* 7-day header strip */}
       <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: palette().border, backgroundColor: palette().surfaceSubtle }}>
         <View style={{ width: 48, paddingVertical: 8, alignItems: "center", justifyContent: "center" }}>
-          <Text style={{ fontSize: 10, color: palette().inkSubtle }}>{zh() ? "全天" : "All"}</Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>{zh() ? "全天" : "All"}</Text>
         </View>
         <Each of={props.days} key={(d) => formatLocalDateKey(d)}>
           {(day) => {
@@ -85,7 +85,7 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
                 style={{ flex: 1, minWidth: 0, borderLeftWidth: 1, borderLeftColor: palette().border, paddingVertical: 8, paddingHorizontal: 6, alignItems: "center", gap: 3 }}
               >
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                  <Text style={{ fontSize: 11, fontWeight: "500", color: isToday() ? palette().accent : isWeekend() ? palette().inkSubtle : palette().inkMuted }}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "500", color: isToday() ? palette().accent : isWeekend() ? palette().inkSubtle : palette().inkMuted }}>
                     {zh() ? WEEKDAYS_ZH[day().getDay()] : WEEKDAYS_EN[day().getDay()]}
                   </Text>
                   <If when={info().badge !== null}>
@@ -93,21 +93,21 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
                       testID={`week-day-badge-${dateKey()}`}
                       style={{ paddingHorizontal: 4, paddingVertical: 1, borderRadius: RADIUS.tag, backgroundColor: info().badge === "rest" ? palette().okSurface : palette().warnSurface }}
                     >
-                      <Text style={{ fontSize: 10, fontWeight: "600", color: info().badge === "rest" ? palette().ok : palette().warn }}>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: info().badge === "rest" ? palette().ok : palette().warn }}>
                         {info().badge === "rest" ? "休" : "班"}
                       </Text>
                     </View>
                   </If>
                 </View>
                 <View style={{ width: 26, height: 26, borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center", backgroundColor: isToday() ? palette().accent : "transparent" }}>
-                  <Text style={{ fontSize: 14, fontWeight: isToday() ? "700" : "600", color: isToday() ? palette().primaryForeground : palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: isToday() ? "700" : "600", color: isToday() ? palette().primaryForeground : palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                     {day().getDate()}
                   </Text>
                 </View>
                 <If when={Boolean(info().secondaryLabel)}>
                   <Text
                     testID={`week-day-sub-${dateKey()}`}
-                    style={{ fontSize: 10, color: info().holidayName ? palette().ok : info().solarTerm ? palette().accent : palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}
+                    style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: info().holidayName ? palette().ok : info().solarTerm ? palette().accent : palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}
                   >
                     {info().secondaryLabel}
                   </Text>
@@ -122,7 +122,7 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
       <If when={hasAnyAllDay()}>
         <View testID="week-allday-strip" style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: palette().borderStrong, backgroundColor: palette().canvas }}>
           <View style={{ width: 48, paddingVertical: 6, alignItems: "center", justifyContent: "center" }}>
-            <Text style={{ fontSize: 10, color: palette().inkSubtle }}>{zh() ? "事项" : "Day"}</Text>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>{zh() ? "事项" : "Day"}</Text>
           </View>
           <Each of={props.days} key={(d) => `allday-${formatLocalDateKey(d)}`}>
             {(day) => (
@@ -135,7 +135,7 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
                       onPress={() => props.onOpenCalendarItem(ev())}
                       style={{ paddingHorizontal: 6, paddingVertical: 3, borderRadius: RADIUS.tag, backgroundColor: palette().infoSurface, borderLeftWidth: 2, borderLeftColor: palette().info }}
                     >
-                      <Text style={{ fontSize: 11, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>{ev().title}</Text>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>{ev().title}</Text>
                     </View>
                   )}
                 </Each>
@@ -147,7 +147,7 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
                       onPress={() => props.onOpenCalendarItem(rem())}
                       style={{ paddingHorizontal: 6, paddingVertical: 3, borderRadius: RADIUS.tag, backgroundColor: rem().completed ? palette().surfaceSubtle : palette().warnSurface, opacity: rem().completed ? 0.6 : 1 }}
                     >
-                      <Text style={{ fontSize: 11, color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                         {`${rem().completed ? "✓" : "○"} ${rem().title}`}
                       </Text>
                     </View>
@@ -164,7 +164,7 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
         {(hour) => (
           <View style={{ flexDirection: "row", borderTopWidth: hour() === WEEK_HOURS[0] ? 0 : 1, borderTopColor: palette().border, minHeight: 36 }}>
             <View style={{ width: 48, paddingTop: 4, paddingRight: 6, alignItems: "flex-end", backgroundColor: palette().surfaceSubtle }}>
-              <Text style={{ fontSize: 10, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                 {`${pad2(hour())}:00`}
               </Text>
             </View>
@@ -204,10 +204,10 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
                           onPress={() => props.onOpenCalendarItem(ev())}
                           style={{ paddingHorizontal: 5, paddingVertical: 3, borderRadius: RADIUS.tag, backgroundColor: palette().infoSurface, borderLeftWidth: 2, borderLeftColor: palette().info, gap: 1 }}
                         >
-                          <Text style={{ fontSize: 10, fontWeight: "600", color: palette().info, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().info, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                             {`${formatHourMinute(ev().startAt)}–${formatHourMinute(ev().endAt)}`}
                           </Text>
-                          <Text style={{ fontSize: 11, fontWeight: "600", color: palette().ink, numberOfLines: 2, textOverflow: "ellipsis" }}>
+                          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().ink, numberOfLines: 2, textOverflow: "ellipsis" }}>
                             {ev().title}
                           </Text>
                         </View>
@@ -235,11 +235,11 @@ export function ScheduleWeekGrid(props: ScheduleWeekGridProps) {
                           >
                             <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                               <View style={{ width: 6, height: 6, borderRadius: RADIUS.pill, backgroundColor: insect().fill, borderWidth: 1, borderColor: insect().stroke }} />
-                              <Text style={{ fontSize: 10, fontWeight: "600", color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                                 {eventTime(entry(), day())}
                               </Text>
                             </View>
-                            <Text style={{ fontSize: 11, color: palette().ink, numberOfLines: 2, textOverflow: "ellipsis" }}>
+                            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().ink, numberOfLines: 2, textOverflow: "ellipsis" }}>
                               {entry().title}
                             </Text>
                           </View>

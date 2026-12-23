@@ -36,7 +36,7 @@ export function ArtifactCommentSelectionBar(props: ArtifactCommentSelectionBarPr
           borderWidth: 1, borderColor: palette().borderStrong, backgroundColor: palette().popover,
         }}
       >
-        <Text style={{ flex: 1, fontSize: 11, color: palette().inkMuted, numberOfLines: 1, textOverflow: "ellipsis" }}>
+        <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted, numberOfLines: 1, textOverflow: "ellipsis" }}>
           {excerpt()}
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
@@ -132,7 +132,7 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
               {zh() ? `产物批注 (${activeList().length})` : `Comments (${activeList().length})`}
             </Text>
             <If when={Boolean(props.loading)}>
-              <Text style={{ fontSize: 10, color: palette().inkSubtle }}>{zh() ? "同步中…" : "Syncing…"}</Text>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>{zh() ? "同步中…" : "Syncing…"}</Text>
             </If>
           </View>
           <If when={draftList().length > 0}>
@@ -156,7 +156,7 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
               </V2Button>
             </View>
             <If when={Boolean(composerAnchor()?.exact?.trim())}>
-              <Text style={{ fontSize: 11, color: palette().inkSubtle, fontFamily: "monospace", numberOfLines: 2, textOverflow: "ellipsis" }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontFamily: "monospace", numberOfLines: 2, textOverflow: "ellipsis" }}>
                 {`“${composerAnchor()!.exact!.trim()}”`}
               </Text>
             </If>
@@ -213,7 +213,7 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
                       </View>
                     </View>
                     <If when={Boolean(item().anchor.exact?.trim())}>
-                      <Text style={{ fontSize: 10, color: palette().inkSubtle, fontFamily: "monospace", numberOfLines: 1, textOverflow: "ellipsis" }}>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontFamily: "monospace", numberOfLines: 1, textOverflow: "ellipsis" }}>
                         {`“${item().anchor.exact!.trim().replace(/\s+/g, " ")}”`}
                       </Text>
                     </If>
@@ -247,9 +247,9 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
                         <V2Button testID={`artifact-comment-outdated-delete-${item().id}`} variant="ghost" size="xs" onPress={() => void props.onDeleteComment(item().id)}>{zh() ? "删除" : "Delete"}</V2Button>
                       </View>
                       <If when={Boolean(item().anchor.exact?.trim())}>
-                        <Text style={{ fontSize: 10, color: palette().inkSubtle, fontFamily: "monospace" }}>{`“${item().anchor.exact!.trim()}”`}</Text>
+                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontFamily: "monospace" }}>{`“${item().anchor.exact!.trim()}”`}</Text>
                       </If>
-                      <Text style={{ fontSize: 12, color: palette().inkMuted, lineHeight: 16 }}>{item().body}</Text>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, lineHeight: 16 }}>{item().body}</Text>
                     </View>
                   )}
                 </Each>

@@ -93,7 +93,7 @@ export function ResourceIndexRow(props: ResourceIndexRowProps) {
             top: 8,
             bottom: 8,
             width: 2.5,
-            borderRadius: 2,
+            borderRadius: RADIUS.swatch,
             backgroundColor: palette().accent,
           }}
         />

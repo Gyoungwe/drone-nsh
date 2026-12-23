@@ -91,7 +91,7 @@ export function ScheduleMonthGrid(props: ScheduleMonthGridProps) {
             <Text
               style={{
                 flex: 1,
-                fontSize: 11,
+                fontSize: TYPOGRAPHY.fontSize.dense,
                 fontWeight: "600",
                 color: palette().inkMuted,
                 textAlign: "center",
@@ -162,7 +162,7 @@ export function ScheduleMonthGrid(props: ScheduleMonthGridProps) {
                         >
                           <Text
                             style={{
-                              fontSize: 12,
+                              fontSize: TYPOGRAPHY.fontSize.xs,
                               fontWeight: isToday() ? "700" : "600",
                               color: isToday() ? palette().primaryForeground : palette().ink,
                               fontVariant: [...TYPOGRAPHY.tabularNums],
@@ -174,7 +174,7 @@ export function ScheduleMonthGrid(props: ScheduleMonthGridProps) {
                         <If when={Boolean(info().secondaryLabel)}>
                           <Text
                             style={{
-                              fontSize: 10,
+                              fontSize: TYPOGRAPHY.fontSize.dense,
                               color: info().holidayName ? palette().ok : palette().inkSubtle,
                               numberOfLines: 1,
                               textOverflow: "ellipsis",
@@ -197,7 +197,7 @@ export function ScheduleMonthGrid(props: ScheduleMonthGridProps) {
                         >
                           <Text
                             style={{
-                              fontSize: 10,
+                              fontSize: TYPOGRAPHY.fontSize.dense,
                               fontWeight: "600",
                               color: info().badge === "rest" ? palette().ok : palette().warn,
                             }}
@@ -243,7 +243,7 @@ export function ScheduleMonthGrid(props: ScheduleMonthGridProps) {
                         >
                           <Text
                             style={{
-                              fontSize: 10,
+                              fontSize: TYPOGRAPHY.fontSize.dense,
                               color: palette().ink,
                               numberOfLines: 1,
                               textOverflow: "ellipsis",
@@ -256,7 +256,7 @@ export function ScheduleMonthGrid(props: ScheduleMonthGridProps) {
                     </Each>
 
                     <If when={overflowCount() > 0}>
-                      <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
                         {zh() ? `还有 ${overflowCount()} 项` : `+${overflowCount()} more`}
                       </Text>
                     </If>

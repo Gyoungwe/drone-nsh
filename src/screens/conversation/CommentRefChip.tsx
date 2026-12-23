@@ -9,7 +9,7 @@ import type { ArtifactCommentRef } from "../../client";
 import { language } from "../../i18n";
 import { popupEnd, popupStart, popupTransition } from "../../motion/popup";
 import { MetaTag, V2Button } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { popupPaper } from "../../theme/overlay";
 
 export interface CommentRefChipProps {
@@ -69,7 +69,7 @@ export function CommentRefChip(props: CommentRefChipProps) {
         >
           <View testID="composer-comment-ref-popover" style={{ gap: 8 }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-              <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>
                 {zh()
                   ? `待发送批注引用 (${props.refs.length})`
                   : `Attached comments (${props.refs.length})`}
@@ -107,7 +107,7 @@ export function CommentRefChip(props: CommentRefChipProps) {
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flex: 1, minWidth: 0 }}>
                         <Text
                           style={{
-                            fontSize: 11,
+                            fontSize: TYPOGRAPHY.fontSize.dense,
                             fontWeight: "600",
                             color: palette().ink,
                             numberOfLines: 1,
@@ -154,7 +154,7 @@ export function CommentRefChip(props: CommentRefChipProps) {
                     <If when={Boolean(item().anchor.exact?.trim())}>
                       <Text
                         style={{
-                          fontSize: 10,
+                          fontSize: TYPOGRAPHY.fontSize.dense,
                           color: palette().inkSubtle,
                           fontFamily: "monospace",
                           numberOfLines: 1,
@@ -164,7 +164,7 @@ export function CommentRefChip(props: CommentRefChipProps) {
                         {`“${item().anchor.exact!.trim().replace(/\s+/g, " ")}”`}
                       </Text>
                     </If>
-                    <Text style={{ fontSize: 12, color: palette().ink, lineHeight: 17 }}>
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink, lineHeight: 17 }}>
                       {item().body}
                     </Text>
                   </View>
@@ -253,7 +253,7 @@ export function MessageCommentRefsStrip(props: MessageCommentRefsStripProps) {
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flex: 1, minWidth: 0 }}>
-                      <Text style={{ fontSize: 11, fontWeight: "600", color: palette().ink }}>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().ink }}>
                         {artifactBasename(item().relativePath)}
                       </Text>
                       <MetaTag>{formatAnchorLabel(item().anchor, zh())}</MetaTag>
@@ -272,7 +272,7 @@ export function MessageCommentRefsStrip(props: MessageCommentRefsStripProps) {
                       </V2Button>
                     </If>
                   </View>
-                  <Text style={{ fontSize: 12, color: palette().ink, lineHeight: 17 }}>
+                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink, lineHeight: 17 }}>
                     {item().body}
                   </Text>
                 </View>
