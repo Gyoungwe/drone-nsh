@@ -8,7 +8,13 @@ import { DOCK_PANEL_LABELS, FREE_WORKBENCH_PANELS, type DockPanelId } from "./Do
 import { FIRST_CLASS_PANELS } from "./panel-registry";
 import { MergeDropPreview, SplitDropPreview } from "./SplitDropPreview";
 import { computeCenterPaneRects, type PaneRect } from "./pane-rects";
-import { dividerBeforeTab, functionTabIcon } from "./pane-tab-groups";
+import {
+  clearFocusedDockPanelKey,
+  isDockGroupFocused,
+  resolveDockTabVariant,
+  setFocusedDockPanelKey,
+} from "./dock-tab-appearance";
+import { dividerBeforeTab, functionTabIcon, isSessionTabKey } from "./pane-tab-groups";
 import { PaneTabCapsule } from "./PaneTabCapsule";
 import { sessionForPanel, buildMergedDockTabMenuGroups } from "./session-tab-menu";
 import {
@@ -171,9 +177,10 @@ export function DockTerminalFallback(props: {
 }
 
 /**
- * Pane tab: a `PaneTabCapsule` (rounded capsule, soft hover fill, `×` only on hover). Function-page tabs
- * carry a small icon and a divider separates them from the conversation group that follows. The last
- * panel of a lone group, `stage` and locked layouts show no `×`. Right-click opens the dock menu.
+ * Pane tab using Item #571-D Scheme A (`dock-single` / `dock-multi` variants on `PaneTabCapsule`).
+ * Function-page tabs carry a small icon; a divider separates them from the conversation group that
+ * follows. The last panel of a lone group, `stage` and locked layouts show no `×`.
+ * Right-click opens the dock menu; passive pointer/focus listeners keep split-group focus in sync.
  */
 export function DockTabItem(props: {
   readonly tab: DockTab;
@@ -185,6 +192,8 @@ export function DockTabItem(props: {
   readonly menuActions: DockContextMenuActions;
   /** The active session (the `stage` tab shows it during a conversation). */
   readonly activeSessionId?: string | null;
+  /** Optional explicit group focus override (falls back to tracked split-group focus). */
+  readonly groupFocused?: boolean;
   readonly onMeasureWidth?: (width: number) => void;
 }) {
   const menuGroups = () => {
@@ -205,8 +214,16 @@ export function DockTabItem(props: {
     const i = props.groupPanels.indexOf(props.tab.panel);
     return i >= 0 ? i : props.tab.index;
   };
+  const effectivePanels = () => (props.groupPanels.length > 0 ? props.groupPanels : [props.tab.panel]);
+  const variant = () => resolveDockTabVariant(effectivePanels());
+  const groupFocused = () => isDockGroupFocused(effectivePanels(), props.groupFocused);
   return (
-    <View onLayout={(e) => props.onMeasureWidth?.(e.bounds.size.width)} style={{ flexDirection: "row", alignItems: "center" }}>
+    <View
+      onLayout={(e) => props.onMeasureWidth?.(e.bounds.size.width)}
+      onFocusIn={() => setFocusedDockPanelKey(props.tab.panel)}
+      onMouseUp={(e) => { if (e.button !== "right") setFocusedDockPanelKey(props.tab.panel); }}
+      style={{ flexDirection: "row", alignItems: "center" }}
+    >
       <ContextMenu
         testID={`dock-tab-menu-${props.tab.panel}`}
         groups={menuGroups()}
@@ -214,6 +231,10 @@ export function DockTabItem(props: {
           <PaneTabCapsule
             testID={`dock-tab-${props.tab.panel}`}
             closeTestID={`dock-tab-close-${props.tab.panel}`}
+            variant={variant()}
+            groupFocused={groupFocused()}
+            accent={!isSessionTabKey(props.tab.panel, props.route)}
+            tooltipText={display().title}
             label={display().title}
             icon={functionTabIcon(props.tab.panel, props.route, display().icon)}
             selected={props.tab.active}
@@ -236,9 +257,15 @@ export function DockPanelFrame(props: {
   readonly onMeasureWidth?: (width: number) => void;
   readonly children: JSX.Element;
 }) {
+  effect(() => {
+    const id = props.panelId;
+    return () => clearFocusedDockPanelKey(id);
+  });
   return (
     <View
       onLayout={(e) => props.onMeasureWidth?.(e.bounds.size.width)}
+      onFocusIn={() => setFocusedDockPanelKey(props.panelId)}
+      onMouseUp={(e) => { if (e.button !== "right") setFocusedDockPanelKey(props.panelId); }}
       style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "hidden" }}
     >
       {props.children}
