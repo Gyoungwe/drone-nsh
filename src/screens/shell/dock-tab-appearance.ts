@@ -1,5 +1,5 @@
 import { signal } from "nsh";
-import { accentSoft, palette, scaledFontSize } from "../../theme";
+import { accentSoft, FONT_SCALE, palette, RADIUS, scaledFontSize } from "../../theme";
 import { isTerminalPanelKey } from "../terminal/terminal-panes";
 
 export type PaneTabVariant = "capsule" | "dock-single" | "dock-multi";
@@ -7,9 +7,9 @@ export type DockTabVariant = Exclude<PaneTabVariant, "capsule">;
 
 export const DOCK_TAB_SINGLE_HEIGHT = 28;
 export const DOCK_TAB_MULTI_HEIGHT = 26;
-export const DOCK_TAB_RADIUS = 7;
-export const DOCK_TAB_SINGLE_FONT_PT = 12.5;
-export const DOCK_TAB_MULTI_FONT_PT = 12;
+export const DOCK_TAB_RADIUS = RADIUS.control;
+export const DOCK_TAB_SINGLE_FONT_PT = FONT_SCALE.sm;
+export const DOCK_TAB_MULTI_FONT_PT = FONT_SCALE.xs;
 export const DOCK_TAB_SINGLE_MAX_LABEL_WIDTH = 260;
 export const DOCK_TAB_MULTI_MAX_LABEL_WIDTH = 180;
 export const DOCK_TAB_CLOSE_SLOT_WIDTH = 16;

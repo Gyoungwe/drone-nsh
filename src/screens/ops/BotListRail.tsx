@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { BotSquadronMember } from "../../client";
 import { language } from "../../i18n";
-import { assistantTheme, palette, RADIUS } from "../../theme";
+import { assistantTheme, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { botDisplayName, mapBotStatus } from "./BotSwitcherBar";
 
 export function BotListRail(props: {
@@ -64,7 +64,7 @@ export function BotListRail(props: {
                 <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
                   <Text
                     style={{
-                      fontSize: 12.5,
+                      fontSize: TYPOGRAPHY.fontSize.sm,
                       fontWeight: isSelected() ? "600" : "500",
                       color: palette().ink,
                       numberOfLines: 1,
@@ -75,7 +75,7 @@ export function BotListRail(props: {
                   </Text>
                   <Text
                     style={{
-                      fontSize: 11,
+                      fontSize: TYPOGRAPHY.fontSize.dense,
                       color: palette().inkSubtle,
                       numberOfLines: 1,
                       textOverflow: "ellipsis",

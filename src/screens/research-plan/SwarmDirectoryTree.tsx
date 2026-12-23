@@ -144,7 +144,7 @@ export function SwarmDirectoryTree(props: SwarmDirectoryTreeProps) {
           <If when={isActive()}>
             <View testID="swarm-tree-active-project-dot" style={{ width: 5, height: 5, borderRadius: RADIUS.pill, backgroundColor: p().primary, flexShrink: 0 }} />
           </If>
-          <Text style={{ fontSize: 10, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums], flexShrink: 0 }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums], flexShrink: 0 }}>
             {String(group()?.planCount ?? 0)}
           </Text>
         </View>
@@ -176,10 +176,10 @@ export function SwarmDirectoryTree(props: SwarmDirectoryTreeProps) {
         </View>
         <If when={run() !== undefined}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingLeft: 12, gap: 6 }}>
-            <Text style={{ fontSize: 10, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
               {formatRunProgress(run()!, isZh())}
             </Text>
-            <Text style={{ fontSize: 10, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
               {formatRelativeTime(run()!.updatedAt, isZh())}
             </Text>
           </View>
@@ -231,7 +231,7 @@ export function SwarmDirectoryTree(props: SwarmDirectoryTreeProps) {
         {() => (
           <View testID="swarm-directory-tree" style={{ flex: 1, width: 236, minWidth: 236, minHeight: 0, paddingRight: 10, borderRightWidth: 1, borderRightColor: p().border, gap: 8 }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 6, paddingTop: 2, gap: 6 }}>
-              <Text style={{ fontSize: 11, fontWeight: "600", color: p().inkSubtle, flex: 1, minWidth: 0, numberOfLines: 1 }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: p().inkSubtle, flex: 1, minWidth: 0, numberOfLines: 1 }}>
                 {isZh() ? "项目 · 运行" : "Projects · Runs"}
               </Text>
               <If when={Boolean(props.onRefresh)}>

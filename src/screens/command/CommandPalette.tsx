@@ -6,7 +6,7 @@ import { language } from "../../i18n";
 import { EditorialModal } from "../../primitives";
 import { EmptyState } from "../../primitives/Frames";
 import { droneToast } from "../../primitives/ToastHost";
-import { INSECT_COLORS, palette, RADIUS, scaledFontSize, surfaceProps, TYPOGRAPHY, type InsectId } from "../../theme";
+import { INSECT_COLORS, palette, RADIUS, scaledFontSize, TYPOGRAPHY, type InsectId } from "../../theme";
 import {
   buildCommandCatalog,
   buildObjectCommandItems,
@@ -326,7 +326,8 @@ export function CommandPalette(props: CommandPaletteProps) {
         renderGroup={renderGroup}
         renderItem={renderItem}
         searchBarStyle={{
-          ...surfaceProps("floating"),
+          backgroundColor: palette().surfaceSubtle,
+          borderColor: palette().border,
           flexDirection: "row",
           alignItems: "center",
           borderRadius: RADIUS.control,

@@ -228,10 +228,10 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
     const p = palette();
     return [...commentsByLine0()].map(([line0, list]) => ({
       range: { start: { line: line0, column: 0 }, end: { line: line0, column: 0 } },
-      gutter: { placement: "lines", style: { backgroundColor: p.primary, borderRadius: 2 } },
+      gutter: { placement: "lines", style: { backgroundColor: p.primary, borderRadius: RADIUS.swatch } },
       lineStyle: { backgroundColor: p.infoSurface },
       label: list.length > 1 ? ` 💬 ${list.length}` : " 💬",
-      labelStyle: { backgroundColor: p.infoSurface, borderRadius: 4, paddingHorizontal: 4 },
+      labelStyle: { backgroundColor: p.infoSurface, borderRadius: RADIUS.tag, paddingHorizontal: 4 },
     }));
   };
 

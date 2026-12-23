@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import { Input, Tab, Tabs, Toggle } from "nsh/base";
 import { language } from "../../i18n";
 import { motionTransition } from "../../motion";
-import { formatBadgeCount, inputFocusStyle, UiIcon, V2Button } from "../../primitives";
+import { fieldStyle, formatBadgeCount, inputFocusStyle, UiIcon, V2Button } from "../../primitives";
 import {
   accentSoft,
   editorialTitleStyle,
@@ -194,16 +194,9 @@ export function ResourceLibraryHeader(props: ResourceLibraryHeaderProps) {
             onChange={(e) => props.onSearchChange(e.value)}
             focusVisibleStyle={inputFocusStyle()}
             style={{
+              ...fieldStyle({ density: "compact", tone: "surface" }),
               width: props.narrow ? 156 : 192,
-              height: 30,
               paddingLeft: 28,
-              paddingRight: 10,
-              borderRadius: RADIUS.control,
-              borderWidth: 1,
-              borderColor: palette().border,
-              backgroundColor: palette().paperTint,
-              color: palette().ink,
-              fontSize: TYPOGRAPHY.fontSize.xs,
             }}
           />
         </View>

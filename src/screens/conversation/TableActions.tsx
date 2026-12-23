@@ -27,7 +27,7 @@ function toolbarTooltip(text: string) {
         paddingVertical: 4,
       }}
     >
-      <Text style={{ fontSize: 12, color: palette().surface }}>{text}</Text>
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().surface }}>{text}</Text>
     </View>
   );
 }
@@ -121,7 +121,7 @@ export function TableActions(props: TableActionsProps) {
         </If>
         <Text
           style={{
-            fontSize: 11,
+            fontSize: TYPOGRAPHY.fontSize.dense,
             lineHeight: 14,
             fontWeight: isActive() || copyState() !== null ? "600" : "500",
             color:
@@ -172,7 +172,7 @@ export function TableActions(props: TableActionsProps) {
         testID="table-dimensions"
         style={{
           flexGrow: 1,
-          fontSize: 11,
+          fontSize: TYPOGRAPHY.fontSize.dense,
           lineHeight: 16,
           color: palette().inkMuted,
           fontVariant: [...TYPOGRAPHY.tabularNums],

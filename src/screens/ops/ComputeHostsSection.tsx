@@ -186,7 +186,7 @@ export function ComputeHostsSection(props: ComputeHostsSectionProps) {
               ? "请与管理员核对指纹。保存后，指纹变更将阻止连接。"
               : "Check the fingerprint with your administrator. A changed key will block connections."}
           </Text>
-          <Text style={{ fontFamily: "monospace", fontSize: 12, color: palette().ink }}>
+          <Text style={{ fontFamily: "monospace", fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink }}>
             {trust()?.fingerprint ?? ""}
           </Text>
         </View>
@@ -194,10 +194,10 @@ export function ComputeHostsSection(props: ComputeHostsSectionProps) {
 
       <View style={{ ...rowStyle, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: palette().border }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text style={{ fontSize: 12, lineHeight: 18, fontWeight: "600", color: palette().ink }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, fontWeight: "600", color: palette().ink }}>
             {opsT("computeHostsHeading")}
           </Text>
-          <Text style={{ fontSize: 11, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
             {`${props.hosts.length}`}
           </Text>
         </View>
@@ -216,7 +216,7 @@ export function ComputeHostsSection(props: ComputeHostsSectionProps) {
 
       <If when={showAddHost()}>
         <View testID="ops-host-add-form" style={{ borderRadius: RADIUS.overlay, borderWidth: 1, borderColor: palette().borderStrong, backgroundColor: palette().surface, padding: 12, gap: 9 }}>
-          <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>{opsT("computeAddHostTitle")}</Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>{opsT("computeAddHostTitle")}</Text>
           <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
             <Input testID="ops-host-label-input" value={hostLabelDraft()} placeholder={opsT("computeHostLabelPlaceholder")} onChange={(e) => hostLabelDraft.set(e.value)} style={{ ...fieldStyle({ density: "compact", tone: "canvas" }), flex: 1, minWidth: 160 }} />
             <Input testID="ops-host-address-input" value={hostAddressDraft()} placeholder={opsT("computeHostAddressPlaceholder")} onChange={(e) => hostAddressDraft.set(e.value)} onSubmit={handleAddHost} style={{ ...fieldStyle({ density: "compact", tone: "canvas" }), flex: 1, minWidth: 160, fontFamily: "monospace" }} />
@@ -233,7 +233,7 @@ export function ComputeHostsSection(props: ComputeHostsSectionProps) {
 
       <If when={props.hosts.length === 0}>
         <View style={{ borderRadius: RADIUS.panel, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface, padding: 16, gap: 8, alignItems: "flex-start" }}>
-          <Text style={{ fontSize: 12, color: palette().inkSubtle }}>{opsT("computeEmptyHosts")}</Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{opsT("computeEmptyHosts")}</Text>
           <V2Button variant="secondary" size="xs" onPress={() => showAddHost.set(true)}>{opsT("computeAddHostButton")}</V2Button>
         </View>
       </If>
@@ -251,9 +251,9 @@ export function ComputeHostsSection(props: ComputeHostsSectionProps) {
                 <View testID={`ops-host-row-${host().id}`} style={{ borderTopWidth: idx() === 0 ? 0 : 1, borderTopColor: palette().border, paddingHorizontal: 14, paddingVertical: 11, gap: 8 }}>
                   <View style={rowStyle}>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 200, flexWrap: "wrap" }}>
-                      <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>{host().label}</Text>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{host().label}</Text>
                       <MetaTag>{host().scheduler.toUpperCase()}</MetaTag>
-                      <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle }}>{host().address}</Text>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkSubtle }}>{host().address}</Text>
                     </View>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                       <StatusChip tone={host().online ? "ok" : "err"}>{host().online ? opsT("computeOnline") : opsT("computeOffline")}</StatusChip>
@@ -304,7 +304,7 @@ export function ComputeHostsSection(props: ComputeHostsSectionProps) {
 
                   <If when={testResult() !== null}>
                     <InlineBanner testID={`ops-host-test-result-${host().id}`} tone={testResult()?.ok ? "ok" : "err"}>
-                      <Text style={{ fontSize: 11, color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
                         {`${testResult()?.latencyMs ?? 0} ms · ${testResult()?.message ?? ""}`}
                       </Text>
                     </InlineBanner>

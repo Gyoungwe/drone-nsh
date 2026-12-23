@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import { providerTitle } from "../../client/model-options";
 import { BusySpinner } from "../../motion/BusySpinner";
 import { EditorialModal, fieldStyle, InlineBanner, ProviderLogo, V2Button } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { openSafeAuthUrl, validateSafeAuthUrl, type OAuthModalState } from "./auth-helpers";
 import { authT } from "./strings-auth";
 
@@ -153,19 +153,19 @@ export function OAuthWaitingModal(props: OAuthWaitingModalProps) {
               testID="settings-oauth-provider-logo"
             />
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
                 {label()}
               </Text>
               <If when={current()!.isSwitchingAccount}>
                 <Text
                   testID="settings-oauth-switch-hint"
-                  style={{ fontSize: 12, color: palette().inkMuted }}
+                  style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}
                 >
                   {authT("switchAccountHint")}
                 </Text>
               </If>
               <If when={!current()!.isSwitchingAccount && Boolean(current()!.provider.accountHint)}>
-                <Text style={{ fontSize: 11, color: palette().inkSubtle }}>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
                   {current()!.provider.accountHint!}
                 </Text>
               </If>
@@ -203,7 +203,7 @@ export function OAuthWaitingModal(props: OAuthWaitingModalProps) {
                 paddingTop: 2,
               }}
             >
-              <Text style={{ fontSize: 12, color: palette().inkSubtle }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
                 {authT("browserFallbackLead")}
               </Text>
               <V2Button
@@ -214,7 +214,7 @@ export function OAuthWaitingModal(props: OAuthWaitingModalProps) {
               >
                 {authT("openLinkBtn")}
               </V2Button>
-              <Text style={{ fontSize: 11, color: palette().inkSubtle }}>·</Text>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>·</Text>
               <V2Button
                 testID="settings-oauth-copy-link-btn"
                 variant="ghost"
@@ -229,7 +229,7 @@ export function OAuthWaitingModal(props: OAuthWaitingModalProps) {
           <If when={openFailed() && safeAuthUrl() !== null}>
             <Text
               testID="settings-oauth-open-error"
-              style={{ fontSize: 11, color: palette().warn }}
+              style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().warn }}
             >
               {authT("openLinkFailed")}
             </Text>

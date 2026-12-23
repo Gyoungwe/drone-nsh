@@ -217,11 +217,11 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: palette().chartSeries[0] }} />
+            <View style={{ width: 8, height: 8, borderRadius: RADIUS.swatch, backgroundColor: palette().chartSeries[0] }} />
             <Text style={{ fontSize: 10, color: palette().inkMuted }}>Token</Text>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: palette().chartSeries[1] }} />
+            <View style={{ width: 8, height: 8, borderRadius: RADIUS.swatch, backgroundColor: palette().chartSeries[1] }} />
             <Text style={{ fontSize: 10, color: palette().inkMuted }}>{isZh() ? "费用" : "Cost"}</Text>
           </View>
         </View>
@@ -305,14 +305,14 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
         ) : undefined}
         style={{ height: 156, width: "100%" }}
       >
-        <Cell<CompactCellRow> x="week" y="day" color="level" cornerRadii={2} hoverCellStyle={{ borderWidth: 1.5, borderColor: palette().ink, borderRadius: 2 }} />
+        <Cell<CompactCellRow> x="week" y="day" color="level" cornerRadii={2} hoverCellStyle={{ borderWidth: 1.5, borderColor: palette().ink, borderRadius: RADIUS.swatch }} />
       </Plot>
 
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
           <Text style={{ fontSize: 10, color: palette().inkSubtle }}>{isZh() ? "少" : "Less"}</Text>
           <Each of={palette().heatmapScale} key={(_, i) => `c-leg-${i}`}>
-            {(c) => <View style={{ width: 9, height: 9, borderRadius: 2, backgroundColor: c() }} />}
+            {(c) => <View style={{ width: 9, height: 9, borderRadius: RADIUS.swatch, backgroundColor: c() }} />}
           </Each>
           <Text style={{ fontSize: 10, color: palette().inkSubtle }}>{isZh() ? "多" : "More"}</Text>
         </View>

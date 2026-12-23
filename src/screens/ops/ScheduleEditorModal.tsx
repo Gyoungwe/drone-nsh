@@ -9,7 +9,7 @@ import type {
 } from "../../client/protocol.generated";
 import { language } from "../../i18n";
 import { EditorialModal, fieldStyle, FilterPillGroup, Segmented, Switch, V2Button } from "../../primitives";
-import { assistantTheme, palette, type InsectId } from "../../theme";
+import { assistantTheme, palette, type InsectId, TYPOGRAPHY } from "../../theme";
 import { formatLocalDateKey } from "./cn-holidays";
 import { formatHourMinute } from "./ScheduleCalendar";
 import { extractTimeFromRhythm, SCHEDULE_PRESETS, validateRhythmInput } from "./schedule-format";
@@ -272,7 +272,7 @@ export function ScheduleEditorModal(props: ScheduleEditorModalProps) {
           <Input testID="schedule-editor-date" value={dateKey()} placeholder="YYYY-MM-DD" onChange={(e) => dateKey.set(e.value)} style={{ ...fieldStyle({ density: "compact", tone: "canvas" }), width: 124, fontFamily: "monospace" }} />
           <If when={mode() === "event"}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Text style={{ fontSize: 12, color: palette().inkMuted }}>{zh() ? "全天" : "All-day"}</Text>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{zh() ? "全天" : "All-day"}</Text>
               <Switch testID="schedule-editor-allday" checked={allDay()} onCheckedChange={(v) => allDay.set(v)} />
             </View>
           </If>
@@ -280,7 +280,7 @@ export function ScheduleEditorModal(props: ScheduleEditorModalProps) {
             <Input testID="schedule-editor-start" value={startTime()} placeholder="09:00" onChange={(e) => startTime.set(e.value)} style={{ ...fieldStyle({ density: "compact", tone: "canvas" }), width: 78, fontFamily: "monospace" }} />
           </If>
           <If when={mode() === "event" && !allDay()}>
-            <Text style={{ fontSize: 12, color: palette().inkSubtle }}>–</Text>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>–</Text>
             <Input testID="schedule-editor-end" value={endTime()} placeholder="10:00" onChange={(e) => endTime.set(e.value)} style={{ ...fieldStyle({ density: "compact", tone: "canvas" }), width: 78, fontFamily: "monospace" }} />
           </If>
         </View>
@@ -295,7 +295,7 @@ export function ScheduleEditorModal(props: ScheduleEditorModalProps) {
           />
           <If when={isEditing()}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Text style={{ fontSize: 12, color: palette().inkMuted }}>{zh() ? "已完成" : "Done"}</Text>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{zh() ? "已完成" : "Done"}</Text>
               <Switch testID="schedule-editor-completed" checked={completed()} onCheckedChange={(v) => completed.set(v)} />
             </View>
           </If>
@@ -321,13 +321,13 @@ export function ScheduleEditorModal(props: ScheduleEditorModalProps) {
           />
           <Input testID="ops-schedule-rhythm-input" value={rhythm()} placeholder={opsT("scheduleRhythmPlaceholder")} onChange={(e) => rhythm.set(e.value)} onSubmit={handleSave} style={fieldStyle({ density: "compact", tone: "canvas" })} />
           <If when={Boolean(rhythmError())}>
-            <Text testID="ops-schedule-rhythm-err" style={{ fontSize: 11, color: palette().destructive }}>{rhythmError() ?? ""}</Text>
+            <Text testID="ops-schedule-rhythm-err" style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().destructive }}>{rhythmError() ?? ""}</Text>
           </If>
         </View>
       </If>
 
       <If when={Boolean(formError())}>
-        <Text testID="schedule-editor-error" style={{ fontSize: 12, color: palette().destructive }}>{formError()}</Text>
+        <Text testID="schedule-editor-error" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().destructive }}>{formError()}</Text>
       </If>
     </EditorialModal>
   );
