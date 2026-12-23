@@ -13,9 +13,11 @@ import { language } from "../../i18n";
 import { CardFrame, MetaTag, StatusChip } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import {
-  filterPendingMemoryProposals,
+  filterPendingMemoryProposalsForSession,
   InspectorMemoryProposalsSection,
-  selectRecentAcceptedMemories,
+  selectScopedRecentAcceptedMemories,
+  type RecentAcceptedMemoryItem,
+  type RecentAcceptedScope,
 } from "./InspectorMemoryProposalsSection";
 import { KnowledgeProposalCard } from "./KnowledgeProposalCard";
 
@@ -45,12 +47,17 @@ export type InspectorLinkTarget =
   | { readonly kind: "memory-proposal"; readonly id: string; readonly title: string; readonly summary: string; readonly sourcePath?: string };
 
 export interface InspectorLinksTabProps {
+  readonly sessionId?: string | null;
   readonly linkedNotes?: readonly InspectorLinkedNote[];
   readonly matchedMemories?: readonly MemoryItem[];
   readonly linkedPapers?: readonly InspectorLinkedPaper[];
   readonly knowledgeProposals?: readonly KnowledgeProposal[];
   readonly memoryProposals?: readonly MemoryProposal[];
   readonly memoryItems?: readonly MemoryItem[];
+  readonly sessionAcceptedIds?: ReadonlySet<string> | readonly string[] | null;
+  readonly recentAcceptedMemories?: readonly RecentAcceptedMemoryItem[] | null;
+  readonly recentAcceptedScope?: RecentAcceptedScope;
+  readonly onRecentAcceptedScopeChange?: (scope: RecentAcceptedScope) => void;
   readonly onResolveMemoryProposal?: (
     id: string,
     action: "accept_project" | "accept_global" | "dismiss",
@@ -76,10 +83,12 @@ export interface InspectorLinksTabProps {
 
 export function countInspectorLinks(opts: Pick<
   InspectorLinksTabProps,
-  "linkedNotes" | "matchedMemories" | "linkedPapers" | "knowledgeProposals" | "memoryProposals" | "activeProjectCwd"
+  "sessionId" | "linkedNotes" | "matchedMemories" | "linkedPapers" | "knowledgeProposals" | "memoryProposals" | "activeProjectCwd"
 >): number {
   const pendingKnowledge = (opts.knowledgeProposals ?? []).filter((p) => !p.status || p.status === "pending").length;
-  const pendingMemory = filterPendingMemoryProposals(opts.memoryProposals).length;
+  const pendingMemory = filterPendingMemoryProposalsForSession(opts.memoryProposals, {
+    sessionId: opts.sessionId,
+  }).length;
   return (
     (opts.linkedNotes?.length ?? 0) +
     (opts.matchedMemories?.length ?? 0) +
@@ -192,23 +201,50 @@ export function InspectorLinksTab(props: InspectorLinksTabProps) {
   const memories = () => props.matchedMemories ?? [];
   const papers = () => props.linkedPapers ?? [];
   const pendingKnowledge = () => (props.knowledgeProposals ?? []).filter((p) => !p.status || p.status === "pending");
-  const pendingMemory = () => filterPendingMemoryProposals(props.memoryProposals);
-  const recentAccepted = () =>
-    selectRecentAcceptedMemories(props.memoryItems, props.memoryProposals, 5, props.activeProjectCwd);
+  const pendingMemory = () =>
+    filterPendingMemoryProposalsForSession(props.memoryProposals, { sessionId: props.sessionId });
+  const recentSession = () =>
+    selectScopedRecentAcceptedMemories({
+      sessionId: props.sessionId,
+      activeProjectCwd: props.activeProjectCwd,
+      scope: "session",
+      memoryProposals: props.memoryProposals,
+      memoryItems: props.memoryItems,
+      sessionAcceptedIds: props.sessionAcceptedIds,
+      serverRecentAccepted: props.recentAcceptedMemories,
+      limit: 6,
+    });
+  const recentProject = () =>
+    selectScopedRecentAcceptedMemories({
+      sessionId: props.sessionId,
+      activeProjectCwd: props.activeProjectCwd,
+      scope: "project",
+      memoryProposals: props.memoryProposals,
+      memoryItems: props.memoryItems,
+      sessionAcceptedIds: props.sessionAcceptedIds,
+      serverRecentAccepted: props.recentAcceptedMemories,
+      limit: 6,
+    });
   const totalLinks = () =>
     notes().length +
     memories().length +
     papers().length +
     pendingKnowledge().length +
     pendingMemory().length +
-    recentAccepted().length +
+    recentSession().length +
+    recentProject().length +
     (props.proposalError ? 1 : 0);
 
   return (
     <View testID={props.testID ?? "inspector-links-tab"} style={{ gap: 10 }}>
       <InspectorMemoryProposalsSection
+        sessionId={props.sessionId}
         memoryProposals={props.memoryProposals}
         memoryItems={props.memoryItems}
+        sessionAcceptedIds={props.sessionAcceptedIds}
+        recentAcceptedMemories={props.recentAcceptedMemories}
+        recentAcceptedScope={props.recentAcceptedScope}
+        onRecentAcceptedScopeChange={props.onRecentAcceptedScopeChange}
         onResolveMemoryProposal={props.onResolveMemoryProposal}
         proposalError={props.proposalError}
         onClearProposalError={props.onClearProposalError}

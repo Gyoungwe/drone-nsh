@@ -211,6 +211,7 @@ describe("Item #573-T6 Inspector Wiring, Memory Proposals Sync & Stream Declutte
         {
           id: "prop-after-turn",
           sourcePath: "sess-1",
+          sourceSessionId: "sess-1",
           sourceProjectCwd: "/research/lung",
           title: "记录单细胞批次参数",
           summary: "使用 donor_id 作为 scVI batch_key。",
@@ -329,6 +330,7 @@ describe("Item #573-T6 Inspector Wiring, Memory Proposals Sync & Stream Declutte
       const pendingProp = {
         id: "prop-race-1",
         sourcePath: "sess-1",
+        sourceSessionId: "sess-1",
         sourceProjectCwd: "/research/lung/",
         title: "Old Title",
         summary: "Summary",

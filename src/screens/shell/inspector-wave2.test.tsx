@@ -8,6 +8,7 @@ describe("RightInspectorPane 5-tab workbench (总览 / 蜂群 / 关联 / 文件 
   test("pure helpers count links, map link preview, and build structured job troubleshoot payload", () => {
     expect(
       countInspectorLinks({
+        sessionId: "sess-lung",
         linkedNotes: [{ id: "n1", path: "a.md", title: "A" }],
         matchedMemories: [{ id: "m1", scope: "project", title: "M", content: "C", updatedAt: 1 }],
         linkedPapers: [{ id: "p1", title: "P" }],
@@ -16,7 +17,8 @@ describe("RightInspectorPane 5-tab workbench (总览 / 蜂群 / 关联 / 文件 
           { id: "kp2", proposalHash: "h2", kind: "update", targetPath: "y.md", title: "Y", summary: "S2", status: "applied", createdAt: "2026-12-16T00:00:00Z" },
         ],
         memoryProposals: [
-          { id: "mp1", sourcePath: "s", title: "MP", summary: "S", suggestedScope: "project", status: "pending" },
+          { id: "mp1", sourcePath: "s", sourceSessionId: "sess-lung", title: "MP", summary: "S", suggestedScope: "project", status: "pending" },
+          { id: "mp-other", sourcePath: "s2", sourceSessionId: "sess-other", title: "Other", summary: "S", suggestedScope: "project", status: "pending" },
         ],
       }),
     ).toBe(5);

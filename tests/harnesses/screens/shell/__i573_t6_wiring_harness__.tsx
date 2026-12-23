@@ -266,6 +266,7 @@ function I573T6WiringHarness() {
       {
         id: "prop-live-done",
         sourcePath: "sess-t6-1",
+        sourceSessionId: "sess-t6-1",
         sourceProjectCwd: "/research/lung-gut-atlas",
         title: "新增 scVI 线粒体阈值",
         summary: "肺组织样本统一采用 mt% < 15，批次键为 donor_id。",
