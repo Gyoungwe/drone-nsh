@@ -1,17 +1,17 @@
 import { expect, open, test } from "nsh/test";
 
-const SKILLS_HARNESS = "../../tests/harnesses/screens/__v0403_wave2b_harness__.tsx";
+const LAYA_HARNESS = "../../tests/harnesses/screens/__v0403_wave2b_harness__.tsx";
 
 test("Fold renders 22x22 ExpandToggleBadge with vector chevron-right/down and zero plain-text triangles", async () => {
-  const app = await open(SKILLS_HARNESS, {
+  const app = await open(LAYA_HARNESS, {
     width: 1120,
     height: 800,
     platform: "macos",
-    host: { params: { mode: "skills" } },
+    host: { params: { mode: "laya" } },
   });
 
-  const triggerId = "id:settings-repo-toggle-Gyoungwe/drone-plugins";
-  const caretId = "id:settings-repo-toggle-Gyoungwe/drone-plugins-caret";
+  const triggerId = "id:fastbrain-advanced-fold-trigger";
+  const caretId = "id:fastbrain-advanced-fold-trigger-caret";
 
   await app.waitFor(triggerId);
   expect(app.shows(caretId)).toBe(true);

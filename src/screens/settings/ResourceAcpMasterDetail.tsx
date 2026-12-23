@@ -3,8 +3,7 @@ import type { DroneClient, IntegrationScopeMeta, IntegrationToggleEntry } from "
 import { language } from "../../i18n";
 import { InlineBanner, InsetScrollArea } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
-import { extractErrorMessage } from "./helpers";
-import { isReadOnlyAcp } from "./ResourceAcpShelf";
+import { extractErrorMessage, isReadOnlyAcp } from "./helpers";
 import { displayExtensionPath } from "./ResourceDiscoveredExtensions";
 import { ResourceEmptyList, ResourceIndexRow } from "./ResourceIndexRow";
 import { SHELF_LIST_PADDING, ShelfListHeader } from "./ShelfListHeader";

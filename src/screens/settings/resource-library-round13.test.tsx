@@ -1,8 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import type { DiscoveredExtensionEntry, McpStatusSnapshot } from "../../client";
 import { mcpBuiltinBannerKind } from "./McpBuiltinBanner";
-import { displayExtensionPath, extensionStateLabel } from "./ResourceDiscoveredExtensions";
-import { countShelfExtensions } from "./ResourceExtensionShelf";
+import { countShelfExtensions, displayExtensionPath, extensionStateLabel } from "./ResourceDiscoveredExtensions";
 
 const HARNESS = "../../../tests/harnesses/screens/settings/__resource_library_r13_harness__.tsx";
 const calls = (app: { texts: () => string[] }) => app.texts().join("\n");

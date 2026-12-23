@@ -143,7 +143,7 @@ test("open member sub-session closes when a live push moves the member onto an u
   expect(app.shows("id:swarm-member-blind-badge-hic-scaffold")).toBe(true);
 });
 
-test("SwarmBoardFeed, SwarmMembersView, 4-page ResearchPlanPanel & SwarmSideDockPane full interactive flows", async () => {
+test("SwarmBoardFeed, SwarmMembersView, 4-page ResearchPlanPanel & ActiveSwarmPill full interactive flows", async () => {
   const app = await open(HARNESS, { width: 1200, height: 820, platform: "macos" });
   await app.waitFor("id:sbm-harness");
 
@@ -211,26 +211,15 @@ test("SwarmBoardFeed, SwarmMembersView, 4-page ResearchPlanPanel & SwarmSideDock
   await app.press("id:rp-tab-overview");
   await app.waitFor("id:swarm-overview-banner");
 
-  // 4. ActiveSwarmPill + side dock (opens on the overview) beside a live conversation.
+  // 4. ActiveSwarmPill beside a live conversation.
   await app.press("id:mode-dock");
   await app.waitFor("id:active-swarm-pill");
   expect(app.texts().join("\n")).toContain("3 临时蜂 · 4 条动态");
-  expect(app.shows("id:swarm-side-dock-pane")).toBe(false);
   expect(app.shows("id:dock-conversation-alive")).toBe(true);
+  expect(app.texts()).toContain("sync:2:1");
 
   await app.press("id:active-swarm-pill");
-  await app.waitFor("id:swarm-side-dock-pane");
-  await app.waitFor("id:swarm-overview-banner");
-  expect(app.texts().join("\n")).toContain("任务协作面板");
-  expect(app.texts()).toContain("sync:2:1");
-  expect(app.shows("id:dock-conversation-alive")).toBe(true);
-  expect(app.shows("id:swarm-dock-live-badge")).toBe(true);
-
-  await app.press("id:swarm-dock-expand");
   expect(app.texts()).toContain("expand:1");
-
-  await app.press("id:swarm-dock-close");
-  await app.waitUntil(() => !app.shows("id:swarm-side-dock-pane"));
   expect(app.shows("id:dock-conversation-alive")).toBe(true);
 
   // No framework jargon on any page.

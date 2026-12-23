@@ -1,4 +1,4 @@
-import type { IntegrationToggleEntry, LocalLayaStatusView } from "../../client";
+import type { IntegrationScopeMeta, IntegrationToggleEntry, LocalLayaStatusView } from "../../client";
 import { language } from "../../i18n";
 import { safePreviewLinkUrl, sanitizeBotDocPreviewMarkdown } from "../ops/doc-preview";
 
@@ -295,4 +295,14 @@ export function countAvailableIntegrations(list: readonly IntegrationToggleEntry
     }
     return true;
   }).length;
+}
+
+/** ACP agents detected on this machine (installed binary, enabled or explicitly available). */
+export function countDetectedAcpAgents(list: readonly IntegrationToggleEntry[]): number {
+  return countAvailableIntegrations(list.filter((i) => i.kind === "acp"));
+}
+
+/** Detection-only ACP row from a newer host: no switch, just an honest "found on this machine". */
+export function isReadOnlyAcp(agent: IntegrationToggleEntry & IntegrationScopeMeta): boolean {
+  return agent.readOnly === true || agent.mode === "detected-only";
 }

@@ -371,15 +371,3 @@ export const LIGHT_GLASS_PALETTE: SemanticPalette = {
 
 /** Backward-compatible static light palette alias (Warm Alabaster). */
 export const LIGHT_PALETTE: SemanticPalette = WARM_ALABASTER_PALETTE;
-
-/** Semantic bar colors for the 6 usage telemetry categories. */
-export function usageCategoryColors(p: SemanticPalette) {
-  return {
-    skills: "#3F3F46",
-    mcp: "#57534E",
-    connectors: p.info,
-    plugins: "#6B5B7B",
-    tools: p.ok,
-    ui: p.inkMuted,
-  } as const;
-}

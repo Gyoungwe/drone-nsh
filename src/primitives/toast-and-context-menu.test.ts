@@ -1,5 +1,4 @@
 import { expect, test } from "nsh/test";
-import { buildEntityContextMenuGroups } from "./EntityContextMenu";
 import { droneToast, MAX_VISIBLE_TOASTS } from "./ToastHost";
 
 test("droneToast caps visible stack at 3, supports action callbacks, dismiss, and auto-close", async () => {
@@ -40,39 +39,4 @@ test("droneToast caps visible stack at 3, supports action callbacks, dismiss, an
   expect(Boolean(id1)).toBe(true);
   expect(actionFired).toBe(0);
   droneToast.resetForTests();
-});
-
-test("buildEntityContextMenuGroups constructs unified cross-module groups and dispatches callbacks", () => {
-  const events: string[] = [];
-  const groups = buildEntityContextMenuGroups(
-    { kind: "script", id: "deseq2.R", label: "deseq2.R", path: "/proj/Library/Scripts/deseq2.R" },
-    {
-      onCiteToConversation: (t) => events.push(`cite:${t.id}`),
-      onOpenRightSplit: (t) => events.push(`split:${t.id}`),
-      onOpenBottomDock: (t) => events.push(`bottom:${t.id}`),
-      onSaveToKnowledge: (t) => events.push(`kb:${t.id}`),
-      onSendToAnalysisBot: (t) => events.push(`bot:${t.id}`),
-      onCopyPath: (t) => events.push(`copy:${t.path}`),
-      extraItems: [{ id: "custom:run", label: "Run", onSelect: () => events.push("run") }],
-    },
-    true,
-  );
-
-  expect(groups.length).toBe(3);
-  expect(groups[0]!.map((i) => i.id)).toEqual(["entity:cite", "entity:right-split", "entity:bottom-dock"]);
-  expect(groups[1]!.map((i) => i.id)).toEqual(["entity:save-knowledge", "entity:analysis-bot"]);
-  expect(groups[2]!.map((i) => i.id)).toEqual(["entity:copy-path", "custom:run"]);
-
-  for (const g of groups) {
-    for (const item of g) item.onSelect();
-  }
-  expect(events).toEqual([
-    "cite:deseq2.R",
-    "split:deseq2.R",
-    "bottom:deseq2.R",
-    "kb:deseq2.R",
-    "bot:deseq2.R",
-    "copy:/proj/Library/Scripts/deseq2.R",
-    "run",
-  ]);
 });

@@ -10,7 +10,6 @@ import type {
 import { language, setLanguage } from "../../../../src/i18n";
 import { ActiveSwarmPill } from "../../../../src/screens/conversation/ActiveSwarmPill";
 import { ResearchComposer } from "../../../../src/screens/home/ResearchComposer";
-import { SwarmOverviewBanner } from "../../../../src/screens/research-plan/SwarmOverviewBanner";
 import { SwarmQuickLaunchCard } from "../../../../src/screens/research-plan/SwarmQuickLaunchCard";
 import { applyDroneTheme } from "../../../../src/theme";
 
@@ -179,7 +178,6 @@ function SwarmUxHarness() {
   const pendingFetches = signal(0);
   const stub = createStubClient([], (n) => pendingFetches.set(n));
   const launchedPrompts = signal<string[]>([]);
-  const bannerLaunchClicks = signal(0);
   const pillNavClicks = signal(0);
   const composerSubmits = signal<string[]>([]);
   const pillProjectDir = signal("/lab/pbmc");
@@ -265,7 +263,6 @@ function SwarmUxHarness() {
           Prefill Swarm
         </Button>
         <Text testID="harness-pending-fetches">{`pending-fetches:${pendingFetches()}`}</Text>
-        <Text testID="harness-banner-clicks">{`banner-clicks:${bannerLaunchClicks()}`}</Text>
         <Text testID="harness-launched-last">{`launched-last:${launchedPrompts().at(-1) ?? ""}`}</Text>
         <Text testID="harness-launched-count">{`launched-count:${launchedPrompts().length}`}</Text>
         <Text testID="harness-pill-clicks">{`pill-clicks:${pillNavClicks()}`}</Text>
@@ -278,11 +275,6 @@ function SwarmUxHarness() {
         client={stub.client}
         projectDir={pillProjectDir()}
         onOpenResearchPlan={() => pillNavClicks.update((n) => n + 1)}
-      />
-
-      <SwarmOverviewBanner
-        plan={MOCK_PLAN}
-        onLaunchSwarm={() => bannerLaunchClicks.update((n) => n + 1)}
       />
 
       <SwarmQuickLaunchCard
