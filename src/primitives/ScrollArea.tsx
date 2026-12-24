@@ -2,19 +2,9 @@ import { batch, cleanup, effect, Scroll, signal, View, type JSX, type ScrollEven
 import { Scrollbar, type ScrollbarMode, type ScrollbarTheme } from "nsh/base";
 import { palette, RADIUS } from "../theme";
 
-/**
- * Unified vertical scroll-area primitive aligned with `longbridge/nsh-longbridge` `ScrollArea`
- * on `nsh v0.11.0`: `Scroll(scrollbar={false})` + sibling `nsh/base` `<Scrollbar scroll={ref} />`.
- * Pinning `<Scrollbar>` to the outer relative frame guarantees flush-right alignment across
- * non-fullscreen resizes and dual themes (Warm Alabaster / Soft Light Glass / Dark).
- */
+/** Unified vertical scroll-area primitive: `Scroll(scrollbar={false})` + sibling `nsh/base` `<Scrollbar>`. */
 export const SCROLL_AREA_BAR = {
-  width: 5,
-  insetRight: 2,
-  insetY: 4,
-  minThumb: 28,
-  gutterRight: 10,
-  overflowSlack: 2,
+  width: 5, insetRight: 2, insetY: 4, minThumb: 28, gutterRight: 10, overflowSlack: 2,
 } as const;
 
 /** Hidden horizontal bar look for sideways strips (zero height, non-interactive). */
@@ -28,16 +18,9 @@ export function isScrollAreaOverflowing(contentHeight: number, viewportHeight: n
   return viewportHeight > 0 && contentHeight > viewportHeight + SCROLL_AREA_BAR.overflowSlack;
 }
 
-export interface ScrollAreaThumbMetrics {
-  readonly top: number;
-  readonly height: number;
-}
+export interface ScrollAreaThumbMetrics { readonly top: number; readonly height: number; }
 
-export function scrollAreaThumbMetrics(
-  contentHeight: number,
-  viewportHeight: number,
-  scrollY: number,
-): ScrollAreaThumbMetrics | null {
+export function scrollAreaThumbMetrics(contentHeight: number, viewportHeight: number, scrollY: number): ScrollAreaThumbMetrics | null {
   if (!isScrollAreaOverflowing(contentHeight, viewportHeight)) return null;
   const { insetY, minThumb } = SCROLL_AREA_BAR;
   const track = Math.max(0, viewportHeight - insetY * 2);
@@ -64,16 +47,41 @@ export function scrollAreaScrollbarTheme(insetRight: number = SCROLL_AREA_BAR.in
   };
 }
 
-let themeInstalled = false;
+const themeOwners = new Set<symbol>();
+let activeThemeOwner: symbol | null = null;
+let rootThemeInstalled = false;
 
-/** Installs the reactive global `Scrollbar.setTheme()` once at app startup (or active owner). */
+function syncScrollbarTheme(): void {
+  const theme = scrollAreaScrollbarTheme();
+  try { Scrollbar.setTheme(theme); } catch {}
+}
+
+/** Installs reactive global `Scrollbar.setTheme()` with multi-owner handover (survives first owner disposal). */
 export function installScrollAreaTheme(): void {
-  if (themeInstalled) return;
-  themeInstalled = true;
-  try { cleanup(() => { themeInstalled = false; }); } catch {}
+  if (rootThemeInstalled) return;
+  const token = Symbol("scroll-area-theme-owner");
+  let hasOwner = true;
+  try {
+    cleanup(() => {
+      themeOwners.delete(token);
+      if (activeThemeOwner === token) {
+        activeThemeOwner = themeOwners.values().next().value ?? null;
+        if (activeThemeOwner !== null) syncScrollbarTheme();
+      }
+    });
+  } catch {
+    hasOwner = false;
+  }
+  if (!hasOwner) {
+    rootThemeInstalled = true;
+    effect(syncScrollbarTheme);
+    return;
+  }
+  themeOwners.add(token);
+  if (activeThemeOwner === null) activeThemeOwner = token;
   effect(() => {
     const theme = scrollAreaScrollbarTheme();
-    try { Scrollbar.setTheme(theme); } catch {}
+    if (activeThemeOwner === token) { try { Scrollbar.setTheme(theme); } catch {} }
   });
 }
 
@@ -112,11 +120,7 @@ export function ScrollArea(props: ScrollAreaProps) {
         scrollEventThrottle={16}
         onLayout={(e) => viewport.set(e.bounds.size.height)}
         onScroll={(e) => {
-          batch(() => {
-            offset.set(e.offset.y);
-            viewport.set(e.size.height);
-            content.set(e.contentSize.height);
-          });
+          batch(() => { offset.set(e.offset.y); viewport.set(e.size.height); content.set(e.contentSize.height); });
           props.onScroll?.(e);
         }}
       >
@@ -139,14 +143,7 @@ export function ScrollArea(props: ScrollAreaProps) {
         <View
           testID={props.testID ? `${props.testID}-thumb` : undefined}
           accessibilityElementsHidden={true}
-          style={{
-            position: "absolute",
-            pointerEvents: "none",
-            right: insetRight(),
-            width: SCROLL_AREA_BAR.width,
-            top: thumb()?.top ?? 0,
-            height: thumb()?.height ?? 0,
-          }}
+          style={{ position: "absolute", pointerEvents: "none", right: insetRight(), width: SCROLL_AREA_BAR.width, top: thumb()?.top ?? 0, height: thumb()?.height ?? 0 }}
         />
       </If>
     </View>

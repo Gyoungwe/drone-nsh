@@ -6,23 +6,32 @@ import { createEditorialMarkdownStyles, palette, RADIUS, TYPOGRAPHY, type Semant
 import { MarkdownBody } from "../conversation/MarkdownBody";
 import { openSafePreviewLink, sanitizeBotDocPreviewMarkdown } from "../ops/doc-preview";
 
-function isDarkColor(color: string): boolean {
+function parseColorChannel(raw: string): number {
+  const n = Number.parseFloat(raw);
+  return raw.endsWith("%") ? (n / 100) * 255 : n;
+}
+
+function parseColorLuminance(color: string): number | null {
   const s = color.trim();
   const hex6 = s.match(/^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/i);
   if (hex6) {
     const h = hex6[1]!;
-    return 0.299 * parseInt(h.slice(0, 2), 16) + 0.587 * parseInt(h.slice(2, 4), 16) + 0.114 * parseInt(h.slice(4, 6), 16) < 110;
+    return 0.299 * parseInt(h.slice(0, 2), 16) + 0.587 * parseInt(h.slice(2, 4), 16) + 0.114 * parseInt(h.slice(4, 6), 16);
   }
-  const hex3 = s.match(/^#([0-9a-f]{3})$/i);
+  const hex3 = s.match(/^#([0-9a-f]{3})[0-9a-f]?$/i);
   if (hex3) {
     const [r, g, b] = hex3[1]!.split("").map((c) => parseInt(c + c, 16)) as [number, number, number];
-    return 0.299 * r + 0.587 * g + 0.114 * b < 110;
+    return 0.299 * r + 0.587 * g + 0.114 * b;
   }
-  const rgb = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  const rgb = s.match(/^rgba?\(\s*(\d+(?:\.\d+)?%?)(?:\s*,\s*|\s+)(\d+(?:\.\d+)?%?)(?:\s*,\s*|\s+)(\d+(?:\.\d+)?%?)/i);
   if (rgb) {
-    return 0.299 * Number(rgb[1]) + 0.587 * Number(rgb[2]) + 0.114 * Number(rgb[3]) < 110;
+    return 0.299 * parseColorChannel(rgb[1]!) + 0.587 * parseColorChannel(rgb[2]!) + 0.114 * parseColorChannel(rgb[3]!);
   }
-  return false;
+  const hsl = s.match(/^hsla?\(\s*[\d.]+(?:deg|rad|grad|turn)?(?:\s*,\s*|\s+)[\d.]+%(?:\s*,\s*|\s+)([\d.]+)%/i);
+  if (hsl) {
+    return (Number.parseFloat(hsl[1]!) / 100) * 255;
+  }
+  return null;
 }
 
 /**
@@ -34,7 +43,12 @@ export function mobileUserBubbleColors(p: SemanticPalette = palette()): {
   readonly borderColor: string;
   readonly textColor: string;
 } {
-  const dark = (p.scheme as string) === "dark" || isDarkColor(p.canvas);
+  const canvasLum = parseColorLuminance(p.canvas);
+  const inkLum = parseColorLuminance(p.ink);
+  const dark =
+    (p.scheme as string) === "dark" ||
+    (canvasLum !== null && canvasLum < 110) ||
+    (inkLum !== null && inkLum >= 160);
   return {
     backgroundColor: dark ? p.surfaceHover : p.infoSurface,
     borderColor: p.borderStrong,
@@ -255,7 +269,9 @@ export function MobileChatMessageRow(props: MobileChatMessageRowProps) {
             <MarkdownBody
               markdown={sanitizeMobileAssistantMarkdown(props.message.content)}
               styles={createMobileMarkdownStyles(palette())}
+              options={{ html: false, images: false, links: true, math: true, alerts: true }}
               links="report"
+              contextMenu={[{ id: "copy" }]}
               onLinkPress={(e) => openSafePreviewLink(e.url)}
               renderImage={(img) => (
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>

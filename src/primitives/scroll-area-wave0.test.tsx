@@ -201,3 +201,67 @@ test("W0-Mobile: iPhone 16 Pro chat renders assistant Markdown without raw ** ma
     expect(line.includes("**")).toBe(false);
   }
 });
+
+test("Carbon R1 adversarial: blocks backtick smuggling across block boundaries, complex ref defs & HTML5 entities", () => {
+  // Counterexample A: unclosed backtick across list items, headings, blockquotes
+  const smuggleList = [
+    "- `item1",
+    "- ![alt](https://evil.example/track.png)",
+    "- ![loc](file:///etc/passwd)",
+    "- [xss](javascript:alert(1))",
+    "- <a href=\"javascript:alert(1)\">a</a>",
+    "- <img src=\"https://evil.example/x.png\" onerror=\"alert(1)\">",
+    "- <svg onload=\"alert(1)\">",
+    "- end`",
+  ].join("\n");
+  const cleanA = sanitizeMobileAssistantMarkdown(smuggleList);
+  expect(cleanA).toContain("[image: alt]");
+  expect(cleanA).toContain("[image: loc]");
+  expect(cleanA).not.toContain("https://evil.example/track.png");
+  expect(cleanA).not.toContain("file:///etc/passwd");
+  expect(cleanA).not.toContain("[xss](javascript:alert(1))");
+  expect(cleanA).not.toContain("<a ");
+  expect(cleanA).not.toContain("<img ");
+  expect(cleanA).not.toContain("<svg ");
+  expect(cleanA).toContain("&lt;a ");
+  expect(cleanA).toContain("&lt;img ");
+  expect(cleanA).toContain("&lt;svg ");
+
+  // Counterexample B: list-prefixed, multi-line & escaped-bracket reference definitions
+  for (const payload of [
+    "- [r]: javascript:alert(1)\n\n[click][r]",
+    "1. [r]: file:///etc/passwd\n\n[click][r]",
+    "[click][foo bar]\n\n[foo\nbar]: vbscript:msgbox(1)",
+    "[click][a\\]b]\n\n[a\\]b]: data:text/html,<script>alert(1)</script>",
+  ]) {
+    const cleanB = sanitizeMobileAssistantMarkdown(payload);
+    expect(cleanB).not.toContain("javascript:");
+    expect(cleanB).not.toContain("file:///etc/passwd");
+    expect(cleanB).not.toContain("vbscript:");
+    expect(cleanB).not.toContain("data:text/html");
+  }
+
+  // Counterexample C: HTML5 named entities &period; / &percnt; / unknown entity fail-closed
+  expect(sanitizeMobileAssistantMarkdown("[leak](&period;&period;/etc/passwd)")).not.toContain("&period;");
+  expect(sanitizeMobileAssistantMarkdown("[leak](&percnt;2e&percnt;2e/etc/passwd)")).not.toContain("&percnt;");
+  expect(sanitizeMobileAssistantMarkdown("[leak](&unknownentity;/etc/passwd)")).not.toContain("&unknownentity;");
+});
+
+test("Carbon R1 adversarial: mobileUserBubbleColors handles #rgba, CSS4 rgb/hsl & light-ink fallback without 1.06:1 washout", () => {
+  for (const canvas of ["#123F", "#12161EFF", "rgb(18 22 30)", "rgb(18 22 30 / 0.9)", "hsl(220 25% 10%)", "invalid-color"]) {
+    const res = mobileUserBubbleColors({
+      ...WARM_ALABASTER_PALETTE,
+      canvas,
+      surfaceHover: "#2A3244",
+      ink: "#ECEFF5",
+    });
+    expect(res.backgroundColor).toBe("#2A3244");
+    expect(res.textColor).toBe("#ECEFF5");
+  }
+  const lightFallback = mobileUserBubbleColors({
+    ...WARM_ALABASTER_PALETTE,
+    canvas: "invalid-color",
+  });
+  expect(lightFallback.backgroundColor).toBe(WARM_ALABASTER_PALETTE.infoSurface);
+  expect(lightFallback.textColor).toBe(WARM_ALABASTER_PALETTE.ink);
+});
