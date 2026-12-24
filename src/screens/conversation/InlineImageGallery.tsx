@@ -222,7 +222,7 @@ function GalleryTile(props: GalleryTileProps) {
             borderRadius: RADIUS.pill,
             borderWidth: 1,
             borderColor: props.deliveryBadge === "primary" ? palette().accent : palette().borderStrong,
-            backgroundColor: props.deliveryBadge === "primary" ? palette().chips.paper.bg : palette().surface,
+            backgroundColor: props.deliveryBadge === "primary" ? palette().chips.paper.bg : palette().popover,
             pointerEvents: "none",
           }}
         >
@@ -230,7 +230,7 @@ function GalleryTile(props: GalleryTileProps) {
             style={{
               fontSize: TYPOGRAPHY.fontSize.xs,
               fontWeight: "600",
-              color: props.deliveryBadge === "primary" ? palette().chips.paper.fg : palette().inkMuted,
+              color: props.deliveryBadge === "primary" ? palette().chips.paper.fg : palette().ink,
             }}
           >
             {badgeLabel()}

@@ -52,7 +52,9 @@ export function shouldShowBotHandoffQuote(
   if (!summary) return false;
   const progress = normalizeQuoteText(progressText);
   if (!progress) return true;
-  return progress !== summary && !progress.includes(summary) && !summary.includes(progress);
+  if (progress === summary || progress.includes(summary)) return false;
+  if (summary.includes(progress) && summary.length - progress.length <= 12) return false;
+  return true;
 }
 
 export function BotSquadronTab(props: BotSquadronTabProps) {

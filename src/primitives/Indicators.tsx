@@ -111,6 +111,7 @@ export function FilterPillGroup(props: FilterPillGroupProps) {
               backgroundColor: item().active ? palette().primary : palette().surface,
               flexDirection: "row",
               alignItems: "center",
+              flexShrink: props.singleRow ? 0 : undefined,
               gap: 5,
               opacity: item().disabled ? 0.45 : 1,
               ...motionTransition("transform", "micro"),

@@ -39,6 +39,38 @@ function normalizePathKey(rawPath: string | undefined, cwd?: string): string {
   return (rooted ? `/${stack.join("/")}` : stack.join("/")).toLowerCase();
 }
 
+function hasDirectorySegment(rawPath: string | undefined): boolean {
+  const trimmed = (rawPath ?? "").trim();
+  return trimmed.length > 0 && /[\\/]/.test(trimmed);
+}
+
+function normalizeRelativeSegments(rawPath: string | undefined): string {
+  const trimmed = (rawPath ?? "").trim();
+  if (!trimmed || isRooted(trimmed) || trimmed.startsWith("~/")) return "";
+  const stack: string[] = [];
+  for (const seg of trimmed.replace(/\\/g, "/").split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") {
+      if (stack.length > 0 && stack[stack.length - 1] !== "..") stack.pop();
+      else stack.push(seg);
+      continue;
+    }
+    stack.push(seg);
+  }
+  return stack.join("/").toLowerCase();
+}
+
+function isBareFilenameDeliverable(item: DeliveryArtifactItem): boolean {
+  if (
+    !hasDirectorySegment(item.resolvedPath) &&
+    !hasDirectorySegment(item.path) &&
+    !hasDirectorySegment(item.relativePath)
+  ) {
+    return true;
+  }
+  return item.source === "content_fallback" && !hasDirectorySegment(item.path);
+}
+
 function basenameKey(rawPath: string | undefined): string {
   const base = pathBasename((rawPath ?? "").trim()).trim().toLowerCase();
   return base;
@@ -51,6 +83,9 @@ function basenameKey(rawPath: string | undefined): string {
  * - Matched image deliverables are omitted from the lower `DeliveryArtifactCard`
  *   list and surfaced instead as a soft `"primary"` / `"delivered"` corner badge
  *   on the corresponding gallery tile.
+ * - Cross-directory same-basename files (e.g. `dirA/fig1.png` vs `dirB/fig1.png`)
+ *   are NEVER deduplicated: basename fallback only applies when a deliverable has
+ *   no directory info and the gallery basename is unambiguous.
  * - Non-image deliverables (`.csv`, `.md`, `.pdf`, `.R`, `.py`, ...) and images
  *   not shown in `inlineImages` are preserved intact.
  */
@@ -68,18 +103,28 @@ export function dedupeTurnDeliverablesAgainstGallery(
   }
 
   const byCanonicalPath = new Map<string, number>();
-  const byBasename = new Map<string, number>();
+  const uniqueByBasename = new Map<string, number | null>();
+  const galleryCanonicalPaths: Array<{ readonly idx: number; readonly path: string }> = [];
 
   inlineImages.forEach((img, idx) => {
-    const keys = [
-      normalizePathKey(img.path, cwd),
-      normalizePathKey(img.relativePath, cwd),
-    ];
-    for (const k of keys) {
-      if (k && !byCanonicalPath.has(k)) byCanonicalPath.set(k, idx);
+    const rawPath = (img.path ?? "").trim();
+    const rawRel = (img.relativePath ?? "").trim();
+    const primaryKey = normalizePathKey(rawPath, cwd);
+    if (primaryKey) {
+      if (!byCanonicalPath.has(primaryKey)) byCanonicalPath.set(primaryKey, idx);
+      galleryCanonicalPaths.push({ idx, path: primaryKey });
     }
-    const base = basenameKey(img.relativePath || img.path);
-    if (base && !byBasename.has(base)) byBasename.set(base, idx);
+    if (rawRel) {
+      const relWithCwd = !rawPath || !isRooted(rawPath) ? normalizePathKey(rawRel, cwd) : "";
+      if (relWithCwd && !byCanonicalPath.has(relWithCwd)) byCanonicalPath.set(relWithCwd, idx);
+      const relBare = normalizeRelativeSegments(rawRel);
+      if (relBare && !cwd && !byCanonicalPath.has(relBare)) byCanonicalPath.set(relBare, idx);
+    }
+    const base = basenameKey(rawRel || rawPath);
+    if (base) {
+      if (!uniqueByBasename.has(base)) uniqueByBasename.set(base, idx);
+      else if (uniqueByBasename.get(base) !== idx) uniqueByBasename.set(base, null);
+    }
   });
 
   const badges: Record<number, GalleryDeliveryBadge> = {};
@@ -92,10 +137,11 @@ export function dedupeTurnDeliverablesAgainstGallery(
       continue;
     }
 
+    const itemRooted = isRooted((item.resolvedPath ?? "").trim()) || isRooted((item.path ?? "").trim());
     const candidateKeys = [
       normalizePathKey(item.resolvedPath, cwd),
       normalizePathKey(item.path, cwd),
-      normalizePathKey(item.relativePath, cwd),
+      ...(itemRooted ? [] : [normalizePathKey(item.relativePath, cwd)]),
     ];
     let matchedIdx: number | undefined;
     for (const k of candidateKeys) {
@@ -104,11 +150,31 @@ export function dedupeTurnDeliverablesAgainstGallery(
         break;
       }
     }
-    if (matchedIdx === undefined) {
-      const base = basenameKey(item.name || item.relativePath || item.path);
-      if (base && byBasename.has(base)) {
-        matchedIdx = byBasename.get(base);
+
+    // When `cwd` is absent and the deliverable only has a relative path with directory segments,
+    // allow an unambiguous segment-boundary suffix match against rooted gallery paths.
+    if (matchedIdx === undefined && !itemRooted) {
+      const relCandidate = normalizeRelativeSegments(item.relativePath || item.path || item.resolvedPath);
+      if (relCandidate && relCandidate.includes("/")) {
+        const suffix = `/${relCandidate}`;
+        let hit: number | undefined;
+        let ambiguous = false;
+        for (const entry of galleryCanonicalPaths) {
+          if (entry.path === relCandidate || entry.path.endsWith(suffix)) {
+            if (hit === undefined) hit = entry.idx;
+            else if (hit !== entry.idx) { ambiguous = true; break; }
+          }
+        }
+        if (hit !== undefined && !ambiguous) matchedIdx = hit;
       }
+    }
+
+    // Bare-filename fallback: ONLY when the deliverable carries no directory path
+    // and the basename uniquely identifies a single gallery tile.
+    if (matchedIdx === undefined && isBareFilenameDeliverable(item)) {
+      const base = basenameKey(item.name || item.relativePath || item.path);
+      const uniqueHit = base ? uniqueByBasename.get(base) : undefined;
+      if (typeof uniqueHit === "number") matchedIdx = uniqueHit;
     }
 
     if (matchedIdx !== undefined) {

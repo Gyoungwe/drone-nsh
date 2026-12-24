@@ -49,7 +49,7 @@ export function filterVisibleInspectorTodos(
   return list.filter((item) => {
     const status = resolveTodoStatus(item);
     if (status === "completed") return true;
-    return !ORPHAN_THINKING_TODO_RE.test(item.label.trim());
+    return !ORPHAN_THINKING_TODO_RE.test((item.label ?? "").trim());
   });
 }
 

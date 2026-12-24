@@ -24,8 +24,9 @@ type NodeWithMtime = KnowledgeNode & { readonly updatedAt?: number; readonly mti
 
 function readNodeUpdatedAt(node: KnowledgeNode): number {
   const rec = node as NodeWithMtime;
-  const ts = typeof rec.updatedAt === "number" ? rec.updatedAt : rec.mtime;
-  return typeof ts === "number" && Number.isFinite(ts) ? ts : 0;
+  if (typeof rec.updatedAt === "number" && Number.isFinite(rec.updatedAt)) return rec.updatedAt;
+  if (typeof rec.mtime === "number" && Number.isFinite(rec.mtime)) return rec.mtime;
+  return 0;
 }
 
 /** Collect all notes from the tree and return the top `limit` most recently edited notes. */
@@ -33,7 +34,7 @@ export function pickRecentKnowledgeNotes(
   nodes: readonly KnowledgeNode[] | undefined,
   limit = 3,
 ): RecentKnowledgeNoteItem[] {
-  if (!nodes?.length) return [];
+  if (!nodes?.length || limit <= 0) return [];
   const flat: Array<RecentKnowledgeNoteItem & { order: number }> = [];
   let order = 0;
   const walk = (list: readonly KnowledgeNode[], folder: string) => {

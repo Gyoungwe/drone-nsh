@@ -51,7 +51,7 @@ export const COMPACT_HEATMAP_GAP = 3;
 export const COMPACT_HEATMAP_PADDING_INNER = COMPACT_HEATMAP_GAP / (COMPACT_HEATMAP_CELL + COMPACT_HEATMAP_GAP);
 
 export function computeCompactHeatmapDimensions(weekCount: number) {
-  const cols = Math.max(1, weekCount);
+  const cols = Number.isFinite(weekCount) ? Math.max(1, Math.floor(weekCount)) : 1;
   const rows = WEEKDAY_ROWS.length;
   return {
     width: cols * COMPACT_HEATMAP_CELL + Math.max(0, cols - 1) * COMPACT_HEATMAP_GAP,
@@ -295,7 +295,7 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
         />
       </View>
 
-      <View testID="usage-heatmap-compact-frame" style={{ width: "100%", flex: 1, justifyContent: "center", alignItems: "flex-end", paddingVertical: 12 }}>
+      <View testID="usage-heatmap-compact-frame" style={{ width: "100%", flex: 1, justifyContent: "center", alignItems: "flex-end", paddingVertical: 12, overflow: "hidden" }}>
         <Plot<CompactCellRow>
           testID="usage-heatmap-compact-plot"
           data={compactHeatmap().rows}
