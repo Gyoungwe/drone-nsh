@@ -245,6 +245,25 @@ test("Carbon R1 adversarial: blocks backtick smuggling across block boundaries, 
   expect(sanitizeMobileAssistantMarkdown("[leak](&period;&period;/etc/passwd)")).not.toContain("&period;");
   expect(sanitizeMobileAssistantMarkdown("[leak](&percnt;2e&percnt;2e/etc/passwd)")).not.toContain("&percnt;");
   expect(sanitizeMobileAssistantMarkdown("[leak](&unknownentity;/etc/passwd)")).not.toContain("&unknownentity;");
+
+  // Carbon R2 regressions: 1-3 leading-space ref defs + all cross-line backtick block boundaries
+  for (const payload of [
+    " [r]: javascript:alert(1)\n\n[click][r]",
+    "  [r]: file:///etc/passwd\n\n[click][r]",
+    ">  [r]: javascript:alert(1)\n\n> [click][r]",
+    "# `heading\n![alt](https://evil.example/track.png)\n[xss](javascript:alert(1))\nend`",
+    "> ```\n![alt](https://evil.example/track.png)\n[xss](javascript:alert(1))\nend ```",
+    "`heading\n=\n[xss](javascript:alert(1)) ![alt](https://evil.example/track.png) `",
+    "`heading\n--\n[xss](javascript:alert(1)) ![alt](https://evil.example/track.png) `",
+    "- `item1\n-\n  [xss](javascript:alert(1)) ![alt](https://evil.example/track.png) `",
+    "Col A | `Col B\n--- | ---\n[xss](javascript:alert(1)) | ![alt](https://evil.example/track.png) `",
+    "`unclosed\n<!-- -->\n[xss](javascript:alert(1)) ![alt](https://evil.example/track.png) `",
+  ]) {
+    const clean = sanitizeMobileAssistantMarkdown(payload);
+    expect(clean).not.toContain("javascript:alert(1)");
+    expect(clean).not.toContain("file:///etc/passwd");
+    expect(clean).not.toContain("https://evil.example/track.png");
+  }
 });
 
 test("Carbon R1 adversarial: mobileUserBubbleColors handles #rgba, CSS4 rgb/hsl & light-ink fallback without 1.06:1 washout", () => {

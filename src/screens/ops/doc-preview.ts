@@ -11,8 +11,9 @@ const NAMED_HTML_ENTITIES: Record<string, string> = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0",
   period: ".", percnt: "%", num: "#", quest: "?", excl: "!", lpar: "(", rpar: ")",
 };
-const BLOCK_BOUNDARY_LINE_RE = /^(?:[ ]{0,3}(?:>|#{1,6}(?:[ \t]|$)|[-*+][ \t]+|\d{1,9}[.)][ \t]+|(?:[-*_][ \t]*){3,}$|[|`~])|[ ]{4}|\t)/;
-const REF_CONTAINER_PREFIX_RE = /^(?:[ ]{0,3}(?:>[ ]?|[-*+][ \t]+|\d{1,9}[.)][ \t]+))*/;
+const OPEN_NO_MULTILINE_RE = /^[ ]{0,3}(?:(?:>[ ]?)*#{1,6}(?:[ \t]|$)|(?:>[ ]?)+(?:`{3,}|~{3,}))/;
+const BLOCK_BOUNDARY_LINE_RE = /^(?:[ ]{0,3}(?:>|#{1,6}(?:[ \t]|$)|(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)|(?:[-*_][ \t]*){3,}$|[=-]+[ \t]*$|[|`~]|<[a-zA-Z!?/]|(?::?-+:?[ \t]*\|)|(?:[^|\r\n]+\|[ \t]*:?-+:?))|[ ]{4}|\t)/;
+const REF_CONTAINER_PREFIX_RE = /^(?:[ ]{0,3}(?:>[ ]?|[-*+][ \t]+|\d{1,9}[.)][ \t]+))*[ ]{0,3}/;
 
 /**
  * Validates external link URLs clicked or rendered inside Markdown preview.
@@ -99,22 +100,26 @@ function isSafeMarkdownLinkDestination(rawDest: string): boolean {
 }
 
 function findClosingInlineCode(text: string, from: number, tickLen: number): number {
+  const openStart = text.lastIndexOf("\n", from - 1) + 1;
+  const openEnd = text.indexOf("\n", from);
+  const openLine = text.slice(openStart, openEnd >= 0 ? openEnd : text.length).replace(/\r$/, "");
+  const singleLineOnly = OPEN_NO_MULTILINE_RE.test(openLine);
+  const openBq = /^[ ]{0,3}>/.test(openLine);
   for (let idx = from; idx < text.length; ) {
     const ch = text[idx]!;
     if (ch === "\n") {
+      if (singleLineOnly) return -1;
       const nextStart = idx + 1;
       const nextEnd = text.indexOf("\n", nextStart);
       const nextLine = text.slice(nextStart, nextEnd >= 0 ? nextEnd : text.length).replace(/\r$/, "");
-      if (BLOCK_BOUNDARY_LINE_RE.test(nextLine)) return -1;
-      idx = nextStart;
-      continue;
+      if ((openBq && !/^[ ]{0,3}>/.test(nextLine)) || BLOCK_BOUNDARY_LINE_RE.test(nextLine)) return -1;
+      idx = nextStart; continue;
     }
     if (ch === "`") {
       let run = 0;
       while (idx + run < text.length && text[idx + run] === "`") run += 1;
       if (run === tickLen) return idx;
-      idx += run;
-      continue;
+      idx += run; continue;
     }
     idx += 1;
   }
@@ -194,14 +199,7 @@ function extractLinkDestination(inner: string): string {
 }
 
 function cleanImageAltLabel(rawAlt: string): string {
-  return rawAlt
-    .replaceAll(/[\r\n\t]+/g, " ")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll("[", "(")
-    .replaceAll("]", ")")
-    .replaceAll("!", "")
-    .trim();
+  return rawAlt.replaceAll(/[\r\n\t]+/g, " ").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("[", "(").replaceAll("]", ")").replaceAll("!", "").trim();
 }
 
 function sanitizeReferenceDefinitions(paragraph: string): string {
