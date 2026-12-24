@@ -124,7 +124,7 @@ export function resolveInvokeTimeoutMs(method: string, configured?: number): num
   if (configured !== undefined) return configured;
   if (/^updates\.applyHotUpdate$/.test(method)) return 200000;
   if (/^updates\.upgradeHomebrew$/.test(method)) return 320_000;
-  if (/^settings\.authorizeProvider$/.test(method)) return 180000;
+  if (/^settings\.authorizeProvider$/.test(method)) return 360_000;
   if (/^workspace\.pick|^knowledge\.pickVaultFolder$|^settings\.pickExtensionFolder$|^settings\.importLocalLayaDir$|^settings\.installLocalLaya$|^settings\.updateLocalLaya$|^settings\.installSkill$|^settings\.updateSkillRepo$|^settings\.syncWebdavNow$|^settings\.authorizeConnector$|^settings\.exportFastBrainCorpus$|reselectWorkspace|^sessions\.create$|^literature\.importPaths$|^literature\.generateSummary$/.test(method)) {
     return 125000;
   }

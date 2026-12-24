@@ -1,13 +1,17 @@
 import { language } from "../../i18n";
 
 const AUTH_STRINGS = {
-  waitingTitle: {
-    zh: "正在浏览器中完成授权",
-    en: "Completing sign-in in your browser",
+  inlineWaitingStatus: {
+    zh: "正在等待浏览器授权，也可在下方直接粘贴回调地址完成登录",
+    en: "Waiting for browser sign-in, or paste the callback URL below to finish",
   },
-  waitingSubtitle: {
-    zh: "请在弹出的系统浏览器中选择账号并点击允许，完成后将自动返回并刷新模型与额度。",
-    en: "Choose your account and click Allow in the browser window that opened. Drone will automatically return and refresh your models and quota.",
+  inlineManualWaitingStatus: {
+    zh: "已切换至手动授权码模式，请打开授权页并将授权码或回调地址粘在下方",
+    en: "Manual code mode active. Open the sign-in page and paste the code or callback URL below",
+  },
+  inlineSubmittedWaitingStatus: {
+    zh: "已提交授权信息，正在完成登录并刷新模型列表…",
+    en: "Submitted. Finishing sign-in and refreshing models…",
   },
   switchAccountHint: {
     zh: "将清除当前账号登录态并在浏览器中重新选择账号。",
@@ -17,57 +21,69 @@ const AUTH_STRINGS = {
     zh: "切换账号",
     en: "Switch account",
   },
-  cancelAuthBtn: {
-    zh: "取消授权",
+  inlineCancelBtn: {
+    zh: "取消",
     en: "Cancel",
   },
-  browserFallbackLead: {
-    zh: "浏览器未自动打开？",
-    en: "Browser didn't open?",
+  openAuthPageBtn: {
+    zh: "打开授权页",
+    en: "Open sign-in page",
   },
-  openLinkBtn: {
-    zh: "点击打开链接",
-    en: "Open link",
-  },
-  copyLinkBtn: {
-    zh: "复制链接",
-    en: "Copy link",
+  copyAuthLinkBtn: {
+    zh: "复制授权链接",
+    en: "Copy sign-in link",
   },
   copiedLinkBtn: {
     zh: "已复制",
     en: "Copied",
   },
   openLinkFailed: {
-    zh: "未能自动打开系统浏览器，请点击「复制链接」并在浏览器地址栏打开。",
+    zh: "未能自动打开系统浏览器，请复制授权链接并在浏览器地址栏打开。",
     en: "Could not open your browser automatically. Copy the link and open it in your browser.",
   },
-  promptTitle: {
-    zh: "手动完成授权（无头/远程模式）",
-    en: "Manual sign-in (headless / remote)",
+  deviceCodeLabel: {
+    zh: "设备验证码",
+    en: "Device code",
   },
-  promptDefaultMessage: {
-    zh: "当前环境无法自动接收浏览器回调，请粘贴授权完成后页面显示的授权码或完整回调链接。",
-    en: "Automatic browser callback is unavailable here. Paste the authorization code or full callback URL shown after signing in.",
+  copyDeviceCodeBtn: {
+    zh: "复制验证码",
+    en: "Copy code",
   },
-  promptPlaceholder: {
-    zh: "粘贴授权码或回调链接…",
-    en: "Paste authorization code or callback URL…",
+  openVerificationPageBtn: {
+    zh: "打开验证页",
+    en: "Open verification page",
   },
-  promptSubmitBtn: {
-    zh: "提交授权码",
-    en: "Submit code",
+  inlineCallbackPromptDefault: {
+    zh: "如果浏览器未自动跳回，请把跳转后的完整回调地址或授权码粘到这里：",
+    en: "If your browser did not redirect back automatically, paste the full callback URL or code here:",
+  },
+  inlineCallbackPlaceholder: {
+    zh: "粘贴 http://localhost:... 或授权码",
+    en: "Paste http://localhost:... or authorization code",
+  },
+  completeLoginBtn: {
+    zh: "完成登录",
+    en: "Complete sign-in",
   },
   promptSubmittingBtn: {
     zh: "验证中…",
     en: "Verifying…",
   },
+  switchToManualModeBtn: {
+    zh: "本地端口受限？切换到手动授权码模式",
+    en: "Local port blocked? Switch to manual code mode",
+  },
+  switchToAutoModeBtn: {
+    zh: "切回自动回调模式",
+    en: "Switch back to automatic callback",
+  },
   promptEmptyErr: {
-    zh: "请先粘贴有效的授权码或完整回调链接。",
-    en: "Paste a valid authorization code or callback URL first.",
+    zh: "请先粘贴有效的回调地址或授权码。",
+    en: "Paste a valid callback URL or authorization code first.",
   },
   promptUnsupportedErr: {
-    zh: "当前后台暂不支持手动提交授权码，请在桌面端重新发起浏览器授权。",
-    en: "Manual code submission is unavailable in this host. Retry browser sign-in on desktop.",
+    zh: "当前后台暂不支持手动提交回调地址或授权码。",
+    en: "Manual callback submission is unavailable in this host.",
   },
   authCancelledNotice: {
     zh: "已取消本次授权。",

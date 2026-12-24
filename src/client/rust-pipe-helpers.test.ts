@@ -1,5 +1,5 @@
 import { describe, expect, test } from "nsh/test";
-import { createHostPipeTransport, type NativeHostPipe } from "./rust-pipe-helpers";
+import { createHostPipeTransport, resolveInvokeTimeoutMs, type NativeHostPipe } from "./rust-pipe-helpers";
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -200,5 +200,9 @@ describe("createHostPipeTransport (async HostPipe)", () => {
 
     expect(received).toEqual([]);
     expect(exits).toEqual([]);
+  });
+
+  test("resolveInvokeTimeoutMs allocates >= 360_000ms for settings.authorizeProvider", () => {
+    expect(resolveInvokeTimeoutMs("settings.authorizeProvider")).toBeGreaterThanOrEqual(360_000);
   });
 });

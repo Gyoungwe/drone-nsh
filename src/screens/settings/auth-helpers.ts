@@ -1,19 +1,32 @@
-import type { ProviderAuthInfo } from "../../client";
+import type { AuthLoginPromptOption, ProviderAuthInfo } from "../../client";
 import { language } from "../../i18n";
 import { authT } from "./strings-auth";
 
-export type OAuthModalMode = "waiting" | "prompt";
+export type OAuthFlowMode = "loopback" | "manual";
 
-export interface OAuthModalState {
-  readonly attemptId?: number;
-  readonly mode: OAuthModalMode;
+export interface OAuthDeviceCode {
+  readonly userCode: string;
+  readonly verificationUri: string;
+}
+
+export interface OAuthInlineState {
+  readonly attemptId: number;
   readonly provider: ProviderAuthInfo;
   readonly isSwitchingAccount: boolean;
+  readonly loginId: string | null;
+  readonly flowMode: OAuthFlowMode;
+  readonly manualCallbackSupported: boolean;
+  readonly statusMessage: string | null;
   readonly authUrl: string | null;
+  readonly instructions: string | null;
+  readonly deviceCode: OAuthDeviceCode | null;
   readonly promptId: string | null;
   readonly promptMessage: string | null;
   readonly promptPlaceholder: string | null;
+  readonly promptInputKind: "text" | "secret" | "select" | null;
+  readonly promptOptions: readonly AuthLoginPromptOption[] | null;
   readonly submittingPrompt: boolean;
+  readonly submittedWaiting: boolean;
 }
 
 const MAX_AUTH_URL_LEN = 16_384;

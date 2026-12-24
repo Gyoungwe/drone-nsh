@@ -5,7 +5,6 @@ import { EditorialModal, InlineBanner, V2Button } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { language } from "../../i18n";
 import { ModelDefaultsCard } from "./ModelDefaultsCard";
-import { OAuthWaitingModal } from "./OAuthWaitingModal";
 import { createProviderActions } from "./provider-actions";
 import { HiddenProvidersDrawer } from "./ProviderCardParts";
 import { orphanQuotaEntries, ProviderQuotaStrip, quotaEntries, quotaForProvider } from "./ProviderQuotaStrip";
@@ -314,16 +313,6 @@ export function ModelsProvidersSection(props: ModelsProvidersSectionProps) {
           />
         </If>
       </View>
-
-      {/* OAuth Browser Loopback Waiting Modal (no paste input by default) */}
-      <OAuthWaitingModal
-        state={actions.authModal()}
-        promptDraft={actions.promptDraft()}
-        promptError={actions.promptError()}
-        onPromptDraftChange={(v) => actions.promptDraft.set(v)}
-        onSubmitPrompt={() => void actions.handleSubmitAuthPrompt()}
-        onCancel={actions.handleCancelAuth}
-      />
 
       {/* Logout Confirmation Modal */}
       <EditorialModal
