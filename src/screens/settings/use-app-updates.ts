@@ -1,29 +1,8 @@
 import { effect, openUrl, signal } from "nsh";
-import type {
-  DroneClient,
-  HomebrewUpgradeResult,
-  HotUpdateApplyResult,
-  UpdateChannel,
-  UpdateCheckResult,
-  UpdateProgressEvent,
-  UpdateStatusSnapshot,
-} from "../../client";
+import type { DroneClient, HomebrewUpgradeResult, HotUpdateApplyResult, UpdateChannel, UpdateCheckResult, UpdateProgressEvent, UpdateStatusSnapshot } from "../../client";
 import { language } from "../../i18n";
-import {
-  buildHomebrewBanner,
-  buildHotUpdateBanner,
-  buildRestartResultBanner,
-  clearAppliedCheckResult,
-  formatUpdateError,
-  HOT_UPDATE_AUTO_RESTART_DELAY_MS,
-  isOfficialColdReleaseWithoutHotManifest,
-  isShellUpgradeRequired,
-  OFFICIAL_RELEASE_PREFIX,
-  shouldAutoRestartAfterHotUpdate,
-  validateOfficialReleaseUrl,
-  type UpdateBannerCopy,
-} from "./update-helpers";
-import { formatUpdateVersion } from "./UpdateChannelToggle";
+import { buildHotUpdateBanner, buildRestartResultBanner, clearAppliedCheckResult, compareSemver, formatUpdateError, HOT_UPDATE_AUTO_RESTART_DELAY_MS, isOfficialColdReleaseWithoutHotManifest, isShellUpgradeRequired, OFFICIAL_RELEASE_PREFIX, shouldAutoRestartAfterHotUpdate, validateOfficialReleaseUrl, type UpdateBannerCopy } from "./update-helpers";
+import { buildHomebrewOutcomeBanner, formatVersionTag, isHomebrewUpgradeVerified, resolveHomebrewInstalledVersion, resolveTargetClientVersion } from "./update-summary-model";
 
 export type UpdateActionKind = "check" | "hot" | "brew" | "channel" | "restart" | null;
 export type UpdateBannerState = UpdateBannerCopy;
@@ -168,8 +147,8 @@ export function useAppUpdatesController(props: {
           banner.set({
             tone: "ok",
             title: isZh()
-              ? `当前已是最新版本 ${formatUpdateVersion(res.currentVersion)}`
-              : `Already up to date (${formatUpdateVersion(res.currentVersion)})`,
+              ? `当前已是最新版本 ${formatVersionTag(res.currentVersion)}`
+              : `Already up to date (${formatVersionTag(res.currentVersion)})`,
           });
         }
       }
@@ -294,14 +273,26 @@ export function useAppUpdatesController(props: {
     progress.set(null);
     brewResult.set(null);
     try {
+      const expectedTarget = resolveTargetClientVersion(checkResult());
       const res = await props.client.updates.upgradeHomebrew();
       if (seq !== generation) return;
       brewResult.set(res);
+      const actuallyUpgraded = isHomebrewUpgradeVerified(res, expectedTarget);
+      const installed = resolveHomebrewInstalledVersion(res);
       if (res.status) {
-        status.set(res.status);
-        checkResult.set(res.ok ? clearAppliedCheckResult(res.status.lastResult, res.status.currentVersion) : res.status.lastResult);
+        const needsRestart = actuallyUpgraded && Boolean(installed && (compareSemver(installed, res.status.shellVersion) ?? 0) > 0);
+        status.set(needsRestart ? { ...res.status, restartRecommended: true } : res.status);
+        if (actuallyUpgraded) {
+          const cleared = clearAppliedCheckResult(res.status.lastResult ?? checkResult(), installed ?? res.status.currentVersion);
+          checkResult.set(cleared ? { ...cleared, minShellVersion: null } : null);
+        } else {
+          checkResult.set(checkResult() ?? res.status.lastResult);
+        }
+      } else if (actuallyUpgraded && installed) {
+        const cleared = clearAppliedCheckResult(checkResult(), installed);
+        checkResult.set(cleared ? { ...cleared, minShellVersion: null } : null);
       }
-      banner.set(buildHomebrewBanner(res, isZh()));
+      banner.set(buildHomebrewOutcomeBanner(res, expectedTarget, isZh()));
     } catch (err) {
       if (seq === generation) {
         banner.set({
@@ -350,7 +341,7 @@ export function useAppUpdatesController(props: {
   };
 
   const busy = () => action() !== null;
-  const shellUpgradeNeeded = () => isShellUpgradeRequired(checkResult(), status()?.shellVersion);
+  const shellUpgradeNeeded = () => isShellUpgradeRequired(checkResult(), status()?.shellVersion ?? checkResult()?.currentVersion);
   const coldUpgradeAvailable = () => {
     const res = checkResult();
     if (!res) return false;

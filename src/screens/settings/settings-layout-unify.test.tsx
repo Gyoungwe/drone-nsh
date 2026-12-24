@@ -46,9 +46,8 @@ describe("Settings full-width layout & single-layer cards (#544 round 5)", () =>
         expect(Math.abs(box.width - column.width)).toBeLessThanOrEqual(1);
       }
       if (tab === "about") {
-        // Technical facts collapse to one muted meta line instead of tag pills.
-        await app.waitFor("id:updates-meta-line");
-        await app.waitFor("id:updates-install-method");
+        // Technical facts collapse into the 技术详情 Fold (default closed).
+        await app.waitFor("id:updates-tech-details-trigger");
       }
     }
   });

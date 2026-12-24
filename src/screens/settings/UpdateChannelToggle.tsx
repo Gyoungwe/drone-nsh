@@ -9,11 +9,12 @@ import type {
   UpdateStatusSnapshot,
 } from "../../client";
 import { HorizonStreamBar } from "../../motion";
-import { Segmented, StatusChip } from "../../primitives";
+import { Fold, Segmented, StatusChip } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { clampPct, formatBytes } from "./helpers";
-import { settingsInsetStyle } from "./SettingsSectionCard";
+import { SettingsMetaLine, settingsInsetStyle } from "./SettingsSectionCard";
 import { isOfficialColdReleaseWithoutHotManifest } from "./update-helpers";
+import { formatVersionTag, getChannelDescription } from "./update-summary-model";
 
 export function installMethodLabel(method: InstallMethod, isZh: boolean): string {
   if (method === "homebrew-cask") return "Homebrew Cask";
@@ -30,10 +31,6 @@ export function formatCheckedAt(iso: string | null | undefined, isZh: boolean): 
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-const metaText = () => ({ fontSize: 11, color: palette().inkSubtle });
-
-export const updateCodeBoxStyle = () => ({ ...settingsInsetStyle(), padding: 10, gap: 4 });
-
 export function formatShortSha(sha: string | null | undefined): string | null {
   if (!sha) return null;
   const trimmed = sha.trim();
@@ -41,9 +38,16 @@ export function formatShortSha(sha: string | null | undefined): string | null {
 }
 
 export function formatUpdateVersion(version: string | null | undefined): string {
-  if (!version) return "--";
-  return version.startsWith("v") ? version : `v${version}`;
+  return formatVersionTag(version);
 }
+
+const denseSubtle = () => ({ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle });
+const monoMuted = () => ({
+  fontSize: TYPOGRAPHY.fontSize.dense,
+  fontFamily: "monospace",
+  color: palette().inkMuted,
+});
+export const updateCodeBoxStyle = () => ({ ...settingsInsetStyle(), padding: 10, gap: 4 });
 
 export interface UpdateChannelToggleProps {
   readonly channel: UpdateChannel;
@@ -56,13 +60,13 @@ export function UpdateChannelToggle(props: UpdateChannelToggleProps) {
   return (
     <View testID="updates-channel-section" style={{ gap: 6 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-        <Text style={{ fontSize: 12, fontWeight: "500", color: palette().inkMuted }}>
-          {props.isZh ? "更新通道" : "Update Channel"}
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().inkMuted }}>
+          {props.isZh ? "更新方式" : "Update Channel"}
         </Text>
         <Segmented<UpdateChannel>
           testID="updates-channel-segmented"
           size="sm"
-          label={props.isZh ? "更新通道" : "Update Channel"}
+          label={props.isZh ? "更新方式" : "Update Channel"}
           value={props.channel}
           onChange={(next) => {
             if (!props.disabled && next !== props.channel) props.onChange(next);
@@ -70,31 +74,30 @@ export function UpdateChannelToggle(props: UpdateChannelToggleProps) {
           options={[
             {
               value: "stable",
-              label: props.isZh ? "稳定正式版" : "Stable Release",
+              label: props.isZh ? "发版更新（稳定版）" : "Release (Stable)",
               disabled: props.disabled,
               testID: "updates-channel-stable",
             },
             {
               value: "rolling",
-              label: props.isZh ? "跟随主干（免发版热更）" : "Follow Main (Rolling)",
+              label: props.isZh ? "热更新（实时最新）" : "Hot Updates (Live)",
               disabled: props.disabled,
               testID: "updates-channel-rolling",
             },
           ]}
         />
       </View>
-      <If when={props.channel === "rolling"}>
-        <Text testID="updates-rolling-hint" style={{ fontSize: 11, color: palette().inkSubtle, lineHeight: 16 }}>
-          {props.isZh
-            ? "无需发大版，合入主干 2 分钟内即可热更 UI 与后端"
-            : "No full release needed — hot-update UI & backend within 2 minutes of main merges."}
-        </Text>
-      </If>
+      <Text
+        testID="updates-channel-hint"
+        style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, lineHeight: 18 }}
+      >
+        {getChannelDescription(props.channel, props.isZh)}
+      </Text>
     </View>
   );
 }
 
-/** Rolling-channel facts for the muted meta line (hot seq, commit, full-stack flag). */
+/** Rolling-channel facts tucked inside the Technical Details fold. */
 export function rollingMetaItems(status: UpdateStatusSnapshot, isZh: boolean): { id: string; text: string }[] {
   const activeSeq = status.activeSeq ?? 0;
   if (status.channel !== "rolling" && activeSeq <= 0) return [];
@@ -115,23 +118,18 @@ export function UpdateCheckDetailsBox(props: UpdateCheckDetailsBoxProps) {
   const shortSha = () => formatShortSha(props.result.latestCommitSha);
   const isRolling = () => props.result.channel === "rolling";
   const isOfficialCold = () => isOfficialColdReleaseWithoutHotManifest(props.result);
-  const reasonText = () => {
-    if (props.result.reason?.trim()) return props.result.reason.trim();
-    if (!props.result.verified && !isOfficialCold()) {
-      return props.isZh
-        ? "签名校验未通过，出于安全考虑已禁用一键热更新，请稍后重试检查或前往官方发布页下载安装包。"
-        : "Signature verification failed; one-click hot update is disabled for safety. Retry or download from the official release page.";
-    }
-    return null;
-  };
 
   return (
-    <View
-      testID="updates-check-details"
-      style={updateCodeBoxStyle()}
-    >
+    <View testID="updates-check-details" style={updateCodeBoxStyle()}>
       <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-        <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+        <Text
+          style={{
+            fontSize: TYPOGRAPHY.fontSize.xs,
+            fontWeight: "600",
+            color: palette().ink,
+            fontVariant: [...TYPOGRAPHY.tabularNums],
+          }}
+        >
           {isRolling() && props.result.latestSeq
             ? `${props.isZh ? "主干热更" : "Rolling Hot"} #${props.result.latestSeq}`
             : `${props.isZh ? "最新版本" : "Latest"} ${formatUpdateVersion(props.result.latestVersion)}`}
@@ -147,50 +145,41 @@ export function UpdateCheckDetailsBox(props: UpdateCheckDetailsBoxProps) {
               : (props.isZh ? "未验签警告" : "Unverified")}
         </StatusChip>
         <If when={Boolean(shortSha())}>
-          <Text testID="updates-latest-sha" style={metaText()}>{`· ${shortSha()!}`}</Text>
+          <Text testID="updates-latest-sha" style={denseSubtle()}>{`· ${shortSha()!}`}</Text>
         </If>
         <If when={Boolean(props.result.hasUiBundle)}>
-          <Text testID="updates-has-ui-bundle" style={metaText()}>
+          <Text testID="updates-has-ui-bundle" style={denseSubtle()}>
             {props.isZh ? "· 含 UI + 后端" : "· UI + Backend"}
           </Text>
         </If>
-        <If when={Boolean(props.result.minShellVersion && props.result.verified && (props.result.shellUpgradeRequired || !props.result.hotUpdateAvailable))}>
-          <Text testID="updates-min-shell" style={metaText()}>
+        <If when={Boolean(props.result.minShellVersion && props.result.verified)}>
+          <Text testID="updates-min-shell" style={denseSubtle()}>
             {props.isZh
               ? `· 最低客户端 ${formatUpdateVersion(props.result.minShellVersion)}`
               : `· Requires ${formatUpdateVersion(props.result.minShellVersion)}`}
           </Text>
         </If>
         <If when={Boolean(props.result.assetBytes)}>
-          <Text style={metaText()}>{`· ${formatBytes(props.result.assetBytes ?? undefined)}`}</Text>
+          <Text style={denseSubtle()}>{`· ${formatBytes(props.result.assetBytes ?? undefined)}`}</Text>
         </If>
       </View>
-      <If when={Boolean(reasonText())}>
-        <Text testID="updates-check-reason" style={{ fontSize: 12, color: palette().warn, lineHeight: 18 }}>
-          {reasonText()!}
+      <If when={Boolean(props.result.releaseNotes?.trim())}>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted, lineHeight: 17 }}>
+          {props.result.releaseNotes}
         </Text>
-      </If>
-      <If when={Boolean(props.result.releaseNotes)}>
-        <Text style={{ fontSize: 12, color: palette().inkMuted, lineHeight: 18 }}>{props.result.releaseNotes}</Text>
       </If>
     </View>
   );
 }
 
-export interface UpdateActivityLogsProps {
+export interface UpdateProgressRowProps {
   readonly hotRunning: boolean;
   readonly brewRunning?: boolean;
   readonly isZh?: boolean;
   readonly progress: UpdateProgressEvent | null;
-  readonly hotResult: HotUpdateApplyResult | null;
-  readonly brewResult: HomebrewUpgradeResult | null;
 }
 
-export function UpdateActivityLogs(props: UpdateActivityLogsProps) {
-  const brewOutput = () => {
-    const r = props.brewResult;
-    return r ? [r.stdout, r.stderr].filter((s) => Boolean(s && s.trim())).join("\n").trim() : "";
-  };
+export function UpdateProgressRow(props: UpdateProgressRowProps) {
   const showProgress = () =>
     props.hotRunning ||
     Boolean(props.brewRunning) ||
@@ -204,56 +193,112 @@ export function UpdateActivityLogs(props: UpdateActivityLogsProps) {
     }
     return null;
   };
+
+  return (
+    <If when={showProgress()}>
+      <View testID="updates-progress-box" style={{ gap: 6 }}>
+        <HorizonStreamBar
+          active={true}
+          progress={props.progress ? clampPct(props.progress.percent) / 100 : undefined}
+          height={2}
+        />
+        <If when={Boolean(progressMessage())}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}>
+              {progressMessage()!}
+            </Text>
+            <If when={props.progress !== null}>
+              <Text
+                style={{
+                  fontSize: TYPOGRAPHY.fontSize.dense,
+                  fontWeight: "600",
+                  color: palette().ink,
+                  fontVariant: [...TYPOGRAPHY.tabularNums],
+                }}
+              >
+                {`${clampPct(props.progress!.percent)}%`}
+              </Text>
+            </If>
+          </View>
+        </If>
+      </View>
+    </If>
+  );
+}
+
+export interface UpdateTechnicalDetailsFoldProps {
+  readonly status: UpdateStatusSnapshot | null;
+  readonly checkResult: UpdateCheckResult | null;
+  readonly hotResult: HotUpdateApplyResult | null;
+  readonly brewResult: HomebrewUpgradeResult | null;
+  readonly isZh: boolean;
+}
+
+export function UpdateTechnicalDetailsFold(props: UpdateTechnicalDetailsFoldProps) {
+  const brewOutput = () => {
+    const r = props.brewResult;
+    return r ? [r.stdout, r.stderr].filter((s) => Boolean(s && s.trim())).join("\n").trim() : "";
+  };
   const hotLogLines = () => {
     const lines = [...(props.hotResult?.steps ?? [])];
-    if (props.hotResult?.activeSlot) {
-      lines.push(`slot: ${props.hotResult.activeSlot}`);
-    }
+    if (props.hotResult?.activeSlot) lines.push(`slot: ${props.hotResult.activeSlot}`);
     return lines;
   };
 
   return (
-    <>
-      <If when={showProgress()}>
-        <View testID="updates-progress-box" style={{ gap: 6 }}>
-          <HorizonStreamBar
-            active={true}
-            progress={props.progress ? clampPct(props.progress.percent) / 100 : undefined}
-            height={2}
-          />
-          <If when={Boolean(progressMessage())}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-              <Text style={{ fontSize: 11, color: palette().inkMuted }}>{progressMessage()!}</Text>
-              <If when={props.progress !== null}>
-                <Text style={{ fontSize: 11, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-                  {`${clampPct(props.progress!.percent)}%`}
-                </Text>
-              </If>
-            </View>
-          </If>
-        </View>
+    <Fold
+      testID="updates-tech-details-fold"
+      triggerTestID="updates-tech-details-trigger"
+      summary={props.isZh ? "技术详情" : "Technical Details"}
+      defaultOpen={false}
+      compactCaret={true}
+      contentStyle={{ paddingTop: 6, gap: 8 }}
+    >
+      <If when={Boolean(props.status)}>
+        <SettingsMetaLine
+          testID="updates-meta-line"
+          items={[
+            {
+              id: "updates-shell-version",
+              text: `${props.isZh ? "客户端" : "Client"} ${formatUpdateVersion(props.status!.shellVersion)}`,
+            },
+            {
+              id: "updates-install-method",
+              text: installMethodLabel(props.status!.installMethod, props.isZh),
+            },
+            {
+              id: "updates-active-slot",
+              text: `${props.isZh ? "运行版本" : "Active"} ${formatUpdateVersion(props.status!.currentVersion)}`,
+            },
+            ...rollingMetaItems(props.status!, props.isZh),
+          ]}
+        />
+      </If>
+
+      <If when={props.checkResult !== null}>
+        <UpdateCheckDetailsBox result={props.checkResult!} isZh={props.isZh} />
       </If>
 
       <If when={hotLogLines().length > 0}>
         <View testID="updates-hot-steps" style={updateCodeBoxStyle()}>
           <Each of={hotLogLines()} key="index">
-            {(step) => (
-              <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkMuted }}>{`• ${step()}`}</Text>
-            )}
+            {(step) => <Text style={monoMuted()}>{`• ${step()}`}</Text>}
           </Each>
         </View>
       </If>
 
-      <If when={Boolean(brewOutput())}>
+      <If when={Boolean(brewOutput()) || Boolean(props.brewResult?.command?.length)}>
         <View testID="updates-brew-output" style={updateCodeBoxStyle()}>
           <If when={Boolean(props.brewResult?.command?.length)}>
-            <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontFamily: "monospace", color: palette().inkSubtle }}>
               {`$ ${props.brewResult!.command.join(" ")}`}
             </Text>
           </If>
-          <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkMuted }}>{brewOutput()}</Text>
+          <If when={Boolean(brewOutput())}>
+            <Text style={monoMuted()}>{brewOutput()}</Text>
+          </If>
         </View>
       </If>
-    </>
+    </Fold>
   );
 }
