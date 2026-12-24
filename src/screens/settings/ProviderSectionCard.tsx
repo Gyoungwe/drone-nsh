@@ -1,7 +1,8 @@
 import { View } from "nsh";
 import type { AccountQuotaProviderItem, ModelInfo, ProviderAuthInfo } from "../../client";
-import { providerTitle } from "../../client/model-options";
+import { canonicalProviderId, providerTitle } from "../../client/model-options";
 import { ExpandToggleBadge, Fold, InlineBanner, V2Button } from "../../primitives";
+import { OAuthInlinePanel } from "./OAuthInlinePanel";
 import type { ProviderActions } from "./provider-actions";
 import { ProviderCardHeader } from "./ProviderCardParts";
 import { ProviderModelVirtualList } from "./ProviderModelVirtualList";
@@ -37,6 +38,11 @@ export function ProviderSectionCard(props: ProviderSectionCardProps) {
   const provTest = () => (a.testResult()?.provider === id() ? a.testResult() : null);
   const provSync = () => (a.syncNotice()?.provider === id() ? a.syncNotice() : null);
   const authorizing = () => isBusy() && a.busyAction() === "authorize";
+  const activeInlineAuth = () => {
+    const auth = a.inlineAuth();
+    return auth && canonicalProviderId(auth.provider.provider) === canonicalProviderId(id()) ? auth : null;
+  };
+  const isExpanded = () => !props.collapsed || activeInlineAuth() !== null;
 
   return (
     <View testID={`settings-provider-group-${id()}`} style={settingsCardStyle()}>
@@ -44,12 +50,12 @@ export function ProviderSectionCard(props: ProviderSectionCardProps) {
         <View
           role="button"
           testID={`provider-collapse-${id()}`}
-          accessibilityLabel={props.collapsed ? settingsT("providerExpandAll") : settingsT("providerCollapseAll")}
-          accessibilityState={{ expanded: !props.collapsed }}
+          accessibilityLabel={isExpanded() ? settingsT("providerCollapseAll") : settingsT("providerExpandAll")}
+          accessibilityState={{ expanded: isExpanded() }}
           onPress={props.onToggleCollapsed}
           style={{ flex: 1, minWidth: 220, flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 }}
         >
-          <ExpandToggleBadge expanded={!props.collapsed} size="md" testID={`provider-collapse-${id()}-caret`} />
+          <ExpandToggleBadge expanded={isExpanded()} size="md" testID={`provider-collapse-${id()}-caret`} />
           <ProviderCardHeader provider={props.provider} totalModels={props.totalModels} enabledModels={props.enabledModels} />
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
@@ -128,8 +134,19 @@ export function ProviderSectionCard(props: ProviderSectionCardProps) {
         />
       </If>
 
-      <Fold borderless hideCaret open={!props.collapsed} contentStyle={{ gap: 10 }}>
+      <Fold borderless hideCaret open={isExpanded()} contentStyle={{ gap: 10 }}>
         <View style={{ gap: 10 }}>
+          <If when={activeInlineAuth() !== null}>
+            <OAuthInlinePanel
+              state={activeInlineAuth()!}
+              promptDraft={a.promptDraft()}
+              promptError={a.promptError()}
+              onPromptDraftChange={(v) => a.promptDraft.set(v)}
+              onSubmitPrompt={a.handleSubmitAuthPrompt}
+              onCancel={a.handleCancelAuth}
+              onSwitchMode={a.handleSwitchOAuthMode}
+            />
+          </If>
           <If when={provTest() !== null}>
             <InlineBanner
               testID="settings-test-result-banner"

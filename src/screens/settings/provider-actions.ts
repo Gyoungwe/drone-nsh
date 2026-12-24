@@ -1,10 +1,10 @@
 import { signal } from "nsh";
-import type { DroneClient, ModelInfo, ProviderAuthInfo } from "../../client";
+import type { AuthorizeProviderOptions, DroneClient, ModelInfo, ProviderAuthInfo } from "../../client";
 import { modelRef, providerTitle } from "../../client/model-options";
 import { language } from "../../i18n";
 import { formatAuthErrorMessage } from "./auth-helpers";
 import { extractErrorMessage } from "./helpers";
-import { createOAuthModalController } from "./provider-auth-flow";
+import { createOAuthInlineController } from "./provider-auth-flow";
 import { settingsT } from "./strings";
 
 export interface ProviderTestResult {
@@ -55,7 +55,7 @@ export function createProviderActions(deps: ProviderActionsDeps) {
   const expandProvider = deps.expandProvider;
   const enabledModelOpts = () => deps.enabledModelRefs().map((value) => ({ value }));
 
-  const oauth = createOAuthModalController({
+  const oauth = createOAuthInlineController({
     client: deps.client,
     onCancelled: () => {
       busyProvider.set(null);
@@ -95,7 +95,8 @@ export function createProviderActions(deps: ProviderActionsDeps) {
     });
   };
 
-  const handleAuthorize = async (provider: ProviderAuthInfo) => {
+  const handleAuthorize = async (provider: ProviderAuthInfo, options?: AuthorizeProviderOptions) => {
+    if (busyProvider() === provider.provider && busyAction() === "authorize") return;
     const client = deps.client();
     const authorizeProvider = client.settings.authorizeProvider;
     if (!authorizeProvider) {
@@ -105,12 +106,17 @@ export function createProviderActions(deps: ProviderActionsDeps) {
       });
       return;
     }
-    const seq = oauth.begin(provider);
+    if (provider.authKind === "oauth") {
+      expandProvider(provider.provider);
+    }
+    const seq = oauth.begin(provider, options);
     busyProvider.set(provider.provider);
     busyAction.set("authorize");
     statusNotice.set(null);
     try {
-      const result = await authorizeProvider.call(client.settings, provider.provider, provider.authKind);
+      const result = options
+        ? await authorizeProvider.call(client.settings, provider.provider, provider.authKind, options)
+        : await authorizeProvider.call(client.settings, provider.provider, provider.authKind);
       if (!oauth.isCurrent(seq)) return;
       if (result && "ok" in result && result.ok === false) {
         statusNotice.set({
@@ -300,6 +306,15 @@ export function createProviderActions(deps: ProviderActionsDeps) {
     }
   };
 
+  const handleSwitchOAuthMode = async (manualCallback: boolean) => {
+    const active = oauth.inlineAuth();
+    if (!active) return;
+    const provider = active.provider;
+    const cancelSeq = await oauth.cancel();
+    if (!oauth.isCurrent(cancelSeq)) return;
+    void handleAuthorize(provider, { manualCallback, openBrowser: true });
+  };
+
   return {
     busyProvider,
     busyAction,
@@ -313,14 +328,15 @@ export function createProviderActions(deps: ProviderActionsDeps) {
     ctxDraft,
     visionDraft,
     savingModel,
-    authModal: oauth.authModal,
+    inlineAuth: oauth.inlineAuth,
     promptDraft: oauth.promptDraft,
     promptError: oauth.promptError,
     handleDefaultModelChange,
     handleTranslationModelChange,
     handleAuthorize,
-    handleCancelAuth: oauth.cancel,
-    handleSubmitAuthPrompt: oauth.submitPrompt,
+    handleCancelAuth: () => void oauth.cancel(),
+    handleSubmitAuthPrompt: (overrideValue?: string) => void oauth.submitPrompt(overrideValue),
+    handleSwitchOAuthMode: (manualCallback: boolean) => void handleSwitchOAuthMode(manualCallback),
     handleConfirmLogout,
     handleTestProvider,
     handleSyncUpstream,
