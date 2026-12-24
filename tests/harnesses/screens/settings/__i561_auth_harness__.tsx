@@ -8,7 +8,7 @@ import type {
   RespondAuthPromptInput,
 } from "../../../../src/client";
 import { setLanguage } from "../../../../src/i18n";
-import { ExtensionsSettingsScreen } from "../../../../src/screens/settings/ExtensionsSettingsScreen";
+import { ExtensionsSettingsScreen, type SettingsTabId } from "../../../../src/screens/settings/ExtensionsSettingsScreen";
 import { StatusBar } from "../../../../src/screens/shell/StatusBar";
 import { buildSubscriptionStatusBarItems } from "../../../../src/app/subscription-quota";
 import { palette } from "../../../../src/theme";
@@ -66,6 +66,7 @@ export default function I561AuthHarness() {
   const promptSubmitLog = signal("");
   const cancelLog = signal("");
   const authorizeCallsLog = signal("");
+  const activeTab = signal<SettingsTabId>("models");
 
   let quotaSeq = 0;
   let authCallSeq = 0;
@@ -368,7 +369,8 @@ export default function I561AuthHarness() {
         <ExtensionsSettingsScreen
           client={client}
           connectionState="connected"
-          activeTab="models"
+          activeTab={activeTab()}
+          onTabChange={(tab) => activeTab.set(tab)}
           stageWidth={1180}
           onQuotaChange={(q) => syncedQuota.set(q)}
           onAccountLabelChange={(label) => accountLabel.set(label)}

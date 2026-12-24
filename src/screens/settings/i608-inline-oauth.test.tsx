@@ -280,3 +280,117 @@ test("I608 review: mode switch does not hijack newer provider login while cancel
   expect(redacted).not.toContain("s3cr3t");
   expect(redacted).not.toContain("4%2F0A-encoded-secret-999");
 });
+
+test("I608 Carbon R1: F1 secret redaction, F2 internal transport/CANCELLED mapping, and F3 blocked auth_url loginId latch + unmount cancel", async () => {
+  // F1: state (URL & JSON), 4/1A..., 4%2F1A..., trailing '-', escaped JSON quotes, single-token/empty-user URL userinfo
+  const cbUrl = redactAuthSecrets("Callback failed: http://localhost:51121/oauth-callback?code=4/0A-secret123456&state=csrf_state_nonce_98765");
+  expect(cbUrl).not.toContain("4/0A-secret123456");
+  expect(cbUrl).not.toContain("csrf_state_nonce_98765");
+
+  const jsonState = redactAuthSecrets('{"code":"abc12345","state":"state_secret_xyz999"}');
+  expect(jsonState).toBe('{"code":"[REDACTED]","state":"[REDACTED]"}');
+
+  const gCode1 = redactAuthSecrets("Invalid grant for code 4/1AX4XfWh9SecretGoogleAuthCode12345");
+  expect(gCode1).toBe("Invalid grant for code [REDACTED]");
+
+  const gCodeEnc = redactAuthSecrets("Invalid grant for 4%2F1AX4XfWh9SecretGoogleAuthCode12345");
+  expect(gCodeEnc).toBe("Invalid grant for [REDACTED]");
+
+  const trailingDash = redactAuthSecrets("Code rejected: 4/0AX4XfWh9Secret- in exchange");
+  expect(trailingDash).toBe("Code rejected: [REDACTED] in exchange");
+
+  const escapedInner = redactAuthSecrets('{"client_secret":"pre\\"leaked_tail_secret_123"}');
+  expect(escapedInner).not.toContain("leaked_tail_secret_123");
+  expect(escapedInner).toBe('{"client_secret":"[REDACTED]"}');
+
+  const escapedJson = redactAuthSecrets('{\\"code\\":\\"esc_code_999\\",\\"state\\":\\"esc_state_888\\"}');
+  expect(escapedJson).not.toContain("esc_code_999");
+  expect(escapedJson).not.toContain("esc_state_888");
+
+  const singleUserinfo = redactAuthSecrets("https://:pat_token_secret@example.com/oauth https://oauth_token_only@example.com/cb");
+  expect(singleUserinfo).toBe("https://[REDACTED]@example.com/oauth https://[REDACTED]@example.com/cb");
+
+  // F2: all internal transport errors & CANCELLED variants mapped safely without exposing framework terms
+  for (const internalErr of [
+    "Pipe invoke failed",
+    "Pipe disconnected",
+    "Pipe closed",
+    "Pipe request exceeds 1 MiB",
+    "Invalid pipe welcome",
+    "nsh-host crashed on stdio",
+    "Node.js ECONNRESET",
+  ]) {
+    const msg = formatAuthErrorMessage(new Error(internalErr), "供应商授权未完成", "Provider authorization failed");
+    expect(msg).not.toContain("Pipe");
+    expect(msg).not.toContain("nsh");
+    expect(msg).not.toContain("stdio");
+    expect(msg).not.toContain("Node");
+    expect(msg).toBe("供应商授权未完成");
+  }
+  const helloTimeout = formatAuthErrorMessage(new Error("Pipe hello timeout"), "供应商授权未完成", "Provider authorization failed");
+  expect(helloTimeout).not.toContain("Pipe");
+  expect(helloTimeout).toContain("超时");
+
+  for (const cancelErr of [
+    Object.assign(new Error("OAuth loopback cancelled"), { code: "CANCELLED" }),
+    new Error("Native authorization cancelled"),
+    new Error("OAuth loopback cancelled"),
+    new Error("授权已取消"),
+  ]) {
+    expect(formatAuthErrorMessage(cancelErr, "供应商授权未完成", "Provider authorization failed")).toContain("已取消");
+  }
+
+  // F3A: blocked unsafe auth_url still latches loginId so cancel retires it and blocks trailing events on attempt 2
+  const base = createMockFixtureDriver({ streamChunkDelayMs: 5 });
+  const listeners = new Set<(event: DroneEvent) => void>();
+  const cancelledProviders: string[] = [];
+  const client: DroneClient = {
+    ...base,
+    events: {
+      subscribe(fn) {
+        listeners.add(fn);
+        return () => listeners.delete(fn);
+      },
+    },
+    settings: {
+      ...base.settings,
+      async cancelAuthorize(provider) {
+        if (provider) cancelledProviders.push(provider);
+        return { ok: true, cancelled: true };
+      },
+    },
+  };
+  const emit = (ev: unknown) => {
+    for (const fn of [...listeners]) fn(ev as DroneEvent);
+  };
+  const agy: ProviderAuthInfo = { provider: "antigravity", label: "Antigravity", authKind: "oauth", connected: false };
+  const ctrl = createOAuthInlineController({ client: () => client, onCancelled: () => {} });
+
+  ctrl.begin(agy);
+  emit({ type: "auth_url", provider: "antigravity", loginId: "login-unsafe-1", url: "http://evil.example/oauth", manualCallbackSupported: true, mode: "loopback" });
+  expect(ctrl.inlineAuth()?.loginId).toBe("login-unsafe-1");
+  expect(ctrl.inlineAuth()?.authUrl).toBe(null);
+  expect(ctrl.inlineAuth()?.unsafeUrlBlocked).toBe(true);
+
+  await ctrl.cancel();
+  ctrl.begin(agy);
+  emit({ type: "auth_progress", provider: "antigravity", loginId: "login-unsafe-1", message: "LEAKED_FROM_RETIRED" });
+  expect(ctrl.inlineAuth()?.loginId).toBe(null);
+  expect(ctrl.inlineAuth()?.statusMessage).toBe(null);
+  emit({ type: "auth_progress", provider: "antigravity", loginId: "login-fresh-2", message: "FRESH_2" });
+  expect(ctrl.inlineAuth()?.loginId).toBe("login-fresh-2");
+  expect(ctrl.inlineAuth()?.statusMessage).toBe("FRESH_2");
+
+  // F3B: unmounting ModelsProvidersSection (switching settings tab) during active OAuth invokes cancelAuthorize
+  const unmountApp = await open(HARNESS, {
+    width: 1200,
+    height: 820,
+    platform: "macos",
+    host: { params: { mode: "loopback-safe-url" } },
+  });
+  await unmountApp.waitFor("id:settings-auth-antigravity");
+  await unmountApp.press("id:settings-auth-antigravity");
+  await unmountApp.waitFor("id:settings-oauth-inline-antigravity");
+  await unmountApp.press("外观");
+  await unmountApp.waitUntil(() => unmountApp.texts().join("\n").includes("cancel:antigravity"));
+});

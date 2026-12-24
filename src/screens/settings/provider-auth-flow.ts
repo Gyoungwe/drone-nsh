@@ -136,7 +136,7 @@ export function createOAuthInlineController(deps: {
         if (ev.type === "auth_url") {
           const safe = validateSafeAuthUrl(ev.url ?? ev.authUrl);
           if (!safe) {
-            inlineAuth.set({ ...cur, unsafeUrlBlocked: true });
+            inlineAuth.set({ ...cur, loginId: nextLoginId, authUrl: null, unsafeUrlBlocked: true });
             return;
           }
           inlineAuth.set({
@@ -231,9 +231,10 @@ export function createOAuthInlineController(deps: {
   };
 
   cleanup(() => {
+    const active = inlineAuth();
     authSeq += 1;
-    promptSubmitSeq += 1;
-    teardownListener();
+    reset();
+    if (active) cancelInBackground(active.provider.provider);
   });
 
   const submitPrompt = async (overrideValue?: string) => {
