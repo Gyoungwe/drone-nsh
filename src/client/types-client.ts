@@ -10,7 +10,8 @@ import type {
 } from "./session-types";
 import type {
   AcpDetectedMeta, AccountQuotaSnapshot, AppRestartResult, AuthorizeConnectorInput, AuthorizeConnectorResult,
-  ComputeHost, DiscoveredExtensionEntry, DroneSettingsSnapshot, FastBrainCorpusClearResult,
+  AuthorizeProviderOptions, CancelAuthorizeResult, ComputeHost, DiscoveredExtensionEntry, DroneSettingsSnapshot,
+  FastBrainCorpusClearResult, RespondAuthPromptInput, RespondAuthPromptResult,
   FastBrainCorpusExportMode, FastBrainCorpusExportResult, FastBrainPatchInput, HomebrewUpgradeResult,
   HotUpdateApplyResult, InstallCatalogConnectorInput, InstallSkillInput, KnowledgeProposal,
   KnowledgeProposalPreview, KnowledgeProposalResolution, LiteratureAnnotation, LiteratureAskOptions,
@@ -274,7 +275,16 @@ export interface DroneClient {
     updateLocalLaya?(): Promise<LocalLayaStatusView>;
     get(): Promise<DroneSettingsSnapshot>;
     patch(patch: Partial<DroneSettingsSnapshot>): Promise<DroneSettingsSnapshot>;
-    authorizeProvider?(provider: string, kind?: ProviderAuthInfo["authKind"]): Promise<AuthorizeProviderResult>;
+    authorizeProvider?(
+      provider: string,
+      kind?: ProviderAuthInfo["authKind"],
+      options?: AuthorizeProviderOptions,
+    ): Promise<AuthorizeProviderResult>;
+    respondAuthPrompt?(
+      input: RespondAuthPromptInput | string,
+      value?: string,
+    ): Promise<RespondAuthPromptResult | void>;
+    cancelAuthorize?(provider?: string): Promise<CancelAuthorizeResult | void>;
     logoutProvider?(provider: string): Promise<LogoutProviderResult>;
     accountQuota?(force?: boolean): Promise<AccountQuotaSnapshot>;
     configureModel?(ref: string, patch: { contextWindow?: number; supportsVision?: boolean }): Promise<ModelInfo[]>;

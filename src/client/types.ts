@@ -44,6 +44,9 @@ import type {
 } from "./types-v0403";
 
 export type {
+  AuthLoginDeviceCodeEvent, AuthLoginEvent, AuthLoginProgressEvent, AuthLoginPromptClearedEvent,
+  AuthLoginPromptEvent, AuthLoginPromptOption, AuthLoginUrlEvent, AuthorizeProviderOptions,
+  CancelAuthorizeResult, RespondAuthPromptInput, RespondAuthPromptResult,
   AccountQuotaProviderItem, AccountQuotaSnapshot,
   KnowledgeProposal, KnowledgeProposalPreview, ResolveKnowledgeProposalOptions, KnowledgeProposalResolution,
   LiteratureOutlineItem, LiteratureSearchHit, LiteratureCitation, LiteratureAskTurn, LiteratureAskOptions,

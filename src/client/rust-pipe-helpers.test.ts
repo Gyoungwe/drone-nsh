@@ -1,5 +1,7 @@
 import { describe, expect, test } from "nsh/test";
-import { createHostPipeTransport, type NativeHostPipe } from "./rust-pipe-helpers";
+import { RustPipeDriver } from "./rust-pipe-driver";
+import { createHostPipeTransport, resolveInvokeTimeoutMs, type NativeHostPipe } from "./rust-pipe-helpers";
+import type { PipeTransport } from "./types";
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -200,5 +202,66 @@ describe("createHostPipeTransport (async HostPipe)", () => {
 
     expect(received).toEqual([]);
     expect(exits).toEqual([]);
+  });
+
+  test("resolveInvokeTimeoutMs allocates >= 360_000ms for settings.authorizeProvider", () => {
+    expect(resolveInvokeTimeoutMs("settings.authorizeProvider")).toBeGreaterThanOrEqual(360_000);
+  });
+
+  test("RustPipeDriver passes 3-arg authorizeProvider, respondAuthPrompt, cancelAuthorize and propagates host errors", async () => {
+    let pushLine: ((line: string) => void) | undefined;
+    const invokes: Array<{ method: string; args: unknown[] }> = [];
+    const pipeFactory = (): PipeTransport => ({
+      listen(onLine) {
+        pushLine = onLine;
+      },
+      write(raw) {
+        const frame = JSON.parse(raw) as { type: string; id?: string; method?: string; args?: unknown[] };
+        if (frame.type === "hello") {
+          queueMicrotask(() => pushLine?.(JSON.stringify({ type: "welcome", protocolVersion: 1, currentSeq: 0, hostPid: 77 })));
+          return;
+        }
+        if (frame.type === "invoke" && frame.id && frame.method) {
+          invokes.push({ method: frame.method, args: frame.args ?? [] });
+          if (frame.method === "settings.respondAuthPrompt" && (frame.args?.[0] as { value?: string })?.value === "bad") {
+            queueMicrotask(() =>
+              pushLine?.(JSON.stringify({ type: "result", id: frame.id, ok: false, code: "INVALID_ARGS", error: "Bad callback" })),
+            );
+            return;
+          }
+          queueMicrotask(() => pushLine?.(JSON.stringify({ type: "result", id: frame.id, ok: true, data: { ok: true } })));
+        }
+      },
+      close() {},
+    });
+
+    const driver = new RustPipeDriver({ kind: "rust-pipe", pipeFactory });
+    await driver.connect();
+    try {
+      await driver.settings.authorizeProvider!("antigravity", "oauth", { manualCallback: true, openBrowser: true });
+      await driver.settings.authorizeProvider!("antigravity", "oauth", undefined);
+      await driver.settings.respondAuthPrompt!({ provider: "antigravity", loginId: "l1", promptId: "p1", value: "code-1" });
+      await driver.settings.cancelAuthorize!("antigravity");
+      await driver.settings.cancelAuthorize!();
+
+      expect(invokes).toEqual([
+        { method: "settings.authorizeProvider", args: ["antigravity", "oauth", { manualCallback: true, openBrowser: true }] },
+        { method: "settings.authorizeProvider", args: ["antigravity", "oauth"] },
+        { method: "settings.respondAuthPrompt", args: [{ provider: "antigravity", loginId: "l1", promptId: "p1", value: "code-1" }] },
+        { method: "settings.cancelAuthorize", args: ["antigravity"] },
+        { method: "settings.cancelAuthorize", args: [] },
+      ]);
+
+      let caught: (Error & { code?: string }) | null = null;
+      try {
+        await driver.settings.respondAuthPrompt!({ provider: "antigravity", value: "bad" });
+      } catch (err) {
+        caught = err as Error & { code?: string };
+      }
+      expect(caught?.message).toBe("Bad callback");
+      expect(caught?.code).toBe("INVALID_ARGS");
+    } finally {
+      driver.disconnect();
+    }
   });
 });

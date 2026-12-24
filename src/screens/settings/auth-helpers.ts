@@ -1,19 +1,33 @@
-import type { ProviderAuthInfo } from "../../client";
+import type { AuthLoginPromptOption, ProviderAuthInfo } from "../../client";
 import { language } from "../../i18n";
 import { authT } from "./strings-auth";
 
-export type OAuthModalMode = "waiting" | "prompt";
+export type OAuthFlowMode = "loopback" | "manual";
 
-export interface OAuthModalState {
-  readonly attemptId?: number;
-  readonly mode: OAuthModalMode;
+export interface OAuthDeviceCode {
+  readonly userCode: string;
+  readonly verificationUri: string;
+}
+
+export interface OAuthInlineState {
+  readonly attemptId: number;
   readonly provider: ProviderAuthInfo;
   readonly isSwitchingAccount: boolean;
+  readonly loginId: string | null;
+  readonly flowMode: OAuthFlowMode;
+  readonly manualCallbackSupported: boolean;
+  readonly statusMessage: string | null;
   readonly authUrl: string | null;
+  readonly unsafeUrlBlocked: boolean;
+  readonly instructions: string | null;
+  readonly deviceCode: OAuthDeviceCode | null;
   readonly promptId: string | null;
   readonly promptMessage: string | null;
   readonly promptPlaceholder: string | null;
+  readonly promptInputKind: "text" | "secret" | "select" | null;
+  readonly promptOptions: readonly AuthLoginPromptOption[] | null;
   readonly submittingPrompt: boolean;
+  readonly submittedWaiting: boolean;
 }
 
 const MAX_AUTH_URL_LEN = 16_384;
@@ -106,10 +120,12 @@ export function isModelsJsonError(raw: string): boolean {
 export function redactAuthSecrets(text: string): string {
   return text
     .replace(/\b(Bearer)\s+\S+/gi, "$1 [REDACTED]")
+    .replace(/((?:https?):\/\/)([^/\s@]+)@/gi, "$1[REDACTED]@")
     .replace(
-      /([?&"']?(?:access_token|refresh_token|id_token|client_secret|api_key|apikey|authorization|code|token|secret|password)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s"'&,;}{]+)/gi,
+      /([?&]?\\?["']?(?:access_token|refresh_token|id_token|client_secret|client_assertion|code_verifier|device_code|session_token|api_key|apikey|authorization_code|authorization|oauth_code|auth_code|user_code|code|state|token|secret|password)\\?["']?\s*[:=]\s*)(?:\\"(?:(?!\\").)*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s"'&,;}{\\]+)/gi,
       (match, prefix: string) => {
         const value = match.slice(prefix.length);
+        if (value.startsWith('\\"') && value.endsWith('\\"')) return `${prefix}\\"[REDACTED]\\"`;
         if (value.startsWith("\"") && value.endsWith("\"")) return `${prefix}"[REDACTED]"`;
         if (value.startsWith("'") && value.endsWith("'")) return `${prefix}'[REDACTED]'`;
         return `${prefix}[REDACTED]`;
@@ -117,24 +133,35 @@ export function redactAuthSecrets(text: string): string {
     )
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, "[REDACTED]")
     .replace(/\bya29\.[^\s"'&;]+/gi, "[REDACTED]")
-    .replace(/\b(?:AIza[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{16,}|4\/0[A-Za-z0-9._-]{10,})\b/g, "[REDACTED]");
+    .replace(/(?<![A-Za-z0-9_])(?:AIza[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{16,}|4(?:\/|%2[Ff])[0-9][A-Za-z0-9._%-]{4,})/g, "[REDACTED]");
 }
+
+const CANCELLED_ERROR_RE = /^(?:(?:native |oauth (?:loopback )?)?(?:login |authorization )?cancell?ed|(?:授权)?已取消)$/i;
+const INTERNAL_TRANSPORT_RE = /\b(?:pipe\s+(?:invoke|disconnected|closed|hello|request|response)|invalid\s+pipe|nsh(?:-host)?|stdio|node(?:\.js)?)\b/i;
 
 export function formatAuthErrorMessage(
   err: unknown,
   fallbackZh: string,
   fallbackEn: string,
 ): string {
+  const errCode =
+    err && typeof err === "object" && "code" in err && typeof (err as { code?: unknown }).code === "string"
+      ? (err as { code: string }).code.trim().toUpperCase()
+      : "";
+  if (errCode === "CANCELLED" || errCode === "CANCELED") {
+    return authT("authCancelledNotice");
+  }
   const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
   const cleaned = raw.trim();
   if (cleaned) {
     if (isGoogleVerificationError(cleaned)) return authT("googleVerificationErr");
     if (isModelsJsonError(cleaned)) return authT("modelsConfigErr");
-    if (/oauth callback timed out|登录超时|timed out/i.test(cleaned)) {
+    if (CANCELLED_ERROR_RE.test(cleaned)) return authT("authCancelledNotice");
+    if (/oauth callback timed out|pipe (?:invoke|hello) timeout|登录超时|timed out/i.test(cleaned)) {
       return authT("authTimeoutErr");
     }
-    if (/^(?:login cancelled|authorization cancelled|cancelled|canceled|已取消)$/i.test(cleaned)) {
-      return authT("authCancelledNotice");
+    if (INTERNAL_TRANSPORT_RE.test(cleaned)) {
+      return language() === "zh" ? fallbackZh : fallbackEn;
     }
     return redactAuthSecrets(cleaned);
   }

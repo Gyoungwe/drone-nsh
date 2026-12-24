@@ -1,14 +1,22 @@
 import { host, mount, signal, Text, View } from "nsh";
-import type { AccountQuotaSnapshot, DroneClient, DroneEvent, ProviderAuthInfo } from "../../../../src/client";
+import type {
+  AccountQuotaSnapshot,
+  AuthorizeProviderOptions,
+  DroneClient,
+  DroneEvent,
+  ProviderAuthInfo,
+  RespondAuthPromptInput,
+} from "../../../../src/client";
 import { setLanguage } from "../../../../src/i18n";
-import { ExtensionsSettingsScreen } from "../../../../src/screens/settings/ExtensionsSettingsScreen";
+import { ExtensionsSettingsScreen, type SettingsTabId } from "../../../../src/screens/settings/ExtensionsSettingsScreen";
 import { StatusBar } from "../../../../src/screens/shell/StatusBar";
 import { buildSubscriptionStatusBarItems } from "../../../../src/app/subscription-quota";
-import { applyDroneTheme, palette, setDroneThemePreset } from "../../../../src/theme";
+import { palette } from "../../../../src/theme";
+import { applyHarnessTheme } from "../../shared/dark-palette";
 import { createMockFixtureDriver } from "../../../mocks";
 
 export interface I561AuthHarnessParams {
-  readonly preset?: "warm-alabaster" | "light-glass";
+  readonly theme?: "light" | "dark";
   readonly lang?: "zh" | "en";
   readonly mode?:
     | "disconnected"
@@ -19,7 +27,10 @@ export interface I561AuthHarnessParams {
     | "loopback-safe-url"
     | "loopback-complete"
     | "switch-waiting"
-    | "headless-prompt-flow";
+    | "headless-prompt-flow"
+    | "inline-events-and-mode-switch"
+    | "prompt-error-recovery"
+    | "codex-select-and-unsafe-device-uri";
   readonly authUrl?: string;
 }
 
@@ -33,8 +44,7 @@ const DEFAULT_QUOTA: AccountQuotaSnapshot = {
 
 export default function I561AuthHarness() {
   const params = (host.params ?? {}) as I561AuthHarnessParams;
-  if (params.preset) setDroneThemePreset(params.preset);
-  applyDroneTheme();
+  applyHarnessTheme(params.theme ?? "light");
   setLanguage(params.lang ?? "zh");
 
   const mode = params.mode ?? "disconnected";
@@ -55,8 +65,11 @@ export default function I561AuthHarness() {
   const quotaCallsLog = signal("");
   const promptSubmitLog = signal("");
   const cancelLog = signal("");
+  const authorizeCallsLog = signal("");
+  const activeTab = signal<SettingsTabId>("models");
 
   let quotaSeq = 0;
+  let authCallSeq = 0;
 
   const readProviders = (): ProviderAuthInfo[] => [
     {
@@ -66,6 +79,16 @@ export default function I561AuthHarness() {
       connected: agyConnected,
       ...(currentAccount ? { accountHint: currentAccount } : {}),
     },
+    ...(mode === "codex-select-and-unsafe-device-uri"
+      ? [
+          {
+            provider: "openai-codex",
+            label: "OpenAI Codex",
+            authKind: "oauth" as const,
+            connected: false,
+          },
+        ]
+      : []),
     {
       provider: "deepseek",
       label: "DeepSeek",
@@ -126,7 +149,13 @@ export default function I561AuthHarness() {
             ]
           : [];
       },
-      async authorizeProvider(provider, kind) {
+      async authorizeProvider(provider, kind, options?: AuthorizeProviderOptions) {
+        authCallSeq += 1;
+        const loginId = `login-${authCallSeq}`;
+        const prevLog = authorizeCallsLog();
+        const optFlag = options?.manualCallback ? "manual" : "loopback";
+        authorizeCallsLog.set(prevLog ? `${prevLog}|${provider}:${optFlag}` : `${provider}:${optFlag}`);
+
         if (mode === "error-google") {
           throw new Error("Account verification is required (SUBSCRIPTION_REQUIRED)");
         }
@@ -135,16 +164,26 @@ export default function I561AuthHarness() {
         }
         if (mode === "loopback-bad-url") {
           queueMicrotask(() => {
-            emitCustom({ type: "auth_url", provider, url: "javascript:alert(1)" });
+            emitCustom({
+              type: "auth_url",
+              provider,
+              loginId,
+              url: "javascript:alert(1)",
+              manualCallbackSupported: true,
+              mode: "loopback",
+            });
           });
           await new Promise<void>(() => {});
         }
-        if (mode === "loopback-safe-url") {
+        if (mode === "loopback-safe-url" || mode === "prompt-error-recovery") {
           queueMicrotask(() => {
             emitCustom({
               type: "auth_url",
               provider,
+              loginId,
               url: params.authUrl ?? "https://accounts.google.com/o/oauth2/v2/auth?client_id=drone&scope=openid",
+              manualCallbackSupported: true,
+              mode: options?.manualCallback ? "manual" : "loopback",
             });
           });
           await new Promise<void>(() => {});
@@ -157,6 +196,7 @@ export default function I561AuthHarness() {
             emitCustom({
               type: "auth_prompt",
               provider,
+              loginId,
               promptId: "prompt-headless-1",
               message: "请粘贴授权码（无头兜底）：",
               placeholder: "4/0A-code",
@@ -164,6 +204,84 @@ export default function I561AuthHarness() {
           });
           await new Promise<void>(() => {});
         }
+        if (mode === "codex-select-and-unsafe-device-uri") {
+          queueMicrotask(() => {
+            emitCustom({
+              type: "auth_url",
+              provider,
+              loginId,
+              url: "https://auth.openai.com/oauth/authorize?client_id=codex",
+              manualCallbackSupported: true,
+              mode: "loopback",
+            });
+            emitCustom({
+              type: "auth_device_code",
+              provider,
+              loginId,
+              userCode: "SAFE-4242",
+              verificationUri: "\r\nhttps://auth.openai.com/device\r\n",
+            });
+            emitCustom({
+              type: "auth_prompt",
+              provider,
+              loginId,
+              promptId: "prompt-select-1",
+              message: "请选择工作区：",
+              inputKind: "select",
+              options: [
+                { id: "ws-alpha", label: "Alpha Lab" },
+                { id: "ws-beta", label: "Beta Lab" },
+              ],
+            });
+          });
+          await new Promise<void>(() => {});
+        }
+        if (mode === "inline-events-and-mode-switch") {
+          queueMicrotask(() => {
+            emitCustom({
+              type: "auth_url",
+              provider,
+              loginId,
+              url: options?.manualCallback
+                ? "https://antigravity.google/oauth-callback?manual=1"
+                : "https://accounts.google.com/o/oauth2/v2/auth?client_id=drone&mode=loopback",
+              manualCallbackSupported: true,
+              mode: options?.manualCallback ? "manual" : "loopback",
+            });
+            emitCustom({
+              type: "auth_progress",
+              provider,
+              loginId,
+              message: options?.manualCallback ? "手动模式已就绪，请粘贴回调授权码" : "已在本地端口监听回调…",
+            });
+            if (!options?.manualCallback) {
+              emitCustom({
+                type: "auth_device_code",
+                provider,
+                loginId,
+                userCode: "WXYZ-7890",
+                verificationUri: "https://github.com/login/device",
+              });
+              // Stale event with mismatched loginId MUST be ignored
+              emitCustom({
+                type: "auth_progress",
+                provider,
+                loginId: "stale-login-999",
+                message: "STALE_EVENT_SHOULD_NOT_SHOW",
+              });
+              emitCustom({
+                type: "auth_prompt",
+                provider,
+                loginId,
+                promptId: "prompt-1",
+                message: "请输入浏览器返回的回调地址：",
+                placeholder: "http://localhost:51121/oauth-callback?code=...",
+              });
+            }
+          });
+          await new Promise<void>(() => {});
+        }
+
         agyConnected = true;
         currentAccount = "alice.research@example.edu · Antigravity OAuth";
         currentQuota = {
@@ -190,14 +308,32 @@ export default function I561AuthHarness() {
         emitCustom({ type: "auth_changed", provider, action: "logout" });
         return readProviders();
       },
-      ...({
-        cancelAuthorize: async (provider: string) => {
-          queueMicrotask(() => cancelLog.set(provider));
-        },
-        respondAuthPrompt: async (promptId: string, value: string) => {
-          queueMicrotask(() => promptSubmitLog.set(`${promptId}:${value}`));
-        },
-      } as Partial<DroneClient["settings"]>),
+      async cancelAuthorize(provider?: string) {
+        const prev = cancelLog();
+        const item = provider ?? "all";
+        queueMicrotask(() => cancelLog.set(prev ? `${prev}|${item}` : item));
+        return { ok: true, cancelled: true };
+      },
+      async respondAuthPrompt(input: RespondAuthPromptInput | string, value?: string) {
+        const parsed: RespondAuthPromptInput =
+          typeof input === "string" ? { promptId: input, value: value ?? "" } : input;
+        if (mode === "prompt-error-recovery" && parsed.value === "bad-code") {
+          throw new Error("Invalid OAuth callback state");
+        }
+        const entry = `${parsed.provider ?? ""}|${parsed.loginId ?? ""}|${parsed.promptId ?? ""}|${parsed.value}`;
+        queueMicrotask(() => promptSubmitLog.set(entry));
+        if (parsed.promptId === "prompt-1") {
+          queueMicrotask(() => {
+            emitCustom({
+              type: "auth_prompt_cleared",
+              provider: parsed.provider ?? "antigravity",
+              loginId: parsed.loginId ?? "login-1",
+              promptId: "prompt-1",
+            });
+          });
+        }
+        return { ok: true, via: parsed.promptId ? "prompt" : "loopback" };
+      },
     },
   };
 
@@ -211,7 +347,7 @@ export default function I561AuthHarness() {
 
   return (
     <View style={{ flex: 1, backgroundColor: palette().stageCard }}>
-      <View style={{ flexDirection: "row", gap: 12, paddingHorizontal: 12, paddingVertical: 2, backgroundColor: palette().surfaceSubtle }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingHorizontal: 12, paddingVertical: 2, backgroundColor: palette().surfaceSubtle }}>
         <Text testID="harness-account-label" style={{ fontSize: 10, color: palette().inkSubtle }}>
           {`account:${accountLabel()}`}
         </Text>
@@ -224,13 +360,17 @@ export default function I561AuthHarness() {
         <Text testID="harness-cancel-log" style={{ fontSize: 10, color: palette().inkSubtle }}>
           {`cancel:${cancelLog()}`}
         </Text>
+        <Text testID="harness-auth-log" style={{ fontSize: 10, color: palette().inkSubtle }}>
+          {`auth:${authorizeCallsLog()}`}
+        </Text>
       </View>
 
       <View style={{ flex: 1, minHeight: 0 }}>
         <ExtensionsSettingsScreen
           client={client}
           connectionState="connected"
-          activeTab="models"
+          activeTab={activeTab()}
+          onTabChange={(tab) => activeTab.set(tab)}
           stageWidth={1180}
           onQuotaChange={(q) => syncedQuota.set(q)}
           onAccountLabelChange={(label) => accountLabel.set(label)}

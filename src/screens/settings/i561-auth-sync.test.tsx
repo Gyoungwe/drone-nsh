@@ -110,8 +110,8 @@ test("I561: validateSafeAuthUrl strictly allows https:// only, rejects leading/t
   );
 });
 
-test("I561: loopback OAuth waiting modal hides paste input by default, rejects unsafe URL, exposes safe https link, and syncs status bar on login", async () => {
-  // 1) Unsafe javascript: URL is rejected and paste input is NOT rendered
+test("I561/I608: inline OAuth panel renders callback input immediately, rejects unsafe URL, exposes safe https link, and syncs status bar on login", async () => {
+  // 1) Unsafe javascript: URL is rejected, NO modal is rendered, and callback input IS immediately visible inline
   const badApp = await open(HARNESS, {
     width: 1200,
     height: 820,
@@ -121,15 +121,15 @@ test("I561: loopback OAuth waiting modal hides paste input by default, rejects u
   await badApp.waitFor("id:settings-auth-antigravity");
   expect(badApp.texts().join("\n")).toContain("未登录");
   await badApp.press("id:settings-auth-antigravity");
-  await badApp.waitFor("id:settings-oauth-modal");
-  await badApp.waitFor("id:settings-oauth-waiting-row");
+  await badApp.waitFor("id:settings-oauth-inline-antigravity");
+  await badApp.waitFor("id:settings-oauth-status-row");
+  await badApp.waitFor("id:settings-oauth-callback-input");
   await badApp.waitFor("id:settings-oauth-cancel-btn");
-  expect(badApp.shows("id:settings-oauth-prompt-input")).toBe(false);
-  expect(badApp.shows("id:settings-oauth-prompt-section")).toBe(false);
-  expect(badApp.shows("id:settings-oauth-fallback-link-row")).toBe(false);
-  expect(badApp.texts().join("\n")).toContain("正在浏览器中完成授权");
+  expect(badApp.shows("id:settings-oauth-modal")).toBe(false);
+  expect(badApp.shows("id:settings-oauth-link-row")).toBe(false);
+  expect(badApp.texts().join("\n")).toContain("正在等待浏览器授权");
 
-  // 2) Safe https:// URL reveals subtle open/copy helper row (still NO paste input)
+  // 2) Safe https:// URL reveals open/copy actions alongside the always-visible callback input
   const safeApp = await open(HARNESS, {
     width: 1200,
     height: 820,
@@ -138,13 +138,13 @@ test("I561: loopback OAuth waiting modal hides paste input by default, rejects u
   });
   await safeApp.waitFor("id:settings-auth-antigravity");
   await safeApp.press("id:settings-auth-antigravity");
-  await safeApp.waitFor("id:settings-oauth-fallback-link-row");
-  expect(safeApp.shows("id:settings-oauth-prompt-input")).toBe(false);
+  await safeApp.waitFor("id:settings-oauth-link-row");
+  await safeApp.waitFor("id:settings-oauth-callback-input");
   await safeApp.waitFor("id:settings-oauth-open-link-btn");
   await safeApp.press("id:settings-oauth-copy-link-btn");
   await safeApp.waitUntil(() => (safeApp.clipboard() ?? "").includes("https://accounts.google.com/o/oauth2/v2/auth"));
 
-  // 3) Completing login auto-closes modal, updates status bar account + forces quota(true)
+  // 3) Completing login auto-closes inline panel, updates status bar account + forces quota(true)
   const doneApp = await open(HARNESS, {
     width: 1200,
     height: 820,
@@ -154,14 +154,14 @@ test("I561: loopback OAuth waiting modal hides paste input by default, rejects u
   await doneApp.waitFor("id:settings-auth-antigravity");
   await doneApp.press("id:settings-auth-antigravity");
   await doneApp.waitFor("id:settings-reauth-antigravity");
-  expect(doneApp.shows("id:settings-oauth-modal")).toBe(false);
+  expect(doneApp.shows("id:settings-oauth-inline-antigravity")).toBe(false);
   await doneApp.waitUntil(() => doneApp.texts().join("\n").includes("account:alice.research@example.edu"));
   await doneApp.waitUntil(() => doneApp.texts().join("\n").includes("5h 96% · 7d 88%"));
   expect(doneApp.texts().join("\n")).toContain(":force");
 });
 
-test("I561: headless auth_prompt expands paste input on demand, and switch account shows clear hint + safe cancel", async () => {
-  // 1) Switch account on connected card shows explicit hint with NO paste input
+test("I561/I608: switch account shows clear inline hint + callback input + safe cancel, and auth_prompt validates & submits inline", async () => {
+  // 1) Switch account on connected card shows explicit hint + always-visible callback input inline
   const switchApp = await open(HARNESS, {
     width: 1200,
     height: 820,
@@ -171,14 +171,15 @@ test("I561: headless auth_prompt expands paste input on demand, and switch accou
   await switchApp.waitFor("id:settings-reauth-antigravity");
   expect(switchApp.texts().join("\n")).toContain("切换账号");
   await switchApp.press("id:settings-reauth-antigravity");
+  await switchApp.waitFor("id:settings-oauth-inline-antigravity");
   await switchApp.waitFor("id:settings-oauth-switch-hint");
   expect(switchApp.texts().join("\n")).toContain("将清除当前账号登录态并在浏览器中重新选择账号");
-  expect(switchApp.shows("id:settings-oauth-prompt-input")).toBe(false);
+  await switchApp.waitFor("id:settings-oauth-callback-input");
   await switchApp.press("id:settings-oauth-cancel-btn");
-  await switchApp.waitUntil(() => !switchApp.shows("id:settings-oauth-modal"));
+  await switchApp.waitUntil(() => !switchApp.shows("id:settings-oauth-inline-antigravity"));
   await switchApp.waitUntil(() => switchApp.texts().join("\n").includes("cancel:antigravity"));
 
-  // 2) Explicit headless prompt event expands paste input on demand, validates, submits, cancels, logs out
+  // 2) Explicit auth_prompt validates empty input, submits structured payload, cancels, logs out
   const app = await open(HARNESS, {
     width: 1200,
     height: 820,
@@ -187,18 +188,17 @@ test("I561: headless auth_prompt expands paste input on demand, and switch accou
   });
   await app.waitFor("id:settings-reauth-antigravity");
   await app.press("id:settings-reauth-antigravity");
-  await app.waitFor("id:settings-oauth-prompt-input");
+  await app.waitFor("id:settings-oauth-callback-input");
 
   await app.press("id:settings-oauth-submit-btn");
   await app.waitFor("id:settings-oauth-prompt-error");
 
-  await app.type("id:settings-oauth-prompt-input", "4/0A-sample-code");
+  await app.type("id:settings-oauth-callback-input", "4/0A-sample-code");
   await app.press("id:settings-oauth-submit-btn");
-  await app.waitUntil(() => app.texts().join("\n").includes("prompt:prompt-headless-1:4/0A-sample-code"));
-  await app.waitUntil(() => !app.shows("id:settings-oauth-prompt-input"));
+  await app.waitUntil(() => app.texts().join("\n").includes("prompt:antigravity|login-1|prompt-headless-1|4/0A-sample-code"));
 
   await app.press("id:settings-oauth-cancel-btn");
-  await app.waitUntil(() => !app.shows("id:settings-oauth-modal"));
+  await app.waitUntil(() => !app.shows("id:settings-oauth-inline-antigravity"));
   await app.waitUntil(() => app.texts().join("\n").includes("cancel:antigravity"));
 
   await app.press("id:settings-logout-antigravity");
