@@ -21,6 +21,7 @@ export const SCHEDULE_PRESETS: readonly SchedulePreset[] = [
 const LEGACY_TO_CANONICAL_BOT_ID: Readonly<Record<string, string>> = {
   bee: "main",
   dragonfly: "literature",
+  butterfly: "literature",
   beetle: "analysis",
   mantis: "review",
   ant: "knowledge",

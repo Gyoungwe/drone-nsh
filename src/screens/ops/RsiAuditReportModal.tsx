@@ -3,6 +3,7 @@ import type { DroneClient, RsiAuditReport, RsiProposalCard as RsiProposalCardMod
 import { language } from "../../i18n";
 import { EditorialModal, Fold, InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { buildRsiApplyPayload, formatRsiActionError, formatRsiProposalError } from "./rsi-audit-helpers";
 import { formatSchedulePastTime } from "./schedule-format";
 import { RsiProposalCard, type ProposalActionError } from "./RsiProposalCard";
 
@@ -14,21 +15,6 @@ export interface RsiAuditReportModalProps {
   readonly onClose: () => void;
   readonly onOpenMemoryGroom?: () => void;
   readonly onMutated?: () => void;
-}
-
-function formatProposalError(err: unknown, zh: boolean): ProposalActionError {
-  const code = err && typeof err === "object" && "code" in err && typeof (err as { code?: unknown }).code === "string"
-    ? (err as { code: string }).code : "";
-  const msg = err instanceof Error ? err.message : String(err ?? "");
-  if (code === "BASELINE_HASH_MISMATCH" || msg.includes("BASELINE_HASH_MISMATCH")) {
-    return {
-      conflict: true,
-      text: zh
-        ? "配置基线已发生变化（BASELINE_HASH_MISMATCH），已中止写入以防覆盖最新修改，请刷新周报后重试。"
-        : "Baseline changed concurrently (BASELINE_HASH_MISMATCH). Refresh the report and retry.",
-    };
-  }
-  return { conflict: false, text: msg || (zh ? "应用该提案失败，请重试。" : "Failed to apply proposal.") };
 }
 
 function formatTokenShort(tokens: number): string {
@@ -52,9 +38,14 @@ export function RsiAuditReportModal(props: RsiAuditReportModalProps) {
   const cardErrors = signal<Readonly<Record<string, ProposalActionError>>>({});
   const markdownOpen = signal(true);
   const blockedOpen = signal(false);
+  let alive = true;
+  let mutating = false;
   let loadSeq = 0;
 
-  const fetchReport = async (runId: string) => {
+  effect(() => () => { alive = false; loadSeq += 1; });
+
+  const fetchReport = async (runId: string, force = false) => {
+    if (!force && (mutating || batchApplying() || busyId() !== null)) return;
     const seq = ++loadSeq;
     loading.set(true);
     loadError.set("");
@@ -63,32 +54,37 @@ export function RsiAuditReportModal(props: RsiAuditReportModalProps) {
     try {
       const api = props.client.rsi?.getReport;
       if (!api) {
-        if (seq === loadSeq) { loadError.set(zh() ? "当前版本暂不支持查看巡检周报。" : "Audit reports are unavailable."); report.set(null); }
+        if (alive && seq === loadSeq) { loadError.set(zh() ? "当前版本暂不支持查看巡检周报。" : "Audit reports are unavailable."); report.set(null); }
         return;
       }
       const next = await api(runId);
-      if (seq !== loadSeq) return;
+      if (!alive || seq !== loadSeq) return;
       report.set(next);
       selectedIds.set({});
       blockedOpen.set(false);
     } catch (err: unknown) {
-      if (seq !== loadSeq) return;
-      loadError.set(err instanceof Error && err.message ? err.message : zh() ? "加载巡检周报失败，请重试。" : "Failed to load audit report.");
+      if (!alive || seq !== loadSeq) return;
+      loadError.set(formatRsiActionError(err, "加载巡检周报失败，请稍后重试。", "Failed to load audit report. Please retry."));
       report.set(null);
     } finally {
-      if (seq === loadSeq) loading.set(false);
+      if (alive && seq === loadSeq) loading.set(false);
     }
   };
 
   effect(() => {
     const isOpen = props.open;
     const rid = props.runId;
-    if (!isOpen || !rid) return;
-    void fetchReport(rid);
+    if (!isOpen || !rid) {
+      loadSeq += 1;
+      loading.set(false);
+      return;
+    }
+    void fetchReport(rid, true);
   });
 
   const proposals = (): readonly RsiProposalCardModel[] => (report()?.proposals ?? []).slice(0, 3);
   const checkedPendingIds = () => proposals().filter((p) => p.status === "pending" && Boolean(selectedIds()[p.id])).map((p) => p.id);
+  const anyBusy = () => busyId() !== null || batchApplying() || loading();
 
   const patchProposalStatus = (proposalId: string, status: "applied" | "dismissed") => {
     const cur = report();
@@ -103,54 +99,80 @@ export function RsiAuditReportModal(props: RsiAuditReportModalProps) {
     selectedIds.update((prev) => { const next = { ...prev }; delete next[proposalId]; return next; });
   };
 
-  const applyOne = async (proposalId: string): Promise<boolean> => {
+  const applyOne = async (proposalId: string, fromBatch = false): Promise<boolean> => {
+    if (!fromBatch && (mutating || busyId() !== null || batchApplying() || loading())) return false;
     const cur = report();
     const api = props.client.rsi?.applyProposal;
     if (!cur || !api) return false;
-    const card = cur.proposals.find((p) => p.id === proposalId);
+    const card = proposals().find((p) => p.id === proposalId);
+    const built = buildRsiApplyPayload(cur.runId, card, props.projectDir, zh());
+    if (!built.ok) {
+      cardErrors.update((prev) => ({ ...prev, [proposalId]: built.error }));
+      return false;
+    }
+    const seq = loadSeq;
+    const targetRunId = cur.runId;
+    if (!fromBatch) mutating = true;
     busyId.set(proposalId);
     cardErrors.update((prev) => { const next = { ...prev }; delete next[proposalId]; return next; });
     try {
-      await api({
-        runId: cur.runId,
-        proposalId,
-        ...(card?.skillDraft?.expectedSha256 ? { expectedSha256: card.skillDraft.expectedSha256 } : {}),
-        ...(card?.skillDraft?.targetLayer ? { targetLayer: card.skillDraft.targetLayer } : {}),
-        ...(props.projectDir ? { projectCwd: props.projectDir } : {}),
-      });
+      await api(built.input);
+      if (alive) props.onMutated?.();
+      if (!alive || seq !== loadSeq || report()?.runId !== targetRunId) return false;
       patchProposalStatus(proposalId, "applied");
-      props.onMutated?.();
       return true;
     } catch (err: unknown) {
-      cardErrors.update((prev) => ({ ...prev, [proposalId]: formatProposalError(err, zh()) }));
+      if (alive && seq === loadSeq && report()?.runId === targetRunId) {
+        cardErrors.update((prev) => ({ ...prev, [proposalId]: formatRsiProposalError(err, zh()) }));
+      }
       return false;
     } finally {
-      if (busyId() === proposalId) busyId.set(null);
+      if (alive && busyId() === proposalId) busyId.set(null);
+      if (!fromBatch) mutating = false;
     }
   };
 
   const dismissOne = async (proposalId: string) => {
+    if (mutating || busyId() !== null || batchApplying() || loading()) return;
     const cur = report();
     const api = props.client.rsi?.dismissProposal;
-    if (!cur || !api) return;
+    const card = proposals().find((p) => p.id === proposalId);
+    if (!cur || !api || !card || card.status !== "pending") return;
+    const seq = loadSeq;
+    const targetRunId = cur.runId;
+    mutating = true;
     busyId.set(proposalId);
     cardErrors.update((prev) => { const next = { ...prev }; delete next[proposalId]; return next; });
     try {
-      await api({ runId: cur.runId, proposalId });
+      await api({ runId: targetRunId, proposalId });
+      if (alive) props.onMutated?.();
+      if (!alive || seq !== loadSeq || report()?.runId !== targetRunId) return;
       patchProposalStatus(proposalId, "dismissed");
-      props.onMutated?.();
     } catch (err: unknown) {
-      cardErrors.update((prev) => ({ ...prev, [proposalId]: formatProposalError(err, zh()) }));
+      if (alive && seq === loadSeq && report()?.runId === targetRunId) {
+        cardErrors.update((prev) => ({ ...prev, [proposalId]: formatRsiProposalError(err, zh()) }));
+      }
     } finally {
-      if (busyId() === proposalId) busyId.set(null);
+      if (alive && busyId() === proposalId) busyId.set(null);
+      mutating = false;
     }
   };
 
   const applySelectedBatch = async () => {
     const ids = checkedPendingIds();
-    if (ids.length === 0 || batchApplying()) return;
+    if (ids.length === 0 || mutating || busyId() !== null || batchApplying() || loading()) return;
+    const seq = loadSeq;
+    mutating = true;
     batchApplying.set(true);
-    try { for (const id of ids) await applyOne(id); } finally { batchApplying.set(false); }
+    try {
+      for (const id of ids) {
+        if (!alive || !props.open || seq !== loadSeq) break;
+        await applyOne(id, true);
+      }
+    } finally {
+      if (alive) batchApplying.set(false);
+      mutating = false;
+    }
   };
 
   const anomalyClusterCount = () => {
@@ -178,12 +200,12 @@ export function RsiAuditReportModal(props: RsiAuditReportModalProps) {
       onClose={props.onClose}
       footer={
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flex: 1, gap: 8 }}>
-          <V2Button testID="rsi-audit-refresh-btn" variant="ghost" size="xs" disabled={loading()} onPress={() => { if (props.runId) void fetchReport(props.runId); }}>
+          <V2Button testID="rsi-audit-refresh-btn" variant="ghost" size="xs" disabled={anyBusy()} onPress={() => { if (props.runId) void fetchReport(props.runId); }}>
             {zh() ? "刷新周报" : "Refresh"}
           </V2Button>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <If when={proposals().some((p) => p.status === "pending")}>
-              <V2Button testID="rsi-batch-apply-btn" variant="primary" size="sm" busy={batchApplying()} disabled={checkedPendingIds().length === 0 || batchApplying() || busyId() !== null} onPress={() => void applySelectedBatch()}>
+              <V2Button testID="rsi-batch-apply-btn" variant="primary" size="sm" busy={batchApplying()} disabled={checkedPendingIds().length === 0 || anyBusy()} onPress={() => void applySelectedBatch()}>
                 {zh() ? `应用已勾选 (${checkedPendingIds().length})` : `Apply Selected (${checkedPendingIds().length})`}
               </V2Button>
             </If>
@@ -269,7 +291,8 @@ export function RsiAuditReportModal(props: RsiAuditReportModalProps) {
                   <RsiProposalCard
                     proposal={card()}
                     checked={Boolean(selectedIds()[card().id])}
-                    busy={busyId() === card().id || batchApplying()}
+                    busy={busyId() === card().id}
+                    anyBusy={anyBusy()}
                     error={cardErrors()[card().id] ?? null}
                     onToggleCheck={(id, checked) => selectedIds.update((prev) => { const next = { ...prev }; if (checked) next[id] = true; else delete next[id]; return next; })}
                     onApply={(id) => void applyOne(id)}

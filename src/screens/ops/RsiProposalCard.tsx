@@ -13,6 +13,7 @@ export interface RsiProposalCardProps {
   readonly proposal: RsiProposalCardModel;
   readonly checked: boolean;
   readonly busy?: boolean;
+  readonly anyBusy?: boolean;
   readonly error?: ProposalActionError | null;
   readonly onToggleCheck: (id: string, checked: boolean) => void;
   readonly onApply: (id: string) => void;
@@ -98,6 +99,8 @@ export function RsiProposalCard(props: RsiProposalCardProps) {
     return null;
   };
 
+  const locked = () => Boolean(props.busy || props.anyBusy);
+
   return (
     <CardFrame testID={`rsi-proposal-card-${p().id}`}>
       <View style={{ gap: 10, opacity: p().status === "dismissed" ? 0.65 : 1 }}>
@@ -105,7 +108,7 @@ export function RsiProposalCard(props: RsiProposalCardProps) {
         <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 9, flex: 1, minWidth: 0 }}>
           <If when={isPending()}>
             <View style={{ paddingTop: 2 }}>
-              <Checkbox testID={`rsi-proposal-check-${p().id}`} checked={props.checked} accessibilityLabel={p().title} onCheckedChange={(next) => props.onToggleCheck(p().id, next)} />
+              <Checkbox testID={`rsi-proposal-check-${p().id}`} checked={props.checked} disabled={locked()} accessibilityLabel={p().title} onCheckedChange={(next) => props.onToggleCheck(p().id, next)} />
             </View>
           </If>
 
@@ -132,10 +135,10 @@ export function RsiProposalCard(props: RsiProposalCardProps) {
 
         <If when={isPending()}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
-            <V2Button testID={`rsi-proposal-dismiss-${p().id}`} variant="ghost" size="xs" disabled={Boolean(props.busy)} onPress={() => props.onDismiss(p().id)}>
+            <V2Button testID={`rsi-proposal-dismiss-${p().id}`} variant="ghost" size="xs" disabled={locked()} onPress={() => props.onDismiss(p().id)}>
               {zh() ? "忽略" : "Dismiss"}
             </V2Button>
-            <V2Button testID={`rsi-proposal-apply-${p().id}`} variant="primary" size="xs" busy={Boolean(props.busy)} disabled={Boolean(props.busy)} onPress={() => props.onApply(p().id)}>
+            <V2Button testID={`rsi-proposal-apply-${p().id}`} variant="primary" size="xs" busy={Boolean(props.busy)} disabled={locked()} onPress={() => props.onApply(p().id)}>
               {props.busy ? (zh() ? "应用中…" : "Applying…") : zh() ? "应用此提案" : "Apply"}
             </V2Button>
           </View>
@@ -147,7 +150,7 @@ export function RsiProposalCard(props: RsiProposalCardProps) {
           <InlineBanner testID={`rsi-proposal-error-${p().id}`} tone={props.error?.conflict ? "warn" : "err"} title={props.error?.text ?? ""} />
           <If when={Boolean(props.error?.conflict) && Boolean(props.onRefreshReport)}>
             <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-              <V2Button testID={`rsi-proposal-refresh-${p().id}`} variant="secondary" size="xs" onPress={() => props.onRefreshReport?.()}>
+              <V2Button testID={`rsi-proposal-refresh-${p().id}`} variant="secondary" size="xs" disabled={locked()} onPress={() => props.onRefreshReport?.()}>
                 {zh() ? "刷新周报并重试" : "Refresh Report"}
               </V2Button>
             </View>

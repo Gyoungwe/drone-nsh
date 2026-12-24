@@ -1,4 +1,4 @@
-import { host, mount, View } from "nsh";
+import { host, mount, signal, Text, View } from "nsh";
 import type {
   DroneClient,
   DroneEvent,
@@ -194,6 +194,25 @@ function buildEmptyWeekReport(runId: string): RsiAuditReport {
   };
 }
 
+function buildMissingHashReport(runId: string): RsiAuditReport {
+  const base = buildRichReport(runId);
+  return {
+    ...base,
+    proposals: [
+      {
+        ...base.proposals[0]!,
+        id: "prop-harness-nohash",
+        harnessPatch: { ...base.proposals[0]!.harnessPatch!, baseHash: "   " },
+      },
+      {
+        ...base.proposals[1]!,
+        id: "prop-skill-nohash",
+        skillDraft: { ...base.proposals[1]!.skillDraft!, expectedSha256: "" },
+      },
+    ],
+  };
+}
+
 export function I587RsiAuditHarness() {
   applyHarnessTheme("light");
   setLanguage("zh");
@@ -223,6 +242,7 @@ export function I587RsiAuditHarness() {
   const reports = new Map<string, RsiAuditReport>([
     ["rsi-run-20261223", buildRichReport("rsi-run-20261223")],
     ["rsi-run-empty", buildEmptyWeekReport("rsi-run-empty")],
+    ["rsi-run-nohash", buildMissingHashReport("rsi-run-nohash")],
   ]);
 
   let schedules: ScheduleEntry[] = [
@@ -241,6 +261,16 @@ export function I587RsiAuditHarness() {
 
   const createdPayloads: Array<{ botId: string; title: string; rhythm: string }> = [];
   let failConflictForId: string | null = null;
+  let failRunAuditError: string | null = null;
+  let nextAuditReportId = "rsi-run-20261223";
+  let holdApply = false;
+  let releaseApply: (() => void) | null = null;
+  let applyCalls = 0;
+  let activeApplies = 0;
+  let maxConcurrentApplies = 0;
+  let groomApplyCalls = 0;
+  const applyInputs: Array<{ proposalId: string; expectedSha256?: string }> = [];
+  const statsJson = signal("");
 
   const emitEvent = (event: DroneEvent) => {
     for (const fn of [...listeners]) fn(event);
@@ -339,22 +369,36 @@ export function I587RsiAuditHarness() {
         return found;
       },
       runAuditNow: async () => {
-        return reports.get("rsi-run-20261223")!;
+        if (failRunAuditError) {
+          throw new Error(failRunAuditError);
+        }
+        return reports.get(nextAuditReportId)!;
       },
       applyProposal: async (input) => {
-        if (failConflictForId === input.proposalId) {
-          const err = Object.assign(new Error("BASELINE_HASH_MISMATCH: override.json changed"), {
-            code: "BASELINE_HASH_MISMATCH",
-          });
-          throw err;
+        applyCalls += 1;
+        applyInputs.push({ proposalId: input.proposalId, expectedSha256: input.expectedSha256 });
+        activeApplies += 1;
+        if (activeApplies > maxConcurrentApplies) maxConcurrentApplies = activeApplies;
+        try {
+          if (holdApply) {
+            await new Promise<void>((resolve) => { releaseApply = resolve; });
+          }
+          if (failConflictForId === input.proposalId) {
+            const err = Object.assign(new Error("BASELINE_HASH_MISMATCH: override.json changed"), {
+              code: "BASELINE_HASH_MISMATCH",
+            });
+            throw err;
+          }
+          return {
+            applied: true,
+            runId: input.runId,
+            proposalId: input.proposalId,
+            kind: "harness_patch",
+            targetPath: "~/.pi/agent/drone/harness/override.json",
+          };
+        } finally {
+          activeApplies -= 1;
         }
-        return {
-          applied: true,
-          runId: input.runId,
-          proposalId: input.proposalId,
-          kind: "harness_patch",
-          targetPath: "~/.pi/agent/drone/harness/override.json",
-        };
       },
       dismissProposal: async (input) => ({
         dismissed: true,
@@ -384,13 +428,16 @@ export function I587RsiAuditHarness() {
           },
         ],
       }),
-      groomApply: async () => ({
-        applied: true,
-        proposalId: "groom-1",
-        action: "merge",
-        affectedIds: ["mem-1", "mem-2"],
-        revisionIds: [1],
-      }),
+      groomApply: async () => {
+        groomApplyCalls += 1;
+        return {
+          applied: true,
+          proposalId: "groom-1",
+          action: "merge",
+          affectedIds: ["mem-1", "mem-2"],
+          revisionIds: [1],
+        };
+      },
     },
   };
 
@@ -403,8 +450,25 @@ export function I587RsiAuditHarness() {
     failConflictForId = (payload as { proposalId?: string | null })?.proposalId ?? null;
   });
 
+  host.on("set_audit_mode", (payload: unknown) => {
+    const p = (payload ?? {}) as { reportId?: string; failError?: string | null; holdApply?: boolean };
+    if (p.reportId !== undefined) nextAuditReportId = p.reportId;
+    if (p.failError !== undefined) failRunAuditError = p.failError;
+    if (p.holdApply !== undefined) holdApply = p.holdApply;
+  });
+
+  host.on("release_apply", () => {
+    const fn = releaseApply;
+    releaseApply = null;
+    fn?.();
+  });
+
+  host.on("get_stats", () => {
+    statsJson.set(JSON.stringify({ applyCalls, maxConcurrentApplies, groomApplyCalls, applyInputs }));
+  });
+
   host.on("emit_schedule_run_updated", (payload: unknown) => {
-    const p = (payload ?? {}) as { auditRunId?: string; outcome?: "passed" | "failed"; summary?: string };
+    const p = (payload ?? {}) as { auditRunId?: string; outcome?: "passed" | "failed" | "skipped"; summary?: string };
     const rid = p.auditRunId ?? "rsi-run-20261223";
     schedules = schedules.map((s) =>
       s.id === "sch-rsi-weekly"
@@ -441,6 +505,9 @@ export function I587RsiAuditHarness() {
     <View style={{ flex: 1, width: "100%", height: "100%", backgroundColor: palette().canvas }}>
       <SquadronScheduleScreen client={client} activeTab="schedules" stageWidth={1220} />
       <ToastHost />
+      <If when={Boolean(statsJson())}>
+        <Text testID="i587-harness-stats">{statsJson()}</Text>
+      </If>
     </View>
   );
 }

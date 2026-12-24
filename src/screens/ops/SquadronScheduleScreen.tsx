@@ -2,15 +2,8 @@ import { createOpsActions, mergeJob, pushScheduleRunToast } from "./actions";
 import { pageStyle, PAGE } from "../../theme/page";
 import { effect, lifecycle, signal, Text, View } from "nsh";
 import type {
-  BotSquadronMember,
-  ModelInfo,
-  ComputeHost,
-  ComputeJob,
-  DroneClient,
-  ProjectSpace,
-  ScheduleEntry,
-  ScheduleTemplate,
-  SessionSummary,
+  BotSquadronMember, ComputeHost, ComputeJob, DroneClient, ModelInfo,
+  ProjectSpace, ScheduleEntry, ScheduleTemplate, SessionSummary,
 } from "../../client";
 import type { CalendarItem } from "../../client/protocol.generated";
 import { listCalendarItems } from "../../client/calendar-client";
@@ -73,35 +66,36 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
   const opsLoadError = signal<string | null>(null);
   const botsLoadError = signal<string | null>(null);
   const permissionRevision = signal(0);
+  let alive = true;
   let opsEpoch = 0;
   let calendarSeq = 0;
   let routineSeq = 0;
+  let templatesSeq = 0;
+  let reportsSeq = 0;
+  effect(() => () => { alive = false; opsEpoch += 1; });
 
   const refreshCalendarLatest = (client: DroneClient, isStale?: () => boolean) => {
     const seq = ++calendarSeq;
     void listCalendarItems(client, { includeCompleted: true })
-      .then((items) => {
-        if (seq === calendarSeq && client === props.client && !isStale?.()) calendarItems.set(items);
-      })
+      .then((items) => { if (alive && seq === calendarSeq && client === props.client && !isStale?.()) calendarItems.set(items); })
       .catch(() => {});
   };
 
   const refreshRoutinesLatest = (client: DroneClient, isStale?: () => boolean) => {
     const seq = ++routineSeq;
-    void client.ops
-      .listSchedules()
-      .then((next) => {
-        if (seq === routineSeq && client === props.client && !isStale?.()) schedules.set(next);
-      })
+    void client.ops.listSchedules()
+      .then((next) => { if (alive && seq === routineSeq && client === props.client && !isStale?.()) schedules.set(next); })
       .catch(() => {});
   };
 
   const refreshRsiMeta = (client: DroneClient, isStale?: () => boolean) => {
+    const tSeq = ++templatesSeq;
+    const rSeq = ++reportsSeq;
     void client.ops.listScheduleTemplates?.().then((list) => {
-      if (client === props.client && !isStale?.()) templates.set(list);
+      if (alive && tSeq === templatesSeq && client === props.client && !isStale?.()) templates.set(list);
     }).catch(() => {});
     void client.rsi?.listReports?.({ limit: 5 }).then((reports) => {
-      if (client === props.client && !isStale?.()) latestAuditRunId.set(reports[0]?.runId ?? null);
+      if (alive && rSeq === reportsSeq && client === props.client && !isStale?.()) latestAuditRunId.set(reports[0]?.runId ?? null);
     }).catch(() => {});
   };
 
@@ -166,9 +160,10 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
       } else if (event.type === "schedule_run_updated") {
         refreshRoutines();
         refreshRsiMeta(client, () => cancelled);
-        if (event.auditRunId && (event.outcome === "passed" || event.outcome === "failed")) {
+        if (event.auditRunId && (event.outcome === "passed" || event.outcome === "failed" || event.outcome === "skipped")) {
+          reportsSeq += 1;
           latestAuditRunId.set(event.auditRunId);
-          pushScheduleRunToast(event, (rid) => auditModalRunId.set(rid));
+          pushScheduleRunToast(event, (rid) => { if (alive && !cancelled) auditModalRunId.set(rid); });
         }
       }
     });
@@ -176,6 +171,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     return () => {
       cancelled = true;
       opsEpoch += 1;
+      runningAuditNow.set(false);
       unsubscribe();
     };
   });
@@ -237,30 +233,33 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
 
   const handleEnableTemplate = async (templateId: string, options?: { enableBackground?: boolean }) => {
     const client = props.client;
+    const epoch = opsEpoch;
     if (!client.ops.enableScheduleTemplate) return;
     const res = await client.ops.enableScheduleTemplate({
       templateId,
       ...(props.projectDir ? { cwd: props.projectDir } : {}),
       ...(options?.enableBackground ? { enableBackground: true } : {}),
     });
-    if (client !== props.client) return;
+    if (!alive || client !== props.client || epoch !== opsEpoch) return;
     backgroundEnabled.set(res.backgroundEnabled);
-    refreshRoutinesLatest(client);
-    refreshRsiMeta(client);
+    refreshRoutinesLatest(client, () => epoch !== opsEpoch);
+    refreshRsiMeta(client, () => epoch !== opsEpoch);
   };
 
   const handleRunAuditNow = async () => {
     const client = props.client;
+    const epoch = opsEpoch;
     if (!client.rsi?.runAuditNow || runningAuditNow()) return;
     runningAuditNow.set(true);
     try {
       const report = await client.rsi.runAuditNow(props.projectDir ? { projectCwd: props.projectDir } : undefined);
-      if (client !== props.client) return;
+      if (!alive || client !== props.client || epoch !== opsEpoch) return;
+      reportsSeq += 1;
       latestAuditRunId.set(report.runId);
       auditModalRunId.set(report.runId);
-      refreshRoutinesLatest(client);
-      refreshRsiMeta(client);
-    } finally { runningAuditNow.set(false); }
+      refreshRoutinesLatest(client, () => epoch !== opsEpoch);
+      refreshRsiMeta(client, () => epoch !== opsEpoch);
+    } finally { if (alive && epoch === opsEpoch) runningAuditNow.set(false); }
   };
 
   const actions = createOpsActions(props, {
