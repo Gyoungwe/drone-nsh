@@ -1,4 +1,4 @@
-import { effect, Scroll, signal, View, type JSX, type ScrollEvent, type ViewRef, type ViewStyle } from "nsh";
+import { batch, cleanup, effect, Scroll, signal, View, type JSX, type ScrollEvent, type ViewRef, type ViewStyle } from "nsh";
 import { Scrollbar, type ScrollbarMode, type ScrollbarTheme } from "nsh/base";
 import { palette, RADIUS } from "../theme";
 
@@ -66,17 +66,14 @@ export function scrollAreaScrollbarTheme(insetRight: number = SCROLL_AREA_BAR.in
 
 let themeInstalled = false;
 
-/** Installs the reactive global `Scrollbar.setTheme()` once at app startup. */
+/** Installs the reactive global `Scrollbar.setTheme()` once at app startup (or active owner). */
 export function installScrollAreaTheme(): void {
   if (themeInstalled) return;
   themeInstalled = true;
+  try { cleanup(() => { themeInstalled = false; }); } catch {}
   effect(() => {
     const theme = scrollAreaScrollbarTheme();
-    try {
-      Scrollbar.setTheme(theme);
-    } catch {
-      // No native scrollbar runtime in pure unit tests
-    }
+    try { Scrollbar.setTheme(theme); } catch {}
   });
 }
 
@@ -96,6 +93,7 @@ export function ScrollArea(props: ScrollAreaProps) {
   const viewport = signal(0);
   const content = signal(0);
   const offset = signal(0);
+  cleanup(() => scrollRef.set(undefined));
   const thumb = () => scrollAreaThumbMetrics(content(), viewport(), offset());
   const grows = () => props.contentStyle?.flexGrow !== undefined;
   const insetRight = () => props.scrollbarInsetRight ?? SCROLL_AREA_BAR.insetRight;
@@ -114,9 +112,11 @@ export function ScrollArea(props: ScrollAreaProps) {
         scrollEventThrottle={16}
         onLayout={(e) => viewport.set(e.bounds.size.height)}
         onScroll={(e) => {
-          offset.set(e.offset.y);
-          viewport.set(e.size.height);
-          content.set(e.contentSize.height);
+          batch(() => {
+            offset.set(e.offset.y);
+            viewport.set(e.size.height);
+            content.set(e.contentSize.height);
+          });
           props.onScroll?.(e);
         }}
       >

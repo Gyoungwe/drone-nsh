@@ -1,13 +1,16 @@
 import { expect, open, test } from "nsh/test";
 import {
+  installScrollAreaTheme,
   isScrollAreaOverflowing,
   SCROLL_AREA_BAR,
   scrollAreaScrollbarTheme,
   scrollAreaThumbMetrics,
 } from "./ScrollArea";
+import { installInsetScrollbarTheme } from "./InsetScrollArea";
 import {
   createMobileMarkdownStyles,
   mobileUserBubbleColors,
+  sanitizeMobileAssistantMarkdown,
 } from "../screens/mobile/MobileChatMessageRow";
 import { buildKnowledgeGraphModel } from "../screens/knowledge/knowledge-graph-model";
 import {
@@ -124,8 +127,64 @@ test("W0-Mobile: user bubble uses warm linen / charcoal ink (never #111) and com
   expect(dark.backgroundColor).toBe(TRUE_DARK_HARNESS_PALETTE.surfaceHover);
   expect(dark.textColor).toBe(TRUE_DARK_HARNESS_PALETTE.ink);
 
+  const rgbDark = mobileUserBubbleColors({
+    ...WARM_ALABASTER_PALETTE,
+    canvas: "rgb(18, 22, 30)",
+  });
+  expect(rgbDark.backgroundColor).toBe(WARM_ALABASTER_PALETTE.surfaceHover);
+
   const mdStyles = createMobileMarkdownStyles(WARM_ALABASTER_PALETTE);
   expect((mdStyles.root as { lineHeight?: number } | undefined)?.lineHeight).toBe(21);
+  expect((mdStyles.listItemContent as { lineHeight?: number } | undefined)?.lineHeight).toBe(21);
+  expect((mdStyles.listMarker as { lineHeight?: number } | undefined)?.lineHeight).toBe(21);
+  expect((mdStyles.blockquote as { lineHeight?: number } | undefined)?.lineHeight).toBe(21);
+  expect((mdStyles.codeBlock as { paddingHorizontal?: number } | undefined)?.paddingHorizontal).toBe(10);
+});
+
+test("W0-Mobile security: sanitizeMobileAssistantMarkdown blocks dangerous link protocols, HTML tags & image auto-fetches", () => {
+  const malicious = [
+    "**Safe bold** and `code`",
+    "[Safe link](https://nature.com/articles/123)",
+    "[JS xss](javascript:alert(1))",
+    "[Local file](file:///etc/passwd)",
+    "[Data URI](data:text/html,<script>alert(1)</script>)",
+    "![Tracker](https://evil.example/pixel.png)",
+    "<script>alert(1)</script>",
+  ].join("\n");
+  const clean = sanitizeMobileAssistantMarkdown(malicious);
+  expect(clean).toContain("**Safe bold**");
+  expect(clean).toContain("`code`");
+  expect(clean).toContain("[Safe link](https://nature.com/articles/123)");
+  expect(clean).not.toContain("javascript:");
+  expect(clean).not.toContain("file:///etc/passwd");
+  expect(clean).not.toContain("data:text/html");
+  expect(clean).not.toContain("https://evil.example/pixel.png");
+  expect(clean).toContain("[image: Tracker]");
+  expect(clean).not.toContain("<script>");
+});
+
+test("ScrollArea: installScrollAreaTheme & installInsetScrollbarTheme are idempotent across theme switches", () => {
+  installScrollAreaTheme();
+  installScrollAreaTheme();
+  installInsetScrollbarTheme();
+  setDroneThemePreset("light-glass", { persist: false });
+  setPaletteOverrideForTests(TRUE_DARK_HARNESS_PALETTE);
+  setPaletteOverrideForTests(null);
+  setDroneThemePreset("warm-alabaster", { persist: false });
+  expect(scrollAreaScrollbarTheme().vertical?.style).toBeDefined();
+});
+
+test("LiteratureBookshelf: virtualized List binds sibling Scrollbar cleanly", async () => {
+  const app = await open("../../tests/harnesses/screens/literature/__bookshelf_virtual_harness__.tsx", {
+    width: 1120,
+    height: 780,
+    platform: "macos",
+  });
+  await app.waitFor("id:lit-bookshelf-list");
+  await app.waitFor("id:lit-bookshelf-scrollbar");
+  expect(app.shows("id:lit-bookshelf-scrollbar")).toBe(true);
+  await app.scroll("id:lit-bookshelf-list", 400);
+  expect(app.shows("id:lit-bookshelf-scrollbar")).toBe(true);
 });
 
 test("W0-Mobile: iPhone 16 Pro chat renders assistant Markdown without raw ** markers", async () => {

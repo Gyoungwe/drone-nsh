@@ -1,4 +1,4 @@
-import { List, signal, Text, View, type ViewRef } from "nsh";
+import { cleanup, computed, linkedSignal, List, Text, View, type ListRef } from "nsh";
 import { Button, Scrollbar } from "nsh/base";
 import type { LiteratureRecord } from "../../client";
 import { literatureDragSourceProps } from "../../lib/literature-drag";
@@ -61,7 +61,12 @@ function readingProgressInfo(rec: LiteratureRecord): { label: string; ratio: num
  * category & verification badges, reading progress, batch checkbox, and quick Read/Ask CTAs.
  */
 export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
-  const listRef = signal<ViewRef | undefined>(undefined);
+  const hasRecords = computed(() => props.records.length > 0);
+  const listRef = linkedSignal<ListRef | undefined>(() => {
+    hasRecords();
+    return undefined;
+  });
+  cleanup(() => listRef.set(undefined));
   const columnCount = () => resolveBookshelfColumns(props.stageWidth);
   const rows = (): PaperShelfRow[] => chunkBookshelfRows(props.records, columnCount());
 

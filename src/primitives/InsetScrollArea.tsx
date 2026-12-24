@@ -1,7 +1,8 @@
-import { effect, type JSX, type ScrollEvent, type ViewStyle } from "nsh";
-import { Scrollbar, type ScrollbarTheme } from "nsh/base";
+import { type JSX, type ScrollEvent, type ViewStyle } from "nsh";
+import { type ScrollbarTheme } from "nsh/base";
 import {
   HIDDEN_HORIZONTAL_SCROLLBAR,
+  installScrollAreaTheme,
   isScrollAreaOverflowing,
   ScrollArea,
   scrollAreaScrollbarTheme,
@@ -44,20 +45,9 @@ export function insetScrollbarTheme(): ScrollbarTheme {
 /** The horizontal bar of tab strips and other sideways rows: zero-height, transparent, takes no presses. */
 export const HIDDEN_HORIZONTAL_BAR = HIDDEN_HORIZONTAL_SCROLLBAR;
 
-let installed = false;
-
-/** Gives every scroll view and list in the app the inset bar (and restyles it when the theme changes). */
+/** Gives every scroll view and list in the app the unified scrollbar theme (delegates to `installScrollAreaTheme`). */
 export function installInsetScrollbarTheme(): void {
-  if (installed) return;
-  installed = true;
-  effect(() => {
-    const theme = insetScrollbarTheme();
-    try {
-      Scrollbar.setTheme(theme);
-    } catch {
-      // No native scrollbar runtime (pure unit tests)
-    }
-  });
+  installScrollAreaTheme();
 }
 
 export interface InsetScrollAreaProps {
