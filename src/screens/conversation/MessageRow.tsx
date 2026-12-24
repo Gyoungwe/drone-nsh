@@ -1,5 +1,4 @@
 import { Clipboard, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import { requestJumpToComment } from "../../app/artifact-comments-store";
 import type { ChatMessage, DroneClient, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";

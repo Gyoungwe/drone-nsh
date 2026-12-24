@@ -58,14 +58,16 @@ export function resolvePressableRowActiveStyle(options: {
  */
 export function PressableRow(props: PressableRowProps) {
   const interactive = () => !props.disabled;
-  const usesOffset = () => interactive() && !props.disablePressOffset;
+  const animatesTransform = () =>
+    interactive() && (!props.disablePressOffset || Boolean(props.activeStyle?.transform));
 
   const baseStyle = (): ViewStyle => ({
-    borderRadius: props.radius ?? RADIUS.control,
-    opacity: props.disabled ? 0.45 : 1,
+    borderRadius: RADIUS.control,
+    ...(props.disabled ? { opacity: 0.45 } : {}),
     ...(props.style ?? {}),
+    ...(props.radius !== undefined ? { borderRadius: props.radius } : {}),
     ...(interactive()
-      ? motionTransition(usesOffset() ? "colors, transform" : "colors", "micro")
+      ? motionTransition(animatesTransform() ? "colors, transform" : "colors", "micro")
       : {}),
   });
 

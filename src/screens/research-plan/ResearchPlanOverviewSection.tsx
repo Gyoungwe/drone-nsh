@@ -153,7 +153,7 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
         </View>
       </If>
 
-      <If when={openTickets().length > 0 || doneCount() === 0}>
+      <If when={openTickets().length > 0 || viewTickets().length === 0}>
         <CardFrame testID="research-plan-ticket-list" density="compact">
           <If when={openTickets().length > 0}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>

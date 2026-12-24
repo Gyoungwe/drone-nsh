@@ -8,7 +8,7 @@ import {
 import type { ArtifactCommentRef } from "../../client";
 import { language } from "../../i18n";
 import { popupEnd, popupStart, popupTransition } from "../../motion/popup";
-import { MetaTag, UiIcon, V2Button } from "../../primitives";
+import { MetaTag, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { popupPaper } from "../../theme/overlay";
 

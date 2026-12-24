@@ -74,7 +74,7 @@ const DISTINCT_ASK: AskRequest = {
 };
 
 interface Wave1HarnessParams {
-  readonly mode?: "swarm_done" | "ask_dup" | "ask_distinct" | "ghost_icons";
+  readonly mode?: "swarm_done" | "swarm_empty" | "swarm_failed" | "ask_dup" | "ask_distinct" | "ghost_icons";
   readonly theme?: "light" | "dark";
 }
 
@@ -138,6 +138,44 @@ if (mode === "ask_dup" || mode === "ask_distinct") {
           dimensions={{ width: 600, height: 480 }}
         />
       </CardFrame>
+    </View>
+  ));
+} else if (mode === "swarm_empty") {
+  const emptyPlan: ResearchPlanSnapshot = {
+    ...COMPLETED_PLAN,
+    planId: "plan-empty-1",
+    status: "active",
+    tickets: [],
+  };
+  mount(() => (
+    <View style={{ flex: 1, backgroundColor: palette().canvas, padding: 20 }}>
+      <ResearchPlanOverviewSection
+        plan={emptyPlan}
+        tickets={[]}
+        members={[]}
+        onOpenChildSession={() => {}}
+      />
+    </View>
+  ));
+} else if (mode === "swarm_failed") {
+  const failedTickets: readonly ResearchTicketSnapshot[] = [
+    { ...makeDoneTicket("T1", "步骤 1：样本质控失败"), status: "failed", blockerReason: "缺少测序目录" },
+    { ...makeDoneTicket("T2", "步骤 2：等待参数确认"), status: "blocked", blockerReason: "需确认参考基因组" },
+  ];
+  const failedPlan: ResearchPlanSnapshot = {
+    ...COMPLETED_PLAN,
+    planId: "plan-failed-1",
+    status: "failed",
+    tickets: [...failedTickets],
+  };
+  mount(() => (
+    <View style={{ flex: 1, backgroundColor: palette().canvas, padding: 20 }}>
+      <ResearchPlanOverviewSection
+        plan={failedPlan}
+        tickets={failedTickets}
+        members={[]}
+        onOpenChildSession={() => {}}
+      />
     </View>
   ));
 } else {

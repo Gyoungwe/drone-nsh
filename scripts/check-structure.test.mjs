@@ -80,3 +80,65 @@ test("non-token borderRadius and fontSize ratchets catch literals while allowing
   assert.equal(res.halfCount, 1);
   assert.equal(res.sub11Count, 1);
 });
+
+test("[a11y-guard] flags icon-only buttons, empty labels, and icon-prop-only buttons without false positives", () => {
+  const missingIconChild = `
+    export function Bad1() {
+      return (
+        <PressableRow
+          onPress={() => {}}
+          tooltip={<View accessibilityLabel="nested prop does not count" />}
+        >
+          <UiIcon name="x" />
+        </PressableRow>
+      );
+    }
+  `;
+  assert.ok(
+    analyzeSourceFile("src/screens/demo/Bad1.tsx", missingIconChild).violations.some((v) =>
+      v.includes("[a11y-guard] Icon-only <PressableRow>"),
+    ),
+  );
+
+  const emptyLabel = `
+    export function Bad2() {
+      return <V2Button iconOnly accessibilityLabel="   "><UiIcon name="x" /></V2Button>;
+    }
+  `;
+  assert.ok(
+    analyzeSourceFile("src/screens/demo/Bad2.tsx", emptyLabel).violations.some((v) =>
+      v.includes("[a11y-guard] Icon-only <V2Button>"),
+    ),
+  );
+
+  const selfClosingIconProp = `
+    export function Bad3() {
+      return <V2Button variant="ghost" size="xs" icon="x" onPress={() => {}} />;
+    }
+  `;
+  assert.ok(
+    analyzeSourceFile("src/screens/demo/Bad3.tsx", selfClosingIconProp).violations.some((v) =>
+      v.includes("[a11y-guard] Icon-only <V2Button>"),
+    ),
+  );
+
+  const validCases = `
+    // <V2Button iconOnly><UiIcon name="x" /></V2Button>
+    export const sample = "<PressableRow><UiIcon name='x' /></PressableRow>";
+    export function Good(props: { label: () => string }) {
+      return (
+        <>
+          <V2Button iconOnly={false} icon="pencil" onPress={() => {}}>Rename</V2Button>
+          <V2Button iconOnly accessibilityLabel={props.label()} onPress={() => {}}>
+            <UiIcon name="x" />
+          </V2Button>
+          <PressableRow onPress={() => {}}>
+            <UiIcon name="folder" />
+            <Text>Open</Text>
+          </PressableRow>
+        </>
+      );
+    }
+  `;
+  assert.deepEqual(analyzeSourceFile("src/screens/demo/Good.tsx", validCases).violations, []);
+});

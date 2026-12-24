@@ -255,6 +255,7 @@ export function createInspectorFileTree(opts: {
               trigger={
                 <PressableRow
                   testID={`${idPrefix}-${row().entry.name}`}
+                  disablePressOffset
                   onMouseEnter={() => hoverPath.set(row().entry.path)}
                   onMouseLeave={() => { if (hoverPath() === row().entry.path) hoverPath.set(""); }}
                   accessibilityState={

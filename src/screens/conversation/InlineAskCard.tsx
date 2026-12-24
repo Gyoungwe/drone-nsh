@@ -6,8 +6,24 @@ import { Checkbox, fieldStyle, MetaTag, PressableRow, V2Button } from "../../pri
 import { palette, RADIUS } from "../../theme";
 import { ct } from "./strings";
 
+const ASK_INVISIBLE_CHARS_RE =
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u061C\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+
 function normalizeAskText(value: string | undefined): string {
-  return (value ?? "").trim().replace(/\s+/g, " ");
+  return (value ?? "").replace(ASK_INVISIBLE_CHARS_RE, "").trim().replace(/\s+/g, " ");
+}
+
+function normalizeAskComparable(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[？?]/g, "?")
+    .replace(/[！!]/g, "!")
+    .replace(/[：:]/g, ":")
+    .replace(/[；;]/g, ";")
+    .replace(/[。]/g, ".")
+    .replace(/[，]/g, ",")
+    .replace(/[?!.:;,\s]+$/g, "")
+    .trim();
 }
 
 /**
@@ -18,7 +34,11 @@ export function shouldShowAskCardTitle(request: AskRequest): boolean {
   const title = normalizeAskText(request.title);
   if (!title) return false;
   const firstPrompt = normalizeAskText(request.questions[0]?.prompt);
-  if (firstPrompt && title === firstPrompt) return false;
+  if (!firstPrompt) return true;
+  if (title === firstPrompt) return false;
+  const cmpTitle = normalizeAskComparable(title);
+  const cmpPrompt = normalizeAskComparable(firstPrompt);
+  if (cmpTitle && cmpTitle === cmpPrompt) return false;
   return true;
 }
 
@@ -125,7 +145,7 @@ export function InlineAskCard(props: InlineAskCardProps) {
             testID="ask-card-title"
             style={{ fontSize: 15, lineHeight: 22, fontWeight: "600", color: palette().ink }}
           >
-            {props.request.title}
+            {props.request.title.trim()}
           </Text>
         </If>
         <Each of={props.request.questions.slice(start(), start() + perPage())} key={(q) => q.id}>

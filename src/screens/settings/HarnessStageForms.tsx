@@ -173,7 +173,10 @@ export function BuiltinRulesPanel(props: { snapshot: HarnessConfigSnapshot }) {
   const extra = () => props.snapshot.builtin.promptFragments.filter((f) => f.enabled).map((f) => f.title || f.id);
   return (
     <View testID="harness-builtin-rules" style={settingsInsetStyle()}>
-      <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>{harnessT("builtinRulesTitle")}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <UiIcon name="lock" size={12} color={palette().inkMuted} strokeWidth={1.7} />
+        <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>{harnessT("builtinRulesTitle")}</Text>
+      </View>
       <Text style={{ fontSize: 11, color: palette().inkSubtle }}>{harnessT("builtinRulesHint")}</Text>
       <Each of={[...builtinPrinciples(), ...extra()]} key={(_, i) => i}>
         {(line) => <Text style={{ fontSize: 12, lineHeight: 18, color: palette().inkMuted }}>{`• ${line()}`}</Text>}
