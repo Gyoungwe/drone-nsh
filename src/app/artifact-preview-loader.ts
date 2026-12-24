@@ -32,13 +32,26 @@ function normalizePosixPath(p: string): string {
   return norm || "/";
 }
 
+const PERCENT_TRAVERSAL_RE = /%(?:2e|2f|5c|00|25)/i;
+const BROAD_VAULT_ROOTS = new Set(["", "/", "~", "/users", "/home", "/var", "/private", "/tmp"]);
+
+function isOverBroadVaultRoot(normVault: string): boolean {
+  const lower = normVault.toLowerCase();
+  if (BROAD_VAULT_ROOTS.has(lower)) return true;
+  if (/^[a-z]:$/.test(lower)) return true;
+  if (/^\/(?:users|home)\/[^/]+$/.test(lower)) return true;
+  if (/^[a-z]:\/users(?:\/[^/]+)?$/.test(lower)) return true;
+  if (lower.split("/").some((seg) => seg === "." || seg === "..")) return true;
+  return isBlockedSensitivePath(normVault);
+}
+
 async function tryReadFromBoundVault(
   client: DroneClient,
   candidatePath: string,
 ): Promise<string | null> {
   if (!MARKDOWN_EXT_RE.test(candidatePath)) return null;
   if (typeof client.knowledge?.read !== "function") return null;
-  if (isBlockedSensitivePath(candidatePath)) return null;
+  if (PERCENT_TRAVERSAL_RE.test(candidatePath) || isBlockedSensitivePath(candidatePath)) return null;
   const normTarget = normalizePosixPath(candidatePath);
   if (!normTarget || normTarget === "/") return null;
   const targetSegments = normTarget.split("/");
@@ -48,11 +61,17 @@ async function tryReadFromBoundVault(
     : [];
   for (const vault of vaults) {
     const normVault = normalizePosixPath(vault.path ?? "");
-    if (!normVault || normVault === "/") continue;
+    if (isOverBroadVaultRoot(normVault)) continue;
     const prefix = `${normVault}/`;
     if (!normTarget.startsWith(prefix)) continue;
     const relPath = normTarget.slice(prefix.length);
-    if (!relPath || relPath.split("/").some((seg) => !seg || seg === "." || seg === "..")) continue;
+    if (
+      !relPath ||
+      PERCENT_TRAVERSAL_RE.test(relPath) ||
+      relPath.split("/").some((seg) => !seg || seg === "." || seg === ".." || seg.startsWith("."))
+    ) {
+      continue;
+    }
     try {
       const doc = await client.knowledge.read(relPath);
       if (typeof doc?.content === "string") return doc.content;
@@ -112,7 +131,11 @@ export function createArtifactPreviewActions(state: DroneAppState) {
     const subtitle = info.subtitle ?? primaryPath;
     state.inspectorOpen.set(true);
 
-    if (!resolved.ok) {
+    const isSensitiveBlocked =
+      isBlockedSensitivePath(strippedInput) ||
+      (resolved.ok && resolved.candidates.some((candidate) => isBlockedSensitivePath(candidate)));
+
+    if (!resolved.ok || isSensitiveBlocked) {
       state.previewArtifact.set({
         id: info.id,
         title,

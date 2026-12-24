@@ -26,7 +26,15 @@ const SENSITIVE_POSIX_PREFIXES = [
   "/proc/", "/sys/", "/dev/", "/private/etc/",
 ];
 
-const SENSITIVE_DOT_DIRS = new Set([".pi", ".ssh", ".aws"]);
+const SENSITIVE_WINDOWS_ROOT_RE =
+  /^[a-z]:\/(?:windows|winnt|program files|program files \(x86\)|programdata|system volume information|recovery|\$recycle\.bin)(?:\/|$)/;
+const SENSITIVE_HOME_DIR_RE =
+  /^(?:~\/library|(?:\/users\/[^/]+\/library)|(?:[a-z]:\/users\/[^/]+\/appdata))(?:\/|$)/;
+const SENSITIVE_GCLOUD_RE = /(?:^|\/)\.config\/gcloud(?:\/|$)/;
+const DANGEROUS_PERCENT_RE = /%(?:2f|5c|00)/i;
+const RESIDUAL_ESCAPE_RE = /%(?:2e|2f|5c|00|25)/i;
+
+const SENSITIVE_DOT_DIRS = new Set([".pi", ".ssh", ".aws", ".gnupg", ".kube"]);
 
 export interface ParsedChatPath {
   readonly raw: string;
@@ -120,6 +128,11 @@ function stripUnbalancedClosingBrackets(input: string): string {
 }
 
 function collapsePosixDots(lowerPosix: string): string {
+  const winDrive = lowerPosix.match(/^([a-z]:)\/(.*)$/);
+  if (winDrive) {
+    const parts = winDrive[2]!.split("/").filter((seg) => seg && seg !== ".");
+    return parts.length > 0 ? `${winDrive[1]}/${parts.join("/")}` : `${winDrive[1]}/`;
+  }
   const isHome = lowerPosix.startsWith("~/") || lowerPosix === "~";
   const isAbs = lowerPosix.startsWith("/");
   const body = isHome ? lowerPosix.slice(1) : lowerPosix;
@@ -133,8 +146,39 @@ function collapsePosixDots(lowerPosix: string): string {
   return parts.join("/");
 }
 
+function decodeBoundedPercent(raw: string): { readonly ok: true; readonly value: string } | { readonly ok: false } {
+  let cur = raw;
+  for (let round = 0; round < 3; round += 1) {
+    if (DANGEROUS_PERCENT_RE.test(cur)) return { ok: false };
+    if (!/%[0-9A-Fa-f]{2}/.test(cur)) break;
+    try {
+      const next = decodeURIComponent(cur);
+      if (CONTROL_CHAR_RE.test(next)) return { ok: false };
+      if (next === cur) break;
+      cur = next;
+    } catch {
+      return { ok: false };
+    }
+  }
+  if (RESIDUAL_ESCAPE_RE.test(cur) || CONTROL_CHAR_RE.test(cur)) return { ok: false };
+  return { ok: true, value: cur };
+}
+
 export function isBlockedSensitivePath(candidate: string): boolean {
-  const norm = candidate.replace(/\\/g, "/").trim();
+  let raw = candidate.trim();
+  if (!raw) return false;
+  if (/^file:/i.test(raw)) {
+    if (!/^file:\/\/(?:localhost)?\//i.test(raw)) return true;
+    raw = raw.replace(/^file:\/\/localhost/i, "").replace(/^file:\/\//i, "");
+    const cut = raw.search(/[?#]/);
+    if (cut >= 0) raw = raw.slice(0, cut);
+  }
+  const decoded = decodeBoundedPercent(raw);
+  if (!decoded.ok) return true;
+  let norm = decoded.value.replace(/\\/g, "/").trim();
+  if (/^\/+[A-Za-z]:\//.test(norm)) {
+    norm = norm.replace(/^\/+/, "");
+  }
   const lower = norm.toLowerCase();
   const rawSegments = lower.split("/");
   for (const seg of rawSegments) {
@@ -145,9 +189,12 @@ export function isBlockedSensitivePath(candidate: string): boolean {
   for (const prefix of SENSITIVE_POSIX_PREFIXES) {
     if (collapsed === prefix.slice(0, -1) || collapsed.startsWith(prefix)) return true;
   }
-  if (collapsed.startsWith("~/.pi/") || collapsed === "~/.pi") return true;
-  if (collapsed.startsWith("~/.ssh/") || collapsed === "~/.ssh") return true;
-  if (collapsed.startsWith("~/.aws/") || collapsed === "~/.aws") return true;
+  if (SENSITIVE_WINDOWS_ROOT_RE.test(collapsed)) return true;
+  if (SENSITIVE_HOME_DIR_RE.test(collapsed)) return true;
+  if (SENSITIVE_GCLOUD_RE.test(collapsed)) return true;
+  for (const dotDir of SENSITIVE_DOT_DIRS) {
+    if (collapsed === `~/${dotDir}` || collapsed.startsWith(`~/${dotDir}/`)) return true;
+  }
   return false;
 }
 

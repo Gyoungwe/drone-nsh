@@ -278,8 +278,10 @@ export function WideTable(props: WideTableProps) {
                             selectable={true}
                             options={{ links: true, math: true }}
                             onLinkPress={props.body.onLinkPress}
+                            onImagePress={props.body.onImagePress}
                             extensions={props.body.extensions}
                             renderCustom={props.body.renderCustom}
+                            renderImage={props.body.renderImage}
                             styles={{
                               paragraph: {
                                 fontSize: TYPOGRAPHY.fontSize.sm,

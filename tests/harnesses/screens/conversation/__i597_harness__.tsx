@@ -11,6 +11,7 @@ import { applyHarnessTheme } from "../../shared/dark-palette";
 interface I597HarnessParams {
   readonly theme?: "light" | "dark";
   readonly cleanScreenshot?: boolean;
+  readonly includeTableImageProbe?: boolean;
 }
 
 function makeFigureSvgDataUrl(title: string, accent: string, bg: string): string {
@@ -91,9 +92,19 @@ const DEMO_MESSAGE: ChatMessage = {
   ],
 };
 
+const TABLE_PROBE_MD = [
+  "",
+  "| Col A | Col B |",
+  "| --- | --- |",
+  "| ![TableEtc](/etc/passwd.png) | ![TableSpy](https://evil.example.com/table-spy.png) |",
+].join("\n");
+
 export default function I597Harness() {
   const params = (host.params ?? {}) as I597HarnessParams;
   const isDark = signal(params.theme === "dark");
+  const demoMessage: ChatMessage = params.includeTableImageProbe
+    ? { ...DEMO_MESSAGE, content: `${ASSISTANT_MD}\n${TABLE_PROBE_MD}` }
+    : DEMO_MESSAGE;
   applyHarnessTheme(params.theme === "dark" ? "dark" : "light");
   setLanguage("zh");
   clearInlineGalleryThumbCache();
@@ -169,7 +180,7 @@ export default function I597Harness() {
             session="sess-i597"
             client={client}
             cwd="/Users/alice/research"
-            message={() => DEMO_MESSAGE}
+            message={() => demoMessage}
             onOpenAttachment={(att) => openedLog.set(`opened:${att.path}`)}
             onOpenLink={(url) => linkLog.set(`link:${url}`)}
           />

@@ -92,17 +92,28 @@ export function isAbsoluteOrTildeLocalPath(path: string): boolean {
 
 function hasUnsafeDoubleEncodedPayload(decoded: string): boolean {
   if (!/%[0-9A-Fa-f]{2}/.test(decoded)) return false;
-  try {
-    const twice = decodeURIComponent(decoded);
-    return (
-      CONTROL_CHAR_RE.test(twice) ||
-      hasTraversalSegment(twice) ||
-      hasUncPrefix(twice) ||
-      /^file:/i.test(twice.trim())
-    );
-  } catch {
-    return true;
+  if (/%(?:2e|2f|5c|00|25)/i.test(decoded)) return true;
+  let cur = decoded;
+  for (let round = 0; round < 3; round += 1) {
+    if (!/%[0-9A-Fa-f]{2}/.test(cur)) break;
+    try {
+      const next = decodeURIComponent(cur);
+      if (
+        CONTROL_CHAR_RE.test(next) ||
+        hasTraversalSegment(next) ||
+        hasUncPrefix(next) ||
+        /^file:/i.test(next.trim()) ||
+        isBlockedSensitivePath(next)
+      ) {
+        return true;
+      }
+      if (next === cur) break;
+      cur = next;
+    } catch {
+      return true;
+    }
   }
+  return /%(?:2e|2f|5c|00|25)/i.test(cur);
 }
 
 /**

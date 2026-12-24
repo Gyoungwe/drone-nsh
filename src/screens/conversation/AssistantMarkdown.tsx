@@ -90,7 +90,17 @@ export function renderMarkdownImageNode(
     );
   }
 
-  if (target.kind !== "local" || isBlockedSensitivePath(target.path)) {
+  const resolved =
+    target.kind === "local"
+      ? resolveReadableArtifactPath(target.path, { sessionCwd: options.cwd })
+      : null;
+  const localPath = resolved?.ok && resolved.path ? resolved.path : target.kind === "local" ? target.path : "";
+  if (
+    target.kind !== "local" ||
+    isBlockedSensitivePath(target.path) ||
+    !resolved?.ok ||
+    isBlockedSensitivePath(localPath)
+  ) {
     return (
       <View
         testID="markdown-blocked-image-card"
@@ -110,8 +120,6 @@ export function renderMarkdownImageNode(
     );
   }
 
-  const resolved = resolveReadableArtifactPath(target.path, { sessionCwd: options.cwd });
-  const localPath = resolved.ok && resolved.path ? resolved.path : target.path;
   return (
     <InlineImageGallery
       testID="markdown-local-image-card"
@@ -139,12 +147,19 @@ export type AssistantLinkAction =
   | { readonly kind: "local"; readonly path: string; readonly anchor?: string };
 
 /** Pure link-press security router shared by `AssistantMarkdown` and regression tests. */
-export function resolveAssistantLinkAction(rawUrl: string): AssistantLinkAction {
+export function resolveAssistantLinkAction(rawUrl: string, cwd?: string): AssistantLinkAction {
   const target = classifyMarkdownLinkTarget(rawUrl);
   if (target.kind === "blocked") return { kind: "blocked" };
   if (target.kind === "local") {
     if (isBlockedSensitivePath(target.path)) return { kind: "blocked" };
     const stripped = stripLineAnchorFromPath(target.path);
+    if (isBlockedSensitivePath(stripped.path)) return { kind: "blocked" };
+    if (cwd) {
+      const resolved = resolveReadableArtifactPath(stripped.path, { sessionCwd: cwd });
+      if (!resolved.ok || !resolved.path || isBlockedSensitivePath(resolved.path)) {
+        return { kind: "blocked" };
+      }
+    }
     const hashIdx = rawUrl.indexOf("#");
     const anchor = stripped.anchor ?? (hashIdx >= 0 ? rawUrl.slice(hashIdx) : undefined);
     return { kind: "local", path: stripped.path, anchor };
@@ -160,7 +175,7 @@ export function AssistantMarkdown(props: AssistantMarkdownProps) {
   const processedMarkdown = () => linkifyInlineBacktickPaths(props.markdown);
 
   const handleLinkPress = (rawUrl: string) => {
-    const action = resolveAssistantLinkAction(rawUrl);
+    const action = resolveAssistantLinkAction(rawUrl, props.cwd);
     if (action.kind === "blocked") return;
     if (action.kind === "local") {
       if (props.onOpenFile) {
