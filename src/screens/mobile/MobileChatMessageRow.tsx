@@ -1,7 +1,51 @@
 import { Text, View } from "nsh";
+import type { TextViewStyles } from "nsh/base";
 import type { ChatMessage } from "../../client";
 import { Fold, MetaTag } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { createEditorialMarkdownStyles, palette, RADIUS, TYPOGRAPHY, type SemanticPalette } from "../../theme";
+import { MarkdownBody } from "../conversation/MarkdownBody";
+
+function isDarkHexColor(color: string): boolean {
+  const m = color.trim().match(/^#([0-9a-f]{6})$/i);
+  if (!m) return false;
+  const hex = m[1]!;
+  const r = Number.parseInt(hex.slice(0, 2), 16);
+  const g = Number.parseInt(hex.slice(2, 4), 16);
+  const b = Number.parseInt(hex.slice(4, 6), 16);
+  return 0.299 * r + 0.587 * g + 0.114 * b < 110;
+}
+
+/**
+ * Warm alabaster / soft-light-glass user bubble palette (light) and charcoal ink (dark),
+ * replacing the harsh pure-black `#111` bubble while preserving high text contrast.
+ */
+export function mobileUserBubbleColors(p: SemanticPalette = palette()): {
+  readonly backgroundColor: string;
+  readonly borderColor: string;
+  readonly textColor: string;
+} {
+  const dark = isDarkHexColor(p.canvas);
+  return {
+    backgroundColor: dark ? p.surfaceHover : p.infoSurface,
+    borderColor: p.borderStrong,
+    textColor: p.ink,
+  };
+}
+
+/** Compact Markdown typography tuned for the 393pt iPhone 16 Pro mobile stream. */
+export function createMobileMarkdownStyles(p: SemanticPalette = palette()): TextViewStyles {
+  const base = createEditorialMarkdownStyles(p);
+  return {
+    ...base,
+    root: { ...base.root, fontSize: TYPOGRAPHY.fontSize.md, lineHeight: 21, gap: 8 },
+    paragraph: { ...base.paragraph, fontSize: TYPOGRAPHY.fontSize.md, lineHeight: 21, marginBottom: 6 },
+    heading1: { ...base.heading1, fontSize: TYPOGRAPHY.fontSize.lg, lineHeight: 24, marginTop: 8, marginBottom: 4 },
+    heading2: { ...base.heading2, fontSize: TYPOGRAPHY.fontSize.md, lineHeight: 22, marginTop: 6, marginBottom: 2 },
+    heading3: { ...base.heading3, fontSize: TYPOGRAPHY.fontSize.md, lineHeight: 21, marginTop: 4, marginBottom: 2 },
+    listItem: { ...base.listItem, fontSize: TYPOGRAPHY.fontSize.md, lineHeight: 21 },
+    codeBlock: { ...base.codeBlock, padding: 8, marginVertical: 4 },
+  };
+}
 
 export interface MobileMessageFallback {
   readonly kind: "handoff" | "deliverables" | "images" | "tools" | "empty";
@@ -161,25 +205,38 @@ export function MobileChatMessageRow(props: MobileChatMessageRowProps) {
         testID={`mobile-msg-bubble-${props.message.id}`}
         style={{
           maxWidth: isUser() ? "88%" : "100%",
-          backgroundColor: isUser() ? palette().ink : palette().surface,
+          backgroundColor: isUser() ? mobileUserBubbleColors(palette()).backgroundColor : palette().surface,
           borderRadius: RADIUS.panel,
-          borderWidth: isUser() ? 0 : 1,
-          borderColor: palette().border,
+          borderWidth: 1,
+          borderColor: isUser() ? mobileUserBubbleColors(palette()).borderColor : palette().border,
           paddingHorizontal: 12,
           paddingVertical: 10,
           gap: 6,
+          minWidth: 0,
         }}
       >
-        <If when={textContent().length > 0}>
+        <If when={textContent().length > 0 && isUser()}>
           <Text
             style={{
               fontSize: TYPOGRAPHY.fontSize.md,
               lineHeight: 21,
-              color: isUser() ? palette().primaryForeground : palette().ink,
+              color: mobileUserBubbleColors(palette()).textColor,
             }}
           >
             {props.message.content}
           </Text>
+        </If>
+
+        <If when={textContent().length > 0 && !isUser()}>
+          <View testID={`mobile-msg-markdown-${props.message.id}`} style={{ width: "100%", minWidth: 0 }}>
+            <MarkdownBody
+              markdown={props.message.content}
+              styles={createMobileMarkdownStyles(palette())}
+              selectable={true}
+              codeBlockScrollbar={false}
+              tableScrollbar={false}
+            />
+          </View>
         </If>
 
         <If when={textContent().length === 0 && Boolean(fallback())}>

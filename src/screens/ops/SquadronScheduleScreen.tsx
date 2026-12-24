@@ -9,7 +9,7 @@ import type { CalendarItem } from "../../client/protocol.generated";
 import { listCalendarItems } from "../../client/calendar-client";
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
-import { InlineBanner, InsetScrollArea, type UnderlineTabItem, UnderlineTabs } from "../../primitives";
+import { InlineBanner, SCROLL_AREA_BAR, ScrollArea, type UnderlineTabItem, UnderlineTabs } from "../../primitives";
 import { palette, type InsectId } from "../../theme";
 import { MemoryGroomModal } from "../knowledge/MemoryGroomModal";
 import { BotSquadronTab } from "./BotSquadronTab";
@@ -307,7 +307,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
         </If>
 
         <If when={currentTab() !== "research-plan"}>
-          <InsetScrollArea contentStyle={{ paddingBottom: PAGE.scrollBottom, gap: PAGE.gap }}>
+          <ScrollArea testID="squadron-content-scroll" contentStyle={{ paddingRight: SCROLL_AREA_BAR.gutterRight, paddingBottom: PAGE.scrollBottom, gap: PAGE.gap }}>
             <If when={currentTab() === "bots"}>
               <BotSquadronTab
                 models={props.models}
@@ -367,7 +367,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
                 onInspectJobLog={props.onInspectJobLog}
               />
             </If>
-          </InsetScrollArea>
+          </ScrollArea>
         </If>
       </View>
 

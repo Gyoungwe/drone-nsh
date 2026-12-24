@@ -113,6 +113,17 @@ export {
   menuSeparatorStyle,
 } from "./menu-style";
 export {
+  HIDDEN_HORIZONTAL_SCROLLBAR,
+  installScrollAreaTheme,
+  isScrollAreaOverflowing,
+  SCROLL_AREA_BAR,
+  ScrollArea,
+  scrollAreaScrollbarTheme,
+  scrollAreaThumbMetrics,
+  type ScrollAreaProps,
+  type ScrollAreaThumbMetrics,
+} from "./ScrollArea";
+export {
   INSET_SCROLLBAR,
   InsetScrollArea,
   insetScrollbarTheme,

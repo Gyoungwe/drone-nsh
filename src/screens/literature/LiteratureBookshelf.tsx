@@ -1,8 +1,8 @@
-import { List, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { List, signal, Text, View, type ViewRef } from "nsh";
+import { Button, Scrollbar } from "nsh/base";
 import type { LiteratureRecord } from "../../client";
 import { literatureDragSourceProps } from "../../lib/literature-drag";
-import { Checkbox, MetaTag, StatusChip, V2Button } from "../../primitives";
+import { Checkbox, MetaTag, SCROLL_AREA_BAR, StatusChip, V2Button } from "../../primitives";
 import { LiteratureEmptyState } from "./LiteratureEmptyState";
 import { BOOK_SPINE_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { formatPaperYear } from "./bibtex";
@@ -61,13 +61,14 @@ function readingProgressInfo(rec: LiteratureRecord): { label: string; ratio: num
  * category & verification badges, reading progress, batch checkbox, and quick Read/Ask CTAs.
  */
 export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
+  const listRef = signal<ViewRef | undefined>(undefined);
   const columnCount = () => resolveBookshelfColumns(props.stageWidth);
   const rows = (): PaperShelfRow[] => chunkBookshelfRows(props.records, columnCount());
 
   return (
     <View
       testID={props.testID ?? "literature-bookshelf"}
-      style={{ flex: 1, minHeight: 0 }}
+      style={{ flex: 1, minHeight: 0, position: "relative" }}
     >
       <If when={props.records.length === 0}>
         <View
@@ -93,12 +94,14 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
 
       <If when={props.records.length > 0}>
         <List
+          ref={(node) => listRef.set(node)}
           testID="lit-bookshelf-list"
           each={rows()}
           keyExtractor={(row) => row.key}
           estimatedItemSize={228}
-          style={{ flex: 1, minHeight: 0 }}
-          contentStyle={{ gap: 12, paddingBottom: 16 }}
+          scrollbar={false}
+          style={{ flex: 1, width: "100%", minWidth: 0, minHeight: 0 }}
+          contentStyle={{ gap: 12, paddingRight: SCROLL_AREA_BAR.gutterRight, paddingBottom: 16 }}
         >
           {(row) => (
             <View testID={`lit-shelf-row-${row().key}`} style={{ flexDirection: "row", gap: 12 }}>
@@ -310,6 +313,27 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
             </View>
           )}
         </List>
+        <Scrollbar
+          testID="lit-bookshelf-scrollbar"
+          scroll={listRef()}
+          axis="vertical"
+          mode="always"
+          minThumbLength={SCROLL_AREA_BAR.minThumb}
+          style={{
+            position: "absolute",
+            top: SCROLL_AREA_BAR.insetY,
+            bottom: SCROLL_AREA_BAR.insetY,
+            right: SCROLL_AREA_BAR.insetRight,
+            width: SCROLL_AREA_BAR.width,
+          }}
+          thumbStyle={{
+            width: "100%",
+            borderRadius: RADIUS.pill,
+            backgroundColor: palette().inkSubtle,
+          }}
+          thumbClass="opacity-40 hover:opacity-70 active:opacity-80"
+          accessibilityLabel="scrollbar"
+        />
       </If>
     </View>
   );

@@ -1,4 +1,4 @@
-import { effect, Scroll, signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import { getSessionMessageLru } from "../../app/session-message-lru";
 import type {
   AskRequest,
@@ -10,7 +10,7 @@ import type {
   SessionSummary,
 } from "../../client";
 import { language } from "../../i18n";
-import { CardFrame, EmptyState, V2Button } from "../../primitives";
+import { CardFrame, EmptyState, ScrollArea, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { InlineAskCard } from "../conversation/InlineAskCard";
 import { sessionTitle } from "../conversation/layout";
@@ -254,7 +254,7 @@ export function MobileChatView(props: MobileChatViewProps) {
       </View>
 
       {/* Main Message Stream */}
-      <Scroll
+      <ScrollArea
         testID="mobile-chat-stream"
         style={{ flex: 1, minHeight: 0 }}
         contentStyle={{ paddingHorizontal: 14, paddingVertical: 14, gap: 12 }}
@@ -331,7 +331,7 @@ export function MobileChatView(props: MobileChatViewProps) {
             </CardFrame>
           )}
         </Each>
-      </Scroll>
+      </ScrollArea>
 
       <MobileChatComposer
         isZh={isZh()}

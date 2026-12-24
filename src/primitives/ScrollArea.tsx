@@ -1,0 +1,154 @@
+import { effect, Scroll, signal, View, type JSX, type ScrollEvent, type ViewRef, type ViewStyle } from "nsh";
+import { Scrollbar, type ScrollbarMode, type ScrollbarTheme } from "nsh/base";
+import { palette, RADIUS } from "../theme";
+
+/**
+ * Unified vertical scroll-area primitive aligned with `longbridge/nsh-longbridge` `ScrollArea`
+ * on `nsh v0.11.0`: `Scroll(scrollbar={false})` + sibling `nsh/base` `<Scrollbar scroll={ref} />`.
+ * Pinning `<Scrollbar>` to the outer relative frame guarantees flush-right alignment across
+ * non-fullscreen resizes and dual themes (Warm Alabaster / Soft Light Glass / Dark).
+ */
+export const SCROLL_AREA_BAR = {
+  width: 5,
+  insetRight: 2,
+  insetY: 4,
+  minThumb: 28,
+  gutterRight: 10,
+  overflowSlack: 2,
+} as const;
+
+/** Hidden horizontal bar look for sideways strips (zero height, non-interactive). */
+export const HIDDEN_HORIZONTAL_SCROLLBAR = {
+  style: { position: "absolute", left: 0, right: 0, bottom: 0, height: 0, opacity: 0, pointerEvents: "none" },
+  thumbStyle: { height: 0, opacity: 0 },
+  accessibilityLabel: null,
+} as const satisfies NonNullable<ScrollbarTheme["horizontal"]>;
+
+export function isScrollAreaOverflowing(contentHeight: number, viewportHeight: number): boolean {
+  return viewportHeight > 0 && contentHeight > viewportHeight + SCROLL_AREA_BAR.overflowSlack;
+}
+
+export interface ScrollAreaThumbMetrics {
+  readonly top: number;
+  readonly height: number;
+}
+
+export function scrollAreaThumbMetrics(
+  contentHeight: number,
+  viewportHeight: number,
+  scrollY: number,
+): ScrollAreaThumbMetrics | null {
+  if (!isScrollAreaOverflowing(contentHeight, viewportHeight)) return null;
+  const { insetY, minThumb } = SCROLL_AREA_BAR;
+  const track = Math.max(0, viewportHeight - insetY * 2);
+  const height = Math.min(track, Math.max(minThumb, (track * viewportHeight) / contentHeight));
+  const range = contentHeight - viewportHeight;
+  const progress = range > 0 ? Math.min(1, Math.max(0, scrollY / range)) : 0;
+  return { top: insetY + (track - height) * progress, height };
+}
+
+/** Reactive scrollbar theme for `Scrollbar.setTheme()` across light & dark palettes. */
+export function scrollAreaScrollbarTheme(insetRight: number = SCROLL_AREA_BAR.insetRight): ScrollbarTheme {
+  const p = palette();
+  const { width, insetY, minThumb } = SCROLL_AREA_BAR;
+  return {
+    mode: "always",
+    minThumbLength: minThumb,
+    vertical: {
+      style: { position: "absolute", top: insetY, bottom: insetY, right: insetRight, width },
+      thumbStyle: { borderRadius: RADIUS.pill, backgroundColor: p.inkSubtle, width: "100%" },
+      thumbClass: "opacity-40 hover:opacity-70 active:opacity-80",
+      accessibilityLabel: "scrollbar",
+    },
+    horizontal: HIDDEN_HORIZONTAL_SCROLLBAR,
+  };
+}
+
+let themeInstalled = false;
+
+/** Installs the reactive global `Scrollbar.setTheme()` once at app startup. */
+export function installScrollAreaTheme(): void {
+  if (themeInstalled) return;
+  themeInstalled = true;
+  effect(() => {
+    const theme = scrollAreaScrollbarTheme();
+    try {
+      Scrollbar.setTheme(theme);
+    } catch {
+      // No native scrollbar runtime in pure unit tests
+    }
+  });
+}
+
+export interface ScrollAreaProps {
+  readonly testID?: string;
+  readonly style?: ViewStyle;
+  readonly contentStyle?: ViewStyle;
+  readonly scrollbarInsetRight?: number;
+  readonly scrollbarMode?: ScrollbarMode;
+  readonly children?: JSX.Element;
+  readonly onScroll?: (e: ScrollEvent) => void;
+}
+
+/** Unified vertical `<ScrollArea>` using `Scroll(scrollbar={false})` + `<Scrollbar scroll={ref} />`. */
+export function ScrollArea(props: ScrollAreaProps) {
+  const scrollRef = signal<ViewRef | undefined>(undefined);
+  const viewport = signal(0);
+  const content = signal(0);
+  const offset = signal(0);
+  const thumb = () => scrollAreaThumbMetrics(content(), viewport(), offset());
+  const grows = () => props.contentStyle?.flexGrow !== undefined;
+  const insetRight = () => props.scrollbarInsetRight ?? SCROLL_AREA_BAR.insetRight;
+
+  return (
+    <View
+      testID={props.testID ? `${props.testID}-frame` : undefined}
+      style={{ flex: 1, width: "100%", minWidth: 0, minHeight: 0, position: "relative", ...props.style }}
+    >
+      <Scroll
+        ref={(node) => scrollRef.set(node)}
+        testID={props.testID}
+        style={{ flex: 1, width: "100%", minWidth: 0, minHeight: 0 }}
+        contentStyle={grows() ? { flexGrow: 1, width: "100%", minWidth: 0 } : { width: "100%", minWidth: 0 }}
+        scrollbar={false}
+        scrollEventThrottle={16}
+        onLayout={(e) => viewport.set(e.bounds.size.height)}
+        onScroll={(e) => {
+          offset.set(e.offset.y);
+          viewport.set(e.size.height);
+          content.set(e.contentSize.height);
+          props.onScroll?.(e);
+        }}
+      >
+        <View style={{ width: "100%", minWidth: 0, ...props.contentStyle }} onLayout={(e) => content.set(e.bounds.size.height)}>
+          {props.children}
+        </View>
+      </Scroll>
+      <Scrollbar
+        testID={props.testID ? `${props.testID}-scrollbar` : undefined}
+        scroll={scrollRef()}
+        axis="vertical"
+        mode={props.scrollbarMode ?? "always"}
+        minThumbLength={SCROLL_AREA_BAR.minThumb}
+        style={{ position: "absolute", top: SCROLL_AREA_BAR.insetY, bottom: SCROLL_AREA_BAR.insetY, right: insetRight(), width: SCROLL_AREA_BAR.width }}
+        thumbStyle={{ width: "100%", borderRadius: RADIUS.pill, backgroundColor: palette().inkSubtle }}
+        thumbClass="opacity-40 hover:opacity-70 active:opacity-80"
+        accessibilityLabel="scrollbar"
+      />
+      <If when={thumb() !== null}>
+        <View
+          testID={props.testID ? `${props.testID}-thumb` : undefined}
+          accessibilityElementsHidden={true}
+          style={{
+            position: "absolute",
+            pointerEvents: "none",
+            right: insetRight(),
+            width: SCROLL_AREA_BAR.width,
+            top: thumb()?.top ?? 0,
+            height: thumb()?.height ?? 0,
+          }}
+        />
+      </If>
+    </View>
+  );
+}
