@@ -1,4 +1,10 @@
 export {
+  CLOSE_BUTTON_DEFAULT_HIT_SLOP,
+  CLOSE_BUTTON_MIN_SIZE,
+  CloseButton,
+  type CloseButtonProps,
+} from "./CloseButton";
+export {
   Checkbox,
   Select,
   Switch,
@@ -86,7 +92,12 @@ export {
   type UiIconProps,
 } from "./UiIcon";
 export {
+  DESKTOP_COMPACT_HIT_SLOP,
+  isDesktopButtonPlatform,
+  resolveV2ButtonHitSlop,
+  resolveV2ButtonMinHeight,
   V2Button,
+  type V2ButtonHitSlop,
   type V2ButtonProps,
   type V2ButtonSize,
   type V2ButtonVariant,

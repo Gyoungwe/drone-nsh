@@ -7,7 +7,7 @@ import type {
   LiteratureSearchHit,
 } from "../../client";
 import { requestLiteratureTearOff } from "../../app/TearOffWindowsHost";
-import { V2Button } from "../../primitives";
+import { CloseButton, V2Button } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { ANNOTATION_COLORS, ANNOTATION_COLOR_STYLE } from "./annotations";
@@ -179,14 +179,11 @@ export function ReaderPdfStage(props: ReaderPdfStageProps) {
               </V2Button>
             </View>
 
-            <V2Button
+            <CloseButton
               testID="lit-ann-bar-close"
-              variant="ghost"
-              size="xs"
+              accessibilityLabel="Close"
               onPress={props.onClearSelection}
-            >
-              ×
-            </V2Button>
+            />
           </View>
 
           <If when={props.noteComposerOpen}>

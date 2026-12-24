@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import type { McpReloadReceipt, McpServerRefreshResult, McpServerRefreshWithReloadResult } from "../../client";
 import { language } from "../../i18n";
-import { UiIcon, V2Button } from "../../primitives";
+import { CloseButton, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { formatMcpReloadReceipt, sanitizeMcpError } from "./mcp-edit-helpers";
 
@@ -86,16 +86,13 @@ export function McpTestResultStrip(props: {
               {props.testing ? (isZh() ? "正在测试连接…" : "Testing connection…") : (props.result?.text ?? "")}
             </Text>
             <If when={!props.testing && Boolean(props.onDismiss)}>
-              <V2Button
+              <CloseButton
                 testID={`settings-mcp-test-dismiss-${props.serverId}`}
-                variant="ghost"
-                size="xs"
-                iconOnly={true}
                 accessibilityLabel={isZh() ? "清除测试结果" : "Clear test result"}
                 onPress={() => props.onDismiss?.()}
-              >
-                <UiIcon name="x" size={11} color={palette().inkMuted} />
-              </V2Button>
+                iconSize={11}
+                color={palette().inkMuted}
+              />
             </If>
           </View>
         </If>

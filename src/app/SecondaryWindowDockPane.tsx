@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import { Button, DockArea, type DockPanelOptions, type DockTab } from "nsh/base";
 import type { ComputeHost, DroneClient } from "../client";
 import { language } from "../i18n";
-import { UiIcon } from "../primitives";
+import { CloseButton, UiIcon } from "../primitives";
 import { ConversationScreen } from "../screens/conversation";
 import { ResearchPlanPanel } from "../screens/research-plan";
 import { DockDragPreview } from "../screens/shell/DockDragPreview";
@@ -167,9 +167,10 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
   };
 
   const renderToolbar = (tab: DockTab) => (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingRight: 4 }}>
+    <View desktop={{ windowDrag: false }} style={{ flexDirection: "row", alignItems: "center", gap: 4, padding: 4 }}>
       <Button
         testID={`secondary-dock-back-${props.record.id}-${tab.panel}`}
+        desktop={{ windowDrag: false }}
         accessibilityLabel={isZh() ? "归位主窗" : "Dock Back to Main"}
         onPress={() => {
           if (props.onRequestDockBackPanel) props.onRequestDockBackPanel(tab.panel);
@@ -189,22 +190,12 @@ export function SecondaryWindowDockPane(props: SecondaryWindowDockPaneProps) {
         <UiIcon name="panel-left" size={11} color={palette().inkMuted} strokeWidth={1.7} />
         <Text style={{ fontSize: 11, color: palette().inkMuted }}>{isZh() ? "归位主窗" : "Dock Back"}</Text>
       </Button>
-      <Button
+      <CloseButton
         testID={`secondary-close-panel-${props.record.id}-${tab.panel}`}
         accessibilityLabel={isZh() ? "关闭面板" : "Close Panel"}
         onPress={() => props.onRequestClosePanel(tab.panel)}
-        style={{
-          width: 22,
-          height: 22,
-          borderRadius: RADIUS.tag,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: "transparent",
-        }}
-        hoverStyle={{ backgroundColor: palette().surfaceHover }}
-      >
-        <UiIcon name="x" size={12} color={palette().inkSubtle} strokeWidth={1.8} />
-      </Button>
+        borderRadius={RADIUS.tag}
+      />
     </View>
   );
 

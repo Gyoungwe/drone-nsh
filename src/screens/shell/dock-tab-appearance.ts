@@ -12,7 +12,7 @@ export const DOCK_TAB_SINGLE_FONT_PT = FONT_SCALE.sm;
 export const DOCK_TAB_MULTI_FONT_PT = FONT_SCALE.xs;
 export const DOCK_TAB_SINGLE_MAX_LABEL_WIDTH = 260;
 export const DOCK_TAB_MULTI_MAX_LABEL_WIDTH = 180;
-export const DOCK_TAB_CLOSE_SLOT_WIDTH = 16;
+export const DOCK_TAB_CLOSE_SLOT_WIDTH = 22;
 
 const DEFAULT_PROJECT_TITLE_SEPARATOR = " · ";
 const DEFAULT_SESSION_SUFFIXES: ReadonlySet<string> = new Set(["新研究", "New Study"]);

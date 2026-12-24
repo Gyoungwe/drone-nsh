@@ -9,7 +9,7 @@ import {
 import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
 import { BotSelect } from "../home/BotSelect";
-import { fieldStyle, InlineBanner, Select, V2Button } from "../../primitives";
+import { CloseButton, fieldStyle, InlineBanner, Select, V2Button } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import { abbreviateFileName } from "./attachment-format";
 import { CommentRefChip } from "./CommentRefChip";
@@ -81,7 +81,7 @@ export function ConversationComposer(props: ConversationComposerProps) {
                   <Text style={{ fontSize: 11, fontWeight: "500", color: palette().info, textDecorationLine: "underline" }}>{abbreviateFileName(att().name)}</Text>
                 </Button>
                 <If when={Boolean(props.onRemoveAttachment)}>
-                  <V2Button variant="ghost" size="xs" testID={`attachment-remove-${att().id}`} accessibilityLabel={`移除 ${att().name}`} onPress={() => props.onRemoveAttachment?.(att().id)}>×</V2Button>
+                  <CloseButton testID={`attachment-remove-${att().id}`} accessibilityLabel={`移除 ${att().name}`} onPress={() => props.onRemoveAttachment?.(att().id)} />
                 </If>
               </View>
             )}

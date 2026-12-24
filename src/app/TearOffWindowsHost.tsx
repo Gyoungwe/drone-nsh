@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { isAvailable, Window } from "nsh/desktop";
 import type { ComputeHost, DroneClient } from "../client";
 import { language } from "../i18n";
-import { UiIcon } from "../primitives";
+import { CloseButton, UiIcon } from "../primitives";
 import { collectLayoutPanelKeys } from "../screens/shell/window-layout-ops";
 import {
   defaultPanelTitle,
@@ -168,9 +168,10 @@ function SecondaryWindowShell(props: {
             </Text>
           </If>
         </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+        <View desktop={{ windowDrag: false }} style={{ flexDirection: "row", alignItems: "center", gap: 4, padding: 4 }}>
           <Button
             testID={`secondary-header-dock-back-${props.record.id}`}
+            desktop={{ windowDrag: false }}
             accessibilityLabel={isZh() ? "全部归位主窗" : "Dock All Back to Main"}
             onPress={() => props.onDockAllBack(props.record)}
             style={{
@@ -187,22 +188,12 @@ function SecondaryWindowShell(props: {
             <UiIcon name="panel-left" size={11} color={palette().inkMuted} strokeWidth={1.7} />
             <Text style={{ fontSize: 11, color: palette().inkMuted }}>{isZh() ? "归位主窗" : "Dock Back"}</Text>
           </Button>
-          <Button
+          <CloseButton
             testID={`secondary-header-close-${props.record.id}`}
             accessibilityLabel={isZh() ? "关闭副窗" : "Close Window"}
             onPress={() => props.onRequestCloseWindow(props.record.id)}
-            style={{
-              width: 24,
-              height: 24,
-              borderRadius: RADIUS.tag,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: "transparent",
-            }}
-            hoverStyle={{ backgroundColor: palette().surfaceHover }}
-          >
-            <UiIcon name="x" size={12} color={palette().inkSubtle} strokeWidth={1.8} />
-          </Button>
+            borderRadius={RADIUS.tag}
+          />
         </View>
       </View>
 

@@ -8,6 +8,7 @@ import type {
 } from "../../client";
 import { language } from "../../i18n";
 import {
+  CloseButton,
   EditorialModal,
   InlineBanner,
   Segmented,
@@ -234,17 +235,13 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
               >
                 {isZh() ? `已按 ${selectedDate()} 筛选` : `Filtered by ${selectedDate()}`}
               </Text>
-              <Button
+              <CloseButton
                 testID="usage-date-filter-clear"
+                accessibilityLabel={isZh() ? "清除日期筛选" : "Clear date filter"}
                 onPress={() => selectedDate.set(null)}
-                style={{
-                  paddingHorizontal: 4,
-                  paddingVertical: 1,
-                  borderRadius: RADIUS.pill,
-                }}
-              >
-                <Text style={{ fontSize: 12, fontWeight: "700", color: palette().inkMuted }}>×</Text>
-              </Button>
+                borderRadius={RADIUS.pill}
+                color={palette().inkMuted}
+              />
             </View>
           </View>
         </If>

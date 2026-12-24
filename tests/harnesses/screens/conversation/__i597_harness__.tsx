@@ -1,11 +1,12 @@
-import { host, mount, Scroll, setColorScheme, signal, Text, View } from "nsh";
+import { host, mount, Scroll, signal, Text, View } from "nsh";
 import type { ChatInlineImage, ChatMessage, DroneClient, WorkspaceImageThumbnail } from "../../../../src/client";
 import { setLanguage } from "../../../../src/i18n";
 import { V2Button } from "../../../../src/primitives";
 import { MessageRow } from "../../../../src/screens/conversation/MessageRow";
 import { clearInlineGalleryThumbCache } from "../../../../src/screens/conversation/InlineImageGallery";
-import { applyDroneTheme, palette, setDroneThemePreset, TYPOGRAPHY } from "../../../../src/theme";
+import { palette, TYPOGRAPHY } from "../../../../src/theme";
 import { createMockFixtureDriver } from "../../../mocks";
+import { applyHarnessTheme } from "../../shared/dark-palette";
 
 interface I597HarnessParams {
   readonly theme?: "light" | "dark";
@@ -93,9 +94,7 @@ const DEMO_MESSAGE: ChatMessage = {
 export default function I597Harness() {
   const params = (host.params ?? {}) as I597HarnessParams;
   const isDark = signal(params.theme === "dark");
-  applyDroneTheme();
-  setDroneThemePreset(params.theme === "dark" ? "light-glass" : "warm-alabaster");
-  setColorScheme(params.theme === "dark" ? "dark" : "light");
+  applyHarnessTheme(params.theme === "dark" ? "dark" : "light");
   setLanguage("zh");
   clearInlineGalleryThumbCache();
 
@@ -156,8 +155,7 @@ export default function I597Harness() {
             onPress={() => {
               const next = !isDark();
               isDark.set(next);
-              setDroneThemePreset(next ? "light-glass" : "warm-alabaster");
-              setColorScheme(next ? "dark" : "light");
+              applyHarnessTheme(next ? "dark" : "light");
             }}
           >
             {isDark() ? "Warm" : "Glass/Dark"}

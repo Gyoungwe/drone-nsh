@@ -47,6 +47,19 @@ export function consumeSessionMergeDrop(
 
 let pendingEndTimer: ReturnType<typeof setTimeout> | null = null;
 let activeDropHandler: ((payload: SessionSplitDragPayload, edge: SplitEdgeZone) => void) | null = null;
+let sessionDragSuppressed = false;
+
+/** Temporarily block session/tab split drag initiation (e.g. while pressing a tab's `×` close button). */
+export function suppressSessionDrag(active: boolean): void {
+  sessionDragSuppressed = active;
+  if (active && activeSessionSplitDrag() !== null) {
+    endSessionSplitDrag();
+  }
+}
+
+export function isSessionDragSuppressed(): boolean {
+  return sessionDragSuppressed;
+}
 
 export function registerSessionSplitDropHandler(
   handler: (payload: SessionSplitDragPayload, edge: SplitEdgeZone) => void,
@@ -128,6 +141,7 @@ export function sessionDragSourceProps(
 ): Pick<ViewProps, "onPanStart" | "onPanEnd"> {
   return {
     onPanStart: () => {
+      if (sessionDragSuppressed) return;
       startSessionSplitDrag(resolvePayload());
     },
     onPanEnd: (e: PanEvent) => {

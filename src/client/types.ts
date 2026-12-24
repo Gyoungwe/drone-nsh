@@ -28,8 +28,11 @@ export type {
   MemoryProposalType,
   ResolveProposalOptions,
   SessionLoadedResources,
+  WorkspaceCopyImageResult,
   WorkspaceImageThumbnail,
+  WorkspacePathInput,
   WorkspaceReadImageThumbnailInput,
+  WorkspaceRevealResult,
 } from "./protocol.generated";
 export type * from "./types-wave-c3";
 export type * from "./types-client";

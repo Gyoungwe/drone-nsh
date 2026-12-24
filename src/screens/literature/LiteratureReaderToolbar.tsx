@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import type { LiteratureSearchHit } from "../../client";
 import { requestLiteratureTearOff } from "../../app/TearOffWindowsHost";
 import { language } from "../../i18n";
-import { Segmented, Select, UiIcon, V2Button } from "../../primitives";
+import { CloseButton, Segmented, Select, UiIcon, V2Button } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { lt } from "./strings";
@@ -284,14 +284,11 @@ export function LiteratureReaderToolbar(props: LiteratureReaderToolbarProps) {
                 ↓
               </V2Button>
             </If>
-            <V2Button
+            <CloseButton
               testID="pdf-search-close-btn"
-              variant="ghost"
-              size="xs"
+              accessibilityLabel={language() === "zh" ? "关闭搜索" : "Close search"}
               onPress={props.onToggleSearch}
-            >
-              ×
-            </V2Button>
+            />
           </View>
 
           <If when={activeHit() !== null}>
