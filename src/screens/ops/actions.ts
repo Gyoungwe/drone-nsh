@@ -1,5 +1,7 @@
 import type { Signal } from "nsh";
-import type { BotSquadronMember, ComputeHost, ComputeJob, DroneClient, ScheduleEntry } from "../../client";
+import type { BotSquadronMember, ComputeHost, ComputeJob, DroneClient, ScheduleEntry, ScheduleRunUpdatedEvent } from "../../client";
+import { language } from "../../i18n";
+import { droneToast } from "../../primitives/ToastHost";
 import type {
   CalendarItem,
   CreateCalendarItemInput,
@@ -11,6 +13,30 @@ import {
   updateCalendarItem as rpcUpdateCalendarItem,
 } from "../../client/calendar-client";
 import type { InsectId } from "../../theme";
+import { canonicalBotId } from "./schedule-format";
+
+export function pushScheduleRunToast(
+  event: ScheduleRunUpdatedEvent,
+  onOpenAuditReport: (runId: string) => void,
+): void {
+  const rid = event.auditRunId;
+  if (!rid || (event.outcome !== "passed" && event.outcome !== "failed")) return;
+  const zh = language() === "zh";
+  const count = event.proposalCount ?? 0;
+  droneToast.push({
+    id: `rsi-audit-${rid}`,
+    title:
+      event.outcome === "passed"
+        ? zh ? "本周工作台进化巡检已完成" : "Weekly workbench audit completed"
+        : zh ? "本周工作台进化巡检未完成" : "Weekly workbench audit failed",
+    description:
+      event.summary ||
+      (count > 0 ? (zh ? `发现 ${count} 条高杠杆改进建议` : `${count} proposals ready for review`) : undefined),
+    tone: event.outcome === "passed" ? "success" : "warn",
+    durationMs: 7000,
+    action: { label: zh ? "查看周报" : "View Report", onPress: () => onOpenAuditReport(rid) },
+  });
+}
 
 export function mergeJob(rows: ComputeJob[], job: ComputeJob) {
   return rows.some(row => row.id === job.id)
@@ -80,13 +106,13 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
   };
 
   const handleCreateSchedule = async (input: {
-    botId: InsectId;
+    botId: InsectId | (string & {});
     title: string;
     task?: string;
     rhythm: string;
   }) => {
     const { client, isCurrent } = begin();
-    const created = await client.ops.createSchedule(input);
+    const created = await client.ops.createSchedule({ ...input, botId: canonicalBotId(input.botId) });
     if (isCurrent()) { onRoutineMutated?.(); schedules.update((rows) => [...rows, created]); }
     return created;
   };

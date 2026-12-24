@@ -35,6 +35,7 @@ export type {
   WorkspaceRevealResult,
 } from "./protocol.generated";
 export type * from "./types-wave-c3";
+export type * from "./rust-pipe-rsi";
 export type * from "./types-client";
 
 import type {
@@ -126,7 +127,7 @@ export interface LocalExtensionEntry extends Omit<ProtocolLocalExtensionEntry, "
 }
 
 export interface ScheduleEntry extends Omit<ProtocolScheduleEntry, "botId" | "lastOutcome"> {
-  botId: InsectId;
+  botId: InsectId | (string & {});
   lastOutcome?: ProtocolScheduleEntry["lastOutcome"] | "pass" | "issue" | "blocked";
 }
 

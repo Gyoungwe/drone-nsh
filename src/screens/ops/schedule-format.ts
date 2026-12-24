@@ -2,7 +2,7 @@ import { language } from "../../i18n";
 import { pad2 } from "../../lib/format";
 
 export interface SchedulePreset {
-  readonly key: "daily" | "weekdays" | "mwf" | "friday" | "hourly" | "monthly";
+  readonly key: "daily" | "weekdays" | "mwf" | "friday" | "sunday" | "hourly" | "monthly";
   readonly labelZh: string;
   readonly labelEn: string;
   readonly build: (time: string) => string;
@@ -13,9 +13,24 @@ export const SCHEDULE_PRESETS: readonly SchedulePreset[] = [
   { key: "weekdays", labelZh: "工作日", labelEn: "Weekdays", build: (t) => `工作日 ${t}` },
   { key: "mwf", labelZh: "每周一三五", labelEn: "Mon/Wed/Fri", build: (t) => `每周一三五 ${t}` },
   { key: "friday", labelZh: "每周五", labelEn: "Fridays", build: (t) => `每周五 ${t}` },
+  { key: "sunday", labelZh: "每周日", labelEn: "Sundays", build: (t) => `每周日 ${t}` },
   { key: "hourly", labelZh: "每小时", labelEn: "Hourly", build: () => "每小时" },
   { key: "monthly", labelZh: "每月 1 日", labelEn: "Monthly 1st", build: (t) => `每月 1 日 ${t}` },
 ];
+
+const LEGACY_TO_CANONICAL_BOT_ID: Readonly<Record<string, string>> = {
+  bee: "main",
+  dragonfly: "literature",
+  beetle: "analysis",
+  mantis: "review",
+  ant: "knowledge",
+};
+
+/** Maps legacy insect avatar aliases (`mantis`, `dragonfly`, …) to authoritative backend `botId`s (`review`, `literature`, …). */
+export function canonicalBotId(id: string): string {
+  const key = id.trim().toLowerCase();
+  return LEGACY_TO_CANONICAL_BOT_ID[key] ?? id.trim();
+}
 
 const WEEKDAY_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
 const WEEKDAY_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;

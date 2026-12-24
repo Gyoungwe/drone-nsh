@@ -41,6 +41,13 @@ export type {
   HarnessSealStatus,
   HarnessSection,
 } from "./protocol.generated";
+export {
+  createRsiRpcApi,
+  createScheduleTemplatesRpcApi,
+  isRsiMethodNotFound,
+  type DroneRsiClient,
+  type DroneScheduleTemplatesClient,
+} from "./rust-pipe-rsi";
 export type * from "./types";
 export type * from "./types-wave-c3";
 export { isMethodMissingError } from "./resource-truth-utils";
