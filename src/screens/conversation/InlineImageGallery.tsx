@@ -1,10 +1,10 @@
-import { effect, Image, signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, Image, signal, Text, untracked, View } from "nsh";
 import { resolveLocalImageSrc } from "../../app/ArtifactImagePreview";
 import { basenameOfPath, resolveReadableArtifactPath } from "../../app/artifact-path-resolver";
 import type { ChatInlineImage, DroneClient } from "../../client";
 import { language } from "../../i18n";
 import { InteractiveSurface, V2Button } from "../../primitives";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { ImageLightboxModal } from "./ImageLightboxModal";
 import type { DeliveryArtifactItem } from "./turn-deliverables";
 
@@ -68,6 +68,9 @@ function GalleryTile(props: GalleryTileProps) {
     const img = props.image;
     const key = cacheKey();
     const mySeq = ++seq;
+    cleanup(() => {
+      seq += 1;
+    });
     untracked(() => {
       if (img.exists === false) {
         src.set(null);
@@ -118,12 +121,12 @@ function GalleryTile(props: GalleryTileProps) {
     <View
       testID={`inline-gallery-tile-${props.index}`}
       style={{
-        ...surfaceProps("card"),
         flex: 1,
         minWidth: 0,
         borderRadius: RADIUS.overlay,
         borderWidth: 1,
         borderColor: palette().border,
+        backgroundColor: palette().surface,
         overflow: "hidden",
       }}
     >
@@ -201,7 +204,10 @@ function GalleryTile(props: GalleryTileProps) {
       </If>
 
       <View
+        testID={`inline-gallery-footer-${props.index}`}
         style={{
+          flex: 1,
+          minHeight: 36,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",

@@ -226,7 +226,7 @@ export function shellBackdropStyle(preset: DroneThemePreset = activePreset()): V
     };
   }
   return {
-    backgroundColor: WARM_ALABASTER_PALETTE.shellBackdrop,
+    backgroundColor: (override ?? WARM_ALABASTER_PALETTE).shellBackdrop,
   };
 }
 

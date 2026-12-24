@@ -1,4 +1,4 @@
-import { effect, Image, keymap, signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, Image, keymap, signal, Text, untracked, View } from "nsh";
 import { resolveLocalImageSrc } from "../../app/ArtifactImagePreview";
 import { basenameOfPath, resolveReadableArtifactPath } from "../../app/artifact-path-resolver";
 import type { ChatInlineImage, DroneClient } from "../../client";
@@ -43,16 +43,22 @@ export function ImageLightboxModal(props: ImageLightboxModalProps) {
 
   effect(() => {
     if (!props.open || props.images.length <= 1) return;
-    return keymap.bind({
-      left: () => stepBy(-1),
-      right: () => stepBy(1),
-    });
+    return keymap.bind(
+      {
+        left: () => stepBy(-1),
+        right: () => stepBy(1),
+      },
+      { when: "notEditing" },
+    );
   });
 
   effect(() => {
     const item = currentImage();
     const isOpen = props.open;
     const seq = ++loadSeq;
+    cleanup(() => {
+      loadSeq += 1;
+    });
     untracked(() => {
       src.set(null);
       missing.set(false);

@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { cleanup, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { motionTransition } from "../../motion";
 import { LabelTooltip, UiIcon, type UiIconName } from "../../primitives";
@@ -52,6 +52,17 @@ export interface PaneTabCapsuleProps {
 export function PaneTabCapsule(props: PaneTabCapsuleProps) {
   const hovered = signal(false);
   const closeFocused = signal(false);
+  let localDragSuppressed = false;
+  const setLocalDragSuppressed = (active: boolean) => {
+    localDragSuppressed = active;
+    suppressSessionDrag(active);
+  };
+  cleanup(() => {
+    if (localDragSuppressed) {
+      localDragSuppressed = false;
+      suppressSessionDrag(false);
+    }
+  });
   const variant = (): PaneTabVariant => props.variant ?? "capsule";
   const isDock = () => variant() !== "capsule";
   const showClose = () => props.closable && (hovered() || closeFocused());
@@ -155,8 +166,8 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
         <If when={props.closable}>
           <View
             desktop={{ windowDrag: false }}
-            onPanStart={() => suppressSessionDrag(true)}
-            onPanEnd={() => suppressSessionDrag(false)}
+            onPanStart={() => setLocalDragSuppressed(true)}
+            onPanEnd={() => setLocalDragSuppressed(false)}
             style={{ flexShrink: 0 }}
           >
             <Button
@@ -164,10 +175,10 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
               accessibilityLabel={props.closeLabel}
               desktop={{ windowDrag: false }}
               hitSlop={PANE_TAB_CLOSE_HIT_SLOP}
-              onPressDown={() => suppressSessionDrag(true)}
-              onPressUp={() => suppressSessionDrag(false)}
+              onPressDown={() => setLocalDragSuppressed(true)}
+              onPressUp={() => setLocalDragSuppressed(false)}
               onPress={() => {
-                suppressSessionDrag(false);
+                setLocalDragSuppressed(false);
                 props.onClose?.();
               }}
               onFocusIn={() => closeFocused.set(true)}

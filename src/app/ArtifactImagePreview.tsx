@@ -1,5 +1,5 @@
 import { SystemOs } from "drone-host-nshm";
-import { effect, Image, signal, Text, View } from "nsh";
+import { cleanup, effect, Image, signal, Text, untracked, View } from "nsh";
 import { language } from "../i18n";
 import { V2Button } from "../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
@@ -83,25 +83,30 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
   effect(() => {
     const filePath = props.path;
     const seq = ++loadSeq;
-    resolvedSrc.set(null);
-    loadError.set(null);
-    props.onDimensionsChange?.(null);
+    cleanup(() => {
+      loadSeq += 1;
+    });
+    untracked(() => {
+      resolvedSrc.set(null);
+      loadError.set(null);
+      props.onDimensionsChange?.(null);
 
-    if (!filePath.trim()) {
-      loading.set(false);
-      loadError.set(isZh() ? "图片路径无效" : "Invalid image path");
-      return;
-    }
-
-    loading.set(true);
-    void resolveLocalImageSrc(filePath).then((result) => {
-      if (seq !== loadSeq) return;
-      loading.set(false);
-      if (result.error || !result.src) {
-        loadError.set(result.error ?? (isZh() ? "图片读取失败" : "Failed to load image"));
+      if (!filePath.trim()) {
+        loading.set(false);
+        loadError.set(isZh() ? "图片路径无效" : "Invalid image path");
         return;
       }
-      resolvedSrc.set(result.src);
+
+      loading.set(true);
+      void resolveLocalImageSrc(filePath).then((result) => {
+        if (seq !== loadSeq) return;
+        loading.set(false);
+        if (result.error || !result.src) {
+          loadError.set(result.error ?? (isZh() ? "图片读取失败" : "Failed to load image"));
+          return;
+        }
+        resolvedSrc.set(result.src);
+      });
     });
   });
 

@@ -4,7 +4,7 @@ import { basenameOfPath, classifyMarkdownLinkTarget, resolveReadableArtifactPath
 import type { DroneClient } from "../../client";
 import { language } from "../../i18n";
 import { InteractiveSurface } from "../../primitives";
-import { createEditorialMarkdownStyles, palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { createEditorialMarkdownStyles, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { isBlockedSensitivePath, linkifyInlineBacktickPaths, stripLineAnchorFromPath } from "./chat-path-links";
 import {
   INLINE_ENTITY_EXTENSIONS,
@@ -23,8 +23,6 @@ export interface AssistantMarkdownProps {
   readonly onOpenFile?: (path: string, anchor?: string) => void;
   readonly onOpenLink?: (url: string) => void;
 }
-
-const REMOTE_IMAGE_RE = /^https?:\/\//i;
 
 function extractRemoteHost(rawUrl: string): string {
   try {
@@ -45,21 +43,23 @@ export function renderMarkdownImageNode(
 ) {
   const src = (image.src ?? "").trim();
   const zh = language() === "zh";
+  const target = classifyMarkdownLinkTarget(src);
 
-  if (REMOTE_IMAGE_RE.test(src)) {
-    const host = extractRemoteHost(src);
+  if (target.kind === "external") {
+    const safeUrl = target.url;
+    const host = extractRemoteHost(safeUrl);
     const label = image.alt?.trim() || image.title?.trim() || host;
     return (
       <InteractiveSurface
         testID="markdown-remote-image-card"
         accessibilityLabel={`${label} (${host})`}
-        onPress={() => options.onOpenLink?.(src)}
+        onPress={() => options.onOpenLink?.(safeUrl)}
         style={{
-          ...surfaceProps("card"),
           width: "100%",
           borderRadius: RADIUS.control,
           borderWidth: 1,
           borderColor: palette().border,
+          backgroundColor: palette().surface,
           paddingHorizontal: 10,
           paddingVertical: 8,
           gap: 2,
@@ -90,7 +90,6 @@ export function renderMarkdownImageNode(
     );
   }
 
-  const target = classifyMarkdownLinkTarget(src);
   if (target.kind !== "local" || isBlockedSensitivePath(target.path)) {
     return (
       <View
@@ -134,6 +133,25 @@ export function renderMarkdownImageNode(
   );
 }
 
+export type AssistantLinkAction =
+  | { readonly kind: "blocked" }
+  | { readonly kind: "external"; readonly url: string }
+  | { readonly kind: "local"; readonly path: string; readonly anchor?: string };
+
+/** Pure link-press security router shared by `AssistantMarkdown` and regression tests. */
+export function resolveAssistantLinkAction(rawUrl: string): AssistantLinkAction {
+  const target = classifyMarkdownLinkTarget(rawUrl);
+  if (target.kind === "blocked") return { kind: "blocked" };
+  if (target.kind === "local") {
+    if (isBlockedSensitivePath(target.path)) return { kind: "blocked" };
+    const stripped = stripLineAnchorFromPath(target.path);
+    const hashIdx = rawUrl.indexOf("#");
+    const anchor = stripped.anchor ?? (hashIdx >= 0 ? rawUrl.slice(hashIdx) : undefined);
+    return { kind: "local", path: stripped.path, anchor };
+  }
+  return { kind: "external", url: target.url };
+}
+
 /**
  * Thin shell wiring editorial styles, inline entity chips, backtick path links,
  * safe controlled image rendering, code-block actions, and streaming caret.
@@ -142,17 +160,17 @@ export function AssistantMarkdown(props: AssistantMarkdownProps) {
   const processedMarkdown = () => linkifyInlineBacktickPaths(props.markdown);
 
   const handleLinkPress = (rawUrl: string) => {
-    const target = classifyMarkdownLinkTarget(rawUrl);
-    if (target.kind === "local" && !isBlockedSensitivePath(target.path)) {
-      const stripped = stripLineAnchorFromPath(target.path);
-      const hashIdx = rawUrl.indexOf("#");
-      const anchor = stripped.anchor ?? (hashIdx >= 0 ? rawUrl.slice(hashIdx) : undefined);
+    const action = resolveAssistantLinkAction(rawUrl);
+    if (action.kind === "blocked") return;
+    if (action.kind === "local") {
       if (props.onOpenFile) {
-        props.onOpenFile(stripped.path, anchor);
+        props.onOpenFile(action.path, action.anchor);
         return;
       }
+      props.onOpenLink?.(action.path);
+      return;
     }
-    props.onOpenLink?.(rawUrl);
+    props.onOpenLink?.(action.url);
   };
 
   return (

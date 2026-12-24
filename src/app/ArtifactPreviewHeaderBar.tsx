@@ -1,4 +1,4 @@
-import { Clipboard, signal, Text, View } from "nsh";
+import { cleanup, Clipboard, effect, signal, Text, untracked, View } from "nsh";
 import type { DroneClient } from "../client";
 import { language } from "../i18n";
 import { LabelTooltip, MetaTag, UiIcon, V2Button } from "../primitives";
@@ -39,6 +39,40 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
   const pathCopied = signal(false);
   const imageCopyState = signal<"idle" | "copied" | "error">("idle");
   const revealError = signal(false);
+  let pathCopiedTimer: ReturnType<typeof setTimeout> | null = null;
+  let imageCopyTimer: ReturnType<typeof setTimeout> | null = null;
+  let revealErrorTimer: ReturnType<typeof setTimeout> | null = null;
+  let actionSeq = 0;
+
+  const clearFeedbackTimers = () => {
+    if (pathCopiedTimer !== null) {
+      clearTimeout(pathCopiedTimer);
+      pathCopiedTimer = null;
+    }
+    if (imageCopyTimer !== null) {
+      clearTimeout(imageCopyTimer);
+      imageCopyTimer = null;
+    }
+    if (revealErrorTimer !== null) {
+      clearTimeout(revealErrorTimer);
+      revealErrorTimer = null;
+    }
+  };
+
+  effect(() => {
+    void props.path;
+    actionSeq += 1;
+    clearFeedbackTimers();
+    untracked(() => {
+      pathCopied.set(false);
+      imageCopyState.set("idle");
+      revealError.set(false);
+    });
+    cleanup(() => {
+      actionSeq += 1;
+      clearFeedbackTimers();
+    });
+  });
 
   const imageMetaText = () => {
     const ext = props.formatLabel.toUpperCase();
@@ -52,11 +86,17 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
 
   const handleCopyPath = () => {
     if (!props.path) return;
+    const seq = actionSeq;
     void Clipboard.writeText(props.path)
       .then((res) => {
+        if (seq !== actionSeq) return;
         if (res === "written" || res === undefined) {
           pathCopied.set(true);
-          setTimeout(() => pathCopied.set(false), 1600);
+          if (pathCopiedTimer !== null) clearTimeout(pathCopiedTimer);
+          pathCopiedTimer = setTimeout(() => {
+            pathCopiedTimer = null;
+            if (seq === actionSeq) pathCopied.set(false);
+          }, 1600);
         }
       })
       .catch(() => {});
@@ -65,28 +105,44 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
   const handleRevealInFolder = () => {
     const fn = props.client?.workspace?.revealInFolder;
     if (!props.path || typeof fn !== "function") return;
+    const seq = actionSeq;
     revealError.set(false);
     void fn({ path: props.path, cwd: props.projectCwd }).catch(() => {
+      if (seq !== actionSeq) return;
       revealError.set(true);
-      setTimeout(() => revealError.set(false), 2000);
+      if (revealErrorTimer !== null) clearTimeout(revealErrorTimer);
+      revealErrorTimer = setTimeout(() => {
+        revealErrorTimer = null;
+        if (seq === actionSeq) revealError.set(false);
+      }, 2000);
     });
   };
 
   const handleCopyImage = () => {
     const fn = props.client?.workspace?.copyImage;
+    const seq = actionSeq;
+    const scheduleReset = (ms: number) => {
+      if (imageCopyTimer !== null) clearTimeout(imageCopyTimer);
+      imageCopyTimer = setTimeout(() => {
+        imageCopyTimer = null;
+        if (seq === actionSeq) imageCopyState.set("idle");
+      }, ms);
+    };
     if (!props.path || typeof fn !== "function") {
       imageCopyState.set("error");
-      setTimeout(() => imageCopyState.set("idle"), 2000);
+      scheduleReset(2000);
       return;
     }
     void fn({ path: props.path, cwd: props.projectCwd })
       .then((res) => {
+        if (seq !== actionSeq) return;
         imageCopyState.set(res?.ok === false ? "error" : "copied");
-        setTimeout(() => imageCopyState.set("idle"), 1800);
+        scheduleReset(1800);
       })
       .catch(() => {
+        if (seq !== actionSeq) return;
         imageCopyState.set("error");
-        setTimeout(() => imageCopyState.set("idle"), 2000);
+        scheduleReset(2000);
       });
   };
 

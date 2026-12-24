@@ -2,7 +2,7 @@ import type { DroneClient, WorkspaceEntry } from "../client";
 import { language } from "../i18n";
 import { actionError } from "../i18n/feedback";
 import type { AttachmentChipItem } from "../screens/conversation";
-import { stripLineAnchorFromPath } from "../screens/conversation/chat-path-links";
+import { isBlockedSensitivePath, stripLineAnchorFromPath } from "../screens/conversation/chat-path-links";
 import { resolveWorkspaceFilePath } from "../screens/projects/project-helpers";
 import { fileExtensionKind, type DroneAppState } from "./app-helpers";
 import { basenameOfPath, resolveReadableArtifactPath } from "./artifact-path-resolver";
@@ -26,7 +26,9 @@ const ROOT_FALLBACK_ERROR_RE =
 const MARKDOWN_EXT_RE = /\.(?:md|markdown)$/i;
 
 function normalizePosixPath(p: string): string {
-  const norm = p.replace(/\\/g, "/").replace(/\/+$/, "");
+  const trimmed = p.trim();
+  if (!trimmed) return "";
+  const norm = trimmed.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/\/+$/, "");
   return norm || "/";
 }
 
@@ -36,22 +38,27 @@ async function tryReadFromBoundVault(
 ): Promise<string | null> {
   if (!MARKDOWN_EXT_RE.test(candidatePath)) return null;
   if (typeof client.knowledge?.read !== "function") return null;
+  if (isBlockedSensitivePath(candidatePath)) return null;
   const normTarget = normalizePosixPath(candidatePath);
+  if (!normTarget || normTarget === "/") return null;
+  const targetSegments = normTarget.split("/");
+  if (targetSegments.some((seg) => seg === ".." || seg === ".")) return null;
   const vaults = typeof client.knowledge.listVaults === "function"
     ? await client.knowledge.listVaults().catch(() => [])
     : [];
   for (const vault of vaults) {
-    const normVault = normalizePosixPath(vault.path);
-    const prefix = normVault === "/" ? "/" : `${normVault}/`;
+    const normVault = normalizePosixPath(vault.path ?? "");
+    if (!normVault || normVault === "/") continue;
+    const prefix = `${normVault}/`;
     if (!normTarget.startsWith(prefix)) continue;
     const relPath = normTarget.slice(prefix.length);
-    if (!relPath) continue;
+    if (!relPath || relPath.split("/").some((seg) => !seg || seg === "." || seg === "..")) continue;
     try {
       const doc = await client.knowledge.read(relPath);
       if (typeof doc?.content === "string") return doc.content;
     } catch {
       try {
-        const doc = await client.knowledge.read(candidatePath);
+        const doc = await client.knowledge.read(normTarget);
         if (typeof doc?.content === "string") return doc.content;
       } catch {
         // Continue checking remaining vaults

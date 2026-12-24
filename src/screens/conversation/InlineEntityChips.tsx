@@ -48,7 +48,7 @@ const WIKI_RE = /\[\[([^\]\n]{1,80})\]\]/g;
 const CITE_RE = /\[([A-Z][A-Za-z\-']+(?:\s+et\s+al\.)?(?:\s*&\s*[A-Z][A-Za-z\-']+)?,\s*(?:19|20)\d{2}[a-z]?)\](?!\()/g;
 const BACKTICK_PATH_RE = /`([^\n\r`]{1,512})`/g;
 const PATH_RE = new RegExp(
-  `(?<![A-Za-z0-9_:/.-])(${UNQUOTED_WORKSPACE_PATH})(?![A-Za-z0-9_.\\-])`,
+  `(?<!${PATH_SEG_CHARS}|[:/\\\\])(${UNQUOTED_WORKSPACE_PATH})(?![A-Za-z0-9_.\\-])`,
   "g",
 );
 

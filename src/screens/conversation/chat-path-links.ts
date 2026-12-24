@@ -18,7 +18,6 @@ export const CHAT_PATH_EXT_PATTERN =
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f\p{Cf}]/u;
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:[\\/]/;
 const URI_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:/;
-const TRAILING_PUNCT_RE = /[。，、；：！？）」】》”’.,;!?]+$/;
 const LINE_HASH_RE = /#L(\d+)(?:C(\d+))?(?:-L?(\d+)(?:C\d+)?)?$/i;
 const LINE_COLON_RE = /:(\d+)(?::(\d+))?$/;
 
@@ -73,54 +72,82 @@ export function stripLineAnchorFromPath(raw: string): {
   return { path: clean };
 }
 
+const TRAILING_PUNCT_CHARS = new Set([..."。，、；：！？）」】》”’.,;!?"]);
+
 function stripUnbalancedClosingBrackets(input: string): string {
-  let s = input;
-  const pairs: readonly (readonly [string, string])[] = [
-    ["(", ")"],
-    ["[", "]"],
-    ["{", "}"],
-  ];
-  let changed = true;
-  while (changed && s.length > 0) {
-    changed = false;
-    const next = s.replace(TRAILING_PUNCT_RE, "");
-    if (next !== s) {
-      s = next;
-      changed = true;
+  let end = input.length;
+  let openParen = 0;
+  let closeParen = 0;
+  let openBracket = 0;
+  let closeBracket = 0;
+  let openBrace = 0;
+  let closeBrace = 0;
+
+  for (let i = 0; i < end; i += 1) {
+    const ch = input[i];
+    if (ch === "(") openParen += 1;
+    else if (ch === ")") closeParen += 1;
+    else if (ch === "[") openBracket += 1;
+    else if (ch === "]") closeBracket += 1;
+    else if (ch === "{") openBrace += 1;
+    else if (ch === "}") closeBrace += 1;
+  }
+
+  while (end > 0) {
+    const last = input[end - 1]!;
+    if (TRAILING_PUNCT_CHARS.has(last)) {
+      end -= 1;
       continue;
     }
-    const last = s[s.length - 1]!;
-    for (const [open, close] of pairs) {
-      if (last !== close) continue;
-      let opens = 0;
-      let closes = 0;
-      for (let i = 0; i < s.length; i += 1) {
-        if (s[i] === open) opens += 1;
-        else if (s[i] === close) closes += 1;
-      }
-      if (closes > opens) {
-        s = s.slice(0, -1);
-        changed = true;
-      }
+    if (last === ")" && closeParen > openParen) {
+      closeParen -= 1;
+      end -= 1;
+      continue;
     }
+    if (last === "]" && closeBracket > openBracket) {
+      closeBracket -= 1;
+      end -= 1;
+      continue;
+    }
+    if (last === "}" && closeBrace > openBrace) {
+      closeBrace -= 1;
+      end -= 1;
+      continue;
+    }
+    break;
   }
-  return s;
+  return input.slice(0, end);
+}
+
+function collapsePosixDots(lowerPosix: string): string {
+  const isHome = lowerPosix.startsWith("~/") || lowerPosix === "~";
+  const isAbs = lowerPosix.startsWith("/");
+  const body = isHome ? lowerPosix.slice(1) : lowerPosix;
+  const parts: string[] = [];
+  for (const seg of body.split("/")) {
+    if (!seg || seg === ".") continue;
+    parts.push(seg);
+  }
+  if (isHome) return parts.length > 0 ? `~/${parts.join("/")}` : "~";
+  if (isAbs) return `/${parts.join("/")}`;
+  return parts.join("/");
 }
 
 export function isBlockedSensitivePath(candidate: string): boolean {
   const norm = candidate.replace(/\\/g, "/").trim();
   const lower = norm.toLowerCase();
-  for (const prefix of SENSITIVE_POSIX_PREFIXES) {
-    if (lower === prefix.slice(0, -1) || lower.startsWith(prefix)) return true;
-  }
-  if (lower.startsWith("~/.pi/") || lower === "~/.pi") return true;
-  if (lower.startsWith("~/.ssh/") || lower === "~/.ssh") return true;
-  if (lower.startsWith("~/.aws/") || lower === "~/.aws") return true;
-  const segments = lower.split("/");
-  for (const seg of segments) {
+  const rawSegments = lower.split("/");
+  for (const seg of rawSegments) {
     if (seg === "..") return true;
     if (SENSITIVE_DOT_DIRS.has(seg)) return true;
   }
+  const collapsed = collapsePosixDots(lower);
+  for (const prefix of SENSITIVE_POSIX_PREFIXES) {
+    if (collapsed === prefix.slice(0, -1) || collapsed.startsWith(prefix)) return true;
+  }
+  if (collapsed.startsWith("~/.pi/") || collapsed === "~/.pi") return true;
+  if (collapsed.startsWith("~/.ssh/") || collapsed === "~/.ssh") return true;
+  if (collapsed.startsWith("~/.aws/") || collapsed === "~/.aws") return true;
   return false;
 }
 
@@ -147,7 +174,9 @@ export function parseChatPathCandidate(
   rawInput: string,
   options?: { readonly allowSpaces?: boolean },
 ): ParsedChatPath | null {
-  const stripped = stripUnbalancedClosingBrackets(rawInput.trim());
+  const trimmed = rawInput.trim();
+  if (!trimmed || trimmed.length > 1024) return null;
+  const stripped = stripUnbalancedClosingBrackets(trimmed);
   if (!stripped) return null;
   const { path, line, col, endLine, anchor } = stripLineAnchorFromPath(stripped);
   if (!path || !isSafeChatPathCandidate(path, options?.allowSpaces ?? false)) return null;
@@ -183,6 +212,7 @@ function linkifyLineBacktickPaths(line: string): string {
   const n = line.length;
   let inLinkLabel = false;
   let nextLinkClose = line.indexOf("](");
+  let noMoreCloseParen = false;
 
   while (i < n) {
     const ch = line[i]!;
@@ -202,14 +232,17 @@ function linkifyLineBacktickPaths(line: string): string {
       i += 1;
       continue;
     }
-    if (inLinkLabel && ch === "]" && line[i + 1] === "(") {
+    if (inLinkLabel && ch === "]") {
       inLinkLabel = false;
-      const closeParen = line.indexOf(")", i + 2);
-      if (closeParen > i + 1) {
-        out += line.slice(i, closeParen + 1);
-        i = closeParen + 1;
-        nextLinkClose = line.indexOf("](", i);
-        continue;
+      if (line[i + 1] === "(" && !noMoreCloseParen) {
+        const closeParen = line.indexOf(")", i + 2);
+        if (closeParen > i + 1) {
+          out += line.slice(i, closeParen + 1);
+          i = closeParen + 1;
+          nextLinkClose = line.indexOf("](", i);
+          continue;
+        }
+        noMoreCloseParen = true;
       }
       out += ch;
       i += 1;

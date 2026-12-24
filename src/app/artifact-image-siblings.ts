@@ -1,4 +1,4 @@
-import { effect, keymap, signal } from "nsh";
+import { cleanup, effect, keymap, signal, untracked } from "nsh";
 import type { ChatMessage, DroneClient, WorkspaceEntry } from "../client";
 import { resolveWorkspaceFilePath } from "../screens/projects/project-helpers";
 import { basenameOfPath } from "./artifact-path-resolver";
@@ -171,8 +171,11 @@ export function createArtifactImageNavigation(opts: {
     const isImg = opts.isImage();
     const explicit = opts.getExplicitSiblings();
     const mySeq = ++seq;
+    cleanup(() => {
+      seq += 1;
+    });
     if (!isImg || !path) {
-      siblings.set([]);
+      untracked(() => siblings.set([]));
       return;
     }
     void resolveSiblingImages({
@@ -201,9 +204,8 @@ export function createArtifactImageNavigation(opts: {
 
   effect(() => {
     if (!opts.isImage() || siblings().length <= 1) return;
-    return keymap.bind({ left: () => step(-1), right: () => step(1) });
+    return keymap.bind({ left: () => step(-1), right: () => step(1) }, { when: "notEditing" });
   });
 
   return { siblings, activeIndex, step };
 }
-

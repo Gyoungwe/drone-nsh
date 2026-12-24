@@ -2,6 +2,7 @@ import { Clipboard } from "nsh";
 import { language } from "../i18n";
 import { pathBasename } from "../lib/format";
 import { droneToast } from "../primitives/ToastHost";
+import { isBlockedSensitivePath } from "../screens/conversation/chat-path-links";
 import { matchesProjectScope } from "./job-project-scope";
 
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f\p{Cf}]/u;
@@ -316,11 +317,12 @@ export function dispatchConversationLink(
     return "external";
   }
   if (target.kind === "local") {
+    if (isBlockedSensitivePath(target.path)) return "blocked";
     const resolved = resolveReadableArtifactPath(target.path, {
       sessionCwd: opts.sessionCwd,
       activeCwd: opts.activeCwd,
     });
-    if (!resolved.ok || !resolved.path) return "blocked";
+    if (!resolved.ok || !resolved.path || isBlockedSensitivePath(resolved.path)) return "blocked";
     opts.openLocalArtifact(resolved.path, basenameOfPath(resolved.path), opts.sessionId);
     return "local";
   }
