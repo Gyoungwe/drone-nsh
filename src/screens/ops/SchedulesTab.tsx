@@ -1,5 +1,5 @@
 import { effect, signal, Text, View } from "nsh";
-import type { ScheduleEntry, ScheduleRunRecord } from "../../client";
+import type { ScheduleEntry, ScheduleRunRecord, ScheduleTemplate } from "../../client";
 import type {
   CalendarItem,
   CreateCalendarItemInput,
@@ -11,23 +11,32 @@ import { Fold, InlineBanner, MetaTag, Segmented, StatusChip, Switch, V2Button, t
 import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { formatRunSummary } from "./BotActivitySections";
 import { formatLocalDateKey } from "./cn-holidays";
+import { formatScheduleUiError, sanitizeScheduleSummary } from "./rsi-audit-helpers";
 import { ScheduleCalendar, type CalendarUnit } from "./ScheduleCalendar";
 import { ScheduleEditorModal, type ScheduleEditorTarget } from "./ScheduleEditorModal";
 import { formatScheduleNextRun, formatSchedulePastTime } from "./schedule-format";
 import { ScheduleRemindersPane } from "./ScheduleRemindersPane";
+import { ScheduleTemplatesBar } from "./ScheduleTemplatesBar";
 import { opsT } from "./strings";
 
 export interface SchedulesTabProps {
   schedules: readonly ScheduleEntry[];
   calendarItems?: readonly CalendarItem[];
+  templates?: readonly ScheduleTemplate[];
+  backgroundEnabled?: boolean;
+  latestAuditRunId?: string | null;
+  runningAuditNow?: boolean;
   stageWidth?: number;
   now?: Date;
   onToggleSchedule: (scheduleId: string, enabled: boolean) => Promise<void> | void;
-  onCreateSchedule?: (input: { botId: InsectId; title: string; task?: string; rhythm: string }) => Promise<ScheduleEntry | void> | void;
+  onCreateSchedule?: (input: { botId: InsectId | (string & {}); title: string; task?: string; rhythm: string }) => Promise<ScheduleEntry | void> | void;
   onUpdateSchedule?: (scheduleId: string, patch: { title?: string; task?: string; rhythm?: string; enabled?: boolean }) => Promise<ScheduleEntry | void> | void;
   onUpdateScheduleRhythm?: (scheduleId: string, rhythm: string) => Promise<ScheduleEntry | void> | void;
   onTriggerScheduleNow?: (scheduleId: string) => Promise<ScheduleEntry | void> | void;
   onDeleteSchedule?: (scheduleId: string) => Promise<void> | void;
+  onEnableTemplate?: (templateId: string, options?: { enableBackground?: boolean }) => Promise<void> | void;
+  onRunAuditNow?: () => Promise<void> | void;
+  onOpenAuditReport?: (runId: string) => void;
   onCreateCalendarItem?: (input: CreateCalendarItemInput) => Promise<CalendarItem | void> | void;
   onUpdateCalendarItem?: (id: string, patch: UpdateCalendarItemPatch) => Promise<CalendarItem | void> | void;
   onDeleteCalendarItem?: (id: string) => Promise<void> | void;
@@ -73,7 +82,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
 
   const fail = (err?: unknown) => {
     if (!alive) return;
-    error.set(err instanceof Error && err.message ? err.message : zh() ? "操作未完成，请检查连接。" : "Action failed. Check your connection.");
+    error.set(formatScheduleUiError(err, "操作未完成，请检查连接。", "Action failed. Check your connection."));
   };
 
   const handleToggle = async (id: string, enabled: boolean) => {
@@ -184,10 +193,22 @@ export function SchedulesTab(props: SchedulesTabProps) {
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
                     <StatusChip tone={mapRunOutcome(run().outcome).tone}>{mapRunOutcome(run().outcome).label}</StatusChip>
                     <Text style={{ fontSize: 11, color: palette().inkMuted, flex: 1 }}>
-                      {formatRunSummary(run().outcome, run().summary) || (zh() ? "已按计划执行" : "Executed on schedule")}
+                      {sanitizeScheduleSummary(formatRunSummary(run().outcome, sanitizeScheduleSummary(run().summary))) || (zh() ? "已按计划执行" : "Executed on schedule")}
                     </Text>
                   </View>
-                  <Text style={{ fontSize: 11, color: palette().inkSubtle }}>{formatSchedulePastTime(run().startedAt)}</Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <If when={Boolean(run().auditRunId) && Boolean(props.onOpenAuditReport)}>
+                      <V2Button
+                        testID={`ops-schedule-run-report-${run().id}`}
+                        variant="ghost"
+                        size="xs"
+                        onPress={() => { const rid = run().auditRunId; if (rid) props.onOpenAuditReport?.(rid); }}
+                      >
+                        {zh() ? "查看周报" : "View Report"}
+                      </V2Button>
+                    </If>
+                    <Text style={{ fontSize: 11, color: palette().inkSubtle }}>{formatSchedulePastTime(run().startedAt)}</Text>
+                  </View>
                 </View>
               )}
             </Each>
@@ -203,6 +224,18 @@ export function SchedulesTab(props: SchedulesTabProps) {
     <View testID="ops-schedules-tab" style={{ gap: 12 }}>
       <If when={Boolean(error())}><InlineBanner testID="ops-schedule-error-banner" tone="err" title={error()} /></If>
       <If when={Boolean(notice())}><InlineBanner testID="ops-schedule-notice-banner" tone="ok" title={notice()} /></If>
+
+      <If when={Boolean(props.templates?.length) && Boolean(props.onEnableTemplate)}>
+        <ScheduleTemplatesBar
+          templates={props.templates ?? []}
+          backgroundEnabled={props.backgroundEnabled}
+          latestAuditRunId={props.latestAuditRunId}
+          runningAuditNow={props.runningAuditNow}
+          onEnableTemplate={props.onEnableTemplate!}
+          onRunAuditNow={props.onRunAuditNow}
+          onOpenLatestReport={props.onOpenAuditReport}
+        />
+      </If>
 
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
         <Segmented<CalendarUnit | "list">

@@ -11,6 +11,8 @@ import {
   updateCalendarItem as rpcUpdateCalendarItem,
 } from "../../client/calendar-client";
 import type { InsectId } from "../../theme";
+import { canonicalBotId } from "./schedule-format";
+export { pushScheduleRunToast } from "./rsi-audit-helpers";
 
 export function mergeJob(rows: ComputeJob[], job: ComputeJob) {
   return rows.some(row => row.id === job.id)
@@ -80,13 +82,13 @@ export function createOpsActions(props: { client: DroneClient; epoch?: () => num
   };
 
   const handleCreateSchedule = async (input: {
-    botId: InsectId;
+    botId: InsectId | (string & {});
     title: string;
     task?: string;
     rhythm: string;
   }) => {
     const { client, isCurrent } = begin();
-    const created = await client.ops.createSchedule(input);
+    const created = await client.ops.createSchedule({ ...input, botId: canonicalBotId(input.botId) });
     if (isCurrent()) { onRoutineMutated?.(); schedules.update((rows) => [...rows, created]); }
     return created;
   };

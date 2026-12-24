@@ -10,10 +10,11 @@ import type {
 import { language } from "../../i18n";
 import { pad2 } from "../../lib/format";
 import { EditorialModal, fieldStyle, FilterPillGroup, Segmented, Switch, V2Button } from "../../primitives";
-import { assistantTheme, palette, type InsectId, TYPOGRAPHY } from "../../theme";
+import { assistantInsect, assistantTheme, palette, type InsectId, TYPOGRAPHY } from "../../theme";
 import { formatLocalDateKey } from "./cn-holidays";
+import { formatScheduleUiError } from "./rsi-audit-helpers";
 import { formatHourMinute } from "./ScheduleCalendar";
-import { extractTimeFromRhythm, SCHEDULE_PRESETS, validateRhythmInput } from "./schedule-format";
+import { canonicalBotId, extractTimeFromRhythm, SCHEDULE_PRESETS, validateRhythmInput } from "./schedule-format";
 import { opsT } from "./strings";
 
 export type EditorMode = "event" | "reminder" | "routine";
@@ -32,7 +33,7 @@ export interface ScheduleEditorModalProps {
   onCreateCalendarItem: (input: CreateCalendarItemInput) => Promise<void> | void;
   onUpdateCalendarItem: (id: string, patch: UpdateCalendarItemPatch) => Promise<void> | void;
   onDeleteCalendarItem: (id: string) => Promise<void> | void;
-  onCreateSchedule?: (input: { botId: InsectId; title: string; task?: string; rhythm: string }) => Promise<ScheduleEntry | void> | void;
+  onCreateSchedule?: (input: { botId: InsectId | (string & {}); title: string; task?: string; rhythm: string }) => Promise<ScheduleEntry | void> | void;
   onUpdateSchedule?: (scheduleId: string, patch: { title?: string; task?: string; rhythm?: string; enabled?: boolean }) => Promise<ScheduleEntry | void> | void;
   onTriggerScheduleNow?: (scheduleId: string) => Promise<ScheduleEntry | void> | void;
   onDeleteSchedule?: (scheduleId: string) => Promise<void> | void;
@@ -110,7 +111,7 @@ export function ScheduleEditorModal(props: ScheduleEditorModalProps) {
     if (t.scheduleEntry) {
       const s = t.scheduleEntry;
       title.set(s.title);
-      botId.set(s.botId);
+      botId.set(assistantInsect(s.botId));
       task.set(s.task ?? "");
       rhythm.set(s.rhythm);
       startTime.set(extractTimeFromRhythm(s.rhythm, "08:30"));
@@ -176,13 +177,13 @@ export function ScheduleEditorModal(props: ScheduleEditorModalProps) {
         if (t.scheduleEntry) {
           await props.onUpdateSchedule?.(t.scheduleEntry.id, { title: cleanTitle, task: cleanTask, rhythm: cleanRhythm });
         } else {
-          await props.onCreateSchedule?.({ botId: botId(), title: cleanTitle, ...(cleanTask ? { task: cleanTask } : {}), rhythm: cleanRhythm });
+          await props.onCreateSchedule?.({ botId: canonicalBotId(botId()), title: cleanTitle, ...(cleanTask ? { task: cleanTask } : {}), rhythm: cleanRhythm });
         }
       }
       props.onClose();
     };
     void run()
-      .catch((err: unknown) => formError.set(err instanceof Error ? err.message : zh() ? "保存失败，请重试。" : "Failed to save."))
+      .catch((err: unknown) => formError.set(formatScheduleUiError(err, "保存失败，请重试。", "Failed to save.")))
       .finally(() => saving.set(false));
   };
 
@@ -196,7 +197,7 @@ export function ScheduleEditorModal(props: ScheduleEditorModalProps) {
       props.onClose();
     };
     void run()
-      .catch((err: unknown) => formError.set(err instanceof Error ? err.message : zh() ? "删除失败，请重试。" : "Failed to delete."))
+      .catch((err: unknown) => formError.set(formatScheduleUiError(err, "删除失败，请重试。", "Failed to delete.")))
       .finally(() => saving.set(false));
   };
 

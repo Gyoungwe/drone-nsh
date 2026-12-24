@@ -1,23 +1,20 @@
-import { createOpsActions, mergeJob } from "./actions";
+import { createOpsActions, mergeJob, pushScheduleRunToast } from "./actions";
 import { pageStyle, PAGE } from "../../theme/page";
 import { effect, lifecycle, signal, Text, View } from "nsh";
 import type {
-  BotSquadronMember,
-  ModelInfo,
-  ComputeHost,
-  ComputeJob,
-  DroneClient,
-  ProjectSpace,
-  ScheduleEntry,
-  SessionSummary,
+  BotSquadronMember, ComputeHost, ComputeJob, DroneClient, ModelInfo,
+  ProjectSpace, ScheduleEntry, ScheduleTemplate, SessionSummary,
 } from "../../client";
 import type { CalendarItem } from "../../client/protocol.generated";
 import { listCalendarItems } from "../../client/calendar-client";
+import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
 import { InlineBanner, InsetScrollArea, type UnderlineTabItem, UnderlineTabs } from "../../primitives";
 import { palette, type InsectId } from "../../theme";
+import { MemoryGroomModal } from "../knowledge/MemoryGroomModal";
 import { BotSquadronTab } from "./BotSquadronTab";
 import { ComputeTab } from "./ComputeTab";
+import { RsiAuditReportModal } from "./RsiAuditReportModal";
 import { SchedulesTab } from "./SchedulesTab";
 import { ResearchPlanPanel } from "../research-plan";
 import { squadronTabToUsageKey, trackUsageEvent } from "../../lib/usage-telemetry";
@@ -56,6 +53,12 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
   const internalTab = signal<SquadronTabId>(props.activeTab ?? "bots");
   const bots = signal<BotSquadronMember[]>([]);
   const schedules = signal<ScheduleEntry[]>([]);
+  const templates = signal<ScheduleTemplate[]>([]);
+  const latestAuditRunId = signal<string | null>(null);
+  const auditModalRunId = signal<string | null>(null);
+  const runningAuditNow = signal(false);
+  const backgroundEnabled = signal<boolean | undefined>(undefined);
+  const memoryGroomOpen = signal(false);
   const calendarItems = signal<CalendarItem[]>([]);
   const hosts = signal<ComputeHost[]>([]);
   const jobs = signal<ComputeJob[]>([]);
@@ -63,27 +66,37 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
   const opsLoadError = signal<string | null>(null);
   const botsLoadError = signal<string | null>(null);
   const permissionRevision = signal(0);
+  let alive = true;
   let opsEpoch = 0;
   let calendarSeq = 0;
   let routineSeq = 0;
+  let templatesSeq = 0;
+  let reportsSeq = 0;
+  effect(() => () => { alive = false; opsEpoch += 1; });
 
   const refreshCalendarLatest = (client: DroneClient, isStale?: () => boolean) => {
     const seq = ++calendarSeq;
     void listCalendarItems(client, { includeCompleted: true })
-      .then((items) => {
-        if (seq === calendarSeq && client === props.client && !isStale?.()) calendarItems.set(items);
-      })
+      .then((items) => { if (alive && seq === calendarSeq && client === props.client && !isStale?.()) calendarItems.set(items); })
       .catch(() => {});
   };
 
   const refreshRoutinesLatest = (client: DroneClient, isStale?: () => boolean) => {
     const seq = ++routineSeq;
-    void client.ops
-      .listSchedules()
-      .then((next) => {
-        if (seq === routineSeq && client === props.client && !isStale?.()) schedules.set(next);
-      })
+    void client.ops.listSchedules()
+      .then((next) => { if (alive && seq === routineSeq && client === props.client && !isStale?.()) schedules.set(next); })
       .catch(() => {});
+  };
+
+  const refreshRsiMeta = (client: DroneClient, isStale?: () => boolean) => {
+    const tSeq = ++templatesSeq;
+    const rSeq = ++reportsSeq;
+    void client.ops.listScheduleTemplates?.().then((list) => {
+      if (alive && tSeq === templatesSeq && client === props.client && !isStale?.()) templates.set(list);
+    }).catch(() => {});
+    void client.rsi?.listReports?.({ limit: 5 }).then((reports) => {
+      if (alive && rSeq === reportsSeq && client === props.client && !isStale?.()) latestAuditRunId.set(reports[0]?.runId ?? null);
+    }).catch(() => {});
   };
 
   const currentTab = () => props.activeTab ?? internalTab();
@@ -104,6 +117,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
 
     const refreshCalendar = () => refreshCalendarLatest(client, () => cancelled);
     const refreshRoutines = () => refreshRoutinesLatest(client, () => cancelled);
+    refreshRsiMeta(client, () => cancelled);
     const initCalSeq = ++calendarSeq;
     const initRoutineSeq = ++routineSeq;
 
@@ -142,13 +156,22 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
         permissionRevision.update(n => n + 1);
       } else if (event.type === "schedule_updated") {
         if (event.reason === "calendar") refreshCalendar();
-        else if (event.reason === "routine") refreshRoutines();
+        else if (event.reason === "routine") { refreshRoutines(); refreshRsiMeta(client, () => cancelled); }
+      } else if (event.type === "schedule_run_updated") {
+        refreshRoutines();
+        refreshRsiMeta(client, () => cancelled);
+        if (event.auditRunId && (event.outcome === "passed" || event.outcome === "failed" || event.outcome === "skipped")) {
+          reportsSeq += 1;
+          latestAuditRunId.set(event.auditRunId);
+          pushScheduleRunToast(event, (rid) => { if (alive && !cancelled) auditModalRunId.set(rid); });
+        }
       }
     });
 
     return () => {
       cancelled = true;
       opsEpoch += 1;
+      runningAuditNow.set(false);
       unsubscribe();
     };
   });
@@ -163,26 +186,14 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     let cancelled = false;
     void props.client.ops
       .listBots()
-      .then((nextBots) => {
-        if (!cancelled) bots.set(nextBots);
-      })
+      .then((nextBots) => { if (!cancelled) bots.set(nextBots); })
       .catch((err: unknown) => {
         if (!cancelled) {
-          botsLoadError.set(
-            actionError(
-              err,
-              "编队数据加载失败，请检查宿主连接或记忆文件权限。",
-              "Failed to load squadron bots. Check the host connection or MEMORY.md permissions.",
-            ),
-          );
+          botsLoadError.set(actionError(err, "编队数据加载失败，请检查宿主连接或记忆文件权限。", "Failed to load squadron bots. Check the host connection or MEMORY.md permissions."));
         }
       })
-      .finally(() => {
-        if (!cancelled) loading.set(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+      .finally(() => { if (!cancelled) loading.set(false); });
+    return () => { cancelled = true; };
   });
 
   const activeJobCount = () =>
@@ -192,11 +203,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     { id: "bots", label: opsT("tabBots"), count: bots().length },
     { id: "research-plan", label: opsT("tabResearchPlan") },
     { id: "schedules", label: opsT("tabSchedules"), count: schedules().length },
-    {
-      id: "compute",
-      label: opsT("tabCompute"),
-      count: activeJobCount() > 0 ? activeJobCount() : hosts().length,
-    },
+    { id: "compute", label: opsT("tabCompute"), count: activeJobCount() > 0 ? activeJobCount() : hosts().length },
   ];
 
   const saveBotModel = async (id: InsectId, model: string | null) => {
@@ -223,6 +230,37 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
     refreshCalendarLatest(client);
     refreshRoutinesLatest(client);
   });
+
+  const handleEnableTemplate = async (templateId: string, options?: { enableBackground?: boolean }) => {
+    const client = props.client;
+    const epoch = opsEpoch;
+    if (!client.ops.enableScheduleTemplate) return;
+    const res = await client.ops.enableScheduleTemplate({
+      templateId,
+      ...(props.projectDir ? { cwd: props.projectDir } : {}),
+      ...(options?.enableBackground ? { enableBackground: true } : {}),
+    });
+    if (!alive || client !== props.client || epoch !== opsEpoch) return;
+    backgroundEnabled.set(res.backgroundEnabled);
+    refreshRoutinesLatest(client, () => epoch !== opsEpoch);
+    refreshRsiMeta(client, () => epoch !== opsEpoch);
+  };
+
+  const handleRunAuditNow = async () => {
+    const client = props.client;
+    const epoch = opsEpoch;
+    if (!client.rsi?.runAuditNow || runningAuditNow()) return;
+    runningAuditNow.set(true);
+    try {
+      const report = await client.rsi.runAuditNow(props.projectDir ? { projectCwd: props.projectDir } : undefined);
+      if (!alive || client !== props.client || epoch !== opsEpoch) return;
+      reportsSeq += 1;
+      latestAuditRunId.set(report.runId);
+      auditModalRunId.set(report.runId);
+      refreshRoutinesLatest(client, () => epoch !== opsEpoch);
+      refreshRsiMeta(client, () => epoch !== opsEpoch);
+    } finally { if (alive && epoch === opsEpoch) runningAuditNow.set(false); }
+  };
 
   const actions = createOpsActions(props, {
     bots,
@@ -286,6 +324,10 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
               <SchedulesTab
                 schedules={schedules()}
                 calendarItems={calendarItems()}
+                templates={templates()}
+                backgroundEnabled={backgroundEnabled()}
+                latestAuditRunId={latestAuditRunId()}
+                runningAuditNow={runningAuditNow()}
                 stageWidth={props.stageWidth}
                 onToggleSchedule={actions.handleToggleSchedule}
                 onCreateSchedule={actions.handleCreateSchedule}
@@ -293,6 +335,9 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
                 onUpdateScheduleRhythm={actions.handleUpdateScheduleRhythm}
                 onTriggerScheduleNow={actions.handleTriggerScheduleNow}
                 onDeleteSchedule={actions.handleDeleteSchedule}
+                onEnableTemplate={handleEnableTemplate}
+                onRunAuditNow={props.client.rsi?.runAuditNow ? handleRunAuditNow : undefined}
+                onOpenAuditReport={(runId) => auditModalRunId.set(runId)}
                 onCreateCalendarItem={actions.handleCreateCalendarItem}
                 onUpdateCalendarItem={actions.handleUpdateCalendarItem}
                 onDeleteCalendarItem={actions.handleDeleteCalendarItem}
@@ -325,6 +370,25 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
           </InsetScrollArea>
         </If>
       </View>
+
+      <RsiAuditReportModal
+        open={auditModalRunId() !== null}
+        runId={auditModalRunId()}
+        client={props.client}
+        projectDir={props.projectDir}
+        onClose={() => auditModalRunId.set(null)}
+        onOpenMemoryGroom={() => { auditModalRunId.set(null); memoryGroomOpen.set(true); }}
+        onMutated={() => refreshRsiMeta(props.client)}
+      />
+
+      <MemoryGroomModal
+        open={memoryGroomOpen()}
+        client={props.client}
+        scope={props.projectDir ? "project" : "global"}
+        projectCwd={props.projectDir}
+        scopeTitle={props.projectDir ? (language() === "zh" ? "当前项目记忆" : "Project Memory") : (language() === "zh" ? "全局记忆" : "Global Memory")}
+        onClose={() => memoryGroomOpen.set(false)}
+      />
     </View>
   );
 }

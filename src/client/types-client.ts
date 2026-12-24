@@ -1,5 +1,6 @@
 import type { DroneCommentsClient, MemoryProposalListFilter, RecentAcceptedMemory, RecentAcceptedMemoryFilter, SessionSendConfig } from "./types-client-comments";
 export type * from "./types-client-comments";
+import type { DroneRsiClient, DroneScheduleTemplatesClient } from "./rust-pipe-rsi";
 import type { InsectId } from "../theme";
 import type {
   AskRequest, BotSquadronMember, ContextUsageSnapshot, DriverKind, FileDiffPreview,
@@ -215,10 +216,12 @@ export interface DroneClient {
     getJobPage?(id: string, cursor?: string, options?: OpsJobLogOptions): Promise<{ text: string; cursor?: string }>;
     getJobLog(id: string, options?: OpsJobLogOptions): Promise<string>;
     listSchedules(filter?: OpsProjectFilter): Promise<ScheduleEntry[]>;
-    createSchedule(input: { botId: InsectId; title: string; task?: string; rhythm: string }): Promise<ScheduleEntry>;
+    createSchedule(input: { botId: InsectId | (string & {}); title: string; task?: string; rhythm: string }): Promise<ScheduleEntry>;
     updateSchedule(id: string, patch: { enabled?: boolean; rhythm?: string; title?: string; task?: string }): Promise<ScheduleEntry>;
     triggerScheduleNow(id: string): Promise<ScheduleEntry>;
     deleteSchedule(id: string): Promise<void>;
+    listScheduleTemplates?: DroneScheduleTemplatesClient["listScheduleTemplates"];
+    enableScheduleTemplate?: DroneScheduleTemplatesClient["enableScheduleTemplate"];
     approveAction(requestId: string, decision: PermissionDecision): Promise<void>;
   };
 
@@ -331,6 +334,7 @@ export interface DroneClient {
   };
 
   readonly comments?: DroneCommentsClient;
+  readonly rsi?: DroneRsiClient;
 
   readonly events: {
     subscribe(onEvent: (event: DroneEvent) => void): () => void;
