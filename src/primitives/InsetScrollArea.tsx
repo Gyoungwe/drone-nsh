@@ -119,12 +119,12 @@ export function InsetScrollArea(props: InsetScrollAreaProps) {
   return (
     <View
       testID={props.testID ? `${props.testID}-frame` : undefined}
-      style={{ flex: 1, minHeight: 0, position: "relative", ...props.style }}
+      style={{ flex: 1, width: "100%", minWidth: 0, minHeight: 0, position: "relative", ...props.style }}
     >
       <Scroll
         testID={props.testID}
-        style={{ flex: 1, minHeight: 0 }}
-        contentStyle={grows() ? { flexGrow: 1 } : undefined}
+        style={{ flex: 1, width: "100%", minWidth: 0, minHeight: 0 }}
+        contentStyle={grows() ? { flexGrow: 1, width: "100%", minWidth: 0 } : { width: "100%", minWidth: 0 }}
         scrollbar={insetScrollbarTheme()}
         scrollEventThrottle={16}
         onLayout={(e) => viewport.set(e.bounds.size.height)}
@@ -135,7 +135,7 @@ export function InsetScrollArea(props: InsetScrollAreaProps) {
           props.onScroll?.(e);
         }}
       >
-        <View style={props.contentStyle} onLayout={(e) => content.set(e.bounds.size.height)}>
+        <View style={{ width: "100%", minWidth: 0, ...props.contentStyle }} onLayout={(e) => content.set(e.bounds.size.height)}>
           {props.children}
         </View>
       </Scroll>

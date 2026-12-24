@@ -233,6 +233,8 @@ export function SidebarPane(props: SidebarPaneProps) {
             ? { backgroundColor: "transparent" }
             : surfaceProps("panel")),
         width: props.inSheet || props.fillWidth ? "100%" : PAGE.sidebar,
+        minWidth: 0,
+        overflow: "hidden",
         flex: 1,
         minHeight: 0,
         borderRightWidth: props.inSheet || props.fillWidth ? 0 : 1,
@@ -340,7 +342,7 @@ export function SidebarPane(props: SidebarPaneProps) {
         />
       </View>
 
-      <InsetScrollArea testID="sidebar-session-list" contentStyle={{ paddingLeft: 8, paddingRight: 12, paddingVertical: 8, gap: 10 }}>
+      <InsetScrollArea testID="sidebar-session-list" contentStyle={{ paddingLeft: 8, paddingRight: 14, paddingVertical: 8, gap: 10 }}>
         <SidebarProjectList
           route={props.route}
           activeSessionId={props.activeSessionId}

@@ -1,5 +1,5 @@
 import { effect, Scroll, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { getSessionMessageLru } from "../../app/session-message-lru";
 import type {
   AskRequest,
   ChatMessage,
@@ -9,21 +9,14 @@ import type {
   PermissionRequest,
   SessionSummary,
 } from "../../client";
-import { modelRef } from "../../client/model-options";
 import { language } from "../../i18n";
-import {
-  ActionChip,
-  CardFrame,
-  EmptyState,
-  fieldStyle,
-  Fold,
-  MetaTag,
-  V2Button,
-} from "../../primitives";
+import { CardFrame, EmptyState, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { InlineAskCard } from "../conversation/InlineAskCard";
 import { sessionTitle } from "../conversation/layout";
 import { PermissionApprovalCard } from "../conversation/PermissionApprovalCard";
+import { MobileChatComposer } from "./MobileChatComposer";
+import { MobileChatMessageRow } from "./MobileChatMessageRow";
 
 export interface MobileChatViewProps {
   readonly client: DroneClient;
@@ -39,18 +32,9 @@ export interface MobileChatViewProps {
   readonly testID?: string;
 }
 
-function shortModelLabel(models: readonly ModelInfo[], selectedId: string): string {
-  const match =
-    models.find((m) => modelRef(m) === selectedId) ??
-    models.find((m) => m.id === selectedId) ??
-    models.find((m) => m.enabled);
-  if (!match) return selectedId || "Model";
-  return match.label || match.id;
-}
-
 /**
  * Single-column full-width mobile conversation stream tailored for 393×852 pt.
- * Reuses shared PermissionApprovalCard, InlineAskCard, Fold, and ActionChip primitives.
+ * Reuses shared PermissionApprovalCard, InlineAskCard, MobileChatMessageRow, and MobileChatComposer.
  */
 export function MobileChatView(props: MobileChatViewProps) {
   const isZh = () => language() === "zh";
@@ -59,46 +43,59 @@ export function MobileChatView(props: MobileChatViewProps) {
   const pendingAsks = signal<AskRequest[]>([]);
   const streaming = signal(false);
   const loading = signal(false);
+  const loadError = signal<string | null>(null);
+  const reloadTick = signal(0);
   const draft = signal("");
   const sending = signal(false);
   const actionBusy = signal(false);
   const expandedProcessIds = signal<Record<string, boolean>>({});
-  const modelPickerOpen = signal(false);
   let loadSeq = 0;
 
   effect(() => {
     const sid = props.activeSessionId;
+    void reloadTick();
+    const seq = ++loadSeq;
+    pendingPermissions.set([]);
+    pendingAsks.set([]);
+    loadError.set(null);
     if (!sid) {
       messages.set([]);
-      pendingPermissions.set([]);
-      pendingAsks.set([]);
       streaming.set(false);
+      loading.set(false);
       return;
     }
-    const seq = ++loadSeq;
+
+    const lru = getSessionMessageLru(props.client);
+    const cached = lru.get(sid);
+    messages.set(cached ? [...cached.messages] : []);
     loading.set(true);
+
     void props.client.sessions.get(sid).then(
       (detail) => {
         if (seq !== loadSeq) return;
-        messages.set([...detail.messages]);
-        const perms = detail.pendingPermissions
-          ? [...detail.pendingPermissions]
-          : detail.pendingPermission
-            ? [detail.pendingPermission]
-            : [];
-        pendingPermissions.set(perms);
-        const asks = detail.pendingAsks
-          ? [...detail.pendingAsks]
-          : detail.pendingAsk
-            ? [detail.pendingAsk]
-            : [];
-        pendingAsks.set(asks);
+        const nextMessages = [...detail.messages];
+        messages.set(nextMessages);
+        lru.set(sid, { meta: detail.meta, messages: nextMessages, updatedAt: Date.now() });
+        pendingPermissions.set(
+          detail.pendingPermissions ? [...detail.pendingPermissions] : detail.pendingPermission ? [detail.pendingPermission] : [],
+        );
+        pendingAsks.set(
+          detail.pendingAsks ? [...detail.pendingAsks] : detail.pendingAsk ? [detail.pendingAsk] : [],
+        );
         streaming.set(Boolean(detail.meta.running));
+        loadError.set(null);
         loading.set(false);
       },
-      () => {
+      (err) => {
         if (seq !== loadSeq) return;
         loading.set(false);
+        if (messages().length === 0) {
+          const detailMsg = err instanceof Error && err.message ? err.message : "";
+          loadError.set(
+            detailMsg ||
+              (isZh() ? "加载对话失败，请检查连接后重试。" : "Failed to load conversation. Please retry."),
+          );
+        }
       },
     );
   });
@@ -120,12 +117,7 @@ export function MobileChatView(props: MobileChatViewProps) {
           }
           return [
             ...prev,
-            {
-              id: event.messageId,
-              role: "assistant",
-              content: event.delta,
-              createdAt: Date.now(),
-            },
+            { id: event.messageId, role: "assistant", content: event.delta, createdAt: Date.now() },
           ];
         });
       } else if (event.type === "tool_stage" && event.sessionId === sid) {
@@ -135,34 +127,22 @@ export function MobileChatView(props: MobileChatViewProps) {
           if (!targetId) return prev;
           return prev.map((m) =>
             m.id === targetId
-              ? {
-                  ...m,
-                  stage: { phase: event.phase, label: event.stage },
-                  processSteps: event.steps ?? m.processSteps,
-                }
+              ? { ...m, stage: { phase: event.phase, label: event.stage }, processSteps: event.steps ?? m.processSteps }
               : m,
           );
         });
       } else if (event.type === "permission_request" && event.request.sessionId === sid) {
         pendingPermissions.update((prev) =>
-          prev.some((p) => p.requestId === event.request.requestId)
-            ? prev
-            : [...prev, event.request],
+          prev.some((p) => p.requestId === event.request.requestId) ? prev : [...prev, event.request],
         );
       } else if (event.type === "permission_resolved") {
-        pendingPermissions.update((prev) =>
-          prev.filter((p) => p.requestId !== event.requestId),
-        );
+        pendingPermissions.update((prev) => prev.filter((p) => p.requestId !== event.requestId));
       } else if (event.type === "ask_request" && event.request.sessionId === sid) {
         pendingAsks.update((prev) =>
-          prev.some((a) => a.requestId === event.request.requestId)
-            ? prev
-            : [...prev, event.request],
+          prev.some((a) => a.requestId === event.request.requestId) ? prev : [...prev, event.request],
         );
       } else if (event.type === "ask_resolved" && event.sessionId === sid) {
-        pendingAsks.update((prev) =>
-          prev.filter((a) => a.requestId !== event.requestId),
-        );
+        pendingAsks.update((prev) => prev.filter((a) => a.requestId !== event.requestId));
       }
     });
     return () => unsub();
@@ -223,17 +203,8 @@ export function MobileChatView(props: MobileChatViewProps) {
     } catch {} finally { actionBusy.set(false); }
   };
 
-  const enabledModels = () => {
-    const list = props.models.filter((m) => m.enabled !== false);
-    return list.length > 0 ? list : props.models;
-  };
-
   const headerTitle = () =>
-    props.activeSession
-      ? sessionTitle(props.activeSession.title)
-      : isZh()
-        ? "新对话"
-        : "New Chat";
+    props.activeSession ? sessionTitle(props.activeSession.title) : isZh() ? "新对话" : "New Chat";
 
   const isRunning = () => streaming() || Boolean(props.activeSession?.running);
 
@@ -246,88 +217,37 @@ export function MobileChatView(props: MobileChatViewProps) {
       <View
         testID="mobile-chat-header"
         style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          paddingHorizontal: 8,
-          paddingVertical: 4,
-          minHeight: 48,
-          backgroundColor: palette().surface,
-          borderBottomWidth: 1,
-          borderBottomColor: palette().border,
-          gap: 6,
+          flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+          paddingHorizontal: 8, paddingVertical: 4, minHeight: 48,
+          backgroundColor: palette().surface, borderBottomWidth: 1, borderBottomColor: palette().border, gap: 6,
         }}
       >
-        <V2Button
-          testID="mobile-chat-open-sessions"
-          variant="ghost"
-          size="touch"
-          iconOnly
-          accessibilityLabel={isZh() ? "切换会话" : "Switch session"}
-          onPress={props.onOpenSessions}
-        >
-          <Text style={{ fontSize: 18, color: palette().ink }}>≡</Text>
+        <V2Button testID="mobile-chat-open-sessions" variant="ghost" size="touch" iconOnly accessibilityLabel={isZh() ? "切换会话" : "Switch session"} onPress={props.onOpenSessions}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.lg, color: palette().ink }}>≡</Text>
         </V2Button>
 
         <View style={{ flex: 1, minWidth: 0, alignItems: "center" }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, maxWidth: "100%", minWidth: 0 }}>
             <If when={isRunning()}>
-              <View
-                testID="mobile-chat-running-dot"
-                style={{
-                  width: 7,
-                  height: 7,
-                  borderRadius: RADIUS.pill,
-                  backgroundColor: palette().ok, flexShrink: 0,
-                }}
-              />
+              <View testID="mobile-chat-running-dot" style={{ width: 7, height: 7, borderRadius: RADIUS.pill, backgroundColor: palette().ok, flexShrink: 0 }} />
             </If>
-            <Text
-              testID="mobile-chat-title"
-              style={{
-                flexShrink: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.md,
-                fontWeight: "600",
-                color: palette().ink,
-                numberOfLines: 1,
-                textOverflow: "ellipsis",
-              }}
-            >
+            <Text testID="mobile-chat-title" style={{ flexShrink: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
               {headerTitle()}
             </Text>
           </View>
           <If when={Boolean(props.activeProjectName)}>
-            <Text
-              style={{
-                fontSize: 10,
-                color: palette().inkSubtle,
-                numberOfLines: 1,
-                textOverflow: "ellipsis",
-              }}
-            >
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
               {props.activeProjectName}
             </Text>
           </If>
         </View>
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
-          <V2Button
-            testID="mobile-chat-open-files"
-            variant="ghost"
-            size="touch"
-            accessibilityLabel={isZh() ? "宿主机文件" : "Host files"}
-            onPress={props.onOpenHostFiles}
-          >
+          <V2Button testID="mobile-chat-open-files" variant="ghost" size="touch" accessibilityLabel={isZh() ? "宿主机文件" : "Host files"} onPress={props.onOpenHostFiles}>
             {isZh() ? "文件" : "Files"}
           </V2Button>
-          <V2Button
-            testID="mobile-chat-new-session"
-            variant="ghost"
-            size="touch"
-            iconOnly
-            accessibilityLabel={isZh() ? "新建会话" : "New session"}
-            onPress={() => void props.onNewSession()}
-          >
-            <Text style={{ fontSize: 18, fontWeight: "500", color: palette().ink }}>+</Text>
+          <V2Button testID="mobile-chat-new-session" variant="ghost" size="touch" iconOnly accessibilityLabel={isZh() ? "新建会话" : "New session"} onPress={() => void props.onNewSession()}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "500", color: palette().ink }}>+</Text>
           </V2Button>
         </View>
       </View>
@@ -340,12 +260,31 @@ export function MobileChatView(props: MobileChatViewProps) {
       >
         <If when={loading() && messages().length === 0}>
           <EmptyState
+            testID="mobile-chat-loading"
             density="compact"
             title={isZh() ? "正在加载对话…" : "Loading conversation…"}
           />
         </If>
 
-        <If when={!loading() && messages().length === 0}>
+        <If when={!loading() && Boolean(loadError()) && messages().length === 0}>
+          <View testID="mobile-chat-error" style={{ gap: 10, alignItems: "center" }}>
+            <EmptyState
+              density="compact"
+              title={isZh() ? "无法加载对话" : "Unable to load conversation"}
+              hint={loadError() ?? undefined}
+            />
+            <V2Button
+              testID="mobile-chat-retry"
+              variant="secondary"
+              size="sm"
+              onPress={() => reloadTick.update((n) => n + 1)}
+            >
+              {isZh() ? "重新加载" : "Retry"}
+            </V2Button>
+          </View>
+        </If>
+
+        <If when={!loading() && !loadError() && messages().length === 0}>
           <EmptyState
             testID="mobile-chat-empty"
             title={isZh() ? "随时推进你的研究" : "Continue your research"}
@@ -358,103 +297,16 @@ export function MobileChatView(props: MobileChatViewProps) {
         </If>
 
         <Each of={messages()} key={(m) => m.id}>
-          {(m) => {
-            const isUser = () => m().role === "user";
-            const steps = () => m().processSteps ?? [];
-            const hasProcess = () => steps().length > 0 || Boolean(m().stage);
-            const processOpen = () => Boolean(expandedProcessIds()[m().id]);
-            return (
-              <View
-                testID={`mobile-msg-${m().id}`}
-                style={{
-                  alignItems: isUser() ? "flex-end" : "stretch",
-                  gap: 6,
-                }}
-              >
-                <If when={!isUser() && hasProcess()}>
-                  <View
-                    style={{
-                      backgroundColor: palette().surfaceSubtle,
-                      borderRadius: RADIUS.control,
-                      borderWidth: 1,
-                      borderColor: palette().border,
-                      paddingHorizontal: 10,
-                      paddingVertical: 6,
-                    }}
-                  >
-                    <Fold
-                      borderless
-                      open={processOpen()}
-                      onToggle={() => toggleProcess(m().id)}
-                      triggerTestID={`mobile-msg-process-${m().id}`}
-                      summary={
-                        m().stage?.label ||
-                        (isZh()
-                          ? `思考与工具 · ${steps().length} 步`
-                          : `Thinking & tools · ${steps().length} steps`)
-                      }
-                    >
-                      <View
-                        testID={`mobile-msg-process-steps-${m().id}`}
-                        style={{
-                          gap: 4,
-                          borderTopWidth: 1,
-                          borderTopColor: palette().border,
-                          paddingTop: 6,
-                        }}
-                      >
-                        <Each of={steps()} key={(s, i) => s.id ?? `${i}-${s.label}`}>
-                          {(s) => (
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                              <MetaTag tone={s().status === "error" ? "warn" : "default"}>
-                                {s().kind}
-                              </MetaTag>
-                              <Text
-                                style={{
-                                  flex: 1,
-                                  minWidth: 0,
-                                  fontSize: TYPOGRAPHY.fontSize.xs,
-                                  color: palette().ink,
-                                  numberOfLines: 2,
-                                }}
-                              >
-                                {s().label}
-                              </Text>
-                            </View>
-                          )}
-                        </Each>
-                      </View>
-                    </Fold>
-                  </View>
-                </If>
-
-                <View
-                  style={{
-                    maxWidth: isUser() ? "88%" : "100%",
-                    backgroundColor: isUser() ? palette().ink : palette().surface,
-                    borderRadius: RADIUS.panel,
-                    borderWidth: isUser() ? 0 : 1,
-                    borderColor: palette().border,
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: TYPOGRAPHY.fontSize.md,
-                      lineHeight: 21,
-                      color: isUser() ? palette().primaryForeground : palette().ink,
-                    }}
-                  >
-                    {m().content}
-                  </Text>
-                </View>
-              </View>
-            );
-          }}
+          {(m) => (
+            <MobileChatMessageRow
+              message={m()}
+              isZh={isZh()}
+              processOpen={Boolean(expandedProcessIds()[m().id])}
+              onToggleProcess={toggleProcess}
+            />
+          )}
         </Each>
 
-        {/* Shared Approval Cards */}
         <Each of={pendingPermissions()} key={(p) => p.requestId}>
           {(p) => (
             <CardFrame testID={`mobile-perm-card-${p().requestId}`}>
@@ -467,7 +319,6 @@ export function MobileChatView(props: MobileChatViewProps) {
           )}
         </Each>
 
-        {/* Shared Ask Cards (ask_user) */}
         <Each of={pendingAsks()} key={(a) => a.requestId}>
           {(a) => (
             <CardFrame testID={`mobile-ask-card-${a().requestId}`}>
@@ -481,125 +332,18 @@ export function MobileChatView(props: MobileChatViewProps) {
         </Each>
       </Scroll>
 
-      {/* Inline Model Quick Switcher Popover */}
-      <If when={modelPickerOpen()}>
-        <View
-          testID="mobile-model-picker"
-          style={{
-            backgroundColor: palette().surface,
-            borderTopWidth: 1,
-            borderTopColor: palette().border,
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-            maxHeight: 190,
-          }}
-        >
-          <Scroll contentStyle={{ gap: 4 }}>
-            <Each of={enabledModels()} key={(m) => modelRef(m)}>
-              {(m) => {
-                const ref = () => modelRef(m());
-                const selected = () => ref() === props.selectedModelId || m().id === props.selectedModelId;
-                return (
-                  <Button
-                    testID={`mobile-model-option-${m().id}`}
-                    selected={selected()}
-                    onPress={() => {
-                      props.onSelectModel?.(ref());
-                      modelPickerOpen.set(false);
-                    }}
-                    style={{
-                      minHeight: 40,
-                      paddingHorizontal: 10,
-                      borderRadius: RADIUS.control,
-                      backgroundColor: selected() ? palette().surfaceHover : "transparent",
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: TYPOGRAPHY.fontSize.sm,
-                        fontWeight: selected() ? "600" : "400",
-                        color: palette().ink,
-                        numberOfLines: 1,
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {m().label || m().id}
-                    </Text>
-                    <If when={selected()}>
-                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink }}>✓</Text>
-                    </If>
-                  </Button>
-                );
-              }}
-            </Each>
-          </Scroll>
-        </View>
-      </If>
-
-      {/* Slim Bottom Composer (393pt safe, no desktop bloat) */}
-      <View
-        testID="mobile-chat-composer"
-        style={{
-          backgroundColor: palette().surface,
-          borderTopWidth: 1,
-          borderTopColor: palette().border,
-          paddingHorizontal: 10,
-          paddingTop: 8,
-          paddingBottom: 8,
-          gap: 6,
-        }}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <ActionChip
-            testID="mobile-model-pill"
-            caret
-            active={modelPickerOpen()}
-            label={shortModelLabel(props.models, props.selectedModelId)}
-            onPress={() => modelPickerOpen.update((v) => !v)}
-          />
-        </View>
-
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Input
-              testID="mobile-chat-input"
-              value={draft()}
-              returnKeyType="send"
-              onChange={(e) => draft.set(e.value)}
-              onSubmit={() => void handleSend()}
-              placeholder={isZh() ? "输入研究指令…" : "Message Drone…"}
-              style={{
-                ...fieldStyle({ density: "normal" }),
-                minHeight: TYPOGRAPHY.touchMinHeight,
-              }}
-            />
-          </View>
-          <If when={isRunning()}>
-            <V2Button
-              testID="mobile-chat-stop-btn"
-              variant="destructive"
-              size="touch"
-              onPress={() => void handleStop()}
-            >
-              {isZh() ? "停止" : "Stop"}
-            </V2Button>
-          </If>
-          <If when={!isRunning()}>
-            <V2Button
-              testID="mobile-chat-send-btn"
-              variant="primary"
-              size="touch"
-              disabled={sending() || !draft().trim()}
-              onPress={() => void handleSend()}
-            >
-              {isZh() ? "发送" : "Send"}
-            </V2Button>
-          </If>
-        </View>
-      </View>
+      <MobileChatComposer
+        isZh={isZh()}
+        draft={draft()}
+        onDraftChange={(v) => draft.set(v)}
+        sending={sending()}
+        isRunning={isRunning()}
+        models={props.models}
+        selectedModelId={props.selectedModelId}
+        onSelectModel={props.onSelectModel}
+        onSend={() => void handleSend()}
+        onStop={() => void handleStop()}
+      />
     </View>
   );
 }

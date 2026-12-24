@@ -355,8 +355,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
           client={app.client()} sessions={app.sessions()} projects={app.projects()}
           activeSessionId={app.activeSessionId()} activeCwd={app.activeCwd()} models={app.models()}
           selectedModelId={app.selectedModelId()} memoryProposals={app.memoryProposals()}
-          knowledgeProposals={app.knowledgeProposals()} onSelectSession={app.openSession}
-          onNewSession={app.createNewSession} onNewSessionInProject={app.createNewSessionInProject}
+          knowledgeProposals={app.knowledgeProposals()}
           onSelectModel={app.selectModel} onResolveMemoryProposal={app.resolveMemoryProposal}
           onResolveKnowledgeProposal={app.resolveKnowledgeProposal} displayCwd={app.displayCwd}
         />
