@@ -1,6 +1,7 @@
 import type { ViewRef } from "nsh";
-import { Text, View } from "nsh";
+import { Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { language } from "../../i18n";
 import {
   CountBadge,
   fieldStyle,
@@ -48,12 +49,16 @@ export interface LiteratureHeaderBarProps {
  * Warm serif main title + 1px warm-ink hairline border + single strong primary CTA (T13).
  */
 export function LiteratureHeaderBar(props: LiteratureHeaderBarProps) {
+  const isZh = () => language() === "zh";
+  const allCategoriesOpen = signal(false);
+  const hasManyCategories = () => props.categoryItems.length > 6;
+
   return (
-    <View style={{ gap: 10 }}>
+    <View style={{ gap: 8 }}>
       <View
         style={{
-          gap: 10,
-          paddingBottom: 12,
+          gap: 8,
+          paddingBottom: 10,
           borderBottomWidth: 1,
           borderBottomColor: palette().border,
         }}
@@ -123,13 +128,50 @@ export function LiteratureHeaderBar(props: LiteratureHeaderBarProps) {
           </View>
         </SectionActions>
 
-        <View style={{ gap: 8 }}>
-          <FilterPillGroup
-            testID="lit-category-filters"
-            ariaLabel={lt("lit.categoryLabel")}
-            items={props.categoryItems}
-            onToggle={props.onToggleCategory}
-          />
+        <View style={{ gap: 6 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, width: "100%" }}>
+            <If
+              when={!allCategoriesOpen()}
+              else={
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <FilterPillGroup
+                    testID="lit-category-filters"
+                    ariaLabel={lt("lit.categoryLabel")}
+                    items={props.categoryItems}
+                    onToggle={props.onToggleCategory}
+                  />
+                </View>
+              }
+            >
+              <Scroll
+                testID="lit-category-rail"
+                horizontal={true}
+                scrollbar={false}
+                style={{ flex: 1, minWidth: 0 }}
+                contentStyle={{ flexDirection: "row", alignItems: "center", paddingRight: 12 }}
+              >
+                <FilterPillGroup
+                  testID="lit-category-filters"
+                  ariaLabel={lt("lit.categoryLabel")}
+                  items={props.categoryItems}
+                  singleRow
+                  onToggle={props.onToggleCategory}
+                />
+              </Scroll>
+            </If>
+            <If when={hasManyCategories()}>
+              <V2Button
+                testID="lit-category-expand-toggle"
+                variant="ghost"
+                size="xs"
+                onPress={() => allCategoriesOpen.set(!allCategoriesOpen())}
+              >
+                {allCategoriesOpen()
+                  ? (isZh() ? "收起" : "Less")
+                  : (isZh() ? `全部 (${props.categoryItems.length})` : `All (${props.categoryItems.length})`)}
+              </V2Button>
+            </If>
+          </View>
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
             <FilterPillGroup
               testID="lit-verification-filters"

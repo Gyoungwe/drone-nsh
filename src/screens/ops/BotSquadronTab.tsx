@@ -39,6 +39,22 @@ export interface BotSquadronTabProps {
 
 const NARROW_STAGE_BREAKPOINT = 720;
 
+function normalizeQuoteText(raw: string | undefined): string {
+  return (raw ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Hide the secondary handoff quote box when it duplicates `progressText` on the main bot card. */
+export function shouldShowBotHandoffQuote(
+  progressText: string | undefined,
+  handoffSummary: string | undefined,
+): boolean {
+  const summary = normalizeQuoteText(handoffSummary);
+  if (!summary) return false;
+  const progress = normalizeQuoteText(progressText);
+  if (!progress) return true;
+  return progress !== summary && !progress.includes(summary) && !summary.includes(progress);
+}
+
 export function BotSquadronTab(props: BotSquadronTabProps) {
   const selectedBotId = signal<InsectId>("bee");
   const editingKind = signal<"soul" | "memory" | null>(null);
@@ -307,13 +323,13 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
                     </View>
 
                     <If when={Boolean(bot().progressText)}>
-                      <Text style={{ fontSize: 12.5, lineHeight: 18, color: palette().inkMuted }}>
+                      <Text testID="ops-bot-progress-text" style={{ fontSize: 12.5, lineHeight: 18, color: palette().inkMuted }}>
                         {bot().progressText}
                       </Text>
                     </If>
 
-                    <If when={Boolean(bot().handoffSummary)}>
-                      <View style={{ borderLeftWidth: 2, borderLeftColor: palette().borderStrong, paddingLeft: 10, paddingVertical: 2 }}>
+                    <If when={shouldShowBotHandoffQuote(bot().progressText, bot().handoffSummary)}>
+                      <View testID="ops-bot-handoff-quote" style={{ borderLeftWidth: 2, borderLeftColor: palette().borderStrong, paddingLeft: 10, paddingVertical: 2 }}>
                         <Text style={{ fontSize: 11.5, lineHeight: 17, color: palette().inkSubtle }}>
                           {bot().handoffSummary ?? ""}
                         </Text>

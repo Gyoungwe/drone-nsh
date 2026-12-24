@@ -75,6 +75,7 @@ export interface FilterPillGroupProps {
   items: readonly FilterPillItem[];
   onToggle: (id: string) => void;
   ariaLabel: string;
+  singleRow?: boolean;
   testID?: string;
 }
 
@@ -89,7 +90,7 @@ export function FilterPillGroup(props: FilterPillGroupProps) {
       testID={props.testID}
       style={{
         flexDirection: "row",
-        flexWrap: "wrap",
+        flexWrap: props.singleRow ? "nowrap" : "wrap",
         alignItems: "center",
         gap: 6,
       }}

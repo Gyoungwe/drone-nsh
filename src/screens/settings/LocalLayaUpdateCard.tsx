@@ -1,7 +1,8 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import type { DroneClient, LocalLayaStatusView, LocalLayaUpdateCheckResult } from "../../client";
 import { language } from "../../i18n";
 import {
+  Fold,
   InlineBanner,
   StatusChip,
   UiIcon,
@@ -41,6 +42,7 @@ export interface LocalLayaUpdateCardProps {
 
 export function LocalLayaUpdateCard(props: LocalLayaUpdateCardProps) {
   const isZh = () => language() === "zh";
+  const techDetailsOpen = signal(false);
   const layaSourceLabel = () => {
     const src = props.localLaya?.source;
     if (src === "local") return isZh() ? "本地自训" : "Local Custom";
@@ -53,10 +55,11 @@ export function LocalLayaUpdateCard(props: LocalLayaUpdateCardProps) {
     const items: { id?: string; text: string }[] = [];
     if (layaSourceLabel() !== null) items.push({ id: "laya-source-tag", text: layaSourceLabel()! });
     if (laya?.installedVersion) items.push({ id: "laya-version-tag", text: `v${laya.installedVersion}` });
-    if (laya?.installedSha256Short) items.push({ id: "laya-sha-tag", text: `sha256:${laya.installedSha256Short}` });
-    if (laya?.dir) items.push({ id: "laya-dir", text: laya.dir });
     return items;
   };
+
+  const hasTechDetails = () =>
+    Boolean(props.localLaya?.installedSha256Short || props.localLaya?.dir);
 
   return (
     <View
@@ -267,6 +270,40 @@ export function LocalLayaUpdateCard(props: LocalLayaUpdateCardProps) {
               {t("layaUninstallBtn")}
             </V2Button>
           </View>
+
+          <If when={hasTechDetails()}>
+            <Fold
+              testID="laya-tech-details-fold"
+              triggerTestID="laya-tech-details-trigger"
+              borderless
+              open={techDetailsOpen()}
+              onToggle={() => techDetailsOpen.set(!techDetailsOpen())}
+              header={
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
+                  {isZh() ? "技术详情" : "Technical details"}
+                </Text>
+              }
+            >
+              <View testID="laya-tech-details-body" style={{ gap: 4, paddingTop: 4, paddingLeft: 14 }}>
+                <If when={Boolean(props.localLaya?.installedSha256Short)}>
+                  <Text
+                    testID="laya-sha-tag"
+                    style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkMuted }}
+                  >
+                    {`sha256:${props.localLaya?.installedSha256Short ?? ""}`}
+                  </Text>
+                </If>
+                <If when={Boolean(props.localLaya?.dir)}>
+                  <Text
+                    testID="laya-dir"
+                    style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}
+                  >
+                    {props.localLaya?.dir ?? ""}
+                  </Text>
+                </If>
+              </View>
+            </Fold>
+          </If>
 
           {/* Update available comparison panel */}
           <If when={Boolean(props.layaUpdateCheck?.updateAvailable)}>

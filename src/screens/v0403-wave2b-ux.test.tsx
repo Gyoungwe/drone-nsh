@@ -113,11 +113,16 @@ test("Wave2B #8: TaskAssistance installed state shows source/version/SHA and sup
   await app.waitFor("id:laya-check-update-btn");
   await app.waitFor("id:laya-update-local-btn");
 
-  // Source, version, and SHA-256 short hash visible in ready state
+  // Source & version visible on main surface; SHA-256 & path tucked inside 技术详情 fold (Wave 3-5)
   const readyTexts = app.texts().join("\n");
   expect(readyTexts).toContain("HF 公开版");
   expect(readyTexts).toContain("v1.0.0");
-  expect(readyTexts).toContain("sha256:a1b2c3d4");
+  expect(readyTexts).not.toContain("sha256:a1b2c3d4");
+
+  // Expand 技术详情 to inspect SHA-256
+  await app.press("id:laya-tech-details-trigger");
+  await app.waitFor("id:laya-sha-tag");
+  expect(app.texts().join("\n")).toContain("sha256:a1b2c3d4");
 
   // Channel 1: Check public update -> shows version/SHA diff -> apply update
   await app.press("id:laya-check-update-btn");

@@ -46,6 +46,21 @@ interface CompactCellRow {
 }
 
 const WEEKDAY_ROWS = ["0", "1", "2", "3", "4", "5", "6"] as const;
+export const COMPACT_HEATMAP_CELL = 12;
+export const COMPACT_HEATMAP_GAP = 3;
+export const COMPACT_HEATMAP_PADDING_INNER = COMPACT_HEATMAP_GAP / (COMPACT_HEATMAP_CELL + COMPACT_HEATMAP_GAP);
+
+export function computeCompactHeatmapDimensions(weekCount: number) {
+  const cols = Math.max(1, weekCount);
+  const rows = WEEKDAY_ROWS.length;
+  return {
+    width: cols * COMPACT_HEATMAP_CELL + Math.max(0, cols - 1) * COMPACT_HEATMAP_GAP,
+    height: rows * COMPACT_HEATMAP_CELL + (rows - 1) * COMPACT_HEATMAP_GAP,
+    cellSize: COMPACT_HEATMAP_CELL,
+    gap: COMPACT_HEATMAP_GAP,
+  } as const;
+}
+
 const EMPTY_TOKENS: UsageTokenTotals = {
   totalTokens: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, requests: 0, costUsd: 0,
 };
@@ -174,24 +189,24 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
 
   const renderKpiCard = () => (
     <View testID="usage-bento-kpi-card" style={{ ...cardStyle(), flex: isWide() ? 1.05 : isMedium() ? 1 : undefined }}>
-      <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>{isZh() ? "核心指标" : "Key Metrics"}</Text>
-      <View style={{ gap: 8 }}>
+      <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>{isZh() ? "核心指标" : "Key Metrics"}</Text>
+      <View testID="usage-kpi-grid" style={{ borderTopWidth: 1, borderTopColor: palette().border }}>
         <Each of={[0, 2, 4]} key={(r) => `kpi-row-${r}`}>
-          {(rowStart) => (
-            <View style={{ flexDirection: "row", gap: 8 }}>
+          {(rowStart, rowIdx) => (
+            <View style={{ flexDirection: "row", borderBottomWidth: rowIdx() < 2 ? 1 : 0, borderBottomColor: palette().border }}>
               <Each of={kpiCells().slice(rowStart(), rowStart() + 2)} key={(item) => item.testID}>
-                {(item) => (
-                  <View style={{ flex: 1, minWidth: 0, padding: 10, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().canvas, gap: 3 }}>
-                    <Text style={{ fontSize: 10, color: palette().inkSubtle, numberOfLines: 1 }}>{item().label}</Text>
-                    <UsageMetric
-                      testID={item().testID}
-                      value={item().numericValue}
-                      formatted={item().value}
-                      fontSize={17}
-                      color={palette().ink}
-                      pending={props.pending}
-                    />
-                    <Text testID={`${item().testID}-subline`} style={{ fontSize: 10, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
+                {(item, colIdx) => (
+                  <View
+                    testID={`usage-kpi-cell-${item().testID}`}
+                    style={{
+                      flex: 1, minWidth: 0, paddingVertical: 10, gap: 3,
+                      paddingLeft: colIdx() === 0 ? 2 : 12, paddingRight: colIdx() === 0 ? 12 : 2,
+                      borderRightWidth: colIdx() === 0 ? 1 : 0, borderRightColor: palette().border,
+                    }}
+                  >
+                    <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, numberOfLines: 1 }}>{item().label}</Text>
+                    <UsageMetric testID={item().testID} value={item().numericValue} formatted={item().value} fontSize={17} color={palette().ink} pending={props.pending} />
+                    <Text testID={`${item().testID}-subline`} style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums], numberOfLines: 1, textOverflow: "ellipsis" }}>
                       {item().sub}
                     </Text>
                   </View>
@@ -258,10 +273,14 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
     </View>
   );
 
+  const compactHeatmapDims = () => computeCompactHeatmapDimensions(compactHeatmap().weekKeys.length);
+
   const renderCompactHeatmapCard = () => (
-    <View testID="usage-bento-heatmap-card" style={{ ...cardStyle(), flex: isWide() ? 1.05 : undefined }}>
+    <View testID="usage-bento-heatmap-card" style={{ ...cardStyle(), flex: isWide() ? 1.05 : undefined, justifyContent: "space-between" }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
-        <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>{isZh() ? "近 12 周活跃度" : "12-Week Activity"}</Text>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
+          {isZh() ? "近 12 周活跃度" : "12-Week Activity"}
+        </Text>
         <Segmented<CompactHeatmapDim>
           testID="usage-compact-heatmap-dim"
           size="sm"
@@ -276,40 +295,42 @@ export function UsageBentoRow1(props: UsageBentoRow1Props) {
         />
       </View>
 
-      <Plot<CompactCellRow>
-        testID="usage-heatmap-compact-plot"
-        data={compactHeatmap().rows}
-        xScale={{ type: "band", domain: compactHeatmap().weekKeys, paddingInner: 0.22, paddingOuter: 0 }}
-        yScale={{ type: "band", domain: [...WEEKDAY_ROWS], paddingInner: 0.22, paddingOuter: 0 }}
-        colorScale={{ type: "ordinal", domain: ["0", "1", "2", "3", "4"], range: [...palette().heatmapScale] }}
-        onHoverChange={(e) => hoveredCellIdx.set(e.index)}
-        onMouseUp={() => {
-          const idx = hoveredCellIdx();
-          const cell = idx !== null ? compactHeatmap().rows[idx] : null;
-          if (cell) props.onSelectDate(props.selectedDate === cell.point.date ? null : cell.point.date);
-        }}
-        tooltipPlacement="top"
-        tooltipOffset={6}
-        tooltipContent={hoveredCell() ? (
-          <View style={{ ...surfaceProps("floatingSolid"), borderWidth: 1, borderRadius: RADIUS.tag, paddingHorizontal: 8, paddingVertical: 5, gap: 2 }}>
-            <Text style={{ fontSize: 10, fontWeight: "600", color: palette().ink }}>{formatHeatmapDateLabel(hoveredCell()!.point.date, isZh())}</Text>
-            <Text style={{ fontSize: 10, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-              {`${formatCompactTokens(hoveredCell()!.point.tokens)} · ${formatCurrency(hoveredCell()!.point.costUsd, props.currency)}`}
-            </Text>
-          </View>
-        ) : undefined}
-        style={{ height: 156, width: "100%" }}
-      >
-        <Cell<CompactCellRow> x="week" y="day" color="level" cornerRadii={2} hoverCellStyle={{ borderWidth: 1.5, borderColor: palette().ink, borderRadius: RADIUS.swatch }} />
-      </Plot>
+      <View testID="usage-heatmap-compact-frame" style={{ width: "100%", flex: 1, justifyContent: "center", alignItems: "flex-end", paddingVertical: 12 }}>
+        <Plot<CompactCellRow>
+          testID="usage-heatmap-compact-plot"
+          data={compactHeatmap().rows}
+          xScale={{ type: "band", domain: compactHeatmap().weekKeys, paddingInner: COMPACT_HEATMAP_PADDING_INNER, paddingOuter: 0 }}
+          yScale={{ type: "band", domain: [...WEEKDAY_ROWS], paddingInner: COMPACT_HEATMAP_PADDING_INNER, paddingOuter: 0 }}
+          colorScale={{ type: "ordinal", domain: ["0", "1", "2", "3", "4"], range: [...palette().heatmapScale] }}
+          onHoverChange={(e) => hoveredCellIdx.set(e.index)}
+          onMouseUp={() => {
+            const idx = hoveredCellIdx();
+            const cell = idx !== null ? compactHeatmap().rows[idx] : null;
+            if (cell) props.onSelectDate(props.selectedDate === cell.point.date ? null : cell.point.date);
+          }}
+          tooltipPlacement="top"
+          tooltipOffset={6}
+          tooltipContent={hoveredCell() ? (
+            <View style={{ ...surfaceProps("floatingSolid"), borderWidth: 1, borderRadius: RADIUS.tag, paddingHorizontal: 8, paddingVertical: 5, gap: 2 }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink }}>{formatHeatmapDateLabel(hoveredCell()!.point.date, isZh())}</Text>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                {`${formatCompactTokens(hoveredCell()!.point.tokens)} · ${formatCurrency(hoveredCell()!.point.costUsd, props.currency)}`}
+              </Text>
+            </View>
+          ) : undefined}
+          style={{ width: compactHeatmapDims().width, height: compactHeatmapDims().height }}
+        >
+          <Cell<CompactCellRow> x="week" y="day" color="level" cornerRadii={RADIUS.swatch} hoverCellStyle={{ borderWidth: 1.5, borderColor: palette().ink, borderRadius: RADIUS.swatch }} />
+        </Plot>
+      </View>
 
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
-          <Text style={{ fontSize: 10, color: palette().inkSubtle }}>{isZh() ? "少" : "Less"}</Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{isZh() ? "少" : "Less"}</Text>
           <Each of={palette().heatmapScale} key={(_, i) => `c-leg-${i}`}>
-            {(c) => <View style={{ width: 9, height: 9, borderRadius: RADIUS.swatch, backgroundColor: c() }} />}
+            {(c) => <View style={{ width: COMPACT_HEATMAP_CELL, height: COMPACT_HEATMAP_CELL, borderRadius: RADIUS.swatch, backgroundColor: c() }} />}
           </Each>
-          <Text style={{ fontSize: 10, color: palette().inkSubtle }}>{isZh() ? "多" : "More"}</Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{isZh() ? "多" : "More"}</Text>
         </View>
         <V2Button testID="usage-heatmap-expand-53w" variant="ghost" size="xs" onPress={props.onToggleExpand53w}>
           {props.expanded53w ? (isZh() ? "收起全年 53 周" : "Hide 53 Weeks") : (isZh() ? "展开全年 53 周 ↗" : "Expand 53 Weeks ↗")}

@@ -33,14 +33,35 @@ function resolveTodoStatus(
   return item.done ? "completed" : "pending";
 }
 
+const ORPHAN_THINKING_TODO_RE =
+  /^(?:思考过程|思考中|正在思考|thinking(?:\s+process)?|reasoning(?:\s+process)?)(?:\s*[·•:\-]\s*(?:待处理|进行中|pending|in\s*progress))?$/i;
+
+/**
+ * Filter out orphaned placeholder thinking todos (e.g. `思考过程 · 待处理`)
+ * once a session turn is idle/finished, while keeping them visible during active runs.
+ */
+export function filterVisibleInspectorTodos(
+  todos: readonly InspectorTodoItem[] | undefined,
+  isRunning?: boolean,
+): readonly InspectorTodoItem[] {
+  const list = todos ?? [];
+  if (isRunning || list.length === 0) return list;
+  return list.filter((item) => {
+    const status = resolveTodoStatus(item);
+    if (status === "completed") return true;
+    return !ORPHAN_THINKING_TODO_RE.test(item.label.trim());
+  });
+}
+
 export function InspectorTaskCard(props: {
   readonly isRunning?: boolean;
   readonly stageSummary?: string;
   readonly todos?: readonly InspectorTodoItem[];
 }) {
-  const todoCount = () => props.todos?.length ?? 0;
+  const visibleTodos = () => filterVisibleInspectorTodos(props.todos, props.isRunning);
+  const todoCount = () => visibleTodos().length;
   const completedTodoCount = () =>
-    (props.todos ?? []).filter((item) => resolveTodoStatus(item) === "completed").length;
+    visibleTodos().filter((item) => resolveTodoStatus(item) === "completed").length;
 
   const hasActiveTaskOrTodo = () =>
     Boolean(props.isRunning) ||
@@ -81,7 +102,7 @@ export function InspectorTaskCard(props: {
           </If>
           <If when={todoCount() > 0}>
             <View testID="inspector-todo-list" style={{ gap: 4 }}>
-              <Each of={props.todos ?? []} key={(item) => item.id}>
+              <Each of={visibleTodos()} key={(item) => item.id}>
                 {(todo) => {
                   const status = () => resolveTodoStatus(todo());
                   const iconName = () =>

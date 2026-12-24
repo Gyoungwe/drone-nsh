@@ -6,6 +6,7 @@ import { language } from "../../i18n";
 import { InteractiveSurface, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { ImageLightboxModal } from "./ImageLightboxModal";
+import type { GalleryDeliveryBadge } from "./turn-deliverable-dedupe";
 import type { DeliveryArtifactItem } from "./turn-deliverables";
 
 const THUMB_MAX_WIDTH = 400;
@@ -50,6 +51,7 @@ interface GalleryTileProps {
   readonly image: ChatInlineImage;
   readonly index: number;
   readonly tileHeight: number;
+  readonly deliveryBadge?: GalleryDeliveryBadge;
   readonly client?: DroneClient;
   readonly cwd?: string;
   readonly onOpenFile?: (path: string, title: string) => void;
@@ -116,6 +118,11 @@ function GalleryTile(props: GalleryTileProps) {
   });
 
   const caption = () => props.image.title || basenameOfPath(props.image.relativePath || props.image.path);
+  const badgeLabel = () => {
+    if (props.deliveryBadge === "primary") return zh() ? "主交付" : "Primary";
+    if (props.deliveryBadge === "delivered") return zh() ? "已交付" : "Delivered";
+    return null;
+  };
 
   return (
     <View
@@ -130,6 +137,7 @@ function GalleryTile(props: GalleryTileProps) {
         overflow: "hidden",
       }}
     >
+      <View style={{ position: "relative", width: "100%", height: props.tileHeight }}>
       <If
         when={!missing()}
         else={
@@ -202,6 +210,34 @@ function GalleryTile(props: GalleryTileProps) {
           </If>
         </InteractiveSurface>
       </If>
+      <If when={Boolean(badgeLabel())}>
+        <View
+          testID={`inline-gallery-badge-${props.index}`}
+          style={{
+            position: "absolute",
+            top: 6,
+            right: 6,
+            paddingHorizontal: 7,
+            paddingVertical: 2,
+            borderRadius: RADIUS.pill,
+            borderWidth: 1,
+            borderColor: props.deliveryBadge === "primary" ? palette().accent : palette().borderStrong,
+            backgroundColor: props.deliveryBadge === "primary" ? palette().chips.paper.bg : palette().surface,
+            pointerEvents: "none",
+          }}
+        >
+          <Text
+            style={{
+              fontSize: TYPOGRAPHY.fontSize.xs,
+              fontWeight: "600",
+              color: props.deliveryBadge === "primary" ? palette().chips.paper.fg : palette().inkMuted,
+            }}
+          >
+            {badgeLabel()}
+          </Text>
+        </View>
+      </If>
+      </View>
 
       <View
         testID={`inline-gallery-footer-${props.index}`}
@@ -251,6 +287,7 @@ function GalleryTile(props: GalleryTileProps) {
 export interface InlineImageGalleryProps {
   readonly testID?: string;
   readonly images: readonly ChatInlineImage[];
+  readonly deliveryBadges?: Readonly<Record<number, GalleryDeliveryBadge>>;
   readonly client?: DroneClient;
   readonly cwd?: string;
   readonly onOpenFile?: (path: string, title: string) => void;
@@ -283,6 +320,7 @@ export function InlineImageGallery(props: InlineImageGalleryProps) {
                     image={entry().img}
                     index={entry().idx}
                     tileHeight={tileHeight()}
+                    deliveryBadge={props.deliveryBadges?.[entry().idx]}
                     client={props.client}
                     cwd={props.cwd}
                     onOpenFile={props.onOpenFile}

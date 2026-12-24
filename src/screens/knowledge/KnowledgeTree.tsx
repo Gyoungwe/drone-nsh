@@ -206,7 +206,7 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
                     </Text>
                     <Text
                       style={{
-                        fontSize: 10,
+                        fontSize: TYPOGRAPHY.fontSize.xs,
                         fontFamily: "monospace",
                         color: palette().inkSubtle,
                         numberOfLines: 1,
@@ -218,7 +218,7 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
                     <If when={snippet().length > 0}>
                       <Text
                         style={{
-                          fontSize: 11,
+                          fontSize: TYPOGRAPHY.fontSize.xs,
                           color: palette().inkMuted,
                           numberOfLines: 2,
                           textOverflow: "ellipsis",
@@ -251,10 +251,12 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
           renderItem={(entry: TreeEntry) => {
             const isExpanded = () => props.expandedIds.includes(entry.id);
             const isSelected = () => !entry.folder && nodeMap().get(entry.id)?.path === props.selectedPath;
+            const guideLevels = Array.from({ length: entry.depth }, (_, i) => i);
             return (
               <View
                 testID={`knowledge-node-${entry.id}`}
                 style={{
+                  position: "relative",
                   paddingLeft: 6 + entry.depth * 14,
                   paddingRight: 8,
                   paddingVertical: 6,
@@ -263,6 +265,22 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
                   gap: 2,
                 }}
               >
+                <Each of={guideLevels} key={(lvl) => `g-${lvl}`}>
+                  {(lvl) => (
+                    <View
+                      testID={`knowledge-tree-guide-${entry.id}-${lvl()}`}
+                      style={{
+                        position: "absolute",
+                        left: 11 + lvl() * 14,
+                        top: 0,
+                        bottom: 0,
+                        width: 1,
+                        backgroundColor: palette().border,
+                        pointerEvents: "none",
+                      }}
+                    />
+                  )}
+                </Each>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                   <View
                     testID={`knowledge-node-arrow-${entry.id}`}
@@ -280,6 +298,14 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
                       />
                     </If>
                   </View>
+                  <If when={entry.folder}>
+                    <UiIcon
+                      name={isExpanded() ? "folder-open" : "folder"}
+                      size={12}
+                      color={palette().inkMuted}
+                      strokeWidth={1.6}
+                    />
+                  </If>
                   <Text
                     style={{
                       flex: 1,

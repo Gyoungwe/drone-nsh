@@ -132,12 +132,9 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                         overflow: "hidden",
                       }}
                     >
-                      {/* Muted academic journal color stripe */}
-                      <View style={{ height: 4, backgroundColor: stripe() }} />
-
                       <View style={{ flex: 1, padding: 14, gap: 10, justifyContent: "space-between" }}>
                         <View style={{ gap: 8 }}>
-                          {/* Top meta row: Checkbox + Journal + Year + Verification */}
+                          {/* Top meta row: Checkbox + 6px soft category dot + Journal + Year + Verification */}
                           <View
                             style={{
                               flexDirection: "row",
@@ -146,13 +143,23 @@ export function LiteratureBookshelf(props: LiteratureBookshelfProps) {
                               gap: 6,
                             }}
                           >
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 0 }}>
                               <Checkbox
                                 testID={`lit-check-${rec().id}`}
                                 size="md"
                                 checked={checked()}
                                 accessibilityLabel={cleanLiteratureTitle(rec().title)}
                                 onCheckedChange={() => props.onToggleCheck(rec().id)}
+                              />
+                              <View
+                                testID={`lit-shelf-dot-${rec().id}`}
+                                style={{
+                                  width: 6,
+                                  height: 6,
+                                  borderRadius: RADIUS.pill,
+                                  backgroundColor: stripe(),
+                                  flexShrink: 0,
+                                }}
                               />
                               <Text
                                 style={{

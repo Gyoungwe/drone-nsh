@@ -28,6 +28,35 @@ export function skillOriginLabel(origin: "builtin" | "shared" | "managed", sourc
   return zh ? "已安装" : "Installed";
 }
 
+function normalizeSkillCopy(raw: string | undefined): string {
+  return (raw ?? "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[`*_#>-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/** True when `detailMarkdown` merely repeats the top skill summary banner. */
+export function isSkillDetailDuplicate(
+  skill: Pick<SkillCatalogEntry, "summaryZh" | "summaryEn" | "detailMarkdown">,
+  zh: boolean,
+): boolean {
+  const detail = normalizeSkillCopy(sanitizeSkillMarkdown(skill.detailMarkdown));
+  if (!detail) return true;
+  const candidates = [
+    normalizeSkillCopy(zh ? skill.summaryZh : skill.summaryEn),
+    normalizeSkillCopy(skill.summaryEn),
+    normalizeSkillCopy(skill.summaryZh),
+  ].filter(Boolean);
+  return candidates.some(
+    (sum) =>
+      detail === sum ||
+      sum.includes(detail) ||
+      (detail.startsWith(sum) && detail.length - sum.length <= 24),
+  );
+}
+
 export interface ResourceSkillInspectorProps {
   readonly client: DroneClient;
   readonly skill: SkillCatalogEntry | null;
@@ -72,15 +101,15 @@ export function ResourceSkillInspector(props: ResourceSkillInspectorProps) {
 
               <InspectorSection label={zh() ? "来源与路径" : "SOURCE & PATH"}>
                 <InspectorKvRow label={zh() ? "仓库" : "Repo"} value={repo()} testID="resources-skill-inspector-repo" />
-                <InspectorKvRow label={zh() ? "来源" : "Origin"} value={skillOriginLabel(origin(), sk().source, zh())} mono={false} />
                 <If when={Boolean(props.repoUpdate?.installedCommit)}>
                   <InspectorKvRow label={zh() ? "版本提交" : "Commit"} value={(props.repoUpdate?.installedCommit ?? "").slice(0, 7)} />
                 </If>
               </InspectorSection>
 
-              <If when={Boolean(sk().detailMarkdown)}>
+              <If when={!isSkillDetailDuplicate(sk(), zh())}>
                 <InspectorSection label={zh() ? "说明摘录" : "DOCUMENTATION"}>
                   <Scroll
+                    testID="resources-skill-inspector-doc"
                     style={{
                       maxHeight: 240,
                       borderRadius: RADIUS.control,

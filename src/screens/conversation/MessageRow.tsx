@@ -26,6 +26,7 @@ import { isPureReceiptRow } from "./receipt-reducer";
 import { StageProgressCard } from "./StageProgressCard";
 import { ct } from "./strings";
 import { SubBotReceiptRow } from "./SubBotReceiptRow";
+import { dedupeTurnDeliverablesAgainstGallery } from "./turn-deliverable-dedupe";
 
 export { formatJevRouteSummary } from "./MessageProcessCard";
 
@@ -95,6 +96,8 @@ export function MessageRow(props: MessageRowProps) {
     }
     return pureReceipt() ? [] : extractDeliveryArtifacts(m(), props.cwd);
   };
+  const dedupedDeliverables = () =>
+    dedupeTurnDeliverablesAgainstGallery(m().images ?? [], deliverables(), props.cwd);
 
   const isProcessOpen = () => {
     const manual = processManualMap()[m().id];
@@ -340,6 +343,7 @@ export function MessageRow(props: MessageRowProps) {
             <InlineImageGallery
               testID={`msg-inline-gallery-${m().id}`}
               images={m().images ?? []}
+              deliveryBadges={dedupedDeliverables().galleryBadges}
               client={props.client}
               cwd={props.cwd}
               onOpenFile={(path, title) => openPath(path, title)}
@@ -348,7 +352,7 @@ export function MessageRow(props: MessageRowProps) {
 
           <DeliveryArtifactCard
             messageId={m().id}
-            artifacts={deliverables()}
+            artifacts={dedupedDeliverables().remainingDeliverables}
             client={props.client}
             cwd={props.cwd}
             onOpenArtifact={handleOpenDeliverable}
