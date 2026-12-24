@@ -292,12 +292,14 @@ test("MobilePreviewModal renders messages (including tool-only fallback), handle
   expect(streamLayout).toBeDefined();
   expect(streamLayout!.height).toBeGreaterThan(200);
 
-  // Switch session inside simulator -> first fetch fails -> shows explicit error state with retry
+  // Switch session inside simulator -> first fetch fails -> shows explicit error state with retry and clears stale streaming
   await app.press("id:mobile-chat-open-sessions");
   await app.waitFor("id:mobile-session-item-sess-virome-02");
   await app.press("id:mobile-session-item-sess-virome-02");
   await app.waitFor("id:mobile-chat-error");
   expect(app.shows("id:mobile-chat-retry")).toBe(true);
+  expect(app.shows("id:mobile-chat-running-dot")).toBe(false);
+  expect(app.shows("id:mobile-chat-stop-btn")).toBe(false);
 
   // Retry succeeds -> renders both user message and tool-only assistant fallback (non-zero layout, never blank)
   await app.press("id:mobile-chat-retry");
@@ -318,4 +320,15 @@ test("MobilePreviewModal renders messages (including tool-only fallback), handle
   const probe = app.texts("id:open-iphone16pro-preview").join("");
   expect(probe).toContain("desktop:sess-lung-gut-01");
   expect(probe).toContain("|sel:0|new:0");
+
+  // Desktop updates a session title after simulator created a session -> reopening simulator reflects live desktop list (not stale localSessions snapshot)
+  await app.press("id:desktop-rename-virome");
+  await app.press("id:open-iphone16pro-preview");
+  await app.waitFor("id:mobile-preview-device-frame");
+  await app.press("id:mobile-chat-open-sessions");
+  await app.waitFor("id:mobile-sessions-sheet");
+  await app.waitUntil(() => app.texts().join("\n").includes("桌面重命名后的病毒组会话"));
+  await app.press("id:mobile-sessions-close");
+  await app.press("id:mobile-preview-close");
+  await app.waitUntil(() => !app.shows("id:mobile-preview-device-frame"));
 });

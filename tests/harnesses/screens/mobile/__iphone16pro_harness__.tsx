@@ -202,6 +202,20 @@ function MobileIphone16ProHarness() {
           >
             {`打开预览|desktop:${activeSessionId() ?? "none"}|sel:${desktopSelectCalls()}|new:${desktopNewCalls()}`}
           </V2Button>
+          <V2Button
+            testID="desktop-rename-virome"
+            variant="secondary"
+            size="sm"
+            onPress={() =>
+              sessions.update((prev) =>
+                prev.map((s) =>
+                  s.id === "sess-virome-02" ? { ...s, title: "桌面重命名后的病毒组会话" } : s,
+                ),
+              )
+            }
+          >
+            重命名桌面会话
+          </V2Button>
         </View>
         <MobilePreviewModal
           open={previewOpen()}

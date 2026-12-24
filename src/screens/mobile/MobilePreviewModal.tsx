@@ -36,13 +36,17 @@ export function MobilePreviewModal(props: MobilePreviewModalProps) {
   const localSessions = signal<readonly SessionSummary[]>([]);
   let wasOpen = false;
   let userPicked = false;
+  let openEpoch = 0;
 
   effect(() => {
     const isOpen = props.open;
     if (isOpen && !wasOpen) {
+      openEpoch += 1;
       userPicked = false;
       previewSessionId.set(props.activeSessionId);
       previewCwd.set(props.activeCwd);
+    } else if (!isOpen && wasOpen) {
+      openEpoch += 1;
     } else if (isOpen && !userPicked && previewSessionId() === null && props.activeSessionId !== null) {
       previewSessionId.set(props.activeSessionId);
       previewCwd.set(props.activeCwd);
@@ -53,8 +57,9 @@ export function MobilePreviewModal(props: MobilePreviewModalProps) {
   const mergedSessions = (): readonly SessionSummary[] => {
     const extras = localSessions();
     if (extras.length === 0) return props.sessions;
-    const seen = new Set(extras.map((s) => s.id));
-    return [...extras, ...props.sessions.filter((s) => !seen.has(s.id))];
+    const propIds = new Set(props.sessions.map((s) => s.id));
+    const localOnly = extras.filter((s) => !propIds.has(s.id));
+    return localOnly.length > 0 ? [...localOnly, ...props.sessions] : props.sessions;
   };
 
   const handlePreviewSelectSession = (sid: string) => {
@@ -65,19 +70,30 @@ export function MobilePreviewModal(props: MobilePreviewModalProps) {
   };
 
   const handlePreviewNewSession = async (cwd?: string) => {
+    const epoch = openEpoch;
     userPicked = true;
     const targetCwd = cwd ?? previewCwd();
-    const created = await props.client.sessions.create({ cwd: targetCwd });
-    localSessions.update((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
-    previewSessionId.set(created.id);
-    previewCwd.set(created.cwd);
     try {
-      const refreshed = await props.client.sessions.list();
-      localSessions.set(refreshed);
+      const created = await props.client.sessions.create({ cwd: targetCwd });
+      if (epoch !== openEpoch) return created;
+      localSessions.update((prev) => [created, ...prev.filter((s) => s.id !== created.id)]);
+      previewSessionId.set(created.id);
+      previewCwd.set(created.cwd);
+      try {
+        const refreshed = await props.client.sessions.list();
+        if (epoch !== openEpoch) return created;
+        const propIds = new Set(props.sessions.map((s) => s.id));
+        const refreshedOnly = refreshed.filter((s) => !propIds.has(s.id));
+        if (refreshedOnly.length > 0) {
+          localSessions.set(refreshedOnly);
+        }
+      } catch {
+        // Keep optimistic local session entry
+      }
+      return created;
     } catch {
-      // Keep optimistic local session entry
+      return null;
     }
-    return created;
   };
 
   const fitsFullPhone = () => windowSize().height >= 960;

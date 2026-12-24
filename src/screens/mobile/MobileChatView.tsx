@@ -68,6 +68,7 @@ export function MobileChatView(props: MobileChatViewProps) {
     const lru = getSessionMessageLru(props.client);
     const cached = lru.get(sid);
     messages.set(cached ? [...cached.messages] : []);
+    streaming.set(Boolean(cached?.meta?.running));
     loading.set(true);
 
     void props.client.sessions.get(sid).then(

@@ -15,15 +15,25 @@ export const turnMemory = signal<{
 } | null>(null);
 const zh = () => language() === "zh";
 
-const RAW_SHELL_PREFIX_RE =
-  /^(?:sudo\s+)?(?:python3?|bash|sh|zsh|chmod|chown|curl|wget|git|npm|pnpm|yarn|npx|node|cargo|pip3?|conda|mamba|uv|cd|ls|rm|cp|mv|mkdir|cat|grep|rg|awk|sed|export|docker|sbatch|ssh|scp|tar|unzip|rsync|\.\/[\w.-]+)\s+/i;
+const ALWAYS_RAW_SHELL_RE =
+  /^(?:sudo\s+|(?:\.\/|\/(?:usr\/|bin\/|opt\/|tmp\/|var\/|etc\/|home\/|Users\/))[\w./-]+\s+|(?:python3|chmod|chown|sbatch|mkdir|pip3?|npx|pnpm|yarn|npm|rsync|scp|unzip|mamba)\s+)/;
 
-/** Defensively detects residual raw bash/code-fence lines from historical sessions. */
+const SUBCMD_SHELL_RE =
+  /^(?:(?:git\s+(?:status|diff|commit|push|pull|fetch|checkout|switch|branch|merge|rebase|log|add|reset|stash|clone|init|tag|show|worktree|cherry-pick|rev-parse)|docker\s+(?:run|build|exec|ps|images|pull|push|compose|stop|rm|logs|inspect|start|network|volume)|conda\s+(?:activate|deactivate|create|install|remove|env|list|run|update|info)|cargo\s+(?:build|test|run|check|clippy|fmt|add|clean|bench|doc|publish|install|update)|uv\s+(?:run|pip|sync|venv|add|remove|lock|init|python|tool))(?:\s|$)|export\s+[A-Za-z_][A-Za-z0-9_]*=)/;
+
+const ARG_SHELL_RE =
+  /^(?:python|bash|sh|zsh|node|cat|cd|ls|rm|cp|mv|grep|rg|awk|sed|curl|wget|ssh|tar)\s+(?:-{1,2}[A-Za-z0-9]|[.~/]|[\w-]+\/|[\w-]+\.[A-Za-z0-9]{1,8}(?:\s|$)|['"`]|https?:\/\/)/;
+
+function sourceKey(source: Source): string {
+  return `${source.scope ?? ""}|${source.path ?? ""}|${source.title.trim()}`;
+}
+
+/** Defensively detects residual raw bash/code-fence lines from historical sessions (strict O(N), preserves prose titles). */
 export function isRawShellOrCodeLine(raw: string): boolean {
   const trimmed = raw.trim();
   if (!trimmed) return true;
   if (/^```|```$/m.test(trimmed) || trimmed.startsWith("#!/") || trimmed.startsWith("$ ")) return true;
-  return RAW_SHELL_PREFIX_RE.test(trimmed);
+  return ALWAYS_RAW_SHELL_RE.test(trimmed) || SUBCMD_SHELL_RE.test(trimmed) || ARG_SHELL_RE.test(trimmed);
 }
 
 /** Normalize, defensively filter raw bash/code snippets (for memory), and deduplicate sources. */
@@ -50,7 +60,11 @@ export function sourceLabel(step: ProcessTraceStep) {
   const clean = sanitizeAndDedupeSources(step.sources, step.kind);
   const count = step.sources ? clean.length : (step.sourceCount ?? 0);
   const title = clean[0]?.title;
-  if (!count || !zh()) return step.label;
+  if (!zh()) return step.label;
+  if (step.sources && clean.length === 0 && (step.kind === "memory" || step.kind === "knowledge")) {
+    return step.kind === "knowledge" ? "读取知识库 0 篇" : "召回记忆 0 条";
+  }
+  if (!count) return step.label;
   if (step.kind === "knowledge") return title ? `读取知识库：《${title}》${count > 1 ? "等 " + count + " 篇" : ""}` : `读取知识库 ${count} 篇`;
   return `召回记忆 ${count} 条`;
 }
@@ -62,7 +76,8 @@ async function openSourceDetail(
 ) {
   const { session, client, cwd } = opts;
   if (!session || !client) return;
-  if (selection()?.source === source && selection()?.session === session) {
+  const cur = selection();
+  if (cur && cur.session === session && sourceKey(cur.source) === sourceKey(source)) {
     selection.set(null);
     return;
   }
@@ -143,7 +158,7 @@ function SourceListRow(props: {
           {props.source.path}
         </Text>
       </If>
-      <If when={!props.rail && selection()?.session === props.session && selection()?.source === props.source}>
+      <If when={!props.rail && selection()?.session === props.session && Boolean(selection()?.source) && sourceKey(selection()!.source) === sourceKey(props.source)}>
         <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
           {selection()?.content.slice(0, 100)}
         </Text>

@@ -96,7 +96,7 @@ export function EditorialModal(props: EditorialModalProps) {
       }}
       style={move() ? { ...modalStyle(maxWidth, props.maxHeight), transform: [{ translateY: enter.translateY }, { scale: enter.scale }] } : modalStyle(maxWidth, props.maxHeight)}
     >
-      <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+      <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexShrink: 0 }}>
         <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink, flexShrink: 1, minWidth: 0, numberOfLines: 2, textOverflow: "ellipsis" }}>{props.title}</Text>
@@ -147,6 +147,7 @@ export function EditorialModal(props: EditorialModalProps) {
             paddingTop: 10,
             borderTopWidth: 1,
             borderTopColor: palette().border,
+            flexShrink: 0,
           }}
         >
           {props.footer}
