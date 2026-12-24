@@ -52,7 +52,7 @@ function createFakePipe() {
 }
 
 describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
-  test("AppUpdatesCard checks updates, applies signed hot update, and upgrades via Homebrew", async () => {
+  test("AppUpdatesCard minimalist top row, collapsed 技术详情 fold, and signed hot update flow", async () => {
     const app = await open(HARNESS, {
       width: 1120,
       height: 920,
@@ -61,21 +61,34 @@ describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
     });
 
     await app.waitFor("id:settings-updates-card");
-    await app.waitUntil(() => app.texts().join("\n").includes("v0.40.0"));
-    expect(app.texts().join("\n")).toContain("Homebrew Cask");
+    await app.waitUntil(() => app.texts().join("\n").includes("当前版本 v0.40.0"));
+    const initialText = app.texts().join("\n");
+    // Version appears once on the main surface; technical details are collapsed by default.
+    expect(initialText.match(/v0\.40\.0/g)?.length).toBe(1);
+    expect(initialText).toContain("已是最新");
+    expect(app.shows("id:updates-meta-line")).toBe(false);
     expect(app.shows("id:updates-check-btn")).toBe(true);
-    expect(app.shows("id:updates-upgrade-brew-btn")).toBe(true);
+    expect(app.shows("id:updates-primary-idle-btn")).toBe(true);
     expect(app.shows("id:updates-apply-hot-btn")).toBe(false);
 
-    // 1. Check for updates -> shows verified signature + v0.40.1 + hot update button
+    // 1. Check for updates -> switches single primary CTA to 一键热更新, keeps technical details collapsed
     await app.press("id:updates-check-btn");
-    await app.waitFor("id:updates-check-details");
     await app.waitFor("id:updates-apply-hot-btn");
-    const afterCheck = app.texts().join("\n");
-    expect(afterCheck).toContain("v0.40.1");
-    expect(afterCheck).toContain("签名已验证");
+    const afterCheckCollapsed = app.texts().join("\n");
+    expect(afterCheckCollapsed).toContain("有热更新");
+    expect(afterCheckCollapsed).toContain("一键热更新");
+    expect(app.shows("id:updates-check-details")).toBe(false);
 
-    // 2. Apply signed hot update -> switches to v0.40.1, shows auto-restart banner, then calls restartApp()
+    // Expand 技术详情 -> reveals install method, signature verification, and target version
+    await app.press("id:updates-tech-details-trigger");
+    await app.waitFor("id:updates-check-details");
+    await app.waitFor("id:updates-install-method");
+    const afterCheckExpanded = app.texts().join("\n");
+    expect(afterCheckExpanded).toContain("Homebrew Cask");
+    expect(afterCheckExpanded).toContain("v0.40.1");
+    expect(afterCheckExpanded).toContain("签名已验证");
+
+    // 2. Apply signed hot update -> switches to v0.40.1, shows auto-restart banner & slot log inside 技术详情
     await app.press("id:updates-apply-hot-btn");
     await app.waitFor("id:updates-hot-steps");
     await app.waitFor("id:updates-banner");
@@ -83,16 +96,9 @@ describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
     expect(afterHot).toContain("热更新已就绪（v0.40.1），正在自动重启生效…");
     expect(afterHot).toContain("slot: slot-b");
     await app.waitUntil(() => app.texts().join("\n").includes("正在重启 Drone…"));
-
-    // 3. Upgrade via Homebrew -> shows command output and success banner
-    await app.press("id:updates-upgrade-brew-btn");
-    await app.waitFor("id:updates-brew-output");
-    const afterBrew = app.texts().join("\n");
-    expect(afterBrew).toContain("brew upgrade --cask drone");
-    expect(afterBrew).toContain("Homebrew 升级完成");
   });
 
-  test("AppUpdatesCard switches to rolling channel, shows seq/commitSha/UI tags, and restarts app", async () => {
+  test("AppUpdatesCard switches to rolling channel, hides seq/SHA until 技术详情 expanded, and restarts app", async () => {
     const app = await open(HARNESS, {
       width: 1120,
       height: 920,
@@ -102,19 +108,25 @@ describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
 
     await app.waitFor("id:updates-channel-rolling");
     expect(app.shows("id:updates-restart-btn")).toBe(false);
+    expect(app.texts().join("\n")).toContain("仅在正式发版时提醒更新，适合追求稳定环境。");
 
-    // 1. Switch channel to rolling -> automatically triggers update check
+    // 1. Switch channel to rolling -> shows 1-sentence human hint, keeps #42 / SHA hidden while collapsed
     await app.press("id:updates-channel-rolling");
-    await app.waitFor("id:updates-rolling-hint");
-    await app.waitFor("id:updates-check-details");
     await app.waitFor("id:updates-apply-hot-btn");
-    const afterSwitch = app.texts().join("\n");
-    expect(afterSwitch).toContain("无需发大版，合入主干 2 分钟内即可热更 UI 与后端");
-    expect(afterSwitch).toContain("主干热更 #42");
-    expect(afterSwitch).toContain("a8f3c19");
-    expect(afterSwitch).toContain("含 UI + 后端");
+    const afterSwitchCollapsed = app.texts().join("\n");
+    expect(afterSwitchCollapsed).toContain("自动跟随主干热更，界面与核心修复即时生效，大版本时提示升级客户端。");
+    expect(afterSwitchCollapsed).not.toContain("#42");
+    expect(afterSwitchCollapsed).not.toContain("a8f3c19");
 
-    // 2. Apply rolling hot update -> shows active seq/sha/UI tags, auto-restart banner & disabled restarting button
+    // Expand 技术详情 -> reveals seq, commit SHA, and UI+Backend tag
+    await app.press("id:updates-tech-details-trigger");
+    await app.waitFor("id:updates-check-details");
+    const afterSwitchExpanded = app.texts().join("\n");
+    expect(afterSwitchExpanded).toContain("主干热更 #42");
+    expect(afterSwitchExpanded).toContain("a8f3c19");
+    expect(afterSwitchExpanded).toContain("含 UI + 后端");
+
+    // 2. Apply rolling hot update -> shows active seq/sha/UI tags inside 技术详情, auto-restart banner & disabled restarting button
     await app.press("id:updates-apply-hot-btn");
     await app.waitFor("id:updates-restart-btn");
     await app.waitFor("id:updates-active-seq");
@@ -138,13 +150,15 @@ describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
     expect(app.texts().join("\n")).toContain("正在重启 Drone…");
   });
 
-  test("AppUpdatesCard renders Windows Portable label in both Chinese and English", async () => {
+  test("AppUpdatesCard renders Windows Portable label inside 技术详情 in both Chinese and English", async () => {
     const appZh = await open(HARNESS, {
       width: 1120,
       height: 920,
       platform: "macos",
       host: { params: { initialTab: "fastbrain", installMethod: "windows-portable", language: "zh" } },
     });
+    await appZh.waitFor("id:updates-tech-details-trigger");
+    await appZh.press("id:updates-tech-details-trigger");
     await appZh.waitFor("id:updates-install-method");
     await appZh.waitUntil(() => appZh.texts().join("\n").includes("Windows 便携版"));
     expect(appZh.texts().join("\n")).toContain("Windows 便携版");
@@ -155,6 +169,8 @@ describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
       platform: "macos",
       host: { params: { initialTab: "fastbrain", installMethod: "windows-portable", language: "en" } },
     });
+    await appEn.waitFor("id:updates-tech-details-trigger");
+    await appEn.press("id:updates-tech-details-trigger");
     await appEn.waitFor("id:updates-install-method");
     await appEn.waitUntil(() => appEn.texts().join("\n").includes("Windows Portable"));
     expect(appEn.texts().join("\n")).toContain("Windows Portable");

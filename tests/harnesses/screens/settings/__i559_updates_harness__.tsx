@@ -24,6 +24,8 @@ export type I559Scenario =
   | "unverified"
   | "unverified-shell-flag"
   | "brew-slow"
+  | "brew-tap-not-synced"
+  | "brew-failed"
   | "restart-fail"
   | "restart-throw"
   | "restart-slow-fail"
@@ -88,17 +90,20 @@ export default function I559UpdatesHarness() {
       }
       const base = await baseUpdates.status();
       const shellVersion =
-        scenario === "old-shell-brew" ||
-        scenario === "old-shell-dmg" ||
-        scenario === "old-shell-win" ||
-        scenario === "b2-cold-dmg" ||
-        scenario === "b2-cold-win" ||
-        scenario === "b2-cold-brew" ||
-        scenario === "tampered-hot-manifest" ||
-        scenario === "old-shell-semver-override" ||
-        scenario === "unsafe-url"
-          ? "0.42.0"
-          : "0.42.1";
+        scenario === "brew-tap-not-synced" || scenario === "brew-failed"
+          ? "0.42.2"
+          : scenario === "old-shell-brew" ||
+              scenario === "old-shell-dmg" ||
+              scenario === "old-shell-win" ||
+              scenario === "b2-cold-dmg" ||
+              scenario === "b2-cold-win" ||
+              scenario === "b2-cold-brew" ||
+              scenario === "tampered-hot-manifest" ||
+              scenario === "old-shell-semver-override" ||
+              scenario === "unsafe-url" ||
+              scenario === "brew-slow"
+            ? "0.42.0"
+            : "0.42.1";
       const lastResult: UpdateCheckResult | null =
         scenario === "reload-clears-check" && statusCalls > 1
           ? null
@@ -186,7 +191,28 @@ export default function I559UpdatesHarness() {
                 releaseUrl: "https://github.com/Gyoungwe/Drone/releases/tag/v0.42.1",
                 downloadUrl: "https://github.com/Gyoungwe/Drone/releases/download/v0.42.1/Drone-0.42.1-macOS-arm64.dmg",
               }
-          : scenario === "old-shell-brew" || scenario === "old-shell-dmg" || scenario === "old-shell-win" || scenario === "unsafe-url"
+          : scenario === "brew-tap-not-synced" || scenario === "brew-failed"
+            ? {
+                currentVersion: "0.42.2",
+                latestVersion: "0.43.0",
+                updateAvailable: true,
+                hotUpdateAvailable: false,
+                homebrewUpgradeAvailable: true,
+                installMethod: "homebrew-cask",
+                releaseNotes: "v0.43.0: 升级客户端运行环境，需通过客户端升级至 v0.43.0。",
+                assetBytes: 98_000_000,
+                verified: true,
+                checkedAt: "2026-12-24T02:05:00.000Z",
+                channel: "rolling",
+                latestSeq: 1798075314,
+                latestCommitSha: "f2d8595a1b2c",
+                hasUiBundle: true,
+                minShellVersion: "0.43.0",
+                shellUpgradeRequired: true,
+                releaseUrl: "https://github.com/Gyoungwe/Drone/releases/tag/v0.43.0",
+                downloadUrl: "https://github.com/Gyoungwe/Drone/releases/download/v0.43.0/Drone-0.43.0-macOS-arm64.dmg",
+              }
+          : scenario === "old-shell-brew" || scenario === "old-shell-dmg" || scenario === "old-shell-win" || scenario === "unsafe-url" || scenario === "brew-slow"
             ? {
                 currentVersion: "0.42.0",
                 latestVersion: "0.42.1",
@@ -311,6 +337,29 @@ export default function I559UpdatesHarness() {
         await new Promise<void>((r) => {
           resolveSlowBrew = r;
         });
+      }
+      if (scenario === "brew-tap-not-synced") {
+        const snap = await updatesApi.status();
+        return {
+          ok: true,
+          command: ["/opt/homebrew/bin/brew", "upgrade", "--cask", "gyoungwe/drone/drone"],
+          stdout: "Warning: Not upgrading drone, the latest version is already installed",
+          stderr: "",
+          exitCode: 0,
+          status: snap,
+        };
+      }
+      if (scenario === "brew-failed") {
+        const snap = await updatesApi.status();
+        return {
+          ok: false,
+          command: ["/opt/homebrew/bin/brew", "upgrade", "--cask", "gyoungwe/drone/drone"],
+          stdout: "",
+          stderr: "Error: Cask 'drone' is unavailable: Tap sync failed",
+          exitCode: 1,
+          reason: "Homebrew upgrade failed",
+          status: snap,
+        };
       }
       return baseUpdates.upgradeHomebrew();
     },
