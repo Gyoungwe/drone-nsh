@@ -2,7 +2,7 @@ import { Clipboard, signal, Text, View } from "nsh";
 import { requestJumpToComment } from "../../app/artifact-comments-store";
 import type { ChatMessage, DroneClient, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
-import { MetaTag, PressableRow, UiIcon } from "../../primitives";
+import { CopyActionButton, LabelTooltip, MetaTag, PressableRow, UiIcon } from "../../primitives";
 import { formatClock } from "../../text";
 import { type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { BotAvatar } from "../home/BotSelect";
@@ -112,13 +112,18 @@ export function MessageRow(props: MessageRowProps) {
     receiptExpandedMap.set({ ...receiptExpandedMap(), [key]: !receiptExpandedMap()[key] });
   };
 
-  const handleCopy = () => {
+  const handleCopy = async (): Promise<boolean> => {
     const current = m();
-    void Clipboard.writeText(current.content)
-      .then((result) => {
-        if (result === "written") props.onCopy?.(current);
-      })
-      .catch(() => {});
+    try {
+      const result = await Clipboard.writeText(current.content);
+      if (result === "written" || result === undefined) {
+        props.onCopy?.(current);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
   };
 
   const authorName = () => {
@@ -229,7 +234,19 @@ export function MessageRow(props: MessageRowProps) {
             </If>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <MessageAction action="copy" messageId={m().id} copied={isCopied()} onPress={handleCopy} />
+            <CopyActionButton
+              testID={`msg-copy-${m().id}`}
+              copiedTestID={`msg-copied-${m().id}`}
+              iconOnly
+              size="xs"
+              iconSize={14}
+              copied={isCopied()}
+              resetKey={m().id}
+              accessibilityLabel={ct("conv.copy")}
+              copiedAccessibilityLabel={ct("conv.copied")}
+              tooltip={<LabelTooltip label={ct("conv.copy")} />}
+              onCopy={handleCopy}
+            />
             <If when={Boolean(props.onResend)}>
               <MessageAction action="resend" messageId={m().id} onPress={() => props.onResend?.(m())} />
             </If>

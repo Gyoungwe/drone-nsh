@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { auditRepository, auditSource } from "./audit-motion.mjs";
+import { auditRepository, auditSource, isOverlayMotionFile } from "./audit-motion.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const AUDIT_SCRIPT = path.join(__dirname, "audit-motion.mjs");
@@ -332,4 +332,88 @@ test("blocks JS frame loops and missing reduceMotion gate inside src/motion/**",
   const v = auditSource("src/motion/BadLoop.ts", badMotion);
   assert.ok(rulesOf(v).includes("no-js-frame-loop"));
   assert.ok(rulesOf(v).includes("motion-reduce-gating"));
+});
+
+test("T39: isOverlayMotionFile automatically matches Popover, Modal, Sheet, and Dialog files", () => {
+  assert.equal(isOverlayMotionFile("src/screens/foo/CustomPopover.tsx"), true);
+  assert.equal(isOverlayMotionFile("src/screens/foo/ConfirmModal.tsx"), true);
+  assert.equal(isOverlayMotionFile("src/screens/foo/DrawerSheet.tsx"), true);
+  assert.equal(isOverlayMotionFile("src/screens/foo/WarningDialog.tsx"), true);
+  assert.equal(isOverlayMotionFile("src/screens/foo/PlainCard.tsx"), false);
+});
+
+test("T39-1: allows overlay enter scale >= 0.95 and ignores active press scale", () => {
+  const okModal = `
+    import { View } from "nsh";
+    export function GoodModal() {
+      const enter = { opacity: 0, transform: [{ scale: 0.96 }] };
+      const exit = { opacity: 0, transform: [{ scale: 0.98 }] };
+      return <View startingStyle={enter} endingStyle={exit} activeStyle={{ transform: [{ scale: 0.94 }] }} />;
+    }
+  `;
+  const violations = auditSource("src/screens/demo/GoodModal.tsx", okModal);
+  assert.deepEqual(
+    violations.filter((v) => v.rule.startsWith("t39-")),
+    [],
+  );
+});
+
+test("T39-1: flags overlay enter scale < 0.95 in style and startingClass", () => {
+  const badModal = `
+    import { View } from "nsh";
+    export function BadModal() {
+      const enter = { opacity: 0, transform: [{ scale: 0.88 }] };
+      const exit = { opacity: 0, transform: [{ scale: 0.96 }] };
+      return <View startingStyle={enter} endingStyle={exit} />;
+    }
+  `;
+  assert.ok(rulesOf(auditSource("src/screens/demo/BadModal.tsx", badModal)).includes("t39-min-enter-scale"));
+
+  const badClass = `
+    import { View } from "nsh";
+    export function BadPopover() {
+      return <View startingClass="opacity-0 scale-90" endingClass="opacity-0 scale-95" />;
+    }
+  `;
+  assert.ok(rulesOf(auditSource("src/screens/demo/BadPopover.tsx", badClass)).includes("t39-min-enter-scale"));
+});
+
+test("T39-2: requires symmetric endingStyle/endingClass for startingStyle/startingClass", () => {
+  const missingEnding = `
+    import { Popover } from "nsh/base";
+    export function OneWayPopover() {
+      return <Popover popupStartingStyle={{ opacity: 0 }} />;
+    }
+  `;
+  assert.ok(rulesOf(auditSource("src/screens/demo/OneWayPopover.tsx", missingEnding)).includes("t39-symmetric-enter-exit"));
+
+  const missingClass = `
+    import { Toast } from "nsh/base";
+    export function OneWayDialog() {
+      return <Toast startingClass="opacity-0 translate-y-2" />;
+    }
+  `;
+  assert.ok(rulesOf(auditSource("src/screens/demo/OneWayDialog.tsx", missingClass)).includes("t39-symmetric-enter-exit"));
+});
+
+test("T39-3: requires exit duration <= enter duration", () => {
+  const goodMotion = `
+    import { DURATION } from "../../motion";
+    export const cfg = { duration: 200, exitDuration: DURATION.micro };
+    export const s = (exit: boolean) => ({ transitionDuration: exit ? DURATION.micro : DURATION.standard });
+  `;
+  const ok = auditSource("src/screens/demo/GoodSheet.tsx", goodMotion);
+  assert.deepEqual(
+    ok.filter((v) => v.rule === "t39-exit-faster-than-enter"),
+    [],
+  );
+
+  const badObj = `export const cfg = { duration: 150, exitDuration: 260 };`;
+  assert.ok(rulesOf(auditSource("src/screens/demo/BadSheet.tsx", badObj)).includes("t39-exit-faster-than-enter"));
+
+  const badTernary = `
+    import { DURATION } from "../../motion";
+    export const s = (exit: boolean) => ({ transitionDuration: exit ? DURATION.standard : DURATION.micro });
+  `;
+  assert.ok(rulesOf(auditSource("src/screens/demo/BadDialog.tsx", badTernary)).includes("t39-exit-faster-than-enter"));
 });

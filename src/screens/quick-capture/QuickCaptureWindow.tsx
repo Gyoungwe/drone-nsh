@@ -103,7 +103,6 @@ export function QuickCaptureWindow(props: QuickCaptureWindowProps) {
         title: isZh() ? "已写入知识库收件箱" : "Saved to Knowledge inbox",
         description: note.title,
         tone: "success",
-        durationMs: 3200,
         action: props.onFocusMainWindow
           ? { label: isZh() ? "查看笔记" : "View Note", onPress: () => props.onFocusMainWindow?.() }
           : undefined,
@@ -128,7 +127,6 @@ export function QuickCaptureWindow(props: QuickCaptureWindowProps) {
         title: isZh() ? "已在后台向 Drone 发起提问" : "Sent question to Drone in background",
         description: props.activeProjectName || (text.length > 48 ? `${text.slice(0, 48)}…` : text),
         tone: "info",
-        durationMs: 3200,
         action: props.onFocusMainWindow
           ? { label: isZh() ? "切回主窗" : "Focus Main", onPress: () => props.onFocusMainWindow?.() }
           : undefined,

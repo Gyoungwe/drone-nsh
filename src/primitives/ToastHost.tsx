@@ -6,12 +6,14 @@ import { CloseButton } from "./CloseButton";
 import { V2Button } from "./V2Button";
 
 export type DroneToastTone = "info" | "success" | "warn" | "error";
+export type ToastDurationKind = "confirm" | "info" | "error";
 export interface DroneToastAction { readonly label: string; readonly onPress: () => void; }
 export interface DroneToastInput {
   readonly id?: string;
   readonly title: string;
   readonly description?: string;
   readonly tone?: DroneToastTone;
+  readonly kind?: ToastDurationKind;
   readonly action?: DroneToastAction;
   readonly durationMs?: number | null;
 }
@@ -23,12 +25,33 @@ export interface DroneToastPayload {
 }
 
 export const MAX_VISIBLE_TOASTS = 3;
+export const TOAST_SEMANTIC_DURATION: Readonly<Record<ToastDurationKind, number>> = {
+  confirm: 2200,
+  info: 3500,
+  error: 5500,
+} as const;
 export const TOAST_DURATION = { short: 2400, medium: 4200, long: 7000 } as const;
+
+export function toastDurationFor(kind: ToastDurationKind): number {
+  return TOAST_SEMANTIC_DURATION[kind];
+}
 
 export function toastDuration(ms?: number | null) {
   if (ms === null || (ms !== undefined && ms < 1000)) return ms;
   if (ms === undefined) return TOAST_DURATION.medium;
   return ms <= 3000 ? TOAST_DURATION.short : ms <= 5000 ? TOAST_DURATION.medium : TOAST_DURATION.long;
+}
+
+export function resolveToastDuration(
+  input: Pick<DroneToastInput, "kind" | "tone" | "action" | "durationMs">,
+): number | null {
+  if (input.durationMs !== undefined) return toastDuration(input.durationMs);
+  if (input.kind !== undefined) return TOAST_SEMANTIC_DURATION[input.kind];
+  if (input.action !== undefined || input.tone === "error" || input.tone === "warn") {
+    return TOAST_SEMANTIC_DURATION.error;
+  }
+  if (input.tone === "success") return TOAST_SEMANTIC_DURATION.confirm;
+  return TOAST_SEMANTIC_DURATION.info;
 }
 const ADVANCE_TICK_MS = 60;
 
@@ -60,10 +83,44 @@ let managerMode: MotionPreference | null = null;
 let customMotionForTests = false;
 let seq = 0;
 let expanded = false;
+let hovered = false;
+let pauseStartedAt: number | null = null;
 let timerId: ReturnType<typeof setInterval> | null = null;
 const actionMap = new Map<string, DroneToastAction>();
 const timeoutMap = new Map<string, { timeout: number | null; pushedAt: number }>();
 const visibleToasts = signal<ToastEntry[]>([]);
+
+function isPaused(): boolean {
+  return expanded || hovered;
+}
+
+function applyPauseChange(wasPaused: boolean): void {
+  const nowPaused = isPaused();
+  if (!wasPaused && nowPaused) {
+    pauseStartedAt = Date.now();
+  } else if (wasPaused && !nowPaused && pauseStartedAt !== null) {
+    const pausedDelta = Math.max(0, Date.now() - pauseStartedAt);
+    pauseStartedAt = null;
+    for (const [id, meta] of timeoutMap) {
+      timeoutMap.set(id, { timeout: meta.timeout, pushedAt: meta.pushedAt + pausedDelta });
+    }
+  }
+  if (manager) advanceNow(nowPaused);
+}
+
+function setHoverPaused(next: boolean): void {
+  if (hovered === next) return;
+  const was = isPaused();
+  hovered = next;
+  applyPauseChange(was);
+}
+
+function setExpandedPaused(next: boolean): void {
+  if (expanded === next) return;
+  const was = isPaused();
+  expanded = next;
+  applyPauseChange(was);
+}
 
 function syncManagerMotion(): void {
   if (!manager || customMotionForTests) return;
@@ -106,7 +163,7 @@ function syncVisible(): void {
   }
 }
 
-function advanceNow(paused = expanded): void {
+function advanceNow(paused = isPaused()): void {
   if (!manager) return;
   const res = manager.advance(paused);
   for (const item of res.removed) {
@@ -118,7 +175,7 @@ function advanceNow(paused = expanded): void {
 
 function ensureTicker(): void {
   if (timerId !== null || !manager || manager.isEmpty()) return;
-  timerId = setInterval(() => advanceNow(expanded), ADVANCE_TICK_MS);
+  timerId = setInterval(() => advanceNow(isPaused()), ADVANCE_TICK_MS);
 }
 
 function toneColor(tone: DroneToastTone): string {
@@ -139,7 +196,7 @@ export const droneToast = {
     if (input.action) actionMap.set(id, input.action);
     else actionMap.delete(id);
     const m = getManager();
-    const timeout = toastDuration(input.durationMs);
+    const timeout = resolveToastDuration(input);
     timeoutMap.set(id, { timeout, pushedAt: Date.now() });
     m.push(id, payload, { timeout });
     m.advance(false);
@@ -191,11 +248,15 @@ export const droneToast = {
   },
 
   visible(): ToastEntry[] { return visibleToasts(); },
+  isPaused(): boolean { return isPaused(); },
+  setHoverPaused(paused: boolean): void { setHoverPaused(paused); },
   advanceNow(paused?: boolean): void { advanceNow(paused); },
 
   resetForTests(motion?: ToastMotion): void {
     if (timerId !== null) { clearInterval(timerId); timerId = null; }
     expanded = false;
+    hovered = false;
+    pauseStartedAt = null;
     actionMap.clear();
     timeoutMap.clear();
     try { manager?.dispose(); } catch { /* ignore */ }
@@ -217,7 +278,12 @@ export function ToastHost(props: ToastHostProps = {}) {
       syncVisible();
     }
   });
-  effect(() => () => { if (timerId !== null) { clearInterval(timerId); timerId = null; } });
+  effect(() => () => {
+    if (timerId !== null) { clearInterval(timerId); timerId = null; }
+    hovered = false;
+    expanded = false;
+    pauseStartedAt = null;
+  });
 
   return (
     <If when={visibleToasts().length > 0}>
@@ -244,14 +310,20 @@ export function ToastHost(props: ToastHostProps = {}) {
             paddingBottom: 38,
           }}
         >
+          <View
+            testID="drone-toast-hover-zone"
+            onMouseEnter={() => setHoverPaused(true)}
+            onMouseLeave={() => setHoverPaused(false)}
+            style={{ width: 340, maxWidth: "92%" }}
+          >
           <ToastStack
             testID="drone-toast-stack"
             placement="bottomRight"
             closeOnEscape={true}
             motion={activeToastMotion()}
-            onExpandedChange={(e) => { expanded = e.expanded; }}
+            onExpandedChange={(e) => { setExpandedPaused(e.expanded); }}
             onCancel={() => droneToast.dismissNewest()}
-            style={{ width: 340, maxWidth: "92%" }}
+            style={{ width: "100%" }}
           >
             <Each of={visibleToasts()} key={(entry) => entry.id}>
               {(entry) => {
@@ -317,6 +389,7 @@ export function ToastHost(props: ToastHostProps = {}) {
               }}
             </Each>
           </ToastStack>
+          </View>
         </View>
       </Overlay>
     </If>

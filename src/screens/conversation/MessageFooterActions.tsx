@@ -1,6 +1,7 @@
 import { Text, View } from "nsh";
 import type { ChatMessage } from "../../client";
 import { formatDurationCompact } from "../../text";
+import { CopyActionButton, LabelTooltip } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { MessageAction } from "./MessageAction";
 import { ct } from "./strings";
@@ -8,7 +9,7 @@ import { ct } from "./strings";
 export interface MessageFooterActionsProps {
   readonly message: ChatMessage;
   readonly copied: boolean;
-  readonly onCopy: () => void;
+  readonly onCopy: () => boolean | void | Promise<boolean | void>;
   readonly onFork: () => void;
 }
 
@@ -42,11 +43,18 @@ export function MessageFooterActions(props: MessageFooterActionsProps) {
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-        <MessageAction
-          action="copy"
-          messageId={props.message.id}
+        <CopyActionButton
+          testID={`msg-copy-${props.message.id}`}
+          copiedTestID={`msg-copied-${props.message.id}`}
+          iconOnly
+          size="xs"
+          iconSize={14}
           copied={props.copied}
-          onPress={props.onCopy}
+          resetKey={props.message.id}
+          accessibilityLabel={ct("conv.copy")}
+          copiedAccessibilityLabel={ct("conv.copied")}
+          tooltip={<LabelTooltip label={ct("conv.copy")} />}
+          onCopy={props.onCopy}
         />
         <MessageAction
           action="fork"

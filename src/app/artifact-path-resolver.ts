@@ -367,14 +367,12 @@ export function copyArtifactPathWithToast(
         : (zh ? "已复制路径（工作区外）" : "Path copied (outside workspace)"),
       description: target.isRelative ? undefined : target.path,
       tone: "success",
-      durationMs: 2400,
     });
   } else {
     droneToast.push({
       title: zh ? "已复制绝对路径" : "Absolute path copied",
       description: target.path,
       tone: "success",
-      durationMs: 2400,
     });
   }
   return target.path;

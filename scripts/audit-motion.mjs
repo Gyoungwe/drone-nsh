@@ -74,6 +74,53 @@ const MOVING_OVERLAY_FILES = new Set([
   "src/screens/settings/UsageBentoRow1.tsx",
 ]);
 
+const OVERLAY_FILE_RE = /(?:Popover|Modal|Sheet|Dialog)[^/]*\.tsx$/;
+
+export function isOverlayMotionFile(rel) {
+  const posix = toPosix(rel);
+  return (
+    MOVING_OVERLAY_FILES.has(posix) ||
+    OVERLAY_FILE_RE.test(posix) ||
+    posix === "src/motion/popup.ts" ||
+    posix === "src/primitives/Overlays.tsx"
+  );
+}
+
+const KNOWN_DURATION_TOKENS = {
+  instant: 0,
+  micro: 120,
+  short: 160,
+  standard: 200,
+  spatial: 240,
+  loop: 1600,
+};
+
+function resolveDurationExpr(raw) {
+  const trimmed = raw.trim();
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed);
+  const tok = trimmed.match(/^DURATION\.([A-Za-z_][\w]*)$/);
+  if (tok && Object.prototype.hasOwnProperty.call(KNOWN_DURATION_TOKENS, tok[1])) {
+    return KNOWN_DURATION_TOKENS[tok[1]];
+  }
+  return null;
+}
+
+function findJsxOpenTag(codeOnly, startIdx) {
+  let i = startIdx;
+  let braceDepth = 0;
+  while (i < codeOnly.length) {
+    const c = codeOnly[i];
+    if (c === "{") braceDepth++;
+    else if (c === "}") {
+      if (braceDepth > 0) braceDepth--;
+    } else if (braceDepth === 0 && c === ">") {
+      return i + 1;
+    }
+    i++;
+  }
+  return i;
+}
+
 const GLASS_SURFACE_ROLES = new Set(["floating", "pill", "chrome"]);
 const MOTION_GLASS_ROLES = new Set(["floating", "pill"]);
 
@@ -885,6 +932,112 @@ export function auditSource(relPath, content, options = {}) {
           "motion-reduce-gating",
           1,
           "File in src/motion/** uses Animated/spring/timing without referencing reduceMotion() or motionAllowed()",
+        );
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rule 11: T39 Overlay Motion Hygiene (scale >= 0.95, symmetric enter/exit, exit <= enter)
+  // Auto-scans all *Popover*.tsx, *Modal*.tsx, *Sheet*.tsx, *Dialog*.tsx + transition files.
+  // ---------------------------------------------------------------------------
+  const isOverlayFile = isOverlayMotionFile(rel);
+  const hasEnterExitSyntax =
+    /\b(?:popup)?(?:starting|ending)(?:Style|Class)\b/.test(codeOnly) ||
+    /\b(?:exitDuration|enterDuration)\b/.test(codeOnly);
+
+  if (isOverlayFile || hasEnterExitSyntax) {
+    // 11a. T39-1: Enter starting scale must be >= 0.95
+    // Check numeric `scale: <n>` or `scale: [<n>...]` inside overlay/starting contexts
+    if (isOverlayFile) {
+      for (const m of noComments.matchAll(/\bscale\s*:\s*(\[)?\s*(0?\.\d+)\b/g)) {
+        const val = Number(m[2]);
+        if (val > 0 && val < 0.95) {
+          const lineNum = indexToLine(content, m.index);
+          const before = noComments.slice(Math.max(0, m.index - 180), m.index);
+          const isPressOrZoom =
+            /\b(?:activeStyle|pressedStyle|minScale|maxScale|zoom|collapsedScaleStep)\b/.test(before);
+          if (!isPressOrZoom) {
+            add(
+              "t39-min-enter-scale",
+              lineNum,
+              `T39: Overlay enter scale ${val} is below minimum 0.95 (use >= 0.95 to avoid jarring pop-in)`,
+            );
+          }
+        }
+      }
+    }
+
+    // Check Tailwind `scale-NN` / `scale-[0.NN]` in startingClass / popupStartingClass
+    for (const m of noComments.matchAll(/\b(?:popup)?startingClass\s*=\s*(?:\{([^}]*)\}|["'`]([^"'`]*)["'`])/g)) {
+      const expr = m[1] ?? m[2] ?? "";
+      for (const sm of expr.matchAll(/\bscale-(?:\[(0?\.\d+)\]|(\d{1,3}))\b/g)) {
+        const val = sm[1] !== undefined ? Number(sm[1]) : Number(sm[2]) / 100;
+        if (val > 0 && val < 0.95) {
+          add(
+            "t39-min-enter-scale",
+            indexToLine(content, m.index),
+            `T39: Starting class scale ${val} is below minimum 0.95`,
+          );
+        }
+      }
+    }
+
+    // 11b. T39-2: Symmetric enter/exit — any startingStyle/startingClass must have matching ending*
+    const START_END_PAIRS = [
+      ["startingStyle", "endingStyle"],
+      ["popupStartingStyle", "popupEndingStyle"],
+      ["startingClass", "endingClass"],
+      ["popupStartingClass", "popupEndingClass"],
+    ];
+    for (const m of codeOnly.matchAll(/<[A-Z][A-Za-z0-9_$.]*(?=[\s/>])/g)) {
+      const openEnd = findJsxOpenTag(codeOnly, m.index + m[0].length);
+      const openTag = codeOnly.slice(m.index, openEnd);
+      for (const [startProp, endProp] of START_END_PAIRS) {
+        const startRe = new RegExp(`\\b${startProp}\\s*=`);
+        const endRe = new RegExp(`\\b${endProp}\\s*=`);
+        const sm = openTag.match(startRe);
+        if (sm && !endRe.test(openTag)) {
+          add(
+            "t39-symmetric-enter-exit",
+            indexToLine(content, m.index + (sm.index ?? 0)),
+            `T39: Found \`${startProp}\` without symmetric \`${endProp}\` on the same element`,
+          );
+        }
+      }
+    }
+
+    // 11c. T39-3: Exit duration must be <= enter duration
+    // Case A: Object literals with `duration` and `exitDuration` (or `enterDuration` and `exitDuration`)
+    for (const m of noComments.matchAll(/\{[^{}]*\bexitDuration\s*:\s*([A-Za-z0-9_.]+)[^{}]*\}/g)) {
+      const block = m[0];
+      const exitMs = resolveDurationExpr(m[1]);
+      if (exitMs === null) continue;
+      const enterMatch = block.match(/\b(?:enterDuration|duration)\s*:\s*([A-Za-z0-9_.]+)/);
+      if (!enterMatch) continue;
+      const enterMs = resolveDurationExpr(enterMatch[1]);
+      if (enterMs !== null && exitMs > enterMs) {
+        add(
+          "t39-exit-faster-than-enter",
+          indexToLine(content, m.index),
+          `T39: Exit duration (${exitMs}ms) exceeds enter duration (${enterMs}ms); exit must be <= enter`,
+        );
+      }
+    }
+
+    // Case B: Ternary `transitionDuration: <exitCond> ? <exitVal> : <enterVal>`
+    for (const m of noComments.matchAll(
+      /\btransitionDuration\s*:\s*([^?\n]{1,80})\?\s*([A-Za-z0-9_.]+)\s*:\s*([A-Za-z0-9_.]+)/g,
+    )) {
+      const cond = m[1];
+      if (!/\b(?:exit|ending|closing|leaving)\b|===\s*["']ending["']/i.test(cond)) continue;
+      const exitMs = resolveDurationExpr(m[2]);
+      const enterMs = resolveDurationExpr(m[3]);
+      if (exitMs !== null && enterMs !== null && exitMs > enterMs) {
+        add(
+          "t39-exit-faster-than-enter",
+          indexToLine(content, m.index),
+          `T39: Exit transitionDuration (${exitMs}ms) exceeds enter duration (${enterMs}ms); exit must be <= enter`,
         );
       }
     }

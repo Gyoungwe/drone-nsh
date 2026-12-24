@@ -6,6 +6,7 @@ export { MeadowLine, type MeadowLineProps } from "./MeadowLine";
 export { RevealCard, type RevealCardProps } from "./RevealCard";
 export { RollingNumber, type RollingNumberProps } from "./RollingNumber";
 export { SlidingIndicator, type SlidingIndicatorProps } from "./SlidingIndicator";
+export { TextShimmer, type TextShimmerProps } from "./TextShimmer";
 export {
   createCadenceGate,
   hydrateMotionPreference,

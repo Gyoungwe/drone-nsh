@@ -1,7 +1,7 @@
 import { cleanup, Clipboard, effect, signal, Text, untracked, View } from "nsh";
 import type { DroneClient } from "../client";
 import { language } from "../i18n";
-import { LabelTooltip, MetaTag, UiIcon, V2Button } from "../primitives";
+import { CopyActionButton, LabelTooltip, MetaTag, UiIcon, V2Button } from "../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 import type { ArtifactSiblingImage } from "./artifact-image-siblings";
 
@@ -36,23 +36,11 @@ export interface ArtifactPreviewHeaderBarProps {
  */
 export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
   const isZh = () => language() === "zh";
-  const pathCopied = signal(false);
-  const imageCopyState = signal<"idle" | "copied" | "error">("idle");
   const revealError = signal(false);
-  let pathCopiedTimer: ReturnType<typeof setTimeout> | null = null;
-  let imageCopyTimer: ReturnType<typeof setTimeout> | null = null;
   let revealErrorTimer: ReturnType<typeof setTimeout> | null = null;
   let actionSeq = 0;
 
   const clearFeedbackTimers = () => {
-    if (pathCopiedTimer !== null) {
-      clearTimeout(pathCopiedTimer);
-      pathCopiedTimer = null;
-    }
-    if (imageCopyTimer !== null) {
-      clearTimeout(imageCopyTimer);
-      imageCopyTimer = null;
-    }
     if (revealErrorTimer !== null) {
       clearTimeout(revealErrorTimer);
       revealErrorTimer = null;
@@ -64,8 +52,6 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
     actionSeq += 1;
     clearFeedbackTimers();
     untracked(() => {
-      pathCopied.set(false);
-      imageCopyState.set("idle");
       revealError.set(false);
     });
     cleanup(() => {
@@ -84,22 +70,14 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
   const activeIdx = () => props.activeSiblingIndex ?? -1;
   const showImageNav = () => props.isImage && siblingCount() > 1 && activeIdx() >= 0;
 
-  const handleCopyPath = () => {
-    if (!props.path) return;
-    const seq = actionSeq;
-    void Clipboard.writeText(props.path)
-      .then((res) => {
-        if (seq !== actionSeq) return;
-        if (res === "written" || res === undefined) {
-          pathCopied.set(true);
-          if (pathCopiedTimer !== null) clearTimeout(pathCopiedTimer);
-          pathCopiedTimer = setTimeout(() => {
-            pathCopiedTimer = null;
-            if (seq === actionSeq) pathCopied.set(false);
-          }, 1600);
-        }
-      })
-      .catch(() => {});
+  const handleCopyPath = async (): Promise<boolean> => {
+    if (!props.path) return false;
+    try {
+      const res = await Clipboard.writeText(props.path);
+      return res === "written" || res === undefined;
+    } catch {
+      return false;
+    }
   };
 
   const handleRevealInFolder = () => {
@@ -118,39 +96,15 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
     });
   };
 
-  const handleCopyImage = () => {
+  const handleCopyImage = async (): Promise<boolean> => {
     const fn = props.client?.workspace?.copyImage;
-    const seq = actionSeq;
-    const scheduleReset = (ms: number) => {
-      if (imageCopyTimer !== null) clearTimeout(imageCopyTimer);
-      imageCopyTimer = setTimeout(() => {
-        imageCopyTimer = null;
-        if (seq === actionSeq) imageCopyState.set("idle");
-      }, ms);
-    };
-    if (!props.path || typeof fn !== "function") {
-      imageCopyState.set("error");
-      scheduleReset(2000);
-      return;
+    if (!props.path || typeof fn !== "function") return false;
+    try {
+      const res = await fn({ path: props.path, cwd: props.projectCwd });
+      return res?.ok !== false;
+    } catch {
+      return false;
     }
-    void fn({ path: props.path, cwd: props.projectCwd })
-      .then((res) => {
-        if (seq !== actionSeq) return;
-        imageCopyState.set(res?.ok === false ? "error" : "copied");
-        scheduleReset(1800);
-      })
-      .catch(() => {
-        if (seq !== actionSeq) return;
-        imageCopyState.set("error");
-        scheduleReset(2000);
-      });
-  };
-
-  const copyImageLabel = () => {
-    const st = imageCopyState();
-    if (st === "copied") return isZh() ? "已复制图片" : "Image Copied";
-    if (st === "error") return isZh() ? "复制失败" : "Copy Failed";
-    return isZh() ? "复制图片" : "Copy Image";
   };
 
   return (
@@ -226,14 +180,17 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
 
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
           <If when={props.isImage && Boolean(props.path)}>
-            <V2Button
+            <CopyActionButton
               testID="artifact-preview-copy-image"
               variant="secondary"
               size="xs"
-              onPress={handleCopyImage}
-            >
-              {copyImageLabel()}
-            </V2Button>
+              resetKey={props.path}
+              label={isZh() ? "复制图片" : "Copy Image"}
+              copiedLabel={isZh() ? "已复制图片" : "Image Copied"}
+              errorLabel={isZh() ? "复制失败" : "Copy Failed"}
+              accessibilityLabel={isZh() ? "复制图片" : "Copy Image"}
+              onCopy={handleCopyImage}
+            />
           </If>
           <If when={Boolean(props.commentButtonLabel && props.onAddComment)}>
             <V2Button
@@ -256,14 +213,17 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
             </V2Button>
           </If>
           <If when={Boolean(props.canCopyText && props.onCopyText)}>
-            <V2Button
+            <CopyActionButton
               testID="artifact-preview-copy"
               variant="ghost"
               size="xs"
-              onPress={() => props.onCopyText?.()}
-            >
-              {props.copiedText ? (isZh() ? "已复制" : "Copied") : (isZh() ? "复制" : "Copy")}
-            </V2Button>
+              resetKey={props.path}
+              copied={props.copiedText}
+              label={isZh() ? "复制" : "Copy"}
+              copiedLabel={isZh() ? "已复制" : "Copied"}
+              accessibilityLabel={isZh() ? "复制内容" : "Copy content"}
+              onCopy={() => props.onCopyText?.()}
+            />
           </If>
           <If when={Boolean(props.path && props.onOpenExternal)}>
             <V2Button
@@ -309,22 +269,17 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
           >
             {props.path}
           </Text>
-          <V2Button
+          <CopyActionButton
             testID="artifact-preview-copy-path"
             variant="ghost"
             size="xs"
             iconOnly
-            accessibilityLabel={pathCopied() ? (isZh() ? "已复制" : "Copied") : (isZh() ? "复制路径" : "Copy path")}
-            tooltip={<LabelTooltip label={pathCopied() ? (isZh() ? "已复制" : "Copied") : (isZh() ? "复制路径" : "Copy path")} />}
-            onPress={handleCopyPath}
-          >
-            <UiIcon
-              name={pathCopied() ? "check" : "copy"}
-              size={13}
-              color={pathCopied() ? palette().ok : palette().inkMuted}
-              strokeWidth={1.7}
-            />
-          </V2Button>
+            resetKey={props.path}
+            accessibilityLabel={isZh() ? "复制路径" : "Copy path"}
+            copiedAccessibilityLabel={isZh() ? "已复制" : "Copied"}
+            tooltip={<LabelTooltip label={isZh() ? "复制路径" : "Copy path"} />}
+            onCopy={handleCopyPath}
+          />
           <V2Button
             testID="artifact-preview-reveal-folder"
             variant="ghost"

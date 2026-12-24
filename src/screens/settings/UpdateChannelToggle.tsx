@@ -8,8 +8,8 @@ import type {
   UpdateProgressEvent,
   UpdateStatusSnapshot,
 } from "../../client";
-import { HorizonStreamBar } from "../../motion";
-import { Fold, Segmented, StatusChip } from "../../primitives";
+import { HorizonStreamBar, TextShimmer } from "../../motion";
+import { Fold, SlidingTabBar, SlidingTabPanel, StatusChip } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { clampPct, formatBytes } from "./helpers";
 import { SettingsMetaLine, settingsInsetStyle } from "./SettingsSectionCard";
@@ -63,23 +63,23 @@ export function UpdateChannelToggle(props: UpdateChannelToggleProps) {
         <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().inkMuted }}>
           {props.isZh ? "更新方式" : "Update Channel"}
         </Text>
-        <Segmented<UpdateChannel>
+        <SlidingTabBar<UpdateChannel>
           testID="updates-channel-segmented"
           size="sm"
-          label={props.isZh ? "更新方式" : "Update Channel"}
+          ariaLabel={props.isZh ? "更新方式" : "Update Channel"}
           value={props.channel}
           onChange={(next) => {
             if (!props.disabled && next !== props.channel) props.onChange(next);
           }}
-          options={[
+          tabs={[
             {
-              value: "stable",
+              id: "stable",
               label: props.isZh ? "发版更新（稳定版）" : "Release (Stable)",
               disabled: props.disabled,
               testID: "updates-channel-stable",
             },
             {
-              value: "rolling",
+              id: "rolling",
               label: props.isZh ? "热更新（实时最新）" : "Hot Updates (Live)",
               disabled: props.disabled,
               testID: "updates-channel-rolling",
@@ -87,12 +87,14 @@ export function UpdateChannelToggle(props: UpdateChannelToggleProps) {
           ]}
         />
       </View>
-      <Text
-        testID="updates-channel-hint"
-        style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, lineHeight: 18 }}
-      >
-        {getChannelDescription(props.channel, props.isZh)}
-      </Text>
+      <SlidingTabPanel tabKey={props.channel}>
+        <Text
+          testID="updates-channel-hint"
+          style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle, lineHeight: 18 }}
+        >
+          {getChannelDescription(props.channel, props.isZh)}
+        </Text>
+      </SlidingTabPanel>
     </View>
   );
 }
@@ -204,9 +206,12 @@ export function UpdateProgressRow(props: UpdateProgressRowProps) {
         />
         <If when={Boolean(progressMessage())}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}>
-              {progressMessage()!}
-            </Text>
+            <TextShimmer
+              active={true}
+              text={progressMessage()!}
+              style={{ flex: 1, minWidth: 0 }}
+              textStyle={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}
+            />
             <If when={props.progress !== null}>
               <Text
                 style={{

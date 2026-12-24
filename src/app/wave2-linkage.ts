@@ -117,7 +117,6 @@ export function createWave2Linkage(deps: Wave2LinkageDeps) {
         title: opts.toastTitle,
         description: opts.toastDescription,
         tone: "success",
-        durationMs: 2800,
         action: deps.route() !== "conversation" && deps.activeSessionId()
           ? { label: isZh() ? "查看对话" : "View Chat", onPress: () => deps.setRoute("conversation") }
           : undefined,

@@ -227,7 +227,6 @@ export function CommandPalette(props: CommandPaletteProps) {
             title: isZh() ? `已引用 @${target.label}` : `Cited @${target.label}`,
             description: isZh() ? "已插入当前科研对话上下文。" : "Inserted into current conversation.",
             tone: "success",
-            durationMs: 2600,
           });
         },
         "alt+enter": () => {
@@ -238,7 +237,7 @@ export function CommandPalette(props: CommandPaletteProps) {
           droneToast.push({
             title: isZh() ? `已在右侧分屏打开「${target.label}」` : `Opened "${target.label}" in right split`,
             tone: "info",
-            durationMs: 2400,
+            kind: "confirm",
           });
         },
       },
