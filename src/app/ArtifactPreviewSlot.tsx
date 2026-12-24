@@ -2,7 +2,7 @@ import { Clipboard, effect, Scroll, signal, Text, View, windowSize } from "nsh";
 import { TextView, type TextViewRef } from "nsh/base";
 import type { ArtifactComment, ArtifactCommentAnchor, DroneClient } from "../client";
 import { language } from "../i18n";
-import { MetaTag, V2Button } from "../primitives";
+import { V2Button } from "../primitives";
 import { openLocalAttachment } from "../screens/conversation/files";
 import { LazyArtifactWebView } from "../screens/literature/LazyArtifactWebView";
 import { openSafePreviewLink, sanitizeBotDocPreviewMarkdown } from "../screens/ops/doc-preview";
@@ -24,7 +24,9 @@ import { buildHtmlPreviewDocument, detectArtifactFormat, formatJsonContent, pars
 import { ArtifactCodeEditor, detectCodeEditorLanguage } from "./ArtifactCodeEditor";
 import { ArtifactDataTablePreview, isTabDelimitedText } from "./ArtifactDataTablePreview";
 import { ArtifactImagePreview } from "./ArtifactImagePreview";
+import { createArtifactImageNavigation, type ArtifactSiblingImage } from "./artifact-image-siblings";
 import { ArtifactPdfPreview } from "./ArtifactPdfPreview";
+import { ArtifactPreviewHeaderBar } from "./ArtifactPreviewHeaderBar";
 import type { ArtifactPreviewState } from "./use-drone-app";
 
 export interface ArtifactPreviewSlotProps {
@@ -34,6 +36,8 @@ export interface ArtifactPreviewSlotProps {
   readonly onCiteSelection?: (markdown: string) => void;
   readonly onSubmitComments?: (items: readonly ArtifactComment[]) => void;
   readonly onStageComments?: (items: readonly ArtifactComment[]) => void;
+  readonly onNavigateArtifact?: (next: { readonly path: string; readonly title: string }) => void;
+  readonly siblingImages?: readonly ArtifactSiblingImage[];
   readonly client?: DroneClient;
   readonly projectCwd?: string;
   readonly sessionId?: string | null;
@@ -56,6 +60,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const activeMatchIndex = signal<number | null>(null);
   const activeCodeLine = signal<number | null>(null);
   const lastTableSelection = signal<string>("");
+  const imageDimensions = signal<{ width: number; height: number } | null>(null);
   let textViewRef: TextViewRef | undefined;
   let lastJumpSeq = 0;
 
@@ -65,6 +70,16 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const effectiveCwd = () => props.projectCwd ?? activeCommentsRuntime().projectCwd;
   const effectiveSessionId = () => props.sessionId ?? activeCommentsRuntime().sessionId;
   const relativePath = () => resolveRelativeArtifactPath(effectiveCwd(), props.artifact.path || props.artifact.title);
+
+  const imageNav = createArtifactImageNavigation({
+    getPath: () => props.artifact.path || "",
+    isImage: () => fmt().kind === "image",
+    getExplicitSiblings: () => props.siblingImages,
+    getClient: effectiveClient,
+    getSessionId: effectiveSessionId,
+    getCwd: effectiveCwd,
+    onNavigate: (next) => props.onNavigateArtifact?.(next),
+  });
 
   const commentsStore = createArtifactCommentsStore({
     client: effectiveClient,
@@ -86,6 +101,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
     activeMatchIndex.set(null);
     activeCodeLine.set(null);
     lastTableSelection.set("");
+    imageDimensions.set(null);
     void commentsStore.load(true);
   });
 
@@ -195,43 +211,27 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const showSourceView = () =>
     isContentReady() && !fmt().skipTextRead && ((fmt().kind === "text" && !isCodeEditable() && !isTabularData()) || viewMode() === "source");
 
+  const commentAction = () => {
+    if (!isContentReady()) return null;
+    if (fmt().kind === "pdf") return { testID: "artifact-comment-add-page-btn", label: isZh() ? `+ 按页批注 (P${pdfPage()})` : `+ Comment Page ${pdfPage()}`, onPress: () => pendingAnchor.set({ kind: "page", page: pdfPage() }) };
+    if (fmt().kind === "image") return { testID: "artifact-comment-add-image-btn", label: isZh() ? "+ 整图批注" : "+ Comment Image", onPress: () => pendingAnchor.set({ kind: "image" }) };
+    if (isTabularData()) return { testID: "artifact-comment-add-table-btn", label: isZh() ? "+ 批注选中行" : "+ Comment Rows", onPress: () => pendingAnchor.set({ kind: "table_row", exact: lastTableSelection().trim() || undefined }) };
+    return null;
+  };
+
   return (
     <View testID="artifact-preview-slot" style={{ width: "100%", gap: 8 }}>
-      <View testID="artifact-preview-toolbar" style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 6, paddingBottom: 2 }}>
-        <MetaTag tone="accent" testID="artifact-preview-format-badge">{badgeText()}</MetaTag>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
-          <If when={isContentReady() && fmt().kind === "pdf"}>
-            <V2Button testID="artifact-comment-add-page-btn" variant="secondary" size="xs" onPress={() => pendingAnchor.set({ kind: "page", page: pdfPage() })}>
-              {isZh() ? `+ 按页批注 (P${pdfPage()})` : `+ Comment Page ${pdfPage()}`}
-            </V2Button>
-          </If>
-          <If when={isContentReady() && fmt().kind === "image"}>
-            <V2Button testID="artifact-comment-add-image-btn" variant="secondary" size="xs" onPress={() => pendingAnchor.set({ kind: "image" })}>
-              {isZh() ? "+ 整图批注" : "+ Comment Image"}
-            </V2Button>
-          </If>
-          <If when={isContentReady() && isTabularData()}>
-            <V2Button testID="artifact-comment-add-table-btn" variant="secondary" size="xs" onPress={() => pendingAnchor.set({ kind: "table_row", exact: lastTableSelection().trim() || undefined })}>
-              {isZh() ? "+ 批注选中行" : "+ Comment Rows"}
-            </V2Button>
-          </If>
-          <If when={fmt().supportsSourceToggle && isContentReady()}>
-            <V2Button testID="artifact-preview-mode-toggle" variant="ghost" size="xs" onPress={() => viewMode.set(viewMode() === "rendered" ? "source" : "rendered")}>
-              {viewMode() === "rendered" ? (isZh() ? "源码" : "Source") : (isZh() ? "渲染" : "Rendered")}
-            </V2Button>
-          </If>
-          <If when={canCopyText()}>
-            <V2Button testID="artifact-preview-copy" variant="ghost" size="xs" onPress={handleCopy}>
-              {copied() ? (isZh() ? "已复制" : "Copied") : (isZh() ? "复制" : "Copy")}
-            </V2Button>
-          </If>
-          <If when={Boolean(props.artifact.path)}>
-            <V2Button testID="artifact-preview-open-external" variant="secondary" size="xs" onPress={handleOpenExternal}>
-              {isZh() ? "系统打开" : "Open"}
-            </V2Button>
-          </If>
-        </View>
-      </View>
+      <ArtifactPreviewHeaderBar
+        path={props.artifact.path} formatLabel={fmt().kind === "image" ? (fmt().ext || "IMG").toUpperCase() : badgeText()}
+        isImage={fmt().kind === "image"} dimensions={imageDimensions()}
+        siblings={imageNav.siblings()} activeSiblingIndex={imageNav.activeIndex()} onStepSibling={imageNav.step}
+        client={effectiveClient()} projectCwd={effectiveCwd()}
+        canCopyText={canCopyText()} copiedText={copied()} onCopyText={handleCopy}
+        supportsSourceToggle={fmt().supportsSourceToggle && isContentReady()} viewMode={viewMode()}
+        onToggleViewMode={() => viewMode.set(viewMode() === "rendered" ? "source" : "rendered")}
+        onOpenExternal={props.artifact.path ? handleOpenExternal : undefined}
+        commentButtonLabel={commentAction()?.label} commentButtonTestID={commentAction()?.testID} onAddComment={commentAction()?.onPress}
+      />
 
       <If when={Boolean(props.artifact.loading)}>
         <View style={{ borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surfaceSubtle, padding: 12 }}>
@@ -331,7 +331,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
       </If>
 
       <If when={isContentReady() && fmt().kind === "image"}>
-        <ArtifactImagePreview path={props.artifact.path} title={props.artifact.title} maxHeight={previewMaxHeight()} onOpenExternal={props.artifact.path ? handleOpenExternal : undefined} />
+        <ArtifactImagePreview path={props.artifact.path} title={props.artifact.title} maxHeight={previewMaxHeight()} onOpenExternal={props.artifact.path ? handleOpenExternal : undefined} onDimensionsChange={(dims) => imageDimensions.set(dims)} />
       </If>
 
       <If when={isContentReady() && fmt().kind === "pdf"}>

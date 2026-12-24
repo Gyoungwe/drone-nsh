@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { cleanup, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { motionTransition } from "../../motion";
 import { LabelTooltip, UiIcon, type UiIconName } from "../../primitives";
@@ -9,6 +9,10 @@ import {
   splitDefaultProjectPrefix,
   type PaneTabVariant,
 } from "./dock-tab-appearance";
+import { suppressSessionDrag } from "./session-split-drag";
+
+export const PANE_TAB_CLOSE_HIT_SLOP = { top: 5, bottom: 5, left: 4, right: 4 } as const;
+export const PANE_TAB_SELECTED_CLOSE_OPACITY = 0.55;
 
 export interface PaneTabCapsuleProps {
   readonly label: string;
@@ -48,6 +52,17 @@ export interface PaneTabCapsuleProps {
 export function PaneTabCapsule(props: PaneTabCapsuleProps) {
   const hovered = signal(false);
   const closeFocused = signal(false);
+  let localDragSuppressed = false;
+  const setLocalDragSuppressed = (active: boolean) => {
+    localDragSuppressed = active;
+    suppressSessionDrag(active);
+  };
+  cleanup(() => {
+    if (localDragSuppressed) {
+      localDragSuppressed = false;
+      suppressSessionDrag(false);
+    }
+  });
   const variant = (): PaneTabVariant => props.variant ?? "capsule";
   const isDock = () => variant() !== "capsule";
   const showClose = () => props.closable && (hovered() || closeFocused());
@@ -149,27 +164,41 @@ export function PaneTabCapsule(props: PaneTabCapsuleProps) {
           </Button>
         </If>
         <If when={props.closable}>
-          <Button
-            testID={props.closeTestID}
-            accessibilityLabel={props.closeLabel}
-            onPress={() => props.onClose?.()}
-            onFocusIn={() => closeFocused.set(true)}
-            onFocusOut={() => closeFocused.set(false)}
-            focusVisibleStyle={focusRingStyle({ offset: 1 })}
-            style={{
-              width: DOCK_TAB_CLOSE_SLOT_WIDTH,
-              height: DOCK_TAB_CLOSE_SLOT_WIDTH,
-              borderRadius: RADIUS.tag,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: "transparent",
-              opacity: showClose() ? 1 : 0,
-              ...motionTransition("opacity", "micro"),
-            }}
-            hoverStyle={{ backgroundColor: isDock() ? palette().paperTint : palette().surfaceHover }}
+          <View
+            desktop={{ windowDrag: false }}
+            onPanStart={() => setLocalDragSuppressed(true)}
+            onPanEnd={() => setLocalDragSuppressed(false)}
+            style={{ flexShrink: 0 }}
           >
-            <UiIcon name="x" size={11} color={dockSpec()?.closeInkColor ?? palette().inkSubtle} strokeWidth={1.8} />
-          </Button>
+            <Button
+              testID={props.closeTestID}
+              accessibilityLabel={props.closeLabel}
+              desktop={{ windowDrag: false }}
+              hitSlop={PANE_TAB_CLOSE_HIT_SLOP}
+              onPressDown={() => setLocalDragSuppressed(true)}
+              onPressUp={() => setLocalDragSuppressed(false)}
+              onPress={() => {
+                setLocalDragSuppressed(false);
+                props.onClose?.();
+              }}
+              onFocusIn={() => closeFocused.set(true)}
+              onFocusOut={() => closeFocused.set(false)}
+              focusVisibleStyle={focusRingStyle({ offset: 1 })}
+              style={{
+                width: DOCK_TAB_CLOSE_SLOT_WIDTH,
+                height: DOCK_TAB_CLOSE_SLOT_WIDTH,
+                borderRadius: RADIUS.tag,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: "transparent",
+                opacity: showClose() ? 1 : props.selected ? PANE_TAB_SELECTED_CLOSE_OPACITY : 0,
+                ...motionTransition("opacity", "micro"),
+              }}
+              hoverStyle={{ backgroundColor: isDock() ? palette().paperTint : palette().surfaceHover }}
+            >
+              <UiIcon name="x" size={11} color={dockSpec()?.closeInkColor ?? palette().inkSubtle} strokeWidth={1.8} />
+            </Button>
+          </View>
         </If>
       </View>
     </View>

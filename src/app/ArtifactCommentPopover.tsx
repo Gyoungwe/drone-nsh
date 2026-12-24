@@ -2,7 +2,7 @@ import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ArtifactComment, ArtifactCommentAnchor } from "../client";
 import { language } from "../i18n";
-import { fieldStyle, MetaTag, StatusChip, V2Button } from "../primitives";
+import { CloseButton, fieldStyle, MetaTag, StatusChip, V2Button } from "../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 import { formatAnchorLabel } from "./artifact-comments-store";
 
@@ -48,7 +48,7 @@ export function ArtifactCommentSelectionBar(props: ArtifactCommentSelectionBarPr
           >
             {zh() ? "+ 批注" : "+ Comment"}
           </V2Button>
-          <V2Button testID="artifact-selection-dismiss-btn" variant="ghost" size="xs" accessibilityLabel={zh() ? "关闭" : "Dismiss"} onPress={props.onDismiss}>×</V2Button>
+          <CloseButton testID="artifact-selection-dismiss-btn" accessibilityLabel={zh() ? "关闭" : "Dismiss"} onPress={props.onDismiss} />
         </View>
       </View>
     </If>

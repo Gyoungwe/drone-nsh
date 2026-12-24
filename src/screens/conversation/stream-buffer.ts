@@ -9,7 +9,7 @@
  *   (triggered before tool/error/cancel events) flush buffered text immediately without loss.
  */
 
-import type { DeliveredArtifact } from "../../client/protocol.generated";
+import type { ChatInlineImage, DeliveredArtifact } from "../../client/protocol.generated";
 
 export interface StreamDeltaInput {
   readonly sessionId: string;
@@ -18,6 +18,7 @@ export interface StreamDeltaInput {
   readonly done?: boolean;
   readonly todos?: readonly unknown[];
   readonly deliverables?: readonly DeliveredArtifact[];
+  readonly images?: readonly ChatInlineImage[];
 }
 
 export interface FlushedStreamBatch {
@@ -28,6 +29,7 @@ export interface FlushedStreamBatch {
   readonly chunkCount: number;
   readonly flushedAt: number;
   readonly deliverables?: readonly DeliveredArtifact[];
+  readonly images?: readonly ChatInlineImage[];
 }
 
 export interface StreamBatcherMetrics {
@@ -56,6 +58,7 @@ interface PendingEntry {
   readonly messageId: string;
   readonly chunks: string[];
   deliverables?: DeliveredArtifact[];
+  images?: ChatInlineImage[];
   size: number;
   chunkCount: number;
   done: boolean;
@@ -109,8 +112,10 @@ export class StreamDeltaBatcher {
     const key = makeKey(input.sessionId, input.messageId);
     const hasText = input.delta.length > 0;
     const hasDeliverables = Boolean(input.deliverables?.length);
+    const hasImages = Boolean(input.images?.length);
     const isLeadingText = this.adaptive && hasText && key !== this.activeTextKey;
-    const hasBarrier = Boolean(input.todos) || hasDeliverables || (this.pending.size > 0 && !this.pending.has(key));
+    const hasBarrier =
+      Boolean(input.todos) || hasDeliverables || hasImages || (this.pending.size > 0 && !this.pending.has(key));
 
     if (hasBarrier) {
       this.flushNow();
@@ -150,6 +155,12 @@ export class StreamDeltaBatcher {
         ? [...entry.deliverables, ...input.deliverables]
         : [...input.deliverables];
     }
+    if (hasImages && input.images) {
+      const byPath = new Map<string, ChatInlineImage>();
+      for (const img of entry.images ?? []) byPath.set(img.path, img);
+      for (const img of input.images) byPath.set(img.path, img);
+      entry.images = [...byPath.values()];
+    }
     if (input.done) {
       entry.done = true;
     }
@@ -158,6 +169,7 @@ export class StreamDeltaBatcher {
       isLeadingText ||
       Boolean(input.todos) ||
       hasDeliverables ||
+      hasImages ||
       entry.size >= this.maxBatchBytes ||
       entry.done ||
       this.flushIntervalMs === 0
@@ -259,6 +271,7 @@ export class StreamDeltaBatcher {
       chunkCount,
       flushedAt: this.now(),
       ...(entry.deliverables?.length ? { deliverables: entry.deliverables } : {}),
+      ...(entry.images?.length ? { images: entry.images } : {}),
     });
   }
 }

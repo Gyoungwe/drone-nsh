@@ -1,12 +1,13 @@
-import type { ViewRef } from "nsh";
+import type { Edges, ViewProps, ViewRef } from "nsh";
 import { BusySpinner, BUSY_DELAY_MS } from "../motion/BusySpinner";
-import { cleanup, effect, signal, Text, type JSX, type ViewStyle } from "nsh";
+import { cleanup, effect, platform, signal, Text, type JSX, type ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { motionTransition } from "../motion";
 import { focusRingStyle, palette, RADIUS, scaledFontSize, TYPOGRAPHY } from "../theme";
 
 export type V2ButtonVariant = "primary" | "secondary" | "ghost" | "destructive" | "link";
 export type V2ButtonSize = "xs" | "sm" | "md" | "touch";
+export type V2ButtonHitSlop = number | Partial<Edges>;
 
 export interface V2ButtonProps {
   variant?: V2ButtonVariant;
@@ -17,6 +18,11 @@ export interface V2ButtonProps {
   iconOnly?: boolean;
   height?: number;
   maxWidth?: number;
+  /** Explicit hit-area expansion; overrides default desktop hitSlop and touchSlop. */
+  hitSlop?: V2ButtonHitSlop;
+  /** Desktop window chrome flags (e.g. `{ windowDrag: false }` for titlebar controls). */
+  desktop?: ViewProps["desktop"];
+  tooltip?: JSX.Element;
   /** Pads the hit area vertically to the 44pt touch minimum without changing layout (mobile dense headers). */
   touchSlop?: boolean;
   accessibilityLabel?: string;
@@ -33,9 +39,44 @@ const SIZE_METRICS: Record<V2ButtonSize, { minHeight: number; px: number; fontSi
   touch: { minHeight: TYPOGRAPHY.touchMinHeight, px: 16, fontSize: 14 },
 };
 
+const ICON_ONLY_MIN_TARGET = 28;
+export const DESKTOP_COMPACT_HIT_SLOP = 4;
+
+export function isDesktopButtonPlatform(os: string | undefined = platform?.os): boolean {
+  return os === "macos" || os === "windows" || os === "linux";
+}
+
 function touchSlopFor(height: number): { top: number; bottom: number } | undefined {
   const pad = Math.ceil((TYPOGRAPHY.touchMinHeight - height) / 2);
   return pad > 0 ? { top: pad, bottom: pad } : undefined;
+}
+
+export function resolveV2ButtonMinHeight(
+  size: V2ButtonSize,
+  iconOnly?: boolean,
+  height?: number,
+): number {
+  if (height !== undefined) return height;
+  const base = SIZE_METRICS[size].minHeight;
+  return iconOnly ? Math.max(ICON_ONLY_MIN_TARGET, base) : base;
+}
+
+export function resolveV2ButtonHitSlop(input: {
+  readonly size: V2ButtonSize;
+  readonly iconOnly?: boolean;
+  readonly height?: number;
+  readonly hitSlop?: V2ButtonHitSlop;
+  readonly touchSlop?: boolean;
+  readonly isDesktop?: boolean;
+}): V2ButtonHitSlop | undefined {
+  if (input.hitSlop !== undefined) return input.hitSlop;
+  const minH = resolveV2ButtonMinHeight(input.size, input.iconOnly, input.height);
+  if (input.touchSlop) return touchSlopFor(minH);
+  const desktop = input.isDesktop ?? isDesktopButtonPlatform();
+  if (desktop && (input.size === "xs" || input.iconOnly)) {
+    return DESKTOP_COMPACT_HIT_SLOP;
+  }
+  return undefined;
 }
 
 /**
@@ -70,13 +111,15 @@ export function V2Button(props: V2ButtonProps) {
   const containerStyle = (): ViewStyle => {
     const p = palette();
     const locked = props.busy && idleWidth !== undefined;
+    const minH = resolveV2ButtonMinHeight(size, props.iconOnly, props.height);
     const base: ViewStyle = {
-      minHeight: props.height ?? metrics.minHeight,
+      minHeight: minH,
+      minWidth: props.iconOnly ? minH : undefined,
       height: props.height,
       maxWidth: props.maxWidth,
       width: locked ? (spinning() ? Math.max(idleWidth!, 16) : idleWidth) : undefined,
       paddingHorizontal:
-        spinning() && locked ? 0 : props.iconOnly ? Math.round(metrics.px * 0.65) : metrics.px,
+        spinning() && locked ? 0 : props.iconOnly ? Math.round(metrics.px * 0.5) : metrics.px,
       borderRadius: RADIUS.control,
       flexDirection: "row",
       alignItems: "center",
@@ -150,7 +193,15 @@ export function V2Button(props: V2ButtonProps) {
       onLayout={(e) => {
         if (!props.busy && e.bounds.size.width > 0) idleWidth = e.bounds.size.width;
       }}
-      hitSlop={props.touchSlop ? touchSlopFor(props.height ?? metrics.minHeight) : undefined}
+      desktop={props.desktop}
+      tooltip={props.tooltip}
+      hitSlop={resolveV2ButtonHitSlop({
+        size,
+        iconOnly: props.iconOnly,
+        height: props.height,
+        hitSlop: props.hitSlop,
+        touchSlop: props.touchSlop,
+      })}
       onPress={
         props.onPress
           ? () => {

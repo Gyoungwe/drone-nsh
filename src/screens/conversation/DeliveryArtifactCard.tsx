@@ -1,10 +1,16 @@
 import { Clipboard, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import type { DroneClient } from "../../client";
 import type { DeliverableKind } from "../../client/protocol.generated";
 import { language } from "../../i18n";
 import { ContextMenu, UiIcon, type ContextMenuItemSpec } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY, type SemanticChipTone } from "../../theme";
 import { openLocalAttachment } from "./files";
+import {
+  deliverableToInlineImage,
+  InlineImageGallery,
+  isDeliverableImageArtifact,
+} from "./InlineImageGallery";
 import {
   beautifyDeliverableTitle,
   DEFAULT_VISIBLE_DELIVERABLES,
@@ -106,6 +112,8 @@ export function formatDeliverableSubtitle(item: DeliveryArtifactItem, zh: boolea
 export interface DeliveryArtifactCardProps {
   readonly artifacts: readonly DeliveryArtifactItem[];
   readonly messageId: string;
+  readonly client?: DroneClient;
+  readonly cwd?: string;
   /** Maximum cards displayed before collapsing into an expand row (default 3). */
   readonly maxVisible?: number;
   /** Set false to always show all cards without the overflow toggle. */
@@ -122,6 +130,8 @@ export function DeliveryArtifactCard(props: DeliveryArtifactCardProps) {
   const zh = () => language() === "zh";
   const maxVisible = () => props.maxVisible ?? DEFAULT_VISIBLE_DELIVERABLES;
   const isExpanded = () => Boolean(expandedMap()[props.messageId]);
+  const imageArtifacts = () => props.artifacts.filter((a) => isDeliverableImageArtifact(a));
+  const galleryImages = () => imageArtifacts().map((a) => deliverableToInlineImage(a));
   const hasOverflow = () => props.collapsible !== false && props.artifacts.length > maxVisible();
   const visibleArtifacts = () =>
     hasOverflow() && !isExpanded() ? props.artifacts.slice(0, maxVisible()) : props.artifacts;
@@ -167,6 +177,18 @@ export function DeliveryArtifactCard(props: DeliveryArtifactCardProps) {
         testID={`delivery-artifacts-${props.messageId}`}
         style={{ gap: 6, paddingTop: 4 }}
       >
+        <If when={galleryImages().length > 0}>
+          <InlineImageGallery
+            testID={`delivery-image-gallery-${props.messageId}`}
+            images={galleryImages()}
+            client={props.client}
+            cwd={props.cwd}
+            onOpenFile={(path) => {
+              const matched = imageArtifacts().find((a) => a.resolvedPath === path || a.path === path);
+              if (matched) props.onOpenArtifact?.(matched, "preview");
+            }}
+          />
+        </If>
         <Each of={visibleArtifacts()} key={(item) => item.id}>
           {(item) => {
             const cKind = () => resolveCanonicalKind(item());

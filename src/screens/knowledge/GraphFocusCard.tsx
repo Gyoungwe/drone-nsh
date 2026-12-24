@@ -1,7 +1,6 @@
 import { effect, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import { RevealCard } from "../../motion";
-import { MetaTag, V2Button } from "../../primitives";
+import { CloseButton, MetaTag, V2Button } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import {
   healthRoleLabel,
@@ -86,9 +85,7 @@ export function GraphFocusCard(props: GraphFocusCardProps) {
                 {roleText()}
               </Text>
             </View>
-            <Button testID="knowledge-graph-detail-close" onPress={props.onDismiss} style={{ paddingHorizontal: 4 }}>
-              <Text style={{ fontSize: 13, color: palette().inkSubtle }}>×</Text>
-            </Button>
+            <CloseButton testID="knowledge-graph-detail-close" accessibilityLabel={props.isZh ? "关闭详情" : "Close details"} onPress={props.onDismiss} />
           </View>
 
           <Text style={{ fontSize: 13, fontWeight: "600", color: palette().ink, numberOfLines: 2 }}>

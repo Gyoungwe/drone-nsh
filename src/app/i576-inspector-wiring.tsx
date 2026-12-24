@@ -96,6 +96,7 @@ export function renderWiredArtifactPreviewSlot(opts: {
     <ArtifactPreviewSlot
       artifact={artifact}
       onClose={app.closeArtifactPreview}
+      onNavigateArtifact={(next) => app.openFilePreview({ name: next.title, path: next.path, kind: "file" })}
       client={app.client()}
       projectCwd={app.activeCwd()}
       sessionId={sessionId}

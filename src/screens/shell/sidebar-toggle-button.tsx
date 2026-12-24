@@ -8,12 +8,13 @@ import { shellStr } from "./strings";
 /** The `[◧]` sidebar toggle; exactly one is mounted at a time (sidebar header, or top-left Dock tab bar when collapsed). */
 export function SidebarToggleButton(props: { readonly open: boolean; readonly onPress: () => void }) {
   return (
-    <View desktop={{ windowDrag: false }}>
+    <View desktop={{ windowDrag: false }} style={{ padding: 4 }}>
       <V2Button
         testID="topbar-toggle-sidebar"
         variant="ghost"
         size="xs"
         iconOnly={true}
+        desktop={{ windowDrag: false }}
         selected={props.open}
         accessibilityLabel={shellStr("topbar.toggleSidebar")}
         onPress={props.onPress}
@@ -27,12 +28,13 @@ export function SidebarToggleButton(props: { readonly open: boolean; readonly on
 /** The `[◨]` right inspector toggle, mounted at the top-right Dock tab bar when visible. */
 export function InspectorToggleButton(props: { readonly open: boolean; readonly onPress: () => void }) {
   return (
-    <View desktop={{ windowDrag: false }}>
+    <View desktop={{ windowDrag: false }} style={{ padding: 4 }}>
       <V2Button
         testID="topbar-toggle-inspector"
         variant="ghost"
         size="xs"
         iconOnly={true}
+        desktop={{ windowDrag: false }}
         selected={props.open}
         accessibilityLabel={shellStr("topbar.toggleInspector")}
         onPress={props.onPress}
@@ -46,7 +48,7 @@ export function InspectorToggleButton(props: { readonly open: boolean; readonly 
 /** Brand + `[◧]` expand slot rendered at the top-left Dock pane tab bar when the sidebar is collapsed. */
 export function CollapsedSidebarSlot(props: { readonly onToggleSidebar: () => void }) {
   return (
-    <View testID="center-strip-sidebar-slot" style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
+    <View testID="center-strip-sidebar-slot" desktop={{ windowDrag: false }} style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0, paddingHorizontal: 4 }}>
       <Text testID="topbar-brand" style={{ fontFamily: "Georgia", fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
         {t("app.name")}
       </Text>

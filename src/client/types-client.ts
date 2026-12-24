@@ -133,6 +133,18 @@ export interface DroneClient {
     listFiles(cwd: string, subPath?: string): Promise<WorkspaceEntry[]>;
     searchFiles?(cwd: string, query: string, limit?: number): Promise<WorkspaceSearchFileEntry[]>;
     readFile(path: string): Promise<string>;
+    readImageThumbnail?(
+      input: import("./protocol.generated").WorkspaceReadImageThumbnailInput | string,
+      cwd?: string,
+    ): Promise<import("./protocol.generated").WorkspaceImageThumbnail>;
+    revealInFolder?(
+      input: import("./protocol.generated").WorkspacePathInput | string,
+      cwd?: string,
+    ): Promise<import("./protocol.generated").WorkspaceRevealResult>;
+    copyImage?(
+      input: import("./protocol.generated").WorkspacePathInput | string,
+      cwd?: string,
+    ): Promise<import("./protocol.generated").WorkspaceCopyImageResult>;
     writeFile(path: string, content: string): Promise<void>;
     diff(path: string, nextContent: string): Promise<FileDiffPreview>;
   };
