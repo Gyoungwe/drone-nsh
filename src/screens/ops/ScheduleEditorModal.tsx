@@ -12,6 +12,7 @@ import { pad2 } from "../../lib/format";
 import { EditorialModal, fieldStyle, FilterPillGroup, Segmented, Switch, V2Button } from "../../primitives";
 import { assistantInsect, assistantTheme, palette, type InsectId, TYPOGRAPHY } from "../../theme";
 import { formatLocalDateKey } from "./cn-holidays";
+import { formatScheduleUiError } from "./rsi-audit-helpers";
 import { formatHourMinute } from "./ScheduleCalendar";
 import { canonicalBotId, extractTimeFromRhythm, SCHEDULE_PRESETS, validateRhythmInput } from "./schedule-format";
 import { opsT } from "./strings";
@@ -182,7 +183,7 @@ export function ScheduleEditorModal(props: ScheduleEditorModalProps) {
       props.onClose();
     };
     void run()
-      .catch((err: unknown) => formError.set(err instanceof Error ? err.message : zh() ? "保存失败，请重试。" : "Failed to save."))
+      .catch((err: unknown) => formError.set(formatScheduleUiError(err, "保存失败，请重试。", "Failed to save.")))
       .finally(() => saving.set(false));
   };
 
@@ -196,7 +197,7 @@ export function ScheduleEditorModal(props: ScheduleEditorModalProps) {
       props.onClose();
     };
     void run()
-      .catch((err: unknown) => formError.set(err instanceof Error ? err.message : zh() ? "删除失败，请重试。" : "Failed to delete."))
+      .catch((err: unknown) => formError.set(formatScheduleUiError(err, "删除失败，请重试。", "Failed to delete.")))
       .finally(() => saving.set(false));
   };
 

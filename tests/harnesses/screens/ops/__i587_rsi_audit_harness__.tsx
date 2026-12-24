@@ -47,7 +47,7 @@ function buildRichReport(runId: string): RsiAuditReport {
       },
       harnessPatch: {
         scope: "global",
-        baseHash: "sha256-base-v1",
+        baseHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         patch: { domainAliases: { analysis: ["deseq2", "scanpy"] } },
         unifiedDiff: [
           "--- a/harness/override.json",
@@ -73,7 +73,7 @@ function buildRichReport(runId: string): RsiAuditReport {
         slug: "deseq2-qc-check",
         description: "Verify sample metadata alignment and dispersion diagnostics before running DESeq2.",
         content: "# DESeq2 QC Check\n1. Check colData rownames match count matrix columns.\n2. Inspect PCA and Cook's distance.",
-        expectedSha256: "abc123def456",
+        expectedSha256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         targetLayer: "project",
         staticChecksPassed: true,
         replayVerified: true,
@@ -241,6 +241,7 @@ export function I587RsiAuditHarness() {
 
   const reports = new Map<string, RsiAuditReport>([
     ["rsi-run-20261223", buildRichReport("rsi-run-20261223")],
+    ["rsi-run-second", buildRichReport("rsi-run-second")],
     ["rsi-run-empty", buildEmptyWeekReport("rsi-run-empty")],
     ["rsi-run-nohash", buildMissingHashReport("rsi-run-nohash")],
   ]);

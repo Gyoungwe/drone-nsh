@@ -5,6 +5,7 @@ import {
   buildRsiApplyPayload,
   formatRsiActionError,
   formatRsiProposalError,
+  formatScheduleUiError,
   sanitizeScheduleSummary,
 } from "./rsi-audit-helpers";
 import { canonicalBotId, SCHEDULE_PRESETS, validateRhythmInput } from "./schedule-format";
@@ -28,7 +29,27 @@ describe("I587-D Periodic RSI Audit UI, TemplatesBar, Proposal Approval & Schedu
     expect(resolveInvokeTimeoutMs("rsi.runAuditNow")).toBe(210_000);
   });
 
-  test("rsi-audit-helpers enforces integrity hashes, blocks unsafe cards, and scrubs internal transport terms", () => {
+  test("rsi-audit-helpers enforces 64-hex hashes, strict fail-closed gates/laya schema, and scrubs secrets/BiDi/transport terms", () => {
+    const validSha = "a".repeat(64);
+    const validShaUpper = "B".repeat(64);
+    const passingGate = {
+      status: "passed" as const,
+      baselinePassed: 48,
+      baselineTotal: 48,
+      candidatePassed: 49,
+      candidateTotal: 49,
+      regressions: 0,
+      regressedCaseIds: [],
+      newFixes: 1,
+      fixedCaseIds: ["c1"],
+      promptCharDelta: 10,
+      maxAliasesInDomain: 5,
+      requiresLayaEval: false,
+      layaOnline: true,
+      evaluatedAt: "2026-12-23T21:00:00Z",
+      durationMs: 120,
+      reasons: [],
+    };
     const harnessNoHash: RsiProposalCard = {
       schema: "rsi-proposal-card/1",
       id: "p-h1",
@@ -38,23 +59,38 @@ describe("I587-D Periodic RSI Audit UI, TemplatesBar, Proposal Approval & Schedu
       status: "pending",
       checkedByDefault: false,
       evidence: [],
+      regressionGate: passingGate,
       harnessPatch: { scope: "global", baseHash: "   ", patch: {}, unifiedDiff: "" },
     };
+    // C1: blank & non-64-hex baseHash blocked
     const resNoBase = buildRsiApplyPayload("run-1", harnessNoHash, undefined, true);
     expect(resNoBase.ok).toBe(false);
     if (!resNoBase.ok) expect(resNoBase.error.conflict).toBe(true);
+    expect(
+      buildRsiApplyPayload("run-1", { ...harnessNoHash, harnessPatch: { scope: "global", baseHash: "not-a-64-hex-sha256", patch: {}, unifiedDiff: "" } }, undefined, true).ok,
+    ).toBe(false);
 
+    // C1: missing regressionGate or regressions > 0 blocked even with valid 64-hex baseHash
+    expect(
+      buildRsiApplyPayload("run-1", { ...harnessNoHash, regressionGate: undefined, harnessPatch: { scope: "global", baseHash: validSha, patch: {}, unifiedDiff: "" } }, undefined, true).ok,
+    ).toBe(false);
+    expect(
+      buildRsiApplyPayload("run-1", { ...harnessNoHash, regressionGate: { ...passingGate, regressions: 2 }, harnessPatch: { scope: "global", baseHash: validSha, patch: {}, unifiedDiff: "" } }, undefined, true).ok,
+    ).toBe(false);
+
+    // C1: valid 64-hex harness patch passes and normalizes digest to lowercase
     const harnessOk: RsiProposalCard = {
       ...harnessNoHash,
-      harnessPatch: { scope: "global", baseHash: "sha256-real-base", patch: {}, unifiedDiff: "" },
+      harnessPatch: { scope: "global", baseHash: validShaUpper, patch: {}, unifiedDiff: "" },
     };
     const resHarnessOk = buildRsiApplyPayload("run-1", harnessOk, "/proj", true);
     expect(resHarnessOk.ok).toBe(true);
     if (resHarnessOk.ok) {
-      expect(resHarnessOk.input.expectedSha256).toBe("sha256-real-base");
+      expect(resHarnessOk.input.expectedSha256).toBe("b".repeat(64));
       expect(resHarnessOk.input.projectCwd).toBe("/proj");
     }
 
+    // C1: skill_draft rejects empty/non-64-hex digest, staticChecksPassed !== true, reviewVerdict === "fail"
     const skillNoHash: RsiProposalCard = {
       schema: "rsi-proposal-card/1",
       id: "p-s1",
@@ -66,23 +102,64 @@ describe("I587-D Periodic RSI Audit UI, TemplatesBar, Proposal Approval & Schedu
       evidence: [],
       skillDraft: { slug: "qc", description: "desc", content: "# QC", expectedSha256: "", staticChecksPassed: true },
     };
-    const resSkillNoHash = buildRsiApplyPayload("run-1", skillNoHash, undefined, true);
-    expect(resSkillNoHash.ok).toBe(false);
-    if (!resSkillNoHash.ok) expect(resSkillNoHash.error.conflict).toBe(true);
+    expect(buildRsiApplyPayload("run-1", skillNoHash, undefined, true).ok).toBe(false);
+    expect(
+      buildRsiApplyPayload("run-1", { ...skillNoHash, skillDraft: { ...skillNoHash.skillDraft!, expectedSha256: "abc123" } }, undefined, true).ok,
+    ).toBe(false);
+    expect(
+      buildRsiApplyPayload("run-1", { ...skillNoHash, skillDraft: { ...skillNoHash.skillDraft!, expectedSha256: validSha, staticChecksPassed: false } }, undefined, true).ok,
+    ).toBe(false);
+    expect(
+      buildRsiApplyPayload("run-1", { ...skillNoHash, skillDraft: { ...skillNoHash.skillDraft!, expectedSha256: validSha, reviewVerdict: "fail" } }, undefined, true).ok,
+    ).toBe(false);
 
-    const skillUnsafe: RsiProposalCard = {
-      ...skillNoHash,
-      skillDraft: { slug: "qc", description: "desc", content: "# QC", expectedSha256: "abc123", staticChecksPassed: false },
-    };
-    expect(buildRsiApplyPayload("run-1", skillUnsafe, undefined, true).ok).toBe(false);
+    // C1: laya_regression rejects malformed items & unknown card.kind
+    const badLaya = {
+      schema: "rsi-proposal-card/1",
+      id: "p-l1",
+      kind: "laya_regression",
+      title: "Laya",
+      benefit: "Benefit",
+      status: "pending",
+      checkedByDefault: false,
+      evidence: [],
+      layaRegression: { cases: [null] },
+    } as unknown as RsiProposalCard;
+    expect(buildRsiApplyPayload("run-1", badLaya, undefined, true).ok).toBe(false);
+    expect(
+      buildRsiApplyPayload("run-1", { ...badLaya, layaRegression: { cases: [{ id: "../evil", question: "bot-dispatch.v1", input: {}, expected: {} }] } }, undefined, true).ok,
+    ).toBe(false);
+    expect(
+      buildRsiApplyPayload("run-1", { ...badLaya, layaRegression: { cases: [{ id: "CON", question: "bot-dispatch.v1", input: {}, expected: {} }] } }, undefined, true).ok,
+    ).toBe(false);
+    expect(
+      buildRsiApplyPayload("run-1", { ...badLaya, kind: "unknown_kind" as unknown as "laya_regression", layaRegression: { cases: [{ id: "ok-1", question: "bot-dispatch.v1", input: { a: 1 }, expected: { r: "none" } }] } }, undefined, true).ok,
+    ).toBe(false);
+    expect(
+      buildRsiApplyPayload("run-1", { ...badLaya, layaRegression: { cases: [{ id: "ok-1", question: "bot-dispatch.v1", input: { a: 1 }, expected: { r: "none" } }] } }, undefined, true).ok,
+    ).toBe(true);
 
+    // C2: internal transport words, zero-width bypass, BiDi/C1 control chars, and credentials
     const rawTransportErr = new Error("Pipe invoke timeout: rsi.applyProposal via Node stdio nsh");
-    const proposalErr = formatRsiProposalError(rawTransportErr, true);
-    expect(proposalErr.text).not.toMatch(/Pipe invoke|stdio|Node|nsh/i);
-    const actionErr = formatRsiActionError(new Error("Pipe disconnected on stdio node:fs"), "失败", "Failed");
-    expect(actionErr).not.toMatch(/Pipe disconnected|stdio|node|nsh/i);
+    expect(formatRsiProposalError(rawTransportErr, true).text).not.toMatch(/Pipe invoke|stdio|Node|nsh/i);
+    expect(formatRsiActionError(new Error("Pipe disconnected on stdio node:fs"), "失败", "Failed")).not.toMatch(/Pipe disconnected|stdio|node|nsh/i);
+    expect(formatScheduleUiError(new Error("Invalid pipe welcome"), "失败", "Failed")).not.toMatch(/pipe welcome/i);
+    expect(formatScheduleUiError(new Error("Auth failed Bearer sk-live-1234567890abcdef123456"), "失败", "Failed")).not.toContain("sk-live-");
 
     expect(sanitizeScheduleSummary("Pipe invoke failed on nsh stdio")).toBeUndefined();
+    expect(sanitizeScheduleSummary("Invalid pipe welcome")).toBeUndefined();
+    expect(sanitizeScheduleSummary("Invalid pipe event")).toBeUndefined();
+    expect(sanitizeScheduleSummary("drone-host-nshm crashed")).toBeUndefined();
+    expect(sanitizeScheduleSummary("Error at /app/node_modules/pkg/index.js:12")).toBeUndefined();
+    expect(sanitizeScheduleSummary("Pipe\u200b invoke timeout via n\u200bsh std\u200bio")).toBeUndefined();
+
+    const scrubbedBidi = sanitizeScheduleSummary("Summary \u200f\u061c\u009b31mspoofed");
+    expect(scrubbedBidi).toBe("Summary 31mspoofed");
+    const scrubbedCred = sanitizeScheduleSummary("Failed https://admin:hunter2@api.example.com?api_key=AIzaSyA1234567890abcdef_12345678 Bearer sk-live-1234567890abcdef123456");
+    expect(scrubbedCred).toBeDefined();
+    expect(scrubbedCred).not.toContain("hunter2");
+    expect(scrubbedCred).not.toContain("AIzaSyA");
+    expect(scrubbedCred).not.toContain("sk-live-");
     expect(sanitizeScheduleSummary("空周短路完成（0 Token）")).toBe("空周短路完成（0 Token）");
   });
 
@@ -268,7 +345,40 @@ describe("I587-D Periodic RSI Audit UI, TemplatesBar, Proposal Approval & Schedu
     expect(stats.groomApplyCalls).toBe(0);
     expect(stats.applyInputs[0]).toEqual({
       proposalId: "prop-harness-1",
-      expectedSha256: "sha256-base-v1",
+      expectedSha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     });
+  });
+
+  test("C3: closing modal during in-flight apply and reopening another report isolates busy tokens", async () => {
+    const app = await open("../../../tests/harnesses/screens/ops/__i587_rsi_audit_harness__.tsx", {
+      width: 1260,
+      height: 860,
+      host: {},
+    });
+
+    await app.waitFor("id:ops-schedule-templates-bar");
+    await app.host.send("set_audit_mode", { reportId: "rsi-run-20261223", holdApply: true });
+    await app.press("id:ops-template-run-now-weekly-rsi-audit");
+    await app.waitFor("id:rsi-proposal-card-prop-harness-1");
+
+    // Start in-flight apply on run-1, then close modal immediately
+    await app.press("id:rsi-proposal-apply-prop-harness-1");
+    await app.waitUntil(() => app.texts().join("\n").includes("应用中…"));
+    await app.press("id:rsi-audit-close-btn");
+
+    // Reopen with a different report (run-2, without holding apply): must NOT be locked by stale run-1 busy state
+    await app.host.send("set_audit_mode", { reportId: "rsi-run-second", holdApply: false });
+    await app.press("id:ops-template-run-now-weekly-rsi-audit");
+    await app.waitFor("id:rsi-proposal-card-prop-harness-1");
+    expect(app.texts().join("\n")).not.toContain("应用中…");
+
+    // Release the old in-flight run-1 promise -> must NOT mark run-2's card as applied
+    await app.host.send("release_apply", {});
+    await new Promise((r) => setTimeout(r, 80));
+    expect(app.shows("id:rsi-proposal-status-prop-harness-1")).toBe(false);
+
+    // New modal's apply button works cleanly
+    await app.press("id:rsi-proposal-apply-prop-harness-1");
+    await app.waitFor("id:rsi-proposal-status-prop-harness-1");
   });
 });

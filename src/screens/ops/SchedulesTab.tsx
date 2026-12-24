@@ -11,6 +11,7 @@ import { Fold, InlineBanner, MetaTag, Segmented, StatusChip, Switch, V2Button, t
 import { assistantTheme, palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { formatRunSummary } from "./BotActivitySections";
 import { formatLocalDateKey } from "./cn-holidays";
+import { formatScheduleUiError, sanitizeScheduleSummary } from "./rsi-audit-helpers";
 import { ScheduleCalendar, type CalendarUnit } from "./ScheduleCalendar";
 import { ScheduleEditorModal, type ScheduleEditorTarget } from "./ScheduleEditorModal";
 import { formatScheduleNextRun, formatSchedulePastTime } from "./schedule-format";
@@ -81,7 +82,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
 
   const fail = (err?: unknown) => {
     if (!alive) return;
-    error.set(err instanceof Error && err.message ? err.message : zh() ? "操作未完成，请检查连接。" : "Action failed. Check your connection.");
+    error.set(formatScheduleUiError(err, "操作未完成，请检查连接。", "Action failed. Check your connection."));
   };
 
   const handleToggle = async (id: string, enabled: boolean) => {
@@ -192,7 +193,7 @@ export function SchedulesTab(props: SchedulesTabProps) {
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
                     <StatusChip tone={mapRunOutcome(run().outcome).tone}>{mapRunOutcome(run().outcome).label}</StatusChip>
                     <Text style={{ fontSize: 11, color: palette().inkMuted, flex: 1 }}>
-                      {formatRunSummary(run().outcome, run().summary) || (zh() ? "已按计划执行" : "Executed on schedule")}
+                      {sanitizeScheduleSummary(formatRunSummary(run().outcome, sanitizeScheduleSummary(run().summary))) || (zh() ? "已按计划执行" : "Executed on schedule")}
                     </Text>
                   </View>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>

@@ -39,14 +39,22 @@ export function RsiAuditReportModal(props: RsiAuditReportModalProps) {
   const markdownOpen = signal(true);
   const blockedOpen = signal(false);
   let alive = true;
-  let mutating = false;
+  let activeMutationToken: number | null = null;
+  let nextMutationToken = 0;
   let loadSeq = 0;
 
-  effect(() => () => { alive = false; loadSeq += 1; });
+  const resetMutationState = () => {
+    activeMutationToken = null;
+    busyId.set(null);
+    batchApplying.set(false);
+  };
+
+  effect(() => () => { alive = false; loadSeq += 1; activeMutationToken = null; });
 
   const fetchReport = async (runId: string, force = false) => {
-    if (!force && (mutating || batchApplying() || busyId() !== null)) return;
+    if (!force && (activeMutationToken !== null || batchApplying() || busyId() !== null)) return;
     const seq = ++loadSeq;
+    if (force) resetMutationState();
     loading.set(true);
     loadError.set("");
     selectedIds.set({});
@@ -76,6 +84,7 @@ export function RsiAuditReportModal(props: RsiAuditReportModalProps) {
     const rid = props.runId;
     if (!isOpen || !rid) {
       loadSeq += 1;
+      resetMutationState();
       loading.set(false);
       return;
     }
@@ -99,8 +108,11 @@ export function RsiAuditReportModal(props: RsiAuditReportModalProps) {
     selectedIds.update((prev) => { const next = { ...prev }; delete next[proposalId]; return next; });
   };
 
-  const applyOne = async (proposalId: string, fromBatch = false): Promise<boolean> => {
-    if (!fromBatch && (mutating || busyId() !== null || batchApplying() || loading())) return false;
+  const applyOne = async (proposalId: string, batchToken?: number): Promise<boolean> => {
+    const fromBatch = batchToken !== undefined;
+    if (!alive || !props.open) return false;
+    if (!fromBatch && (activeMutationToken !== null || busyId() !== null || batchApplying() || loading())) return false;
+    if (fromBatch && activeMutationToken !== batchToken) return false;
     const cur = report();
     const api = props.client.rsi?.applyProposal;
     if (!cur || !api) return false;
@@ -112,66 +124,69 @@ export function RsiAuditReportModal(props: RsiAuditReportModalProps) {
     }
     const seq = loadSeq;
     const targetRunId = cur.runId;
-    if (!fromBatch) mutating = true;
+    const token = fromBatch ? batchToken : ++nextMutationToken;
+    if (!fromBatch) activeMutationToken = token;
     busyId.set(proposalId);
     cardErrors.update((prev) => { const next = { ...prev }; delete next[proposalId]; return next; });
     try {
       await api(built.input);
-      if (alive) props.onMutated?.();
-      if (!alive || seq !== loadSeq || report()?.runId !== targetRunId) return false;
+      if (!alive || !props.open || seq !== loadSeq || activeMutationToken !== token || report()?.runId !== targetRunId) return false;
+      props.onMutated?.();
       patchProposalStatus(proposalId, "applied");
       return true;
     } catch (err: unknown) {
-      if (alive && seq === loadSeq && report()?.runId === targetRunId) {
+      if (alive && props.open && seq === loadSeq && activeMutationToken === token && report()?.runId === targetRunId) {
         cardErrors.update((prev) => ({ ...prev, [proposalId]: formatRsiProposalError(err, zh()) }));
       }
       return false;
     } finally {
-      if (alive && busyId() === proposalId) busyId.set(null);
-      if (!fromBatch) mutating = false;
+      if (alive && activeMutationToken === token && busyId() === proposalId) busyId.set(null);
+      if (!fromBatch && activeMutationToken === token) activeMutationToken = null;
     }
   };
 
   const dismissOne = async (proposalId: string) => {
-    if (mutating || busyId() !== null || batchApplying() || loading()) return;
+    if (!alive || !props.open || activeMutationToken !== null || busyId() !== null || batchApplying() || loading()) return;
     const cur = report();
     const api = props.client.rsi?.dismissProposal;
     const card = proposals().find((p) => p.id === proposalId);
     if (!cur || !api || !card || card.status !== "pending") return;
     const seq = loadSeq;
     const targetRunId = cur.runId;
-    mutating = true;
+    const token = ++nextMutationToken;
+    activeMutationToken = token;
     busyId.set(proposalId);
     cardErrors.update((prev) => { const next = { ...prev }; delete next[proposalId]; return next; });
     try {
       await api({ runId: targetRunId, proposalId });
-      if (alive) props.onMutated?.();
-      if (!alive || seq !== loadSeq || report()?.runId !== targetRunId) return;
+      if (!alive || !props.open || seq !== loadSeq || activeMutationToken !== token || report()?.runId !== targetRunId) return;
+      props.onMutated?.();
       patchProposalStatus(proposalId, "dismissed");
     } catch (err: unknown) {
-      if (alive && seq === loadSeq && report()?.runId === targetRunId) {
+      if (alive && props.open && seq === loadSeq && activeMutationToken === token && report()?.runId === targetRunId) {
         cardErrors.update((prev) => ({ ...prev, [proposalId]: formatRsiProposalError(err, zh()) }));
       }
     } finally {
-      if (alive && busyId() === proposalId) busyId.set(null);
-      mutating = false;
+      if (alive && activeMutationToken === token && busyId() === proposalId) busyId.set(null);
+      if (activeMutationToken === token) activeMutationToken = null;
     }
   };
 
   const applySelectedBatch = async () => {
     const ids = checkedPendingIds();
-    if (ids.length === 0 || mutating || busyId() !== null || batchApplying() || loading()) return;
+    if (!alive || !props.open || ids.length === 0 || activeMutationToken !== null || busyId() !== null || batchApplying() || loading()) return;
     const seq = loadSeq;
-    mutating = true;
+    const token = ++nextMutationToken;
+    activeMutationToken = token;
     batchApplying.set(true);
     try {
       for (const id of ids) {
-        if (!alive || !props.open || seq !== loadSeq) break;
-        await applyOne(id, true);
+        if (!alive || !props.open || seq !== loadSeq || activeMutationToken !== token) break;
+        await applyOne(id, token);
       }
     } finally {
-      if (alive) batchApplying.set(false);
-      mutating = false;
+      if (alive && activeMutationToken === token) batchApplying.set(false);
+      if (activeMutationToken === token) activeMutationToken = null;
     }
   };
 
@@ -294,7 +309,10 @@ export function RsiAuditReportModal(props: RsiAuditReportModalProps) {
                     busy={busyId() === card().id}
                     anyBusy={anyBusy()}
                     error={cardErrors()[card().id] ?? null}
-                    onToggleCheck={(id, checked) => selectedIds.update((prev) => { const next = { ...prev }; if (checked) next[id] = true; else delete next[id]; return next; })}
+                    onToggleCheck={(id, checked) => {
+                      if (activeMutationToken !== null || anyBusy()) return;
+                      selectedIds.update((prev) => { const next = { ...prev }; if (checked) next[id] = true; else delete next[id]; return next; });
+                    }}
                     onApply={(id) => void applyOne(id)}
                     onDismiss={(id) => void dismissOne(id)}
                     onRefreshReport={() => { if (props.runId) void fetchReport(props.runId); }}
