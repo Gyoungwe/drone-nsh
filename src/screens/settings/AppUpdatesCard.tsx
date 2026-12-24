@@ -2,16 +2,23 @@ import { Text, View } from "nsh";
 import type { DroneClient } from "../../client";
 import { InlineBanner, StatusChip, V2Button } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
-import { SettingsMetaLine, SettingsSectionCard } from "./SettingsSectionCard";
-import { formatShellUpgradeBanner } from "./update-helpers";
+import { SettingsSectionCard } from "./SettingsSectionCard";
 import {
-  formatCheckedAt,
-  formatUpdateVersion,
-  installMethodLabel,
-  rollingMetaItems,
-  UpdateActivityLogs,
+  formatShellUpgradeBanner,
+  isOfficialColdReleaseWithoutHotManifest,
+  OFFICIAL_RELEASE_PREFIX,
+} from "./update-helpers";
+import {
+  formatConciseCheckedAt,
+  formatVersionTag,
+  getHomebrewReleaseUrl,
+  resolvePrimaryCta,
+  resolveUpdatesStatusBadge,
+} from "./update-summary-model";
+import {
   UpdateChannelToggle,
-  UpdateCheckDetailsBox,
+  UpdateProgressRow,
+  UpdateTechnicalDetailsFold,
 } from "./UpdateChannelToggle";
 import { useAppUpdatesController } from "./use-app-updates";
 
@@ -24,76 +31,112 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
   const c = useAppUpdatesController(props);
   const isZh = c.isZh;
 
-  const statusChipTone = () =>
-    c.busy()
-      ? "working"
-      : c.checkResult()?.updateAvailable ||
-          c.shellUpgradeNeeded() ||
-          c.status()?.restartRecommended ||
-          c.checkWarning()
-        ? "warn"
-        : "ok";
+  const badge = () =>
+    resolveUpdatesStatusBadge({
+      action: c.action(),
+      status: c.status(),
+      checkResult: c.checkResult(),
+      shellUpgradeNeeded: c.shellUpgradeNeeded(),
+      coldUpgradeAvailable: c.coldUpgradeAvailable(),
+      canHotUpdate: c.canHotUpdate(),
+      checkWarning: c.checkWarning(),
+      isZh: isZh(),
+    });
 
-  const statusChipLabel = () => {
-    const act = c.action();
-    if (act === "check" || act === "channel") return isZh() ? "检查中" : "Checking";
-    if (act === "hot") return isZh() ? "热更新中" : "Updating";
-    if (act === "brew") return isZh() ? "升级中" : "Upgrading";
-    if (act === "restart") return isZh() ? "正在重启" : "Restarting";
-    if (c.shellUpgradeNeeded()) return isZh() ? "需升级客户端" : "Upgrade client";
-    if (c.checkResult()?.updateAvailable) {
-      const res = c.checkResult()!;
-      if (res.channel === "rolling" && res.latestSeq) {
-        return isZh() ? `发现热更 #${res.latestSeq}` : `Hot #${res.latestSeq}`;
-      }
-      const ver = formatUpdateVersion(res.latestVersion);
-      return isZh() ? `发现 ${ver}` : `${ver} available`;
+  const primaryCta = () =>
+    resolvePrimaryCta({
+      connected: props.connected,
+      busy: c.busy(),
+      action: c.action(),
+      status: c.status(),
+      checkResult: c.checkResult(),
+      shellUpgradeNeeded: c.shellUpgradeNeeded(),
+      coldUpgradeAvailable: c.coldUpgradeAvailable(),
+      canHotUpdate: c.canHotUpdate(),
+      showBrewBtn: c.showBrewBtn(),
+      isZh: isZh(),
+    });
+
+  const unverifiedWarning = (): string | null => {
+    const res = c.checkResult();
+    if (!res || !res.updateAvailable || res.verified || isOfficialColdReleaseWithoutHotManifest(res)) {
+      return null;
     }
-    if (c.status()?.restartRecommended) return isZh() ? "待重启生效" : "Restart to apply";
-    if (c.checkWarning()) return isZh() ? "检查受限" : "Check warning";
-    return isZh() ? "已是最新" : "Up to date";
+    return (
+      res.reason?.trim() ||
+      (isZh()
+        ? "签名校验未通过，出于安全考虑已禁用一键热更新，请稍后重试检查或前往官方发布页下载安装包。"
+        : "Signature verification failed; one-click hot update is disabled for safety. Retry or download from the official release page.")
+    );
   };
+
+  const handlePrimaryPress = () => {
+    const kind = primaryCta().kind;
+    if (kind === "restart") void c.handleRestartApp();
+    else if (kind === "brew") void c.handleUpgradeHomebrew();
+    else if (kind === "download") {
+      c.openOfficialUrl(
+        c.checkResult()?.downloadUrl || c.checkResult()?.releaseUrl,
+        "安装包",
+        "installer",
+      );
+    } else if (kind === "hot") {
+      void c.handleApplyHotUpdate();
+    }
+  };
+
+  const showReleaseLink = () => !unverifiedWarning();
 
   return (
     <SettingsSectionCard
       testID="settings-updates-card"
       title={isZh() ? "版本与更新" : "Version & Updates"}
-      trailing={<StatusChip testID="updates-status-chip" tone={statusChipTone()}>{statusChipLabel()}</StatusChip>}
     >
       <If when={!props.client.updates}>
-        <Text style={{ fontSize: 12, color: palette().inkMuted }}>
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
           {isZh() ? "当前环境未启用更新功能。" : "Updates are unavailable in this environment."}
         </Text>
       </If>
 
       <If when={Boolean(props.client.updates)}>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+        {/* Top Status Row: Current Version + Single Concise Badge + Last Checked Time */}
+        <View
+          testID="updates-status-row"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 10,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
             <Text
               testID="updates-current-version"
-              style={{ fontSize: 16, fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums] }}
+              style={{
+                fontSize: TYPOGRAPHY.fontSize.lg,
+                fontWeight: "600",
+                color: palette().ink,
+                fontVariant: [...TYPOGRAPHY.tabularNums],
+              }}
             >
-              {formatUpdateVersion(c.status()?.currentVersion)}
+              {`${isZh() ? "当前版本" : "Current"} ${formatVersionTag(c.status()?.currentVersion)}`}
             </Text>
-            <If when={Boolean(c.status())}>
-              <SettingsMetaLine
-                testID="updates-meta-line"
-                items={[
-                  { id: "updates-shell-version", text: `${isZh() ? "客户端版本" : "Client"} ${formatUpdateVersion(c.status()!.shellVersion)}` },
-                  { id: "updates-install-method", text: installMethodLabel(c.status()!.installMethod, isZh()) },
-                  { id: "updates-active-slot", text: `${isZh() ? "运行版本" : "Active"} ${formatUpdateVersion(c.status()!.currentVersion)}` },
-                  ...rollingMetaItems(c.status()!, isZh()),
-                ]}
-              />
-            </If>
+            <StatusChip testID="updates-status-chip" tone={badge().tone}>
+              {badge().label}
+            </StatusChip>
           </View>
-          <Text testID="updates-last-checked" style={{ fontSize: 11, color: palette().inkSubtle }}>
+          <Text
+            testID="updates-last-checked"
+            style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}
+          >
             {c.loading()
-              ? isZh() ? "正在读取版本信息…" : "Loading version info..."
-              : `${isZh() ? "上次检查：" : "Checked: "}${formatCheckedAt(c.status()?.lastCheckedAt, isZh())}`}
+              ? isZh() ? "正在读取版本信息…" : "Loading version info…"
+              : formatConciseCheckedAt(c.status()?.lastCheckedAt, isZh())}
           </Text>
         </View>
 
+        {/* Update Channel Switcher + 1-sentence human explanation */}
         <UpdateChannelToggle
           channel={c.status()?.channel ?? "stable"}
           disabled={!props.connected || c.busy() || c.loading()}
@@ -101,6 +144,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
           onChange={(next) => void c.handleSetChannel(next)}
         />
 
+        {/* Calm shell-upgrade guidance when minShellVersion > current shell */}
         <If when={c.shellUpgradeNeeded() && c.checkResult() !== null}>
           <InlineBanner
             testID="updates-shell-upgrade-banner"
@@ -111,7 +155,30 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
           </InlineBanner>
         </If>
 
+        {/* Calm security warning when signature verification fails */}
+        <If when={Boolean(unverifiedWarning())}>
+          <InlineBanner
+            testID="updates-check-reason"
+            tone="warn"
+            title={isZh() ? "签名校验未通过" : "Signature verification failed"}
+          >
+            {unverifiedWarning()!}
+          </InlineBanner>
+        </If>
+
+        {/* Single Primary CTA + Secondary Actions */}
         <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <V2Button
+            testID={primaryCta().testID}
+            variant={primaryCta().variant}
+            size="sm"
+            busy={primaryCta().busy}
+            disabled={primaryCta().disabled}
+            onPress={handlePrimaryPress}
+          >
+            {primaryCta().label}
+          </V2Button>
+
           <V2Button
             testID="updates-check-btn"
             variant="secondary"
@@ -122,66 +189,25 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
           >
             {isZh() ? "检查更新" : "Check for Updates"}
           </V2Button>
-          <If when={c.canHotUpdate()}>
-            <V2Button
-              testID="updates-apply-hot-btn"
-              variant="primary"
-              size="sm"
-              busy={c.action() === "hot"}
-              disabled={!props.connected || c.busy() || !c.checkResult()?.verified}
-              onPress={() => void c.handleApplyHotUpdate()}
-            >
-              {isZh() ? "一键签名热更新" : "Apply Signed Hot Update"}
-            </V2Button>
-          </If>
-          <If when={Boolean(c.status()?.restartRecommended)}>
-            <V2Button
-              testID="updates-restart-btn"
-              variant="primary"
-              size="sm"
-              busy={c.action() === "restart"}
-              disabled={!props.connected || c.busy()}
-              onPress={() => void c.handleRestartApp()}
-            >
-              {c.action() === "restart"
-                ? isZh() ? "正在重启…" : "Restarting…"
-                : isZh() ? "立即重启生效" : "Restart Now to Apply"}
-            </V2Button>
-          </If>
-          <If when={c.showBrewBtn()}>
-            <V2Button
-              testID="updates-upgrade-brew-btn"
-              variant={c.coldUpgradeAvailable() ? "primary" : "secondary"}
-              size="sm"
-              busy={c.action() === "brew"}
-              disabled={!props.connected || c.busy()}
-              onPress={() => void c.handleUpgradeHomebrew()}
-            >
-              {isZh() ? "Homebrew 一键升级" : "Upgrade via Homebrew"}
-            </V2Button>
-          </If>
-          <If when={c.showDownloadBtn()}>
-            <V2Button
-              testID="updates-download-shell-btn"
-              variant="primary"
-              size="sm"
-              disabled={c.busy()}
-              onPress={() => c.openOfficialUrl(c.checkResult()?.downloadUrl || c.checkResult()?.releaseUrl, "安装包", "installer")}
-            >
-              {isZh() ? "下载新版安装包" : "Download Installer"}
-            </V2Button>
-          </If>
-          <If when={c.showReleaseBtn()}>
+
+          <If when={showReleaseLink()}>
             <V2Button
               testID="updates-open-release-btn"
-              variant="secondary"
+              variant="ghost"
               size="sm"
               disabled={c.busy()}
-              onPress={() => c.openOfficialUrl(c.checkResult()?.releaseUrl, "发布说明", "release notes")}
+              onPress={() =>
+                c.openOfficialUrl(
+                  c.checkResult()?.releaseUrl || OFFICIAL_RELEASE_PREFIX,
+                  "发布说明",
+                  "release notes",
+                )
+              }
             >
               {isZh() ? "查看发布说明" : "Release Notes"}
             </V2Button>
           </If>
+
           <If when={c.statusLoadFailed() && c.status() === null}>
             <V2Button
               testID="updates-retry-status-btn"
@@ -196,24 +222,55 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
           </If>
         </View>
 
-        <If when={c.checkResult() !== null && (c.checkResult()!.updateAvailable || Boolean(c.checkResult()!.reason) || c.shellUpgradeNeeded())}>
-          <UpdateCheckDetailsBox result={c.checkResult()!} isZh={isZh()} />
-        </If>
-
-        <UpdateActivityLogs
+        {/* Live progress bar while hot-updating or upgrading */}
+        <UpdateProgressRow
           hotRunning={c.action() === "hot"}
           brewRunning={c.action() === "brew"}
           isZh={isZh()}
           progress={c.progress()}
-          hotResult={c.hotResult()}
-          brewResult={c.brewResult()}
         />
 
+        {/* Action result banner (with direct Release download fallback on Homebrew non-success) */}
         <If when={c.banner() !== null}>
-          <InlineBanner testID="updates-banner" tone={c.banner()!.tone} title={c.banner()!.title}>
+          <InlineBanner
+            testID="updates-banner"
+            tone={c.banner()!.tone}
+            title={c.banner()!.title}
+            actions={
+              c.banner()!.showDownloadFallback ? (
+                <V2Button
+                  testID="updates-brew-fallback-download-btn"
+                  variant="secondary"
+                  size="xs"
+                  disabled={c.busy()}
+                  onPress={() =>
+                    c.openOfficialUrl(
+                      c.checkResult()?.downloadUrl ||
+                        getHomebrewReleaseUrl(c.brewResult()) ||
+                        c.checkResult()?.releaseUrl ||
+                        OFFICIAL_RELEASE_PREFIX,
+                      "安装包",
+                      "installer",
+                    )
+                  }
+                >
+                  {isZh() ? "前往下载安装包" : "Download Installer"}
+                </V2Button>
+              ) : undefined
+            }
+          >
             {c.banner()!.detail}
           </InlineBanner>
         </If>
+
+        {/* Collapsed Technical Details Fold (default closed) */}
+        <UpdateTechnicalDetailsFold
+          status={c.status()}
+          checkResult={c.checkResult()}
+          hotResult={c.hotResult()}
+          brewResult={c.brewResult()}
+          isZh={isZh()}
+        />
       </If>
     </SettingsSectionCard>
   );

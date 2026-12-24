@@ -13,6 +13,7 @@ export interface UpdateBannerCopy {
   readonly tone: "ok" | "warn" | "err" | "info";
   readonly title: string;
   readonly detail?: string;
+  readonly showDownloadFallback?: boolean;
 }
 
 interface ParsedSemver {
