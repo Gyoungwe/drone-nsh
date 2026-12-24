@@ -196,7 +196,7 @@ describe("Item #390: Customizable Harness three-pane visual editor", () => {
     expect(initialText).toContain("1 条已自定义");
     expect(initialText).toContain("3 个内置领域");
     expect(initialText).toContain("48k 预算");
-    expect(initialText).toContain("🔒 安全红线 (5)");
+    expect(initialText).toContain("安全红线 (5)");
     for (const noise of ["sha256", "签封校验正常", "系统提示追加", "领域路由别名", "有界蒸发参数", "全局基底", "已夹紧"]) {
       expect(initialText).not.toContain(noise);
     }

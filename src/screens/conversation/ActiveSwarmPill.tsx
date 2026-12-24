@@ -1,8 +1,7 @@
 import { Text, View } from "nsh";
-import { Button } from "nsh/base";
 import type { DroneClient, ResearchPlanSnapshot } from "../../client";
 import { language } from "../../i18n";
-import { UiIcon } from "../../primitives";
+import { PressableRow, UiIcon } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { truncateText } from "../research-plan/research-plan-helpers";
 import { createResearchPlanSync } from "../research-plan/use-research-plan-sync";
@@ -127,8 +126,9 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
             gap: 6,
           }}
         >
-          <Button
+          <PressableRow
             testID="active-swarm-pill"
+            radius={RADIUS.pill}
             onPress={handlePrimaryPress}
             style={{
               ...surfaceProps("card"),
@@ -140,7 +140,6 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
               gap: 10,
               paddingHorizontal: 12,
               paddingVertical: 6,
-              borderRadius: RADIUS.pill,
               borderWidth: 1,
               borderColor: props.dockOpen ? p().primary : pillBorderColor(),
             }}
@@ -190,17 +189,18 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
               </Text>
               <UiIcon name={props.onToggleSideDock ? "panel-right" : "chevron-right"} size={12} color={p().primary} strokeWidth={1.8} />
             </View>
-          </Button>
+          </PressableRow>
 
           <If when={Boolean(props.onToggleSideDock) && Boolean(props.onOpenResearchPlan)}>
-            <Button
+            <PressableRow
               testID="active-swarm-pill-fullscreen"
+              accessibilityLabel={isZh() ? "全屏打开研究计划" : "Open Research Plan Fullscreen"}
+              radius={RADIUS.pill}
               onPress={() => props.onOpenResearchPlan?.()}
               style={{
                 ...surfaceProps("card"),
                 paddingHorizontal: 8,
                 paddingVertical: 6,
-                borderRadius: RADIUS.pill,
                 borderWidth: 1,
                 borderColor: p().border,
                 alignItems: "center",
@@ -208,7 +208,7 @@ export function ActiveSwarmPill(props: ActiveSwarmPillProps) {
               }}
             >
               <UiIcon name="external-link" size={12} color={p().inkMuted} strokeWidth={1.7} />
-            </Button>
+            </PressableRow>
           </If>
         </View>
       )}

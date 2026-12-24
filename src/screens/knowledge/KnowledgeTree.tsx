@@ -4,7 +4,7 @@ import type { ViewRef } from "nsh";
 import { List, Text, View } from "nsh";
 import { Button, Input, Tree, type TreeEntry, type TreeItem } from "nsh/base";
 import type { KnowledgeDocument, KnowledgeNode } from "../../client";
-import { Switch, V2Button } from "../../primitives";
+import { Switch, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { extractSearchSnippet, flattenNotesWithFolder } from "./notes";
 import { kt } from "./strings";
@@ -126,7 +126,8 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
         <If when={!isSearching() && allFolderIds().length > 0}>
           <V2Button
             variant="ghost"
-            size="xs"
+            size="sm"
+            icon="chevrons-up-down"
             testID="knowledge-toggle-folders"
             onPress={() => props.onExpandedChange(allExpanded() ? [] : allFolderIds())}
           >
@@ -263,12 +264,22 @@ export function KnowledgeTree(props: KnowledgeTreeProps) {
                 }}
               >
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <Text
+                  <View
                     testID={`knowledge-node-arrow-${entry.id}`}
-                    style={{ fontSize: 10, color: palette().inkSubtle, width: 12 }}
+                    style={{ width: 12, height: 12, alignItems: "center", justifyContent: "center", flexShrink: 0 }}
                   >
-                    {entry.folder ? (isExpanded() ? "▾" : "▸") : "·"}
-                  </Text>
+                    <If
+                      when={entry.folder}
+                      else={<UiIcon name="file-text" size={11} color={palette().inkSubtle} strokeWidth={1.6} />}
+                    >
+                      <UiIcon
+                        name={isExpanded() ? "chevron-down" : "chevron-right"}
+                        size={11}
+                        color={palette().inkSubtle}
+                        strokeWidth={1.8}
+                      />
+                    </If>
+                  </View>
                   <Text
                     style={{
                       flex: 1,

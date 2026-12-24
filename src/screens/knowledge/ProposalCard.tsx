@@ -8,6 +8,7 @@ import {
   Fold,
   inputFocusStyle,
   V2Button,
+  UiIcon,
 } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import {
@@ -294,8 +295,9 @@ export function ProposalCard(props: ProposalCardProps) {
     <View testID={props.testID} style={{ gap: 6 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap", flex: 1, minWidth: 0 }}>
+          <UiIcon name="sparkles" size={12} color={palette().primary} strokeWidth={1.7} />
           <Text style={{ color: palette().ink, fontWeight: "600", fontSize: TYPOGRAPHY.fontSize.xs }}>
-            {(isZh() ? "◇ 已提议记住：" : "◇ Proposed memory: ") + displayTitle()}
+            {(isZh() ? "已提议记住：" : "Proposed memory: ") + displayTitle()}
           </Text>
           <ProposalBadges proposal={props.proposal} />
         </View>

@@ -155,7 +155,7 @@ export function ResourceSkillMasterDetail(props: ResourceSkillMasterDetailProps)
                 </V2Button>
               </If>
               <If when={groups().length > 1 && !query()}>
-                <V2Button testID="resources-skill-expand-all" variant="ghost" size="xs" onPress={toggleAll}>
+                <V2Button testID="resources-skill-expand-all" variant="ghost" size="sm" icon="chevrons-up-down" onPress={toggleAll}>
                   {allExpanded() ? (zh() ? "全部收起" : "Collapse all") : (zh() ? "展开全部" : "Expand all")}
                 </V2Button>
               </If>
@@ -259,7 +259,8 @@ export function ResourceSkillMasterDetail(props: ResourceSkillMasterDetailProps)
                         <V2Button
                           testID={`settings-repo-remove-${group().repo}`}
                           variant="ghost"
-                          size="xs"
+                          size="sm"
+                          icon="trash-2"
                           onPress={() => void a.previewRemoveSkillRepo(group().repo, group().items)}
                         >
                           {zh() ? "卸载仓库" : "Uninstall repo"}

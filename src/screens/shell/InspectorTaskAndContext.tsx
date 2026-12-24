@@ -12,6 +12,7 @@ import {
   MetaTag,
   StatusChip,
   V2Button,
+  UiIcon,
 } from "../../primitives";
 import { CONTEXT_SEGMENT_COLORS, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import type { InspectorTodoItem } from "./RightInspectorPane";
@@ -83,12 +84,12 @@ export function InspectorTaskCard(props: {
               <Each of={props.todos ?? []} key={(item) => item.id}>
                 {(todo) => {
                   const status = () => resolveTodoStatus(todo());
-                  const icon = () =>
+                  const iconName = () =>
                     status() === "completed"
-                      ? "✓"
+                      ? "check" as const
                       : status() === "in_progress"
-                        ? "◐"
-                        : "○";
+                        ? "clock" as const
+                        : "circle" as const;
                   const iconColor = () =>
                     status() === "completed"
                       ? palette().ok
@@ -106,15 +107,9 @@ export function InspectorTaskCard(props: {
                       testID={`inspector-todo-item-${todo().id}`}
                       style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}
                     >
-                      <Text
-                        style={{
-                          fontSize: 11,
-                          lineHeight: 16,
-                          color: iconColor(),
-                        }}
-                      >
-                        {icon()}
-                      </Text>
+                      <View style={{ paddingTop: 2 }}>
+                        <UiIcon name={iconName()} size={11} color={iconColor()} strokeWidth={2} />
+                      </View>
                       <Text
                         style={{
                           flex: 1,

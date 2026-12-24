@@ -1,9 +1,8 @@
 import { popupStart, popupEnd } from "../../motion/popup";
 import { signal, Text, View } from "nsh";
-import { Button, Popover } from "nsh/base";
+import { Popover } from "nsh/base";
 import type { ComputeHost } from "../../client/types";
-import { motionTransition } from "../../motion";
-import { CloseButton, ContextMenu, menuPopupStyle, UiIcon, type ContextMenuItemSpec } from "../../primitives";
+import { CloseButton, ContextMenu, menuPopupStyle, PressableRow, UiIcon, type ContextMenuItemSpec } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { PaneTabCapsule } from "../shell/PaneTabCapsule";
 import { sessionDragSourceProps } from "../shell/session-split-drag";
@@ -12,14 +11,15 @@ import type { TerminalTabController } from "./terminal-tab-controller";
 
 function GhostAction(props: { readonly testID: string; readonly label: string; readonly onPress: () => void }) {
   return (
-    <Button
+    <PressableRow
       testID={props.testID}
+      disablePressOffset
       onPress={props.onPress}
-      style={{ paddingHorizontal: 8, height: 22, borderRadius: RADIUS.control, justifyContent: "center", backgroundColor: "transparent", ...motionTransition("colors", "micro") }}
-      hoverStyle={{ backgroundColor: palette().surfaceHover }}
+      style={{ flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 8, height: 22, justifyContent: "center", backgroundColor: "transparent" }}
     >
       <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted }}>{props.label}</Text>
-    </Button>
+      <UiIcon name="chevron-down" size={11} color={palette().inkSubtle} strokeWidth={1.8} />
+    </PressableRow>
   );
 }
 
@@ -94,9 +94,9 @@ export function TerminalTabStrip(props: {
           />
         )}
       </Each>
-      <Button testID="terminal-new-local-btn" accessibilityLabel={props.isZh ? "新建本地终端" : "New Local Terminal"} onPress={props.onNewLocal} style={{ padding: 4, borderRadius: RADIUS.control }} hoverStyle={{ backgroundColor: palette().surfaceHover }}>
+      <PressableRow testID="terminal-new-local-btn" accessibilityLabel={props.isZh ? "新建本地终端" : "New Local Terminal"} onPress={props.onNewLocal} style={{ padding: 4 }}>
         <UiIcon name="plus" size={12} color={palette().inkMuted} strokeWidth={1.8} />
-      </Button>
+      </PressableRow>
       <If when={(props.computeHosts?.length ?? 0) > 0}>
         <Popover
           open={sshMenuOpen()}
@@ -106,14 +106,14 @@ export function TerminalTabStrip(props: {
           popupStartingStyle={popupStart(4)}
           popupEndingStyle={popupEnd()}
           popupStyle={{ ...menuPopupStyle(), gap: 2 }}
-          trigger={<GhostAction testID="terminal-ssh-menu-btn" label="SSH ▾" onPress={() => sshMenuOpen.set(!sshMenuOpen())} />}
+          trigger={<GhostAction testID="terminal-ssh-menu-btn" label="SSH" onPress={() => sshMenuOpen.set(!sshMenuOpen())} />}
         >
           <View testID="terminal-ssh-menu" style={{ gap: 2 }}>
             <Each of={props.computeHosts ?? []} key={(h) => h.id}>
               {(host) => (
-                <Button testID={`terminal-ssh-host-${host().id}`} onPress={() => { sshMenuOpen.set(false); props.ctrl.openSshTab(host()); }} style={{ paddingHorizontal: 8, paddingVertical: 5, borderRadius: RADIUS.tag }} hoverStyle={{ backgroundColor: palette().surfaceHover }}>
+                <PressableRow testID={`terminal-ssh-host-${host().id}`} radius={RADIUS.tag} onPress={() => { sshMenuOpen.set(false); props.ctrl.openSshTab(host()); }} style={{ paddingHorizontal: 8, paddingVertical: 5 }}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink }}>{`${host().label || host().address} (${host().address})`}</Text>
-                </Button>
+                </PressableRow>
               )}
             </Each>
           </View>

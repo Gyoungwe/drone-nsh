@@ -1,8 +1,8 @@
 import { Scroll, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
-import { CountBadge, EditorialSheet, fieldStyle, formatBadgeCount, V2Button } from "../../primitives";
+import { CountBadge, EditorialSheet, fieldStyle, formatBadgeCount, PressableRow, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { sessionTitle } from "../conversation/layout";
 import {
@@ -106,11 +106,13 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
               <V2Button
                 testID="mobile-sessions-close"
                 variant="ghost"
-                size="sm" touchSlop
+                size="sm"
+                iconOnly
+                touchSlop
                 accessibilityLabel={isZh() ? "关闭会话列表" : "Close sessions"}
                 onPress={props.onClose}
               >
-                ✕
+                <UiIcon name="x" size={14} color={palette().inkMuted} strokeWidth={1.8} />
               </V2Button>
             </View>
           </View>
@@ -144,7 +146,7 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
                   {(s) => {
                     const active = () => s().id === props.activeSessionId;
                     return (
-                      <Button
+                      <PressableRow
                         testID={`mobile-session-item-${s().id}`}
                         selected={active()}
                         onPress={() => pickSession(s().id)}
@@ -154,7 +156,6 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
                           alignItems: "center",
                           justifyContent: "space-between",
                           paddingHorizontal: 10,
-                          borderRadius: RADIUS.control,
                           backgroundColor: active() ? palette().surfaceHover : palette().canvas,
                           borderWidth: 1,
                           borderColor: active() ? palette().borderStrong : palette().border,
@@ -195,7 +196,7 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
                         >
                           {formatBadgeCount(s().messageCount).full}
                         </Text>
-                      </Button>
+                      </PressableRow>
                     );
                   }}
                 </Each>
@@ -230,17 +231,19 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
                       <CountBadge count={g().sessions.length} />
                     </View>
                     <If when={!g().daily && Boolean(props.onNewSessionInProject)}>
-                      <Button
+                      <PressableRow
                         testID={`mobile-session-group-new-${g().key}`}
+                        accessibilityLabel={isZh() ? `在「${g().label}」新建会话` : `New session in ${g().label}`}
                         onPress={() => startNew(g().cwd)}
                         style={{
                           minHeight: 28,
                           paddingHorizontal: 6,
+                          alignItems: "center",
                           justifyContent: "center",
                         }}
                       >
-                        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>+</Text>
-                      </Button>
+                        <UiIcon name="plus" size={12} color={palette().inkMuted} strokeWidth={1.8} />
+                      </PressableRow>
                     </If>
                   </View>
 
@@ -248,7 +251,7 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
                     {(s) => {
                       const active = () => s().id === props.activeSessionId;
                       return (
-                        <Button
+                        <PressableRow
                           testID={`mobile-session-item-${s().id}`}
                           selected={active()}
                           onPress={() => pickSession(s().id)}
@@ -258,7 +261,6 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
                             alignItems: "center",
                             justifyContent: "space-between",
                             paddingHorizontal: 10,
-                            borderRadius: RADIUS.control,
                             backgroundColor: active() ? palette().surfaceHover : palette().canvas,
                             borderWidth: 1,
                             borderColor: active() ? palette().borderStrong : palette().border,
@@ -288,7 +290,7 @@ export function MobileSessionsSheet(props: MobileSessionsSheetProps) {
                           >
                             {formatBadgeCount(s().messageCount).full}
                           </Text>
-                        </Button>
+                        </PressableRow>
                       );
                     }}
                   </Each>

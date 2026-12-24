@@ -1,7 +1,6 @@
 import { Text, View } from "nsh";
-import { Button } from "nsh/base";
 import type { LiteratureRecord } from "../../client";
-import { motionTransition } from "../../motion";
+import { PressableRow } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 
 export function verificationColor(status: LiteratureRecord["verification"]): string {
@@ -25,18 +24,17 @@ export interface MobileLiteratureCardProps {
 /** One paper row in the mobile list: two-line title, tabular year · journal, verification dot. */
 export function MobileLiteratureCard(props: MobileLiteratureCardProps) {
   return (
-    <Button
+    <PressableRow
       testID={`mobile-lit-card-${props.record.id}`}
+      radius={RADIUS.panel}
       onPress={props.onPress}
       style={{
         minHeight: TYPOGRAPHY.touchMinHeight,
         backgroundColor: palette().surface,
-        borderRadius: RADIUS.panel,
         borderWidth: 1,
         borderColor: palette().border,
         padding: 14,
         gap: 6,
-        ...motionTransition("transform", "micro"),
       }}
       activeStyle={{ transform: [{ scale: 0.98 }] }}
     >
@@ -80,6 +78,6 @@ export function MobileLiteratureCard(props: MobileLiteratureCardProps) {
           </Text>
         </View>
       </View>
-    </Button>
+    </PressableRow>
   );
 }

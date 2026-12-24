@@ -2,6 +2,7 @@ import { Text, View, type JSX } from "nsh";
 import { Button, Toggle, ToggleGroup } from "nsh/base";
 import { motionTransition } from "../motion";
 import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { UiIcon } from "./UiIcon";
 
 export type StatusTone = "ok" | "idle" | "err" | "working" | "warn";
 
@@ -186,7 +187,7 @@ export function ActionChip(props: ActionChipProps) {
       <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().ink }}>{props.label}</Text>
       {props.trailing}
       <If when={Boolean(props.caret)}>
-        <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>▾</Text>
+        <UiIcon name="chevron-down" size={11} color={palette().inkSubtle} strokeWidth={1.8} />
       </If>
     </Button>
   );

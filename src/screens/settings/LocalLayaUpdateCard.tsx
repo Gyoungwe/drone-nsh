@@ -252,7 +252,8 @@ export function LocalLayaUpdateCard(props: LocalLayaUpdateCardProps) {
             <V2Button
               testID="laya-uninstall-btn"
               variant="ghost"
-              size="xs"
+              size="sm"
+              icon="trash-2"
               disabled={props.layaBusy}
               onPress={() =>
                 void props.onRunLayaAction(

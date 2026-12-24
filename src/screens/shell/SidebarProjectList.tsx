@@ -2,9 +2,8 @@ import { language } from "../../i18n";
 import { TreeConnector } from "../../primitives";
 import { SystemOs } from "drone-host-nshm";
 import { openUrl, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import type { SessionSummary } from "../../client/types";
-import { ContextMenu, CountBadge, StatusChip, UiIcon, V2Button, type ContextMenuItemSpec } from "../../primitives";
+import { ContextMenu, CountBadge, PressableRow, StatusChip, UiIcon, V2Button, type ContextMenuItemSpec } from "../../primitives";
 import { motionTransition } from "../../motion";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import {
@@ -290,17 +289,17 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
                     </Each>
 
                     <If when={hasMoreSessions()}>
-                      <Button
+                      <PressableRow
                         testID={`sidebar-project-show-all-${groupIdx()}`}
                         onPress={() => props.onToggleShowAll(group().key)}
-                        style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: RADIUS.control }}
+                        style={{ paddingHorizontal: 8, paddingVertical: 4 }}
                       >
                         <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
                           {isShowingAll()
                             ? shellStr("sidebar.project.collapse")
                             : `${shellStr("sidebar.project.showAllPrefix")} ${group().sessions.length}${shellStr("sidebar.project.showAllSuffix") ? ` ${shellStr("sidebar.project.showAllSuffix")}` : ""}`}
                         </Text>
-                      </Button>
+                      </PressableRow>
                     </If>
                   </View>
                 </If>
@@ -318,15 +317,15 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
         </If>
 
         <If when={!props.hasQuery && props.hiddenCount > 0}>
-          <Button
+          <PressableRow
             testID="sidebar-restore-hidden-projects"
             onPress={props.onRestoreHiddenProjects}
-            style={{ marginTop: 4, paddingHorizontal: 8, paddingVertical: 6, borderRadius: RADIUS.control, alignItems: "center" }}
+            style={{ marginTop: 4, paddingHorizontal: 8, paddingVertical: 6, alignItems: "center" }}
           >
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle }}>
               {`${shellStr("sidebar.project.hiddenPrefix")} ${props.hiddenCount} ${shellStr("sidebar.project.hiddenSuffix")}`}
             </Text>
-          </Button>
+          </PressableRow>
         </If>
       </View>
     </>

@@ -1,10 +1,9 @@
 import { signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import { isSameProjectScope } from "../../app/job-project-scope";
 import { pathBasename } from "../../lib/format";
 import type { MemoryProposal, ProjectSpace } from "../../client/types";
 import { language } from "../../i18n";
-import { MetaTag } from "../../primitives";
+import { MetaTag, PressableRow, UiIcon } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { memoryTypeLabel } from "./SharedMemoryItemRow";
 
@@ -224,8 +223,9 @@ export function ProposalTargetProjectBar(props: ProposalTargetProjectBarProps) {
 
       <If when={!lockedCwd() && props.activeProjects.length > 0}>
         <View style={{ gap: 4 }}>
-          <Button
+          <PressableRow
             testID={`proposal-target-project-${id()}`}
+            disablePressOffset
             onPress={() => {
               if (props.activeProjects.length > 1) pickingProject.set(!pickingProject());
             }}
@@ -235,7 +235,6 @@ export function ProposalTargetProjectBar(props: ProposalTargetProjectBarProps) {
               justifyContent: "space-between",
               paddingHorizontal: 8,
               paddingVertical: 5,
-              borderRadius: RADIUS.control,
               backgroundColor: palette().surfaceSubtle,
               gap: 6,
             }}
@@ -252,11 +251,14 @@ export function ProposalTargetProjectBar(props: ProposalTargetProjectBarProps) {
               {`${isZh() ? "目标项目" : "Target"} · ${props.targetProject?.name ?? ""}`}
             </Text>
             <If when={props.activeProjects.length > 1}>
-              <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
-                {pickingProject() ? "▴" : "▾"}
-              </Text>
+              <UiIcon
+                name={pickingProject() ? "chevron-up" : "chevron-down"}
+                size={12}
+                color={palette().inkSubtle}
+                strokeWidth={1.8}
+              />
             </If>
-          </Button>
+          </PressableRow>
 
           <If when={pickingProject()}>
             <View
@@ -274,7 +276,7 @@ export function ProposalTargetProjectBar(props: ProposalTargetProjectBarProps) {
                 {(proj) => {
                   const selected = () => props.targetProject?.id === proj().id;
                   return (
-                    <Button
+                    <PressableRow
                       testID={`proposal-target-option-${id()}-${proj().id}`}
                       selected={selected()}
                       onPress={() => {
@@ -282,14 +284,20 @@ export function ProposalTargetProjectBar(props: ProposalTargetProjectBarProps) {
                         pickingProject.set(false);
                       }}
                       style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 6,
                         paddingHorizontal: 8,
                         paddingVertical: 5,
-                        borderRadius: RADIUS.control,
                         backgroundColor: selected() ? palette().surfaceHover : "transparent",
                       }}
                     >
+                      <If when={selected()}>
+                        <UiIcon name="check" size={11} color={palette().primary} strokeWidth={2} />
+                      </If>
                       <Text
                         style={{
+                          flex: 1,
                           fontSize: 11,
                           fontWeight: selected() ? "600" : "400",
                           color: palette().ink,
@@ -297,9 +305,9 @@ export function ProposalTargetProjectBar(props: ProposalTargetProjectBarProps) {
                           textOverflow: "ellipsis",
                         }}
                       >
-                        {selected() ? `✓ ${proj().name}` : proj().name}
+                        {proj().name}
                       </Text>
-                    </Button>
+                    </PressableRow>
                   );
                 }}
               </Each>

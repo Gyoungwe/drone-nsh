@@ -4,6 +4,7 @@ import { Text, View } from "nsh";
 import { Button, Select as BaseSelect, Switch as BaseSwitch } from "nsh/base";
 import { motionTransition } from "../motion";
 import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { UiIcon } from "./UiIcon";
 
 export interface SwitchProps {
   checked: boolean;
@@ -91,16 +92,9 @@ export function Checkbox(props: CheckboxProps) {
         justifyContent: "center",
       }}
     >
-      <Text
-        style={{
-          fontSize: checkFontSize,
-          lineHeight: checkFontSize + 1,
-          fontWeight: "700",
-          color: props.checked ? palette().primaryForeground : "transparent",
-        }}
-      >
-        ✓
-      </Text>
+      <If when={props.checked}>
+        <UiIcon name="check" size={checkFontSize} color={palette().primaryForeground} strokeWidth={2.4} />
+      </If>
     </View>
   );
 
@@ -256,7 +250,7 @@ export function Select(props: SelectProps) {
               {selectedLabel()}
             </Text>
           </View>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, flexShrink: 0 }}>▾</Text>
+          <UiIcon name="chevron-down" size={12} color={palette().inkSubtle} strokeWidth={1.8} />
         </View>
       }
       popupStartingStyle={popupStart()}

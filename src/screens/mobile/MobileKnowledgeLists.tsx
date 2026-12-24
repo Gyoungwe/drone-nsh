@@ -1,8 +1,7 @@
 import { Scroll, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import type { KnowledgeProposal, MemoryProposal } from "../../client";
 import { language } from "../../i18n";
-import { CardFrame, EmptyState, MetaTag, V2Button } from "../../primitives";
+import { CardFrame, EmptyState, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { ProposalCard } from "../knowledge/ProposalCard";
 import type { FlatNoteItem, MobileKnowledgeRow } from "./mobile-knowledge-tree";
@@ -48,12 +47,13 @@ export function MobileNotesList(props: MobileNotesListProps) {
           {(row) => {
             const isFolder = () => row().node.kind === "folder";
             return (
-              <Button
+              <PressableRow
                 testID={
                   isFolder()
                     ? `mobile-knowledge-folder-${row().node.id}`
                     : `mobile-note-item-${row().node.id}`
                 }
+                radius={RADIUS.panel}
                 onPress={() => {
                   const node = row().node;
                   if (node.kind === "folder") props.onToggleFolder(node.path);
@@ -65,7 +65,6 @@ export function MobileNotesList(props: MobileNotesListProps) {
                   alignItems: "center",
                   justifyContent: "space-between",
                   backgroundColor: isFolder() ? palette().surfaceSubtle : palette().surface,
-                  borderRadius: RADIUS.panel,
                   borderWidth: 1,
                   borderColor: palette().border,
                   paddingLeft: 12 + row().depth * 16,
@@ -76,15 +75,17 @@ export function MobileNotesList(props: MobileNotesListProps) {
               >
                 <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
                   <View style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center" }}>
-                    <Text
-                      style={{
-                        fontSize: isFolder() ? TYPOGRAPHY.fontSize.sm : TYPOGRAPHY.fontSize.xs,
-                        fontWeight: isFolder() ? "600" : "400",
-                        color: isFolder() ? palette().inkMuted : palette().inkSubtle,
-                      }}
+                    <If
+                      when={isFolder()}
+                      else={<UiIcon name="file-text" size={13} color={palette().inkSubtle} strokeWidth={1.6} />}
                     >
-                      {isFolder() ? (row().expanded ? "▾" : "▸") : "·"}
-                    </Text>
+                      <UiIcon
+                        name={row().expanded ? "chevron-down" : "chevron-right"}
+                        size={13}
+                        color={palette().inkMuted}
+                        strokeWidth={1.8}
+                      />
+                    </If>
                   </View>
                   <Text
                     style={{
@@ -104,9 +105,9 @@ export function MobileNotesList(props: MobileNotesListProps) {
                   <MetaTag>{`${row().childCount}`}</MetaTag>
                 </If>
                 <If when={!isFolder()}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkSubtle }}>›</Text>
+                  <UiIcon name="chevron-right" size={13} color={palette().inkSubtle} strokeWidth={1.8} />
                 </If>
-              </Button>
+              </PressableRow>
             );
           }}
         </Each>
@@ -115,13 +116,13 @@ export function MobileNotesList(props: MobileNotesListProps) {
       <If when={props.hasSearchQuery}>
         <Each of={props.filteredNotes} key={(n) => n.path}>
           {(n) => (
-            <Button
+            <PressableRow
               testID={`mobile-note-item-${n().id}`}
+              radius={RADIUS.panel}
               onPress={() => props.onOpenNote(n().path)}
               style={{
                 minHeight: 48,
                 backgroundColor: palette().surface,
-                borderRadius: RADIUS.panel,
                 borderWidth: 1,
                 borderColor: palette().border,
                 paddingHorizontal: 14,
@@ -152,13 +153,13 @@ export function MobileNotesList(props: MobileNotesListProps) {
                   {n().folder}
                 </Text>
               </If>
-            </Button>
+            </PressableRow>
           )}
         </Each>
       </If>
 
       <If when={!props.loadingNotes && props.hiddenCount > 0}>
-        <Button
+        <PressableRow
           testID="mobile-knowledge-toggle-hidden"
           onPress={props.onToggleHidden}
           style={{
@@ -166,7 +167,6 @@ export function MobileNotesList(props: MobileNotesListProps) {
             marginTop: 4,
             paddingHorizontal: 14,
             paddingVertical: 8,
-            borderRadius: RADIUS.control,
             backgroundColor: palette().surfaceSubtle,
             alignItems: "center",
             justifyContent: "center",
@@ -181,7 +181,7 @@ export function MobileNotesList(props: MobileNotesListProps) {
                 ? `显示隐藏文件 (${props.hiddenCount})`
                 : `Show hidden files (${props.hiddenCount})`}
           </Text>
-        </Button>
+        </PressableRow>
       </If>
     </Scroll>
   );

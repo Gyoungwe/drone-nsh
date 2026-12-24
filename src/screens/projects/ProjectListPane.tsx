@@ -1,11 +1,9 @@
 import { Text, View } from "nsh";
-import { Button } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
-import { motionTransition } from "../../motion";
-import { CountBadge, InsetScrollArea, MetaTag, V2Button } from "../../primitives";
+import { CountBadge, InsetScrollArea, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
 import { SectionActions } from "../../primitives/Frames";
-import { editorialTitleStyle, focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { editorialTitleStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import { activeSessionCountForProject, PROJECT_LIST_WIDTH } from "./project-helpers";
 
@@ -68,22 +66,19 @@ export function ProjectListPane(props: ProjectListPaneProps) {
             const totalGoals = () => (proj().goals ?? []).length;
             const doneGoals = () => (proj().goals ?? []).filter((g) => g.done).length;
             return (
-              <Button
+              <PressableRow
                 testID={`project-card-${proj().id}`}
                 selected={isSelected()}
                 onPress={() => props.onSelectProject(proj())}
-                focusVisibleStyle={focusRingStyle()}
-                hoverStyle={{ backgroundColor: palette().paperTint }}
+                hoverBackground={palette().paperTint}
                 style={{
                   paddingHorizontal: 10,
                   paddingVertical: 10,
                   borderTopWidth: idx() === 0 ? 0 : 1,
                   borderTopColor: palette().border,
-                  borderRadius: RADIUS.control,
                   backgroundColor: isSelected() ? palette().paperTint : "transparent",
                   alignItems: "stretch",
                   gap: 4,
-                  ...motionTransition("colors", "micro"),
                 }}
               >
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
@@ -126,7 +121,7 @@ export function ProjectListPane(props: ProjectListPaneProps) {
                     <MetaTag tone="warn">{isZh() ? "未信任" : "Untrusted"}</MetaTag>
                   </If>
                 </View>
-              </Button>
+              </PressableRow>
             );
           }}
         </Each>
@@ -143,7 +138,7 @@ export function ProjectListPane(props: ProjectListPaneProps) {
               gap: 6,
             }}
           >
-            <Button
+            <PressableRow
               testID="project-archived-toggle"
               onPress={props.onToggleArchived}
               style={{
@@ -152,19 +147,21 @@ export function ProjectListPane(props: ProjectListPaneProps) {
                 justifyContent: "space-between",
                 paddingHorizontal: 6,
                 paddingVertical: 4,
-                borderRadius: RADIUS.control,
               }}
             >
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
-                  {props.archivedExpanded ? "▾" : "▸"}
-                </Text>
+                <UiIcon
+                  name={props.archivedExpanded ? "chevron-down" : "chevron-right"}
+                  size={12}
+                  color={palette().inkSubtle}
+                  strokeWidth={1.8}
+                />
                 <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().inkMuted }}>
                   {isZh() ? "已归档项目" : "Archived"}
                 </Text>
               </View>
               <CountBadge count={props.archivedProjects.length} />
-            </Button>
+            </PressableRow>
 
             <If when={props.archivedExpanded}>
               <View style={{ gap: 4 }}>

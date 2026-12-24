@@ -2,7 +2,7 @@ import { Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ModelInfo } from "../../client";
 import { modelRef } from "../../client/model-options";
-import { ActionChip, fieldStyle, V2Button } from "../../primitives";
+import { ActionChip, fieldStyle, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 
 export interface MobileChatComposerProps {
@@ -88,7 +88,7 @@ export function MobileChatComposer(props: MobileChatComposerProps) {
                       {m().label || m().id}
                     </Text>
                     <If when={selected()}>
-                      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().ink }}>✓</Text>
+                      <UiIcon name="check" size={12} color={palette().ink} strokeWidth={2} />
                     </If>
                   </View>
                 );

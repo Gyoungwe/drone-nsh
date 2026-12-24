@@ -36,8 +36,8 @@ const ROOT = path.resolve(__dirname, "..");
 const SRC_DIR = path.join(ROOT, "src");
 const BASELINE_PATH = path.join(__dirname, "structure-baseline.json");
 const MAX_NEW_FILE_LINES = 400;
-const MAX_RAW_BUTTONS = 107;
-const MAX_HARDCODED_FONT_SIZES = 557;
+const MAX_RAW_BUTTONS = 40;
+const MAX_HARDCODED_FONT_SIZES = 518;
 
 const BORDER_RADIUS_LITERAL_RE =
   /\bborder(?:TopLeft|TopRight|BottomLeft|BottomRight)?Radius\s*:\s*(\d+(?:\.\d+)?)\b/g;
@@ -173,6 +173,44 @@ function extractInputOpeningTags(codeOnly) {
   return tags;
 }
 
+/** Extract every `<TagName ...>...</TagName>` (or self-closing) from comment/string-masked `codeOnly`. */
+function extractButtonElements(codeOnly, tagName) {
+  const results = [];
+  const prefix = `<${tagName}`;
+  let idx = 0;
+  while ((idx = codeOnly.indexOf(prefix, idx)) !== -1) {
+    const after = codeOnly[idx + prefix.length] ?? "";
+    if (!/[\s/>]/.test(after)) {
+      idx += prefix.length;
+      continue;
+    }
+    let i = idx + prefix.length;
+    let braceDepth = 0;
+    while (i < codeOnly.length) {
+      const c = codeOnly[i];
+      if (c === "{") braceDepth++;
+      else if (c === "}") {
+        if (braceDepth > 0) braceDepth--;
+      } else if (braceDepth === 0 && c === ">") {
+        i++;
+        break;
+      }
+      i++;
+    }
+    const openTag = codeOnly.slice(idx, i);
+    const selfClosing = openTag.endsWith("/>");
+    let body = "";
+    if (!selfClosing) {
+      const closeTag = `</${tagName}>`;
+      const closeIdx = codeOnly.indexOf(closeTag, i);
+      if (closeIdx !== -1) body = codeOnly.slice(i, closeIdx);
+    }
+    results.push({ openTag, body });
+    idx = i;
+  }
+  return results;
+}
+
 export function analyzeSourceFile(rel, content) {
   const violations = [];
   const { noComments, codeOnly } = lexSource(content);
@@ -205,6 +243,23 @@ export function analyzeSourceFile(rel, content) {
   }
 
   // Guard 3b: UI design-system zero-regression checks
+  if (!rel.startsWith("src/primitives/")) {
+    for (const tagName of ["V2Button", "PressableRow", "Button"]) {
+      for (const { openTag, body } of extractButtonElements(codeOnly, tagName)) {
+        const hasLabel = /\baccessibilityLabel\b/.test(openTag);
+        if (hasLabel) continue;
+        const isIconOnlyProp = /\biconOnly\b/.test(openTag);
+        const hasIconChild = /<(?:UiIcon|Icon|Svg)\b/.test(body);
+        const hasTextChild = /<Text\b/.test(body);
+        if (isIconOnlyProp || (hasIconChild && !hasTextChild)) {
+          violations.push(
+            `[a11y-guard] Icon-only <${tagName}> missing accessibilityLabel in ${rel}`,
+          );
+          break;
+        }
+      }
+    }
+  }
   if (rel !== "src/theme/overlay.ts" && /\bboxShadow\b/.test(codeOnly)) {
     violations.push(`[ui-guard] Forbidden boxShadow usage in ${rel}`);
   }

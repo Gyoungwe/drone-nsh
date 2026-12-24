@@ -122,14 +122,14 @@ describe("S3-26b Knowledge & Memory Screen Redesign", () => {
   test("Folder expand/collapse arrows reactively toggle ▾/▸, bind vault picks folder, and tidy passes mode", async () => {
     const app = await open(HARNESS, { width: 1440, height: 900, platform: "macos" });
 
-    // Top folders are auto-expanded with ▾
+    // Top folders are auto-expanded with vector chevron-down (zero Unicode ▾)
     await app.waitFor("id:knowledge-node-arrow-kn-root-protocols");
-    expect(app.texts().join("\n")).toContain("▾");
+    expect(app.shows("id:ui-icon-chevron-down")).toBe(true);
 
-    // Collapse all -> arrows turn to ▸
+    // Collapse all -> arrows turn to vector chevron-right (zero Unicode ▸)
     await app.press("id:knowledge-toggle-folders");
     await app.waitUntil(() => !app.shows("id:knowledge-node-kn-scvi"));
-    expect(app.texts().join("\n")).toContain("▸");
+    expect(app.shows("id:ui-icon-chevron-right")).toBe(true);
 
     // Bind vault modal has native folder picker and "绑定并切换" label
     await app.press("id:knowledge-vault-btn");

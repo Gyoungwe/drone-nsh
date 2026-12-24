@@ -1,5 +1,4 @@
 import { Scroll, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import type {
   ResearchPlanSnapshot,
   ResearchSwarmMemberSnapshot,
@@ -7,9 +6,8 @@ import type {
 } from "../../client";
 import { reconcilePlanDisplayStatus } from "../../client/research-swarm-normalize";
 import { language } from "../../i18n";
-import { motionTransition } from "../../motion";
-import { CardFrame, StatusChip, TreeConnector } from "../../primitives";
-import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { CardFrame, PressableRow, StatusChip, TreeConnector } from "../../primitives";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { MemberCapsule } from "./MemberCapsule";
 import { BlockerDecisionCard, ParameterCardView } from "./ResearchPlanCards";
 import { ResearchPlanCompletedSection } from "./ResearchPlanCompletedSection";
@@ -90,8 +88,7 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
   const listHeaderTitle = () => {
     if (headerActivity() === "running") return isZh() ? "进行中" : "In progress";
     if (isSettled()) return isZh() ? "待收口" : "Pending closure";
-    if (openTickets().length > 0) return isZh() ? "待处理" : "Open";
-    return isZh() ? "已完成" : "Completed";
+    return isZh() ? "待处理" : "Open";
   };
 
   const goalSubtitle = () => {
@@ -156,25 +153,28 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
         </View>
       </If>
 
-      <CardFrame testID="research-plan-ticket-list" density="compact">
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <StepActivity activity={headerActivity()} accessibilityLabel={headerStatusLabel()} />
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "700", color: p().ink }}>{listHeaderTitle()}</Text>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
-            {String(openTickets().length)}
-          </Text>
-        </View>
-
-        <If
-          when={openTickets().length > 0}
-          else={
-            <View style={{ paddingVertical: 14, alignItems: "center" }}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle }}>
-                {isZh() ? "当前所有步骤均已执行完毕" : "All steps have completed"}
+      <If when={openTickets().length > 0 || doneCount() === 0}>
+        <CardFrame testID="research-plan-ticket-list" density="compact">
+          <If when={openTickets().length > 0}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <StepActivity activity={headerActivity()} accessibilityLabel={headerStatusLabel()} />
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "700", color: p().ink }}>{listHeaderTitle()}</Text>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle, fontVariant: [...TYPOGRAPHY.tabularNums] }}>
+                {String(openTickets().length)}
               </Text>
             </View>
-          }
-        >
+          </If>
+
+          <If
+            when={openTickets().length > 0}
+            else={
+              <View style={{ paddingVertical: 14, alignItems: "center" }}>
+                <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkSubtle }}>
+                  {isZh() ? "当前暂无待执行步骤" : "No steps queued yet"}
+                </Text>
+              </View>
+            }
+          >
           <View style={{ position: "relative" }}>
             <TreeConnector
               testID="swarm-step-branches"
@@ -269,19 +269,17 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
                         </View>
                       }
                     >
-                      <Button
+                      <PressableRow
                         testID={`research-ticket-row-${ticket().id}`}
                         accessibilityLabel={isZh() ? `打开「${ticket().title}」的对话` : `Open conversation for ${ticket().title}`}
                         onPress={() => props.onOpenChildSession(ticket())}
                         onMouseEnter={() => hoveredStepIdx.set(idx())}
                         onMouseLeave={() => { if (hoveredStepIdx() === idx()) hoveredStepIdx.set(-1); }}
-                        focusVisibleStyle={focusRingStyle()}
-                        style={{ ...rowStyle(), ...motionTransition("colors", "micro") }}
-                        hoverStyle={{ backgroundColor: p().paperTint }}
-                        activeStyle={{ backgroundColor: p().surfaceSubtle }}
+                        style={rowStyle()}
+                        hoverBackground={p().paperTint}
                       >
                         {rowBody()}
-                      </Button>
+                      </PressableRow>
                     </If>
                   );
                 }}
@@ -289,7 +287,8 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
             </View>
           </View>
         </If>
-      </CardFrame>
+        </CardFrame>
+      </If>
 
       <ResearchPlanCompletedSection
         tickets={viewTickets().map((t) => isDone(t.status) && t.status !== "done" ? { ...t, status: "done" as const } : t)}

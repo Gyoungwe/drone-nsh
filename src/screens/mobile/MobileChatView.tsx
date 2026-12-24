@@ -10,7 +10,7 @@ import type {
   SessionSummary,
 } from "../../client";
 import { language } from "../../i18n";
-import { CardFrame, EmptyState, ScrollArea, V2Button } from "../../primitives";
+import { CardFrame, EmptyState, ScrollArea, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { InlineAskCard } from "../conversation/InlineAskCard";
 import { sessionTitle } from "../conversation/layout";
@@ -224,7 +224,7 @@ export function MobileChatView(props: MobileChatViewProps) {
         }}
       >
         <V2Button testID="mobile-chat-open-sessions" variant="ghost" size="touch" iconOnly accessibilityLabel={isZh() ? "切换会话" : "Switch session"} onPress={props.onOpenSessions}>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.lg, color: palette().ink }}>≡</Text>
+          <UiIcon name="menu" size={16} color={palette().ink} strokeWidth={1.8} />
         </V2Button>
 
         <View style={{ flex: 1, minWidth: 0, alignItems: "center" }}>

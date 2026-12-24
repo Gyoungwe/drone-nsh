@@ -1,9 +1,7 @@
 import { Text, View } from "nsh";
-import { Button } from "nsh/base";
 import { language } from "../../i18n";
-import { motionTransition } from "../../motion";
-import { LabelTooltip, UiIcon } from "../../primitives";
-import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { LabelTooltip, PressableRow, UiIcon } from "../../primitives";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { RAIL_BUTTON_SIZE } from "./ShellMotion";
 import { formatShortcut, WORKBENCH_SHORTCUTS } from "./workbench-commands";
 
@@ -47,7 +45,7 @@ export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
         flexShrink: 0,
       }}
     >
-      <Button
+      <PressableRow
         testID="sidebar-system-settings"
         selected={props.active}
         accessibilityLabel={a11yLabel()}
@@ -57,7 +55,6 @@ export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
           width: isRail() ? RAIL_BUTTON_SIZE : "100%",
           height: isRail() ? RAIL_BUTTON_SIZE : SETTINGS_ROW_HEIGHT,
           paddingHorizontal: isRail() ? 0 : 10,
-          borderRadius: RADIUS.control,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: isRail() ? "center" : "flex-start",
@@ -65,11 +62,8 @@ export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
           backgroundColor: props.active ? palette().infoSurface : "transparent",
           borderWidth: 1,
           borderColor: props.active ? palette().borderStrong : "transparent",
-          ...motionTransition("colors, transform", "micro"),
         }}
         activeStyle={{ transform: [{ scale: 0.975 }] }}
-        hoverStyle={{ backgroundColor: palette().surfaceHover }}
-        focusVisibleStyle={focusRingStyle()}
       >
         <View
           testID="sidebar-settings-icon-box"
@@ -103,7 +97,7 @@ export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
           </Text>
           <UiIcon name="chevrons-up-down" size={14} color={palette().inkSubtle} />
         </If>
-      </Button>
+      </PressableRow>
     </View>
   );
 }

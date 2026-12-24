@@ -1,12 +1,13 @@
 import { Scroll, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import type { ProjectSpace } from "../../client";
 import { language } from "../../i18n";
 import {
   CountBadge,
   NarrowSwitcherBar,
   narrowSwitcherItemStyle,
+  PressableRow,
   selectableRowStyle,
+  UiIcon,
   V2Button,
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
@@ -80,45 +81,53 @@ export function SharedMemoryScopeNav(props: SharedMemoryScopeNavProps) {
           </View>
         }
       >
-        <Button
+        <PressableRow
           testID="memory-scope-global"
           selected={props.selectedScope.kind === "global"}
           onPress={() => props.onSelectScope({ kind: "global" })}
           style={narrowSwitcherItemStyle(props.selectedScope.kind === "global")}
         >
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
-            {props.selectedScope.kind === "global"
-              ? `✓ ${isZh() ? "全局共享记忆" : "Global Memory"}`
-              : (isZh() ? "全局共享记忆" : "Global Memory")}
-          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
+            <If when={props.selectedScope.kind === "global"}>
+              <UiIcon name="check" size={12} color={palette().primary} strokeWidth={2} />
+            </If>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink }}>
+              {isZh() ? "全局共享记忆" : "Global Memory"}
+            </Text>
+          </View>
           <CountBadge count={props.globalCount} />
-        </Button>
+        </PressableRow>
 
         <Each of={props.projects} key={(p) => p.id}>
           {(proj) => {
             const isSelected = () =>
               props.selectedScope.kind === "project" && props.selectedScope.project.id === proj().id;
             return (
-              <Button
+              <PressableRow
                 testID={`memory-scope-project-${proj().id}`}
                 selected={isSelected()}
                 onPress={() => props.onSelectScope({ kind: "project", project: proj() })}
                 style={narrowSwitcherItemStyle(isSelected())}
               >
-                <Text
-                  style={{
-                    flex: 1,
-                    fontSize: TYPOGRAPHY.fontSize.sm,
-                    fontWeight: isSelected() ? "600" : "400",
-                    color: palette().ink,
-                    numberOfLines: 1,
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {isSelected() ? `✓ ${proj().name}` : proj().name}
-                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
+                  <If when={isSelected()}>
+                    <UiIcon name="check" size={12} color={palette().primary} strokeWidth={2} />
+                  </If>
+                  <Text
+                    style={{
+                      flex: 1,
+                      fontSize: TYPOGRAPHY.fontSize.sm,
+                      fontWeight: isSelected() ? "600" : "400",
+                      color: palette().ink,
+                      numberOfLines: 1,
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {proj().name}
+                  </Text>
+                </View>
                 <CountBadge count={props.projectCount(proj().cwd)} />
-              </Button>
+              </PressableRow>
             );
           }}
         </Each>
@@ -144,7 +153,7 @@ export function SharedMemoryScopeNav(props: SharedMemoryScopeNavProps) {
         {isZh() ? "全局记忆" : "Global Memory"}
       </Text>
 
-      <Button
+      <PressableRow
         testID="memory-scope-global"
         selected={props.selectedScope.kind === "global"}
         onPress={() => props.onSelectScope({ kind: "global" })}
@@ -162,7 +171,7 @@ export function SharedMemoryScopeNav(props: SharedMemoryScopeNavProps) {
         <Text style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle }}>
           {isZh() ? "适用于所有项目" : "All projects"}
         </Text>
-      </Button>
+      </PressableRow>
 
       <View
         style={{
@@ -186,7 +195,7 @@ export function SharedMemoryScopeNav(props: SharedMemoryScopeNavProps) {
             const isSelected = () =>
               props.selectedScope.kind === "project" && props.selectedScope.project.id === proj().id;
             return (
-              <Button
+              <PressableRow
                 testID={`memory-scope-project-${proj().id}`}
                 selected={isSelected()}
                 onPress={() => props.onSelectScope({ kind: "project", project: proj() })}
@@ -221,7 +230,7 @@ export function SharedMemoryScopeNav(props: SharedMemoryScopeNavProps) {
                 >
                   {proj().cwd}
                 </Text>
-              </Button>
+              </PressableRow>
             );
           }}
         </Each>

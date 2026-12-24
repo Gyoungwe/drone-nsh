@@ -237,9 +237,9 @@ test("RightInspectorPane auto-hides Task/Todo card when idle and shows todos whe
   expect(todoApp.shows("id:inspector-todo-progress")).toBe(true);
   const todoTexts = todoApp.texts();
   expect(todoTexts).toContain("1/3");
-  expect(todoTexts).toContain("✓");
-  expect(todoTexts).toContain("◐");
-  expect(todoTexts).toContain("○");
+  expect(todoApp.shows("id:ui-icon-check")).toBe(true);
+  expect(todoApp.shows("id:ui-icon-clock")).toBe(true);
+  expect(todoApp.shows("id:ui-icon-circle")).toBe(true);
   const joinedTodos = todoTexts.join("\n");
   expect(joinedTodos).toContain("汇总 124,860 细胞 iLISI/cLISI 指标");
   expect(joinedTodos).toContain("比对 scVI 与 Harmony 批次校正结果");

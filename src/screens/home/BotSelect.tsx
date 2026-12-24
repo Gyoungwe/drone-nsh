@@ -3,6 +3,7 @@ import { popupPaper } from "../../theme/overlay";
 import { Image, Text, View } from "nsh";
 import { Select } from "nsh/base";
 import { language } from "../../i18n";
+import { UiIcon } from "../../primitives";
 import { homeStr } from "./strings";
 import { avatarBackgrounds, assistantInsect, assistantTheme, palette, RADIUS, type InsectId } from "../../theme";
 import bee from "./avatars/bee.png";
@@ -42,7 +43,7 @@ export function BotSelect(props: { testID?: string; value: InsectId; onChange: (
         <View style={{ height: 30, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", gap: 8,
           borderWidth: 1, borderColor: palette().borderStrong, borderRadius: RADIUS.control, backgroundColor: palette().surface }}>
           <Portrait id={assistantInsect(props.value)} />
-          <Text style={{ fontSize: 10, color: palette().inkSubtle }}>▾</Text>
+          <UiIcon name="chevron-down" size={12} color={palette().inkSubtle} strokeWidth={1.8} />
         </View>
       }
       popupStartingStyle={popupStart()}

@@ -1,12 +1,11 @@
 import { effect, Scroll, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import { ArtifactPreviewSlot } from "../../app/ArtifactPreviewSlot";
 import { detectArtifactFormat } from "../../app/artifact-preview-format";
 import type { ArtifactPreviewState } from "../../app/use-drone-app";
 import type { DroneClient, WorkspaceEntry } from "../../client";
 import { language } from "../../i18n";
-import { EditorialSheet, MetaTag, V2Button } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { EditorialSheet, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
+import { palette, TYPOGRAPHY } from "../../theme";
 import { pathTail } from "../../text";
 import { filterVisibleEntries } from "../shell/hidden-files";
 import { MobileHostFileRow } from "./MobileHostFileRow";
@@ -194,11 +193,13 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
             <V2Button
               testID="mobile-host-files-close"
               variant="ghost"
-              size="sm" touchSlop
+              size="sm"
+              iconOnly
+              touchSlop
               accessibilityLabel={isZh() ? "关闭宿主机文件" : "Close host files"}
               onPress={props.onClose}
             >
-              ✕
+              <UiIcon name="x" size={14} color={palette().inkMuted} strokeWidth={1.8} />
             </V2Button>
           </View>
 
@@ -317,7 +318,7 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
                 </Each>
 
                 <If when={!loading() && error() === null && hiddenCount() > 0}>
-                  <Button
+                  <PressableRow
                     testID="mobile-host-files-toggle-hidden"
                     onPress={() => showHidden.set(!showHidden())}
                     style={{
@@ -325,7 +326,6 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
                       marginTop: 4,
                       paddingHorizontal: 14,
                       paddingVertical: 8,
-                      borderRadius: RADIUS.control,
                       backgroundColor: palette().surfaceSubtle,
                       alignItems: "center",
                       justifyContent: "center",
@@ -340,7 +340,7 @@ export function MobileHostFilesSheet(props: MobileHostFilesSheetProps) {
                           ? `显示隐藏文件 (${hiddenCount()})`
                           : `Show hidden files (${hiddenCount()})`}
                     </Text>
-                  </Button>
+                  </PressableRow>
                 </If>
               </Scroll>
             </View>

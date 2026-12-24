@@ -1,5 +1,4 @@
 import { effect, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import { copyArtifactPathWithToast } from "../../app/artifact-path-resolver";
 import type { WorkspaceEntry } from "../../client/types";
 import { language } from "../../i18n";
@@ -7,11 +6,12 @@ import { formatBytes } from "../../lib/format";
 import {
   ContextMenu, TreeConnector, TREE_INDENT, TREE_PITCH,
   ExpandToggleBadge,
+  PressableRow,
   Switch,
   UiIcon,
   type ContextMenuItemSpec,
 } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, TYPOGRAPHY } from "../../theme";
 import { openLocalAttachment } from "../conversation/files";
 import { filterVisibleEntries } from "./hidden-files";
 import { shellStr } from "./strings";
@@ -253,7 +253,7 @@ export function createInspectorFileTree(opts: {
               testID={`${idPrefix}-menu-${row().entry.name}`}
               groups={buildEntryMenuGroups(row().entry, expandable)}
               trigger={
-                <Button
+                <PressableRow
                   testID={`${idPrefix}-${row().entry.name}`}
                   onMouseEnter={() => hoverPath.set(row().entry.path)}
                   onMouseLeave={() => { if (hoverPath() === row().entry.path) hoverPath.set(""); }}
@@ -281,13 +281,11 @@ export function createInspectorFileTree(opts: {
                     paddingLeft: 3,
                     paddingRight: 10,
                     paddingVertical: 5,
-                    borderRadius: RADIUS.control,
                     backgroundColor:
                       row().entry.kind === "dir" && row().expanded
                         ? palette().surfaceSubtle
                         : "transparent",
                   }}
-                  hoverStyle={{ backgroundColor: palette().surfaceHover }}
                 >
                   <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
                     <If when={row().entry.kind === "dir" && expandable}>
@@ -341,7 +339,7 @@ export function createInspectorFileTree(opts: {
                       {formatBytes(row().entry.size)}
                     </Text>
                   </If>
-                </Button>
+                </PressableRow>
               }
             />
           )}

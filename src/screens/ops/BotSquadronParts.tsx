@@ -3,7 +3,7 @@ import { Button, Input, TextView } from "nsh/base";
 import type { BotSquadronMember, ModelInfo } from "../../client";
 import { modelOptions } from "../../client/model-options";
 import { language } from "../../i18n";
-import { fieldStyle, InlineBanner, Select, V2Button } from "../../primitives";
+import { fieldStyle, InlineBanner, Select, UiIcon, V2Button } from "../../primitives";
 import { textStats } from "../../text";
 import { palette, RADIUS, TYPOGRAPHY, type InsectId } from "../../theme";
 import { openSafePreviewLink, sanitizeBotDocPreviewMarkdown } from "./doc-preview";
@@ -111,9 +111,12 @@ export function BotDocLinkButton(props: {
         backgroundColor: props.active ? palette().surfaceSubtle : palette().canvas,
       }}
     >
-      <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-        {props.kind === "soul" ? "≡" : "◇"}
-      </Text>
+      <UiIcon
+        name={props.kind === "soul" ? "file-text" : "sparkles"}
+        size={12}
+        color={palette().inkSubtle}
+        strokeWidth={1.7}
+      />
       <Text
         style={{
           fontSize: TYPOGRAPHY.fontSize.xs,

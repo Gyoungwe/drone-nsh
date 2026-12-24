@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { requestJumpToComment } from "../../app/artifact-comments-store";
 import type { ChatMessage, DroneClient, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
-import { MetaTag } from "../../primitives";
+import { MetaTag, PressableRow, UiIcon } from "../../primitives";
 import { formatClock } from "../../text";
 import { type InsectId, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { BotAvatar } from "../home/BotSelect";
@@ -189,13 +189,13 @@ export function MessageRow(props: MessageRowProps) {
               >
                 <Each of={userParsed().attachments} key={(att) => att.path}>
                   {(att, idx) => (
-                    <Button
+                    <PressableRow
                       testID={`msg-attachment-${m().id}-${idx()}`}
+                      radius={RADIUS.pill}
                       onPress={() => openPath(att().path, att().name)}
                       style={{
                         height: 24,
                         paddingHorizontal: 8,
-                        borderRadius: RADIUS.pill,
                         borderWidth: 1,
                         borderColor: palette().border,
                         backgroundColor: palette().infoSurface,
@@ -204,13 +204,16 @@ export function MessageRow(props: MessageRowProps) {
                         gap: 4,
                       }}
                     >
-                      <Text style={{ fontSize: 11, color: palette().info }}>
-                        {isImageAttachment({ kind: "file", name: att().name, path: att().path }) ? "◫" : "▫"}
-                      </Text>
+                      <UiIcon
+                        name={isImageAttachment({ kind: "file", name: att().name, path: att().path }) ? "image" : "file-text"}
+                        size={11}
+                        color={palette().info}
+                        strokeWidth={1.7}
+                      />
                       <Text style={{ fontSize: 11, fontWeight: "500", color: palette().info, textDecorationLine: "underline" }}>
                         {att().displayName}
                       </Text>
-                    </Button>
+                    </PressableRow>
                   )}
                 </Each>
               </View>

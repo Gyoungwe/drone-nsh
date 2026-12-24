@@ -1,7 +1,7 @@
 import { effect, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import type { MemoryItem } from "../../client/types";
-import { CardFrame, fieldStyle, Segmented, V2Button } from "../../primitives";
+import { CardFrame, fieldStyle, PressableRow, Segmented, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { shellStr } from "./strings";
 
@@ -153,11 +153,10 @@ export function InspectorLegacyMemoryCard(props: {
 
           <Each of={filteredMemory()} key={(m) => m.id}>
             {(item) => (
-              <Button
+              <PressableRow
                 testID={`inspector-memory-item-${item().id}`}
                 onPress={() => startEditMemory(item())}
                 style={{
-                  borderRadius: RADIUS.control,
                   borderWidth: 1,
                   borderColor: palette().border,
                   backgroundColor: palette().canvas,
@@ -171,7 +170,7 @@ export function InspectorLegacyMemoryCard(props: {
                 <Text style={{ fontSize: 11, lineHeight: 16, color: palette().inkMuted }}>
                   {item().content}
                 </Text>
-              </Button>
+              </PressableRow>
             )}
           </Each>
         </View>

@@ -229,10 +229,16 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
 
         <If when={outdatedList().length > 0}>
           <View testID="artifact-comments-outdated-section" style={{ borderTopWidth: 1, borderTopColor: palette().border, paddingTop: 6, gap: 6 }}>
-            <V2Button testID="artifact-comments-outdated-toggle" variant="ghost" size="xs" onPress={() => showOutdated.set(!showOutdated())}>
+            <V2Button
+              testID="artifact-comments-outdated-toggle"
+              variant="ghost"
+              size="xs"
+              icon={showOutdated() ? "chevron-down" : "chevron-right"}
+              onPress={() => showOutdated.set(!showOutdated())}
+            >
               {zh()
-                ? `${showOutdated() ? "▾" : "▸"} 已过期批注 (${outdatedList().length})`
-                : `${showOutdated() ? "▾" : "▸"} Outdated comments (${outdatedList().length})`}
+                ? `已过期批注 (${outdatedList().length})`
+                : `Outdated comments (${outdatedList().length})`}
             </V2Button>
             <If when={showOutdated()}>
               <View testID="artifact-comments-outdated-list" style={{ gap: 6 }}>

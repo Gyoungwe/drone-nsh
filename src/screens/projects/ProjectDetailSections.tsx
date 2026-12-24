@@ -1,10 +1,9 @@
 import { Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
-import { motionTransition } from "../../motion";
-import { CountBadge, fieldStyle, inputFocusStyle, MetaTag, V2Button } from "../../primitives";
-import { assistantTheme, focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { CountBadge, fieldStyle, inputFocusStyle, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
+import { assistantTheme, palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { batchDotColor, batchStatusLabel } from "./project-helpers";
 
 export interface ProjectDetailSectionsProps {
@@ -54,7 +53,7 @@ export function ProjectDetailSections(props: ProjectDetailSectionsProps) {
           </View>
 
           <If when={!props.editingBg}>
-            <V2Button testID="project-bg-edit-btn" variant="ghost" size="xs" onPress={props.onStartEditBg}>
+            <V2Button testID="project-bg-edit-btn" variant="ghost" size="sm" icon="pencil" onPress={props.onStartEditBg}>
               {isZh() ? "编辑背景" : "Edit Context"}
             </V2Button>
           </If>
@@ -228,14 +227,15 @@ export function ProjectDetailSections(props: ProjectDetailSectionsProps) {
                   backgroundColor: goal().done ? palette().paperTint : "transparent",
                 }}
               >
-                <Button
+                <PressableRow
                   testID={`project-goal-toggle-${goal().id}`}
+                  accessibilityLabel={goal().done ? (isZh() ? `取消完成「${goal().title}」` : `Mark ${goal().title} incomplete`) : (isZh() ? `完成「${goal().title}」` : `Complete ${goal().title}`)}
+                  radius={RADIUS.tag}
                   onPress={() => props.onToggleGoal(goal().id)}
-                  focusVisibleStyle={focusRingStyle()}
+                  hoverBackground={goal().done ? palette().primary : palette().surfaceHover}
                   style={{
                     width: 18,
                     height: 18,
-                    borderRadius: RADIUS.tag,
                     borderWidth: 1,
                     borderColor: goal().done ? palette().primary : palette().borderStrong,
                     backgroundColor: goal().done ? palette().primary : palette().surface,
@@ -244,10 +244,10 @@ export function ProjectDetailSections(props: ProjectDetailSectionsProps) {
                     flexShrink: 0,
                   }}
                 >
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().primaryForeground }}>
-                    {goal().done ? "✓" : ""}
-                  </Text>
-                </Button>
+                  <If when={goal().done}>
+                    <UiIcon name="check" size={11} color={palette().primaryForeground} strokeWidth={2.2} />
+                  </If>
+                </PressableRow>
 
                 <If when={props.editingGoalId === goal().id}>
                   <View style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, minWidth: 0 }}>
@@ -321,10 +321,10 @@ export function ProjectDetailSections(props: ProjectDetailSectionsProps) {
             {(sess, idx) => {
               const insect = () => assistantTheme(sess().botId);
               return (
-                <Button
+                <PressableRow
                   testID={`project-session-${sess().id}`}
                   onPress={() => props.onOpenSession(sess().id)}
-                  focusVisibleStyle={focusRingStyle()}
+                  hoverBackground={palette().paperTint}
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
@@ -334,11 +334,8 @@ export function ProjectDetailSections(props: ProjectDetailSectionsProps) {
                     paddingVertical: 10,
                     borderTopWidth: idx() === 0 ? 0 : 1,
                     borderTopColor: palette().border,
-                    borderRadius: RADIUS.control,
                     backgroundColor: "transparent",
-                    ...motionTransition("colors", "micro"),
                   }}
-                  hoverStyle={{ backgroundColor: palette().paperTint }}
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
                     <View
@@ -365,7 +362,7 @@ export function ProjectDetailSections(props: ProjectDetailSectionsProps) {
                     </Text>
                   </View>
                   <CountBadge count={sess().messageCount} />
-                </Button>
+                </PressableRow>
               );
             }}
           </Each>

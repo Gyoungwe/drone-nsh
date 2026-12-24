@@ -3,7 +3,7 @@ import { Button, Input } from "nsh/base";
 import type { DroneClient, LiteratureAnnotation, LiteratureRecord } from "../../client";
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
-import { InlineBanner, MetaTag, V2Button } from "../../primitives";
+import { InlineBanner, MetaTag, PressableRow, UiIcon, V2Button } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { ANNOTATION_COLOR_STYLE, formatAnnotationsMarkdown } from "./annotations";
@@ -262,24 +262,11 @@ export function LiteratureAnnotationsTab(props: LiteratureAnnotationsTabProps) {
                   >
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                       <If when={Boolean(props.paper && props.onAskDroneAboutPaper)}>
-                        <V2Button
-                          testID={`lit-ann-select-${ann().id}`}
-                          variant={isSelected() ? "primary" : "ghost"}
-                          size="xs"
-                          onPress={() => toggleSelect(ann().id)}
-                        >
-                          {isSelected() ? "✓" : "○"}
+                        <V2Button testID={`lit-ann-select-${ann().id}`} variant={isSelected() ? "primary" : "ghost"} size="xs" iconOnly accessibilityLabel={isSelected() ? (language() === "zh" ? "取消选中标注" : "Deselect annotation") : (language() === "zh" ? "选中标注" : "Select annotation")} onPress={() => toggleSelect(ann().id)}>
+                          <UiIcon name={isSelected() ? "check" : "circle"} size={12} color={isSelected() ? palette().primaryForeground : palette().inkMuted} strokeWidth={1.9} />
                         </V2Button>
                       </If>
-                      <Button
-                        testID={`lit-ann-jump-${ann().id}`}
-                        onPress={() => props.onJumpToPage(ann().page)}
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 6,
-                        }}
-                      >
+                      <PressableRow testID={`lit-ann-jump-${ann().id}`} onPress={() => props.onJumpToPage(ann().page)} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4, paddingVertical: 2 }}>
                         <View
                           style={{
                             width: 8,
@@ -299,7 +286,7 @@ export function LiteratureAnnotationsTab(props: LiteratureAnnotationsTabProps) {
                         >
                           {`p.${ann().page}`}
                         </Text>
-                      </Button>
+                      </PressableRow>
                     </View>
 
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>

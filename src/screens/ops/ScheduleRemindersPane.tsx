@@ -2,7 +2,7 @@ import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ReminderItem } from "../../client/protocol.generated";
 import { language } from "../../i18n";
-import { fieldStyle, MetaTag, Segmented, V2Button } from "../../primitives";
+import { fieldStyle, MetaTag, Segmented, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { formatLocalDateKey } from "./cn-holidays";
 import { formatHourMinute } from "./ScheduleCalendar";
@@ -215,7 +215,7 @@ export function ScheduleRemindersPane(props: ScheduleRemindersPaneProps) {
                 }}
               >
                 <If when={item().completed}>
-                  <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "700", color: palette().ok }}>✓</Text>
+                  <UiIcon name="check" size={11} color={palette().ok} strokeWidth={2.2} />
                 </If>
               </View>
 

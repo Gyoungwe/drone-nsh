@@ -97,8 +97,13 @@ test("member receipts and the goal headline", () => {
   expect(latestReceiptForMember("nobody", posts)).toBe(undefined);
 
   const brief = post(1, { authorId: "coordinator", kind: "brief", text: "并行完成挂载与完整性评估" });
-  expect(goalHeadline("基因组挂载", [brief], MEMBERS)).toBe("并行完成挂载与完整性评估");
-  expect(goalHeadline("基因组挂载", [{ ...brief, text: "基因组挂载" }], [])).toBe("基因组挂载");
+  // Valid human-readable plan.title takes precedence over playbook/brief prompts.
+  expect(goalHeadline("基因组挂载", [brief], MEMBERS)).toBe("基因组挂载");
+  expect(goalHeadline("Genome assembly", [brief], MEMBERS)).toBe("Genome assembly");
+  // Empty or slug-like plan IDs fall back to a clean summary from the brief.
+  expect(goalHeadline("e2e-readonly-2tickets", [brief], MEMBERS)).toBe("并行完成挂载与完整性评估");
+  expect(goalHeadline("", [{ ...brief, text: "## Playbook Step 1\nLong template details" }], [])).toBe("Playbook Step 1");
+  expect(goalHeadline("e2e-readonly-2tickets", [], [])).toBe("e2e-readonly-2tickets");
 });
 
 test("only done and superseded steps leave the running list", () => {

@@ -1,10 +1,26 @@
 import { Scroll, signal, windowSize, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import type { AskQuestionItem, AskRequest } from "../../client";
 import { language } from "../../i18n";
-import { Checkbox, fieldStyle, MetaTag, V2Button } from "../../primitives";
+import { Checkbox, fieldStyle, MetaTag, PressableRow, V2Button } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import { ct } from "./strings";
+
+function normalizeAskText(value: string | undefined): string {
+  return (value ?? "").trim().replace(/\s+/g, " ");
+}
+
+/**
+ * Skip rendering the request title header when it is empty or duplicates the first
+ * question prompt (prevents showing the exact same sentence twice inside EditorialModal).
+ */
+export function shouldShowAskCardTitle(request: AskRequest): boolean {
+  const title = normalizeAskText(request.title);
+  if (!title) return false;
+  const firstPrompt = normalizeAskText(request.questions[0]?.prompt);
+  if (firstPrompt && title === firstPrompt) return false;
+  return true;
+}
 
 export interface InlineAskCardProps {
   readonly draft?: ReturnType<typeof createAnswerDraft>;
@@ -104,9 +120,14 @@ export function InlineAskCard(props: InlineAskCardProps) {
         style={{ maxHeight: Math.max(260, Math.min(480, windowSize().height - 230)) }}
         contentStyle={{ gap: 14, paddingRight: 2 }}
       >
-        <Text style={{ fontSize: 15, lineHeight: 22, fontWeight: "600", color: palette().ink }}>
-          {props.request.title}
-        </Text>
+        <If when={shouldShowAskCardTitle(props.request)}>
+          <Text
+            testID="ask-card-title"
+            style={{ fontSize: 15, lineHeight: 22, fontWeight: "600", color: palette().ink }}
+          >
+            {props.request.title}
+          </Text>
+        </If>
         <Each of={props.request.questions.slice(start(), start() + perPage())} key={(q) => q.id}>
           {(q) => (
             <View style={{ gap: 10 }}>
@@ -153,7 +174,7 @@ export function InlineAskCard(props: InlineAskCardProps) {
                   {(opt) => {
                     const selected = () => (selections()[q().id] ?? []).includes(opt());
                     return (
-                      <Button
+                      <PressableRow
                         accessibilityLabel={opt()}
                         onPress={() => toggleOption(q(), opt())}
                         style={{
@@ -209,7 +230,7 @@ export function InlineAskCard(props: InlineAskCardProps) {
                         >
                           {opt()}
                         </Text>
-                      </Button>
+                      </PressableRow>
                     );
                   }}
                 </Each>

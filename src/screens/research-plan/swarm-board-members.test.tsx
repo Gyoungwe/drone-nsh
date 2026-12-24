@@ -181,7 +181,7 @@ test("SwarmBoardFeed, SwarmMembersView, 4-page ResearchPlanPanel & ActiveSwarmPi
   await app.waitFor("id:research-plan-summary");
   expect(app.shows("id:research-plan-live-badge")).toBe(true);
   await app.waitFor("id:swarm-overview-banner");
-  expect(app.texts().join("\n")).toContain("请并行完成 Hi-C 挂载与 BUSCO 完整性基线评估。");
+  expect(app.texts().join("\n")).toContain("染色体级基因组挂载 Swarm");
   expect(app.shows("id:research-ticket-row-T2")).toBe(true);
   expect(app.shows("id:research-ticket-row-T1")).toBe(false);
   expect(app.shows("id:ticket-blind-banner-T3")).toBe(true);

@@ -4,6 +4,7 @@ import { cleanup, effect, platform, signal, Text, type JSX, type ViewStyle } fro
 import { Button } from "nsh/base";
 import { motionTransition } from "../motion";
 import { focusRingStyle, palette, RADIUS, scaledFontSize, TYPOGRAPHY } from "../theme";
+import { UiIcon, type UiIconName } from "./UiIcon";
 
 export type V2ButtonVariant = "primary" | "secondary" | "ghost" | "destructive" | "link";
 export type V2ButtonSize = "xs" | "sm" | "md" | "touch";
@@ -16,6 +17,8 @@ export interface V2ButtonProps {
   busy?: boolean;
   selected?: boolean;
   iconOnly?: boolean;
+  /** Optional leading 13px thin-stroke Lucide icon (clarifies ghost actions vs static labels). */
+  icon?: UiIconName;
   height?: number;
   maxWidth?: number;
   /** Explicit hit-area expansion; overrides default desktop hitSlop and touchSlop. */
@@ -172,6 +175,8 @@ export function V2Button(props: V2ButtonProps) {
         return p.primaryForeground;
       case "destructive":
         return p.destructive;
+      case "ghost":
+        return p.inkMuted;
       case "link":
         return p.ink;
       default:
@@ -220,6 +225,14 @@ export function V2Button(props: V2ButtonProps) {
     >
       <If when={spinning()}><BusySpinner color={textColor()} /></If>
       <If when={!spinning()}>
+      <If when={Boolean(props.icon)}>
+        <UiIcon
+          name={props.icon!}
+          size={13}
+          color={textColor()}
+          strokeWidth={1.65}
+        />
+      </If>
       {typeof props.children === "string" ? (
         <Text
           style={{
