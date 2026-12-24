@@ -23,6 +23,9 @@ export function SidebarProjectHeader(props: SidebarProjectHeaderProps) {
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
       style={{
+        width: "100%",
+        minWidth: 0,
+        overflow: "hidden",
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "space-between",
@@ -61,6 +64,8 @@ export function SidebarProjectHeader(props: SidebarProjectHeaderProps) {
         <Text
           style={{
             flex: 1,
+            minWidth: 0,
+            flexShrink: 1,
             fontSize: TYPOGRAPHY.fontSize.dense,
             fontWeight: props.containsActive ? "600" : "500",
             color: props.containsActive ? palette().ink : palette().inkMuted,

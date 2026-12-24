@@ -23,6 +23,7 @@ export interface EditorialModalProps {
   badgeTestID?: string;
   tone?: "default" | "danger";
   size?: "sm" | "md" | "lg";
+  maxHeight?: number | `${number}%`;
   closeOnBackdropClick?: boolean;
   closeOnEscape?: boolean;
   animation?: "fade" | "none";
@@ -94,9 +95,9 @@ export function EditorialModal(props: EditorialModalProps) {
       backdropStyle={{
         backgroundColor: palette().backdrop,
       }}
-      style={move() ? { ...modalStyle(maxWidth), transform: [{ translateY: enter.translateY }, { scale: enter.scale }] } : modalStyle(maxWidth)}
+      style={move() ? { ...modalStyle(maxWidth, props.maxHeight), transform: [{ translateY: enter.translateY }, { scale: enter.scale }] } : modalStyle(maxWidth, props.maxHeight)}
     >
-      <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+      <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexShrink: 0 }}>
         <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.lg, fontWeight: "600", color: palette().ink, flexShrink: 1, minWidth: 0, numberOfLines: 2, textOverflow: "ellipsis" }}>{props.title}</Text>
@@ -131,7 +132,7 @@ export function EditorialModal(props: EditorialModalProps) {
         </If>
       </View>
 
-      <View style={{ gap: 10 }}>{props.children}</View>
+      <View style={{ flex: 1, minHeight: 0, gap: 10 }}>{props.children}</View>
 
       <If when={Boolean(props.footer) || Boolean(props.actions && props.actions.length > 0)}>
         <View
@@ -143,6 +144,7 @@ export function EditorialModal(props: EditorialModalProps) {
             paddingTop: 10,
             borderTopWidth: 1,
             borderTopColor: palette().border,
+            flexShrink: 0,
           }}
         >
           {props.footer}
@@ -294,14 +296,15 @@ export function EditorialSheet(props: EditorialSheetProps) {
   );
 }
 
-export function modalStyle(maxWidth: number) {
+export function modalStyle(maxWidth: number, maxHeight: number | `${number}%` = "84%") {
   return {
     // motion-audit: static-glass desktop centered dialog (opacity-only fade, locked by presets.test.ts)
     ...surfaceProps("floating"),
     ...overlayShadow(),
     width: "92%",
     maxWidth,
-    maxHeight: "84%",
+    maxHeight,
+    minHeight: 0,
     alignSelf: "center",
     marginHorizontal: "auto",
     marginVertical: "auto",

@@ -156,7 +156,7 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
   return (
     <>
       <If when={props.runningSessions.length > 0}>
-        <View testID="sidebar-group-running" style={{ gap: 3 }}>
+        <View testID="sidebar-group-running" style={{ width: "100%", minWidth: 0, overflow: "hidden", gap: 3 }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 8 }}>
             <StatusChip tone="working">{shellStr("sidebar.group.running")}</StatusChip>
             <CountBadge count={props.runningSessions.length} />
@@ -170,7 +170,7 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
       <View
         testID="sidebar-group-projects"
         onMouseMove={(e) => { if (dragKey() !== null) pointerY.set(e.position.y); }}
-        style={{ gap: 4, position: "relative" }}
+        style={{ width: "100%", minWidth: 0, overflow: "hidden", gap: 4, position: "relative" }}
       >
         <If when={insertionY() !== null}>
           <View
@@ -190,6 +190,8 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
         </If>
         <View
           style={{
+            width: "100%",
+            minWidth: 0,
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
@@ -197,13 +199,13 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
             paddingVertical: 2,
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkSubtle }}>
+          <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "600", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
               {language() === "zh" ? "项目与会话" : "PROJECTS & SESSIONS"}
             </Text>
 
           </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
             <ProjectActionsMenu
               sort={props.prefs.sort}
               setSort={(sort) => props.updatePrefs((cur) => ({ ...cur, sort }))}
@@ -256,10 +258,11 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
               <View
                 testID={`sidebar-project-group-${groupIdx()}`}
                 onLayout={(e) => recordFrame(group().key, e.bounds.origin.y, e.bounds.size.height)}
-                style={{ gap: 2, opacity: dragKey() === group().key ? 0.55 : 1, ...motionTransition("opacity", "micro") }}
+                style={{ width: "100%", minWidth: 0, overflow: "hidden", gap: 2, opacity: dragKey() === group().key ? 0.55 : 1, ...motionTransition("opacity", "micro") }}
               >
                 <View
                   testID={`sidebar-project-drag-${groupIdx()}`}
+                  style={{ width: "100%", minWidth: 0 }}
                   onPanStart={() => { if (props.onReorderProjects && !props.hasQuery) dragKey.set(group().key); }}
                   onPanEnd={(e) => {
                     if (dragKey() !== group().key) return;
@@ -275,7 +278,7 @@ export function SidebarProjectList(props: SidebarProjectListProps) {
                 </View>
 
                 <If when={isExpanded() && group().sessions.length > 0}>
-                  <View style={{ marginLeft: 7, position: "relative" }}>
+                  <View style={{ marginLeft: 7, minWidth: 0, overflow: "hidden", position: "relative" }}>
                     <TreeConnector testID={`sidebar-branches-${groupIdx()}`} depths={visibleGroupSessions().map(() => 0)}
                       active={props.route === "conversation" ? visibleGroupSessions().findIndex(s => s.id === props.activeSessionId) : -1}
                       hover={visibleGroupSessions().findIndex(s => s.id === hoverId())} />

@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { IPHONE_16_PRO } from "./constants";
+import { resolveMobileMessageFallback } from "./MobileChatMessageRow";
 
 const HARNESS = "../../../tests/harnesses/screens/mobile/__iphone16pro_harness__.tsx";
 
@@ -215,4 +216,119 @@ test("MobileHostFilesSheet and MobileKnowledgeView hide dotfiles by default, enf
   // Tap note row opens note reader
   await app.press("id:mobile-note-item-kn-scvi");
   await app.waitFor("id:mobile-note-reader");
+});
+
+test("resolveMobileMessageFallback produces concise summaries for non-text assistant turns", () => {
+  expect(
+    resolveMobileMessageFallback(
+      { id: "m1", role: "assistant", content: "正文回复", createdAt: 1 },
+      true,
+    ),
+  ).toBeNull();
+
+  const toolFb = resolveMobileMessageFallback(
+    {
+      id: "m2",
+      role: "assistant",
+      content: "",
+      createdAt: 2,
+      processSteps: [{ id: "p1", kind: "tool", label: "运行 CheckV", status: "done" }],
+    },
+    true,
+  );
+  expect(toolFb?.kind).toBe("tools");
+  expect(toolFb?.summary).toContain("运行 CheckV");
+
+  const handoffFb = resolveMobileMessageFallback(
+    {
+      id: "m3",
+      role: "assistant",
+      content: "",
+      createdAt: 3,
+      subagentHandoff: {
+        childSessionId: "c1",
+        botId: "beetle",
+        title: "核验任务",
+        status: "completed",
+        summary: "完成 contig 核验",
+        stepCount: 2,
+        childMessages: [],
+      },
+    },
+    true,
+  );
+  expect(handoffFb?.kind).toBe("handoff");
+  expect(handoffFb?.summary).toContain("完成 contig 核验");
+
+  const emptyFb = resolveMobileMessageFallback(
+    { id: "m4", role: "assistant", content: "   ", createdAt: 4 },
+    true,
+  );
+  expect(emptyFb?.kind).toBe("empty");
+});
+
+test("MobilePreviewModal renders messages (including tool-only fallback), handles load error/retry, and isolates session state from desktop", async () => {
+  const app = await open(HARNESS, {
+    width: 1280,
+    height: 820,
+    platform: "macos",
+    host: {
+      params: {
+        mode: "preview",
+        withRichToolMessage: true,
+        failFirstGetSession: "sess-virome-02",
+      },
+    },
+  });
+
+  await app.waitFor("id:open-iphone16pro-preview");
+  await app.waitUntil(() => app.texts("id:open-iphone16pro-preview").join("").includes("desktop:sess-lung-gut-01"));
+
+  // Open preview modal
+  await app.press("id:open-iphone16pro-preview");
+  await app.waitFor("id:mobile-preview-device-frame");
+  await app.waitFor("id:mobile-chat-stream");
+  const streamLayout = app.layout("id:mobile-chat-stream");
+  expect(streamLayout).toBeDefined();
+  expect(streamLayout!.height).toBeGreaterThan(200);
+
+  // Switch session inside simulator -> first fetch fails -> shows explicit error state with retry and clears stale streaming
+  await app.press("id:mobile-chat-open-sessions");
+  await app.waitFor("id:mobile-session-item-sess-virome-02");
+  await app.press("id:mobile-session-item-sess-virome-02");
+  await app.waitFor("id:mobile-chat-error");
+  expect(app.shows("id:mobile-chat-retry")).toBe(true);
+  expect(app.shows("id:mobile-chat-running-dot")).toBe(false);
+  expect(app.shows("id:mobile-chat-stop-btn")).toBe(false);
+
+  // Retry succeeds -> renders both user message and tool-only assistant fallback (non-zero layout, never blank)
+  await app.press("id:mobile-chat-retry");
+  await app.waitFor("id:mobile-msg-m-tool-only");
+  await app.waitFor("id:mobile-msg-fallback-m-tool-only");
+  const fallbackLayout = app.layout("id:mobile-msg-fallback-m-tool-only");
+  expect(fallbackLayout).toBeDefined();
+  expect(fallbackLayout!.height).toBeGreaterThan(0);
+  expect(app.texts("id:mobile-msg-fallback-m-tool-only").join(" ")).toContain("运行 CheckV");
+
+  // Create a new session inside simulator
+  await app.press("id:mobile-chat-new-session");
+  await app.waitFor("id:mobile-chat-empty");
+
+  // Close modal and verify desktop activeSessionId and callbacks were 100% untouched!
+  await app.press("id:mobile-preview-close");
+  await app.waitUntil(() => !app.shows("id:mobile-preview-device-frame"));
+  const probe = app.texts("id:open-iphone16pro-preview").join("");
+  expect(probe).toContain("desktop:sess-lung-gut-01");
+  expect(probe).toContain("|sel:0|new:0");
+
+  // Desktop updates a session title after simulator created a session -> reopening simulator reflects live desktop list (not stale localSessions snapshot)
+  await app.press("id:desktop-rename-virome");
+  await app.press("id:open-iphone16pro-preview");
+  await app.waitFor("id:mobile-preview-device-frame");
+  await app.press("id:mobile-chat-open-sessions");
+  await app.waitFor("id:mobile-sessions-sheet");
+  await app.waitUntil(() => app.texts().join("\n").includes("桌面重命名后的病毒组会话"));
+  await app.press("id:mobile-sessions-close");
+  await app.press("id:mobile-preview-close");
+  await app.waitUntil(() => !app.shows("id:mobile-preview-device-frame"));
 });

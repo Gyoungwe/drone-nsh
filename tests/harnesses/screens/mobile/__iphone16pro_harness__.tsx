@@ -13,58 +13,96 @@ setLanguage("zh");
 function MobileIphone16ProHarness() {
   const mode = (host.params?.mode as "shell" | "preview" | undefined) ?? "shell";
   const withHiddenEntries = Boolean(host.params?.withHiddenEntries);
+  const withRichToolMessage = Boolean(host.params?.withRichToolMessage);
+  const failFirstGetSession = host.params?.failFirstGetSession as string | undefined;
   const datasetMode = host.params?.dataset as BreakUiDatasetMode | undefined;
   const rawClient = createMockFixtureDriver({ streamChunkDelayMs: 5, datasetMode });
-  const client = withHiddenEntries
-    ? {
-        ...rawClient,
-        workspace: {
-          ...rawClient.workspace,
-          async listFiles(cwd: string, subPath?: string) {
-            const base = await rawClient.workspace.listFiles(cwd, subPath);
-            if (!subPath) {
-              return [
-                ...base,
-                { path: `${cwd}/.git`, name: ".git", kind: "dir" as const },
-                { path: `${cwd}/node_modules`, name: "node_modules", kind: "dir" as const },
-                { path: `${cwd}/.DS_Store`, name: ".DS_Store", kind: "file" as const, size: 4096 },
-              ];
-            }
-            return base;
-          },
-        },
-        knowledge: {
-          ...rawClient.knowledge,
-          async tree() {
-            const base = await rawClient.knowledge.tree();
-            return [
-              ...base,
+  let failedOnce = false;
+  const client = {
+    ...rawClient,
+    sessions: {
+      ...rawClient.sessions,
+      async get(sid: string) {
+        if (failFirstGetSession && sid === failFirstGetSession && !failedOnce) {
+          failedOnce = true;
+          throw new Error("Simulated network timeout");
+        }
+        const detail = await rawClient.sessions.get(sid);
+        if (withRichToolMessage && sid === "sess-virome-02") {
+          return {
+            ...detail,
+            messages: [
               {
-                id: "kn-obsidian",
-                path: ".obsidian",
-                title: ".obsidian",
-                kind: "folder" as const,
-                children: [
-                  {
-                    id: "kn-obsidian-app",
-                    path: ".obsidian/app.json",
-                    title: "app.json",
-                    kind: "note" as const,
-                  },
+                id: "m-tool-user",
+                role: "user" as const,
+                content: "运行 CheckV 质量评估",
+                createdAt: 1_765_490_000_000,
+              },
+              {
+                id: "m-tool-only",
+                role: "assistant" as const,
+                content: "",
+                createdAt: 1_765_490_001_000,
+                processSteps: [
+                  { id: "ps-checkv", kind: "tool" as const, label: "运行 CheckV (contigs.fa)", status: "done" as const },
                 ],
               },
-              {
-                id: "kn-trash",
-                path: ".trash",
-                title: ".trash",
-                kind: "folder" as const,
-                children: [],
-              },
-            ];
+            ],
+          };
+        }
+        return detail;
+      },
+    },
+    ...(withHiddenEntries
+      ? {
+          workspace: {
+            ...rawClient.workspace,
+            async listFiles(cwd: string, subPath?: string) {
+              const base = await rawClient.workspace.listFiles(cwd, subPath);
+              if (!subPath) {
+                return [
+                  ...base,
+                  { path: `${cwd}/.git`, name: ".git", kind: "dir" as const },
+                  { path: `${cwd}/node_modules`, name: "node_modules", kind: "dir" as const },
+                  { path: `${cwd}/.DS_Store`, name: ".DS_Store", kind: "file" as const, size: 4096 },
+                ];
+              }
+              return base;
+            },
           },
-        },
-      }
-    : rawClient;
+          knowledge: {
+            ...rawClient.knowledge,
+            async tree() {
+              const base = await rawClient.knowledge.tree();
+              return [
+                ...base,
+                {
+                  id: "kn-obsidian",
+                  path: ".obsidian",
+                  title: ".obsidian",
+                  kind: "folder" as const,
+                  children: [
+                    {
+                      id: "kn-obsidian-app",
+                      path: ".obsidian/app.json",
+                      title: "app.json",
+                      kind: "note" as const,
+                    },
+                  ],
+                },
+                {
+                  id: "kn-trash",
+                  path: ".trash",
+                  title: ".trash",
+                  kind: "folder" as const,
+                  children: [],
+                },
+              ];
+            },
+          },
+        }
+      : {}),
+  };
 
   const sessions = signal<SessionSummary[]>([]);
   const projects = signal<ProjectSpace[]>([]);
@@ -99,13 +137,18 @@ function MobileIphone16ProHarness() {
     return () => client.disconnect();
   });
 
+  const desktopSelectCalls = signal(0);
+  const desktopNewCalls = signal(0);
+
   const handleSelectSession = (sid: string) => {
+    desktopSelectCalls.update((n) => n + 1);
     activeSessionId.set(sid);
     const found = sessions().find((s) => s.id === sid);
     if (found) activeCwd.set(found.cwd);
   };
 
   const handleNewSession = async (cwd?: string) => {
+    desktopNewCalls.update((n) => n + 1);
     const targetCwd = cwd ?? activeCwd();
     const created = await client.sessions.create({ cwd: targetCwd });
     sessions.update((prev) => [created, ...prev]);
@@ -148,16 +191,32 @@ function MobileIphone16ProHarness() {
     return (
       <View
         testID="mobile-preview-harness"
-        style={{ flex: 1, width: "100%", height: "100%", backgroundColor: palette().canvas, padding: 24 }}
+        style={{ flex: 1, width: "100%", height: "100%", backgroundColor: palette().canvas, padding: 24, gap: 8 }}
       >
-        <V2Button
-          testID="open-iphone16pro-preview"
-          variant="primary"
-          size="md"
-          onPress={() => previewOpen.set(true)}
-        >
-          打开 iPhone 16 Pro 手机端预览 (393×852)
-        </V2Button>
+        <View testID="desktop-state-probe" style={{ flexDirection: "row", gap: 8 }}>
+          <V2Button
+            testID="open-iphone16pro-preview"
+            variant="primary"
+            size="md"
+            onPress={() => previewOpen.set(true)}
+          >
+            {`打开预览|desktop:${activeSessionId() ?? "none"}|sel:${desktopSelectCalls()}|new:${desktopNewCalls()}`}
+          </V2Button>
+          <V2Button
+            testID="desktop-rename-virome"
+            variant="secondary"
+            size="sm"
+            onPress={() =>
+              sessions.update((prev) =>
+                prev.map((s) =>
+                  s.id === "sess-virome-02" ? { ...s, title: "桌面重命名后的病毒组会话" } : s,
+                ),
+              )
+            }
+          >
+            重命名桌面会话
+          </V2Button>
+        </View>
         <MobilePreviewModal
           open={previewOpen()}
           onClose={() => previewOpen.set(false)}

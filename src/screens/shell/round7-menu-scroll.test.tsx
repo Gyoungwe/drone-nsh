@@ -115,3 +115,27 @@ test("sidebar: header and nav stay put, only the project / session list scrolls,
   expect(tight.layout("id:sidebar-session-search")!.y).toBe(searchBefore.y);
   expect(tight.layout("id:sidebar-session-list-thumb")!.height).toBeGreaterThanOrEqual(INSET_SCROLLBAR.minThumb);
 });
+
+test("non-fullscreen short/narrow window: sidebar scrollbar sits flush-right and never overlaps sort icon or project names", async () => {
+  const app = await open(HARNESS, {
+    width: 1100,
+    height: 640,
+    platform: "macos",
+    host: { params: { viewportMode: "desktop", richSidebarProjects: true } },
+  });
+  await app.waitFor("id:sidebar-session-list");
+  await app.waitUntil(() => app.shows("id:sidebar-session-list-thumb"));
+
+  const listFrame = app.layout("id:sidebar-session-list-frame")!;
+  const thumb = app.layout("id:sidebar-session-list-thumb")!;
+  const sortBtn = app.layout("id:sidebar-project-sort")!;
+  const newProjBtn = app.layout("id:sidebar-new-project")!;
+  const projectToggle = app.layout("id:sidebar-project-toggle-0")!;
+
+  // Scrollbar rides flush-right (1pt inset) of the sidebar scroll frame
+  expect(Math.round(listFrame.x + listFrame.width - (thumb.x + thumb.width))).toBe(INSET_SCROLLBAR.inset);
+  // Sort button, new-project button, and project toggle stay strictly to the left of the scrollbar thumb
+  expect(sortBtn.x + sortBtn.width).toBeLessThanOrEqual(thumb.x);
+  expect(newProjBtn.x + newProjBtn.width).toBeLessThanOrEqual(thumb.x);
+  expect(projectToggle.x + projectToggle.width).toBeLessThanOrEqual(thumb.x);
+});
