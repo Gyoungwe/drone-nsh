@@ -29,7 +29,8 @@ export interface I561AuthHarnessParams {
     | "switch-waiting"
     | "headless-prompt-flow"
     | "inline-events-and-mode-switch"
-    | "prompt-error-recovery";
+    | "prompt-error-recovery"
+    | "codex-select-and-unsafe-device-uri";
   readonly authUrl?: string;
 }
 
@@ -77,6 +78,16 @@ export default function I561AuthHarness() {
       connected: agyConnected,
       ...(currentAccount ? { accountHint: currentAccount } : {}),
     },
+    ...(mode === "codex-select-and-unsafe-device-uri"
+      ? [
+          {
+            provider: "openai-codex",
+            label: "OpenAI Codex",
+            authKind: "oauth" as const,
+            connected: false,
+          },
+        ]
+      : []),
     {
       provider: "deepseek",
       label: "DeepSeek",
@@ -188,6 +199,38 @@ export default function I561AuthHarness() {
               promptId: "prompt-headless-1",
               message: "请粘贴授权码（无头兜底）：",
               placeholder: "4/0A-code",
+            });
+          });
+          await new Promise<void>(() => {});
+        }
+        if (mode === "codex-select-and-unsafe-device-uri") {
+          queueMicrotask(() => {
+            emitCustom({
+              type: "auth_url",
+              provider,
+              loginId,
+              url: "https://auth.openai.com/oauth/authorize?client_id=codex",
+              manualCallbackSupported: true,
+              mode: "loopback",
+            });
+            emitCustom({
+              type: "auth_device_code",
+              provider,
+              loginId,
+              userCode: "SAFE-4242",
+              verificationUri: "\r\nhttps://auth.openai.com/device\r\n",
+            });
+            emitCustom({
+              type: "auth_prompt",
+              provider,
+              loginId,
+              promptId: "prompt-select-1",
+              message: "请选择工作区：",
+              inputKind: "select",
+              options: [
+                { id: "ws-alpha", label: "Alpha Lab" },
+                { id: "ws-beta", label: "Beta Lab" },
+              ],
             });
           });
           await new Promise<void>(() => {});

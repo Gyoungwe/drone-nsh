@@ -27,6 +27,7 @@ export function OAuthInlinePanel(props: OAuthInlinePanelProps) {
   const copiedMark = signal<{ readonly attemptId: number; readonly kind: "url" | "code"; readonly value: string } | null>(null);
   const openFailedMark = signal<{ readonly attemptId: number; readonly url: string } | null>(null);
   let copyTimer: number | undefined;
+  let disposed = false;
   let openSeq = 0;
   let copySeq = 0;
 
@@ -35,8 +36,7 @@ export function OAuthInlinePanel(props: OAuthInlinePanelProps) {
   const safeVerifyUrl = () => validateSafeAuthUrl(s().deviceCode?.verificationUri);
   const isSelectPrompt = () =>
     s().promptInputKind === "select" && Array.isArray(s().promptOptions) && (s().promptOptions?.length ?? 0) > 0;
-  const showModeSwitch = () =>
-    canonicalProviderId(s().provider.provider) === "antigravity" || s().manualCallbackSupported;
+  const showModeSwitch = () => canonicalProviderId(s().provider.provider) === "antigravity";
 
   const statusText = () => {
     const cur = s();
@@ -45,49 +45,53 @@ export function OAuthInlinePanel(props: OAuthInlinePanelProps) {
     return cur.flowMode === "manual" ? authT("inlineManualWaitingStatus") : authT("inlineWaitingStatus");
   };
 
-  const promptLabel = () =>
-    s().promptMessage || s().instructions || authT("inlineCallbackPromptDefault");
+  const promptLabel = () => s().promptMessage || s().instructions || authT("inlineCallbackPromptDefault");
 
   const isCopied = (kind: "url" | "code", value: string | null) => {
     const mark = copiedMark();
     return mark !== null && value !== null && mark.attemptId === s().attemptId && mark.kind === kind && mark.value === value;
   };
 
-  const openFailed = () => {
+  const openFailedFor = (url: string | null) => {
     const mark = openFailedMark();
-    const url = safeAuthUrl();
     return mark !== null && url !== null && mark.attemptId === s().attemptId && mark.url === url;
   };
 
   const openExternal = (url: string | null) => {
-    if (!url) return;
+    const safe = validateSafeAuthUrl(url);
+    if (!safe) return;
     const attemptId = s().attemptId;
     const seq = ++openSeq;
     openFailedMark.set(null);
-    void openSafeAuthUrl(url, openUrl).then((ok) => {
-      if (seq === openSeq && !ok) openFailedMark.set({ attemptId, url });
+    void openSafeAuthUrl(safe, openUrl).then((ok) => {
+      if (disposed || seq !== openSeq || s().attemptId !== attemptId) return;
+      if (!ok) openFailedMark.set({ attemptId, url: safe });
     });
   };
 
   const copyValue = (kind: "url" | "code", value: string | null) => {
-    if (!value) return;
+    const safe = kind === "url" ? validateSafeAuthUrl(value) : value;
+    if (!safe) return;
     const attemptId = s().attemptId;
     const seq = ++copySeq;
     void Promise.resolve()
-      .then(() => Clipboard.writeText(value))
+      .then(() => Clipboard.writeText(safe))
       .then(() => {
-        if (seq !== copySeq) return;
-        copiedMark.set({ attemptId, kind, value });
+        if (disposed || seq !== copySeq || s().attemptId !== attemptId) return;
+        copiedMark.set({ attemptId, kind, value: safe });
         if (copyTimer !== undefined) clearTimeout(copyTimer);
         copyTimer = setTimeout(() => {
-          copiedMark.set(null);
           copyTimer = undefined;
+          if (!disposed) copiedMark.set(null);
         }, 1800);
       })
       .catch(() => {});
   };
 
   cleanup(() => {
+    disposed = true;
+    openSeq += 1;
+    copySeq += 1;
     if (copyTimer !== undefined) {
       clearTimeout(copyTimer);
       copyTimer = undefined;
@@ -95,31 +99,17 @@ export function OAuthInlinePanel(props: OAuthInlinePanelProps) {
   });
 
   return (
-    <View
-      testID={`settings-oauth-inline-${s().provider.provider}`}
-      style={{ ...settingsInsetStyle(), padding: 14, gap: 10 }}
-    >
+    <View testID={`settings-oauth-inline-${s().provider.provider}`} style={{ ...settingsInsetStyle(), padding: 14, gap: 10 }}>
       {/* Top status bar */}
-      <View
-        testID="settings-oauth-status-row"
-        style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}
-      >
+      <View testID="settings-oauth-status-row" style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
         <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
-          <View style={{ paddingTop: 2 }}>
-            <BusySpinner color={palette().primary} />
-          </View>
+          <View style={{ paddingTop: 2 }}><BusySpinner color={palette().primary} /></View>
           <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-            <Text
-              testID="settings-oauth-status-text"
-              style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, fontWeight: "600", color: palette().ink }}
-            >
+            <Text testID="settings-oauth-status-text" style={{ fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 18, fontWeight: "600", color: palette().ink }}>
               {statusText()}
             </Text>
             <If when={s().isSwitchingAccount}>
-              <Text
-                testID="settings-oauth-switch-hint"
-                style={{ fontSize: TYPOGRAPHY.fontSize.dense, lineHeight: 16, color: palette().inkMuted }}
-              >
+              <Text testID="settings-oauth-switch-hint" style={{ fontSize: TYPOGRAPHY.fontSize.dense, lineHeight: 16, color: palette().inkMuted }}>
                 {authT("switchAccountHint")}
               </Text>
             </If>
@@ -134,68 +124,66 @@ export function OAuthInlinePanel(props: OAuthInlinePanelProps) {
       <If when={safeAuthUrl() !== null}>
         <View testID="settings-oauth-link-row" style={{ gap: 6 }}>
           <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-            <V2Button
-              testID="settings-oauth-open-link-btn"
-              variant="secondary"
-              size="xs"
-              onPress={() => openExternal(safeAuthUrl())}
-            >
+            <V2Button testID="settings-oauth-open-link-btn" variant="secondary" size="xs" onPress={() => openExternal(safeAuthUrl())}>
               {authT("openAuthPageBtn")}
             </V2Button>
-            <V2Button
-              testID="settings-oauth-copy-link-btn"
-              variant="ghost"
-              size="xs"
-              onPress={() => copyValue("url", safeAuthUrl())}
-            >
+            <V2Button testID="settings-oauth-copy-link-btn" variant="ghost" size="xs" onPress={() => copyValue("url", safeAuthUrl())}>
               {isCopied("url", safeAuthUrl()) ? authT("copiedLinkBtn") : authT("copyAuthLinkBtn")}
             </V2Button>
           </View>
-          <If when={openFailed()}>
-            <Text
-              testID="settings-oauth-open-error"
-              style={{ fontSize: TYPOGRAPHY.fontSize.dense, lineHeight: 16, color: palette().warn }}
-            >
+          <If when={openFailedFor(safeAuthUrl())}>
+            <Text testID="settings-oauth-open-error" style={{ fontSize: TYPOGRAPHY.fontSize.dense, lineHeight: 16, color: palette().warn }}>
               {authT("openLinkFailed")}
             </Text>
           </If>
         </View>
       </If>
 
+      <If when={s().unsafeUrlBlocked}>
+        <Text testID="settings-oauth-unsafe-url-notice" style={{ fontSize: TYPOGRAPHY.fontSize.dense, lineHeight: 16, color: palette().warn }}>
+          {authT("unsafeAuthUrlBlocked")}
+        </Text>
+      </If>
+
       {/* Device code row (only when auth_device_code received) */}
       <If when={s().deviceCode !== null}>
-        <View
-          testID="settings-oauth-device-code-row"
-          style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}
-        >
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
-            {authT("deviceCodeLabel")}
-          </Text>
-          <View style={{ backgroundColor: palette().surface, borderRadius: RADIUS.control, paddingHorizontal: 10, paddingVertical: 4 }}>
-            <Text
-              testID="settings-oauth-device-code"
-              style={{ fontFamily: "monospace", fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "700", letterSpacing: 1.2, color: palette().primary }}
-            >
-              {s().deviceCode!.userCode}
-            </Text>
-          </View>
-          <V2Button
-            testID="settings-oauth-copy-code-btn"
-            variant="ghost"
-            size="xs"
-            onPress={() => copyValue("code", s().deviceCode?.userCode ?? null)}
-          >
-            {isCopied("code", s().deviceCode?.userCode ?? null) ? authT("copiedLinkBtn") : authT("copyDeviceCodeBtn")}
-          </V2Button>
-          <If when={safeVerifyUrl() !== null}>
+        <View style={{ gap: 6 }}>
+          <View testID="settings-oauth-device-code-row" style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>{authT("deviceCodeLabel")}</Text>
+            <View style={{ backgroundColor: palette().surface, borderRadius: RADIUS.control, paddingHorizontal: 10, paddingVertical: 4 }}>
+              <Text
+                testID="settings-oauth-device-code"
+                style={{ fontFamily: "monospace", fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "700", letterSpacing: 1.2, color: palette().primary }}
+              >
+                {s().deviceCode!.userCode}
+              </Text>
+            </View>
             <V2Button
-              testID="settings-oauth-open-verify-btn"
-              variant="secondary"
+              testID="settings-oauth-copy-code-btn"
+              variant="ghost"
               size="xs"
-              onPress={() => openExternal(safeVerifyUrl())}
+              onPress={() => copyValue("code", s().deviceCode?.userCode ?? null)}
             >
-              {authT("openVerificationPageBtn")}
+              {isCopied("code", s().deviceCode?.userCode ?? null) ? authT("copiedLinkBtn") : authT("copyDeviceCodeBtn")}
             </V2Button>
+            <If when={safeVerifyUrl() !== null}>
+              <V2Button
+                testID="settings-oauth-open-verify-btn"
+                variant="secondary"
+                size="xs"
+                onPress={() => openExternal(safeVerifyUrl())}
+              >
+                {authT("openVerificationPageBtn")}
+              </V2Button>
+            </If>
+          </View>
+          <If when={openFailedFor(safeVerifyUrl())}>
+            <Text
+              testID="settings-oauth-verify-open-error"
+              style={{ fontSize: TYPOGRAPHY.fontSize.dense, lineHeight: 16, color: palette().warn }}
+            >
+              {authT("openVerifyLinkFailed")}
+            </Text>
           </If>
         </View>
       </If>

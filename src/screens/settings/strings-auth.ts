@@ -41,6 +41,14 @@ const AUTH_STRINGS = {
     zh: "未能自动打开系统浏览器，请复制授权链接并在浏览器地址栏打开。",
     en: "Could not open your browser automatically. Copy the link and open it in your browser.",
   },
+  openVerifyLinkFailed: {
+    zh: "未能自动打开验证页面，请手动在浏览器中完成设备验证码验证。",
+    en: "Could not open the verification page automatically. Complete device code verification in your browser.",
+  },
+  unsafeAuthUrlBlocked: {
+    zh: "已拦截非安全的授权链接，请在下方直接粘贴回调地址或授权码完成登录。",
+    en: "Blocked an unsafe authorization link. Paste the callback URL or code below to finish sign-in.",
+  },
   deviceCodeLabel: {
     zh: "设备验证码",
     en: "Device code",

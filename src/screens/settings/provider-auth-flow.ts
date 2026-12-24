@@ -45,7 +45,9 @@ export function createOAuthInlineController(deps: {
   const inlineAuth = signal<OAuthInlineState | null>(null);
   const promptDraft = signal<string>("");
   const promptError = signal<string | null>(null);
+  const retiredLoginIds = new Set<string>();
   let authSeq = 0;
+  let promptSubmitSeq = 0;
   let unsubscribeAuthEvents: (() => void) | null = null;
 
   const teardownListener = () => {
@@ -56,17 +58,28 @@ export function createOAuthInlineController(deps: {
   };
 
   const reset = () => {
+    const prev = inlineAuth();
+    if (prev?.loginId) retiredLoginIds.add(prev.loginId);
+    promptSubmitSeq += 1;
     teardownListener();
     inlineAuth.set(null);
     promptDraft.set("");
     promptError.set(null);
   };
 
+  const cancelInBackground = (providerId: string) => {
+    void Promise.resolve()
+      .then(() => deps.client().settings.cancelAuthorize?.(providerId))
+      .catch(() => {});
+  };
+
   const begin = (provider: ProviderAuthInfo, options?: AuthorizeProviderOptions): number => {
+    const prev = inlineAuth();
     const seq = ++authSeq;
-    teardownListener();
-    promptDraft.set("");
-    promptError.set(null);
+    reset();
+    if (prev && canonicalProviderId(prev.provider.provider) !== canonicalProviderId(provider.provider)) {
+      cancelInBackground(prev.provider.provider);
+    }
     if (provider.authKind !== "oauth") return seq;
 
     const targetProvider = canonicalProviderId(provider.provider);
@@ -79,6 +92,7 @@ export function createOAuthInlineController(deps: {
       manualCallbackSupported: targetProvider === "antigravity",
       statusMessage: null,
       authUrl: null,
+      unsafeUrlBlocked: false,
       instructions: null,
       deviceCode: null,
       promptId: null,
@@ -105,20 +119,31 @@ export function createOAuthInlineController(deps: {
         ) {
           return;
         }
-        if (ev.provider && canonicalProviderId(ev.provider) !== targetProvider) return;
+        if (
+          typeof ev.provider !== "string" ||
+          !ev.provider.trim() ||
+          canonicalProviderId(ev.provider) !== targetProvider
+        ) {
+          return;
+        }
         const cur = inlineAuth();
         if (!cur || cur.attemptId !== seq) return;
         const evLoginId = typeof ev.loginId === "string" && ev.loginId.trim().length > 0 ? ev.loginId.trim() : null;
-        if (cur.loginId && evLoginId && cur.loginId !== evLoginId) return;
+        if (evLoginId && retiredLoginIds.has(evLoginId)) return;
+        if (cur.loginId && evLoginId !== cur.loginId) return;
         const nextLoginId = cur.loginId ?? evLoginId;
 
         if (ev.type === "auth_url") {
           const safe = validateSafeAuthUrl(ev.url ?? ev.authUrl);
-          if (!safe) return;
+          if (!safe) {
+            inlineAuth.set({ ...cur, unsafeUrlBlocked: true });
+            return;
+          }
           inlineAuth.set({
             ...cur,
             loginId: nextLoginId,
             authUrl: safe,
+            unsafeUrlBlocked: false,
             flowMode: ev.mode === "manual" || ev.mode === "loopback" ? ev.mode : cur.flowMode,
             manualCallbackSupported:
               typeof ev.manualCallbackSupported === "boolean"
@@ -127,6 +152,7 @@ export function createOAuthInlineController(deps: {
             instructions: typeof ev.instructions === "string" && ev.instructions.trim() ? ev.instructions.trim() : cur.instructions,
           });
         } else if (ev.type === "auth_prompt") {
+          promptSubmitSeq += 1;
           promptError.set(null);
           inlineAuth.set({
             ...cur,
@@ -140,7 +166,9 @@ export function createOAuthInlineController(deps: {
             submittedWaiting: false,
           });
         } else if (ev.type === "auth_prompt_cleared") {
-          if (cur.promptId && ev.promptId && cur.promptId !== ev.promptId) return;
+          const evPromptId = typeof ev.promptId === "string" && ev.promptId.trim() ? ev.promptId.trim() : null;
+          if (evPromptId && cur.promptId !== evPromptId) return;
+          promptError.set(null);
           inlineAuth.set({
             ...cur,
             loginId: nextLoginId,
@@ -149,16 +177,19 @@ export function createOAuthInlineController(deps: {
             promptPlaceholder: null,
             promptInputKind: null,
             promptOptions: null,
-            submittingPrompt: false,
+            submittingPrompt: cur.promptId ? false : cur.submittingPrompt,
           });
         } else if (ev.type === "auth_device_code") {
           const userCode = typeof ev.userCode === "string" ? ev.userCode.trim() : "";
-          const verificationUri = typeof ev.verificationUri === "string" ? ev.verificationUri.trim() : "";
           if (!userCode) return;
+          const rawUri = ev.verificationUri;
+          const safeUri = validateSafeAuthUrl(rawUri);
+          const blockedUri = typeof rawUri === "string" && rawUri.length > 0 && safeUri === null;
           inlineAuth.set({
             ...cur,
             loginId: nextLoginId,
-            deviceCode: { userCode, verificationUri },
+            deviceCode: { userCode, verificationUri: safeUri ?? "" },
+            unsafeUrlBlocked: blockedUri ? true : cur.unsafeUrlBlocked,
           });
         } else if (ev.type === "auth_progress") {
           const message = typeof ev.message === "string" ? ev.message.trim() : "";
@@ -175,16 +206,18 @@ export function createOAuthInlineController(deps: {
   };
 
   const bump = (): number => {
+    const prev = inlineAuth();
     const seq = ++authSeq;
     reset();
+    if (prev) cancelInBackground(prev.provider.provider);
     return seq;
   };
 
   const isCurrent = (seq: number) => seq === authSeq;
 
-  const cancel = async (): Promise<void> => {
+  const cancel = async (): Promise<number> => {
     const active = inlineAuth();
-    authSeq += 1;
+    const seq = ++authSeq;
     reset();
     deps.onCancelled();
     if (active) {
@@ -194,10 +227,12 @@ export function createOAuthInlineController(deps: {
         // Ignore cancel transport errors after local teardown
       }
     }
+    return seq;
   };
 
   cleanup(() => {
     authSeq += 1;
+    promptSubmitSeq += 1;
     teardownListener();
   });
 
@@ -215,6 +250,7 @@ export function createOAuthInlineController(deps: {
       return;
     }
     const seq = authSeq;
+    const submitSeq = ++promptSubmitSeq;
     promptError.set(null);
     inlineAuth.set({ ...active, submittingPrompt: true });
     try {
@@ -224,15 +260,22 @@ export function createOAuthInlineController(deps: {
         ...(active.promptId ? { promptId: active.promptId } : {}),
         value,
       };
-      await respondAuthPrompt.call(deps.client().settings, payload);
-      if (seq !== authSeq) return;
+      const res = await respondAuthPrompt.call(deps.client().settings, payload);
+      if (seq !== authSeq || submitSeq !== promptSubmitSeq) return;
+      if (res && typeof res === "object" && "ok" in res && (res as { ok?: unknown }).ok === false) {
+        const msg = "message" in res ? (res as { message?: unknown }).message : undefined;
+        const cur = inlineAuth();
+        if (cur && cur.attemptId === seq) inlineAuth.set({ ...cur, submittingPrompt: false });
+        promptError.set(formatAuthErrorMessage(msg, "回调或授权码提交失败", "Failed to submit callback or code"));
+        return;
+      }
       const cur = inlineAuth();
       if (cur && cur.attemptId === seq) {
         inlineAuth.set({ ...cur, submittingPrompt: false, submittedWaiting: true });
       }
       promptDraft.set("");
     } catch (err) {
-      if (seq !== authSeq) return;
+      if (seq !== authSeq || submitSeq !== promptSubmitSeq) return;
       const cur = inlineAuth();
       if (cur && cur.attemptId === seq) {
         inlineAuth.set({ ...cur, submittingPrompt: false });

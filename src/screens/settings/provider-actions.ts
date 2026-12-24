@@ -96,6 +96,7 @@ export function createProviderActions(deps: ProviderActionsDeps) {
   };
 
   const handleAuthorize = async (provider: ProviderAuthInfo, options?: AuthorizeProviderOptions) => {
+    if (busyProvider() === provider.provider && busyAction() === "authorize") return;
     const client = deps.client();
     const authorizeProvider = client.settings.authorizeProvider;
     if (!authorizeProvider) {
@@ -309,7 +310,8 @@ export function createProviderActions(deps: ProviderActionsDeps) {
     const active = oauth.inlineAuth();
     if (!active) return;
     const provider = active.provider;
-    await oauth.cancel();
+    const cancelSeq = await oauth.cancel();
+    if (!oauth.isCurrent(cancelSeq)) return;
     void handleAuthorize(provider, { manualCallback, openBrowser: true });
   };
 

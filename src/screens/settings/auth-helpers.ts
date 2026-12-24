@@ -18,6 +18,7 @@ export interface OAuthInlineState {
   readonly manualCallbackSupported: boolean;
   readonly statusMessage: string | null;
   readonly authUrl: string | null;
+  readonly unsafeUrlBlocked: boolean;
   readonly instructions: string | null;
   readonly deviceCode: OAuthDeviceCode | null;
   readonly promptId: string | null;
@@ -119,8 +120,9 @@ export function isModelsJsonError(raw: string): boolean {
 export function redactAuthSecrets(text: string): string {
   return text
     .replace(/\b(Bearer)\s+\S+/gi, "$1 [REDACTED]")
+    .replace(/((?:https?):\/\/)([^/\s@:]+:[^/\s@]+)@/gi, "$1[REDACTED]@")
     .replace(
-      /([?&"']?(?:access_token|refresh_token|id_token|client_secret|api_key|apikey|authorization|code|token|secret|password)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s"'&,;}{]+)/gi,
+      /([?&"']?(?:access_token|refresh_token|id_token|client_secret|client_assertion|code_verifier|device_code|session_token|api_key|apikey|authorization|code|token|secret|password)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s"'&,;}{]+)/gi,
       (match, prefix: string) => {
         const value = match.slice(prefix.length);
         if (value.startsWith("\"") && value.endsWith("\"")) return `${prefix}"[REDACTED]"`;
@@ -130,7 +132,7 @@ export function redactAuthSecrets(text: string): string {
     )
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, "[REDACTED]")
     .replace(/\bya29\.[^\s"'&;]+/gi, "[REDACTED]")
-    .replace(/\b(?:AIza[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{16,}|4\/0[A-Za-z0-9._-]{10,})\b/g, "[REDACTED]");
+    .replace(/\b(?:AIza[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{16,}|4(?:\/|%2[Ff])0[A-Za-z0-9._%-]{10,})\b/g, "[REDACTED]");
 }
 
 export function formatAuthErrorMessage(
@@ -143,7 +145,7 @@ export function formatAuthErrorMessage(
   if (cleaned) {
     if (isGoogleVerificationError(cleaned)) return authT("googleVerificationErr");
     if (isModelsJsonError(cleaned)) return authT("modelsConfigErr");
-    if (/oauth callback timed out|登录超时|timed out/i.test(cleaned)) {
+    if (/oauth callback timed out|pipe invoke timeout|登录超时|timed out/i.test(cleaned)) {
       return authT("authTimeoutErr");
     }
     if (/^(?:login cancelled|authorization cancelled|cancelled|canceled|已取消)$/i.test(cleaned)) {
