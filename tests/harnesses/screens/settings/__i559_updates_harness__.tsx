@@ -25,6 +25,9 @@ export type I559Scenario =
   | "unverified-shell-flag"
   | "brew-slow"
   | "brew-tap-not-synced"
+  | "brew-tap-not-synced-wiped-last-result"
+  | "brew-real-success-needs-restart"
+  | "brew-unsafe-fallback-url"
   | "brew-failed"
   | "restart-fail"
   | "restart-throw"
@@ -90,7 +93,11 @@ export default function I559UpdatesHarness() {
       }
       const base = await baseUpdates.status();
       const shellVersion =
-        scenario === "brew-tap-not-synced" || scenario === "brew-failed"
+        scenario === "brew-tap-not-synced" ||
+        scenario === "brew-tap-not-synced-wiped-last-result" ||
+        scenario === "brew-real-success-needs-restart" ||
+        scenario === "brew-unsafe-fallback-url" ||
+        scenario === "brew-failed"
           ? "0.42.2"
           : scenario === "old-shell-brew" ||
               scenario === "old-shell-dmg" ||
@@ -191,7 +198,11 @@ export default function I559UpdatesHarness() {
                 releaseUrl: "https://github.com/Gyoungwe/Drone/releases/tag/v0.42.1",
                 downloadUrl: "https://github.com/Gyoungwe/Drone/releases/download/v0.42.1/Drone-0.42.1-macOS-arm64.dmg",
               }
-          : scenario === "brew-tap-not-synced" || scenario === "brew-failed"
+          : scenario === "brew-tap-not-synced" ||
+              scenario === "brew-tap-not-synced-wiped-last-result" ||
+              scenario === "brew-real-success-needs-restart" ||
+              scenario === "brew-unsafe-fallback-url" ||
+              scenario === "brew-failed"
             ? {
                 currentVersion: "0.42.2",
                 latestVersion: "0.43.0",
@@ -209,8 +220,14 @@ export default function I559UpdatesHarness() {
                 hasUiBundle: true,
                 minShellVersion: "0.43.0",
                 shellUpgradeRequired: true,
-                releaseUrl: "https://github.com/Gyoungwe/Drone/releases/tag/v0.43.0",
-                downloadUrl: "https://github.com/Gyoungwe/Drone/releases/download/v0.43.0/Drone-0.43.0-macOS-arm64.dmg",
+                releaseUrl:
+                  scenario === "brew-unsafe-fallback-url"
+                    ? "file:///etc/passwd"
+                    : "https://github.com/Gyoungwe/Drone/releases/tag/v0.43.0",
+                downloadUrl:
+                  scenario === "brew-unsafe-fallback-url"
+                    ? null
+                    : "https://github.com/Gyoungwe/Drone/releases/download/v0.43.0/Drone-0.43.0-macOS-arm64.dmg",
               }
           : scenario === "old-shell-brew" || scenario === "old-shell-dmg" || scenario === "old-shell-win" || scenario === "unsafe-url" || scenario === "brew-slow"
             ? {
@@ -348,6 +365,52 @@ export default function I559UpdatesHarness() {
           exitCode: 0,
           status: snap,
         };
+      }
+      if (scenario === "brew-tap-not-synced-wiped-last-result") {
+        const snap = await updatesApi.status();
+        return {
+          ok: true,
+          command: ["/opt/homebrew/bin/brew", "upgrade", "--cask", "gyoungwe/drone/drone"],
+          stdout: "Warning: Not upgrading drone, the latest version is already installed",
+          stderr: "",
+          exitCode: 0,
+          status: {
+            ...snap,
+            lastResult: snap.lastResult
+              ? { ...snap.lastResult, updateAvailable: false, homebrewUpgradeAvailable: false, shellUpgradeRequired: false }
+              : null,
+          },
+        };
+      }
+      if (scenario === "brew-real-success-needs-restart") {
+        const snap = await updatesApi.status();
+        return {
+          ok: true,
+          command: ["/opt/homebrew/bin/brew", "upgrade", "--cask", "gyoungwe/drone/drone"],
+          stdout: "==> Upgrading drone from 0.42.2 to 0.43.0\ndrone was successfully upgraded!",
+          stderr: "",
+          exitCode: 0,
+          installedVersion: "0.43.0",
+          targetVersion: "0.43.0",
+          tapNotSynced: false,
+          releaseUrl: "https://github.com/Gyoungwe/Drone/releases/tag/v0.43.0",
+          status: snap,
+        } as unknown as Awaited<ReturnType<typeof baseUpdates.upgradeHomebrew>>;
+      }
+      if (scenario === "brew-unsafe-fallback-url") {
+        const snap = await updatesApi.status();
+        return {
+          ok: false,
+          command: ["/opt/homebrew/bin/brew", "upgrade", "--cask", "gyoungwe/drone/drone"],
+          stdout: "Warning: Not upgrading drone, the latest version is already installed",
+          stderr: "",
+          exitCode: 0,
+          installedVersion: "0.42.2",
+          targetVersion: "0.43.0",
+          tapNotSynced: true,
+          releaseUrl: "javascript:alert(1)",
+          status: snap,
+        } as unknown as Awaited<ReturnType<typeof baseUpdates.upgradeHomebrew>>;
       }
       if (scenario === "brew-failed") {
         const snap = await updatesApi.status();

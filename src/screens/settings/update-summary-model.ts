@@ -6,7 +6,7 @@ import type { UpdateActionKind } from "./use-app-updates";
 export function formatVersionTag(version: string | null | undefined): string {
   const trimmed = version?.trim();
   if (!trimmed) return "--";
-  return trimmed.startsWith("v") ? trimmed : `v${trimmed}`;
+  return `v${trimmed.replace(/^v/i, "")}`;
 }
 
 /** Concise human-friendly last checked timestamp ("刚刚检查" / "10:05 检查"). */
@@ -32,6 +32,8 @@ export function resolveTargetClientVersion(res: UpdateCheckResult | null): strin
   if (latest && minShell) {
     const cmp = compareSemver(latest, minShell);
     if (cmp !== null) return cmp >= 0 ? latest : minShell;
+    if (compareSemver(latest, latest) !== null) return latest;
+    if (compareSemver(minShell, minShell) !== null) return minShell;
   }
   return minShell || latest;
 }
@@ -66,6 +68,7 @@ export function resolveUpdatesStatusBadge(input: {
   if (action === "hot") return { tone: "working", label: isZh ? "热更新中" : "Updating" };
   if (action === "brew") return { tone: "working", label: isZh ? "升级中" : "Upgrading" };
   if (action === "restart") return { tone: "working", label: isZh ? "正在重启" : "Restarting" };
+  if (status?.restartRecommended) return { tone: "warn", label: isZh ? "待重启生效" : "Restart to apply" };
   if (shellUpgradeNeeded || coldUpgradeAvailable) {
     const target = formatVersionTag(resolveTargetClientVersion(checkResult));
     return { tone: "warn", label: isZh ? `需升级客户端至 ${target}` : `Upgrade client to ${target}` };
@@ -75,7 +78,6 @@ export function resolveUpdatesStatusBadge(input: {
     return { tone: "warn", label: isZh ? "有热更新" : "Hot update available" };
   }
   if (checkResult?.updateAvailable && !checkResult.verified) return { tone: "warn", label: isZh ? "签名未通过" : "Unverified" };
-  if (status?.restartRecommended) return { tone: "warn", label: isZh ? "待重启生效" : "Restart to apply" };
   if (checkWarning) return { tone: "warn", label: isZh ? "检查受限" : "Check warning" };
   return { tone: "ok", label: isZh ? "已是最新" : "Up to date" };
 }
@@ -124,21 +126,84 @@ export function resolvePrimaryCta(input: {
   return { kind: "idle", testID: "updates-primary-idle-btn", label: isZh ? "已是最新版本" : "Up to Date", variant: "secondary", disabled: true, busy: false };
 }
 
+export type HomebrewUpgradeResultWithMeta = HomebrewUpgradeResult & {
+  readonly installedVersion?: string | null;
+  readonly targetVersion?: string | null;
+  readonly releaseUrl?: string | null;
+  readonly tapNotSynced?: boolean;
+};
+
+const NOT_UPGRADED_RE = /not upgrading|already installed|tap.*not.*sync|尚未同步/i;
+
+export function getHomebrewReleaseUrl(res: HomebrewUpgradeResult | null | undefined): string | null {
+  const url = (res as HomebrewUpgradeResultWithMeta | null | undefined)?.releaseUrl;
+  return typeof url === "string" && url.length > 0 ? url : null;
+}
+
+export function resolveHomebrewInstalledVersion(res: HomebrewUpgradeResult): string | null {
+  const ext = res as HomebrewUpgradeResultWithMeta;
+  const fromField = ext.installedVersion?.trim();
+  if (fromField) return fromField;
+  return res.status?.shellVersion?.trim() || res.status?.currentVersion?.trim() || null;
+}
+
+function resolveHomebrewTargetVersion(
+  res: HomebrewUpgradeResult,
+  expectedTargetVersion: string | null | undefined,
+): string | null {
+  const ext = res as HomebrewUpgradeResultWithMeta;
+  const expected = expectedTargetVersion?.trim() || null;
+  const reported = ext.targetVersion?.trim() || null;
+  if (expected && reported) {
+    const cmp = compareSemver(expected, reported);
+    if (cmp !== null) return cmp >= 0 ? expected : reported;
+    if (compareSemver(expected, expected) !== null) return expected;
+    if (compareSemver(reported, reported) !== null) return reported;
+  }
+  return expected || reported;
+}
+
 /** Detects Homebrew non-upgrade / stale-Tap conditions so we NEVER show a fake green success banner. */
 export function isHomebrewTapNotSynced(res: HomebrewUpgradeResult, expectedTargetVersion: string | null | undefined): boolean {
-  const installed = res.status?.shellVersion || res.status?.currentVersion;
-  const cmp = expectedTargetVersion ? compareSemver(installed, expectedTargetVersion) : null;
-  if (cmp !== null && cmp < 0) return true;
+  const ext = res as HomebrewUpgradeResultWithMeta;
+  if (ext.tapNotSynced === true) return true;
+  if (ext.tapNotSynced === false && !res.ok) return false;
+  const installed = resolveHomebrewInstalledVersion(res);
+  const target = resolveHomebrewTargetVersion(res, expectedTargetVersion);
+  const cmp = installed && target ? compareSemver(installed, target) : null;
+  if (cmp !== null && cmp < 0) return res.ok || res.exitCode === 0;
+  if (ext.tapNotSynced === false && res.ok && cmp !== null && cmp >= 0) return false;
   const combined = `${res.stdout ?? ""}\n${res.stderr ?? ""}\n${res.reason ?? ""}`;
-  return /not upgrading|already installed|tap.*not.*sync|尚未同步/i.test(combined) && (!res.ok || (cmp !== null && cmp < 0));
+  return NOT_UPGRADED_RE.test(combined);
+}
+
+/** Strict verification gate: true ONLY when ok AND installed version is valid semver proven >= target. */
+export function isHomebrewUpgradeVerified(res: HomebrewUpgradeResult, expectedTargetVersion: string | null | undefined): boolean {
+  if (!res.ok || isHomebrewTapNotSynced(res, expectedTargetVersion)) return false;
+  const installed = resolveHomebrewInstalledVersion(res);
+  if (!installed || compareSemver(installed, installed) === null) return false;
+  const target = resolveHomebrewTargetVersion(res, expectedTargetVersion);
+  if (!target) return true;
+  const cmp = compareSemver(installed, target);
+  return cmp !== null && cmp >= 0;
 }
 
 export function buildHomebrewOutcomeBanner(res: HomebrewUpgradeResult, expectedTargetVersion: string | null | undefined, isZh: boolean): UpdateBannerCopy {
-  const target = expectedTargetVersion ? formatVersionTag(expectedTargetVersion) : null;
-  const installed = formatVersionTag(res.status?.shellVersion || res.status?.currentVersion);
+  const targetRaw = resolveHomebrewTargetVersion(res, expectedTargetVersion);
+  const target = targetRaw ? formatVersionTag(targetRaw) : null;
+  const installedRaw = resolveHomebrewInstalledVersion(res);
+  const installed = formatVersionTag(installedRaw);
   const tapNotSynced = isHomebrewTapNotSynced(res, expectedTargetVersion);
-  if (res.ok && !tapNotSynced) {
-    return { tone: "ok", title: isZh ? `Homebrew 升级完成（${installed}）` : `Homebrew upgrade complete (${installed})` };
+  if (isHomebrewUpgradeVerified(res, expectedTargetVersion)) {
+    const running = res.status?.shellVersion?.trim() || null;
+    const needsRestart = Boolean(installedRaw && running && (compareSemver(installedRaw, running) ?? 0) > 0);
+    return {
+      tone: "ok",
+      title: isZh ? `Homebrew 升级完成（${installed}）` : `Homebrew upgrade complete (${installed})`,
+      detail: needsRestart
+        ? isZh ? "新版客户端已安装，请点击「立即重启生效」启动新版本。" : "The new client is installed. Click Restart to Apply to launch it."
+        : undefined,
+    };
   }
   if (tapNotSynced) {
     return {
@@ -147,6 +212,16 @@ export function buildHomebrewOutcomeBanner(res: HomebrewUpgradeResult, expectedT
         ? isZh ? `Homebrew Tap 尚未同步到 ${target}，可稍后重试或直接下载安装包` : `Homebrew Tap has not synced to ${target} yet. Retry later or download the installer.`
         : isZh ? "Homebrew 尚未检测到新版本，可稍后重试或直接下载安装包" : "Homebrew has not detected the new version yet. Retry later or download the installer.",
       detail: isZh ? `当前已安装版本仍为 ${installed}，可点击右侧按钮前往官方发布页下载安装包。` : `Installed version is still ${installed}. Use the button to download directly from Releases.`,
+      showDownloadFallback: true,
+    };
+  }
+  if (res.ok) {
+    return {
+      tone: "warn",
+      title: target
+        ? isZh ? `未能确认 Homebrew 已升级至 ${target}，可稍后重试或直接下载安装包` : `Could not verify Homebrew upgraded to ${target}. Retry later or download the installer.`
+        : isZh ? "未能核验 Homebrew 升级后的版本号，请检查详情或直接下载安装包" : "Could not verify the installed version after Homebrew upgrade.",
+      detail: isZh ? "可展开下方「技术详情」查看命令输出，或直接前往发布页下载安装包。" : "Expand Technical Details below for command output, or download the installer directly.",
       showDownloadFallback: true,
     };
   }

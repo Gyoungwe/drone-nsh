@@ -11,6 +11,7 @@ import {
 import {
   formatConciseCheckedAt,
   formatVersionTag,
+  getHomebrewReleaseUrl,
   resolvePrimaryCta,
   resolveUpdatesStatusBadge,
 } from "./update-summary-model";
@@ -245,6 +246,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
                   onPress={() =>
                     c.openOfficialUrl(
                       c.checkResult()?.downloadUrl ||
+                        getHomebrewReleaseUrl(c.brewResult()) ||
                         c.checkResult()?.releaseUrl ||
                         OFFICIAL_RELEASE_PREFIX,
                       "安装包",
