@@ -11,6 +11,7 @@ import {
   menuLabelStyle,
   menuPopupStyle,
   menuSeparatorStyle,
+  SCROLL_AREA_BAR,
 } from "../../primitives";
 import { getPaletteForPreset, palette, RADIUS, setDroneThemePreset } from "../../theme";
 
@@ -106,8 +107,8 @@ test("sidebar: header and nav stay put, only the project / session list scrolls,
   const searchBefore = tight.layout("id:sidebar-session-search")!;
   const thumbBefore = tight.layout("id:sidebar-session-list-thumb")!;
   const listFrame = tight.layout("id:sidebar-session-list-frame")!;
-  // The thumb rides the list's outer right edge.
-  expect(Math.round(listFrame.x + listFrame.width - (thumbBefore.x + thumbBefore.width))).toBe(INSET_SCROLLBAR.inset);
+  // The thumb rides the list's outer right edge (2pt inset via unified ScrollArea).
+  expect(Math.round(listFrame.x + listFrame.width - (thumbBefore.x + thumbBefore.width))).toBe(SCROLL_AREA_BAR.insetRight);
 
   await tight.scroll("id:sidebar-session-list", 160);
   await tight.waitUntil(() => tight.layout("id:sidebar-session-list-thumb")!.y > thumbBefore.y);
@@ -132,8 +133,8 @@ test("non-fullscreen short/narrow window: sidebar scrollbar sits flush-right and
   const newProjBtn = app.layout("id:sidebar-new-project")!;
   const projectToggle = app.layout("id:sidebar-project-toggle-0")!;
 
-  // Scrollbar rides flush-right (1pt inset) of the sidebar scroll frame
-  expect(Math.round(listFrame.x + listFrame.width - (thumb.x + thumb.width))).toBe(INSET_SCROLLBAR.inset);
+  // Scrollbar rides flush-right (2pt inset) of the sidebar scroll frame
+  expect(Math.round(listFrame.x + listFrame.width - (thumb.x + thumb.width))).toBe(SCROLL_AREA_BAR.insetRight);
   // Sort button, new-project button, and project toggle stay strictly to the left of the scrollbar thumb
   expect(sortBtn.x + sortBtn.width).toBeLessThanOrEqual(thumb.x);
   expect(newProjBtn.x + newProjBtn.width).toBeLessThanOrEqual(thumb.x);

@@ -9,7 +9,11 @@ const ASCII_PUNCT_RE = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/;
 const NAMED_HTML_ENTITIES: Record<string, string> = {
   colon: ":", tab: "\t", newline: "\n", sol: "/", bsol: "\\",
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0",
+  period: ".", percnt: "%", num: "#", quest: "?", excl: "!", lpar: "(", rpar: ")",
 };
+const OPEN_NO_MULTILINE_RE = /^[ ]{0,3}(?:(?:>[ ]?)*#{1,6}(?:[ \t]|$)|(?:>[ ]?)+(?:`{3,}|~{3,}))/;
+const BLOCK_BOUNDARY_LINE_RE = /^(?:[ ]{0,3}(?:>|#{1,6}(?:[ \t]|$)|(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)|(?:[-*_][ \t]*){3,}$|[=-]+[ \t]*$|[|`~]|<[a-zA-Z!?/]|(?::?-+:?[ \t]*\|)|(?:[^|\r\n]+\|[ \t]*:?-+:?))|[ ]{4}|\t)/;
+const REF_CONTAINER_PREFIX_RE = /^(?:[ ]{0,3}(?:>[ ]?|[-*+][ \t]+|\d{1,9}[.)][ \t]+))*[ ]{0,3}/;
 
 /**
  * Validates external link URLs clicked or rendered inside Markdown preview.
@@ -80,7 +84,7 @@ function decodeMarkdownUrl(raw: string): string {
         const cp = Number.parseInt(dec, 10);
         return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "\ufffd";
       }
-      if (named !== undefined) return NAMED_HTML_ENTITIES[named.toLowerCase()] ?? match;
+      if (named !== undefined) return NAMED_HTML_ENTITIES[named.toLowerCase()] ?? "\ufffd";
       return match;
     },
   );
@@ -96,14 +100,26 @@ function isSafeMarkdownLinkDestination(rawDest: string): boolean {
 }
 
 function findClosingInlineCode(text: string, from: number, tickLen: number): number {
-  let idx = from;
-  while (idx < text.length) {
-    if (text[idx] === "`") {
+  const openStart = text.lastIndexOf("\n", from - 1) + 1;
+  const openEnd = text.indexOf("\n", from);
+  const openLine = text.slice(openStart, openEnd >= 0 ? openEnd : text.length).replace(/\r$/, "");
+  const singleLineOnly = OPEN_NO_MULTILINE_RE.test(openLine);
+  const openBq = /^[ ]{0,3}>/.test(openLine);
+  for (let idx = from; idx < text.length; ) {
+    const ch = text[idx]!;
+    if (ch === "\n") {
+      if (singleLineOnly) return -1;
+      const nextStart = idx + 1;
+      const nextEnd = text.indexOf("\n", nextStart);
+      const nextLine = text.slice(nextStart, nextEnd >= 0 ? nextEnd : text.length).replace(/\r$/, "");
+      if ((openBq && !/^[ ]{0,3}>/.test(nextLine)) || BLOCK_BOUNDARY_LINE_RE.test(nextLine)) return -1;
+      idx = nextStart; continue;
+    }
+    if (ch === "`") {
       let run = 0;
       while (idx + run < text.length && text[idx + run] === "`") run += 1;
       if (run === tickLen) return idx;
-      idx += run;
-      continue;
+      idx += run; continue;
     }
     idx += 1;
   }
@@ -112,13 +128,9 @@ function findClosingInlineCode(text: string, from: number, tickLen: number): num
 
 function findMatchingBracket(text: string, openIdx: number): number {
   let depth = 0;
-  let i = openIdx;
-  while (i < text.length) {
+  for (let i = openIdx; i < text.length; ) {
     const ch = text[i]!;
-    if (ch === "\\" && i + 1 < text.length && ASCII_PUNCT_RE.test(text[i + 1]!)) {
-      i += 2;
-      continue;
-    }
+    if (ch === "\\" && i + 1 < text.length && ASCII_PUNCT_RE.test(text[i + 1]!)) { i += 2; continue; }
     if (ch === "`") {
       let run = 0;
       while (i + run < text.length && text[i + run] === "`") run += 1;
@@ -127,10 +139,7 @@ function findMatchingBracket(text: string, openIdx: number): number {
       continue;
     }
     if (ch === "[") depth += 1;
-    else if (ch === "]") {
-      depth -= 1;
-      if (depth === 0) return i;
-    }
+    else if (ch === "]" && --depth === 0) return i;
     i += 1;
   }
   return -1;
@@ -140,30 +149,15 @@ function findMatchingParen(text: string, openIdx: number): number {
   let depth = 0;
   let quote: '"' | "'" | null = null;
   let inAngle = false;
-  let i = openIdx;
-  while (i < text.length) {
+  for (let i = openIdx; i < text.length; ) {
     const ch = text[i]!;
-    if (ch === "\\" && i + 1 < text.length && ASCII_PUNCT_RE.test(text[i + 1]!)) {
-      i += 2;
-      continue;
-    }
-    if (quote !== null) {
-      if (ch === quote) quote = null;
-      i += 1;
-      continue;
-    }
-    if (inAngle) {
-      if (ch === ">" || ch === "\n") inAngle = false;
-      i += 1;
-      continue;
-    }
+    if (ch === "\\" && i + 1 < text.length && ASCII_PUNCT_RE.test(text[i + 1]!)) { i += 2; continue; }
+    if (quote !== null) { if (ch === quote) quote = null; i += 1; continue; }
+    if (inAngle) { if (ch === ">" || ch === "\n") inAngle = false; i += 1; continue; }
     if (ch === "<" && depth === 1) inAngle = true;
     else if ((ch === '"' || ch === "'") && depth === 1) quote = ch;
     else if (ch === "(") depth += 1;
-    else if (ch === ")") {
-      depth -= 1;
-      if (depth === 0) return i;
-    }
+    else if (ch === ")" && --depth === 0) return i;
     i += 1;
   }
   return -1;
@@ -205,39 +199,48 @@ function extractLinkDestination(inner: string): string {
 }
 
 function cleanImageAltLabel(rawAlt: string): string {
-  return rawAlt
-    .replaceAll(/[\r\n\t]+/g, " ")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll("[", "(")
-    .replaceAll("]", ")")
-    .replaceAll("!", "")
-    .trim();
+  return rawAlt.replaceAll(/[\r\n\t]+/g, " ").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("[", "(").replaceAll("]", ")").replaceAll("!", "").trim();
 }
 
 function sanitizeReferenceDefinitions(paragraph: string): string {
   const parts = paragraph.split(/(\r?\n)/);
-  for (let idx = 0; idx < parts.length; idx += 2) {
+  let idx = 0;
+  while (idx < parts.length) {
     const line = parts[idx]!;
-    const match = /^([ ]{0,3}(?:>[ ]?)*)\[([^\]]+)\]:[ \t]*(.*)$/.exec(line);
-    if (!match) continue;
-    const prefix = match[1]!;
-    const label = match[2]!;
-    const rest = match[3]!.trim();
-    if (rest) {
-      if (!isSafeMarkdownLinkDestination(extractLinkDestination(rest))) {
-        parts[idx] = `${prefix}[blocked ref: ${cleanImageAltLabel(label)}]`;
+    const prefix = REF_CONTAINER_PREFIX_RE.exec(line)?.[0] ?? "";
+    const afterPrefix = line.slice(prefix.length);
+    if (!afterPrefix.startsWith("[")) { idx += 2; continue; }
+    let endIdx = idx;
+    let closePos = -1;
+    let label = "";
+    for (let li = idx; li < parts.length; li += 2) {
+      const seg = li === idx ? afterPrefix.slice(1) : parts[li]!.replace(REF_CONTAINER_PREFIX_RE, "");
+      let invalid = false;
+      for (let j = 0; j < seg.length; j += 1) {
+        if (seg[j] === "\\" && j + 1 < seg.length) { label += seg[j]! + seg[j + 1]!; j += 1; continue; }
+        if (seg[j] === "[") { invalid = true; break; }
+        if (seg[j] === "]") {
+          if (seg[j + 1] === ":") { endIdx = li; closePos = j + 2; }
+          invalid = true;
+          break;
+        }
+        label += seg[j]!;
       }
-      continue;
+      if (closePos >= 0 || invalid) break;
+      label += " ";
     }
-    const nextLine = parts[idx + 2];
-    if (nextLine !== undefined) {
-      const nextStripped = nextLine.replace(/^[ ]{0,3}(?:>[ ]?)*/, "").trim();
-      if (nextStripped && !isSafeMarkdownLinkDestination(extractLinkDestination(nextStripped))) {
-        parts[idx] = `${prefix}[blocked ref: ${cleanImageAltLabel(label)}]`;
-        parts[idx + 2] = "";
-      }
+    if (closePos < 0 || !label.trim()) { idx += 2; continue; }
+    const endSeg = endIdx === idx ? afterPrefix.slice(1) : parts[endIdx]!.replace(REF_CONTAINER_PREFIX_RE, "");
+    const rest = endSeg.slice(closePos).trim();
+    const nextLine = parts[endIdx + 2];
+    const nextStripped = nextLine !== undefined ? nextLine.replace(REF_CONTAINER_PREFIX_RE, "").trim() : "";
+    const destText = rest || nextStripped;
+    if (destText && !isSafeMarkdownLinkDestination(extractLinkDestination(destText))) {
+      parts[idx] = `${prefix}[blocked ref: ${cleanImageAltLabel(label)}]`;
+      for (let k = idx + 2; k <= endIdx; k += 2) parts[k] = "";
+      if (!rest && nextLine !== undefined) parts[endIdx + 2] = "";
     }
+    idx = endIdx + (rest ? 2 : 4);
   }
   return parts.join("");
 }

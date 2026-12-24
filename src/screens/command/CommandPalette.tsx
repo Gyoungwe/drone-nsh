@@ -86,7 +86,7 @@ function entityBadgeStyle(kind: CommandEntityKind | undefined): { bg: string; fg
 }
 
 /**
- * Object-level Cmd+K Global Neural Hub built on `EditorialModal` + `nsh/base` `<Command>` (`surfaceProps("floating")`).
+ * Object-level Cmd+K Global Neural Hub built on `EditorialModal` + `nsh/base` `<Command>`.
  * Aggregates Commands + Active Sessions + Projects + Knowledge Notes + Literature Papers + Bio Scripts + Compute Jobs.
  * Supports `Enter` (open), `Shift+Enter` (insert `@` citation + toast), and `Opt+Enter` (open in right split).
  */

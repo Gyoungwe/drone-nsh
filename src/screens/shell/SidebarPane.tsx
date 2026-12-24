@@ -3,7 +3,7 @@ import { Button, Input, TitleBar } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client/types";
 import { language, t, type I18nKey } from "../../i18n";
 import { SlidingIndicator } from "../../motion";
-import { fieldStyle, InsetScrollArea, UiIcon, V2Button, type UiIconName } from "../../primitives";
+import { fieldStyle, ScrollArea, UiIcon, V2Button, type UiIconName } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import {
@@ -252,15 +252,15 @@ export function SidebarPane(props: SidebarPaneProps) {
         }}
       >
         <If when={!props.inSheet}>
-          <TitleBar testID="sidebar-header-titlebar" desktop={{ windowDrag: true }} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 30, marginTop: -6 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <TitleBar testID="sidebar-header-titlebar" desktop={{ windowDrag: true }} style={{ width: "100%", minWidth: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, minHeight: 30, marginTop: -6 }}>
+            <View style={{ flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "center", gap: 6 }}>
               <UiIcon name="sparkles" size={16} color={palette().accent} />
-              <Text style={{ fontFamily: "Georgia", fontSize: 19, fontWeight: "600", color: palette().ink }}>Drone</Text>
+              <Text style={{ flexShrink: 1, fontFamily: "Georgia", fontSize: 19, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>Drone</Text>
             </View>
-            <View desktop={{ windowDrag: false }} style={{ flexDirection: "row", alignItems: "center" }}>
+            <View desktop={{ windowDrag: false }} style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
               {searchButton()}
               <If when={Boolean(props.onCollapseSidebar)}>
-                <View testID="sidebar-header-toggle-slot">
+                <View testID="sidebar-header-toggle-slot" style={{ flexShrink: 0 }}>
                   <SidebarToggleButton open={true} onPress={() => props.onCollapseSidebar?.()} />
                 </View>
               </If>
@@ -342,7 +342,7 @@ export function SidebarPane(props: SidebarPaneProps) {
         />
       </View>
 
-      <InsetScrollArea testID="sidebar-session-list" contentStyle={{ paddingLeft: 8, paddingRight: 14, paddingVertical: 8, gap: 10 }}>
+      <ScrollArea testID="sidebar-session-list" scrollbarInsetRight={2} contentStyle={{ paddingLeft: 8, paddingRight: 14, paddingVertical: 8, gap: 10 }}>
         <SidebarProjectList
           route={props.route}
           activeSessionId={props.activeSessionId}
@@ -367,7 +367,7 @@ export function SidebarPane(props: SidebarPaneProps) {
           onRequestMoveSession={props.onMoveSessionToProject ? (s) => moveSessionTarget.set(s) : undefined}
           onRequestDeleteSession={props.onDeleteSession ? (s) => deleteSessionTarget.set(s) : undefined}
         />
-      </InsetScrollArea>
+      </ScrollArea>
 
       <If when={!props.inSheet && Boolean(props.onOpenSettings)}>
         <SidebarSettingsButton variant="row" active={props.route === "settings"} onPress={() => props.onOpenSettings?.()} />

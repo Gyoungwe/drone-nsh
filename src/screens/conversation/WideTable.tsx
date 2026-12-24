@@ -276,7 +276,9 @@ export function WideTable(props: WideTableProps) {
                           <TextView
                             markdown={cell().replace(/\\\|/g, "|")}
                             selectable={true}
-                            options={{ links: true, math: true }}
+                            options={{ html: false, links: true, math: true, ...props.body.options }}
+                            links={props.body.links}
+                            contextMenu={props.body.contextMenu}
                             onLinkPress={props.body.onLinkPress}
                             onImagePress={props.body.onImagePress}
                             extensions={props.body.extensions}

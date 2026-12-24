@@ -8,12 +8,13 @@ import { shellStr } from "./strings";
 /** The `[◧]` sidebar toggle; exactly one is mounted at a time (sidebar header, or top-left Dock tab bar when collapsed). */
 export function SidebarToggleButton(props: { readonly open: boolean; readonly onPress: () => void }) {
   return (
-    <View desktop={{ windowDrag: false }} style={{ padding: 4 }}>
+    <View desktop={{ windowDrag: false }} style={{ flexShrink: 0 }}>
       <V2Button
         testID="topbar-toggle-sidebar"
         variant="ghost"
         size="xs"
         iconOnly={true}
+        height={28}
         desktop={{ windowDrag: false }}
         selected={props.open}
         accessibilityLabel={shellStr("topbar.toggleSidebar")}
