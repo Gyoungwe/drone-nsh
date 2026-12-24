@@ -24,9 +24,11 @@ export { splitGraphemes, truncateGraphemes } from "./graphemes";
 export {
   CardFrame,
   EmptyState,
+  InteractiveSurface,
   SectionActions,
   selectableRowStyle,
   SlotHeader,
+  type InteractiveSurfaceProps,
 } from "./Frames";
 export {
   ActionChip,

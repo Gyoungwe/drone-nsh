@@ -1,7 +1,8 @@
-import type { WorkspaceEntry } from "../client";
+import type { DroneClient, WorkspaceEntry } from "../client";
 import { language } from "../i18n";
 import { actionError } from "../i18n/feedback";
 import type { AttachmentChipItem } from "../screens/conversation";
+import { stripLineAnchorFromPath } from "../screens/conversation/chat-path-links";
 import { resolveWorkspaceFilePath } from "../screens/projects/project-helpers";
 import { fileExtensionKind, type DroneAppState } from "./app-helpers";
 import { basenameOfPath, resolveReadableArtifactPath } from "./artifact-path-resolver";
@@ -20,7 +21,45 @@ const FRAME_LIMIT_ERROR_RE =
   /1\s*mib|1048576|frame.*(?:limit|too\s+large|exceed|size)|too\s+large|payload.*large|message\s+too\s+long|max.*(?:frame|size)/i;
 
 const ROOT_FALLBACK_ERROR_RE =
-  /not\s+found|enoent|no\s+such\s+file|outside|out\s+of\s+bounds|permission|invalid\s+path|does\s+not\s+exist|越界|不存在/i;
+  /not\s+found|enoent|no\s+such\s+file|outside|out\s+of\s+bounds|path_outside_workspace|permission|invalid\s+path|does\s+not\s+exist|越界|不存在/i;
+
+const MARKDOWN_EXT_RE = /\.(?:md|markdown)$/i;
+
+function normalizePosixPath(p: string): string {
+  const norm = p.replace(/\\/g, "/").replace(/\/+$/, "");
+  return norm || "/";
+}
+
+async function tryReadFromBoundVault(
+  client: DroneClient,
+  candidatePath: string,
+): Promise<string | null> {
+  if (!MARKDOWN_EXT_RE.test(candidatePath)) return null;
+  if (typeof client.knowledge?.read !== "function") return null;
+  const normTarget = normalizePosixPath(candidatePath);
+  const vaults = typeof client.knowledge.listVaults === "function"
+    ? await client.knowledge.listVaults().catch(() => [])
+    : [];
+  for (const vault of vaults) {
+    const normVault = normalizePosixPath(vault.path);
+    const prefix = normVault === "/" ? "/" : `${normVault}/`;
+    if (!normTarget.startsWith(prefix)) continue;
+    const relPath = normTarget.slice(prefix.length);
+    if (!relPath) continue;
+    try {
+      const doc = await client.knowledge.read(relPath);
+      if (typeof doc?.content === "string") return doc.content;
+    } catch {
+      try {
+        const doc = await client.knowledge.read(candidatePath);
+        if (typeof doc?.content === "string") return doc.content;
+      } catch {
+        // Continue checking remaining vaults
+      }
+    }
+  }
+  return null;
+}
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err ?? "");
@@ -54,11 +93,12 @@ export function createArtifactPreviewActions(state: DroneAppState) {
     const sessionCwd = ownerSessionId
       ? state.sessions().find((s) => s.id === ownerSessionId)?.cwd
       : undefined;
-    const resolved = resolveReadableArtifactPath(info.path, {
+    const strippedInput = stripLineAnchorFromPath(info.path).path;
+    const resolved = resolveReadableArtifactPath(strippedInput, {
       sessionCwd,
       activeCwd: state.activeCwd(),
     });
-    const primaryPath = resolved.ok ? resolved.path : info.path;
+    const primaryPath = resolved.ok ? resolved.path : strippedInput;
     const title = info.title || basenameOfPath(primaryPath);
     const fmt = detectArtifactFormat(primaryPath || title);
     const displayKind = info.kind ?? fileExtensionKind(title || primaryPath);
@@ -137,6 +177,27 @@ export function createArtifactPreviewActions(state: DroneAppState) {
         return;
       } catch (err) {
         lastError = err;
+        if (ROOT_FALLBACK_ERROR_RE.test(errorText(err))) {
+          const vaultContent = await tryReadFromBoundVault(cur, candidatePath);
+          if (vaultContent !== null) {
+            if (seq === artifactPreviewSeq && state.client() === cur && state.previewArtifact()?.id === info.id) {
+              state.previewArtifact.set({
+                id: info.id,
+                title,
+                kind: displayKind,
+                subtitle: info.subtitle ?? candidatePath,
+                path: candidatePath,
+                sessionId: ownerSessionId,
+                webviewUrl: isHtml ? candidatePath : null,
+                webviewKind: isHtml ? "html" : undefined,
+                content: vaultContent,
+                loading: false,
+                error: null,
+              });
+            }
+            return;
+          }
+        }
         const canRetryNext = i + 1 < candidates.length && ROOT_FALLBACK_ERROR_RE.test(errorText(err));
         if (!canRetryNext) break;
       }

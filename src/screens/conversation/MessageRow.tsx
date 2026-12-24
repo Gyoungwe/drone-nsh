@@ -19,6 +19,7 @@ import {
 import { isImageAttachment, openLocalAttachment } from "./files";
 import { resolveInsect } from "./handoff";
 import type { InlineEntityRef } from "./InlineEntityChips";
+import { InlineImageGallery } from "./InlineImageGallery";
 import { MessageAction } from "./MessageAction";
 import { MessageFooterActions } from "./MessageFooterActions";
 import { MessageProcessCard } from "./MessageProcessCard";
@@ -250,6 +251,8 @@ export function MessageRow(props: MessageRowProps) {
           <DeliveryArtifactCard
             messageId={m().id}
             artifacts={deliverables()}
+            client={props.client}
+            cwd={props.cwd}
             onOpenArtifact={handleOpenDeliverable}
           />
         </View>
@@ -309,13 +312,26 @@ export function MessageRow(props: MessageRowProps) {
               client={props.client}
               cwd={props.cwd}
               onOpenEntity={handleOpenInlineEntity}
+              onOpenFile={(path) => openPath(path, path.split(/[\\/]/).pop() || path)}
               onOpenLink={props.onOpenLink}
+            />
+          </If>
+
+          <If when={(m().images?.length ?? 0) > 0}>
+            <InlineImageGallery
+              testID={`msg-inline-gallery-${m().id}`}
+              images={m().images ?? []}
+              client={props.client}
+              cwd={props.cwd}
+              onOpenFile={(path, title) => openPath(path, title)}
             />
           </If>
 
           <DeliveryArtifactCard
             messageId={m().id}
             artifacts={deliverables()}
+            client={props.client}
+            cwd={props.cwd}
             onOpenArtifact={handleOpenDeliverable}
           />
 

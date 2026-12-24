@@ -7,6 +7,7 @@ import type { DroneClient } from "../../client";
 import { isLibraryScriptPath } from "../../app/use-global-asset-index";
 import { language } from "../../i18n";
 import { palette, RADIUS, type SemanticChipTone } from "../../theme";
+import { CHAT_PATH_EXT_PATTERN, parseChatPathCandidate, stripLineAnchorFromPath } from "./chat-path-links";
 
 export type InlineEntityKind = "note" | "paper" | "script" | "file";
 
@@ -26,10 +27,9 @@ interface HoverDetail {
   readonly path?: string;
 }
 
-const WORKSPACE_PATH_EXTS =
-  "md|markdown|R|r|py|sh|nf|tsv|csv|xlsx?|pdf|png|svg|jpg|jpeg|webp|gif|json|jsonl|yaml|yml|html|htm|txt|tex|bib|ipynb|rmd|qmd";
 const PATH_SEG_CHARS = "[^\\s\"'<>()\\[\\]{}*?`:,;\\\\/，。、；：（）【】《》“”‘’]";
-const UNQUOTED_WORKSPACE_PATH = `(?:~\\/|\\.\\/)?(?:${PATH_SEG_CHARS}+\\/)*${PATH_SEG_CHARS}+\\.(?:${WORKSPACE_PATH_EXTS})`;
+const PATH_LINE_SUFFIX = "(?::\\d+(?::\\d+)?|#L\\d+(?:C\\d+)?(?:-L?\\d+(?:C\\d+)?)?)?";
+const UNQUOTED_WORKSPACE_PATH = `(?:\\/|~\\/|\\.\\/|[A-Za-z]:[\\\\/])?(?:${PATH_SEG_CHARS}+\\/)*${PATH_SEG_CHARS}+\\.(?:${CHAT_PATH_EXT_PATTERN})${PATH_LINE_SUFFIX}`;
 
 /** Rust-regex compatible `TextView` inline extensions for `[[Note]]`, `[Author, Year]`, and workspace paths. */
 export const INLINE_ENTITY_EXTENSIONS: MarkdownExtension[] = [
@@ -46,23 +46,11 @@ export const INLINE_ENTITY_EXTENSIONS: MarkdownExtension[] = [
 
 const WIKI_RE = /\[\[([^\]\n]{1,80})\]\]/g;
 const CITE_RE = /\[([A-Z][A-Za-z\-']+(?:\s+et\s+al\.)?(?:\s*&\s*[A-Z][A-Za-z\-']+)?,\s*(?:19|20)\d{2}[a-z]?)\](?!\()/g;
-const BACKTICK_PATH_RE = new RegExp(
-  "`((?:~\\/|\\.?\\/)?[^\\n\\r`*?{}<>|\"]+\\.(?:" + WORKSPACE_PATH_EXTS + "))`",
-  "g",
-);
+const BACKTICK_PATH_RE = /`([^\n\r`]{1,512})`/g;
 const PATH_RE = new RegExp(
   `(?<![A-Za-z0-9_:/.-])(${UNQUOTED_WORKSPACE_PATH})(?![A-Za-z0-9_.\\-])`,
   "g",
 );
-
-function isValidWorkspacePathCandidate(candidate: string): boolean {
-  const trimmed = candidate.trim();
-  if (!trimmed || /[\u0000-\u001f\u007f-\u009f\p{Cf}]/u.test(trimmed) || /[*?{}]/.test(trimmed) || trimmed.includes("://")) return false;
-  if (/^[\\/]{2}/.test(trimmed)) return false;
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && !/^[A-Za-z]:[\\/]/.test(trimmed)) return false;
-  if (trimmed.split(/[\\/]/).includes("..")) return false;
-  return true;
-}
 
 function stripFencedCode(md: string): string {
   return md.replace(/```[\s\S]*?```/g, " ");
@@ -110,21 +98,21 @@ export function extractInlineEntities(markdown: string): InlineEntityRef[] {
 
   const withoutWiki = cleaned.replace(WIKI_RE, " ");
   const withoutBacktickPaths = withoutWiki.replace(BACKTICK_PATH_RE, (_full, inner: string) => {
-    const candidate = inner.trim();
-    if (isValidWorkspacePathCandidate(candidate)) {
-      const kind = classifyPathKind(candidate);
-      const label = candidate.split(/[\\/]/).pop() || candidate;
-      push({ id: `${kind}:${candidate}`, kind, label, target: candidate, raw: candidate });
+    const parsed = parseChatPathCandidate(inner, { allowSpaces: true });
+    if (parsed) {
+      const kind = classifyPathKind(parsed.path);
+      const label = parsed.path.split(/[\\/]/).pop() || parsed.path;
+      push({ id: `${kind}:${parsed.path}`, kind, label, target: parsed.path, raw: inner.trim() });
     }
     return " ";
   });
 
   for (const m of withoutBacktickPaths.matchAll(PATH_RE)) {
-    const relPath = m[1]?.trim();
-    if (!relPath || !isValidWorkspacePathCandidate(relPath)) continue;
-    const kind = classifyPathKind(relPath);
-    const label = relPath.split(/[\\/]/).pop() || relPath;
-    push({ id: `${kind}:${relPath}`, kind, label, target: relPath, raw: relPath });
+    const parsed = parseChatPathCandidate(m[1] ?? "", { allowSpaces: false });
+    if (!parsed) continue;
+    const kind = classifyPathKind(parsed.path);
+    const label = parsed.path.split(/[\\/]/).pop() || parsed.path;
+    push({ id: `${kind}:${parsed.path}`, kind, label, target: parsed.path, raw: m[1]!.trim() });
   }
 
   return out;
@@ -142,9 +130,16 @@ export function inlineEntityFromCustomNode(node: TextViewCustomNode): InlineEnti
     return { id: `paper:${g1}`, kind: "paper", label: g1, target: g1, raw: node.text ?? `[${g1}]` };
   }
   if (node.name === "workspace_path") {
-    if (!isValidWorkspacePathCandidate(g1)) return null;
-    const kind = classifyPathKind(g1);
-    return { id: `${kind}:${g1}`, kind, label: g1.split(/[\\/]/).pop() || g1, target: g1, raw: g1 };
+    const parsed = parseChatPathCandidate(g1, { allowSpaces: false });
+    if (!parsed) return null;
+    const kind = classifyPathKind(parsed.path);
+    return {
+      id: `${kind}:${parsed.path}`,
+      kind,
+      label: parsed.path.split(/[\\/]/).pop() || parsed.path,
+      target: parsed.path,
+      raw: g1,
+    };
   }
   return null;
 }
@@ -209,8 +204,9 @@ async function resolveHoverDetail(entity: InlineEntityRef, client?: DroneClient,
 /** Synchronously resolves a clickable path for an entity even before hover detail finishes loading. */
 export function resolveImmediateEntityPath(entity: InlineEntityRef, cwd?: string): string {
   if (entity.kind === "file" || entity.kind === "script") {
-    const resolved = resolveReadableArtifactPath(entity.target, { sessionCwd: cwd });
-    return resolved.ok && resolved.path ? resolved.path : entity.target;
+    const { path } = stripLineAnchorFromPath(entity.target);
+    const resolved = resolveReadableArtifactPath(path, { sessionCwd: cwd });
+    return resolved.ok && resolved.path ? resolved.path : path;
   }
   return entity.target;
 }

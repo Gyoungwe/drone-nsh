@@ -1,11 +1,17 @@
-import { View } from "nsh";
+import { Text, View } from "nsh";
+import type { TextViewImage } from "nsh/base";
+import { basenameOfPath, classifyMarkdownLinkTarget, resolveReadableArtifactPath } from "../../app/artifact-path-resolver";
 import type { DroneClient } from "../../client";
-import { createEditorialMarkdownStyles, palette, RADIUS } from "../../theme";
+import { language } from "../../i18n";
+import { InteractiveSurface } from "../../primitives";
+import { createEditorialMarkdownStyles, palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
+import { isBlockedSensitivePath, linkifyInlineBacktickPaths, stripLineAnchorFromPath } from "./chat-path-links";
 import {
   INLINE_ENTITY_EXTENSIONS,
   type InlineEntityRef,
   renderInlineEntityCustomNode,
 } from "./InlineEntityChips";
+import { InlineImageGallery } from "./InlineImageGallery";
 import { MarkdownBody } from "./MarkdownBody";
 
 export interface AssistantMarkdownProps {
@@ -14,17 +20,144 @@ export interface AssistantMarkdownProps {
   readonly client?: DroneClient;
   readonly cwd?: string;
   readonly onOpenEntity?: (entity: InlineEntityRef, resolvedPath?: string) => void;
+  readonly onOpenFile?: (path: string, anchor?: string) => void;
   readonly onOpenLink?: (url: string) => void;
 }
 
+const REMOTE_IMAGE_RE = /^https?:\/\//i;
+
+function extractRemoteHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname || rawUrl;
+  } catch {
+    return rawUrl;
+  }
+}
+
+export function renderMarkdownImageNode(
+  image: TextViewImage,
+  options: {
+    readonly client?: DroneClient;
+    readonly cwd?: string;
+    readonly onOpenFile?: (path: string, anchor?: string) => void;
+    readonly onOpenLink?: (url: string) => void;
+  },
+) {
+  const src = (image.src ?? "").trim();
+  const zh = language() === "zh";
+
+  if (REMOTE_IMAGE_RE.test(src)) {
+    const host = extractRemoteHost(src);
+    const label = image.alt?.trim() || image.title?.trim() || host;
+    return (
+      <InteractiveSurface
+        testID="markdown-remote-image-card"
+        accessibilityLabel={`${label} (${host})`}
+        onPress={() => options.onOpenLink?.(src)}
+        style={{
+          ...surfaceProps("card"),
+          width: "100%",
+          borderRadius: RADIUS.control,
+          borderWidth: 1,
+          borderColor: palette().border,
+          paddingHorizontal: 10,
+          paddingVertical: 8,
+          gap: 2,
+        }}
+      >
+        <Text
+          style={{
+            fontSize: TYPOGRAPHY.fontSize.xs,
+            fontWeight: "600",
+            color: palette().primary,
+            numberOfLines: 1,
+            textOverflow: "ellipsis",
+          }}
+        >
+          {`↗ ${label}`}
+        </Text>
+        <Text
+          style={{
+            fontSize: TYPOGRAPHY.fontSize.xs,
+            color: palette().inkSubtle,
+            numberOfLines: 1,
+            textOverflow: "ellipsis",
+          }}
+        >
+          {zh ? `外部图片 (${host}) · 点击在浏览器打开` : `External image (${host}) · Open in browser`}
+        </Text>
+      </InteractiveSurface>
+    );
+  }
+
+  const target = classifyMarkdownLinkTarget(src);
+  if (target.kind !== "local" || isBlockedSensitivePath(target.path)) {
+    return (
+      <View
+        testID="markdown-blocked-image-card"
+        style={{
+          borderRadius: RADIUS.control,
+          borderWidth: 1,
+          borderColor: palette().border,
+          backgroundColor: palette().surfaceSubtle,
+          paddingHorizontal: 10,
+          paddingVertical: 8,
+        }}
+      >
+        <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
+          {image.alt?.trim() || (zh ? "图片路径不可用" : "Image path unavailable")}
+        </Text>
+      </View>
+    );
+  }
+
+  const resolved = resolveReadableArtifactPath(target.path, { sessionCwd: options.cwd });
+  const localPath = resolved.ok && resolved.path ? resolved.path : target.path;
+  return (
+    <InlineImageGallery
+      testID="markdown-local-image-card"
+      images={[
+        {
+          path: localPath,
+          relativePath: target.path,
+          title: image.alt?.trim() || image.title?.trim() || basenameOfPath(localPath),
+          source: "show_image",
+        },
+      ]}
+      client={options.client}
+      cwd={options.cwd}
+      onOpenFile={(path) => {
+        if (options.onOpenFile) options.onOpenFile(path);
+        else options.onOpenLink?.(path);
+      }}
+    />
+  );
+}
+
 /**
- * Thin shell wiring editorial styles, inline entity chips, code-block actions,
- * and streaming caret into the shared `MarkdownBody` (sole `TextView` owner).
+ * Thin shell wiring editorial styles, inline entity chips, backtick path links,
+ * safe controlled image rendering, code-block actions, and streaming caret.
  */
 export function AssistantMarkdown(props: AssistantMarkdownProps) {
+  const processedMarkdown = () => linkifyInlineBacktickPaths(props.markdown);
+
+  const handleLinkPress = (rawUrl: string) => {
+    const target = classifyMarkdownLinkTarget(rawUrl);
+    if (target.kind === "local" && !isBlockedSensitivePath(target.path)) {
+      const stripped = stripLineAnchorFromPath(target.path);
+      const hashIdx = rawUrl.indexOf("#");
+      const anchor = stripped.anchor ?? (hashIdx >= 0 ? rawUrl.slice(hashIdx) : undefined);
+      if (props.onOpenFile) {
+        props.onOpenFile(stripped.path, anchor);
+        return;
+      }
+    }
+    props.onOpenLink?.(rawUrl);
+  };
+
   return (
     <MarkdownBody
-      markdown={props.markdown}
+      markdown={processedMarkdown()}
       streaming={props.streaming}
       selectable={true}
       options={{
@@ -41,6 +174,14 @@ export function AssistantMarkdown(props: AssistantMarkdownProps) {
           onOpenEntity: props.onOpenEntity,
         })
       }
+      renderImage={(image) =>
+        renderMarkdownImageNode(image, {
+          client: props.client,
+          cwd: props.cwd,
+          onOpenFile: props.onOpenFile,
+          onOpenLink: props.onOpenLink,
+        })
+      }
       codeBlockActions={[{ id: "copy" }]}
       streamingCaret={
         props.streaming ? (
@@ -54,7 +195,7 @@ export function AssistantMarkdown(props: AssistantMarkdownProps) {
           />
         ) : undefined
       }
-      onLinkPress={(e) => props.onOpenLink?.(e.url)}
+      onLinkPress={(e) => handleLinkPress(e.url)}
       styles={createEditorialMarkdownStyles(palette())}
     />
   );

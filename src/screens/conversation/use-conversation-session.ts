@@ -303,9 +303,25 @@ export function useConversationSession(props: ConversationScreenProps, state: Co
             const mergedDeliv = flushed.deliverables?.length
               ? [...new Map([...(prev.deliverables ?? []), ...flushed.deliverables].map((d) => [d.path, d])).values()]
               : prev.deliverables;
-            persisted[idx] = { ...prev, content: prev.content + flushed.delta, ...(mergedDeliv ? { deliverables: mergedDeliv } : {}) };
-          } else if (flushed.delta || flushed.deliverables?.length) {
-            persisted.push({ id: flushed.messageId, role: "assistant", botId: sessionMeta()?.botId ?? "bee", content: flushed.delta, ...(flushed.deliverables?.length ? { deliverables: [...flushed.deliverables] } : {}), createdAt: flushed.flushedAt });
+            const mergedImgs = flushed.images?.length
+              ? [...new Map([...(prev.images ?? []), ...flushed.images].map((img) => [img.path, img])).values()]
+              : prev.images;
+            persisted[idx] = {
+              ...prev,
+              content: prev.content + flushed.delta,
+              ...(mergedDeliv ? { deliverables: mergedDeliv } : {}),
+              ...(mergedImgs ? { images: mergedImgs } : {}),
+            };
+          } else if (flushed.delta || flushed.deliverables?.length || flushed.images?.length) {
+            persisted.push({
+              id: flushed.messageId,
+              role: "assistant",
+              botId: sessionMeta()?.botId ?? "bee",
+              content: flushed.delta,
+              ...(flushed.deliverables?.length ? { deliverables: [...flushed.deliverables] } : {}),
+              ...(flushed.images?.length ? { images: [...flushed.images] } : {}),
+              createdAt: flushed.flushedAt,
+            });
           }
         }
         if (persisted.length > 0) lru.set(sid, { meta: sessionMeta(), messages: persisted, context: contextUsage(), updatedAt: Date.now() });

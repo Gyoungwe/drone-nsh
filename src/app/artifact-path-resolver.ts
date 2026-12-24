@@ -271,10 +271,11 @@ export function classifyMarkdownLinkTarget(rawUrl: string): MarkdownLinkTarget {
       ? { kind: "local", path: unwrapped.path }
       : { kind: "blocked", reason: unwrapped.reason };
   }
-  if (URI_SCHEME_RE.test(trimmed) && !WINDOWS_DRIVE_RE.test(trimmed)) {
+  const withoutLineColon = trimmed.replace(/(\.[A-Za-z0-9]{1,12}):\d+(?::\d+)?$/, "$1");
+  if (URI_SCHEME_RE.test(withoutLineColon) && !WINDOWS_DRIVE_RE.test(withoutLineColon)) {
     return { kind: "blocked", reason: "dangerous-scheme" };
   }
-  const withoutFragment = trimmed.split(/[?#]/, 1)[0] ?? "";
+  const withoutFragment = withoutLineColon.split(/[?#]/, 1)[0] ?? "";
   let decoded = withoutFragment;
   if (/%[0-9A-Fa-f]{2}/.test(decoded)) {
     try {

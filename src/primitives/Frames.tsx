@@ -1,5 +1,6 @@
-import { Text, View, type JSX } from "nsh";
-import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { Text, View, type JSX, type ViewStyle } from "nsh";
+import { Button } from "nsh/base";
+import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../theme";
 import { language } from "../i18n";
 import { V2Button } from "./V2Button";
 
@@ -59,4 +60,32 @@ export function selectableRowStyle({ selected, disabled }: { selected: boolean; 
     backgroundColor: selected ? palette().surfaceHover : palette().canvas,
     opacity: disabled ? 0.5 : 1,
   };
+}
+
+export interface InteractiveSurfaceProps {
+  readonly testID?: string;
+  readonly accessibilityLabel?: string;
+  readonly disabled?: boolean;
+  readonly style?: ViewStyle;
+  readonly hoverStyle?: ViewStyle;
+  readonly activeStyle?: ViewStyle;
+  readonly onPress?: () => void;
+  readonly children?: JSX.Element;
+}
+
+export function InteractiveSurface(props: InteractiveSurfaceProps) {
+  return (
+    <Button
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      style={props.style}
+      hoverStyle={props.hoverStyle ?? { borderColor: palette().borderStrong, backgroundColor: palette().surfaceSubtle }}
+      activeStyle={props.activeStyle ?? { backgroundColor: palette().surfaceHover }}
+      focusStyle={focusRingStyle()}
+    >
+      {props.children}
+    </Button>
+  );
 }

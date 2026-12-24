@@ -9,6 +9,8 @@ import type {
 export type * from "./session-types";
 export type * from "./types-v0403";
 export type {
+  ChatInlineImage,
+  DeliveredArtifact,
   DiscoveredExtensionEntry,
   ExtensionSourceKind,
   LoadedResourceFile,
@@ -26,6 +28,8 @@ export type {
   MemoryProposalType,
   ResolveProposalOptions,
   SessionLoadedResources,
+  WorkspaceImageThumbnail,
+  WorkspaceReadImageThumbnailInput,
 } from "./protocol.generated";
 export type * from "./types-wave-c3";
 export type * from "./types-client";
@@ -213,6 +217,8 @@ export type DroneEvent =
       delta: string;
       done?: boolean;
       readonly todos?: readonly SessionTodoItem[];
+      readonly deliverables?: readonly import("./protocol.generated").DeliveredArtifact[];
+      readonly images?: readonly import("./protocol.generated").ChatInlineImage[];
     }
   | {
       type: "tool_stage";
