@@ -17,7 +17,7 @@ export interface ArtifactPreviewHeaderBarProps {
   readonly projectCwd?: string;
   readonly canCopyText?: boolean;
   readonly copiedText?: boolean;
-  readonly onCopyText?: () => void;
+  readonly onCopyText?: () => boolean | void | Promise<boolean | void>;
   readonly supportsSourceToggle?: boolean;
   readonly viewMode?: "rendered" | "source";
   readonly onToggleViewMode?: () => void;
@@ -74,7 +74,7 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
     if (!props.path) return false;
     try {
       const res = await Clipboard.writeText(props.path);
-      return res === "written" || res === undefined;
+      return res !== "failed";
     } catch {
       return false;
     }

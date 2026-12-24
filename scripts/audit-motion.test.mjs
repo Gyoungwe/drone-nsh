@@ -416,4 +416,67 @@ test("T39-3: requires exit duration <= enter duration", () => {
     export const s = (exit: boolean) => ({ transitionDuration: exit ? DURATION.standard : DURATION.micro });
   `;
   assert.ok(rulesOf(auditSource("src/screens/demo/BadDialog.tsx", badTernary)).includes("t39-exit-faster-than-enter"));
+
+  const negatedOk = `
+    import { DURATION } from "../../motion";
+    export const s = (exit: boolean) => ({ transitionDuration: !exit ? DURATION.standard : DURATION.micro });
+  `;
+  assert.deepEqual(
+    auditSource("src/screens/demo/NegatedGoodDialog.tsx", negatedOk).filter((v) => v.rule === "t39-exit-faster-than-enter"),
+    [],
+  );
+
+  const negatedBad = `
+    import { DURATION } from "../../motion";
+    export const s = (exit: boolean) => ({ transitionDuration: !exit ? DURATION.micro : DURATION.standard });
+  `;
+  assert.ok(rulesOf(auditSource("src/screens/demo/NegatedBadDialog.tsx", negatedBad)).includes("t39-exit-faster-than-enter"));
+
+  const badMotionTrans = `
+    import { motionTransition } from "../../motion";
+    export const s = (status: string) => ({ ...motionTransition("opacity, transform", status === "ending" ? "standard" : "micro") });
+  `;
+  assert.ok(rulesOf(auditSource("src/screens/demo/BadToast.tsx", badMotionTrans)).includes("t39-exit-faster-than-enter"));
+});
+
+test("T39 edge cases: scale 0, non-overlay inline startingStyle, and generic JSX tags", () => {
+  const zeroScale = `
+    import { View } from "nsh";
+    export function ZeroScaleModal() {
+      return <View startingStyle={{ opacity: 0, transform: [{ scale: 0 }] }} endingStyle={{ opacity: 0 }} />;
+    }
+  `;
+  assert.ok(rulesOf(auditSource("src/screens/demo/ZeroScaleModal.tsx", zeroScale)).includes("t39-min-enter-scale"));
+
+  const zeroClass = `
+    import { View } from "nsh";
+    export function ZeroClassPopover() {
+      return <View startingClass="opacity-0 scale-0" endingClass="opacity-0" />;
+    }
+  `;
+  assert.ok(rulesOf(auditSource("src/screens/demo/ZeroClassPopover.tsx", zeroClass)).includes("t39-min-enter-scale"));
+
+  const nonOverlayInline = `
+    import { Popover } from "nsh/base";
+    export function CustomMenu() {
+      return <Popover popupStartingStyle={{ opacity: 0, transform: [{ scale: 0.85 }] }} popupEndingStyle={{ opacity: 0 }} />;
+    }
+  `;
+  assert.ok(rulesOf(auditSource("src/screens/demo/CustomMenu.tsx", nonOverlayInline)).includes("t39-min-enter-scale"));
+
+  const popupStartClass = `
+    import { Popover } from "nsh/base";
+    export function BadPopupClass() {
+      return <Popover popupStartingClass="opacity-0 scale-90" popupEndingClass="opacity-0" />;
+    }
+  `;
+  assert.ok(rulesOf(auditSource("src/screens/demo/BadPopupClass.tsx", popupStartClass)).includes("t39-min-enter-scale"));
+
+  const genericTag = `
+    import { Popover } from "nsh/base";
+    export function GenericPopover() {
+      return <Popover<string> popupStartingStyle={{ opacity: 0 }} />;
+    }
+  `;
+  assert.ok(rulesOf(auditSource("src/screens/demo/GenericPopover.tsx", genericTag)).includes("t39-symmetric-enter-exit"));
 });

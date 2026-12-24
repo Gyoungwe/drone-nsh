@@ -1,6 +1,6 @@
 import { cleanup, effect, Text, untracked, View, type JSX, type ViewStyle } from "nsh";
 import { Tab, Tabs } from "nsh/base";
-import { createSpringMotion, DURATION, motionFadeAllowed, motionTransition } from "../motion";
+import { createCadenceGate, createSpringMotion, DURATION, motionFadeAllowed, motionTransition } from "../motion";
 import { focusRingStyle, palette, RADIUS, TYPOGRAPHY } from "../theme";
 import { formatBadgeCount } from "./Indicators";
 
@@ -71,8 +71,9 @@ export function SlidingTabBar<T extends string = string>(props: SlidingTabBarPro
               focusVisibleStyle={tab().disabled ? undefined : focusRingStyle({ offset: 1 })}
               style={{
                 flex: props.fullWidth ? 1 : undefined,
+                minWidth: 0,
                 minHeight: height - 4,
-                paddingHorizontal: 10,
+                paddingHorizontal: props.fullWidth ? 6 : 10,
                 borderRadius: RADIUS.pill,
                 flexDirection: "row",
                 alignItems: "center",
@@ -83,6 +84,7 @@ export function SlidingTabBar<T extends string = string>(props: SlidingTabBarPro
             >
               <Text
                 style={{
+                  flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis",
                   fontSize: TYPOGRAPHY.fontSize.xs,
                   fontWeight: isSelected() ? "600" : "500",
                   color: isSelected() ? palette().ink : palette().inkMuted,
@@ -94,6 +96,7 @@ export function SlidingTabBar<T extends string = string>(props: SlidingTabBarPro
               <If when={tab().count !== undefined}>
                 <Text
                   style={{
+                    flexShrink: 0,
                     fontSize: TYPOGRAPHY.fontSize.dense,
                     fontVariant: [...TYPOGRAPHY.tabularNums],
                     color: isSelected() ? palette().primary : palette().inkSubtle,
@@ -125,20 +128,19 @@ export interface SlidingTabPanelProps {
 export function SlidingTabPanel(props: SlidingTabPanelProps) {
   const m = createSpringMotion({ opacity: 1 });
   let lastKey = untracked(() => props.tabKey);
+  const rapid = createCadenceGate();
 
   effect(() => {
     const nextKey = props.tabKey;
-    if (nextKey === lastKey) return;
-    lastKey = nextKey;
-    if (!untracked(motionFadeAllowed)) {
+    if (!motionFadeAllowed()) {
+      lastKey = nextKey;
       void m.play({ keyframes: { opacity: [1] }, duration: 0 });
       return;
     }
-    void m.play({
-      keyframes: { opacity: [0.45, 1] },
-      duration: DURATION.micro,
-      easing: "easeOut",
-    });
+    if (nextKey === lastKey) return;
+    lastKey = nextKey;
+    if (rapid()) { void m.play({ keyframes: { opacity: [1] }, duration: 0 }); return; }
+    void m.play({ keyframes: { opacity: [0.45, 1] }, duration: DURATION.micro, easing: "easeOut" });
   });
   cleanup(() => m.stop());
 

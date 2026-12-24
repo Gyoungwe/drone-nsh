@@ -152,7 +152,7 @@ mount(() => (
           feedbackMs={params.copyFeedbackMs ?? 1200}
           onCopy={() => {
             copyCount.set(copyCount() + 1);
-            return true;
+            return !copyFail();
           }}
         />
         <Text testID="wave2-copy-count" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>

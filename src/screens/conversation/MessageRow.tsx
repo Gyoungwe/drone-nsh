@@ -116,7 +116,7 @@ export function MessageRow(props: MessageRowProps) {
     const current = m();
     try {
       const result = await Clipboard.writeText(current.content);
-      if (result === "written" || result === undefined) {
+      if (result !== "failed") {
         props.onCopy?.(current);
         return true;
       }

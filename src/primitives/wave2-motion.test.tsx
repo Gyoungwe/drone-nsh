@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import {
+  droneToast,
   resolveToastDuration,
   TOAST_SEMANTIC_DURATION,
   toastDuration,
@@ -60,6 +61,14 @@ test("CopyActionButton morphs to check on success, resets timer on rapid clicks,
   await app.press("id:wave2-toggle-copy-fail");
   await app.press("id:wave2-copy-labeled");
   await app.waitUntil(() => app.texts().join("\n").includes("复制失败"));
+
+  // Icon-only button without errorLabel: success -> immediate failed re-click clears check instead of sticking
+  await app.press("id:wave2-toggle-copy-fail");
+  await app.press("id:wave2-copy-icon");
+  await app.waitFor("id:wave2-copy-icon-checked");
+  await app.press("id:wave2-toggle-copy-fail");
+  await app.press("id:wave2-copy-icon");
+  await app.waitUntil(() => !app.shows("id:wave2-copy-icon-checked"));
 });
 
 test("TextShimmer renders thinking shimmer and degrades cleanly under reduced motion", async () => {
@@ -103,4 +112,20 @@ test("ToastHost semantic durations and hover-pause auto-dismiss", async () => {
   await new Promise((r) => setTimeout(r, 320));
   await app.press("id:wave2-advance-toast");
   await app.waitUntil(() => !app.texts().join("\n").includes("已保存研究笔记"));
+
+  // Hover + manual dismiss of last toast must clear hover-pause lock for future toasts
+  droneToast.resetForTests({ duration: 10, exitDuration: 10 });
+  const manualId = droneToast.push({ title: "ManualClose", durationMs: 250 });
+  droneToast.setHoverPaused(true);
+  expect(droneToast.isPaused()).toBe(true);
+  // Second toast pushed while hovered must keep pause active
+  const secondId = droneToast.push({ title: "SecondWhileHovered", durationMs: 250 });
+  expect(droneToast.isPaused()).toBe(true);
+  droneToast.dismiss(manualId);
+  droneToast.dismiss(secondId);
+  await new Promise((r) => setTimeout(r, 30));
+  droneToast.advanceNow();
+  expect(droneToast.visible().length).toBe(0);
+  expect(droneToast.isPaused()).toBe(false);
+  droneToast.resetForTests();
 });

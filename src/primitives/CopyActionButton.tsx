@@ -65,6 +65,7 @@ export function CopyActionButton(props: CopyActionButtonProps) {
       if (callSeq !== seq) return;
       if (ok) { localState.set("copied"); scheduleReset(callSeq, ms); }
       else if (props.errorLabel) { localState.set("error"); scheduleReset(callSeq, Math.max(ms, 1800)); }
+      else { clearResetTimer(); localState.set("idle"); }
     };
     try {
       const res = props.onCopy();

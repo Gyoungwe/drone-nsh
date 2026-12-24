@@ -32,9 +32,7 @@ export const TOAST_SEMANTIC_DURATION: Readonly<Record<ToastDurationKind, number>
 } as const;
 export const TOAST_DURATION = { short: 2400, medium: 4200, long: 7000 } as const;
 
-export function toastDurationFor(kind: ToastDurationKind): number {
-  return TOAST_SEMANTIC_DURATION[kind];
-}
+export function toastDurationFor(kind: ToastDurationKind): number { return TOAST_SEMANTIC_DURATION[kind]; }
 
 export function toastDuration(ms?: number | null) {
   if (ms === null || (ms !== undefined && ms < 1000)) return ms;
@@ -42,16 +40,11 @@ export function toastDuration(ms?: number | null) {
   return ms <= 3000 ? TOAST_DURATION.short : ms <= 5000 ? TOAST_DURATION.medium : TOAST_DURATION.long;
 }
 
-export function resolveToastDuration(
-  input: Pick<DroneToastInput, "kind" | "tone" | "action" | "durationMs">,
-): number | null {
+export function resolveToastDuration(input: Pick<DroneToastInput, "kind" | "tone" | "action" | "durationMs">): number | null {
   if (input.durationMs !== undefined) return toastDuration(input.durationMs);
   if (input.kind !== undefined) return TOAST_SEMANTIC_DURATION[input.kind];
-  if (input.action !== undefined || input.tone === "error" || input.tone === "warn") {
-    return TOAST_SEMANTIC_DURATION.error;
-  }
-  if (input.tone === "success") return TOAST_SEMANTIC_DURATION.confirm;
-  return TOAST_SEMANTIC_DURATION.info;
+  if (input.action !== undefined || input.tone === "error" || input.tone === "warn") return TOAST_SEMANTIC_DURATION.error;
+  return input.tone === "success" ? TOAST_SEMANTIC_DURATION.confirm : TOAST_SEMANTIC_DURATION.info;
 }
 const ADVANCE_TICK_MS = 60;
 
@@ -90,8 +83,10 @@ const actionMap = new Map<string, DroneToastAction>();
 const timeoutMap = new Map<string, { timeout: number | null; pushedAt: number }>();
 const visibleToasts = signal<ToastEntry[]>([]);
 
-function isPaused(): boolean {
-  return expanded || hovered;
+function isPaused(): boolean { return expanded || hovered; }
+
+function clearRemoved(removed: readonly ToastEntry[]): void {
+  for (const item of removed) { actionMap.delete(item.id); timeoutMap.delete(item.id); }
 }
 
 function applyPauseChange(wasPaused: boolean): void {
@@ -99,10 +94,10 @@ function applyPauseChange(wasPaused: boolean): void {
   if (!wasPaused && nowPaused) {
     pauseStartedAt = Date.now();
   } else if (wasPaused && !nowPaused && pauseStartedAt !== null) {
-    const pausedDelta = Math.max(0, Date.now() - pauseStartedAt);
+    const now = Date.now(), pausedAt = pauseStartedAt;
     pauseStartedAt = null;
     for (const [id, meta] of timeoutMap) {
-      timeoutMap.set(id, { timeout: meta.timeout, pushedAt: meta.pushedAt + pausedDelta });
+      timeoutMap.set(id, { timeout: meta.timeout, pushedAt: meta.pushedAt + Math.max(0, now - Math.max(pausedAt, meta.pushedAt)) });
     }
   }
   if (manager) advanceNow(nowPaused);
@@ -136,14 +131,16 @@ function syncManagerMotion(): void {
   try { manager.dispose(); } catch { /* ignore */ }
   manager = new ToastManager({ ...activeToastMotion(), collapsedVisible: MAX_VISIBLE_TOASTS });
   managerMode = mode;
+  const effectiveNow = isPaused() && pauseStartedAt !== null ? pauseStartedAt : now;
   for (const entry of surviving) {
     const meta = timeoutMap.get(entry.id);
     const remaining =
-      meta && meta.timeout !== null ? Math.max(1, meta.timeout - Math.max(0, now - meta.pushedAt)) : null;
+      meta && meta.timeout !== null ? Math.max(1, meta.timeout - Math.max(0, effectiveNow - meta.pushedAt)) : null;
     manager.push(entry.id, entry.value, { timeout: remaining });
     if (meta && remaining !== null) timeoutMap.set(entry.id, { timeout: remaining, pushedAt: now });
   }
-  if (!manager.isEmpty()) manager.advance(false);
+  if (isPaused()) pauseStartedAt = now;
+  if (!manager.isEmpty()) manager.advance(isPaused());
 }
 
 const getManager = () => {
@@ -157,19 +154,16 @@ const getManager = () => {
 
 function syncVisible(): void {
   visibleToasts.set(manager ? manager.visible(MAX_VISIBLE_TOASTS) : []);
-  if ((!manager || manager.isEmpty()) && timerId !== null) {
-    clearInterval(timerId);
-    timerId = null;
+  if (!manager || manager.isEmpty()) {
+    if (timerId !== null) { clearInterval(timerId); timerId = null; }
+    hovered = false; expanded = false; pauseStartedAt = null;
   }
 }
 
 function advanceNow(paused = isPaused()): void {
   if (!manager) return;
   const res = manager.advance(paused);
-  for (const item of res.removed) {
-    actionMap.delete(item.id);
-    timeoutMap.delete(item.id);
-  }
+  clearRemoved(res.removed);
   if (res.changed || manager.isEmpty()) syncVisible();
 }
 
@@ -199,7 +193,7 @@ export const droneToast = {
     const timeout = resolveToastDuration(input);
     timeoutMap.set(id, { timeout, pushedAt: Date.now() });
     m.push(id, payload, { timeout });
-    m.advance(false);
+    clearRemoved(m.advance(isPaused()).removed);
     syncVisible();
     ensureTicker();
     return id;
@@ -209,13 +203,7 @@ export const droneToast = {
     if (!manager) return false;
     syncManagerMotion();
     if (!manager.dismiss(id)) return false;
-    if (!motionFadeAllowed()) {
-      const res = manager.advance(false);
-      for (const item of res.removed) {
-        actionMap.delete(item.id);
-        timeoutMap.delete(item.id);
-      }
-    }
+    if (!motionFadeAllowed()) clearRemoved(manager.advance(isPaused()).removed);
     syncVisible();
     ensureTicker();
     return true;
@@ -225,13 +213,7 @@ export const droneToast = {
     if (!manager) return;
     syncManagerMotion();
     manager.dismissAll();
-    if (!motionFadeAllowed()) {
-      const res = manager.advance(false);
-      for (const item of res.removed) {
-        actionMap.delete(item.id);
-        timeoutMap.delete(item.id);
-      }
-    }
+    if (!motionFadeAllowed()) clearRemoved(manager.advance(isPaused()).removed);
     syncVisible();
     ensureTicker();
   },

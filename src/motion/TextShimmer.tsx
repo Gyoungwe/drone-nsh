@@ -1,7 +1,7 @@
 import { cleanup, effect, Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { palette, TYPOGRAPHY } from "../theme";
 import { motionAllowed } from "./env";
-import { createSpringMotion, springTo } from "./springs";
+import { createSpringMotion } from "./springs";
 import { DURATION } from "./tokens";
 
 export interface TextShimmerProps {
@@ -41,7 +41,8 @@ export function TextShimmer(props: TextShimmerProps) {
       });
       return;
     }
-    void springTo(m, { opacity: 0 }, "snap", { instant: !motionAllowed() });
+    m.stop();
+    void m.play({ keyframes: { opacity: [0] }, duration: 0 });
   });
   cleanup(() => m.stop());
 

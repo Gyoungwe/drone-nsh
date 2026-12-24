@@ -176,7 +176,7 @@ export function LinkRemoteCard(props: LinkRemoteCardProps) {
                         const code = mobile()?.pairingCode;
                         if (!code) return false;
                         const res = await Clipboard.writeText(code);
-                        return res === "written" || res === undefined;
+                        return res !== "failed";
                       }}
                     />
                   </If>
@@ -212,7 +212,7 @@ export function LinkRemoteCard(props: LinkRemoteCardProps) {
                       const url = mobile()?.pairingUrl || mobile()?.gatewayOrigin;
                       if (!url) return false;
                       const res = await Clipboard.writeText(url);
-                      return res === "written" || res === undefined;
+                      return res !== "failed";
                     }}
                   />
                 </View>
