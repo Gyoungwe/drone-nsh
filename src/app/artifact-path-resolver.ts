@@ -2,6 +2,7 @@ import { Clipboard } from "nsh";
 import { language } from "../i18n";
 import { pathBasename } from "../lib/format";
 import { droneToast } from "../primitives/ToastHost";
+import { isBlockedSensitivePath } from "../screens/conversation/chat-path-links";
 import { matchesProjectScope } from "./job-project-scope";
 
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f\p{Cf}]/u;
@@ -91,17 +92,28 @@ export function isAbsoluteOrTildeLocalPath(path: string): boolean {
 
 function hasUnsafeDoubleEncodedPayload(decoded: string): boolean {
   if (!/%[0-9A-Fa-f]{2}/.test(decoded)) return false;
-  try {
-    const twice = decodeURIComponent(decoded);
-    return (
-      CONTROL_CHAR_RE.test(twice) ||
-      hasTraversalSegment(twice) ||
-      hasUncPrefix(twice) ||
-      /^file:/i.test(twice.trim())
-    );
-  } catch {
-    return true;
+  if (/%(?:2e|2f|5c|00|25)/i.test(decoded)) return true;
+  let cur = decoded;
+  for (let round = 0; round < 3; round += 1) {
+    if (!/%[0-9A-Fa-f]{2}/.test(cur)) break;
+    try {
+      const next = decodeURIComponent(cur);
+      if (
+        CONTROL_CHAR_RE.test(next) ||
+        hasTraversalSegment(next) ||
+        hasUncPrefix(next) ||
+        /^file:/i.test(next.trim()) ||
+        isBlockedSensitivePath(next)
+      ) {
+        return true;
+      }
+      if (next === cur) break;
+      cur = next;
+    } catch {
+      return true;
+    }
   }
+  return /%(?:2e|2f|5c|00|25)/i.test(cur);
 }
 
 /**
@@ -271,10 +283,11 @@ export function classifyMarkdownLinkTarget(rawUrl: string): MarkdownLinkTarget {
       ? { kind: "local", path: unwrapped.path }
       : { kind: "blocked", reason: unwrapped.reason };
   }
-  if (URI_SCHEME_RE.test(trimmed) && !WINDOWS_DRIVE_RE.test(trimmed)) {
+  const withoutLineColon = trimmed.replace(/(\.[A-Za-z0-9]{1,12}):\d+(?::\d+)?$/, "$1");
+  if (URI_SCHEME_RE.test(withoutLineColon) && !WINDOWS_DRIVE_RE.test(withoutLineColon)) {
     return { kind: "blocked", reason: "dangerous-scheme" };
   }
-  const withoutFragment = trimmed.split(/[?#]/, 1)[0] ?? "";
+  const withoutFragment = withoutLineColon.split(/[?#]/, 1)[0] ?? "";
   let decoded = withoutFragment;
   if (/%[0-9A-Fa-f]{2}/.test(decoded)) {
     try {
@@ -315,11 +328,12 @@ export function dispatchConversationLink(
     return "external";
   }
   if (target.kind === "local") {
+    if (isBlockedSensitivePath(target.path)) return "blocked";
     const resolved = resolveReadableArtifactPath(target.path, {
       sessionCwd: opts.sessionCwd,
       activeCwd: opts.activeCwd,
     });
-    if (!resolved.ok || !resolved.path) return "blocked";
+    if (!resolved.ok || !resolved.path || isBlockedSensitivePath(resolved.path)) return "blocked";
     opts.openLocalArtifact(resolved.path, basenameOfPath(resolved.path), opts.sessionId);
     return "local";
   }

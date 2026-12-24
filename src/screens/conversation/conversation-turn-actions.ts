@@ -1,7 +1,7 @@
 import { batch } from "nsh";
 import { buildDefaultCommentSubmitPrompt } from "../../app/artifact-comments-store";
 import { applyHistoryTokenDelta, type ArtifactCommentRef, type ChatMessage } from "../../client";
-import type { DeliveredArtifact } from "../../client/protocol.generated";
+import type { ChatInlineImage, DeliveredArtifact } from "../../client/protocol.generated";
 import { actionError } from "../../i18n/feedback";
 import type { AttachmentChipItem } from "./ConversationComposer";
 import type { ConversationState } from "./conversation-state";
@@ -26,9 +26,27 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
     return [...byPath.values()];
   };
 
+  const mergeImages = (
+    prev?: readonly ChatInlineImage[],
+    incoming?: readonly ChatInlineImage[],
+  ): readonly ChatInlineImage[] | undefined => {
+    if (!incoming?.length) return prev;
+    if (!prev?.length) return [...incoming];
+    const byPath = new Map<string, ChatInlineImage>();
+    for (const item of prev) byPath.set(item.path, item);
+    for (const item of incoming) byPath.set(item.path, item);
+    return [...byPath.values()];
+  };
+
   const keepPersistedRow = (m: ChatMessage): boolean =>
     m.role !== "assistant" ||
-    Boolean(m.content.trim() || m.subagentHandoff || m.processSteps?.length || m.deliverables?.length);
+    Boolean(
+      m.content.trim() ||
+        m.subagentHandoff ||
+        m.processSteps?.length ||
+        m.deliverables?.length ||
+        m.images?.length,
+    );
 
   const applyFlushedBatch = (flushed: FlushedStreamBatch) => {
     if (flushed.sessionId !== props.sessionId) return;
@@ -42,10 +60,12 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
       if (idx >= 0) {
         const prev = current[idx]!;
         const deliverables = mergeDeliverables(prev.deliverables, flushed.deliverables);
+        const images = mergeImages(prev.images, flushed.images);
         const updated: ChatMessage = {
           ...prev,
           content: prev.content + flushed.delta,
           ...(deliverables ? { deliverables } : {}),
+          ...(images ? { images } : {}),
           processSteps: flushed.done
             ? prev.processSteps?.map((s) => (s.status === "running" ? { ...s, status: "done" } : s))
             : prev.processSteps,
@@ -53,14 +73,19 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
         };
         nextRows = rt.index.replace(current, idx, updated);
         messages.set(nextRows);
-      } else if (flushed.delta || flushed.deliverables?.length) {
+      } else if (flushed.delta || flushed.deliverables?.length || flushed.images?.length) {
         const lastIdx = !flushed.delta && !flushed.messageId
           ? current.reduce((acc, row, i) => (row.role === "assistant" ? i : acc), -1)
           : -1;
         if (lastIdx >= 0) {
           const prev = current[lastIdx]!;
           const deliverables = mergeDeliverables(prev.deliverables, flushed.deliverables);
-          nextRows = rt.index.replace(current, lastIdx, { ...prev, ...(deliverables ? { deliverables } : {}) });
+          const images = mergeImages(prev.images, flushed.images);
+          nextRows = rt.index.replace(current, lastIdx, {
+            ...prev,
+            ...(deliverables ? { deliverables } : {}),
+            ...(images ? { images } : {}),
+          });
           messages.set(nextRows);
         } else {
           const created: ChatMessage = {
@@ -69,6 +94,7 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
             botId: sessionMeta()?.botId ?? "bee",
             content: flushed.delta,
             ...(flushed.deliverables?.length ? { deliverables: [...flushed.deliverables] } : {}),
+            ...(flushed.images?.length ? { images: [...flushed.images] } : {}),
             tokens: flushed.delta ? addedTokens : 0,
             createdAt: flushed.flushedAt,
           };

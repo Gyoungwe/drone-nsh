@@ -4,6 +4,7 @@ import { droneThemePreset } from "../theme";
 import { cleanup, effect, Text, View, type JSX } from "nsh";
 import { Dialog, Sheet } from "nsh/base";
 import { floatingSolid, palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../theme";
+import { CloseButton } from "./CloseButton";
 import { V2Button } from "./V2Button";
 
 export interface EditorialModalAction {
@@ -123,15 +124,11 @@ export function EditorialModal(props: EditorialModalProps) {
           {props.headerTrailing}
         </If>
         <If when={!props.headerTrailing && Boolean(props.onClose)}>
-          <V2Button
+          <CloseButton
             testID={props.closeTestID}
-            variant="ghost"
-            size="xs"
             accessibilityLabel="Close"
             onPress={() => props.onClose?.()}
-          >
-            ✕
-          </V2Button>
+          />
         </If>
       </View>
 
@@ -225,14 +222,10 @@ export function EditorialSheet(props: EditorialSheetProps) {
             {props.title ?? ""}
           </Text>
           <If when={Boolean(props.onClose)}>
-            <V2Button
-              variant="ghost"
-              size="xs"
+            <CloseButton
               accessibilityLabel="Close"
               onPress={() => props.onClose?.()}
-            >
-              ✕
-            </V2Button>
+            />
           </If>
         </View>
       </If>

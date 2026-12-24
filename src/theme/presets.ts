@@ -127,6 +127,7 @@ export function buildDroneNshTheme(preset: DroneThemePreset = droneThemePreset()
 }
 
 const activePreset = signal<DroneThemePreset>(resolveDefaultThemePreset());
+const paletteOverride = signal<SemanticPalette | null>(null);
 let themeBootstrapped = false;
 let userHasChosenPreset = false;
 
@@ -137,7 +138,12 @@ export function droneThemePreset(): DroneThemePreset {
 
 /** Reactive semantic palette accessor driven by `droneThemePreset()`. */
 export function activeSemanticPalette(): SemanticPalette {
-  return getPaletteForPreset(activePreset());
+  return paletteOverride() ?? getPaletteForPreset(activePreset());
+}
+
+/** Override the active semantic palette in harnesses/tests (e.g. true dark mode verification). */
+export function setPaletteOverrideForTests(override: SemanticPalette | null): void {
+  paletteOverride.set(override);
 }
 
 /**
@@ -205,20 +211,22 @@ export function resetThemeStateForTests(
 ): void {
   themeBootstrapped = false;
   userHasChosenPreset = false;
+  paletteOverride.set(null);
   activePreset.set(preset ?? resolveDefaultThemePreset());
   resetFontSizeForTests(fontSize);
 }
 
 /** Outer shell backdrop style (soft atmospheric gradient in light-glass, warm linen in warm-alabaster). */
 export function shellBackdropStyle(preset: DroneThemePreset = activePreset()): ViewStyle {
-  if (preset === "light-glass") {
+  const override = paletteOverride();
+  if (!override && preset === "light-glass") {
     return {
       backgroundColor: LIGHT_GLASS_PALETTE.shellBackdrop,
       backgroundImage: LIGHT_GLASS_PALETTE.shellBackdropGradient,
     };
   }
   return {
-    backgroundColor: WARM_ALABASTER_PALETTE.shellBackdrop,
+    backgroundColor: (override ?? WARM_ALABASTER_PALETTE).shellBackdrop,
   };
 }
 
@@ -240,7 +248,8 @@ export function surfaceProps(
     const pill = surfaceProps("pill", preset);
     return preset === "light-glass" ? { ...pill, glassEffect: "regular" } : pill;
   }
-  if (preset === "light-glass") {
+  const override = paletteOverride();
+  if (!override && preset === "light-glass") {
     switch (role) {
       case "chrome":
         return {
@@ -280,34 +289,20 @@ export function surfaceProps(
     }
   }
 
-  // warm-alabaster: pure low-glare matte linen surfaces (zero glassEffect)
+  // warm-alabaster (or harness palette override): pure matte surfaces (zero glassEffect)
+  const p = override ?? WARM_ALABASTER_PALETTE;
   switch (role) {
     case "chrome":
-      return {
-        backgroundColor: WARM_ALABASTER_PALETTE.chromeSurface,
-        borderColor: WARM_ALABASTER_PALETTE.border,
-      };
+      return { backgroundColor: p.chromeSurface, borderColor: p.border };
     case "floating":
-      return {
-        backgroundColor: WARM_ALABASTER_PALETTE.popover,
-        borderColor: WARM_ALABASTER_PALETTE.borderStrong,
-      };
+      return { backgroundColor: p.popover, borderColor: p.borderStrong };
     case "pill":
-      return {
-        backgroundColor: WARM_ALABASTER_PALETTE.surfaceSubtle,
-        borderColor: WARM_ALABASTER_PALETTE.border,
-      };
+      return { backgroundColor: p.surfaceSubtle, borderColor: p.border };
     case "stage":
     case "panel":
-      return {
-        backgroundColor: WARM_ALABASTER_PALETTE.stageCard,
-        borderColor: WARM_ALABASTER_PALETTE.border,
-      };
+      return { backgroundColor: p.stageCard, borderColor: p.border };
     case "card":
-      return {
-        backgroundColor: WARM_ALABASTER_PALETTE.surface,
-        borderColor: WARM_ALABASTER_PALETTE.border,
-      };
+      return { backgroundColor: p.surface, borderColor: p.border };
   }
 }
 

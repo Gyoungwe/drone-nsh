@@ -2,7 +2,7 @@ import { effect, signal, Text, View, type JSX } from "nsh";
 import { partitionJobsByProject } from "../../app/job-project-scope";
 import type { ComputeHost, ComputeJob, ContextUsageSnapshot, KnowledgeProposal, KnowledgeProposalPreview, MemoryItem, MemoryProposal, ProjectSpace, ResolveKnowledgeProposalOptions, ResolveProposalOptions, SessionSummary, WorkspaceEntry } from "../../client/types";
 import { language } from "../../i18n";
-import { CardFrame, InsetScrollArea, MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
+import { CardFrame, CloseButton, InsetScrollArea, MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import { InspectorComputeTab, type ComputeJobTroubleshootPayload } from "./InspectorComputeTab";
@@ -196,24 +196,23 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
       {/* Priority 1: Full-pane Artifact / Linked Item Comparison Preview */}
       <If when={Boolean(activePreview())}>
         <View testID="inspector-artifact-preview" style={{ flex: 1, backgroundColor: palette().surface }}>
-          <View style={{ minHeight: 40, paddingHorizontal: 12, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: palette().border, backgroundColor: palette().surfaceSubtle, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <View style={{ minHeight: 40, paddingHorizontal: 12, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: palette().border, backgroundColor: palette().surfaceSubtle, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
             <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
               <Text testID="inspector-artifact-title" style={{ fontSize: TYPOGRAPHY.fontSize.sm, fontWeight: "600", color: palette().ink, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}>
                 {activePreview()?.title ?? ""}
               </Text>
-              <If when={Boolean(activePreview()?.kind)}>
+              <If when={!props.artifactPreviewSlot && Boolean(activePreview()?.kind)}>
                 <MetaTag>{activePreview()?.kind ?? ""}</MetaTag>
               </If>
             </View>
-            <V2Button testID="inspector-artifact-close" variant="ghost" size="xs" accessibilityLabel={shellStr("inspector.previewClose")} onPress={handleClosePreview}>
-              {shellStr("inspector.back")}
-            </V2Button>
+            <View desktop={{ windowDrag: false }} style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+              <V2Button testID="inspector-artifact-back" variant="ghost" size="xs" desktop={{ windowDrag: false }} accessibilityLabel={shellStr("inspector.previewClose")} onPress={handleClosePreview}>{shellStr("inspector.back")}</V2Button>
+              <CloseButton testID="inspector-artifact-close" accessibilityLabel={shellStr("inspector.previewClose")} onPress={handleClosePreview} />
+            </View>
           </View>
           <InsetScrollArea contentStyle={{ padding: 12, gap: 8 }}>
-            <If when={Boolean(activePreview()?.subtitle)}>
-              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}>
-                {activePreview()?.subtitle ?? ""}
-              </Text>
+            <If when={!props.artifactPreviewSlot && Boolean(activePreview()?.subtitle)}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}>{activePreview()?.subtitle ?? ""}</Text>
             </If>
             <If when={Boolean(props.previewArtifact) && Boolean(props.artifactPreviewSlot)}>
               <View testID="inspector-artifact-slot">{props.artifactPreviewSlot}</View>

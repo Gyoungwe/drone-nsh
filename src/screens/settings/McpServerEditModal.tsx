@@ -2,7 +2,7 @@ import { effect, signal, Text, View, type JSX } from "nsh";
 import { Input } from "nsh/base";
 import type { DroneClient, McpConfigScope, McpExposure, McpReloadReceipt, ScopedIntegrationEntry } from "../../client";
 import { language } from "../../i18n";
-import { EditorialModal, InlineBanner, Segmented, UiIcon, V2Button } from "../../primitives";
+import { CloseButton, EditorialModal, InlineBanner, Segmented, V2Button } from "../../primitives";
 import { fieldStyle } from "../../primitives/fields";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { extractErrorMessage } from "./helpers";
@@ -79,16 +79,12 @@ function SecretKvEditor(props: {
               onChange={(e) => updateRow(row().id, { value: e.value })}
               style={{ ...fieldStyle({ density: "compact", tone: "surface" }), flex: 1.3, minWidth: 0 }}
             />
-            <V2Button
+            <CloseButton
               testID={`settings-mcp-${props.kind}-del-${idx()}`}
-              variant="ghost"
-              size="xs"
-              iconOnly={true}
               accessibilityLabel={isZh() ? "移除此项" : "Remove row"}
               onPress={() => removeRow(row().id)}
-            >
-              <UiIcon name="x" size={12} color={palette().inkMuted} />
-            </V2Button>
+              color={palette().inkMuted}
+            />
           </View>
         )}
       </Each>

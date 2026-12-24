@@ -3,7 +3,7 @@ import { signal, Text, View } from "nsh";
 import { Button, Popover } from "nsh/base";
 import type { ComputeHost } from "../../client/types";
 import { motionTransition } from "../../motion";
-import { ContextMenu, menuPopupStyle, UiIcon, type ContextMenuItemSpec } from "../../primitives";
+import { CloseButton, ContextMenu, menuPopupStyle, UiIcon, type ContextMenuItemSpec } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { PaneTabCapsule } from "../shell/PaneTabCapsule";
 import { sessionDragSourceProps } from "../shell/session-split-drag";
@@ -132,9 +132,13 @@ export function TerminalFallbackHint(props: { readonly tabId: string; readonly d
         <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}>
           {props.isZh ? `目录 ${props.dir} 不存在，已在 ~ 启动` : `${props.dir} missing; started in ~`}
         </Text>
-        <Button testID={`terminal-fallback-dismiss-${props.tabId}`} accessibilityLabel={props.isZh ? "关闭提示" : "Dismiss"} onPress={() => dismissed.set(true)} style={{ padding: 2, borderRadius: RADIUS.tag }} hoverStyle={{ backgroundColor: palette().surfaceHover }}>
-          <UiIcon name="x" size={10} color={palette().inkSubtle} strokeWidth={1.8} />
-        </Button>
+        <CloseButton
+          testID={`terminal-fallback-dismiss-${props.tabId}`}
+          accessibilityLabel={props.isZh ? "关闭提示" : "Dismiss"}
+          onPress={() => dismissed.set(true)}
+          iconSize={11}
+          borderRadius={RADIUS.tag}
+        />
       </View>
     </If>
   );

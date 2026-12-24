@@ -78,7 +78,7 @@ export function SidebarProjectHeader(props: SidebarProjectHeaderProps) {
       </Button>
 
       <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
-        <View style={{ opacity: showAdd() ? 1 : 0 }}>
+        <View style={{ opacity: showAdd() ? 1 : 0, pointerEvents: showAdd() ? "auto" : "none" }}>
           <V2Button
             testID={`sidebar-project-new-session-${props.groupIndex}`}
             variant="ghost"

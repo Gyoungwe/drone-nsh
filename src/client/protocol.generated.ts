@@ -58,6 +58,63 @@ export interface LocalLayaUpdateCheckResult {
 	readonly checkedAt: string;
 }
 
+// --- types-inline-media.ts ---
+export interface ChatInlineImage {
+	readonly path: string;
+	readonly relativePath?: string;
+	readonly title?: string;
+	readonly mimeType?: string;
+	readonly source: "show_image" | "deliver_files";
+	readonly exists?: boolean;
+	readonly toolCallId?: string;
+}
+
+export interface WorkspaceImageThumbnail {
+	readonly path: string;
+	readonly mimeType: string;
+	readonly dataUrl: string;
+	readonly width?: number;
+	readonly height?: number;
+	readonly originalBytes?: number;
+	readonly isThumbnail: boolean;
+}
+
+export interface WorkspaceReadImageThumbnailInput {
+	readonly path: string;
+	readonly cwd?: string;
+	readonly maxWidth?: number;
+}
+
+export interface WorkspacePathInput {
+	readonly path: string;
+	readonly cwd?: string;
+}
+
+export interface WorkspaceRevealResult {
+	readonly ok: boolean;
+	readonly path: string;
+}
+
+export interface WorkspaceCopyImageResult {
+	readonly ok: boolean;
+	readonly mimeType: string;
+}
+
+export interface NshRpcV043Methods {
+	"workspace.readImageThumbnail": (
+		input: WorkspaceReadImageThumbnailInput | string,
+		cwd?: string,
+	) => Promise<WorkspaceImageThumbnail>;
+	"workspace.revealInFolder": (
+		input: WorkspacePathInput | string,
+		cwd?: string,
+	) => Promise<WorkspaceRevealResult>;
+	"workspace.copyImage": (
+		input: WorkspacePathInput | string,
+		cwd?: string,
+	) => Promise<WorkspaceCopyImageResult>;
+}
+
 // --- client-types.ts ---
 export type InsectId = "bee" | "ant" | "beetle" | "butterfly" | "mantis" | (string & {});
 
@@ -200,6 +257,7 @@ export interface ChatMessage {
 	processSteps?: readonly ProcessTraceStep[];
 	subagentHandoff?: SubagentHandoffSnapshot;
 	readonly deliverables?: readonly DeliveredArtifact[];
+	readonly images?: readonly ChatInlineImage[];
 	readonly commentRefs?: readonly ArtifactCommentRef[];
 	stage?: {
 		phase: "running" | "done" | "error";
@@ -802,6 +860,7 @@ export type DroneEvent =
 			done?: boolean;
 			todos?: TodoItem[];
 			readonly deliverables?: readonly DeliveredArtifact[];
+			readonly images?: readonly ChatInlineImage[];
 	  }
 	| {
 			type: "tool_stage";
@@ -972,6 +1031,12 @@ export interface ConnectorCatalogSourceInfo {
 	readonly homepage: string;
 }
 
+export interface ConnectorTccGuidance {
+	readonly macosPermissions: readonly string[];
+	readonly guideCommand: string;
+	readonly statusCommand: string;
+}
+
 export interface ConnectorCatalogItem {
 	readonly id: string;
 	readonly serverName: string;
@@ -990,6 +1055,8 @@ export interface ConnectorCatalogItem {
 	readonly authKind: ConnectorAuthKind;
 	readonly accessMode: ConnectorAccessMode;
 	readonly readOnly: boolean;
+	readonly requiresWriteApproval?: boolean;
+	readonly tccGuidance?: ConnectorTccGuidance;
 	readonly license: string;
 	readonly homepage: string;
 	readonly stars?: number;

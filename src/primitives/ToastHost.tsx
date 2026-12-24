@@ -1,8 +1,8 @@
 import { effect, Overlay, signal, Text, View } from "nsh";
-import { Button, Toast, ToastManager, ToastStack, type ToastEntry, type ToastMotion } from "nsh/base";
+import { Toast, ToastManager, ToastStack, type ToastEntry, type ToastMotion } from "nsh/base";
 import { DRONE_TOAST_MOTION, DURATION, motionAllowed, motionFadeAllowed, motionPreference, motionTransition, type MotionPreference } from "../motion";
 import { palette, RADIUS, scaledFontSize, surfaceProps } from "../theme";
-import { UiIcon } from "./UiIcon";
+import { CloseButton } from "./CloseButton";
 import { V2Button } from "./V2Button";
 
 export type DroneToastTone = "info" | "success" | "warn" | "error";
@@ -311,9 +311,7 @@ export function ToastHost(props: ToastHostProps = {}) {
                         </View>
                       </If>
                     </View>
-                    <Button testID={`drone-toast-close-${entry().id}`} accessibilityLabel="Dismiss notification" onPress={() => droneToast.dismiss(entry().id)} style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center", borderRadius: RADIUS.tag, flexShrink: 0, ...motionTransition("transform", "micro") }} hoverStyle={{ backgroundColor: palette().surfaceHover }} activeStyle={{ transform: [{ scale: 0.94 }] }}>
-                      <UiIcon name="x" size={12} color={palette().inkSubtle} strokeWidth={1.8} />
-                    </Button>
+                    <CloseButton testID={`drone-toast-close-${entry().id}`} accessibilityLabel="Dismiss notification" onPress={() => droneToast.dismiss(entry().id)} borderRadius={RADIUS.tag} />
                   </Toast>
                 );
               }}

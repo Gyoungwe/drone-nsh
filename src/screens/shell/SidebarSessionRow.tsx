@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { isPendingCreateSessionId, readRunStartedAt } from "../../app/session-running-state";
 import type { SessionSummary } from "../../client/types";
 import { language } from "../../i18n";
-import { TREE_PITCH, ContextMenu, UiIcon, V2Button, type ContextMenuItemSpec } from "../../primitives";
+import { CloseButton, TREE_PITCH, ContextMenu, UiIcon, type ContextMenuItemSpec } from "../../primitives";
 import { pathTail } from "../../text";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { RunningElapsed } from "./RunningElapsed";
@@ -203,16 +203,12 @@ export function SidebarSessionRow(props: SidebarSessionRowProps) {
           <Text style={{ color: palette().inkSubtle, fontSize: TYPOGRAPHY.fontSize.dense, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{sessionAge(props.session.updatedAt)}</Text>
         </If>
         <View style={{ position: "absolute", right: 0, opacity: showQuickAction() ? 1 : 0, pointerEvents: showQuickAction() ? "auto" : "none" }}>
-        <V2Button
-          testID={`sidebar-session-archive-${props.session.id}`}
-          variant="ghost"
-          size="xs"
-          iconOnly
-          accessibilityLabel={`${shellStr("sidebar.archiveSession")}: ${props.session.title}`}
-          onPress={() => props.onArchive(props.session.id)}
-        >
-          <UiIcon name="x" size={12} color={palette().inkSubtle} strokeWidth={1.6} />
-        </V2Button>
+          <CloseButton
+            testID={`sidebar-session-archive-${props.session.id}`}
+            accessibilityLabel={`${shellStr("sidebar.archiveSession")}: ${props.session.title}`}
+            onPress={() => props.onArchive(props.session.id)}
+            strokeWidth={1.6}
+          />
         </View>
       </View>
     </View>

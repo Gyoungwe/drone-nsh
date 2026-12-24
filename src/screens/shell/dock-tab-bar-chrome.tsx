@@ -153,8 +153,8 @@ export interface DockTabBarSlotProps {
   readonly terminalStrip?: () => JSX.Element;
 }
 
-const COLLAPSED_SIDEBAR_MIN_WIDTH = 96;
-const INSPECTOR_TOGGLE_MIN_WIDTH = 30;
+const COLLAPSED_SIDEBAR_MIN_WIDTH = 104;
+const INSPECTOR_TOGGLE_MIN_WIDTH = 36;
 
 function slotWidthsFor(props: DockTabBarSlotProps) {
   const showLeft = !props.sidebarOpen && props.corners.topLeftPanels.has(props.panel) && Boolean(props.onToggleSidebar);
@@ -265,7 +265,9 @@ export function DockTabBarTrailingSlot(props: DockTabBarSlotProps) {
       }}
     >
       <If when={widths().showRight}>
-        <InspectorToggleButton open={props.inspectorOpen} onPress={() => props.onToggleInspector?.()} />
+        <View desktop={{ windowDrag: false }} style={{ padding: 4, flexDirection: "row", alignItems: "center" }}>
+          <InspectorToggleButton open={props.inspectorOpen} onPress={() => props.onToggleInspector?.()} />
+        </View>
       </If>
     </View>
   );

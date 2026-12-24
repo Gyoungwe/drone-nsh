@@ -69,8 +69,8 @@ test("replaces text ellipsis with sliders icon, preserves + button, and anchors 
   // Inner menu content sits inside 5px popup padding + 1px hairline border on both sides (~204px inner / ~216px outer).
   expect(menuBox.width).toBeGreaterThanOrEqual(198);
   expect(menuBox.width).toBeLessThanOrEqual(216);
-  // Top-right anchoring (align="end"): menu's right edge aligns with trigger's right edge (within popup padding + border).
-  expect(Math.abs((menuBox.x + menuBox.width) - (triggerBox.x + triggerBox.width))).toBeLessThanOrEqual(12);
+  // Top-right anchoring (align="end"): menu's right edge aligns with trigger's right edge (within popup padding + border + viewport-edge clamp).
+  expect(Math.abs((menuBox.x + menuBox.width) - (triggerBox.x + triggerBox.width))).toBeLessThanOrEqual(16);
   // Menu opens below the trigger in normal viewport.
   expect(menuBox.y).toBeGreaterThanOrEqual(triggerBox.y + triggerBox.height);
 

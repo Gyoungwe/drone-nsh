@@ -1,7 +1,7 @@
 import { effect, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { motionTransition } from "../../motion";
-import { fieldStyle, V2Button } from "../../primitives";
+import { CloseButton, fieldStyle, V2Button } from "../../primitives";
 import { accentSoft, palette, RADIUS } from "../../theme";
 import { domainLabel } from "./harness-copy";
 import { laneKeyAt, moveAliasTag, type LaneRect } from "./harness-canvas-helpers";
@@ -26,9 +26,13 @@ function KeywordChip(props: { testID: string; text: string; custom: boolean; onR
     >
       <Text style={{ fontSize: 11, color: props.custom ? palette().ink : palette().inkMuted }}>{props.text}</Text>
       <If when={props.onRemove !== undefined}>
-        <Button testID={props.removeTestID} accessibilityLabel={harnessT("aliasRemove")} onPress={() => props.onRemove?.()}>
-          <Text style={{ fontSize: 11, color: palette().inkSubtle }}>×</Text>
-        </Button>
+        <CloseButton
+          testID={props.removeTestID}
+          accessibilityLabel={harnessT("aliasRemove")}
+          onPress={() => props.onRemove?.()}
+          iconSize={11}
+          borderRadius={RADIUS.pill}
+        />
       </If>
     </View>
   );

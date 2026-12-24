@@ -1,7 +1,7 @@
 import { SystemOs } from "drone-host-nshm";
-import { effect, Image, signal, Text, View } from "nsh";
+import { cleanup, effect, Image, signal, Text, untracked, View } from "nsh";
 import { language } from "../i18n";
-import { MetaTag, V2Button } from "../primitives";
+import { V2Button } from "../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 import { isAbsoluteOrTildeLocalPath, unwrapLocalFileUri } from "./artifact-path-resolver";
 
@@ -70,6 +70,7 @@ export interface ArtifactImagePreviewProps {
   readonly title: string;
   readonly maxHeight: number;
   readonly onOpenExternal?: () => void;
+  readonly onDimensionsChange?: (dims: { readonly width: number; readonly height: number } | null) => void;
 }
 
 export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
@@ -77,31 +78,35 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
   const resolvedSrc = signal<string | null>(null);
   const loading = signal(false);
   const loadError = signal<string | null>(null);
-  const naturalSize = signal<{ width: number; height: number } | null>(null);
   let loadSeq = 0;
 
   effect(() => {
     const filePath = props.path;
     const seq = ++loadSeq;
-    resolvedSrc.set(null);
-    loadError.set(null);
-    naturalSize.set(null);
+    cleanup(() => {
+      loadSeq += 1;
+    });
+    untracked(() => {
+      resolvedSrc.set(null);
+      loadError.set(null);
+      props.onDimensionsChange?.(null);
 
-    if (!filePath.trim()) {
-      loading.set(false);
-      loadError.set(isZh() ? "图片路径无效" : "Invalid image path");
-      return;
-    }
-
-    loading.set(true);
-    void resolveLocalImageSrc(filePath).then((result) => {
-      if (seq !== loadSeq) return;
-      loading.set(false);
-      if (result.error || !result.src) {
-        loadError.set(result.error ?? (isZh() ? "图片读取失败" : "Failed to load image"));
+      if (!filePath.trim()) {
+        loading.set(false);
+        loadError.set(isZh() ? "图片路径无效" : "Invalid image path");
         return;
       }
-      resolvedSrc.set(result.src);
+
+      loading.set(true);
+      void resolveLocalImageSrc(filePath).then((result) => {
+        if (seq !== loadSeq) return;
+        loading.set(false);
+        if (result.error || !result.src) {
+          loadError.set(result.error ?? (isZh() ? "图片读取失败" : "Failed to load image"));
+          return;
+        }
+        resolvedSrc.set(result.src);
+      });
     });
   });
 
@@ -180,7 +185,7 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
           src={resolvedSrc() ?? ""}
           onLoad={(e) => {
             if (e?.size?.width > 0 && e?.size?.height > 0) {
-              naturalSize.set({ width: e.size.width, height: e.size.height });
+              props.onDimensionsChange?.({ width: e.size.width, height: e.size.height });
             }
           }}
           onError={(e) => {
@@ -197,39 +202,6 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
           }}
         />
       </If>
-
-      <View style={{ gap: 2 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-          <Text
-            style={{
-              flex: 1,
-              fontSize: TYPOGRAPHY.fontSize.xs,
-              fontWeight: "600",
-              color: palette().ink,
-              numberOfLines: 1,
-              textOverflow: "ellipsis",
-            }}
-          >
-            {props.title}
-          </Text>
-          <If when={naturalSize() !== null}>
-            <MetaTag testID="artifact-preview-image-dimensions">
-              {`${naturalSize()?.width ?? 0} × ${naturalSize()?.height ?? 0}`}
-            </MetaTag>
-          </If>
-        </View>
-        <Text
-          style={{
-            fontSize: TYPOGRAPHY.fontSize.xs,
-            fontFamily: "monospace",
-            color: palette().inkSubtle,
-            numberOfLines: 2,
-            textOverflow: "ellipsis",
-          }}
-        >
-          {props.path}
-        </Text>
-      </View>
     </View>
   );
 }
