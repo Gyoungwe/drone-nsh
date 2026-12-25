@@ -142,7 +142,7 @@ export function createInspectorSwarmTracker(opts: {
     badge: () => {
       const sid = opts.getSessionId?.();
       const resolved = sync.activePlan();
-      return summarizeInspectorSwarmBadge(sync.plans(), language() === "zh", {
+      return summarizeInspectorSwarmBadge(resolved ? [resolved] : [], language() === "zh", {
         selectedPlanId: resolved?.planId ?? null,
         activeSessionId: sid,
         strictSessionScope: Boolean(sid),

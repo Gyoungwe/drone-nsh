@@ -155,6 +155,9 @@ export function enrichGroupsWithSnapshots(
   return nextGroups;
 }
 
+const MIN_REAL_EPOCH_MS = 1_000_000_000_000;
+const STALE_PLAN_CLOCK_SKEW_GRACE_MS = 60_000;
+
 export interface PreferredPlanOptions {
   readonly selectedPlanId?: string | null;
   readonly initialPlanId?: string | null;
@@ -165,6 +168,8 @@ export interface PreferredPlanOptions {
   readonly sessionLinkedPlanIds?: readonly string[];
   /** True when `activeSessionId` messages show Swarm / `research_plan` activity without an explicit plan ID. */
   readonly sessionHasSwarmActivity?: boolean;
+  /** Earliest real epoch ms timestamp of messages in `activeSessionId` (guards against binding stale historical plans). */
+  readonly sessionStartedAtMs?: number;
 }
 
 /**
@@ -204,6 +209,11 @@ export function pickPreferredPlanForScope(
         );
         if (matched) return matched;
       }
+      // Explicit plan IDs are known for this session, but none exist in the current cache yet:
+      // never silently fall back to an unrelated older plan while waiting for refresh.
+      if (opts.strictSessionScope) {
+        return null;
+      }
     }
 
     if (opts.strictSessionScope) {
@@ -213,7 +223,19 @@ export function pickPreferredPlanForScope(
       if (unboundLive[0]) return unboundLive[0];
 
       if (opts.sessionHasSwarmActivity) {
-        const unboundNewest = [...plans.filter((p) => !p.sessionId)].sort(
+        const minPlanMs =
+          typeof opts.sessionStartedAtMs === "number" &&
+          Number.isFinite(opts.sessionStartedAtMs) &&
+          opts.sessionStartedAtMs >= MIN_REAL_EPOCH_MS
+            ? opts.sessionStartedAtMs - STALE_PLAN_CLOCK_SKEW_GRACE_MS
+            : undefined;
+        const eligibleUnbound = plans.filter((p) => {
+          if (p.sessionId) return false;
+          if (minPlanMs === undefined) return true;
+          const planMs = Date.parse(p.updatedAt);
+          return Number.isFinite(planMs) && planMs >= minPlanMs;
+        });
+        const unboundNewest = [...eligibleUnbound].sort(
           (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.planId.localeCompare(b.planId),
         );
         return unboundNewest[0] ?? null;

@@ -8,10 +8,11 @@ const MAX_OBSERVED_PLANS_PER_SESSION = 12;
 
 const EXPLICIT_PLAN_ID_RE =
   /(?:^|[^A-Za-z0-9_])["']?(?:planId|plan_id)["']?\s{0,8}[:=]\s{0,8}["']?([A-Za-z0-9](?:[A-Za-z0-9._:-]{0,126}[A-Za-z0-9])?)["']?/g;
-const SWARM_TOOL_NAME_RE = /^(?:research_plan|research_plans|swarm(?:_[a-z0-9_-]+)?)$/i;
+const SWARM_TOOL_NAME_RE = /^(?:research[-_]plans?|swarm(?:[-_][a-z0-9_-]+)?)$/i;
 const SWARM_TOOL_LABEL_RE =
-  /(?:^|[^A-Za-z0-9_])research_plan(?:[^A-Za-z0-9_]|$)|^(?:研究计划|蜂群(?:协作|看板|任务)?)(?:\s*[:：·(（-].*)?$/i;
+  /(?:^|[^A-Za-z0-9_])research_plan(?:[^A-Za-z0-9_]|$)|^(?:研究计划|蜂群(?:协作|看板|任务)?|research\s+plan)(?:\s*[:：·(（-].*)?$/i;
 const SWARM_SLASH_RE = /^\s*\/(?:swarm|plan)\b/i;
+const MIN_REAL_EPOCH_MS = 1_000_000_000_000;
 
 interface ObservedPlanRecord {
   readonly planId: string;
@@ -24,6 +25,7 @@ const observedPlanIdsBySession = signal<ReadonlyMap<string, readonly ObservedPla
 export interface SessionPlanLinkage {
   readonly planIds: readonly string[];
   readonly hasSwarmActivity: boolean;
+  readonly sessionStartedAtMs?: number;
 }
 
 function isTokenChar(ch: string | undefined): boolean {
@@ -214,6 +216,17 @@ export function recordObservedSessionPlan(
   observedPlanIdsBySession.set(upsertBoundedLru(current, sid, nextList, MAX_TRACKED_SESSIONS));
 }
 
+function resolveSessionStartedAtMs(messages: readonly ChatMessage[]): number | undefined {
+  let earliest: number | undefined;
+  for (const msg of messages) {
+    const ts = msg?.createdAt;
+    if (typeof ts === "number" && Number.isFinite(ts) && ts >= MIN_REAL_EPOCH_MS) {
+      if (earliest === undefined || ts < earliest) earliest = ts;
+    }
+  }
+  return earliest;
+}
+
 /**
  * Resolves all plan IDs linked to `sessionId` (live observed plans + message references),
  * plus whether the session showed Swarm/`research_plan` activity.
@@ -254,9 +267,11 @@ export function resolveSessionPlanLinkage(
     }
   }
 
+  const sessionStartedAtMs = resolveSessionStartedAtMs(messages);
   return {
     planIds: merged,
     hasSwarmActivity: sessionHasSwarmActivity(messages),
+    ...(sessionStartedAtMs !== undefined ? { sessionStartedAtMs } : {}),
   };
 }
 
