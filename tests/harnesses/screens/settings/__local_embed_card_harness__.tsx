@@ -26,7 +26,7 @@ function baseSnap(patch: Partial<LocalEmbedStatusSnapshot> = {}): LocalEmbedStat
 export default function LocalEmbedCardHarness() {
   applyDroneTheme();
   const params = (host.params ?? {}) as {
-    mode?: "lifecycle" | "failure-retry" | "method-not-found";
+    mode?: "lifecycle" | "failure-retry" | "method-not-found" | "unavailable-install";
     language?: Language;
   };
   setLanguage(params.language ?? "zh");
@@ -58,6 +58,20 @@ export default function LocalEmbedCardHarness() {
       err.code = "METHOD_NOT_FOUND";
       throw err;
     };
+  } else if (params.mode === "unavailable-install") {
+    client.settings.localEmbedStatus = async () => current;
+    client.settings.localEmbedInstall = async () => {
+      installCalls.set(installCalls() + 1);
+      return baseSnap({
+        provider: "none",
+        installed: false,
+        downloading: false,
+        state: "not-installed",
+        embeddingUnavailableReason: "install-unavailable",
+      });
+    };
+    client.settings.localEmbedUpdate = async () => current;
+    client.settings.localEmbedUnload = async () => ({ unloaded: false, status: current });
   } else if (params.mode === "failure-retry") {
     client.settings.localEmbedStatus = async () => current;
     client.settings.localEmbedInstall = async ({ modelId } = {}) => {
@@ -149,6 +163,23 @@ export default function LocalEmbedCardHarness() {
           }}
         >
           <Text>emit42</Text>
+        </View>
+        <View
+          testID="harness-emit-bad-progress"
+          role="button"
+          accessibilityLabel="emit-bad-progress"
+          onPress={() => {
+            emit({
+              type: "local_embed_progress",
+              status: baseSnap({ ...current, downloading: true, progressPct: Number.NaN, state: "installing" }),
+            });
+            emit({
+              type: "local_embed_progress",
+              status: baseSnap({ ...current, downloading: true, progressPct: 18, state: "installing" }),
+            });
+          }}
+        >
+          <Text>emitBad</Text>
         </View>
         <View
           testID="harness-finish-install"

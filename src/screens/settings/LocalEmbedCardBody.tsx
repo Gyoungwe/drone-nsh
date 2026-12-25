@@ -3,8 +3,8 @@ import type { LocalEmbedModelId, LocalEmbedRuntimeState, LocalEmbedStatusSnapsho
 import { language } from "../../i18n";
 import { InlineBanner, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { clampPct, formatBytes } from "./helpers";
-import { LOCAL_EMBED_MODELS, localEmbedT } from "./local-embed-model";
+import { formatBytes } from "./helpers";
+import { LOCAL_EMBED_MODELS, localEmbedT, sanitizeProgressPct } from "./local-embed-model";
 import { settingsInsetStyle } from "./SettingsSectionCard";
 
 export type LocalEmbedActionKind = "install" | "update" | "unload" | null;
@@ -12,6 +12,7 @@ export type LocalEmbedActionKind = "install" | "update" | "unload" | null;
 export interface LocalEmbedCardBodyProps {
   readonly status: LocalEmbedStatusSnapshot | null;
   readonly runtimeState: LocalEmbedRuntimeState;
+  readonly progressPct: number;
   readonly selectedModel: LocalEmbedModelId;
   readonly activeAction: LocalEmbedActionKind;
   readonly isDownloading: boolean;
@@ -27,10 +28,11 @@ export interface LocalEmbedCardBodyProps {
   readonly onInstall: () => void;
   readonly onUpdate: () => void;
   readonly onUnload: () => void;
+  readonly onRetry: () => void;
 }
 
 export function LocalEmbedCardBody(props: LocalEmbedCardBodyProps) {
-  const progressPct = () => clampPct(props.status?.progressPct ?? 0);
+  const progressPct = () => sanitizeProgressPct(props.progressPct) ?? 0;
 
   return (
     <View style={{ gap: 12 }}>
@@ -182,7 +184,13 @@ export function LocalEmbedCardBody(props: LocalEmbedCardBodyProps) {
                 : localEmbedT("unloadBtn")}
             </V2Button>
           </If>
-          <If when={typeof props.status?.diskBytes === "number" && (props.status?.diskBytes ?? 0) > 0}>
+          <If
+            when={
+              typeof props.status?.diskBytes === "number" &&
+              Number.isFinite(props.status.diskBytes) &&
+              props.status.diskBytes > 0
+            }
+          >
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
               {formatBytes(props.status!.diskBytes!)}
             </Text>
@@ -204,7 +212,7 @@ export function LocalEmbedCardBody(props: LocalEmbedCardBodyProps) {
                 variant="secondary"
                 size="xs"
                 disabled={props.isBusy}
-                onPress={props.onInstall}
+                onPress={props.onRetry}
               >
                 {localEmbedT("retryBtn")}
               </V2Button>

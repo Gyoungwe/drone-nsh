@@ -32,14 +32,33 @@ describe("PM-474 recall degradation decoding & sanitization", () => {
     expect(resolved.reason).toContain("设置 → 本地模型");
   });
 
-  test("sanitizeRecallUnavailableReason strips ANSI/control chars, paths, and internal jargon", () => {
-    const clean = sanitizeRecallUnavailableReason("\x1b[31m模型下载中断\x1b[0m\r\n\t\x00请稍后重试", true);
+  test("sanitizeRecallUnavailableReason strips ANSI/OSC/C1, tokens, paths, jargon and enforces length cap", () => {
+    const clean = sanitizeRecallUnavailableReason("\x1b[31m模型下载中断\x1b[0m\r\n\t\x00\x7f\x9b32m请稍后重试", true);
     expect(clean).toBe("模型下载中断 请稍后重试");
     expect(clean).not.toContain("\x1b");
     expect(clean).not.toContain("\x00");
 
-    const jargonOnly = sanitizeRecallUnavailableReason("ONNX worker_threads nsh error", true);
-    expect(jargonOnly).toBeUndefined();
+    const oscStripped = sanitizeRecallUnavailableReason("\x1b]8;;https://evil.test\x07服务繁忙\x1b]8;;\x07", true);
+    expect(oscStripped).toBe("服务繁忙");
+
+    expect(sanitizeRecallUnavailableReason("ONNX worker_threads nsh error", true)).toBeUndefined();
+    expect(sanitizeRecallUnavailableReason("onnxruntime sqlite3 failed", true)).toBeUndefined();
+    expect(sanitizeRecallUnavailableReason("Bearer hf_secretToken1234567890", true)).toBeUndefined();
+    expect(sanitizeRecallUnavailableReason("https://user:pass@host/model?token=abc", true)).toBeUndefined();
+
+    const longInput = "a".repeat(300);
+    const decodedLong = decodeContextRecallSummary({
+      degradedToLexical: true,
+      embeddingUnavailableReason: longInput,
+    });
+    expect(decodedLong?.embeddingUnavailableReason?.length).toBe(160);
+    expect(sanitizeRecallUnavailableReason(longInput, true)?.length).toBe(160);
+
+    const nonBool = resolveRecallDegradation([], {
+      degradedToLexical: "true" as unknown as boolean,
+      embeddingUnavailableReason: "not-installed",
+    });
+    expect(nonBool.degradedToLexical).toBe(false);
   });
 });
 

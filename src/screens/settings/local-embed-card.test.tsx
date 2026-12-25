@@ -1,11 +1,14 @@
 import { describe, expect, open, test } from "nsh/test";
+import { createLocalEmbedSettingsRpcApi, type LocalEmbedModelId } from "../../client";
 import {
   canUnloadLocalEmbed,
   FORBIDDEN_UI_JARGON_RE,
   LOCAL_EMBED_MODELS,
   localEmbedT,
+  nextMonotonicProgressPct,
   resolveLocalEmbedState,
   sanitizeLocalEmbedReason,
+  sanitizeProgressPct,
 } from "./local-embed-model";
 
 const HARNESS = "../../../tests/harnesses/screens/settings/__local_embed_card_harness__.tsx";
@@ -69,7 +72,7 @@ describe("LocalEmbedCard pure model & zero-jargon guards", () => {
     }
   });
 
-  test("sanitizeLocalEmbedReason strips paths, ANSI, stacks and internal jargon", () => {
+  test("sanitizeLocalEmbedReason strips paths, tokens, OSC/CSI ANSI, stacks and compound jargon", () => {
     const out1 = sanitizeLocalEmbedReason(
       new Error("\x1b[31mONNX worker_threads crash at /Users/bob/nsh/model.onnx\x1b[0m\n at foo (bar.js:1)"),
       "fallbackInstallError",
@@ -82,6 +85,51 @@ describe("LocalEmbedCard pure model & zero-jargon guards", () => {
     const shaOut = sanitizeLocalEmbedReason("sha256-mismatch", "fallbackInstallError", "zh");
     expect(shaOut).toContain("校验未通过");
     assertZeroJargon(shaOut);
+
+    const tokenOut = sanitizeLocalEmbedReason(
+      "HTTP 401 Authorization: Bearer hf_secretToken1234567890 sk-live-secret123456",
+      "fallbackInstallError",
+      "zh",
+    );
+    expect(tokenOut).not.toContain("hf_secret");
+    expect(tokenOut).not.toContain("sk-live");
+    expect(tokenOut).not.toContain("Bearer");
+
+    const oscPathJargon = sanitizeLocalEmbedReason(
+      "\x1b]8;;https://evil.test\x07\x9b31monnxruntime sqlite3 ~/secret/model.bin /Volumes/Lab/a.bin",
+      "fallbackInstallError",
+      "zh",
+    );
+    expect(oscPathJargon).not.toContain("evil.test");
+    expect(oscPathJargon).not.toContain("onnxruntime");
+    expect(oscPathJargon).not.toContain("sqlite3");
+    expect(oscPathJargon).not.toContain("/Volumes/");
+    assertZeroJargon(oscPathJargon);
+  });
+
+  test("localEmbed RPC client enforces strict modelId allowlist and monotonic progress clamps NaN/bounds", async () => {
+    const calls: Array<{ method: string; args: readonly unknown[] }> = [];
+    const api = createLocalEmbedSettingsRpcApi(async (method, args) => {
+      calls.push({ method, args });
+      return {} as never;
+    });
+    await api.localEmbedInstall({ modelId: "bge-small-zh-v1.5" });
+    expect(calls[0]).toEqual({
+      method: "settings.localEmbedInstall",
+      args: [{ modelId: "bge-small-zh-v1.5" }],
+    });
+    for (const bad of ["https://evil.test/model.bin", "../../etc/passwd", "__proto__", "unknown-model"]) {
+      expect(() => api.localEmbedInstall({ modelId: bad as LocalEmbedModelId })).toThrow();
+      expect(() => api.localEmbedUpdate({ modelId: bad as LocalEmbedModelId })).toThrow();
+    }
+
+    expect(sanitizeProgressPct(Number.NaN)).toBeNull();
+    expect(sanitizeProgressPct(Number.POSITIVE_INFINITY)).toBeNull();
+    expect(sanitizeProgressPct(-12)).toBe(0);
+    expect(sanitizeProgressPct(145)).toBe(100);
+    expect(nextMonotonicProgressPct(Number.NaN, 42)).toBe(42);
+    expect(nextMonotonicProgressPct(18, 42)).toBe(42);
+    expect(nextMonotonicProgressPct(88.4, 42)).toBe(88);
   });
 
   test("resolveLocalEmbedState and canUnloadLocalEmbed track idle vs running accurately", () => {
@@ -134,11 +182,17 @@ describe("LocalEmbedCard UI state machine", () => {
     expect(secondPressRejected).toBe(true);
     expect(app.texts().join("\n")).toContain("install:1");
 
-    // Stream progress event -> 42%.
+    // Stream progress event -> 42%; NaN and regressive 18% events never show NaN or move backwards.
     await app.press("id:harness-emit-42");
     await app.waitFor("id:local-embed-progress-pct");
     expect(app.texts().join("\n")).toContain("42%");
     expect(app.texts().join("\n")).toContain("下载中");
+    await app.press("id:harness-emit-bad-progress");
+    await app.wait(20);
+    const afterBad = app.texts().join("\n");
+    expect(afterBad).toContain("42%");
+    expect(afterBad).not.toContain("NaN");
+    expect(afterBad).not.toContain("18%");
 
     // Finish install -> running state with active unload button.
     await app.press("id:harness-finish-install");
@@ -194,5 +248,19 @@ describe("LocalEmbedCard UI state machine", () => {
     await app.wait(40);
     expect(app.shows("id:settings-local-embed-card")).toBe(false);
     expect(app.shows("id:local-embed-error")).toBe(false);
+  });
+
+  test("unavailable install snapshot shows sanitized error banner instead of false success notice", async () => {
+    const app = await open(HARNESS, {
+      width: 820,
+      height: 760,
+      host: { params: { mode: "unavailable-install", language: "zh" } },
+    });
+    await app.waitFor("id:local-embed-install-btn");
+    await app.press("id:local-embed-install-btn");
+    await app.waitFor("id:local-embed-error");
+    expect(app.shows("id:local-embed-notice")).toBe(false);
+    expect(app.texts().join("\n")).toContain("暂不可用");
+    assertZeroJargon(app.texts().join("\n"));
   });
 });

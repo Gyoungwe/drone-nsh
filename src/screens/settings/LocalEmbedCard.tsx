@@ -12,6 +12,7 @@ import {
   canUnloadLocalEmbed,
   DEFAULT_LOCAL_EMBED_MODEL_ID,
   localEmbedT,
+  nextMonotonicProgressPct,
   resolveLocalEmbedModelId,
   resolveLocalEmbedState,
   sanitizeLocalEmbedReason,
@@ -24,24 +25,38 @@ export interface LocalEmbedCardProps {
   readonly connected: boolean;
 }
 
+type FailedActionKind = "status" | "install" | "update" | "unload" | null;
+
 export function LocalEmbedCard(props: LocalEmbedCardProps) {
   const supported = signal<boolean>(true);
   const loaded = signal<boolean>(false);
   const status = signal<LocalEmbedStatusSnapshot | null>(null);
+  const downloadProgress = signal<number>(0);
   const selectedModel = signal<LocalEmbedModelId>(DEFAULT_LOCAL_EMBED_MODEL_ID);
   const userPickedModel = signal<boolean>(false);
   const activeAction = signal<LocalEmbedActionKind>(null);
+  const failedAction = signal<FailedActionKind>(null);
   const errorText = signal<string | null>(null);
   const noticeText = signal<string | null>(null);
+  const reloadTick = signal<number>(0);
   let generation = 0;
-  let inFlight = false;
+  let inFlightToken = 0;
+  let activeToken = 0;
+  let initialized = false;
 
   const applySnapshot = (next: LocalEmbedStatusSnapshot) => {
+    const nextState = resolveLocalEmbedState(next);
     status.set(next);
+    if (nextState === "installing") {
+      downloadProgress.set(nextMonotonicProgressPct(next.progressPct, downloadProgress()));
+    } else if (nextState === "ready-idle" || nextState === "running") {
+      downloadProgress.set(100);
+    } else {
+      downloadProgress.set(0);
+    }
     if (!userPickedModel() && next.modelId) {
       selectedModel.set(resolveLocalEmbedModelId(next.modelId));
     }
-    const nextState = resolveLocalEmbedState(next);
     if (nextState === "error") {
       errorText.set(
         sanitizeLocalEmbedReason(
@@ -49,18 +64,27 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
           "fallbackInstallError",
         ),
       );
+      failedAction.set("install");
     } else if (nextState === "ready-idle" || nextState === "running") {
       errorText.set(null);
+      failedAction.set(null);
     }
   };
 
   effect(() => {
+    reloadTick();
     const client = props.client;
     const connected = props.connected;
     const seq = ++generation;
+    const shouldReset = initialized;
+    initialized = true;
     const fetchStatus = client.settings.localEmbedStatus;
     queueMicrotask(() => {
       if (seq !== generation) return;
+      if (shouldReset) {
+        activeToken = 0;
+        activeAction.set(null);
+      }
       if (!fetchStatus) {
         supported.set(false);
         return;
@@ -71,6 +95,8 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
         .then((snap) => {
           if (seq !== generation) return;
           loaded.set(true);
+          errorText.set(null);
+          failedAction.set(null);
           applySnapshot(snap);
         })
         .catch((err) => {
@@ -80,6 +106,7 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
             return;
           }
           loaded.set(true);
+          failedAction.set("status");
           errorText.set(sanitizeLocalEmbedReason(err, "fallbackStatusError"));
         });
     });
@@ -93,6 +120,8 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
     if (!props.connected || !client.events?.subscribe) return;
     const unsub = client.events.subscribe((event) => {
       if (!isLocalEmbedProgressEvent(event)) return;
+      if (!event.status || typeof event.status !== "object") return;
+      supported.set(true);
       loaded.set(true);
       applySnapshot(event.status);
     });
@@ -107,7 +136,8 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
   const switchingModel = () =>
     Boolean(status()?.installed && installedModelId() && installedModelId() !== selectedModel());
   const showPrimaryInstall = () =>
-    !status()?.installed || runtimeState() === "error" || switchingModel();
+    (status() !== null && (!status()!.installed || runtimeState() === "error" || switchingModel())) ||
+    (status() === null && failedAction() !== "status");
   const unloadEnabled = () => canUnloadLocalEmbed(status()) && !isBusy();
 
   const runAction = async (
@@ -115,12 +145,17 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
     run: () => Promise<void>,
     fallbackKey: "fallbackInstallError" | "fallbackUpdateError" | "fallbackUnloadError",
   ) => {
-    if (inFlight || (kind === "unload" ? !unloadEnabled() : isBusy())) return;
-    inFlight = true;
+    if (!props.connected || activeToken !== 0 || (kind === "unload" ? !unloadEnabled() : isBusy())) {
+      return;
+    }
+    const token = ++inFlightToken;
+    activeToken = token;
     const seq = generation;
     activeAction.set(kind);
+    failedAction.set(null);
     errorText.set(null);
     noticeText.set(null);
+    if (kind === "install") downloadProgress.set(0);
     try {
       await run();
     } catch (err) {
@@ -129,9 +164,10 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
         supported.set(false);
         return;
       }
+      failedAction.set(kind);
       errorText.set(sanitizeLocalEmbedReason(err, fallbackKey));
     } finally {
-      inFlight = false;
+      if (activeToken === token) activeToken = 0;
       if (seq === generation && activeAction() === kind) activeAction.set(null);
     }
   };
@@ -147,8 +183,17 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
         if (seq !== generation) return;
         userPickedModel.set(false);
         applySnapshot(next);
-        if (resolveLocalEmbedState(next) !== "error") {
+        const state = resolveLocalEmbedState(next);
+        if (next.installed && state !== "error") {
           noticeText.set(localEmbedT("installedNotice"));
+        } else if (state !== "installing" && state !== "error") {
+          failedAction.set("install");
+          errorText.set(
+            sanitizeLocalEmbedReason(
+              next.downloadError ?? next.embeddingUnavailableReason,
+              "fallbackInstallError",
+            ),
+          );
         }
       },
       "fallbackInstallError",
@@ -165,8 +210,17 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
         const next = await update({ modelId: selectedModel() });
         if (seq !== generation) return;
         applySnapshot(next);
-        if (resolveLocalEmbedState(next) !== "error") {
+        const state = resolveLocalEmbedState(next);
+        if (next.installed && state !== "error") {
           noticeText.set(localEmbedT("updatedNotice"));
+        } else if (state !== "installing" && state !== "error") {
+          failedAction.set("update");
+          errorText.set(
+            sanitizeLocalEmbedReason(
+              next.downloadError ?? next.embeddingUnavailableReason,
+              "fallbackUpdateError",
+            ),
+          );
         }
       },
       "fallbackUpdateError",
@@ -183,39 +237,50 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
         const res = await unload();
         if (seq !== generation) return;
         applySnapshot(res.status);
-        noticeText.set(localEmbedT("unloadedNotice"));
+        if (res.unloaded) {
+          noticeText.set(localEmbedT("unloadedNotice"));
+        } else if (resolveLocalEmbedState(res.status) !== "error") {
+          failedAction.set("unload");
+          errorText.set(
+            sanitizeLocalEmbedReason(res.status.embeddingUnavailableReason, "fallbackUnloadError"),
+          );
+        }
       },
       "fallbackUnloadError",
     );
   };
 
-  const badgeTone = (): "idle" | "working" | "ok" | "err" => {
-    switch (runtimeState()) {
-      case "installing":
-        return "working";
-      case "ready-idle":
-      case "running":
-        return "ok";
-      case "error":
-        return "err";
+  const handleRetry = () => {
+    switch (failedAction()) {
+      case "status":
+        errorText.set(null);
+        failedAction.set(null);
+        reloadTick.update((n) => n + 1);
+        return;
+      case "update":
+        handleUpdate();
+        return;
+      case "unload":
+        handleUnload();
+        return;
       default:
-        return "idle";
+        handleInstall();
     }
   };
 
+  const badgeTone = (): "idle" | "working" | "ok" | "err" => {
+    const state = runtimeState();
+    if (state === "installing") return "working";
+    if (state === "ready-idle" || state === "running") return "ok";
+    return state === "error" ? "err" : "idle";
+  };
+
   const badgeLabel = () => {
-    switch (runtimeState()) {
-      case "installing":
-        return localEmbedT("badgeInstalling");
-      case "ready-idle":
-        return localEmbedT("badgeReadyIdle");
-      case "running":
-        return localEmbedT("badgeRunning");
-      case "error":
-        return localEmbedT("badgeError");
-      default:
-        return localEmbedT("badgeNotInstalled");
-    }
+    const state = runtimeState();
+    if (state === "installing") return localEmbedT("badgeInstalling");
+    if (state === "ready-idle") return localEmbedT("badgeReadyIdle");
+    if (state === "running") return localEmbedT("badgeRunning");
+    return state === "error" ? localEmbedT("badgeError") : localEmbedT("badgeNotInstalled");
   };
 
   return (
@@ -242,6 +307,7 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
           <LocalEmbedCardBody
             status={status()}
             runtimeState={runtimeState()}
+            progressPct={downloadProgress()}
             selectedModel={selectedModel()}
             activeAction={activeAction()}
             isDownloading={isDownloading()}
@@ -261,6 +327,7 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
             onInstall={handleInstall}
             onUpdate={handleUpdate}
             onUnload={handleUnload}
+            onRetry={handleRetry}
           />
         </If>
       </SettingsSectionCard>

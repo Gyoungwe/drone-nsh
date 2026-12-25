@@ -2,15 +2,23 @@ import { Text, View } from "nsh";
 import type { ContextRecallSummary, ProcessTraceStep } from "../../client";
 import { language } from "../../i18n";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { FORBIDDEN_UI_JARGON_RE, stripControlAndAnsiText } from "../settings/local-embed-model";
+import {
+  scrubSensitiveDiagnosticText,
+  stripControlAndAnsiText,
+} from "../settings/local-embed-model";
 
 export interface ResolvedRecallDegradation {
   readonly degradedToLexical: boolean;
   readonly reason?: string;
 }
 
-const PATH_RE = /(?:file:\/\/|(?:[A-Za-z]:[\\/]|\/(?:Users|home|private|tmp|var|opt|etc|Applications)\/))[^\s'"`]+/gi;
-const STACK_RE = /\bat\s+[^\n]+(?:\([^)]*\))?/gi;
+const MAX_RECALL_REASON_LEN = 160;
+
+function truncateReason(text: string): string {
+  return text.length > MAX_RECALL_REASON_LEN
+    ? `${text.slice(0, MAX_RECALL_REASON_LEN - 1)}…`
+    : text;
+}
 
 export function sanitizeRecallUnavailableReason(
   raw: unknown,
@@ -36,24 +44,30 @@ export function sanitizeRecallUnavailableReason(
       ? "本地语义检索模型当前未常驻内存，本次已回退为关键词检索。"
       : "Local semantic search model was unloaded; fell back to keyword search for this turn.";
   }
-  if (lower.includes("sha256") || lower.includes("checksum")) {
+  if (lower.includes("sha256") || lower.includes("checksum") || lower.includes("integrity")) {
     return zh
       ? "本地语义检索模型校验未通过，请前往「设置 → 本地模型」重新下载。"
       : "Local semantic search model verification failed. Re-download it in Settings → Local Models.";
   }
-  if (lower === "service-unavailable") {
+  if (
+    lower === "service-unavailable" ||
+    lower === "install-unavailable" ||
+    lower === "update-unavailable" ||
+    lower === "disposed" ||
+    lower === "circuit-open" ||
+    lower === "breaker-open"
+  ) {
     return zh
       ? "本地语义检索暂不可用，本次已自动切换为关键词检索。"
       : "Local semantic search is temporarily unavailable; using keyword search.";
   }
+  if (lower === "timeout" || lower === "embed-timeout" || lower === "timed-out") {
+    return zh
+      ? "本地语义检索本次响应超时，已自动切换为关键词检索。"
+      : "Local semantic search timed out; using keyword search for this turn.";
+  }
 
-  const scrubbed = cleaned
-    .replace(STACK_RE, "")
-    .replace(PATH_RE, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (!scrubbed || FORBIDDEN_UI_JARGON_RE.test(scrubbed)) return undefined;
-  return scrubbed.length > 160 ? `${scrubbed.slice(0, 159)}…` : scrubbed;
+  return scrubSensitiveDiagnosticText(raw, MAX_RECALL_REASON_LEN) ?? undefined;
 }
 
 /**
@@ -73,14 +87,16 @@ export function decodeContextRecallSummary(raw: unknown): ContextRecallSummary |
     rawRerank && typeof rawRerank.degradedToLexical === "boolean"
       ? rawRerank.degradedToLexical
       : undefined;
-  const topReason =
+  const topClean =
     typeof d.embeddingUnavailableReason === "string"
-      ? stripControlAndAnsiText(d.embeddingUnavailableReason) || undefined
-      : undefined;
-  const rerankReason =
+      ? stripControlAndAnsiText(d.embeddingUnavailableReason)
+      : "";
+  const rerankClean =
     rawRerank && typeof rawRerank.embeddingUnavailableReason === "string"
-      ? stripControlAndAnsiText(rawRerank.embeddingUnavailableReason) || undefined
-      : undefined;
+      ? stripControlAndAnsiText(rawRerank.embeddingUnavailableReason)
+      : "";
+  const topReason = topClean ? truncateReason(topClean) : undefined;
+  const rerankReason = rerankClean ? truncateReason(rerankClean) : undefined;
 
   return {
     ...(typeof d.durableCount === "number" ? { durableCount: d.durableCount } : {}),
@@ -114,11 +130,10 @@ export function resolveRecallDegradation(
   );
   if (!degradedToLexical) return { degradedToLexical: false };
 
-  const rawReason =
-    contextRecall?.embeddingUnavailableReason ??
-    contextRecall?.recallRerank?.embeddingUnavailableReason ??
-    stepDegraded?.embeddingUnavailableReason;
-  const reason = sanitizeRecallUnavailableReason(rawReason, zh);
+  const reason =
+    sanitizeRecallUnavailableReason(contextRecall?.embeddingUnavailableReason, zh) ??
+    sanitizeRecallUnavailableReason(contextRecall?.recallRerank?.embeddingUnavailableReason, zh) ??
+    sanitizeRecallUnavailableReason(stepDegraded?.embeddingUnavailableReason, zh);
   return { degradedToLexical: true, ...(reason ? { reason } : {}) };
 }
 
