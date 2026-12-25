@@ -4,6 +4,7 @@ import { language } from "../i18n";
 import { PressableRow, UiIcon } from "../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 import { overlayShadow } from "../theme/overlay";
+import { resolveCommentRangeInPlainText } from "./artifact-markdown-highlight";
 
 export interface MarginCommentCluster {
   readonly id: string;
@@ -25,6 +26,10 @@ export function computeCommentVerticalRatio(
   totalCount: number,
 ): number {
   const { startOffset, exact, startLine } = comment.anchor;
+  if (plainText.length > 0) {
+    const resolved = resolveCommentRangeInPlainText(plainText, comment);
+    if (resolved) return Math.max(0, Math.min(1, resolved.start / plainText.length));
+  }
   if (typeof startOffset === "number" && Number.isFinite(startOffset) && plainText.length > 0) {
     return Math.max(0, Math.min(1, startOffset / plainText.length));
   }

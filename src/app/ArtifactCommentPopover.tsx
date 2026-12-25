@@ -57,16 +57,25 @@ export function computeFloatingCardTopBelowAnchor(opts: {
   if (typeof opts.anchorTopY !== "number" || !Number.isFinite(opts.anchorTopY)) {
     return computeFloatingOverlayTop(undefined, opts.containerHeight, opts.overlayHeight, padding);
   }
-  const anchorH = Math.max(0, opts.anchorHeight ?? 0);
+  const anchorH =
+    typeof opts.anchorHeight === "number" && Number.isFinite(opts.anchorHeight)
+      ? Math.max(0, opts.anchorHeight)
+      : 0;
+  const maxTop = Math.max(padding, opts.containerHeight - opts.overlayHeight - padding);
   const belowTop = Math.round(opts.anchorTopY + anchorH + gap);
-  if (belowTop + opts.overlayHeight + padding <= opts.containerHeight) {
+  if (belowTop <= maxTop) {
     return Math.max(padding, belowTop);
   }
   const aboveTop = Math.round(opts.anchorTopY - gap - opts.overlayHeight);
-  if (aboveTop >= padding) {
+  if (aboveTop >= padding && aboveTop <= maxTop) {
     return aboveTop;
   }
-  return computeFloatingOverlayTop(belowTop, opts.containerHeight, opts.overlayHeight, padding);
+  return computeFloatingOverlayTop(
+    aboveTop >= padding ? maxTop : belowTop,
+    opts.containerHeight,
+    opts.overlayHeight,
+    padding,
+  );
 }
 
 export interface ArtifactCommentSelectionBarProps {

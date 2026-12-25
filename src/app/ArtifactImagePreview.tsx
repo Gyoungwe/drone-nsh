@@ -351,7 +351,7 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
               <ArtifactImagePinOverlay
                 comments={props.comments ?? []} stageSize={effectiveStage()} naturalDims={naturalDims()} zoomScale={zoomScale()}
                 annotateMode={props.annotateMode} activeCommentId={props.activeCommentId} pulseCommentId={pulseCommentId()} draftDragRect={draftDragRect()}
-                onSelectComment={props.onSelectComment} onCommentContextMenu={props.onCommentContextMenu} onPinPointerDown={clearCanvasInteraction}
+                onSelectComment={(c) => { clearCanvasInteraction(); props.onSelectComment?.(c); }} onCommentContextMenu={props.onCommentContextMenu} onPinPointerDown={clearCanvasInteraction}
               />
             </View>
           </Scroll>

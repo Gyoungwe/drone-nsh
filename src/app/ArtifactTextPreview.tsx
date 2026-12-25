@@ -1,4 +1,4 @@
-import { Scroll, View, type ContextMenuEvent } from "nsh";
+import { computed, Scroll, View, type ContextMenuEvent } from "nsh";
 import {
   TextView,
   type TextViewDocument,
@@ -230,13 +230,14 @@ export interface ArtifactMarkdownPreviewProps {
 /** Rendered Markdown preview with soft commented-text highlight, right-margin bubbles, and floating dual-button selection pill. */
 export function ArtifactMarkdownPreview(props: ArtifactMarkdownPreviewProps) {
   const isZh = () => language() === "zh";
-  const highlighted = () =>
+  const highlighted = computed(() =>
     buildHighlightedMarkdownDocument(props.markdown, props.comments ?? [], {
       activeCommentId: props.activeCommentId,
       highlightColor: palette().infoSurface,
       activeHighlightColor: palette().chips.paper.bg,
-      parseOptions: { math: true, alerts: true, links: true },
-    });
+      parseOptions: { math: true, alerts: true, links: true, html: false, images: false },
+    }),
+  );
   const plain = () => props.plainText ?? highlighted().plainText;
   const tableCellFont = () => computeScaledFontSize(TYPOGRAPHY.fontSize.xs, props.fontScale);
   const tableCellLine = () => computeScaledFontSize(17, props.fontScale);
@@ -288,7 +289,7 @@ export function ArtifactMarkdownPreview(props: ArtifactMarkdownPreviewProps) {
                 else if (e.id === "openExternal") props.onOpenExternal();
               }}
               onLinkPress={(e) => openSafePreviewLink(e.url)}
-              options={{ math: true, alerts: true, links: true }}
+              options={{ math: true, alerts: true, links: true, html: false, images: false }}
               codeBlockActions={[{ id: "copy" }]}
               styles={{
                 heading1: { fontSize: computeScaledFontSize(15, props.fontScale), fontWeight: "600", lineHeight: computeScaledFontSize(22, props.fontScale), color: palette().ink },

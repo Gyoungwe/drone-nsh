@@ -190,7 +190,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
     if (fmt().kind === "image") return { topY: imgAnchorY(comment.anchor.y), anchorH: 22, cluster: undefined };
     if (fmt().kind === "pdf" || (fmt().kind === "html" && viewMode() === "rendered")) return { topY: 10, anchorH: MARGIN_BUBBLE_SIZE, cluster: undefined };
     const plain = isTabularData() ? "" : activeTextPlain();
-    const cl = findMarginClusterForComment(commentsStore.comments(), comment.id, plain, isTabularData() ? (parsedTable()?.totalRows ?? 10) : plain.split("\n").length, stageHeight() ?? previewMaxHeight());
+    const cl = findMarginClusterForComment(commentsStore.comments(), comment.id, plain, isTabularData() ? (parsedTable()?.totalRows ?? 10) : plain.split("\n").length, Math.min(previewMaxHeight(), stageHeight() ?? previewMaxHeight()));
     return { topY: cl?.topY, anchorH: MARGIN_BUBBLE_SIZE, cluster: cl?.comments };
   };
   const handleJumpToComment = (comment: ArtifactComment, openEditor = false, topY?: number, anchorH?: number, preserveImageZoom = true) => {
@@ -344,7 +344,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
             onCreateAnchor={(anchor) => { startNewAnchor(anchor, imgAnchorY(anchor.y), 22); annotateMode.set(false); }}
             onSelectComment={(c) => { annotateMode.set(false); handleJumpToComment(c, true, imgAnchorY(c.anchor.y), 22, true); }}
             onCommentContextMenu={(comment, e) => openContextMenu({ kind: "image", hitComment: comment, ...imageZoomMenuActions, onEditComment: (c) => openEditComment(c, [c], imgAnchorY(c.anchor.y), 22), onSendCommentToAssistant: (c) => submitComments([c]), onDeleteComment: (c) => { void commentsStore.deleteComment(c.id); }, onAddPinAtPoint: () => annotateMode.set(true) }, e.pagePosition)}
-            onImageContextMenu={(info) => openContextMenu({ kind: "image", normalizedPoint: info.normalizedPoint, ...imageZoomMenuActions, onAddPinAtPoint: (pt) => { const dims = sanitizeImageDimensions(imageDimensions()); if (pt && pt.inside) startNewAnchor({ kind: "image_pin", x: pt.x, y: pt.y, ...(dims ? { imageWidth: dims.width, imageHeight: dims.height } : {}) }, imgAnchorY(pt.y)); else annotateMode.set(true); } }, info.pagePosition)}
+            onImageContextMenu={(info) => openContextMenu({ kind: "image", normalizedPoint: info.normalizedPoint, ...imageZoomMenuActions, onAddPinAtPoint: (pt) => { const dims = sanitizeImageDimensions(imageDimensions()); if (pt && pt.inside) startNewAnchor({ kind: "image_pin", x: pt.x, y: pt.y, ...(dims ? { imageWidth: dims.width, imageHeight: dims.height } : {}) }, imgAnchorY(pt.y), 22); else annotateMode.set(true); } }, info.pagePosition)}
           />
         </If>
 

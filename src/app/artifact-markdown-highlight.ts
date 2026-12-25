@@ -14,24 +14,95 @@ export interface HighlightSpan {
   readonly color: string;
 }
 
-const DEFAULT_MD_OPTIONS: MarkdownOptions = { math: true, alerts: true, links: true };
+const DEFAULT_MD_OPTIONS: MarkdownOptions = { math: true, alerts: true, links: true, html: false, images: false };
 
-/** Strips common inline Markdown delimiters so source-captured quotes still match rendered plain text. */
-export function stripInlineMarkdownMarkers(raw: string): string {
-  return raw
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/(\*\*|__|~~)(.*?)\1/g, "$2")
-    .replace(/(^|[^*_])([*_])([^\s*_](?:.*?[^\s*_])?)\2(?=[^*_]|$)/g, "$1$3");
+/**
+ * Linear-time (O(N), ReDoS-free) inline Markdown delimiter stripper so source-captured
+ * quotes still match rendered plain text without regex backtracking.
+ */
+export function stripInlineMarkdownMarkers(raw: string, depth = 0): string {
+  if (!raw || depth > 4) return raw;
+  let out = "", i = 0, noLink = false, noParen = false;
+  const n = raw.length;
+  const noSingle: Record<string, boolean> = { "*": false, _: false };
+  const noDouble: Record<string, boolean> = { "**": false, __: false, "~~": false };
+  const noTicks = new Set<number>();
+
+  while (i < n) {
+    const ch = raw[i]!;
+    if (!noLink && !noParen && ((ch === "!" && raw[i + 1] === "[") || ch === "[")) {
+      const start = ch === "!" ? i + 1 : i;
+      const closeLink = raw.indexOf("](", start + 1);
+      if (closeLink < 0) noLink = true;
+      else {
+        const closeParen = raw.indexOf(")", closeLink + 2);
+        if (closeParen < 0) noParen = true;
+        else { out += stripInlineMarkdownMarkers(raw.slice(start + 1, closeLink), depth + 1); i = closeParen + 1; continue; }
+      }
+      out += ch; i += 1; continue;
+    }
+    if (ch === "`") {
+      let run = 1;
+      while (i + run < n && raw[i + run] === "`") run += 1;
+      const delim = raw.slice(i, i + run);
+      if (!noTicks.has(run)) {
+        const close = raw.indexOf(delim, i + run);
+        if (close > i + run) { out += raw.slice(i + run, close); i = close + run; continue; }
+        noTicks.add(run);
+      }
+      out += delim; i += run; continue;
+    }
+    if ((ch === "*" || ch === "_" || ch === "~") && raw[i + 1] === ch) {
+      const delim = ch + ch;
+      if (!noDouble[delim]) {
+        const close = raw.indexOf(delim, i + 2);
+        if (close > i + 2) { out += stripInlineMarkdownMarkers(raw.slice(i + 2, close), depth + 1); i = close + 2; continue; }
+        noDouble[delim] = true;
+      }
+      out += delim; i += 2; continue;
+    }
+    if ((ch === "*" || ch === "_") && !noSingle[ch]) {
+      const prev = i > 0 ? raw[i - 1]! : "", next = raw[i + 1] ?? "";
+      const prevOk = !prev || (prev !== "*" && prev !== "_" && (ch === "*" || !/[A-Za-z0-9]/.test(prev)));
+      if (prevOk && next && !/\s/.test(next) && next !== ch) {
+        let close = raw.indexOf(ch, i + 1), found = -1;
+        while (close > i + 1) {
+          const before = raw[close - 1]!, after = raw[close + 1] ?? "";
+          if (!/\s/.test(before) && after !== ch && (ch === "*" || !/[A-Za-z0-9]/.test(after))) { found = close; break; }
+          close = raw.indexOf(ch, close + 1);
+        }
+        if (found > i + 1) { out += stripInlineMarkdownMarkers(raw.slice(i + 1, found), depth + 1); i = found + 1; continue; }
+        noSingle[ch] = true;
+      }
+      out += ch; i += 1; continue;
+    }
+    out += ch; i += 1;
+  }
+  return out;
+}
+
+function collapseWhitespaceWithMap(text: string): { readonly norm: string; readonly toOrig: number[] } {
+  let norm = "", inWs = false;
+  const toOrig: number[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f" || ch === "\v" || ch === "\u00a0") {
+      if (norm.length > 0 && !inWs) { norm += " "; toOrig.push(i); }
+      inWs = true;
+    } else { norm += ch; toOrig.push(i); inWs = false; }
+  }
+  if (norm.endsWith(" ")) { norm = norm.slice(0, -1); toOrig.pop(); }
+  return { norm, toOrig };
 }
 
 function findWhitespaceFlexibleRange(haystack: string, needle: string): TextViewRange | null {
-  const trimmed = needle.trim();
-  if (!trimmed) return null;
-  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
-  const m = new RegExp(escaped).exec(haystack);
-  return m && m.index >= 0 && m[0].length > 0 ? { start: m.index, end: m.index + m[0].length } : null;
+  const normNeedle = needle.trim().replace(/\s+/g, " ");
+  if (!normNeedle) return null;
+  const { norm, toOrig } = collapseWhitespaceWithMap(haystack);
+  const idx = norm.indexOf(normNeedle);
+  if (idx < 0) return null;
+  const start = toOrig[idx], endPrev = toOrig[idx + normNeedle.length - 1];
+  return start !== undefined && endPrev !== undefined ? { start, end: endPrev + 1 } : null;
 }
 
 /** Resolves a single active comment anchor into a continuous `[start, end)` range in rendered plain text. */
@@ -80,7 +151,7 @@ export function resolveCommentRangeInPlainText(
   return null;
 }
 
-/** Extracts plain text from an inline AST array in reading order. */
+/** Extracts plain text from an inline AST array in reading order (matching `TextView.plainText`). */
 export function extractInlinePlainText(nodes: readonly TextViewInline[]): string {
   let out = "";
   for (const node of nodes) {
@@ -89,9 +160,9 @@ export function extractInlinePlainText(nodes: readonly TextViewInline[]): string
     else if (node.type === "break") out += "\n";
     else if (node.type === "math") out += node.tex;
     else if (node.type === "image") out += node.alt ?? "";
-    else if (node.type !== "footnoteReference" && "content" in node && Array.isArray(node.content)) {
-      out += extractInlinePlainText(node.content);
-    }
+    else if (node.type === "footnoteReference") out += `[${node.index}]`;
+    else if ("content" in node && Array.isArray(node.content)) out += extractInlinePlainText(node.content);
+    else if (node.type === "custom" && typeof node.text === "string") out += node.text;
   }
   return out;
 }
@@ -151,10 +222,16 @@ function applySpansToInlines(
     } else if (node.type === "image") {
       out.push(node);
       cursor += (node.alt ?? "").length;
-    } else if (node.type !== "footnoteReference" && "content" in node && Array.isArray(node.content)) {
+    } else if (node.type === "footnoteReference") {
+      out.push(node);
+      cursor += `[${node.index}]`.length;
+    } else if ("content" in node && Array.isArray(node.content)) {
       const res = applySpansToInlines(node.content, cursor, spans);
       cursor = res.nextOffset;
       out.push({ ...node, content: res.nodes } as TextViewInline);
+    } else if (node.type === "custom" && typeof node.text === "string") {
+      out.push(node);
+      cursor += node.text.length;
     } else {
       out.push(node);
     }
@@ -211,10 +288,10 @@ export function applyHighlightRangesToDocument(
 }
 
 /** Extracts rendered plain text from Markdown via `TextView.parse` / `TextView.plainText`. */
-export function extractMarkdownPlainText(markdown: string, parseOptions = DEFAULT_MD_OPTIONS): string {
+export function extractMarkdownPlainText(markdown: string, parseOptions?: MarkdownOptions): string {
   try {
     if (typeof TextView.parse === "function" && typeof TextView.plainText === "function") {
-      return TextView.plainText(TextView.parse(markdown, parseOptions));
+      return TextView.plainText(TextView.parse(markdown, { ...DEFAULT_MD_OPTIONS, ...parseOptions }));
     }
   } catch { /* fallback */ }
   return markdown;
@@ -235,7 +312,7 @@ export function buildHighlightedMarkdownDocument(
     if (typeof TextView.parse !== "function" || typeof TextView.plainText !== "function") {
       return { doc: null, plainText: markdown };
     }
-    const parsed = TextView.parse(markdown, opts.parseOptions ?? DEFAULT_MD_OPTIONS);
+    const parsed = TextView.parse(markdown, { ...DEFAULT_MD_OPTIONS, ...opts.parseOptions });
     const plainText = TextView.plainText(parsed);
     const normalSpans: HighlightSpan[] = [];
     const activeSpans: HighlightSpan[] = [];

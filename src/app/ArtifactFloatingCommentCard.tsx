@@ -35,6 +35,7 @@ export function ArtifactFloatingCommentCard(props: ArtifactFloatingCommentCardPr
   const saving = signal(false);
   const saveError = signal<string | null>(null);
   const isComposing = signal(false);
+  const layerWidth = signal<number | null>(null);
 
   const isOpen = () => props.pendingAnchor !== null || props.editingComment != null;
   const isEditing = () => props.editingComment != null;
@@ -129,10 +130,28 @@ export function ArtifactFloatingCommentCard(props: ArtifactFloatingCommentCardPr
         })
       : computeFloatingOverlayTop(props.anchorTopY, props.containerHeight ?? 420, estimatedCardHeight(), 10);
 
+  const cardHorizLayout = () => {
+    const preferredRight = props.rightOffset ?? 42;
+    const w = layerWidth();
+    if (!w || w <= 0) return { right: preferredRight, width: 312, maxWidth: "84%" as const };
+    const pad = 8;
+    const availWithPreferred = w - preferredRight - pad;
+    if (availWithPreferred >= 220) {
+      return { right: preferredRight, width: Math.min(312, Math.floor(availWithPreferred)), maxWidth: undefined };
+    }
+    const width = Math.max(120, Math.min(312, Math.floor(w - pad * 2)));
+    const right = Math.max(pad, Math.min(preferredRight, Math.floor(w - width - pad)));
+    return { right, width, maxWidth: undefined };
+  };
+
   return (
     <If when={isOpen() && composerAnchor() !== null}>
       <View
         testID="artifact-floating-comment-layer"
+        onLayout={(e) => {
+          const w = e.bounds?.size?.width;
+          if (w && w > 0) layerWidth.set(w);
+        }}
         style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
       >
         <PressableRow
@@ -148,9 +167,9 @@ export function ArtifactFloatingCommentCard(props: ArtifactFloatingCommentCardPr
           style={{
             position: "absolute",
             top: cardTop(),
-            right: props.rightOffset ?? 42,
-            width: 312,
-            maxWidth: "88%",
+            right: cardHorizLayout().right,
+            width: cardHorizLayout().width,
+            ...(cardHorizLayout().maxWidth ? { maxWidth: cardHorizLayout().maxWidth } : {}),
             borderRadius: RADIUS.panel,
             borderWidth: 1,
             borderColor: palette().borderStrong,

@@ -10,8 +10,10 @@ import {
   buildHighlightedMarkdownDocument,
   extractInlinePlainText,
   resolveCommentRangeInPlainText,
+  stripInlineMarkdownMarkers,
 } from "./artifact-markdown-highlight";
 import { computeFloatingCardTopBelowAnchor } from "./ArtifactCommentPopover";
+import { computeCommentVerticalRatio } from "./ArtifactMarginCommentGutter";
 
 function makeComment(overrides: Partial<ArtifactComment> = {}): ArtifactComment {
   return {
@@ -58,9 +60,14 @@ describe("I622-F3: unit checks for inverse pin scale, below-anchor card position
     expect(computeOverlayInverseScale(1)).toBe(1);
     expect(computeOverlayInverseScale(2)).toBe(0.5);
     expect(computeOverlayInverseScale(4)).toBe(0.25);
+    expect(computeOverlayInverseScale(0)).toBe(1);
+    expect(computeOverlayInverseScale(-2)).toBe(1);
+    expect(computeOverlayInverseScale(Number.NaN)).toBe(1);
     expect(computeOverlayBorderWidth(1.5, 1)).toBe(1.5);
     expect(computeOverlayBorderWidth(1.5, 2)).toBe(0.75);
     expect(computeOverlayBorderWidth(1.5, 4)).toBe(0.375);
+    expect(computeOverlayBorderWidth(1.5, 0)).toBe(1.5);
+    expect(computeOverlayBorderWidth(Number.NaN, 2)).toBe(0.5);
   });
 
   test("places floating edit card below anchor (anchorBottom + 8px) and flips above only when bottom space is insufficient", () => {
@@ -87,6 +94,29 @@ describe("I622-F3: unit checks for inverse pin scale, below-anchor card position
         padding: 8,
       }),
     ).toBe(294);
+
+    // Out-of-viewport bottom anchor & NaN anchorHeight stay strictly clamped inside [padding, containerHeight - overlayHeight - padding]
+    const clampedBottom = computeFloatingCardTopBelowAnchor({
+      anchorTopY: 500,
+      anchorHeight: 26,
+      containerHeight: 420,
+      overlayHeight: 128,
+      gap: 8,
+      padding: 8,
+    });
+    expect(clampedBottom).toBeLessThanOrEqual(420 - 128 - 8);
+    expect(clampedBottom).toBeGreaterThanOrEqual(8);
+
+    expect(
+      computeFloatingCardTopBelowAnchor({
+        anchorTopY: 60,
+        anchorHeight: Number.NaN,
+        containerHeight: 520,
+        overlayHeight: 128,
+        gap: 8,
+        padding: 8,
+      }),
+    ).toBe(68);
   });
 
   test("highlights Markdown spans continuously across <strong>, <em>, <code>, and <a> without drifting plainText offsets", () => {
@@ -124,6 +154,43 @@ describe("I622-F3: unit checks for inverse pin scale, below-anchor card position
     expect(res.plainText.slice(range!.start, range!.end)).toBe(
       "the Tumor vs Normal comparison using DESeq2",
     );
+    // Margin bubble vertical ratio also resolves source-markdown quotes cleanly
+    expect(computeCommentVerticalRatio(sourceComment, res.plainText, 4, 0, 1)).toBeCloseTo(
+      range!.start / res.plainText.length,
+      4,
+    );
+
+    // Link AST node remains intact around highlighted inner text
+    const para = res.doc!.blocks.find((b) => b.type === "paragraph");
+    expect(para?.type === "paragraph" && para.content.some((n) => n.type === "link" && n.url === "https://example.org")).toBe(true);
+  });
+
+  test("preserves highlights after footnote references, blocks raw HTML AST injection, and resists ReDoS", () => {
+    const mdWithFootnote = "Report[^note] compares **Tumor** vs *Normal*.\n\n[^note]: Cohort detail.";
+    const fnRes = buildHighlightedMarkdownDocument(mdWithFootnote, [makeComment({ anchor: { kind: "quote", exact: "compares Tumor vs Normal" } })], {
+      highlightColor: "#F3ECE3",
+      activeHighlightColor: "#F4EAE2",
+    });
+    expect(fnRes.doc).not.toBeNull();
+    expect(TextView.plainText(fnRes.doc!)).toBe(fnRes.plainText);
+    expect(collectBlockHighlightedText(fnRes.doc!.blocks)).toBe("compares Tumor vs Normal");
+
+    // Raw HTML tags stay plain text by default (html: false, images: false)
+    const rawHtmlMd = 'Hello <a href="javascript:alert(1)">evil</a> <img src="https://x.test/p.png" alt="pic"> **Tumor**';
+    const safeRes = buildHighlightedMarkdownDocument(rawHtmlMd, [makeComment({ anchor: { kind: "quote", exact: "Tumor" } })], {
+      highlightColor: "#F3ECE3",
+      activeHighlightColor: "#F4EAE2",
+    });
+    const safePara = safeRes.doc?.blocks[0];
+    expect(safePara?.type === "paragraph" && safePara.content.some((n) => n.type === "link" || n.type === "image")).toBe(false);
+
+    // Linear-time adversarial inputs (no quadratic regex backtracking)
+    const t0 = Date.now();
+    stripInlineMarkdownMarkers((" *a **").repeat(4000));
+    stripInlineMarkdownMarkers(("*a ").repeat(4000));
+    stripInlineMarkdownMarkers("[".repeat(8000));
+    resolveCommentRangeInPlainText("word ".repeat(6000), makeComment({ anchor: { kind: "quote", exact: `${"word ".repeat(400)}MISS` } }));
+    expect(Date.now() - t0).toBeLessThan(250);
   });
 });
 
@@ -180,8 +247,12 @@ describe("I622-F3: interactive UI — pin click keeps 100% zoom, edit card sits 
     expect(app.texts("id:artifact-image-zoom-pct").join("")).toBe("100%");
     await app.keyboard.press("escape");
 
-    // Explicit zoom-in button still works normally (100% -> 125%)
+    // Explicit zoom-in button still works normally (100% -> 125% -> 156% -> 195%) and clicking pin preserves zoom
     await app.press("id:artifact-image-zoom-in");
     expect(app.texts("id:artifact-image-zoom-pct").join("")).toBe("125%");
+    await app.press("id:artifact-image-pin-c-img-1");
+    await app.waitFor("id:artifact-comment-composer");
+    expect(app.texts("id:artifact-image-zoom-pct").join("")).toBe("125%");
+    await app.keyboard.press("escape");
   });
 });
