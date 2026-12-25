@@ -13,7 +13,7 @@ import { Fold, SlidingTabBar, SlidingTabPanel, StatusChip } from "../../primitiv
 import { palette, TYPOGRAPHY } from "../../theme";
 import { clampPct, formatBytes } from "./helpers";
 import { SettingsMetaLine, settingsInsetStyle } from "./SettingsSectionCard";
-import { isOfficialColdReleaseWithoutHotManifest } from "./update-helpers";
+import { isOfficialColdReleaseWithoutHotManifest, sanitizeUpdateDiagnosticText } from "./update-helpers";
 import { formatVersionTag, getChannelDescription } from "./update-summary-model";
 
 export function installMethodLabel(method: InstallMethod, isZh: boolean): string {
@@ -165,9 +165,9 @@ export function UpdateCheckDetailsBox(props: UpdateCheckDetailsBoxProps) {
           <Text style={denseSubtle()}>{`· ${formatBytes(props.result.assetBytes ?? undefined)}`}</Text>
         </If>
       </View>
-      <If when={Boolean(props.result.releaseNotes?.trim())}>
+      <If when={Boolean(sanitizeUpdateDiagnosticText(props.result.releaseNotes, 600, true))}>
         <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().inkMuted, lineHeight: 17 }}>
-          {props.result.releaseNotes}
+          {sanitizeUpdateDiagnosticText(props.result.releaseNotes, 600, true)}
         </Text>
       </If>
     </View>
@@ -187,7 +187,10 @@ export function UpdateProgressRow(props: UpdateProgressRowProps) {
     Boolean(props.brewRunning) ||
     (props.progress !== null && props.progress.stage !== "done" && props.progress.stage !== "error");
   const progressMessage = () => {
-    if (props.progress) return props.progress.message;
+    if (props.progress) {
+      const safe = sanitizeUpdateDiagnosticText(props.progress.message, 180);
+      if (safe) return safe;
+    }
     if (props.brewRunning) {
       return (props.isZh ?? true)
         ? "正在通过 Homebrew 下载并升级客户端，请稍候…"
@@ -242,12 +245,14 @@ export interface UpdateTechnicalDetailsFoldProps {
 export function UpdateTechnicalDetailsFold(props: UpdateTechnicalDetailsFoldProps) {
   const brewOutput = () => {
     const r = props.brewResult;
-    return r ? [r.stdout, r.stderr].filter((s) => Boolean(s && s.trim())).join("\n").trim() : "";
+    if (!r) return "";
+    const joined = [r.stdout, r.stderr].filter((s) => Boolean(s && s.trim())).join("\n").trim();
+    return sanitizeUpdateDiagnosticText(joined, 1200, true);
   };
   const hotLogLines = () => {
-    const lines = [...(props.hotResult?.steps ?? [])];
-    if (props.hotResult?.activeSlot) lines.push(`slot: ${props.hotResult.activeSlot}`);
-    return lines;
+    const raw = [...(props.hotResult?.steps ?? [])];
+    if (props.hotResult?.activeSlot) raw.push(`slot: ${props.hotResult.activeSlot}`);
+    return raw.map((line) => sanitizeUpdateDiagnosticText(line, 240)).filter(Boolean);
   };
 
   return (

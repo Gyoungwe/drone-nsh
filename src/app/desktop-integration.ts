@@ -13,7 +13,8 @@ export type DroneDeepLink =
   | { readonly kind: "job"; readonly id: string }
   | { readonly kind: "note"; readonly path: string }
   | { readonly kind: "paper"; readonly id: string }
-  | { readonly kind: "capture" };
+  | { readonly kind: "capture" }
+  | { readonly kind: "update" };
 
 export interface DesktopIntegrationBindings {
   readonly runningJobsCount: () => number;
@@ -24,6 +25,7 @@ export interface DesktopIntegrationBindings {
   readonly onOpenPaper: (paperId: string) => void;
   readonly onNewResearch: () => void;
   readonly onToggleQuickCapture: () => void;
+  readonly onOpenUpdate?: () => void;
   readonly onFallbackNotice?: (title: string, body?: string) => void;
   readonly shouldFocusMainForLink?: (link: DroneDeepLink) => boolean;
   readonly onRequestQuit?: () => void;
@@ -80,6 +82,7 @@ export function parseDroneDeepLink(rawUrl: string): DroneDeepLink | null {
   const rest = slashIdx === -1 ? "" : afterScheme.slice(slashIdx + 1);
 
   if (host === "capture") return rest === "" ? { kind: "capture" } : null;
+  if (host === "update") return rest === "" ? { kind: "update" } : null;
 
   if (host === "session" || host === "job" || host === "paper") {
     if (!rest || rest.includes("/")) return null;
@@ -231,6 +234,7 @@ export function registerDesktopIntegration(
     else if (parsed.kind === "job") bindings.onOpenJob(parsed.id);
     else if (parsed.kind === "note") bindings.onOpenNote(parsed.path);
     else if (parsed.kind === "paper") bindings.onOpenPaper(parsed.id);
+    else if (parsed.kind === "update") bindings.onOpenUpdate?.();
     return true;
   };
 
@@ -360,24 +364,12 @@ export function registerDesktopIntegration(
             if (!disposed && activeShortcut === target) bindings.onToggleQuickCapture();
           });
           if (reg && typeof reg.then === "function") {
-            void reg.then(
-              (ok) => {
-                if (disposed || activeShortcut !== target) {
-                  if (ok) {
-                    try { shortcutApi?.unregister?.(target); } catch { /* ignore */ }
-                  }
-                } else if (!ok) {
-                  activeShortcut = null;
-                }
-              },
-              () => {
-                if (activeShortcut === target) activeShortcut = null;
-              },
-            );
+            void reg.then((ok) => {
+              if (disposed || activeShortcut !== target) { if (ok) { try { shortcutApi?.unregister?.(target); } catch { /* ignore */ } } }
+              else if (!ok) activeShortcut = null;
+            }, () => { if (activeShortcut === target) activeShortcut = null; });
           }
-        } catch {
-          if (activeShortcut === target) activeShortcut = null;
-        }
+        } catch { if (activeShortcut === target) activeShortcut = null; }
       }
     });
   }

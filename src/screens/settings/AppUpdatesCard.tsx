@@ -7,6 +7,7 @@ import {
   formatShellUpgradeBanner,
   isOfficialColdReleaseWithoutHotManifest,
   OFFICIAL_RELEASE_PREFIX,
+  sanitizeUpdateDiagnosticText,
 } from "./update-helpers";
 import {
   formatConciseCheckedAt,
@@ -20,6 +21,7 @@ import {
   UpdateProgressRow,
   UpdateTechnicalDetailsFold,
 } from "./UpdateChannelToggle";
+import { UpdatePreferencesRow } from "./UpdatePreferencesRow";
 import { useAppUpdatesController } from "./use-app-updates";
 
 export interface AppUpdatesCardProps {
@@ -63,7 +65,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
       return null;
     }
     return (
-      res.reason?.trim() ||
+      sanitizeUpdateDiagnosticText(res.reason, 220) ||
       (isZh()
         ? "签名校验未通过，出于安全考虑已禁用一键热更新，请稍后重试检查或前往官方发布页下载安装包。"
         : "Signature verification failed; one-click hot update is disabled for safety. Retry or download from the official release page.")
@@ -120,7 +122,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
                 fontVariant: [...TYPOGRAPHY.tabularNums],
               }}
             >
-              {`${isZh() ? "当前版本" : "Current"} ${formatVersionTag(c.status()?.currentVersion)}`}
+              {`${isZh() ? "当前版本" : "Current"} ${formatVersionTag(c.status()?.runningVersion ?? c.status()?.currentVersion)}`}
             </Text>
             <StatusChip testID="updates-status-chip" tone={badge().tone}>
               {badge().label}
@@ -142,6 +144,14 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
           disabled={!props.connected || c.busy() || c.loading()}
           isZh={isZh()}
           onChange={(next) => void c.handleSetChannel(next)}
+        />
+
+        {/* Background Auto-Download & Check Interval Preferences */}
+        <UpdatePreferencesRow
+          preferences={c.preferences()}
+          disabled={!props.connected || c.busy() || c.loading()}
+          isZh={isZh()}
+          onChange={(patch) => void c.handleSetPreferences(patch)}
         />
 
         {/* Calm shell-upgrade guidance when minShellVersion > current shell */}
@@ -189,6 +199,18 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
           >
             {isZh() ? "检查更新" : "Check for Updates"}
           </V2Button>
+
+          <If when={c.hasUpdateToShow()}>
+            <V2Button
+              testID="updates-view-notes-btn"
+              variant="secondary"
+              size="sm"
+              disabled={c.busy()}
+              onPress={c.openModal}
+            >
+              {isZh() ? "查看更新内容" : "View What's New"}
+            </V2Button>
+          </If>
 
           <If when={showReleaseLink()}>
             <V2Button

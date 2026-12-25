@@ -1,0 +1,286 @@
+import { signal } from "nsh";
+import type {
+  AppRestartResult, DroneClient, HomebrewUpgradeResult, HotUpdateApplyResult, UpdateChannel, UpdateCheckResult,
+  UpdateLifecycleStage, UpdatePreferences, UpdatePreferencesPatch, UpdateProgressEvent, UpdateSkipInput,
+  UpdateStateChangedEvent, UpdateStatusSnapshot,
+} from "../client";
+import { language } from "../i18n";
+import {
+  clearAppliedCheckResult, compareSemver, formatUpdateError, isOfficialColdReleaseWithoutHotManifest,
+  isShellUpgradeRequired, sanitizeUpdateDiagnosticText,
+} from "../screens/settings/update-helpers";
+import { isHomebrewUpgradeVerified, resolveHomebrewInstalledVersion, resolveTargetClientVersion } from "../screens/settings/update-summary-model";
+
+export type GlobalUpdateActionKind = "check" | "hot" | "brew" | "channel" | "prefs" | "skip" | "restart" | null;
+export interface UpdateReadyNotice {
+  readonly key: string; readonly stage: UpdateLifecycleStage; readonly channel: UpdateChannel;
+  readonly isRolling: boolean; readonly version: string; readonly seq: number;
+}
+
+const DEFAULT_PREFS: UpdatePreferences = { autoDownloadUpdates: true, checkInterval: "auto" };
+const MAX_REMINDED_KEYS = 256;
+const snapshotSig = signal<UpdateStatusSnapshot | null>(null);
+const checkResultSig = signal<UpdateCheckResult | null>(null);
+const progressSig = signal<UpdateProgressEvent | null>(null);
+const hotResultSig = signal<HotUpdateApplyResult | null>(null);
+const brewResultSig = signal<HomebrewUpgradeResult | null>(null);
+const loadingSig = signal(false);
+const statusLoadFailedSig = signal(false);
+const actionSig = signal<GlobalUpdateActionKind>(null);
+const errorSig = signal<string | null>(null);
+const modalOpenSig = signal(false);
+const pendingNoticeSig = signal<UpdateReadyNotice | null>(null);
+const connectedSig = signal(false);
+
+let activeClient: DroneClient | null = null;
+let isConnected = false;
+let currentAction: GlobalUpdateActionKind = null;
+let isLoading = false;
+let unsubEvents: (() => void) | null = null;
+let generation = 0;
+let statusSeq = 0;
+let prefsSeq = 0;
+let restartingGen: number | null = null;
+let nextBinderId = 0;
+const activeBinders = new Map<number, { client: DroneClient; connected: boolean }>();
+const remindedKeys = new Set<string>();
+const isZh = () => language() === "zh";
+const setAction = (next: GlobalUpdateActionKind) => { currentAction = next; actionSig.set(next); };
+const setLoading = (next: boolean) => { isLoading = next; loadingSig.set(next); };
+const dropEventSub = () => { if (!unsubEvents) return; try { unsubEvents(); } catch { /* ignore */ } unsubEvents = null; };
+
+export function isUpdateSkipped(snap: UpdateStatusSnapshot | null, check: UpdateCheckResult | null): boolean {
+  if (!snap) return false;
+  const isRolling = (snap.channel ?? check?.channel) === "rolling";
+  const targetVer = snap.stagedVersion ?? check?.latestVersion ?? null;
+  const targetSeq = snap.stagedSeq ?? check?.latestSeq ?? 0;
+  if (isRolling && targetSeq > 0 && snap.skippedSeq != null) return targetSeq <= snap.skippedSeq;
+  if (snap.skippedVersion && targetVer) {
+    const cmp = compareSemver(targetVer, snap.skippedVersion);
+    return cmp !== null ? cmp <= 0 : targetVer === snap.skippedVersion;
+  }
+  return false;
+}
+
+const shellUpgradeNeeded = () => isShellUpgradeRequired(checkResultSig(), snapshotSig()?.shellVersion ?? checkResultSig()?.currentVersion);
+const coldUpgradeAvailable = () => {
+  const res = checkResultSig();
+  return Boolean(res && (shellUpgradeNeeded() || (res.updateAvailable && !res.hotUpdateAvailable && (res.verified || isOfficialColdReleaseWithoutHotManifest(res)))));
+};
+const canHotUpdate = () => Boolean(checkResultSig()?.hotUpdateAvailable) && !shellUpgradeNeeded();
+
+function resolveStage(): UpdateLifecycleStage {
+  const act = actionSig();
+  if (act === "restart") return "restarting";
+  if (act === "hot" || act === "brew") return "downloading";
+  if (act === "check" || act === "channel") return "checking";
+  const snap = snapshotSig();
+  if (isUpdateSkipped(snap, checkResultSig())) return "idle";
+  if (snap?.restartRecommended || snap?.stagedSlot) return "ready";
+  if (snap?.stage && snap.stage !== "idle") return snap.stage;
+  if (coldUpgradeAvailable()) return "cold-update-available";
+  if (canHotUpdate() && checkResultSig()?.verified) return "available";
+  return snap?.stage ?? "idle";
+}
+
+function clearTransient(): void {
+  setLoading(false); statusLoadFailedSig.set(false); setAction(null);
+  snapshotSig.set(null); checkResultSig.set(null); progressSig.set(null);
+  hotResultSig.set(null); brewResultSig.set(null); errorSig.set(null); pendingNoticeSig.set(null);
+}
+
+function rememberNoticeKey(key: string): boolean {
+  if (remindedKeys.has(key)) return false;
+  if (remindedKeys.size >= MAX_REMINDED_KEYS) {
+    const oldest = remindedKeys.values().next().value;
+    if (oldest !== undefined) remindedKeys.delete(oldest);
+  }
+  remindedKeys.add(key);
+  return true;
+}
+
+function handleStateChanged(ev: UpdateStateChangedEvent): void {
+  const snap = ev.snapshot;
+  snapshotSig.set(snap);
+  if (snap.lastResult !== undefined) checkResultSig.set(snap.lastResult);
+  if (ev.stage === "ready" || ev.stage === "idle" || ev.stage === "cold-update-available") progressSig.set(null);
+  const notifiable = ev.stage === "ready" || ev.stage === "cold-update-available" || ev.stage === "available";
+  if (!ev.notify || !notifiable || isUpdateSkipped(snap, snap.lastResult ?? checkResultSig())) return;
+  const key = `${ev.channel}:${ev.version}:${ev.seq}`;
+  if (!rememberNoticeKey(key)) return;
+  pendingNoticeSig.set({ key, stage: ev.stage, channel: ev.channel, isRolling: ev.isRolling, version: ev.version, seq: ev.seq });
+}
+
+function loadStatus(client: DroneClient, seq: number): void {
+  if (!client.updates) return;
+  const reqSeq = ++statusSeq;
+  setLoading(true); statusLoadFailedSig.set(false);
+  void client.updates.status().then((snap) => {
+    if (seq !== generation || reqSeq !== statusSeq) return;
+    snapshotSig.set(snap); checkResultSig.set(snap.lastResult ?? null);
+  }).catch((err) => {
+    if (seq !== generation || reqSeq !== statusSeq) return;
+    statusLoadFailedSig.set(true);
+    errorSig.set(formatUpdateError(err, "读取版本与更新状态失败", "Failed to read update status", isZh()));
+  }).finally(() => { if (seq === generation && reqSeq === statusSeq) setLoading(false); });
+}
+
+export function bindGlobalUpdatesClient(client: DroneClient, connected: boolean, opts?: { forceRefresh?: boolean }): () => void {
+  const id = ++nextBinderId;
+  const sameClient = activeClient === client;
+  const reuse = sameClient && isConnected && connected && activeBinders.size > 0;
+  activeBinders.set(id, { client, connected });
+  if (!reuse || opts?.forceRefresh) {
+    const seq = ++generation; statusSeq++; prefsSeq++;
+    const switchedClient = activeClient !== null && !sameClient;
+    const shouldReset = Boolean(opts?.forceRefresh) || !connected || switchedClient;
+    if (switchedClient) remindedKeys.clear();
+    activeClient = client; isConnected = connected; dropEventSub();
+    if (connected && client.events?.subscribe) {
+      unsubEvents = client.events.subscribe((ev) => {
+        if (ev.type === "update_progress") progressSig.set(ev);
+        else if (ev.type === "update_state_changed") handleStateChanged(ev);
+      });
+    }
+    queueMicrotask(() => {
+      if (seq !== generation) return;
+      connectedSig.set(connected);
+      if (shouldReset) clearTransient();
+      if (connected && client.updates && currentAction === null) loadStatus(client, seq);
+    });
+  }
+  return () => {
+    activeBinders.delete(id);
+    if (activeBinders.size === 0) {
+      generation++; statusSeq++; prefsSeq++; dropEventSub(); activeClient = null; isConnected = false;
+      queueMicrotask(() => { if (activeBinders.size === 0) connectedSig.set(false); });
+    }
+  };
+}
+
+export async function checkNow(skipBusyGuard = false): Promise<UpdateCheckResult | null> {
+  const client = activeClient;
+  if (!isConnected || !client?.updates || (!skipBusyGuard && (currentAction !== null || isLoading))) return null;
+  const seq = generation; statusSeq++; setAction("check"); errorSig.set(null); progressSig.set(null);
+  try {
+    if (snapshotSig() === null) { try { const s = await client.updates.status(); if (seq === generation) { snapshotSig.set(s); statusLoadFailedSig.set(false); } } catch { /* continue */ } }
+    const res = await client.updates.check();
+    if (seq !== generation) return null;
+    checkResultSig.set(res);
+    snapshotSig.update((p) => p ? { ...p, currentVersion: res.currentVersion, channel: res.channel ?? p.channel, lastCheckedAt: res.checkedAt, lastResult: res, skippedVersion: null, skippedSeq: null } : p);
+    return res;
+  } catch (err) { if (seq === generation) errorSig.set(formatUpdateError(err, "检查更新失败", "Failed to check for updates", isZh())); return null; }
+  finally { if (seq === generation) setAction(null); }
+}
+
+export async function applyHotUpdate(): Promise<HotUpdateApplyResult | null> {
+  const client = activeClient;
+  if (!isConnected || !client?.updates || currentAction !== null || !canHotUpdate() || !checkResultSig()?.verified) return null;
+  const seq = generation; statusSeq++; setAction("hot"); errorSig.set(null); progressSig.set(null); hotResultSig.set(null);
+  try {
+    const res = await client.updates.applyHotUpdate();
+    if (seq !== generation) return null;
+    hotResultSig.set(res);
+    if (res.status) { snapshotSig.set(res.status); checkResultSig.set(res.ok ? clearAppliedCheckResult(res.status.lastResult, res.activeVersion) : res.status.lastResult); }
+    else { snapshotSig.update((p) => p ? { ...p, currentVersion: res.activeVersion, activeSlot: res.activeSlot, highWaterSeq: res.highWaterSeq, restartRecommended: res.restartRecommended, stage: res.ok && res.restartRecommended ? "ready" : p.stage } : p); if (res.ok) checkResultSig.update((p) => clearAppliedCheckResult(p, res.activeVersion)); }
+    return res;
+  } catch (err) { if (seq === generation) errorSig.set(formatUpdateError(err, "执行更新失败", "Failed to apply update", isZh())); return null; }
+  finally { if (seq === generation && currentAction === "hot") setAction(null); }
+}
+
+export async function upgradeHomebrew(): Promise<HomebrewUpgradeResult | null> {
+  const client = activeClient;
+  if (!isConnected || !client?.updates || currentAction !== null) return null;
+  const seq = generation; statusSeq++; setAction("brew"); errorSig.set(null); progressSig.set(null); brewResultSig.set(null);
+  try {
+    const target = resolveTargetClientVersion(checkResultSig());
+    const res = await client.updates.upgradeHomebrew();
+    if (seq !== generation) return null;
+    brewResultSig.set(res);
+    const verified = isHomebrewUpgradeVerified(res, target);
+    const installed = resolveHomebrewInstalledVersion(res);
+    if (res.status) {
+      const needsRestart = verified && Boolean(installed && (compareSemver(installed, res.status.shellVersion) ?? 0) > 0);
+      snapshotSig.set(needsRestart ? { ...res.status, restartRecommended: true, stage: "ready", stagedVersion: installed } : res.status);
+      const cleared = verified ? clearAppliedCheckResult(res.status.lastResult ?? checkResultSig(), installed ?? res.status.currentVersion) : null;
+      checkResultSig.set(verified ? (cleared ? { ...cleared, minShellVersion: null } : null) : (checkResultSig() ?? res.status.lastResult));
+    } else if (verified && installed) { const cleared = clearAppliedCheckResult(checkResultSig(), installed); checkResultSig.set(cleared ? { ...cleared, minShellVersion: null } : null); }
+    return res;
+  } catch (err) { if (seq === generation) errorSig.set(formatUpdateError(err, "Homebrew 升级失败", "Homebrew upgrade failed", isZh())); return null; }
+  finally { if (seq === generation) setAction(null); }
+}
+
+export async function setChannel(next: UpdateChannel): Promise<UpdateStatusSnapshot | null> {
+  const client = activeClient;
+  if (!isConnected || !client?.updates || currentAction !== null || isLoading) return null;
+  const seq = generation; statusSeq++; setAction("channel"); errorSig.set(null);
+  try {
+    const snap = await (client.updates.setChannel ?? client.updates.setUpdateChannel)(next);
+    if (seq !== generation) return null;
+    snapshotSig.set(snap); statusLoadFailedSig.set(false); checkResultSig.set(null);
+    await checkNow(true);
+    return snap;
+  } catch (err) { if (seq === generation) errorSig.set(formatUpdateError(err, "切换更新通道失败", "Failed to switch update channel", isZh())); return null; }
+  finally { if (seq === generation && currentAction === "channel") setAction(null); }
+}
+
+export async function setPreferences(patch: UpdatePreferencesPatch): Promise<UpdateStatusSnapshot | null> {
+  const client = activeClient;
+  if (!isConnected || !client?.updates?.setPreferences) return null;
+  const seq = generation; const reqSeq = ++prefsSeq; statusSeq++; errorSig.set(null);
+  try {
+    const snap = await client.updates.setPreferences(patch);
+    if (seq !== generation || reqSeq !== prefsSeq) return null;
+    snapshotSig.set(snap); return snap;
+  } catch (err) { if (seq === generation && reqSeq === prefsSeq) errorSig.set(formatUpdateError(err, "保存更新偏好失败", "Failed to save update preferences", isZh())); return null; }
+}
+
+export async function skipCurrentUpdate(input?: UpdateSkipInput): Promise<UpdateStatusSnapshot | null> {
+  if (currentAction !== null) return null;
+  const client = activeClient; const snap = snapshotSig(); const check = checkResultSig();
+  const payload: UpdateSkipInput = input ?? { version: snap?.stagedVersion ?? check?.latestVersion ?? null, seq: snap?.stagedSeq ?? check?.latestSeq ?? null };
+  modalOpenSig.set(false);
+  if (!isConnected || !client?.updates?.skipVersion) { snapshotSig.update((p) => p ? { ...p, skippedVersion: payload.version ?? null, skippedSeq: payload.seq ?? null, stage: "idle" } : p); return snapshotSig(); }
+  const seq = generation; statusSeq++; setAction("skip"); errorSig.set(null);
+  try { const next = await client.updates.skipVersion(payload); if (seq === generation) snapshotSig.set(next); return seq === generation ? next : null; }
+  catch (err) { if (seq === generation) errorSig.set(formatUpdateError(err, "跳过版本失败", "Failed to skip version", isZh())); return null; }
+  finally { if (seq === generation && currentAction === "skip") setAction(null); }
+}
+
+export async function restartApp(fromAutoRestart = false): Promise<AppRestartResult | null> {
+  const client = activeClient; const seq = generation;
+  if (!isConnected || !client?.updates || restartingGen === seq || (fromAutoRestart ? currentAction !== "restart" : currentAction !== null)) return null;
+  restartingGen = seq; setAction("restart"); errorSig.set(null);
+  try {
+    const res = await client.updates.restartApp();
+    if (seq !== generation) return null;
+    if (!res.ok) errorSig.set(sanitizeUpdateDiagnosticText(res.message, 200) || (isZh() ? "当前环境不支持自动重启，请手动退出并重新打开应用。" : "Automatic restart is unavailable; please restart Drone manually."));
+    return res;
+  } catch (err) { if (seq === generation) errorSig.set(formatUpdateError(err, "重启应用失败", "Failed to restart Drone", isZh())); return null; }
+  finally { if (restartingGen === seq) restartingGen = null; if (seq === generation) setAction(null); }
+}
+
+export const reloadGlobalUpdatesStatus = () => { if (isConnected && activeClient?.updates && !isLoading && currentAction === null) { errorSig.set(null); loadStatus(activeClient, generation); } };
+export const openGlobalUpdateModal = () => modalOpenSig.set(true);
+export const closeGlobalUpdateModal = () => modalOpenSig.set(false);
+export const setGlobalUpdateAction = (next: GlobalUpdateActionKind) => setAction(next);
+export const getGlobalUpdatesGeneration = () => generation;
+export const consumePendingUpdateNotice = () => { const n = pendingNoticeSig(); if (n) pendingNoticeSig.set(null); return n; };
+export function resetGlobalUpdatesForTests(): void {
+  generation++; statusSeq++; prefsSeq++; restartingGen = null; dropEventSub();
+  activeBinders.clear(); activeClient = null; isConnected = false; connectedSig.set(false);
+  remindedKeys.clear(); modalOpenSig.set(false); clearTransient();
+}
+export function useGlobalUpdates() {
+  return {
+    snapshot: snapshotSig, checkResult: checkResultSig, stage: resolveStage, progress: progressSig,
+    hotResult: hotResultSig, brewResult: brewResultSig, loading: loadingSig, statusLoadFailed: statusLoadFailedSig,
+    action: actionSig, connected: connectedSig, modalOpen: modalOpenSig, pendingNotice: pendingNoticeSig,
+    preferences: () => snapshotSig()?.preferences ?? DEFAULT_PREFS,
+    isSkipped: () => isUpdateSkipped(snapshotSig(), checkResultSig()),
+    shellUpgradeNeeded, coldUpgradeAvailable, canHotUpdate,
+    openModal: openGlobalUpdateModal, closeModal: closeGlobalUpdateModal,
+    checkNow, applyHotUpdate, upgradeHomebrew, setChannel, setPreferences, skipCurrentUpdate, restartApp,
+    reloadStatus: reloadGlobalUpdatesStatus, error: errorSig, clearError: () => errorSig.set(null),
+  };
+}

@@ -231,6 +231,10 @@ describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
     await driver.updates.status();
     await driver.updates.check();
     await driver.updates.setUpdateChannel("rolling");
+    await driver.updates.setPreferences({ autoDownloadUpdates: false, checkInterval: "daily" });
+    await driver.updates.skipVersion({ version: "0.40.1", seq: 42 });
+    await driver.updates.getInterruptedOnRestart();
+    await driver.updates.clearInterruptedOnRestart();
     await driver.updates.applyHotUpdate();
     await driver.updates.restartApp();
     await driver.updates.upgradeHomebrew();
@@ -245,6 +249,36 @@ describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
       message: "Verifying Ed25519 signature",
       version: "0.40.1",
     });
+    fake.pushEvent(2, {
+      type: "update_state_changed",
+      stage: "ready",
+      channel: "rolling",
+      isRolling: true,
+      version: "0.40.1",
+      seq: 42,
+      runningVersion: "0.40.0",
+      runningSeq: 41,
+      notesZh: "### 更新\n- 丝滑更新",
+      notesEn: "### Updates\n- Silky updates",
+      changelogMarkdown: "### 更新\n- 丝滑更新",
+      changelogCount: 1,
+      activeSessionsCount: 0,
+      notify: true,
+      snapshot: {
+        currentVersion: "0.40.0",
+        shellVersion: "0.40.0",
+        installMethod: "homebrew-cask",
+        activeSlot: "slot-b",
+        previousSlot: "slot-a",
+        highWaterSeq: 42,
+        homebrewAvailable: true,
+        lastCheckedAt: null,
+        lastAppliedAt: null,
+        lastResult: null,
+        restartRecommended: true,
+        stage: "ready",
+      },
+    });
 
     const invokeFrames = fake.sent.filter((f) => f.type === "invoke");
     const methods = invokeFrames.map((f) => f.method);
@@ -252,6 +286,10 @@ describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
       "updates.status",
       "updates.check",
       "updates.setChannel",
+      "updates.setPreferences",
+      "updates.skipVersion",
+      "updates.getInterruptedOnRestart",
+      "updates.clearInterruptedOnRestart",
       "updates.applyHotUpdate",
       "updates.restartApp",
       "updates.upgradeHomebrew",
@@ -262,6 +300,7 @@ describe("AppUpdatesCard & TaskAssistance Laya 6-point fold", () => {
     const setChannelFrame = invokeFrames.find((f) => f.method === "updates.setChannel");
     expect(setChannelFrame?.args).toEqual(["rolling"]);
     expect(received.some((e) => e.type === "update_progress" && e.stage === "verifying" && e.percent === 72)).toBe(true);
+    expect(received.some((e) => e.type === "update_state_changed" && e.stage === "ready" && e.notify === true)).toBe(true);
 
     unsub();
     driver.disconnect();

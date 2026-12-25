@@ -87,6 +87,7 @@ export function formatContextWindow(tokens: number): string {
 export { formatBytes } from "../../lib/format";
 
 export function clampPct(pct: number): number {
+  if (!Number.isFinite(pct)) return 0;
   return Math.max(0, Math.min(100, Math.round(pct)));
 }
 

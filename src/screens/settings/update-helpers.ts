@@ -4,8 +4,39 @@ import type {
   HotUpdateApplyResult,
   UpdateCheckResult,
 } from "../../client";
+import { redactAuthSecrets } from "./auth-helpers";
 import { extractErrorMessage } from "./helpers";
+import { stripControlAndAnsiText } from "./local-embed-model";
 import { formatUpdateVersion } from "./UpdateChannelToggle";
+
+const MAX_UPDATE_DIAG_SCAN_LEN = 4096;
+const EXTRA_UPDATE_SECRET_RE = /\b(?:hf_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z\-_]{20,})\b/g;
+const URL_USERINFO_RE = /(https?:\/\/)([^/\s:@]+):([^/\s@]+)@/gi;
+const LOCAL_ABS_PATH_RE = /(?:\\\\\?\\[A-Za-z]:\\[^\s"'`<>|]+|[A-Za-z]:\\(?:Users|Windows|Program Files|ProgramData|AppData)[^\s"'`<>|]*|\/(?:Users|home|private\/var|var\/folders|etc|root)\/[^\s"'`<>|]*)/g;
+
+/**
+ * Strips ANSI/OSC/CSI/C0/C1/DEL/BiDi control characters, redacts credentials/tokens/URL userinfo
+ * and local filesystem paths, and enforces a strict display length cap.
+ */
+export function sanitizeUpdateDiagnosticText(
+  raw: unknown,
+  maxLen = 200,
+  preserveNewlines = false,
+): string {
+  const text = raw instanceof Error ? raw.message : typeof raw === "string" ? raw : "";
+  if (!text) return "";
+  const head = text.length > MAX_UPDATE_DIAG_SCAN_LEN ? text.slice(0, MAX_UPDATE_DIAG_SCAN_LEN) : text;
+  let cleaned = stripControlAndAnsiText(head, preserveNewlines).replace(/\p{Cf}/gu, "");
+  if (!cleaned) return "";
+  cleaned = redactAuthSecrets(cleaned)
+    .replace(EXTRA_UPDATE_SECRET_RE, "[REDACTED]")
+    .replace(URL_USERINFO_RE, "$1[REDACTED]@")
+    .replace(LOCAL_ABS_PATH_RE, "<local-path>");
+  if (maxLen > 0 && cleaned.length > maxLen) {
+    return `${cleaned.slice(0, Math.max(1, maxLen - 1))}…`;
+  }
+  return cleaned;
+}
 
 export const OFFICIAL_RELEASE_PREFIX = "https://github.com/Gyoungwe/Drone/releases/";
 
@@ -184,8 +215,7 @@ export function formatUpdateError(
   fallbackEn: string,
   isZh: boolean,
 ): string {
-  const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-  const cleaned = raw.trim();
+  const cleaned = sanitizeUpdateDiagnosticText(err, 220);
   if (!cleaned) return isZh ? fallbackZh : fallbackEn;
 
   if (/rate[\s_-]*limit|x-ratelimit|\b403\b|too many requests|\b429\b/i.test(cleaned)) {
@@ -249,15 +279,16 @@ export function buildHotUpdateBanner(
       title: formatUpdateError(res.reason, "签名热更新未能完成", "Signed hot update did not complete", isZh),
     };
   }
-  if (res.uiSkippedReason?.trim()) {
+  const skippedReason = sanitizeUpdateDiagnosticText(res.uiSkippedReason, 180);
+  if (skippedReason) {
     return {
       tone: "warn",
       title: isZh
         ? "后端已更新，界面包因占用暂跳过，请重启后复查"
         : "Backend updated; UI bundle was skipped while in use. Restart to retry.",
       detail: isZh
-        ? `${res.uiSkippedReason.trim()} · 请点击「立即重启生效」启用新核心。`
-        : `${res.uiSkippedReason.trim()} · Click Restart Now to activate the updated backend.`,
+        ? `${skippedReason} · 请点击「立即重启生效」启用新核心。`
+        : `${skippedReason} · Click Restart Now to activate the updated backend.`,
     };
   }
   const ver = formatUpdateVersion(res.activeVersion);
@@ -284,7 +315,8 @@ export function buildHotUpdateBanner(
 }
 
 export function buildRestartResultBanner(res: AppRestartResult, isZh: boolean): UpdateBannerCopy {
-  const message = res.message?.trim() || "";
+  const message = sanitizeUpdateDiagnosticText(res.message, 200);
+  const reason = sanitizeUpdateDiagnosticText(res.reason, 200);
   if (res.ok) {
     return {
       tone: "ok",
@@ -299,7 +331,7 @@ export function buildRestartResultBanner(res: AppRestartResult, isZh: boolean): 
       (isZh
         ? "当前环境不支持自动重启，请点击「立即重启生效」重试或手动重启应用。"
         : "Automatic restart is unavailable; click Restart Now to retry or restart Drone manually."),
-    detail: res.reason?.trim() || undefined,
+    detail: reason || undefined,
   };
 }
 
