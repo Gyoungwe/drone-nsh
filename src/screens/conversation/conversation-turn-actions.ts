@@ -1,4 +1,4 @@
-import { batch } from "nsh";
+import { batch, effect } from "nsh";
 import { notifyCommentRefsSubmitted } from "../../app/artifact-comments-staging";
 import { buildDefaultCommentSubmitPrompt } from "../../app/artifact-comments-store";
 import { applyHistoryTokenDelta, type ArtifactCommentRef, type ChatMessage } from "../../client";
@@ -7,6 +7,13 @@ import { actionError } from "../../i18n/feedback";
 import type { AttachmentChipItem } from "./ConversationComposer";
 import type { ConversationState } from "./conversation-state";
 import type { ConversationScreenProps } from "./conversation-screen-types";
+import {
+  peekSessionFailedDraft,
+  recordSessionFailedDraft,
+  restoreDraftSafely,
+  sessionFailedDraftVersion,
+  takeSessionFailedDraft,
+} from "./draft-restore";
 import { isImageAttachment } from "./files";
 import type { FlushedStreamBatch } from "./stream-buffer";
 import { ct } from "./strings";
@@ -14,6 +21,41 @@ import { ct } from "./strings";
 /** Turn dispatch: send a prompt, fold frame stream batches into messages, drain the follow-up queue. */
 export function createTurnActions(props: ConversationScreenProps, state: ConversationState) {
   const { sessionMeta, messages, contextUsage, running, streamingMessageId, activeStage, draft, thinking, modelChoice, pendingQueue, queueLimitNotice, errorMessage, files, attachments, failedPrompt, rt, normalizeUsage, notifyMetrics } = state;
+
+  const applyStashedFailedDraft = (sid: string, activeClient: ConversationScreenProps["client"]) => {
+    if (props.sessionId !== sid || props.client !== activeClient) return;
+    const stashed = takeSessionFailedDraft(sid);
+    if (!stashed) return;
+    rt.turnGen += 1;
+    rt.pendingConnectStage = false;
+    batch(() => {
+      running.set(false);
+      streamingMessageId.set(null);
+      activeStage.set(null);
+      errorMessage.set(stashed.errorMessage);
+      restoreDraftSafely(draft, stashed.text);
+      if (stashed.attachments?.length) attachments.set(stashed.attachments);
+      if (stashed.blocked) files.blocked.set(true);
+      if (stashed.retryable !== false) {
+        const retryText = stashed.retryText ?? stashed.text;
+        if (retryText || stashed.attachments?.length || stashed.commentRefs?.length) {
+          failedPrompt.set({
+            text: retryText,
+            attachments: stashed.attachments ?? [],
+            commentRefs: stashed.commentRefs,
+          });
+        }
+      }
+    });
+  };
+
+  effect(() => {
+    const sid = props.sessionId;
+    const activeClient = props.client;
+    sessionFailedDraftVersion();
+    if (!sid || !peekSessionFailedDraft(sid)) return;
+    queueMicrotask(() => applyStashedFailedDraft(sid, activeClient));
+  });
 
   const mergeDeliverables = (
     prev?: readonly DeliveredArtifact[],
@@ -265,14 +307,25 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
         streamingMessageId.set(messageId);
       });
     } catch (err) {
-      if (
-        props.sessionId !== targetSessionId ||
-        props.client !== targetClient ||
-        rt.turnGen !== myTurnGen
-      ) {
+      const code = (err as { code?: string })?.code;
+      const detail = actionError(err, "消息未发送，请重试。", "Message not sent. Try again.");
+      if (props.sessionId !== targetSessionId) {
+        if (props.client === targetClient && code !== "SESSION_READ_ONLY" && (text || attached.length > 0 || refs)) {
+          recordSessionFailedDraft(targetSessionId, {
+            text,
+            retryText: baseText,
+            errorMessage: detail,
+            attachments: attached,
+            commentRefs: refs,
+            retryable: code !== "ATTACHMENT_UNREADABLE" && code !== "VISION_UNSUPPORTED",
+            blocked: code === "ATTACHMENT_UNREADABLE",
+          });
+        }
         return;
       }
-      const detail = actionError(err, "消息未发送，请重试。", "Message not sent. Try again.");
+      if (props.client !== targetClient || rt.turnGen !== myTurnGen) {
+        return;
+      }
       rt.pendingConnectStage = false;
       batch(() => {
         messages.set(messages().filter((m) => m.id !== localUserMsgId));
@@ -280,20 +333,22 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
         streamingMessageId.set(null);
         activeStage.set(null);
         errorMessage.set(detail);
-        const code = (err as { code?: string })?.code;
         files.recovery.set(code === "WORKSPACE_UNAVAILABLE");
         if (code === "ATTACHMENT_UNREADABLE") {
           rt.lastSentPrompt = null;
-          draft.set(text);
+          restoreDraftSafely(draft, text);
           attachments.set(attached);
           files.blocked.set(true);
         } else if (code === "VISION_UNSUPPORTED") {
           rt.lastSentPrompt = null;
-          draft.set(text);
+          restoreDraftSafely(draft, text);
           attachments.set(attached);
         } else if (code === "SESSION_READ_ONLY") {
           rt.lastSentPrompt = null;
-        } else failedPrompt.set({ text: baseText, attachments: attached, commentRefs: refs });
+        } else {
+          restoreDraftSafely(draft, text);
+          failedPrompt.set({ text: baseText, attachments: attached, commentRefs: refs });
+        }
       });
     }
   };
