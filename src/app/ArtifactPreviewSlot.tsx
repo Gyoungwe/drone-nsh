@@ -11,9 +11,9 @@ import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 import {
   activeCommentsRuntime, buildTextViewSearchMatches, createArtifactCommentsStore,
   isArtifactReadyForCommentJump, matchesArtifactCommentJumpPath, pendingCommentJump,
-  requestDirectCommentSubmit, resolveRelativeArtifactPath, stageCommentRefs, toArtifactCommentRef,
+  requestDirectCommentSubmit, resolveRelativeArtifactPath, toArtifactCommentRef,
 } from "./artifact-comments-store";
-import { submittedCommentIdsEvent } from "./artifact-comments-staging";
+import { stageCommentRefsInMap, submittedCommentIdsEvent } from "./artifact-comments-staging";
 import { copyArtifactPathWithToast, openArtifactContextMenu, type ArtifactContextMenuOptions } from "./artifact-context-menu";
 import type { MarkdownSelectionDraft } from "./ArtifactCommentPopover";
 import { ArtifactFloatingCommentCard } from "./ArtifactFloatingCommentCard";
@@ -63,6 +63,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const activeCluster = signal<readonly ArtifactComment[]>([]); const floatingTopY = signal<number | undefined>(undefined);
   const activeCommentId = signal<string | null>(null); const activeMatchIndex = signal<number | null>(null);
   const activeCodeLine = signal<number | null>(null); const lastTableSelection = signal<string>("");
+  const stageHeight = signal<number | null>(null);
   const imageDimensions = signal<{ width: number; height: number } | null>(null);
   const imageZoomCmd = signal<ImageZoomCommand | null>(null); const imageFocusReq = signal<ImageFocusRequest | null>(null);
   let textViewRef: TextViewRef | undefined; let plainTextViewRef: TextViewRef | undefined;
@@ -113,8 +114,8 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const plainTextMatches = () => buildTextViewSearchMatches(plainSourceText(), commentsStore.comments());
 
   const startNewAnchor = (anchor: ArtifactCommentAnchor, topY?: number) => { editingComment.set(null); activeCluster.set([]); activeCommentId.set(null); floatingTopY.set(topY); pendingAnchor.set(anchor); };
-  const openEditComment = (comment: ArtifactComment, cluster?: readonly ArtifactComment[], topY?: number) => { pendingAnchor.set(null); editingComment.set(comment); activeCluster.set(cluster && cluster.length > 0 ? cluster : [comment]); activeCommentId.set(comment.id); if (topY !== undefined) floatingTopY.set(topY); };
-  const closeFloatingCard = () => { pendingAnchor.set(null); editingComment.set(null); activeCluster.set([]); activeCommentId.set(null); };
+  const openEditComment = (comment: ArtifactComment, cluster?: readonly ArtifactComment[], topY?: number) => { pendingAnchor.set(null); editingComment.set(comment); activeCluster.set(cluster && cluster.length > 0 ? cluster : [comment]); activeCommentId.set(comment.id); floatingTopY.set(topY); };
+  const closeFloatingCard = () => { pendingAnchor.set(null); editingComment.set(null); activeCluster.set([]); activeCommentId.set(null); floatingTopY.set(undefined); };
 
   const fireImageZoom = (action: ImageZoomCommand["action"]) => imageZoomCmd.set({ seq: ++zoomCmdSeq, action });
   const triggerCodeLineComment = (line1: number) => {
@@ -128,40 +129,45 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
 
   const openSelectionComment = (sel: MarkdownSelectionDraft) => { const anchor = buildMarkdownQuoteAnchor(sel, activeTextPlain()); if (!anchor) return; startNewAnchor(anchor, sel.bounds ? sel.bounds.y + sel.bounds.height + 6 : undefined); mdSelection.set(null); };
   const quoteSelectionToComposer = (sel: MarkdownSelectionDraft, fromCode = false) => {
+    const targetSid = effectiveSessionId()?.trim() ?? "";
+    if (!targetSid) { droneToast.push({ title: isZh() ? "当前无活跃会话，无法引用" : "No active session to quote into", tone: "info", kind: "info" }); return; }
     const anchor: ArtifactCommentAnchor | null = fromCode ? { kind: "lines", startLine: sel.startLine ?? 1, endLine: sel.endLine ?? sel.startLine ?? 1, exact: sanitizeAnchorText(sel.text) } : buildMarkdownQuoteAnchor(sel, activeTextPlain());
     const ref = anchor ? buildSelectionQuoteRef({ relativePath: relativePath(), anchor, text: sel.text }) : null;
     if (!ref) return;
-    stageCommentRefs([ref], effectiveSessionId()); mdSelection.set(null); codeSelection.set(null);
+    stageCommentRefsInMap([ref], targetSid, null); mdSelection.set(null); codeSelection.set(null);
     droneToast.push({ title: isZh() ? "已引用到输入框" : "Quoted into composer", tone: "info", kind: "info" });
   };
 
   effect(() => {
     if (!isContentReady()) return;
+    const hasSelection = Boolean(mdSelection()?.text.trim() || codeSelection()?.text.trim());
     const bindings: Record<string, () => void> = {
       c: () => dispatchQuickAnnotateShortcut({
         kind: fmt().kind, viewMode: viewMode(), showSourceView: showSourceView(),
         isCodeEditable: isCodeEditable(), isTabularData: isTabularData(),
-        hasSelection: Boolean(mdSelection()?.text.trim() || codeSelection()?.text.trim()), pdfPage: pdfPage(),
+        hasSelection, pdfPage: pdfPage(),
         activeCodeLine: activeCodeLine(), lastTableSelection: lastTableSelection(),
         onToggleVisualAnnotate: () => annotateMode.set(!annotateMode()),
         onCommentSelection: () => {
           const s = mdSelection(); if (s?.text.trim()) { openSelectionComment(s); return; }
-          const cs = codeSelection(); if (cs?.text.trim()) startNewAnchor({ kind: "lines", startLine: cs.startLine ?? 1, endLine: cs.endLine ?? cs.startLine ?? 1, exact: sanitizeAnchorText(cs.text) }, cs.bounds?.y);
+          const cs = codeSelection(); if (cs?.text.trim()) { startNewAnchor({ kind: "lines", startLine: cs.startLine ?? 1, endLine: cs.endLine ?? cs.startLine ?? 1, exact: sanitizeAnchorText(cs.text) }, cs.bounds?.y); codeSelection.set(null); }
         },
         onCommentFullDocument: () => startNewAnchor({ kind: "block" }),
         onCommentCodeLine: (line1) => {
           const cs = codeSelection();
-          if (cs?.text.trim()) startNewAnchor({ kind: "lines", startLine: cs.startLine ?? 1, endLine: cs.endLine ?? cs.startLine ?? 1, exact: sanitizeAnchorText(cs.text) }, cs.bounds?.y);
+          if (cs?.text.trim()) { startNewAnchor({ kind: "lines", startLine: cs.startLine ?? 1, endLine: cs.endLine ?? cs.startLine ?? 1, exact: sanitizeAnchorText(cs.text) }, cs.bounds?.y); codeSelection.set(null); }
           else triggerCodeLineComment(line1);
         },
         onCommentTableRow: (exact) => startNewAnchor({ kind: "table_row", exact: sanitizeAnchorText(exact) }),
         onCommentPdfPage: (page) => startNewAnchor({ kind: "page", page }),
       }),
-      "mod+l": () => {
+    };
+    if (hasSelection) {
+      bindings["mod+l"] = () => {
         const md = mdSelection(); if (md?.text.trim()) { quoteSelectionToComposer(md, false); return; }
         const cs = codeSelection(); if (cs?.text.trim()) quoteSelectionToComposer(cs, true);
-      },
-    };
+      };
+    }
     if (annotateMode()) bindings.escape = () => annotateMode.set(false);
     if (isTextZoomable()) {
       bindings["mod+plus"] = zoomTextIn; bindings["mod+="] = zoomTextIn;
@@ -255,7 +261,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
         isImage={fmt().kind === "image"} dimensions={imageDimensions()} siblings={imageNav.siblings()} activeSiblingIndex={imageNav.activeIndex()} onStepSibling={imageNav.step}
         client={effectiveClient()} projectCwd={effectiveCwd()} canCopyText={canCopyText()} onCopyText={handleCopy}
         supportsSourceToggle={fmt().supportsSourceToggle && isContentReady()} viewMode={viewMode()}
-        onToggleViewMode={() => { mdSelection.set(null); viewMode.set(viewMode() === "rendered" ? "source" : "rendered"); }}
+        onToggleViewMode={() => { mdSelection.set(null); codeSelection.set(null); viewMode.set(viewMode() === "rendered" ? "source" : "rendered"); }}
         onOpenExternal={props.artifact.path ? handleOpenExternal : undefined}
         commentButtonLabel={commentAction()?.label} commentButtonTestID={commentAction()?.testID} commentButtonActive={commentAction()?.active} onAddComment={commentAction()?.onPress}
         textZoomScale={isTextZoomable() ? textZoom() : undefined} onResetTextZoom={zoomTextReset}
@@ -272,7 +278,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
         </View>
       </If>
 
-      <View testID="artifact-preview-stage" style={{ width: "100%", position: "relative" }}>
+      <View testID="artifact-preview-stage" onLayout={(e) => { const h = e.bounds?.size?.height; if (h && h > 0) stageHeight.set(h); }} style={{ width: "100%", position: "relative", minHeight: pendingAnchor() !== null || editingComment() !== null ? 168 : undefined }}>
         <If when={showSourceView()}>
           <ArtifactTextPreview
             content={props.artifact.content ?? ""} maxHeight={previewMaxHeight()} fontScale={textZoom()}
@@ -325,7 +331,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
           <View testID="artifact-preview-code" style={{ width: "100%" }}>
             <ArtifactCodeEditor
               path={props.artifact.path || props.artifact.title} content={fmt().kind === "json" ? (formattedJson()?.formatted ?? "") : (props.artifact.content ?? "")}
-              language={fmt().language} height={previewMaxHeight()} fontScale={textZoom()} comments={commentsStore.comments()}
+              language={fmt().language} height={previewMaxHeight()} fontScale={textZoom()} comments={commentsStore.comments()} selection={codeSelection()}
               activeCommentId={activeCommentId()} activeCommentLine={activeCodeLine()} hasPendingDraft={pendingAnchor() !== null} pendingTopY={floatingTopY()}
               onRequestNewAnchor={(anchor, topY) => startNewAnchor(anchor, topY)} onSelectCommentCluster={handleSelectCluster}
               onQuoteSelection={(sel) => quoteSelectionToComposer(sel, true)} onSelectionChange={(sel) => codeSelection.set(sel)}
@@ -341,7 +347,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
             zoomCommand={imageZoomCmd()} focusRequest={imageFocusReq()} onOpenExternal={props.artifact.path ? handleOpenExternal : undefined} onDimensionsChange={(dims) => imageDimensions.set(dims)}
             onCreateAnchor={(anchor) => { startNewAnchor(anchor, imgAnchorY(anchor.y)); annotateMode.set(false); }}
             onSelectComment={(c) => { annotateMode.set(false); handleJumpToComment(c, true, imgAnchorY(c.anchor.y)); }}
-            onCommentContextMenu={(comment, e) => openContextMenu({ kind: "image", hitComment: comment, ...imageZoomMenuActions, onEditComment: (c) => openEditComment(c), onSendCommentToAssistant: (c) => submitComments([c]), onDeleteComment: (c) => { void commentsStore.deleteComment(c.id); }, onAddPinAtPoint: () => annotateMode.set(true) }, e.pagePosition)}
+            onCommentContextMenu={(comment, e) => openContextMenu({ kind: "image", hitComment: comment, ...imageZoomMenuActions, onEditComment: (c) => openEditComment(c, [c], imgAnchorY(c.anchor.y)), onSendCommentToAssistant: (c) => submitComments([c]), onDeleteComment: (c) => { void commentsStore.deleteComment(c.id); }, onAddPinAtPoint: () => annotateMode.set(true) }, e.pagePosition)}
             onImageContextMenu={(info) => openContextMenu({ kind: "image", normalizedPoint: info.normalizedPoint, ...imageZoomMenuActions, onAddPinAtPoint: (pt) => { const dims = sanitizeImageDimensions(imageDimensions()); if (pt && pt.inside) startNewAnchor({ kind: "image_pin", x: pt.x, y: pt.y, ...(dims ? { imageWidth: dims.width, imageHeight: dims.height } : {}) }, imgAnchorY(pt.y)); else annotateMode.set(true); } }, info.pagePosition)}
           />
         </If>
@@ -381,7 +387,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
 
         <ArtifactFloatingCommentCard
           pendingAnchor={pendingAnchor()} editingComment={editingComment()} clusterComments={activeCluster()}
-          anchorTopY={floatingTopY()} containerHeight={previewMaxHeight()} rightOffset={fmt().kind === "image" ? 16 : 42}
+          anchorTopY={floatingTopY()} containerHeight={stageHeight() ?? previewMaxHeight()} rightOffset={fmt().kind === "image" ? 16 : 42}
           onSaveComment={async (input) => { const gen = artifactGen; await commentsStore.saveComment(input); if (gen === artifactGen && (input.id ? editingComment()?.id === input.id : pendingAnchor() === input.anchor)) closeFloatingCard(); }}
           onCancelDraft={closeFloatingCard}
           onDeleteComment={async (id) => { if (editingComment()?.id === id) closeFloatingCard(); await commentsStore.deleteComment(id); }}

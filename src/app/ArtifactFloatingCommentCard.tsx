@@ -33,6 +33,7 @@ export function ArtifactFloatingCommentCard(props: ArtifactFloatingCommentCardPr
   const bodyDraft = signal("");
   const saving = signal(false);
   const saveError = signal<string | null>(null);
+  const isComposing = signal(false);
 
   const isOpen = () => props.pendingAnchor !== null || props.editingComment != null;
   const isEditing = () => props.editingComment != null;
@@ -53,6 +54,7 @@ export function ArtifactFloatingCommentCard(props: ArtifactFloatingCommentCardPr
       lastComposerKey = key;
       saveSeq += 1;
       saving.set(false);
+      isComposing.set(false);
       bodyDraft.set(edit?.body ?? "");
       saveError.set(null);
     }
@@ -67,7 +69,7 @@ export function ArtifactFloatingCommentCard(props: ArtifactFloatingCommentCardPr
           props.onCancelDraft();
         },
         "mod+enter": () => {
-          void handleSave();
+          if (!isComposing()) void handleSave();
         },
       },
       { when: "always", overFocused: true },
@@ -162,9 +164,13 @@ export function ArtifactFloatingCommentCard(props: ArtifactFloatingCommentCardPr
             autoFocus={true}
             value={bodyDraft()}
             multiline={true}
+            submitBehavior="submit"
             placeholder={zh() ? "输入评论" : "Add a comment"}
             onChange={(e) => bodyDraft.set(e.value)}
-            onSubmit={() => void handleSave()}
+            onCompositionChange={(e) => isComposing.set(e.composing)}
+            onSubmit={() => {
+              if (!isComposing()) void handleSave();
+            }}
             style={{
               ...fieldStyle({ multiline: true, density: "compact" }),
               backgroundColor: palette().surfaceSubtle,

@@ -2,6 +2,12 @@ import { describe, expect, open, test } from "nsh/test";
 import type { ArtifactComment } from "../client";
 import { language } from "../i18n";
 import { formatCommentChipTooltip } from "../screens/conversation/CommentRefChip";
+import {
+  clearStagedCommentRefs,
+  getStagedCommentRefsForSession,
+  setActiveCommentsRuntime,
+} from "./artifact-comments-store";
+import { stageCommentRefsInMap } from "./artifact-comments-staging";
 import { buildSelectionQuoteRef, extractCodeSelection } from "./artifact-preview-actions";
 import { computeFloatingOverlayTop } from "./ArtifactCommentPopover";
 import { groupMarginCommentClusters } from "./ArtifactMarginCommentGutter";
@@ -38,6 +44,31 @@ describe("I622-F2: unit helpers for margin gutter, floating bounds, code selecti
     expect(clusters[0]!.comments.map((c) => c.id)).toEqual(["c-a", "c-b"]);
     expect(clusters[1]!.comments.map((c) => c.id)).toEqual(["c-c"]);
     expect(clusters[1]!.topY - clusters[0]!.topY).toBeGreaterThanOrEqual(32);
+
+    // Dense bottom overflow: 6 distinct comments in a short 140px container must NEVER overlap or overflow
+    const dense = Array.from({ length: 6 }, (_, i) =>
+      makeComment({ id: `d-${i}`, anchor: { kind: "lines", startLine: i + 1, endLine: i + 1 } }),
+    );
+    const denseClusters = groupMarginCommentClusters(dense, "", 6, 140);
+    expect(denseClusters.reduce((n, c) => n + c.comments.length, 0)).toBe(6);
+    for (let i = 0; i < denseClusters.length; i += 1) {
+      expect(denseClusters[i]!.topY).toBeGreaterThanOrEqual(8);
+      expect(denseClusters[i]!.topY + 26).toBeLessThanOrEqual(140);
+      if (i > 0) expect(denseClusters[i]!.topY - denseClusters[i - 1]!.topY).toBeGreaterThanOrEqual(32);
+    }
+
+    // Empty document with 2 block comments stays strictly inside a 120px gutter
+    const emptyClusters = groupMarginCommentClusters(
+      [makeComment({ id: "e-1", anchor: { kind: "block" } }), makeComment({ id: "e-2", anchor: { kind: "block" } })],
+      "",
+      0,
+      120,
+    );
+    expect(emptyClusters.length).toBe(2);
+    for (const c of emptyClusters) {
+      expect(c.topY).toBeGreaterThanOrEqual(8);
+      expect(c.topY + 26).toBeLessThanOrEqual(120);
+    }
   });
 
   test("clamps floating overlay top within container bounds", () => {
@@ -68,6 +99,17 @@ describe("I622-F2: unit helpers for margin gutter, floating bounds, code selecti
     expect(tipZh).toContain("引用 1 · calc.ts · L1–L2");
     expect(tipZh).not.toContain("/Users/");
     expect(tipZh).not.toContain("/");
+
+    // Strict session isolation: staging with explicit null/empty sessionId must NOT leak into stale runtime session
+    clearStagedCommentRefs();
+    setActiveCommentsRuntime({ client: null, sessionId: "sess-stale-leak", projectCwd: "/Users/demo/project" });
+    stageCommentRefsInMap([ref!], "", null);
+    expect(getStagedCommentRefsForSession("sess-stale-leak")).toEqual([]);
+    stageCommentRefsInMap([ref!], "sess-target", null);
+    expect(getStagedCommentRefsForSession("sess-target").map((r) => r.id)).toEqual([ref!.id]);
+    expect(getStagedCommentRefsForSession("sess-stale-leak")).toEqual([]);
+    clearStagedCommentRefs();
+    setActiveCommentsRuntime({ client: null, sessionId: null, projectCwd: "" });
   });
 });
 
@@ -113,6 +155,20 @@ describe("I622-F2: interactive UI — zero bottom list, dual-button pill, margin
     await app.keyboard.press("escape");
     expect(app.shows("id:artifact-comment-composer")).toBe(false);
 
+    // Re-open, edit and press Enter (submitBehavior="submit") to save & close card
+    await app.press("id:artifact-margin-bubble-c-md-1");
+    await app.waitFor("id:artifact-comment-composer-input");
+    await app.type("id:artifact-comment-composer-input", " 已更新");
+    await app.submit("id:artifact-comment-composer-input");
+    expect(app.shows("id:artifact-comment-composer")).toBe(false);
+
+    // Re-open and verify updated body persists, then close via outside backdrop click
+    await app.press("id:artifact-margin-bubble-c-md-1");
+    await app.waitFor("id:artifact-comment-composer-input");
+    expect(app.value("id:artifact-comment-composer-input")).toContain("已更新");
+    await app.press("id:artifact-floating-comment-backdrop");
+    expect(app.shows("id:artifact-comment-composer")).toBe(false);
+
     // Re-open and delete removes the comment and its margin bubble
     await app.press("id:artifact-margin-bubble-c-md-1");
     await app.waitFor("id:artifact-comment-composer-delete");
@@ -120,7 +176,18 @@ describe("I622-F2: interactive UI — zero bottom list, dual-button pill, margin
     expect(app.shows("id:artifact-comment-composer")).toBe(false);
     expect(app.shows("id:artifact-margin-bubble-c-md-1")).toBe(false);
 
-    // 4. Image preview: clicking numbered pin opens the same in-place floating edit card with zero bottom list
+    // 4. Empty document: right-margin bubbles stay inside gutter bounds with zero bottom list
+    await app.press("id:harness-mode-empty");
+    await app.waitFor("id:artifact-margin-bubble-c-empty-1");
+    await app.waitFor("id:artifact-margin-bubble-c-empty-2");
+    expect(app.shows("id:artifact-comments-panel")).toBe(false);
+    const gutterRect = app.layout("id:artifact-margin-comment-gutter");
+    const emptyB2Rect = app.layout("id:artifact-margin-bubble-c-empty-2");
+    expect(gutterRect).not.toBeNull();
+    expect(emptyB2Rect).not.toBeNull();
+    expect(emptyB2Rect!.y + emptyB2Rect!.height).toBeLessThanOrEqual(gutterRect!.y + gutterRect!.height + 4);
+
+    // 5. Image preview: clicking numbered pin opens the same in-place floating edit card with zero bottom list
     await app.press("id:harness-mode-img");
     await app.waitFor("id:artifact-image-pin-c-img-1");
     expect(app.shows("id:artifact-comments-panel")).toBe(false);

@@ -36,6 +36,17 @@ const IMG_FIXTURE: ArtifactPreviewState = {
   error: null,
 };
 
+const EMPTY_MD_FIXTURE: ArtifactPreviewState = {
+  id: "file:empty.md",
+  title: "empty.md",
+  kind: "MD",
+  path: "/Users/demo/project/reports/empty.md",
+  subtitle: "reports/empty.md",
+  content: "",
+  loading: false,
+  error: null,
+};
+
 function createInMemoryCommentsClient(): DroneClient {
   const db = new Map<string, ArtifactComment>([
     [
@@ -61,6 +72,34 @@ function createInMemoryCommentsClient(): DroneClient {
         sessionId: "sess-f2",
         anchor: { kind: "image_pin", x: 0.4, y: 0.5, imageWidth: 800, imageHeight: 600 },
         body: "放大图例字号",
+        status: "draft",
+        createdAt: 1_700_000_000_000,
+        updatedAt: 1_700_000_000_000,
+      },
+    ],
+    [
+      "c-empty-1",
+      {
+        id: "c-empty-1",
+        projectCwd: "/Users/demo/project",
+        relativePath: "reports/empty.md",
+        sessionId: "sess-f2",
+        anchor: { kind: "block" },
+        body: "空文档首条批注",
+        status: "draft",
+        createdAt: 1_700_000_000_000,
+        updatedAt: 1_700_000_000_000,
+      },
+    ],
+    [
+      "c-empty-2",
+      {
+        id: "c-empty-2",
+        projectCwd: "/Users/demo/project",
+        relativePath: "reports/empty.md",
+        sessionId: "sess-f2",
+        anchor: { kind: "block" },
+        body: "空文档第二条批注",
         status: "draft",
         createdAt: 1_700_000_000_000,
         updatedAt: 1_700_000_000_000,
@@ -111,7 +150,7 @@ function createInMemoryCommentsClient(): DroneClient {
 
 function I622F2Harness() {
   clearStagedCommentRefs();
-  const mode = signal<"md" | "img">("md");
+  const mode = signal<"md" | "img" | "empty">("md");
   const mockSelection = signal<MarkdownSelectionDraft | null>(null);
   const client = createInMemoryCommentsClient();
 
@@ -130,6 +169,7 @@ function I622F2Harness() {
       <View style={{ flexDirection: "row", gap: 6 }}>
         <Button testID="harness-mode-md" onPress={() => mode.set("md")}>MD</Button>
         <Button testID="harness-mode-img" onPress={() => mode.set("img")}>IMG</Button>
+        <Button testID="harness-mode-empty" onPress={() => mode.set("empty")}>EMPTY</Button>
         <Button
           testID="harness-simulate-selection"
           onPress={() =>
@@ -159,7 +199,7 @@ function I622F2Harness() {
 
       <View style={{ flex: 1, width: "100%" }}>
         <ArtifactPreviewSlot
-          artifact={mode() === "md" ? MD_FIXTURE : IMG_FIXTURE}
+          artifact={mode() === "md" ? MD_FIXTURE : mode() === "img" ? IMG_FIXTURE : EMPTY_MD_FIXTURE}
           client={client}
           projectCwd="/Users/demo/project"
           sessionId="sess-f2"

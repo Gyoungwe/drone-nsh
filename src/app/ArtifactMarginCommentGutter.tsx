@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import type { ArtifactComment } from "../client";
 import { language } from "../i18n";
 import { PressableRow, UiIcon } from "../primitives";
@@ -47,7 +47,8 @@ export function groupMarginCommentClusters(
 ): MarginCommentCluster[] {
   const active = comments.filter((c) => c.status !== "outdated");
   if (active.length === 0) return [];
-  const usableHeight = Math.max(80, containerHeight - BUBBLE_SIZE - 16);
+  const usableHeight = Math.max(0, containerHeight - BUBBLE_SIZE - 16);
+  const maxTop = usableHeight + 8;
   const raw = active.map((comment, idx) => {
     const ratio = computeCommentVerticalRatio(comment, plainText, totalLines, idx, active.length);
     return { comment, rawY: Math.round(8 + ratio * usableHeight) };
@@ -57,12 +58,12 @@ export function groupMarginCommentClusters(
   const clusters: { topY: number; comments: ArtifactComment[] }[] = [];
   for (const item of raw) {
     const prev = clusters[clusters.length - 1];
-    if (prev && Math.abs(item.rawY - prev.topY) < 12) {
+    if (prev && (Math.abs(item.rawY - prev.topY) < 12 || prev.topY + MIN_CLUSTER_GAP > maxTop)) {
       prev.comments.push(item.comment);
     } else {
       const clampedY = prev ? Math.max(prev.topY + MIN_CLUSTER_GAP, item.rawY) : item.rawY;
       clusters.push({
-        topY: Math.min(usableHeight + 8, clampedY),
+        topY: Math.min(maxTop, clampedY),
         comments: [item.comment],
       });
     }
@@ -94,12 +95,17 @@ export interface ArtifactMarginCommentGutterProps {
  */
 export function ArtifactMarginCommentGutter(props: ArtifactMarginCommentGutterProps) {
   const zh = () => language() === "zh";
+  const measuredHeight = signal<number | null>(null);
+  const effectiveHeight = () => {
+    const m = measuredHeight();
+    return m && m > 0 ? Math.min(props.containerHeight, m) : props.containerHeight;
+  };
   const clusters = () =>
     groupMarginCommentClusters(
       props.comments,
       props.plainText ?? "",
       props.totalLines ?? 0,
-      props.containerHeight,
+      effectiveHeight(),
     );
 
   const showGutter = () => clusters().length > 0 || Boolean(props.hasPendingDraft);
@@ -108,6 +114,10 @@ export function ArtifactMarginCommentGutter(props: ArtifactMarginCommentGutterPr
     <If when={showGutter()}>
       <View
         testID="artifact-margin-comment-gutter"
+        onLayout={(e) => {
+          const h = e.bounds?.size?.height;
+          if (h && h > 0) measuredHeight.set(h);
+        }}
         style={{
           width: 34,
           flexShrink: 0,
@@ -121,7 +131,7 @@ export function ArtifactMarginCommentGutter(props: ArtifactMarginCommentGutterPr
             testID="artifact-margin-pending-anchor"
             style={{
               position: "absolute",
-              top: Math.max(6, Math.min(Math.max(40, props.containerHeight - BUBBLE_SIZE - 8), Math.round(props.pendingTopY ?? 12))),
+              top: Math.max(6, Math.min(Math.max(6, effectiveHeight() - BUBBLE_SIZE - 8), Math.round(props.pendingTopY ?? 12))),
               width: BUBBLE_SIZE,
               height: BUBBLE_SIZE,
               borderRadius: RADIUS.pill,
@@ -237,7 +247,10 @@ export function ArtifactCornerCommentBadges(props: ArtifactCornerCommentBadgesPr
           position: "absolute",
           top: 10,
           right: 10,
+          maxWidth: "85%",
           flexDirection: "row",
+          flexWrap: "wrap",
+          justifyContent: "flex-end",
           alignItems: "center",
           gap: 6,
         }}

@@ -85,6 +85,7 @@ export interface ArtifactCodeEditorProps {
   readonly onChange?: (next: string) => void;
   readonly onSave?: (next: string) => Promise<void> | void;
   readonly comments?: readonly ArtifactComment[];
+  readonly selection?: MarkdownSelectionDraft | null;
   readonly activeCommentId?: string | null;
   readonly activeCommentLine?: number | null;
   readonly hasPendingDraft?: boolean;
@@ -242,6 +243,9 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
   const fontSize = () => Math.max(10, Math.round(Math.max(11, droneFontSize() - 1) * (props.fontScale ?? 1)));
   const lineHeight = () => Math.round(fontSize() * 1.52);
 
+  const activeSelection = () => (props.selection !== undefined ? props.selection : codeSelection());
+  const supportsSelectionActions = () => Boolean(props.onRequestNewAnchor || props.onQuoteSelection);
+
   return (
     <View testID={props.testID ?? "artifact-code-editor"} style={{ width: "100%", flexDirection: "row", alignItems: "stretch", gap: 4, position: "relative" }}>
       <View style={{ flex: 1, minWidth: 0, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().stageCard, overflow: "hidden", height: editorHeight() }}>
@@ -344,8 +348,9 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
       />
 
       <ArtifactCommentSelectionBar
-        selection={codeSelection()}
+        selection={supportsSelectionActions() ? activeSelection() : null}
         containerHeight={editorHeight()}
+        rightOffset={activeComments().length > 0 || props.hasPendingDraft ? 42 : 14}
         onAddComment={(sel) => {
           requestLineComment(sel.startLine ?? 1, sel.endLine ?? sel.startLine ?? 1, sel.text);
           codeSelection.set(null);

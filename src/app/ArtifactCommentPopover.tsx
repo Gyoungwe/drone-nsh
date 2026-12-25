@@ -43,6 +43,7 @@ export function computeFloatingOverlayTop(
 export interface ArtifactCommentSelectionBarProps {
   readonly selection: MarkdownSelectionDraft | null;
   readonly containerHeight?: number;
+  readonly rightOffset?: number;
   readonly floating?: boolean;
   readonly onAddComment: (selection: MarkdownSelectionDraft) => void;
   readonly onQuoteSelection?: (selection: MarkdownSelectionDraft) => void;
@@ -72,7 +73,7 @@ export function ArtifactCommentSelectionBar(props: ArtifactCommentSelectionBarPr
             ? {
                 position: "absolute",
                 top: floatingTop(),
-                right: 14,
+                right: props.rightOffset ?? 14,
                 flexDirection: "row",
                 alignItems: "center",
                 borderRadius: RADIUS.pill,
