@@ -14,6 +14,7 @@ import { actionError } from "../../i18n/feedback";
 import type { ConversationState } from "./conversation-state";
 import type { TurnActions } from "./conversation-turn-actions";
 import type { ConversationScreenProps } from "./conversation-screen-types";
+import { consumeRestoredDraft } from "./draft-restore";
 import { MAX_PENDING_QUEUE } from "./PendingQueueBar";
 import { ct } from "./strings";
 
@@ -229,6 +230,7 @@ export function createQueueActions(props: ConversationScreenProps, state: Conver
   const handleRetry = () => {
     const failed = failedPrompt();
     if (!failed) return;
+    consumeRestoredDraft(draft, failed.text);
     void dispatchPrompt(failed.text, failed.attachments, failed.commentRefs);
   };
 

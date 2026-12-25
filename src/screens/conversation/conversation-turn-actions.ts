@@ -1,4 +1,4 @@
-import { batch } from "nsh";
+import { batch, effect } from "nsh";
 import { notifyCommentRefsSubmitted } from "../../app/artifact-comments-staging";
 import { buildDefaultCommentSubmitPrompt } from "../../app/artifact-comments-store";
 import { applyHistoryTokenDelta, type ArtifactCommentRef, type ChatMessage } from "../../client";
@@ -7,6 +7,13 @@ import { actionError } from "../../i18n/feedback";
 import type { AttachmentChipItem } from "./ConversationComposer";
 import type { ConversationState } from "./conversation-state";
 import type { ConversationScreenProps } from "./conversation-screen-types";
+import {
+  peekSessionFailedDraft,
+  recordSessionFailedDraft,
+  restoreDraftSafely,
+  sessionFailedDraftVersion,
+  takeSessionFailedDraft,
+} from "./draft-restore";
 import { isImageAttachment } from "./files";
 import type { FlushedStreamBatch } from "./stream-buffer";
 import { ct } from "./strings";
@@ -14,6 +21,59 @@ import { ct } from "./strings";
 /** Turn dispatch: send a prompt, fold frame stream batches into messages, drain the follow-up queue. */
 export function createTurnActions(props: ConversationScreenProps, state: ConversationState) {
   const { sessionMeta, messages, contextUsage, running, streamingMessageId, activeStage, draft, thinking, modelChoice, pendingQueue, queueLimitNotice, errorMessage, files, attachments, failedPrompt, rt, normalizeUsage, notifyMetrics } = state;
+  // Bumps on every session/client switch (incl. switching away and back) and on unmount, so a late
+  // failure from a turn the user left is stashed for its session instead of dropped or misapplied.
+  let viewEpoch = 0;
+  let disposed = false;
+  effect(() => {
+    void props.sessionId;
+    void props.client;
+    viewEpoch += 1;
+  });
+  effect(() => () => {
+    disposed = true;
+  });
+
+  const applyStashedFailedDraft = (sid: string, activeClient: ConversationScreenProps["client"]) => {
+    if (disposed || props.sessionId !== sid || props.client !== activeClient) return;
+    const stashed = takeSessionFailedDraft(sid);
+    if (!stashed) return;
+    // A newer local turn is in flight on this session: surface the old failure without killing it.
+    const newerTurnInFlight = rt.lastSentPrompt !== null && running();
+    if (!newerTurnInFlight) {
+      rt.turnGen += 1;
+      rt.pendingConnectStage = false;
+    }
+    batch(() => {
+      if (!newerTurnInFlight) {
+        running.set(false);
+        streamingMessageId.set(null);
+        activeStage.set(null);
+      }
+      errorMessage.set(stashed.errorMessage);
+      restoreDraftSafely(draft, stashed.text);
+      if (stashed.attachments?.length) attachments.set(stashed.attachments);
+      if (stashed.blocked) files.blocked.set(true);
+      if (stashed.retryable !== false) {
+        const retryText = stashed.retryText ?? stashed.text;
+        if (retryText || stashed.attachments?.length || stashed.commentRefs?.length) {
+          failedPrompt.set({
+            text: retryText,
+            attachments: stashed.attachments ?? [],
+            commentRefs: stashed.commentRefs,
+          });
+        }
+      }
+    });
+  };
+
+  effect(() => {
+    const sid = props.sessionId;
+    const activeClient = props.client;
+    sessionFailedDraftVersion();
+    if (!sid || !peekSessionFailedDraft(sid)) return;
+    queueMicrotask(() => applyStashedFailedDraft(sid, activeClient));
+  });
 
   const mergeDeliverables = (
     prev?: readonly DeliveredArtifact[],
@@ -163,6 +223,9 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
     const targetSessionId = props.sessionId;
     const targetClient = props.client;
     const myTurnGen = ++rt.turnGen;
+    const myEpoch = viewEpoch;
+    const leftTargetView = () =>
+      disposed || viewEpoch !== myEpoch || props.sessionId !== targetSessionId || props.client !== targetClient;
 
     const hasImage = attached.some((a) => isImageAttachment(a));
     const baseText =
@@ -185,6 +248,19 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
       ? ct("conv.stageStartingAntigravity")
       : ct("conv.stageConnectingModel");
     const localUserMsgId = `local-u-${Date.now()}-${rt.queueSeq++}`;
+    const stashForTarget = (code: string | undefined, detail: string) => {
+      if (props.client !== targetClient || code === "SESSION_READ_ONLY") return;
+      if (!text && attached.length === 0 && !refs) return;
+      recordSessionFailedDraft(targetSessionId, {
+        text,
+        retryText: baseText,
+        errorMessage: detail,
+        attachments: attached,
+        commentRefs: refs,
+        retryable: code !== "ATTACHMENT_UNREADABLE" && code !== "VISION_UNSUPPORTED",
+        blocked: code === "ATTACHMENT_UNREADABLE",
+      });
+    };
 
     batch(() => {
       errorMessage.set(null);
@@ -208,7 +284,12 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
       if (paths.length) {
         if (targetClient.workspace.validateAttachments) {
           await targetClient.workspace.validateAttachments(paths);
-          if (rt.turnGen !== myTurnGen || props.sessionId !== targetSessionId) return;
+          if (leftTargetView()) {
+            // Switched away / unmounted mid-validation: never drop the prompt silently.
+            stashForTarget(undefined, actionError(null, "消息未发送，请重试。", "Message not sent. Try again."));
+            return;
+          }
+          if (rt.turnGen !== myTurnGen) return;
         }
       }
       const { messageId } = await targetClient.sessions.send(
@@ -265,14 +346,17 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
         streamingMessageId.set(messageId);
       });
     } catch (err) {
-      if (
-        props.sessionId !== targetSessionId ||
-        props.client !== targetClient ||
-        rt.turnGen !== myTurnGen
-      ) {
+      const code = (err as { code?: string })?.code;
+      const detail = actionError(err, "消息未发送，请重试。", "Message not sent. Try again.");
+      if (leftTargetView()) {
+        // Late failure for a session the user left (even if they came back): stash it for that
+        // session only; the stash effect re-applies it when (or if already) viewing it.
+        stashForTarget(code, detail);
         return;
       }
-      const detail = actionError(err, "消息未发送，请重试。", "Message not sent. Try again.");
+      if (rt.turnGen !== myTurnGen) {
+        return;
+      }
       rt.pendingConnectStage = false;
       batch(() => {
         messages.set(messages().filter((m) => m.id !== localUserMsgId));
@@ -280,20 +364,22 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
         streamingMessageId.set(null);
         activeStage.set(null);
         errorMessage.set(detail);
-        const code = (err as { code?: string })?.code;
         files.recovery.set(code === "WORKSPACE_UNAVAILABLE");
         if (code === "ATTACHMENT_UNREADABLE") {
           rt.lastSentPrompt = null;
-          draft.set(text);
+          restoreDraftSafely(draft, text);
           attachments.set(attached);
           files.blocked.set(true);
         } else if (code === "VISION_UNSUPPORTED") {
           rt.lastSentPrompt = null;
-          draft.set(text);
+          restoreDraftSafely(draft, text);
           attachments.set(attached);
         } else if (code === "SESSION_READ_ONLY") {
           rt.lastSentPrompt = null;
-        } else failedPrompt.set({ text: baseText, attachments: attached, commentRefs: refs });
+        } else {
+          restoreDraftSafely(draft, text);
+          failedPrompt.set({ text: baseText, attachments: attached, commentRefs: refs });
+        }
       });
     }
   };

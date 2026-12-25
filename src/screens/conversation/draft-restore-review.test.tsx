@@ -1,0 +1,199 @@
+import { describe, expect, test } from "nsh/test";
+import { signal } from "nsh";
+import { createMockFixtureDriver } from "../../../tests/mocks";
+import type { DroneAppState } from "../../app/app-helpers";
+import type { AppClientSync } from "../../app/use-app-client-sync";
+import { bindOptimisticSessionActions } from "../../app/optimistic-session";
+import type { DroneClient, SessionSummary, SubagentHandoffSnapshot } from "../../client";
+import { createConversationState, type ConversationState } from "./conversation-state";
+import { createQueueActions } from "./conversation-queue-actions";
+import { createTurnActions } from "./conversation-turn-actions";
+import { clearSessionFailedDraft, consumeRestoredDraft, peekSessionFailedDraft, restoreDraftSafely } from "./draft-restore";
+import { createSubagentChildController } from "./SubagentChildView";
+
+// I631-W4B Opus review: counterexamples confirmed against 506d3b9 and fixed in place.
+const flush = () => new Promise((r) => setTimeout(r, 10));
+
+function makeDeferred<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+function makeClient(overrides: Partial<DroneClient["sessions"]>, workspace?: Partial<DroneClient["workspace"]>): DroneClient {
+  const base = createMockFixtureDriver();
+  return {
+    ...base,
+    sessions: { ...base.sessions, ...overrides },
+    workspace: { ...base.workspace, ...workspace },
+  };
+}
+
+/** Mirrors what `useConversationSession` does on every session switch. */
+function switchTo(sid: { set(v: string): void }, state: ConversationState, next: string) {
+  sid.set(next);
+  state.rt.turnGen += 1;
+  state.rt.lastSentPrompt = null;
+}
+
+describe("I631 W4-B review: draft restore counterexamples", () => {
+  test("repeated failures never stack duplicate copies; no substring false positives", () => {
+    const draft = signal("failed prompt\n\nnew typing");
+    expect(restoreDraftSafely(draft, "failed prompt")).toBe(false);
+    expect(draft()).toBe("failed prompt\n\nnew typing");
+    draft.set("look okay");
+    expect(restoreDraftSafely(draft, "ok")).toBe(true);
+    expect(draft()).toBe("ok\n\nlook okay");
+    consumeRestoredDraft(draft, "ok");
+    expect(draft()).toBe("look okay");
+  });
+
+  test("late failure after switching away AND back is restored, not silently dropped", async () => {
+    clearSessionFailedDraft();
+    const deferred = makeDeferred<{ messageId: string }>();
+    const sid = signal("sess-A");
+    const props = { get sessionId() { return sid(); }, client: makeClient({ send: () => deferred.promise }), active: true };
+    const state = createConversationState(props);
+    const turn = createTurnActions(props, state);
+
+    const pending = turn.dispatchPrompt("prompt for A", []);
+    switchTo(sid, state, "sess-B");
+    switchTo(sid, state, "sess-A");
+    deferred.reject(new Error("timeout"));
+    await pending;
+    await flush();
+
+    expect(state.draft()).toBe("prompt for A");
+    expect(state.errorMessage()).not.toBeNull();
+    expect(state.failedPrompt()?.text).toBe("prompt for A");
+    expect(peekSessionFailedDraft("sess-A")).toBeNull();
+  });
+
+  test("a stale stashed failure does not kill a newer in-flight turn on the same session", async () => {
+    clearSessionFailedDraft();
+    const first = makeDeferred<{ messageId: string }>();
+    const second = makeDeferred<{ messageId: string }>();
+    let n = 0;
+    const sid = signal("sess-C");
+    const props = { get sessionId() { return sid(); }, client: makeClient({ send: () => (n++ === 0 ? first.promise : second.promise) }), active: true };
+    const state = createConversationState(props);
+    const turn = createTurnActions(props, state);
+
+    const p1 = turn.dispatchPrompt("old prompt", []);
+    switchTo(sid, state, "sess-D");
+    switchTo(sid, state, "sess-C");
+    const p2 = turn.dispatchPrompt("new prompt", []);
+    first.reject(new Error("old failed"));
+    await p1;
+    await flush();
+    expect(state.draft()).toBe("old prompt");
+    expect(state.running()).toBe(true);
+
+    second.resolve({ messageId: "m-new" });
+    await p2;
+    expect(state.streamingMessageId()).toBe("m-new");
+  });
+
+  test("switching away during attachment validation stashes the prompt instead of losing it", async () => {
+    clearSessionFailedDraft();
+    const validating = makeDeferred<void>();
+    let sent = 0;
+    const sid = signal("sess-E");
+    const client = makeClient({ send: async () => { sent += 1; return { messageId: "m" }; } }, { validateAttachments: () => validating.promise });
+    const props = { get sessionId() { return sid(); }, client, active: true };
+    const state = createConversationState(props);
+    const turn = createTurnActions(props, state);
+
+    const att = [{ id: "a1", name: "data.csv", path: "/tmp/data.csv", kind: "file" as const }];
+    const pending = turn.dispatchPrompt("summarize data", att);
+    switchTo(sid, state, "sess-F");
+    validating.resolve();
+    await pending;
+
+    expect(sent).toBe(0);
+    expect(peekSessionFailedDraft("sess-E")?.text).toBe("summarize data");
+    expect(peekSessionFailedDraft("sess-E")?.attachments?.length).toBe(1);
+  });
+
+  test("1-click retry consumes the restored draft so success leaves no duplicate", async () => {
+    clearSessionFailedDraft();
+    let fail = true;
+    const props = {
+      sessionId: "sess-R",
+      client: makeClient({ send: async () => { if (fail) throw new Error("net"); return { messageId: "m-r" }; } }),
+      active: true,
+    };
+    const state = createConversationState(props);
+    const turn = createTurnActions(props, state);
+    const actions = createQueueActions(props, state, turn);
+
+    await turn.dispatchPrompt("hello", []);
+    expect(state.draft()).toBe("hello");
+    expect(state.failedPrompt()?.text).toBe("hello");
+
+    fail = false;
+    actions.handleRetry();
+    await flush();
+    expect(state.draft()).toBe("");
+    expect(state.failedPrompt()).toBeNull();
+  });
+
+  test("subagent send failing after the child view unmounts is stashed and restored on reopen", async () => {
+    clearSessionFailedDraft();
+    const deferred = makeDeferred<{ messageId: string }>();
+    const client = makeClient({ sendToChild: () => deferred.promise });
+    const child: SubagentHandoffSnapshot = {
+      childSessionId: "child-x", botId: "ant", title: "Scan", status: "completed", summary: "", stepCount: 1, childMessages: [],
+    };
+    const base = { parentSessionId: "parent-1", client, handoff: child, onBack: () => {} };
+    const first = createSubagentChildController(base);
+    first.draft.set("check this");
+    const p = first.handleSend();
+    first.dispose();
+    const reopened = createSubagentChildController(base);
+    deferred.reject(new Error("child disconnected"));
+    await p;
+
+    expect(reopened.draft()).toBe("check this");
+    expect(reopened.errorText()).not.toBeNull();
+    expect(peekSessionFailedDraft("child-x")).toBeNull();
+  });
+
+  test("background home dispatch: a synchronous send throw is surfaced, not swallowed", async () => {
+    clearSessionFailedDraft();
+    const created: SessionSummary = {
+      id: "real-bg-1", title: "BG", cwd: "/tmp/proj", botId: "bee", updatedAt: Date.now(), messageCount: 0, running: false,
+    };
+    const client = makeClient({
+      create: async () => created,
+      send: (() => { throw Object.assign(new Error("sync boom"), { code: "BUSY" }); }) as DroneClient["sessions"]["send"],
+    });
+    const sessions = signal<readonly SessionSummary[]>([]);
+    const appState = {
+      client: signal(client), activeBot: signal("bee" as const), activeCwd: signal("/tmp/proj"),
+      defaultCwd: signal("/tmp/proj"), activeSessionId: signal<string | null>(null),
+      focusedSessionId: signal<string | null>(null), route: signal("home" as const), sessions,
+      leavingBlocked: () => false, selectedModelId: signal(""), stageSummary: signal(undefined),
+      todos: signal([]), contextUsage: signal({ usedTokens: 0, maxTokens: 1000, ratio: 0 }),
+      models: signal([]), inspectorOpen: signal(false),
+    } as unknown as DroneAppState;
+    const sync = {
+      resetStreamContextFlag: () => {}, refreshWorkspaceFiles: async () => {},
+      createEmptyContextUsage: () => ({ usedTokens: 0, maxTokens: 1000, ratio: 0 }),
+    } as unknown as AppClientSync;
+    let notified = "";
+    const opt = bindOptimisticSessionActions(appState, sync, {
+      onSetFirstTurn: () => {}, onFallbackHome: () => {},
+      onInitialPromptFailed: (_s, _p, msg) => { notified = msg; },
+    });
+    await opt.createNewSession({
+      background: true, cwd: "/tmp/proj",
+      home: { text: "background question", attachments: [] } as never,
+    });
+
+    expect(notified.length).toBeGreaterThan(0);
+    expect(sessions().find((s) => s.id === "real-bg-1")?.running).toBe(false);
+    expect(peekSessionFailedDraft("real-bg-1")?.text).toBe("background question");
+  });
+});

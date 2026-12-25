@@ -3,14 +3,10 @@ import { handoffStatusLabel, handoffStatusTone, resolveInsect } from "./handoff"
 import { BotAvatar } from "../home/BotSelect";
 import {childEvent} from "./turn";
 import { actionError } from "../../i18n/feedback";
-import { batch, effect, Scroll, signal, Text, View } from "nsh";
+import { batch, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { ConversationComposer } from "./ConversationComposer";
 import { MarkdownBody } from "./MarkdownBody";
-import type {
-  ChatMessage,
-  DroneClient,
-  SubagentHandoffSnapshot,
-} from "../../client";
+import type { ChatMessage, DroneClient, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
 import {
@@ -21,6 +17,7 @@ import {
   TYPOGRAPHY,
 } from "../../theme";
 import { ct } from "./strings";
+import { recordSessionFailedDraft, restoreDraftSafely, sessionFailedDraftVersion, takeSessionFailedDraft } from "./draft-restore";
 
 export interface SubagentChildViewProps {
   readonly parentSessionId: string;
@@ -36,20 +33,37 @@ export interface SubagentChildViewProps {
  * Supports inspecting the child bot's message history and directly interjecting/following up
  * via `client.sessions.sendToChild(childSessionId, text)`.
  */
-export function SubagentChildView(props: SubagentChildViewProps) {
+export function createSubagentChildController(props: SubagentChildViewProps) {
   const snapshot = signal<SubagentHandoffSnapshot>(props.handoff);
   const draft = signal("");
   const sending = signal(false);
   const errorText = signal<string | null>(null);
+  let sendGen = 0;
+  let lastContextKey = "";
+  let disposed = false;
+  const dispose = () => { disposed = true; };
+  effect(() => dispose);
 
   effect(() => {
     const incoming = props.handoff;
     const activeClient = props.client;
+    const contextKey = `${props.parentSessionId}\0${incoming.childSessionId}`;
+    const switched = lastContextKey !== "" && lastContextKey !== contextKey;
+    lastContextKey = contextKey;
     let cancelled = false;
 
-    batch(() => {
-      snapshot.set(incoming);
-      errorText.set(null);
+    if (switched) sendGen += 1;
+    const stashed = takeSessionFailedDraft(incoming.childSessionId);
+    untracked(() => {
+      batch(() => {
+        snapshot.set(incoming);
+        if (switched) {
+          sending.set(false);
+          draft.set("");
+        }
+        errorText.set(stashed ? stashed.errorMessage : null);
+        if (stashed) restoreDraftSafely(draft, stashed.text);
+      });
     });
 
     let changed=false;
@@ -77,9 +91,7 @@ export function SubagentChildView(props: SubagentChildViewProps) {
           snapshot.set({ ...incoming, ...fresh, readOnly: incoming.readOnly || fresh.readOnly, status:incoming.status });
         }
       })
-      .catch(() => {
-        // Keep initial snapshot if live refresh fails.
-      });
+      .catch(() => {}); // Keep initial snapshot if live refresh fails.
 
     return () => {
       cancelled = true;
@@ -88,13 +100,27 @@ export function SubagentChildView(props: SubagentChildViewProps) {
   });
 
   const current = () => snapshot();
-  const insect = () => resolveInsect(current().botId);
-  const botLabel = () => (language() === "en" ? insect().labelEn : insect().labelZh);
 
+  // A failure stashed after this view (re)mounted, e.g. by a controller disposed mid-send.
+  effect(() => {
+    sessionFailedDraftVersion();
+    if (!disposed) untracked(() => {
+      const stashed = takeSessionFailedDraft(current().childSessionId);
+      if (stashed) batch(() => { restoreDraftSafely(draft, stashed.text); errorText.set(stashed.errorMessage); });
+    });
+  });
   const handleSend = async () => {
     const text = draft().trim();
     if (!text || sending() || current().readOnly) return;
-    const childId = current().childSessionId;
+    const targetChildId = current().childSessionId;
+    const targetParentId = props.parentSessionId;
+    const targetClient = props.client;
+    const mySendGen = ++sendGen;
+    const isSameContext = () =>
+      !disposed &&
+      props.client === targetClient &&
+      props.parentSessionId === targetParentId &&
+      current().childSessionId === targetChildId;
 
     batch(() => {
       sending.set(true);
@@ -103,10 +129,11 @@ export function SubagentChildView(props: SubagentChildViewProps) {
     });
 
     try {
-      await props.client.sessions.sendToChild(childId, text, props.parentSessionId);
+      await targetClient.sessions.sendToChild(targetChildId, text, targetParentId);
+      if (!isSameContext()) return;
       const previous = current();
-      const refreshed = await props.client.sessions.getChild(childId).catch(() => null);
-      if (current() !== previous) return;
+      const refreshed = await targetClient.sessions.getChild(targetChildId).catch(() => null);
+      if (!isSameContext() || current() !== previous) return;
       if (refreshed && refreshed.childMessages.length > previous.childMessages.length) {
         snapshot.set({ ...previous, ...refreshed });
       } else {
@@ -122,14 +149,27 @@ export function SubagentChildView(props: SubagentChildViewProps) {
         });
       }
     } catch (err) {
-      batch(() => {
-        draft.set(text);
-        errorText.set(actionError(err, "未能发送补充内容，请重试。", "Could not send the follow-up. Try again."));
-      });
+      const detail = actionError(err, "未能发送补充内容，请重试。", "Could not send the follow-up. Try again.");
+      if (isSameContext()) {
+        batch(() => {
+          restoreDraftSafely(draft, text);
+          errorText.set(detail);
+        });
+      } else if (props.client === targetClient) {
+        recordSessionFailedDraft(targetChildId, { text, errorMessage: detail });
+      }
     } finally {
-      sending.set(false);
+      if (sendGen === mySendGen) sending.set(false);
     }
   };
+
+  return { snapshot, draft, sending, errorText, current, handleSend, dispose };
+}
+
+export function SubagentChildView(props: SubagentChildViewProps) {
+  const { draft, sending, errorText, current, handleSend } = createSubagentChildController(props);
+  const insect = () => resolveInsect(current().botId);
+  const botLabel = () => (language() === "en" ? insect().labelEn : insect().labelZh);
 
   return (
     <View

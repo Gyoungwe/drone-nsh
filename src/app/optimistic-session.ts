@@ -1,6 +1,8 @@
 import { batch, signal } from "nsh";
 import type { ChatMessage, SessionSummary } from "../client/types";
 import { language } from "../i18n";
+import { actionError } from "../i18n/feedback";
+import { recordSessionFailedDraft } from "../screens/conversation/draft-restore";
 import type { ResearchComposerSubmitPayload } from "../screens/home";
 import {
   clearNewSessionComposerFocus,
@@ -47,23 +49,10 @@ export function isOptimisticSessionId(sessionId: string | null | undefined): boo
 export function buildOptimisticMessages(entry: OptimisticSessionEntry): readonly ChatMessage[] {
   const text = entry.promptText?.trim();
   if (!text) return [];
-  return [
-    {
-      id: `${entry.pendingCreateId}-user-0`,
-      role: "user",
-      content: text,
-      createdAt: entry.createdAt,
-    },
-  ];
+  return [{ id: `${entry.pendingCreateId}-user-0`, role: "user", content: text, createdAt: entry.createdAt }];
 }
 
-/**
- * Reactive state machine for 0ms optimistic session creation (Perf P4-FE):
- * - `begin()`: allocates `pendingCreateId` and a temporary `SessionSummary` immediately.
- * - `resolve()`: removes pending entry once backend `sessions.create` returns the real `sessionId`.
- * - `fail()`: keeps the entry in `"error"` state with user draft/prompt intact for 1-click retry.
- * - `dismiss()`: removes a cancelled/discarded pending entry.
- */
+/** Reactive state machine for 0ms optimistic session creation (`begin`, `resolve`, `fail`, `retry`, `dismiss`). */
 let globalOptimisticSeq = 0;
 
 export function createOptimisticSessionStore() {
@@ -122,11 +111,7 @@ export function createOptimisticSessionStore() {
   const fail = (pendingCreateId: string, errorMessage: string): OptimisticSessionEntry | null => {
     const cur = entries().get(pendingCreateId);
     if (!cur) return null;
-    const updated: OptimisticSessionEntry = {
-      ...cur,
-      status: "error",
-      errorMessage,
-    };
+    const updated: OptimisticSessionEntry = { ...cur, status: "error", errorMessage };
     const next = new Map(entries());
     next.set(pendingCreateId, updated);
     entries.set(next);
@@ -136,11 +121,7 @@ export function createOptimisticSessionStore() {
   const retry = (pendingCreateId: string): OptimisticSessionEntry | null => {
     const cur = entries().get(pendingCreateId);
     if (!cur || cur.status !== "error") return null;
-    const updated: OptimisticSessionEntry = {
-      ...cur,
-      status: "initializing",
-      errorMessage: undefined,
-    };
+    const updated: OptimisticSessionEntry = { ...cur, status: "initializing", errorMessage: undefined };
     const next = new Map(entries());
     next.set(pendingCreateId, updated);
     entries.set(next);
@@ -172,7 +153,8 @@ export interface OptimisticSessionDispatchContext {
     modelRef?: string;
     thinkingLevel?: string;
   }) => Promise<SessionSummary>;
-  readonly sendInitialPrompt: (sessionId: string, prompt: string) => void;
+  readonly sendInitialPrompt: (sessionId: string, prompt: string) => void | Promise<unknown>;
+  readonly onInitialPromptFailed?: (sessionId: string, prompt: string, errorMessage: string, error?: unknown) => void;
   readonly onResolved: (pendingCreateId: string, created: SessionSummary, options?: OptimisticCreateOptions) => void;
   readonly onFailed: (pendingCreateId: string, message: string) => void;
   readonly onStaleClientCleanup?: (pendingCreateId: string) => void;
@@ -205,7 +187,14 @@ export async function executeOptimisticSessionCreate(
     if (!resolvedEntry) return created;
     ctx.onResolved(pendingCreateId, created, options);
     if (options?.initialPrompt) {
-      ctx.sendInitialPrompt(created.id, options.initialPrompt);
+      try {
+        await ctx.sendInitialPrompt(created.id, options.initialPrompt);
+      } catch (err) {
+        if (ctx.isCurrentClient()) {
+          const msg = err instanceof Error && err.message ? err.message : ctx.fallbackError;
+          ctx.onInitialPromptFailed?.(created.id, options.initialPrompt, msg, err);
+        }
+      }
     }
     return created;
   } catch (err) {
@@ -231,10 +220,19 @@ export function bindOptimisticSessionActions(
     readonly onRevealNewSession?: (pendingCreateId: string) => void;
     readonly isStageActiveForPending?: () => boolean;
     readonly onSilentReplaceSessionId?: (pendingCreateId: string, createdId: string | null) => void;
+    readonly onInitialPromptFailed?: (sessionId: string, prompt: string, errorMessage: string) => void;
     readonly onFallbackHome: () => void;
   },
 ) {
   const store = createOptimisticSessionStore();
+
+  const handleInitialPromptFailed = (sid: string, prompt: string, err: unknown, clientRef: ReturnType<typeof state.client>) => {
+    if (state.client() !== clientRef) return;
+    const detail = actionError(err, "首条消息发送失败，已恢复到输入框，请重试。", "Failed to send the initial message. Restored to composer—please retry.");
+    state.sessions.update((list) => list.map((s) => (s.id === sid ? { ...s, running: false } : s)));
+    recordSessionFailedDraft(sid, { text: prompt, errorMessage: detail });
+    deps.onInitialPromptFailed?.(sid, prompt, detail);
+  };
 
   const isActivelyViewingPending = (pid: string): boolean => {
     if (state.activeSessionId() !== pid) return false;
@@ -265,7 +263,8 @@ export function bindOptimisticSessionActions(
       store,
       isCurrentClient: () => state.client() === cur,
       createRemote: (input) => cur.sessions.create(input),
-      sendInitialPrompt: (sid, text) => { void cur.sessions.send(sid, text).catch(() => {}); },
+      sendInitialPrompt: (sid, text) => cur.sessions.send(sid, text),
+      onInitialPromptFailed: (sid, text, _msg, err) => handleInitialPromptFailed(sid, text, err, cur),
       fallbackError: language() === "zh" ? "创建会话失败，请重试。" : "Failed to initialize session. Please retry.",
       onResolved: (pid, created, opts) => {
         unregisterOptimisticDismiss(pid);
@@ -299,10 +298,15 @@ export function bindOptimisticSessionActions(
           }
         });
         if (dispatchBgHomeText) {
-          void cur.sessions.send(created.id, dispatchBgHomeText, [], {
-            thinkingLevel: opts?.home?.thinkingLevel,
-            modelRef: opts?.home?.modelId || undefined,
-          }).catch(() => {});
+          const failBg = (err: unknown) => handleInitialPromptFailed(created.id, dispatchBgHomeText, err, cur);
+          try {
+            void cur.sessions.send(created.id, dispatchBgHomeText, [], {
+              thinkingLevel: opts?.home?.thinkingLevel,
+              modelRef: opts?.home?.modelId || undefined,
+            }).catch(failBg);
+          } catch (err) {
+            failBg(err); // a synchronous throw must not escape into the resolved-entry catch and vanish
+          }
         }
         if (viewing && cwd) void sync.refreshWorkspaceFiles(cwd, cur);
       },
@@ -383,10 +387,5 @@ export function bindOptimisticSessionActions(
     void runCreate(pid, entry.retryOptions);
   };
 
-  return {
-    createNewSession,
-    optimisticEntry: store.get,
-    retryOptimisticSession,
-    dismissOptimisticSession,
-  };
+  return { createNewSession, optimisticEntry: store.get, retryOptimisticSession, dismissOptimisticSession };
 }
