@@ -19,6 +19,11 @@ import {
   pickPreferredPlanForScope,
 } from "./swarm-project-scope";
 
+const DEFAULT_REFRESH_THROTTLE_MS = 400;
+const MISSING_PLAN_REFRESH_DEBOUNCE_MS = 60;
+const MAX_MISSING_KEY_REFRESHES = 2;
+const MISSING_KEY_RETRY_INTERVAL_MS = 1500;
+
 export interface ResearchPlanSyncOptions {
   readonly getClient: () => DroneClient;
   readonly getProjectDir: () => string | undefined;
@@ -27,6 +32,10 @@ export interface ResearchPlanSyncOptions {
   readonly getActive?: () => boolean;
   readonly getStrictSessionScope?: () => boolean;
   readonly onReset?: () => void;
+  /** Minimum interval between throttled mount/session refreshes (defaults to 400ms). */
+  readonly refreshThrottleMs?: number;
+  /** Debounce delay before refreshing on newly detected missing linked planIds (defaults to 60ms). */
+  readonly missingRefreshDebounceMs?: number;
 }
 
 type PlanStore = ReturnType<typeof createPlanStore>;
@@ -43,6 +52,7 @@ function createPlanStore(client: DroneClient, rawProjectDir: string, normalizedD
   let reconnect = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let retryDelay = 2000;
+  let lastRefreshAt = 0;
 
   const refresh = async () => {
     clearTimeout(retry);
@@ -57,6 +67,7 @@ function createPlanStore(client: DroneClient, rawProjectDir: string, normalizedD
       return;
     }
 
+    lastRefreshAt = Date.now();
     loading.set(true);
     loadError.set(null);
     try {
@@ -92,8 +103,17 @@ function createPlanStore(client: DroneClient, rawProjectDir: string, normalizedD
       retry = setTimeout(refresh, retryDelay);
       retryDelay = Math.min(30000, retryDelay * 2);
     } finally {
-      if (request === epoch) loading.set(false);
+      if (request === epoch) {
+        lastRefreshAt = Date.now();
+        loading.set(false);
+      }
     }
+  };
+
+  const requestThrottledRefresh = (minIntervalMs = DEFAULT_REFRESH_THROTTLE_MS) => {
+    if (!normalizedDir || untracked(loading)) return;
+    if (minIntervalMs > 0 && Date.now() - lastRefreshAt < minIntervalMs) return;
+    void refresh();
   };
 
   const unsubscribe = client.events.subscribe((event) => {
@@ -132,15 +152,28 @@ function createPlanStore(client: DroneClient, rawProjectDir: string, normalizedD
     unsubscribe();
   }
 
-  return { plans, loading, loadError, focused, sessionGetters, refresh, dispose };
+  return { plans, loading, loadError, focused, sessionGetters, refresh, requestThrottledRefresh, dispose };
 }
 
 export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
   const store = signal<PlanStore | null>(null);
   const selectedPlanId = signal<string | null>(null);
+  const throttleMs = opts.refreshThrottleMs ?? DEFAULT_REFRESH_THROTTLE_MS;
+  const missingDebounceMs = opts.missingRefreshDebounceMs ?? MISSING_PLAN_REFRESH_DEBOUNCE_MS;
+  const missingAttempts = new Map<string, { count: number; lastAt: number }>();
+  let missingTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const clearMissingTimer = () => {
+    if (missingTimer !== undefined) {
+      clearTimeout(missingTimer);
+      missingTimer = undefined;
+    }
+  };
 
   effect(() => {
     if (opts.getActive?.() === false) {
+      clearMissingTimer();
+      missingAttempts.clear();
       store.set(null);
       return;
     }
@@ -156,6 +189,8 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
     const getSid = () => opts.getSessionId?.();
     shared.focused.add(focus);
     shared.sessionGetters.add(getSid);
+    clearMissingTimer();
+    missingAttempts.clear();
     batch(() => {
       selectedPlanId.set(initial);
       store.set(shared);
@@ -169,8 +204,11 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
         !untracked(shared.plans).some((plan) => plan.planId === initial))
     ) {
       void shared.refresh();
+    } else if (normDir) {
+      shared.requestThrottledRefresh(throttleMs);
     }
     return () => {
+      clearMissingTimer();
       shared.focused.delete(focus);
       shared.sessionGetters.delete(getSid);
       if (!shared.focused.size) {
@@ -188,15 +226,86 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
   };
 
   let lastSessionId = opts.getSessionId?.()?.trim() ?? "";
+  let prevActivitySessionId = lastSessionId;
+  let prevHasSwarmActivity = false;
+
   effect(() => {
     const sid = opts.getSessionId?.()?.trim() ?? "";
     if (sid !== lastSessionId) {
       lastSessionId = sid;
+      clearMissingTimer();
+      missingAttempts.clear();
       batch(() => {
         selectedPlanId.set(opts.getInitialPlanId?.() ?? null);
         opts.onReset?.();
       });
+      const shared = untracked(store);
+      if (sid && shared) {
+        shared.requestThrottledRefresh(throttleMs);
+      }
     }
+  });
+
+  // Trigger a debounced, bounded refresh when the current session references a linked planId
+  // not yet present in `plans()`, or when Swarm activity transitions false -> true in-session.
+  effect(() => {
+    const shared = store();
+    const sid = opts.getSessionId?.()?.trim() ?? "";
+    if (!shared || !sid) {
+      clearMissingTimer();
+      prevActivitySessionId = sid;
+      prevHasSwarmActivity = false;
+      return;
+    }
+
+    const available = plans();
+    const linked = resolveSessionPlanLinkage(sid, available, opts.getClient(), opts.getProjectDir());
+    const isLoading = shared.loading();
+
+    const sameSession = prevActivitySessionId === sid;
+    const swarmJustActivated = sameSession && !prevHasSwarmActivity && linked.hasSwarmActivity;
+    prevActivitySessionId = sid;
+    prevHasSwarmActivity = linked.hasSwarmActivity;
+
+    const missingIds = linked.planIds.filter((id) => !available.some((plan) => plan.planId === id));
+    const shouldRefreshForMissing = missingIds.length > 0;
+    const shouldRefreshForActivity =
+      swarmJustActivated &&
+      linked.planIds.length === 0 &&
+      !available.some((plan) => plan.sessionId?.trim() === sid);
+
+    if (!shouldRefreshForMissing && !shouldRefreshForActivity) {
+      clearMissingTimer();
+      return;
+    }
+    if (isLoading) return;
+
+    const key = shouldRefreshForMissing
+      ? `missing:${sid}:${[...missingIds].sort().join(",")}`
+      : `activity:${sid}`;
+    const prev = missingAttempts.get(key);
+    const maxAttempts = shouldRefreshForMissing ? MAX_MISSING_KEY_REFRESHES : 1;
+    if (prev && prev.count >= maxAttempts) return;
+
+    const now = Date.now();
+    const waitMs =
+      prev && prev.count > 0
+        ? Math.max(missingDebounceMs, MISSING_KEY_RETRY_INTERVAL_MS - (now - prev.lastAt))
+        : missingDebounceMs;
+
+    clearMissingTimer();
+    missingTimer = setTimeout(() => {
+      missingTimer = undefined;
+      if (untracked(store) !== shared) return;
+      if ((untracked(() => opts.getSessionId?.()?.trim()) ?? "") !== sid) return;
+      if (untracked(shared.loading)) return;
+      const current = missingAttempts.get(key);
+      if (current && current.count >= maxAttempts) return;
+      missingAttempts.set(key, { count: (current?.count ?? 0) + 1, lastAt: Date.now() });
+      void shared.refresh();
+    }, Math.max(0, waitMs));
+
+    return clearMissingTimer;
   });
 
   const resolvePreferred = (
@@ -212,6 +321,7 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
       strictSessionScope: opts.getStrictSessionScope?.(),
       sessionLinkedPlanIds: linked.planIds,
       sessionHasSwarmActivity: linked.hasSwarmActivity,
+      sessionStartedAtMs: linked.sessionStartedAtMs,
     });
   };
 
