@@ -2,6 +2,7 @@ import { effect, signal, Text, View, type JSX, type ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 import { CountBadge } from "./Indicators";
+import { UiIcon } from "./UiIcon";
 
 export interface NarrowSwitcherBarProps {
   readonly testID?: string;
@@ -119,9 +120,12 @@ export function NarrowSwitcherBar(props: NarrowSwitcherBarProps) {
             <If when={props.count !== undefined}>
               <CountBadge count={props.count!} />
             </If>
-            <Text style={{ fontSize: 10, color: palette().inkSubtle }}>
-              {isOpen() ? "▴" : "▾"}
-            </Text>
+            <UiIcon
+              name={isOpen() ? "chevron-up" : "chevron-down"}
+              size={12}
+              color={palette().inkSubtle}
+              strokeWidth={1.8}
+            />
           </View>
         </Button>
 

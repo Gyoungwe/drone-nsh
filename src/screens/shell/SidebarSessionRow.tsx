@@ -1,9 +1,8 @@
 import { signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import { isPendingCreateSessionId, readRunStartedAt } from "../../app/session-running-state";
 import type { SessionSummary } from "../../client/types";
 import { language } from "../../i18n";
-import { CloseButton, TREE_PITCH, ContextMenu, UiIcon, type ContextMenuItemSpec } from "../../primitives";
+import { CloseButton, TREE_PITCH, ContextMenu, PressableRow, UiIcon, type ContextMenuItemSpec } from "../../primitives";
 import { pathTail } from "../../text";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { RunningElapsed } from "./RunningElapsed";
@@ -118,9 +117,12 @@ export function SidebarSessionRow(props: SidebarSessionRowProps) {
       }}
       hoverStyle={{ backgroundColor: palette().surfaceHover }}
     >
-      <Button
+      <PressableRow
         testID={`sidebar-session-open-${props.session.id}`}
         selected={props.selected}
+        disablePressOffset
+        hoverBackground="transparent"
+        activeBackground="transparent"
         onPress={() => props.onSelect(props.session.id)}
         style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7, minWidth: 0 }}
       >
@@ -169,7 +171,7 @@ export function SidebarSessionRow(props: SidebarSessionRowProps) {
             </Text>
           </If>
         </View>
-      </Button>
+      </PressableRow>
 
       <View
         style={{

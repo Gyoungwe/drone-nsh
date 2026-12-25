@@ -16,10 +16,11 @@
  *    - `<Collapsible` in `src/screens/` === 0
  *    - Non-primitive `<Input` must use `fieldStyle` === 0 violations
  *    - Non-token numeric `borderRadius` literals outside `src/theme/` (except 0, 999, 9999) === 0
- *    - Non-primitive raw `<Button` count <= MAX_RAW_BUTTONS (107)
+ *    - Non-primitive raw `<Button` count <= MAX_RAW_BUTTONS (40)
+ *    - Icon-only `<V2Button>` / `<PressableRow>` / `<Button>` must provide non-empty `accessibilityLabel` (`[a11y-guard]`)
  *    - Half-pixel `fontSize` literals outside `src/theme/`: 0 in new/unlisted files, ratchet-only in baseline
  *    - Sub-11px (`< 11`) `fontSize` literals outside `src/theme/`: 0 in new/unlisted files, ratchet-only in baseline
- *    - Total hardcoded numeric `fontSize` literals outside `src/theme/` <= MAX_HARDCODED_FONT_SIZES (557)
+ *    - Total hardcoded numeric `fontSize` literals outside `src/theme/` <= MAX_HARDCODED_FONT_SIZES (518)
  *
  * Usage:
  *   node scripts/check-structure.mjs            # verify against baseline
@@ -36,8 +37,8 @@ const ROOT = path.resolve(__dirname, "..");
 const SRC_DIR = path.join(ROOT, "src");
 const BASELINE_PATH = path.join(__dirname, "structure-baseline.json");
 const MAX_NEW_FILE_LINES = 400;
-const MAX_RAW_BUTTONS = 107;
-const MAX_HARDCODED_FONT_SIZES = 557;
+const MAX_RAW_BUTTONS = 40;
+const MAX_HARDCODED_FONT_SIZES = 518;
 
 const BORDER_RADIUS_LITERAL_RE =
   /\bborder(?:TopLeft|TopRight|BottomLeft|BottomRight)?Radius\s*:\s*(\d+(?:\.\d+)?)\b/g;
@@ -173,6 +174,160 @@ function extractInputOpeningTags(codeOnly) {
   return tags;
 }
 
+/** Find the end index (exclusive) of a JSX opening tag starting at `<TagName` in `codeOnly`. */
+function findJsxOpenTagEnd(codeOnly, startAfterTag) {
+  let i = startAfterTag;
+  let braceDepth = 0;
+  while (i < codeOnly.length) {
+    const c = codeOnly[i];
+    if (c === "{") braceDepth++;
+    else if (c === "}") {
+      if (braceDepth > 0) braceDepth--;
+    } else if (braceDepth === 0 && c === ">") {
+      return i + 1;
+    }
+    i++;
+  }
+  return i;
+}
+
+/**
+ * Parse top-level JSX attributes from a `<TagName ...>` opening tag (using `codeOnly` for
+ * brace/structure tracking and `rawOpenTag` from `noComments` for literal values).
+ */
+function parseTopLevelJsxProps(openTag, rawOpenTag, tagName) {
+  const props = new Map();
+  const bodyEnd = openTag.endsWith("/>") ? openTag.length - 2 : openTag.length - 1;
+  let i = 1 + tagName.length;
+  while (i < bodyEnd) {
+    while (i < bodyEnd && /\s/.test(openTag[i])) i++;
+    if (i >= bodyEnd) break;
+    if (openTag[i] === "{") {
+      let depth = 1;
+      i++;
+      while (i < bodyEnd && depth > 0) {
+        if (openTag[i] === "{") depth++;
+        else if (openTag[i] === "}") depth--;
+        i++;
+      }
+      continue;
+    }
+    if (!/[A-Za-z_$]/.test(openTag[i])) {
+      i++;
+      continue;
+    }
+    const nameStart = i;
+    while (i < bodyEnd && /[A-Za-z0-9_$-]/.test(openTag[i])) i++;
+    const name = openTag.slice(nameStart, i);
+    while (i < bodyEnd && /\s/.test(openTag[i])) i++;
+    if (openTag[i] !== "=") {
+      props.set(name, { kind: "boolean", raw: "true" });
+      continue;
+    }
+    i++; // skip '='
+    while (i < bodyEnd && /\s/.test(openTag[i])) i++;
+    if (i >= bodyEnd) break;
+    if (openTag[i] === '"' || openTag[i] === "'") {
+      const quote = openTag[i];
+      const valStart = i;
+      i++;
+      while (i < bodyEnd && openTag[i] !== quote) i++;
+      if (i < bodyEnd) i++;
+      props.set(name, { kind: "string", raw: rawOpenTag.slice(valStart + 1, i - 1) });
+    } else if (openTag[i] === "{") {
+      const valStart = i;
+      let depth = 1;
+      i++;
+      while (i < bodyEnd && depth > 0) {
+        if (openTag[i] === "{") depth++;
+        else if (openTag[i] === "}") depth--;
+        i++;
+      }
+      props.set(name, { kind: "expr", raw: rawOpenTag.slice(valStart + 1, i - 1).trim() });
+    }
+  }
+  return props;
+}
+
+function hasNonEmptyAccessibilityLabel(props) {
+  const attr = props.get("accessibilityLabel");
+  if (!attr) return false;
+  if (attr.kind === "string") return attr.raw.trim().length > 0;
+  if (attr.kind === "expr") {
+    const v = attr.raw;
+    if (!v || v === "undefined" || v === "null" || v === "false") return false;
+    if (/^(?:""|''|``)$/.test(v)) return false;
+    if (/^["'`]\s*["'`]$/.test(v)) return false;
+    return true;
+  }
+  return false;
+}
+
+function isTruthyIconOnlyProp(props) {
+  const attr = props.get("iconOnly");
+  if (!attr) return false;
+  if (attr.kind === "boolean") return true;
+  if (attr.kind === "expr") {
+    return !/^(?:false|undefined|null|0)$/.test(attr.raw);
+  }
+  return true;
+}
+
+/** Extract every `<TagName ...>...</TagName>` (or self-closing) from comment/string-masked `codeOnly`. */
+function extractButtonElements(codeOnly, noComments, tagName) {
+  const results = [];
+  const prefix = `<${tagName}`;
+  const closeTag = `</${tagName}>`;
+  let idx = 0;
+  while ((idx = codeOnly.indexOf(prefix, idx)) !== -1) {
+    const after = codeOnly[idx + prefix.length] ?? "";
+    if (!/[\s/>]/.test(after)) {
+      idx += prefix.length;
+      continue;
+    }
+    const openEnd = findJsxOpenTagEnd(codeOnly, idx + prefix.length);
+    const openTag = codeOnly.slice(idx, openEnd);
+    const rawOpenTag = noComments.slice(idx, openEnd);
+    const selfClosing = openTag.endsWith("/>");
+    let body = "";
+    let rawBody = "";
+    if (!selfClosing) {
+      let depth = 1;
+      let cursor = openEnd;
+      let matchedClose = -1;
+      while (cursor < codeOnly.length && depth > 0) {
+        const nextOpen = codeOnly.indexOf(prefix, cursor);
+        const nextClose = codeOnly.indexOf(closeTag, cursor);
+        if (nextClose === -1) break;
+        if (nextOpen !== -1 && nextOpen < nextClose) {
+          const nextAfter = codeOnly[nextOpen + prefix.length] ?? "";
+          if (/[\s/>]/.test(nextAfter)) {
+            const nestedEnd = findJsxOpenTagEnd(codeOnly, nextOpen + prefix.length);
+            if (!codeOnly.slice(nextOpen, nestedEnd).endsWith("/>")) depth++;
+            cursor = nestedEnd;
+          } else {
+            cursor = nextOpen + prefix.length;
+          }
+        } else {
+          depth--;
+          if (depth === 0) {
+            matchedClose = nextClose;
+            break;
+          }
+          cursor = nextClose + closeTag.length;
+        }
+      }
+      if (matchedClose !== -1) {
+        body = codeOnly.slice(openEnd, matchedClose);
+        rawBody = noComments.slice(openEnd, matchedClose);
+      }
+    }
+    results.push({ openTag, rawOpenTag, selfClosing, body, rawBody });
+    idx = openEnd;
+  }
+  return results;
+}
+
 export function analyzeSourceFile(rel, content) {
   const violations = [];
   const { noComments, codeOnly } = lexSource(content);
@@ -205,6 +360,24 @@ export function analyzeSourceFile(rel, content) {
   }
 
   // Guard 3b: UI design-system zero-regression checks
+  if (!rel.startsWith("src/primitives/")) {
+    for (const tagName of ["V2Button", "PressableRow", "Button"]) {
+      for (const el of extractButtonElements(codeOnly, noComments, tagName)) {
+        const props = parseTopLevelJsxProps(el.openTag, el.rawOpenTag, tagName);
+        if (hasNonEmptyAccessibilityLabel(props)) continue;
+        const isIconOnlyProp = isTruthyIconOnlyProp(props);
+        const hasIconPropOnly = props.has("icon") && (el.selfClosing || el.rawBody.trim().length === 0);
+        const hasIconChild = /<(?:UiIcon|Icon|Svg)\b/.test(el.body);
+        const hasTextChild = /<Text\b/.test(el.body);
+        if (isIconOnlyProp || hasIconPropOnly || (hasIconChild && !hasTextChild)) {
+          violations.push(
+            `[a11y-guard] Icon-only <${tagName}> missing accessibilityLabel in ${rel}`,
+          );
+          break;
+        }
+      }
+    }
+  }
   if (rel !== "src/theme/overlay.ts" && /\bboxShadow\b/.test(codeOnly)) {
     violations.push(`[ui-guard] Forbidden boxShadow usage in ${rel}`);
   }

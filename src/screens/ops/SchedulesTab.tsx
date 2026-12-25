@@ -157,8 +157,14 @@ export function SchedulesTab(props: SchedulesTabProps) {
             </Text>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <V2Button testID={`ops-schedule-history-toggle-${entry().id}`} variant="ghost" size="xs" onPress={() => expandedHistory.update((p) => ({ ...p, [entry().id]: !p[entry().id] }))}>
-              {zh() ? `${historyOpen() ? "▾" : "▸"} 近期执行 (${runs().length})` : `${historyOpen() ? "▾" : "▸"} History (${runs().length})`}
+            <V2Button
+              testID={`ops-schedule-history-toggle-${entry().id}`}
+              variant="ghost"
+              size="xs"
+              icon={historyOpen() ? "chevron-down" : "chevron-right"}
+              onPress={() => expandedHistory.update((p) => ({ ...p, [entry().id]: !p[entry().id] }))}
+            >
+              {zh() ? `近期执行 (${runs().length})` : `History (${runs().length})`}
             </V2Button>
             <V2Button testID={`ops-schedule-trigger-${entry().id}`} variant="secondary" size="xs" busy={triggeringId() === entry().id} disabled={triggeringId() === entry().id} onPress={() => handleTrigger(entry())}>
               {triggeringId() === entry().id ? (zh() ? "触发中…" : "Running…") : opsT("scheduleTriggerNow")}

@@ -1,5 +1,4 @@
 import { Text, View } from "nsh";
-import { Button } from "nsh/base";
 import type {
   KnowledgeProposal,
   KnowledgeProposalPreview,
@@ -10,7 +9,7 @@ import type {
   ResolveProposalOptions,
 } from "../../client/types";
 import { language } from "../../i18n";
-import { CardFrame, MetaTag, StatusChip } from "../../primitives";
+import { CardFrame, MetaTag, PressableRow, StatusChip } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import {
   filterPendingMemoryProposalsForSession,
@@ -156,12 +155,11 @@ function LinkRowButton(props: {
         : { bg: palette().surfaceSubtle, fg: palette().inkMuted };
 
   return (
-    <Button
+    <PressableRow
       testID={props.testID}
       onPress={props.onPress}
       style={{
         ...surfaceProps("card"),
-        borderRadius: RADIUS.control,
         borderWidth: 1,
         borderColor: palette().border,
         paddingHorizontal: 10,
@@ -169,7 +167,6 @@ function LinkRowButton(props: {
         gap: 4,
         alignItems: "stretch",
       }}
-      hoverStyle={{ backgroundColor: palette().surfaceHover }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
         <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
@@ -186,7 +183,7 @@ function LinkRowButton(props: {
           {props.subtitle ?? ""}
         </Text>
       </If>
-    </Button>
+    </PressableRow>
   );
 }
 

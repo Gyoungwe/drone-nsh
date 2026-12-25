@@ -78,6 +78,11 @@ export {
   type PopoverCardProps,
 } from "./Overlays";
 export {
+  PressableRow,
+  resolvePressableRowActiveStyle,
+  type PressableRowProps,
+} from "./PressableRow";
+export {
   PROVIDER_LOGO_ASSETS,
   providerFallbackInitial,
   ProviderLogo,

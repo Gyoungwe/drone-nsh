@@ -195,6 +195,7 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
               testID="updates-open-release-btn"
               variant="ghost"
               size="sm"
+              icon="external-link"
               disabled={c.busy()}
               onPress={() =>
                 c.openOfficialUrl(

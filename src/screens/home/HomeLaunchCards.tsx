@@ -1,9 +1,8 @@
 import { Text, View } from "nsh";
-import { Button } from "nsh/base";
 import type { LiteratureRecord, SessionSummary } from "../../client/types";
 import { language } from "../../i18n";
-import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
-import { formatBadgeCount } from "../../primitives";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { formatBadgeCount, PressableRow } from "../../primitives";
 import { sessionTitle } from "../conversation/layout";
 
 export interface HomeLaunchCardsProps {
@@ -53,14 +52,15 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
       }}
     >
       {/* Card 1: Continue Research */}
-      <Button
+      <PressableRow
         testID={latestSession() ? `home-resume-${latestSession()!.id}` : "home-card-continue"}
+        radius={RADIUS.panel}
         disabled={!latestSession() || !props.onOpenSession}
         onPress={() => {
           const s = latestSession();
           if (s) props.onOpenSession?.(s.id);
         }}
-        style={cardBaseStyle()} hoverStyle={{ backgroundColor: palette().surfaceHover }}
+        style={cardBaseStyle()}
       >
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", width: "100%", gap: 6 }}>
           <Text
@@ -103,14 +103,15 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
             ? sessionTitle(latestSession()!.title)
             : (isZh() ? "在上方输入科研问题，立即开启首条研究对话" : "Enter a research question above to begin")}
         </Text>
-      </Button>
+      </PressableRow>
 
       {/* Card 2: Knowledge & Playbooks */}
-      <Button
+      <PressableRow
         testID="home-card-knowledge"
+        radius={RADIUS.panel}
         disabled={!props.onOpenKnowledge}
         onPress={() => props.onOpenKnowledge?.()}
-        style={cardBaseStyle()} hoverStyle={{ backgroundColor: palette().surfaceHover }}
+        style={cardBaseStyle()}
       >
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", width: "100%", gap: 6 }}>
           <Text
@@ -162,14 +163,15 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
               ? "浏览研究笔记、实验方案与共享记忆手册"
               : "Browse research notes, protocols, and shared memory")}
         </Text>
-      </Button>
+      </PressableRow>
 
       {/* Card 3: Literature Shelf */}
-      <Button
+      <PressableRow
         testID="home-card-literature"
+        radius={RADIUS.panel}
         disabled={!props.onOpenLiterature}
         onPress={() => props.onOpenLiterature?.()}
-        style={cardBaseStyle()} hoverStyle={{ backgroundColor: palette().surfaceHover }}
+        style={cardBaseStyle()}
       >
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", width: "100%", gap: 6 }}>
           <Text
@@ -208,7 +210,7 @@ export function HomeLaunchCards(props: HomeLaunchCardsProps) {
               ? "打开文献书架，检索论文与双语 PDF 批注"
               : "Open literature shelf to read and annotate PDFs")}
         </Text>
-      </Button>
+      </PressableRow>
     </View>
   );
 }

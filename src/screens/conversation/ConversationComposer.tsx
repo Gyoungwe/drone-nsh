@@ -9,7 +9,7 @@ import {
 import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
 import { BotSelect } from "../home/BotSelect";
-import { CloseButton, fieldStyle, InlineBanner, Select, V2Button } from "../../primitives";
+import { CloseButton, fieldStyle, InlineBanner, PressableRow, Select, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import { abbreviateFileName } from "./attachment-format";
 import { CommentRefChip } from "./CommentRefChip";
@@ -72,14 +72,15 @@ export function ConversationComposer(props: ConversationComposerProps) {
                 <If when={isImageAttachment(att())}>
                   <Image src={"file://" + encodeURI(att().path)} style={{ width: 44, height: 44, borderRadius: RADIUS.tag }} />
                 </If>
-                <Button
+                <PressableRow
                   testID={`attachment-chip-${att().id}`}
+                  radius={RADIUS.pill}
                   onPress={() => handleAttachmentPress(att())}
-                  style={{ height: 26, paddingHorizontal: 10, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().infoSurface, flexDirection: "row", alignItems: "center", gap: 5 }}
+                  style={{ height: 26, paddingHorizontal: 10, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().infoSurface, flexDirection: "row", alignItems: "center", gap: 5 }}
                 >
-                  <Text style={{ fontSize: 11, color: palette().info }}>{isImageAttachment(att()) ? "◫" : "▫"}</Text>
+                  <UiIcon name={isImageAttachment(att()) ? "image" : "file-text"} size={11} color={palette().info} strokeWidth={1.7} />
                   <Text style={{ fontSize: 11, fontWeight: "500", color: palette().info, textDecorationLine: "underline" }}>{abbreviateFileName(att().name)}</Text>
-                </Button>
+                </PressableRow>
                 <If when={Boolean(props.onRemoveAttachment)}>
                   <CloseButton testID={`attachment-remove-${att().id}`} accessibilityLabel={`移除 ${att().name}`} onPress={() => props.onRemoveAttachment?.(att().id)} />
                 </If>

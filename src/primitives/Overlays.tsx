@@ -13,6 +13,7 @@ import {
 import { createSpringMotion, MOTION_TOKENS, motionAllowed, SHAKE_KEYFRAMES, SPRING } from "../motion";
 import { palette, RADIUS } from "../theme";
 import { ExpandToggleBadge } from "./ExpandToggleBadge";
+import { UiIcon } from "./UiIcon";
 import {
   menuHintStyle,
   menuItemHoverStyle,
@@ -123,9 +124,14 @@ export function ContextMenu(props: ContextMenuProps) {
                   hoverStyle={menuItemHoverStyle()}
                   focusStyle={menuItemHoverStyle()}
                 >
-                  <Text style={menuLabelStyle(item().danger)}>
-                    {item().checked ? `✓ ${item().label}` : item().label}
-                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
+                    <If when={Boolean(item().checked)}>
+                      <UiIcon name="check" size={12} color={palette().primary} strokeWidth={2} />
+                    </If>
+                    <Text style={menuLabelStyle(item().danger)}>
+                      {item().label}
+                    </Text>
+                  </View>
                   <If when={Boolean(item().hint)}>
                     <Text style={menuHintStyle()}>{item().hint}</Text>
                   </If>

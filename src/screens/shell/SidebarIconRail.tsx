@@ -1,10 +1,10 @@
 import { View } from "nsh";
-import { Button, TitleBar } from "nsh/base";
+import { TitleBar } from "nsh/base";
 import type { SessionSummary } from "../../client/types";
 import { t, type I18nKey } from "../../i18n";
-import { BreathingPulse, motionTransition, SlidingIndicator } from "../../motion";
-import { UiIcon, type UiIconName } from "../../primitives";
-import { palette, RADIUS } from "../../theme";
+import { BreathingPulse, SlidingIndicator } from "../../motion";
+import { PressableRow, UiIcon, type UiIconName } from "../../primitives";
+import { palette } from "../../theme";
 import { computeRailIndicatorY, RAIL_BUTTON_GAP, RAIL_BUTTON_SIZE, RAIL_INDICATOR_HEIGHT } from "./ShellMotion";
 import type { ShellRoute } from "./SidebarPane";
 import { SidebarSettingsButton } from "./SidebarSettingsButton";
@@ -62,42 +62,39 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
       </If>
       {/* Top primary actions: New Research (+) & Quick Search (⌘K) */}
       <View style={{ alignItems: "center", gap: 6 }}>
-        <Button
+        <PressableRow
           testID="sidebar-new-session"
           accessibilityLabel={t("nav.newSession")}
           onPress={props.onNewSession}
+          hoverBackground={palette().primary}
+          activeBackground={palette().primary}
           style={{
             width: RAIL_BUTTON_SIZE,
             height: RAIL_BUTTON_SIZE,
-            borderRadius: RADIUS.control,
             backgroundColor: palette().primary,
             alignItems: "center",
             justifyContent: "center",
-            ...motionTransition("colors", "micro"),
           }}
         >
           <UiIcon name="plus" size={16} color={palette().primaryForeground} strokeWidth={2} />
-        </Button>
+        </PressableRow>
 
-        <Button
+        <PressableRow
           testID="sidebar-cmdk"
           accessibilityLabel={t("nav.commandPalette")}
           onPress={() => props.onOpenCommandPalette?.()}
           style={{
             width: RAIL_BUTTON_SIZE,
             height: RAIL_BUTTON_SIZE,
-            borderRadius: RADIUS.control,
             backgroundColor: "transparent",
             borderWidth: 1,
             borderColor: palette().border,
             alignItems: "center",
             justifyContent: "center",
-            ...motionTransition("colors", "micro"),
           }}
-          hoverStyle={{ backgroundColor: palette().surfaceHover }}
         >
           <UiIcon name="search" size={14} color={palette().inkMuted} strokeWidth={1.7} />
-        </Button>
+        </PressableRow>
       </View>
 
       {/* Soft divider */}
@@ -127,7 +124,7 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
           {(item) => {
             const isSelected = () => props.route === item().id;
             return (
-              <Button
+              <PressableRow
                 testID={`sidebar-nav-${item().id}`}
                 selected={isSelected()}
                 accessibilityLabel={t(item().i18nKey)}
@@ -135,15 +132,12 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
                 style={{
                   width: RAIL_BUTTON_SIZE,
                   height: RAIL_BUTTON_SIZE,
-                  borderRadius: RADIUS.control,
                   backgroundColor: isSelected() ? palette().infoSurface : "transparent",
                   borderWidth: isSelected() ? 1 : 0,
                   borderColor: isSelected() ? palette().borderStrong : "transparent",
                   alignItems: "center",
                   justifyContent: "center",
-                  ...motionTransition("colors", "micro"),
                 }}
-                hoverStyle={{ backgroundColor: palette().surfaceHover }}
               >
                 <UiIcon
                   name={item().icon}
@@ -151,7 +145,7 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
                   color={isSelected() ? palette().primary : palette().inkMuted}
                   strokeWidth={isSelected() ? 1.9 : 1.6}
                 />
-              </Button>
+              </PressableRow>
             );
           }}
         </Each>
@@ -160,7 +154,7 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
       {/* Optional running-session 30Hz BreathingPulse indicator */}
       <If when={runningSession() !== null}>
         <View style={{ width: 24, height: 1, backgroundColor: palette().border, marginTop: 2 }} />
-        <Button
+        <PressableRow
           testID="sidebar-icon-rail-running"
           accessibilityLabel={runningSession()?.title ?? t("nav.conversation")}
           onPress={() => {
@@ -171,12 +165,9 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
           style={{
             width: RAIL_BUTTON_SIZE,
             height: RAIL_BUTTON_SIZE,
-            borderRadius: RADIUS.control,
             alignItems: "center",
             justifyContent: "center",
-            ...motionTransition("colors", "micro"),
           }}
-          hoverStyle={{ backgroundColor: palette().surfaceHover }}
         >
           <BreathingPulse
             testID="sidebar-icon-rail-running-dot"
@@ -184,7 +175,7 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
             color={palette().stream.mid}
             size={8}
           />
-        </Button>
+        </PressableRow>
       </If>
 
       <View style={{ flex: 1, minHeight: 0 }} />

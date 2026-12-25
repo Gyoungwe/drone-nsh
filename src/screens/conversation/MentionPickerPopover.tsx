@@ -1,7 +1,7 @@
 import { popupStart, popupEnd, popupTransition } from "../../motion/popup";
 import { popupPaper } from "../../theme/overlay";
 import { effect, keymap, Scroll, signal, Text, View } from "nsh";
-import { Button, Popover } from "nsh/base";
+import { Popover } from "nsh/base";
 import {
   MENTION_ASSET_KINDS,
   type MentionAssetGroup,
@@ -9,7 +9,7 @@ import {
   type MentionReference,
 } from "../../app/use-global-asset-index";
 import { language } from "../../i18n";
-import { V2Button } from "../../primitives";
+import { PressableRow, UiIcon, V2Button, type UiIconName } from "../../primitives";
 import { palette, RADIUS, type SemanticChipTone } from "../../theme";
 
 const KIND_CYCLE: readonly (MentionAssetKind | null)[] = [null, ...MENTION_ASSET_KINDS];
@@ -34,13 +34,13 @@ export function mentionChipTone(kind: MentionAssetKind): SemanticChipTone {
   return { bg: p.surfaceSubtle, fg: p.inkMuted };
 }
 
-function mentionPrefixGlyph(kind: MentionAssetKind): string {
+function mentionPrefixIcon(kind: MentionAssetKind): UiIconName {
   switch (kind) {
-    case "note": return "◈";
-    case "paper": return "▤";
-    case "script": return "⌘";
-    case "job": return "⚙";
-    default: return "▫";
+    case "note": return "layers";
+    case "paper": return "book-open";
+    case "script": return "terminal";
+    case "job": return "settings";
+    default: return "file-text";
   }
 }
 
@@ -132,13 +132,13 @@ export function MentionPickerPopover(props: MentionPickerPopoverProps) {
             {(k) => {
               const isSelected = () => props.activeKind === k();
               return (
-                <Button
+                <PressableRow
                   testID={`mention-tab-${k() ?? "all"}`}
+                  radius={RADIUS.pill}
                   onPress={() => props.onChangeKind(k())}
                   style={{
                     height: 22,
                     paddingHorizontal: 8,
-                    borderRadius: RADIUS.pill,
                     borderWidth: 1,
                     borderColor: isSelected() ? palette().borderStrong : palette().border,
                     backgroundColor: isSelected() ? palette().surfaceHover : palette().surfaceSubtle,
@@ -149,7 +149,7 @@ export function MentionPickerPopover(props: MentionPickerPopoverProps) {
                   <Text style={{ fontSize: 11, fontWeight: isSelected() ? "600" : "400", color: isSelected() ? palette().ink : palette().inkMuted }}>
                     {mentionKindLabel(k(), zh())}
                   </Text>
-                </Button>
+                </PressableRow>
               );
             }}
           </Each>
@@ -180,7 +180,7 @@ export function MentionPickerPopover(props: MentionPickerPopoverProps) {
                       const isActive = () => props.items[clampedIndex()]?.id === item().id;
                       const tone = () => mentionChipTone(item().kind);
                       return (
-                        <Button
+                        <PressableRow
                           testID={`mention-item-${item().id}`}
                           onPress={() => props.onSelect(item())}
                           style={{
@@ -190,7 +190,6 @@ export function MentionPickerPopover(props: MentionPickerPopoverProps) {
                             gap: 8,
                             paddingHorizontal: 8,
                             paddingVertical: 5,
-                            borderRadius: RADIUS.control,
                             borderWidth: 1,
                             borderColor: isActive() ? palette().borderStrong : "transparent",
                             backgroundColor: isActive() ? palette().surfaceHover : "transparent",
@@ -199,16 +198,16 @@ export function MentionPickerPopover(props: MentionPickerPopoverProps) {
                           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
                             <View
                               style={{
-                                paddingHorizontal: 5,
-                                paddingVertical: 1,
+                                width: 18,
+                                height: 18,
+                                alignItems: "center",
+                                justifyContent: "center",
                                 borderRadius: RADIUS.tag,
                                 backgroundColor: tone().bg,
                                 flexShrink: 0,
                               }}
                             >
-                              <Text style={{ fontSize: 10, fontWeight: "600", color: tone().fg }}>
-                                {mentionPrefixGlyph(item().kind)}
-                              </Text>
+                              <UiIcon name={mentionPrefixIcon(item().kind)} size={11} color={tone().fg} strokeWidth={1.7} />
                             </View>
                             <View style={{ flex: 1, minWidth: 0 }}>
                               <Text style={{ fontSize: 12, fontWeight: "500", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
@@ -226,7 +225,7 @@ export function MentionPickerPopover(props: MentionPickerPopoverProps) {
                               <Text style={{ fontSize: 10, color: palette().inkSubtle }}>{item().badge ?? ""}</Text>
                             </View>
                           </If>
-                        </Button>
+                        </PressableRow>
                       );
                     }}
                   </Each>
@@ -261,13 +260,13 @@ export function MentionChipsStrip(props: MentionChipsStripProps) {
             const tone = () => mentionChipTone(ref().kind);
             return (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-                <Button
+                <PressableRow
                   testID={`mention-chip-${ref().id}`}
+                  radius={RADIUS.pill}
                   onPress={() => props.onPreview?.(ref())}
                   style={{
                     height: 24,
                     paddingHorizontal: 8,
-                    borderRadius: RADIUS.pill,
                     borderWidth: 1,
                     borderColor: palette().border,
                     backgroundColor: tone().bg,
@@ -276,22 +275,21 @@ export function MentionChipsStrip(props: MentionChipsStripProps) {
                     gap: 4,
                   }}
                 >
-                  <Text style={{ fontSize: 10, fontWeight: "600", color: tone().fg }}>
-                    {mentionPrefixGlyph(ref().kind)}
-                  </Text>
+                  <UiIcon name={mentionPrefixIcon(ref().kind)} size={11} color={tone().fg} strokeWidth={1.7} />
                   <Text style={{ fontSize: 11, fontWeight: "500", color: tone().fg, maxWidth: 180, numberOfLines: 1, textOverflow: "ellipsis" }}>
                     {`@${ref().label}`}
                   </Text>
-                </Button>
+                </PressableRow>
                 <If when={Boolean(props.onRemove)}>
                   <V2Button
                     variant="ghost"
                     size="xs"
+                    iconOnly
                     testID={`mention-chip-remove-${ref().id}`}
                     accessibilityLabel={`移除 ${ref().label}`}
                     onPress={() => props.onRemove?.(ref().id)}
                   >
-                    ×
+                    <UiIcon name="x" size={11} color={palette().inkMuted} strokeWidth={1.8} />
                   </V2Button>
                 </If>
               </View>

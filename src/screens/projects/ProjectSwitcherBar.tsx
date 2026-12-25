@@ -1,5 +1,4 @@
 import { signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
 import {
@@ -9,6 +8,8 @@ import {
   MetaTag,
   NarrowSwitcherBar,
   narrowSwitcherItemStyle,
+  PressableRow,
+  UiIcon,
   V2Button,
 } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
@@ -65,7 +66,7 @@ export function ProjectSwitcherBar(props: ProjectSwitcherBarProps) {
         {(proj) => {
           const isSelected = () => props.selectedProject?.id === proj().id;
           return (
-            <Button
+            <PressableRow
               testID={`project-switcher-item-${proj().id}`}
               selected={isSelected()}
               onPress={() => {
@@ -76,6 +77,9 @@ export function ProjectSwitcherBar(props: ProjectSwitcherBarProps) {
             >
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <If when={isSelected()}>
+                    <UiIcon name="check" size={12} color={palette().primary} strokeWidth={2} />
+                  </If>
                   <Text
                     style={{
                       fontSize: TYPOGRAPHY.fontSize.sm,
@@ -86,7 +90,7 @@ export function ProjectSwitcherBar(props: ProjectSwitcherBarProps) {
                       textOverflow: "ellipsis",
                     }}
                   >
-                    {isSelected() ? `✓ ${proj().name}` : proj().name}
+                    {proj().name}
                   </Text>
                   <If when={!proj().trusted}>
                     <MetaTag tone="warn">{isZh() ? "未信任" : "Untrusted"}</MetaTag>
@@ -105,7 +109,7 @@ export function ProjectSwitcherBar(props: ProjectSwitcherBarProps) {
                 </Text>
               </View>
               <CountBadge count={activeSessionCountForProject(proj(), props.sessions)} />
-            </Button>
+            </PressableRow>
           );
         }}
       </Each>

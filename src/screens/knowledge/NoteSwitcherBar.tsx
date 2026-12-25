@@ -1,15 +1,17 @@
 import { Scroll, signal, Text, View, type ViewRef } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import type { KnowledgeDocument, KnowledgeNode } from "../../client";
 import { language } from "../../i18n";
 import {
   fieldStyle,
   NarrowSwitcherBar,
   narrowSwitcherItemStyle,
+  PressableRow,
   Switch,
+  UiIcon,
   V2Button,
 } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { palette, TYPOGRAPHY } from "../../theme";
 import { countNotes, flattenNotes } from "./KnowledgeTree";
 import { extractSearchSnippet } from "./notes";
 import { kt } from "./strings";
@@ -100,7 +102,7 @@ export function NoteSwitcherBar(props: NoteSwitcherBarProps) {
               const active = () => props.selectedPath === doc().path;
               const snippet = () => extractSearchSnippet(doc().content, props.searchQuery);
               return (
-                <Button
+                <PressableRow
                   testID={`knowledge-search-hit-${doc().path}`}
                   selected={active()}
                   onPress={() => {
@@ -110,7 +112,6 @@ export function NoteSwitcherBar(props: NoteSwitcherBarProps) {
                   style={{
                     paddingHorizontal: 8,
                     paddingVertical: 7,
-                    borderRadius: RADIUS.control,
                     backgroundColor: active() ? palette().surfaceHover : "transparent",
                     gap: 2,
                   }}
@@ -149,7 +150,7 @@ export function NoteSwitcherBar(props: NoteSwitcherBarProps) {
                       {snippet()}
                     </Text>
                   </If>
-                </Button>
+                </PressableRow>
               );
             }}
           </Each>
@@ -160,7 +161,7 @@ export function NoteSwitcherBar(props: NoteSwitcherBarProps) {
             {(entry) => {
               const active = () => props.selectedPath === entry().node.path;
               return (
-                <Button
+                <PressableRow
                   testID={`knowledge-switcher-note-${entry().node.id}`}
                   selected={active()}
                   onPress={() => {
@@ -169,18 +170,23 @@ export function NoteSwitcherBar(props: NoteSwitcherBarProps) {
                   }}
                   style={narrowSwitcherItemStyle(active())}
                 >
-                  <Text
-                    style={{
-                      flex: 1,
-                      fontSize: TYPOGRAPHY.fontSize.sm,
-                      fontWeight: active() ? "600" : "400",
-                      color: palette().ink,
-                      numberOfLines: 1,
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {active() ? `✓ ${entry().node.title}` : entry().node.title}
-                  </Text>
+                  <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <If when={active()}>
+                      <UiIcon name="check" size={12} color={palette().primary} strokeWidth={2} />
+                    </If>
+                    <Text
+                      style={{
+                        flex: 1,
+                        fontSize: TYPOGRAPHY.fontSize.sm,
+                        fontWeight: active() ? "600" : "400",
+                        color: palette().ink,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {entry().node.title}
+                    </Text>
+                  </View>
                   <If when={entry().folderLabel.length > 0}>
                     <Text
                       style={{
@@ -193,7 +199,7 @@ export function NoteSwitcherBar(props: NoteSwitcherBarProps) {
                       {entry().folderLabel}
                     </Text>
                   </If>
-                </Button>
+                </PressableRow>
               );
             }}
           </Each>

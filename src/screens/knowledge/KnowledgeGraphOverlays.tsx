@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import type { LayoutKind } from "nsh-graph";
-import { fieldStyle, inputFocusStyle, V2Button } from "../../primitives";
+import { fieldStyle, inputFocusStyle, PressableRow, V2Button } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import {
   type KnowledgeGraphColorMode,
@@ -52,11 +52,13 @@ function PillGroup<T extends string>(props: {
         {(opt) => {
           const active = () => props.value === opt().value;
           return (
-            <Button
+            <PressableRow
               testID={opt().testID}
+              radius={RADIUS.pill}
               onPress={() => props.onChange(opt().value)}
+              hoverBackground={active() ? palette().primary : palette().surfaceHover}
               style={{
-                paddingHorizontal: 8, height: 22, borderRadius: RADIUS.pill,
+                paddingHorizontal: 8, height: 22,
                 alignItems: "center", justifyContent: "center",
                 backgroundColor: active() ? palette().primary : "transparent",
               }}
@@ -64,7 +66,7 @@ function PillGroup<T extends string>(props: {
               <Text style={{ fontSize: 11, fontWeight: active() ? "600" : "500", color: active() ? palette().primaryForeground : palette().inkMuted }}>
                 {opt().label}
               </Text>
-            </Button>
+            </PressableRow>
           );
         }}
       </Each>
@@ -74,11 +76,12 @@ function PillGroup<T extends string>(props: {
 
 function ToggleChip(props: { testID: string; active: boolean; label: string; onPress: () => void }) {
   return (
-    <Button
+    <PressableRow
       testID={props.testID}
+      radius={RADIUS.pill}
       onPress={props.onPress}
       style={{
-        paddingHorizontal: 8, height: 26, borderRadius: RADIUS.pill, borderWidth: 1,
+        paddingHorizontal: 8, height: 26, borderWidth: 1,
         borderColor: props.active ? palette().primary : palette().border,
         backgroundColor: props.active ? palette().surfaceHover : palette().surfaceSubtle,
         alignItems: "center", justifyContent: "center",
@@ -87,7 +90,7 @@ function ToggleChip(props: { testID: string; active: boolean; label: string; onP
       <Text style={{ fontSize: 11, fontWeight: props.active ? "600" : "500", color: props.active ? palette().primary : palette().inkMuted }}>
         {props.label}
       </Text>
-    </Button>
+    </PressableRow>
   );
 }
 
@@ -137,27 +140,29 @@ export function KnowledgeGraphToolbar(props: KnowledgeGraphToolbarProps) {
           <Text style={{ fontSize: 11, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkMuted }}>
             {props.isZh ? `${props.visibleNodeCount} 节点 · ${props.visibleEdgeCount} 关联` : `${props.visibleNodeCount} nodes · ${props.visibleEdgeCount} links`}
           </Text>
-          <Button
+          <PressableRow
             testID="knowledge-graph-hub-chip"
+            radius={RADIUS.tag}
             onPress={() => props.onQuickHealthFilter("hub")}
-            style={{ flexDirection: "row", alignItems: "center", gap: 4, opacity: props.activeFilterKey === "hub" ? 1 : 0.88 }}
+            style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 4, opacity: props.activeFilterKey === "hub" ? 1 : 0.88 }}
           >
             <View style={{ width: 6, height: 6, borderRadius: RADIUS.pill, backgroundColor: palette().graph.health.hub }} />
             <Text style={{ fontSize: 11, fontWeight: props.activeFilterKey === "hub" ? "700" : "500", fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().ink }}>
               {props.isZh ? `${props.hubCount} 枢纽` : `${props.hubCount} hubs`}
             </Text>
-          </Button>
+          </PressableRow>
           <If when={props.orphanCount > 0}>
-            <Button
+            <PressableRow
               testID="knowledge-graph-orphan-chip"
+              radius={RADIUS.tag}
               onPress={() => props.onQuickHealthFilter("orphan")}
-              style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+              style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 4 }}
             >
               <View style={{ width: 6, height: 6, borderRadius: RADIUS.pill, backgroundColor: palette().graph.health.orphan }} />
               <Text style={{ fontSize: 11, fontWeight: props.activeFilterKey === "orphan" ? "700" : "500", fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().destructive }}>
                 {props.isZh ? `${props.orphanCount} 孤岛` : `${props.orphanCount} orphan`}
               </Text>
-            </Button>
+            </PressableRow>
           </If>
         </View>
         <If when={props.loading}>
@@ -206,11 +211,11 @@ export function KnowledgeGraphLegend(props: {
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
         <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().inkSubtle }}>{heading()}</Text>
         <If when={props.activeFilterKey !== null}>
-          <Button testID="knowledge-graph-legend-clear" onPress={props.onClearFilter}>
+          <PressableRow testID="knowledge-graph-legend-clear" radius={RADIUS.tag} onPress={props.onClearFilter} style={{ paddingHorizontal: 4, paddingVertical: 1 }}>
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().primary }}>
               {props.isZh ? "全部" : "All"}
             </Text>
-          </Button>
+          </PressableRow>
         </If>
       </View>
       <Each of={props.items.slice(0, 6)} key={(item) => item.id}>
@@ -218,12 +223,13 @@ export function KnowledgeGraphLegend(props: {
           const active = () => props.activeFilterKey === item().id;
           const dimmed = () => props.activeFilterKey !== null && !active();
           return (
-            <Button
+            <PressableRow
               testID={`knowledge-graph-legend-${item().id}`}
+              radius={RADIUS.tag}
               onPress={() => props.onToggleFilter(item().id)}
               style={{
                 flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8,
-                paddingHorizontal: 6, paddingVertical: 3, borderRadius: RADIUS.tag,
+                paddingHorizontal: 6, paddingVertical: 3,
                 backgroundColor: active() ? palette().surfaceHover : "transparent",
                 opacity: dimmed() ? 0.52 : 1,
               }}
@@ -237,7 +243,7 @@ export function KnowledgeGraphLegend(props: {
               <Text style={{ fontSize: 11, fontVariant: [...TYPOGRAPHY.tabularNums], color: palette().inkSubtle }}>
                 {String(item().count)}
               </Text>
-            </Button>
+            </PressableRow>
           );
         }}
       </Each>

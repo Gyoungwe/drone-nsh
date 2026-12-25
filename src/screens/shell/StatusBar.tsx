@@ -1,9 +1,7 @@
 import { Text, View, type ViewStyle } from "nsh";
-import { Button } from "nsh/base";
 import type { StatusBarItem } from "../../client/types";
-import { LabelTooltip, ProviderLogo, UiIcon, type UiIconName } from "../../primitives";
+import { LabelTooltip, PressableRow, ProviderLogo, UiIcon, type UiIconName } from "../../primitives";
 import { language } from "../../i18n";
-import { motionTransition } from "../../motion";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { formatShortcut, WORKBENCH_SHORTCUTS } from "./workbench-commands";
 
@@ -70,18 +68,19 @@ export function statusChipHoverStyle(): ViewStyle {
 function TerminalToggle(props: { readonly open: boolean; readonly onPress: () => void }) {
   const label = () => `${language() === "zh" ? "终端" : "Terminal"} (${formatShortcut(WORKBENCH_SHORTCUTS.terminal)})`;
   return (
-    <Button
+    <PressableRow
       testID="statusbar-terminal-toggle"
       accessibilityLabel={label()}
       tooltip={<LabelTooltip label={label()} />}
       selected={props.open}
+      radius={RADIUS.tag}
       onPress={props.onPress}
-      style={{ ...statusIconButtonStyle(props.open), ...motionTransition("transform", "micro") }}
+      style={statusIconButtonStyle(props.open)}
       activeStyle={{ transform: [{ scale: 0.95 }] }}
       hoverStyle={statusChipHoverStyle()}
     >
       <UiIcon name="terminal" size={13} color={props.open ? palette().primary : palette().inkSubtle} strokeWidth={1.8} />
-    </Button>
+    </PressableRow>
   );
 }
 
@@ -90,12 +89,13 @@ function StatusIconAction(props: { readonly item: StatusBarItem }) {
   const dot = () => (props.item.id === "language" ? null : (toneDotColor(props.item.tone) ?? palette().idle));
   const label = () => (props.item.detail ? `${props.item.label} · ${props.item.detail}` : props.item.label);
   return (
-    <Button
+    <PressableRow
       testID={props.item.testID ?? `statusbar-item-${props.item.id}`}
       accessibilityLabel={label()}
       tooltip={<LabelTooltip label={label()} />}
+      radius={RADIUS.tag}
       onPress={() => props.item.onPress?.()}
-      style={{ ...statusIconButtonStyle(Boolean(props.item.active)), ...motionTransition("transform", "micro") }}
+      style={statusIconButtonStyle(Boolean(props.item.active))}
       activeStyle={{ transform: [{ scale: 0.95 }] }}
       hoverStyle={statusChipHoverStyle()}
     >
@@ -119,7 +119,7 @@ function StatusIconAction(props: { readonly item: StatusBarItem }) {
           }}
         />
       </If>
-    </Button>
+    </PressableRow>
   );
 }
 
@@ -242,19 +242,20 @@ export function StatusBar(props: StatusBarProps) {
         }}
       >
         <If when={Boolean(item().onPress)}>
-          <Button
+          <PressableRow
             testID={item().testID ?? `statusbar-item-${item().id}`}
             accessibilityLabel={item().label}
+            radius={RADIUS.tag}
             onPress={() => item().onPress?.()}
             style={
               isLeft()
-                ? { borderRadius: RADIUS.tag, backgroundColor: item().active ? palette().infoSurface : "transparent", minWidth: 0, flexShrink: 1 }
+                ? { backgroundColor: item().active ? palette().infoSurface : "transparent", minWidth: 0, flexShrink: 1 }
                 : statusChipStyle(Boolean(item().active))
             }
             hoverStyle={statusChipHoverStyle()}
           >
             {content}
-          </Button>
+          </PressableRow>
         </If>
         <If when={!item().onPress}>
           <View

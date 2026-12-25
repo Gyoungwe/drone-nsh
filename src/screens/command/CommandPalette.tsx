@@ -3,7 +3,7 @@ import { effect, keymap, signal, Text, View } from "nsh";
 import { Command, type CommandEntry, type CommandGroup } from "nsh/base";
 import type { DroneClient, ProjectSpace, SessionSummary, WorkspaceEntry } from "../../client";
 import { language } from "../../i18n";
-import { EditorialModal } from "../../primitives";
+import { EditorialModal, UiIcon } from "../../primitives";
 import { EmptyState } from "../../primitives/Frames";
 import { droneToast } from "../../primitives/ToastHost";
 import { INSECT_COLORS, palette, RADIUS, scaledFontSize, TYPOGRAPHY, type InsectId } from "../../theme";
@@ -283,7 +283,7 @@ export function CommandPalette(props: CommandPaletteProps) {
             </If>
           </View>
           <If when={entry.checked}>
-            <Text style={{ fontSize: 11, color: palette().ok }}>✓</Text>
+            <UiIcon name="check" size={12} color={palette().ok} strokeWidth={2} />
           </If>
         </View>
         <If when={Boolean(entry.shortcutLabel)}>

@@ -197,7 +197,8 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
                 <V2Button
                   testID="usage-reset-btn"
                   variant="ghost"
-                  size="xs"
+                  size="sm"
+                  icon="trash-2"
                   disabled={resetting() || loading() || totalCapabilities() === 0}
                   onPress={() => resetModalOpen.set(true)}
                 >

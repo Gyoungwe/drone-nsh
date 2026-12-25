@@ -121,7 +121,7 @@ export function ProjectDetailPane(props: ProjectDetailPaneProps) {
                 >
                   {props.project?.name ?? ""}
                 </Text>
-                <V2Button testID="project-rename-btn" variant="ghost" size="xs" onPress={props.onStartRename}>
+                <V2Button testID="project-rename-btn" variant="ghost" size="sm" icon="pencil" onPress={props.onStartRename}>
                   {isZh() ? "重命名" : "Rename"}
                 </V2Button>
               </View>
@@ -154,7 +154,7 @@ export function ProjectDetailPane(props: ProjectDetailPaneProps) {
               >
                 {props.project?.cwd ?? ""}
               </Text>
-              <V2Button testID="project-migrate-toggle-btn" variant="ghost" size="xs" onPress={props.onToggleMigrate}>
+              <V2Button testID="project-migrate-toggle-btn" variant="ghost" size="sm" icon="folder-open" onPress={props.onToggleMigrate}>
                 {props.migrateOpen
                   ? (isZh() ? "收起迁移" : "Close Migration")
                   : (isZh() ? "迁移目录" : "Migrate Path")}
@@ -171,7 +171,7 @@ export function ProjectDetailPane(props: ProjectDetailPaneProps) {
                 />
 
                 <If when={!props.confirmArchive}>
-                  <V2Button testID="project-archive-btn" variant="ghost" size="xs" onPress={props.onRequestArchive}>
+                  <V2Button testID="project-archive-btn" variant="ghost" size="sm" icon="archive" onPress={props.onRequestArchive}>
                     {isZh() ? "归档" : "Archive"}
                   </V2Button>
                 </If>

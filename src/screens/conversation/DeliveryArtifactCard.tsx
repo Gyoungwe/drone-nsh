@@ -1,9 +1,8 @@
 import { Clipboard, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import type { DroneClient } from "../../client";
 import type { DeliverableKind } from "../../client/protocol.generated";
 import { language } from "../../i18n";
-import { ContextMenu, UiIcon, type ContextMenuItemSpec } from "../../primitives";
+import { ContextMenu, PressableRow, UiIcon, type ContextMenuItemSpec } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY, type SemanticChipTone } from "../../theme";
 import { openLocalAttachment } from "./files";
 import {
@@ -201,14 +200,14 @@ export function DeliveryArtifactCard(props: DeliveryArtifactCardProps) {
                 testID={`delivery-card-menu-${item().id}`}
                 groups={buildMenuGroups(item())}
                 trigger={
-                  <Button
+                  <PressableRow
                     testID={`delivery-card-${item().id}`}
                     accessibilityLabel={`${title()} ${subtitle()}`}
+                    radius={RADIUS.avatar}
                     onPress={() => props.onOpenArtifact?.(item(), "preview")}
                     style={{
                       ...surfaceProps("card"),
                       width: "100%",
-                      borderRadius: RADIUS.avatar,
                       borderWidth: 1,
                       borderColor: palette().border,
                       paddingHorizontal: 12,
@@ -217,13 +216,9 @@ export function DeliveryArtifactCard(props: DeliveryArtifactCardProps) {
                       alignItems: "center",
                       gap: 11,
                     }}
-                    hoverStyle={{
-                      backgroundColor: palette().surfaceSubtle,
-                      borderColor: palette().borderStrong,
-                    }}
-                    activeStyle={{
-                      backgroundColor: palette().surfaceHover,
-                    }}
+                    hoverBackground={palette().surfaceSubtle}
+                    hoverStyle={{ borderColor: palette().borderStrong }}
+                    activeBackground={palette().surfaceHover}
                   >
                     <View
                       style={{
@@ -270,7 +265,7 @@ export function DeliveryArtifactCard(props: DeliveryArtifactCardProps) {
                         {subtitle()}
                       </Text>
                     </View>
-                  </Button>
+                  </PressableRow>
                 }
               />
             );
@@ -278,27 +273,36 @@ export function DeliveryArtifactCard(props: DeliveryArtifactCardProps) {
         </Each>
 
         <If when={hasOverflow()}>
-          <Button
+          <PressableRow
             testID={`delivery-artifacts-toggle-${props.messageId}`}
+            radius={RADIUS.tag}
             onPress={toggleExpanded}
+            hoverBackground={palette().surfaceSubtle}
             style={{
               alignSelf: "flex-start",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 4,
               paddingHorizontal: 6,
               paddingVertical: 3,
-              borderRadius: RADIUS.tag,
             }}
-            hoverStyle={{ backgroundColor: palette().surfaceSubtle }}
           >
             <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted }}>
               {isExpanded()
                 ? zh()
-                  ? "收起 ▴"
-                  : "Collapse ▴"
+                  ? "收起"
+                  : "Collapse"
                 : zh()
-                  ? `展开其余 ${hiddenCount()} 个交付文件 ▾`
-                  : `Show ${hiddenCount()} more deliverables ▾`}
+                  ? `展开其余 ${hiddenCount()} 个交付文件`
+                  : `Show ${hiddenCount()} more deliverables`}
             </Text>
-          </Button>
+            <UiIcon
+              name={isExpanded() ? "chevron-up" : "chevron-down"}
+              size={12}
+              color={palette().inkMuted}
+              strokeWidth={1.8}
+            />
+          </PressableRow>
         </If>
       </View>
     </If>

@@ -1,11 +1,10 @@
 import { Text, View } from "nsh";
-import { Button } from "nsh/base";
 import { detectArtifactFormat } from "../../app/artifact-preview-format";
 import type { WorkspaceEntry } from "../../client";
 import { language } from "../../i18n";
 import { formatBytes } from "../../lib/format";
-import { MetaTag } from "../../primitives";
-import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { MetaTag, PressableRow, UiIcon } from "../../primitives";
+import { palette, TYPOGRAPHY } from "../../theme";
 
 export interface MobileHostFileRowProps {
   readonly entry: WorkspaceEntry;
@@ -19,7 +18,7 @@ export function MobileHostFileRow(props: MobileHostFileRowProps) {
   const fmt = () => detectArtifactFormat(props.entry.name);
 
   return (
-    <Button
+    <PressableRow
       testID={
         isDir()
           ? `mobile-host-file-dir-${props.entry.name}`
@@ -33,7 +32,6 @@ export function MobileHostFileRow(props: MobileHostFileRowProps) {
         justifyContent: "space-between",
         paddingHorizontal: 14,
         paddingVertical: 10,
-        borderRadius: RADIUS.control,
         borderWidth: 1,
         borderColor: palette().border,
         backgroundColor: palette().canvas,
@@ -41,9 +39,12 @@ export function MobileHostFileRow(props: MobileHostFileRowProps) {
       }}
     >
       <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkMuted }}>
-          {isDir() ? "▤" : "▫"}
-        </Text>
+        <UiIcon
+          name={isDir() ? "folder" : "file-text"}
+          size={14}
+          color={palette().inkMuted}
+          strokeWidth={1.6}
+        />
         <Text
           style={{
             flex: 1,
@@ -60,7 +61,7 @@ export function MobileHostFileRow(props: MobileHostFileRowProps) {
       </View>
       <If when={isDir()}>
         <View style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center" }}>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().inkSubtle }}>›</Text>
+          <UiIcon name="chevron-right" size={13} color={palette().inkSubtle} strokeWidth={1.8} />
         </View>
       </If>
       <If when={!isDir()}>
@@ -79,6 +80,6 @@ export function MobileHostFileRow(props: MobileHostFileRowProps) {
           <MetaTag>{isZh() ? fmt().labelZh : fmt().labelEn}</MetaTag>
         </View>
       </If>
-    </Button>
+    </PressableRow>
   );
 }

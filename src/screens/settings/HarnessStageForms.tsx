@@ -1,7 +1,7 @@
 import { Text, View, type JSX } from "nsh";
 import { Input } from "nsh/base";
 import type { HarnessConfigSnapshot, HarnessDeliveryStyle, HarnessEvaporationKey, HarnessOverridePayload } from "../../client";
-import { fieldStyle, Segmented, Switch } from "../../primitives";
+import { fieldStyle, Segmented, Switch, UiIcon } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { builtinPrinciples, EVAPORATION_FIELD_ORDER, evaporationFieldLabel, redlineItems } from "./harness-copy";
 import { exceedsMaxChars, HARNESS_MAX_CUSTOM_NOTE_CHARS, validateEvaporationInput } from "./harness-helpers";
@@ -173,7 +173,10 @@ export function BuiltinRulesPanel(props: { snapshot: HarnessConfigSnapshot }) {
   const extra = () => props.snapshot.builtin.promptFragments.filter((f) => f.enabled).map((f) => f.title || f.id);
   return (
     <View testID="harness-builtin-rules" style={settingsInsetStyle()}>
-      <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>{harnessT("builtinRulesTitle")}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <UiIcon name="lock" size={12} color={palette().inkMuted} strokeWidth={1.7} />
+        <Text style={{ fontSize: 12, fontWeight: "600", color: palette().ink }}>{harnessT("builtinRulesTitle")}</Text>
+      </View>
       <Text style={{ fontSize: 11, color: palette().inkSubtle }}>{harnessT("builtinRulesHint")}</Text>
       <Each of={[...builtinPrinciples(), ...extra()]} key={(_, i) => i}>
         {(line) => <Text style={{ fontSize: 12, lineHeight: 18, color: palette().inkMuted }}>{`• ${line()}`}</Text>}
@@ -182,7 +185,7 @@ export function BuiltinRulesPanel(props: { snapshot: HarnessConfigSnapshot }) {
   );
 }
 
-/** 🔒 安全红线: the five locked protections, one plain sentence each. */
+/** Safety redlines: the five locked protections, one plain sentence each. */
 export function RedlinesList() {
   return (
     <View testID="harness-redlines">
@@ -192,7 +195,10 @@ export function RedlinesList() {
             testID={`harness-redline-${item().id}`}
             style={{ paddingVertical: 10, gap: 2, ...(index() > 0 ? { borderTopWidth: 1, borderTopColor: palette().border } : {}) }}
           >
-            <Text style={{ fontSize: 13, fontWeight: "500", color: palette().ink }}>{`🔒 ${item().title}`}</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <UiIcon name="lock" size={13} color={palette().inkMuted} strokeWidth={1.7} />
+              <Text style={{ fontSize: 13, fontWeight: "500", color: palette().ink }}>{item().title}</Text>
+            </View>
             <Text style={{ fontSize: 12, color: palette().inkMuted }}>{item().body}</Text>
           </View>
         )}

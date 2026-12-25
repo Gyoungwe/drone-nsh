@@ -211,10 +211,9 @@ export function MessageCommentRefsStrip(props: MessageCommentRefsStripProps) {
     if (list.length === 0) return "";
     const files = [...new Set(list.map((r) => artifactBasename(r.relativePath)))];
     const fileLabel = files.length === 1 ? files[0]! : (zh() ? `${files.length} 个文件` : `${files.length} files`);
-    const arrow = expanded() ? "▾" : "▸";
     return zh()
-      ? `💬 附带 ${list.length} 条产物批注 · ${fileLabel} ${arrow}`
-      : `💬 ${list.length} artifact ${list.length === 1 ? "comment" : "comments"} · ${fileLabel} ${arrow}`;
+      ? `附带 ${list.length} 条产物批注 · ${fileLabel}`
+      : `${list.length} artifact ${list.length === 1 ? "comment" : "comments"} · ${fileLabel}`;
   };
 
   return (
@@ -226,6 +225,7 @@ export function MessageCommentRefsStrip(props: MessageCommentRefsStripProps) {
             variant="secondary"
             size="xs"
             height={24}
+            icon="message-square"
             selected={expanded()}
             onPress={() => expanded.set(!expanded())}
           >
