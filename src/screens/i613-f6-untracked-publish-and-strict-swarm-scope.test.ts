@@ -18,60 +18,26 @@ const PROJ_DIR = "/Users/gaoyangwei/Documents/drone-nsh-test";
 
 function makePlan(overrides: Partial<ResearchPlanSnapshot> = {}): ResearchPlanSnapshot {
   return {
-    planId: "plan-base",
-    title: "Base Plan",
-    projectDir: PROJ_DIR,
-    storageBackend: "sqlite",
-    rootBudgetUsed: 0,
-    rootBudgetLimit: 10,
-    status: "active",
-    createdAt: "2026-12-25T11:00:00Z",
-    updatedAt: "2026-12-25T11:05:00Z",
-    tickets: [
-      {
-        id: "T1",
-        title: "Step 1",
-        kind: "task",
-        status: "running",
-        reworkRound: 0,
-        maxReworkRounds: 1,
-        deps: [],
-        artifactDigests: [],
-        blindVisibility: "revealed",
-        tainted: false,
-        taintSources: [],
-        createdAt: "2026-12-25T11:00:00Z",
-        updatedAt: "2026-12-25T11:05:00Z",
-      },
-    ],
-    members: [],
-    boardPosts: [],
+    planId: "plan-base", title: "Base Plan", projectDir: PROJ_DIR, storageBackend: "sqlite",
+    rootBudgetUsed: 0, rootBudgetLimit: 10, status: "active",
+    createdAt: "2026-12-25T11:00:00Z", updatedAt: "2026-12-25T11:05:00Z",
+    tickets: [{
+      id: "T1", title: "Step 1", kind: "task", status: "running", reworkRound: 0, maxReworkRounds: 1,
+      deps: [], artifactDigests: [], blindVisibility: "revealed", tainted: false, taintSources: [],
+      createdAt: "2026-12-25T11:00:00Z", updatedAt: "2026-12-25T11:05:00Z",
+    }],
+    members: [], boardPosts: [],
     ...overrides,
   };
 }
 
 function makeSessionMessages(planId = "plan-live-1"): ChatMessage[] {
   return [
+    { id: "u1", role: "user", content: "/swarm 运行分析并生成报告", createdAt: Date.parse("2026-12-25T12:00:00Z") },
     {
-      id: "u1",
-      role: "user",
-      content: "/swarm 运行分析并生成报告",
-      createdAt: Date.parse("2026-12-25T12:00:00Z"),
-    },
-    {
-      id: "a1",
-      role: "assistant",
-      content: `已完成，产物路径：${PROJ_DIR}/report.md`,
+      id: "a1", role: "assistant", content: `已完成，产物路径：${PROJ_DIR}/report.md`,
       createdAt: Date.parse("2026-12-25T12:00:30Z"),
-      processSteps: [
-        {
-          id: "st-1",
-          kind: "tool",
-          label: "研究计划",
-          detail: `create · planId=${planId}`,
-          status: "done",
-        },
-      ],
+      processSteps: [{ id: "st-1", kind: "tool", label: "研究计划", detail: `create · planId=${planId}`, status: "done" }],
     },
   ];
 }
@@ -158,95 +124,80 @@ test("I613-F6 (P0): dual-mounted publish effects for the same sessionId never lo
 });
 
 test("I613-F6 (P1): strictSessionScope ordinary non-swarm session returns null even with unbound active/blocked/zombie plans", () => {
-  const unboundActive = makePlan({
-    planId: "hist-unbound-active",
-    status: "active",
-    updatedAt: "2026-12-25T11:10:00Z",
-  });
-  const unboundBlocked = makePlan({
-    planId: "hist-unbound-blocked",
-    status: "blocked",
-    updatedAt: "2026-12-25T11:15:00Z",
-  });
+  const baseTicket = makePlan().tickets[0]!;
+  const unboundActive = makePlan({ planId: "hist-unbound-active", status: "active", updatedAt: "2026-12-25T11:10:00Z" });
+  const unboundBlocked = makePlan({ planId: "hist-unbound-blocked", status: "blocked", updatedAt: "2026-12-25T11:15:00Z" });
   const zombieActiveAllFailed = makePlan({
-    planId: "hist-zombie-active",
-    status: "active",
-    updatedAt: "2026-12-25T12:05:00Z",
-    tickets: [
-      { ...makePlan().tickets[0]!, id: "T1", status: "failed" },
-      { ...makePlan().tickets[0]!, id: "T2", status: "failed" },
-    ],
+    planId: "hist-zombie-active", status: "active", updatedAt: "2026-12-25T12:05:00Z",
+    tickets: [{ ...baseTicket, id: "T1", status: "failed" }, { ...baseTicket, id: "T2", status: "failed" }],
   });
+  const sessionStartMs = Date.parse("2026-12-25T12:00:00Z");
 
-  // Ordinary non-swarm session (sessionHasSwarmActivity: false) MUST strictly return null
-  expect(
-    pickPreferredPlanForScope([unboundActive, unboundBlocked, zombieActiveAllFailed], {
-      activeSessionId: "sess-ordinary",
-      strictSessionScope: true,
-      sessionLinkedPlanIds: [],
-      sessionHasSwarmActivity: false,
-      sessionStartedAtMs: Date.parse("2026-12-25T12:00:00Z"),
-    }),
-  ).toBeNull();
-
-  // Ordinary session with omitted sessionHasSwarmActivity also returns null
-  expect(
-    pickPreferredPlanForScope([unboundActive, unboundBlocked], {
-      activeSessionId: "sess-ordinary-2",
-      strictSessionScope: true,
-    }),
-  ).toBeNull();
+  // Ordinary non-swarm session (false or omitted) MUST strictly return null
+  expect(pickPreferredPlanForScope([unboundActive, unboundBlocked, zombieActiveAllFailed], {
+    activeSessionId: "sess-ordinary", strictSessionScope: true, sessionLinkedPlanIds: [],
+    sessionHasSwarmActivity: false, sessionStartedAtMs: sessionStartMs,
+  })).toBeNull();
+  expect(pickPreferredPlanForScope([unboundActive, unboundBlocked], {
+    activeSessionId: "sess-ordinary-2", strictSessionScope: true,
+  })).toBeNull();
 
   // Real Swarm session with sessionStartedAtMs ignores historical unbound active/blocked plans outside the grace window
-  const sessionStartMs = Date.parse("2026-12-25T12:00:00Z");
-  expect(
-    pickPreferredPlanForScope([unboundActive, unboundBlocked], {
-      activeSessionId: "sess-swarm-new",
-      strictSessionScope: true,
-      sessionLinkedPlanIds: [],
-      sessionHasSwarmActivity: true,
-      sessionStartedAtMs: sessionStartMs,
-    }),
-  ).toBeNull();
+  expect(pickPreferredPlanForScope([unboundActive, unboundBlocked], {
+    activeSessionId: "sess-swarm-new", strictSessionScope: true, sessionLinkedPlanIds: [],
+    sessionHasSwarmActivity: true, sessionStartedAtMs: sessionStartMs,
+  })).toBeNull();
 
   // Real Swarm session prefers a genuinely live unbound plan in-window over a newer zombie active plan (all tickets failed)
   const realLiveInWindow = makePlan({
-    planId: "swarm-live-real",
-    status: "active",
-    updatedAt: "2026-12-25T12:01:00Z",
-    tickets: [{ ...makePlan().tickets[0]!, id: "T1", status: "running" }],
+    planId: "swarm-live-real", status: "active", updatedAt: "2026-12-25T12:01:00Z",
+    tickets: [{ ...baseTicket, id: "T1", status: "running" }],
   });
-  expect(
-    pickPreferredPlanForScope([zombieActiveAllFailed, realLiveInWindow], {
-      activeSessionId: "sess-swarm-live",
-      strictSessionScope: true,
-      sessionLinkedPlanIds: [],
-      sessionHasSwarmActivity: true,
-      sessionStartedAtMs: sessionStartMs,
-    })?.planId,
-  ).toBe("swarm-live-real");
+  expect(pickPreferredPlanForScope([zombieActiveAllFailed, realLiveInWindow], {
+    activeSessionId: "sess-swarm-live", strictSessionScope: true, sessionLinkedPlanIds: [],
+    sessionHasSwarmActivity: true, sessionStartedAtMs: sessionStartMs,
+  })?.planId).toBe("swarm-live-real");
 
-  // Real Swarm session with explicit sessionLinkedPlanIds or matching sessionId still selects its own plan
+  // Explicit sessionId or sessionLinkedPlanIds still selects the session's own plan
   const boundPlan = makePlan({
-    planId: "swarm-bound-plan",
-    sessionId: "sess-swarm-bound",
-    status: "completed",
-    updatedAt: "2026-12-25T10:00:00Z",
+    planId: "swarm-bound-plan", sessionId: "sess-swarm-bound", status: "completed", updatedAt: "2026-12-25T10:00:00Z",
   });
-  expect(
-    pickPreferredPlanForScope([unboundActive, boundPlan], {
-      activeSessionId: "sess-swarm-bound",
-      strictSessionScope: true,
-      sessionHasSwarmActivity: false,
-    })?.planId,
-  ).toBe("swarm-bound-plan");
+  expect(pickPreferredPlanForScope([unboundActive, boundPlan], {
+    activeSessionId: "sess-swarm-bound", strictSessionScope: true, sessionHasSwarmActivity: false,
+  })?.planId).toBe("swarm-bound-plan");
+  expect(pickPreferredPlanForScope([unboundActive, unboundBlocked], {
+    activeSessionId: "sess-swarm-linked", strictSessionScope: true,
+    sessionLinkedPlanIds: ["hist-unbound-active"], sessionHasSwarmActivity: true,
+  })?.planId).toBe("hist-unbound-active");
 
-  expect(
-    pickPreferredPlanForScope([unboundActive, unboundBlocked], {
-      activeSessionId: "sess-swarm-linked",
-      strictSessionScope: true,
-      sessionLinkedPlanIds: ["hist-unbound-active"],
-      sessionHasSwarmActivity: true,
-    })?.planId,
-  ).toBe("hist-unbound-active");
+  // Zombie active/blocked plans (including protocol `invalidated` terminal tickets) must NOT leak via unboundNewest fallback
+  const zombieInvalidated = makePlan({
+    planId: "hist-zombie-invalidated", status: "blocked", updatedAt: "2026-12-25T12:06:00Z",
+    tickets: [{ ...baseTicket, id: "T1", status: "done" }, { ...baseTicket, id: "T2", status: "invalidated" }],
+  });
+  const completedInWindow = makePlan({
+    planId: "swarm-completed-in-window", status: "completed", updatedAt: "2026-12-25T12:02:00Z",
+    tickets: [{ ...baseTicket, id: "T1", status: "done" }],
+  });
+  expect(pickPreferredPlanForScope([zombieActiveAllFailed, zombieInvalidated], {
+    activeSessionId: "sess-swarm-zombie-only", strictSessionScope: true,
+    sessionHasSwarmActivity: true, sessionStartedAtMs: sessionStartMs,
+  })).toBeNull();
+  expect(pickPreferredPlanForScope([zombieInvalidated, completedInWindow], {
+    activeSessionId: "sess-swarm-vs-completed", strictSessionScope: true,
+    sessionHasSwarmActivity: true, sessionStartedAtMs: sessionStartMs,
+  })?.planId).toBe("swarm-completed-in-window");
+
+  // Empty-ticket decomposing active plan & exact grace boundary (sessionStartMs - 60_000 inclusive, - 60_001 exclusive)
+  const atGraceBoundary = makePlan({ planId: "swarm-at-grace", status: "active", updatedAt: "2026-12-25T11:59:00.000Z", tickets: [] });
+  const beforeGraceBoundary = makePlan({ planId: "swarm-before-grace", status: "active", updatedAt: "2026-12-25T11:58:59.999Z", tickets: [] });
+  const invalidTimestampPlan = makePlan({ planId: "swarm-invalid-ts", status: "active", updatedAt: "not-a-date", tickets: [] });
+  expect(pickPreferredPlanForScope([beforeGraceBoundary, invalidTimestampPlan], {
+    activeSessionId: "sess-swarm-grace", strictSessionScope: true,
+    sessionHasSwarmActivity: true, sessionStartedAtMs: sessionStartMs,
+  })).toBeNull();
+  expect(pickPreferredPlanForScope([beforeGraceBoundary, atGraceBoundary], {
+    activeSessionId: "sess-swarm-grace", strictSessionScope: true,
+    sessionHasSwarmActivity: true, sessionStartedAtMs: sessionStartMs,
+  })?.planId).toBe("swarm-at-grace");
 });

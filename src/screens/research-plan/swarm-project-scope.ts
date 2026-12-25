@@ -157,7 +157,7 @@ export function enrichGroupsWithSnapshots(
 
 const MIN_REAL_EPOCH_MS = 1_000_000_000_000;
 const STALE_PLAN_CLOCK_SKEW_GRACE_MS = 60_000;
-const TERMINAL_TICKET_STATUSES = new Set<string>(["done", "failed", "cancelled"]);
+const TERMINAL_TICKET_STATUSES = new Set<string>(["done", "failed", "invalidated", "cancelled"]);
 
 function isZombieLivePlan(plan: ResearchPlanSnapshot): boolean {
   if (plan.status !== "active" && plan.status !== "blocked") return false;
@@ -233,16 +233,15 @@ export function pickPreferredPlanForScope(
           ? opts.sessionStartedAtMs - STALE_PLAN_CLOCK_SKEW_GRACE_MS
           : undefined;
       const eligibleUnbound = plans.filter((p) => {
-        if (p.sessionId) return false;
+        if (p.sessionId?.trim()) return false;
+        if (isZombieLivePlan(p)) return false;
         if (minPlanMs === undefined) return true;
         const planMs = Date.parse(p.updatedAt);
         return Number.isFinite(planMs) && planMs >= minPlanMs;
       });
 
       const unboundLive = sortPlansByPriorityAndTime(
-        eligibleUnbound.filter(
-          (p) => (p.status === "active" || p.status === "blocked") && !isZombieLivePlan(p),
-        ),
+        eligibleUnbound.filter((p) => p.status === "active" || p.status === "blocked"),
       );
       if (unboundLive[0]) return unboundLive[0];
 
