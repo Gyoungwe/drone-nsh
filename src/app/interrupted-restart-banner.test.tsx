@@ -5,8 +5,15 @@ import { sanitizeRestartLabel } from "./InterruptedRestartBanner";
 const HARNESS = "../../tests/harnesses/app/__w4a_restart_banner_harness__.tsx";
 
 describe("W4-A InterruptedRestartBanner and startup Open Logs", () => {
-  test("sanitizeRestartLabel strips control/bidi chars and absolute paths", () => {
+  test("sanitizeRestartLabel strips ANSI/control/bidi chars, non-strings, and absolute paths", () => {
     expect(sanitizeRestartLabel("RNA\u0007\u202e 分析", "fallback")).toBe("RNA 分析");
+    expect(sanitizeRestartLabel("\u001b[31mDESeq2\u001b[0m", "fallback")).toBe("DESeq2");
+    expect(sanitizeRestartLabel("\u001b]0;spoof\u0007RNA", "fallback")).toBe("RNA");
+    expect(sanitizeRestartLabel(12345, "fallback")).toBe("fallback");
+    expect(sanitizeRestartLabel({ bad: true }, "fallback")).toBe("fallback");
+    expect(sanitizeRestartLabel("/Users/alice/secret-lab/deseq2.R", "fallback")).toBe("deseq2.R");
+    expect(sanitizeRestartLabel("检查 /home/bob/cohort/run.py", "fallback")).toBe("检查 run.py");
+    expect(sanitizeRestartLabel("\\\\?\\C:\\Users\\alice\\lab\\plot.png", "fallback")).toBe("plot.png");
     expect(sanitizeRestartLabel("/Users/alice/research/rna-seq", "fallback", true)).toBe("rna-seq");
     expect(sanitizeRestartLabel("C:\\Users\\alice\\lab-project", "fallback", true)).toBe("lab-project");
     expect(sanitizeRestartLabel("   ", "默认")).toBe("默认");

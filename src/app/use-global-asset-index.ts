@@ -39,8 +39,10 @@ export class GlobalAssetIndexCache {
   private readonly buckets = new Map<string, { value: unknown; expiresAt: number }>();
 
   constructor(ttlMs = 15_000, maxEntries = DEFAULT_MAX_CACHE_ENTRIES) {
-    this.ttlMs = Math.max(0, ttlMs);
-    this.maxEntries = Math.max(1, Math.floor(maxEntries));
+    this.ttlMs = Number.isFinite(ttlMs) ? Math.max(0, ttlMs) : 0;
+    this.maxEntries = Number.isFinite(maxEntries)
+      ? Math.max(1, Math.floor(maxEntries))
+      : DEFAULT_MAX_CACHE_ENTRIES;
   }
 
   get size(): number {
@@ -48,9 +50,10 @@ export class GlobalAssetIndexCache {
   }
 
   pruneExpired(now = Date.now()): number {
+    const ts = Number.isFinite(now) ? now : Date.now();
     let removed = 0;
     for (const [key, entry] of this.buckets.entries()) {
-      if (entry.expiresAt <= now) {
+      if (entry.expiresAt <= ts) {
         this.buckets.delete(key);
         removed += 1;
       }
@@ -59,7 +62,8 @@ export class GlobalAssetIndexCache {
   }
 
   get<T>(key: string, now = Date.now()): T | null {
-    this.pruneExpired(now);
+    const ts = Number.isFinite(now) ? now : Date.now();
+    this.pruneExpired(ts);
     const hit = this.buckets.get(key);
     if (!hit) return null;
     // Promote on read to preserve strict LRU eviction order
@@ -69,7 +73,8 @@ export class GlobalAssetIndexCache {
   }
 
   set<T>(key: string, value: T, now = Date.now()): void {
-    this.pruneExpired(now);
+    const ts = Number.isFinite(now) ? now : Date.now();
+    this.pruneExpired(ts);
     if (this.buckets.has(key)) this.buckets.delete(key);
     if (this.ttlMs <= 0) return;
     while (this.buckets.size >= this.maxEntries) {
@@ -77,7 +82,7 @@ export class GlobalAssetIndexCache {
       if (oldest === undefined) break;
       this.buckets.delete(oldest);
     }
-    this.buckets.set(key, { value, expiresAt: now + this.ttlMs });
+    this.buckets.set(key, { value, expiresAt: ts + this.ttlMs });
   }
 
   clear(): void {

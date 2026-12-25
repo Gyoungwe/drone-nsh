@@ -282,4 +282,27 @@ test("GlobalAssetIndexCache actively deletes expired entries and enforces strict
   expect(defaultCache.size).toBeLessThanOrEqual(64);
   expect(defaultCache.get<number>("item-0", 2_000)).toBeNull();
   expect(defaultCache.get<number>("item-119", 2_000)).toBe(119);
+
+  // Non-finite or non-positive ttlMs / maxEntries / now never bypass TTL or 64-entry cap
+  const nanTtl = new GlobalAssetIndexCache(Number.NaN);
+  nanTtl.set("k", 1, 1_000);
+  expect(nanTtl.size).toBe(0);
+  expect(nanTtl.get<number>("k", 1_001)).toBeNull();
+
+  const negTtl = new GlobalAssetIndexCache(-100);
+  negTtl.set("k", 1, 1_000);
+  expect(negTtl.size).toBe(0);
+
+  const nanCap = new GlobalAssetIndexCache(15_000, Number.NaN);
+  for (let i = 0; i < 200; i += 1) nanCap.set(`k-${i}`, i, 1_000);
+  expect(nanCap.size).toBeLessThanOrEqual(64);
+
+  const infCap = new GlobalAssetIndexCache(15_000, Number.POSITIVE_INFINITY);
+  for (let i = 0; i < 100; i += 1) infCap.set(`k-${i}`, i, 1_000);
+  expect(infCap.size).toBeLessThanOrEqual(64);
+
+  // NaN `now` falls back to Date.now() instead of disabling expiry
+  const validCache = new GlobalAssetIndexCache(1_000, 4);
+  validCache.set("live", "ok", Number.NaN);
+  expect(validCache.get<string>("live", Number.NaN)).toBe("ok");
 });

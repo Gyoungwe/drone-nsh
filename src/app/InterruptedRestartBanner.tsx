@@ -1,4 +1,4 @@
-import { effect, signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import type { ConnectionState, DroneClient, InterruptedRestartSession } from "../client";
 import { language } from "../i18n";
 import { PressableRow, V2Button } from "../primitives";
@@ -6,16 +6,30 @@ import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 
 const MAX_VISIBLE_SESSIONS = 5;
 const MAX_LABEL_LEN = 64;
+const ANSI_ESCAPE_RE = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\))/g;
 const CONTROL_AND_BIDI_RE = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]+/g;
+const EMBEDDED_ABS_PATH_RE = /(?:\\\\\?\\[A-Za-z]:\\|\/Users\/|\/home\/|~\/|[A-Za-z]:[\\/])[^\s"'`<>|]+/g;
 
-/** Strips control/bidi chars and collapses absolute paths to a safe workspace basename. */
-export function sanitizeRestartLabel(raw: string | undefined, fallback: string, stripPath = false): string {
-  const cleaned = (raw ?? "").replace(CONTROL_AND_BIDI_RE, " ").replace(/\s+/g, " ").trim();
+function extractSafeBasename(pathLike: string): string {
+  const withoutVerbatim = pathLike.replace(/^\\\\\?\\/, "");
+  const parts = withoutVerbatim.replace(/\\/g, "/").split("/").filter(Boolean);
+  return parts.at(-1) ?? "";
+}
+
+/** Strips ANSI/control/bidi chars and collapses absolute paths to a safe basename. */
+export function sanitizeRestartLabel(raw: unknown, fallback: string, stripPath = false): string {
+  const source = typeof raw === "string" ? raw : "";
+  const cleaned = source
+    .replace(ANSI_ESCAPE_RE, "")
+    .replace(CONTROL_AND_BIDI_RE, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!cleaned) return fallback;
   let display = cleaned;
-  if (stripPath && (/^(?:\/|~\/|[A-Za-z]:[\\/])/.test(cleaned) || cleaned.includes("/") || cleaned.includes("\\"))) {
-    const parts = cleaned.replace(/\\/g, "/").split("/").filter(Boolean);
-    display = parts.at(-1) ?? "";
+  if (stripPath && (/^(?:\\\\\?\\|\/|~\/|[A-Za-z]:[\\/])/.test(cleaned) || cleaned.includes("/") || cleaned.includes("\\"))) {
+    display = extractSafeBasename(cleaned);
+  } else {
+    display = cleaned.replace(EMBEDDED_ABS_PATH_RE, (match) => extractSafeBasename(match) || match);
   }
   if (!display) return fallback;
   return display.length > MAX_LABEL_LEN ? `${display.slice(0, MAX_LABEL_LEN - 1)}…` : display;
@@ -34,6 +48,12 @@ export function InterruptedRestartBanner(props: InterruptedRestartBannerProps) {
   const dismissed = signal(false);
   let fetchedClient: DroneClient | null = null;
   let fetchSeq = 0;
+  let disposed = false;
+
+  effect(() => () => {
+    disposed = true;
+    fetchSeq += 1;
+  });
 
   effect(() => {
     const client = props.client ?? null;
@@ -42,11 +62,12 @@ export function InterruptedRestartBanner(props: InterruptedRestartBannerProps) {
     if (client === fetchedClient) return;
     fetchedClient = client;
     const mySeq = ++fetchSeq;
+    cleanup(() => { fetchSeq += 1; });
     const getter = client.updates?.getInterruptedOnRestart;
     if (typeof getter !== "function") return;
     void getter()
       .then((snap) => {
-        if (mySeq !== fetchSeq) return;
+        if (disposed || mySeq !== fetchSeq) return;
         const valid = (snap?.sessions ?? []).filter(
           (item): item is InterruptedRestartSession =>
             Boolean(item && typeof item.sessionId === "string" && item.sessionId.trim().length > 0),

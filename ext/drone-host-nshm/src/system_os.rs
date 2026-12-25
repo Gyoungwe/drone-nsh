@@ -325,6 +325,17 @@ fn resolve_drone_logs_dir_from_home(home: &str) -> Result<PathBuf, String> {
     Ok(home_path.join(".pi").join("agent").join("drone").join("logs"))
 }
 
+#[cfg(any(not(unix), test))]
+fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        if rest.len() >= 2 && rest.as_bytes()[1] == b':' {
+            return PathBuf::from(rest);
+        }
+    }
+    path.to_path_buf()
+}
+
 fn ensure_drone_logs_dir(dir: &Path) -> Result<PathBuf, String> {
     #[cfg(unix)]
     {
@@ -338,15 +349,46 @@ fn ensure_drone_logs_dir(dir: &Path) -> Result<PathBuf, String> {
     }
     #[cfg(not(unix))]
     {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        let canonical = std::fs::canonicalize(dir).map_err(|e| e.to_string())?;
-        if !std::fs::metadata(&canonical)
+        #[cfg(windows)]
+        use std::os::windows::fs::MetadataExt as _;
+
+        let home_dir = dir
+            .ancestors()
+            .nth(4)
+            .ok_or("Missing home directory for logs path")?;
+        let mut cur = home_dir.to_path_buf();
+        for segment in [".pi", "agent", "drone", "logs"] {
+            cur.push(segment);
+            match std::fs::symlink_metadata(&cur) {
+                Ok(meta) => {
+                    #[cfg(windows)]
+                    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+                    #[cfg(windows)]
+                    let is_reparse = (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+                    #[cfg(not(windows))]
+                    let is_reparse = false;
+                    if meta.file_type().is_symlink() || is_reparse || !meta.is_dir() {
+                        return Err("logs directory must not traverse symlinks or junctions".into());
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    std::fs::create_dir(&cur).map_err(|err| err.to_string())?;
+                }
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        let canonical_home = std::fs::canonicalize(home_dir).map_err(|e| e.to_string())?;
+        let canonical_logs = std::fs::canonicalize(&cur).map_err(|e| e.to_string())?;
+        if !canonical_logs.starts_with(&canonical_home) {
+            return Err("logs directory escaped home directory".into());
+        }
+        if !std::fs::metadata(&canonical_logs)
             .map_err(|e| e.to_string())?
             .is_dir()
         {
             return Err("logs path must be a directory".into());
         }
-        Ok(canonical)
+        Ok(strip_windows_verbatim_prefix(&canonical_logs))
     }
 }
 
@@ -397,6 +439,27 @@ fn parse_webp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     }
 }
 
+fn parse_bmp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 22 || !bytes.starts_with(b"BM") {
+        return None;
+    }
+    let dib_size = u32::from_le_bytes([bytes[14], bytes[15], bytes[16], bytes[17]]);
+    let (width, height) = if dib_size == 12 {
+        (
+            u16::from_le_bytes([bytes[18], bytes[19]]) as u32,
+            u16::from_le_bytes([bytes[20], bytes[21]]) as u32,
+        )
+    } else if dib_size >= 40 && bytes.len() >= 26 {
+        (
+            i32::from_le_bytes([bytes[18], bytes[19], bytes[20], bytes[21]]).unsigned_abs(),
+            i32::from_le_bytes([bytes[22], bytes[23], bytes[24], bytes[25]]).unsigned_abs(),
+        )
+    } else {
+        return None;
+    };
+    (width > 0 && height > 0).then_some((width, height))
+}
+
 fn parse_jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     if bytes.len() < 4 || bytes[0] != 0xff || bytes[1] != 0xd8 {
         return None;
@@ -417,7 +480,8 @@ fn parse_jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
         if marker == 0xd9 || marker == 0xda {
             break;
         }
-        if marker == 0x01 || marker == 0xd8 || (0xd0..=0xd7).contains(&marker) {
+        // Skip byte-stuffed 0xFF 0x00 and standalone markers (TEM, SOI, RST0..RST7)
+        if marker == 0x00 || marker == 0x01 || marker == 0xd8 || (0xd0..=0xd7).contains(&marker) {
             continue;
         }
         if i + 2 > bytes.len() {
@@ -439,6 +503,7 @@ fn parse_jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
                     return Some((width, height));
                 }
             }
+            // DNL (height == 0) or truncated SOF returns None -> fail-closed on full buffer
             break;
         }
         i = i.checked_add(seg_len)?;
@@ -452,18 +517,32 @@ fn parse_image_dimensions(mime: &str, bytes: &[u8]) -> Option<(u32, u32)> {
         "image/jpeg" => parse_jpeg_dimensions(bytes),
         "image/webp" => parse_webp_dimensions(bytes),
         "image/gif" => parse_gif_dimensions(bytes),
+        "image/bmp" => parse_bmp_dimensions(bytes),
         _ => None,
     }
 }
 
-fn check_image_pixel_budget(mime: &str, bytes: &[u8]) -> Result<(), String> {
+fn requires_raster_dimension_check(mime: &str) -> bool {
+    matches!(
+        mime,
+        "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "image/bmp"
+    )
+}
+
+fn check_image_pixel_budget(mime: &str, bytes: &[u8], require_dimensions: bool) -> Result<(), String> {
     if let Some((width, height)) = parse_image_dimensions(mime, bytes) {
-        let pixels = (width as u64).saturating_mul(height as u64);
+        let pixels = (width as u64)
+            .checked_mul(height as u64)
+            .unwrap_or(u64::MAX);
         if pixels > MAX_DECODE_PIXELS {
             return Err(format!(
                 "IMAGE_TOO_LARGE_PIXELS: {width}x{height} ({pixels} pixels) exceeds {MAX_DECODE_PIXELS} pixel limit"
             ));
         }
+        return Ok(());
+    }
+    if require_dimensions && requires_raster_dimension_check(mime) {
+        return Err("IMAGE_DIMENSIONS_UNREADABLE: unable to verify raster image dimensions safely".into());
     }
     Ok(())
 }
@@ -904,7 +983,7 @@ fn read_local_image_data_url_sync(raw: &str) -> Result<String, String> {
     }
     if mime != "image/svg+xml" {
         verify_image_magic(mime, &bytes)?;
-        check_image_pixel_budget(mime, &bytes)?;
+        check_image_pixel_budget(mime, &bytes, false)?;
     }
 
     let remaining_cap = (meta.len() as usize)
@@ -919,8 +998,8 @@ fn read_local_image_data_url_sync(raw: &str) -> Result<String, String> {
     }
     if mime == "image/svg+xml" {
         verify_image_magic(mime, &bytes)?;
-    } else if mime == "image/jpeg" {
-        check_image_pixel_budget(mime, &bytes)?;
+    } else {
+        check_image_pixel_budget(mime, &bytes, true)?;
     }
 
     let encoded = BASE64_STANDARD.encode(&bytes);
@@ -1252,8 +1331,14 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         let png = dir.join("plot.png");
-        let png_bytes = b"\x89PNG\r\n\x1a\nfake";
-        std::fs::write(&png, png_bytes).unwrap();
+        let mut png_bytes = Vec::with_capacity(33);
+        png_bytes.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+        png_bytes.extend_from_slice(&13u32.to_be_bytes());
+        png_bytes.extend_from_slice(b"IHDR");
+        png_bytes.extend_from_slice(&16u32.to_be_bytes());
+        png_bytes.extend_from_slice(&16u32.to_be_bytes());
+        png_bytes.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        std::fs::write(&png, &png_bytes).unwrap();
         let data_url =
             read_local_image_data_url_sync(png.to_str().unwrap()).expect("valid png data url");
         assert!(data_url.starts_with("data:image/png;base64,"));
@@ -1263,7 +1348,11 @@ mod tests {
         assert_eq!(decoded, png_bytes);
 
         let jpg = dir.join("photo.JPEG");
-        std::fs::write(&jpg, b"\xff\xd8\xff").unwrap();
+        let jpg_bytes = [
+            0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x10, 0x00, 0x10, 0x03, 0x01, 0x11,
+            0x00,
+        ];
+        std::fs::write(&jpg, jpg_bytes).unwrap();
         let jpg_url =
             read_local_image_data_url_sync(jpg.to_str().unwrap()).expect("valid jpeg data url");
         assert!(jpg_url.starts_with("data:image/jpeg;base64,"));
@@ -1339,15 +1428,25 @@ mod tests {
             );
         }
 
-        // Reject 2-byte fake BMP while accepting valid 14-byte BMP header
+        // Reject 2-byte fake BMP and headerless 14-byte BMP while accepting valid BITMAPINFOHEADER BMP
         let fake_bmp = dir.join("fake.bmp");
         std::fs::write(&fake_bmp, b"BM").unwrap();
         assert!(read_local_image_data_url_sync(fake_bmp.to_str().unwrap()).is_err());
 
+        let truncated_bmp = dir.join("trunc.bmp");
+        let mut trunc_bmp_bytes = vec![0u8; 14];
+        trunc_bmp_bytes[0] = b'B';
+        trunc_bmp_bytes[1] = b'M';
+        std::fs::write(&truncated_bmp, &trunc_bmp_bytes).unwrap();
+        assert!(read_local_image_data_url_sync(truncated_bmp.to_str().unwrap()).is_err());
+
         let valid_bmp = dir.join("ok.bmp");
-        let mut bmp_bytes = vec![0u8; 14];
+        let mut bmp_bytes = vec![0u8; 54];
         bmp_bytes[0] = b'B';
         bmp_bytes[1] = b'M';
+        bmp_bytes[14..18].copy_from_slice(&40u32.to_le_bytes());
+        bmp_bytes[18..22].copy_from_slice(&64i32.to_le_bytes());
+        bmp_bytes[22..26].copy_from_slice(&(-64i32).to_le_bytes());
         std::fs::write(&valid_bmp, &bmp_bytes).unwrap();
         assert!(
             read_local_image_data_url_sync(valid_bmp.to_str().unwrap())
@@ -1454,6 +1553,40 @@ mod tests {
             .expect_err("10000x5000 GIF must be rejected");
         assert!(err.contains("IMAGE_TOO_LARGE_PIXELS"), "unexpected err: {err}");
 
+        // 4. BMP pixel bombs (BITMAPINFOHEADER positive & negative top-down height) are rejected
+        let make_bmp_v3 = |w: i32, h: i32| -> Vec<u8> {
+            let mut buf = vec![0u8; 54];
+            buf[0] = b'B';
+            buf[1] = b'M';
+            buf[14..18].copy_from_slice(&40u32.to_le_bytes());
+            buf[18..22].copy_from_slice(&w.to_le_bytes());
+            buf[22..26].copy_from_slice(&h.to_le_bytes());
+            buf
+        };
+        let bomb_bmp = dir.join("bomb.bmp");
+        std::fs::write(&bomb_bmp, make_bmp_v3(20_000, -20_000)).unwrap();
+        let err = read_local_image_data_url_sync(bomb_bmp.to_str().unwrap())
+            .expect_err("20000x20000 BMP bomb must be rejected");
+        assert!(err.contains("IMAGE_TOO_LARGE_PIXELS"), "unexpected err: {err}");
+
+        // 5. JPEG with 0xFF 0x00 byte stuffing before SOF0 is parsed and rejected when > 48MP
+        let stuffed_jpg = dir.join("stuffed.jpg");
+        let mut stuffed = vec![0xff, 0xd8, 0xff, 0x00, 0x00, 0x10, 0xff, 0xc0, 0x00, 0x0b, 0x08];
+        stuffed.extend_from_slice(&6000u16.to_be_bytes());
+        stuffed.extend_from_slice(&9000u16.to_be_bytes());
+        stuffed.extend_from_slice(&[0x03, 0x01, 0x11, 0x00]);
+        std::fs::write(&stuffed_jpg, &stuffed).unwrap();
+        let err = read_local_image_data_url_sync(stuffed_jpg.to_str().unwrap())
+            .expect_err("stuffed 9000x6000 JPEG must be rejected");
+        assert!(err.contains("IMAGE_TOO_LARGE_PIXELS"), "unexpected err: {err}");
+
+        // 6. JPEG DNL (height == 0) fails closed instead of bypassing pixel budget
+        let dnl_jpg = dir.join("dnl.jpg");
+        std::fs::write(&dnl_jpg, make_jpeg_sof0(4000, 0)).unwrap();
+        let err = read_local_image_data_url_sync(dnl_jpg.to_str().unwrap())
+            .expect_err("DNL JPEG with height=0 must fail closed");
+        assert!(err.contains("IMAGE_DIMENSIONS_UNREADABLE"), "unexpected err: {err}");
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1463,6 +1596,10 @@ mod tests {
         assert!(resolve_drone_logs_dir_from_home("relative/home").is_err());
         assert!(resolve_drone_logs_dir_from_home("/tmp/../etc").is_err());
         assert!(resolve_drone_logs_dir_from_home("/tmp/bad\0home").is_err());
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"\\?\C:\Users\alice\.pi\agent\drone\logs")),
+            PathBuf::from(r"C:\Users\alice\.pi\agent\drone\logs")
+        );
 
         let dir = std::env::temp_dir().join(format!("drone-logs-home-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1470,6 +1607,20 @@ mod tests {
         assert!(resolved.ends_with(Path::new(".pi").join("agent").join("drone").join("logs")));
         let ensured = ensure_drone_logs_dir(&resolved).expect("ensured logs dir");
         assert!(ensured.is_dir());
+
+        #[cfg(unix)]
+        {
+            let link_home = std::env::temp_dir().join(format!("drone-logs-sym-{}", std::process::id()));
+            let outside = link_home.join("outside");
+            let drone_parent = link_home.join(".pi/agent/drone");
+            std::fs::create_dir_all(&outside).unwrap();
+            std::fs::create_dir_all(&drone_parent).unwrap();
+            std::os::unix::fs::symlink(&outside, drone_parent.join("logs")).unwrap();
+            let sym_logs = resolve_drone_logs_dir_from_home(link_home.to_str().unwrap()).unwrap();
+            assert!(ensure_drone_logs_dir(&sym_logs).is_err());
+            let _ = std::fs::remove_dir_all(&link_home);
+        }
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
