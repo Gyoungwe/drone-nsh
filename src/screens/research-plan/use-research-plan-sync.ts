@@ -20,6 +20,7 @@ export interface ResearchPlanSyncOptions {
   readonly getSessionId?: () => string | undefined;
   readonly getInitialPlanId?: () => string | undefined;
   readonly getActive?: () => boolean;
+  readonly getStrictSessionScope?: () => boolean;
   readonly onReset?: () => void;
 }
 
@@ -167,6 +168,18 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
     return all.filter((plan) => matchesProjectDir(plan.projectDir, activeDir));
   };
 
+  let lastSessionId = opts.getSessionId?.()?.trim() ?? "";
+  effect(() => {
+    const sid = opts.getSessionId?.()?.trim() ?? "";
+    if (sid !== lastSessionId) {
+      lastSessionId = sid;
+      batch(() => {
+        selectedPlanId.set(opts.getInitialPlanId?.() ?? null);
+        opts.onReset?.();
+      });
+    }
+  });
+
   effect(() => {
     const shared = store();
     if (!shared || shared.loading() || shared.loadError()) return;
@@ -177,6 +190,7 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
       selectedPlanId: selected,
       initialPlanId: opts.getInitialPlanId?.(),
       activeSessionId: opts.getSessionId?.(),
+      strictSessionScope: opts.getStrictSessionScope?.(),
     });
     if ((preferred?.planId ?? null) !== selected) {
       selectedPlanId.set(preferred?.planId ?? null);
@@ -188,6 +202,7 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
       selectedPlanId: selectedPlanId(),
       initialPlanId: opts.getInitialPlanId?.(),
       activeSessionId: opts.getSessionId?.(),
+      strictSessionScope: opts.getStrictSessionScope?.(),
     });
 
   return {

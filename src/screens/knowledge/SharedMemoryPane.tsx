@@ -76,9 +76,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
       if (targetClient.memory) {
         const [globalList, ...projectLists] = await Promise.all([
           targetClient.memory.list("global").catch(() => [] as MemoryItem[]),
-          ...activeProjects.map((proj) =>
-            targetClient.memory!.list("project", proj.cwd).catch(() => [] as MemoryItem[]),
-          ),
+          ...activeProjects.filter((proj) => Boolean(proj.cwd?.trim())).map((proj) => targetClient.memory!.list("project", proj.cwd.trim()).catch(() => [] as MemoryItem[])),
         ]);
         memList = mergeMemoryItems([globalList, ...projectLists]);
       }
@@ -99,11 +97,12 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
   };
 
   const refreshProjectScope = async (project: ProjectSpace, targetClient = props.client) => {
-    if (!targetClient.memory) return;
+    const cwd = project.cwd?.trim();
+    if (!targetClient.memory || !cwd) return;
     const baseLoadSeq = loadSeq;
     const reqSeq = ++scopeRefreshSeq;
     try {
-      const fresh = await targetClient.memory.list("project", project.cwd);
+      const fresh = await targetClient.memory.list("project", cwd);
       if (baseLoadSeq !== loadSeq || reqSeq !== scopeRefreshSeq || props.client !== targetClient) return;
       allItems.update((prev) => {
         const others = prev.filter((m) => !(m.scope === "project" && m.projectCwd === project.cwd));
@@ -227,7 +226,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
     await runMutation(
       () => props.client.memory!.upsert({
         id: item.id, scope: item.scope, title, content,
-        projectCwd: item.projectCwd, type: item.type, host: item.host,
+        projectCwd: item.scope === "project" ? item.projectCwd : undefined, type: item.type, host: item.host,
       }),
       () => { editingId.set(null); },
       isZh() ? `已更新记忆「${title}」` : `Updated memory "${title}"`,
@@ -237,7 +236,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
   const handleConfirmDelete = async (item: MemoryItem) => {
     if (!props.client.memory || busy()) return;
     await runMutation(
-      () => props.client.memory!.remove(item.id, item.projectCwd),
+      () => (item.scope === "project" && item.projectCwd ? props.client.memory!.remove(item.id, item.projectCwd) : props.client.memory!.remove(item.id)),
       () => { confirmDeleteId.set(null); if (editingId() === item.id) editingId.set(null); },
       isZh() ? `已删除记忆「${item.title}」` : `Deleted memory "${item.title}"`,
     );

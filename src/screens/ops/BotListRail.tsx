@@ -3,11 +3,12 @@ import { Button } from "nsh/base";
 import type { BotSquadronMember } from "../../client";
 import { language } from "../../i18n";
 import { assistantTheme, palette, RADIUS, TYPOGRAPHY } from "../../theme";
-import { botDisplayName, mapBotStatus } from "./BotSwitcherBar";
+import { botDisplayName, mapBotStatus, resolveBotDisplayStatus } from "./BotSwitcherBar";
 
 export function BotListRail(props: {
   readonly bots: readonly BotSquadronMember[];
   readonly selectedBotId?: string;
+  readonly hasPendingApprovals?: boolean;
   readonly compact?: boolean;
   readonly onSelectBot: (bot: BotSquadronMember) => void;
 }) {
@@ -29,7 +30,7 @@ export function BotListRail(props: {
       <Each of={props.bots} key={(b) => b.id}>
         {(bot, idx) => {
           const colors = () => assistantTheme(bot().id);
-          const status = () => mapBotStatus(bot().status);
+          const status = () => mapBotStatus(resolveBotDisplayStatus(bot(), { hasPendingApprovals: props.hasPendingApprovals }));
           const isSelected = () => props.selectedBotId === bot().id;
 
           return (

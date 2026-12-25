@@ -1,8 +1,10 @@
 import { effect, signal, untracked } from "nsh";
-import type { DroneClient, RecentAcceptedMemory } from "../client";
-import type {
-  RecentAcceptedMemoryItem,
-  RecentAcceptedScope,
+import type { DroneClient, MemoryItem, RecentAcceptedMemory } from "../client";
+import { mergeMemoryItems } from "../screens/knowledge/SharedMemoryItemRow";
+import {
+  isSameNormalizedProjectPath,
+  type RecentAcceptedMemoryItem,
+  type RecentAcceptedScope,
 } from "../screens/shell/memory-proposal-scope";
 import type { DroneAppState } from "./app-helpers";
 import type { AppClientSync } from "./use-app-client-sync";
@@ -46,10 +48,30 @@ export function createMemoryInspectorSync(deps: MemoryInspectorSyncDeps) {
   const recentAcceptedScope = signal<RecentAcceptedScope>("session");
   const recentAcceptedMemories = signal<RecentAcceptedMemoryItem[]>([]);
   let recentSeq = 0;
+  let memListSeq = 0;
   let lastScopeResetKey = "";
 
   const targetSessionId = (): string | null =>
     state.focusedSessionId?.() ?? state.activeSessionId();
+
+  const refreshScopedMemories = (activeClient: DroneClient, projectCwd: string): Promise<void> => {
+    const seq = ++memListSeq;
+    const memoryApi = activeClient.memory;
+    if (!memoryApi) return Promise.resolve();
+    const cwd = projectCwd.trim();
+    const listGlobal = memoryApi.list("global").catch(() => [] as MemoryItem[]);
+    const listProject = cwd ? memoryApi.list("project", cwd).catch(() => [] as MemoryItem[]) : Promise.resolve([] as MemoryItem[]);
+    return Promise.all([listProject, listGlobal]).then(([projList, globalList]) => {
+      if (seq !== memListSeq || state.client() !== activeClient || state.activeCwd().trim() !== cwd) return;
+      const scopedProj = cwd
+        ? projList
+            .filter((m) => m.scope === "project" && (!m.projectCwd || isSameNormalizedProjectPath(m.projectCwd, cwd)))
+            .map((m) => (m.projectCwd ? m : { ...m, projectCwd: cwd }))
+        : [];
+      const scopedGlobal = globalList.filter((m) => m.scope === "global");
+      state.memoryItems.set(mergeMemoryItems([scopedProj, scopedGlobal]));
+    });
+  };
 
   const refreshRecentAccepted = (
     activeClient: DroneClient,
@@ -116,15 +138,25 @@ export function createMemoryInspectorSync(deps: MemoryInspectorSyncDeps) {
         effectiveScope = "session";
       }
       recentAcceptedMemories.set([]);
+      const trimmedCwd = cwd.trim();
+      untracked(() => {
+        const prev = state.memoryItems();
+        const pruned = prev.filter((m) =>
+          m.scope === "global" || (Boolean(trimmedCwd) && Boolean(m.projectCwd) && isSameNormalizedProjectPath(m.projectCwd, trimmedCwd)),
+        );
+        if (pruned.length !== prev.length) state.memoryItems.set(pruned);
+      });
     }
 
     if (conn !== "connected") {
       recentSeq += 1;
+      memListSeq += 1;
       sync.bumpMemoryProposalsSeq();
       return;
     }
     untracked(() => {
       void sync.refreshMemoryProposals(activeClient);
+      void refreshScopedMemories(activeClient, cwd);
       if (route !== "knowledge") {
         void refreshRecentAccepted(activeClient, sid, cwd, effectiveScope);
       } else {

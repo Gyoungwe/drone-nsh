@@ -14,7 +14,20 @@ import { opsT } from "./strings";
 export interface BotSwitcherBarProps {
   bots: readonly BotSquadronMember[];
   selectedBot: BotSquadronMember | undefined;
+  hasPendingApprovals?: boolean;
   onSelectBot: (bot: BotSquadronMember) => void;
+}
+
+/** Downgrade stale host `blocked` status to `idle` when no approval or blocked run is pending. */
+export function resolveBotDisplayStatus(
+  bot: Pick<BotSquadronMember, "status" | "recentRuns">,
+  opts?: { readonly hasPendingApprovals?: boolean },
+): BotSquadronMember["status"] {
+  if (bot.status !== "blocked") return bot.status;
+  if (opts?.hasPendingApprovals || (bot.recentRuns ?? []).some((r) => r.status === "blocked")) {
+    return "blocked";
+  }
+  return "idle";
 }
 
 export function mapBotStatus(status: BotSquadronMember["status"]): {
@@ -48,7 +61,9 @@ export function BotSwitcherBar(props: BotSwitcherBarProps) {
   const activeAccent = () =>
     props.selectedBot ? assistantTheme(props.selectedBot.id as InsectId) : null;
   const activeStatus = () =>
-    props.selectedBot ? mapBotStatus(props.selectedBot.status) : null;
+    props.selectedBot
+      ? mapBotStatus(resolveBotDisplayStatus(props.selectedBot, { hasPendingApprovals: props.hasPendingApprovals }))
+      : null;
 
   return (
     <NarrowSwitcherBar
@@ -87,7 +102,7 @@ export function BotSwitcherBar(props: BotSwitcherBarProps) {
       <Each of={props.bots} key={(b) => b.id}>
         {(bot) => {
           const colors = () => assistantTheme(bot().id);
-          const status = () => mapBotStatus(bot().status);
+          const status = () => mapBotStatus(resolveBotDisplayStatus(bot(), { hasPendingApprovals: props.hasPendingApprovals }));
           const isSelected = () => props.selectedBot?.id === bot().id;
 
           return (

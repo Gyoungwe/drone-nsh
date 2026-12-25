@@ -69,6 +69,19 @@ export function sourceLabel(step: ProcessTraceStep) {
   return `召回记忆 ${count} 条`;
 }
 
+/** Query memory list strictly aligned with I613-F1 contract: never pass `projectCwd` on global lookups or blank cwds. */
+export async function listMemoryItemsForSource(
+  memory: NonNullable<DroneClient["memory"]> | undefined,
+  scope: Source["scope"],
+  cwd?: string,
+) {
+  if (!memory) return [];
+  if (scope === "global") return memory.list("global");
+  const trimmedCwd = cwd?.trim();
+  if (trimmedCwd) return memory.list(scope, trimmedCwd);
+  return scope === "project" ? [] : memory.list("global");
+}
+
 async function openSourceDetail(
   source: Source,
   kind: ProcessTraceStep["kind"],
@@ -88,8 +101,9 @@ async function openSourceDetail(
     if (kind === "knowledge" && source.path) {
       content = (await client.knowledge.read(source.path)).content;
     } else if (kind === "memory") {
-      const matches = (await client.memory?.list(source.scope, cwd))?.filter((item) => item.title === source.title);
-      if (matches?.length === 1) content = matches[0]?.content;
+      const list = await listMemoryItemsForSource(client.memory, source.scope, cwd);
+      const matches = list.filter((item) => item.title === source.title);
+      if (matches.length === 1) content = matches[0]?.content;
     }
     if (!content) throw Error();
     if (selection() === request) selection.set({ ...request, content });

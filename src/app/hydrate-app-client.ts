@@ -16,6 +16,8 @@ import {
   resolveModelContextWindow,
   withContextWindow,
 } from "../client/model-options";
+import { mergeMemoryItems } from "../screens/knowledge/SharedMemoryItemRow";
+import { isSameNormalizedProjectPath } from "../screens/shell/memory-proposal-scope";
 import {
   extractLoggedInAccountLabel,
   pickEnabledModelId,
@@ -190,12 +192,22 @@ export function hydrateAppClient(opts: {
     });
 
   if (nextClient.memory) {
-    void nextClient.memory
-      .list()
-      .catch(() => [] as MemoryItem[])
-      .then((memList) => {
-        if (isCurrent()) state.memoryItems.set(memList);
-      });
+    const cwd = state.activeCwd().trim();
+    const initialMemRev = state.memoryRevision();
+    const listGlobal = nextClient.memory.list("global").catch(() => [] as MemoryItem[]);
+    const listProject = cwd
+      ? nextClient.memory.list("project", cwd).catch(() => [] as MemoryItem[])
+      : Promise.resolve([] as MemoryItem[]);
+    void Promise.all([listProject, listGlobal]).then(([projList, globalList]) => {
+      if (!isCurrent() || state.activeCwd().trim() !== cwd || state.memoryRevision() !== initialMemRev) return;
+      const scopedProj = cwd
+        ? projList
+            .filter((m) => m.scope === "project" && (!m.projectCwd || isSameNormalizedProjectPath(m.projectCwd, cwd)))
+            .map((m) => (m.projectCwd ? m : { ...m, projectCwd: cwd }))
+        : [];
+      const scopedGlobal = globalList.filter((m) => m.scope === "global");
+      state.memoryItems.set(mergeMemoryItems([scopedProj, scopedGlobal]));
+    });
     if (opts.refreshMemoryProposals) {
       void opts.refreshMemoryProposals(nextClient);
     } else {

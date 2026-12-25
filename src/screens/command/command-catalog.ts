@@ -120,7 +120,7 @@ export function buildCommandCatalog(
     };
   });
 
-  return [
+  return consolidateCommandGroups([
     {
       id: "nav:home",
       label: cmdT("navHome"),
@@ -243,7 +243,19 @@ export function buildCommandCatalog(
       keywords: ["language", "lang", "en", "english", "yingwen", "英文", "语言"],
       run: () => (actions.onSetLanguage ? actions.onSetLanguage("en") : setLanguage("en")),
     },
-  ];
+  ]);
+}
+
+/** Merge items sharing the same `group` contiguously in first-seen group order so headings never duplicate. */
+export function consolidateCommandGroups(commands: readonly CommandSpec[]): CommandSpec[] {
+  const buckets = new Map<string, CommandSpec[]>();
+  for (const item of commands) {
+    const key = item.group ?? "";
+    const list = buckets.get(key);
+    if (list) list.push(item);
+    else buckets.set(key, [item]);
+  }
+  return Array.from(buckets.values()).flat();
 }
 
 /** Build object-level search items across sessions, projects, notes, papers, bio scripts, and compute jobs. */
@@ -349,45 +361,20 @@ export function buildObjectCommandItems(
 }
 
 /** Deterministic action dispatcher for Enter (`open`), Shift+Enter (`cite`), and Opt+Enter (`split`). */
-export function dispatchCommandAction(
-  spec: CommandSpec | undefined,
-  mode: "open" | "cite" | "split",
-): "open" | "cite" | "split" | "none" {
+export function dispatchCommandAction(spec: CommandSpec | undefined, mode: "open" | "cite" | "split"): "open" | "cite" | "split" | "none" {
   if (!spec) return "none";
-  if (mode === "cite") {
-    if (spec.onCite) {
-      spec.onCite();
-      return "cite";
-    }
-    return "none";
-  }
-  if (mode === "split") {
-    if (spec.onOpenRightSplit) {
-      spec.onOpenRightSplit();
-      return "split";
-    }
-    return "none";
-  }
+  if (mode === "cite") return spec.onCite ? (spec.onCite(), "cite") : "none";
+  if (mode === "split") return spec.onOpenRightSplit ? (spec.onOpenRightSplit(), "split") : "none";
   spec.run();
   return "open";
 }
 
 /** Pure fuzzy/substring filter matching query tokens against label, group, subtitle, and keywords. */
-export function filterCommands(
-  commands: readonly CommandSpec[],
-  query: string,
-): CommandSpec[] {
-  const tokens = query
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((token) => token.length > 0);
+export function filterCommands(commands: readonly CommandSpec[], query: string): CommandSpec[] {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return [...commands];
-
   return commands.filter((cmd) => {
-    const haystack = [cmd.label, cmd.group ?? "", cmd.subtitle ?? "", ...(cmd.keywords ?? [])]
-      .join(" ")
-      .toLowerCase();
+    const haystack = [cmd.label, cmd.group ?? "", cmd.subtitle ?? "", ...(cmd.keywords ?? [])].join(" ").toLowerCase();
     return tokens.every((token) => haystack.includes(token));
   });
 }
