@@ -45,6 +45,8 @@ export interface ArtifactContextMenuOptions {
   readonly onCopyPath?: () => void;
   readonly onRevealInFolder?: () => void;
   readonly onOpenExternal?: () => void;
+  /** Optional guard evaluated right before executing any menu item's `onSelect` (prevents stale file-switch races). */
+  readonly isStale?: () => boolean;
 }
 
 /** Copies the absolute artifact path to the clipboard and shows a concise confirmation toast. */
@@ -160,7 +162,7 @@ function buildSection1(opts: ArtifactContextMenuOptions, zh: boolean): MenuItem[
       ? (zh ? `对选中行添加批注 (第 ${opts.tableRow + 1} 行)` : `Comment on Row ${opts.tableRow + 1}`)
       : (zh ? "对选中行添加批注" : "Comment on Selected Row");
     items.push(
-      { label: zh ? "复制选中内容" : "Copy Selection", onSelect: () => opts.onCopySelection?.() },
+      { label: zh ? "复制选中内容" : "Copy Selection", disabled: opts.hasSelection === false, onSelect: () => opts.onCopySelection?.() },
       { label: rowLabel, onSelect: () => opts.onAddTableRowComment?.(opts.tableRow) },
     );
     return items;
@@ -180,6 +182,14 @@ function buildSection1(opts: ArtifactContextMenuOptions, zh: boolean): MenuItem[
       label: zh ? "复制全文" : "Copy All Text",
       onSelect: () => (opts.onCopyAllText ?? opts.onCopyContent)?.(),
     });
+    if (opts.onToggleViewMode) {
+      items.push({
+        label: opts.viewMode === "source"
+          ? (zh ? "切换渲染视图" : "Switch to Rendered View")
+          : (zh ? "切换源码视图" : "Switch to Source View"),
+        onSelect: () => opts.onToggleViewMode?.(),
+      });
+    }
   }
   return items;
 }
@@ -275,7 +285,13 @@ export function buildArtifactContextMenuItems(opts: ArtifactContextMenuOptions):
     if (i > 0) result.push({ type: "separator" });
     result.push(...sections[i]!);
   }
-  return result;
+  if (!opts.isStale) return result;
+  const isStale = opts.isStale;
+  return result.map((item) => {
+    if ("type" in item || typeof item.onSelect !== "function") return item;
+    const orig = item.onSelect;
+    return { ...item, onSelect: () => { if (!isStale()) orig(); } };
+  });
 }
 
 /** Opens the unified native context menu at `at` via `Menu.popup`. */

@@ -1,5 +1,5 @@
 import { actionError } from "../../i18n/feedback";
-import { effect, Image, Scroll, signal, Text, View, WebView } from "nsh";
+import { effect, Image, Scroll, signal, Text, untracked, View, WebView, type WebViewRef } from "nsh";
 import type { LiteratureAnnotation } from "../../client";
 import { HorizonStreamBar } from "../../motion";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
@@ -9,7 +9,7 @@ import { buildAnnotationsScript } from "./annotations";
 import { buildSinglePageSelectionScript, parseWebViewMessage } from "./reader-pdf-perf";
 import { lt } from "./strings";
 import {
-  buildWebElementPickerScript,
+  buildWebElementPickerInjectedJs,
   parseWebElementPickerMessage,
   type PickedWebElement,
   type WebViewContextMenuPayload,
@@ -108,7 +108,6 @@ export function decoratePreviewHtml(
     highlightQuery?: string;
     annotations?: readonly LiteratureAnnotation[];
     currentPage?: number;
-    elementPickerScript?: string;
   },
 ): string | undefined {
   if (!raw) return undefined;
@@ -132,8 +131,7 @@ export function decoratePreviewHtml(
       : "";
   const selectionBridge =
     allowScripts && !raw.includes("drone-page-tpl") ? buildSinglePageSelectionScript() : "";
-  const pickerScript = options.kind === "html" && options.elementPickerScript ? options.elementPickerScript : "";
-  if (!zoomStyle && !highlightScript && !annotationsScript && !selectionBridge && !pickerScript) return raw;
+  if (!zoomStyle && !highlightScript && !annotationsScript && !selectionBridge) return raw;
   let html = raw;
   if (zoomStyle) {
     html = insertBeforeLastTag(html, "</head>", `<style>${zoomStyle}</style>`);
@@ -147,21 +145,40 @@ export function decoratePreviewHtml(
   if (selectionBridge) {
     html = insertBeforeLastTag(html, "</body>", selectionBridge);
   }
-  if (pickerScript) {
-    html = insertBeforeLastTag(html, "</body>", pickerScript);
-  }
   return html;
 }
 
 export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   const loadState = signal<"loading" | "ready" | "error">("loading");
   const webError = signal<string | null>(null);
+  let webViewRef: WebViewRef | undefined;
+  const pickerToken = `pk_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`;
 
   effect(() => {
     void props.open;
     void props.pdfHtml;
     loadState.set("loading");
     webError.set(null);
+  });
+
+  const buildPickerJs = (active: boolean): string => {
+    const p = palette();
+    return buildWebElementPickerInjectedJs({
+      active,
+      accentColor: p.primary,
+      surfaceColor: p.popover,
+      inkColor: p.ink,
+      borderColor: p.borderStrong,
+      token: pickerToken,
+    });
+  };
+
+  effect(() => {
+    const active = Boolean(props.elementPickerActive);
+    const enabled = props.kind === "html" && Boolean(props.enableElementPicker);
+    void palette();
+    if (!enabled || !canMountWebView() || loadState() !== "ready") return;
+    webViewRef?.injectJavaScript(buildPickerJs(active));
   });
 
   const kindLabel = (): string =>
@@ -178,27 +195,19 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   const dragShieldActive = () =>
     props.dragShieldActive !== undefined ? props.dragShieldActive : workbenchWindowRegistry.isDockDragging();
 
-  const decoratedHtml = (): string | undefined => {
-    const p = palette();
-    const elementPickerScript =
-      props.kind === "html" && props.enableElementPicker
-        ? buildWebElementPickerScript({
-            active: Boolean(props.elementPickerActive),
-            accentColor: p.primary,
-            surfaceColor: p.popover,
-            inkColor: p.ink,
-            borderColor: p.borderStrong,
-          })
-        : undefined;
-    return decoratePreviewHtml(props.pdfHtml, {
+  const decoratedHtml = (): string | undefined =>
+    decoratePreviewHtml(props.pdfHtml, {
       kind: props.kind,
       zoom: props.zoom,
       highlightQuery: props.highlightQuery,
       annotations: props.annotations,
       currentPage: props.currentPage,
-      elementPickerScript,
     });
-  };
+
+  const initialPickerJs = (): string | undefined =>
+    props.kind === "html" && props.enableElementPicker
+      ? buildPickerJs(untracked(() => Boolean(props.elementPickerActive)))
+      : undefined;
 
   return (
     <View testID="lazy-artifact-host" style={props.fillHeight ? { flex: 1, minHeight: 0 } : undefined}>
@@ -324,17 +333,22 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
               }
             >
               <WebView
+                ref={(r) => { webViewRef = r; }}
                 testID={props.testID ?? "lazy-artifact-webview"}
                 html={decoratedHtml()}
+                injectedJavaScript={initialPickerJs()}
                 onMessage={event => {
                   if (!props.pdfHtml || typeof event.data !== "string") return;
-                  if (props.enableElementPicker) {
-                    const pickerMsg = parseWebElementPickerMessage(event.data);
-                    if (pickerMsg) {
-                      if (pickerMsg.type === "web_element") props.onElementPicked?.(pickerMsg.element);
-                      else props.onWebContextMenu?.(pickerMsg.position);
-                      return;
+                  if (props.kind === "html") {
+                    if (!props.enableElementPicker) return;
+                    const pickerMsg = parseWebElementPickerMessage(event.data, pickerToken);
+                    if (!pickerMsg) return;
+                    if (pickerMsg.type === "web_element") {
+                      if (props.elementPickerActive) props.onElementPicked?.(pickerMsg.element);
+                    } else {
+                      props.onWebContextMenu?.(pickerMsg.position);
                     }
+                    return;
                   }
                   const parsed = parseWebViewMessage(event.data);
                   if (!parsed) return;
@@ -352,6 +366,9 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
                 }}
                 onLoad={() => {
                   loadState.set("ready");
+                  if (props.kind === "html" && props.enableElementPicker) {
+                    webViewRef?.injectJavaScript(buildPickerJs(Boolean(props.elementPickerActive)));
+                  }
                 }}
                 onError={(e) => {
                   loadState.set("error");

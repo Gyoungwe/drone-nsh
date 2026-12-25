@@ -33,7 +33,9 @@ import {
   computeZoomStep,
   IMAGE_MAX_ZOOM,
   IMAGE_MIN_ZOOM,
+  sanitizeImageDimensions,
   stagePointToNormalizedImage,
+  viewportPointToContentPoint,
   type NormalizedImagePoint,
   type Point2D,
   type Rect2D,
@@ -108,7 +110,13 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
       dragStart.set(null);
       draftDragRect.set(null);
       pulseCommentId.set(null);
+      isPanning.set(false);
+      panAnchor = null;
+      lastClick = null;
+      clearPulseTimer();
       scrollOffset = { x: 0, y: 0 };
+      scrollRef?.zoomTo({ scale: 1, animated: false });
+      scrollRef?.scrollTo({ x: 0, y: 0, animated: false });
       props.onDimensionsChange?.(null);
       if (!filePath.trim()) {
         loading.set(false);
@@ -178,18 +186,33 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
     ),
   );
 
+  effect(() => {
+    void props.annotateMode;
+    untracked(() => {
+      dragStart.set(null);
+      draftDragRect.set(null);
+      panAnchor = null;
+      isPanning.set(false);
+    });
+  });
+
   const handlePinch = (e: PinchEvent) => {
     if (!Number.isFinite(e.delta) || e.delta === 0) return;
-    const next = clampImageZoom(zoomScale() * (1 + e.delta));
+    const prev = zoomScale();
+    const next = clampImageZoom(prev * Math.exp(Math.max(-2, Math.min(2, e.delta))));
+    const focus = viewportPointToContentPoint(e.position, scrollOffset, effectiveStage(), prev);
     zoomScale.set(next);
-    scrollRef?.zoomTo({ scale: next, x: e.position.x, y: e.position.y, animated: false });
+    scrollRef?.zoomTo({ scale: next, x: focus.x, y: focus.y, animated: false });
   };
 
   const handleWheel = (e: WheelEvent) => {
     if (!e.modifiers?.platform && !e.modifiers?.control) return;
-    const next = clampImageZoom(zoomScale() * (e.delta.y < 0 ? 1.12 : 1 / 1.12));
+    if (!Number.isFinite(e.delta.y) || e.delta.y === 0) return;
+    const prev = zoomScale();
+    const next = clampImageZoom(prev * (e.delta.y < 0 ? 1.12 : 1 / 1.12));
+    const focus = viewportPointToContentPoint(e.position, scrollOffset, effectiveStage(), prev);
     zoomScale.set(next);
-    scrollRef?.zoomTo({ scale: next, x: e.position.x, y: e.position.y, animated: false });
+    scrollRef?.zoomTo({ scale: next, x: focus.x, y: focus.y, animated: false });
   };
 
   const handlePressDown = (e: PressEvent) => {
@@ -216,15 +239,32 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
     }
   };
 
+  const cancelActivePointer = () => {
+    dragStart.set(null);
+    draftDragRect.set(null);
+    if (panAnchor) {
+      panAnchor = null;
+      isPanning.set(false);
+    }
+  };
+
   const handleMouseMove = (e: MouseEvent) => {
+    if (!e.pressedButton) {
+      if (panAnchor || dragStart()) cancelActivePointer();
+      return;
+    }
     if (props.annotateMode) {
       const start = dragStart();
-      if (start) draftDragRect.set(computeDragBoxStageRect(start, e.position, effectiveStage(), naturalDims()));
+      if (start) draftDragRect.set(computeDragBoxStageRect(start, e.position, effectiveStage(), naturalDims(), zoomScale()));
       return;
     }
     if (panAnchor) {
-      const nextX = Math.max(0, panAnchor.startX - (e.pagePosition.x - panAnchor.pageX));
-      const nextY = Math.max(0, panAnchor.startY - (e.pagePosition.y - panAnchor.pageY));
+      const st = effectiveStage();
+      const scale = zoomScale();
+      const maxX = Math.max(0, st.width * scale - st.width);
+      const maxY = Math.max(0, st.height * scale - st.height);
+      const nextX = Math.max(0, Math.min(maxX, panAnchor.startX - (e.pagePosition.x - panAnchor.pageX)));
+      const nextY = Math.max(0, Math.min(maxY, panAnchor.startY - (e.pagePosition.y - panAnchor.pageY)));
       scrollOffset = { x: nextX, y: nextY };
       scrollRef?.scrollTo({ x: nextX, y: nextY, animated: false });
     }
@@ -236,7 +276,7 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
       dragStart.set(null);
       draftDragRect.set(null);
       if (!start) return;
-      const anchor = classifyPinOrRegionGesture(start, e.position, effectiveStage(), naturalDims());
+      const anchor = classifyPinOrRegionGesture(start, e.position, effectiveStage(), naturalDims(), zoomScale());
       if (anchor) props.onCreateAnchor?.(anchor);
       return;
     }
@@ -287,12 +327,12 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
             <View
               testID="artifact-image-canvas"
               onLayout={(e) => { const s = e.bounds?.size; if (s && s.width > 0 && s.height > 0) stageSize.set({ width: s.width, height: s.height }); }}
-              onPressDown={handlePressDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onContextMenu={handleContextMenu}
+              onPressDown={handlePressDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onMouseLeave={cancelActivePointer} onContextMenu={handleContextMenu}
               style={{ width: "100%", height: stageHeight(), position: "relative", cursor: props.annotateMode ? "crosshair" : isPanning() ? "grabbing" : zoomScale() > 1.02 ? "grab" : "default" }}
             >
               <Image
                 testID="artifact-preview-image" src={resolvedSrc() ?? ""}
-                onLoad={(e) => { if (e?.size?.width > 0 && e?.size?.height > 0) { const dims = { width: e.size.width, height: e.size.height }; naturalDims.set(dims); props.onDimensionsChange?.(dims); } }}
+                onLoad={(e) => { const dims = sanitizeImageDimensions(e?.size); if (dims) { naturalDims.set(dims); props.onDimensionsChange?.(dims); } }}
                 onError={(e) => { loadError.set(e?.message || (isZh() ? "图片解码失败，可尝试使用系统预览打开。" : "Failed to decode image.")); }}
                 style={{ width: "100%", height: stageHeight(), objectFit: "contain" }}
               />

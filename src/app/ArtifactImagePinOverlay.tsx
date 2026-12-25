@@ -99,8 +99,8 @@ export function ArtifactImagePinOverlay(props: ArtifactImagePinOverlayProps) {
                   onContextMenu={(e) => props.onCommentContextMenu?.(entry().comment, e)}
                   style={{
                     position: "absolute",
-                    left: Math.max(0, Math.round(entry().rect.x - PIN_SIZE / 2)),
-                    top: Math.max(0, Math.round(entry().rect.y - PIN_SIZE / 2)),
+                    left: Math.max(0, Math.round(entry().rect.x - (isPulsing() ? PIN_SIZE + 4 : PIN_SIZE) / 2)),
+                    top: Math.max(0, Math.round(entry().rect.y - (isPulsing() ? PIN_SIZE + 4 : PIN_SIZE) / 2)),
                     width: isPulsing() ? PIN_SIZE + 4 : PIN_SIZE,
                     height: isPulsing() ? PIN_SIZE + 4 : PIN_SIZE,
                     borderRadius: RADIUS.pill,

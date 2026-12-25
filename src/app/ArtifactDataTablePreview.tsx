@@ -146,7 +146,10 @@ export function ArtifactDataTablePreview(props: ArtifactDataTablePreviewProps) {
       </View>
 
       <If when={parsed().totalCols === 0}>
-        <View style={{ padding: 14 }}>
+        <View
+          onContextMenu={props.onTableContextMenu ? (e) => props.onTableContextMenu?.({ pagePosition: e.pagePosition, selectionMarkdown: "" }) : undefined}
+          style={{ padding: 14 }}
+        >
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{isZh() ? "(空数据表)" : "(Empty table)"}</Text>
         </View>
       </If>
@@ -171,7 +174,11 @@ export function ArtifactDataTablePreview(props: ArtifactDataTablePreviewProps) {
       </If>
 
       <If when={parsed().totalCols > 0 && viewMode() === "plot"}>
-        <View testID="artifact-table-plot-panel" style={{ padding: 12, gap: 6, backgroundColor: palette().stageCard }}>
+        <View
+          testID="artifact-table-plot-panel"
+          onContextMenu={props.onTableContextMenu ? (e) => props.onTableContextMenu?.({ pagePosition: e.pagePosition, selectionMarkdown: buildRowsMarkdown(selectedRows()) }) : undefined}
+          style={{ padding: 12, gap: 6, backgroundColor: palette().stageCard }}
+        >
           <Text testID="artifact-table-plot-title" style={{ fontSize: 11.5, fontWeight: "600", color: palette().ink }}>{`${plotSpec().xLabel} vs ${plotSpec().yLabel}`}</Text>
           <If when={(plotSpec().kind === "volcano" || plotSpec().kind === "scatter") && Boolean(plotSpec().points?.length)}>
             <Plot

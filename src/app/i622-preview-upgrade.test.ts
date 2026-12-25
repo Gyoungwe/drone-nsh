@@ -2,9 +2,11 @@ import { describe, expect, test } from "nsh/test";
 import type { ArtifactComment } from "../client";
 import { decoratePreviewHtml } from "../screens/literature/LazyArtifactWebView";
 import {
+  buildWebElementPickerInjectedJs,
   buildWebElementPickerScript,
   parseWebElementPickerMessage,
   safeJsonForInlineScript,
+  sanitizeWebPickerText,
 } from "../screens/literature/webview-element-picker";
 import { formatAnchorLabel } from "./artifact-comments-store";
 import {
@@ -23,7 +25,9 @@ import {
   IMAGE_MAX_ZOOM,
   IMAGE_MIN_ZOOM,
   normalizedImageToStageRect,
+  sanitizeImageDimensions,
   stagePointToNormalizedImage,
+  viewportPointToContentPoint,
 } from "./artifact-image-viewport";
 import { resolveImageAnchorComments } from "./ArtifactImagePinOverlay";
 import { buildPreviewCommentAction } from "./artifact-preview-actions";
@@ -119,6 +123,53 @@ describe("I622-B image viewport math: contain letterbox, zoom bounds, double-cli
     // Live drag box clamped to rendered image
     const preview = computeDragBoxStageRect({ x: 100, y: 50 }, { x: 350, y: 300 }, stage, dims);
     expect(preview).toEqual({ x: 100, y: 125, width: 250, height: 175 });
+
+    // Reverse drag (up-left) produces positive normalized width/height with x+width <= 1
+    const reverse = classifyPinOrRegionGesture({ x: 350, y: 300 }, { x: 100, y: 175 }, stage, dims);
+    expect(reverse).toEqual({
+      kind: "image_region",
+      x: 0.2,
+      y: 0.2,
+      width: 0.5,
+      height: 0.5,
+      imageWidth: 2000,
+      imageHeight: 1000,
+    });
+
+    // Cross-letterbox drag (top margin -> bottom margin) clips cleanly to the image
+    const cross = classifyPinOrRegionGesture({ x: 100, y: 40 }, { x: 300, y: 460 }, stage, dims);
+    expect(cross).toEqual({
+      kind: "image_region",
+      x: 0.2,
+      y: 0,
+      width: 0.4,
+      height: 1,
+      imageWidth: 2000,
+      imageHeight: 1000,
+    });
+
+    // Pure-letterbox drag produces null for both live preview and gesture classification
+    expect(computeDragBoxStageRect({ x: 50, y: 10 }, { x: 200, y: 60 }, stage, dims)).toBeNull();
+    expect(classifyPinOrRegionGesture({ x: 50, y: 10 }, { x: 200, y: 60 }, stage, dims)).toBeNull();
+
+    // At 6x zoom, a 24px screen drag (4 unzoomed pts) is classified as image_region, not pin
+    const zoomedRegion = classifyPinOrRegionGesture({ x: 250, y: 250 }, { x: 254, y: 254 }, stage, dims, 6);
+    expect(zoomedRegion?.kind).toBe("image_region");
+
+    // Non-finite anchors are rejected by normalizedImageToStageRect; overflowing widths are clamped
+    expect(normalizedImageToStageRect({ kind: "image_pin", x: Number.NaN, y: 0.5 }, stage, dims)).toBeNull();
+    expect(normalizedImageToStageRect({ kind: "image_region", x: 0.5, y: 0.5, width: 0, height: 0.2 }, stage, dims)).toBeNull();
+    const clampedStage = normalizedImageToStageRect({ kind: "image_region", x: 0.8, y: 0.5, width: 0.5, height: 0.8 }, stage, dims);
+    expect(clampedStage).toEqual({ x: 400, y: 250, width: 100, height: 125 });
+
+    // viewportPointToContentPoint maps panned & zoomed viewport coords to unzoomed content coords
+    expect(viewportPointToContentPoint({ x: 250, y: 250 }, { x: 1500, y: 1500 }, { width: 500, height: 500 }, 4)).toEqual({ x: 437.5, y: 437.5 });
+    expect(viewportPointToContentPoint({ x: 250, y: 250 }, { x: 0, y: 0 }, { width: 500, height: 500 }, 0.5)).toEqual({ x: 250, y: 250 });
+
+    // sanitizeImageDimensions enforces I622-A safe integer [1, 65536] bounds
+    expect(sanitizeImageDimensions({ width: 1200.4, height: 800.6 })).toEqual({ width: 1200, height: 801 });
+    expect(sanitizeImageDimensions({ width: 70000, height: 100 })).toBeNull();
+    expect(sanitizeImageDimensions({ width: 0, height: 100 })).toBeNull();
   });
 
   test("resolves numbered image pins/regions (skipping outdated) and computes focus target for jump-to-comment", () => {
@@ -199,6 +250,38 @@ describe("I622-B unified 3-section context menu across all 7 file types", () => 
     ]);
   });
 
+  test("context menu guards against stale callbacks after file switch and supports source toggle", () => {
+    let stale = false;
+    let calls = 0;
+    const items = buildArtifactContextMenuItems({
+      kind: "image",
+      path: "/p/figA.png",
+      zh: true,
+      isStale: () => stale,
+      onAddWholeImageComment: () => { calls += 1; },
+      onZoomIn: () => { calls += 1; },
+      onCopyPath: () => { calls += 1; },
+    });
+    const wholeItem = items.find((i) => !("type" in i) && i.label === "对整图添加批注");
+    const zoomItem = items.find((i) => !("type" in i) && i.label === "放大 (⌘+)");
+    const pathItem = items.find((i) => !("type" in i) && i.label === "复制文件路径");
+    if (wholeItem && !("type" in wholeItem)) wholeItem.onSelect?.();
+    expect(calls).toBe(1);
+
+    // After switching artifact, all open-menu callbacks become safe no-ops
+    stale = true;
+    if (wholeItem && !("type" in wholeItem)) wholeItem.onSelect?.();
+    if (zoomItem && !("type" in zoomItem)) zoomItem.onSelect?.();
+    if (pathItem && !("type" in pathItem)) pathItem.onSelect?.();
+    expect(calls).toBe(1);
+
+    // Source-view text menu preserves Switch to Rendered View when toggle is provided
+    const srcLabels = menuLabels(buildArtifactContextMenuItems({
+      kind: "text", path: "/p/a.html", zh: true, viewMode: "source", onToggleViewMode: () => {},
+    }));
+    expect(srcLabels).toContain("切换渲染视图");
+  });
+
   test("header action toggles between Pin Comment (C) and Exit Annotate (Esc) for images and HTML", () => {
     const imgOff = buildPreviewCommentAction({
       fmt: detectArtifactFormat("fig.png"), isZh: true, isContentReady: true, isTabularData: false,
@@ -219,12 +302,33 @@ describe("I622-B unified 3-section context menu across all 7 file types", () => 
 });
 
 describe("I622-B HTML/SVG WebView element picker security & message parsing", () => {
-  test("escapes dangerous script breakout sequences and uses zero innerHTML", () => {
-    const escaped = safeJsonForInlineScript({ x: "</script><!--\u2028\u2029-->" });
+  test("escapes dangerous script breakout sequences, uses zero innerHTML, and keeps HTML CSP script-free", () => {
+    const escaped = safeJsonForInlineScript({ x: "</script><!--&\u2028\u2029-->" });
     expect(escaped).not.toContain("</script>");
     expect(escaped).toContain("\\u003c/script\\u003e");
+    expect(escaped).toContain("\\u0026");
     expect(escaped).toContain("\\u2028");
     expect(escaped).toContain("\\u2029");
+    expect(safeJsonForInlineScript(undefined)).toBe("null");
+
+    const injectedJs = buildWebElementPickerInjectedJs({
+      active: true,
+      accentColor: "var(--accent)",
+      surfaceColor: "var(--surface)",
+      inkColor: "var(--ink)",
+      borderColor: "var(--border)",
+      token: "tok_test_123",
+    });
+    expect(injectedJs).not.toContain("<script");
+    expect(injectedJs).not.toContain("innerHTML");
+    expect(injectedJs).not.toContain("outerHTML");
+    expect(injectedJs).not.toContain("insertAdjacentHTML");
+    expect(injectedJs).not.toContain("document.write");
+    expect(injectedJs).not.toContain("eval(");
+    expect(injectedJs).toContain("__dronePickerTeardown");
+    expect(injectedJs).toContain("Element.prototype.getAttribute");
+    expect(injectedJs).toContain("textContent");
+    expect(injectedJs).toContain("elementFromPoint");
 
     const script = buildWebElementPickerScript({
       active: true,
@@ -233,31 +337,30 @@ describe("I622-B HTML/SVG WebView element picker security & message parsing", ()
       inkColor: "var(--ink)",
       borderColor: "var(--border)",
     });
-    expect(script).not.toContain("innerHTML");
-    expect(script).toContain("document.createElement");
-    expect(script).toContain("textContent");
-    expect(script).toContain("elementFromPoint");
+    expect(script.startsWith("<script>")).toBe(true);
+    expect(script.endsWith("</script>")).toBe(true);
 
-    // decoratePreviewHtml preserves allowScripts=false for html unless explicit picker script is passed
+    // decoratePreviewHtml strictly preserves allowScripts=false for kind:"html" (CSP default-src 'none' stays intact)
     const rawHtml = "<html><head></head><body><div>Hello</div></body></html>";
-    const withoutPicker = decoratePreviewHtml(rawHtml, { kind: "html", highlightQuery: "Hello" });
-    expect(withoutPicker).toBe(rawHtml);
-    const withPicker = decoratePreviewHtml(rawHtml, { kind: "html", elementPickerScript: script });
-    expect(withPicker).toContain("data-drone-picker");
+    const decorated = decoratePreviewHtml(rawHtml, { kind: "html", highlightQuery: "Hello" });
+    expect(decorated).toBe(rawHtml);
+    expect(decorated).not.toMatch(/<script/i);
   });
 
-  test("parses whitelisted web_element & context_menu messages and ignores PDF/unknown messages", () => {
+  test("strictly validates web_element & context_menu messages and rejects hostile/forged payloads", () => {
     const picked = parseWebElementPickerMessage(
       JSON.stringify({
         type: "web_element",
-        selector: "svg > g#legend",
+        token: "tok_ok",
+        selector: "svg > g#legend\u202e\x00",
         tagName: "G",
-        elementText: "  Control   vs  Treatment  ",
-        x: 1.4,
-        y: -0.2,
+        elementText: "  Control\u202e \x07  vs  Treatment  ",
+        x: 0.25,
+        y: 0.1,
         width: 0.35,
         height: 0.22,
       }),
+      "tok_ok",
     );
     expect(picked).toEqual({
       type: "web_element",
@@ -265,15 +368,42 @@ describe("I622-B HTML/SVG WebView element picker security & message parsing", ()
         selector: "svg > g#legend",
         tagName: "g",
         elementText: "Control vs Treatment",
-        x: 1,
-        y: 0,
+        x: 0.25,
+        y: 0.1,
         width: 0.35,
         height: 0.22,
       },
     });
 
-    const ctx = parseWebElementPickerMessage(JSON.stringify({ type: "context_menu", x: 120, y: 240 }));
+    // Rejects mismatched or missing token when expectedToken is set
+    expect(
+      parseWebElementPickerMessage(
+        JSON.stringify({ type: "web_element", token: "wrong", selector: "div", tagName: "div", x: 0.1, y: 0.1, width: 0.1, height: 0.1 }),
+        "tok_ok",
+      ),
+    ).toBeNull();
+
+    // Rejects out-of-range, NaN/non-number, and overflowing x+width / y+height bounds
+    expect(parseWebElementPickerMessage(JSON.stringify({ type: "web_element", selector: "div", tagName: "div", x: 1.4, y: 0.1, width: 0.1, height: 0.1 }))).toBeNull();
+    expect(parseWebElementPickerMessage(JSON.stringify({ type: "web_element", selector: "div", tagName: "div", x: -0.2, y: 0.1, width: 0.1, height: 0.1 }))).toBeNull();
+    expect(parseWebElementPickerMessage(JSON.stringify({ type: "web_element", selector: "div", tagName: "div", x: 0.8, y: 0.1, width: 0.5, height: 0.1 }))).toBeNull();
+    expect(parseWebElementPickerMessage(JSON.stringify({ type: "web_element", selector: "div", tagName: "div", x: "0.1", y: 0.1, width: 0.1, height: 0.1 }))).toBeNull();
+
+    // Rejects invalid tagName, oversized selector (>512), oversized payload (>16KB), and prototype pollution keys
+    expect(parseWebElementPickerMessage(JSON.stringify({ type: "web_element", selector: "x", tagName: "<script>", x: 0.1, y: 0.1, width: 0.1, height: 0.1 }))).toBeNull();
+    expect(parseWebElementPickerMessage(JSON.stringify({ type: "web_element", selector: "a".repeat(513), tagName: "div", x: 0.1, y: 0.1, width: 0.1, height: 0.1 }))).toBeNull();
+    expect(parseWebElementPickerMessage(`{"type":"web_element","__proto__":{"polluted":true},"selector":"div","tagName":"div","x":0.1,"y":0.1,"width":0.1,"height":0.1}`)).toBeNull();
+    expect(parseWebElementPickerMessage(`{"type":"web_element","constructor":{},"selector":"div","tagName":"div","x":0.1,"y":0.1,"width":0.1,"height":0.1}`)).toBeNull();
+    expect(parseWebElementPickerMessage(JSON.stringify({ type: "web_element", selector: "div", tagName: "div", elementText: "a".repeat(20_000), x: 0.1, y: 0.1, width: 0.1, height: 0.1 }))).toBeNull();
+
+    // Sanitizer strips C0/C1/BiDi and caps length
+    expect(sanitizeWebPickerText("ab\x00\x1f\x7f\u0085\u202ecd", 10)).toBe("abcd");
+
+    // Context menu accepts valid coords and rejects negative / non-number / huge coords
+    const ctx = parseWebElementPickerMessage(JSON.stringify({ type: "context_menu", x: 120, y: 240, token: "tok_ok" }), "tok_ok");
     expect(ctx).toEqual({ type: "context_menu", position: { x: 120, y: 240 } });
+    expect(parseWebElementPickerMessage(JSON.stringify({ type: "context_menu", x: -5, y: 10 }))).toBeNull();
+    expect(parseWebElementPickerMessage(JSON.stringify({ type: "context_menu", x: "10", y: 10 }))).toBeNull();
 
     expect(parseWebElementPickerMessage(JSON.stringify({ type: "page", page: 2 }))).toBeNull();
     expect(parseWebElementPickerMessage("plain selected text")).toBeNull();

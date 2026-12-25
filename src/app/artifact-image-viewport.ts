@@ -4,6 +4,44 @@ export const IMAGE_MIN_ZOOM = 0.25;
 export const IMAGE_MAX_ZOOM = 6;
 export const IMAGE_ZOOM_STEP = 1.25;
 export const DRAG_REGION_THRESHOLD = 6;
+export const MAX_IMAGE_DIMENSION = 65_536;
+
+export function sanitizeImageDimensions(dims: Size2D | null | undefined): Size2D | null {
+  if (!dims || !Number.isFinite(dims.width) || !Number.isFinite(dims.height)) return null;
+  const width = Math.round(dims.width);
+  const height = Math.round(dims.height);
+  if (width < 1 || height < 1 || width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION) {
+    return null;
+  }
+  return { width, height };
+}
+
+/**
+ * Converts a pointer position in the outer `<Scroll>` viewport (`artifact-image-stage-shell`)
+ * into unzoomed content coordinates expected by `scrollRef.zoomTo({ x, y })`.
+ */
+export function viewportPointToContentPoint(
+  viewportPoint: Point2D,
+  scrollOffset: Point2D,
+  stageSize: Size2D,
+  zoomScale: number,
+): Point2D {
+  const sw = Number.isFinite(stageSize.width) && stageSize.width > 0 ? stageSize.width : 0;
+  const sh = Number.isFinite(stageSize.height) && stageSize.height > 0 ? stageSize.height : 0;
+  const scale = clampImageZoom(zoomScale);
+  const padX = Math.max(0, (sw - sw * scale) / 2);
+  const padY = Math.max(0, (sh - sh * scale) / 2);
+  const offX = Number.isFinite(scrollOffset.x) ? Math.max(0, scrollOffset.x) : 0;
+  const offY = Number.isFinite(scrollOffset.y) ? Math.max(0, scrollOffset.y) : 0;
+  const vx = Number.isFinite(viewportPoint.x) ? viewportPoint.x : sw / 2;
+  const vy = Number.isFinite(viewportPoint.y) ? viewportPoint.y : sh / 2;
+  const cx = (offX + vx - padX) / scale;
+  const cy = (offY + vy - padY) / scale;
+  return {
+    x: sw > 0 ? Math.max(0, Math.min(sw, cx)) : Math.max(0, cx),
+    y: sh > 0 ? Math.max(0, Math.min(sh, cy)) : Math.max(0, cy),
+  };
+}
 
 export interface Point2D {
   readonly x: number;
@@ -120,22 +158,24 @@ export function normalizedImageToStageRect(
   stageSize: Size2D,
   naturalDims: Size2D | null,
 ): Rect2D | null {
-  if (typeof anchor.x !== "number" || typeof anchor.y !== "number") return null;
-  const rect = computeContainImageRect(
-    stageSize.width,
-    stageSize.height,
-    naturalDims?.width,
-    naturalDims?.height,
-  );
+  if (typeof anchor.x !== "number" || typeof anchor.y !== "number" || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) {
+    return null;
+  }
+  const rect = computeContainImageRect(stageSize.width, stageSize.height, naturalDims?.width, naturalDims?.height);
   if (rect.width <= 0 || rect.height <= 0) return null;
-  const x = rect.x + clamp01(anchor.x) * rect.width;
-  const y = rect.y + clamp01(anchor.y) * rect.height;
-  const width = anchor.kind === "image_region" && typeof anchor.width === "number"
-    ? clamp01(anchor.width) * rect.width
-    : 0;
-  const height = anchor.kind === "image_region" && typeof anchor.height === "number"
-    ? clamp01(anchor.height) * rect.height
-    : 0;
+  const nx = clamp01(anchor.x);
+  const ny = clamp01(anchor.y);
+  const x = rect.x + nx * rect.width;
+  const y = rect.y + ny * rect.height;
+  let width = 0;
+  let height = 0;
+  if (anchor.kind === "image_region") {
+    if (typeof anchor.width !== "number" || typeof anchor.height !== "number" || !Number.isFinite(anchor.width) || !Number.isFinite(anchor.height) || anchor.width <= 0 || anchor.height <= 0) {
+      return null;
+    }
+    width = Math.min(clamp01(anchor.width) * rect.width, rect.x + rect.width - x);
+    height = Math.min(clamp01(anchor.height) * rect.height, rect.y + rect.height - y);
+  }
   return { x, y, width, height };
 }
 
@@ -191,16 +231,16 @@ export function classifyPinOrRegionGesture(
   end: Point2D,
   stageSize: Size2D,
   naturalDims: Size2D | null,
+  zoomScale = 1,
 ): ArtifactCommentAnchor | null {
+  const safeScale = Math.max(1, clampImageZoom(zoomScale));
+  const threshold = DRAG_REGION_THRESHOLD / safeScale;
   const dist = Math.hypot(end.x - start.x, end.y - start.y);
   const startNorm = stagePointToNormalizedImage(start, stageSize, naturalDims);
-  const endNorm = stagePointToNormalizedImage(end, stageSize, naturalDims);
-  const dimsFields =
-    naturalDims && naturalDims.width > 0 && naturalDims.height > 0
-      ? { imageWidth: naturalDims.width, imageHeight: naturalDims.height }
-      : {};
+  const safeDims = sanitizeImageDimensions(naturalDims);
+  const dimsFields = safeDims ? { imageWidth: safeDims.width, imageHeight: safeDims.height } : {};
 
-  if (dist < DRAG_REGION_THRESHOLD) {
+  if (dist < threshold) {
     if (!startNorm.inside) return null;
     return {
       kind: "image_pin",
@@ -210,19 +250,27 @@ export function classifyPinOrRegionGesture(
     };
   }
 
-  if (!startNorm.inside && !endNorm.inside) return null;
-  const left = Math.min(startNorm.x, endNorm.x);
-  const top = Math.min(startNorm.y, endNorm.y);
-  const width = roundCoord(Math.abs(endNorm.x - startNorm.x));
-  const height = roundCoord(Math.abs(endNorm.y - startNorm.y));
-  if (width < 0.005 || height < 0.005) {
+  const clipped = computeDragBoxStageRect(start, end, stageSize, naturalDims, zoomScale);
+  if (!clipped) return null;
+  const imgRect = computeContainImageRect(
+    stageSize.width,
+    stageSize.height,
+    naturalDims?.width,
+    naturalDims?.height,
+  );
+  if (imgRect.width <= 0 || imgRect.height <= 0) return null;
+  const left = roundCoord((clipped.x - imgRect.x) / imgRect.width);
+  const top = roundCoord((clipped.y - imgRect.y) / imgRect.height);
+  const width = roundCoord(Math.min(clipped.width / imgRect.width, 1 - left));
+  const height = roundCoord(Math.min(clipped.height / imgRect.height, 1 - top));
+  if (width < 0.002 || height < 0.002) {
     if (!startNorm.inside) return null;
     return { kind: "image_pin", x: startNorm.x, y: startNorm.y, ...dimsFields };
   }
   return {
     kind: "image_region",
-    x: roundCoord(left),
-    y: roundCoord(top),
+    x: left,
+    y: top,
     width,
     height,
     ...dimsFields,
@@ -235,8 +283,10 @@ export function computeDragBoxStageRect(
   current: Point2D,
   stageSize: Size2D,
   naturalDims: Size2D | null,
+  zoomScale = 1,
 ): Rect2D | null {
-  if (Math.hypot(current.x - start.x, current.y - start.y) < DRAG_REGION_THRESHOLD) return null;
+  const threshold = DRAG_REGION_THRESHOLD / Math.max(1, clampImageZoom(zoomScale));
+  if (Math.hypot(current.x - start.x, current.y - start.y) < threshold) return null;
   const imgRect = computeContainImageRect(
     stageSize.width,
     stageSize.height,
@@ -244,17 +294,20 @@ export function computeDragBoxStageRect(
     naturalDims?.height,
   );
   if (imgRect.width <= 0 || imgRect.height <= 0) return null;
-  const clampX = (v: number) => Math.max(imgRect.x, Math.min(imgRect.x + imgRect.width, v));
-  const clampY = (v: number) => Math.max(imgRect.y, Math.min(imgRect.y + imgRect.height, v));
-  const x1 = clampX(start.x);
-  const y1 = clampY(start.y);
-  const x2 = clampX(current.x);
-  const y2 = clampY(current.y);
+  const rawLeft = Math.min(start.x, current.x);
+  const rawRight = Math.max(start.x, current.x);
+  const rawTop = Math.min(start.y, current.y);
+  const rawBottom = Math.max(start.y, current.y);
+  const x1 = Math.max(imgRect.x, rawLeft);
+  const x2 = Math.min(imgRect.x + imgRect.width, rawRight);
+  const y1 = Math.max(imgRect.y, rawTop);
+  const y2 = Math.min(imgRect.y + imgRect.height, rawBottom);
+  if (x2 <= x1 || y2 <= y1) return null;
   return {
-    x: Math.min(x1, x2),
-    y: Math.min(y1, y2),
-    width: Math.abs(x2 - x1),
-    height: Math.abs(y2 - y1),
+    x: x1,
+    y: y1,
+    width: x2 - x1,
+    height: y2 - y1,
   };
 }
 

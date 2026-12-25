@@ -1,4 +1,4 @@
-import { Clipboard, effect, keymap, Scroll, signal, Text, View, windowSize, type Point } from "nsh";
+import { cleanup, Clipboard, effect, keymap, Scroll, signal, Text, View, windowSize, type Point } from "nsh";
 import { TextView, type TextViewRef } from "nsh/base";
 import type { ArtifactComment, ArtifactCommentAnchor, DroneClient } from "../client";
 import { language } from "../i18n";
@@ -22,6 +22,7 @@ import { buildHtmlPreviewDocument, detectArtifactFormat, formatJsonContent, pars
 import { ArtifactCodeEditor, detectCodeEditorLanguage } from "./ArtifactCodeEditor";
 import { ArtifactDataTablePreview, isTabDelimitedText } from "./ArtifactDataTablePreview";
 import { ArtifactImagePreview, type ImageFocusRequest, type ImageZoomCommand } from "./ArtifactImagePreview";
+import { sanitizeImageDimensions } from "./artifact-image-viewport";
 import { createArtifactImageNavigation, type ArtifactSiblingImage } from "./artifact-image-siblings";
 import { ArtifactPdfPreview } from "./ArtifactPdfPreview";
 import { ArtifactPreviewHeaderBar } from "./ArtifactPreviewHeaderBar";
@@ -68,6 +69,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   let lastJumpSeq = 0;
   let zoomCmdSeq = 0;
   let focusSeq = 0;
+  let artifactGen = 0;
 
   const fmt = () => detectArtifactFormat(props.artifact.path || props.artifact.title);
   const previewMaxHeight = () => computeArtifactPreviewHeight(windowSize().height);
@@ -89,12 +91,11 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   });
 
   effect(() => {
-    void props.artifact.id;
-    void props.artifact.path;
+    void props.artifact.id; void props.artifact.path;
+    artifactGen += 1; cleanup(() => { artifactGen += 1; });
     viewMode.set("rendered"); pdfPage.set(1); pdfPageCount.set(0); pdfZoom.set(1); webZoom.set(1);
     annotateMode.set(false); mdSelection.set(null); pendingAnchor.set(null); editingComment.set(null);
-    activeCommentId.set(null); activeMatchIndex.set(null); activeCodeLine.set(null);
-    lastTableSelection.set(""); imageDimensions.set(null);
+    activeCommentId.set(null); activeMatchIndex.set(null); activeCodeLine.set(null); lastTableSelection.set(""); imageDimensions.set(null);
     void commentsStore.load(true);
   });
 
@@ -104,10 +105,9 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
 
   effect(() => {
     if (!supportsQuickAnnotate()) return;
-    return keymap.bind(
-      { c: () => annotateMode.set(!annotateMode()), escape: () => { if (annotateMode()) annotateMode.set(false); } },
-      { when: "notEditing" },
-    );
+    const bindings: Record<string, () => void> = { c: () => annotateMode.set(!annotateMode()) };
+    if (annotateMode()) bindings.escape = () => annotateMode.set(false);
+    return keymap.bind(bindings, { when: "notEditing" });
   });
 
   const parsedTable = () => fmt().kind === "table" ? parseDelimitedTable(props.artifact.content ?? "", fmt().delimiter ?? ",") : null;
@@ -178,11 +178,10 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
     mdSelection.set(null);
   };
 
-  const openContextMenu = (extra: Partial<ArtifactContextMenuOptions>, at?: Point) => openArtifactContextMenu({
-    kind: fmt().kind, path: props.artifact.path || "", zh: isZh(), client: effectiveClient(), projectCwd: effectiveCwd(), viewMode: viewMode(),
-    onCopyContent: canCopyText() ? () => { void handleCopy(); } : undefined,
-    onOpenExternal: props.artifact.path ? handleOpenExternal : undefined, onRevealInFolder: handleRevealInFolder, ...extra,
-  }, at);
+  const openContextMenu = (extra: Partial<ArtifactContextMenuOptions>, at?: Point) => {
+    const gen = artifactGen;
+    openArtifactContextMenu({ kind: fmt().kind, path: props.artifact.path || "", zh: isZh(), client: effectiveClient(), projectCwd: effectiveCwd(), viewMode: viewMode(), isStale: () => gen !== artifactGen, onCopyContent: canCopyText() ? () => { void handleCopy(); } : undefined, onOpenExternal: props.artifact.path ? handleOpenExternal : undefined, onRevealInFolder: handleRevealInFolder, ...extra }, at);
+  };
 
   const isCodeEditable = () => fmt().kind === "code" || fmt().kind === "json" || detectCodeEditorLanguage(props.artifact.path || props.artifact.title).isCode;
   const isTabularData = () => fmt().kind === "table" || (fmt().ext === "txt" && isTabDelimitedText(props.artifact.content ?? ""));
@@ -222,7 +221,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
 
       <If when={showSourceView()}>
         <Scroll
-          onContextMenu={(e) => openContextMenu({ kind: "text", onCopyAllText: () => { void handleCopy(); } }, e.pagePosition)}
+          onContextMenu={(e) => openContextMenu({ kind: fmt().kind === "markdown" ? "markdown" : "text", onCopyAllText: () => { void handleCopy(); }, onToggleViewMode: fmt().supportsSourceToggle ? () => viewMode.set("rendered") : undefined }, e.pagePosition)}
           style={{ width: "100%", maxHeight: previewMaxHeight(), borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface, padding: 10 }}
         >
           <Text testID="artifact-preview-code" style={{ fontFamily: "monospace", fontSize: TYPOGRAPHY.fontSize.xs, lineHeight: 17, color: palette().ink }}>
@@ -234,7 +233,10 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
       <If when={isContentReady() && fmt().kind === "markdown" && viewMode() === "rendered"}>
         <View style={{ width: "100%", gap: 6 }}>
           <ArtifactCommentSelectionBar selection={mdSelection()} onAddComment={openSelectionComment} onDismiss={() => mdSelection.set(null)} />
-          <Scroll style={{ width: "100%", maxHeight: previewMaxHeight(), borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface, paddingHorizontal: 12, paddingVertical: 10 }}>
+          <Scroll
+            onContextMenu={(e) => openContextMenu({ kind: "markdown", hasSelection: Boolean(mdSelection()?.text.trim()), onCopySelection: () => { const s = mdSelection()?.text; if (s) void Clipboard.writeText(s).catch(() => {}); }, onAddSelectionComment: () => { const s = mdSelection(); if (s?.text.trim()) openSelectionComment(s); }, onToggleViewMode: () => viewMode.set("source") }, e.pagePosition)}
+            style={{ width: "100%", maxHeight: previewMaxHeight(), borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface, paddingHorizontal: 12, paddingVertical: 10 }}
+          >
             <View testID="artifact-preview-markdown">
               <TextView
                 ref={(r) => { textViewRef = r; }} markdown={renderedMarkdown()} selectable={true}
@@ -274,7 +276,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
           content={props.artifact.content ?? ""} delimiter={fmt().delimiter} maxHeight={previewMaxHeight()}
           onCiteSelection={(md) => { lastTableSelection.set(md); props.onCiteSelection?.(md); }}
           onTableContextMenu={(info) => openContextMenu({
-            kind: "table", tableRow: info.rowIdx,
+            kind: "table", tableRow: info.rowIdx, hasSelection: Boolean(info.selectionMarkdown),
             onCopySelection: () => { if (info.selectionMarkdown) void Clipboard.writeText(info.selectionMarkdown).catch(() => {}); },
             onAddTableRowComment: (rowIdx) => startNewAnchor({ kind: "table_row", startLine: rowIdx !== undefined ? rowIdx + 1 : undefined, endLine: rowIdx !== undefined ? rowIdx + 1 : undefined, exact: info.selectionMarkdown || undefined }),
           }, info.pagePosition)}
@@ -292,7 +294,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
             onDeleteComment={async (id) => { await commentsStore.deleteComment(id); }}
             onStageComment={(c) => { if (props.onStageComments) props.onStageComments([c]); else stageCommentRefs([toArtifactCommentRef(c)], effectiveSessionId()); }}
             onSave={props.onSaveFile && props.artifact.path ? async (next) => { await props.onSaveFile?.(props.artifact.path, next); await commentsStore.reanchorComments(); } : undefined}
-            onCodeContextMenu={(info) => openContextMenu({ kind: fmt().kind === "json" ? "json" : "code", codeLine: info.line1, onCopySelection: info.copySelection, onAddCodeLineComment: (line1) => activeCodeLine.set(line1) }, info.pagePosition)}
+            onCodeContextMenu={(info) => openContextMenu({ kind: fmt().kind === "json" ? "json" : "code", codeLine: info.line1, onCopySelection: info.copySelection, onAddCodeLineComment: (line1) => { const g = artifactGen; activeCodeLine.set(null); queueMicrotask(() => { if (g === artifactGen) activeCodeLine.set(line1); }); } }, info.pagePosition)}
           />
         </View>
       </If>
@@ -317,7 +319,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
           onImageContextMenu={(info) => openContextMenu({
             kind: "image", normalizedPoint: info.normalizedPoint, ...imageZoomMenuActions,
             onAddPinAtPoint: (pt) => {
-              const dims = imageDimensions();
+              const dims = sanitizeImageDimensions(imageDimensions());
               startNewAnchor(pt && pt.inside ? { kind: "image_pin", x: pt.x, y: pt.y, ...(dims ? { imageWidth: dims.width, imageHeight: dims.height } : {}) } : { kind: "image" });
             },
             onAddWholeImageComment: () => startNewAnchor({ kind: "image" }),
@@ -346,7 +348,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
             enableElementPicker={true} elementPickerActive={annotateMode()}
             onElementPicked={(el) => {
               annotateMode.set(false);
-              startNewAnchor({ kind: "web_element", selector: el.selector, tagName: el.tagName, elementText: el.elementText, x: el.x, y: el.y, width: el.width, height: el.height, exact: el.elementText || el.selector });
+              startNewAnchor({ kind: "web_element", selector: el.selector, tagName: el.tagName, elementText: el.elementText || undefined, x: el.x, y: el.y, width: el.width, height: el.height, exact: el.elementText || el.selector });
             }}
             onWebContextMenu={() => openContextMenu({
               kind: "html", onPickWebElement: () => annotateMode.set(true), onAddWebPageComment: () => startNewAnchor({ kind: "block" }),
