@@ -1,3 +1,4 @@
+import { SystemOs } from "drone-host-nshm";
 import { cleanup, effect, openUrl, signal, View } from "nsh";
 import { language } from "../i18n";
 import { InlineBanner, V2Button } from "../primitives";
@@ -5,6 +6,7 @@ import { palette } from "../theme";
 import { dispatchConversationLink } from "./artifact-path-resolver";
 import { KeepAliveSlot } from "./index";
 import { registerSlideStudioNavigator } from "./slide-studio-linkage";
+import { InterruptedRestartBanner } from "./InterruptedRestartBanner";
 import type { createDroneApp } from "./use-drone-app";
 import type { createWave2Linkage } from "./wave2-linkage";
 import { ActiveSwarmPill, ConversationScreen } from "../screens/conversation";
@@ -32,13 +34,24 @@ function isSessionActiveInDock(sid: string | null): boolean {
 export type DroneAppController = ReturnType<typeof createDroneApp>;
 export type Wave2LinkageController = ReturnType<typeof createWave2Linkage>;
 
+export function openDroneLogsDir(
+  nativeOs: { openLogsDir?: () => Promise<boolean> } | undefined = SystemOs as unknown as { openLogsDir?: () => Promise<boolean> },
+): Promise<boolean> {
+  if (typeof nativeOs?.openLogsDir !== "function") return Promise.resolve(false);
+  return nativeOs.openLogsDir().catch(() => false);
+}
+
 export function DroneAppStatusBanners(props: {
   readonly app: DroneAppController;
+  readonly onOpenLogs?: () => void | Promise<void>;
 }) {
   const { app } = props;
   const isZh = () => language() === "zh";
   const answeringTrust = signal(false);
   const trustFailed = signal(false);
+  const handleOpenLogs = () => {
+    try { void Promise.resolve(props.onOpenLogs ? props.onOpenLogs() : openDroneLogsDir()).catch(() => {}); } catch {}
+  };
   const answerTrust = async (decision: "deny" | "always") => {
     const request = app.trustRequests()[0];
     if (!request || answeringTrust()) return;
@@ -64,15 +77,14 @@ export function DroneAppStatusBanners(props: {
             tone="warn"
             title={isZh() ? "工作台后台未就绪" : "Workspace unavailable"}
             actions={
-              <V2Button
-                testID="backend-retry"
-                variant="secondary"
-                size="sm"
-                disabled={app.connectionState() !== "disconnected"}
-                onPress={app.reconnect}
-              >
-                {isZh() ? "重试" : "Retry"}
-              </V2Button>
+              <View style={{ flexDirection: "row", gap: 6 }}>
+                <V2Button testID="backend-retry" variant="secondary" size="sm" disabled={app.connectionState() !== "disconnected"} onPress={app.reconnect}>
+                  {isZh() ? "重试" : "Retry"}
+                </V2Button>
+                <V2Button testID="backend-open-logs" variant="ghost" size="sm" onPress={handleOpenLogs}>
+                  {isZh() ? "打开日志" : "Open Logs"}
+                </V2Button>
+              </View>
             }
           >
             {app.backendIssue() === "missing"
@@ -95,22 +107,10 @@ export function DroneAppStatusBanners(props: {
             : (isZh() ? "是否允许加载此项目的本地扩展和设置？" : "Allow this project’s local extensions and settings?")}
           actions={
             <View style={{ flexDirection: "row", gap: 6 }}>
-              <V2Button
-                testID="project-trust-deny"
-                variant="secondary"
-                size="sm"
-                disabled={answeringTrust()}
-                onPress={() => void answerTrust("deny")}
-              >
+              <V2Button testID="project-trust-deny" variant="secondary" size="sm" disabled={answeringTrust()} onPress={() => void answerTrust("deny")}>
                 {isZh() ? "不信任" : "Do not trust"}
               </V2Button>
-              <V2Button
-                testID="project-trust-always"
-                variant="ghost"
-                size="sm"
-                disabled={answeringTrust()}
-                onPress={() => void answerTrust("always")}
-              >
+              <V2Button testID="project-trust-always" variant="ghost" size="sm" disabled={answeringTrust()} onPress={() => void answerTrust("always")}>
                 {isZh() ? "始终信任" : "Always trust"}
               </V2Button>
             </View>
@@ -173,6 +173,11 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
 
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
+      <InterruptedRestartBanner
+        client={app.client()}
+        connectionState={app.connectionState()}
+        onOpenSession={props.onRevealSession}
+      />
       <KeepAliveSlot testID="keepalive-home" active={app.route() === "home"}>
         <HomeScreen
           client={app.client()}

@@ -14,6 +14,8 @@ export function createUpdatesRpcApi(
     upgradeHomebrew: () => invoke("updates.upgradeHomebrew", []),
     setUpdateChannel: (channel) => invoke("updates.setChannel", [channel]),
     restartApp: () => invoke("updates.restartApp", []),
+    getInterruptedOnRestart: () => invoke("updates.getInterruptedOnRestart", []),
+    clearInterruptedOnRestart: () => invoke("updates.clearInterruptedOnRestart", []),
   };
 }
 
