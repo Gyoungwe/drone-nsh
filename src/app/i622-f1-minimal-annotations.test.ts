@@ -5,7 +5,10 @@ import {
   clearStagedCommentRefs,
   createArtifactCommentsStore,
   getStagedCommentRefsForSession,
+  removeStagedCommentRef,
+  setActiveCommentsRuntime,
 } from "./artifact-comments-store";
+import { notifyCommentRefsSubmitted, submittedCommentIdsEvent } from "./artifact-comments-staging";
 import { buildArtifactContextMenuItems } from "./artifact-context-menu";
 import { resolveLocalImageSrc } from "./artifact-image-src";
 import { classifyPinOrRegionGesture } from "./artifact-image-viewport";
@@ -178,6 +181,93 @@ describe("I622-F1: auto-stage drafts & Antigravity zero-path numbered citation c
     expect(tipZh).not.toContain("/");
     expect(commentChipIconName(ref.anchor)).toBe("map-pin");
     expect(commentChipIconName({ kind: "quote", exact: "hello" })).toBe("message-square");
+
+    const winRef: ArtifactCommentRef = {
+      id: "c-win",
+      relativePath: "C:\\Users\\alice\\project\\figures\\fig2.jpeg",
+      anchor: { kind: "image_region", x: 0.1, y: 0.1, width: 0.3, height: 0.3 },
+      body: "调整对比度",
+    };
+    const winTip = formatCommentChipTooltip(winRef, 2, true);
+    expect(winTip).toBe("批注 2 · fig2.jpeg：调整对比度");
+    expect(winTip).not.toContain("C:");
+    expect(winTip).not.toContain("\\");
+
+    const driveRelRef: ArtifactCommentRef = {
+      id: "c-drive-rel",
+      relativePath: "C:fig3.jpg",
+      anchor: { kind: "image_pin", x: 0.2, y: 0.2 },
+      body: "修正标注",
+    };
+    expect(formatCommentChipTooltip(driveRelRef, 3, true)).toBe("批注 3 · fig3.jpg：修正标注");
+  });
+
+  test("enforces strict session isolation on async save/null session, keeps manual X removal across reload, and broadcasts composer submit sync", async () => {
+    clearStagedCommentRefs();
+    setActiveCommentsRuntime({ client: null, sessionId: "sess-stale", projectCwd: "/Users/demo/project" });
+
+    let resolveSlowSave!: (c: ArtifactComment) => void;
+    let activeSid: string | null = "sess-A";
+    const db = new Map<string, ArtifactComment>();
+    const raceClient = {
+      comments: {
+        list: async () => [...db.values()],
+        save: (input: { projectCwd: string; relativePath: string; sessionId?: string; anchor: ArtifactComment["anchor"]; body: string }) =>
+          new Promise<ArtifactComment>((res) => {
+            resolveSlowSave = (c) => { db.set(c.id, c); res(c); };
+            void input;
+          }),
+        delete: async ({ id }: { id: string }) => ({ deleted: db.delete(id), id }),
+        resolve: async ({ id, resolved }: { id: string; resolved?: boolean }) =>
+          makeComment({ id, status: resolved ? "resolved" : "draft" }),
+        reanchor: async () => ({ comments: [...db.values()], reanchoredCount: 0, outdatedCount: 0 }),
+      },
+    } as unknown as DroneClient;
+
+    const store = createArtifactCommentsStore({
+      client: () => raceClient,
+      projectCwd: () => "/Users/demo/project",
+      relativePath: () => "figures/cell_plot.jpg",
+      sessionId: () => activeSid,
+    });
+
+    // 1) Slow save started in sess-A resolving after switching to sess-B must NOT leak into sess-B or sess-stale
+    const pendingSave = store.saveComment({ anchor: { kind: "image_pin", x: 0.2, y: 0.3 }, body: "A会话草稿" });
+    activeSid = "sess-B";
+    resolveSlowSave(makeComment({ id: "c-race-a", sessionId: "sess-A", body: "A会话草稿" }));
+    await pendingSave;
+    expect(getStagedCommentRefsForSession("sess-B")).toEqual([]);
+    expect(getStagedCommentRefsForSession("sess-stale")).toEqual([]);
+
+    // 2) Explicit null session (e.g. Projects file preview) must NOT leak into stale activeCommentsRuntime session
+    activeSid = null;
+    const nullSave = store.saveComment({ anchor: { kind: "image_pin", x: 0.4, y: 0.5 }, body: "无会话批注" });
+    resolveSlowSave(makeComment({ id: "c-null-sess", sessionId: undefined, body: "无会话批注" }));
+    await nullSave;
+    expect(getStagedCommentRefsForSession("sess-stale")).toEqual([]);
+
+    // 3) Manual X removal stays removed across subsequent store.load()
+    activeSid = "sess-B";
+    const bSave = store.saveComment({ anchor: { kind: "image_pin", x: 0.6, y: 0.6 }, body: "B会话草稿" });
+    resolveSlowSave(makeComment({ id: "c-b-1", sessionId: "sess-B", body: "B会话草稿" }));
+    await bSave;
+    expect(getStagedCommentRefsForSession("sess-B").map((r) => r.id)).toEqual(["c-b-1"]);
+    removeStagedCommentRef("c-b-1", "sess-B");
+    expect(getStagedCommentRefsForSession("sess-B")).toEqual([]);
+    await store.load(true);
+    expect(getStagedCommentRefsForSession("sess-B")).toEqual([]);
+
+    // 4) Composer submit broadcast updates submittedCommentIdsEvent so open preview rail marks drafts submitted
+    const prevSeq = submittedCommentIdsEvent()?.seq ?? 0;
+    notifyCommentRefsSubmitted(["c-b-1"]);
+    const ev = submittedCommentIdsEvent();
+    expect(ev?.seq).toBeGreaterThan(prevSeq);
+    expect(ev?.ids).toEqual(["c-b-1"]);
+    store.markSubmitted(ev!.ids);
+    expect(store.comments().find((c) => c.id === "c-b-1")?.status).toBe("submitted");
+
+    clearStagedCommentRefs();
+    setActiveCommentsRuntime({ client: null, sessionId: null, projectCwd: "" });
   });
 });
 

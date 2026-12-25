@@ -1,5 +1,6 @@
 import { Clipboard, signal, Text, View } from "nsh";
-import { requestJumpToComment } from "../../app/artifact-comments-store";
+import { artifactBasename, requestJumpToComment } from "../../app/artifact-comments-store";
+import { resolveWorkspaceFilePath } from "../projects/project-helpers";
 import type { ChatMessage, DroneClient, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
 import { CopyActionButton, LabelTooltip, MetaTag, PressableRow, UiIcon } from "../../primitives";
@@ -231,7 +232,8 @@ export function MessageRow(props: MessageRowProps) {
                 refs={m().commentRefs}
                 onJumpToComment={(ref) => {
                   requestJumpToComment(ref);
-                  openPath(ref.relativePath, ref.relativePath.split(/[\\/]/).pop() ?? ref.relativePath);
+                  const fullPath = props.cwd ? resolveWorkspaceFilePath(props.cwd, ref.relativePath) : ref.relativePath;
+                  openPath(fullPath, artifactBasename(ref.relativePath) || ref.relativePath);
                 }}
               />
             </If>

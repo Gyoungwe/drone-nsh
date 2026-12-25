@@ -105,6 +105,7 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
   };
 
   let lastComposerKey = "";
+  let saveSeq = 0;
   effect(() => {
     const edit = props.editingComment;
     const anchor = props.pendingAnchor;
@@ -115,6 +116,8 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
         : "";
     if (key !== lastComposerKey) {
       lastComposerKey = key;
+      saveSeq += 1;
+      saving.set(false);
       bodyDraft.set(edit?.body ?? "");
       saveError.set(null);
     }
@@ -124,17 +127,18 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
     const anchor = composerAnchor();
     const text = bodyDraft().trim();
     if (!anchor || !text || saving()) return;
+    const seq = ++saveSeq;
     saving.set(true);
     saveError.set(null);
     try {
       await props.onSaveComment({ id: props.editingComment?.id, anchor, body: text });
-      bodyDraft.set("");
+      if (seq === saveSeq) bodyDraft.set("");
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err ?? (zh() ? "保存批注失败" : "Failed to save comment"));
-      saveError.set(msg);
+      if (seq === saveSeq) saveError.set(msg);
       droneToast.push({ title: zh() ? "保存批注失败" : "Failed to save comment", description: msg, tone: "error", kind: "error" });
     } finally {
-      saving.set(false);
+      if (seq === saveSeq) saving.set(false);
     }
   };
 

@@ -1,4 +1,5 @@
 import { batch } from "nsh";
+import { notifyCommentRefsSubmitted } from "../../app/artifact-comments-staging";
 import { buildDefaultCommentSubmitPrompt } from "../../app/artifact-comments-store";
 import { applyHistoryTokenDelta, type ArtifactCommentRef, type ChatMessage } from "../../client";
 import type { ChatInlineImage, DeliveredArtifact } from "../../client/protocol.generated";
@@ -216,6 +217,7 @@ export function createTurnActions(props: ConversationScreenProps, state: Convers
         paths,
         { thinkingLevel: thinking(), modelRef: activeModelRef, ...(refs ? { commentRefs: refs } : {}) },
       );
+      if (refs?.length) notifyCommentRefsSubmitted(refs.map((r) => r.id));
       if (props.sessionId === targetSessionId && props.client === targetClient) {
         void targetClient.sessions
           .contextUsage(targetSessionId)

@@ -168,7 +168,7 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
 
   effect(() => {
     const req = props.focusRequest;
-    if (!req || req.seq <= lastFocusSeq) return;
+    if (!req || req.seq <= lastFocusSeq || !resolvedSrc() || !naturalDims()) return;
     lastFocusSeq = req.seq;
     untracked(() => {
       const target = computeFocusPointForAnchor(req.anchor, effectiveStage(), naturalDims(), zoomScale());
@@ -338,7 +338,7 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
               />
               <ArtifactImagePinOverlay
                 comments={props.comments ?? []} stageSize={effectiveStage()} naturalDims={naturalDims()}
-                activeCommentId={props.activeCommentId} pulseCommentId={pulseCommentId()} draftDragRect={draftDragRect()}
+                annotateMode={props.annotateMode} activeCommentId={props.activeCommentId} pulseCommentId={pulseCommentId()} draftDragRect={draftDragRect()}
                 onSelectComment={props.onSelectComment} onCommentContextMenu={props.onCommentContextMenu}
               />
             </View>
