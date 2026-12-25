@@ -8,7 +8,8 @@ import {
 } from "./layout-persistence";
 
 test("layout persistence clamps and round-trips left sidebar and right inspector widths", async () => {
-  expect(clampLeftSidebarWidth(120)).toBe(200);
+  expect(clampLeftSidebarWidth(120)).toBe(240);
+  expect(clampLeftSidebarWidth(200)).toBe(240);
   expect(clampLeftSidebarWidth(500)).toBe(340);
   expect(clampLeftSidebarWidth(275.6)).toBe(276);
 

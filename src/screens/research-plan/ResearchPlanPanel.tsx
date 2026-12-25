@@ -66,6 +66,8 @@ export interface ResearchPlanPanelProps {
   readonly stageWidth?: number;
   readonly defaultTab?: ResearchPlanTab;
   readonly onOpenChildSession?: (childSessionId: string, ticket: ResearchTicketSnapshot) => void;
+  readonly selectedPlanId?: string | null;
+  readonly onSelectPlanId?: (planId: string | null) => void;
   readonly onLaunchSwarm?: (prompt: string) => void;
   readonly testID?: string;
 }
@@ -112,10 +114,19 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
     getIsTreeMode: isTreeMode,
     getIsZh: isZh,
     getLivePlans: sync.plans,
-    onSelectActivePlan: (planId) => sync.selectedPlanId.set(planId),
+    onSelectActivePlan: (planId) => {
+      sync.selectedPlanId.set(planId);
+      props.onSelectPlanId?.(planId);
+    },
     onClearChildView: clearChildView,
   });
   resetDirPreview = directory.resetPreview;
+
+  effect(() => {
+    if (props.selectedPlanId !== undefined && sync.selectedPlanId() !== props.selectedPlanId) {
+      sync.selectedPlanId.set(props.selectedPlanId);
+    }
+  });
 
   const displayedPlan = (): ResearchPlanSnapshot | null =>
     directory.preview() !== null ? directory.preview()!.plan : sync.activePlan();
@@ -180,6 +191,12 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
       return isZh() ? "未选择当前项目：新建任务前请选择项目，或从左侧目录浏览历史运行。" : "No active project selected. Select a project to start a Swarm.";
     }
     const name = projectDisplayLabel(props.projectDir, undefined, isZh());
+    const projectPlanCount = sync.plans().length;
+    if (projectPlanCount > 0 && props.sessionId) {
+      return isZh()
+        ? `当前会话尚无 Swarm 运行（项目「${name}」已有 ${projectPlanCount} 条历史运行）`
+        : `No Swarm run in this session (${projectPlanCount} historical in "${name}")`;
+    }
     return isZh() ? `当前项目「${name}」尚无 Swarm 运行` : `No Swarm runs yet in "${name}"`;
   };
 
@@ -242,13 +259,16 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
               <InlineBanner testID="research-plan-error" tone="err">{displayedError() ?? ""}</InlineBanner>
             </If>
 
-            <If when={!isTreeMode() && sync.plans().length > 1}>
+            <If when={!isTreeMode() && sync.plans().length > 1 && displayedPlan() !== null}>
               <Select
                 testID="research-plan-current-select"
                 size="sm"
-                value={sync.activePlan()?.planId ?? null}
+                value={displayedPlan()?.planId ?? null}
                 options={currentOnlySelectOptions()}
-                onChange={(val) => sync.selectedPlanId.set(val)}
+                onChange={(val) => {
+                  sync.selectedPlanId.set(val);
+                  props.onSelectPlanId?.(val);
+                }}
                 label={isZh() ? "切换当前项目 Swarm 运行" : "Switch current project Swarm run"}
               />
             </If>

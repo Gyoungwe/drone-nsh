@@ -255,7 +255,7 @@ export function SidebarPane(props: SidebarPaneProps) {
           <TitleBar testID="sidebar-header-titlebar" desktop={{ windowDrag: true }} style={{ width: "100%", minWidth: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4, minHeight: 28, marginTop: -4 }}>
             <View style={{ flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "center", gap: 5 }}>
               <UiIcon name="sparkles" size={15} color={palette().accent} />
-              <Text style={{ flexShrink: 1, fontFamily: "Georgia", fontSize: 17, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>Drone</Text>
+              <Text testID="sidebar-brand-title" style={{ flexShrink: 0, fontFamily: "Georgia", fontSize: 17, fontWeight: "600", color: palette().ink, numberOfLines: 1 }}>Drone</Text>
             </View>
             <View desktop={{ windowDrag: false }} style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
               {searchButton()}

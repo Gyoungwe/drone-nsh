@@ -34,13 +34,22 @@ export interface InspectorSwarmBadgeSummary {
 export function summarizeInspectorSwarmBadge(
   plans: readonly ResearchPlanSnapshot[],
   isZh: boolean,
-  opts?: { readonly activeSessionId?: string | null; readonly strictSessionScope?: boolean },
+  opts?: {
+    readonly selectedPlanId?: string | null;
+    readonly activeSessionId?: string | null;
+    readonly strictSessionScope?: boolean;
+    readonly sessionLinkedPlanIds?: readonly string[];
+    readonly sessionHasSwarmActivity?: boolean;
+  },
 ): InspectorSwarmBadgeSummary {
   const activePlan =
-    opts?.activeSessionId || opts?.strictSessionScope
+    opts?.selectedPlanId || opts?.activeSessionId || opts?.strictSessionScope
       ? pickPreferredPlanForScope(plans, {
+          selectedPlanId: opts.selectedPlanId,
           activeSessionId: opts.activeSessionId,
           strictSessionScope: opts.strictSessionScope,
+          sessionLinkedPlanIds: opts.sessionLinkedPlanIds,
+          sessionHasSwarmActivity: opts.sessionHasSwarmActivity,
         })
       : (plans.find(isActiveSwarmPlan) ?? plans[0] ?? null);
   if (!activePlan) {
@@ -129,9 +138,12 @@ export function createInspectorSwarmTracker(opts: {
 
   return {
     plans: sync.plans,
+    selectedPlanId: sync.selectedPlanId,
     badge: () => {
       const sid = opts.getSessionId?.();
+      const resolved = sync.activePlan();
       return summarizeInspectorSwarmBadge(sync.plans(), language() === "zh", {
+        selectedPlanId: resolved?.planId ?? null,
         activeSessionId: sid,
         strictSessionScope: Boolean(sid),
       });
@@ -144,6 +156,8 @@ export interface InspectorSwarmTabProps {
   readonly projectDir?: string;
   readonly sessionId?: string;
   readonly badge?: InspectorSwarmBadgeSummary;
+  readonly selectedPlanId?: string | null;
+  readonly onSelectPlanId?: (planId: string | null) => void;
   readonly onExpandSwarmSplit?: () => void;
   readonly onLaunchSwarm?: (prompt: string) => void;
   readonly testID?: string;
@@ -249,6 +263,8 @@ export function InspectorSwarmTab(props: InspectorSwarmTabProps) {
           projectDir={props.projectDir}
           sessionId={props.sessionId}
           compact={true}
+          selectedPlanId={props.selectedPlanId}
+          onSelectPlanId={props.onSelectPlanId}
           onLaunchSwarm={props.onLaunchSwarm}
         />
       </If>

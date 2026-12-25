@@ -161,14 +161,19 @@ export interface PreferredPlanOptions {
   readonly activeSessionId?: string | null;
   /** When true and `activeSessionId` is set, never force-bind another session's historical plan. */
   readonly strictSessionScope?: boolean;
+  /** Plan IDs linked to `activeSessionId` via message tool-calls/mentions or live updates (newest first). */
+  readonly sessionLinkedPlanIds?: readonly string[];
+  /** True when `activeSessionId` messages show Swarm / `research_plan` activity without an explicit plan ID. */
+  readonly sessionHasSwarmActivity?: boolean;
 }
 
 /**
  * Picks the active plan strictly from already-scoped plans for the current project:
  * 1. Explicit `selectedPlanId`
  * 2. Explicit `initialPlanId`
- * 3. Plan bound to `activeSessionId`
- * 4. Highest-priority / newest plan in `plans` (omitted in `strictSessionScope` when unbound)
+ * 3. Plan bound to `activeSessionId` (or linked via `sessionLinkedPlanIds`)
+ * 4. Highest-priority / newest plan in `plans` (in `strictSessionScope`, only unbound live plans
+ *    or newest unbound plan when `sessionHasSwarmActivity` is true)
  * Returns `null` when `plans` is empty (never falls back to another project).
  */
 export function pickPreferredPlanForScope(
@@ -187,14 +192,33 @@ export function pickPreferredPlanForScope(
   const sid = opts.activeSessionId?.trim();
   if (sid) {
     const sessionMatched = sortPlansByPriorityAndTime(
-      plans.filter((p) => p.sessionId === sid),
+      plans.filter((p) => p.sessionId?.trim() === sid),
     );
     if (sessionMatched[0]) return sessionMatched[0];
+
+    const linkedIds = opts.sessionLinkedPlanIds;
+    if (linkedIds && linkedIds.length > 0) {
+      for (const linkedId of linkedIds) {
+        const matched = plans.find(
+          (p) => p.planId === linkedId && (!p.sessionId || p.sessionId.trim() === sid),
+        );
+        if (matched) return matched;
+      }
+    }
+
     if (opts.strictSessionScope) {
       const unboundLive = sortPlansByPriorityAndTime(
         plans.filter((p) => !p.sessionId && (p.status === "active" || p.status === "blocked")),
       );
-      return unboundLive[0] ?? null;
+      if (unboundLive[0]) return unboundLive[0];
+
+      if (opts.sessionHasSwarmActivity) {
+        const unboundNewest = [...plans.filter((p) => !p.sessionId)].sort(
+          (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.planId.localeCompare(b.planId),
+        );
+        return unboundNewest[0] ?? null;
+      }
+      return null;
     }
   }
   return sortPlansByPriorityAndTime(plans)[0] ?? null;

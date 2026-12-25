@@ -299,7 +299,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
             <View style={{ flex: 1, minHeight: 0, paddingHorizontal: 10, paddingVertical: 8 }}>
               <InspectorSwarmTab
                 client={props.client} projectDir={effectiveProjectCwd() || undefined} sessionId={props.sessionId ?? undefined} badge={swarm.badge()}
-                onExpandSwarmSplit={props.onExpandSwarmSplit} onLaunchSwarm={props.onLaunchSwarm}
+                selectedPlanId={swarm.selectedPlanId()} onSelectPlanId={(id) => swarm.selectedPlanId.set(id)} onExpandSwarmSplit={props.onExpandSwarmSplit} onLaunchSwarm={props.onLaunchSwarm}
               />
             </View>
           </If>

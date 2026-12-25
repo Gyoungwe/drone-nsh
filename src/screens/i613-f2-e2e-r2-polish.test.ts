@@ -46,8 +46,9 @@ function makePlan(overrides: Partial<ResearchPlanSnapshot> = {}): ResearchPlanSn
 
 test("I613-F2 (1): sidebar default/min widths prevent Drone brand clipping", () => {
   expect(PAGE.sidebar).toBeGreaterThanOrEqual(256);
-  expect(PAGE.sidebarMin).toBe(200);
+  expect(PAGE.sidebarMin).toBeGreaterThanOrEqual(232);
   expect(clampLeftSidebarWidth(180)).toBe(PAGE.sidebarMin);
+  expect(clampLeftSidebarWidth(200)).toBe(PAGE.sidebarMin);
 });
 
 test("I613-F2 (2): strictSessionScope binds current session plan, hides unrelated plans on normal sessions, and deduplicates header title", () => {
