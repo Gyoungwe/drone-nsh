@@ -3,6 +3,7 @@ import type { TextViewRange } from "nsh/base";
 import type { ArtifactComment, ArtifactCommentAnchor, ArtifactCommentRef, DroneClient } from "../client";
 import { language } from "../i18n";
 import { isMethodMissingError } from "../client/resource-truth-utils";
+import { resolveCommentRangeInPlainText } from "./artifact-markdown-highlight";
 
 export interface ActiveCommentsRuntime {
   readonly client: DroneClient | null;
@@ -215,40 +216,7 @@ export function buildTextViewSearchMatches(
   if (!plainText) return { matches, matchIndexById };
 
   for (const comment of comments) {
-    if (comment.status === "outdated") continue;
-    const { startOffset, endOffset, exact, prefix, suffix } = comment.anchor;
-    let range: TextViewRange | null = null;
-
-    if (
-      Number.isInteger(startOffset) &&
-      Number.isInteger(endOffset) &&
-      startOffset! >= 0 &&
-      endOffset! > startOffset! &&
-      endOffset! <= plainText.length
-    ) {
-      const span = plainText.slice(startOffset, endOffset);
-      if (!exact || span === exact || (span.length > exact.length && span.replace(/\0/g, "").startsWith(exact))) {
-        range = { start: startOffset!, end: endOffset! };
-      }
-    }
-
-    if (!range && exact && exact.length > 0) {
-      const contextual = `${prefix ?? ""}${exact}${suffix ?? ""}`;
-      if ((prefix || suffix) && contextual.length > exact.length) {
-        const ctxIdx = plainText.indexOf(contextual);
-        if (ctxIdx >= 0) {
-          const s = ctxIdx + (prefix?.length ?? 0);
-          range = { start: s, end: s + exact.length };
-        }
-      }
-      if (!range) {
-        const idx = plainText.indexOf(exact);
-        if (idx >= 0) {
-          range = { start: idx, end: idx + exact.length };
-        }
-      }
-    }
-
+    const range = resolveCommentRangeInPlainText(plainText, comment);
     if (range) {
       matchIndexById.set(comment.id, matches.length);
       matches.push(range);

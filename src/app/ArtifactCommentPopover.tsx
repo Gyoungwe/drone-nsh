@@ -40,6 +40,44 @@ export function computeFloatingOverlayTop(
   return Math.max(padding, Math.min(maxTop, Math.round(raw)));
 }
 
+/**
+ * Anchors a floating comment card below the commented line/bubble (`anchorTop + anchorHeight + gap`)
+ * so it never covers the annotated text; flips above the anchor only when remaining space below is insufficient.
+ */
+export function computeFloatingCardTopBelowAnchor(opts: {
+  readonly anchorTopY: number | undefined;
+  readonly anchorHeight?: number;
+  readonly containerHeight: number;
+  readonly overlayHeight: number;
+  readonly gap?: number;
+  readonly padding?: number;
+}): number {
+  const padding = opts.padding ?? 8;
+  const gap = opts.gap ?? 8;
+  if (typeof opts.anchorTopY !== "number" || !Number.isFinite(opts.anchorTopY)) {
+    return computeFloatingOverlayTop(undefined, opts.containerHeight, opts.overlayHeight, padding);
+  }
+  const anchorH =
+    typeof opts.anchorHeight === "number" && Number.isFinite(opts.anchorHeight)
+      ? Math.max(0, opts.anchorHeight)
+      : 0;
+  const maxTop = Math.max(padding, opts.containerHeight - opts.overlayHeight - padding);
+  const belowTop = Math.round(opts.anchorTopY + anchorH + gap);
+  if (belowTop <= maxTop) {
+    return Math.max(padding, belowTop);
+  }
+  const aboveTop = Math.round(opts.anchorTopY - gap - opts.overlayHeight);
+  if (aboveTop >= padding && aboveTop <= maxTop) {
+    return aboveTop;
+  }
+  return computeFloatingOverlayTop(
+    aboveTop >= padding ? maxTop : belowTop,
+    opts.containerHeight,
+    opts.overlayHeight,
+    padding,
+  );
+}
+
 export interface ArtifactCommentSelectionBarProps {
   readonly selection: MarkdownSelectionDraft | null;
   readonly containerHeight?: number;

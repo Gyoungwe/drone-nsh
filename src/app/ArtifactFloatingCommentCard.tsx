@@ -6,13 +6,14 @@ import { fieldStyle, PressableRow, V2Button } from "../primitives";
 import { droneToast } from "../primitives/ToastHost";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 import { popupPaper } from "../theme/overlay";
-import { computeFloatingOverlayTop } from "./ArtifactCommentPopover";
+import { computeFloatingCardTopBelowAnchor, computeFloatingOverlayTop } from "./ArtifactCommentPopover";
 
 export interface ArtifactFloatingCommentCardProps {
   readonly pendingAnchor: ArtifactCommentAnchor | null;
   readonly editingComment?: ArtifactComment | null;
   readonly clusterComments?: readonly ArtifactComment[];
   readonly anchorTopY?: number;
+  readonly anchorHeight?: number;
   readonly containerHeight?: number;
   readonly rightOffset?: number;
   readonly onSaveComment: (input: { readonly id?: string; readonly anchor: ArtifactCommentAnchor; readonly body: string }) => Promise<void> | void;
@@ -34,6 +35,7 @@ export function ArtifactFloatingCommentCard(props: ArtifactFloatingCommentCardPr
   const saving = signal(false);
   const saveError = signal<string | null>(null);
   const isComposing = signal(false);
+  const layerWidth = signal<number | null>(null);
 
   const isOpen = () => props.pendingAnchor !== null || props.editingComment != null;
   const isEditing = () => props.editingComment != null;
@@ -115,12 +117,41 @@ export function ArtifactFloatingCommentCard(props: ArtifactFloatingCommentCardPr
     if (next) props.onSelectClusterComment?.(next);
   };
 
-  const cardTop = () => computeFloatingOverlayTop(props.anchorTopY, props.containerHeight ?? 420, 128, 10);
+  const estimatedCardHeight = () => (isEditing() && clusterList().length > 1 ? 156 : 128);
+  const cardTop = () =>
+    props.anchorHeight !== undefined
+      ? computeFloatingCardTopBelowAnchor({
+          anchorTopY: props.anchorTopY,
+          anchorHeight: props.anchorHeight,
+          containerHeight: props.containerHeight ?? 420,
+          overlayHeight: estimatedCardHeight(),
+          gap: 8,
+          padding: 8,
+        })
+      : computeFloatingOverlayTop(props.anchorTopY, props.containerHeight ?? 420, estimatedCardHeight(), 10);
+
+  const cardHorizLayout = () => {
+    const preferredRight = props.rightOffset ?? 42;
+    const w = layerWidth();
+    if (!w || w <= 0) return { right: preferredRight, width: 312, maxWidth: "84%" as const };
+    const pad = 8;
+    const availWithPreferred = w - preferredRight - pad;
+    if (availWithPreferred >= 220) {
+      return { right: preferredRight, width: Math.min(312, Math.floor(availWithPreferred)), maxWidth: undefined };
+    }
+    const width = Math.max(120, Math.min(312, Math.floor(w - pad * 2)));
+    const right = Math.max(pad, Math.min(preferredRight, Math.floor(w - width - pad)));
+    return { right, width, maxWidth: undefined };
+  };
 
   return (
     <If when={isOpen() && composerAnchor() !== null}>
       <View
         testID="artifact-floating-comment-layer"
+        onLayout={(e) => {
+          const w = e.bounds?.size?.width;
+          if (w && w > 0) layerWidth.set(w);
+        }}
         style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
       >
         <PressableRow
@@ -136,9 +167,9 @@ export function ArtifactFloatingCommentCard(props: ArtifactFloatingCommentCardPr
           style={{
             position: "absolute",
             top: cardTop(),
-            right: props.rightOffset ?? 42,
-            width: 312,
-            maxWidth: "88%",
+            right: cardHorizLayout().right,
+            width: cardHorizLayout().width,
+            ...(cardHorizLayout().maxWidth ? { maxWidth: cardHorizLayout().maxWidth } : {}),
             borderRadius: RADIUS.panel,
             borderWidth: 1,
             borderColor: palette().borderStrong,

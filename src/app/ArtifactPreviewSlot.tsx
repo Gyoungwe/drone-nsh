@@ -1,5 +1,5 @@
 import { cleanup, Clipboard, effect, keymap, signal, Text, View, windowSize, type Point } from "nsh";
-import { TextView, type TextViewRef } from "nsh/base";
+import { type TextViewRef } from "nsh/base";
 import type { ArtifactComment, ArtifactCommentAnchor, DroneClient } from "../client";
 import { language } from "../i18n";
 import { V2Button } from "../primitives";
@@ -15,9 +15,10 @@ import {
 } from "./artifact-comments-store";
 import { stageCommentRefsInMap, submittedCommentIdsEvent } from "./artifact-comments-staging";
 import { copyArtifactPathWithToast, openArtifactContextMenu, type ArtifactContextMenuOptions } from "./artifact-context-menu";
+import { extractMarkdownPlainText } from "./artifact-markdown-highlight";
 import type { MarkdownSelectionDraft } from "./ArtifactCommentPopover";
 import { ArtifactFloatingCommentCard } from "./ArtifactFloatingCommentCard";
-import { ArtifactCornerCommentBadges, ArtifactMarginCommentGutter, type MarginCommentCluster } from "./ArtifactMarginCommentGutter";
+import { ArtifactCornerCommentBadges, ArtifactMarginCommentGutter, findMarginClusterForComment, MARGIN_BUBBLE_SIZE, type MarginCommentCluster } from "./ArtifactMarginCommentGutter";
 import {
   buildMarkdownQuoteAnchor, buildPreviewBadgeText, buildPreviewCommentAction, buildSelectionQuoteRef,
   computeHtmlPreviewHeight, dispatchQuickAnnotateShortcut, isTextZoomablePreview, sanitizeAnchorText,
@@ -60,7 +61,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const webZoom = signal(1); const textZoom = signal(1); const annotateMode = signal(false);
   const mdSelection = signal<MarkdownSelectionDraft | null>(null); const codeSelection = signal<MarkdownSelectionDraft | null>(null);
   const pendingAnchor = signal<ArtifactCommentAnchor | null>(null); const editingComment = signal<ArtifactComment | null>(null);
-  const activeCluster = signal<readonly ArtifactComment[]>([]); const floatingTopY = signal<number | undefined>(undefined);
+  const activeCluster = signal<readonly ArtifactComment[]>([]); const floatingTopY = signal<number | undefined>(undefined); const floatingAnchorH = signal<number | undefined>(undefined);
   const activeCommentId = signal<string | null>(null); const activeMatchIndex = signal<number | null>(null);
   const activeCodeLine = signal<number | null>(null); const lastTableSelection = signal<string>("");
   const stageHeight = signal<number | null>(null);
@@ -90,7 +91,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
     artifactGen += 1; cleanup(() => { artifactGen += 1; });
     viewMode.set("rendered"); pdfPage.set(1); pdfPageCount.set(0); pdfZoom.set(1); webZoom.set(1); textZoom.set(1);
     annotateMode.set(false); mdSelection.set(null); codeSelection.set(null); pendingAnchor.set(null);
-    editingComment.set(null); activeCluster.set([]); floatingTopY.set(undefined);
+    editingComment.set(null); activeCluster.set([]); floatingTopY.set(undefined); floatingAnchorH.set(undefined);
     activeCommentId.set(null); activeMatchIndex.set(null); activeCodeLine.set(null); lastTableSelection.set(""); imageDimensions.set(null);
     void commentsStore.load(true);
   });
@@ -104,18 +105,14 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const formattedJson = () => fmt().kind === "json" ? formatJsonContent(props.artifact.content ?? "", fmt().isJsonl) : null;
   const renderedMarkdown = () => (props.artifact.content ?? "").trim() ? sanitizeBotDocPreviewMarkdown(props.artifact.content ?? "") : (isZh() ? "*（空 Markdown 文档）*" : "*(Empty Markdown document)*");
   const plainSourceText = () => normalizePlainTextContent(props.artifact.content ?? "", isZh() ? "(空文件)" : "(Empty file)");
-  const markdownPlainText = () => {
-    const md = renderedMarkdown();
-    try { if (typeof TextView.parse === "function" && typeof TextView.plainText === "function") return TextView.plainText(TextView.parse(md, { math: true, alerts: true, links: true })); } catch { /* fallback */ }
-    return md;
-  };
+  const markdownPlainText = () => extractMarkdownPlainText(renderedMarkdown());
   const activeTextPlain = () => (showSourceView() ? plainSourceText() : markdownPlainText());
   const markdownMatches = () => buildTextViewSearchMatches(markdownPlainText(), commentsStore.comments());
   const plainTextMatches = () => buildTextViewSearchMatches(plainSourceText(), commentsStore.comments());
 
-  const startNewAnchor = (anchor: ArtifactCommentAnchor, topY?: number) => { editingComment.set(null); activeCluster.set([]); activeCommentId.set(null); floatingTopY.set(topY); pendingAnchor.set(anchor); };
-  const openEditComment = (comment: ArtifactComment, cluster?: readonly ArtifactComment[], topY?: number) => { pendingAnchor.set(null); editingComment.set(comment); activeCluster.set(cluster && cluster.length > 0 ? cluster : [comment]); activeCommentId.set(comment.id); floatingTopY.set(topY); };
-  const closeFloatingCard = () => { pendingAnchor.set(null); editingComment.set(null); activeCluster.set([]); activeCommentId.set(null); floatingTopY.set(undefined); };
+  const startNewAnchor = (anchor: ArtifactCommentAnchor, topY?: number, anchorH?: number) => { editingComment.set(null); activeCluster.set([]); activeCommentId.set(null); floatingTopY.set(topY); floatingAnchorH.set(anchorH); pendingAnchor.set(anchor); };
+  const openEditComment = (comment: ArtifactComment, cluster?: readonly ArtifactComment[], topY?: number, anchorH?: number) => { pendingAnchor.set(null); editingComment.set(comment); activeCluster.set(cluster && cluster.length > 0 ? cluster : [comment]); activeCommentId.set(comment.id); floatingTopY.set(topY); floatingAnchorH.set(anchorH); };
+  const closeFloatingCard = () => { pendingAnchor.set(null); editingComment.set(null); activeCluster.set([]); activeCommentId.set(null); floatingTopY.set(undefined); floatingAnchorH.set(undefined); };
 
   const fireImageZoom = (action: ImageZoomCommand["action"]) => imageZoomCmd.set({ seq: ++zoomCmdSeq, action });
   const triggerCodeLineComment = (line1: number) => {
@@ -127,7 +124,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const zoomTextOut = () => textZoom.set(stepTextZoom(textZoom(), "out"));
   const zoomTextReset = () => textZoom.set(1);
 
-  const openSelectionComment = (sel: MarkdownSelectionDraft) => { const anchor = buildMarkdownQuoteAnchor(sel, activeTextPlain()); if (!anchor) return; startNewAnchor(anchor, sel.bounds ? sel.bounds.y + sel.bounds.height + 6 : undefined); mdSelection.set(null); };
+  const openSelectionComment = (sel: MarkdownSelectionDraft) => { const anchor = buildMarkdownQuoteAnchor(sel, activeTextPlain()); if (!anchor) return; startNewAnchor(anchor, sel.bounds?.y, sel.bounds?.height); mdSelection.set(null); };
   const quoteSelectionToComposer = (sel: MarkdownSelectionDraft, fromCode = false) => {
     const targetSid = effectiveSessionId()?.trim() ?? "";
     if (!targetSid) { droneToast.push({ title: isZh() ? "当前无活跃会话，无法引用" : "No active session to quote into", tone: "info", kind: "info" }); return; }
@@ -189,21 +186,26 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
     const ref = getRef();
     if (ref) ref.revealRange(range); else queueMicrotask(() => { if (props.artifact.path === p) getRef()?.revealRange(range); });
   };
-  const handleJumpToComment = (comment: ArtifactComment, openEditor = false, topY?: number) => {
+  const resolveAnchorBox = (comment: ArtifactComment) => {
+    if (fmt().kind === "image") return { topY: imgAnchorY(comment.anchor.y), anchorH: 22, cluster: undefined };
+    if (fmt().kind === "pdf" || (fmt().kind === "html" && viewMode() === "rendered")) return { topY: 10, anchorH: MARGIN_BUBBLE_SIZE, cluster: undefined };
+    const plain = isTabularData() ? "" : activeTextPlain();
+    const cl = findMarginClusterForComment(commentsStore.comments(), comment.id, plain, isTabularData() ? (parsedTable()?.totalRows ?? 10) : plain.split("\n").length, Math.min(previewMaxHeight(), stageHeight() ?? previewMaxHeight()));
+    return { topY: cl?.topY, anchorH: MARGIN_BUBBLE_SIZE, cluster: cl?.comments };
+  };
+  const handleJumpToComment = (comment: ArtifactComment, openEditor = false, topY?: number, anchorH?: number, preserveImageZoom = true) => {
     activeCommentId.set(comment.id);
-    if (openEditor) openEditComment(comment, [comment], topY);
-    if (fmt().kind === "image" && (comment.anchor.kind === "image_pin" || comment.anchor.kind === "image_region")) {
-      imageFocusReq.set({ seq: ++focusSeq, commentId: comment.id, anchor: comment.anchor }); return;
+    if (openEditor) {
+      const box = topY === undefined ? resolveAnchorBox(comment) : { topY, anchorH: anchorH ?? MARGIN_BUBBLE_SIZE, cluster: undefined };
+      openEditComment(comment, box.cluster ?? [comment], box.topY, box.anchorH);
     }
+    if (fmt().kind === "image" && (comment.anchor.kind === "image_pin" || comment.anchor.kind === "image_region")) { imageFocusReq.set({ seq: ++focusSeq, commentId: comment.id, anchor: comment.anchor, preserveZoom: preserveImageZoom }); return; }
     if (showSourceView()) { revealTextMatch(plainTextMatches(), comment.id, () => plainTextViewRef); return; }
     if (fmt().kind === "markdown") { revealTextMatch(markdownMatches(), comment.id, () => textViewRef); return; }
     if (comment.anchor.startLine != null) activeCodeLine.set(comment.anchor.startLine);
     else if (fmt().kind === "pdf" && comment.anchor.page != null) pdfPage.set(comment.anchor.page);
   };
-  const handleSelectCluster = (cluster: MarginCommentCluster) => {
-    openEditComment(cluster.primary, cluster.comments, cluster.topY);
-    handleJumpToComment(cluster.primary, false);
-  };
+  const handleSelectCluster = (cluster: MarginCommentCluster) => { openEditComment(cluster.primary, cluster.comments, cluster.topY, MARGIN_BUBBLE_SIZE); handleJumpToComment(cluster.primary, false); };
 
   effect(() => {
     const ev = submittedCommentIdsEvent();
@@ -219,7 +221,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
     if (hit) { lastJumpSeq = target.seq; handleJumpToComment(hit, true); return; }
     if (commentsStore.loading()) return;
     lastJumpSeq = target.seq;
-    if (fmt().kind === "image" && (target.anchor.kind === "image_pin" || target.anchor.kind === "image_region")) imageFocusReq.set({ seq: ++focusSeq, commentId: target.commentId, anchor: target.anchor });
+    if (fmt().kind === "image" && (target.anchor.kind === "image_pin" || target.anchor.kind === "image_region")) imageFocusReq.set({ seq: ++focusSeq, commentId: target.commentId, anchor: target.anchor, preserveZoom: true });
     else if (target.anchor.startLine != null) activeCodeLine.set(target.anchor.startLine);
     else if (fmt().kind === "pdf" && target.anchor.page != null) pdfPage.set(target.anchor.page);
     else if (target.anchor.exact) {
@@ -245,13 +247,11 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const textZoomMenuActions = { onZoomIn: zoomTextIn, onZoomOut: zoomTextOut, onZoomReset: zoomTextReset };
   const imgAnchorY = (y?: number) => (typeof y === "number" ? Math.round(y * Math.max(240, previewMaxHeight() - 88)) : undefined);
   const textMenuActions = (kind: "markdown" | "text", toggleTo?: "rendered" | "source") => ({
-    kind, hasSelection: Boolean(mdSelection()?.text.trim()),
+    kind, hasSelection: Boolean(mdSelection()?.text.trim()), ...textZoomMenuActions,
     onCopySelection: () => { const s = mdSelection()?.text; if (s) void Clipboard.writeText(s).catch(() => {}); },
     onAddSelectionComment: () => { const s = mdSelection(); if (s?.text.trim()) openSelectionComment(s); },
-    onAddFullComment: () => startNewAnchor({ kind: "block" }),
-    onCopyAllText: () => { void handleCopy(); },
+    onAddFullComment: () => startNewAnchor({ kind: "block" }), onCopyAllText: () => { void handleCopy(); },
     onToggleViewMode: toggleTo ? () => { mdSelection.set(null); viewMode.set(toggleTo); } : undefined,
-    ...textZoomMenuActions,
   });
 
   return (
@@ -268,14 +268,10 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
       />
 
       <If when={Boolean(props.artifact.loading)}>
-        <View style={{ borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surfaceSubtle, padding: 12 }}>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{isZh() ? "正在读取文件内容…" : "Loading file preview…"}</Text>
-        </View>
+        <View style={{ borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surfaceSubtle, padding: 12 }}><Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{isZh() ? "正在读取文件内容…" : "Loading file preview…"}</Text></View>
       </If>
       <If when={Boolean(props.artifact.error)}>
-        <View style={{ borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().destructive, backgroundColor: palette().surface, padding: 10, gap: 6 }}>
-          <Text testID="artifact-preview-error" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().destructive }}>{props.artifact.error ?? ""}</Text>
-        </View>
+        <View style={{ borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().destructive, backgroundColor: palette().surface, padding: 10, gap: 6 }}><Text testID="artifact-preview-error" style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().destructive }}>{props.artifact.error ?? ""}</Text></View>
       </If>
 
       <View testID="artifact-preview-stage" onLayout={(e) => { const h = e.bounds?.size?.height; if (h && h > 0) stageHeight.set(h); }} style={{ width: "100%", position: "relative", minHeight: pendingAnchor() !== null || editingComment() !== null ? 168 : undefined }}>
@@ -345,10 +341,10 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
           <ArtifactImagePreview
             path={props.artifact.path} title={props.artifact.title} maxHeight={previewMaxHeight()} annotateMode={annotateMode()} comments={commentsStore.comments()} activeCommentId={activeCommentId()}
             zoomCommand={imageZoomCmd()} focusRequest={imageFocusReq()} onOpenExternal={props.artifact.path ? handleOpenExternal : undefined} onDimensionsChange={(dims) => imageDimensions.set(dims)}
-            onCreateAnchor={(anchor) => { startNewAnchor(anchor, imgAnchorY(anchor.y)); annotateMode.set(false); }}
-            onSelectComment={(c) => { annotateMode.set(false); handleJumpToComment(c, true, imgAnchorY(c.anchor.y)); }}
-            onCommentContextMenu={(comment, e) => openContextMenu({ kind: "image", hitComment: comment, ...imageZoomMenuActions, onEditComment: (c) => openEditComment(c, [c], imgAnchorY(c.anchor.y)), onSendCommentToAssistant: (c) => submitComments([c]), onDeleteComment: (c) => { void commentsStore.deleteComment(c.id); }, onAddPinAtPoint: () => annotateMode.set(true) }, e.pagePosition)}
-            onImageContextMenu={(info) => openContextMenu({ kind: "image", normalizedPoint: info.normalizedPoint, ...imageZoomMenuActions, onAddPinAtPoint: (pt) => { const dims = sanitizeImageDimensions(imageDimensions()); if (pt && pt.inside) startNewAnchor({ kind: "image_pin", x: pt.x, y: pt.y, ...(dims ? { imageWidth: dims.width, imageHeight: dims.height } : {}) }, imgAnchorY(pt.y)); else annotateMode.set(true); } }, info.pagePosition)}
+            onCreateAnchor={(anchor) => { startNewAnchor(anchor, imgAnchorY(anchor.y), 22); annotateMode.set(false); }}
+            onSelectComment={(c) => { annotateMode.set(false); handleJumpToComment(c, true, imgAnchorY(c.anchor.y), 22, true); }}
+            onCommentContextMenu={(comment, e) => openContextMenu({ kind: "image", hitComment: comment, ...imageZoomMenuActions, onEditComment: (c) => openEditComment(c, [c], imgAnchorY(c.anchor.y), 22), onSendCommentToAssistant: (c) => submitComments([c]), onDeleteComment: (c) => { void commentsStore.deleteComment(c.id); }, onAddPinAtPoint: () => annotateMode.set(true) }, e.pagePosition)}
+            onImageContextMenu={(info) => openContextMenu({ kind: "image", normalizedPoint: info.normalizedPoint, ...imageZoomMenuActions, onAddPinAtPoint: (pt) => { const dims = sanitizeImageDimensions(imageDimensions()); if (pt && pt.inside) startNewAnchor({ kind: "image_pin", x: pt.x, y: pt.y, ...(dims ? { imageWidth: dims.width, imageHeight: dims.height } : {}) }, imgAnchorY(pt.y), 22); else annotateMode.set(true); } }, info.pagePosition)}
           />
         </If>
 
@@ -359,7 +355,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
               onPageStateChange={(page, count) => { pdfPage.set(page); pdfPageCount.set(count); }}
               onPdfContextMenu={(e, page) => openContextMenu({ kind: "pdf", pdfPage: page, onAddPdfPageComment: (p) => startNewAnchor({ kind: "page", page: p }, 36), onZoomIn: () => pdfZoom.set(stepBoundedZoom(pdfZoom(), "in")), onZoomOut: () => pdfZoom.set(stepBoundedZoom(pdfZoom(), "out")), onZoomReset: () => pdfZoom.set(1) }, e.pagePosition)}
             />
-            <ArtifactCornerCommentBadges comments={commentsStore.comments()} activeCommentId={activeCommentId()} onSelectComment={(c) => handleJumpToComment(c, true, 42)} />
+            <ArtifactCornerCommentBadges comments={commentsStore.comments()} activeCommentId={activeCommentId()} onSelectComment={(c) => handleJumpToComment(c, true, 10, MARGIN_BUBBLE_SIZE)} />
           </View>
         </If>
 
@@ -372,7 +368,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
               onWebContextMenu={() => openContextMenu({ kind: "html", onPickWebElement: () => annotateMode.set(true), onAddWebPageComment: () => startNewAnchor({ kind: "block" }, 42), onZoomIn: () => webZoom.set(stepBoundedZoom(webZoom(), "in")), onZoomOut: () => webZoom.set(stepBoundedZoom(webZoom(), "out")), onZoomReset: () => webZoom.set(1) })}
               testID="artifact-preview-webview" onClose={() => viewMode.set("source")} onRetry={() => { viewMode.set("source"); queueMicrotask(() => viewMode.set("rendered")); }}
             />
-            <ArtifactCornerCommentBadges comments={commentsStore.comments()} activeCommentId={activeCommentId()} onSelectComment={(c) => handleJumpToComment(c, true, 42)} />
+            <ArtifactCornerCommentBadges comments={commentsStore.comments()} activeCommentId={activeCommentId()} onSelectComment={(c) => handleJumpToComment(c, true, 10, MARGIN_BUBBLE_SIZE)} />
           </View>
         </If>
 
@@ -387,7 +383,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
 
         <ArtifactFloatingCommentCard
           pendingAnchor={pendingAnchor()} editingComment={editingComment()} clusterComments={activeCluster()}
-          anchorTopY={floatingTopY()} containerHeight={stageHeight() ?? previewMaxHeight()} rightOffset={fmt().kind === "image" ? 16 : 42}
+          anchorTopY={floatingTopY()} anchorHeight={floatingAnchorH()} containerHeight={stageHeight() ?? previewMaxHeight()} rightOffset={fmt().kind === "image" ? 16 : 42}
           onSaveComment={async (input) => { const gen = artifactGen; await commentsStore.saveComment(input); if (gen === artifactGen && (input.id ? editingComment()?.id === input.id : pendingAnchor() === input.anchor)) closeFloatingCard(); }}
           onCancelDraft={closeFloatingCard}
           onDeleteComment={async (id) => { if (editingComment()?.id === id) closeFloatingCard(); await commentsStore.deleteComment(id); }}

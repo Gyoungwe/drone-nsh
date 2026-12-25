@@ -54,6 +54,7 @@ export interface ImageFocusRequest {
   readonly seq: number;
   readonly commentId: string;
   readonly anchor: ArtifactCommentAnchor;
+  readonly preserveZoom?: boolean;
 }
 
 export interface ArtifactImagePreviewProps {
@@ -171,8 +172,10 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
     if (!req || req.seq <= lastFocusSeq || !resolvedSrc() || !naturalDims()) return;
     lastFocusSeq = req.seq;
     untracked(() => {
-      const target = computeFocusPointForAnchor(req.anchor, effectiveStage(), naturalDims(), zoomScale());
-      if (target) applyZoom(target.targetScale, { x: target.x, y: target.y });
+      if (!req.preserveZoom) {
+        const target = computeFocusPointForAnchor(req.anchor, effectiveStage(), naturalDims(), zoomScale());
+        if (target) applyZoom(target.targetScale, { x: target.x, y: target.y });
+      }
       pulseCommentId.set(req.commentId);
       clearPulseTimer();
       pulseTimer = setTimeout(() => { pulseTimer = null; pulseCommentId.set(null); }, reduceMotion() ? 600 : 1200);
@@ -246,6 +249,10 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
       panAnchor = null;
       isPanning.set(false);
     }
+  };
+  const clearCanvasInteraction = () => {
+    lastClick = null;
+    cancelActivePointer();
   };
 
   const handleMouseMove = (e: MouseEvent) => {
@@ -327,19 +334,24 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
             <View
               testID="artifact-image-canvas"
               onLayout={(e) => { const s = e.bounds?.size; if (s && s.width > 0 && s.height > 0) stageSize.set({ width: s.width, height: s.height }); }}
-              onPressDown={handlePressDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onMouseLeave={cancelActivePointer} onContextMenu={handleContextMenu}
-              style={{ width: "100%", height: stageHeight(), position: "relative", cursor: props.annotateMode ? "crosshair" : isPanning() ? "grabbing" : zoomScale() > 1.02 ? "grab" : "default" }}
+              style={{ width: "100%", height: stageHeight(), position: "relative" }}
             >
-              <Image
-                testID="artifact-preview-image" src={resolvedSrc() ?? ""}
-                onLoad={(e) => { const dims = sanitizeImageDimensions(e?.size); if (dims) { naturalDims.set(dims); props.onDimensionsChange?.(dims); } }}
-                onError={(e) => { loadError.set(e?.message || (isZh() ? "图片解码失败，可尝试使用系统预览打开。" : "Failed to decode image.")); }}
-                style={{ width: "100%", height: stageHeight(), objectFit: "contain" }}
-              />
+              <View
+                testID="artifact-image-gesture-layer"
+                onPressDown={handlePressDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onMouseLeave={cancelActivePointer} onContextMenu={handleContextMenu}
+                style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, cursor: props.annotateMode ? "crosshair" : isPanning() ? "grabbing" : zoomScale() > 1.02 ? "grab" : "default" }}
+              >
+                <Image
+                  testID="artifact-preview-image" src={resolvedSrc() ?? ""}
+                  onLoad={(e) => { const dims = sanitizeImageDimensions(e?.size); if (dims) { naturalDims.set(dims); props.onDimensionsChange?.(dims); } }}
+                  onError={(e) => { loadError.set(e?.message || (isZh() ? "图片解码失败，可尝试使用系统预览打开。" : "Failed to decode image.")); }}
+                  style={{ width: "100%", height: stageHeight(), objectFit: "contain" }}
+                />
+              </View>
               <ArtifactImagePinOverlay
-                comments={props.comments ?? []} stageSize={effectiveStage()} naturalDims={naturalDims()}
+                comments={props.comments ?? []} stageSize={effectiveStage()} naturalDims={naturalDims()} zoomScale={zoomScale()}
                 annotateMode={props.annotateMode} activeCommentId={props.activeCommentId} pulseCommentId={pulseCommentId()} draftDragRect={draftDragRect()}
-                onSelectComment={props.onSelectComment} onCommentContextMenu={props.onCommentContextMenu}
+                onSelectComment={(c) => { clearCanvasInteraction(); props.onSelectComment?.(c); }} onCommentContextMenu={props.onCommentContextMenu} onPinPointerDown={clearCanvasInteraction}
               />
             </View>
           </Scroll>
