@@ -96,6 +96,12 @@ export default function SlideStudioHarness() {
   const savedNoteLog = signal("");
   const upgradedCount = signal(0);
   const createdDeckLog = signal("");
+  const revealFolderLog = signal("");
+  const unwatchCount = signal(0);
+  const watchCount = signal(0);
+  const savedCommentRelPath = signal("");
+  const commentListCalls = signal(0);
+  const studioActive = signal(true);
   const navigatedRoute = signal("projects");
   const snapshotRev = signal(1);
   let installAttempts = 0;
@@ -115,6 +121,44 @@ export default function SlideStudioHarness() {
     { name: "volcano.png", path: "/tmp/proj-scrna/volcano.png", kind: "file" },
     { name: "deg.csv", path: "/tmp/proj-scrna/deg.csv", kind: "file" },
   ];
+  client.workspace.revealInFolder = async (input) => {
+    const p = typeof input === "string" ? input : input.path;
+    revealFolderLog.set(p);
+    return { ok: true, path: p };
+  };
+  Object.assign(client, {
+    comments: {
+      list: async (input: { relativePath: string }) => {
+        commentListCalls.set(commentListCalls() + 1);
+        return [{
+          id: "persisted-c1",
+          projectCwd: "/tmp/proj-scrna/presentations/scrna-midterm",
+          relativePath: input.relativePath,
+          anchor: { kind: "image_pin" as const, x: 0.5, y: 0.5, page: 1 },
+          body: "历史批注",
+          status: "draft" as const,
+          createdAt: Date.now() - 60_000,
+          updatedAt: Date.now() - 60_000,
+        }];
+      },
+      save: async (input: { id?: string; projectCwd: string; relativePath: string; anchor: unknown; body: string }) => {
+        savedCommentRelPath.set(input.relativePath);
+        return {
+          id: input.id ?? "saved-c1",
+          projectCwd: input.projectCwd,
+          relativePath: input.relativePath,
+          anchor: input.anchor,
+          body: input.body,
+          status: "draft" as const,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+      },
+      delete: async () => ({ deleted: true as const }),
+      resolve: async () => ({} as never),
+      reanchor: async () => ({} as never),
+    },
+  });
   client.literature.list = async () => [
     {
       id: "paper-1",
@@ -186,7 +230,8 @@ export default function SlideStudioHarness() {
       decksList.set(next);
       return next.find((d) => d.id === input.deckId)!;
     },
-    getDeckSnapshot: async (input: { deckId: string }): Promise<SlideDeckSnapshot> => {
+    getDeckSnapshot: async (input: { deckId: string; watch?: boolean }): Promise<SlideDeckSnapshot> => {
+      if (input.watch) watchCount.set(watchCount() + 1);
       const deck = decksList().find((d) => d.id === input.deckId) ?? MOCK_DECKS[0]!;
       return {
         deck,
@@ -199,7 +244,10 @@ export default function SlideStudioHarness() {
         revision: snapshotRev(),
       };
     },
-    unwatchDeck: async () => ({ ok: true as const }),
+    unwatchDeck: async () => {
+      unwatchCount.set(unwatchCount() + 1);
+      return { ok: true as const };
+    },
     readSlidePreview: async (input: { deckId: string; index: number }): Promise<SlidePagePreviewResult> => {
       const makeRes = (idx: number): SlidePagePreviewResult => ({
         deckId: input.deckId,
@@ -311,11 +359,15 @@ export default function SlideStudioHarness() {
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ flexDirection: "row", gap: 4 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
         <Text testID="harness-saved-note">{`saved-note:${savedNoteLog()}`}</Text>
         <Text testID="harness-upgraded">{`upgraded:${upgradedCount()}`}</Text>
         <Text testID="harness-created-deck">{`created-deck:${createdDeckLog()}`}</Text>
+        <Text testID="harness-reveal-folder">{`reveal:${revealFolderLog()}`}</Text>
+        <Text testID="harness-watch-stats">{`watch:${watchCount()}|unwatch:${unwatchCount()}`}</Text>
+        <Text testID="harness-comment-stats">{`clist:${commentListCalls()}|crel:${savedCommentRelPath()}`}</Text>
         <Text testID="harness-staged-comments">{`staged:${getStagedCommentRefsForSession("sess-deck-proj").length}`}</Text>
+        <Text testID="harness-toggle-active" onPress={() => studioActive.set(!studioActive())}>toggle-active</Text>
         <Text testID="harness-trigger-deck-update" onPress={() => {
           snapshotRev.set(snapshotRev() + 1);
           emit({ type: "slide_deck_updated", deckId: "deck-proj", reason: "slides", revision: snapshotRev(), updatedAt: Date.now() });
@@ -335,7 +387,7 @@ export default function SlideStudioHarness() {
       </View>
       <SlideStudioScreen
         client={client}
-        active={true}
+        active={studioActive()}
         stageWidth={1280}
         projects={MOCK_PROJECTS}
         onOpenSlidesRoute={() => navigatedRoute.set("slides")}

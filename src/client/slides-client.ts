@@ -1,6 +1,7 @@
 import type {
   CreateSlideDeckInput,
   SlideActionKind,
+  SlideAssetRefInput,
   SlideDeckRecord,
   SlideDeckSnapshot,
   SlideDeckUpdatedEvent,
@@ -42,7 +43,17 @@ function assertSlideIndex(index: number): number {
   return index;
 }
 
-/** Remove internal transport/runtime jargon before showing errors in Slide Studio UI. */
+function pickDefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) if (v !== undefined) out[k] = v;
+  return out as Partial<T>;
+}
+
+function pickAssets(assets?: readonly SlideAssetRefInput[]): SlideAssetRefInput[] | undefined {
+  return Array.isArray(assets) ? assets.map((a) => ({ kind: a.kind, label: String(a.label ?? ""), pathOrId: String(a.pathOrId ?? "") })) : undefined;
+}
+
+/** Remove internal transport/runtime jargon before showing errors or progress text in Slide Studio UI. */
 export function sanitizeSlideError(error: unknown, fallback = "操作未能完成，请稍后重试"): string {
   const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   const firstLine = raw.split(/\r?\n/, 1)[0]?.trim() ?? "";
@@ -58,28 +69,36 @@ export function createSlidesRpcApi(
   invoke: <T>(method: string, args: unknown[]) => Promise<T>,
 ): DroneSlidesClient {
   const call = <T>(method: string, args: unknown[]): Promise<T> =>
-    invoke<T>(method, args).catch((err) => {
-      throw new Error(sanitizeSlideError(err));
-    });
+    invoke<T>(method, args).catch((err) => { throw new Error(sanitizeSlideError(err)); });
   return {
     getRuntimeStatus: () => call("slides.getRuntimeStatus", []),
-    installRuntime: (input) => call("slides.installRuntime", input ? [input] : []),
-    upgradeRuntime: (input) => call("slides.upgradeRuntime", input ? [input] : []),
+    installRuntime: (input) => call("slides.installRuntime", input ? [pickDefined({ ref: input.ref })] : []),
+    upgradeRuntime: (input) => call("slides.upgradeRuntime", input ? [pickDefined({ ref: input.ref })] : []),
     listTemplates: () => call("slides.listTemplates", []),
-    importTemplate: (input) => call("slides.importTemplate", input ? [input] : []),
-    listDecks: (input) => call("slides.listDecks", input ? [input] : []),
-    createDeck: (input) => {
-      const title = assertNonEmptyId(input.title, "deck title");
-      return call("slides.createDeck", [{ ...input, title }]);
-    },
-    updateDeck: (input) => call("slides.updateDeck", [{ ...input, deckId: assertNonEmptyId(input.deckId, "deckId") }]),
-    getDeckSnapshot: (input) => call("slides.getDeckSnapshot", [{ ...input, deckId: assertNonEmptyId(input.deckId, "deckId") }]),
-    unwatchDeck: (input) => call("slides.unwatchDeck", input ? [input] : []),
+    importTemplate: (input) => call("slides.importTemplate", input ? [pickDefined({ sourcePath: input.sourcePath })] : []),
+    listDecks: (input) => call("slides.listDecks", input ? [pickDefined({ projectCwd: input.projectCwd, includeArchived: input.includeArchived })] : []),
+    createDeck: (input) => call("slides.createDeck", [pickDefined({
+      title: assertNonEmptyId(input.title, "deck title"),
+      prompt: input.prompt,
+      bindingMode: input.bindingMode,
+      projectId: input.projectId,
+      projectCwd: input.projectCwd,
+      customDir: input.customDir,
+      sourceSessionId: input.sourceSessionId,
+      reuseSourceSession: input.reuseSourceSession,
+      aspectRatio: input.aspectRatio,
+      generationMode: input.generationMode,
+      templateId: input.templateId,
+      assets: pickAssets(input.assets),
+    })]),
+    updateDeck: (input) => call("slides.updateDeck", [pickDefined({ deckId: assertNonEmptyId(input.deckId, "deckId"), title: input.title, archived: input.archived, templateId: input.templateId })]),
+    getDeckSnapshot: (input) => call("slides.getDeckSnapshot", [pickDefined({ deckId: assertNonEmptyId(input.deckId, "deckId"), watch: input.watch })]),
+    unwatchDeck: (input) => call("slides.unwatchDeck", input ? [pickDefined({ deckId: input.deckId })] : []),
     readSlidePreview: (input) => call("slides.readSlidePreview", [{ deckId: assertNonEmptyId(input.deckId, "deckId"), index: assertSlideIndex(input.index) }]),
     readSlideThumbnail: (input) => call("slides.readSlideThumbnail", [{ deckId: assertNonEmptyId(input.deckId, "deckId"), index: assertSlideIndex(input.index) }]),
     saveSlideNote: (input) => call("slides.saveSlideNote", [{ deckId: assertNonEmptyId(input.deckId, "deckId"), index: assertSlideIndex(input.index), content: String(input.content ?? "") }]),
-    openPptx: (input) => call("slides.openPptx", [{ ...input, deckId: assertNonEmptyId(input.deckId, "deckId") }]),
-    buildActionPrompt: (input) => call("slides.buildActionPrompt", [{ ...input, deckId: assertNonEmptyId(input.deckId, "deckId") }]),
+    openPptx: (input) => call("slides.openPptx", [pickDefined({ deckId: assertNonEmptyId(input.deckId, "deckId"), relativePath: input.relativePath, revealOnly: input.revealOnly })]),
+    buildActionPrompt: (input) => call("slides.buildActionPrompt", [pickDefined({ deckId: assertNonEmptyId(input.deckId, "deckId"), action: input.action, slideIndex: input.slideIndex, templateId: input.templateId })]),
   };
 }
 
@@ -91,20 +110,10 @@ export function isSlideRuntimeProgressEvent(event: DroneEvent): event is SlideRu
   return event.type === "slide_runtime_progress";
 }
 
-export function subscribeSlideDeckUpdated(
-  client: DroneClient,
-  listener: (event: SlideDeckUpdatedEvent) => void,
-): () => void {
-  return client.events.subscribe((event) => {
-    if (isSlideDeckUpdatedEvent(event)) listener(event);
-  });
+export function subscribeSlideDeckUpdated(client: DroneClient, listener: (event: SlideDeckUpdatedEvent) => void): () => void {
+  return client.events.subscribe((event) => { if (isSlideDeckUpdatedEvent(event)) listener(event); });
 }
 
-export function subscribeSlideRuntimeProgress(
-  client: DroneClient,
-  listener: (event: SlideRuntimeProgressEvent) => void,
-): () => void {
-  return client.events.subscribe((event) => {
-    if (isSlideRuntimeProgressEvent(event)) listener(event);
-  });
+export function subscribeSlideRuntimeProgress(client: DroneClient, listener: (event: SlideRuntimeProgressEvent) => void): () => void {
+  return client.events.subscribe((event) => { if (isSlideRuntimeProgressEvent(event)) listener(event); });
 }

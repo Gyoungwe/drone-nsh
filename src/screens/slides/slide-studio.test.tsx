@@ -38,10 +38,10 @@ describe("Slide Studio S3 client, zero-jargon copy & onboarding/gallery", () => 
     expect(FORBIDDEN_JARGON_RE.test(sanitized)).toBe(false);
   });
 
-  test("createSlidesRpcApi wraps all 15 RPC methods and validates inputs", async () => {
-    const calls: string[] = [];
-    const api = createSlidesRpcApi(async (method) => {
-      calls.push(method);
+  test("createSlidesRpcApi wraps all 15 RPC methods, validates inputs, and strips extra/proto keys", async () => {
+    const calls: Array<{ method: string; args: unknown[] }> = [];
+    const api = createSlidesRpcApi(async (method, args) => {
+      calls.push({ method, args });
       return {} as never;
     });
     await api.getRuntimeStatus();
@@ -50,7 +50,8 @@ describe("Slide Studio S3 client, zero-jargon copy & onboarding/gallery", () => 
     await api.listTemplates();
     await api.importTemplate();
     await api.listDecks();
-    await api.createDeck({ title: "Demo", bindingMode: "standalone" });
+    const polluted = Object.assign({ title: "Demo", bindingMode: "standalone" as const, extraEvil: "drop-me" }, JSON.parse('{"__proto__":{"polluted":true}}'));
+    await api.createDeck(polluted);
     await api.updateDeck({ deckId: "d1", title: "Demo 2" });
     await api.getDeckSnapshot({ deckId: "d1", watch: true });
     await api.unwatchDeck({ deckId: "d1" });
@@ -60,6 +61,9 @@ describe("Slide Studio S3 client, zero-jargon copy & onboarding/gallery", () => 
     await api.openPptx({ deckId: "d1" });
     await api.buildActionPrompt({ deckId: "d1", action: "export_pptx" });
     expect(calls.length).toBe(15);
+    const createPayload = calls[6]!.args[0] as Record<string, unknown>;
+    expect(Object.prototype.hasOwnProperty.call(createPayload, "extraEvil")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(createPayload, "__proto__")).toBe(false);
     expect(() => api.createDeck({ title: "  ", bindingMode: "standalone" })).toThrow();
     expect(() => api.readSlidePreview({ deckId: "d1", index: 0 })).toThrow();
   });
@@ -101,6 +105,11 @@ describe("Slide Studio S3 client, zero-jargon copy & onboarding/gallery", () => 
     expect(app.texts().join("\n")).toContain("青年基金答辩");
     expect(app.texts().join("\n")).not.toContain("单细胞中期汇报");
 
+    // P2-5: reveal in folder uses workspace.revealInFolder on deckDir (works even without .pptx)
+    await app.press("id:slide-deck-reveal-deck-solo");
+    await app.wait(30);
+    expect(app.texts().join("\n")).toContain("reveal:/tmp/slides/grant-defense");
+
     await app.press("id:slide-engine-settings-btn");
     await app.waitFor("id:slide-engine-upgrade-btn");
     await app.press("id:slide-engine-upgrade-btn");
@@ -108,14 +117,27 @@ describe("Slide Studio S3 client, zero-jargon copy & onboarding/gallery", () => 
     expect(app.texts().join("\n")).toContain("upgraded:1");
     await app.press("id:slide-engine-settings-modal-close");
 
+    // P1-3: open modal, fill & pick project file, cancel, reopen -> state resets cleanly;
+    // switching to standalone purges project_file assets.
     await app.press("id:slide-new-deck-btn");
     await app.waitFor("id:slide-new-title-input");
-    await app.type("id:slide-new-title-input", "组会汇报");
+    await app.type("id:slide-new-title-input", "临时旧标题");
     await app.waitFor("id:slide-asset-pick-/tmp/proj-scrna/volcano.png");
     await app.press("id:slide-asset-pick-/tmp/proj-scrna/volcano.png");
+    await app.press("取消");
+    await app.wait(30);
+
+    await app.press("id:slide-new-deck-btn");
+    await app.waitFor("id:slide-new-title-input");
+    expect(app.texts().join("\n")).not.toContain("临时旧标题");
+    await app.type("id:slide-new-title-input", "独立答辩");
+    await app.waitFor("id:slide-asset-pick-/tmp/proj-scrna/volcano.png");
+    await app.press("id:slide-asset-pick-/tmp/proj-scrna/volcano.png");
+    await app.press("独立演示空间");
+    await app.wait(30);
     await app.press("开始创作");
     await app.waitFor("id:slide-studio-workbench");
-    expect(app.texts().join("\n")).toContain("created-deck:project-bound:组会汇报:1");
+    expect(app.texts().join("\n")).toContain("created-deck:standalone:独立答辩:0");
   });
 
   test("S5 cross-module entry points from ProjectDetailPane and Conversation tab bar open Slide Studio", async () => {

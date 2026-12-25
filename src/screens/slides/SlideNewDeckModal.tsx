@@ -64,22 +64,37 @@ export function SlideNewDeckModal(props: SlideNewDeckModalProps) {
   const activeProjects = () => props.projects.filter((p) => !p.archived);
   const selectedProject = () => activeProjects().find((p) => p.id === selectedProjectId()) ?? activeProjects()[0] ?? null;
 
+  let wasOpen = false;
   effect(() => {
-    if (!props.open) return;
+    const isOpen = props.open;
     const draft = props.pendingDraft;
-    if (draft) {
-      title.set(draft.prefillTitle ?? "");
-      bindingMode.set(draft.bindingMode);
-      const matched = activeProjects().find((p) => p.id === draft.projectId || p.cwd === draft.projectCwd);
-      selectedProjectId.set(matched?.id ?? activeProjects()[0]?.id ?? "");
-      selectedAssets.set((draft.suggestedAssets ?? []).slice(0, MAX_SELECTED_ASSETS));
-      assetTab.set(draft.bindingMode === "project-bound" ? "project_file" : "literature");
-    } else {
-      const firstProj = activeProjects()[0];
-      selectedProjectId.set(firstProj?.id ?? "");
-      bindingMode.set(firstProj ? "project-bound" : "standalone");
-      assetTab.set(firstProj ? "project_file" : "literature");
+    if (!isOpen) {
+      wasOpen = false;
+      return;
     }
+    if (wasOpen) return;
+    wasOpen = true;
+    queueMicrotask(() => {
+      prompt.set("");
+      customDir.set("");
+      templateId.set("");
+      generationMode.set("quick");
+      if (draft) {
+        title.set(draft.prefillTitle ?? "");
+        bindingMode.set(draft.bindingMode);
+        const matched = activeProjects().find((p) => p.id === draft.projectId || p.cwd === draft.projectCwd);
+        selectedProjectId.set(matched?.id ?? activeProjects()[0]?.id ?? "");
+        selectedAssets.set((draft.suggestedAssets ?? []).slice(0, MAX_SELECTED_ASSETS));
+        assetTab.set(draft.bindingMode === "project-bound" ? "project_file" : "literature");
+      } else {
+        const firstProj = activeProjects()[0];
+        title.set("");
+        selectedProjectId.set(firstProj?.id ?? "");
+        bindingMode.set(firstProj ? "project-bound" : "standalone");
+        selectedAssets.set([]);
+        assetTab.set(firstProj ? "project_file" : "literature");
+      }
+    });
   });
 
   effect(() => {
@@ -96,13 +111,11 @@ export function SlideNewDeckModal(props: SlideNewDeckModalProps) {
   });
 
   effect(() => {
-    if (!props.open || bindingMode() !== "project-bound") {
-      projectAssets.set([]);
-      return;
-    }
+    const isOpen = props.open;
+    const mode = bindingMode();
     const proj = selectedProject();
-    if (!proj?.cwd) {
-      projectAssets.set([]);
+    if (!isOpen || mode !== "project-bound" || !proj?.cwd) {
+      queueMicrotask(() => projectAssets.set([]));
       return;
     }
     void props.client.workspace.listFiles(proj.cwd).then((entries: WorkspaceEntry[]) => {
@@ -113,6 +126,10 @@ export function SlideNewDeckModal(props: SlideNewDeckModalProps) {
       projectAssets.set(filtered);
     }).catch(() => projectAssets.set([]));
   });
+
+  const purgeProjectFileAssets = () => {
+    selectedAssets.set(selectedAssets().filter((a) => a.kind !== "project_file"));
+  };
 
   const isSelected = (asset: SlideAssetRefInput) =>
     selectedAssets().some((a) => a.kind === asset.kind && a.pathOrId === asset.pathOrId);
@@ -216,7 +233,10 @@ export function SlideNewDeckModal(props: SlideNewDeckModalProps) {
             onChange={(v) => {
               const next = v as SlideBindingMode;
               bindingMode.set(next);
-              if (next === "standalone" && assetTab() === "project_file") assetTab.set("literature");
+              if (next === "standalone") {
+                purgeProjectFileAssets();
+                if (assetTab() === "project_file") assetTab.set("literature");
+              }
             }}
             options={[
               { value: "project-bound", label: st("newDeck.binding.project") },
@@ -238,7 +258,12 @@ export function SlideNewDeckModal(props: SlideNewDeckModalProps) {
                         testID={`slide-bind-project-${proj().id}`}
                         variant={active() ? "secondary" : "ghost"}
                         size="xs"
-                        onPress={() => selectedProjectId.set(proj().id)}
+                        onPress={() => {
+                          if (selectedProjectId() !== proj().id) {
+                            selectedProjectId.set(proj().id);
+                            purgeProjectFileAssets();
+                          }
+                        }}
                       >
                         {proj().name}
                       </V2Button>

@@ -1,5 +1,6 @@
 import { Scroll, Text, View } from "nsh";
 import type { PendingSlideDraft } from "../../app/slide-studio-linkage";
+import { sanitizeSlideError } from "../../client/slides-client";
 import type { SlideRuntimeProgressEvent } from "../../client/protocol.generated";
 import { HorizonStreamBar } from "../../motion";
 import { InlineBanner, UiIcon, V2Button } from "../../primitives";
@@ -161,7 +162,9 @@ export function SlideOnboardingView(props: SlideOnboardingViewProps) {
               <HorizonStreamBar testID="slide-onboarding-stream-bar" active={true} height={2} />
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                 <Text testID="slide-onboarding-phase" style={{ fontSize: TYPOGRAPHY.fontSize.sm, color: palette().ink }}>
-                  {props.progress?.message || phaseLabel(props.progress?.phase)}
+                  {props.progress?.message
+                    ? sanitizeSlideError(props.progress.message, phaseLabel(props.progress?.phase))
+                    : phaseLabel(props.progress?.phase)}
                 </Text>
                 <If when={typeof props.progress?.percent === "number"}>
                   <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontFamily: "monospace", color: palette().inkSubtle }}>

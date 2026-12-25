@@ -1,4 +1,4 @@
-import { effect, keymap, signal, View, type MouseEvent, type PressEvent } from "nsh";
+import { effect, keymap, signal, untracked, View, type MouseEvent, type PressEvent } from "nsh";
 import { ArtifactFloatingCommentCard } from "../../app/ArtifactFloatingCommentCard";
 import { ArtifactImagePinOverlay } from "../../app/ArtifactImagePinOverlay";
 import { ArtifactImagePreview } from "../../app/ArtifactImagePreview";
@@ -29,12 +29,17 @@ export interface SlideCanvasStageProps {
   readonly testID?: string;
 }
 
+interface LockedCommentTarget {
+  readonly slideIndex: number;
+  readonly relativePath: string;
+}
+
 let localCommentSeq = 0;
 
 /**
  * State C center stage: single-row restrained toolbar, 16:9 canvas with at most ONE
- * `<LazyArtifactWebView>` (SVG) or `<ArtifactImagePreview>` (PNG review), and C-key
- * annotation loop (element picker + region box overlay + floating comment card).
+ * `<LazyArtifactWebView>` (unmounted when `active === false`) or `<ArtifactImagePreview>`,
+ * and C-key annotation loop with locked slide target & persisted comment hydration.
  */
 export function SlideCanvasStage(props: SlideCanvasStageProps) {
   const viewMode = signal<"svg" | "png">("svg");
@@ -43,16 +48,21 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
   const comments = signal<readonly ArtifactComment[]>([]);
   const pendingAnchor = signal<ArtifactCommentAnchor | null>(null);
   const editingComment = signal<ArtifactComment | null>(null);
+  const lockedTarget = signal<LockedCommentTarget | null>(null);
   const canvasSize = signal<Size2D>({ width: 640, height: 360 });
   const dragStart = signal<Point2D | null>(null);
   const draftDragRect = signal<Rect2D | null>(null);
 
+  let commentsReqSeq = 0;
+
+  const currentSlide = () => props.snapshot.slides.find((s) => s.index === props.currentIndex) ?? null;
   const hasReviewPng = () => Boolean(props.preview?.reviewPngAbsolutePath);
   const hasPptx = () => props.snapshot.pptxFiles.length > 0;
-  const activeRelPath = () =>
-    viewMode() === "png" && props.preview?.reviewPngAbsolutePath
-      ? props.preview.reviewPngAbsolutePath
-      : props.preview?.svgRelativePath ?? `svg_output/slide_${String(props.currentIndex).padStart(2, "0")}.svg`;
+  const activeRelPath = () => {
+    const slide = currentSlide();
+    if (viewMode() === "png" && slide?.reviewPngRelativePath) return slide.reviewPngRelativePath;
+    return props.preview?.svgRelativePath ?? slide?.svgRelativePath ?? `svg_output/slide_${String(props.currentIndex).padStart(2, "0")}.svg`;
+  };
 
   const bindingBadge = () =>
     props.snapshot.deck.bindingMode === "project-bound"
@@ -65,17 +75,62 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
     return buildSandboxedHtmlPreview(raw, true, { fitCanvas: true });
   };
 
+  const closeCommentCard = () => {
+    pendingAnchor.set(null);
+    editingComment.set(null);
+    lockedTarget.set(null);
+  };
+
+  const openNewComment = (anchor: ArtifactCommentAnchor) => {
+    const slideIndex = props.currentIndex;
+    const relativePath = activeRelPath();
+    lockedTarget.set({ slideIndex, relativePath });
+    pendingAnchor.set({ ...anchor, page: slideIndex });
+    editingComment.set(null);
+  };
+
+  const openEditComment = (comment: ArtifactComment) => {
+    lockedTarget.set({ slideIndex: comment.anchor.page ?? props.currentIndex, relativePath: comment.relativePath });
+    pendingAnchor.set(null);
+    editingComment.set(comment);
+  };
+
   effect(() => {
-    if (!hasReviewPng() && viewMode() === "png") viewMode.set("svg");
+    if (!hasReviewPng() && viewMode() === "png") queueMicrotask(() => viewMode.set("svg"));
+  });
+
+  // Reset open comment draft on slide/deck/mode change and hydrate persisted comments.
+  effect(() => {
+    const deckDir = props.snapshot.deck.deckDir;
+    const deckId = props.snapshot.deck.id;
+    const idx = props.currentIndex;
+    const relPath = activeRelPath();
+    const seq = ++commentsReqSeq;
+    queueMicrotask(() => {
+      if (seq !== commentsReqSeq) return;
+      closeCommentCard();
+    });
+    const listFn = props.client.comments?.list;
+    if (!listFn || !deckId || !relPath) return;
+    void untracked(() => listFn({ projectCwd: deckDir, relativePath: relPath })).then((rows) => {
+      if (seq !== commentsReqSeq) return;
+      comments.set(Array.isArray(rows) ? rows : []);
+    }).catch(() => undefined);
+  });
+
+  // Close open comment card if the locked slide disappears during a hot-refresh.
+  effect(() => {
+    const locked = untracked(() => lockedTarget());
+    if (!locked) return;
+    const stillExists = props.snapshot.slides.some((s) => s.index === locked.slideIndex);
+    if (!stillExists) queueMicrotask(closeCommentCard);
   });
 
   effect(() => {
     if (!props.active) return;
     return keymap.bind(
       {
-        c: () => {
-          annotateMode.set(!annotateMode());
-        },
+        c: () => annotateMode.set(!annotateMode()),
         up: () => props.onStepSlide(-1),
         down: () => props.onStepSlide(1),
       },
@@ -84,7 +139,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
   });
 
   const handleElementPicked = (el: PickedWebElement) => {
-    pendingAnchor.set({
+    openNewComment({
       kind: "web_element",
       selector: el.selector,
       tagName: el.tagName,
@@ -93,15 +148,12 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
       y: el.y,
       width: el.width,
       height: el.height,
-      page: props.currentIndex,
     });
-    editingComment.set(null);
   };
 
   const handleRegionPointerDown = (ev: PressEvent) => {
     if (!annotateMode() || svgAnnotateSubmode() !== "region") return;
-    const pt = { x: ev.position.x, y: ev.position.y };
-    dragStart.set(pt);
+    dragStart.set({ x: ev.position.x, y: ev.position.y });
     draftDragRect.set(null);
   };
 
@@ -118,29 +170,25 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
     dragStart.set(null);
     draftDragRect.set(null);
     if (!start) return;
-    const size = canvasSize();
     const anchor = classifyPinOrRegionGesture(
       start,
       { x: ev.position.x, y: ev.position.y },
-      size,
+      canvasSize(),
       { width: 1600, height: 900 },
     );
-    if (anchor) {
-      pendingAnchor.set({ ...anchor, page: props.currentIndex });
-      editingComment.set(null);
-    }
+    if (anchor) openNewComment(anchor);
   };
 
   const handleSaveComment = async (input: { readonly id?: string; readonly anchor: ArtifactCommentAnchor; readonly body: string }) => {
     const deck = props.snapshot.deck;
-    const relPath = activeRelPath();
-    const anchorWithPage: ArtifactCommentAnchor = { ...input.anchor, page: input.anchor.page ?? props.currentIndex };
+    const target = lockedTarget() ?? { slideIndex: props.currentIndex, relativePath: activeRelPath() };
+    const anchorWithPage: ArtifactCommentAnchor = { ...input.anchor, page: input.anchor.page ?? target.slideIndex };
     let saved: ArtifactComment;
     if (props.client.comments?.save) {
       saved = await props.client.comments.save({
         id: input.id,
         projectCwd: deck.deckDir,
-        relativePath: relPath,
+        relativePath: target.relativePath,
         anchor: anchorWithPage,
         body: input.body,
         sessionId: deck.sessionId,
@@ -150,7 +198,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
       saved = {
         id: input.id ?? `slide-c-${++localCommentSeq}`,
         projectCwd: deck.deckDir,
-        relativePath: relPath,
+        relativePath: target.relativePath,
         anchor: anchorWithPage,
         body: input.body,
         status: prev?.status ?? "draft",
@@ -161,8 +209,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
     const exists = comments().some((c) => c.id === saved.id);
     comments.set(exists ? comments().map((c) => (c.id === saved.id ? saved : c)) : [...comments(), saved]);
     stageCommentRefsInMap([toArtifactCommentRef(saved)], deck.sessionId);
-    pendingAnchor.set(null);
-    editingComment.set(null);
+    closeCommentCard();
   };
 
   const handleDeleteComment = async (id: string) => {
@@ -210,13 +257,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
       >
         <If
           when={props.snapshot.slides.length > 0 && Boolean(props.preview)}
-          else={
-            <EmptyState
-              testID="slide-canvas-empty"
-              title={st("stage.emptyCanvasTitle")}
-              hint={st("stage.emptyCanvasHint")}
-            />
-          }
+          else={<EmptyState testID="slide-canvas-empty" title={st("stage.emptyCanvasTitle")} hint={st("stage.emptyCanvasHint")} />}
         >
           <View
             testID="slide-canvas-frame"
@@ -243,7 +284,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
                 <View style={{ flex: 1, position: "relative" }}>
                   <LazyArtifactWebView
                     testID="slide-canvas-webview"
-                    open={true}
+                    open={props.active}
                     kind="html"
                     pdfHtml={svgHtml()}
                     hideHeader={true}
@@ -267,10 +308,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
                         naturalDims={{ width: 1600, height: 900 }}
                         annotateMode={true}
                         draftDragRect={draftDragRect()}
-                        onSelectComment={(c) => {
-                          pendingAnchor.set(null);
-                          editingComment.set(c);
-                        }}
+                        onSelectComment={openEditComment}
                       />
                     </View>
                   </If>
@@ -283,14 +321,8 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
                 maxHeight={Math.max(320, canvasSize().height)}
                 annotateMode={annotateMode()}
                 comments={pageComments()}
-                onCreateAnchor={(anchor) => {
-                  pendingAnchor.set({ ...anchor, page: props.currentIndex });
-                  editingComment.set(null);
-                }}
-                onSelectComment={(c) => {
-                  pendingAnchor.set(null);
-                  editingComment.set(c);
-                }}
+                onCreateAnchor={openNewComment}
+                onSelectComment={openEditComment}
               />
             </If>
           </View>
@@ -301,10 +333,7 @@ export function SlideCanvasStage(props: SlideCanvasStageProps) {
           editingComment={editingComment()}
           containerHeight={canvasSize().height}
           onSaveComment={handleSaveComment}
-          onCancelDraft={() => {
-            pendingAnchor.set(null);
-            editingComment.set(null);
-          }}
+          onCancelDraft={closeCommentCard}
           onDeleteComment={handleDeleteComment}
         />
       </View>

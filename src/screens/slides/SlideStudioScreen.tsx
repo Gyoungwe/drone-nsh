@@ -137,7 +137,7 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
             newDeckModalOpen.set(true);
           }}
           onRenameDeck={(id, title) => state.renameDeck(id, title)}
-          onRevealDeck={(id) => void state.openPptx(true, id)}
+          onRevealDeck={(id) => void state.revealDeckFolder(id)}
           onArchiveDeck={(id) => state.archiveDeck(id)}
           onCheckUpdates={() => void state.loadRuntimeAndCatalog()}
           onUpgradeRuntime={() => void state.upgradeRuntime()}
@@ -182,10 +182,7 @@ export function SlideStudioScreen(props: SlideStudioScreenProps) {
                 value={state.noteDraft()}
                 saving={state.noteSaving()}
                 saved={state.noteSaved()}
-                onChange={(v) => {
-                  state.noteDraft.set(v);
-                  state.noteSaved.set(false);
-                }}
+                onChange={state.setNoteDraft}
                 onSave={() => void state.saveSlideNote()}
               />
             </If>
