@@ -157,6 +157,12 @@ export function enrichGroupsWithSnapshots(
 
 const MIN_REAL_EPOCH_MS = 1_000_000_000_000;
 const STALE_PLAN_CLOCK_SKEW_GRACE_MS = 60_000;
+const TERMINAL_TICKET_STATUSES = new Set<string>(["done", "failed", "invalidated", "cancelled"]);
+
+function isZombieLivePlan(plan: ResearchPlanSnapshot): boolean {
+  if (plan.status !== "active" && plan.status !== "blocked") return false;
+  return plan.tickets.length > 0 && plan.tickets.every((t) => TERMINAL_TICKET_STATUSES.has(t.status));
+}
 
 export interface PreferredPlanOptions {
   readonly selectedPlanId?: string | null;
@@ -177,8 +183,9 @@ export interface PreferredPlanOptions {
  * 1. Explicit `selectedPlanId`
  * 2. Explicit `initialPlanId`
  * 3. Plan bound to `activeSessionId` (or linked via `sessionLinkedPlanIds`)
- * 4. Highest-priority / newest plan in `plans` (in `strictSessionScope`, only unbound live plans
- *    or newest unbound plan when `sessionHasSwarmActivity` is true)
+ * 4. Highest-priority / newest plan in `plans` (in `strictSessionScope`, only when
+ *    `sessionHasSwarmActivity` is true, constrained by `sessionStartedAtMs - grace`
+ *    and excluding zombie all-terminal live plans)
  * Returns `null` when `plans` is empty (never falls back to another project).
  */
 export function pickPreferredPlanForScope(
@@ -217,30 +224,31 @@ export function pickPreferredPlanForScope(
     }
 
     if (opts.strictSessionScope) {
+      if (!opts.sessionHasSwarmActivity) return null;
+
+      const minPlanMs =
+        typeof opts.sessionStartedAtMs === "number" &&
+        Number.isFinite(opts.sessionStartedAtMs) &&
+        opts.sessionStartedAtMs >= MIN_REAL_EPOCH_MS
+          ? opts.sessionStartedAtMs - STALE_PLAN_CLOCK_SKEW_GRACE_MS
+          : undefined;
+      const eligibleUnbound = plans.filter((p) => {
+        if (p.sessionId?.trim()) return false;
+        if (isZombieLivePlan(p)) return false;
+        if (minPlanMs === undefined) return true;
+        const planMs = Date.parse(p.updatedAt);
+        return Number.isFinite(planMs) && planMs >= minPlanMs;
+      });
+
       const unboundLive = sortPlansByPriorityAndTime(
-        plans.filter((p) => !p.sessionId && (p.status === "active" || p.status === "blocked")),
+        eligibleUnbound.filter((p) => p.status === "active" || p.status === "blocked"),
       );
       if (unboundLive[0]) return unboundLive[0];
 
-      if (opts.sessionHasSwarmActivity) {
-        const minPlanMs =
-          typeof opts.sessionStartedAtMs === "number" &&
-          Number.isFinite(opts.sessionStartedAtMs) &&
-          opts.sessionStartedAtMs >= MIN_REAL_EPOCH_MS
-            ? opts.sessionStartedAtMs - STALE_PLAN_CLOCK_SKEW_GRACE_MS
-            : undefined;
-        const eligibleUnbound = plans.filter((p) => {
-          if (p.sessionId) return false;
-          if (minPlanMs === undefined) return true;
-          const planMs = Date.parse(p.updatedAt);
-          return Number.isFinite(planMs) && planMs >= minPlanMs;
-        });
-        const unboundNewest = [...eligibleUnbound].sort(
-          (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.planId.localeCompare(b.planId),
-        );
-        return unboundNewest[0] ?? null;
-      }
-      return null;
+      const unboundNewest = [...eligibleUnbound].sort(
+        (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.planId.localeCompare(b.planId),
+      );
+      return unboundNewest[0] ?? null;
     }
   }
   return sortPlansByPriorityAndTime(plans)[0] ?? null;

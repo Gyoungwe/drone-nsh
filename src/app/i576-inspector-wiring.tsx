@@ -1,4 +1,4 @@
-import { signal, type JSX } from "nsh";
+import { signal, untracked, type JSX } from "nsh";
 import type { ChatMessage, DroneClient, WorkspaceEntry } from "../client";
 import { language } from "../i18n";
 import { droneToast } from "../primitives/ToastHost";
@@ -32,7 +32,7 @@ export function publishSessionRecentArtifacts(
   const sid = sessionId?.trim() ?? "";
   if (!sid) return;
   const next = deriveSessionRecentArtifacts(messages, cwd);
-  const current = recentArtifactsBySessionId();
+  const current = untracked(recentArtifactsBySessionId);
   if (sameArtifactsList(current[sid], next)) return;
 
   const updated: Record<string, readonly WorkspaceEntry[]> = { ...current, [sid]: next };

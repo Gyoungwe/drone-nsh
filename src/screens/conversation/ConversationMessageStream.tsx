@@ -1,4 +1,4 @@
-import { computed, effect, List, type ViewStyle, View } from "nsh";
+import { computed, effect, List, untracked, type ViewStyle, View } from "nsh";
 import { publishSessionRecentArtifacts } from "../../app/i576-inspector-wiring";
 import { publishSessionPlanHints } from "../research-plan/session-plan-links";
 import { ActionChip, EmptyState } from "../../primitives";
@@ -44,11 +44,16 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
     computeTurnDeliverablesByMessageId(visibleMessages(), sessionMeta()?.cwd),
   );
   effect(() => {
+    if (props.active === false) return;
     const msgs = visibleMessages();
     const meta = sessionMeta();
-    if (meta && meta.id && meta.id !== props.sessionId) return;
-    publishSessionRecentArtifacts(props.sessionId, msgs, meta?.cwd);
-    publishSessionPlanHints(props.sessionId, msgs);
+    const sid = props.sessionId;
+    if (meta && meta.id && meta.id !== sid) return;
+    const cwd = meta?.cwd;
+    untracked(() => {
+      publishSessionRecentArtifacts(sid, msgs, cwd);
+      publishSessionPlanHints(sid, msgs);
+    });
   });
   return (
     <View style={{ position: "relative", flex: 1, minHeight: 0 }}>
