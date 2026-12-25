@@ -1,4 +1,5 @@
-import type { ArtifactCommentAnchor } from "../client";
+import type { ArtifactCommentAnchor, ArtifactCommentRef } from "../client";
+import type { EditorSelection } from "nsh/base";
 import type { ArtifactFormatInfo } from "./artifact-preview-format";
 import type { ParsedDelimitedTable } from "./artifact-table-format";
 
@@ -218,4 +219,60 @@ export function buildMarkdownQuoteAnchor(
     ? sanitizeAnchorAffix(plain.slice(endOffset, endOffset + 24), "suffix")
     : undefined;
   return { kind: "quote", exact, startOffset, endOffset, prefix, suffix };
+}
+
+/** Extracts selected text and 1-based line bounds from native `<Editor>` selections. */
+export function extractCodeSelection(
+  content: string,
+  selections: readonly EditorSelection[],
+): { readonly text: string; readonly startLine: number; readonly endLine: number } | null {
+  const primary = selections[0];
+  if (!primary) return null;
+  const a = primary.anchor;
+  const b = primary.head;
+  if (a.line === b.line && a.column === b.column) return null;
+  const forward = a.line < b.line || (a.line === b.line && a.column <= b.column);
+  const start = forward ? a : b;
+  const end = forward ? b : a;
+  const lines = content.split("\n");
+  if (lines.length === 0) return null;
+  const sLine = Math.max(0, Math.min(lines.length - 1, start.line));
+  const eLine = Math.max(sLine, Math.min(lines.length - 1, end.line));
+  let text = "";
+  if (sLine === eLine) {
+    text = (lines[sLine] ?? "").slice(Math.max(0, start.column), Math.max(0, end.column));
+  } else {
+    const parts: string[] = [
+      (lines[sLine] ?? "").slice(Math.max(0, start.column)),
+      ...lines.slice(sLine + 1, eLine),
+      (lines[eLine] ?? "").slice(0, Math.max(0, end.column)),
+    ];
+    text = parts.join("\n");
+  }
+  if (!text.trim()) return null;
+  return { text, startLine: sLine + 1, endLine: eLine + 1 };
+}
+
+let selectionQuoteSeq = 0;
+
+/**
+ * Builds a lightweight, path-safe `ArtifactCommentRef` for direct `引用 ⌘L` staging into the composer.
+ * Never embeds absolute paths and carries exact quoted text + relative line/offset anchor for the model.
+ */
+export function buildSelectionQuoteRef(opts: {
+  readonly relativePath: string;
+  readonly anchor: ArtifactCommentAnchor;
+  readonly text: string;
+}): ArtifactCommentRef | null {
+  const exact = sanitizeAnchorText(opts.text, MAX_ANCHOR_EXACT_LENGTH);
+  const rel = opts.relativePath.replaceAll("\\", "/").replace(/^\/+/, "").trim();
+  if (!exact || !rel) return null;
+  const compact = exact.replace(/\s+/g, " ");
+  const body = compact.length > 160 ? `${compact.slice(0, 159)}…` : compact;
+  return {
+    id: `quote-${Date.now()}-${++selectionQuoteSeq}`,
+    relativePath: rel,
+    anchor: { ...opts.anchor, exact: opts.anchor.exact ?? exact },
+    body,
+  };
 }
