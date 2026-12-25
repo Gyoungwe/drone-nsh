@@ -298,10 +298,15 @@ export function bindOptimisticSessionActions(
           }
         });
         if (dispatchBgHomeText) {
-          void cur.sessions.send(created.id, dispatchBgHomeText, [], {
-            thinkingLevel: opts?.home?.thinkingLevel,
-            modelRef: opts?.home?.modelId || undefined,
-          }).catch((err) => handleInitialPromptFailed(created.id, dispatchBgHomeText, err, cur));
+          const failBg = (err: unknown) => handleInitialPromptFailed(created.id, dispatchBgHomeText, err, cur);
+          try {
+            void cur.sessions.send(created.id, dispatchBgHomeText, [], {
+              thinkingLevel: opts?.home?.thinkingLevel,
+              modelRef: opts?.home?.modelId || undefined,
+            }).catch(failBg);
+          } catch (err) {
+            failBg(err); // a synchronous throw must not escape into the resolved-entry catch and vanish
+          }
         }
         if (viewing && cwd) void sync.refreshWorkspaceFiles(cwd, cur);
       },

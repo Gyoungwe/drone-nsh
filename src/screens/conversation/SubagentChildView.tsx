@@ -6,11 +6,7 @@ import { actionError } from "../../i18n/feedback";
 import { batch, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { ConversationComposer } from "./ConversationComposer";
 import { MarkdownBody } from "./MarkdownBody";
-import type {
-  ChatMessage,
-  DroneClient,
-  SubagentHandoffSnapshot,
-} from "../../client";
+import type { ChatMessage, DroneClient, SubagentHandoffSnapshot } from "../../client";
 import { language } from "../../i18n";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
 import {
@@ -21,7 +17,7 @@ import {
   TYPOGRAPHY,
 } from "../../theme";
 import { ct } from "./strings";
-import { recordSessionFailedDraft, restoreDraftSafely, takeSessionFailedDraft } from "./draft-restore";
+import { recordSessionFailedDraft, restoreDraftSafely, sessionFailedDraftVersion, takeSessionFailedDraft } from "./draft-restore";
 
 export interface SubagentChildViewProps {
   readonly parentSessionId: string;
@@ -44,6 +40,9 @@ export function createSubagentChildController(props: SubagentChildViewProps) {
   const errorText = signal<string | null>(null);
   let sendGen = 0;
   let lastContextKey = "";
+  let disposed = false;
+  const dispose = () => { disposed = true; };
+  effect(() => dispose);
 
   effect(() => {
     const incoming = props.handoff;
@@ -92,9 +91,7 @@ export function createSubagentChildController(props: SubagentChildViewProps) {
           snapshot.set({ ...incoming, ...fresh, readOnly: incoming.readOnly || fresh.readOnly, status:incoming.status });
         }
       })
-      .catch(() => {
-        // Keep initial snapshot if live refresh fails.
-      });
+      .catch(() => {}); // Keep initial snapshot if live refresh fails.
 
     return () => {
       cancelled = true;
@@ -104,6 +101,14 @@ export function createSubagentChildController(props: SubagentChildViewProps) {
 
   const current = () => snapshot();
 
+  // A failure stashed after this view (re)mounted, e.g. by a controller disposed mid-send.
+  effect(() => {
+    sessionFailedDraftVersion();
+    if (!disposed) untracked(() => {
+      const stashed = takeSessionFailedDraft(current().childSessionId);
+      if (stashed) batch(() => { restoreDraftSafely(draft, stashed.text); errorText.set(stashed.errorMessage); });
+    });
+  });
   const handleSend = async () => {
     const text = draft().trim();
     if (!text || sending() || current().readOnly) return;
@@ -112,6 +117,7 @@ export function createSubagentChildController(props: SubagentChildViewProps) {
     const targetClient = props.client;
     const mySendGen = ++sendGen;
     const isSameContext = () =>
+      !disposed &&
       props.client === targetClient &&
       props.parentSessionId === targetParentId &&
       current().childSessionId === targetChildId;
@@ -157,7 +163,7 @@ export function createSubagentChildController(props: SubagentChildViewProps) {
     }
   };
 
-  return { snapshot, draft, sending, errorText, current, handleSend };
+  return { snapshot, draft, sending, errorText, current, handleSend, dispose };
 }
 
 export function SubagentChildView(props: SubagentChildViewProps) {
