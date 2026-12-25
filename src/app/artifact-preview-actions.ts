@@ -12,6 +12,30 @@ export interface PreviewCommentActionDescriptor {
   readonly onSecondary?: () => void;
 }
 
+export const MAX_ANCHOR_EXACT_LENGTH = 500;
+export const MAX_ANCHOR_AFFIX_LENGTH = 128;
+
+/** Strips NUL bytes, trims, and caps anchor `exact` text to backend `MAX_COMMENT_EXACT_LENGTH` (500). */
+export function sanitizeAnchorText(raw: string | undefined, maxLen = MAX_ANCHOR_EXACT_LENGTH): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const cleaned = raw.replace(/\0/g, "").trim();
+  if (!cleaned) return undefined;
+  return cleaned.length > maxLen ? cleaned.slice(0, maxLen) : cleaned;
+}
+
+/** Strips NUL bytes and caps contextual `prefix`/`suffix` without trimming boundary whitespace. */
+export function sanitizeAnchorAffix(
+  raw: string | undefined,
+  side: "prefix" | "suffix",
+  maxLen = MAX_ANCHOR_AFFIX_LENGTH,
+): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const cleaned = raw.replace(/\0/g, "");
+  if (!cleaned) return undefined;
+  if (cleaned.length <= maxLen) return cleaned;
+  return side === "prefix" ? cleaned.slice(-maxLen) : cleaned.slice(0, maxLen);
+}
+
 export function buildPreviewBadgeText(opts: {
   readonly fmt: ArtifactFormatInfo;
   readonly isZh: boolean;
@@ -87,7 +111,7 @@ export function buildPreviewCommentAction(opts: {
       onPress: () =>
         opts.onSetPendingAnchor({
           kind: "table_row",
-          exact: opts.lastTableSelection.trim() || undefined,
+          exact: sanitizeAnchorText(opts.lastTableSelection),
         }),
     };
   }
@@ -184,12 +208,17 @@ export function buildMarkdownQuoteAnchor(
   sel: { readonly text: string; readonly start?: number; readonly end?: number },
   plain: string,
 ): ArtifactCommentAnchor | null {
-  const exact = sel.text.trim();
+  const rawExact = sel.text.trim();
+  const exact = sanitizeAnchorText(rawExact, MAX_ANCHOR_EXACT_LENGTH);
   if (!exact) return null;
-  const lead = sel.text.indexOf(exact);
+  const lead = sel.text.indexOf(rawExact);
   const startOffset = sel.start !== undefined && lead >= 0 ? sel.start + lead : sel.start;
-  const endOffset = startOffset !== undefined ? startOffset + exact.length : sel.end;
-  const prefix = startOffset !== undefined && startOffset > 0 ? plain.slice(Math.max(0, startOffset - 24), startOffset) : undefined;
-  const suffix = endOffset !== undefined ? plain.slice(endOffset, endOffset + 24) : undefined;
+  const endOffset = startOffset !== undefined ? startOffset + rawExact.length : sel.end;
+  const prefix = startOffset !== undefined && startOffset > 0
+    ? sanitizeAnchorAffix(plain.slice(Math.max(0, startOffset - 24), startOffset), "prefix")
+    : undefined;
+  const suffix = endOffset !== undefined
+    ? sanitizeAnchorAffix(plain.slice(endOffset, endOffset + 24), "suffix")
+    : undefined;
   return { kind: "quote", exact, startOffset, endOffset, prefix, suffix };
 }

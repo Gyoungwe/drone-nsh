@@ -1,5 +1,6 @@
 import { describe, expect, test } from "nsh/test";
 import type { ArtifactComment } from "../client";
+import { formatSelectedRowsMarkdown } from "./artifact-bio-table";
 import { buildTextViewSearchMatches } from "./artifact-comments-store";
 import {
   buildArtifactContextMenuItems,
@@ -11,6 +12,10 @@ import {
   computeScaledFontSize,
   dispatchQuickAnnotateShortcut,
   isTextZoomablePreview,
+  MAX_ANCHOR_AFFIX_LENGTH,
+  MAX_ANCHOR_EXACT_LENGTH,
+  sanitizeAnchorAffix,
+  sanitizeAnchorText,
   stepTextZoom,
   TEXT_ZOOM_MAX,
   TEXT_ZOOM_MIN,
@@ -165,5 +170,58 @@ describe("I622-B context menu parity: text zoom & full-document comment across t
       "copy", "addComment", "addFullComment", "toggleViewMode",
       "zoomIn", "zoomOut", "zoomReset", "copyContent", "copyPath", "revealInFolder", "openExternal",
     ]);
+  });
+});
+
+describe("I622-B Carbon R1 contract alignment: exact<=500, affix<=128, zero NUL, full-span highlight", () => {
+  test("caps >500-char quote selection, strips NUL bytes, and preserves full [startOffset, endOffset] highlight", () => {
+    const prefix = `pre\0_${"p".repeat(160)}`;
+    const selected = `ERROR\0 [worker] ${"frame_0123456789 ".repeat(38).trimEnd()}`;
+    const suffix = `${"s".repeat(160)}\0_suf`;
+    const plain = `${prefix}${selected}${suffix}`;
+    const start = prefix.length;
+    const end = start + selected.length;
+
+    const anchor = buildMarkdownQuoteAnchor({ text: selected, start, end }, plain);
+    expect(anchor).not.toBeNull();
+    expect(anchor!.exact!.length).toBe(MAX_ANCHOR_EXACT_LENGTH);
+    expect(anchor!.exact!.includes("\0")).toBe(false);
+    expect(anchor!.prefix!.includes("\0")).toBe(false);
+    expect(anchor!.suffix!.includes("\0")).toBe(false);
+    expect(anchor!.prefix!.length).toBeLessThanOrEqual(MAX_ANCHOR_AFFIX_LENGTH);
+    expect(anchor!.suffix!.length).toBeLessThanOrEqual(MAX_ANCHOR_AFFIX_LENGTH);
+    expect(anchor!.startOffset).toBe(start);
+    expect(anchor!.endOffset).toBe(end);
+
+    const cmt: ArtifactComment = {
+      id: "long-q1", projectCwd: "/p", relativePath: "run.log", body: "check long stack",
+      status: "draft", anchor: anchor!, createdAt: 1, updatedAt: 1,
+    };
+    const matches = buildTextViewSearchMatches(plain, [cmt]);
+    expect(matches.matches).toEqual([{ start, end }]);
+    expect(matches.matchIndexById.get("long-q1")).toBe(0);
+  });
+
+  test("caps 512-char web_element selector fallback, 12-col table_row markdown, and >500-char code lines to <=500 without NUL", () => {
+    const longSelector = `div.${"a".repeat(508)}`;
+    const emptyElementText: string = "";
+    expect(longSelector.length).toBe(512);
+    const webExact = sanitizeAnchorText(emptyElementText || longSelector);
+    expect(webExact?.length).toBe(500);
+
+    const cols = Array.from({ length: 12 }, (_, i) => `gene_metric_col_${i + 1}`);
+    const rows = [
+      cols.map((_, i) => `ENSG0000012345${i}_0.000123`),
+      cols.map((_, i) => `ENSG0000099999${i}_0.000987`),
+    ];
+    const tableMd = formatSelectedRowsMarkdown(cols, rows, "deseq2.tsv");
+    expect(tableMd.length).toBeGreaterThan(500);
+    const tableExact = sanitizeAnchorText(tableMd);
+    expect(tableExact?.length).toBe(500);
+    expect(tableExact?.includes("\0")).toBe(false);
+
+    expect(sanitizeAnchorText("\0\0   \0")).toBeUndefined();
+    expect(sanitizeAnchorAffix(`a\0${"x".repeat(200)}`, "prefix")?.length).toBe(128);
+    expect(sanitizeAnchorAffix(`${"y".repeat(200)}\0b`, "suffix")?.length).toBe(128);
   });
 });

@@ -16,7 +16,7 @@ import { copyArtifactPathWithToast, openArtifactContextMenu, type ArtifactContex
 import { ArtifactCommentPopover, type MarkdownSelectionDraft } from "./ArtifactCommentPopover";
 import {
   buildMarkdownQuoteAnchor, buildPreviewBadgeText, buildPreviewCommentAction,
-  dispatchQuickAnnotateShortcut, isTextZoomablePreview, stepBoundedZoom, stepTextZoom,
+  dispatchQuickAnnotateShortcut, isTextZoomablePreview, sanitizeAnchorText, stepBoundedZoom, stepTextZoom,
 } from "./artifact-preview-actions";
 import { buildHtmlPreviewDocument, detectArtifactFormat, formatJsonContent, parseDelimitedTable } from "./artifact-preview-format";
 import { ArtifactCodeEditor, detectCodeEditorLanguage } from "./ArtifactCodeEditor";
@@ -143,7 +143,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
         onCommentSelection: () => { const s = mdSelection(); if (s?.text.trim()) openSelectionComment(s); },
         onCommentFullDocument: () => startNewAnchor({ kind: "block" }),
         onCommentCodeLine: triggerCodeLineComment,
-        onCommentTableRow: (exact) => startNewAnchor({ kind: "table_row", exact }),
+        onCommentTableRow: (exact) => startNewAnchor({ kind: "table_row", exact: sanitizeAnchorText(exact) }),
         onCommentPdfPage: (page) => startNewAnchor({ kind: "page", page }),
       }),
     };
@@ -290,7 +290,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
           onTableContextMenu={(info) => openContextMenu({
             kind: "table", tableRow: info.rowIdx, hasSelection: Boolean(info.selectionMarkdown), ...textZoomMenuActions,
             onCopySelection: () => { if (info.selectionMarkdown) void Clipboard.writeText(info.selectionMarkdown).catch(() => {}); },
-            onAddTableRowComment: (rowIdx) => startNewAnchor({ kind: "table_row", startLine: rowIdx !== undefined ? rowIdx + 1 : undefined, endLine: rowIdx !== undefined ? rowIdx + 1 : undefined, exact: info.selectionMarkdown || undefined }),
+            onAddTableRowComment: (rowIdx) => startNewAnchor({ kind: "table_row", startLine: rowIdx !== undefined ? rowIdx + 1 : undefined, endLine: rowIdx !== undefined ? rowIdx + 1 : undefined, exact: sanitizeAnchorText(info.selectionMarkdown) }),
           }, info.pagePosition)}
         />
       </If>
@@ -355,7 +355,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
             enableElementPicker={true} elementPickerActive={annotateMode()}
             onElementPicked={(el) => {
               annotateMode.set(false);
-              startNewAnchor({ kind: "web_element", selector: el.selector, tagName: el.tagName, elementText: el.elementText || undefined, x: el.x, y: el.y, width: el.width, height: el.height, exact: el.elementText || el.selector });
+              startNewAnchor({ kind: "web_element", selector: el.selector, tagName: el.tagName, elementText: el.elementText || undefined, x: el.x, y: el.y, width: el.width, height: el.height, exact: sanitizeAnchorText(el.elementText || el.selector) });
             }}
             onWebContextMenu={() => openContextMenu({
               kind: "html", onPickWebElement: () => annotateMode.set(true), onAddWebPageComment: () => startNewAnchor({ kind: "block" }),

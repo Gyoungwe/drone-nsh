@@ -241,7 +241,8 @@ export function buildTextViewSearchMatches(
       endOffset! > startOffset! &&
       endOffset! <= plainText.length
     ) {
-      if (!exact || plainText.slice(startOffset, endOffset) === exact) {
+      const span = plainText.slice(startOffset, endOffset);
+      if (!exact || span === exact || (span.length > exact.length && span.replace(/\0/g, "").startsWith(exact))) {
         range = { start: startOffset!, end: endOffset! };
       }
     }

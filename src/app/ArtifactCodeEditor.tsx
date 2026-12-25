@@ -10,7 +10,9 @@ import {
 import type { ArtifactComment, ArtifactCommentAnchor } from "../client";
 import { language } from "../i18n";
 import { fieldStyle, MetaTag, StatusChip, V2Button } from "../primitives";
+import { droneToast } from "../primitives/ToastHost";
 import { droneFontSize, palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { sanitizeAnchorText } from "./artifact-preview-actions";
 
 export interface CodeEditorLanguageInfo {
   readonly isCode: boolean;
@@ -255,9 +257,16 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
   const handleSaveInlineComment = async (line0: number) => {
     const text = inlineCommentBody().trim();
     if (!text || !props.onSaveComment) return;
-    const lineText = draft().split("\n")[line0]?.trim() || undefined;
-    await props.onSaveComment({ anchor: { kind: "lines", startLine: line0 + 1, endLine: line0 + 1, exact: lineText }, body: text });
-    inlineCommentBody.set("");
+    const lineText = sanitizeAnchorText(draft().split("\n")[line0]);
+    try {
+      saveError.set(null);
+      await props.onSaveComment({ anchor: { kind: "lines", startLine: line0 + 1, endLine: line0 + 1, exact: lineText }, body: text });
+      inlineCommentBody.set("");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err ?? (isZh() ? "保存批注失败" : "Failed to save comment"));
+      saveError.set(msg);
+      droneToast.push({ title: isZh() ? "保存批注失败" : "Failed to save comment", description: msg, tone: "error", kind: "error" });
+    }
   };
 
   const renderCommentBlock = (block: EditorBlock) => {

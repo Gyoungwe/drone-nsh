@@ -3,6 +3,7 @@ import { Input } from "nsh/base";
 import type { ArtifactComment, ArtifactCommentAnchor } from "../client";
 import { language } from "../i18n";
 import { CloseButton, fieldStyle, MetaTag, StatusChip, V2Button } from "../primitives";
+import { droneToast } from "../primitives/ToastHost";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 import { formatAnchorLabel } from "./artifact-comments-store";
 
@@ -86,6 +87,7 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
   const zh = () => language() === "zh";
   const bodyDraft = signal("");
   const saving = signal(false);
+  const saveError = signal<string | null>(null);
   const showOutdated = signal(false);
 
   const activeList = () => props.comments.filter((c) => c.status !== "outdated");
@@ -101,6 +103,7 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
     if (key !== lastComposerKey) {
       lastComposerKey = key;
       bodyDraft.set(edit?.body ?? "");
+      saveError.set(null);
     }
   });
 
@@ -109,9 +112,14 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
     const text = bodyDraft().trim();
     if (!anchor || !text || saving()) return;
     saving.set(true);
+    saveError.set(null);
     try {
       await props.onSaveComment({ id: props.editingComment?.id, anchor, body: text });
       bodyDraft.set("");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err ?? (zh() ? "保存批注失败" : "Failed to save comment"));
+      saveError.set(msg);
+      droneToast.push({ title: zh() ? "保存批注失败" : "Failed to save comment", description: msg, tone: "error", kind: "error" });
     } finally {
       saving.set(false);
     }
@@ -169,6 +177,11 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
               onSubmit={() => void handleSave()}
               style={{ ...fieldStyle({ multiline: true, density: "compact" }), minHeight: 52, maxHeight: 120 }}
             />
+            <If when={Boolean(saveError())}>
+              <Text testID="artifact-comment-save-error" style={{ fontSize: TYPOGRAPHY.fontSize.dense, color: palette().destructive }}>
+                {saveError() ?? ""}
+              </Text>
+            </If>
             <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 6 }}>
               <V2Button testID="artifact-comment-composer-save" variant="primary" size="xs" busy={saving()} disabled={!bodyDraft().trim() || saving()} onPress={() => void handleSave()}>
                 {zh() ? "保存批注" : "Save"}
