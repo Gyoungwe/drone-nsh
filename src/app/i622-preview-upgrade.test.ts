@@ -196,7 +196,7 @@ describe("I622-B image viewport math: contain letterbox, zoom bounds, double-cli
 });
 
 describe("I622-B unified 3-section context menu across all 7 file types", () => {
-  test("image menu includes pin-at-point, whole image, zoom section, and unified file actions (plus hitComment actions)", () => {
+  test("image menu includes comment-here (no whole image), zoom section, and unified file actions (plus hitComment actions)", () => {
     const hit: ArtifactComment = {
       id: "p1", projectCwd: "/p", relativePath: "fig.png", body: "fix legend",
       status: "draft", anchor: { kind: "image_pin", x: 0.4, y: 0.6 }, createdAt: 1, updatedAt: 1,
@@ -205,8 +205,8 @@ describe("I622-B unified 3-section context menu across all 7 file types", () => 
     expect(labels).toContain("编辑此批注");
     expect(labels).toContain("直接发给助手");
     expect(labels).toContain("删除此批注");
-    expect(labels).toContain("在此处添加定点批注 (C)");
-    expect(labels).toContain("对整图添加批注");
+    expect(labels).toContain("在此处添加批注 (C)");
+    expect(labels).not.toContain("对整图添加批注");
     expect(labels).toContain("放大 (⌘+)");
     expect(labels).toContain("实际大小 100% (⌘1)");
     expect(labels).toContain("复制图片");
@@ -259,19 +259,19 @@ describe("I622-B unified 3-section context menu across all 7 file types", () => 
       path: "/p/figA.png",
       zh: true,
       isStale: () => stale,
-      onAddWholeImageComment: () => { calls += 1; },
+      onAddPinAtPoint: () => { calls += 1; },
       onZoomIn: () => { calls += 1; },
       onCopyPath: () => { calls += 1; },
     });
-    const wholeItem = items.find((i) => !("type" in i) && i.label === "对整图添加批注");
+    const pinItem = items.find((i) => !("type" in i) && i.label === "在此处添加批注 (C)");
     const zoomItem = items.find((i) => !("type" in i) && i.label === "放大 (⌘+)");
     const pathItem = items.find((i) => !("type" in i) && i.label === "复制文件路径");
-    if (wholeItem && !("type" in wholeItem)) wholeItem.onSelect?.();
+    if (pinItem && !("type" in pinItem)) pinItem.onSelect?.();
     expect(calls).toBe(1);
 
     // After switching artifact, all open-menu callbacks become safe no-ops
     stale = true;
-    if (wholeItem && !("type" in wholeItem)) wholeItem.onSelect?.();
+    if (pinItem && !("type" in pinItem)) pinItem.onSelect?.();
     if (zoomItem && !("type" in zoomItem)) zoomItem.onSelect?.();
     if (pathItem && !("type" in pathItem)) pathItem.onSelect?.();
     expect(calls).toBe(1);
@@ -283,14 +283,14 @@ describe("I622-B unified 3-section context menu across all 7 file types", () => 
     expect(srcLabels).toContain("切换渲染视图");
   });
 
-  test("header action toggles between Pin Comment (C) and Exit Annotate (Esc) for images and HTML", () => {
+  test("header action toggles between Annotate (C) and Exit Annotate (Esc) without whole-image button", () => {
     const imgOff = buildPreviewCommentAction({
       fmt: detectArtifactFormat("fig.png"), isZh: true, isContentReady: true, isTabularData: false,
       viewMode: "rendered", annotateMode: false, pdfPage: 1, lastTableSelection: "",
       onToggleAnnotate: () => {}, onSetPendingAnchor: () => {},
     });
-    expect(imgOff?.label).toBe("+ 定点批注 (C)");
-    expect(imgOff?.secondaryLabel).toBe("+ 整图批注");
+    expect(imgOff?.label).toBe("+ 批注 (C)");
+    expect("secondaryLabel" in (imgOff ?? {})).toBe(false);
 
     const imgOn = buildPreviewCommentAction({
       fmt: detectArtifactFormat("fig.png"), isZh: true, isContentReady: true, isTabularData: false,
@@ -351,38 +351,18 @@ describe("I622-B HTML/SVG WebView element picker security & message parsing", ()
   test("strictly validates web_element & context_menu messages and rejects hostile/forged payloads", () => {
     const picked = parseWebElementPickerMessage(
       JSON.stringify({
-        type: "web_element",
-        token: "tok_ok",
-        selector: "svg > g#legend\u202e\x00",
-        tagName: "G",
-        elementText: "  Control\u202e \x07  vs  Treatment  ",
-        x: 0.25,
-        y: 0.1,
-        width: 0.35,
-        height: 0.22,
+        type: "web_element", token: "tok_ok", selector: "svg > g#legend\u202e\x00", tagName: "G",
+        elementText: "  Control\u202e \x07  vs  Treatment  ", x: 0.25, y: 0.1, width: 0.35, height: 0.22,
       }),
       "tok_ok",
     );
     expect(picked).toEqual({
       type: "web_element",
-      element: {
-        selector: "svg > g#legend",
-        tagName: "g",
-        elementText: "Control vs Treatment",
-        x: 0.25,
-        y: 0.1,
-        width: 0.35,
-        height: 0.22,
-      },
+      element: { selector: "svg > g#legend", tagName: "g", elementText: "Control vs Treatment", x: 0.25, y: 0.1, width: 0.35, height: 0.22 },
     });
 
     // Rejects mismatched or missing token when expectedToken is set
-    expect(
-      parseWebElementPickerMessage(
-        JSON.stringify({ type: "web_element", token: "wrong", selector: "div", tagName: "div", x: 0.1, y: 0.1, width: 0.1, height: 0.1 }),
-        "tok_ok",
-      ),
-    ).toBeNull();
+    expect(parseWebElementPickerMessage(JSON.stringify({ type: "web_element", token: "wrong", selector: "div", tagName: "div", x: 0.1, y: 0.1, width: 0.1, height: 0.1 }), "tok_ok")).toBeNull();
 
     // Rejects out-of-range, NaN/non-number, and overflowing x+width / y+height bounds
     expect(parseWebElementPickerMessage(JSON.stringify({ type: "web_element", selector: "div", tagName: "div", x: 1.4, y: 0.1, width: 0.1, height: 0.1 }))).toBeNull();

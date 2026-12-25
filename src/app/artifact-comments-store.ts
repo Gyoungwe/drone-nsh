@@ -343,6 +343,7 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
     const prev = comments();
     const idx = prev.findIndex((c) => c.id === saved.id);
     comments.set(idx >= 0 ? prev.map((c, i) => (i === idx ? saved : c)) : [...prev, saved]);
+    if (saved.status === "draft") stageCommentRefs([toArtifactCommentRef(saved)], opts.sessionId());
     return saved;
   };
 
@@ -364,16 +365,12 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
     const client = opts.client();
     const nextStatus = resolved ? "resolved" : "draft";
     writeGen += 1;
-    comments.set(
-      comments().map((c) => (c.id === id ? { ...c, status: nextStatus, updatedAt: Date.now() } : c)),
-    );
+    comments.set(comments().map((c) => (c.id === id ? { ...c, status: nextStatus, updatedAt: Date.now() } : c)));
+    if (resolved) removeStagedCommentRef(id, opts.sessionId());
+    else { const reopened = comments().find((c) => c.id === id); if (reopened) stageCommentRefs([toArtifactCommentRef(reopened)], opts.sessionId()); }
     if (client?.comments && cwd && rel) {
-      const updated = await client.comments
-        .resolve({ projectCwd: cwd, relativePath: rel, id, resolved })
-        .catch(() => null);
-      if (updated && isSameScope(client, cwd, rel)) {
-        comments.set(comments().map((c) => (c.id === id ? updated : c)));
-      }
+      const updated = await client.comments.resolve({ projectCwd: cwd, relativePath: rel, id, resolved }).catch(() => null);
+      if (updated && isSameScope(client, cwd, rel)) comments.set(comments().map((c) => (c.id === id ? updated : c)));
     }
   };
 
@@ -391,9 +388,8 @@ export function createArtifactCommentsStore(opts: ArtifactCommentsStoreOptions) 
   const markSubmitted = (ids: readonly string[]) => {
     if (ids.length === 0) return;
     const idSet = new Set(ids);
-    comments.set(
-      comments().map((c) => (idSet.has(c.id) && c.status === "draft" ? { ...c, status: "submitted" } : c)),
-    );
+    comments.set(comments().map((c) => (idSet.has(c.id) && c.status === "draft" ? { ...c, status: "submitted" } : c)));
+    for (const id of ids) removeStagedCommentRef(id, opts.sessionId());
   };
 
   return { comments, loading, error, activeComments, draftComments, outdatedComments, load, saveComment, deleteComment, resolveComment, reanchorComments, markSubmitted };

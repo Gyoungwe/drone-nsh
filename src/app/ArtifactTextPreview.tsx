@@ -142,21 +142,8 @@ export function ArtifactTextPreview(props: ArtifactTextPreviewProps) {
                 props.onSelectionChange(null);
               }
             }}
-            contextMenu={buildPlainTextViewContextMenu(isZh(), props.supportsSourceToggle, props.hasPath)}
-            onContextMenuSelect={(e) => {
-              if (e.id === "addComment") {
-                const sel = props.selection;
-                if (sel?.text.trim()) props.onAddSelectionComment(sel);
-              } else if (e.id === "addFullComment") props.onAddFullComment();
-              else if (e.id === "toggleViewMode") props.onToggleViewMode?.();
-              else if (e.id === "zoomIn") props.onZoomIn();
-              else if (e.id === "zoomOut") props.onZoomOut();
-              else if (e.id === "zoomReset") props.onZoomReset();
-              else if (e.id === "copyContent") props.onCopyContent();
-              else if (e.id === "copyPath") props.onCopyPath();
-              else if (e.id === "revealInFolder") props.onRevealInFolder();
-              else if (e.id === "openExternal") props.onOpenExternal();
-            }}
+            contextMenu={[]}
+            onContextMenu={props.onOuterContextMenu}
             styles={{
               paragraph: {
                 fontFamily: "monospace",

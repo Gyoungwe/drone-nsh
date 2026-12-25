@@ -1,11 +1,13 @@
 import { Image, Scroll, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import {
+  artifactBasename,
   clearStagedCommentRefsForSession,
   getStagedCommentRefsForSession,
   removeStagedCommentRef,
   requestJumpToComment,
 } from "../../app/artifact-comments-store";
+import { resolveWorkspaceFilePath } from "../projects/project-helpers";
 import { homeStr } from "../home/strings";
 import { language } from "../../i18n";
 import { BotSelect } from "../home/BotSelect";
@@ -14,7 +16,7 @@ import { palette, RADIUS } from "../../theme";
 import { abbreviateFileName } from "./attachment-format";
 import { CommentRefChip } from "./CommentRefChip";
 import { ComposerModelSelect } from "./ComposerModelSelect";
-import { isImageAttachment } from "./files";
+import { classifyAttachmentKind, isImageAttachment } from "./files";
 import { MentionChipsStrip, MentionPickerPopover } from "./MentionPickerPopover";
 import { MAX_PENDING_QUEUE } from "./PendingQueueBar";
 import { ct } from "./strings";
@@ -191,7 +193,14 @@ export function ConversationComposer(props: ConversationComposerProps) {
             refs={activeCommentRefs()}
             onRemove={(id) => removeStagedCommentRef(id, props.sessionId)}
             onClearAll={() => clearStagedCommentRefsForSession(props.sessionId)}
-            onJumpToComment={requestJumpToComment}
+            onJumpToComment={(ref) => {
+              requestJumpToComment(ref);
+              const fullPath = props.workspacePath
+                ? resolveWorkspaceFilePath(props.workspacePath, ref.relativePath)
+                : ref.relativePath;
+              const name = artifactBasename(ref.relativePath);
+              props.onPreviewAttachment?.({ id: `cmt:${ref.id}`, name, path: fullPath, kind: classifyAttachmentKind(name || fullPath) });
+            }}
           />
         </View>
       </If>

@@ -25,7 +25,6 @@ export interface ArtifactContextMenuOptions {
   readonly onSendCommentToAssistant?: (comment: ArtifactComment) => void;
   readonly onDeleteComment?: (comment: ArtifactComment) => void;
   readonly onAddPinAtPoint?: (point: NormalizedImagePoint | null) => void;
-  readonly onAddWholeImageComment?: () => void;
   readonly onPickWebElement?: () => void;
   readonly onAddWebPageComment?: () => void;
   readonly onCopySelection?: () => void;
@@ -86,8 +85,7 @@ function buildSection1(opts: ArtifactContextMenuOptions, zh: boolean): MenuItem[
       );
     }
     items.push(
-      { label: zh ? "在此处添加定点批注 (C)" : "Add Pin Comment Here (C)", onSelect: () => opts.onAddPinAtPoint?.(opts.normalizedPoint ?? null) },
-      { label: zh ? "对整图添加批注" : "Comment Whole Image", onSelect: () => opts.onAddWholeImageComment?.() },
+      { label: zh ? "在此处添加批注 (C)" : "Add Comment Here (C)", onSelect: () => opts.onAddPinAtPoint?.(opts.normalizedPoint ?? null) },
     );
     return items;
   }

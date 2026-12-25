@@ -7,9 +7,6 @@ export interface PreviewCommentActionDescriptor {
   readonly label: string;
   readonly active?: boolean;
   readonly onPress: () => void;
-  readonly secondaryTestID?: string;
-  readonly secondaryLabel?: string;
-  readonly onSecondary?: () => void;
 }
 
 export const MAX_ANCHOR_EXACT_LENGTH = 500;
@@ -76,12 +73,9 @@ export function buildPreviewCommentAction(opts: {
       testID: "artifact-comment-toggle-pin-btn",
       label: opts.annotateMode
         ? (opts.isZh ? "退出批注 (Esc)" : "Exit Annotate (Esc)")
-        : (opts.isZh ? "+ 定点批注 (C)" : "+ Pin Comment (C)"),
+        : (opts.isZh ? "+ 批注 (C)" : "+ Annotate (C)"),
       active: opts.annotateMode,
       onPress: opts.onToggleAnnotate,
-      secondaryTestID: "artifact-comment-add-image-btn",
-      secondaryLabel: opts.isZh ? "+ 整图批注" : "+ Whole Image",
-      onSecondary: () => opts.onSetPendingAnchor({ kind: "image" }),
     };
   }
   if (opts.fmt.kind === "html" && opts.viewMode === "rendered") {
@@ -92,9 +86,6 @@ export function buildPreviewCommentAction(opts: {
         : (opts.isZh ? "+ 拾取元素 (C)" : "+ Pick Element (C)"),
       active: opts.annotateMode,
       onPress: opts.onToggleAnnotate,
-      secondaryTestID: "artifact-comment-add-web-page-btn",
-      secondaryLabel: opts.isZh ? "+ 整页批注" : "+ Comment Page",
-      onSecondary: () => opts.onSetPendingAnchor({ kind: "block" }),
     };
   }
   if (opts.fmt.kind === "pdf") {
@@ -202,6 +193,12 @@ export function dispatchQuickAnnotateShortcut(ctx: QuickAnnotateDispatchContext)
 export function stepBoundedZoom(current: number, direction: "in" | "out", min = 0.5, max = 3): number {
   const next = direction === "in" ? current * 1.25 : current / 1.25;
   return Math.max(min, Math.min(max, Math.round(next * 100) / 100));
+}
+
+/** Balanced first-screen height for embedded HTML/SVG `<WebView>` so the comment panel stays visible. */
+export function computeHtmlPreviewHeight(previewMaxHeight: number, hasCommentPanel: boolean): number {
+  const factor = hasCommentPanel ? 0.56 : 0.7;
+  return Math.max(280, Math.min(460, Math.round(previewMaxHeight * factor)));
 }
 
 export function buildMarkdownQuoteAnchor(
