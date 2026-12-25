@@ -62,6 +62,8 @@ export type {
   HotUpdateApplyResult, HomebrewUpgradeResult, AppRestartResult, FastBrainDecisionPointKey, FastBrainDecisionPoint,
   FastBrainCorpusStats, FastBrainCorpusExportMode, FastBrainCorpusExportResult,
   FastBrainCorpusClearResult, FastBrainPatchInput,
+  LocalEmbedRuntimeState, LocalEmbedStatusSnapshot, LocalEmbedUnloadResult,
+  LocalEmbedProgressEvent, NshLocalEmbedRpcMethods,
 } from "./protocol.generated";
 
 import type {

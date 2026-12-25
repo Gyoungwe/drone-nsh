@@ -5,6 +5,7 @@ import type {
   BotSquadronMember as ProtocolBotSquadronMember,
   ChatMessage as ProtocolChatMessage,
   LiteratureRecord as ProtocolLiteratureRecord,
+  ProcessTraceStep as ProtocolProcessTraceStep,
   SessionDetail as ProtocolSessionDetail,
   SessionSummary as ProtocolSessionSummary,
   SubagentHandoffSnapshot as ProtocolSubagentHandoffSnapshot,
@@ -25,10 +26,39 @@ export interface SubagentHandoffSnapshot
   readonly childMessages: readonly ChatMessage[];
 }
 
+export interface ContextRecallRerankSummary {
+  readonly totalCandidates?: number;
+  readonly keptCount?: number;
+  readonly topScore?: number;
+  readonly titles?: readonly string[];
+  readonly fallbackReason?: string;
+  readonly degradedToLexical?: boolean;
+  readonly embeddingUnavailableReason?: string;
+}
+
+export interface ContextRecallSummary {
+  readonly durableCount?: number;
+  readonly observationCount?: number;
+  readonly knowledgeCount?: number;
+  readonly memoryTitles?: readonly string[];
+  readonly knowledgeItems?: readonly { readonly path: string; readonly title: string }[];
+  readonly engine?: "laya-local" | "hosted-jev";
+  readonly recallRerank?: ContextRecallRerankSummary;
+  readonly degradedToLexical?: boolean;
+  readonly embeddingUnavailableReason?: string;
+}
+
+export interface ProcessTraceStep extends ProtocolProcessTraceStep {
+  readonly degradedToLexical?: boolean;
+  readonly embeddingUnavailableReason?: string;
+}
+
 export interface ChatMessage
-  extends Omit<ProtocolChatMessage, "botId" | "subagentHandoff"> {
+  extends Omit<ProtocolChatMessage, "botId" | "subagentHandoff" | "processSteps"> {
   botId?: InsectId;
+  processSteps?: readonly ProcessTraceStep[];
   subagentHandoff?: SubagentHandoffSnapshot;
+  readonly contextRecall?: ContextRecallSummary;
 }
 
 export interface SessionDetail
@@ -75,7 +105,6 @@ export type {
   MobileAccessMode,
   PermissionDecision,
   SlashCommandInfo,
-  ProcessTraceStep,
   SubBotReceipt,
   SubBotReceiptArtifact,
   ContextBreakdownItem,

@@ -15,6 +15,7 @@ import {
   type RouteBadge,
 } from "./RouteBadges";
 import { ct } from "./strings";
+import { RecallDegradationBadge } from "./RecallDegradation";
 
 export const MAX_HEADER_BADGES = 6;
 export const HEADER_STATUS_GAP = 8;
@@ -214,6 +215,7 @@ export interface ProcessHeaderProps {
   readonly summary: string;
   readonly items: readonly RouteBadge[];
   readonly layout?: ProcessHeaderLayout;
+  readonly degradedToLexical?: boolean;
 }
 
 export function ProcessHeader(props: ProcessHeaderProps) {
@@ -311,7 +313,13 @@ export function ProcessHeader(props: ProcessHeaderProps) {
           </If>
         </View>
 
-        <View testID={`process-header-status-${props.messageId}`} style={{ flexShrink: 0 }}>
+        <View
+          testID={`process-header-status-${props.messageId}`}
+          style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}
+        >
+          <If when={props.degradedToLexical === true}>
+            <RecallDegradationBadge messageId={props.messageId} />
+          </If>
           <StatusChip tone={statusTone()} testID={`process-status-chip-${props.messageId}`}>
             {statusLabel()}
           </StatusChip>

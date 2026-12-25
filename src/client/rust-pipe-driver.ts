@@ -15,6 +15,7 @@ import { createResearchPlanRpcApi } from "./research-plan-client";
 import { createCalendarRpcApi } from "./calendar-client";
 import { createCommentsRpcApi, createMemoryRpcApi } from "./rust-pipe-comments";
 import { createRsiRpcApi, createScheduleTemplatesRpcApi } from "./rust-pipe-rsi";
+import { createLocalEmbedSettingsRpcApi } from "./local-embed-client";
 import { trimArgs as t } from "./resource-truth-utils";
 import type { DroneClient, DroneEvent, PipeTransport, RustPipeDriverConfig } from "./types";
 
@@ -312,6 +313,7 @@ export class RustPipeDriver implements DroneClient {
     importLocalLayaDir: (...args) => this.invoke("settings.importLocalLayaDir", args),
     checkLocalLayaUpdate: () => this.invoke("settings.checkLocalLayaUpdate", []),
     updateLocalLaya: () => this.invoke("settings.updateLocalLaya", []),
+    ...createLocalEmbedSettingsRpcApi((method, args) => this.invoke(method, args)),
     get: (...args) => this.invoke("settings.get", args),
     patch: (...args) => this.invoke("settings.patch", args),
     authorizeProvider: (...args) => this.invoke("settings.authorizeProvider", t(args)),

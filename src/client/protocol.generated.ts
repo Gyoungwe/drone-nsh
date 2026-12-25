@@ -643,6 +643,51 @@ export interface NshAuthRpcMethods {
 	"settings.cancelAuthorize": (provider?: string) => Promise<CancelAuthorizeResult>;
 }
 
+// --- types-local-embed.ts ---
+export type LocalEmbedRuntimeState = "not-installed" | "installing" | "ready-idle" | "running" | "error";
+
+/**
+ * Flat JSON status snapshot for the host-managed 384-dim local embedding worker (`__local__`).
+ * Every field is plain JSON-serializable so cross-process NSH RPC and event bridges preserve
+ * PM-474 degradation/error reasons and PM-417 timeout/cache diagnostics verbatim.
+ */
+export interface LocalEmbedStatusSnapshot {
+	readonly provider: "local" | "none";
+	readonly modelId: string;
+	readonly dimension: number;
+	readonly installed: boolean;
+	readonly downloading: boolean;
+	readonly progressPct?: number;
+	readonly state?: LocalEmbedRuntimeState;
+	readonly degradedToLexical: boolean;
+	readonly embeddingUnavailableReason?: string;
+	readonly downloadError?: string;
+	readonly embedCallCount?: number;
+	readonly embedTimeoutCount: number;
+	readonly embedTimeoutRate: number;
+	readonly cacheHitCount: number;
+	readonly inFlightDedupCount: number;
+	readonly diskBytes?: number;
+	readonly workerPid?: number | null;
+}
+
+export interface LocalEmbedUnloadResult {
+	readonly unloaded: boolean;
+	readonly status: LocalEmbedStatusSnapshot;
+}
+
+export type LocalEmbedProgressEvent = {
+	readonly type: "local_embed_progress";
+	readonly status: LocalEmbedStatusSnapshot;
+};
+
+export interface NshLocalEmbedRpcMethods {
+	"settings.localEmbedStatus": () => Promise<LocalEmbedStatusSnapshot>;
+	"settings.localEmbedInstall": () => Promise<LocalEmbedStatusSnapshot>;
+	"settings.localEmbedUpdate": () => Promise<LocalEmbedStatusSnapshot>;
+	"settings.localEmbedUnload": () => Promise<LocalEmbedUnloadResult>;
+}
+
 // --- host-types.ts ---
 export interface StatusBarItem {
 	readonly id: string;
@@ -962,6 +1007,7 @@ export type DroneEvent =
 	| { type: "connection_state"; state: ConnectionState; detail?: string }
 	| { type: "access_mode"; mode: MobileAccessMode }
 	| { type: "local_laya_progress"; status: LocalLayaStatusView }
+	| LocalEmbedProgressEvent
 	| {
 			type: "subagent_handoff";
 			runStartedAt?: number;
@@ -979,7 +1025,7 @@ export type DroneEvent =
 	| ScheduleEvent
 	| UpdateProgressEvent;
 
-export interface NshRpcV0403Methods extends NshAuthRpcMethods {
+export interface NshRpcV0403Methods extends NshAuthRpcMethods, NshLocalEmbedRpcMethods {
 	"ops.deleteJob": (input: OpsDeleteJobInput | string) => Promise<OpsDeleteJobResult>;
 	"ops.clearFinishedJobs": () => Promise<OpsClearFinishedJobsResult>;
 	"settings.checkSkillRepoUpdates": () => Promise<SkillRepoUpdateCheckResult>;

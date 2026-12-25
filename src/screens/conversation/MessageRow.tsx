@@ -319,6 +319,7 @@ export function MessageRow(props: MessageRowProps) {
               composing={isStreaming() && !hasContent()}
               open={isProcessOpen()}
               onToggle={handleToggleProcess}
+              contextRecall={m().contextRecall}
             />
           </If>
 

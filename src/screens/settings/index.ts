@@ -6,6 +6,7 @@ export {
   validateWebdavUrl,
 } from "./ExtensionsSettingsScreen";
 export { TaskAssistance } from "./TaskAssistance";
+export { LocalEmbedCard, type LocalEmbedCardProps } from "./LocalEmbedCard";
 export { settingsT } from "./strings";
 export {
   normalizeResourceLibraryTab,

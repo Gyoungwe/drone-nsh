@@ -5,6 +5,7 @@ import { AppUpdatesCard } from "./AppUpdatesCard";
 import { SETTINGS_CARD } from "./SettingsSectionCard";
 import { ShelfListHeader } from "./ShelfListHeader";
 import { iaT } from "./strings-ia";
+import { LocalEmbedCard } from "./LocalEmbedCard";
 import { TaskAssistance } from "./TaskAssistance";
 
 export interface AboutSectionProps {
@@ -35,6 +36,7 @@ export function AboutSection(props: AboutSectionProps) {
         title={iaT("aboutAssistTitle")}
         onStatusChange={props.onFastBrainChange}
       />
+      <LocalEmbedCard client={props.client} connected={props.connected} />
     </View>
   );
 }

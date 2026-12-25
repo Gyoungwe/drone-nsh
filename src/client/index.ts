@@ -48,6 +48,13 @@ export {
   type DroneRsiClient,
   type DroneScheduleTemplatesClient,
 } from "./rust-pipe-rsi";
+export {
+  createLocalEmbedSettingsRpcApi,
+  isLocalEmbedProgressEvent,
+  type DroneLocalEmbedSettingsApi,
+  type LocalEmbedActionOptions,
+  type LocalEmbedModelId,
+} from "./local-embed-client";
 export type * from "./types";
 export type * from "./types-wave-c3";
 export { isMethodMissingError } from "./resource-truth-utils";
