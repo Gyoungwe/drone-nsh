@@ -87,6 +87,7 @@ export interface ArtifactCodeEditorProps {
   readonly onResolveComment?: (id: string, resolved: boolean) => Promise<void> | void;
   readonly onDeleteComment?: (id: string) => Promise<void> | void;
   readonly onStageComment?: (comment: ArtifactComment) => void;
+  readonly onCodeContextMenu?: (info: { readonly line1: number; readonly pagePosition: { readonly x: number; readonly y: number }; readonly copySelection: () => void }) => void;
   readonly testID?: string;
 }
 
@@ -363,6 +364,13 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
         blocks={commentBlocks()}
         renderBlock={renderCommentBlock}
         onLineNumberPress={props.onSaveComment ? (e) => { openCommentLine.set(openCommentLine() === e.line ? null : e.line); inlineCommentBody.set(""); } : undefined}
+        onContextMenu={props.onCodeContextMenu ? (e) => {
+          props.onCodeContextMenu?.({
+            line1: Math.max(1, (e.position?.line ?? 0) + 1),
+            pagePosition: { x: e.x, y: e.y },
+            copySelection: () => { editorRef?.run("copy"); },
+          });
+        } : undefined}
         search={findQuery() ? { query: findQuery() } : null}
         onSearchChange={(e) => searchResult.set(e.result)}
         onFindWithSelection={(e) => { showFind.set(true); findQuery.set(e.query); }}

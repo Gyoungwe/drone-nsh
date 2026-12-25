@@ -111,6 +111,32 @@ export function toArtifactCommentRef(comment: ArtifactComment): ArtifactCommentR
 export function formatAnchorLabel(anchor: ArtifactCommentAnchor, zh = language() === "zh"): string {
   if (anchor.kind === "page" && anchor.page != null) return zh ? `第 ${anchor.page} 页` : `Page ${anchor.page}`;
   if (anchor.kind === "image") return zh ? "整图" : "Image";
+  if (anchor.kind === "image_pin") {
+    if (typeof anchor.x === "number" && typeof anchor.y === "number") {
+      const px = Math.round(Math.max(0, Math.min(1, anchor.x)) * 100);
+      const py = Math.round(Math.max(0, Math.min(1, anchor.y)) * 100);
+      return zh ? `图钉 (${px}%, ${py}%)` : `Pin (${px}%, ${py}%)`;
+    }
+    return zh ? "图钉" : "Pin";
+  }
+  if (anchor.kind === "image_region") {
+    if (typeof anchor.width === "number" && typeof anchor.height === "number") {
+      const pw = Math.round(Math.max(0, Math.min(1, anchor.width)) * 100);
+      const ph = Math.round(Math.max(0, Math.min(1, anchor.height)) * 100);
+      return zh ? `区域 (${pw}%×${ph}%)` : `Region (${pw}%×${ph}%)`;
+    }
+    return zh ? "区域" : "Region";
+  }
+  if (anchor.kind === "web_element") {
+    const rawTag = (anchor.selector || anchor.tagName || "element").trim().replace(/^<|>$/g, "");
+    const tag = rawTag.length > 28 ? `${rawTag.slice(0, 27)}…` : rawTag;
+    const rawText = (anchor.elementText ?? anchor.exact ?? "").trim().replace(/\s+/g, " ");
+    if (rawText) {
+      const snippet = rawText.length > 24 ? `${rawText.slice(0, 23)}…` : rawText;
+      return `<${tag}> “${snippet}”`;
+    }
+    return `<${tag}>`;
+  }
   if (anchor.kind === "table_row") {
     if (anchor.startLine != null) {
       const end = anchor.endLine != null && anchor.endLine !== anchor.startLine ? `–${anchor.endLine}` : "";

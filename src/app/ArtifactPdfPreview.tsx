@@ -1,5 +1,5 @@
 import { PdfNative } from "drone-host-nshm";
-import { effect, Image, Scroll, signal, Text, View } from "nsh";
+import { effect, Image, Scroll, signal, Text, View, type ContextMenuEvent } from "nsh";
 import { language } from "../i18n";
 import { V2Button } from "../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
@@ -38,8 +38,10 @@ export interface ArtifactPdfPreviewProps {
   readonly title: string;
   readonly maxHeight: number;
   readonly targetPage?: number;
+  readonly zoomScale?: number;
   readonly onOpenExternal: () => void;
   readonly onPageStateChange?: (page: number, pageCount: number) => void;
+  readonly onPdfContextMenu?: (e: ContextMenuEvent, page: number) => void;
 }
 
 export function ArtifactPdfPreview(props: ArtifactPdfPreviewProps) {
@@ -128,6 +130,7 @@ export function ArtifactPdfPreview(props: ArtifactPdfPreviewProps) {
   return (
     <View
       testID="artifact-preview-pdf"
+      onContextMenu={(e) => props.onPdfContextMenu?.(e, pdfPage())}
       style={{
         width: "100%",
         borderRadius: RADIUS.control,
@@ -193,7 +196,7 @@ export function ArtifactPdfPreview(props: ArtifactPdfPreviewProps) {
             src={pdfPageSrc() ?? ""}
             style={{
               width: "100%",
-              height: Math.round(320 * pdfAspectRatio()),
+              height: Math.round(320 * pdfAspectRatio() * (props.zoomScale ?? 1)),
               objectFit: "contain",
               borderRadius: RADIUS.control,
               backgroundColor: palette().surface,

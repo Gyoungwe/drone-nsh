@@ -24,7 +24,11 @@ export interface ArtifactPreviewHeaderBarProps {
   readonly onOpenExternal?: () => void;
   readonly commentButtonLabel?: string;
   readonly commentButtonTestID?: string;
+  readonly commentButtonActive?: boolean;
   readonly onAddComment?: () => void;
+  readonly secondaryCommentLabel?: string;
+  readonly secondaryCommentTestID?: string;
+  readonly onSecondaryComment?: () => void;
 }
 
 /**
@@ -195,11 +199,21 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
           <If when={Boolean(props.commentButtonLabel && props.onAddComment)}>
             <V2Button
               testID={props.commentButtonTestID}
-              variant="secondary"
+              variant={props.commentButtonActive ? "primary" : "secondary"}
               size="xs"
               onPress={() => props.onAddComment?.()}
             >
               {props.commentButtonLabel ?? ""}
+            </V2Button>
+          </If>
+          <If when={Boolean(props.secondaryCommentLabel && props.onSecondaryComment)}>
+            <V2Button
+              testID={props.secondaryCommentTestID}
+              variant="ghost"
+              size="xs"
+              onPress={() => props.onSecondaryComment?.()}
+            >
+              {props.secondaryCommentLabel ?? ""}
             </V2Button>
           </If>
           <If when={Boolean(props.supportsSourceToggle && props.onToggleViewMode)}>

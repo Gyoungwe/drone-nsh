@@ -1,76 +1,74 @@
-import { SystemOs } from "drone-host-nshm";
-import { cleanup, effect, Image, signal, Text, untracked, View } from "nsh";
+import {
+  cleanup,
+  effect,
+  Image,
+  keymap,
+  reduceMotion,
+  Scroll,
+  signal,
+  Text,
+  untracked,
+  View,
+  type ContextMenuEvent,
+  type MouseEvent,
+  type PinchEvent,
+  type Point,
+  type PressEvent,
+  type ScrollRef,
+  type WheelEvent,
+} from "nsh";
+import type { ArtifactComment, ArtifactCommentAnchor } from "../client";
 import { language } from "../i18n";
 import { V2Button } from "../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
-import { isAbsoluteOrTildeLocalPath, unwrapLocalFileUri } from "./artifact-path-resolver";
+import { popupPaper } from "../theme/overlay";
+import { isAbsoluteLocalPath, resolveLocalImageSrc, toFileImageSrc } from "./artifact-image-src";
+import {
+  classifyPinOrRegionGesture,
+  clampImageZoom,
+  computeActualSizeZoomScale,
+  computeDoubleClickZoomTarget,
+  computeDragBoxStageRect,
+  computeFocusPointForAnchor,
+  computeZoomStep,
+  IMAGE_MAX_ZOOM,
+  IMAGE_MIN_ZOOM,
+  stagePointToNormalizedImage,
+  type NormalizedImagePoint,
+  type Point2D,
+  type Rect2D,
+  type Size2D,
+} from "./artifact-image-viewport";
+import { ArtifactImagePinOverlay, ArtifactImageZoomCapsule } from "./ArtifactImagePinOverlay";
 
-const SAFE_RASTER_DATA_IMAGE_RE =
-  /^data:image\/(?:png|jpeg|jpg|webp|gif|bmp|x-icon);base64,[A-Za-z0-9+/=]+$/i;
-const SAFE_NATIVE_DATA_IMAGE_RE =
-  /^data:image\/(?:png|jpeg|jpg|webp|gif|bmp|x-icon|svg\+xml);base64,[A-Za-z0-9+/=]+$/i;
+export { isAbsoluteLocalPath, resolveLocalImageSrc, toFileImageSrc };
 
-export function isAbsoluteLocalPath(path: string): boolean {
-  return isAbsoluteOrTildeLocalPath(path);
+export interface ImageZoomCommand {
+  readonly seq: number;
+  readonly action: "in" | "out" | "fit" | "actual";
 }
 
-export function toFileImageSrc(path: string): string {
-  const normalized = path.replace(/\\/g, "/");
-  if (SAFE_RASTER_DATA_IMAGE_RE.test(normalized)) return normalized;
-  if (normalized.startsWith("file://")) return normalized;
-  return normalized.startsWith("/") ? `file://${encodeURI(normalized)}` : `file:///${encodeURI(normalized)}`;
-}
-
-type NativeImageReader = {
-  readImageDataUrl?: (path: string) => Promise<string>;
-};
-
-/**
- * Resolves a local image file path into a `data:<mime>;base64,...` URI via native `SystemOs`
- * so `<Image>` renders arbitrary workspace images without tripping `nsh`'s `file://` fs capability gate.
- * Falls back to `toFileImageSrc` only for validated local paths when native reading is unavailable
- * (e.g. headless mock tests).
- */
-export async function resolveLocalImageSrc(
-  rawPath: string,
-  reader: NativeImageReader | undefined = SystemOs as unknown as NativeImageReader,
-): Promise<{ readonly src: string | null; readonly error: string | null }> {
-  const trimmed = rawPath.trim();
-  if (!trimmed) {
-    return { src: null, error: "Empty image path" };
-  }
-  if (/^data:/i.test(trimmed)) {
-    if (SAFE_RASTER_DATA_IMAGE_RE.test(trimmed)) {
-      return { src: trimmed, error: null };
-    }
-    return { src: null, error: "Unsupported image data URI" };
-  }
-  const unwrapped = unwrapLocalFileUri(trimmed);
-  if (!unwrapped.ok || !isAbsoluteLocalPath(unwrapped.path)) {
-    return { src: null, error: "Invalid image path" };
-  }
-  const decoded = unwrapped.path;
-  if (typeof reader?.readImageDataUrl === "function") {
-    try {
-      const dataUrl = await reader.readImageDataUrl(decoded);
-      if (typeof dataUrl === "string" && SAFE_NATIVE_DATA_IMAGE_RE.test(dataUrl)) {
-        return { src: dataUrl, error: null };
-      }
-      return { src: null, error: "Unsupported image data returned" };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err ?? "Failed to read image");
-      return { src: null, error: msg };
-    }
-  }
-  return { src: toFileImageSrc(decoded), error: null };
+export interface ImageFocusRequest {
+  readonly seq: number;
+  readonly commentId: string;
+  readonly anchor: ArtifactCommentAnchor;
 }
 
 export interface ArtifactImagePreviewProps {
   readonly path: string;
   readonly title: string;
   readonly maxHeight: number;
+  readonly annotateMode?: boolean;
+  readonly comments?: readonly ArtifactComment[];
+  readonly activeCommentId?: string | null;
+  readonly zoomCommand?: ImageZoomCommand | null;
+  readonly focusRequest?: ImageFocusRequest | null;
   readonly onOpenExternal?: () => void;
-  readonly onDimensionsChange?: (dims: { readonly width: number; readonly height: number } | null) => void;
+  readonly onDimensionsChange?: (dims: Size2D | null) => void;
+  readonly onCreateAnchor?: (anchor: ArtifactCommentAnchor) => void;
+  readonly onSelectComment?: (comment: ArtifactComment) => void;
+  readonly onCommentContextMenu?: (comment: ArtifactComment, event: ContextMenuEvent) => void;
+  readonly onImageContextMenu?: (info: { readonly pagePosition: Point; readonly normalizedPoint: NormalizedImagePoint }) => void;
 }
 
 export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
@@ -78,25 +76,45 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
   const resolvedSrc = signal<string | null>(null);
   const loading = signal(false);
   const loadError = signal<string | null>(null);
+  const zoomScale = signal(1);
+  const naturalDims = signal<Size2D | null>(null);
+  const stageSize = signal<Size2D>({ width: 0, height: 0 });
+  const dragStart = signal<Point2D | null>(null);
+  const draftDragRect = signal<Rect2D | null>(null);
+  const pulseCommentId = signal<string | null>(null);
+  const isPanning = signal(false);
+
+  let scrollRef: ScrollRef | undefined;
+  let scrollOffset: Point2D = { x: 0, y: 0 };
+  let panAnchor: { pageX: number; pageY: number; startX: number; startY: number } | null = null;
+  let lastClick: { time: number; x: number; y: number } | null = null;
   let loadSeq = 0;
+  let lastZoomCmdSeq = 0;
+  let lastFocusSeq = 0;
+  let pulseTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearPulseTimer = () => { if (pulseTimer !== null) { clearTimeout(pulseTimer); pulseTimer = null; } };
+  effect(() => () => clearPulseTimer());
 
   effect(() => {
     const filePath = props.path;
     const seq = ++loadSeq;
-    cleanup(() => {
-      loadSeq += 1;
-    });
+    cleanup(() => { loadSeq += 1; });
     untracked(() => {
       resolvedSrc.set(null);
       loadError.set(null);
+      zoomScale.set(1);
+      naturalDims.set(null);
+      dragStart.set(null);
+      draftDragRect.set(null);
+      pulseCommentId.set(null);
+      scrollOffset = { x: 0, y: 0 };
       props.onDimensionsChange?.(null);
-
       if (!filePath.trim()) {
         loading.set(false);
         loadError.set(isZh() ? "图片路径无效" : "Invalid image path");
         return;
       }
-
       loading.set(true);
       void resolveLocalImageSrc(filePath).then((result) => {
         if (seq !== loadSeq) return;
@@ -111,67 +129,142 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
   });
 
   const stageHeight = () => Math.max(240, props.maxHeight - 88);
+  const effectiveStage = (): Size2D => {
+    const measured = stageSize();
+    return { width: measured.width > 0 ? measured.width : 480, height: measured.height > 0 ? measured.height : stageHeight() };
+  };
+
+  const applyZoom = (nextScale: number, focus?: Point2D) => {
+    const clamped = clampImageZoom(nextScale);
+    zoomScale.set(clamped);
+    const st = effectiveStage();
+    scrollRef?.zoomTo({ scale: clamped, x: focus?.x ?? st.width / 2, y: focus?.y ?? st.height / 2, animated: !reduceMotion() });
+  };
+
+  const zoomIn = () => applyZoom(computeZoomStep(zoomScale(), "in"));
+  const zoomOut = () => applyZoom(computeZoomStep(zoomScale(), "out"));
+  const zoomFit = () => applyZoom(1);
+  const zoomActual = () => applyZoom(computeActualSizeZoomScale(effectiveStage(), naturalDims()));
+
+  effect(() => {
+    const cmd = props.zoomCommand;
+    if (!cmd || cmd.seq <= lastZoomCmdSeq) return;
+    lastZoomCmdSeq = cmd.seq;
+    untracked(() => {
+      if (cmd.action === "in") zoomIn();
+      else if (cmd.action === "out") zoomOut();
+      else if (cmd.action === "fit") zoomFit();
+      else if (cmd.action === "actual") zoomActual();
+    });
+  });
+
+  effect(() => {
+    const req = props.focusRequest;
+    if (!req || req.seq <= lastFocusSeq) return;
+    lastFocusSeq = req.seq;
+    untracked(() => {
+      const target = computeFocusPointForAnchor(req.anchor, effectiveStage(), naturalDims(), zoomScale());
+      if (target) applyZoom(target.targetScale, { x: target.x, y: target.y });
+      pulseCommentId.set(req.commentId);
+      clearPulseTimer();
+      pulseTimer = setTimeout(() => { pulseTimer = null; pulseCommentId.set(null); }, reduceMotion() ? 600 : 1200);
+    });
+  });
+
+  effect(() =>
+    keymap.bind(
+      { "mod+plus": zoomIn, "mod+=": zoomIn, "mod+minus": zoomOut, "mod+0": zoomFit, "mod+1": zoomActual },
+      { when: "notEditing" },
+    ),
+  );
+
+  const handlePinch = (e: PinchEvent) => {
+    if (!Number.isFinite(e.delta) || e.delta === 0) return;
+    const next = clampImageZoom(zoomScale() * (1 + e.delta));
+    zoomScale.set(next);
+    scrollRef?.zoomTo({ scale: next, x: e.position.x, y: e.position.y, animated: false });
+  };
+
+  const handleWheel = (e: WheelEvent) => {
+    if (!e.modifiers?.platform && !e.modifiers?.control) return;
+    const next = clampImageZoom(zoomScale() * (e.delta.y < 0 ? 1.12 : 1 / 1.12));
+    zoomScale.set(next);
+    scrollRef?.zoomTo({ scale: next, x: e.position.x, y: e.position.y, animated: false });
+  };
+
+  const handlePressDown = (e: PressEvent) => {
+    if (props.annotateMode) {
+      dragStart.set({ x: e.position.x, y: e.position.y });
+      draftDragRect.set(null);
+      return;
+    }
+    const now = Date.now();
+    const isDoubleClick =
+      e.clickCount >= 2 ||
+      (lastClick !== null &&
+        now - lastClick.time < 320 &&
+        Math.hypot(e.position.x - lastClick.x, e.position.y - lastClick.y) < 10);
+    if (isDoubleClick) {
+      lastClick = null;
+      applyZoom(computeDoubleClickZoomTarget(zoomScale(), effectiveStage(), naturalDims()), { x: e.position.x, y: e.position.y });
+      return;
+    }
+    lastClick = { time: now, x: e.position.x, y: e.position.y };
+    if (zoomScale() > 1.02) {
+      isPanning.set(true);
+      panAnchor = { pageX: e.pagePosition.x, pageY: e.pagePosition.y, startX: scrollOffset.x, startY: scrollOffset.y };
+    }
+  };
+
+  const handleMouseMove = (e: MouseEvent) => {
+    if (props.annotateMode) {
+      const start = dragStart();
+      if (start) draftDragRect.set(computeDragBoxStageRect(start, e.position, effectiveStage(), naturalDims()));
+      return;
+    }
+    if (panAnchor) {
+      const nextX = Math.max(0, panAnchor.startX - (e.pagePosition.x - panAnchor.pageX));
+      const nextY = Math.max(0, panAnchor.startY - (e.pagePosition.y - panAnchor.pageY));
+      scrollOffset = { x: nextX, y: nextY };
+      scrollRef?.scrollTo({ x: nextX, y: nextY, animated: false });
+    }
+  };
+
+  const handleMouseUp = (e: MouseEvent) => {
+    if (props.annotateMode) {
+      const start = dragStart();
+      dragStart.set(null);
+      draftDragRect.set(null);
+      if (!start) return;
+      const anchor = classifyPinOrRegionGesture(start, e.position, effectiveStage(), naturalDims());
+      if (anchor) props.onCreateAnchor?.(anchor);
+      return;
+    }
+    if (panAnchor) { panAnchor = null; isPanning.set(false); }
+  };
+
+  const handleContextMenu = (e: ContextMenuEvent) => {
+    props.onImageContextMenu?.({
+      pagePosition: e.pagePosition,
+      normalizedPoint: stagePointToNormalizedImage(e.position, effectiveStage(), naturalDims()),
+    });
+  };
 
   return (
-    <View
-      testID="artifact-preview-image-card"
-      style={{
-        width: "100%",
-        borderRadius: RADIUS.control,
-        borderWidth: 1,
-        borderColor: palette().border,
-        backgroundColor: palette().surface,
-        padding: 10,
-        gap: 8,
-      }}
-    >
+    <View testID="artifact-preview-image-card" style={{ width: "100%", borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface, padding: 10, gap: 8 }}>
       <If when={loading()}>
-        <View
-          testID="artifact-preview-image-loading"
-          style={{
-            width: "100%",
-            height: stageHeight(),
-            borderRadius: RADIUS.control,
-            backgroundColor: palette().canvas,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>
-            {isZh() ? "正在加载图片…" : "Loading image…"}
-          </Text>
+        <View testID="artifact-preview-image-loading" style={{ width: "100%", height: stageHeight(), borderRadius: RADIUS.control, backgroundColor: palette().canvas, alignItems: "center", justifyContent: "center" }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkSubtle }}>{isZh() ? "正在加载图片…" : "Loading image…"}</Text>
         </View>
       </If>
 
       <If when={!loading() && Boolean(loadError())}>
-        <View
-          testID="artifact-preview-image-error"
-          style={{
-            width: "100%",
-            minHeight: 140,
-            borderRadius: RADIUS.control,
-            borderWidth: 1,
-            borderColor: palette().border,
-            backgroundColor: palette().surfaceSubtle,
-            padding: 14,
-            gap: 8,
-            justifyContent: "center",
-          }}
-        >
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().destructive }}>
-            {isZh() ? "无法内嵌预览该图片" : "Unable to preview image inline"}
-          </Text>
-          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, lineHeight: 18 }}>
-            {loadError() ?? ""}
-          </Text>
+        <View testID="artifact-preview-image-error" style={{ width: "100%", minHeight: 140, borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surfaceSubtle, padding: 14, gap: 8, justifyContent: "center" }}>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().destructive }}>{isZh() ? "无法内嵌预览该图片" : "Unable to preview image inline"}</Text>
+          <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: palette().inkMuted, lineHeight: 18 }}>{loadError() ?? ""}</Text>
           <If when={Boolean(props.onOpenExternal)}>
             <View style={{ flexDirection: "row", paddingTop: 2 }}>
-              <V2Button
-                testID="artifact-preview-image-open-btn"
-                variant="primary"
-                size="xs"
-                onPress={() => props.onOpenExternal?.()}
-              >
+              <V2Button testID="artifact-preview-image-open-btn" variant="primary" size="xs" onPress={() => props.onOpenExternal?.()}>
                 {isZh() ? "用系统预览打开" : "Open in System Viewer"}
               </V2Button>
             </View>
@@ -180,27 +273,47 @@ export function ArtifactImagePreview(props: ArtifactImagePreviewProps) {
       </If>
 
       <If when={!loading() && !loadError() && Boolean(resolvedSrc())}>
-        <Image
-          testID="artifact-preview-image"
-          src={resolvedSrc() ?? ""}
-          onLoad={(e) => {
-            if (e?.size?.width > 0 && e?.size?.height > 0) {
-              props.onDimensionsChange?.({ width: e.size.width, height: e.size.height });
-            }
-          }}
-          onError={(e) => {
-            loadError.set(
-              e?.message || (isZh() ? "图片解码失败，可尝试使用系统预览打开。" : "Failed to decode image."),
-            );
-          }}
-          style={{
-            width: "100%",
-            height: stageHeight(),
-            objectFit: "contain",
-            borderRadius: RADIUS.control,
-            backgroundColor: palette().canvas,
-          }}
-        />
+        <View testID="artifact-image-stage-shell" style={{ width: "100%", height: stageHeight(), position: "relative", borderRadius: RADIUS.control, overflow: "hidden", backgroundColor: palette().canvas }} onPinch={handlePinch} onWheel={handleWheel}>
+          <Scroll
+            ref={(r) => { scrollRef = r; }}
+            testID="artifact-image-scroll"
+            zoomable={true} minimumZoomScale={IMAGE_MIN_ZOOM} maximumZoomScale={IMAGE_MAX_ZOOM} zoomScale={zoomScale()} centerContent={true}
+            onScroll={(e) => {
+              scrollOffset = { x: e.offset.x, y: e.offset.y };
+              if (Number.isFinite(e.zoomScale) && Math.abs(e.zoomScale - zoomScale()) > 0.01) zoomScale.set(clampImageZoom(e.zoomScale));
+            }}
+            style={{ width: "100%", height: "100%" }}
+          >
+            <View
+              testID="artifact-image-canvas"
+              onLayout={(e) => { const s = e.bounds?.size; if (s && s.width > 0 && s.height > 0) stageSize.set({ width: s.width, height: s.height }); }}
+              onPressDown={handlePressDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onContextMenu={handleContextMenu}
+              style={{ width: "100%", height: stageHeight(), position: "relative", cursor: props.annotateMode ? "crosshair" : isPanning() ? "grabbing" : zoomScale() > 1.02 ? "grab" : "default" }}
+            >
+              <Image
+                testID="artifact-preview-image" src={resolvedSrc() ?? ""}
+                onLoad={(e) => { if (e?.size?.width > 0 && e?.size?.height > 0) { const dims = { width: e.size.width, height: e.size.height }; naturalDims.set(dims); props.onDimensionsChange?.(dims); } }}
+                onError={(e) => { loadError.set(e?.message || (isZh() ? "图片解码失败，可尝试使用系统预览打开。" : "Failed to decode image.")); }}
+                style={{ width: "100%", height: stageHeight(), objectFit: "contain" }}
+              />
+              <ArtifactImagePinOverlay
+                comments={props.comments ?? []} stageSize={effectiveStage()} naturalDims={naturalDims()}
+                activeCommentId={props.activeCommentId} pulseCommentId={pulseCommentId()} draftDragRect={draftDragRect()}
+                onSelectComment={props.onSelectComment} onCommentContextMenu={props.onCommentContextMenu}
+              />
+            </View>
+          </Scroll>
+
+          <If when={Boolean(props.annotateMode)}>
+            <View testID="artifact-image-annotate-hint" style={{ position: "absolute", pointerEvents: "none", top: 10, alignSelf: "center", paddingHorizontal: 12, paddingVertical: 5, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: palette().borderStrong, ...popupPaper() }}>
+              <Text style={{ fontSize: TYPOGRAPHY.fontSize.dense, fontWeight: "500", color: palette().ink }}>
+                {isZh() ? "单击落针 · 拖拽框选局部区域 · 按 Esc 退出" : "Click to drop pin · Drag to select region · Press Esc to exit"}
+              </Text>
+            </View>
+          </If>
+
+          <ArtifactImageZoomCapsule zoomScale={zoomScale()} onZoomIn={zoomIn} onZoomOut={zoomOut} onZoomFit={zoomFit} onZoomActual={zoomActual} />
+        </View>
       </If>
     </View>
   );

@@ -2687,7 +2687,16 @@ export interface MemoryGroomApplyResult {
 }
 
 // --- types-comments.ts ---
-export type ArtifactCommentAnchorKind = "lines" | "quote" | "block" | "table_row" | "page" | "image";
+export type ArtifactCommentAnchorKind =
+	| "lines"
+	| "quote"
+	| "block"
+	| "table_row"
+	| "page"
+	| "image"
+	| "image_pin"
+	| "image_region"
+	| "web_element";
 
 export type ArtifactCommentStatus = "draft" | "submitted" | "resolved" | "outdated";
 
@@ -2703,6 +2712,15 @@ export interface ArtifactCommentAnchor {
 	readonly prefix?: string;
 	readonly suffix?: string;
 	readonly fileSha256?: string;
+	readonly x?: number;
+	readonly y?: number;
+	readonly width?: number;
+	readonly height?: number;
+	readonly imageWidth?: number;
+	readonly imageHeight?: number;
+	readonly selector?: string;
+	readonly tagName?: string;
+	readonly elementText?: string;
 }
 
 export interface ArtifactComment {

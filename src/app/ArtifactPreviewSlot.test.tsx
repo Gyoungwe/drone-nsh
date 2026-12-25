@@ -8,10 +8,23 @@ test("ArtifactPreviewSlot renders PNG image preview and full-height JSON editor 
     platform: "macos",
   });
 
-  // 1. PNG image preview renders inline image card + Image node
+  // 1. PNG image preview renders inline image card + Image node + zoom capsule
   await app.waitFor("id:artifact-preview-image-card");
   await app.waitFor("id:artifact-preview-image");
   expect(app.shows("id:artifact-preview-image-error")).toBe(false);
+  await app.waitFor("id:artifact-image-zoom-capsule");
+  expect(app.texts("id:artifact-image-zoom-pct").join("")).toBe("100%");
+  await app.press("id:artifact-image-zoom-in");
+  expect(app.texts("id:artifact-image-zoom-pct").join("")).toBe("125%");
+  await app.waitFor("id:artifact-image-zoom-reset");
+  await app.press("id:artifact-image-zoom-reset");
+  expect(app.texts("id:artifact-image-zoom-pct").join("")).toBe("100%");
+
+  // Toggle pin/region annotate mode via header button & exit with Escape
+  await app.press("id:artifact-comment-toggle-pin-btn");
+  await app.waitFor("id:artifact-image-annotate-hint");
+  await app.keyboard.press("escape");
+  expect(app.shows("id:artifact-image-annotate-hint")).toBe(false);
 
   // 2. JSON preview renders native code editor at full preview height (not capped at 440px)
   await app.press("id:switch-json");

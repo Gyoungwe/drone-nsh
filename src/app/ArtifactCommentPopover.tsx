@@ -97,7 +97,7 @@ export function ArtifactCommentPopover(props: ArtifactCommentPopoverProps) {
   effect(() => {
     const edit = props.editingComment;
     const anchor = props.pendingAnchor;
-    const key = edit ? `edit:${edit.id}` : anchor ? `new:${anchor.kind}:${anchor.startLine ?? ""}:${anchor.startOffset ?? ""}:${anchor.page ?? ""}:${anchor.exact ?? ""}` : "";
+    const key = edit ? `edit:${edit.id}` : anchor ? `new:${anchor.kind}:${anchor.startLine ?? ""}:${anchor.startOffset ?? ""}:${anchor.page ?? ""}:${anchor.x ?? ""}:${anchor.y ?? ""}:${anchor.selector ?? ""}:${anchor.exact ?? ""}` : "";
     if (key !== lastComposerKey) {
       lastComposerKey = key;
       bodyDraft.set(edit?.body ?? "");
