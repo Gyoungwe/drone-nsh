@@ -11,7 +11,7 @@ import { InspectorLoadedContextCard } from "./InspectorLoadedContextCard";
 import type { RecentAcceptedMemoryItem, RecentAcceptedScope } from "./memory-proposal-scope";
 import { InspectorProposalsPanel } from "./InspectorProposalsPanel";
 import { createInspectorSwarmTracker, InspectorSwarmTab } from "./InspectorSwarmTab";
-import { InspectorContextCard, InspectorLegacyMemoryCard, InspectorTaskCard } from "./InspectorTaskAndContext";
+import { filterVisibleInspectorTodos, InspectorContextCard, InspectorLegacyMemoryCard, InspectorTaskCard, resolveVisibleStageSummary } from "./InspectorTaskAndContext";
 import { createInspectorFileTree } from "./InspectorWorkspaceTree";
 import { shellStr } from "./strings";
 
@@ -159,9 +159,8 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
   const isConversationMode = () => !hasCustomSlot() && !isKnowledgeMode() && !isProjectsMode();
 
   const swarm = createInspectorSwarmTracker({
-    getClient: () => props.client,
-    getProjectDir: () => effectiveProjectCwd() || undefined,
-    getActive: () => isConversationMode() && !activePreview(),
+    getClient: () => props.client, getProjectDir: () => effectiveProjectCwd() || undefined,
+    getSessionId: () => props.sessionId ?? undefined, getActive: () => isConversationMode() && !activePreview(),
   });
 
   const handleClosePreview = () => {
@@ -299,7 +298,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
           <If when={currentTab() === "swarm"}>
             <View style={{ flex: 1, minHeight: 0, paddingHorizontal: 10, paddingVertical: 8 }}>
               <InspectorSwarmTab
-                client={props.client} projectDir={effectiveProjectCwd() || undefined} badge={swarm.badge()}
+                client={props.client} projectDir={effectiveProjectCwd() || undefined} sessionId={props.sessionId ?? undefined} badge={swarm.badge()}
                 onExpandSwarmSplit={props.onExpandSwarmSplit} onLaunchSwarm={props.onLaunchSwarm}
               />
             </View>
@@ -309,7 +308,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
             <InsetScrollArea contentStyle={{ paddingHorizontal: 12, paddingVertical: 10, gap: 10 }}>
               <If when={currentTab() === "overview"}>
                 <InspectorTaskCard isRunning={props.isRunning} stageSummary={props.stageSummary} todos={props.todos} />
-                <FileSection first={!props.isRunning && !props.stageSummary && (props.todos?.length ?? 0) === 0} testID="inspector-files-panel" title={shellStr("inspector.sectionFiles")} trailing={fileSectionTrailing()}>
+                <FileSection first={!props.isRunning && !resolveVisibleStageSummary(props.stageSummary, props.isRunning) && filterVisibleInspectorTodos(props.todos, props.isRunning).length === 0} testID="inspector-files-panel" title={shellStr("inspector.sectionFiles")} trailing={fileSectionTrailing()}>
                   {fileTree.renderRows(props.workspaceFiles, shellStr("inspector.filesEmpty"), "inspector-file", true)}
                 </FileSection>
                 <InspectorContextCard contextUsage={props.contextUsage} onCompactContext={props.onCompactContext} compactingContext={props.compactingContext} />

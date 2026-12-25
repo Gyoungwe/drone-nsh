@@ -6,7 +6,7 @@ export const isNarrowShellWidth = (width: number) => width < 900;
 
 export const PAGE = {
   secondary: 280,
-  sidebar: 248,
+  sidebar: 256,
   sidebarMin: 200,
   sidebarMax: 340,
   inspector: 296,

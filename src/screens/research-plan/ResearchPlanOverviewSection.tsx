@@ -23,6 +23,8 @@ export interface ResearchPlanOverviewSectionProps {
   readonly tickets: readonly ResearchTicketSnapshot[];
   readonly members: readonly ResearchSwarmMemberSnapshot[];
   readonly compact?: boolean;
+  /** Title already displayed in the parent summary bar; suppresses duplicate headline text. */
+  readonly headerTitle?: string;
   readonly onOpenChildSession: (ticket: ResearchTicketSnapshot) => void;
 }
 
@@ -36,6 +38,13 @@ export { isOpenStep as isRunningStep };
 
 export function isInReviewStep(ticket: ResearchTicketSnapshot): boolean {
   return ticket.kind === "blind_review" || ticket.reworkRound > 0 || ticket.kind === "question";
+}
+
+/** Suppress duplicate goal headline in the overview banner when the parent header already displays it. */
+export function shouldShowOverviewGoalHeadline(headline: string, headerTitle?: string): boolean {
+  const h = headline.trim();
+  const top = (headerTitle ?? "").trim();
+  return !(h && top && h === top);
 }
 
 export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionProps) {
@@ -120,6 +129,9 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
     return detail ? truncateText(`${status} · ${detail}`, 180) : status;
   };
 
+  const headline = () => goalHeadline(props.plan.title, posts(), props.members);
+  const showHeadline = () => shouldShowOverviewGoalHeadline(headline(), props.headerTitle);
+
   return (
     <Scroll
       testID="research-plan-overview"
@@ -133,9 +145,11 @@ export function ResearchPlanOverviewSection(props: ResearchPlanOverviewSectionPr
       <CardFrame testID="swarm-overview-banner" density="compact">
         <View style={{ gap: 4 }}>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: p().inkSubtle }}>{isZh() ? "任务目标" : "GOAL"}</Text>
-          <Text testID="swarm-overview-goal" style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "700", color: p().ink, lineHeight: 21 }}>
-            {goalHeadline(props.plan.title, posts(), props.members)}
-          </Text>
+          <If when={showHeadline()}>
+            <Text testID="swarm-overview-goal" style={{ fontSize: TYPOGRAPHY.fontSize.md, fontWeight: "700", color: p().ink, lineHeight: 21 }}>
+              {headline()}
+            </Text>
+          </If>
           <Text style={{ fontSize: TYPOGRAPHY.fontSize.xs, color: p().inkMuted, fontVariant: [...TYPOGRAPHY.tabularNums] }}>{goalSubtitle()}</Text>
         </View>
       </CardFrame>

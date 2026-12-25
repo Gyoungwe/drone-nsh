@@ -14,7 +14,7 @@ import {
   docFileName,
   docSubtitle,
 } from "./BotSquadronParts";
-import { BotSwitcherBar, botDisplayName, mapBotStatus } from "./BotSwitcherBar";
+import { BotSwitcherBar, botDisplayName, mapBotStatus, resolveBotDisplayStatus } from "./BotSwitcherBar";
 import { opsT } from "./strings";
 
 export { countDocStats };
@@ -253,7 +253,7 @@ export function BotSquadronTab(props: BotSquadronTabProps) {
             {() => {
               const bot = () => selectedBot()!;
               const colors = () => assistantTheme(bot().id);
-              const status = () => mapBotStatus(bot().status);
+              const status = () => mapBotStatus(resolveBotDisplayStatus(bot()));
               const runs = () => bot().recentRuns ?? [];
               const handoffs = () => bot().handoffs ?? [];
 

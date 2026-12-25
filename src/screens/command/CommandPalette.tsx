@@ -10,6 +10,7 @@ import { INSECT_COLORS, palette, RADIUS, scaledFontSize, TYPOGRAPHY, type Insect
 import {
   buildCommandCatalog,
   buildObjectCommandItems,
+  consolidateCommandGroups,
   dispatchCommandAction,
   type CommandAssetActions,
   type CommandAssetSources,
@@ -196,7 +197,7 @@ export function CommandPalette(props: CommandPaletteProps) {
       jobs: remoteJobs(),
     };
     const objects = buildObjectCommandItems(sources, props.assetActions ?? {}, isZh());
-    return [...base, ...objects];
+    return consolidateCommandGroups([...base, ...objects]);
   };
 
   const lookupById = (id: string | null): CommandSpec | undefined =>

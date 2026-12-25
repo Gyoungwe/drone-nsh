@@ -134,6 +134,8 @@ export function createEditorialMarkdownStyles(
       paddingHorizontal: 14,
       paddingVertical: 12,
       marginVertical: 8,
+      minWidth: 0,
+      maxWidth: "100%",
       overflow: "hidden",
     },
     codeBlockHeader: {
@@ -142,6 +144,7 @@ export function createEditorialMarkdownStyles(
       gap: 6,
     },
     codeBlockScroll: {
+      minWidth: 0,
       paddingRight: 16,
     },
     codeBlockCode: {

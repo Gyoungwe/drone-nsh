@@ -159,6 +159,8 @@ export interface PreferredPlanOptions {
   readonly selectedPlanId?: string | null;
   readonly initialPlanId?: string | null;
   readonly activeSessionId?: string | null;
+  /** When true and `activeSessionId` is set, never force-bind another session's historical plan. */
+  readonly strictSessionScope?: boolean;
 }
 
 /**
@@ -166,7 +168,7 @@ export interface PreferredPlanOptions {
  * 1. Explicit `selectedPlanId`
  * 2. Explicit `initialPlanId`
  * 3. Plan bound to `activeSessionId`
- * 4. Highest-priority / newest plan in `plans`
+ * 4. Highest-priority / newest plan in `plans` (omitted in `strictSessionScope` when unbound)
  * Returns `null` when `plans` is empty (never falls back to another project).
  */
 export function pickPreferredPlanForScope(
@@ -188,6 +190,12 @@ export function pickPreferredPlanForScope(
       plans.filter((p) => p.sessionId === sid),
     );
     if (sessionMatched[0]) return sessionMatched[0];
+    if (opts.strictSessionScope) {
+      const unboundLive = sortPlansByPriorityAndTime(
+        plans.filter((p) => !p.sessionId && (p.status === "active" || p.status === "blocked")),
+      );
+      return unboundLive[0] ?? null;
+    }
   }
   return sortPlansByPriorityAndTime(plans)[0] ?? null;
 }

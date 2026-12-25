@@ -218,7 +218,7 @@ export function SidebarPane(props: SidebarPaneProps) {
     });
 
   const searchButton = () => (
-    <V2Button testID="sidebar-cmdk" variant="ghost" size="xs" iconOnly
+    <V2Button testID="sidebar-cmdk" variant="ghost" size="xs" iconOnly height={28}
       accessibilityLabel={t("nav.commandPalette") + " ⌘K"} onPress={() => props.onOpenCommandPalette?.()}>
       <UiIcon name="search" size={15} color={palette().inkMuted} strokeWidth={1.6} />
     </V2Button>
@@ -243,8 +243,8 @@ export function SidebarPane(props: SidebarPaneProps) {
     >
       <View
         style={{
-          paddingHorizontal: 12,
-          paddingTop: props.inSheet ? 4 : 12,
+          paddingHorizontal: 10,
+          paddingTop: props.inSheet ? 4 : 10,
           paddingBottom: 10,
           gap: 10,
           borderBottomWidth: 1,
@@ -252,10 +252,10 @@ export function SidebarPane(props: SidebarPaneProps) {
         }}
       >
         <If when={!props.inSheet}>
-          <TitleBar testID="sidebar-header-titlebar" desktop={{ windowDrag: true }} style={{ width: "100%", minWidth: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, minHeight: 30, marginTop: -6 }}>
-            <View style={{ flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <UiIcon name="sparkles" size={16} color={palette().accent} />
-              <Text style={{ flexShrink: 1, fontFamily: "Georgia", fontSize: 19, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>Drone</Text>
+          <TitleBar testID="sidebar-header-titlebar" desktop={{ windowDrag: true }} style={{ width: "100%", minWidth: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4, minHeight: 28, marginTop: -4 }}>
+            <View style={{ flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "center", gap: 5 }}>
+              <UiIcon name="sparkles" size={15} color={palette().accent} />
+              <Text style={{ flexShrink: 1, fontFamily: "Georgia", fontSize: 17, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>Drone</Text>
             </View>
             <View desktop={{ windowDrag: false }} style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
               {searchButton()}

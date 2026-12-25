@@ -18,6 +18,7 @@ import {
   type RecentAcceptedMemoryItem,
   type RecentAcceptedScope,
 } from "./InspectorMemoryProposalsSection";
+import { isSameNormalizedProjectPath } from "./memory-proposal-scope";
 import { KnowledgeProposalCard } from "./KnowledgeProposalCard";
 
 export interface InspectorLinkedNote {
@@ -80,6 +81,20 @@ export interface InspectorLinksTabProps {
   readonly testID?: string;
 }
 
+/** Filter matched memories to global + current project (zero cross-project leak). */
+export function filterMatchedMemoriesForProject(
+  items: readonly MemoryItem[] | undefined,
+  activeProjectCwd?: string,
+): readonly MemoryItem[] {
+  const list = items ?? [];
+  const cwd = activeProjectCwd?.trim() ?? "";
+  return list.filter((m) => {
+    if (m.scope === "global") return true;
+    if (!cwd) return !m.projectCwd;
+    return !m.projectCwd || isSameNormalizedProjectPath(m.projectCwd, cwd);
+  });
+}
+
 export function countInspectorLinks(opts: Pick<
   InspectorLinksTabProps,
   "sessionId" | "linkedNotes" | "matchedMemories" | "linkedPapers" | "knowledgeProposals" | "memoryProposals" | "activeProjectCwd"
@@ -90,7 +105,7 @@ export function countInspectorLinks(opts: Pick<
   }).length;
   return (
     (opts.linkedNotes?.length ?? 0) +
-    (opts.matchedMemories?.length ?? 0) +
+    filterMatchedMemoriesForProject(opts.matchedMemories, opts.activeProjectCwd).length +
     (opts.linkedPapers?.length ?? 0) +
     pendingKnowledge +
     pendingMemory
@@ -195,7 +210,7 @@ function LinkRowButton(props: {
 export function InspectorLinksTab(props: InspectorLinksTabProps) {
   const zh = () => language() === "zh";
   const notes = () => props.linkedNotes ?? [];
-  const memories = () => props.matchedMemories ?? [];
+  const memories = () => filterMatchedMemoriesForProject(props.matchedMemories, props.activeProjectCwd);
   const papers = () => props.linkedPapers ?? [];
   const pendingKnowledge = () => (props.knowledgeProposals ?? []).filter((p) => !p.status || p.status === "pending");
   const pendingMemory = () =>

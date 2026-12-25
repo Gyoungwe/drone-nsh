@@ -34,7 +34,7 @@ function resolveTodoStatus(
 }
 
 const ORPHAN_THINKING_TODO_RE =
-  /^(?:思考过程|思考中|正在思考|thinking(?:\s+process)?|reasoning(?:\s+process)?)(?:\s*[·•:\-]\s*(?:待处理|进行中|pending|in\s*progress))?$/i;
+  /^(?:思考过程|思考中|正在思考|thinking(?:\s+process)?|reasoning(?:\s+process)?)(?:\s*[·•:\-]\s*(?:待处理|进行中|pending|in\s*progress|\d+%))?[….]*$/i;
 
 /**
  * Filter out orphaned placeholder thinking todos (e.g. `思考过程 · 待处理`)
@@ -53,20 +53,26 @@ export function filterVisibleInspectorTodos(
   });
 }
 
+/** Hide orphaned thinking stage summaries (e.g. `思考过程`) once a turn is idle/completed. */
+export function resolveVisibleStageSummary(stageSummary: string | undefined, isRunning?: boolean): string | undefined {
+  const trimmed = stageSummary?.trim();
+  if (!trimmed) return undefined;
+  return !isRunning && ORPHAN_THINKING_TODO_RE.test(trimmed) ? undefined : trimmed;
+}
+
 export function InspectorTaskCard(props: {
   readonly isRunning?: boolean;
   readonly stageSummary?: string;
   readonly todos?: readonly InspectorTodoItem[];
 }) {
   const visibleTodos = () => filterVisibleInspectorTodos(props.todos, props.isRunning);
+  const visibleStage = () => resolveVisibleStageSummary(props.stageSummary, props.isRunning);
   const todoCount = () => visibleTodos().length;
   const completedTodoCount = () =>
     visibleTodos().filter((item) => resolveTodoStatus(item) === "completed").length;
 
   const hasActiveTaskOrTodo = () =>
-    Boolean(props.isRunning) ||
-    Boolean(props.stageSummary && props.stageSummary.trim().length > 0) ||
-    todoCount() > 0;
+    Boolean(props.isRunning) || Boolean(visibleStage()) || todoCount() > 0;
 
   return (
     <If when={hasActiveTaskOrTodo()}>
@@ -88,7 +94,7 @@ export function InspectorTaskCard(props: {
         }
       >
         <View style={{ gap: 6 }}>
-          <If when={Boolean(props.stageSummary && props.stageSummary.trim().length > 0)}>
+          <If when={Boolean(visibleStage())}>
             <Text
               testID="inspector-stage-summary"
               style={{
@@ -97,7 +103,7 @@ export function InspectorTaskCard(props: {
                 color: palette().inkMuted,
               }}
             >
-              {props.stageSummary ?? ""}
+              {visibleStage() ?? ""}
             </Text>
           </If>
           <If when={todoCount() > 0}>

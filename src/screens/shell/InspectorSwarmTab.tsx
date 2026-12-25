@@ -12,6 +12,7 @@ import {
   summarizeSwarmPlan,
   swarmStateLabel,
 } from "../research-plan/swarm-strings";
+import { pickPreferredPlanForScope } from "../research-plan/swarm-project-scope";
 import { createResearchPlanSync } from "../research-plan/use-research-plan-sync";
 import { shellStr } from "./strings";
 
@@ -33,8 +34,15 @@ export interface InspectorSwarmBadgeSummary {
 export function summarizeInspectorSwarmBadge(
   plans: readonly ResearchPlanSnapshot[],
   isZh: boolean,
+  opts?: { readonly activeSessionId?: string | null; readonly strictSessionScope?: boolean },
 ): InspectorSwarmBadgeSummary {
-  const activePlan = plans.find(isActiveSwarmPlan) ?? plans[0] ?? null;
+  const activePlan =
+    opts?.activeSessionId || opts?.strictSessionScope
+      ? pickPreferredPlanForScope(plans, {
+          activeSessionId: opts.activeSessionId,
+          strictSessionScope: opts.strictSessionScope,
+        })
+      : (plans.find(isActiveSwarmPlan) ?? plans[0] ?? null);
   if (!activePlan) {
     return {
       hasPlan: false,
@@ -108,23 +116,33 @@ export function summarizeInspectorSwarmBadge(
 export function createInspectorSwarmTracker(opts: {
   readonly getClient: () => DroneClient | undefined;
   readonly getProjectDir: () => string | undefined;
+  readonly getSessionId?: () => string | undefined;
   readonly getActive: () => boolean;
 }) {
   const sync = createResearchPlanSync({
     getClient: () => opts.getClient()!,
     getProjectDir: opts.getProjectDir,
+    getSessionId: opts.getSessionId,
+    getStrictSessionScope: () => Boolean(opts.getSessionId?.()),
     getActive: () => Boolean(opts.getClient()) && opts.getActive(),
   });
 
   return {
     plans: sync.plans,
-    badge: () => summarizeInspectorSwarmBadge(sync.plans(), language() === "zh"),
+    badge: () => {
+      const sid = opts.getSessionId?.();
+      return summarizeInspectorSwarmBadge(sync.plans(), language() === "zh", {
+        activeSessionId: sid,
+        strictSessionScope: Boolean(sid),
+      });
+    },
   };
 }
 
 export interface InspectorSwarmTabProps {
   readonly client?: DroneClient;
   readonly projectDir?: string;
+  readonly sessionId?: string;
   readonly badge?: InspectorSwarmBadgeSummary;
   readonly onExpandSwarmSplit?: () => void;
   readonly onLaunchSwarm?: (prompt: string) => void;
@@ -229,6 +247,7 @@ export function InspectorSwarmTab(props: InspectorSwarmTabProps) {
           testID="inspector-swarm-plan-panel"
           client={props.client!}
           projectDir={props.projectDir}
+          sessionId={props.sessionId}
           compact={true}
           onLaunchSwarm={props.onLaunchSwarm}
         />

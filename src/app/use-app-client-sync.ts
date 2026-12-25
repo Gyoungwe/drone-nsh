@@ -232,6 +232,7 @@ export function createAppClientSync(state: DroneAppState) {
           void refreshKnowledgeProposals(activeClient);
           void refreshMemoryProposals(activeClient);
           if (event.sessionId === inspectorSessionId()) {
+            state.stageSummary.set(undefined);
             void refreshSessionContext(event.sessionId, activeClient);
             void refreshWorkspaceFiles(state.activeCwd(), activeClient);
           }

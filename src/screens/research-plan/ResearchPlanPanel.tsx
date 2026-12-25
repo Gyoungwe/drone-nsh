@@ -99,6 +99,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
     getProjectDir: () => props.projectDir,
     getSessionId: () => props.sessionId,
     getInitialPlanId: () => props.initialPlanId,
+    getStrictSessionScope: () => Boolean(props.compact && props.sessionId),
     onReset: () => {
       clearChildView();
       resetDirPreview?.();
@@ -169,7 +170,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
 
   const tabItems = (): readonly UnderlineTabItem<ResearchPlanTab>[] => [
     { id: "overview", label: isZh() ? "总览" : "Overview", testID: "rp-tab-overview" },
-    { id: "board", label: isZh() ? "看板" : "Board", count: boardPosts().length, testID: "rp-tab-board" },
+    { id: "board", label: isZh() ? "看板" : "Board", count: allTickets().length, testID: "rp-tab-board" },
     { id: "members", label: isZh() ? "成员" : "Members", count: planMembers().length, testID: "rp-tab-members" },
     { id: "graph", label: isZh() ? "蜂群状态" : "Swarm", testID: "rp-tab-graph" },
   ];
@@ -295,7 +296,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
                     <UnderlineTabs<ResearchPlanTab> testID="research-plan-view-toggle" ariaLabel={isZh() ? "任务面板分页" : "Task panel tabs"} value={activeTab()} onChange={(next) => activeTab.set(next)} tabs={tabItems()} />
                   </View>
 
-                  <If when={activeTab() === "overview"}><ResearchPlanOverviewSection plan={reconciled()!.plan} tickets={allTickets()} members={planMembers()} compact={props.compact} onOpenChildSession={openChildSession} /></If>
+                  <If when={activeTab() === "overview"}><ResearchPlanOverviewSection plan={reconciled()!.plan} tickets={allTickets()} members={planMembers()} compact={props.compact} headerTitle={displayedPlan()?.title} onOpenChildSession={openChildSession} /></If>
                   <If when={activeTab() === "board"}><SwarmBoardFeed posts={boardPosts()} members={planMembers()} tickets={allTickets()} redactedCount={displayedPlan()?.redactedBoardPostCount} compact={props.compact} /></If>
                   <If when={activeTab() === "members"}><SwarmMembersView members={planMembers()} tickets={allTickets()} boardPosts={boardPosts()} compact={props.compact} onInspectMemberSession={inspectMemberSession} /></If>
                   <If when={activeTab() === "graph"}><Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 12, paddingBottom: 16 }}><ResearchDependencyGraph tickets={allTickets()} members={planMembers()} boardPosts={boardPosts()} onOpenChildSession={openChildSession} /></Scroll></If>

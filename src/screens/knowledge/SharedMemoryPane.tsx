@@ -76,9 +76,7 @@ export function SharedMemoryPane(props: SharedMemoryPaneProps) {
       if (targetClient.memory) {
         const [globalList, ...projectLists] = await Promise.all([
           targetClient.memory.list("global").catch(() => [] as MemoryItem[]),
-          ...activeProjects.map((proj) =>
-            targetClient.memory!.list("project", proj.cwd).catch(() => [] as MemoryItem[]),
-          ),
+          ...activeProjects.filter((proj) => Boolean(proj.cwd?.trim())).map((proj) => targetClient.memory!.list("project", proj.cwd).catch(() => [] as MemoryItem[])),
         ]);
         memList = mergeMemoryItems([globalList, ...projectLists]);
       }
