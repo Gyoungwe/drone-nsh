@@ -20,6 +20,7 @@ import {
   UpdateProgressRow,
   UpdateTechnicalDetailsFold,
 } from "./UpdateChannelToggle";
+import { UpdatePreferencesRow } from "./UpdatePreferencesRow";
 import { useAppUpdatesController } from "./use-app-updates";
 
 export interface AppUpdatesCardProps {
@@ -144,6 +145,14 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
           onChange={(next) => void c.handleSetChannel(next)}
         />
 
+        {/* Background Auto-Download & Check Interval Preferences */}
+        <UpdatePreferencesRow
+          preferences={c.preferences()}
+          disabled={!props.connected || c.busy() || c.loading()}
+          isZh={isZh()}
+          onChange={(patch) => void c.handleSetPreferences(patch)}
+        />
+
         {/* Calm shell-upgrade guidance when minShellVersion > current shell */}
         <If when={c.shellUpgradeNeeded() && c.checkResult() !== null}>
           <InlineBanner
@@ -189,6 +198,18 @@ export function AppUpdatesCard(props: AppUpdatesCardProps) {
           >
             {isZh() ? "检查更新" : "Check for Updates"}
           </V2Button>
+
+          <If when={c.hasUpdateToShow()}>
+            <V2Button
+              testID="updates-view-notes-btn"
+              variant="secondary"
+              size="sm"
+              disabled={c.busy()}
+              onPress={c.openModal}
+            >
+              {isZh() ? "查看更新内容" : "View What's New"}
+            </V2Button>
+          </If>
 
           <If when={showReleaseLink()}>
             <V2Button

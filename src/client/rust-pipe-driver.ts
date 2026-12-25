@@ -15,9 +15,10 @@ import { createResearchPlanRpcApi } from "./research-plan-client";
 import { createCalendarRpcApi } from "./calendar-client";
 import { createCommentsRpcApi, createMemoryRpcApi } from "./rust-pipe-comments";
 import { createRsiRpcApi, createScheduleTemplatesRpcApi } from "./rust-pipe-rsi";
+import { createUpdatesRpcApi } from "./rust-pipe-updates";
 import { createLocalEmbedSettingsRpcApi } from "./local-embed-client";
 import { createSlidesRpcApi } from "./slides-client";
-import { createExtensionsRpcApi, createStatusBarRpcApi, createUpdatesRpcApi } from "./updates-client";
+import { createExtensionsRpcApi, createStatusBarRpcApi } from "./updates-client";
 import { trimArgs as t } from "./resource-truth-utils";
 import type { DroneClient, DroneEvent, PipeTransport, RustPipeDriverConfig } from "./types";
 
@@ -61,7 +62,6 @@ export class RustPipeDriver implements DroneClient {
     const error = new Error(text);
     return typeof code === "string" ? Object.assign(error, { code }) : error;
   }
-
   connect(): Promise<void> {
     if (this.connection) return this.connection;
     const config = this.#config;
@@ -373,12 +373,10 @@ export class RustPipeDriver implements DroneClient {
 
   readonly memory = createMemoryRpcApi((method, args) => this.invoke(method, args));
   readonly comments = createCommentsRpcApi((method, args) => this.invoke(method, args));
-
   readonly extensions = createExtensionsRpcApi((method, args) => this.invoke(method, args));
   readonly statusBar = createStatusBarRpcApi((method, args) => this.invoke(method, args));
   readonly updates = createUpdatesRpcApi((method, args) => this.invoke(method, args));
   readonly slides = createSlidesRpcApi((method, args) => this.invoke(method, args));
-
   readonly harnessConfig = createHarnessConfigRpcApi((method, args) => this.invoke(method, args));
   readonly researchPlans = createResearchPlanRpcApi((method, args) => this.invoke(method, args));
   readonly calendar = createCalendarRpcApi((method, args) => this.invoke(method, args));

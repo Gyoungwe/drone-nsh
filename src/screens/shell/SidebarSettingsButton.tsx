@@ -3,6 +3,7 @@ import { language } from "../../i18n";
 import { LabelTooltip, PressableRow, UiIcon } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { RAIL_BUTTON_SIZE } from "./ShellMotion";
+import { SidebarUpdatePill } from "./SidebarUpdatePill";
 import { formatShortcut, WORKBENCH_SHORTCUTS } from "./workbench-commands";
 
 export interface SidebarSettingsButtonProps {
@@ -42,9 +43,11 @@ export function SidebarSettingsButton(props: SidebarSettingsButtonProps) {
         paddingHorizontal: isRail() ? 0 : 10,
         borderTopWidth: 1,
         borderTopColor: palette().border,
+        gap: 6,
         flexShrink: 0,
       }}
     >
+      <SidebarUpdatePill variant={props.variant} />
       <PressableRow
         testID="sidebar-system-settings"
         selected={props.active}

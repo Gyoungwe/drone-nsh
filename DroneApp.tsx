@@ -2,6 +2,7 @@ import { computed, signal, effect, keymap, View, windowSize } from "nsh";
 import { createDroneApp, registerDesktopChrome } from "./src/app";
 import { renderWiredArtifactPreviewSlot, sessionRecentArtifactsFor } from "./src/app/i576-inspector-wiring";
 import { registerDesktopIntegration } from "./src/app/desktop-integration";
+import { GlobalUpdatesHost, openGlobalUpdateModal } from "./src/app/GlobalUpdatesHost";
 import { focusStageRoute, isFocusedDockConversation, openSessionInDockOrRoute, registerDroneDockPanels } from "./src/app/DockPanelRegistry";
 import { inspectorTargetSessionId, runCompactContextForInspector } from "./src/app/session-focus-helpers";
 import { createAppSwarmActions } from "./src/app/inspector-routing";
@@ -128,6 +129,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
     onOpenPaper: (paperId) => { windowRouting.revealPaper(paperId); },
     onNewResearch: () => { void app.createNewSession(); },
     onToggleQuickCapture: () => quickCaptureOpen.update((v) => !v),
+    onOpenUpdate: openGlobalUpdateModal,
     shouldFocusMainForLink: (link) =>
       !(link.kind === "paper" && windowRouting.isOwnedBySecondary("literature")) &&
       !(link.kind === "note" && windowRouting.isOwnedBySecondary("knowledge")) &&
@@ -390,6 +392,7 @@ export function DroneApp(config?: import("./src/client").DroneClientConfig) {
         />
       </If>
 
+      <GlobalUpdatesHost client={app.client()} connected={app.connectionState() === "connected"} notifyDesktop={desktopIntegration.notify} />
       <ToastHost testID="drone-global-toast-host" />
     </View>
   );

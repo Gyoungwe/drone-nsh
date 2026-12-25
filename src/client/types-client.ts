@@ -3,6 +3,8 @@ export type * from "./types-client-comments";
 import type { DroneSlidesClient } from "./slides-client";
 export type { DroneSlidesClient };
 import type { DroneRsiClient, DroneScheduleTemplatesClient } from "./rust-pipe-rsi";
+import type { DroneUpdatesClient } from "./rust-pipe-updates";
+export type { DroneUpdatesClient };
 import type { InsectId } from "../theme";
 import type {
   AskRequest, BotSquadronMember, ContextUsageSnapshot, DriverKind, FileDiffPreview,
@@ -11,11 +13,11 @@ import type {
   SessionDetail, SessionSummary, SlashCommandInfo, SubagentHandoffSnapshot, WorkspaceEntry,
 } from "./session-types";
 import type {
-  AcpDetectedMeta, AccountQuotaSnapshot, AppRestartResult, AuthorizeConnectorInput, AuthorizeConnectorResult,
+  AcpDetectedMeta, AccountQuotaSnapshot, AuthorizeConnectorInput, AuthorizeConnectorResult,
   AuthorizeProviderOptions, CancelAuthorizeResult, ComputeHost, DiscoveredExtensionEntry, DroneSettingsSnapshot,
   FastBrainCorpusClearResult, RespondAuthPromptInput, RespondAuthPromptResult,
-  FastBrainCorpusExportMode, FastBrainCorpusExportResult, FastBrainPatchInput, HomebrewUpgradeResult,
-  HotUpdateApplyResult, InstallCatalogConnectorInput, InstallSkillInput, KnowledgeProposal,
+  FastBrainCorpusExportMode, FastBrainCorpusExportResult, FastBrainPatchInput,
+  InstallCatalogConnectorInput, InstallSkillInput, KnowledgeProposal,
   LocalEmbedStatusSnapshot, LocalEmbedUnloadResult,
   KnowledgeProposalPreview, KnowledgeProposalResolution, LiteratureAnnotation, LiteratureAskOptions,
   LiteratureOutlineItem, LiteratureSearchHit, LiteratureUpdatePatch, McpConfigScope, McpExposure,
@@ -25,7 +27,7 @@ import type {
   MemoryItem, MemoryProposal, MobileLinkStatus, RecordUsageEventResult, RemoveMcpServerInput,
   RemoveMcpServerResult, RemoveSkillInput, RemoveSkillRepoInput, RemoveSkillRepoResult, RemoveSkillResult,
   RemoveSkillScopedInput, ResolveKnowledgeProposalOptions, ResolveProposalOptions, SessionLoadedResources,
-  SkillCatalogBrowseParams, SkillCatalogBrowseResult, UpdateChannel, UpdateCheckResult, UpdateStatusSnapshot,
+  SkillCatalogBrowseParams, SkillCatalogBrowseResult,
   UsageStatsQuery, UsageStatsReport, WorkspaceSearchFileEntry,
 } from "./protocol.generated";
 export type {
@@ -252,14 +254,7 @@ export interface DroneClient {
     quota(force?: boolean): Promise<AccountQuotaSnapshot>;
   };
 
-  readonly updates?: {
-    status(): Promise<UpdateStatusSnapshot>;
-    check(): Promise<UpdateCheckResult>;
-    applyHotUpdate(): Promise<HotUpdateApplyResult>;
-    upgradeHomebrew(): Promise<HomebrewUpgradeResult>;
-    setUpdateChannel(channel: UpdateChannel): Promise<UpdateStatusSnapshot>;
-    restartApp(): Promise<AppRestartResult>;
-  };
+  readonly updates?: DroneUpdatesClient;
 
   readonly settings: {
     getFastBrain(): Promise<FastBrainStatus>;

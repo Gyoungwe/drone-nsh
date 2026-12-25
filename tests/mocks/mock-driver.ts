@@ -3523,6 +3523,45 @@ export function createMockFixtureDriver(config?: Omit<MockDriverConfig, "kind">)
         return readUpdateStatus();
       },
 
+      async setChannel(channel): Promise<UpdateStatusSnapshot> {
+        updateStatus = { ...updateStatus, channel };
+        return readUpdateStatus();
+      },
+
+      async setPreferences(patch): Promise<UpdateStatusSnapshot> {
+        const prev = updateStatus.preferences ?? { autoDownloadUpdates: true, checkInterval: "auto" as const };
+        updateStatus = {
+          ...updateStatus,
+          preferences: {
+            autoDownloadUpdates: patch.autoDownloadUpdates ?? prev.autoDownloadUpdates,
+            checkInterval: patch.checkInterval ?? prev.checkInterval,
+          },
+        };
+        return readUpdateStatus();
+      },
+
+      async skipVersion(input): Promise<UpdateStatusSnapshot> {
+        if (input?.clear) {
+          updateStatus = { ...updateStatus, skippedVersion: null, skippedSeq: null };
+        } else {
+          updateStatus = {
+            ...updateStatus,
+            skippedVersion: input?.version ?? updateStatus.stagedVersion ?? updateStatus.lastResult?.latestVersion ?? null,
+            skippedSeq: input?.seq ?? updateStatus.stagedSeq ?? updateStatus.lastResult?.latestSeq ?? null,
+            stage: "idle",
+          };
+        }
+        return readUpdateStatus();
+      },
+
+      async getInterruptedOnRestart() {
+        return null;
+      },
+
+      async clearInterruptedOnRestart() {
+        return { cleared: true };
+      },
+
       async restartApp() {
         return {
           ok: true,
