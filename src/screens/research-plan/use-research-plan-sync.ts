@@ -8,7 +8,11 @@ import {
 } from "../../client";
 import { getScopedResearchPlan } from "../../client/research-plan-grouped";
 import { mergePlanUpdate, reconcilePlanRefresh } from "./research-plan-helpers";
-import { recordObservedSessionPlan, resolveSessionPlanLinkage } from "./session-plan-links";
+import {
+  canSessionAdoptObservedPlan,
+  recordObservedSessionPlan,
+  resolveSessionPlanLinkage,
+} from "./session-plan-links";
 import {
   matchesProjectDir,
   normalizeScopePath,
@@ -101,8 +105,12 @@ function createPlanStore(client: DroneClient, rawProjectDir: string, normalizedD
       if (!normalizedDir || !matchesProjectDir(incoming.projectDir, rawProjectDir)) return;
       for (const getSid of sessionGetters) {
         const sid = untracked(getSid)?.trim();
-        if (sid && (!incoming.sessionId || incoming.sessionId.trim() === sid)) {
-          recordObservedSessionPlan(sid, incoming.planId);
+        if (!sid) continue;
+        const incomingSid = incoming.sessionId?.trim();
+        if (incomingSid) {
+          if (incomingSid === sid) recordObservedSessionPlan(sid, incoming.planId, rawProjectDir);
+        } else if (untracked(() => canSessionAdoptObservedPlan(sid, incoming.planId, client, rawProjectDir))) {
+          recordObservedSessionPlan(sid, incoming.planId, rawProjectDir);
         }
       }
       if (loading()) liveIds.add(incoming.planId);
@@ -196,7 +204,7 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
     selected: string | null,
   ) => {
     const sid = opts.getSessionId?.();
-    const linked = resolveSessionPlanLinkage(sid, available, opts.getClient());
+    const linked = resolveSessionPlanLinkage(sid, available, opts.getClient(), opts.getProjectDir());
     return pickPreferredPlanForScope(available, {
       selectedPlanId: selected,
       initialPlanId: opts.getInitialPlanId?.(),
@@ -207,15 +215,16 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
     });
   };
 
+  // Prune stale manual selection only when the selected plan disappears after refresh completes.
+  // Never latch auto-resolved fallback picks into `selectedPlanId`, so late session linkage and
+  // terminal plan transitions remain fully reactive.
   effect(() => {
     const shared = store();
-    if (!shared || shared.loading() || shared.loadError()) return;
+    const selected = selectedPlanId();
+    if (!shared || !selected || shared.loading() || shared.loadError()) return;
     const available = plans();
-    const selected = untracked(selectedPlanId);
-    if (selected && available.some((plan) => plan.planId === selected)) return;
-    const preferred = resolvePreferred(available, selected);
-    if ((preferred?.planId ?? null) !== selected) {
-      selectedPlanId.set(preferred?.planId ?? null);
+    if (!available.some((plan) => plan.planId === selected)) {
+      selectedPlanId.set(null);
     }
   });
 

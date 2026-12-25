@@ -66,6 +66,8 @@ export interface ResearchPlanPanelProps {
   readonly stageWidth?: number;
   readonly defaultTab?: ResearchPlanTab;
   readonly onOpenChildSession?: (childSessionId: string, ticket: ResearchTicketSnapshot) => void;
+  readonly selectedPlanId?: string | null;
+  readonly onSelectPlanId?: (planId: string | null) => void;
   readonly onLaunchSwarm?: (prompt: string) => void;
   readonly testID?: string;
 }
@@ -112,10 +114,19 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
     getIsTreeMode: isTreeMode,
     getIsZh: isZh,
     getLivePlans: sync.plans,
-    onSelectActivePlan: (planId) => sync.selectedPlanId.set(planId),
+    onSelectActivePlan: (planId) => {
+      sync.selectedPlanId.set(planId);
+      props.onSelectPlanId?.(planId);
+    },
     onClearChildView: clearChildView,
   });
   resetDirPreview = directory.resetPreview;
+
+  effect(() => {
+    if (props.selectedPlanId !== undefined && sync.selectedPlanId() !== props.selectedPlanId) {
+      sync.selectedPlanId.set(props.selectedPlanId);
+    }
+  });
 
   const displayedPlan = (): ResearchPlanSnapshot | null =>
     directory.preview() !== null ? directory.preview()!.plan : sync.activePlan();
@@ -181,7 +192,7 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
     }
     const name = projectDisplayLabel(props.projectDir, undefined, isZh());
     const projectPlanCount = sync.plans().length;
-    if (projectPlanCount > 0) {
+    if (projectPlanCount > 0 && props.sessionId) {
       return isZh()
         ? `当前会话尚无 Swarm 运行（项目「${name}」已有 ${projectPlanCount} 条历史运行）`
         : `No Swarm run in this session (${projectPlanCount} historical in "${name}")`;
@@ -254,7 +265,10 @@ export function ResearchPlanPanel(props: ResearchPlanPanelProps) {
                 size="sm"
                 value={displayedPlan()?.planId ?? null}
                 options={currentOnlySelectOptions()}
-                onChange={(val) => sync.selectedPlanId.set(val)}
+                onChange={(val) => {
+                  sync.selectedPlanId.set(val);
+                  props.onSelectPlanId?.(val);
+                }}
                 label={isZh() ? "切换当前项目 Swarm 运行" : "Switch current project Swarm run"}
               />
             </If>

@@ -138,6 +138,7 @@ export function createInspectorSwarmTracker(opts: {
 
   return {
     plans: sync.plans,
+    selectedPlanId: sync.selectedPlanId,
     badge: () => {
       const sid = opts.getSessionId?.();
       const resolved = sync.activePlan();
@@ -155,6 +156,8 @@ export interface InspectorSwarmTabProps {
   readonly projectDir?: string;
   readonly sessionId?: string;
   readonly badge?: InspectorSwarmBadgeSummary;
+  readonly selectedPlanId?: string | null;
+  readonly onSelectPlanId?: (planId: string | null) => void;
   readonly onExpandSwarmSplit?: () => void;
   readonly onLaunchSwarm?: (prompt: string) => void;
   readonly testID?: string;
@@ -260,6 +263,8 @@ export function InspectorSwarmTab(props: InspectorSwarmTabProps) {
           projectDir={props.projectDir}
           sessionId={props.sessionId}
           compact={true}
+          selectedPlanId={props.selectedPlanId}
+          onSelectPlanId={props.onSelectPlanId}
           onLaunchSwarm={props.onLaunchSwarm}
         />
       </If>

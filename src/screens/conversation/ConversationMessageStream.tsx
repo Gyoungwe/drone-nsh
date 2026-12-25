@@ -45,7 +45,9 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
   );
   effect(() => {
     const msgs = visibleMessages();
-    publishSessionRecentArtifacts(props.sessionId, msgs, sessionMeta()?.cwd);
+    const meta = sessionMeta();
+    if (meta && meta.id && meta.id !== props.sessionId) return;
+    publishSessionRecentArtifacts(props.sessionId, msgs, meta?.cwd);
     publishSessionPlanHints(props.sessionId, msgs);
   });
   return (
