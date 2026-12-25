@@ -2712,12 +2712,15 @@ export interface ArtifactCommentAnchor {
 	readonly prefix?: string;
 	readonly suffix?: string;
 	readonly fileSha256?: string;
+	/** Normalized [0, 1] coordinates relative to natural image or rendered viewport */
 	readonly x?: number;
 	readonly y?: number;
 	readonly width?: number;
 	readonly height?: number;
+	/** Natural pixel dimensions recorded at comment creation time */
 	readonly imageWidth?: number;
 	readonly imageHeight?: number;
+	/** Structured DOM / SVG element metadata for HTML/SVG WebView artifacts */
 	readonly selector?: string;
 	readonly tagName?: string;
 	readonly elementText?: string;
