@@ -26,7 +26,12 @@ function baseSnap(patch: Partial<LocalEmbedStatusSnapshot> = {}): LocalEmbedStat
 export default function LocalEmbedCardHarness() {
   applyDroneTheme();
   const params = (host.params ?? {}) as {
-    mode?: "lifecycle" | "failure-retry" | "method-not-found" | "unavailable-install";
+    mode?:
+      | "lifecycle"
+      | "failure-retry"
+      | "method-not-found"
+      | "unavailable-install"
+      | "mid-download-fail-and-update";
     language?: Language;
   };
   setLanguage(params.language ?? "zh");
@@ -50,6 +55,8 @@ export default function LocalEmbedCardHarness() {
   const updateCalls = signal(0);
   const unloadCalls = signal(0);
   let resolvePendingInstall: ((snap: LocalEmbedStatusSnapshot) => void) | null = null;
+  let rejectPendingInstall: ((err: Error) => void) | null = null;
+  let resolvePendingUpdate: ((snap: LocalEmbedStatusSnapshot) => void) | null = null;
   let current = baseSnap();
 
   if (params.mode === "method-not-found") {
@@ -71,6 +78,36 @@ export default function LocalEmbedCardHarness() {
       });
     };
     client.settings.localEmbedUpdate = async () => current;
+    client.settings.localEmbedUnload = async () => ({ unloaded: false, status: current });
+  } else if (params.mode === "mid-download-fail-and-update") {
+    client.settings.localEmbedStatus = async () => current;
+    client.settings.localEmbedInstall = ({ modelId } = {}) => {
+      const n = installCalls() + 1;
+      installCalls.set(n);
+      const chosen = modelId ?? "multilingual-e5-small";
+      if (n === 1) {
+        current = baseSnap({ modelId: chosen, installed: false, downloading: true, progressPct: 42, state: "installing" });
+        emit({ type: "local_embed_progress", status: current });
+        return new Promise<LocalEmbedStatusSnapshot>((resolve, reject) => {
+          resolvePendingInstall = (snap) => { current = snap; resolve(snap); };
+          rejectPendingInstall = (err) => {
+            current = baseSnap({ modelId: chosen, installed: false, downloading: false, state: "error" });
+            reject(err);
+          };
+        });
+      }
+      current = baseSnap({ modelId: chosen, installed: true, downloading: false, progressPct: 100, state: "ready-idle", degradedToLexical: false });
+      return Promise.resolve(current);
+    };
+    client.settings.localEmbedUpdate = ({ modelId } = {}) => {
+      updateCalls.set(updateCalls() + 1);
+      const chosen = modelId ?? current.modelId;
+      return new Promise<LocalEmbedStatusSnapshot>((resolve) => {
+        resolvePendingUpdate = (snap) => { current = snap; resolve(snap); };
+        current = baseSnap({ ...current, modelId: chosen, installed: true, downloading: true, progressPct: 10, state: "installing" });
+        emit({ type: "local_embed_progress", status: current });
+      });
+    };
     client.settings.localEmbedUnload = async () => ({ unloaded: false, status: current });
   } else if (params.mode === "failure-retry") {
     client.settings.localEmbedStatus = async () => current;
@@ -202,6 +239,38 @@ export default function LocalEmbedCardHarness() {
           }}
         >
           <Text>finishInstall</Text>
+        </View>
+        <View
+          testID="harness-fail-install"
+          role="button"
+          accessibilityLabel="fail-install"
+          onPress={() => {
+            rejectPendingInstall?.(new Error("Network timeout while downloading"));
+            rejectPendingInstall = null;
+          }}
+        >
+          <Text>failInstall</Text>
+        </View>
+        <View
+          testID="harness-finish-update"
+          role="button"
+          accessibilityLabel="finish-update"
+          onPress={() => {
+            const doneSnap = baseSnap({
+              modelId: current.modelId,
+              installed: true,
+              downloading: false,
+              progressPct: 100,
+              state: "running",
+              degradedToLexical: false,
+              workerPid: 4321,
+            });
+            emit({ type: "local_embed_progress", status: doneSnap });
+            resolvePendingUpdate?.(doneSnap);
+            resolvePendingUpdate = null;
+          }}
+        >
+          <Text>finishUpdate</Text>
         </View>
       </View>
     </View>

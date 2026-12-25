@@ -24,11 +24,30 @@ export interface DroneLocalEmbedSettingsApi {
   localEmbedUnload(): Promise<LocalEmbedUnloadResult>;
 }
 
-function buildLocalEmbedActionArgs(options?: LocalEmbedActionOptions): unknown[] {
-  if (options === undefined || options === null) return [];
-  if (typeof options !== "object" || Array.isArray(options)) {
+const FORBIDDEN_OPTION_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+
+function buildLocalEmbedActionArgs(args: readonly unknown[]): unknown[] {
+  if (args.length === 0 || args[0] === undefined) {
+    if (args.length > 1) throw new Error("Unexpected local embedding arguments");
+    return [];
+  }
+  if (args.length > 1) throw new Error("Unexpected local embedding arguments");
+  const options = args[0];
+  if (
+    options === null ||
+    typeof options !== "object" ||
+    Array.isArray(options) ||
+    Object.getPrototypeOf(options) !== Object.prototype
+  ) {
     throw new Error("Invalid local embedding options");
   }
+  const keys = Reflect.ownKeys(options);
+  for (const key of keys) {
+    if (typeof key !== "string" || FORBIDDEN_OPTION_KEYS.has(key) || key !== "modelId") {
+      throw new Error("Unsupported local embedding option");
+    }
+  }
+  if (!Object.prototype.hasOwnProperty.call(options, "modelId")) return [];
   const rawModelId = (options as { modelId?: unknown }).modelId;
   if (rawModelId === undefined) return [];
   if (typeof rawModelId !== "string") {
@@ -41,14 +60,24 @@ function buildLocalEmbedActionArgs(options?: LocalEmbedActionOptions): unknown[]
   return [{ modelId: trimmed as LocalEmbedModelId }];
 }
 
+function assertNoArgs(args: readonly unknown[]): void {
+  if (args.length > 0) throw new Error("Unexpected local embedding arguments");
+}
+
 export function createLocalEmbedSettingsRpcApi(invoke: RpcInvokeFn): DroneLocalEmbedSettingsApi {
   return {
-    localEmbedStatus: () => invoke("settings.localEmbedStatus", []),
-    localEmbedInstall: (options) =>
-      invoke("settings.localEmbedInstall", buildLocalEmbedActionArgs(options)),
-    localEmbedUpdate: (options) =>
-      invoke("settings.localEmbedUpdate", buildLocalEmbedActionArgs(options)),
-    localEmbedUnload: () => invoke("settings.localEmbedUnload", []),
+    localEmbedStatus: (...args: unknown[]) => {
+      assertNoArgs(args);
+      return invoke("settings.localEmbedStatus", []);
+    },
+    localEmbedInstall: (...args: unknown[]) =>
+      invoke("settings.localEmbedInstall", buildLocalEmbedActionArgs(args)),
+    localEmbedUpdate: (...args: unknown[]) =>
+      invoke("settings.localEmbedUpdate", buildLocalEmbedActionArgs(args)),
+    localEmbedUnload: (...args: unknown[]) => {
+      assertNoArgs(args);
+      return invoke("settings.localEmbedUnload", []);
+    },
   };
 }
 

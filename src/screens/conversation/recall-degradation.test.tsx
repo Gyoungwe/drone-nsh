@@ -59,6 +59,29 @@ describe("PM-474 recall degradation decoding & sanitization", () => {
       embeddingUnavailableReason: "not-installed",
     });
     expect(nonBool.degradedToLexical).toBe(false);
+
+    // CF-2: sanitize BEFORE 160-char truncation so split tokens/userinfo never leak prefixes
+    const truncatedToken = decodeContextRecallSummary({
+      degradedToLexical: true,
+      embeddingUnavailableReason: "Auth " + "a".repeat(142) + " ghp_SECRET123456789012345",
+    });
+    expect(truncatedToken?.embeddingUnavailableReason).toBeUndefined();
+    expect(resolveRecallDegradation([], truncatedToken, true).reason).toBeUndefined();
+
+    const truncatedProxy = decodeContextRecallSummary({
+      degradedToLexical: true,
+      embeddingUnavailableReason: "Proxy " + "a".repeat(130) + " socks5://admin:SuperSecretPass@internal.host",
+    });
+    expect(truncatedProxy?.embeddingUnavailableReason).toBeUndefined();
+
+    expect(sanitizeRecallUnavailableReason("nshHost rrfScore nodejsRuntime", true)).toBeUndefined();
+    expect(sanitizeRecallUnavailableReason("Cannot read /Users/alice/Application Support/a.bin", true)).toBeUndefined();
+    expect(sanitizeRecallUnavailableReason("\x1b[31;1", true)).toBeUndefined();
+
+    // CF-3: 120 KB ReDoS input completes in < 50 ms
+    const t0 = performance.now();
+    sanitizeRecallUnavailableReason("Error: " + "at f(1: ".repeat(15_000), true);
+    expect(performance.now() - t0).toBeLessThan(50);
   });
 });
 

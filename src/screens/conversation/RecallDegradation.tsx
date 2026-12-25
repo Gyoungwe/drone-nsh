@@ -14,10 +14,34 @@ export interface ResolvedRecallDegradation {
 
 const MAX_RECALL_REASON_LEN = 160;
 
-function truncateReason(text: string): string {
-  return text.length > MAX_RECALL_REASON_LEN
-    ? `${text.slice(0, MAX_RECALL_REASON_LEN - 1)}…`
-    : text;
+const KNOWN_RECALL_CODES = new Set<string>([
+  "not-installed",
+  "model-not-installed",
+  "not installed",
+  "downloading",
+  "installing",
+  "unloaded",
+  "service-unavailable",
+  "install-unavailable",
+  "update-unavailable",
+  "disposed",
+  "circuit-open",
+  "breaker-open",
+  "timeout",
+  "embed-timeout",
+  "timed-out",
+]);
+
+function decodeSanitizedReason(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const cleaned = stripControlAndAnsiText(raw.length > 4096 ? raw.slice(0, 4096) : raw);
+  if (!cleaned) return undefined;
+  const lower = cleaned.toLowerCase();
+  if (KNOWN_RECALL_CODES.has(lower)) return lower;
+  if (lower.includes("sha256") || lower.includes("checksum") || lower.includes("integrity")) {
+    return "sha256-mismatch";
+  }
+  return scrubSensitiveDiagnosticText(raw, MAX_RECALL_REASON_LEN) ?? undefined;
 }
 
 export function sanitizeRecallUnavailableReason(
@@ -25,7 +49,7 @@ export function sanitizeRecallUnavailableReason(
   zh = language() === "zh",
 ): string | undefined {
   if (typeof raw !== "string") return undefined;
-  const cleaned = stripControlAndAnsiText(raw);
+  const cleaned = stripControlAndAnsiText(raw.length > 4096 ? raw.slice(0, 4096) : raw);
   if (!cleaned) return undefined;
   const lower = cleaned.toLowerCase();
 
@@ -87,16 +111,8 @@ export function decodeContextRecallSummary(raw: unknown): ContextRecallSummary |
     rawRerank && typeof rawRerank.degradedToLexical === "boolean"
       ? rawRerank.degradedToLexical
       : undefined;
-  const topClean =
-    typeof d.embeddingUnavailableReason === "string"
-      ? stripControlAndAnsiText(d.embeddingUnavailableReason)
-      : "";
-  const rerankClean =
-    rawRerank && typeof rawRerank.embeddingUnavailableReason === "string"
-      ? stripControlAndAnsiText(rawRerank.embeddingUnavailableReason)
-      : "";
-  const topReason = topClean ? truncateReason(topClean) : undefined;
-  const rerankReason = rerankClean ? truncateReason(rerankClean) : undefined;
+  const topReason = decodeSanitizedReason(d.embeddingUnavailableReason);
+  const rerankReason = rawRerank ? decodeSanitizedReason(rawRerank.embeddingUnavailableReason) : undefined;
 
   return {
     ...(typeof d.durableCount === "number" ? { durableCount: d.durableCount } : {}),

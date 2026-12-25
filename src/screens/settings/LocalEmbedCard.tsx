@@ -10,6 +10,7 @@ import { StatusChip } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import {
   canUnloadLocalEmbed,
+  clearInstallingSnapshot,
   DEFAULT_LOCAL_EMBED_MODEL_ID,
   localEmbedT,
   nextMonotonicProgressPct,
@@ -45,10 +46,12 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
   let initialized = false;
 
   const applySnapshot = (next: LocalEmbedStatusSnapshot) => {
+    const prevState = resolveLocalEmbedState(status());
     const nextState = resolveLocalEmbedState(next);
     status.set(next);
     if (nextState === "installing") {
-      downloadProgress.set(nextMonotonicProgressPct(next.progressPct, downloadProgress()));
+      const base = prevState === "installing" ? downloadProgress() : 0;
+      downloadProgress.set(nextMonotonicProgressPct(next.progressPct, base));
     } else if (nextState === "ready-idle" || nextState === "running") {
       downloadProgress.set(100);
     } else {
@@ -84,6 +87,8 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
       if (shouldReset) {
         activeToken = 0;
         activeAction.set(null);
+        status.set(clearInstallingSnapshot(status()));
+        downloadProgress.set(0);
       }
       if (!fetchStatus) {
         supported.set(false);
@@ -106,6 +111,7 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
             return;
           }
           loaded.set(true);
+          status.set(clearInstallingSnapshot(status()));
           failedAction.set("status");
           errorText.set(sanitizeLocalEmbedReason(err, "fallbackStatusError"));
         });
@@ -140,14 +146,24 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
     (status() === null && failedAction() !== "status");
   const unloadEnabled = () => canUnloadLocalEmbed(status()) && !isBusy();
 
+  const refreshStatusAfterFailure = (seq: number) => {
+    const refreshStatus = props.client.settings.localEmbedStatus;
+    if (!props.connected || !refreshStatus) return;
+    void refreshStatus()
+      .then((snap) => {
+        if (seq !== generation || activeAction() !== null) return;
+        const normalized = clearInstallingSnapshot(snap);
+        if (normalized) status.set(normalized);
+      })
+      .catch(() => {});
+  };
+
   const runAction = async (
     kind: Exclude<LocalEmbedActionKind, null>,
     run: () => Promise<void>,
     fallbackKey: "fallbackInstallError" | "fallbackUpdateError" | "fallbackUnloadError",
   ) => {
-    if (!props.connected || activeToken !== 0 || (kind === "unload" ? !unloadEnabled() : isBusy())) {
-      return;
-    }
+    if (!props.connected || activeToken !== 0 || (kind === "unload" ? !unloadEnabled() : isBusy())) return;
     const token = ++inFlightToken;
     activeToken = token;
     const seq = generation;
@@ -155,7 +171,7 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
     failedAction.set(null);
     errorText.set(null);
     noticeText.set(null);
-    if (kind === "install") downloadProgress.set(0);
+    if (kind === "install" || kind === "update") downloadProgress.set(0);
     try {
       await run();
     } catch (err) {
@@ -164,8 +180,11 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
         supported.set(false);
         return;
       }
+      status.set(clearInstallingSnapshot(status()));
+      downloadProgress.set(0);
       failedAction.set(kind);
       errorText.set(sanitizeLocalEmbedReason(err, fallbackKey));
+      refreshStatusAfterFailure(seq);
     } finally {
       if (activeToken === token) activeToken = 0;
       if (seq === generation && activeAction() === kind) activeAction.set(null);
@@ -176,78 +195,54 @@ export function LocalEmbedCard(props: LocalEmbedCardProps) {
     const install = props.client.settings.localEmbedInstall;
     if (!install) return;
     const seq = generation;
-    void runAction(
-      "install",
-      async () => {
-        const next = await install({ modelId: selectedModel() });
-        if (seq !== generation) return;
-        userPickedModel.set(false);
-        applySnapshot(next);
-        const state = resolveLocalEmbedState(next);
-        if (next.installed && state !== "error") {
-          noticeText.set(localEmbedT("installedNotice"));
-        } else if (state !== "installing" && state !== "error") {
-          failedAction.set("install");
-          errorText.set(
-            sanitizeLocalEmbedReason(
-              next.downloadError ?? next.embeddingUnavailableReason,
-              "fallbackInstallError",
-            ),
-          );
-        }
-      },
-      "fallbackInstallError",
-    );
+    void runAction("install", async () => {
+      const next = await install({ modelId: selectedModel() });
+      if (seq !== generation) return;
+      userPickedModel.set(false);
+      applySnapshot(next);
+      const state = resolveLocalEmbedState(next);
+      if (next.installed && state !== "error") {
+        noticeText.set(localEmbedT("installedNotice"));
+      } else if (state !== "installing" && state !== "error") {
+        failedAction.set("install");
+        errorText.set(sanitizeLocalEmbedReason(next.downloadError ?? next.embeddingUnavailableReason, "fallbackInstallError"));
+      }
+    }, "fallbackInstallError");
   };
 
   const handleUpdate = () => {
     const update = props.client.settings.localEmbedUpdate;
     if (!update) return;
     const seq = generation;
-    void runAction(
-      "update",
-      async () => {
-        const next = await update({ modelId: selectedModel() });
-        if (seq !== generation) return;
-        applySnapshot(next);
-        const state = resolveLocalEmbedState(next);
-        if (next.installed && state !== "error") {
-          noticeText.set(localEmbedT("updatedNotice"));
-        } else if (state !== "installing" && state !== "error") {
-          failedAction.set("update");
-          errorText.set(
-            sanitizeLocalEmbedReason(
-              next.downloadError ?? next.embeddingUnavailableReason,
-              "fallbackUpdateError",
-            ),
-          );
-        }
-      },
-      "fallbackUpdateError",
-    );
+    void runAction("update", async () => {
+      const next = await update({ modelId: selectedModel() });
+      if (seq !== generation) return;
+      applySnapshot(next);
+      const state = resolveLocalEmbedState(next);
+      if (next.installed && state !== "error") {
+        noticeText.set(localEmbedT("updatedNotice"));
+      } else if (state !== "installing" && state !== "error") {
+        failedAction.set("update");
+        errorText.set(sanitizeLocalEmbedReason(next.downloadError ?? next.embeddingUnavailableReason, "fallbackUpdateError"));
+      }
+    }, "fallbackUpdateError");
   };
 
   const handleUnload = () => {
     const unload = props.client.settings.localEmbedUnload;
     if (!unload) return;
     const seq = generation;
-    void runAction(
-      "unload",
-      async () => {
-        const res = await unload();
-        if (seq !== generation) return;
-        applySnapshot(res.status);
-        if (res.unloaded) {
-          noticeText.set(localEmbedT("unloadedNotice"));
-        } else if (resolveLocalEmbedState(res.status) !== "error") {
-          failedAction.set("unload");
-          errorText.set(
-            sanitizeLocalEmbedReason(res.status.embeddingUnavailableReason, "fallbackUnloadError"),
-          );
-        }
-      },
-      "fallbackUnloadError",
-    );
+    void runAction("unload", async () => {
+      const res = await unload();
+      if (seq !== generation) return;
+      applySnapshot(res.status);
+      if (res.unloaded) {
+        noticeText.set(localEmbedT("unloadedNotice"));
+      } else if (resolveLocalEmbedState(res.status) !== "error") {
+        failedAction.set("unload");
+        errorText.set(sanitizeLocalEmbedReason(res.status.embeddingUnavailableReason, "fallbackUnloadError"));
+      }
+    }, "fallbackUnloadError");
   };
 
   const handleRetry = () => {

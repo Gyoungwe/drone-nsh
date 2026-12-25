@@ -116,6 +116,21 @@ export function canUnloadLocalEmbed(status: LocalEmbedStatusSnapshot | null | un
   return state === "running" || (typeof status.workerPid === "number" && status.workerPid > 0);
 }
 
+export function clearInstallingSnapshot(
+  snap: LocalEmbedStatusSnapshot | null,
+): LocalEmbedStatusSnapshot | null {
+  if (!snap || resolveLocalEmbedState(snap) !== "installing") return snap;
+  return {
+    ...snap,
+    downloading: false,
+    state: snap.installed
+      ? typeof snap.workerPid === "number" && snap.workerPid > 0
+        ? "running"
+        : "ready-idle"
+      : "error",
+  };
+}
+
 export function sanitizeProgressPct(raw: unknown): number | null {
   if (typeof raw !== "number" || !Number.isFinite(raw)) return null;
   return Math.max(0, Math.min(100, Math.round(raw)));
@@ -128,21 +143,67 @@ export function nextMonotonicProgressPct(raw: unknown, prev: number): number {
 }
 
 export const FORBIDDEN_UI_JARGON_RE =
-  /(?:(?<![a-z])nshm?(?![a-z])|stdio|(?<![a-z])node(?:\.?js)?(?![a-z])|onnx(?:runtime)?|worker_threads?|sqlite3?|pi[-_]?fastbrain|__local__|(?<![a-z])rrf(?![a-z]))/i;
+  /(?:nshm|stdio|onnx|worker_thread|sqlite|fastbrain|__local__|nodejs)/i;
+const FORBIDDEN_CAMEL_JARGON_RE =
+  /(?:(?<![A-Za-z])(?:nsh|NSH|Nsh|node|Node|NODE|rrf|RRF|Rrf)(?![a-z])|(?<=[a-z])(?:Nsh|NSH|Node|NODE|Rrf|RRF)(?![a-z]))/;
+
+export function containsForbiddenUiJargon(text: string): boolean {
+  return FORBIDDEN_UI_JARGON_RE.test(text) || FORBIDDEN_CAMEL_JARGON_RE.test(text);
+}
 
 const EXTRA_SECRET_RE =
-  /(?:\bBasic\s+[A-Za-z0-9+/=]{8,}\b|\b(?:x-api-key|x-auth-token)\s*[:=]\s*\S+|(?<![A-Za-z0-9_])(?:hf_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{8,}))/gi;
-const LOCAL_PATH_RE =
-  /(?:file:\/\/[^\s'"`)]+|~\/[^\s'"`)]+|[A-Za-z]:[\\/][^\s'"`)]+|\\\\[^\s'"`)]+|(?<![A-Za-z0-9_.:])\/(?:Users|home|private|tmp|var|opt|etc|Applications|Volumes|Library|System|usr|root|mnt|srv|proc|run)(?:\/[^\s'"`)]*)?)/gi;
-const STACK_LINE_RE = /^\s*(?:at\s+\S|caused\s+by:|traceback\b|file\s+"|goroutine\s+\d)/i;
-const INLINE_STACK_RE = /\bat\s+[A-Za-z0-9_$.<>]+\s*\([^)]*:\d+(?::\d+)?\)/gi;
+  /(?:\b(?:Bearer\s+\S+|Basic\s+[A-Za-z0-9+/=]{6,})\b|\b(?:x-api-key|x-auth-token|api[-_]?key|access[-_]?token|auth[-_]?token|secret[-_]?key|password|passwd)\s*[:=]\s*\S+|(?<![A-Za-z0-9_])(?:hf_[A-Za-z0-9_-]{6,}|sk-[A-Za-z0-9_-]{6,}|gh[pousr]_[A-Za-z0-9_-]{6,}|github_pat_[A-Za-z0-9_-]{8,}|xox[baprs]-[A-Za-z0-9_-]{6,})|[A-Za-z][A-Za-z0-9+.-]{1,15}:\/\/[^\s/@]{0,128}:[^\s/@]{1,128}@|[?&](?:token|key|api_key|apikey|secret|password|auth|sig|signature)=[^&\s]+)/i;
+const SENSITIVE_PATH_RE =
+  /(?:file:\/|(?:^|[\s'"`(:=,;[{])(?:~[\\/]|(?:\.\.?[\\/])|[A-Za-z]:[\\/]|\\\\[A-Za-z0-9._-]+\\)|(?:^|[^A-Za-z0-9_])\/(?:Users|home|private|tmp|var|opt|etc|Applications|Volumes|Library|System|usr|root|mnt|srv|proc|run)(?:\/|$))/i;
+const STACK_LINE_RE =
+  /^\s*(?:at\s+\S|caused\s+by:|traceback\b|goroutine\s+\d|[A-Za-z0-9_$.<>]*@(?:\[native code\]|[^\s@]{1,200}:\d+(?::\d+)?)\s*$)/i;
+const PY_FILE_LINE_RE = /^\s*file\s+"[^"\r\n]{1,260}",\s*line\s+\d+/i;
+
+const MAX_DIAGNOSTIC_SCAN_LEN = 4096;
+
+function stripInlineAtFramesLinear(text: string): string {
+  const chunks: string[] = [];
+  let spanStart = 0;
+  for (let i = 0, n = text.length; i < n; ) {
+    const c = text.charCodeAt(i);
+    const isAt =
+      (c === 0x61 || c === 0x41) && i + 3 < n &&
+      (text.charCodeAt(i + 1) === 0x74 || text.charCodeAt(i + 1) === 0x54) &&
+      text.charCodeAt(i + 2) === 0x20 && (i === 0 || text.charCodeAt(i - 1) === 0x20);
+    if (isAt) {
+      let j = i + 3;
+      while (j < n && j - i < 84 && text.charCodeAt(j) !== 0x28 && text.charCodeAt(j) !== 0x20) j += 1;
+      while (j < n && text.charCodeAt(j) === 0x20) j += 1;
+      if (j < n && text.charCodeAt(j) === 0x28) {
+        let hasLine = false;
+        let closedAt = -1;
+        for (let k = j + 1, lim = Math.min(n, j + 220); k < lim; k += 1) {
+          const ch = text.charCodeAt(k);
+          if (ch === 0x28) break;
+          if (ch === 0x3a && k + 1 < lim && text.charCodeAt(k + 1) >= 0x30 && text.charCodeAt(k + 1) <= 0x39) hasLine = true;
+          if (ch === 0x29) { closedAt = k; break; }
+        }
+        if (closedAt !== -1 && hasLine) {
+          if (i > spanStart) chunks.push(text.slice(spanStart, i));
+          i = closedAt + 1;
+          spanStart = i;
+          continue;
+        }
+      }
+    }
+    i += 1;
+  }
+  if (spanStart === 0) return text;
+  if (spanStart < text.length) chunks.push(text.slice(spanStart));
+  return chunks.join("");
+}
 
 function skipAnsiSequence(value: string, i: number): number {
   const code = value.charCodeAt(i);
   if (code === 0x9b || (code === 0x1b && value.charCodeAt(i + 1) === 0x5b)) {
     let j = code === 0x9b ? i + 1 : i + 2;
     while (j < value.length && value.charCodeAt(j) >= 0x20 && value.charCodeAt(j) <= 0x3f) j += 1;
-    return j < value.length && value.charCodeAt(j) >= 0x40 && value.charCodeAt(j) <= 0x7e ? j : i;
+    return j < value.length && value.charCodeAt(j) >= 0x40 && value.charCodeAt(j) <= 0x7e ? j : j - 1;
   }
   const next = code === 0x1b ? value.charCodeAt(i + 1) : -1;
   const isStringSeq =
@@ -161,55 +222,73 @@ function skipAnsiSequence(value: string, i: number): number {
   if (code === 0x1b) {
     let j = i + 1;
     while (j < value.length && value.charCodeAt(j) >= 0x20 && value.charCodeAt(j) <= 0x2f) j += 1;
-    return j < value.length && value.charCodeAt(j) >= 0x30 && value.charCodeAt(j) <= 0x7e ? j : i;
+    return j < value.length && value.charCodeAt(j) >= 0x30 && value.charCodeAt(j) <= 0x7e ? j : j - 1;
   }
   return -1;
 }
 
 export function stripControlAndAnsiText(value: string, preserveNewlines = false): string {
-  let out = "";
+  const chunks: string[] = [];
+  let spanStart = 0;
   for (let i = 0; i < value.length; i += 1) {
     const skipped = skipAnsiSequence(value, i);
     if (skipped >= i) {
+      if (i > spanStart) chunks.push(value.slice(spanStart, i));
       i = skipped;
+      spanStart = i + 1;
       continue;
     }
     const code = value.charCodeAt(i);
-    if (code === 0x7f || (code >= 0x80 && code <= 0x9f)) continue;
-    if (code < 0x20) {
-      if (preserveNewlines && code === 0x0a) out += "\n";
-      else if (code === 0x09 || code === 0x0a || code === 0x0d) out += " ";
+    if (code === 0x7f || (code >= 0x80 && code <= 0x9f)) {
+      if (i > spanStart) chunks.push(value.slice(spanStart, i));
+      spanStart = i + 1;
       continue;
     }
-    out += value[i];
+    if (code < 0x20) {
+      if (i > spanStart) chunks.push(value.slice(spanStart, i));
+      if (preserveNewlines && code === 0x0a) chunks.push("\n");
+      else if (code === 0x09 || code === 0x0a || code === 0x0d) chunks.push(" ");
+      spanStart = i + 1;
+    }
   }
+  const out = spanStart === 0 ? value : (spanStart < value.length ? chunks.push(value.slice(spanStart)) : 0, chunks.join(""));
   return preserveNewlines
     ? out
         .split("\n")
-        .map((line) => line.replace(/[ \t]+/g, " ").trim())
+        .map((line) => line.replace(/[ \t]+/g, " ").trimEnd())
         .join("\n")
         .trim()
     : out.replace(/\s+/g, " ").trim();
 }
 
 export function scrubSensitiveDiagnosticText(raw: string, maxLen = 160): string | null {
+  if (raw.length > MAX_DIAGNOSTIC_SCAN_LEN) return null;
   const multiline = stripControlAndAnsiText(raw, true);
   if (!multiline) return null;
-  const keptLines = multiline.split("\n").filter((line) => line && !STACK_LINE_RE.test(line));
-  const joined = keptLines.join(" ").replace(INLINE_STACK_RE, "").replace(/\s+/g, " ").trim();
+  const keptLines: string[] = [];
+  let skipPySource = false;
+  for (const rawLine of multiline.split("\n")) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    if (PY_FILE_LINE_RE.test(trimmed)) {
+      skipPySource = true;
+      continue;
+    }
+    if (skipPySource && /^\s+/.test(rawLine) && !/^[A-Za-z_][A-Za-z0-9_.]*Error\b/.test(trimmed)) {
+      skipPySource = false;
+      continue;
+    }
+    skipPySource = false;
+    if (STACK_LINE_RE.test(trimmed)) continue;
+    keptLines.push(trimmed);
+  }
+  const joined = stripInlineAtFramesLinear(keptLines.join(" ")).replace(/\s+/g, " ").trim();
   if (!joined) return null;
 
-  const redacted = redactAuthSecrets(joined).replace(EXTRA_SECRET_RE, "[REDACTED]");
-  if (redacted !== joined || redacted.includes("[REDACTED]")) return null;
-
-  const noPaths = redacted.replace(LOCAL_PATH_RE, "").replace(/\s+/g, " ").trim();
-  if (noPaths !== redacted && (!noPaths || /\b(?:ENOENT|EACCES|EPERM|EISDIR|ENOTDIR)\b/i.test(noPaths))) {
-    return null;
-  }
-  if (!noPaths || FORBIDDEN_UI_JARGON_RE.test(noPaths) || /error:\s*$/i.test(noPaths)) {
-    return null;
-  }
-  return noPaths.length > maxLen ? `${noPaths.slice(0, maxLen - 1)}…` : noPaths;
+  if (EXTRA_SECRET_RE.test(joined) || SENSITIVE_PATH_RE.test(joined)) return null;
+  if (redactAuthSecrets(joined) !== joined) return null;
+  if (containsForbiddenUiJargon(joined) || /error:\s*$/i.test(joined)) return null;
+  return joined.length > maxLen ? `${joined.slice(0, maxLen - 1)}…` : joined;
 }
 
 export function sanitizeLocalEmbedReason(
@@ -218,7 +297,8 @@ export function sanitizeLocalEmbedReason(
   lang: Language = language(),
 ): string {
   const text = raw instanceof Error ? raw.message : typeof raw === "string" ? raw : "";
-  const cleaned = stripControlAndAnsiText(text);
+  const scanHead = text.length > MAX_DIAGNOSTIC_SCAN_LEN ? text.slice(0, MAX_DIAGNOSTIC_SCAN_LEN) : text;
+  const cleaned = stripControlAndAnsiText(scanHead);
   const lower = cleaned.toLowerCase();
   if (!cleaned) return localEmbedT(fallbackKey, lang);
 

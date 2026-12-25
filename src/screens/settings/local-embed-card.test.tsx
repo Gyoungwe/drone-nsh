@@ -2,6 +2,7 @@ import { describe, expect, open, test } from "nsh/test";
 import { createLocalEmbedSettingsRpcApi, type LocalEmbedModelId } from "../../client";
 import {
   canUnloadLocalEmbed,
+  containsForbiddenUiJargon,
   FORBIDDEN_UI_JARGON_RE,
   LOCAL_EMBED_MODELS,
   localEmbedT,
@@ -9,6 +10,7 @@ import {
   resolveLocalEmbedState,
   sanitizeLocalEmbedReason,
   sanitizeProgressPct,
+  stripControlAndAnsiText,
 } from "./local-embed-model";
 
 const HARNESS = "../../../tests/harnesses/screens/settings/__local_embed_card_harness__.tsx";
@@ -28,6 +30,7 @@ const FORBIDDEN_TOKENS = [
 
 function assertZeroJargon(text: string) {
   expect(FORBIDDEN_UI_JARGON_RE.test(text)).toBe(false);
+  expect(containsForbiddenUiJargon(text)).toBe(false);
   for (const token of FORBIDDEN_TOKENS) {
     const re = new RegExp(`\\b${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
     expect(re.test(text)).toBe(false);
@@ -105,9 +108,44 @@ describe("LocalEmbedCard pure model & zero-jargon guards", () => {
     expect(oscPathJargon).not.toContain("sqlite3");
     expect(oscPathJargon).not.toContain("/Volumes/");
     assertZeroJargon(oscPathJargon);
+
+    // CF-2: spaced/colon/relative/tilde paths, short tokens, non-HTTP userinfo, camelCase jargon, JSC/Python stacks, unclosed CSI
+    const fallback = localEmbedT("fallbackInstallError", "zh");
+    for (const bad of [
+      "err1:/Users/alice/secret/model.bin",
+      "dir):/Volumes/SecretLab/model.bin",
+      "failed: ../../Users/alice/.ssh/id_rsa",
+      "Cannot read /Users/alice/Library/Application Support/SecretProject/key.bin",
+      "Cannot read C:\\Users\\Alice Smith\\SecretLab\\model.bin",
+      "Read error on /Volumes/My Passport/Confidential/data.bin",
+      "Read error on ~\\AppData\\Local\\secret\\token.txt",
+      "Read error on file:/etc/passwd and ./local/secret.key",
+      "Token hf_abc_secret_1234567890 rejected",
+      "Invalid key sk-secret12345",
+      "Invalid token ghp_secret123456",
+      "Proxy error socks5://alice:SuperSecret@10.0.0.1:1080",
+      "nshHost bridge closed unexpectedly",
+      "nshmWorker exited with code 1",
+      "rrfScore computation failed",
+      "nodejsRuntime out of memory",
+      "onnxRuntime sqliteDb piFastbrain failed",
+    ]) {
+      expect(sanitizeLocalEmbedReason(bad, "fallbackInstallError", "zh")).toBe(fallback);
+    }
+    expect(sanitizeLocalEmbedReason("Load failed\nloadModel@app.bundle.js:142:19\n@[native code]", "fallbackInstallError", "zh")).toBe("Load failed");
+    const pyOut = sanitizeLocalEmbedReason('Traceback (most recent call last):\n  File "worker.py", line 10, in run\n    secret_key = load(cfg)\nRuntimeError: boom', "fallbackInstallError", "zh");
+    expect(pyOut).not.toContain("secret_key");
+    expect(stripControlAndAnsiText("\x1b[31;1")).toBe("");
+    expect(stripControlAndAnsiText("\x9b31;1")).toBe("");
+
+    // CF-3: 120 KB adversarial input stays strictly linear (< 50 ms)
+    const t0 = performance.now();
+    const redosOut = sanitizeLocalEmbedReason("Error: " + "at f(1: ".repeat(15_000), "fallbackInstallError", "zh");
+    expect(performance.now() - t0).toBeLessThan(50);
+    expect(redosOut.length).toBeLessThanOrEqual(160);
   });
 
-  test("localEmbed RPC client enforces strict modelId allowlist and monotonic progress clamps NaN/bounds", async () => {
+  test("localEmbed RPC client enforces strict plain-object allowlist and monotonic progress clamps NaN/bounds", async () => {
     const calls: Array<{ method: string; args: readonly unknown[] }> = [];
     const api = createLocalEmbedSettingsRpcApi(async (method, args) => {
       calls.push({ method, args });
@@ -122,6 +160,23 @@ describe("LocalEmbedCard pure model & zero-jargon guards", () => {
       expect(() => api.localEmbedInstall({ modelId: bad as LocalEmbedModelId })).toThrow();
       expect(() => api.localEmbedUpdate({ modelId: bad as LocalEmbedModelId })).toThrow();
     }
+    // CF-1: reject unknown keys, own __proto__, non-plain instances, null, Symbols, extra args
+    const sym = Symbol("extra");
+    for (const badOpt of [
+      { modelId: "multilingual-e5-small", downloadUrl: "https://evil.test/payload.onnx" },
+      { url: "https://evil.test/payload.onnx" },
+      JSON.parse('{"__proto__":{"polluted":true}}'),
+      new URL("https://evil.test/model.onnx"),
+      Object.create(null),
+      { [sym]: "x" },
+      null,
+    ]) {
+      expect(() => api.localEmbedInstall(badOpt as never)).toThrow();
+      expect(() => api.localEmbedUpdate(badOpt as never)).toThrow();
+    }
+    expect(() => (api.localEmbedInstall as (...a: unknown[]) => unknown)({ modelId: "multilingual-e5-small" }, "extra")).toThrow();
+    expect(() => (api.localEmbedStatus as (...a: unknown[]) => unknown)("extra")).toThrow();
+    expect(() => (api.localEmbedUnload as (...a: unknown[]) => unknown)("extra")).toThrow();
 
     expect(sanitizeProgressPct(Number.NaN)).toBeNull();
     expect(sanitizeProgressPct(Number.POSITIVE_INFINITY)).toBeNull();
@@ -262,5 +317,33 @@ describe("LocalEmbedCard UI state machine", () => {
     expect(app.shows("id:local-embed-notice")).toBe(false);
     expect(app.texts().join("\n")).toContain("暂不可用");
     assertZeroJargon(app.texts().join("\n"));
+  });
+
+  test("mid-download failure clears installing deadlock and update resets progress from 100% to 10%", async () => {
+    const app = await open(HARNESS, {
+      width: 820,
+      height: 760,
+      host: { params: { mode: "mid-download-fail-and-update", language: "zh" } },
+    });
+    await app.waitFor("id:local-embed-install-btn");
+    await app.press("id:local-embed-install-btn");
+    await app.waitFor("id:local-embed-progress-pct");
+    expect(app.texts().join("\n")).toContain("42%");
+
+    // Fail mid-download -> must clear installing deadlock so retry button works immediately.
+    await app.press("id:harness-fail-install");
+    await app.waitFor("id:local-embed-error");
+    await app.press("id:local-embed-install-btn");
+    await app.waitFor("id:local-embed-update-btn");
+    expect(app.texts().join("\n")).toContain("install:2");
+
+    // Trigger update from ready-idle (previous progress 100%) -> progress resets to 10%.
+    await app.press("id:local-embed-update-btn");
+    await app.waitFor("id:local-embed-progress-pct");
+    expect(app.texts().join("\n")).toContain("10%");
+    expect(app.texts().join("\n")).not.toContain("100%");
+    await app.press("id:harness-finish-update");
+    await app.waitFor("id:local-embed-notice");
+    expect(app.texts().join("\n")).toContain("检索中");
   });
 });
