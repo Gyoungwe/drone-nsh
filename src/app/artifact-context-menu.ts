@@ -30,6 +30,7 @@ export interface ArtifactContextMenuOptions {
   readonly onAddWebPageComment?: () => void;
   readonly onCopySelection?: () => void;
   readonly onAddSelectionComment?: () => void;
+  readonly onAddFullComment?: () => void;
   readonly onToggleViewMode?: () => void;
   readonly onAddCodeLineComment?: (line1: number) => void;
   readonly onAddTableRowComment?: (rowIdx?: number) => void;
@@ -53,44 +54,23 @@ export interface ArtifactContextMenuOptions {
 export async function copyArtifactPathWithToast(path: string, zh = language() === "zh"): Promise<boolean> {
   if (!path) return false;
   try {
-    const res = await Clipboard.writeText(path);
-    const ok = res !== "failed";
-    if (ok) {
-      droneToast.push({
-        title: zh ? "已复制文件路径" : "File path copied",
-        tone: "success",
-        kind: "confirm",
-      });
-    }
+    const ok = (await Clipboard.writeText(path)) !== "failed";
+    if (ok) droneToast.push({ title: zh ? "已复制文件路径" : "File path copied", tone: "success", kind: "confirm" });
     return ok;
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
 
 /** Copies an image via `client.workspace.copyImage` with toast feedback. */
 export async function copyArtifactImageWithToast(
-  path: string,
-  client?: DroneClient | null,
-  projectCwd?: string,
-  zh = language() === "zh",
+  path: string, client?: DroneClient | null, projectCwd?: string, zh = language() === "zh",
 ): Promise<boolean> {
   const fn = client?.workspace?.copyImage;
   if (!path || typeof fn !== "function") return false;
   try {
-    const res = await fn({ path, cwd: projectCwd });
-    const ok = res?.ok !== false;
-    if (ok) {
-      droneToast.push({
-        title: zh ? "已复制图片" : "Image copied",
-        tone: "success",
-        kind: "confirm",
-      });
-    }
+    const ok = (await fn({ path, cwd: projectCwd }))?.ok !== false;
+    if (ok) droneToast.push({ title: zh ? "已复制图片" : "Image copied", tone: "success", kind: "confirm" });
     return ok;
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
 
 function buildSection1(opts: ArtifactContextMenuOptions, zh: boolean): MenuItem[] {
@@ -106,14 +86,8 @@ function buildSection1(opts: ArtifactContextMenuOptions, zh: boolean): MenuItem[
       );
     }
     items.push(
-      {
-        label: zh ? "在此处添加定点批注 (C)" : "Add Pin Comment Here (C)",
-        onSelect: () => opts.onAddPinAtPoint?.(opts.normalizedPoint ?? null),
-      },
-      {
-        label: zh ? "对整图添加批注" : "Comment Whole Image",
-        onSelect: () => opts.onAddWholeImageComment?.(),
-      },
+      { label: zh ? "在此处添加定点批注 (C)" : "Add Pin Comment Here (C)", onSelect: () => opts.onAddPinAtPoint?.(opts.normalizedPoint ?? null) },
+      { label: zh ? "对整图添加批注" : "Comment Whole Image", onSelect: () => opts.onAddWholeImageComment?.() },
     );
     return items;
   }
@@ -133,12 +107,13 @@ function buildSection1(opts: ArtifactContextMenuOptions, zh: boolean): MenuItem[
         { label: zh ? "对选中内容添加批注" : "Add Comment to Selection", onSelect: () => opts.onAddSelectionComment?.() },
       );
     }
+    if (opts.onAddFullComment) {
+      items.push({ label: zh ? "对全文添加批注" : "Comment Whole Document", onSelect: () => opts.onAddFullComment?.() });
+    }
     if (opts.onToggleViewMode) {
       const toSource = opts.viewMode !== "source";
       items.push({
-        label: toSource
-          ? (zh ? "切换源码视图" : "Switch to Source View")
-          : (zh ? "切换渲染视图" : "Switch to Rendered View"),
+        label: toSource ? (zh ? "切换源码视图" : "Switch to Source View") : (zh ? "切换渲染视图" : "Switch to Rendered View"),
         onSelect: () => opts.onToggleViewMode?.(),
       });
     }
@@ -149,10 +124,7 @@ function buildSection1(opts: ArtifactContextMenuOptions, zh: boolean): MenuItem[
     const line1 = Math.max(1, opts.codeLine ?? 1);
     items.push(
       { label: zh ? "复制选中代码" : "Copy Selected Code", onSelect: () => opts.onCopySelection?.() },
-      {
-        label: zh ? `对当前行添加批注 (L${line1})` : `Comment on Line L${line1}`,
-        onSelect: () => opts.onAddCodeLineComment?.(line1),
-      },
+      { label: zh ? `对当前行添加批注 (L${line1})` : `Comment on Line L${line1}`, onSelect: () => opts.onAddCodeLineComment?.(line1) },
     );
     return items;
   }
@@ -170,23 +142,24 @@ function buildSection1(opts: ArtifactContextMenuOptions, zh: boolean): MenuItem[
 
   if (opts.kind === "pdf") {
     const page = Math.max(1, opts.pdfPage ?? 1);
-    items.push({
-      label: zh ? `对当前页添加批注 (P${page})` : `Comment on Page (P${page})`,
-      onSelect: () => opts.onAddPdfPageComment?.(page),
-    });
+    items.push({ label: zh ? `对当前页添加批注 (P${page})` : `Comment on Page (P${page})`, onSelect: () => opts.onAddPdfPageComment?.(page) });
     return items;
   }
 
   if (opts.kind === "text") {
-    items.push({
-      label: zh ? "复制全文" : "Copy All Text",
-      onSelect: () => (opts.onCopyAllText ?? opts.onCopyContent)?.(),
-    });
+    if (opts.hasSelection) {
+      items.push(
+        { label: zh ? "复制选中内容" : "Copy Selection", onSelect: () => opts.onCopySelection?.() },
+        { label: zh ? "对选中内容添加批注" : "Add Comment to Selection", onSelect: () => opts.onAddSelectionComment?.() },
+      );
+    }
+    if (opts.onAddFullComment) {
+      items.push({ label: zh ? "对全文添加批注" : "Comment Whole Document", onSelect: () => opts.onAddFullComment?.() });
+    }
+    items.push({ label: zh ? "复制全文" : "Copy All Text", onSelect: () => (opts.onCopyAllText ?? opts.onCopyContent)?.() });
     if (opts.onToggleViewMode) {
       items.push({
-        label: opts.viewMode === "source"
-          ? (zh ? "切换渲染视图" : "Switch to Rendered View")
-          : (zh ? "切换源码视图" : "Switch to Source View"),
+        label: opts.viewMode === "source" ? (zh ? "切换渲染视图" : "Switch to Rendered View") : (zh ? "切换源码视图" : "Switch to Source View"),
         onSelect: () => opts.onToggleViewMode?.(),
       });
     }
@@ -210,6 +183,16 @@ function buildSection2(opts: ArtifactContextMenuOptions, zh: boolean): MenuItem[
       { label: zh ? "重置缩放" : "Reset Zoom", onSelect: () => opts.onZoomReset?.() },
     ];
   }
+  if (
+    (opts.kind === "markdown" || opts.kind === "text" || opts.kind === "code" || opts.kind === "json" || opts.kind === "table") &&
+    (opts.onZoomIn || opts.onZoomOut || opts.onZoomReset)
+  ) {
+    return [
+      { label: zh ? "放大字号 (⌘+)" : "Increase Font Size (⌘+)", onSelect: () => opts.onZoomIn?.() },
+      { label: zh ? "缩小字号 (⌘-)" : "Decrease Font Size (⌘-)", onSelect: () => opts.onZoomOut?.() },
+      { label: zh ? "重置字号 (⌘0)" : "Reset Font Size (⌘0)", onSelect: () => opts.onZoomReset?.() },
+    ];
+  }
   return [];
 }
 
@@ -219,48 +202,31 @@ function buildSection3(opts: ArtifactContextMenuOptions, zh: boolean): MenuItem[
     items.push({
       label: zh ? "复制图片" : "Copy Image",
       disabled: !opts.path,
-      onSelect: () => {
-        if (opts.onCopyImage) opts.onCopyImage();
-        else void copyArtifactImageWithToast(opts.path, opts.client, opts.projectCwd, zh);
-      },
+      onSelect: () => { if (opts.onCopyImage) opts.onCopyImage(); else void copyArtifactImageWithToast(opts.path, opts.client, opts.projectCwd, zh); },
     });
   } else if (opts.onCopyContent) {
-    items.push({
-      label: zh ? "复制文件内容" : "Copy File Content",
-      onSelect: () => opts.onCopyContent?.(),
-    });
+    items.push({ label: zh ? "复制文件内容" : "Copy File Content", onSelect: () => opts.onCopyContent?.() });
   }
 
   items.push(
     {
       label: zh ? "复制文件路径" : "Copy File Path",
       disabled: !opts.path,
-      onSelect: () => {
-        if (opts.onCopyPath) opts.onCopyPath();
-        else void copyArtifactPathWithToast(opts.path, zh);
-      },
+      onSelect: () => { if (opts.onCopyPath) opts.onCopyPath(); else void copyArtifactPathWithToast(opts.path, zh); },
     },
     {
       label: zh ? "在访达中显示" : "Reveal in Folder",
       disabled: !opts.path,
       onSelect: () => {
-        if (opts.onRevealInFolder) {
-          opts.onRevealInFolder();
-          return;
-        }
+        if (opts.onRevealInFolder) { opts.onRevealInFolder(); return; }
         const fn = opts.client?.workspace?.revealInFolder;
-        if (opts.path && typeof fn === "function") {
-          void fn({ path: opts.path, cwd: opts.projectCwd }).catch(() => {});
-        }
+        if (opts.path && typeof fn === "function") void fn({ path: opts.path, cwd: opts.projectCwd }).catch(() => {});
       },
     },
     {
       label: zh ? "用系统默认应用打开" : "Open with Default App",
       disabled: !opts.path,
-      onSelect: () => {
-        if (opts.onOpenExternal) opts.onOpenExternal();
-        else if (opts.path) void openLocalAttachment(opts.path, { activeCwd: opts.projectCwd });
-      },
+      onSelect: () => { if (opts.onOpenExternal) opts.onOpenExternal(); else if (opts.path) void openLocalAttachment(opts.path, { activeCwd: opts.projectCwd }); },
     },
   );
   return items;
@@ -269,17 +235,12 @@ function buildSection3(opts: ArtifactContextMenuOptions, zh: boolean): MenuItem[
 /**
  * Builds the 3-section unified native context menu shared across every artifact format:
  * 1. Format-specific core actions (annotate / copy selection / view mode)
- * 2. View controls (zoom for image / PDF / HTML)
+ * 2. View controls (image/PDF/HTML zoom, or text font zoom 80%–160%)
  * 3. Universal file actions (copy image/content, copy path, reveal in folder, open external)
  */
 export function buildArtifactContextMenuItems(opts: ArtifactContextMenuOptions): MenuItem[] {
   const zh = opts.zh ?? language() === "zh";
-  const sections = [
-    buildSection1(opts, zh),
-    buildSection2(opts, zh),
-    buildSection3(opts, zh),
-  ].filter((sec) => sec.length > 0);
-
+  const sections = [buildSection1(opts, zh), buildSection2(opts, zh), buildSection3(opts, zh)].filter((sec) => sec.length > 0);
   const result: MenuItem[] = [];
   for (let i = 0; i < sections.length; i += 1) {
     if (i > 0) result.push({ type: "separator" });
@@ -298,28 +259,21 @@ export function buildArtifactContextMenuItems(opts: ArtifactContextMenuOptions):
 export function openArtifactContextMenu(opts: ArtifactContextMenuOptions, at?: Point): void {
   const items = buildArtifactContextMenuItems(opts);
   if (items.length === 0 || typeof Menu?.popup !== "function") return;
-  try {
-    void Menu.popup(items, at)?.catch?.(() => {});
-  } catch {
-    // Ignore in headless/non-desktop environments.
-  }
+  try { void Menu.popup(items, at)?.catch?.(() => {}); } catch { /* ignore headless */ }
 }
 
 /** Builds the unified `TextView` contextMenu descriptor list for rendered Markdown previews. */
 export function buildMarkdownTextViewContextMenu(
-  zh: boolean,
-  viewMode: "rendered" | "source",
-  hasPath: boolean,
+  zh: boolean, viewMode: "rendered" | "source", hasPath: boolean,
 ): TextViewMenuItem[] {
   const items: TextViewMenuItem[] = [
     { id: "copy", label: zh ? "复制选中内容" : "Copy Selection" },
     { id: "addComment", label: zh ? "对选中内容添加批注" : "Add Comment to Selection" },
-    {
-      id: "toggleViewMode",
-      label: viewMode === "rendered"
-        ? (zh ? "切换源码视图" : "Switch to Source View")
-        : (zh ? "切换渲染视图" : "Switch to Rendered View"),
-    },
+    { id: "addFullComment", label: zh ? "对全文添加批注" : "Comment Whole Document" },
+    { id: "toggleViewMode", label: viewMode === "rendered" ? (zh ? "切换源码视图" : "Switch to Source View") : (zh ? "切换渲染视图" : "Switch to Rendered View") },
+    { id: "zoomIn", label: zh ? "放大字号 (⌘+)" : "Increase Font Size (⌘+)" },
+    { id: "zoomOut", label: zh ? "缩小字号 (⌘-)" : "Decrease Font Size (⌘-)" },
+    { id: "zoomReset", label: zh ? "重置字号 (⌘0)" : "Reset Font Size (⌘0)" },
     { id: "copyContent", label: zh ? "复制文件内容" : "Copy File Content" },
   ];
   if (hasPath) {

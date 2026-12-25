@@ -1,0 +1,257 @@
+import { Scroll, View, type ContextMenuEvent } from "nsh";
+import {
+  TextView,
+  type TextViewDocument,
+  type TextViewInline,
+  type TextViewMenuItem,
+  type TextViewRange,
+  type TextViewRef,
+} from "nsh/base";
+import { language } from "../i18n";
+import { openSafePreviewLink } from "../screens/ops/doc-preview";
+import { palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { buildMarkdownTextViewContextMenu } from "./artifact-context-menu";
+import { ArtifactCommentSelectionBar, type MarkdownSelectionDraft } from "./ArtifactCommentPopover";
+import { computeScaledFontSize } from "./artifact-preview-actions";
+
+/** Normalizes raw plain-text content for deterministic offset math and TextView rendering. */
+export function normalizePlainTextContent(raw: string, emptyFallback: string): string {
+  const text = raw.replace(/\r\n?/g, "\n");
+  return text.length > 0 ? text : emptyFallback;
+}
+
+/**
+ * Builds a pure plain-text `TextViewDocument` (zero Markdown parsing, zero link execution,
+ * zero HTML interpretation) using a single paragraph with explicit `{ type: "break" }` nodes
+ * so users can drag-select across multiple lines seamlessly.
+ */
+export function buildPlainTextDocument(raw: string, emptyFallback = "(Empty file)"): TextViewDocument {
+  const normalized = normalizePlainTextContent(raw, emptyFallback);
+  const lines = normalized.split("\n");
+  const inline: TextViewInline[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (i > 0) inline.push({ type: "break" });
+    const line = lines[i] ?? "";
+    if (line.length > 0) inline.push({ type: "text", text: line });
+  }
+  if (inline.length === 0) inline.push({ type: "text", text: emptyFallback });
+  return { blocks: [{ type: "paragraph", content: inline }] };
+}
+
+/** Builds the unified `TextView` contextMenu descriptor list for plain-text / source views. */
+export function buildPlainTextViewContextMenu(
+  zh: boolean,
+  supportsSourceToggle: boolean,
+  hasPath: boolean,
+): TextViewMenuItem[] {
+  const items: TextViewMenuItem[] = [
+    { id: "copy", label: zh ? "复制选中内容" : "Copy Selection" },
+    { id: "addComment", label: zh ? "对选中内容添加批注" : "Add Comment to Selection" },
+    { id: "addFullComment", label: zh ? "对全文添加批注" : "Comment Whole Document" },
+  ];
+  if (supportsSourceToggle) {
+    items.push({ id: "toggleViewMode", label: zh ? "切换渲染视图" : "Switch to Rendered View" });
+  }
+  items.push(
+    { id: "zoomIn", label: zh ? "放大字号 (⌘+)" : "Increase Font Size (⌘+)" },
+    { id: "zoomOut", label: zh ? "缩小字号 (⌘-)" : "Decrease Font Size (⌘-)" },
+    { id: "zoomReset", label: zh ? "重置字号 (⌘0)" : "Reset Font Size (⌘0)" },
+    { id: "copyContent", label: zh ? "复制文件内容" : "Copy File Content" },
+  );
+  if (hasPath) {
+    items.push(
+      { id: "copyPath", label: zh ? "复制文件路径" : "Copy File Path" },
+      { id: "revealInFolder", label: zh ? "在访达中显示" : "Reveal in Folder" },
+      { id: "openExternal", label: zh ? "用系统默认应用打开" : "Open with Default App" },
+    );
+  }
+  return items;
+}
+
+export interface ArtifactTextPreviewProps {
+  readonly content: string;
+  readonly maxHeight: number;
+  readonly fontScale: number;
+  readonly searchMatches: TextViewRange[];
+  readonly currentSearchMatch: number | null;
+  readonly selection: MarkdownSelectionDraft | null;
+  readonly supportsSourceToggle: boolean;
+  readonly hasPath: boolean;
+  readonly onTextViewRef?: (ref: TextViewRef | undefined) => void;
+  readonly onSelectionChange: (sel: MarkdownSelectionDraft | null) => void;
+  readonly onAddSelectionComment: (sel: MarkdownSelectionDraft) => void;
+  readonly onAddFullComment: () => void;
+  readonly onToggleViewMode?: () => void;
+  readonly onZoomIn: () => void;
+  readonly onZoomOut: () => void;
+  readonly onZoomReset: () => void;
+  readonly onCopyContent: () => void;
+  readonly onCopyPath: () => void;
+  readonly onRevealInFolder: () => void;
+  readonly onOpenExternal: () => void;
+  readonly onOuterContextMenu: (e: ContextMenuEvent) => void;
+}
+
+/**
+ * Selectable plain-text & source-mode previewer built on native `<TextView document={...} />`.
+ * Preserves monospace typography, never parses Markdown/links, and supports selection comments,
+ * full-document comments, search-match jump highlighting, and text zoom (`80%–160%`).
+ */
+export function ArtifactTextPreview(props: ArtifactTextPreviewProps) {
+  const isZh = () => language() === "zh";
+  const emptyLabel = () => (isZh() ? "(空文件)" : "(Empty file)");
+  const doc = () => buildPlainTextDocument(props.content, emptyLabel());
+  const scaledFontSize = () => computeScaledFontSize(TYPOGRAPHY.fontSize.xs, props.fontScale);
+  const scaledLineHeight = () => Math.round(scaledFontSize() * 1.45);
+
+  return (
+    <View style={{ width: "100%", gap: 6 }}>
+      <ArtifactCommentSelectionBar
+        selection={props.selection}
+        onAddComment={props.onAddSelectionComment}
+        onDismiss={() => props.onSelectionChange(null)}
+      />
+      <Scroll
+        onContextMenu={props.onOuterContextMenu}
+        style={{
+          width: "100%",
+          maxHeight: props.maxHeight,
+          borderRadius: RADIUS.control,
+          borderWidth: 1,
+          borderColor: palette().border,
+          backgroundColor: palette().surface,
+          padding: 10,
+        }}
+      >
+        <View testID="artifact-preview-code">
+          <TextView
+            ref={(r) => props.onTextViewRef?.(r)}
+            document={doc()}
+            selectable={true}
+            searchMatches={props.searchMatches}
+            currentSearchMatch={props.currentSearchMatch}
+            onSelectionChange={(e) => {
+              if (!e.dragging && e.text.trim()) {
+                const start = typeof e.start === "number" ? e.start : undefined;
+                props.onSelectionChange({
+                  text: e.text,
+                  start,
+                  end: start !== undefined ? start + e.text.length : undefined,
+                });
+              } else if (!e.text.trim()) {
+                props.onSelectionChange(null);
+              }
+            }}
+            contextMenu={buildPlainTextViewContextMenu(isZh(), props.supportsSourceToggle, props.hasPath)}
+            onContextMenuSelect={(e) => {
+              if (e.id === "addComment") {
+                const sel = props.selection;
+                if (sel?.text.trim()) props.onAddSelectionComment(sel);
+              } else if (e.id === "addFullComment") props.onAddFullComment();
+              else if (e.id === "toggleViewMode") props.onToggleViewMode?.();
+              else if (e.id === "zoomIn") props.onZoomIn();
+              else if (e.id === "zoomOut") props.onZoomOut();
+              else if (e.id === "zoomReset") props.onZoomReset();
+              else if (e.id === "copyContent") props.onCopyContent();
+              else if (e.id === "copyPath") props.onCopyPath();
+              else if (e.id === "revealInFolder") props.onRevealInFolder();
+              else if (e.id === "openExternal") props.onOpenExternal();
+            }}
+            styles={{
+              paragraph: {
+                fontFamily: "monospace",
+                fontSize: scaledFontSize(),
+                lineHeight: scaledLineHeight(),
+                color: palette().ink,
+              },
+            }}
+          />
+        </View>
+      </Scroll>
+    </View>
+  );
+}
+
+export interface ArtifactMarkdownPreviewProps {
+  readonly markdown: string;
+  readonly maxHeight: number;
+  readonly fontScale: number;
+  readonly searchMatches: TextViewRange[];
+  readonly currentSearchMatch: number | null;
+  readonly selection: MarkdownSelectionDraft | null;
+  readonly viewMode: "rendered" | "source";
+  readonly hasPath: boolean;
+  readonly onTextViewRef?: (ref: TextViewRef | undefined) => void;
+  readonly onSelectionChange: (sel: MarkdownSelectionDraft | null) => void;
+  readonly onAddSelectionComment: (sel: MarkdownSelectionDraft) => void;
+  readonly onAddFullComment: () => void;
+  readonly onToggleViewMode: () => void;
+  readonly onZoomIn: () => void;
+  readonly onZoomOut: () => void;
+  readonly onZoomReset: () => void;
+  readonly onCopyContent: () => void;
+  readonly onCopyPath: () => void;
+  readonly onRevealInFolder: () => void;
+  readonly onOpenExternal: () => void;
+  readonly onOuterContextMenu: (e: ContextMenuEvent) => void;
+}
+
+/** Rendered Markdown preview with selection comments, full-doc comments, unified context menu, and text zoom. */
+export function ArtifactMarkdownPreview(props: ArtifactMarkdownPreviewProps) {
+  const isZh = () => language() === "zh";
+  return (
+    <View style={{ width: "100%", gap: 6 }}>
+      <ArtifactCommentSelectionBar
+        selection={props.selection}
+        onAddComment={props.onAddSelectionComment}
+        onDismiss={() => props.onSelectionChange(null)}
+      />
+      <Scroll
+        onContextMenu={props.onOuterContextMenu}
+        style={{
+          width: "100%", maxHeight: props.maxHeight, borderRadius: RADIUS.control,
+          borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface,
+          paddingHorizontal: 12, paddingVertical: 10,
+        }}
+      >
+        <View testID="artifact-preview-markdown">
+          <TextView
+            ref={(r) => props.onTextViewRef?.(r)}
+            markdown={props.markdown}
+            selectable={true}
+            searchMatches={props.searchMatches}
+            currentSearchMatch={props.currentSearchMatch}
+            onSelectionChange={(e) => {
+              if (!e.dragging && e.text.trim()) {
+                const start = typeof e.start === "number" ? e.start : undefined;
+                props.onSelectionChange({ text: e.text, start, end: start !== undefined ? start + e.text.length : undefined });
+              } else if (!e.text.trim()) props.onSelectionChange(null);
+            }}
+            contextMenu={buildMarkdownTextViewContextMenu(isZh(), props.viewMode, props.hasPath)}
+            onContextMenuSelect={(e) => {
+              if (e.id === "addComment") { const sel = props.selection; if (sel?.text.trim()) props.onAddSelectionComment(sel); }
+              else if (e.id === "addFullComment") props.onAddFullComment();
+              else if (e.id === "toggleViewMode") props.onToggleViewMode();
+              else if (e.id === "zoomIn") props.onZoomIn();
+              else if (e.id === "zoomOut") props.onZoomOut();
+              else if (e.id === "zoomReset") props.onZoomReset();
+              else if (e.id === "copyContent") props.onCopyContent();
+              else if (e.id === "copyPath") props.onCopyPath();
+              else if (e.id === "revealInFolder") props.onRevealInFolder();
+              else if (e.id === "openExternal") props.onOpenExternal();
+            }}
+            onLinkPress={(e) => openSafePreviewLink(e.url)}
+            options={{ math: true, alerts: true, links: true }}
+            codeBlockActions={[{ id: "copy" }]}
+            styles={{
+              heading1: { fontSize: computeScaledFontSize(15, props.fontScale), fontWeight: "600", lineHeight: computeScaledFontSize(22, props.fontScale), color: palette().ink },
+              heading2: { fontSize: computeScaledFontSize(TYPOGRAPHY.fontSize.md, props.fontScale), fontWeight: "600", lineHeight: computeScaledFontSize(20, props.fontScale), color: palette().ink },
+              heading3: { fontSize: computeScaledFontSize(TYPOGRAPHY.fontSize.sm, props.fontScale), fontWeight: "600", lineHeight: computeScaledFontSize(18, props.fontScale), color: palette().ink },
+              paragraph: { color: palette().ink, fontSize: computeScaledFontSize(TYPOGRAPHY.fontSize.sm, props.fontScale), lineHeight: computeScaledFontSize(19, props.fontScale) },
+            }}
+          />
+        </View>
+      </Scroll>
+    </View>
+  );
+}

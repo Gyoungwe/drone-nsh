@@ -30,6 +30,7 @@ export interface ArtifactDataTablePreviewProps {
   readonly content: string;
   readonly delimiter?: "," | "\t";
   readonly maxHeight?: number;
+  readonly fontScale?: number;
   readonly onCiteSelection?: (markdown: string) => void;
   readonly onTableContextMenu?: (info: {
     readonly rowIdx?: number;
@@ -119,6 +120,8 @@ export function ArtifactDataTablePreview(props: ArtifactDataTablePreviewProps) {
   };
 
   const tableHeight = () => Math.max(240, (props.maxHeight ?? 420) - 44);
+  const scaledTableFont = () => Math.max(10, Math.round(11.5 * (props.fontScale ?? 1) * 10) / 10);
+  const scaledRowHeight = () => Math.max(24, Math.round(28 * (props.fontScale ?? 1)));
 
   return (
     <View testID={props.testID ?? "artifact-preview-table"} style={{ width: "100%", borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette().border, backgroundColor: palette().stageCard, overflow: "hidden" }}>
@@ -158,7 +161,7 @@ export function ArtifactDataTablePreview(props: ArtifactDataTablePreviewProps) {
         <DataTable<string[]>
           testID="artifact-bio-data-table"
           columns={columns()} data={sortedRows()}
-          rowHeight={28} headerHeight={30} stripe={true} rowHeader={true} rowSelectable={true} resizableColumns={true}
+          rowHeight={scaledRowHeight()} headerHeight={Math.max(26, scaledRowHeight() + 2)} stripe={true} rowHeader={true} rowSelectable={true} resizableColumns={true}
           sort={sort()} onSortChange={(e) => { sort.set(e.sort); selectedRows.set([]); }} onRowPress={(e) => toggleRowSelection(e.row)}
           onContextMenu={props.onTableContextMenu ? (e) => {
             const rowIdx = typeof e.row === "number" && e.row >= 0 ? e.row : undefined;
@@ -169,7 +172,7 @@ export function ArtifactDataTablePreview(props: ArtifactDataTablePreviewProps) {
               selectionMarkdown: buildRowsMarkdown(targetRows),
             });
           } : undefined}
-          fontSize={11.5} style={{ width: "100%", height: tableHeight() }}
+          fontSize={scaledTableFont()} style={{ width: "100%", height: tableHeight() }}
         />
       </If>
 

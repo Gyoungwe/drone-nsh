@@ -246,7 +246,8 @@ describe("I622-B unified 3-section context menu across all 7 file types", () => 
 
     const mdCtx = buildMarkdownTextViewContextMenu(true, "rendered", true);
     expect(mdCtx.map((i) => i.id)).toEqual([
-      "copy", "addComment", "toggleViewMode", "copyContent", "copyPath", "revealInFolder", "openExternal",
+      "copy", "addComment", "addFullComment", "toggleViewMode",
+      "zoomIn", "zoomOut", "zoomReset", "copyContent", "copyPath", "revealInFolder", "openExternal",
     ]);
   });
 

@@ -94,6 +94,87 @@ export function buildPreviewCommentAction(opts: {
   return null;
 }
 
+export const TEXT_ZOOM_MIN = 0.8;
+export const TEXT_ZOOM_MAX = 1.6;
+export const TEXT_ZOOM_STEP = 0.1;
+
+export function clampTextZoom(scale: number): number {
+  if (!Number.isFinite(scale) || scale <= 0) return 1;
+  return Math.max(TEXT_ZOOM_MIN, Math.min(TEXT_ZOOM_MAX, Math.round(scale * 10) / 10));
+}
+
+export function stepTextZoom(current: number, direction: "in" | "out"): number {
+  const safe = clampTextZoom(current);
+  const delta = direction === "in" ? TEXT_ZOOM_STEP : -TEXT_ZOOM_STEP;
+  return clampTextZoom(safe + delta);
+}
+
+export function computeScaledFontSize(baseSize: number, scale: number): number {
+  return Math.max(10, Math.round(baseSize * clampTextZoom(scale)));
+}
+
+export function isTextZoomablePreview(opts: {
+  readonly kind: ArtifactFormatInfo["kind"];
+  readonly isCodeEditable: boolean;
+  readonly isTabularData: boolean;
+  readonly showSourceView: boolean;
+}): boolean {
+  if (opts.showSourceView) return true;
+  if (opts.kind === "markdown" || opts.kind === "text") return true;
+  return opts.isCodeEditable || opts.isTabularData;
+}
+
+export interface QuickAnnotateDispatchContext {
+  readonly kind: ArtifactFormatInfo["kind"];
+  readonly viewMode: "rendered" | "source";
+  readonly showSourceView: boolean;
+  readonly isCodeEditable: boolean;
+  readonly isTabularData: boolean;
+  readonly hasSelection: boolean;
+  readonly pdfPage: number;
+  readonly activeCodeLine: number | null;
+  readonly lastTableSelection: string;
+  readonly onToggleVisualAnnotate: () => void;
+  readonly onCommentSelection: () => void;
+  readonly onCommentFullDocument: () => void;
+  readonly onCommentCodeLine: (line1: number) => void;
+  readonly onCommentTableRow: (exact?: string) => void;
+  readonly onCommentPdfPage: (page: number) => void;
+}
+
+/**
+ * Unified press-`C` quick-annotate dispatcher across all 7 artifact formats (`when: "notEditing"`):
+ * - Image / HTML(rendered): toggle visual annotate / element picker mode
+ * - Markdown(rendered) / Plain text & source: quote selection if selected, else full-doc `block`
+ * - Code / JSON: trigger inline line comment on focused line (default L1)
+ * - CSV / TSV table: open `table_row` comment
+ * - PDF: open `page` comment for current page
+ */
+export function dispatchQuickAnnotateShortcut(ctx: QuickAnnotateDispatchContext): boolean {
+  if (ctx.kind === "image" || (ctx.kind === "html" && ctx.viewMode === "rendered")) {
+    ctx.onToggleVisualAnnotate();
+    return true;
+  }
+  if (ctx.showSourceView || (ctx.kind === "markdown" && ctx.viewMode === "rendered")) {
+    if (ctx.hasSelection) ctx.onCommentSelection();
+    else ctx.onCommentFullDocument();
+    return true;
+  }
+  if (ctx.isCodeEditable && ctx.viewMode === "rendered") {
+    ctx.onCommentCodeLine(Math.max(1, ctx.activeCodeLine ?? 1));
+    return true;
+  }
+  if (ctx.isTabularData && ctx.viewMode === "rendered") {
+    ctx.onCommentTableRow(ctx.lastTableSelection.trim() || undefined);
+    return true;
+  }
+  if (ctx.kind === "pdf") {
+    ctx.onCommentPdfPage(Math.max(1, ctx.pdfPage));
+    return true;
+  }
+  return false;
+}
+
 export function stepBoundedZoom(current: number, direction: "in" | "out", min = 0.5, max = 3): number {
   const next = direction === "in" ? current * 1.25 : current / 1.25;
   return Math.max(min, Math.min(max, Math.round(next * 100) / 100));

@@ -29,6 +29,8 @@ export interface ArtifactPreviewHeaderBarProps {
   readonly secondaryCommentLabel?: string;
   readonly secondaryCommentTestID?: string;
   readonly onSecondaryComment?: () => void;
+  readonly textZoomScale?: number;
+  readonly onResetTextZoom?: () => void;
 }
 
 /**
@@ -183,6 +185,18 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
         </View>
 
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+          <If when={typeof props.textZoomScale === "number" && Math.abs(props.textZoomScale - 1) > 0.01 && Boolean(props.onResetTextZoom)}>
+            <V2Button
+              testID="artifact-preview-text-zoom-reset"
+              variant="ghost"
+              size="xs"
+              accessibilityLabel={isZh() ? "点击重置字号 100%" : "Reset font size to 100%"}
+              tooltip={<LabelTooltip label={isZh() ? "点击重置字号 100% (⌘0)" : "Reset font size to 100% (⌘0)"} />}
+              onPress={() => props.onResetTextZoom?.()}
+            >
+              {`${Math.round((props.textZoomScale ?? 1) * 100)}%`}
+            </V2Button>
+          </If>
           <If when={props.isImage && Boolean(props.path)}>
             <CopyActionButton
               testID="artifact-preview-copy-image"
