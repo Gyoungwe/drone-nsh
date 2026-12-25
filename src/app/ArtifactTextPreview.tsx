@@ -6,12 +6,15 @@ import {
   type TextViewMenuItem,
   type TextViewRange,
   type TextViewRef,
+  type TextViewSelectionEvent,
 } from "nsh/base";
+import type { ArtifactComment } from "../client";
 import { language } from "../i18n";
 import { openSafePreviewLink } from "../screens/ops/doc-preview";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 import { buildMarkdownTextViewContextMenu } from "./artifact-context-menu";
 import { ArtifactCommentSelectionBar, type MarkdownSelectionDraft } from "./ArtifactCommentPopover";
+import { ArtifactMarginCommentGutter, type MarginCommentCluster } from "./ArtifactMarginCommentGutter";
 import { computeScaledFontSize } from "./artifact-preview-actions";
 
 /** Normalizes raw plain-text content for deterministic offset math and TextView rendering. */
@@ -68,6 +71,18 @@ export function buildPlainTextViewContextMenu(
   return items;
 }
 
+function toSelectionDraft(e: TextViewSelectionEvent): MarkdownSelectionDraft | null {
+  if (e.dragging || !e.text.trim()) return null;
+  const start = typeof e.start === "number" ? e.start : undefined;
+  const b = e.bounds;
+  return {
+    text: e.text,
+    start,
+    end: start !== undefined ? start + e.text.length : undefined,
+    bounds: b ? { x: b.origin.x, y: b.origin.y, width: b.size.width, height: b.size.height } : undefined,
+  };
+}
+
 export interface ArtifactTextPreviewProps {
   readonly content: string;
   readonly maxHeight: number;
@@ -75,11 +90,17 @@ export interface ArtifactTextPreviewProps {
   readonly searchMatches: TextViewRange[];
   readonly currentSearchMatch: number | null;
   readonly selection: MarkdownSelectionDraft | null;
+  readonly comments?: readonly ArtifactComment[];
+  readonly activeCommentId?: string | null;
+  readonly hasPendingDraft?: boolean;
+  readonly pendingTopY?: number;
   readonly supportsSourceToggle: boolean;
   readonly hasPath: boolean;
   readonly onTextViewRef?: (ref: TextViewRef | undefined) => void;
   readonly onSelectionChange: (sel: MarkdownSelectionDraft | null) => void;
   readonly onAddSelectionComment: (sel: MarkdownSelectionDraft) => void;
+  readonly onQuoteSelection?: (sel: MarkdownSelectionDraft) => void;
+  readonly onSelectCommentCluster?: (cluster: MarginCommentCluster) => void;
   readonly onAddFullComment: () => void;
   readonly onToggleViewMode?: () => void;
   readonly onZoomIn: () => void;
@@ -94,83 +115,103 @@ export interface ArtifactTextPreviewProps {
 
 /**
  * Selectable plain-text & source-mode previewer built on native `<TextView document={...} />`.
- * Preserves monospace typography, never parses Markdown/links, and supports selection comments,
- * full-document comments, search-match jump highlighting, and text zoom (`80%–160%`).
+ * Features soft highlight for commented spans, right-margin circular comment bubble gutter,
+ * and floating dual-button selection pill (`评论 C` | `引用 ⌘L`).
  */
 export function ArtifactTextPreview(props: ArtifactTextPreviewProps) {
   const isZh = () => language() === "zh";
   const emptyLabel = () => (isZh() ? "(空文件)" : "(Empty file)");
+  const normalizedText = () => normalizePlainTextContent(props.content, emptyLabel());
   const doc = () => buildPlainTextDocument(props.content, emptyLabel());
   const scaledFontSize = () => computeScaledFontSize(TYPOGRAPHY.fontSize.xs, props.fontScale);
   const scaledLineHeight = () => Math.round(scaledFontSize() * 1.45);
 
   return (
-    <View style={{ width: "100%", gap: 6 }}>
+    <View style={{ width: "100%", position: "relative" }}>
+      <View style={{ width: "100%", flexDirection: "row", alignItems: "stretch", gap: 4 }}>
+        <Scroll
+          onContextMenu={props.onOuterContextMenu}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            maxHeight: props.maxHeight,
+            borderRadius: RADIUS.control,
+            borderWidth: 1,
+            borderColor: palette().border,
+            backgroundColor: palette().surface,
+            padding: 10,
+          }}
+        >
+          <View testID="artifact-preview-code">
+            <TextView
+              ref={(r) => props.onTextViewRef?.(r)}
+              document={doc()}
+              selectable={true}
+              searchMatches={props.searchMatches}
+              currentSearchMatch={props.currentSearchMatch}
+              onSelectionChange={(e) => {
+                const draft = toSelectionDraft(e);
+                if (draft) props.onSelectionChange(draft);
+                else if (!e.text.trim()) props.onSelectionChange(null);
+              }}
+              contextMenu={[]}
+              onContextMenu={props.onOuterContextMenu}
+              styles={{
+                paragraph: {
+                  fontFamily: "monospace",
+                  fontSize: scaledFontSize(),
+                  lineHeight: scaledLineHeight(),
+                  color: palette().ink,
+                },
+                searchMatch: { backgroundColor: palette().infoSurface },
+                currentSearchMatch: { backgroundColor: palette().chips.paper.bg },
+              }}
+            />
+          </View>
+        </Scroll>
+
+        <ArtifactMarginCommentGutter
+          comments={props.comments ?? []}
+          activeCommentId={props.activeCommentId}
+          plainText={normalizedText()}
+          totalLines={normalizedText().split("\n").length}
+          containerHeight={props.maxHeight}
+          hasPendingDraft={props.hasPendingDraft}
+          pendingTopY={props.pendingTopY}
+          onSelectCluster={(cluster) => props.onSelectCommentCluster?.(cluster)}
+        />
+      </View>
+
       <ArtifactCommentSelectionBar
         selection={props.selection}
+        containerHeight={props.maxHeight}
         onAddComment={props.onAddSelectionComment}
+        onQuoteSelection={props.onQuoteSelection}
         onDismiss={() => props.onSelectionChange(null)}
       />
-      <Scroll
-        onContextMenu={props.onOuterContextMenu}
-        style={{
-          width: "100%",
-          maxHeight: props.maxHeight,
-          borderRadius: RADIUS.control,
-          borderWidth: 1,
-          borderColor: palette().border,
-          backgroundColor: palette().surface,
-          padding: 10,
-        }}
-      >
-        <View testID="artifact-preview-code">
-          <TextView
-            ref={(r) => props.onTextViewRef?.(r)}
-            document={doc()}
-            selectable={true}
-            searchMatches={props.searchMatches}
-            currentSearchMatch={props.currentSearchMatch}
-            onSelectionChange={(e) => {
-              if (!e.dragging && e.text.trim()) {
-                const start = typeof e.start === "number" ? e.start : undefined;
-                props.onSelectionChange({
-                  text: e.text,
-                  start,
-                  end: start !== undefined ? start + e.text.length : undefined,
-                });
-              } else if (!e.text.trim()) {
-                props.onSelectionChange(null);
-              }
-            }}
-            contextMenu={[]}
-            onContextMenu={props.onOuterContextMenu}
-            styles={{
-              paragraph: {
-                fontFamily: "monospace",
-                fontSize: scaledFontSize(),
-                lineHeight: scaledLineHeight(),
-                color: palette().ink,
-              },
-            }}
-          />
-        </View>
-      </Scroll>
     </View>
   );
 }
 
 export interface ArtifactMarkdownPreviewProps {
   readonly markdown: string;
+  readonly plainText?: string;
   readonly maxHeight: number;
   readonly fontScale: number;
   readonly searchMatches: TextViewRange[];
   readonly currentSearchMatch: number | null;
   readonly selection: MarkdownSelectionDraft | null;
+  readonly comments?: readonly ArtifactComment[];
+  readonly activeCommentId?: string | null;
+  readonly hasPendingDraft?: boolean;
+  readonly pendingTopY?: number;
   readonly viewMode: "rendered" | "source";
   readonly hasPath: boolean;
   readonly onTextViewRef?: (ref: TextViewRef | undefined) => void;
   readonly onSelectionChange: (sel: MarkdownSelectionDraft | null) => void;
   readonly onAddSelectionComment: (sel: MarkdownSelectionDraft) => void;
+  readonly onQuoteSelection?: (sel: MarkdownSelectionDraft) => void;
+  readonly onSelectCommentCluster?: (cluster: MarginCommentCluster) => void;
   readonly onAddFullComment: () => void;
   readonly onToggleViewMode: () => void;
   readonly onZoomIn: () => void;
@@ -183,62 +224,87 @@ export interface ArtifactMarkdownPreviewProps {
   readonly onOuterContextMenu: (e: ContextMenuEvent) => void;
 }
 
-/** Rendered Markdown preview with selection comments, full-doc comments, unified context menu, and text zoom. */
+/** Rendered Markdown preview with soft commented-text highlight, right-margin bubbles, and floating dual-button selection pill. */
 export function ArtifactMarkdownPreview(props: ArtifactMarkdownPreviewProps) {
   const isZh = () => language() === "zh";
+  const plain = () => props.plainText ?? props.markdown;
+
   return (
-    <View style={{ width: "100%", gap: 6 }}>
+    <View style={{ width: "100%", position: "relative" }}>
+      <View style={{ width: "100%", flexDirection: "row", alignItems: "stretch", gap: 4 }}>
+        <Scroll
+          onContextMenu={props.onOuterContextMenu}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            maxHeight: props.maxHeight,
+            borderRadius: RADIUS.control,
+            borderWidth: 1,
+            borderColor: palette().border,
+            backgroundColor: palette().surface,
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+          }}
+        >
+          <View testID="artifact-preview-markdown">
+            <TextView
+              ref={(r) => props.onTextViewRef?.(r)}
+              markdown={props.markdown}
+              selectable={true}
+              searchMatches={props.searchMatches}
+              currentSearchMatch={props.currentSearchMatch}
+              onSelectionChange={(e) => {
+                const draft = toSelectionDraft(e);
+                if (draft) props.onSelectionChange(draft);
+                else if (!e.text.trim()) props.onSelectionChange(null);
+              }}
+              contextMenu={buildMarkdownTextViewContextMenu(isZh(), props.viewMode, props.hasPath)}
+              onContextMenuSelect={(e) => {
+                if (e.id === "addComment") { const sel = props.selection; if (sel?.text.trim()) props.onAddSelectionComment(sel); }
+                else if (e.id === "addFullComment") props.onAddFullComment();
+                else if (e.id === "toggleViewMode") props.onToggleViewMode();
+                else if (e.id === "zoomIn") props.onZoomIn();
+                else if (e.id === "zoomOut") props.onZoomOut();
+                else if (e.id === "zoomReset") props.onZoomReset();
+                else if (e.id === "copyContent") props.onCopyContent();
+                else if (e.id === "copyPath") props.onCopyPath();
+                else if (e.id === "revealInFolder") props.onRevealInFolder();
+                else if (e.id === "openExternal") props.onOpenExternal();
+              }}
+              onLinkPress={(e) => openSafePreviewLink(e.url)}
+              options={{ math: true, alerts: true, links: true }}
+              codeBlockActions={[{ id: "copy" }]}
+              styles={{
+                heading1: { fontSize: computeScaledFontSize(15, props.fontScale), fontWeight: "600", lineHeight: computeScaledFontSize(22, props.fontScale), color: palette().ink },
+                heading2: { fontSize: computeScaledFontSize(TYPOGRAPHY.fontSize.md, props.fontScale), fontWeight: "600", lineHeight: computeScaledFontSize(20, props.fontScale), color: palette().ink },
+                heading3: { fontSize: computeScaledFontSize(TYPOGRAPHY.fontSize.sm, props.fontScale), fontWeight: "600", lineHeight: computeScaledFontSize(18, props.fontScale), color: palette().ink },
+                paragraph: { color: palette().ink, fontSize: computeScaledFontSize(TYPOGRAPHY.fontSize.sm, props.fontScale), lineHeight: computeScaledFontSize(19, props.fontScale) },
+                searchMatch: { backgroundColor: palette().infoSurface },
+                currentSearchMatch: { backgroundColor: palette().chips.paper.bg },
+              }}
+            />
+          </View>
+        </Scroll>
+
+        <ArtifactMarginCommentGutter
+          comments={props.comments ?? []}
+          activeCommentId={props.activeCommentId}
+          plainText={plain()}
+          totalLines={plain().split("\n").length}
+          containerHeight={props.maxHeight}
+          hasPendingDraft={props.hasPendingDraft}
+          pendingTopY={props.pendingTopY}
+          onSelectCluster={(cluster) => props.onSelectCommentCluster?.(cluster)}
+        />
+      </View>
+
       <ArtifactCommentSelectionBar
         selection={props.selection}
+        containerHeight={props.maxHeight}
         onAddComment={props.onAddSelectionComment}
+        onQuoteSelection={props.onQuoteSelection}
         onDismiss={() => props.onSelectionChange(null)}
       />
-      <Scroll
-        onContextMenu={props.onOuterContextMenu}
-        style={{
-          width: "100%", maxHeight: props.maxHeight, borderRadius: RADIUS.control,
-          borderWidth: 1, borderColor: palette().border, backgroundColor: palette().surface,
-          paddingHorizontal: 12, paddingVertical: 10,
-        }}
-      >
-        <View testID="artifact-preview-markdown">
-          <TextView
-            ref={(r) => props.onTextViewRef?.(r)}
-            markdown={props.markdown}
-            selectable={true}
-            searchMatches={props.searchMatches}
-            currentSearchMatch={props.currentSearchMatch}
-            onSelectionChange={(e) => {
-              if (!e.dragging && e.text.trim()) {
-                const start = typeof e.start === "number" ? e.start : undefined;
-                props.onSelectionChange({ text: e.text, start, end: start !== undefined ? start + e.text.length : undefined });
-              } else if (!e.text.trim()) props.onSelectionChange(null);
-            }}
-            contextMenu={buildMarkdownTextViewContextMenu(isZh(), props.viewMode, props.hasPath)}
-            onContextMenuSelect={(e) => {
-              if (e.id === "addComment") { const sel = props.selection; if (sel?.text.trim()) props.onAddSelectionComment(sel); }
-              else if (e.id === "addFullComment") props.onAddFullComment();
-              else if (e.id === "toggleViewMode") props.onToggleViewMode();
-              else if (e.id === "zoomIn") props.onZoomIn();
-              else if (e.id === "zoomOut") props.onZoomOut();
-              else if (e.id === "zoomReset") props.onZoomReset();
-              else if (e.id === "copyContent") props.onCopyContent();
-              else if (e.id === "copyPath") props.onCopyPath();
-              else if (e.id === "revealInFolder") props.onRevealInFolder();
-              else if (e.id === "openExternal") props.onOpenExternal();
-            }}
-            onLinkPress={(e) => openSafePreviewLink(e.url)}
-            options={{ math: true, alerts: true, links: true }}
-            codeBlockActions={[{ id: "copy" }]}
-            styles={{
-              heading1: { fontSize: computeScaledFontSize(15, props.fontScale), fontWeight: "600", lineHeight: computeScaledFontSize(22, props.fontScale), color: palette().ink },
-              heading2: { fontSize: computeScaledFontSize(TYPOGRAPHY.fontSize.md, props.fontScale), fontWeight: "600", lineHeight: computeScaledFontSize(20, props.fontScale), color: palette().ink },
-              heading3: { fontSize: computeScaledFontSize(TYPOGRAPHY.fontSize.sm, props.fontScale), fontWeight: "600", lineHeight: computeScaledFontSize(18, props.fontScale), color: palette().ink },
-              paragraph: { color: palette().ink, fontSize: computeScaledFontSize(TYPOGRAPHY.fontSize.sm, props.fontScale), lineHeight: computeScaledFontSize(19, props.fontScale) },
-            }}
-          />
-        </View>
-      </Scroll>
     </View>
   );
 }

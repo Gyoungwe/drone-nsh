@@ -12,7 +12,7 @@ export interface CommentRefChipProps {
   readonly onJumpToComment?: (ref: ArtifactCommentRef) => void;
 }
 
-/** Picks a compact vector icon for an Antigravity-style numbered comment citation chip. */
+/** Picks a compact vector icon for an Antigravity-style numbered comment or quote citation chip. */
 export function commentChipIconName(anchor: ArtifactCommentAnchor): UiIconName {
   return anchor.kind === "image_pin" || anchor.kind === "image_region" || anchor.kind === "image"
     ? "map-pin"
@@ -20,7 +20,7 @@ export function commentChipIconName(anchor: ArtifactCommentAnchor): UiIconName {
 }
 
 /**
- * Formats a concise, path-free tooltip for a numbered citation chip (`#1 · fig.png · body`).
+ * Formats a concise, path-free tooltip for a numbered citation chip (`批注 1 · fig.png：body` or `引用 1 · notes.md · L3：excerpt`).
  * Strictly strips all directory segments so no `/Users/...` or `C:\...` path ever leaks to UI.
  */
 export function formatCommentChipTooltip(
@@ -31,10 +31,18 @@ export function formatCommentChipTooltip(
   const shortName = artifactBasename(ref.relativePath).replace(/^\/+/, "");
   const cleanBody = ref.body.trim().replace(/\s+/g, " ");
   const snippet = cleanBody.length > 48 ? `${cleanBody.slice(0, 47)}…` : cleanBody;
+  const isQuote = ref.id.startsWith("quote-");
+  const prefix = isQuote ? (zh ? `引用 ${index}` : `Quote ${index}`) : (zh ? `批注 ${index}` : `Note ${index}`);
+  const lineTag =
+    isQuote && ref.anchor.startLine != null
+      ? ref.anchor.endLine != null && ref.anchor.endLine !== ref.anchor.startLine
+        ? ` · L${ref.anchor.startLine}–L${ref.anchor.endLine}`
+        : ` · L${ref.anchor.startLine}`
+      : "";
   if (shortName) {
-    return zh ? `批注 ${index} · ${shortName}：${snippet}` : `Note ${index} · ${shortName}: ${snippet}`;
+    return zh ? `${prefix} · ${shortName}${lineTag}：${snippet}` : `${prefix} · ${shortName}${lineTag}: ${snippet}`;
   }
-  return zh ? `批注 ${index}：${snippet}` : `Note ${index}: ${snippet}`;
+  return zh ? `${prefix}${lineTag}：${snippet}` : `${prefix}${lineTag}: ${snippet}`;
 }
 
 /**
