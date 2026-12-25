@@ -1,5 +1,5 @@
 import { Text, View } from "nsh";
-import { HorizonStreamBar, RevealCard, RollingNumber } from "../../motion";
+import { HorizonStreamBar, RevealCard, RollingNumber, TextShimmer } from "../../motion";
 import { Fold, InlineBanner, MetaTag, StatusChip } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { createElapsedTicker, formatHeartbeatDuration } from "./stage-heartbeat";
@@ -70,17 +70,17 @@ export function StageProgressCard(props: StageProgressCardProps) {
           >
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
               <StatusChip tone="working">{ct("conv.stageRunning")}</StatusChip>
-              <Text
-                style={{
+              <TextShimmer
+                active={true}
+                text={props.stage.label}
+                style={{ flex: 1, minWidth: 0 }}
+                textStyle={{
                   numberOfLines: 1,
-                  fontSize: 12,
+                  fontSize: TYPOGRAPHY.fontSize.xs,
                   fontWeight: "500",
                   color: palette().ink,
-                  flex: 1,
                 }}
-              >
-                {props.stage.label}
-              </Text>
+              />
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
               <If when={liveSec() >= 1}>

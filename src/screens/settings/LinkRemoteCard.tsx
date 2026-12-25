@@ -1,7 +1,7 @@
-import { signal, Text, View } from "nsh";
+import { Clipboard, signal, Text, View } from "nsh";
 import type { DroneClient, MobileAccessMode, MobileLinkStatus } from "../../client";
 import { language } from "../../i18n";
-import { InlineBanner, Segmented, StatusChip, Switch, V2Button } from "../../primitives";
+import { CopyActionButton, InlineBanner, LabelTooltip, Segmented, StatusChip, Switch, V2Button } from "../../primitives";
 import { palette, TYPOGRAPHY } from "../../theme";
 import { extractErrorMessage } from "./helpers";
 import { SettingsSectionCard, settingsInsetStyle } from "./SettingsSectionCard";
@@ -162,23 +162,60 @@ export function LinkRemoteCard(props: LinkRemoteCardProps) {
                     {mobile()?.pairingCode || "—"}
                   </Text>
                 </View>
-                <V2Button
-                  testID="settings-mobile-rotate-btn"
-                  variant="secondary"
-                  size="xs"
-                  disabled={mobileBusy()}
-                  onPress={() => void handleRotatePairing()}
-                >
-                  {settingsT("mobileRotateBtn")}
-                </V2Button>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <If when={Boolean(mobile()?.pairingCode)}>
+                    <CopyActionButton
+                      testID="settings-mobile-copy-code-btn"
+                      variant="secondary"
+                      size="xs"
+                      resetKey={mobile()?.pairingCode ?? ""}
+                      label={isZh() ? "复制配对码" : "Copy Code"}
+                      copiedLabel={isZh() ? "已复制" : "Copied"}
+                      accessibilityLabel={isZh() ? "复制配对码" : "Copy pairing code"}
+                      onCopy={async () => {
+                        const code = mobile()?.pairingCode;
+                        if (!code) return false;
+                        const res = await Clipboard.writeText(code);
+                        return res !== "failed";
+                      }}
+                    />
+                  </If>
+                  <V2Button
+                    testID="settings-mobile-rotate-btn"
+                    variant="secondary"
+                    size="xs"
+                    disabled={mobileBusy()}
+                    onPress={() => void handleRotatePairing()}
+                  >
+                    {settingsT("mobileRotateBtn")}
+                  </V2Button>
+                </View>
               </View>
               <If when={Boolean(mobile()?.pairingUrl || mobile()?.gatewayOrigin)}>
-                <Text
-                  testID="settings-mobile-pairing-url"
-                  style={{ fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle }}
-                >
-                  {mobile()?.pairingUrl || mobile()?.gatewayOrigin || ""}
-                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <Text
+                    testID="settings-mobile-pairing-url"
+                    style={{ flex: 1, minWidth: 0, fontSize: 11, fontFamily: "monospace", color: palette().inkSubtle, numberOfLines: 1, textOverflow: "ellipsis" }}
+                  >
+                    {mobile()?.pairingUrl || mobile()?.gatewayOrigin || ""}
+                  </Text>
+                  <CopyActionButton
+                    testID="settings-mobile-copy-url-btn"
+                    variant="ghost"
+                    size="xs"
+                    iconOnly
+                    resetKey={mobile()?.pairingUrl || mobile()?.gatewayOrigin || ""}
+                    accessibilityLabel={isZh() ? "复制配对链接" : "Copy pairing link"}
+                    copiedAccessibilityLabel={isZh() ? "已复制" : "Copied"}
+                    tooltip={<LabelTooltip label={isZh() ? "复制配对链接" : "Copy pairing link"} />}
+                    onCopy={async () => {
+                      const url = mobile()?.pairingUrl || mobile()?.gatewayOrigin;
+                      if (!url) return false;
+                      const res = await Clipboard.writeText(url);
+                      return res !== "failed";
+                    }}
+                  />
+                </View>
               </If>
             </View>
 

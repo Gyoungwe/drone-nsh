@@ -205,7 +205,6 @@ export function useWorkbenchDock(opts: UseWorkbenchDockOptions) {
         title: isZh() ? "已以标签页打开面板" : "Opened panel as a tab",
         description: isZh() ? "当前窗口较窄，自动以同组标签页呈现以防止挤压内容。" : "Window is narrow; opened as a tab to avoid squeezing content.",
         tone: "info",
-        durationMs: 2400,
       });
     }
   };
@@ -308,7 +307,7 @@ export function useWorkbenchDock(opts: UseWorkbenchDockOptions) {
     droneToast.push({
       title: next ? (isZh() ? "已锁定拖拽布局" : "Drag layout locked") : (isZh() ? "已解锁拖拽布局" : "Drag layout unlocked"),
       tone: "info",
-      durationMs: 2200,
+      kind: "confirm",
     });
   };
 
@@ -321,7 +320,7 @@ export function useWorkbenchDock(opts: UseWorkbenchDockOptions) {
     opts.onCloseInspector();
     syncTerminalOpen(false);
     persistCurrentDock(fresh.layout, fresh.locked);
-    droneToast.push({ title: isZh() ? "已重置默认布局" : "Layout reset to default", tone: "success", durationMs: 2400 });
+    droneToast.push({ title: isZh() ? "已重置默认布局" : "Layout reset to default", tone: "success" });
   };
 
   const hideDockTabBar = () => false;

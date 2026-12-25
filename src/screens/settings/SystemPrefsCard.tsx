@@ -46,7 +46,6 @@ export function SystemPrefsCard(props: SystemPrefsCardProps) {
         ? next === "light-glass" ? "已切换至浅色液态玻璃主题" : "已切换至温润亚麻主题"
         : next === "light-glass" ? "Switched to Soft Light Glass" : "Switched to Warm Alabaster",
       tone: "success",
-      durationMs: 2400,
     });
   };
 
@@ -56,7 +55,7 @@ export function SystemPrefsCard(props: SystemPrefsCardProps) {
       title: isZh() ? `全局字号已调整为 ${next}px` : `Global font size set to ${next}px`,
       description: isZh() ? "可使用 ⌘+ / ⌘- / ⌘0 随时实时缩放。" : "Use ⌘+ / ⌘- / ⌘0 anytime to scale live.",
       tone: "info",
-      durationMs: 2400,
+      kind: "confirm",
     });
   };
 
@@ -67,7 +66,7 @@ export function SystemPrefsCard(props: SystemPrefsCardProps) {
         ? next === "full" ? "已开启完整动效" : next === "reduced" ? "已切换为减少动态效果" : "已切换为即时（无动画）"
         : next === "full" ? "Full motion enabled" : next === "reduced" ? "Reduced motion enabled" : "Instant (no animation) enabled",
       tone: "info",
-      durationMs: 2200,
+      kind: "confirm",
     });
   };
 
@@ -211,7 +210,7 @@ export function SystemPrefsCard(props: SystemPrefsCardProps) {
                     ? (isZh() ? "已开启菜单栏托盘保活" : "Menu bar tray keep-alive enabled")
                     : (isZh() ? "已关闭菜单栏托盘保活" : "Menu bar tray keep-alive disabled"),
                   tone: "info",
-                  durationMs: 2200,
+                  kind: "confirm",
                 });
               }}
             />
@@ -241,7 +240,7 @@ export function SystemPrefsCard(props: SystemPrefsCardProps) {
                     ? (isZh() ? `已开启全局快捕（${formatShortcutLabel()}）` : `Quick Capture enabled (${formatShortcutLabel()})`)
                     : (isZh() ? "已关闭全局快捕快捷键" : "Global Quick Capture disabled"),
                   tone: "info",
-                  durationMs: 2200,
+                  kind: "confirm",
                 });
               }}
             />

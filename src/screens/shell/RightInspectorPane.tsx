@@ -2,7 +2,7 @@ import { effect, signal, Text, View, type JSX } from "nsh";
 import { partitionJobsByProject } from "../../app/job-project-scope";
 import type { ComputeHost, ComputeJob, ContextUsageSnapshot, KnowledgeProposal, KnowledgeProposalPreview, MemoryItem, MemoryProposal, ProjectSpace, ResolveKnowledgeProposalOptions, ResolveProposalOptions, SessionSummary, WorkspaceEntry } from "../../client/types";
 import { language } from "../../i18n";
-import { CardFrame, CloseButton, InsetScrollArea, MetaTag, Segmented, StatusChip, V2Button } from "../../primitives";
+import { CardFrame, CloseButton, InsetScrollArea, MetaTag, SlidingTabBar, SlidingTabPanel, StatusChip, V2Button } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import { InspectorComputeTab, type ComputeJobTroubleshootPayload } from "./InspectorComputeTab";
@@ -278,23 +278,24 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
       <If when={!activePreview() && isConversationMode()}>
         <View testID="inspector-conversation-panel" style={{ flex: 1, minHeight: 0 }}>
           <View style={{ paddingHorizontal: 10, paddingTop: 10, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: palette().border }}>
-            <Segmented<InspectorTabId>
+            <SlidingTabBar<InspectorTabId>
               testID="inspector-tabs"
-              label={zh() ? "右栏工作台页签" : "Inspector workbench tabs"}
+              ariaLabel={zh() ? "右栏工作台页签" : "Inspector workbench tabs"}
               size="sm"
               fullWidth
               value={currentTab()}
               onChange={selectTab}
-              options={[
-                { value: "overview", label: shellStr("inspector.tabOverview"), testID: "inspector-tab-overview" },
-                { value: "swarm", label: shellStr("inspector.tabSwarm"), count: swarm.badge().badgeCount, testID: "inspector-tab-swarm" },
-                { value: "links", label: shellStr("inspector.tabLinks"), count: linkCount() > 0 ? linkCount() : undefined, testID: "inspector-tab-links" },
-                { value: "files", label: shellStr("inspector.tabFiles"), testID: "inspector-tab-files" },
-                { value: "compute", label: shellStr("inspector.tabCompute"), count: activeJobsCount() > 0 ? activeJobsCount() : undefined, testID: "inspector-tab-compute" },
+              tabs={[
+                { id: "overview", label: shellStr("inspector.tabOverview"), testID: "inspector-tab-overview" },
+                { id: "swarm", label: shellStr("inspector.tabSwarm"), count: swarm.badge().badgeCount, testID: "inspector-tab-swarm" },
+                { id: "links", label: shellStr("inspector.tabLinks"), count: linkCount() > 0 ? linkCount() : undefined, testID: "inspector-tab-links" },
+                { id: "files", label: shellStr("inspector.tabFiles"), testID: "inspector-tab-files" },
+                { id: "compute", label: shellStr("inspector.tabCompute"), count: activeJobsCount() > 0 ? activeJobsCount() : undefined, testID: "inspector-tab-compute" },
               ]}
             />
           </View>
 
+          <SlidingTabPanel tabKey={currentTab()} style={{ flex: 1, minHeight: 0 }}>
           <If when={currentTab() === "swarm"}>
             <View style={{ flex: 1, minHeight: 0, paddingHorizontal: 10, paddingVertical: 8 }}>
               <InspectorSwarmTab
@@ -377,6 +378,7 @@ export function RightInspectorPane(props: RightInspectorPaneProps) {
               </If>
             </InsetScrollArea>
           </If>
+          </SlidingTabPanel>
         </View>
       </If>
     </View>

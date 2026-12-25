@@ -1,7 +1,7 @@
 import { computed, signal, Text, View } from "nsh";
 import type { ProcessTraceStep } from "../../client";
 import { language } from "../../i18n";
-import { IconSwap } from "../../motion";
+import { IconSwap, TextShimmer } from "../../motion";
 import { LabelTooltip, StatusChip, UiIcon } from "../../primitives";
 import { droneFontSize, palette, TYPOGRAPHY } from "../../theme";
 import {
@@ -260,12 +260,13 @@ export function ProcessHeader(props: ProcessHeaderProps) {
           </View>
 
           <If when={!hasTopMetadata() && Boolean(props.summary)}>
-            <Text
+            <TextShimmer
               testID={`process-summary-${props.messageId}`}
-              style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().inkMuted, numberOfLines: 1, textOverflow: "ellipsis" }}
-            >
-              {props.summary}
-            </Text>
+              active={props.running}
+              text={props.summary}
+              style={{ flex: 1, minWidth: 0 }}
+              textStyle={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().inkMuted, numberOfLines: 1, textOverflow: "ellipsis" }}
+            />
           </If>
 
           <If when={hasTopMetadata()}>
@@ -326,12 +327,13 @@ export function ProcessHeader(props: ProcessHeaderProps) {
             <CountPill count={state().hiddenCount} tooltipLabel={hiddenTooltip()} testID={`process-overflow-pill-${props.messageId}`} />
           </If>
           <If when={Boolean(props.summary)}>
-            <Text
+            <TextShimmer
               testID={`process-summary-${props.messageId}`}
-              style={{ flex: 1, minWidth: 0, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().inkMuted, numberOfLines: 1, textOverflow: "ellipsis" }}
-            >
-              {props.summary}
-            </Text>
+              active={props.running}
+              text={props.summary}
+              style={{ flex: 1, minWidth: 0 }}
+              textStyle={{ fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "500", color: palette().inkMuted, numberOfLines: 1, textOverflow: "ellipsis" }}
+            />
           </If>
         </View>
       </If>

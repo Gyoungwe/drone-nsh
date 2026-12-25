@@ -51,7 +51,6 @@ export function computeArtifactPreviewHeight(windowHeight: number): number {
 export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const isZh = () => language() === "zh";
   const viewMode = signal<"rendered" | "source">("rendered");
-  const copied = signal(false);
   const pdfPage = signal(1);
   const pdfPageCount = signal(0);
   const mdSelection = signal<MarkdownSelectionDraft | null>(null);
@@ -92,7 +91,6 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
     void props.artifact.id;
     void props.artifact.path;
     viewMode.set("rendered");
-    copied.set(false);
     pdfPage.set(1);
     pdfPageCount.set(0);
     mdSelection.set(null);
@@ -180,10 +178,13 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
   const canCopyText = () =>
     !fmt().skipTextRead && !props.artifact.loading && !props.artifact.error && typeof props.artifact.content === "string";
 
-  const handleCopy = () => {
-    void Clipboard.writeText(props.artifact.content ?? "")
-      .then((res) => { if (res === "written") { copied.set(true); setTimeout(() => copied.set(false), 1600); } })
-      .catch(() => {});
+  const handleCopy = async (): Promise<boolean> => {
+    try {
+      const res = await Clipboard.writeText(props.artifact.content ?? "");
+      return res !== "failed";
+    } catch {
+      return false;
+    }
   };
 
   const handleOpenExternal = () => {
@@ -226,7 +227,7 @@ export function ArtifactPreviewSlot(props: ArtifactPreviewSlotProps) {
         isImage={fmt().kind === "image"} dimensions={imageDimensions()}
         siblings={imageNav.siblings()} activeSiblingIndex={imageNav.activeIndex()} onStepSibling={imageNav.step}
         client={effectiveClient()} projectCwd={effectiveCwd()}
-        canCopyText={canCopyText()} copiedText={copied()} onCopyText={handleCopy}
+        canCopyText={canCopyText()} onCopyText={handleCopy}
         supportsSourceToggle={fmt().supportsSourceToggle && isContentReady()} viewMode={viewMode()}
         onToggleViewMode={() => viewMode.set(viewMode() === "rendered" ? "source" : "rendered")}
         onOpenExternal={props.artifact.path ? handleOpenExternal : undefined}

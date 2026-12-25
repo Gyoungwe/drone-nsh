@@ -12,6 +12,8 @@ import {
   EditorialModal,
   InlineBanner,
   Segmented,
+  SlidingTabBar,
+  SlidingTabPanel,
   V2Button,
 } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
@@ -166,15 +168,15 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
           trailing={
             <If when={!unsupported()}>
               <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                <Segmented<UsageStatsRange>
+                <SlidingTabBar<UsageStatsRange>
                   testID="usage-range-segmented"
                   size="sm"
-                  label={isZh() ? "时间范围" : "Time Range"}
+                  ariaLabel={isZh() ? "时间范围" : "Time Range"}
                   value={range()}
-                  options={[
-                    { value: "7d", label: isZh() ? "近 7 天" : "7d", testID: "usage-range-7d" },
-                    { value: "30d", label: isZh() ? "近 30 天" : "30d", testID: "usage-range-30d" },
-                    { value: "all", label: isZh() ? "全部" : "All", testID: "usage-range-all" },
+                  tabs={[
+                    { id: "7d", label: isZh() ? "近 7 天" : "7d", testID: "usage-range-7d" },
+                    { id: "30d", label: isZh() ? "近 30 天" : "30d", testID: "usage-range-30d" },
+                    { id: "all", label: isZh() ? "全部" : "All", testID: "usage-range-all" },
                   ]}
                   onChange={(next) => range.set(next)}
                 />
@@ -288,6 +290,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
       </If>
 
       <If when={!unsupported()}>
+        <SlidingTabPanel tabKey={range()} style={{ gap: 14 }}>
         {/* Row 1: 2x3 KPI + 7d Dual-Axis Bar Chart + 12w Compact Heatmap */}
         <UsageBentoRow1
           report={report()}
@@ -331,6 +334,7 @@ export function UsageStatsSection(props: UsageStatsSectionProps) {
           onOpenProject={props.onOpenProject}
           onOpenExtension={props.onOpenExtension}
         />
+        </SlidingTabPanel>
       </If>
 
       {/* Secondary Confirmation Modal for Reset */}

@@ -235,7 +235,6 @@ export function pushScheduleRunToast(
     title,
     description: safeSummary ?? fallbackDesc,
     tone: event.outcome === "passed" ? "success" : event.outcome === "skipped" ? "info" : "warn",
-    durationMs: 7000,
     action: { label: zh ? "查看周报" : "View Report", onPress: () => onOpenAuditReport(rid) },
   });
 }

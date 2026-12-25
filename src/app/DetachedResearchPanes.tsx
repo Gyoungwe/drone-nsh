@@ -86,14 +86,12 @@ export function DetachedPaperPane(props: {
         title: isZh() ? "批注已同步至主窗口" : "Annotation synced to main window",
         description: rec.title,
         tone: "success",
-        durationMs: 2200,
       });
     } catch {
       if (mounted) {
         droneToast.push({
           title: isZh() ? "批注保存失败，请稍后重试" : "Failed to save annotation",
           tone: "error",
-          durationMs: 2600,
         });
       }
     } finally {
@@ -191,7 +189,6 @@ export function DetachedNotePane(props: {
         title: isZh() ? "笔记已保存并同步" : "Note saved and synced",
         description: notePath,
         tone: "success",
-        durationMs: 2200,
       });
       return true;
     } catch {
@@ -199,7 +196,6 @@ export function DetachedNotePane(props: {
         droneToast.push({
           title: isZh() ? "保存笔记失败，请稍后重试" : "Failed to save note",
           tone: "error",
-          durationMs: 2600,
         });
       }
       return false;

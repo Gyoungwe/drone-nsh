@@ -2,7 +2,7 @@ import { Clipboard, effect, Scroll, signal, Text, View } from "nsh";
 import type { ComputeJob, DroneClient } from "../../client";
 import { language } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
-import { Fold, InlineBanner, MetaTag, StatusChip, type StatusTone, UiIcon, V2Button } from "../../primitives";
+import { CopyActionButton, Fold, InlineBanner, MetaTag, StatusChip, type StatusTone, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { sharedClock, useJobOutput, useSharedClockNow } from "./shared-clock";
 import { opsT } from "./strings";
@@ -70,34 +70,18 @@ function progressLabel(job: ComputeJob): string | null {
   return ratio === undefined ? null : `${Math.round(ratio * 100)}%`;
 }
 
-function useCopyFlash() {
-  const copied = signal(false);
-  let disposed = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  effect(() => () => {
-    disposed = true;
-    if (timer !== undefined) clearTimeout(timer);
-  });
-  const copy = (value: string) => {
-    if (!value) return;
-    void Clipboard.writeText(value)
-      .then(() => {
-        if (disposed) return;
-        copied.set(true);
-        if (timer !== undefined) clearTimeout(timer);
-        timer = setTimeout(() => {
-          if (!disposed) copied.set(false);
-        }, 1800);
-      })
-      .catch(() => {});
-  };
-  return { copied, copy };
+async function copyClipboardText(value: string): Promise<boolean> {
+  if (!value) return false;
+  try {
+    const res = await Clipboard.writeText(value);
+    return res !== "failed";
+  } catch {
+    return false;
+  }
 }
 
 function TaskDetails(props: Props & { expanded: boolean; visible: boolean }) {
   const page = useJobOutput(props, () => props.expanded, () => props.visible);
-  const cmdCopy = useCopyFlash();
-  const outCopy = useCopyFlash();
   const cancelling = signal(false);
   const failed = signal(false);
   let disposed = false;
@@ -164,14 +148,16 @@ function TaskDetails(props: Props & { expanded: boolean; visible: boolean }) {
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <Text style={labelStyle()}>{zh() ? "完整命令" : "Command"}</Text>
           <If when={!!props.job.command}>
-            <V2Button
+            <CopyActionButton
               testID={"ops-job-copy-cmd-" + props.job.id}
               variant="ghost"
               size="xs"
-              onPress={() => cmdCopy.copy(props.job.command ?? "")}
-            >
-              {cmdCopy.copied() ? (zh() ? "已复制" : "Copied") : (zh() ? "复制命令" : "Copy command")}
-            </V2Button>
+              resetKey={props.job.id}
+              label={zh() ? "复制命令" : "Copy command"}
+              copiedLabel={zh() ? "已复制" : "Copied"}
+              accessibilityLabel={zh() ? "复制命令" : "Copy command"}
+              onCopy={() => copyClipboardText(props.job.command ?? "")}
+            />
           </If>
         </View>
         <View style={wellStyle()}>
@@ -199,14 +185,16 @@ function TaskDetails(props: Props & { expanded: boolean; visible: boolean }) {
               </V2Button>
             </If>
             <If when={!!page.text()}>
-              <V2Button
+              <CopyActionButton
                 testID={"ops-job-copy-out-" + props.job.id}
                 variant="ghost"
                 size="xs"
-                onPress={() => outCopy.copy(page.text())}
-              >
-                {outCopy.copied() ? (zh() ? "已复制" : "Copied") : (zh() ? "复制输出" : "Copy output")}
-              </V2Button>
+                resetKey={props.job.id}
+                label={zh() ? "复制输出" : "Copy output"}
+                copiedLabel={zh() ? "已复制" : "Copied"}
+                accessibilityLabel={zh() ? "复制输出" : "Copy output"}
+                onCopy={() => copyClipboardText(page.text())}
+              />
             </If>
           </View>
         </View>

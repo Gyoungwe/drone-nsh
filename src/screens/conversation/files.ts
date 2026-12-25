@@ -42,7 +42,6 @@ function notifySystemOpenFailure(reason: string): void {
     title: zh ? "无法用系统应用打开" : "Unable to open in system app",
     description: reason,
     tone: "error",
-    durationMs: 3600,
   });
 }
 

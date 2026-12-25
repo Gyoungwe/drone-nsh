@@ -9,7 +9,7 @@ import type { CalendarItem } from "../../client/protocol.generated";
 import { listCalendarItems } from "../../client/calendar-client";
 import { language } from "../../i18n";
 import { actionError } from "../../i18n/feedback";
-import { InlineBanner, SCROLL_AREA_BAR, ScrollArea, type UnderlineTabItem, UnderlineTabs } from "../../primitives";
+import { InlineBanner, SCROLL_AREA_BAR, ScrollArea, SlidingTabBar, SlidingTabPanel, type SlidingTabItem } from "../../primitives";
 import { palette, type InsectId } from "../../theme";
 import { MemoryGroomModal } from "../knowledge/MemoryGroomModal";
 import { BotSquadronTab } from "./BotSquadronTab";
@@ -199,7 +199,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
   const activeJobCount = () =>
     jobs().filter((j) => j.state === "running" || j.state === "queued").length;
 
-  const tabs = (): UnderlineTabItem<SquadronTabId>[] => [
+  const tabs = (): SlidingTabItem<SquadronTabId>[] => [
     { id: "bots", label: opsT("tabBots"), count: bots().length },
     { id: "research-plan", label: opsT("tabResearchPlan") },
     { id: "schedules", label: opsT("tabSchedules"), count: schedules().length },
@@ -279,7 +279,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
       style={pageStyle()}
     >
       <View style={{ flex: 1, minHeight: 0, gap: PAGE.gap }}>
-        <UnderlineTabs
+        <SlidingTabBar
           testID="squadron-screen-tabs"
           ariaLabel={opsT("tabsAria")}
           tabs={tabs()}
@@ -297,6 +297,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
           </InlineBanner>
         </If>
 
+        <SlidingTabPanel tabKey={currentTab()} style={{ flex: 1, minHeight: 0 }}>
         <If when={currentTab() === "research-plan"}>
           <ResearchPlanPanel
             testID="squadron-research-plan-panel"
@@ -369,6 +370,7 @@ export function SquadronScheduleScreen(props: SquadronScheduleScreenProps) {
             </If>
           </ScrollArea>
         </If>
+        </SlidingTabPanel>
       </View>
 
       <RsiAuditReportModal

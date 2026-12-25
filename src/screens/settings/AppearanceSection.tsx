@@ -32,7 +32,6 @@ export function AppearanceSection(props: AppearanceSectionProps) {
       droneToast.push({
         title: isZh() ? "设置已保存" : "Settings saved",
         tone: "success",
-        durationMs: 2000,
       });
     }).catch((err) => {
       props.onAutoCompactChange(prev);
@@ -48,7 +47,6 @@ export function AppearanceSection(props: AppearanceSectionProps) {
       droneToast.push({
         title: next === "zh" ? "界面语言已切换为简体中文" : "Language switched to English",
         tone: "success",
-        durationMs: 2200,
       });
     }).catch((err) => {
       setLanguage(prev);
@@ -64,7 +62,6 @@ export function AppearanceSection(props: AppearanceSectionProps) {
       droneToast.push({
         title: isZh() ? "权限档位已保存" : "Permission tier saved",
         tone: "success",
-        durationMs: 2000,
       });
     }).catch((err) => {
       props.onPermissionModeChange(prev);

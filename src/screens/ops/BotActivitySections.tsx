@@ -61,6 +61,25 @@ function mapRunStatus(status: BotRunRecord["status"]): { tone: StatusTone; label
   }
 }
 
+export function mapHandoffStatusChip(
+  status: string | undefined,
+  zh: boolean,
+): { readonly tone: StatusTone; readonly label: string } | null {
+  const raw = (status ?? "").trim();
+  if (!raw) return null;
+  const lower = raw.toLowerCase();
+  if (lower === "pass" || lower === "passed" || lower === "ok" || lower === "completed" || lower === "done") {
+    return { tone: "ok", label: zh ? "通过" : "Pass" };
+  }
+  if (lower === "issue" || lower === "warn" || lower === "warning" || lower === "blocked" || lower === "pending") {
+    return { tone: "warn", label: zh ? "待处理" : "Issue" };
+  }
+  if (lower === "fail" || lower === "failed" || lower === "error") {
+    return { tone: "err", label: zh ? "失败" : "Failed" };
+  }
+  return { tone: "idle", label: raw };
+}
+
 function resolvePeer(ho: BotHandoffRecord): { name: string; color?: { fill: string; stroke: string } } {
   const zh = language() === "zh";
   const rawId = ho.peerBotId ?? ho.toBotId;
@@ -320,8 +339,15 @@ export function BotActivitySections(props: {
                       }
                       trailing={
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                          <If when={Boolean(ho().status)}>
-                            <MetaTag>{ho().status ?? ""}</MetaTag>
+                          <If when={mapHandoffStatusChip(ho().status, zh()) !== null}>
+                            {() => {
+                              const chip = mapHandoffStatusChip(ho().status, zh())!;
+                              return (
+                                <StatusChip testID={`ops-bot-handoff-status-${ho().id}`} tone={chip.tone}>
+                                  {chip.label}
+                                </StatusChip>
+                              );
+                            }}
                           </If>
                           <If when={Boolean(timeText())}>
                             <Text

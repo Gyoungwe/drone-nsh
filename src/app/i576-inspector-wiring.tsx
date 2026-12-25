@@ -88,7 +88,6 @@ export function renderWiredArtifactPreviewSlot(opts: {
       title: isZh() ? "已保存文件" : "File saved",
       description: artifact.title,
       tone: "success",
-      durationMs: 2000,
     });
   };
 

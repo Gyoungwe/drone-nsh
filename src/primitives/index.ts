@@ -5,6 +5,11 @@ export {
   type CloseButtonProps,
 } from "./CloseButton";
 export {
+  COPY_FEEDBACK_MS,
+  CopyActionButton,
+  type CopyActionButtonProps,
+} from "./CopyActionButton";
+export {
   Checkbox,
   Select,
   Switch,
@@ -64,6 +69,13 @@ export {
   type UnderlineTabItem,
   type UnderlineTabsProps,
 } from "./Navigation";
+export {
+  SlidingTabBar,
+  SlidingTabPanel,
+  type SlidingTabBarProps,
+  type SlidingTabItem,
+  type SlidingTabPanelProps,
+} from "./SlidingTabBar";
 export {
   LabelTooltip,
   ContextMenu,

@@ -22,21 +22,21 @@ test("Fold renders 22x22 ExpandToggleBadge with vector chevron-right/down and ze
   expect(caretLayout!.height).toBe(22);
 
   // Repo groups start folded (#544 round 12): chevron-right vector icon, zero legacy triangle text
-  expect(app.shows("id:ui-icon-chevron-right")).toBe(true);
-  expect(app.shows("id:ui-icon-chevron-down")).toBe(false);
+  expect(app.shows(`${caretId} >> id:ui-icon-chevron-right`)).toBe(true);
+  expect(app.shows(`${caretId} >> id:ui-icon-chevron-down`)).toBe(false);
   const texts = app.texts();
   expect(texts).not.toContain("▸");
   expect(texts).not.toContain("▾");
 
   // Expand repo fold -> switches to chevron-down vector icon
   await app.press(triggerId);
-  await app.waitFor("id:ui-icon-chevron-down");
-  expect(app.shows("id:ui-icon-chevron-down")).toBe(true);
-  expect(app.shows("id:ui-icon-chevron-right")).toBe(false);
+  await app.waitFor(`${caretId} >> id:ui-icon-chevron-down`);
+  expect(app.shows(`${caretId} >> id:ui-icon-chevron-down`)).toBe(true);
+  expect(app.shows(`${caretId} >> id:ui-icon-chevron-right`)).toBe(false);
 
   // Collapse again -> back to chevron-right
   await app.press(triggerId);
-  await app.waitFor("id:ui-icon-chevron-right");
-  expect(app.shows("id:ui-icon-chevron-right")).toBe(true);
-  expect(app.shows("id:ui-icon-chevron-down")).toBe(false);
+  await app.waitFor(`${caretId} >> id:ui-icon-chevron-right`);
+  expect(app.shows(`${caretId} >> id:ui-icon-chevron-right`)).toBe(true);
+  expect(app.shows(`${caretId} >> id:ui-icon-chevron-down`)).toBe(false);
 });
