@@ -74,8 +74,10 @@ describe("PM-474 recall degradation decoding & sanitization", () => {
     });
     expect(truncatedProxy?.embeddingUnavailableReason).toBeUndefined();
 
-    expect(sanitizeRecallUnavailableReason("nshHost rrfScore nodejsRuntime", true)).toBeUndefined();
+    expect(sanitizeRecallUnavailableReason("nshHost rrfScore nodejsRuntime workerThreads", true)).toBeUndefined();
     expect(sanitizeRecallUnavailableReason("Cannot read /Users/alice/Application Support/a.bin", true)).toBeUndefined();
+    expect(sanitizeRecallUnavailableReason("Proxy error socks5://proxySecretToken@10.0.0.1:1080", true)).toBeUndefined();
+    expect(sanitizeRecallUnavailableReason("Cannot open \\\\?\\UNC\\fileserver\\SecretShare\\a.bin", true)).toBeUndefined();
     expect(sanitizeRecallUnavailableReason("\x1b[31;1", true)).toBeUndefined();
 
     // CF-3: 120 KB ReDoS input completes in < 50 ms

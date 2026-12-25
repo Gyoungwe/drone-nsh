@@ -143,7 +143,7 @@ export function nextMonotonicProgressPct(raw: unknown, prev: number): number {
 }
 
 export const FORBIDDEN_UI_JARGON_RE =
-  /(?:nshm|stdio|onnx|worker_thread|sqlite|fastbrain|__local__|nodejs)/i;
+  /(?:nshm|stdio|onnx|worker[-_]?thread|sqlite|fastbrain|__local__|nodejs)/i;
 const FORBIDDEN_CAMEL_JARGON_RE =
   /(?:(?<![A-Za-z])(?:nsh|NSH|Nsh|node|Node|NODE|rrf|RRF|Rrf)(?![a-z])|(?<=[a-z])(?:Nsh|NSH|Node|NODE|Rrf|RRF)(?![a-z]))/;
 
@@ -152,9 +152,9 @@ export function containsForbiddenUiJargon(text: string): boolean {
 }
 
 const EXTRA_SECRET_RE =
-  /(?:\b(?:Bearer\s+\S+|Basic\s+[A-Za-z0-9+/=]{6,})\b|\b(?:x-api-key|x-auth-token|api[-_]?key|access[-_]?token|auth[-_]?token|secret[-_]?key|password|passwd)\s*[:=]\s*\S+|(?<![A-Za-z0-9_])(?:hf_[A-Za-z0-9_-]{6,}|sk-[A-Za-z0-9_-]{6,}|gh[pousr]_[A-Za-z0-9_-]{6,}|github_pat_[A-Za-z0-9_-]{8,}|xox[baprs]-[A-Za-z0-9_-]{6,})|[A-Za-z][A-Za-z0-9+.-]{1,15}:\/\/[^\s/@]{0,128}:[^\s/@]{1,128}@|[?&](?:token|key|api_key|apikey|secret|password|auth|sig|signature)=[^&\s]+)/i;
+  /(?:\b(?:Bearer\s+\S+|Basic\s+[A-Za-z0-9+/=]{6,})\b|\b(?:x-api-key|x-auth-token|api[-_]?key|access[-_]?token|auth[-_]?token|secret[-_]?key|password|passwd)\s*[:=]\s*\S+|(?<![A-Za-z0-9_])(?:hf_[A-Za-z0-9_-]{6,}|sk-[A-Za-z0-9_-]{6,}|gh[pousr]_[A-Za-z0-9_-]{6,}|github_pat_[A-Za-z0-9_-]{8,}|xox[baprs]-[A-Za-z0-9_-]{6,})|[A-Za-z][A-Za-z0-9+.-]{1,15}:\/\/[^\s/@]{1,256}@|[?&](?:token|key|api_key|apikey|secret|password|auth|sig|signature)=[^&\s]+)/i;
 const SENSITIVE_PATH_RE =
-  /(?:file:\/|(?:^|[\s'"`(:=,;[{])(?:~[\\/]|(?:\.\.?[\\/])|[A-Za-z]:[\\/]|\\\\[A-Za-z0-9._-]+\\)|(?:^|[^A-Za-z0-9_])\/(?:Users|home|private|tmp|var|opt|etc|Applications|Volumes|Library|System|usr|root|mnt|srv|proc|run)(?:\/|$))/i;
+  /(?:file:\/|(?:^|[\s'"`(:=,;[{])(?:~[\\/]|(?:\.\.?[\\/])|[A-Za-z]:[\\/]|\\\\[A-Za-z0-9._?-]+\\)|(?:^|[^A-Za-z0-9_])\/(?:Users|home|private|tmp|var|opt|etc|Applications|Volumes|Library|System|usr|root|mnt|srv|proc|run)(?:\/|$))/i;
 const STACK_LINE_RE =
   /^\s*(?:at\s+\S|caused\s+by:|traceback\b|goroutine\s+\d|[A-Za-z0-9_$.<>]*@(?:\[native code\]|[^\s@]{1,200}:\d+(?::\d+)?)\s*$)/i;
 const PY_FILE_LINE_RE = /^\s*file\s+"[^"\r\n]{1,260}",\s*line\s+\d+/i;

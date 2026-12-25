@@ -124,11 +124,11 @@ describe("LocalEmbedCard pure model & zero-jargon guards", () => {
       "Invalid key sk-secret12345",
       "Invalid token ghp_secret123456",
       "Proxy error socks5://alice:SuperSecret@10.0.0.1:1080",
-      "nshHost bridge closed unexpectedly",
-      "nshmWorker exited with code 1",
-      "rrfScore computation failed",
-      "nodejsRuntime out of memory",
-      "onnxRuntime sqliteDb piFastbrain failed",
+      "Connect failed wss://secretUserToken@internal.host/ws",
+      "Cannot open \\\\?\\C:\\Users\\Alice\\secret\\model.bin",
+      "Cannot open \\\\?\\UNC\\fileserver\\SecretShare\\a.bin",
+      "Cannot open \\\\.\\pipe\\local-embed",
+      "nshHost nshmWorker rrfScore nodejsRuntime onnxRuntime sqliteDb piFastbrain workerThreads",
     ]) {
       expect(sanitizeLocalEmbedReason(bad, "fallbackInstallError", "zh")).toBe(fallback);
     }
