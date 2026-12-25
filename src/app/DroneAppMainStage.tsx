@@ -12,6 +12,7 @@ import { HomeScreen } from "../screens/home";
 import { KnowledgeScreen } from "../screens/knowledge";
 import type { NoteContext } from "../screens/knowledge/notes";
 import { LiteratureScreen } from "../screens/literature";
+import { SlideStudioScreen } from "../screens/slides";
 import { SquadronScheduleScreen } from "../screens/ops";
 import { ProjectsScreen } from "../screens/projects";
 import { ExtensionsSettingsScreen, ResourceLibraryScreen, resourceLibraryTab, resourceTabForSettingsTab } from "../screens/settings";
@@ -291,6 +292,26 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           onAskDroneAboutPaper={linkage.handleAskDroneAboutPaper}
           onOpenInKnowledge={props.onOpenNoteInKnowledge}
           onNotify={linkage.handleLiteratureNotify}
+        />
+      </KeepAliveSlot>
+
+      <KeepAliveSlot testID="keepalive-slides" active={app.route() === "slides"}>
+        <SlideStudioScreen
+          testID="screen-slides"
+          active={app.route() === "slides"}
+          stageWidth={props.stageWidth}
+          client={app.client()}
+          projects={app.projects()}
+          sessions={app.sessions()}
+          activeProject={app.activeProject()}
+          activeSessionId={app.activeSessionId()}
+          models={app.models()}
+          selectedModelId={app.selectedModelId()}
+          onSelectModel={app.selectModel}
+          selectedBot={app.activeBot()}
+          onSelectBot={(botId) => app.activeBot.set(botId)}
+          onOpenAttachment={(att) => app.openAttachmentPreview(att, app.activeSessionId())}
+          onOpenSlidesRoute={() => app.setRoute("slides")}
         />
       </KeepAliveSlot>
 

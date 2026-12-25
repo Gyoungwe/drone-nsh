@@ -8,6 +8,7 @@ export const enDict: Record<I18nKey, string> = {
   "nav.conversation": "Conversation",
   "nav.knowledge": "Knowledge & Memory",
   "nav.literature": "Literature",
+  "nav.slides": "Slides",
   "nav.squadron": "Assistant team",
   "nav.ops": "Assistant team",
   "nav.settings": "Settings",

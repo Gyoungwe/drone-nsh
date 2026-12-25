@@ -240,10 +240,17 @@ export function sanitizeHtmlPreviewFragment(raw: string): string {
 const PREVIEW_CSP_META =
   '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; base-uri \'none\'; form-action \'none\'">';
 
-export function buildSandboxedHtmlPreview(rawContent: string, isSvg = false): string {
+export function buildSandboxedHtmlPreview(
+  rawContent: string,
+  isSvg = false,
+  options?: { readonly fitCanvas?: boolean },
+): string {
   const safe = sanitizeHtmlPreviewFragment(rawContent);
   if (isSvg) {
-    return `<!doctype html><html><head>${PREVIEW_CSP_META}<meta charset="utf-8"><style>html,body{margin:0;padding:12px;background:#ffffff;display:flex;justify-content:center;align-items:flex-start;box-sizing:border-box;}svg{max-width:100%;height:auto;}</style></head><body>${safe}</body></html>`;
+    const svgCss = options?.fitCanvas
+      ? "html,body{margin:0;padding:0;width:100%;height:100%;background:#ffffff;display:flex;justify-content:center;align-items:center;overflow:hidden;box-sizing:border-box;}svg{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;display:block;}"
+      : "html,body{margin:0;padding:12px;background:#ffffff;display:flex;justify-content:center;align-items:flex-start;box-sizing:border-box;}svg{max-width:100%;height:auto;}";
+    return `<!doctype html><html><head>${PREVIEW_CSP_META}<meta charset="utf-8"><style>${svgCss}</style></head><body>${safe}</body></html>`;
   }
   const safeStyles: string[] = [];
   const withoutStyles = safe.replace(/<style>([\s\S]*?)<\/style>/gi, (block) => {

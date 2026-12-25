@@ -55,6 +55,15 @@ export {
   type LocalEmbedActionOptions,
   type LocalEmbedModelId,
 } from "./local-embed-client";
+export {
+  createSlidesRpcApi,
+  isSlideDeckUpdatedEvent,
+  isSlideRuntimeProgressEvent,
+  sanitizeSlideError,
+  subscribeSlideDeckUpdated,
+  subscribeSlideRuntimeProgress,
+  type DroneSlidesClient,
+} from "./slides-client";
 export type * from "./types";
 export type * from "./types-wave-c3";
 export { isMethodMissingError } from "./resource-truth-utils";

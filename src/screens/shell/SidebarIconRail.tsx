@@ -1,12 +1,12 @@
 import { View } from "nsh";
 import { TitleBar } from "nsh/base";
 import type { SessionSummary } from "../../client/types";
-import { t, type I18nKey } from "../../i18n";
+import { t } from "../../i18n";
 import { BreathingPulse, SlidingIndicator } from "../../motion";
-import { PressableRow, UiIcon, type UiIconName } from "../../primitives";
+import { PressableRow, UiIcon } from "../../primitives";
 import { palette } from "../../theme";
 import { computeRailIndicatorY, RAIL_BUTTON_GAP, RAIL_BUTTON_SIZE, RAIL_INDICATOR_HEIGHT } from "./ShellMotion";
-import type { ShellRoute } from "./SidebarPane";
+import { NAV_ROUTES, type ShellRoute } from "./nav-routes";
 import { SidebarSettingsButton } from "./SidebarSettingsButton";
 
 export interface SidebarIconRailProps {
@@ -23,15 +23,6 @@ export interface SidebarIconRailProps {
   readonly titleBarSpacer?: boolean;
   readonly testID?: string;
 }
-
-const RAIL_ROUTES: readonly { id: Exclude<ShellRoute, "conversation" | "settings">; i18nKey: I18nKey; icon: UiIconName }[] = [
-  { id: "home", i18nKey: "nav.home", icon: "home" },
-  { id: "projects", i18nKey: "nav.projects", icon: "folder" },
-  { id: "knowledge", i18nKey: "nav.knowledge", icon: "layers" },
-  { id: "literature", i18nKey: "nav.literature", icon: "book-open" },
-  { id: "squadron", i18nKey: "nav.squadron", icon: "bot" },
-  { id: "resources", i18nKey: "nav.resources", icon: "package" },
-];
 
 /**
  * Desktop 52px collapsed icon rail rendered inside the same 14px rounded floating panel card
@@ -120,7 +111,7 @@ export function SidebarIconRail(props: SidebarIconRailProps) {
             color={palette().primary}
           />
         </If>
-        <Each of={RAIL_ROUTES} key={(r) => r.id}>
+        <Each of={NAV_ROUTES} key={(r) => r.id}>
           {(item) => {
             const isSelected = () => props.route === item().id;
             return (

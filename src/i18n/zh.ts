@@ -6,6 +6,7 @@ export const zhDict = {
   "nav.conversation": "对话",
   "nav.knowledge": "知识与记忆",
   "nav.literature": "文献",
+  "nav.slides": "演示",
   "nav.squadron": "编队与日程",
   "nav.ops": "编队与日程",
   "nav.settings": "设置",

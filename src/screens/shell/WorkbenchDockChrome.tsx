@@ -243,6 +243,7 @@ export function WorkbenchDockChrome(props: WorkbenchDockChromeProps) {
       showInspectorToggle={Boolean(props.showInspectorToggle)}
       inspectorOpen={Boolean(props.inspectorOpen)}
       onToggleInspector={props.onToggleInspector}
+      route={props.route}
     />
   );
 

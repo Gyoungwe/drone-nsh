@@ -166,14 +166,15 @@ export const ROUTE_TITLES: Record<ShellRoute, I18nKey> = {
   conversation: "nav.conversation",
   knowledge: "nav.knowledge",
   literature: "nav.literature",
+  slides: "nav.slides",
   squadron: "nav.squadron",
   resources: "nav.resources",
   settings: "nav.settings",
 };
 
-/** Settings and 资源库: pages whose right rail only opens for a custom preview (e.g. a skill). */
+/** Settings, 资源库 and 演示工作室: pages whose right rail only opens for a custom preview. */
 export function isShelfRoute(route: ShellRoute): boolean {
-  return route === "settings" || route === "resources";
+  return route === "settings" || route === "resources" || route === "slides";
 }
 
 export function resolveRailTestID(route: ShellRoute): string {

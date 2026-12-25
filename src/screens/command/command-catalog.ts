@@ -13,6 +13,7 @@ export type ScreenId =
   | "conversation"
   | "knowledge"
   | "literature"
+  | "slides"
   | "squadron"
   | "resources"
   | "settings";

@@ -16,6 +16,8 @@ import { createCalendarRpcApi } from "./calendar-client";
 import { createCommentsRpcApi, createMemoryRpcApi } from "./rust-pipe-comments";
 import { createRsiRpcApi, createScheduleTemplatesRpcApi } from "./rust-pipe-rsi";
 import { createLocalEmbedSettingsRpcApi } from "./local-embed-client";
+import { createSlidesRpcApi } from "./slides-client";
+import { createExtensionsRpcApi, createStatusBarRpcApi, createUpdatesRpcApi } from "./updates-client";
 import { trimArgs as t } from "./resource-truth-utils";
 import type { DroneClient, DroneEvent, PipeTransport, RustPipeDriverConfig } from "./types";
 
@@ -372,26 +374,10 @@ export class RustPipeDriver implements DroneClient {
   readonly memory = createMemoryRpcApi((method, args) => this.invoke(method, args));
   readonly comments = createCommentsRpcApi((method, args) => this.invoke(method, args));
 
-  readonly extensions: NonNullable<DroneClient["extensions"]> = {
-    listBuiltin: (...args) => this.invoke("extensions.listBuiltin", args),
-    listLocal: (...args) => this.invoke("extensions.listLocal", args),
-    addLocal: (...args) => this.invoke("extensions.addLocal", args),
-    removeLocal: (...args) => this.invoke("extensions.removeLocal", args),
-  };
-
-  readonly statusBar: NonNullable<DroneClient["statusBar"]> = {
-    listItems: (...args) => this.invoke("statusBar.listItems", args),
-    quota: (force) => this.invoke("statusBar.quota", force !== undefined ? [force] : []),
-  };
-
-  readonly updates: NonNullable<DroneClient["updates"]> = {
-    status: () => this.invoke("updates.status", []),
-    check: () => this.invoke("updates.check", []),
-    applyHotUpdate: () => this.invoke("updates.applyHotUpdate", []),
-    upgradeHomebrew: () => this.invoke("updates.upgradeHomebrew", []),
-    setUpdateChannel: (channel) => this.invoke("updates.setChannel", [channel]),
-    restartApp: () => this.invoke("updates.restartApp", []),
-  };
+  readonly extensions = createExtensionsRpcApi((method, args) => this.invoke(method, args));
+  readonly statusBar = createStatusBarRpcApi((method, args) => this.invoke(method, args));
+  readonly updates = createUpdatesRpcApi((method, args) => this.invoke(method, args));
+  readonly slides = createSlidesRpcApi((method, args) => this.invoke(method, args));
 
   readonly harnessConfig = createHarnessConfigRpcApi((method, args) => this.invoke(method, args));
   readonly researchPlans = createResearchPlanRpcApi((method, args) => this.invoke(method, args));

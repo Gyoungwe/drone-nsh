@@ -1,9 +1,9 @@
 import { signal, Text, View } from "nsh";
 import { Button, Input, TitleBar } from "nsh/base";
 import type { ProjectSpace, SessionSummary } from "../../client/types";
-import { language, t, type I18nKey } from "../../i18n";
+import { language, t } from "../../i18n";
 import { SlidingIndicator } from "../../motion";
-import { fieldStyle, ScrollArea, UiIcon, V2Button, type UiIconName } from "../../primitives";
+import { fieldStyle, ScrollArea, UiIcon, V2Button } from "../../primitives";
 import { palette, RADIUS, surfaceProps, TYPOGRAPHY } from "../../theme";
 import { PAGE } from "../../theme/page";
 import {
@@ -23,17 +23,10 @@ import { buildSidebarProjectMenuGroups, revealProjectDirectory, SidebarProjectLi
 import { SidebarSettingsButton } from "./SidebarSettingsButton";
 import { SidebarToggleButton } from "./sidebar-toggle-button";
 import { shellStr } from "./strings";
+import { COMPACT_NAV_ROUTES, NAV_ROUTES, type ShellRoute } from "./nav-routes";
 import { workbenchWindowRegistry } from "./workbench-window-registry";
 
-export type ShellRoute =
-  | "home"
-  | "projects"
-  | "conversation"
-  | "knowledge"
-  | "literature"
-  | "squadron"
-  | "resources"
-  | "settings";
+export type { ShellRoute };
 
 export interface SidebarPaneProps {
   /** Active top-level route. */
@@ -83,22 +76,7 @@ export interface SidebarPaneProps {
   testID?: string;
 }
 
-const NAV_ROUTES: readonly { id: Exclude<ShellRoute, "conversation" | "settings">; i18nKey: I18nKey; icon: UiIconName }[] = [
-  { id: "home", i18nKey: "nav.home", icon: "home" },
-  { id: "projects", i18nKey: "nav.projects", icon: "folder" },
-  { id: "knowledge", i18nKey: "nav.knowledge", icon: "layers" },
-  { id: "literature", i18nKey: "nav.literature", icon: "book-open" },
-  { id: "squadron", i18nKey: "nav.squadron", icon: "bot" },
-  { id: "resources", i18nKey: "nav.resources", icon: "package" },
-];
-
-/** Compact/mobile drawer includes System Settings because the desktop StatusBar is hidden in compact mode. */
-const COMPACT_NAV_ROUTES: readonly { id: Exclude<ShellRoute, "conversation">; i18nKey: I18nKey; icon: UiIconName }[] = [
-  ...NAV_ROUTES,
-  { id: "settings", i18nKey: "nav.settings", icon: "settings" },
-];
-
-const NAV_ROW_HEIGHT = 32;
+const NAV_ROW_HEIGHT = 29;
 
 /**
  * Quiet Paper Light left sidebar rail (`248pt` desktop width, `1px` right hairline).
@@ -283,15 +261,15 @@ export function SidebarPane(props: SidebarPaneProps) {
           <If when={props.inSheet}>{searchButton()}</If>
         </View>
 
-        <View testID="sidebar-nav-routes" style={{ position: "relative", gap: 2 }}>
+        <View testID="sidebar-nav-routes" style={{ position: "relative", gap: 1 }}>
           <If when={activeNavIndex() >= 0}>
             <SlidingIndicator
               testID="sidebar-nav-indicator"
               variant="bar"
               x={0}
-              y={activeNavIndex() * (NAV_ROW_HEIGHT + 2) + 7}
+              y={activeNavIndex() * (NAV_ROW_HEIGHT + 1) + 6}
               width={2.5}
-              height={18}
+              height={17}
               color={palette().ink}
             />
           </If>
