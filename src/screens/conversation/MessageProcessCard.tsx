@@ -1,11 +1,12 @@
 import { computed, Text, View } from "nsh";
-import type { DroneClient, ProcessTraceStep } from "../../client";
+import type { ContextRecallSummary, DroneClient, ProcessTraceStep } from "../../client";
 import { language } from "../../i18n";
 import { HorizonStreamBar } from "../../motion";
 import { Fold, MetaTag } from "../../primitives";
 import { formatDurationCompact } from "../../text";
 import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
 import { createProcessHeaderLayout, headerBadges, ProcessHeader } from "./ProcessHeader";
+import { RecallDegradationNotice, resolveRecallDegradation } from "./RecallDegradation";
 import { BadgeStrip, domainDisplayName, routeName } from "./RouteBadges";
 import { sourceLabel, Sources } from "./Sources";
 import {
@@ -173,6 +174,7 @@ export interface MessageProcessCardProps {
   readonly composing: boolean;
   readonly open: boolean;
   readonly onToggle: (nextOpen: boolean) => void;
+  readonly contextRecall?: ContextRecallSummary;
 }
 
 export function MessageProcessCard(props: MessageProcessCardProps) {
@@ -196,6 +198,9 @@ export function MessageProcessCard(props: MessageProcessCardProps) {
     const route = routeName(props.bot, props.childBot, language() === "zh");
     return [route, summary()].filter(Boolean).join(" · ");
   });
+  const recallDegradation = computed(() =>
+    resolveRecallDegradation(props.steps, props.contextRecall, language() === "zh"),
+  );
   return (
     <View
       testID={`msg-process-bar-${props.messageId}`}
@@ -230,12 +235,19 @@ export function MessageProcessCard(props: MessageProcessCardProps) {
             summary={summary()}
             items={items()}
             layout={headerLayout}
+            degradedToLexical={recallDegradation().degradedToLexical}
           />
         }
         open={props.open}
         onToggle={props.onToggle}
       >
         <View testID={`msg-process-steps-${props.messageId}`} style={{ gap: 6, paddingBottom: 4 }}>
+          <If when={recallDegradation().degradedToLexical}>
+            <RecallDegradationNotice
+              messageId={props.messageId}
+              reason={recallDegradation().reason}
+            />
+          </If>
           <If when={showFullBadges() && items().length > 0}>
             <BadgeStrip items={items()} testID={`process-all-badges-${props.messageId}`} />
           </If>

@@ -1,0 +1,198 @@
+import { describe, expect, open, test } from "nsh/test";
+import {
+  canUnloadLocalEmbed,
+  FORBIDDEN_UI_JARGON_RE,
+  LOCAL_EMBED_MODELS,
+  localEmbedT,
+  resolveLocalEmbedState,
+  sanitizeLocalEmbedReason,
+} from "./local-embed-model";
+
+const HARNESS = "../../../tests/harnesses/screens/settings/__local_embed_card_harness__.tsx";
+
+const FORBIDDEN_TOKENS = [
+  "nsh",
+  "nshm",
+  "stdio",
+  "node",
+  "onnx",
+  "worker_threads",
+  "sqlite",
+  "pi-fastbrain",
+  "__local__",
+  "rrf",
+];
+
+function assertZeroJargon(text: string) {
+  expect(FORBIDDEN_UI_JARGON_RE.test(text)).toBe(false);
+  for (const token of FORBIDDEN_TOKENS) {
+    const re = new RegExp(`\\b${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+    expect(re.test(text)).toBe(false);
+  }
+}
+
+describe("LocalEmbedCard pure model & zero-jargon guards", () => {
+  test("all zh/en copy and model labels contain zero internal framework jargon", () => {
+    for (const model of LOCAL_EMBED_MODELS) {
+      assertZeroJargon(model.labelZh);
+      assertZeroJargon(model.labelEn);
+    }
+    for (const lang of ["zh", "en"] as const) {
+      for (const key of [
+        "title",
+        "subtitle",
+        "loading",
+        "badgeNotInstalled",
+        "badgeInstalling",
+        "badgeReadyIdle",
+        "badgeRunning",
+        "badgeError",
+        "modelSelectLabel",
+        "installBtn",
+        "installingBtn",
+        "retryBtn",
+        "checkUpdateBtn",
+        "checkingUpdateBtn",
+        "unloadBtn",
+        "unloadingBtn",
+        "downloadingStage",
+        "unloadedNotice",
+        "updatedNotice",
+        "installedNotice",
+        "fallbackInstallError",
+        "fallbackUpdateError",
+        "fallbackUnloadError",
+        "fallbackStatusError",
+      ] as const) {
+        assertZeroJargon(localEmbedT(key, lang));
+      }
+    }
+  });
+
+  test("sanitizeLocalEmbedReason strips paths, ANSI, stacks and internal jargon", () => {
+    const out1 = sanitizeLocalEmbedReason(
+      new Error("\x1b[31mONNX worker_threads crash at /Users/bob/nsh/model.onnx\x1b[0m\n at foo (bar.js:1)"),
+      "fallbackInstallError",
+      "zh",
+    );
+    assertZeroJargon(out1);
+    expect(out1).not.toContain("/Users/");
+    expect(out1).not.toContain("\x1b");
+
+    const shaOut = sanitizeLocalEmbedReason("sha256-mismatch", "fallbackInstallError", "zh");
+    expect(shaOut).toContain("校验未通过");
+    assertZeroJargon(shaOut);
+  });
+
+  test("resolveLocalEmbedState and canUnloadLocalEmbed track idle vs running accurately", () => {
+    const idleSnap = {
+      provider: "local" as const,
+      modelId: "multilingual-e5-small",
+      dimension: 384,
+      installed: true,
+      downloading: false,
+      state: "ready-idle" as const,
+      degradedToLexical: false,
+      embedTimeoutCount: 0,
+      embedTimeoutRate: 0,
+      cacheHitCount: 0,
+      inFlightDedupCount: 0,
+      workerPid: null,
+    };
+    expect(resolveLocalEmbedState(idleSnap)).toBe("ready-idle");
+    expect(canUnloadLocalEmbed(idleSnap)).toBe(false);
+
+    const runningSnap = { ...idleSnap, state: "running" as const, workerPid: 999 };
+    expect(resolveLocalEmbedState(runningSnap)).toBe("running");
+    expect(canUnloadLocalEmbed(runningSnap)).toBe(true);
+  });
+});
+
+describe("LocalEmbedCard UI state machine", () => {
+  test("not-installed -> one-click install (re-entry locked) -> local_embed_progress -> running -> unload -> ready-idle", async () => {
+    const app = await open(HARNESS, {
+      width: 820,
+      height: 760,
+      host: { params: { mode: "lifecycle", language: "zh" } },
+    });
+    await app.waitFor("id:settings-local-embed-card");
+    await app.waitFor("id:local-embed-install-btn");
+    expect(app.texts().join("\n")).toContain("本地语义检索模型");
+    expect(app.texts().join("\n")).toContain("未下载");
+    assertZeroJargon(app.texts().join("\n"));
+
+    // Select Chinese enhanced model and trigger install; re-entry lock disables button & keeps call count at 1.
+    await app.press("id:local-embed-model-bge-small-zh-v1.5");
+    await app.press("id:local-embed-install-btn");
+    await app.waitFor("id:local-embed-progress");
+    let secondPressRejected = false;
+    try {
+      await app.press("id:local-embed-install-btn");
+    } catch {
+      secondPressRejected = true;
+    }
+    expect(secondPressRejected).toBe(true);
+    expect(app.texts().join("\n")).toContain("install:1");
+
+    // Stream progress event -> 42%.
+    await app.press("id:harness-emit-42");
+    await app.waitFor("id:local-embed-progress-pct");
+    expect(app.texts().join("\n")).toContain("42%");
+    expect(app.texts().join("\n")).toContain("下载中");
+
+    // Finish install -> running state with active unload button.
+    await app.press("id:harness-finish-install");
+    await app.waitFor("id:local-embed-unload-btn");
+    expect(app.texts().join("\n")).toContain("检索中");
+    assertZeroJargon(app.texts().join("\n"));
+
+    // Release memory -> ready-idle; button becomes disabled when idle and unload stays at 1.
+    await app.press("id:local-embed-unload-btn");
+    await app.waitFor("id:local-embed-notice");
+    expect(app.texts().join("\n")).toContain("已就绪（待命省内存）");
+    expect(app.texts().join("\n")).toContain("unload:1");
+    let idleUnloadRejected = false;
+    try {
+      await app.press("id:local-embed-unload-btn");
+    } catch {
+      idleUnloadRejected = true;
+    }
+    expect(idleUnloadRejected).toBe(true);
+    expect(app.texts().join("\n")).toContain("unload:1");
+    assertZeroJargon(app.texts().join("\n"));
+  });
+
+  test("failure shows sanitized InlineBanner without leaking paths/jargon and succeeds on retry", async () => {
+    const app = await open(HARNESS, {
+      width: 820,
+      height: 760,
+      host: { params: { mode: "failure-retry", language: "zh" } },
+    });
+    await app.waitFor("id:local-embed-install-btn");
+    await app.press("id:local-embed-install-btn");
+    await app.waitFor("id:local-embed-error");
+
+    const errorViewText = app.texts().join("\n");
+    expect(errorViewText).toContain("校验未通过");
+    expect(errorViewText).not.toContain("/Users/alice");
+    assertZeroJargon(errorViewText);
+
+    // Retry succeeds -> transitions to ready-idle.
+    await app.press("id:local-embed-install-btn");
+    await app.waitFor("id:local-embed-notice");
+    expect(app.texts().join("\n")).toContain("已就绪（待命省内存）");
+    expect(app.texts().join("\n")).toContain("install:2");
+  });
+
+  test("old host returning METHOD_NOT_FOUND silently hides card without red error", async () => {
+    const app = await open(HARNESS, {
+      width: 820,
+      height: 400,
+      host: { params: { mode: "method-not-found", language: "zh" } },
+    });
+    await app.waitFor("id:local-embed-harness-root");
+    await app.wait(40);
+    expect(app.shows("id:settings-local-embed-card")).toBe(false);
+    expect(app.shows("id:local-embed-error")).toBe(false);
+  });
+});

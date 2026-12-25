@@ -1,0 +1,191 @@
+import { Text, View } from "nsh";
+import type { ContextRecallSummary, ProcessTraceStep } from "../../client";
+import { language } from "../../i18n";
+import { palette, RADIUS, TYPOGRAPHY } from "../../theme";
+import { FORBIDDEN_UI_JARGON_RE, stripControlAndAnsiText } from "../settings/local-embed-model";
+
+export interface ResolvedRecallDegradation {
+  readonly degradedToLexical: boolean;
+  readonly reason?: string;
+}
+
+const PATH_RE = /(?:file:\/\/|(?:[A-Za-z]:[\\/]|\/(?:Users|home|private|tmp|var|opt|etc|Applications)\/))[^\s'"`]+/gi;
+const STACK_RE = /\bat\s+[^\n]+(?:\([^)]*\))?/gi;
+
+export function sanitizeRecallUnavailableReason(
+  raw: unknown,
+  zh = language() === "zh",
+): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const cleaned = stripControlAndAnsiText(raw);
+  if (!cleaned) return undefined;
+  const lower = cleaned.toLowerCase();
+
+  if (lower === "not-installed" || lower === "model-not-installed" || lower === "not installed") {
+    return zh
+      ? "尚未下载本地语义检索模型，可在「设置 → 本地模型」一键启用。"
+      : "Local semantic search model is not downloaded yet. Enable it in Settings → Local Models.";
+  }
+  if (lower === "downloading" || lower === "installing") {
+    return zh
+      ? "本地语义检索模型正在下载中，当前暂用关键词检索。"
+      : "Local semantic search model is downloading; using keyword search for now.";
+  }
+  if (lower === "unloaded") {
+    return zh
+      ? "本地语义检索模型当前未常驻内存，本次已回退为关键词检索。"
+      : "Local semantic search model was unloaded; fell back to keyword search for this turn.";
+  }
+  if (lower.includes("sha256") || lower.includes("checksum")) {
+    return zh
+      ? "本地语义检索模型校验未通过，请前往「设置 → 本地模型」重新下载。"
+      : "Local semantic search model verification failed. Re-download it in Settings → Local Models.";
+  }
+  if (lower === "service-unavailable") {
+    return zh
+      ? "本地语义检索暂不可用，本次已自动切换为关键词检索。"
+      : "Local semantic search is temporarily unavailable; using keyword search.";
+  }
+
+  const scrubbed = cleaned
+    .replace(STACK_RE, "")
+    .replace(PATH_RE, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!scrubbed || FORBIDDEN_UI_JARGON_RE.test(scrubbed)) return undefined;
+  return scrubbed.length > 160 ? `${scrubbed.slice(0, 159)}…` : scrubbed;
+}
+
+/**
+ * Decodes a `drone-context-recall` payload (aligned with Drone's `packages/shared/src/context-recall.ts`),
+ * preserving backward compatibility with legacy payloads that omit PM-474 fields.
+ */
+export function decodeContextRecallSummary(raw: unknown): ContextRecallSummary | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const d = raw as Record<string, unknown>;
+  const rawRerank =
+    d.recallRerank && typeof d.recallRerank === "object"
+      ? (d.recallRerank as Record<string, unknown>)
+      : undefined;
+
+  const topDegraded = typeof d.degradedToLexical === "boolean" ? d.degradedToLexical : undefined;
+  const rerankDegraded =
+    rawRerank && typeof rawRerank.degradedToLexical === "boolean"
+      ? rawRerank.degradedToLexical
+      : undefined;
+  const topReason =
+    typeof d.embeddingUnavailableReason === "string"
+      ? stripControlAndAnsiText(d.embeddingUnavailableReason) || undefined
+      : undefined;
+  const rerankReason =
+    rawRerank && typeof rawRerank.embeddingUnavailableReason === "string"
+      ? stripControlAndAnsiText(rawRerank.embeddingUnavailableReason) || undefined
+      : undefined;
+
+  return {
+    ...(typeof d.durableCount === "number" ? { durableCount: d.durableCount } : {}),
+    ...(typeof d.observationCount === "number" ? { observationCount: d.observationCount } : {}),
+    ...(typeof d.knowledgeCount === "number" ? { knowledgeCount: d.knowledgeCount } : {}),
+    ...(topDegraded !== undefined ? { degradedToLexical: topDegraded } : {}),
+    ...(topReason ? { embeddingUnavailableReason: topReason } : {}),
+    ...(rawRerank
+      ? {
+          recallRerank: {
+            ...(rerankDegraded !== undefined ? { degradedToLexical: rerankDegraded } : {}),
+            ...(rerankReason ? { embeddingUnavailableReason: rerankReason } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+export function resolveRecallDegradation(
+  steps: readonly ProcessTraceStep[],
+  contextRecall?: ContextRecallSummary | null,
+  zh = language() === "zh",
+): ResolvedRecallDegradation {
+  const stepDegraded = steps.find(
+    (s) => (s.kind === "memory" || s.kind === "knowledge") && s.degradedToLexical === true,
+  );
+  const degradedToLexical = Boolean(
+    contextRecall?.degradedToLexical === true ||
+      contextRecall?.recallRerank?.degradedToLexical === true ||
+      stepDegraded,
+  );
+  if (!degradedToLexical) return { degradedToLexical: false };
+
+  const rawReason =
+    contextRecall?.embeddingUnavailableReason ??
+    contextRecall?.recallRerank?.embeddingUnavailableReason ??
+    stepDegraded?.embeddingUnavailableReason;
+  const reason = sanitizeRecallUnavailableReason(rawReason, zh);
+  return { degradedToLexical: true, ...(reason ? { reason } : {}) };
+}
+
+export function RecallDegradationBadge(props: { readonly messageId: string }) {
+  const label = () => (language() === "zh" ? "关键词检索" : "Keyword search");
+  return (
+    <View
+      testID={`recall-degraded-badge-${props.messageId}`}
+      style={{
+        paddingHorizontal: 7,
+        paddingVertical: 2,
+        borderRadius: RADIUS.pill,
+        backgroundColor: palette().surfaceSubtle,
+        borderWidth: 1,
+        borderColor: palette().border,
+        flexShrink: 0,
+      }}
+    >
+      <Text
+        style={{
+          fontSize: TYPOGRAPHY.fontSize.dense,
+          fontWeight: "500",
+          color: palette().inkMuted,
+          numberOfLines: 1,
+        }}
+      >
+        {label()}
+      </Text>
+    </View>
+  );
+}
+
+export function RecallDegradationNotice(props: {
+  readonly messageId: string;
+  readonly reason?: string;
+}) {
+  const text = () => {
+    const zh = language() === "zh";
+    if (props.reason) {
+      return zh
+        ? `当前使用关键词检索：${props.reason}`
+        : `Using keyword search: ${props.reason}`;
+    }
+    return zh
+      ? "当前使用关键词检索，可前往「设置 → 本地模型」一键启用本地语义检索。"
+      : "Using keyword search. Enable local semantic search in Settings → Local Models.";
+  };
+
+  return (
+    <View
+      testID={`recall-degraded-notice-${props.messageId}`}
+      style={{
+        paddingHorizontal: 8,
+        paddingVertical: 5,
+        borderRadius: RADIUS.control,
+        backgroundColor: palette().surfaceSubtle,
+      }}
+    >
+      <Text
+        style={{
+          fontSize: TYPOGRAPHY.fontSize.xs,
+          color: palette().inkMuted,
+          lineHeight: 16,
+        }}
+      >
+        {text()}
+      </Text>
+    </View>
+  );
+}

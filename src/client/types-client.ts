@@ -14,6 +14,7 @@ import type {
   FastBrainCorpusClearResult, RespondAuthPromptInput, RespondAuthPromptResult,
   FastBrainCorpusExportMode, FastBrainCorpusExportResult, FastBrainPatchInput, HomebrewUpgradeResult,
   HotUpdateApplyResult, InstallCatalogConnectorInput, InstallSkillInput, KnowledgeProposal,
+  LocalEmbedStatusSnapshot, LocalEmbedUnloadResult,
   KnowledgeProposalPreview, KnowledgeProposalResolution, LiteratureAnnotation, LiteratureAskOptions,
   LiteratureOutlineItem, LiteratureSearchHit, LiteratureUpdatePatch, McpConfigScope, McpExposure,
   McpIntegrationScopeMeta, McpReloadFailure, McpReloadReceipt, McpSecretFieldSummary, McpServerInput,
@@ -31,6 +32,7 @@ export type {
   McpServerRefreshWithReloadResult, McpServerView, RemoveMcpServerInput, RemoveMcpServerResult,
   RemoveSkillRepoInput, RemoveSkillRepoResult, RemoveSkillScopedInput,
 };
+import type { LocalEmbedActionOptions } from "./local-embed-client";
 import type {
   AddMcpServerInput, LocalLayaStatusView, LocalLayaUpdateCheckResult, McpToolInfo,
   OpsClearFinishedJobsResult, OpsDeleteJobResult, SkillRepoUpdateCheckResult, SkillRepoUpdateResult,
@@ -273,6 +275,10 @@ export interface DroneClient {
     importLocalLayaDir?(dir?: string): Promise<LocalLayaStatusView>;
     checkLocalLayaUpdate?(): Promise<LocalLayaUpdateCheckResult>;
     updateLocalLaya?(): Promise<LocalLayaStatusView>;
+    localEmbedStatus?(): Promise<LocalEmbedStatusSnapshot>;
+    localEmbedInstall?(options?: LocalEmbedActionOptions): Promise<LocalEmbedStatusSnapshot>;
+    localEmbedUpdate?(options?: LocalEmbedActionOptions): Promise<LocalEmbedStatusSnapshot>;
+    localEmbedUnload?(): Promise<LocalEmbedUnloadResult>;
     get(): Promise<DroneSettingsSnapshot>;
     patch(patch: Partial<DroneSettingsSnapshot>): Promise<DroneSettingsSnapshot>;
     authorizeProvider?(
