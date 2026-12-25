@@ -1,5 +1,6 @@
 import { computed, effect, List, type ViewStyle, View } from "nsh";
 import { publishSessionRecentArtifacts } from "../../app/i576-inspector-wiring";
+import { publishSessionPlanHints } from "../research-plan/session-plan-links";
 import { ActionChip, EmptyState } from "../../primitives";
 import { palette, RADIUS } from "../../theme";
 import type { ConversationState } from "./conversation-state";
@@ -43,7 +44,9 @@ export function ConversationMessageStream(p: ConversationMessageStreamProps) {
     computeTurnDeliverablesByMessageId(visibleMessages(), sessionMeta()?.cwd),
   );
   effect(() => {
-    publishSessionRecentArtifacts(props.sessionId, visibleMessages(), sessionMeta()?.cwd);
+    const msgs = visibleMessages();
+    publishSessionRecentArtifacts(props.sessionId, msgs, sessionMeta()?.cwd);
+    publishSessionPlanHints(props.sessionId, msgs);
   });
   return (
     <View style={{ position: "relative", flex: 1, minHeight: 0 }}>

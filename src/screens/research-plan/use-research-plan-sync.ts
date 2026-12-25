@@ -8,6 +8,7 @@ import {
 } from "../../client";
 import { getScopedResearchPlan } from "../../client/research-plan-grouped";
 import { mergePlanUpdate, reconcilePlanRefresh } from "./research-plan-helpers";
+import { recordObservedSessionPlan, resolveSessionPlanLinkage } from "./session-plan-links";
 import {
   matchesProjectDir,
   normalizeScopePath,
@@ -32,6 +33,7 @@ function createPlanStore(client: DroneClient, rawProjectDir: string, normalizedD
   const loading = signal(false);
   const loadError = signal<string | null>(null);
   const focused = new Set<() => string | null>();
+  const sessionGetters = new Set<() => string | undefined>();
   let epoch = 0;
   let liveIds = new Set<string>();
   let reconnect = false;
@@ -97,6 +99,12 @@ function createPlanStore(client: DroneClient, rawProjectDir: string, normalizedD
       const incoming = parsed.plan;
       // Strict fail-closed: reject cross-project pushes even for focused IDs.
       if (!normalizedDir || !matchesProjectDir(incoming.projectDir, rawProjectDir)) return;
+      for (const getSid of sessionGetters) {
+        const sid = untracked(getSid)?.trim();
+        if (sid && (!incoming.sessionId || incoming.sessionId.trim() === sid)) {
+          recordObservedSessionPlan(sid, incoming.planId);
+        }
+      }
       if (loading()) liveIds.add(incoming.planId);
       plans.update((previous) => mergePlanUpdate(previous, incoming));
     } else if (event.type === "connection_state") {
@@ -116,7 +124,7 @@ function createPlanStore(client: DroneClient, rawProjectDir: string, normalizedD
     unsubscribe();
   }
 
-  return { plans, loading, loadError, focused, refresh, dispose };
+  return { plans, loading, loadError, focused, sessionGetters, refresh, dispose };
 }
 
 export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
@@ -137,7 +145,9 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
     const shared = projects.get(normDir) ?? createPlanStore(client, rawDir, normDir);
     projects.set(normDir, shared);
     const focus = () => (opts.getInitialPlanId ? untracked(selectedPlanId) : null);
+    const getSid = () => opts.getSessionId?.();
     shared.focused.add(focus);
+    shared.sessionGetters.add(getSid);
     batch(() => {
       selectedPlanId.set(initial);
       store.set(shared);
@@ -154,6 +164,7 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
     }
     return () => {
       shared.focused.delete(focus);
+      shared.sessionGetters.delete(getSid);
       if (!shared.focused.size) {
         shared.dispose();
         projects.delete(normDir);
@@ -180,30 +191,35 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
     }
   });
 
+  const resolvePreferred = (
+    available: readonly ResearchPlanSnapshot[],
+    selected: string | null,
+  ) => {
+    const sid = opts.getSessionId?.();
+    const linked = resolveSessionPlanLinkage(sid, available, opts.getClient());
+    return pickPreferredPlanForScope(available, {
+      selectedPlanId: selected,
+      initialPlanId: opts.getInitialPlanId?.(),
+      activeSessionId: sid,
+      strictSessionScope: opts.getStrictSessionScope?.(),
+      sessionLinkedPlanIds: linked.planIds,
+      sessionHasSwarmActivity: linked.hasSwarmActivity,
+    });
+  };
+
   effect(() => {
     const shared = store();
     if (!shared || shared.loading() || shared.loadError()) return;
     const available = plans();
     const selected = untracked(selectedPlanId);
     if (selected && available.some((plan) => plan.planId === selected)) return;
-    const preferred = pickPreferredPlanForScope(available, {
-      selectedPlanId: selected,
-      initialPlanId: opts.getInitialPlanId?.(),
-      activeSessionId: opts.getSessionId?.(),
-      strictSessionScope: opts.getStrictSessionScope?.(),
-    });
+    const preferred = resolvePreferred(available, selected);
     if ((preferred?.planId ?? null) !== selected) {
       selectedPlanId.set(preferred?.planId ?? null);
     }
   });
 
-  const activePlan = () =>
-    pickPreferredPlanForScope(plans(), {
-      selectedPlanId: selectedPlanId(),
-      initialPlanId: opts.getInitialPlanId?.(),
-      activeSessionId: opts.getSessionId?.(),
-      strictSessionScope: opts.getStrictSessionScope?.(),
-    });
+  const activePlan = () => resolvePreferred(plans(), selectedPlanId());
 
   return {
     plans,

@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { PAGE } from "../../theme/page";
 import { setLanguage } from "../../i18n";
 import { RAIL_BUTTON_SIZE } from "./ShellMotion";
 import { settingsLabel, systemSettingsLabel } from "./SidebarSettingsButton";
@@ -134,10 +135,11 @@ test("English copy, Soft Light Glass theme, and 16px font scale preserve single-
   expect(app.accessibility("id:sidebar-system-settings")?.label).toBe("Settings (⌘,)");
   expectRowAlignment(app);
 
-  // Shrink sidebar to its minimum desktop width (200pt) and verify single-line layout + non-overflow
+  // Shrink sidebar to its minimum desktop width (PAGE.sidebarMin) and verify single-line layout + non-overflow
   await app.drag("id:sidebar-resize", { x: -120, y: 0 });
   const leftPanel = app.layout("id:workbench-left-panel")!;
-  expect(leftPanel.width).toBeLessThanOrEqual(205);
+  expect(leftPanel.width).toBeGreaterThanOrEqual(PAGE.sidebarMin);
+  expect(leftPanel.width).toBeLessThanOrEqual(PAGE.sidebarMin + 5);
   expectRowAlignment(app);
 
   // Hover reveals LabelTooltip with shortcut hint in row mode, and rail mode keeps alignment in Glass + 16px
