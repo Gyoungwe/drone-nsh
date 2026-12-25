@@ -309,11 +309,12 @@ test("I613-F3 review security & multi-session regressions: no background push hi
   expect(canSessionAdoptObservedPlan("sess-bioenv", newPlan.planId, client, projDir)).toBe(false);
   expect(canSessionAdoptObservedPlan("sess-unloaded", newPlan.planId, client, projDir)).toBe(false);
 
-  // Unbound active push shows transiently while active, then returns to idle once completed (no stale latch or observed hijack)
+  // Unbound active push must NOT hijack an ordinary non-swarm session (I613-F6 strict scope)
   const liveBgPlan = makePlan({ planId: "bg-swarm-plan", status: "active", updatedAt: "2026-12-25T11:30:00Z" });
   emit({ type: "researchPlan.updated", planId: liveBgPlan.planId, plan: liveBgPlan } as unknown as DroneEvent);
   await new Promise((r) => setTimeout(r, 10));
-  expect(tracker.badge().activePlan?.planId).toBe("bg-swarm-plan");
+  expect(tracker.badge().hasPlan).toBe(false);
+  expect(tracker.badge().activePlan).toBeNull();
 
   emit({ type: "researchPlan.updated", planId: liveBgPlan.planId, plan: { ...liveBgPlan, status: "completed", updatedAt: "2026-12-25T11:31:00Z" } } as unknown as DroneEvent);
   await new Promise((r) => setTimeout(r, 10));

@@ -1,4 +1,4 @@
-import { signal } from "nsh";
+import { signal, untracked } from "nsh";
 import { getSessionMessageLru } from "../../app/session-message-lru";
 import type { ChatMessage, DroneClient, ProcessTraceStep, ResearchPlanSnapshot } from "../../client";
 import { normalizeScopePath } from "./swarm-project-scope";
@@ -158,6 +158,55 @@ export function sessionHasSwarmActivity(messages: readonly ChatMessage[]): boole
   return false;
 }
 
+function sameProcessSteps(
+  a: readonly ProcessTraceStep[] | undefined,
+  b: readonly ProcessTraceStep[] | undefined,
+): boolean {
+  if (a === b) return true;
+  const al = a?.length ?? 0;
+  const bl = b?.length ?? 0;
+  if (al !== bl) return false;
+  for (let i = 0; i < al; i++) {
+    const sa = a![i];
+    const sb = b![i];
+    if (sa === sb) continue;
+    if (!sa || !sb) return false;
+    if (
+      sa.kind !== sb.kind ||
+      sa.label !== sb.label ||
+      sa.detail !== sb.detail ||
+      sa.capability?.name !== sb.capability?.name
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameSessionMessages(
+  a: readonly ChatMessage[] | undefined,
+  b: readonly ChatMessage[],
+): boolean {
+  if (a === b) return true;
+  if (!a || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const ma = a[i];
+    const mb = b[i];
+    if (ma === mb) continue;
+    if (!ma || !mb) return false;
+    if (
+      ma.id !== mb.id ||
+      ma.role !== mb.role ||
+      ma.content !== mb.content ||
+      ma.createdAt !== mb.createdAt ||
+      !sameProcessSteps(ma.processSteps, mb.processSteps)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Publish the active session's message list so Swarm views can resolve session-linked plans reactively. */
 export function publishSessionPlanHints(
   sessionId: string | null | undefined,
@@ -165,8 +214,8 @@ export function publishSessionPlanHints(
 ): void {
   const sid = sessionId?.trim() ?? "";
   if (!sid) return;
-  const current = sessionMessagesById();
-  if (current.get(sid) === messages) return;
+  const current = untracked(sessionMessagesById);
+  if (sameSessionMessages(current.get(sid), messages)) return;
   sessionMessagesById.set(upsertBoundedLru(current, sid, messages, MAX_TRACKED_SESSIONS));
 }
 
@@ -206,7 +255,7 @@ export function recordObservedSessionPlan(
   const pid = planId?.trim() ?? "";
   if (!sid || !pid) return;
   const projectKey = normalizeScopePath(projectDir);
-  const current = observedPlanIdsBySession();
+  const current = untracked(observedPlanIdsBySession);
   const prev = current.get(sid) ?? [];
   if (prev[0]?.planId === pid && prev[0]?.projectKey === projectKey) return;
   const nextList: ObservedPlanRecord[] = [
