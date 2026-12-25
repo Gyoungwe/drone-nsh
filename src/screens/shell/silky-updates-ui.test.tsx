@@ -136,7 +136,8 @@ describe("Item #634 silky auto-update UI (T6 + T7)", () => {
     expect(brewApp.texts().join("\n")).toContain("正在升级…");
     expect(brewApp.texts().join("\n")).toContain("正在下载 Homebrew 安装包…");
 
-    // Finish Homebrew upgrade -> primary CTA transitions smoothly to 立即重启更新
+    // Finish Homebrew upgrade deterministically -> primary CTA transitions smoothly to 立即重启更新
+    await brewApp.keyboard.press("f9");
     await brewApp.waitFor("id:update-modal-restart-btn");
     expect(brewApp.texts().join("\n")).toContain("立即重启更新");
 

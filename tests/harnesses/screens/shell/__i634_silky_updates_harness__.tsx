@@ -1,4 +1,4 @@
-import { host, mount, signal, Text, View } from "nsh";
+import { effect, host, keymap, mount, signal, Text, View } from "nsh";
 import type { DroneEvent, InstallMethod, UpdateStateChangedEvent, UpdateStatusSnapshot } from "../../../../src/client";
 import { GlobalUpdatesHost } from "../../../../src/app/GlobalUpdatesHost";
 import { resetGlobalUpdatesForTests } from "../../../../src/app/use-global-updates";
@@ -40,6 +40,13 @@ export default function SilkyUpdatesHarness() {
   const prefsCalls = signal(0);
   const desktopNotices = signal<string[]>([]);
   const listeners = new Set<(ev: DroneEvent) => void>();
+  let resolveBrewUpgrade: (() => void) | null = null;
+  const finishBrewUpgrade = () => {
+    const fn = resolveBrewUpgrade;
+    resolveBrewUpgrade = null;
+    fn?.();
+  };
+  effect(() => keymap.bind({ f9: finishBrewUpgrade }));
 
   const baseClient = createMockFixtureDriver({ streamChunkDelayMs: 5 });
   const installMethod: InstallMethod =
@@ -121,7 +128,11 @@ export default function SilkyUpdatesHarness() {
       },
       async upgradeHomebrew() {
         emit({ type: "update_progress", stage: "downloading", percent: 55, message: "正在下载 Homebrew 安装包…" });
-        await new Promise<void>((r) => { setTimeout(r, 140); });
+        if (scenario === "cold-brew") {
+          await new Promise<void>((r) => { resolveBrewUpgrade = r; });
+        } else {
+          await Promise.resolve();
+        }
         if (scenario === "cold-brew-tap-not-synced") {
           return {
             ok: true,
