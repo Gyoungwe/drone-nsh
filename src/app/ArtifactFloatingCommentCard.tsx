@@ -6,13 +6,14 @@ import { fieldStyle, PressableRow, V2Button } from "../primitives";
 import { droneToast } from "../primitives/ToastHost";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 import { popupPaper } from "../theme/overlay";
-import { computeFloatingOverlayTop } from "./ArtifactCommentPopover";
+import { computeFloatingCardTopBelowAnchor, computeFloatingOverlayTop } from "./ArtifactCommentPopover";
 
 export interface ArtifactFloatingCommentCardProps {
   readonly pendingAnchor: ArtifactCommentAnchor | null;
   readonly editingComment?: ArtifactComment | null;
   readonly clusterComments?: readonly ArtifactComment[];
   readonly anchorTopY?: number;
+  readonly anchorHeight?: number;
   readonly containerHeight?: number;
   readonly rightOffset?: number;
   readonly onSaveComment: (input: { readonly id?: string; readonly anchor: ArtifactCommentAnchor; readonly body: string }) => Promise<void> | void;
@@ -115,7 +116,18 @@ export function ArtifactFloatingCommentCard(props: ArtifactFloatingCommentCardPr
     if (next) props.onSelectClusterComment?.(next);
   };
 
-  const cardTop = () => computeFloatingOverlayTop(props.anchorTopY, props.containerHeight ?? 420, 128, 10);
+  const estimatedCardHeight = () => (isEditing() && clusterList().length > 1 ? 156 : 128);
+  const cardTop = () =>
+    props.anchorHeight !== undefined
+      ? computeFloatingCardTopBelowAnchor({
+          anchorTopY: props.anchorTopY,
+          anchorHeight: props.anchorHeight,
+          containerHeight: props.containerHeight ?? 420,
+          overlayHeight: estimatedCardHeight(),
+          gap: 8,
+          padding: 8,
+        })
+      : computeFloatingOverlayTop(props.anchorTopY, props.containerHeight ?? 420, estimatedCardHeight(), 10);
 
   return (
     <If when={isOpen() && composerAnchor() !== null}>

@@ -13,6 +13,7 @@ import { language } from "../i18n";
 import { openSafePreviewLink } from "../screens/ops/doc-preview";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 import { buildMarkdownTextViewContextMenu } from "./artifact-context-menu";
+import { buildHighlightedMarkdownDocument } from "./artifact-markdown-highlight";
 import { ArtifactCommentSelectionBar, type MarkdownSelectionDraft } from "./ArtifactCommentPopover";
 import { ArtifactMarginCommentGutter, type MarginCommentCluster } from "./ArtifactMarginCommentGutter";
 import { computeScaledFontSize } from "./artifact-preview-actions";
@@ -229,7 +230,16 @@ export interface ArtifactMarkdownPreviewProps {
 /** Rendered Markdown preview with soft commented-text highlight, right-margin bubbles, and floating dual-button selection pill. */
 export function ArtifactMarkdownPreview(props: ArtifactMarkdownPreviewProps) {
   const isZh = () => language() === "zh";
-  const plain = () => props.plainText ?? props.markdown;
+  const highlighted = () =>
+    buildHighlightedMarkdownDocument(props.markdown, props.comments ?? [], {
+      activeCommentId: props.activeCommentId,
+      highlightColor: palette().infoSurface,
+      activeHighlightColor: palette().chips.paper.bg,
+      parseOptions: { math: true, alerts: true, links: true },
+    });
+  const plain = () => props.plainText ?? highlighted().plainText;
+  const tableCellFont = () => computeScaledFontSize(TYPOGRAPHY.fontSize.xs, props.fontScale);
+  const tableCellLine = () => computeScaledFontSize(17, props.fontScale);
 
   return (
     <View style={{ width: "100%", position: "relative" }}>
@@ -249,13 +259,16 @@ export function ArtifactMarkdownPreview(props: ArtifactMarkdownPreviewProps) {
             paddingVertical: 10,
           }}
         >
-          <View testID="artifact-preview-markdown">
+          <View testID="artifact-preview-markdown" style={{ width: "100%", minWidth: 0 }}>
             <TextView
               ref={(r) => props.onTextViewRef?.(r)}
-              markdown={props.markdown}
+              document={highlighted().doc ?? undefined}
+              markdown={highlighted().doc ? undefined : props.markdown}
               selectable={true}
+              tableScrollbar={true}
               searchMatches={props.searchMatches}
               currentSearchMatch={props.currentSearchMatch}
+              style={{ width: "100%", minWidth: 0 }}
               onSelectionChange={(e) => {
                 const draft = toSelectionDraft(e);
                 if (draft) props.onSelectionChange(draft);
@@ -282,8 +295,16 @@ export function ArtifactMarkdownPreview(props: ArtifactMarkdownPreviewProps) {
                 heading2: { fontSize: computeScaledFontSize(TYPOGRAPHY.fontSize.md, props.fontScale), fontWeight: "600", lineHeight: computeScaledFontSize(20, props.fontScale), color: palette().ink },
                 heading3: { fontSize: computeScaledFontSize(TYPOGRAPHY.fontSize.sm, props.fontScale), fontWeight: "600", lineHeight: computeScaledFontSize(18, props.fontScale), color: palette().ink },
                 paragraph: { color: palette().ink, fontSize: computeScaledFontSize(TYPOGRAPHY.fontSize.sm, props.fontScale), lineHeight: computeScaledFontSize(19, props.fontScale) },
+                highlight: { backgroundColor: palette().infoSurface },
                 searchMatch: { backgroundColor: palette().infoSurface },
                 currentSearchMatch: { backgroundColor: palette().chips.paper.bg },
+                table: { width: "100%", maxWidth: "100%", minWidth: 0, marginVertical: 6, borderRadius: RADIUS.control },
+                tableScroll: { width: "100%", maxWidth: "100%", minWidth: 0 },
+                tableGrid: { borderWidth: 1, borderColor: palette().border, borderRadius: RADIUS.control, backgroundColor: palette().surface },
+                tableHead: { backgroundColor: palette().surfaceSubtle, borderBottomWidth: 1, borderBottomColor: palette().borderStrong },
+                tableRow: { borderBottomWidth: 1, borderBottomColor: palette().border },
+                tableHeaderCell: { fontSize: tableCellFont(), lineHeight: tableCellLine(), fontWeight: "600", color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums], paddingHorizontal: 6, paddingVertical: 5, borderRightWidth: 1, borderRightColor: palette().border },
+                tableCell: { fontSize: tableCellFont(), lineHeight: tableCellLine(), color: palette().ink, fontVariant: [...TYPOGRAPHY.tabularNums], paddingHorizontal: 6, paddingVertical: 5, borderRightWidth: 1, borderRightColor: palette().border },
               }}
             />
           </View>

@@ -12,7 +12,8 @@ export interface MarginCommentCluster {
   readonly comments: readonly ArtifactComment[];
 }
 
-const BUBBLE_SIZE = 26;
+export const MARGIN_BUBBLE_SIZE = 26;
+const BUBBLE_SIZE = MARGIN_BUBBLE_SIZE;
 const MIN_CLUSTER_GAP = 32;
 
 /** Computes normalized vertical ratio `[0, 1]` for an artifact comment in text/code/table previews. */
@@ -74,6 +75,18 @@ export function groupMarginCommentClusters(
     primary: c.comments[0]!,
     comments: c.comments,
   }));
+}
+
+/** Finds the right-margin cluster containing `commentId` so left-chip jumps align identically to margin bubbles. */
+export function findMarginClusterForComment(
+  comments: readonly ArtifactComment[],
+  commentId: string,
+  plainText: string,
+  totalLines: number,
+  containerHeight: number,
+): MarginCommentCluster | null {
+  const clusters = groupMarginCommentClusters(comments, plainText, totalLines, containerHeight);
+  return clusters.find((cl) => cl.comments.some((c) => c.id === commentId)) ?? null;
 }
 
 export interface ArtifactMarginCommentGutterProps {

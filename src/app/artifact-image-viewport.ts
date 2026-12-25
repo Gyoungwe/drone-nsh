@@ -85,6 +85,18 @@ export function computeZoomStep(currentScale: number, direction: "in" | "out"): 
   return clampImageZoom(direction === "in" ? safe * IMAGE_ZOOM_STEP : safe / IMAGE_ZOOM_STEP);
 }
 
+/** Inverse scale factor so image pins & corner badges keep a crisp fixed visual size when zoomed in. */
+export function computeOverlayInverseScale(zoomScale: number): number {
+  const safe = Math.max(0.75, clampImageZoom(zoomScale));
+  return Math.round((1 / safe) * 10000) / 10000;
+}
+
+/** Inverse-scaled stroke/radius width so region outlines stay thin and crisp at 200%–600% zoom. */
+export function computeOverlayBorderWidth(baseWidth: number, zoomScale: number): number {
+  const safe = Math.max(1, clampImageZoom(zoomScale));
+  return Math.max(0.35, Math.round((baseWidth / safe) * 1000) / 1000);
+}
+
 /**
  * Computes the rendered image rectangle inside a container using `objectFit: "contain"`.
  * Strictly excludes horizontal or vertical letterbox whitespace so normalized `[0, 1]`

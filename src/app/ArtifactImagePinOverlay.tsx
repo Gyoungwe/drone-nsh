@@ -5,6 +5,8 @@ import { V2Button } from "../primitives";
 import { palette, RADIUS, TYPOGRAPHY } from "../theme";
 import { overlayShadow, popupPaper } from "../theme/overlay";
 import {
+  computeOverlayBorderWidth,
+  computeOverlayInverseScale,
   normalizedImageToStageRect,
   type Rect2D,
   type Size2D,
@@ -14,12 +16,14 @@ export interface ArtifactImagePinOverlayProps {
   readonly comments: readonly ArtifactComment[];
   readonly stageSize: Size2D;
   readonly naturalDims: Size2D | null;
+  readonly zoomScale?: number;
   readonly annotateMode?: boolean;
   readonly activeCommentId?: string | null;
   readonly pulseCommentId?: string | null;
   readonly draftDragRect?: Rect2D | null;
   readonly onSelectComment?: (comment: ArtifactComment) => void;
   readonly onCommentContextMenu?: (comment: ArtifactComment, event: ContextMenuEvent) => void;
+  readonly onPinPointerDown?: () => void;
 }
 
 export interface IndexedImageAnchorComment {
@@ -58,6 +62,12 @@ export function ArtifactImagePinOverlay(props: ArtifactImagePinOverlayProps) {
   const isZh = () => language() === "zh";
   const items = () =>
     resolveImageAnchorComments(props.comments, props.stageSize, props.naturalDims);
+  const invScale = () => computeOverlayInverseScale(props.zoomScale ?? 1);
+  const borderW = (base: number) => computeOverlayBorderWidth(base, props.zoomScale ?? 1);
+  const invTransform = () => {
+    const s = invScale();
+    return s !== 1 ? [{ scale: s }] : undefined;
+  };
 
   return (
     <View
@@ -96,6 +106,7 @@ export function ArtifactImagePinOverlay(props: ArtifactImagePinOverlayProps) {
                       ? `图片批注 #${entry().index}`
                       : `Image comment pin #${entry().index}`
                   }
+                  onPressDown={() => props.onPinPointerDown?.()}
                   onPress={() => props.onSelectComment?.(entry().comment)}
                   onContextMenu={(e) => props.onCommentContextMenu?.(entry().comment, e)}
                   style={{
@@ -111,6 +122,7 @@ export function ArtifactImagePinOverlay(props: ArtifactImagePinOverlayProps) {
                     alignItems: "center",
                     justifyContent: "center",
                     cursor: "pointer",
+                    transform: invTransform(),
                     ...overlayShadow(),
                   }}
                 >
@@ -135,6 +147,7 @@ export function ArtifactImagePinOverlay(props: ArtifactImagePinOverlayProps) {
                     ? `图片框选批注 #${entry().index}`
                     : `Image region comment #${entry().index}`
                 }
+                onPressDown={() => props.onPinPointerDown?.()}
                 onPress={() => props.onSelectComment?.(entry().comment)}
                 onContextMenu={(e) => props.onCommentContextMenu?.(entry().comment, e)}
                 style={{
@@ -143,8 +156,8 @@ export function ArtifactImagePinOverlay(props: ArtifactImagePinOverlayProps) {
                   top: Math.round(entry().rect.y),
                   width: Math.max(16, Math.round(entry().rect.width)),
                   height: Math.max(16, Math.round(entry().rect.height)),
-                  borderRadius: RADIUS.tag,
-                  borderWidth: isActive() || isPulsing() ? 2.5 : 1.5,
+                  borderRadius: borderW(RADIUS.tag),
+                  borderWidth: borderW(isActive() || isPulsing() ? 2.5 : 1.5),
                   borderColor: pinBg(),
                   backgroundColor: isActive() || isPulsing()
                     ? palette().infoSurface
@@ -167,6 +180,7 @@ export function ArtifactImagePinOverlay(props: ArtifactImagePinOverlayProps) {
                     borderColor: palette().popover,
                     alignItems: "center",
                     justifyContent: "center",
+                    transform: invTransform(),
                     ...overlayShadow(),
                   }}
                 >
@@ -197,8 +211,8 @@ export function ArtifactImagePinOverlay(props: ArtifactImagePinOverlayProps) {
             top: Math.round(props.draftDragRect?.y ?? 0),
             width: Math.round(props.draftDragRect?.width ?? 0),
             height: Math.round(props.draftDragRect?.height ?? 0),
-            borderRadius: RADIUS.tag,
-            borderWidth: 1.5,
+            borderRadius: borderW(RADIUS.tag),
+            borderWidth: borderW(1.5),
             borderStyle: "dashed",
             borderColor: palette().accent,
             backgroundColor: palette().warnSurface,
