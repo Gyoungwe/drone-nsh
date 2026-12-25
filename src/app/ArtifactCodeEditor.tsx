@@ -10,7 +10,9 @@ import {
 import type { ArtifactComment, ArtifactCommentAnchor } from "../client";
 import { language } from "../i18n";
 import { fieldStyle, MetaTag, StatusChip, V2Button } from "../primitives";
+import { droneToast } from "../primitives/ToastHost";
 import { droneFontSize, palette, RADIUS, TYPOGRAPHY } from "../theme";
+import { sanitizeAnchorText } from "./artifact-preview-actions";
 
 export interface CodeEditorLanguageInfo {
   readonly isCode: boolean;
@@ -76,6 +78,7 @@ export interface ArtifactCodeEditorProps {
   readonly language?: string;
   readonly readOnly?: boolean;
   readonly height?: number;
+  readonly fontScale?: number;
   readonly active?: boolean;
   /** When true, parent owns draft/save chrome (e.g. KnowledgeEditor). */
   readonly embedded?: boolean;
@@ -87,6 +90,7 @@ export interface ArtifactCodeEditorProps {
   readonly onResolveComment?: (id: string, resolved: boolean) => Promise<void> | void;
   readonly onDeleteComment?: (id: string) => Promise<void> | void;
   readonly onStageComment?: (comment: ArtifactComment) => void;
+  readonly onCodeContextMenu?: (info: { readonly line1: number; readonly pagePosition: { readonly x: number; readonly y: number }; readonly copySelection: () => void }) => void;
   readonly testID?: string;
 }
 
@@ -253,9 +257,16 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
   const handleSaveInlineComment = async (line0: number) => {
     const text = inlineCommentBody().trim();
     if (!text || !props.onSaveComment) return;
-    const lineText = draft().split("\n")[line0]?.trim() || undefined;
-    await props.onSaveComment({ anchor: { kind: "lines", startLine: line0 + 1, endLine: line0 + 1, exact: lineText }, body: text });
-    inlineCommentBody.set("");
+    const lineText = sanitizeAnchorText(draft().split("\n")[line0]);
+    try {
+      saveError.set(null);
+      await props.onSaveComment({ anchor: { kind: "lines", startLine: line0 + 1, endLine: line0 + 1, exact: lineText }, body: text });
+      inlineCommentBody.set("");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err ?? (isZh() ? "保存批注失败" : "Failed to save comment"));
+      saveError.set(msg);
+      droneToast.push({ title: isZh() ? "保存批注失败" : "Failed to save comment", description: msg, tone: "error", kind: "error" });
+    }
   };
 
   const renderCommentBlock = (block: EditorBlock) => {
@@ -299,7 +310,7 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
     );
   };
 
-  const fontSize = () => Math.max(11, droneFontSize() - 1);
+  const fontSize = () => Math.max(10, Math.round(Math.max(11, droneFontSize() - 1) * (props.fontScale ?? 1)));
   const lineHeight = () => Math.round(fontSize() * 1.52);
 
   return (
@@ -363,6 +374,13 @@ export function ArtifactCodeEditor(props: ArtifactCodeEditorProps) {
         blocks={commentBlocks()}
         renderBlock={renderCommentBlock}
         onLineNumberPress={props.onSaveComment ? (e) => { openCommentLine.set(openCommentLine() === e.line ? null : e.line); inlineCommentBody.set(""); } : undefined}
+        onContextMenu={props.onCodeContextMenu ? (e) => {
+          props.onCodeContextMenu?.({
+            line1: Math.max(1, (e.position?.line ?? 0) + 1),
+            pagePosition: { x: e.x, y: e.y },
+            copySelection: () => { editorRef?.run("copy"); },
+          });
+        } : undefined}
         search={findQuery() ? { query: findQuery() } : null}
         onSearchChange={(e) => searchResult.set(e.result)}
         onFindWithSelection={(e) => { showFind.set(true); findQuery.set(e.query); }}

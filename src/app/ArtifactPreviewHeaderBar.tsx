@@ -24,7 +24,13 @@ export interface ArtifactPreviewHeaderBarProps {
   readonly onOpenExternal?: () => void;
   readonly commentButtonLabel?: string;
   readonly commentButtonTestID?: string;
+  readonly commentButtonActive?: boolean;
   readonly onAddComment?: () => void;
+  readonly secondaryCommentLabel?: string;
+  readonly secondaryCommentTestID?: string;
+  readonly onSecondaryComment?: () => void;
+  readonly textZoomScale?: number;
+  readonly onResetTextZoom?: () => void;
 }
 
 /**
@@ -179,6 +185,18 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
         </View>
 
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+          <If when={typeof props.textZoomScale === "number" && Math.abs(props.textZoomScale - 1) > 0.01 && Boolean(props.onResetTextZoom)}>
+            <V2Button
+              testID="artifact-preview-text-zoom-reset"
+              variant="ghost"
+              size="xs"
+              accessibilityLabel={isZh() ? "点击重置字号 100%" : "Reset font size to 100%"}
+              tooltip={<LabelTooltip label={isZh() ? "点击重置字号 100% (⌘0)" : "Reset font size to 100% (⌘0)"} />}
+              onPress={() => props.onResetTextZoom?.()}
+            >
+              {`${Math.round((props.textZoomScale ?? 1) * 100)}%`}
+            </V2Button>
+          </If>
           <If when={props.isImage && Boolean(props.path)}>
             <CopyActionButton
               testID="artifact-preview-copy-image"
@@ -195,11 +213,21 @@ export function ArtifactPreviewHeaderBar(props: ArtifactPreviewHeaderBarProps) {
           <If when={Boolean(props.commentButtonLabel && props.onAddComment)}>
             <V2Button
               testID={props.commentButtonTestID}
-              variant="secondary"
+              variant={props.commentButtonActive ? "primary" : "secondary"}
               size="xs"
               onPress={() => props.onAddComment?.()}
             >
               {props.commentButtonLabel ?? ""}
+            </V2Button>
+          </If>
+          <If when={Boolean(props.secondaryCommentLabel && props.onSecondaryComment)}>
+            <V2Button
+              testID={props.secondaryCommentTestID}
+              variant="ghost"
+              size="xs"
+              onPress={() => props.onSecondaryComment?.()}
+            >
+              {props.secondaryCommentLabel ?? ""}
             </V2Button>
           </If>
           <If when={Boolean(props.supportsSourceToggle && props.onToggleViewMode)}>

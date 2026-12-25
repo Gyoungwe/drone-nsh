@@ -1,5 +1,5 @@
 import { actionError } from "../../i18n/feedback";
-import { effect, Image, Scroll, signal, Text, View, WebView } from "nsh";
+import { effect, Image, Scroll, signal, Text, untracked, View, WebView, type WebViewRef } from "nsh";
 import type { LiteratureAnnotation } from "../../client";
 import { HorizonStreamBar } from "../../motion";
 import { InlineBanner, MetaTag, StatusChip, V2Button } from "../../primitives";
@@ -8,6 +8,12 @@ import { workbenchWindowRegistry } from "../shell/workbench-window-registry";
 import { buildAnnotationsScript } from "./annotations";
 import { buildSinglePageSelectionScript, parseWebViewMessage } from "./reader-pdf-perf";
 import { lt } from "./strings";
+import {
+  buildWebElementPickerInjectedJs,
+  parseWebElementPickerMessage,
+  type PickedWebElement,
+  type WebViewContextMenuPayload,
+} from "./webview-element-picker";
 
 export type ArtifactPreviewKind = "pdf" | "html" | "mermaid";
 
@@ -50,6 +56,14 @@ export interface LazyArtifactWebViewProps {
   height?: number;
   /** Optional explicit override for the WebView drag-event shield (defaults to `workbenchWindowRegistry.isDockDragging()`). */
   dragShieldActive?: boolean;
+  /** Opt-in element picker & context-menu bridge for controlled local HTML/SVG previews. */
+  enableElementPicker?: boolean;
+  /** When true (and `enableElementPicker` is true), hover-highlights DOM/SVG elements and intercepts click to pick. */
+  elementPickerActive?: boolean;
+  /** Called when the user clicks an element in HTML/SVG element-picker mode. */
+  onElementPicked?: (element: PickedWebElement) => void;
+  /** Called when the user right-clicks inside a controlled HTML/SVG WebView. */
+  onWebContextMenu?: (pos: WebViewContextMenuPayload) => void;
   /** Test ID applied directly to the mounted `<WebView>` element. */
   testID?: string;
 }
@@ -137,6 +151,8 @@ export function decoratePreviewHtml(
 export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
   const loadState = signal<"loading" | "ready" | "error">("loading");
   const webError = signal<string | null>(null);
+  let webViewRef: WebViewRef | undefined;
+  const pickerToken = `pk_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`;
 
   effect(() => {
     void props.open;
@@ -145,16 +161,28 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
     webError.set(null);
   });
 
-  const kindLabel = (): string => {
-    switch (props.kind) {
-      case "html":
-        return lt("lit.previewKindHtml");
-      case "mermaid":
-        return lt("lit.previewKindMermaid");
-      default:
-        return lt("lit.previewKindPdf");
-    }
+  const buildPickerJs = (active: boolean): string => {
+    const p = palette();
+    return buildWebElementPickerInjectedJs({
+      active,
+      accentColor: p.primary,
+      surfaceColor: p.popover,
+      inkColor: p.ink,
+      borderColor: p.borderStrong,
+      token: pickerToken,
+    });
   };
+
+  effect(() => {
+    const active = Boolean(props.elementPickerActive);
+    const enabled = props.kind === "html" && Boolean(props.enableElementPicker);
+    void palette();
+    if (!enabled || !canMountWebView() || loadState() !== "ready") return;
+    webViewRef?.injectJavaScript(buildPickerJs(active));
+  });
+
+  const kindLabel = (): string =>
+    props.kind === "html" ? lt("lit.previewKindHtml") : props.kind === "mermaid" ? lt("lit.previewKindMermaid") : lt("lit.previewKindPdf");
 
   // Keep mounted WebView alive across page flips when pdfHtml is already present (zero flicker/unmount)
   const canMountWebView = () =>
@@ -175,6 +203,11 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
       annotations: props.annotations,
       currentPage: props.currentPage,
     });
+
+  const initialPickerJs = (): string | undefined =>
+    props.kind === "html" && props.enableElementPicker
+      ? buildPickerJs(untracked(() => Boolean(props.elementPickerActive)))
+      : undefined;
 
   return (
     <View testID="lazy-artifact-host" style={props.fillHeight ? { flex: 1, minHeight: 0 } : undefined}>
@@ -228,60 +261,25 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
           <If when={!props.hideHeader}>
             <View
               style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 8,
-                paddingHorizontal: 12,
-                paddingVertical: 8,
-                borderBottomWidth: 1,
-                borderBottomColor: palette().border,
-                backgroundColor: palette().surfaceSubtle,
+                flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8,
+                paddingHorizontal: 12, paddingVertical: 8, borderBottomWidth: 1,
+                borderBottomColor: palette().border, backgroundColor: palette().surfaceSubtle,
               }}
             >
               <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <MetaTag tone="accent">{kindLabel()}</MetaTag>
-                <Text
-                  style={{
-                    flex: 1,
-                    fontSize: TYPOGRAPHY.fontSize.xs,
-                    fontWeight: "600",
-                    color: palette().ink,
-                    numberOfLines: 1,
-                    textOverflow: "ellipsis",
-                  }}
-                >
+                <Text style={{ flex: 1, fontSize: TYPOGRAPHY.fontSize.xs, fontWeight: "600", color: palette().ink, numberOfLines: 1, textOverflow: "ellipsis" }}>
                   {props.title ?? ""}
                 </Text>
               </View>
-
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <StatusChip
-                  tone={
-                    props.error || webError()
-                      ? "err"
-                      : props.loading || loadState() === "loading"
-                        ? "working"
-                        : "ok"
-                  }
+                  tone={props.error || webError() ? "err" : props.loading || loadState() === "loading" ? "working" : "ok"}
                   testID="lazy-webview-status"
                 >
-                  {props.error || webError()
-                    ? lt("lit.previewError")
-                    : props.loading || loadState() === "loading"
-                      ? lt("lit.previewLoading")
-                      : lt("lit.previewReady")}
+                  {props.error || webError() ? lt("lit.previewError") : props.loading || loadState() === "loading" ? lt("lit.previewLoading") : lt("lit.previewReady")}
                 </StatusChip>
-                <V2Button
-                  variant="secondary"
-                  size="xs"
-                  testID="lazy-webview-close"
-                  onPress={() => {
-                    loadState.set("loading");
-                    webError.set(null);
-                    props.onClose();
-                  }}
-                >
+                <V2Button variant="secondary" size="xs" testID="lazy-webview-close" onPress={() => { loadState.set("loading"); webError.set(null); props.onClose(); }}>
                   {lt("lit.btnClosePreview")}
                 </V2Button>
               </View>
@@ -335,10 +333,23 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
               }
             >
               <WebView
+                ref={(r) => { webViewRef = r; }}
                 testID={props.testID ?? "lazy-artifact-webview"}
                 html={decoratedHtml()}
+                injectedJavaScript={initialPickerJs()}
                 onMessage={event => {
                   if (!props.pdfHtml || typeof event.data !== "string") return;
+                  if (props.kind === "html") {
+                    if (!props.enableElementPicker) return;
+                    const pickerMsg = parseWebElementPickerMessage(event.data, pickerToken);
+                    if (!pickerMsg) return;
+                    if (pickerMsg.type === "web_element") {
+                      if (props.elementPickerActive) props.onElementPicked?.(pickerMsg.element);
+                    } else {
+                      props.onWebContextMenu?.(pickerMsg.position);
+                    }
+                    return;
+                  }
                   const parsed = parseWebViewMessage(event.data);
                   if (!parsed) return;
                   if (parsed.type === "page") {
@@ -355,6 +366,9 @@ export function LazyArtifactWebView(props: LazyArtifactWebViewProps) {
                 }}
                 onLoad={() => {
                   loadState.set("ready");
+                  if (props.kind === "html" && props.enableElementPicker) {
+                    webViewRef?.injectJavaScript(buildPickerJs(Boolean(props.elementPickerActive)));
+                  }
                 }}
                 onError={(e) => {
                   loadState.set("error");
