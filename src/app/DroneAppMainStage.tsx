@@ -1,9 +1,10 @@
-import { effect, openUrl, signal, View } from "nsh";
+import { cleanup, effect, openUrl, signal, View } from "nsh";
 import { language } from "../i18n";
 import { InlineBanner, V2Button } from "../primitives";
 import { palette } from "../theme";
 import { dispatchConversationLink } from "./artifact-path-resolver";
 import { KeepAliveSlot } from "./index";
+import { registerSlideStudioNavigator } from "./slide-studio-linkage";
 import type { createDroneApp } from "./use-drone-app";
 import type { createWave2Linkage } from "./wave2-linkage";
 import { ActiveSwarmPill, ConversationScreen } from "../screens/conversation";
@@ -12,6 +13,7 @@ import { HomeScreen } from "../screens/home";
 import { KnowledgeScreen } from "../screens/knowledge";
 import type { NoteContext } from "../screens/knowledge/notes";
 import { LiteratureScreen } from "../screens/literature";
+import { SlideStudioScreen } from "../screens/slides";
 import { SquadronScheduleScreen } from "../screens/ops";
 import { ProjectsScreen } from "../screens/projects";
 import { ExtensionsSettingsScreen, ResourceLibraryScreen, resourceLibraryTab, resourceTabForSettingsTab } from "../screens/settings";
@@ -147,6 +149,18 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
   const fallbackSwarm = props.onLaunchSwarm ? null : createAppSwarmActions({ app, isNarrow: () => props.stageWidth < 820 });
   const handleLaunchSwarm = (prompt: string) => (props.onLaunchSwarm ?? fallbackSwarm!.launchSwarm)(prompt);
   const currentHomeDraft = () => (props.onLaunchSwarm ? (props.pendingHomeDraft ?? null) : fallbackSwarm!.pendingHomeDraft());
+
+  effect(() => {
+    cleanup(registerSlideStudioNavigator({
+      openSlidesRoute: () => app.setRoute("slides"),
+      getActiveContext: () => {
+        const sid = app.activeSessionId();
+        const sess = sid ? app.sessions().find((s) => s.id === sid) : undefined;
+        const proj = app.activeProject();
+        return { projectId: proj?.id, projectName: proj?.name, projectCwd: proj?.cwd ?? sess?.cwd, sessionId: sid, sessionTitle: sess?.title };
+      },
+    }));
+  });
 
   // Old settings entry points for skills / ACP·MCP (usage "open extensions", deep links) land on 资源库.
   effect(() => {
@@ -291,6 +305,25 @@ export function DroneAppMainStage(props: DroneAppMainStageProps) {
           onAskDroneAboutPaper={linkage.handleAskDroneAboutPaper}
           onOpenInKnowledge={props.onOpenNoteInKnowledge}
           onNotify={linkage.handleLiteratureNotify}
+        />
+      </KeepAliveSlot>
+
+      <KeepAliveSlot testID="keepalive-slides" active={app.route() === "slides"}>
+        <SlideStudioScreen
+          testID="screen-slides"
+          active={app.route() === "slides"}
+          stageWidth={props.stageWidth}
+          client={app.client()}
+          projects={app.projects()}
+          sessions={app.sessions()}
+          activeProject={app.activeProject()}
+          activeSessionId={app.activeSessionId()}
+          models={app.models()}
+          selectedModelId={app.selectedModelId()}
+          onSelectModel={app.selectModel}
+          selectedBot={app.activeBot()}
+          onSelectBot={(botId) => app.activeBot.set(botId)}
+          onOpenAttachment={(att) => app.openAttachmentPreview(att, app.activeSessionId())}
         />
       </KeepAliveSlot>
 

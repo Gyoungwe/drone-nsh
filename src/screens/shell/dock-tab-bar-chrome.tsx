@@ -1,7 +1,12 @@
 import { signal, View, type JSX } from "nsh";
 import { TitleBar, type DockAreaLayout, type DockNode } from "nsh/base";
 import { titleBar as desktopTitleBar } from "nsh/desktop";
+import { openSlideStudioFromActiveSession } from "../../app/slide-studio-linkage";
+import { language } from "../../i18n";
+import { UiIcon, V2Button } from "../../primitives";
+import { palette } from "../../theme";
 import { isTerminalPanelKey } from "../terminal/terminal-panes";
+import type { ShellRoute } from "./nav-routes";
 import { CollapsedSidebarSlot, InspectorToggleButton } from "./sidebar-toggle-button";
 
 export interface DockCornerGroups {
@@ -150,23 +155,31 @@ export interface DockTabBarSlotProps {
   readonly showInspectorToggle: boolean;
   readonly inspectorOpen: boolean;
   readonly onToggleInspector?: () => void;
+  readonly route?: ShellRoute;
   readonly terminalStrip?: () => JSX.Element;
 }
 
 const COLLAPSED_SIDEBAR_MIN_WIDTH = 104;
 const INSPECTOR_TOGGLE_MIN_WIDTH = 36;
+const SLIDE_ACTION_MIN_WIDTH = 34;
+
+function isConversationTabPanel(panel: string, route?: ShellRoute): boolean {
+  return panel.startsWith("session:") || (panel === "stage" && route === "conversation");
+}
 
 function slotWidthsFor(props: DockTabBarSlotProps) {
   const showLeft = !props.sidebarOpen && props.corners.topLeftPanels.has(props.panel) && Boolean(props.onToggleSidebar);
   const showRight = props.showInspectorToggle && props.corners.topRightPanels.has(props.panel) && Boolean(props.onToggleInspector);
+  const showSlides = isConversationTabPanel(props.panel, props.route);
   const extraLeft = showLeft ? Math.max(0, safeTrafficLightLeftInset() - 52) : 0;
   const minLeft = showLeft ? COLLAPSED_SIDEBAR_MIN_WIDTH + extraLeft : 0;
-  const minRight = showRight ? INSPECTOR_TOGGLE_MIN_WIDTH : 0;
+  const minRight = (showRight ? INSPECTOR_TOGGLE_MIN_WIDTH : 0) + (showSlides ? SLIDE_ACTION_MIN_WIDTH : 0);
   const paneWidth = props.metrics.paneWidthOf(props.panel, props.groupPanels);
   const tabsWidth = props.metrics.tabsWidthOf(props.groupPanels);
   return {
     showLeft,
     showRight,
+    showSlides,
     extraLeft,
     ...computeCenteredTabSlotWidths({ paneWidth, tabsWidth, paddingX: 8, minLeft, minRight }),
   };
@@ -264,9 +277,26 @@ export function DockTabBarTrailingSlot(props: DockTabBarSlotProps) {
         justifyContent: "flex-end",
       }}
     >
-      <If when={widths().showRight}>
-        <View desktop={{ windowDrag: false }} style={{ padding: 4, flexDirection: "row", alignItems: "center" }}>
-          <InspectorToggleButton open={props.inspectorOpen} onPress={() => props.onToggleInspector?.()} />
+      <If when={widths().showSlides || widths().showRight}>
+        <View desktop={{ windowDrag: false }} style={{ padding: 4, flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <If when={widths().showSlides}>
+            <V2Button
+              testID="dock-tabbar-generate-slides"
+              variant="ghost"
+              size="xs"
+              iconOnly
+              accessibilityLabel={language() === "zh" ? "生成演示" : "Create Slides"}
+              onPress={() => {
+                const sid = props.panel.startsWith("session:") ? props.panel.slice("session:".length) : undefined;
+                openSlideStudioFromActiveSession(sid);
+              }}
+            >
+              <UiIcon name="presentation" size={14} color={palette().inkMuted} strokeWidth={1.6} />
+            </V2Button>
+          </If>
+          <If when={widths().showRight}>
+            <InspectorToggleButton open={props.inspectorOpen} onPress={() => props.onToggleInspector?.()} />
+          </If>
         </View>
       </If>
     </View>

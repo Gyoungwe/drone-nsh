@@ -203,6 +203,11 @@ export const UI_ICON_PATHS = {
     "M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0",
     "M12 10m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
   ],
+  presentation: [
+    "M2 3h20",
+    "M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3",
+    "m7 21 5-5 5 5",
+  ],
 } as const satisfies Record<string, readonly string[]>;
 
 export type UiIconName = keyof typeof UI_ICON_PATHS;

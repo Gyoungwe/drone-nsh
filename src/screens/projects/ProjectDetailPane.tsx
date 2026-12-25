@@ -1,5 +1,6 @@
 import { Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { openSlideStudioWithDraft } from "../../app/slide-studio-linkage";
 import type { ProjectSpace, SessionSummary } from "../../client";
 import { language } from "../../i18n";
 import { EmptyState, fieldStyle, InlineBanner, inputFocusStyle, Switch, V2Button } from "../../primitives";
@@ -195,14 +196,17 @@ export function ProjectDetailPane(props: ProjectDetailPaneProps) {
                 </If>
               </View>
 
-              <V2Button
-                testID="project-new-session-btn"
-                variant="primary"
-                size="sm"
-                onPress={() => { if (props.project) props.onCreateSession(props.project); }}
-              >
-                {isZh() ? "在此项目新建研究" : "New Research Here"}
-              </V2Button>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <V2Button testID="project-generate-slides-btn" variant="secondary" size="sm" icon="presentation" onPress={() => {
+                  const p = props.project;
+                  if (p) openSlideStudioWithDraft({ bindingMode: "project-bound", projectId: p.id, projectName: p.name, projectCwd: p.cwd, prefillTitle: p.name });
+                }}>
+                  {isZh() ? "生成演示" : "Create Slides"}
+                </V2Button>
+                <V2Button testID="project-new-session-btn" variant="primary" size="sm" onPress={() => { if (props.project) props.onCreateSession(props.project); }}>
+                  {isZh() ? "在此项目新建研究" : "New Research Here"}
+                </V2Button>
+              </View>
             </View>
 
             <If when={props.migrateOpen}>

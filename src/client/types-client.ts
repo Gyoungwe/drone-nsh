@@ -1,5 +1,7 @@
 import type { DroneCommentsClient, MemoryProposalListFilter, RecentAcceptedMemory, RecentAcceptedMemoryFilter, SessionSendConfig } from "./types-client-comments";
 export type * from "./types-client-comments";
+import type { DroneSlidesClient } from "./slides-client";
+export type { DroneSlidesClient };
 import type { DroneRsiClient, DroneScheduleTemplatesClient } from "./rust-pipe-rsi";
 import type { InsectId } from "../theme";
 import type {
@@ -341,6 +343,7 @@ export interface DroneClient {
 
   readonly comments?: DroneCommentsClient;
   readonly rsi?: DroneRsiClient;
+  readonly slides?: DroneSlidesClient;
 
   readonly events: {
     subscribe(onEvent: (event: DroneEvent) => void): () => void;
