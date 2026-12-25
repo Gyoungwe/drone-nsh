@@ -19,49 +19,14 @@ const PROJ_DIR = "/Users/gaoyangwei/Documents/drone-nsh-test";
 
 function makePlan(overrides: Partial<ResearchPlanSnapshot> = {}): ResearchPlanSnapshot {
   return {
-    planId: "e2e-readonly-two-tickets-20261225",
-    title: "e2e-readonly-two-tickets-20261225",
-    projectDir: PROJ_DIR,
-    storageBackend: "sqlite",
-    rootBudgetUsed: 0,
-    rootBudgetLimit: 10,
-    status: "completed",
-    createdAt: "2026-12-25T11:20:00Z",
-    updatedAt: "2026-12-25T11:22:00Z",
+    planId: "e2e-readonly-two-tickets-20261225", title: "e2e-readonly-two-tickets-20261225",
+    projectDir: PROJ_DIR, storageBackend: "sqlite", rootBudgetUsed: 0, rootBudgetLimit: 10,
+    status: "completed", createdAt: "2026-12-25T11:20:00Z", updatedAt: "2026-12-25T11:22:00Z",
     tickets: [
-      {
-        id: "T1",
-        title: "Read-only check 1",
-        kind: "task",
-        status: "done",
-        reworkRound: 0,
-        maxReworkRounds: 1,
-        deps: [],
-        artifactDigests: [],
-        blindVisibility: "revealed",
-        tainted: false,
-        taintSources: [],
-        createdAt: "2026-12-25T11:20:00Z",
-        updatedAt: "2026-12-25T11:21:00Z",
-      },
-      {
-        id: "T2",
-        title: "Read-only check 2",
-        kind: "task",
-        status: "done",
-        reworkRound: 0,
-        maxReworkRounds: 1,
-        deps: ["T1"],
-        artifactDigests: [],
-        blindVisibility: "revealed",
-        tainted: false,
-        taintSources: [],
-        createdAt: "2026-12-25T11:21:00Z",
-        updatedAt: "2026-12-25T11:22:00Z",
-      },
+      { id: "T1", title: "Read-only check 1", kind: "task", status: "done", reworkRound: 0, maxReworkRounds: 1, deps: [], artifactDigests: [], blindVisibility: "revealed", tainted: false, taintSources: [], createdAt: "2026-12-25T11:20:00Z", updatedAt: "2026-12-25T11:21:00Z" },
+      { id: "T2", title: "Read-only check 2", kind: "task", status: "done", reworkRound: 0, maxReworkRounds: 1, deps: ["T1"], artifactDigests: [], blindVisibility: "revealed", tainted: false, taintSources: [], createdAt: "2026-12-25T11:21:00Z", updatedAt: "2026-12-25T11:22:00Z" },
     ],
-    members: [],
-    boardPosts: [],
+    members: [], boardPosts: [],
     ...overrides,
   };
 }
@@ -101,16 +66,8 @@ test("I613-F5 (1): mounting second consumer (focused.size === 2) and switching s
   setLanguage("zh");
   resetSessionPlanLinks();
 
-  const oldPlan = makePlan({
-    planId: "old-plan-11m-ago",
-    title: "旧计划",
-    updatedAt: "2026-12-25T11:10:00Z",
-  });
-  const newPlan = makePlan({
-    planId: "new-plan-created-later",
-    title: "新计划",
-    updatedAt: "2026-12-25T11:22:00Z",
-  });
+  const oldPlan = makePlan({ planId: "old-plan-11m-ago", title: "旧计划", updatedAt: "2026-12-25T11:10:00Z" });
+  const newPlan = makePlan({ planId: "new-plan-created-later", title: "新计划", updatedAt: "2026-12-25T11:22:00Z" });
 
   const { client, getListCalls, setPlans } = makeDynamicClient([oldPlan]);
   const activeSid = signal<string | undefined>("sess-1");
@@ -158,24 +115,9 @@ test("I613-F5 (2): missing sessionLinkedPlanIds never falls back to stale old pl
   setLanguage("zh");
   resetSessionPlanLinks();
 
-  const oldPlan = makePlan({
-    planId: "old-plan-11m-ago",
-    title: "11 分钟前旧计划",
-    status: "completed",
-    updatedAt: "2026-12-25T11:10:00Z",
-  });
-  const oldLivePlan = makePlan({
-    planId: "old-unbound-active",
-    title: "其他会话未绑定运行中计划",
-    status: "active",
-    updatedAt: "2026-12-25T11:11:00Z",
-  });
-  const newPlan = makePlan({
-    planId: "new-plan",
-    title: "新计划",
-    status: "completed",
-    updatedAt: "2026-12-25T11:22:00Z",
-  });
+  const oldPlan = makePlan({ planId: "old-plan-11m-ago", title: "11 分钟前旧计划", status: "completed", updatedAt: "2026-12-25T11:10:00Z" });
+  const oldLivePlan = makePlan({ planId: "old-unbound-active", title: "其他会话未绑定运行中计划", status: "active", updatedAt: "2026-12-25T11:11:00Z" });
+  const newPlan = makePlan({ planId: "new-plan", title: "新计划", status: "completed", updatedAt: "2026-12-25T11:22:00Z" });
 
   // Pure selector: explicit sessionLinkedPlanIds=["new-plan"] missing from cache MUST return null (never old-plan)
   expect(
@@ -340,5 +282,64 @@ test("I613-F5 (3): replay format (label='研究计划' + 'create · planId=...' 
     resolveSessionPlanLinkage("sess-reopened", [targetPlan], undefined, PROJ_DIR).planIds,
   ).toEqual(["e2e-readonly-two-tickets-20261225"]);
 
+  resetSessionPlanLinks();
+});
+
+test("I613-F5 (4): review regressions — streaming never drops activity refresh & multi-consumer shares missing-key backoff", async () => {
+  setLanguage("zh");
+  resetSessionPlanLinks();
+
+  const createdPlan = makePlan({ planId: "streamed-plan-1", title: "流式新建计划", updatedAt: "2026-12-25T11:25:00Z" });
+  const { client, getListCalls, setPlans } = makeDynamicClient([]);
+  const activeA = signal(true);
+  const activeB = signal(true);
+
+  const syncA = createResearchPlanSync({
+    getClient: () => client, getProjectDir: () => PROJ_DIR, getSessionId: () => "sess-stream",
+    getActive: () => activeA(), getStrictSessionScope: () => true, missingRefreshDebounceMs: 30,
+  });
+  const syncB = createResearchPlanSync({
+    getClient: () => client, getProjectDir: () => PROJ_DIR, getSessionId: () => "sess-stream",
+    getActive: () => activeB(), getStrictSessionScope: () => true, missingRefreshDebounceMs: 30,
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  expect(getListCalls()).toBe(1);
+
+  // Activity false -> true followed immediately (10ms < 30ms debounce) by streaming chunks must NOT drop the refresh
+  setPlans([createdPlan]);
+  publishSessionPlanHints("sess-stream", [{ id: "u1", role: "user", content: "/swarm start", createdAt: Date.parse("2026-12-25T11:24:50Z") }]);
+  await new Promise((r) => setTimeout(r, 10));
+  publishSessionPlanHints("sess-stream", [
+    { id: "u1", role: "user", content: "/swarm start", createdAt: Date.parse("2026-12-25T11:24:50Z") },
+    { id: "a1", role: "assistant", content: "正在创建…", createdAt: Date.parse("2026-12-25T11:24:55Z") },
+  ]);
+  await new Promise((r) => setTimeout(r, 45));
+  expect(getListCalls()).toBe(2);
+  expect(syncA.activePlan()?.planId).toBe("streamed-plan-1");
+  expect(syncB.activePlan()?.planId).toBe("streamed-plan-1");
+
+  // Streaming deltas faster than debounce must NOT starve missing-plan refresh either
+  const latePlan = makePlan({ planId: "streamed-plan-2", title: "流式未命中计划", updatedAt: "2026-12-25T11:26:00Z" });
+  setPlans([createdPlan, latePlan]);
+  const baseSteps = [{ id: "rp-2", kind: "tool" as const, label: "研究计划", detail: "create · planId=streamed-plan-2", status: "done" as const }];
+  publishSessionPlanHints("sess-stream", [{ id: "a-s1", role: "assistant", content: "c1", createdAt: Date.parse("2026-12-25T11:25:30Z"), processSteps: baseSteps }]);
+  await new Promise((r) => setTimeout(r, 15));
+  publishSessionPlanHints("sess-stream", [{ id: "a-s1", role: "assistant", content: "c1c2", createdAt: Date.parse("2026-12-25T11:25:30Z"), processSteps: baseSteps }]);
+  await new Promise((r) => setTimeout(r, 15));
+  publishSessionPlanHints("sess-stream", [{ id: "a-s1", role: "assistant", content: "c1c2c3", createdAt: Date.parse("2026-12-25T11:25:30Z"), processSteps: baseSteps }]);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(getListCalls()).toBe(3);
+  expect(syncA.activePlan()?.planId).toBe("streamed-plan-2");
+
+  // Both mounted consumers observing a nonexistent planId share PlanStore attempt budget (1 immediate, no 2nd consumer burst)
+  publishSessionPlanHints("sess-stream", [
+    { id: "u1", role: "user", content: "/swarm start", createdAt: Date.parse("2026-12-25T11:24:50Z") },
+    { id: "a2", role: "assistant", content: "done", createdAt: Date.parse("2026-12-25T11:25:10Z"), processSteps: [{ id: "rp-404", kind: "tool", label: "研究计划", detail: "status · planId=ghost-multi-404", status: "done" }] },
+  ]);
+  await new Promise((r) => setTimeout(r, 110));
+  expect(getListCalls()).toBe(4);
+
+  activeA.set(false);
+  activeB.set(false);
   resetSessionPlanLinks();
 });

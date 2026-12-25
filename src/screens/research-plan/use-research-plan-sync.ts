@@ -23,6 +23,7 @@ const DEFAULT_REFRESH_THROTTLE_MS = 400;
 const MISSING_PLAN_REFRESH_DEBOUNCE_MS = 60;
 const MAX_MISSING_KEY_REFRESHES = 2;
 const MISSING_KEY_RETRY_INTERVAL_MS = 1500;
+const MAX_MISSING_ATTEMPT_ENTRIES = 64;
 
 export interface ResearchPlanSyncOptions {
   readonly getClient: () => DroneClient;
@@ -53,6 +54,26 @@ function createPlanStore(client: DroneClient, rawProjectDir: string, normalizedD
   let retry: ReturnType<typeof setTimeout> | undefined;
   let retryDelay = 2000;
   let lastRefreshAt = 0;
+  const missingAttempts = new Map<string, { count: number; lastAt: number }>();
+
+  const getMissingAttempt = (key: string) => missingAttempts.get(key);
+  const recordMissingAttempt = (key: string) => {
+    const prev = missingAttempts.get(key);
+    missingAttempts.delete(key);
+    missingAttempts.set(key, { count: (prev?.count ?? 0) + 1, lastAt: Date.now() });
+    while (missingAttempts.size > MAX_MISSING_ATTEMPT_ENTRIES) {
+      const oldest = missingAttempts.keys().next().value;
+      if (oldest === undefined) break;
+      missingAttempts.delete(oldest);
+    }
+  };
+  const clearSessionMissingAttempts = (sid: string) => {
+    const missingPrefix = `missing:${sid}:`;
+    const activityKey = `activity:${sid}`;
+    for (const key of [...missingAttempts.keys()]) {
+      if (key === activityKey || key.startsWith(missingPrefix)) missingAttempts.delete(key);
+    }
+  };
 
   const refresh = async () => {
     clearTimeout(retry);
@@ -149,10 +170,14 @@ function createPlanStore(client: DroneClient, rawProjectDir: string, normalizedD
   function dispose() {
     epoch++;
     clearTimeout(retry);
+    missingAttempts.clear();
     unsubscribe();
   }
 
-  return { plans, loading, loadError, focused, sessionGetters, refresh, requestThrottledRefresh, dispose };
+  return {
+    plans, loading, loadError, focused, sessionGetters, refresh, requestThrottledRefresh,
+    getMissingAttempt, recordMissingAttempt, clearSessionMissingAttempts, dispose,
+  };
 }
 
 export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
@@ -160,20 +185,24 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
   const selectedPlanId = signal<string | null>(null);
   const throttleMs = opts.refreshThrottleMs ?? DEFAULT_REFRESH_THROTTLE_MS;
   const missingDebounceMs = opts.missingRefreshDebounceMs ?? MISSING_PLAN_REFRESH_DEBOUNCE_MS;
-  const missingAttempts = new Map<string, { count: number; lastAt: number }>();
   let missingTimer: ReturnType<typeof setTimeout> | undefined;
+  let scheduledTimerKey: string | null = null;
+  let scheduledTimerStore: PlanStore | null = null;
 
   const clearMissingTimer = () => {
     if (missingTimer !== undefined) {
       clearTimeout(missingTimer);
       missingTimer = undefined;
     }
+    scheduledTimerKey = null;
+    scheduledTimerStore = null;
   };
+
+  effect(() => () => clearMissingTimer());
 
   effect(() => {
     if (opts.getActive?.() === false) {
       clearMissingTimer();
-      missingAttempts.clear();
       store.set(null);
       return;
     }
@@ -190,7 +219,6 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
     shared.focused.add(focus);
     shared.sessionGetters.add(getSid);
     clearMissingTimer();
-    missingAttempts.clear();
     batch(() => {
       selectedPlanId.set(initial);
       store.set(shared);
@@ -228,20 +256,26 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
   let lastSessionId = opts.getSessionId?.()?.trim() ?? "";
   let prevActivitySessionId = lastSessionId;
   let prevHasSwarmActivity = false;
+  let pendingActivitySid = "";
 
   effect(() => {
     const sid = opts.getSessionId?.()?.trim() ?? "";
     if (sid !== lastSessionId) {
+      const prevSid = lastSessionId;
       lastSessionId = sid;
+      pendingActivitySid = "";
       clearMissingTimer();
-      missingAttempts.clear();
       batch(() => {
         selectedPlanId.set(opts.getInitialPlanId?.() ?? null);
         opts.onReset?.();
       });
       const shared = untracked(store);
-      if (sid && shared) {
-        shared.requestThrottledRefresh(throttleMs);
+      if (shared) {
+        if (prevSid) shared.clearSessionMissingAttempts(prevSid);
+        if (sid) {
+          shared.clearSessionMissingAttempts(sid);
+          shared.requestThrottledRefresh(throttleMs);
+        }
       }
     }
   });
@@ -255,63 +289,74 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
       clearMissingTimer();
       prevActivitySessionId = sid;
       prevHasSwarmActivity = false;
+      pendingActivitySid = "";
       return;
     }
 
     const available = plans();
     const linked = resolveSessionPlanLinkage(sid, available, opts.getClient(), opts.getProjectDir());
     const isLoading = shared.loading();
+    const hasError = Boolean(shared.loadError());
 
     const sameSession = prevActivitySessionId === sid;
-    const swarmJustActivated = sameSession && !prevHasSwarmActivity && linked.hasSwarmActivity;
+    if (sameSession && !prevHasSwarmActivity && linked.hasSwarmActivity) pendingActivitySid = sid;
+    else if (!sameSession) pendingActivitySid = "";
     prevActivitySessionId = sid;
     prevHasSwarmActivity = linked.hasSwarmActivity;
 
     const missingIds = linked.planIds.filter((id) => !available.some((plan) => plan.planId === id));
     const shouldRefreshForMissing = missingIds.length > 0;
+    const hasSessionBoundPlan = available.some((plan) => plan.sessionId?.trim() === sid);
     const shouldRefreshForActivity =
-      swarmJustActivated &&
-      linked.planIds.length === 0 &&
-      !available.some((plan) => plan.sessionId?.trim() === sid);
+      pendingActivitySid === sid && linked.hasSwarmActivity && linked.planIds.length === 0 && !hasSessionBoundPlan;
 
     if (!shouldRefreshForMissing && !shouldRefreshForActivity) {
+      if (pendingActivitySid === sid && (linked.planIds.length > 0 || hasSessionBoundPlan)) pendingActivitySid = "";
       clearMissingTimer();
       return;
     }
-    if (isLoading) return;
+    if (isLoading || hasError) {
+      clearMissingTimer();
+      return;
+    }
 
     const key = shouldRefreshForMissing
       ? `missing:${sid}:${[...missingIds].sort().join(",")}`
       : `activity:${sid}`;
-    const prev = missingAttempts.get(key);
+    const prev = shared.getMissingAttempt(key);
     const maxAttempts = shouldRefreshForMissing ? MAX_MISSING_KEY_REFRESHES : 1;
-    if (prev && prev.count >= maxAttempts) return;
+    if (prev && prev.count >= maxAttempts) {
+      if (!shouldRefreshForMissing) pendingActivitySid = "";
+      clearMissingTimer();
+      return;
+    }
 
-    const now = Date.now();
+    // Keep an already-scheduled timer for the same store + key alive across rapid streaming updates.
+    if (missingTimer !== undefined && scheduledTimerStore === shared && scheduledTimerKey === key) return;
+
     const waitMs =
       prev && prev.count > 0
-        ? Math.max(missingDebounceMs, MISSING_KEY_RETRY_INTERVAL_MS - (now - prev.lastAt))
+        ? Math.max(missingDebounceMs, MISSING_KEY_RETRY_INTERVAL_MS - (Date.now() - prev.lastAt))
         : missingDebounceMs;
 
     clearMissingTimer();
+    scheduledTimerKey = key;
+    scheduledTimerStore = shared;
     missingTimer = setTimeout(() => {
       missingTimer = undefined;
-      if (untracked(store) !== shared) return;
-      if ((untracked(() => opts.getSessionId?.()?.trim()) ?? "") !== sid) return;
-      if (untracked(shared.loading)) return;
-      const current = missingAttempts.get(key);
+      scheduledTimerKey = null;
+      scheduledTimerStore = null;
+      if (untracked(store) !== shared || (untracked(() => opts.getSessionId?.()?.trim()) ?? "") !== sid) return;
+      if (untracked(shared.loading) || untracked(shared.loadError)) return;
+      const current = shared.getMissingAttempt(key);
       if (current && current.count >= maxAttempts) return;
-      missingAttempts.set(key, { count: (current?.count ?? 0) + 1, lastAt: Date.now() });
+      shared.recordMissingAttempt(key);
+      if (!shouldRefreshForMissing) pendingActivitySid = "";
       void shared.refresh();
     }, Math.max(0, waitMs));
-
-    return clearMissingTimer;
   });
 
-  const resolvePreferred = (
-    available: readonly ResearchPlanSnapshot[],
-    selected: string | null,
-  ) => {
+  const resolvePreferred = (available: readonly ResearchPlanSnapshot[], selected: string | null) => {
     const sid = opts.getSessionId?.();
     const linked = resolveSessionPlanLinkage(sid, available, opts.getClient(), opts.getProjectDir());
     return pickPreferredPlanForScope(available, {
@@ -326,24 +371,17 @@ export function createResearchPlanSync(opts: ResearchPlanSyncOptions) {
   };
 
   // Prune stale manual selection only when the selected plan disappears after refresh completes.
-  // Never latch auto-resolved fallback picks into `selectedPlanId`, so late session linkage and
-  // terminal plan transitions remain fully reactive.
   effect(() => {
     const shared = store();
     const selected = selectedPlanId();
     if (!shared || !selected || shared.loading() || shared.loadError()) return;
-    const available = plans();
-    if (!available.some((plan) => plan.planId === selected)) {
-      selectedPlanId.set(null);
-    }
+    if (!plans().some((plan) => plan.planId === selected)) selectedPlanId.set(null);
   });
 
   const activePlan = () => resolvePreferred(plans(), selectedPlanId());
 
   return {
-    plans,
-    selectedPlanId,
-    activePlan,
+    plans, selectedPlanId, activePlan,
     loading: () => store()?.loading() ?? false,
     loadError: () => store()?.loadError() ?? null,
     refresh: () => store()?.refresh(),
